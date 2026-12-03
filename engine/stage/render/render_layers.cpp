@@ -460,6 +460,11 @@ void stage_run_viz(Stage& s) {
 }
 
 bool begins(Stage& s) {
+  // Causal timeline roll-up: if any active NEEDS_FEEDBACK effect missed its
+  // GPU frame history cache (e.g., cold discrete jump `at 2.0; still` or
+  // forward scrub), simulate the minimal required causal window offscreen
+  // BEFORE aiming and rendering the target frame.
+  if (s.causalRollup && !s.rollingUp) s.causalRollup();
   ++s.frameCount;
   static const char* const eyes[] = {"matteEye0", "matteEye1", "matteEye2",
                                      "matteEye3"};

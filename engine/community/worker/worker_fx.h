@@ -45,6 +45,9 @@ struct WorkerDescribe {
   bool needs_audio = false;
   bool needs_scene = false;
   bool needs_feedback = false;
+  // Explicit lookback window declared by the effect (FEEDBACK_WINDOW):
+  // 0 = full causal history from layer start; N > 0 = finite N-frame window.
+  int feedback_window = 0;
   bool supports_analyze = false;
   bool supports_gpu_surface = false;
   bool supports_direct_shader = false;
@@ -138,6 +141,27 @@ struct WorkerFxRun {
   std::vector<float> cached_direct_uniforms;
   uint64_t cache_hits = 0;
 
+  // Zero-copy GPU frame history cache for NEEDS_FEEDBACK workers: enables
+  // instant O(1) GPU-blit scrubbing without re-simulating previously computed
+  // frames, with bounded VRAM LRU eviction and differential rev invalidation.
+  struct FeedbackFrame {
+    WGPUTexture wgpu = nullptr;
+    uint32_t w = 0, h = 0;
+    bool premul = false;
+    bool bottom_up = false;
+    std::string causal_sig;
+    uint64_t doc_rev = 0;
+    uint64_t lru_tick = 0;
+  };
+  std::map<int, FeedbackFrame> feedback_cache;
+  size_t feedback_cache_bytes = 0;
+  uint64_t feedback_lru_clock = 0;
+  int last_feedback_frame = -1;
+  uint32_t last_feedback_w = 0, last_feedback_h = 0;
+  uint64_t last_feedback_rev = 0;
+  uint64_t feedback_cache_hits = 0;
+  uint64_t feedback_cache_misses = 0;
+
   std::optional<std::string> stuck;
   bool reported = false;
   bool use_half_preview = false;
@@ -160,6 +184,12 @@ std::vector<ScriptParameter> worker_fx_parameters(const std::string& file);
 WorkerDescribe worker_fx_describe(const std::string& file);
 
 std::shared_ptr<WorkerFxRun> worker_fx_open(Stage& s, const std::string& entry);
+
+// Temporal causal feedback cache queries (used by causal timeline roll-up).
+bool worker_fx_has_cached_frame(const Stage& s, const WorkerFxRun& r,
+                                int frame);
+int worker_fx_last_feedback_frame(const Stage& s, const WorkerFxRun& r);
+void worker_fx_clear_feedback_cache(WorkerFxRun& r);
 
 void worker_fx_draw_step(Stage& s, WorkerFxRun& r, filament::Texture* from,
                          filament::RenderTarget* to,

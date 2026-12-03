@@ -31,6 +31,7 @@ export const NEEDS_DEPTH = false;
 export const NEEDS_CAMERA = false;
 export const NEEDS_MESH = false;
 export const NEEDS_FEEDBACK = true;
+export const FEEDBACK_WINDOW = 0;
 
 let renderer = null;
 let cam = null;

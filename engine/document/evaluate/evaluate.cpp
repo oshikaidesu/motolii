@@ -9,6 +9,7 @@
 
 #include <math/mat4.h>
 #include <math/vec3.h>
+#include <sqlite3.h>
 
 #include "document/core_bridge.h"
 #include "document/document.h"
@@ -27,6 +28,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/match.h"
+#include "document/scripts/scripts.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/render/render_stage.h"
 
@@ -226,6 +228,20 @@ void populate_scene_bodies(Evaluation& evaluation) {
 
 void doc_evaluate(Doc& d, double now) {
   Stage& s = *d.stage;
+  // Differential document revision for temporal GPU feedback caches:
+  // constant while scrubbing the playhead, bumped whenever SQLite keyframes,
+  // external scripts, or interactive drags mutate the document.
+  {
+    static uint64_t liveDragNonce = 0;
+    const uint64_t sqlChanges =
+        d.file ? (uint64_t)sqlite3_total_changes(d.file) : 0ull;
+    const uint64_t scriptsGen = (uint64_t)doc_scripts_made(d);
+    const uint64_t dragTag = d.held.active() ? ++liveDragNonce : 0ull;
+    const uint64_t rev =
+        (sqlChanges * 1099511628211ull) ^ (scriptsGen * 14695981039346656037ull) ^
+        (dragTag * 2654435761ull);
+    s.docFeedbackRev = rev ? rev : 1ull;
+  }
   // Cleared and rebuilt on demand. A flat layer's sheet is now as large as its
   // canvas.
   d.place_cache.halves.clear(), d.place_cache.talls.clear();

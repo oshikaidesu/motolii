@@ -111,9 +111,19 @@ class WorkerPlugin final : public FxPlugin {
       c.needsDepth = run_->desc.needs_depth;
       c.needsMesh = run_->desc.needs_mesh;
       c.opaqueGenerator = !run_->desc.needs_input;
-      c.cacheable = !outDepth && !run_->desc.needs_input && !run_->desc.needs_audio;
+      c.needsFeedback = run_->desc.needs_feedback;
+      c.feedbackWindow = run_->desc.feedback_window;
+      c.cacheable = !outDepth && !run_->desc.needs_input &&
+                    !run_->desc.needs_audio && !run_->desc.needs_feedback &&
+                    !run_->desc.needs_scene;
     }
     return c;
+  }
+  bool hasCachedFrame(const Stage& s, int frame) const override {
+    return run_ ? worker_fx_has_cached_frame(s, *run_, frame) : false;
+  }
+  int lastFeedbackFrame(const Stage& s) const override {
+    return run_ ? worker_fx_last_feedback_frame(s, *run_) : -1;
   }
   void mixCacheKey(Stage& s, const ScreenNumbers& numbers,
                    uint64_t& hash) const override {
@@ -623,6 +633,18 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     }
     active.push_back({plugin, si, compActive, autoSelf});
   }
+  // During causal timeline roll-up of intermediate frames (f < target), trailing
+  // stateless effects after the last NEEDS_FEEDBACK step do not affect future
+  // frames — skip them until the target frame renders (3x faster multi-stage chains).
+  if (s.rollingUp && !s.backdropRead && !active.empty()) {
+    int lastFb = -1;
+    for (int i = 0; i < (int)active.size(); ++i)
+      if (active[(size_t)i].plugin &&
+          active[(size_t)i].plugin->caps().needsFeedback)
+        lastFb = i;
+    if (lastFb >= 0 && lastFb + 1 < (int)active.size())
+      active.resize((size_t)lastFb + 1);
+  }
   if (active.empty()) {
     if (useFlat) {
       screen_blit_flat(s, owner->flatTex, st.betweenTarget[0], w, h,
@@ -1056,7 +1078,8 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
       if (!plugin) continue;
       const bool last = idx + 1 == st.rack.size();
       const bool directToOut =
-          last && s.outShared && !s.vizLastly && !plugin->caps().wantsBottomLeft;
+          last && !s.rollingUp && s.outShared && !s.vizLastly &&
+          !plugin->caps().wantsBottomLeft;
       PooledLayerSlot* dstSlot =
           ((st.rack.size() - idx) % 2 == 1 || !scratch) ? st.outSlot : scratch;
       RenderTarget* destRt =

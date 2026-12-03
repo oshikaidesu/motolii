@@ -707,6 +707,7 @@ function buildDescribe(inst) {
     needsAudio: Boolean(inst.userMod && inst.userMod.NEEDS_AUDIO),
     needsScene: Boolean(inst.userMod && inst.userMod.NEEDS_SCENE),
     needsFeedback: Boolean(inst.userMod && inst.userMod.NEEDS_FEEDBACK),
+    feedbackWindow: Math.max(0, Math.round(Number((inst.userMod && inst.userMod.FEEDBACK_WINDOW) || 0))),
     supportsAnalyze: Boolean(inst.userMod && typeof inst.userMod.analyze === 'function'),
     supportsGpuSurface: isDarwin,
     supportsDirectShader: false,

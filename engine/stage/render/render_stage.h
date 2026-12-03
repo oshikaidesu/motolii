@@ -353,6 +353,14 @@ struct Stage {
   // Incremented each time `begins(s)` starts a rendered frame; used by shared
   // GPU effect caches and transient render-target pools.
   uint64_t frameCount = 0;
+  // Differential document edit revision updated by doc_evaluate() so temporal
+  // GPU feedback caches survive timeline scrubbing (O(1) GPU blit) and only
+  // invalidate when the document or scripts actually change.
+  uint64_t docFeedbackRev = 0;
+  // Re-entrancy guard & hook for causal timeline roll-up of explicit
+  // NEEDS_FEEDBACK effects on discrete seeks/stills.
+  bool rollingUp = false;
+  std::function<void()> causalRollup;
   // Stage-wide shared compiled shaders, fused pointwise chains, and transient
   // render-target pool (stage/effects/screen_pool.h).
   struct StageFxCache* fxCache = nullptr;

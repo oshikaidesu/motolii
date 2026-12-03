@@ -1210,6 +1210,7 @@ TEST(WorkerFx, AngleNodeWebGl2ZeroCopy1080p) {
 
   stage_destroy_rt(s, out_rt);
   stage_destroy_texture(s, out_tex);
+  s.engine->flushAndWait();
   wgpuTextureRelease(wtex);
   close_stage(s);
 #endif
@@ -1244,8 +1245,143 @@ TEST(WorkerFx, NeedsSceneCapabilityAndDelivery) {
       ASSERT_TRUE(tsl_desc.ok) << tsl_desc.error;
       EXPECT_TRUE(tsl_desc.needs_scene);
       EXPECT_TRUE(tsl_desc.needs_feedback);
+      EXPECT_EQ(tsl_desc.feedback_window, 0);
     }
   }
+}
+
+TEST(WorkerFx, ExplicitFeedbackWindowAndZeroCopyScrubCache) {
+  // 1. Explicit FEEDBACK_WINDOW contract parsed from Python & TSL workers.
+  TempPy script(
+      "causal_counter.py",
+      "# Causal Counter: explicit feedback accumulation & reset verification\n"
+      "NEEDS_INPUT = False\n"
+      "NEEDS_SCENE = True\n"
+      "NEEDS_FEEDBACK = True\n"
+      "FEEDBACK_WINDOW = 12\n"
+      "STATE = 0\n"
+      "def render(ctx):\n"
+      "  global STATE\n"
+      "  if ctx.feedback_reset:\n"
+      "    STATE = 1\n"
+      "  else:\n"
+      "    STATE += 1\n"
+      "  r = min(255, STATE * 20)\n"
+      "  g = min(255, int(ctx.frame) * 10)\n"
+      "  b = 42\n"
+      "  ctx.output[:] = bytes([r, g, b, 255]) * (ctx.width * ctx.height)\n");
+
+  const WorkerDescribe py_desc = worker_fx_describe(script.file.generic_string());
+  ASSERT_TRUE(py_desc.ok) << py_desc.error;
+  EXPECT_TRUE(py_desc.needs_feedback);
+  EXPECT_EQ(py_desc.feedback_window, 12);
+
+  const auto folders = doc_folders("runners/examples");
+  if (!folders.empty()) {
+    const std::string slit_path =
+        (folders.front() / "tsl_slit_scan_ring.tsl.js").generic_string();
+    if (std::filesystem::exists(slit_path)) {
+      const WorkerDescribe slit_desc = worker_fx_describe(slit_path);
+      ASSERT_TRUE(slit_desc.ok) << slit_desc.error;
+      EXPECT_TRUE(slit_desc.needs_feedback);
+      EXPECT_EQ(slit_desc.feedback_window, 24);
+    }
+  }
+
+  // 2. GPU zero-copy temporal frame cache: scrubbing backward hits VRAM
+  //    with 0 worker RPCs, preserves pixel-exact output, keeps live worker
+  //    state intact for forward continuation, and invalidates cleanly on edit.
+  Stage s = open_stage(128, 128);
+  if (!s.dawn || !s.dawn_device()) {
+    close_stage(s);
+    GTEST_SKIP() << "WebGPU device unavailable";
+  }
+  s.frames = 60.0;
+  s.docFeedbackRev = 1001ull;
+
+  WGPUTexture wtex = s.dawn->create_texture(
+      128, 128, WGPUTextureFormat_RGBA8Unorm,
+      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+          WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst,
+      "feedback_cache_test_out");
+  auto* out_tex = stage_import_texture(
+      s, wtex, filament::Texture::InternalFormat::RGBA8,
+      filament::Texture::Usage::COLOR_ATTACHMENT |
+          filament::Texture::Usage::SAMPLEABLE |
+          filament::Texture::Usage::BLIT_SRC);
+  auto* out_rt = stage_make_rt(s, out_tex);
+
+  {
+    auto run = worker_fx_open(s, script.file.generic_string());
+    ASSERT_TRUE(run != nullptr);
+    EXPECT_TRUE(run->desc.needs_feedback);
+    EXPECT_EQ(run->desc.feedback_window, 12);
+
+    // Run frames 0..9 sequentially.
+    for (int f = 0; f < 10; ++f) {
+      s.now = (double)f / 60.0;
+      worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 128, 128);
+    }
+    EXPECT_EQ(run->feedback_cache.size(), 10u);
+    EXPECT_EQ(run->feedback_cache_misses, 10u);
+    EXPECT_EQ(run->feedback_cache_hits, 0u);
+    EXPECT_EQ(worker_fx_last_feedback_frame(s, *run), 9);
+    EXPECT_TRUE(worker_fx_has_cached_frame(s, *run, 4));
+
+    // Scrub backward & jump across cached frames -> ZERO worker re-simulation!
+    const auto scrub_t0 = std::chrono::steady_clock::now();
+    for (int f : {4, 0, 7, 4}) {
+      s.now = (double)f / 60.0;
+      worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 128, 128);
+    }
+    const double scrub_ms =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - scrub_t0)
+            .count() /
+        4.0;
+    std::fprintf(stderr,
+                 "[feedback GPU scrub cache] %.3f ms/frame (%.0f FPS)\n",
+                 scrub_ms, scrub_ms > 0.0 ? 1000.0 / scrub_ms : 9999.0);
+    EXPECT_EQ(run->feedback_cache_hits, 4u);
+    EXPECT_EQ(run->feedback_cache_misses, 10u);
+    EXPECT_EQ(worker_fx_last_feedback_frame(s, *run), 9);
+
+    // Frame 4 must still be pixel-exact (STATE=5 -> R=100, frame=4 -> G=40).
+    std::vector<uint8_t> px(128u * 128u * 4u, 0);
+    s.dawn->readback_rgba8(wtex, 128, 128, px.data());
+    EXPECT_NEAR(px[0], 100, 1);
+    EXPECT_NEAR(px[1], 40, 1);
+    EXPECT_NEAR(px[2], 42, 1);
+
+    // Continuing forward to frame 10 seamlessly extends live worker state
+    // (STATE=11 -> R=220, frame=10 -> G=100) without resetting!
+    s.now = 10.0 / 60.0;
+    worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 128, 128);
+    EXPECT_EQ(run->feedback_cache_misses, 11u);
+    EXPECT_EQ(worker_fx_last_feedback_frame(s, *run), 10);
+    s.dawn->readback_rgba8(wtex, 128, 128, px.data());
+    EXPECT_NEAR(px[0], 220, 1);
+    EXPECT_NEAR(px[1], 100, 1);
+
+    // Upstream document edit bumps docFeedbackRev -> invalidates stale cache!
+    s.docFeedbackRev = 2002ull;
+    EXPECT_FALSE(worker_fx_has_cached_frame(s, *run, 4));
+    EXPECT_EQ(worker_fx_last_feedback_frame(s, *run), -1);
+    s.now = 4.0 / 60.0;
+    worker_fx_draw_step(s, *run, nullptr, out_rt, {}, 128, 128);
+    EXPECT_EQ(run->feedback_cache_misses, 12u);
+    EXPECT_FALSE(worker_fx_has_cached_frame(s, *run, 7));
+    // Reset happened (STATE=1 -> R=20) because frame 3 wasn't simulated at rev 2002.
+    s.dawn->readback_rgba8(wtex, 128, 128, px.data());
+    EXPECT_NEAR(px[0], 20, 1);
+    EXPECT_NEAR(px[1], 40, 1);
+  }
+
+  stage_destroy_rt(s, out_rt);
+  stage_destroy_texture(s, out_tex);
+  s.engine->flushAndWait();
+  wgpuTextureRelease(wtex);
+  close_stage(s);
 }
 
 }  // namespace

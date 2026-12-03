@@ -344,6 +344,8 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
     desc.needs_scene = d["needsScene"].GetBool();
   if (d.HasMember("needsFeedback") && d["needsFeedback"].IsBool())
     desc.needs_feedback = d["needsFeedback"].GetBool();
+  if (d.HasMember("feedbackWindow") && d["feedbackWindow"].IsNumber())
+    desc.feedback_window = std::max(0, (int)std::llround(d["feedbackWindow"].GetDouble()));
   if (d.HasMember("supportsAnalyze") && d["supportsAnalyze"].IsBool())
     desc.supports_analyze = d["supportsAnalyze"].GetBool();
   if (d.HasMember("supportsGpuSurface") && d["supportsGpuSurface"].IsBool())
@@ -642,6 +644,7 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
       r.cached_direct = false;
       r.gpu_out_ready[0] = r.gpu_out_ready[1] = false;
       r.last_feedback_time = -1.0;
+      worker_fx_clear_feedback_cache(r);
       return true;
     }
 
@@ -654,6 +657,7 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
       r.cached_sig.clear();
       r.cached_color_tex = nullptr;
       r.cached_direct = false;
+      worker_fx_clear_feedback_cache(r);
       std::string line;
       if (daemon_rpc(cur_d,
                      json_simple_op("reload", r.multiplex_inst_id, r.file),
@@ -717,6 +721,7 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
     r.cached_sig.clear();
     r.cached_color_tex = nullptr;
     r.cached_direct = false;
+    worker_fx_clear_feedback_cache(r);
     if (r.proc.write_line("{\"op\":\"reload\"}", kStartTimeoutMs)) {
       std::string line;
       if (r.proc.read_line(line, kStartTimeoutMs)) {
@@ -1127,13 +1132,17 @@ WorkerFxRun::~WorkerFxRun() {
   worker_shm_remove_dir(shm_dir);
   shm_dir.clear();
   direct_shaders.clear();
+  worker_fx_clear_feedback_cache(*this);
   if (stage && stage->engine) {
     destroy_shared_slot(stage, gpu_in);
     destroy_shared_slot(stage, gpu_depth_in);
     destroy_shared_slot(stage, gpu_out[0]);
     destroy_shared_slot(stage, gpu_out[1]);
     destroy_shared_slot(stage, gpu_ext);
-    stage_destroy_texture(*stage, out_tex);
+    if (out_tex) {
+      stage_destroy_texture(*stage, out_tex);
+      if (!stage->inFilamentFrame) stage->engine->flushAndWait();
+    }
   }
   if (read_wgpu) wgpuTextureRelease(read_wgpu), read_wgpu = nullptr;
   if (out_wgpu) wgpuTextureRelease(out_wgpu), out_wgpu = nullptr;
@@ -1227,8 +1236,65 @@ std::shared_ptr<WorkerFxRun> worker_fx_open(Stage& s,
   r->stage = &s;
   r->instance_id = fx_entry_id(entry);
   r->file = worker_source_path(entry);
-  find_spec_for(r->file, r->spec);
+  if (find_spec_for(r->file, r->spec)) {
+    // Eagerly populate cached describe metadata so explicit temporal contracts
+    // (NEEDS_FEEDBACK / FEEDBACK_WINDOW) are known before frame 0 renders.
+    WorkerDescribe d = worker_fx_describe(r->file);
+    if (d.ok) r->desc = std::move(d);
+  }
   return r;
+}
+
+namespace {
+
+size_t feedback_cache_budget_bytes() {
+  if (const char* env = std::getenv("MOTOLII_FEEDBACK_CACHE_MB"); env && *env) {
+    char* end = nullptr;
+    const long mb = std::strtol(env, &end, 10);
+    if (end != env && mb >= 0) return (size_t)mb * 1024ull * 1024ull;
+  }
+  return 512ull * 1024ull * 1024ull;
+}
+
+uint64_t feedback_rev_for(const Stage& s, const WorkerFxRun& r) {
+  // Pure generators without scene/input/depth/mesh dependencies survive
+  // unrelated document edits; input/scene-coupled effects track docFeedbackRev.
+  const bool scene_coupled = r.desc.needs_input || r.desc.needs_scene ||
+                             r.desc.needs_depth || r.desc.needs_mesh;
+  return scene_coupled ? s.docFeedbackRev : 0ull;
+}
+
+}  // namespace
+
+void worker_fx_clear_feedback_cache(WorkerFxRun& r) {
+  for (auto& [frame, entry] : r.feedback_cache) {
+    if (entry.wgpu) {
+      wgpuTextureRelease(entry.wgpu);
+      entry.wgpu = nullptr;
+    }
+  }
+  r.feedback_cache.clear();
+  r.feedback_cache_bytes = 0;
+  r.last_feedback_frame = -1;
+  r.last_feedback_w = 0;
+  r.last_feedback_h = 0;
+  r.last_feedback_rev = 0;
+  r.last_feedback_time = -1.0;
+  r.gpu_out_ready[0] = r.gpu_out_ready[1] = false;
+}
+
+bool worker_fx_has_cached_frame(const Stage& s, const WorkerFxRun& r,
+                                int frame) {
+  if (!r.desc.needs_feedback) return false;
+  const auto it = r.feedback_cache.find(frame);
+  if (it == r.feedback_cache.end() || !it->second.wgpu) return false;
+  return it->second.doc_rev == feedback_rev_for(s, r);
+}
+
+int worker_fx_last_feedback_frame(const Stage& s, const WorkerFxRun& r) {
+  if (!r.desc.needs_feedback || r.last_feedback_frame < 0) return -1;
+  if (r.last_feedback_rev != feedback_rev_for(s, r)) return -1;
+  return r.last_feedback_frame;
 }
 
 bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
@@ -1353,10 +1419,19 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     sig << "|scn:" << s.sceneBodies.size();
     for (const Stage::SceneBody& b : s.sceneBodies)
       sig << ',' << b.x << ',' << b.y << ',' << b.z << ',' << b.rz << ','
+          << b.hx << ',' << b.hy << ',' << b.hz << ',' << b.opacity << ','
           << b.impact;
   }
   const std::string cur_sig = sig.str();
   if (r.stuck && *r.stuck == cur_sig) return passthrough();
+
+  const double fps = screen_rate(s);
+  const int cur_frame = (int)std::llround(s.now * fps);
+  const uint64_t cur_feedback_rev = feedback_rev_for(s, r);
+  const std::string feedback_sig =
+      r.desc.needs_feedback
+          ? (cur_sig + "|rev:" + std::to_string(cur_feedback_rev))
+          : std::string();
 
   const size_t px_bytes = (size_t)rw * rh * 4;
   const bool want_depth = r.desc.outputs_depth;
@@ -1368,8 +1443,10 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
 
   auto composite_output = [&](Texture* color_tex, bool needs_premul,
                               bool bottom_up, bool has_depth, uint32_t crw,
-                              uint32_t crh) {
-    WGPUTexture colorW = stage_wgpu_of(s, color_tex);
+                              uint32_t crh,
+                              WGPUTexture color_wgpu_override = nullptr) {
+    WGPUTexture colorW =
+        color_wgpu_override ? color_wgpu_override : stage_wgpu_of(s, color_tex);
     WGPUTexture toW = stage_wgpu_of(s, to);
     const bool zmerge_on =
         has_depth && r.out_depth_wgpu != nullptr &&
@@ -1413,6 +1490,12 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
         return;
       }
     }
+    if (!color_tex && s.dawn && colorW && toW) {
+      if (DawnPass* copy = screen_shared_copy(s)) {
+        copy->draw(*s.dawn, &colorW, 1, toW);
+        return;
+      }
+    }
     if (crw < w || crh < h)
       screen_upscale(s, color_tex, to, w, h);
     else
@@ -1420,10 +1503,11 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   };
 
   // Differential node cache hit: skip worker IPC & GPU re-render completely
-  // when a generator's inputs (resolution, time, params, camera) are unchanged.
+  // when a stateless generator's inputs (resolution, time, params, camera,
+  // scene) are unchanged.
   const bool cacheable_generator =
       !has_input && !r.desc.needs_depth && !r.desc.needs_mesh &&
-      !r.desc.needs_scene && !r.desc.needs_feedback;
+      !r.desc.needs_feedback;
   if (cacheable_generator && !r.cached_sig.empty() && r.cached_sig == cur_sig) {
     if (r.cached_direct && want_direct && s.dawn) {
       auto dit = r.direct_shaders.find(r.cached_direct_key);
@@ -1458,23 +1542,62 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   r.cached_color_tex = nullptr;
   r.cached_direct = false;
 
+  // Zero-copy GPU temporal frame history cache for NEEDS_FEEDBACK workers:
+  // scrubbing back/forth across already-simulated frames hits VRAM directly
+  // with zero worker IPC, zero wait_idle(), and zero re-simulation!
+  // For input-consuming filters, require a managed document revision
+  // (`s.docFeedbackRev != 0`) so raw standalone harnesses that mutate `from`
+  // textures directly never read stale cached input frames.
+  const bool use_feedback_cache =
+      r.desc.needs_feedback && !want_depth &&
+      (!has_input || s.docFeedbackRev != 0ull);
+  if (use_feedback_cache) {
+    if (auto it = r.feedback_cache.find(cur_frame);
+        it != r.feedback_cache.end() && it->second.wgpu &&
+        it->second.w == rw && it->second.h == rh &&
+        it->second.doc_rev == cur_feedback_rev &&
+        it->second.causal_sig == feedback_sig) {
+      it->second.lru_tick = ++r.feedback_lru_clock;
+      ++r.cache_hits;
+      ++r.feedback_cache_hits;
+      composite_output(nullptr, it->second.premul, it->second.bottom_up, false,
+                       it->second.w, it->second.h, it->second.wgpu);
+      return;
+    }
+    ++r.feedback_cache_misses;
+  }
+
   const SharedImage* gpu_in_ptr = nullptr;
   const SharedImage* gpu_depth_in_ptr = nullptr;
   const SharedImage* gpu_prev_ptr = nullptr;
   WorkerFxRun::SharedSlot* gpu_out_slot = nullptr;
   bool feedback_reset = false;
+  if (r.desc.needs_feedback) {
+    // Frame-locked projects require exact `cur_frame == last_feedback_frame + 1`;
+    // continuous/unspecified-rate stages accept any forward time step.
+    const bool step_ok =
+        s.frames > 0.0
+            ? (r.last_feedback_frame == cur_frame - 1)
+            : (r.last_feedback_frame >= 0 &&
+               s.now > r.last_feedback_time + 1e-6);
+    const bool sequential_ready =
+        step_ok && r.last_feedback_w == rw && r.last_feedback_h == rh &&
+        r.last_feedback_rev == cur_feedback_rev;
+    if (!sequential_ready) feedback_reset = true;
+  }
   if (want_gpu) {
     WorkerFxRun::SharedSlot& slot = r.gpu_out[r.gpu_out_idx];
     const bool resized =
         (!slot.valid() || slot.image->width() != rw || slot.image->height() != rh);
     if (allocate_shared_slot(s, slot, rw, rh, false)) {
-      if (resized) r.gpu_out_ready[r.gpu_out_idx] = false;
+      if (resized) {
+        r.gpu_out_ready[r.gpu_out_idx] = false;
+        if (r.desc.needs_feedback) worker_fx_clear_feedback_cache(r);
+      }
       gpu_out_slot = &slot;
       if (r.desc.needs_feedback) {
         const int prev_idx = 1 - r.gpu_out_idx;
-        const bool seek_back =
-            r.last_feedback_time >= 0.0 && s.now < r.last_feedback_time - 1e-4;
-        if (!seek_back && r.gpu_out_ready[prev_idx] &&
+        if (!feedback_reset && r.gpu_out_ready[prev_idx] &&
             r.gpu_out[prev_idx].valid() &&
             r.gpu_out[prev_idx].image->width() == rw &&
             r.gpu_out[prev_idx].image->height() == rh) {
@@ -1575,8 +1698,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       !read_texture_to_shm(s, r, from, rw, rh, r.shm.data(), px_bytes))
     return passthrough();
 
-  const double fps = screen_rate(s);
-  const int frame = (int)std::llround(s.now * fps);
+  const int frame = cur_frame;
   const std::string req = build_render_request(
       rw, rh, s.now, 0.0, frame, fps, need_shm ? r.shm.path() : "",
       need_shm ? r.shm.size() : 0, 0, px_bytes,
@@ -1749,7 +1871,10 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     premultiply_rgba8(upload.data(), upload.size());
 
     if (!r.out_tex || !r.out_wgpu || r.out_w != rw || r.out_h != rh) {
-      stage_destroy_texture(s, r.out_tex);
+      if (r.out_tex) {
+        stage_destroy_texture(s, r.out_tex);
+        if (s.engine && !s.inFilamentFrame) s.engine->flushAndWait();
+      }
       if (r.out_wgpu) wgpuTextureRelease(r.out_wgpu), r.out_wgpu = nullptr;
       r.out_wgpu = s.dawn->create_texture(
           rw, rh, WGPUTextureFormat_RGBA8Unorm,
@@ -1815,6 +1940,94 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     r.cached_bottom_up = bottom_up;
     r.cached_has_depth = has_depth;
     r.cached_direct = false;
+  }
+  if (r.desc.needs_feedback && color_tex) {
+    r.last_feedback_frame = cur_frame;
+    r.last_feedback_w = rw;
+    r.last_feedback_h = rh;
+    r.last_feedback_rev = cur_feedback_rev;
+    r.last_feedback_time = s.now;
+    const size_t budget = feedback_cache_budget_bytes();
+    const size_t frame_bytes = (size_t)rw * rh * 4u;
+    if (use_feedback_cache && s.dawn && budget >= frame_bytes) {
+      if (DawnPass* copy = screen_shared_copy(s);
+          copy && stage_wgpu_of(s, color_tex)) {
+        // Evict stale-revision entries first when the document changed.
+        if (!r.feedback_cache.empty() &&
+            r.feedback_cache.begin()->second.doc_rev != cur_feedback_rev) {
+          // Clear stale cache entries cleanly without losing last_feedback_*
+          const int lf = r.last_feedback_frame;
+          const uint32_t lfw = r.last_feedback_w, lfh = r.last_feedback_h;
+          const uint64_t lfr = r.last_feedback_rev;
+          const double lft = r.last_feedback_time;
+          const bool r0 = r.gpu_out_ready[0], r1 = r.gpu_out_ready[1];
+          worker_fx_clear_feedback_cache(r);
+          r.last_feedback_frame = lf;
+          r.last_feedback_w = lfw;
+          r.last_feedback_h = lfh;
+          r.last_feedback_rev = lfr;
+          r.last_feedback_time = lft;
+          r.gpu_out_ready[0] = r0;
+          r.gpu_out_ready[1] = r1;
+        }
+        WorkerFxRun::FeedbackFrame recycled;
+        auto existing = r.feedback_cache.find(cur_frame);
+        if (existing != r.feedback_cache.end()) {
+          if (existing->second.w == rw && existing->second.h == rh &&
+              existing->second.wgpu) {
+            recycled = std::move(existing->second);
+            r.feedback_cache_bytes -= frame_bytes;
+          } else {
+            if (existing->second.wgpu)
+              wgpuTextureRelease(existing->second.wgpu);
+            r.feedback_cache_bytes -=
+                (size_t)existing->second.w * existing->second.h * 4u;
+          }
+          r.feedback_cache.erase(existing);
+        }
+        // Recycle the oldest LRU GPU texture of matching dimensions to avoid
+        // texture churn during long playback.
+        while (!recycled.wgpu && r.feedback_cache_bytes + frame_bytes > budget &&
+               !r.feedback_cache.empty()) {
+          auto victim = r.feedback_cache.begin();
+          for (auto it = r.feedback_cache.begin(); it != r.feedback_cache.end();
+               ++it) {
+            if (it->second.lru_tick < victim->second.lru_tick) victim = it;
+          }
+          const size_t vbytes = (size_t)victim->second.w * victim->second.h * 4u;
+          if (victim->second.w == rw && victim->second.h == rh &&
+              victim->second.wgpu) {
+            recycled = std::move(victim->second);
+          } else {
+            if (victim->second.wgpu) wgpuTextureRelease(victim->second.wgpu);
+          }
+          r.feedback_cache_bytes =
+              r.feedback_cache_bytes >= vbytes ? r.feedback_cache_bytes - vbytes
+                                               : 0;
+          r.feedback_cache.erase(victim);
+        }
+        if (!recycled.wgpu) {
+          recycled.wgpu = s.dawn->create_texture(
+              rw, rh, WGPUTextureFormat_RGBA8Unorm,
+              WGPUTextureUsage_RenderAttachment |
+                  WGPUTextureUsage_TextureBinding,
+              "worker_feedback_cache");
+        }
+        if (recycled.wgpu) {
+          WGPUTexture srcW = stage_wgpu_of(s, color_tex);
+          copy->draw(*s.dawn, &srcW, 1, recycled.wgpu);
+          recycled.w = rw;
+          recycled.h = rh;
+          recycled.premul = needs_premul;
+          recycled.bottom_up = bottom_up;
+          recycled.causal_sig = feedback_sig;
+          recycled.doc_rev = cur_feedback_rev;
+          recycled.lru_tick = ++r.feedback_lru_clock;
+          r.feedback_cache[cur_frame] = std::move(recycled);
+          r.feedback_cache_bytes += frame_bytes;
+        }
+      }
+    }
   }
   composite_output(color_tex, needs_premul, bottom_up, has_depth, rw, rh);
 }

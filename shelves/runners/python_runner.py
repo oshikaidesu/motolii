@@ -380,6 +380,7 @@ def _describe_module(script_path, mod):
     needs_audio = bool(getattr(mod, "NEEDS_AUDIO", False))
     needs_scene = bool(getattr(mod, "NEEDS_SCENE", False))
     needs_feedback = bool(getattr(mod, "NEEDS_FEEDBACK", False))
+    feedback_window = max(0, int(round(float(getattr(mod, "FEEDBACK_WINDOW", 0) or 0))))
     supports_analyze = callable(getattr(mod, "analyze", None))
     supports_gpu_surface = bool(
         getattr(mod, "GPU_SURFACE", getattr(mod, "SUPPORTS_GPU_SURFACE", False))
@@ -395,6 +396,7 @@ def _describe_module(script_path, mod):
         "needsAudio": needs_audio,
         "needsScene": needs_scene,
         "needsFeedback": needs_feedback,
+        "feedbackWindow": feedback_window,
         "supportsAnalyze": supports_analyze,
         "supportsGpuSurface": supports_gpu_surface,
     }

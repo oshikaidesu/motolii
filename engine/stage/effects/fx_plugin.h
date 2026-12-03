@@ -41,6 +41,11 @@ struct FxCaps {
   bool opaqueGenerator = false;
   bool cacheable = false;
   bool wantsBottomLeft = false;  // True for OpenGL/ANGLE plugins
+  // Explicit temporal dependency contract (declared by the effect, never guessed).
+  // feedbackWindow == 0 means full causal history from layer start; N > 0 means
+  // finite N-frame lookback window (e.g. 24-frame slit-scan ring buffer).
+  bool needsFeedback = false;
+  int feedbackWindow = 0;
 };
 
 // Uniform per-frame execution context passed to every plugin in a rack.
@@ -78,6 +83,11 @@ struct FxPlugin {
   // Mixes plugin-owned fingerprint data (timestamps, params) into `hash`.
   virtual void mixCacheKey(Stage& /*s*/, const ScreenNumbers& /*numbers*/,
                            uint64_t& /*hash*/) const {}
+  // Temporal causal feedback state (only meaningful when caps().needsFeedback).
+  virtual bool hasCachedFrame(const Stage& /*s*/, int /*frame*/) const {
+    return false;
+  }
+  virtual int lastFeedbackFrame(const Stage& /*s*/) const { return -1; }
   // Runs one frame of this plugin from `ctx.inputColor` into `ctx.outputTarget`.
   virtual void process(const FxProcessContext& ctx) = 0;
 };

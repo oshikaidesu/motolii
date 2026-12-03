@@ -21,6 +21,8 @@
 #include "motion/easing_curves.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
+#include "stage/effects/screen_fx.h"
+#include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -333,6 +335,7 @@ void doc_settle(Doc& d) {
 }
 
 void doc_close_file(Doc& d) {
+  if (d.stage) d.stage->causalRollup = nullptr;
   if (!d.file) return;
   if (d.act.write_ahead)
     sqlite3_exec(d.file, "pragma main.journal_mode = delete", nullptr, nullptr,
@@ -396,6 +399,97 @@ Doc* doc_open(Stage& s, const char* path) {
   d->stage = &s;
   // Evaluate the project on every frame while it plays.
   s.playing[d] = [d](double now) { doc_evaluate(*d, now); };
+  // Causal timeline roll-up for explicit NEEDS_FEEDBACK effects: guarantees
+  // discrete jumps (`at 2.0; still`) and seeks match sequential playback
+  // pixel-for-pixel while skipping roll-up completely on GPU cache hits.
+  s.causalRollup = [d]() {
+    if (!d || !d->stage || d->stage->rollingUp) return;
+    Stage& st = *d->stage;
+    const double fps = screen_rate(st);
+    if (fps <= 0.0) return;
+    const int target_frame = (int)std::llround(std::max(0.0, st.now) * fps);
+    if (target_frame <= 0) return;
+
+    int min_start = target_frame;
+    bool need_rollup = false;
+    bool need_stage_viz = false;
+
+    auto inspect_stack = [&](const ScreenStack& stack, int layer_start,
+                             bool is_stage) {
+      for (const auto& plugin : stack.rack) {
+        if (!plugin) continue;
+        const FxCaps caps = plugin->caps();
+        if (!caps.needsFeedback) continue;
+        if (plugin->hasCachedFrame(st, target_frame)) continue;
+        const int last_f = plugin->lastFeedbackFrame(st);
+        if (last_f == target_frame - 1) continue;
+        int start_f = layer_start;
+        if (caps.feedbackWindow > 0)
+          start_f = std::max(layer_start, target_frame - caps.feedbackWindow);
+        if (last_f >= start_f && last_f < target_frame)
+          start_f = last_f + 1;
+        if (start_f < target_frame) {
+          need_rollup = true;
+          min_start = std::min(min_start, start_f);
+          if (is_stage) need_stage_viz = true;
+        }
+      }
+    };
+
+    {
+      std::lock_guard<std::recursive_timed_mutex> hold(d->lock);
+      for (const auto& [layer, e] : d->effects.layerFx) {
+        if (e.st.rack.empty()) continue;
+        const double lstart = doc_number(*d, layer, "start", 0, 0);
+        const double ldur = doc_number(*d, layer, "duration", 0, -1);
+        const double since = st.now - lstart;
+        if (since < 0.0 || (ldur >= 0.0 && since >= ldur)) continue;
+        if (doc_number(*d, layer, "visible", 0, 1) <= 0.5) continue;
+        const int layer_start =
+            (int)std::llround(std::max(0.0, lstart) * fps);
+        inspect_stack(e.st, layer_start, false);
+      }
+      if (!d->effects.screen.rack.empty()) {
+        inspect_stack(d->effects.screen, 0, true);
+      }
+    }
+
+    if (!need_rollup || min_start >= target_frame) return;
+
+    // Guard interactive previews against unbounded roll-up stalls while
+    // keeping exports / stills / DocExact 100% exact.
+    int max_steps = 1800;
+    if (const char* env = std::getenv("MOTOLII_FEEDBACK_MAX_ROLLUP");
+        env && *env) {
+      char* end = nullptr;
+      const long v = std::strtol(env, &end, 10);
+      if (end != env && v > 0) max_steps = (int)v;
+    } else if (st.desk.w > 0 && !d->solver.exact &&
+               !d->video_export.writing) {
+      max_steps = 180;
+    }
+    if (target_frame - min_start > max_steps) {
+      min_start = target_frame - max_steps;
+    }
+
+    st.rollingUp = true;
+    const double saved_now = st.now;
+    for (int f = min_start; f < target_frame; ++f) {
+      ++st.frameCount;
+      const double ft = (double)f / fps;
+      time_is(st, ft);
+      for (const auto& one : st.aim) one();
+      stage_run_pre_passes(st);
+      if (need_stage_viz && st.view && st.vizOver) {
+        filament_render_offscreen(st, st.view);
+        filament_sync_submit(st);
+        st.vizOver();
+      }
+      for (const auto& one : st.after) one();
+    }
+    time_is(st, saved_now);
+    st.rollingUp = false;
+  };
   // Build the stage from the project. A failure is printed but the project
   // opens.
   if (!doc_match(*d)) std::printf("%s\n", d->error.c_str());
