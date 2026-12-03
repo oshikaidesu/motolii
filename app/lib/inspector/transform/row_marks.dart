@@ -124,3 +124,24 @@ void drawChain(
   }
   c.restore();
 }
+
+/// A four-point sparkle indicating whether layer post-processing is active.
+void drawPostProcess(Canvas c, Size s, Color ink) {
+  final mid = s.center(Offset.zero);
+  const outer = 6.5, inner = 1.8;
+  final star = Path()
+    ..moveTo(mid.dx, mid.dy - outer)
+    ..quadraticBezierTo(mid.dx, mid.dy - inner, mid.dx + outer, mid.dy)
+    ..quadraticBezierTo(mid.dx + inner, mid.dy, mid.dx, mid.dy + outer)
+    ..quadraticBezierTo(mid.dx, mid.dy + inner, mid.dx - outer, mid.dy)
+    ..quadraticBezierTo(mid.dx - inner, mid.dy, mid.dx, mid.dy - outer)
+    ..close();
+  c.drawPath(
+    star,
+    Paint()
+      ..color = ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeJoin = StrokeJoin.round,
+  );
+}

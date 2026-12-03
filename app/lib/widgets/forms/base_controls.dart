@@ -44,16 +44,14 @@ abstract final class BaseControls {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: on
-                            ? WindowTokens.accent
+                            ? Grey.g91
                             : (h ? WindowTokens.raised : WindowTokens.well),
                         borderRadius: Shape.round(WindowTokens.chipRadius),
                       ),
                       child: Text(
                         c.labels[i],
                         style: TextStyles.label(
-                          on
-                              ? WindowTokens.onAccent
-                              : (h ? Grey.g95 : Grey.g76),
+                          on ? Grey.g07 : (h ? Grey.g95 : Grey.g76),
                         ).copyWith(fontWeight: FontWeight.w600),
                       ),
                     );
@@ -145,13 +143,13 @@ abstract final class BaseControls {
                       final isTag = name.startsWith('#') && name.length > 1;
                       final body = isTag ? name.substring(1) : name;
                       return AnimatedContainer(
-                        duration: Motion.dur,
-                        curve: Motion.ease,
+                        duration: Motion.effectsDur,
+                        curve: Motion.effectsCurve,
                         height: Shape.z(20),
-                        padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
+                        padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
                         decoration: BoxDecoration(
                           color: on
-                              ? WindowTokens.accent
+                              ? Grey.g91
                               : (h ? WindowTokens.raised : WindowTokens.well),
                           borderRadius: Shape.round(WindowTokens.radius),
                         ),
@@ -163,20 +161,16 @@ abstract final class BaseControls {
                                 '#',
                                 style: TextStyles.micro(
                                   on
-                                      ? WindowTokens.onAccent.withValues(
-                                          alpha: 0.78,
-                                        )
+                                      ? Grey.g07.withValues(alpha: 0.72)
                                       : WindowTokens.seiji,
                                 ).copyWith(fontWeight: FontWeight.w700),
                               ),
                             Text(
                               body,
-                              style:
-                                  TextStyles.micro(
-                                    on ? WindowTokens.onAccent : Grey.g91,
-                                  ).copyWith(
+                              style: TextStyles.micro(on ? Grey.g07 : Grey.g91)
+                                  .copyWith(
                                     fontWeight: on
-                                        ? FontWeight.w700
+                                        ? FontWeight.w600
                                         : FontWeight.w500,
                                   ),
                             ),
@@ -185,7 +179,9 @@ abstract final class BaseControls {
                               Text(
                                 '$n',
                                 style: TextStyles.value(
-                                  on ? WindowTokens.onAccent : Grey.g56,
+                                  on
+                                      ? Grey.g07.withValues(alpha: 0.72)
+                                      : Grey.g56,
                                 ).copyWith(fontSize: TextStyles.px(10)),
                               ),
                             ],

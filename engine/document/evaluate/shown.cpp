@@ -446,6 +446,9 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
     if (kind == "audio" || kind == "group" || kind == "camera" ||
         kind == "light" || kind == "environment" || kind == "behaviour")
       continue;
+    // Null containers are invisible parent placeholders and must not occlude child hits.
+    if (kind == "shape" && doc_literal_word(d, layer, "shape") == "null")
+      continue;
 
     const math::mat4 place = doc_shown_at(d, layer, now);
     const math::mat4 MV = V * place;

@@ -39,6 +39,8 @@ import 'package:motolii/workspace/state/window_zoom.dart' show WindowZoom;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/timeline/timeline.dart' show TimelinePane;
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show applyLayerSelection;
 import 'package:motolii/workspace/tool_panel/ease/ease_shelf.dart'
     show easeKeptAt;
 import 'package:motolii/workspace/workspace.dart'
@@ -335,7 +337,9 @@ void main() {
         double z = 0,
         double rotX = 0,
         double rotY = 0,
-        Offset screenDelta = const Offset(56, 38),
+        int parentId = 0,
+        Offset? screenDelta,
+        bool alongDiagonal = false,
       }) async {
         await resetScene(
           withCamera: withCamera,
@@ -344,18 +348,23 @@ void main() {
           z: z,
           rotX: rotX,
           rotY: rotY,
+          parentId: parentId,
         );
         final vp = _currentViewport(tester);
         final topLeft = _stageTopLeft(tester);
         final before = _projectedBox(tester, shapeId)!;
         final c2Before = before.corners[2];
         final c0Before = before.corners[0];
+        final diagScreen = (c2Before - c0Before) * vp.scale;
+        final dragDelta = alongDiagonal && diagScreen.distance > 1
+            ? diagScreen * (64.0 / diagScreen.distance)
+            : (screenDelta ?? const Offset(56, 38));
         final grabGlobal = topLeft + vp.toScreen(c2Before);
 
         final g = await tester.startGesture(grabGlobal);
         await tester.pump(const Duration(milliseconds: 16));
         const steps = 6;
-        final stepDelta = screenDelta / steps.toDouble();
+        final stepDelta = dragDelta / steps.toDouble();
         for (var s = 0; s < steps; s++) {
           await g.moveBy(stepDelta);
           await tester.runAsync(
@@ -371,14 +380,24 @@ void main() {
             (after.corners[2] - c2Before) * vp.scale;
         final oppositeDriftScreen =
             (after.corners[0] - c0Before).distance * vp.scale;
-        final driftScreen = (actualCornerScreenDelta - screenDelta).distance;
+        // 3D-tilted layers scale uniformly along the screen AABB diagonal.
+        final isUniform3d = rotX != 0 || rotY != 0;
+        final expectedCornerDelta = isUniform3d && diagScreen.distance > 1
+            ? diagScreen *
+                  ((dragDelta.dx * diagScreen.dx +
+                          dragDelta.dy * diagScreen.dy) /
+                      (diagScreen.dx * diagScreen.dx +
+                          diagScreen.dy * diagScreen.dy))
+            : dragDelta;
+        final driftScreen =
+            (actualCornerScreenDelta - expectedCornerDelta).distance;
         final driftComp = driftScreen / vp.scale;
-        final pass = driftScreen <= 3.0 && oppositeDriftScreen <= 3.0;
+        final pass = driftScreen <= 2.5 && oppositeDriftScreen <= 2.0;
         results.add((
           name: name,
           kind: 'corner_resize',
-          expectedDx: screenDelta.dx,
-          expectedDy: screenDelta.dy,
+          expectedDx: expectedCornerDelta.dx,
+          expectedDy: expectedCornerDelta.dy,
           actualDx: actualCornerScreenDelta.dx,
           actualDy: actualCornerScreenDelta.dy,
           driftScreenPx: driftScreen,
@@ -558,6 +577,93 @@ void main() {
         rotX: 30,
         rotY: 38,
       );
+      await runCornerResizeCase(
+        '18b_corner_resize_tilted_3d_diag',
+        withCamera: true,
+        focal: 24,
+        z: -0.7,
+        rotX: 30,
+        rotY: 38,
+        alongDiagonal: true,
+      );
+
+      // Multi-select drag across two different Z depths (z=+0.3 and z=-1.0) under 24mm camera.
+      final peerId = m.add('shape', 'circle');
+      m.set(peerId, 'size', 0.45);
+      m.set(peerId, 'x', -0.9);
+      m.set(peerId, 'y', 0.25);
+      m.set(peerId, 'z', -1.0);
+      m.say(peerId, 'fill', '59c3e8');
+      await resetScene(withCamera: true, focal: 24, z: 0.3);
+      m.set(shapeId, 'x', 0.6);
+      applyLayerSelection(
+        ws,
+        [shapeId, peerId],
+        primary: shapeId,
+        lead: shapeId,
+      );
+      await _syncEngine(tester, ws);
+      {
+        final vp = _currentViewport(tester);
+        final topLeft = _stageTopLeft(tester);
+        final leadBefore = _projectedBox(tester, shapeId)!;
+        final peerBefore = _projectedBox(tester, peerId)!;
+        const delta = Offset(72, -44);
+        final g = await tester.startGesture(
+          topLeft + vp.toScreen(leadBefore.c + const Offset(14, 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        for (var s = 0; s < 6; s++) {
+          await g.moveBy(delta / 6.0);
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await g.up();
+        await _syncEngine(tester, ws);
+        final leadAfter = _projectedBox(tester, shapeId)!;
+        final peerAfter = _projectedBox(tester, peerId)!;
+        final leadAct = (leadAfter.c - leadBefore.c) * vp.scale;
+        final peerAct = (peerAfter.c - peerBefore.c) * vp.scale;
+        final leadDrift = (leadAct - delta).distance;
+        final peerDrift = (peerAct - delta).distance;
+        final worst = leadDrift > peerDrift ? leadDrift : peerDrift;
+        results.add((
+          name: '20_multi_select_different_z',
+          kind: 'multi_drag',
+          expectedDx: delta.dx,
+          expectedDy: delta.dy,
+          actualDx: peerAct.dx,
+          actualDy: peerAct.dy,
+          driftScreenPx: worst,
+          driftCompPx: worst / vp.scale,
+          pivotDriftScreenPx: 0,
+          hitOk: true,
+          pass: worst <= 2.5,
+          detail:
+              'lead(z=+0.3) drift=${leadDrift.toStringAsFixed(1)}px, peer(z=-1.0) drift=${peerDrift.toStringAsFixed(1)}px under 24mm cam',
+        ));
+      }
+      m.remove(peerId);
+      await _syncEngine(tester, ws);
+
+      // Rotated + scaled Null parent corner resize (child resize preserves opposite corner).
+      final parent2 = m.add('shape', 'null');
+      m.set(parent2, 'rotate', 30);
+      m.set(parent2, 'scale_x', 1.4);
+      m.set(parent2, 'scale_y', 0.8);
+      await _syncEngine(tester, ws);
+      await runCornerResizeCase(
+        '21_parent_null_corner_resize',
+        withCamera: true,
+        focal: 35,
+        z: -0.4,
+        parentId: parent2,
+      );
+      m.set(shapeId, 'parent', 0);
+      m.remove(parent2);
+      await _syncEngine(tester, ws);
 
       // === SUITE 3: Escape Cancel Round-Trip ===
       await resetScene(withCamera: true, focal: 24, z: -0.8);

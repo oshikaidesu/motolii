@@ -22,6 +22,7 @@ class WorkspaceSwitch extends StatelessWidget {
         items: names,
         index: names.indexOf(now),
         onChanged: (i) => ws.setView('workspace', names[i]),
+        subtle: true,
       ),
     );
   }

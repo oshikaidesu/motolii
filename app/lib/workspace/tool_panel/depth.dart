@@ -12,7 +12,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/tool_strip.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
@@ -53,20 +52,21 @@ class _DepthToolState extends State<DepthTool> {
     if (joined == null) {
       return Center(
         child: Padding(
-          padding: EdgeInsets.all(Shape.s(16)),
+          padding: EdgeInsets.all(Shape.s(20)),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Glyph(AppGlyphs.camera, size: Shape.z(22), color: Grey.g44),
+              Glyph(AppGlyphs.camera, size: Shape.z(20), color: Grey.g44),
               SizedBox(height: Shape.s(8)),
               Text(
                 'No camera in this composition',
                 style: TextStyles.label(Grey.g63),
               ),
-              SizedBox(height: Shape.s(10)),
-              Forms.worn.action(
-                context,
-                ActionSpec('+ Add Camera', () => ensureCameraLayer(ws)),
+              SizedBox(height: Shape.s(12)),
+              Chip(
+                label: '+ Add Camera',
+                look: ChipLook.action,
+                onTap: () => ensureCameraLayer(ws),
               ),
             ],
           ),

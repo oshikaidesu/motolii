@@ -5,7 +5,6 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/workspace/shelf/tile_colors.dart';
 
 /// A list row for the shelves, such as a folder in Media or a place in Effects.
 /// [depth] indents the row. [open] shows a chevron (null shows none) and [onToggle] is called when the chevron is clicked.
@@ -36,8 +35,10 @@ Widget folderRow({
     onTap: onTap,
     cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
     builder: (context, h) {
+      final ink = here ? Grey.g95 : (rest ?? Grey.g91);
+      final mutedInk = here ? Grey.g76 : Grey.g56;
       final style = TextStyles.name(
-        dockInk(here, rest),
+        ink,
       ).copyWith(fontWeight: bold || here ? FontWeight.w600 : FontWeight.w400);
       final slot = SizedBox(
         width: Shape.z(14),
@@ -46,24 +47,31 @@ Widget folderRow({
             ? null
             : AnimatedRotation(
                 turns: open ? .25 : 0,
-                duration: Motion.dur,
-                curve: Motion.ease,
+                duration: Motion.spatialFastDur,
+                curve: Motion.spatialCurve,
                 child: Glyph(
                   AppGlyphs.chevron,
                   size: Shape.z(7),
-                  color: dockInk(here, Grey.g63),
+                  color: here ? Grey.g91 : Grey.g63,
                 ),
               ),
       );
       return AnimatedContainer(
-        duration: Motion.dur,
-        curve: Motion.ease,
-        height: Shape.z(cover == null ? 22 : 34),
+        duration: Motion.effectsDur,
+        curve: Motion.effectsCurve,
+        height: Shape.z(cover == null ? 24 : 36),
         padding: EdgeInsets.only(
           left: Shape.s(4) + depth * Shape.s(12.0),
           right: WindowTokens.inset,
         ),
-        color: dockFill(here, h),
+        decoration: BoxDecoration(
+          color: here
+              ? WindowTokens.raised
+              : (h ? WindowTokens.card : WindowTokens.body),
+          border: here
+              ? Border(left: BorderSide(color: WindowTokens.accent, width: 2))
+              : null,
+        ),
         child: Row(
           children: [
             onToggle == null
@@ -79,7 +87,7 @@ Widget folderRow({
               Glyph(
                 glyph,
                 size: Shape.z(12),
-                color: here ? WindowTokens.onAccent : glyphInk ?? Grey.g63,
+                color: here ? WindowTokens.accentInk : glyphInk ?? Grey.g63,
               ),
             SizedBox(width: Shape.s(6)),
             Expanded(
@@ -95,7 +103,7 @@ Widget folderRow({
                             Text(
                               sub ?? '',
                               maxLines: 1,
-                              style: TextStyles.micro(dockInk(here, Grey.g56)),
+                              style: TextStyles.micro(mutedInk),
                             ),
                           ],
                         )),
@@ -103,7 +111,7 @@ Widget folderRow({
             if (count != null && cover == null)
               Text(
                 '$count',
-                style: TextStyles.value(dockInk(here, Grey.g56))
+                style: TextStyles.value(mutedInk)
                     .copyWith(fontSize: TextStyles.px(10)),
               ),
           ],

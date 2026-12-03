@@ -78,12 +78,12 @@ class EaseGraphPanel extends StatelessWidget {
           )
         else if (span == null && isConnected(ws))
           Positioned(
-            left: Shape.s(6),
-            top: Shape.s(4),
-            right: Shape.s(6),
+            left: Shape.s(8),
+            top: Shape.s(6),
+            right: Shape.s(8),
             child: IgnorePointer(
               child: Text(
-                'Trying here. Pick a key to go on a stretch',
+                'Preview · Select a keyframe to apply',
                 key: const ValueKey('ease-no-span'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

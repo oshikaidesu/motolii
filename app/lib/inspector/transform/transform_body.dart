@@ -15,6 +15,7 @@ import 'package:motolii/inspector/transform/transform_rows.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable, Segmented;
+import 'package:motolii/widgets/forms/forms.dart' show Forms, SwitchSpec;
 import 'package:motolii/widgets/media.dart' show glyph;
 
 /// The Transform card's inside. Values of the card it does not draw are left to the card's own blocks below it.
@@ -27,8 +28,19 @@ class TransformBody extends StatelessWidget {
   /// (space semantics: kinds.h — 2d stuck to the camera; 2.5d a sheet in the world, always facing the viewer; 3d filmed
   /// as it is.)
   static const drawn = {
-    'space', 'parent', 'x', 'y', 'z', 'scale_x', 'scale_y', 'scale_z', //
-    'rotate_x', 'rotate_y', 'rotate', 'opacity',
+    'space',
+    'parent',
+    'post_process',
+    'x',
+    'y',
+    'z',
+    'scale_x',
+    'scale_y',
+    'scale_z',
+    'rotate_x',
+    'rotate_y',
+    'rotate',
+    'opacity',
   };
 
   @override
@@ -45,6 +57,7 @@ class TransformBody extends StatelessWidget {
         for (final id in TransformLayout.watched) doc.watch(id),
         doc.watch('v_opacity'),
         doc.watch('v_parent'),
+        doc.watch('v_post_process'),
         doc.watch('v_space'),
       ]),
       builder: (context, _) {
@@ -166,6 +179,31 @@ class TransformBody extends StatelessWidget {
                   SizedBox(
                     height: InspectorSkin.cell,
                     child: Chooser(id: 'v_parent', options: p.options),
+                  ),
+                ],
+              ),
+            if (params.containsKey('v_post_process'))
+              TransformRow(
+                mark: (c, s) => drawPostProcess(
+                  c,
+                  s,
+                  (doc.get('v_post_process') ?? 0) > 0.5 ? Grey.g76 : Grey.g44,
+                ),
+                label: 'Post Process',
+                cells: [
+                  SizedBox(
+                    height: InspectorSkin.cell,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Forms.worn.onOff(
+                        context,
+                        SwitchSpec(
+                          on: (doc.get('v_post_process') ?? 0) > 0.5,
+                          onChanged: (on) =>
+                              doc.set('v_post_process', on ? 1 : 0),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
