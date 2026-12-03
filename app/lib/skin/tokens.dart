@@ -25,22 +25,22 @@ abstract final class Motion {
   static const ease = effectsCurve;
 }
 
-/// The dark tonal grey ramp (subtle neutral-slate chroma for surface depth), named by lightness from 00 to 100.
+/// Strict achromatic (R=G=B) dark grey ramp so UI chrome never biases color grading or video evaluation.
 abstract final class DarkGrey {
-  static const g00 = Color(0xFF0A0B0E),
-      g07 = Color(0xFF111318),
-      g10 = Color(0xFF171A21),
-      g13 = Color(0xFF1E222B),
-      g15 = Color(0xFF252A35);
-  static const g20 = Color(0xFF303644),
-      g26 = Color(0xFF3D4454),
-      g38 = Color(0xFF5C6475),
-      g44 = Color(0xFF6D7586),
-      g56 = Color(0xFF8C93A3);
-  static const g63 = Color(0xFFA0A7B5),
-      g76 = Color(0xFFC1C7D2),
-      g91 = Color(0xFFE7EAF0),
-      g95 = Color(0xFFF3F5F8),
+  static const g00 = Color(0xFF0A0A0A),
+      g07 = Color(0xFF121212),
+      g10 = Color(0xFF171717),
+      g13 = Color(0xFF202020),
+      g15 = Color(0xFF272727);
+  static const g20 = Color(0xFF333333),
+      g26 = Color(0xFF424242),
+      g38 = Color(0xFF616161),
+      g44 = Color(0xFF717171),
+      g56 = Color(0xFF8E8E8E);
+  static const g63 = Color(0xFFA1A1A1),
+      g76 = Color(0xFFC1C1C1),
+      g91 = Color(0xFFE7E7E7),
+      g95 = Color(0xFFF2F2F2),
       g100 = Color(0xFFFFFFFF);
 }
 
@@ -67,8 +67,8 @@ abstract final class Grey {
     if (bg == null && fg == null) return own;
     _bindCacheInvalidation();
     return _madeOnce.putIfAbsent((own, bg, fg, light), () {
-      final body = light ? const Color(0xFFF2F2F4) : DarkGrey.g07,
-          text = light ? const Color(0xFF121318) : DarkGrey.g95;
+      final body = light ? const Color(0xFFF2F2F2) : DarkGrey.g07,
+          text = light ? const Color(0xFF141414) : DarkGrey.g95;
       final b = bg ?? body,
           f = fg ?? text,
           tb = Hct.fromInt(b.toARGB32()).tone,
@@ -109,20 +109,20 @@ abstract final class Grey {
   /// Clears the derived grey cache when the skin or shade changes.
   static void clearCache() => _madeOnce.clear();
 
-  static Color get g00 => _p('Grey00', DarkGrey.g00, const Color(0xFFCFD0D4));
-  static Color get g07 => _p('Grey07', DarkGrey.g07, const Color(0xFFF2F2F4));
-  static Color get g10 => _p('Grey10', DarkGrey.g10, const Color(0xFFECECEF));
+  static Color get g00 => _p('Grey00', DarkGrey.g00, const Color(0xFFD0D0D0));
+  static Color get g07 => _p('Grey07', DarkGrey.g07, const Color(0xFFF2F2F2));
+  static Color get g10 => _p('Grey10', DarkGrey.g10, const Color(0xFFECECEC));
   static Color get g13 => _p('Grey13', DarkGrey.g13, const Color(0xFFFFFFFF));
-  static Color get g15 => _p('Grey15', DarkGrey.g15, const Color(0xFFEAEAED));
-  static Color get g20 => _p('Grey20', DarkGrey.g20, const Color(0xFFDEDFE3));
-  static Color get g26 => _p('Grey26', DarkGrey.g26, const Color(0xFFD2D3D8));
-  static Color get g38 => _p('Grey38', DarkGrey.g38, const Color(0xFFB4B5BC));
-  static Color get g44 => _p('Grey44', DarkGrey.g44, const Color(0xFF9C9DA5));
-  static Color get g56 => _p('Grey56', DarkGrey.g56, const Color(0xFF7A7B84));
-  static Color get g63 => _p('Grey63', DarkGrey.g63, const Color(0xFF696A73));
-  static Color get g76 => _p('Grey76', DarkGrey.g76, const Color(0xFF4A4B53));
-  static Color get g91 => _p('Grey91', DarkGrey.g91, const Color(0xFF22232A));
-  static Color get g95 => _p('Grey95', DarkGrey.g95, const Color(0xFF121318));
+  static Color get g15 => _p('Grey15', DarkGrey.g15, const Color(0xFFEAEAEA));
+  static Color get g20 => _p('Grey20', DarkGrey.g20, const Color(0xFFDEDEDE));
+  static Color get g26 => _p('Grey26', DarkGrey.g26, const Color(0xFFD2D2D2));
+  static Color get g38 => _p('Grey38', DarkGrey.g38, const Color(0xFFB5B5B5));
+  static Color get g44 => _p('Grey44', DarkGrey.g44, const Color(0xFF9E9E9E));
+  static Color get g56 => _p('Grey56', DarkGrey.g56, const Color(0xFF7B7B7B));
+  static Color get g63 => _p('Grey63', DarkGrey.g63, const Color(0xFF6A6A6A));
+  static Color get g76 => _p('Grey76', DarkGrey.g76, const Color(0xFF4C4C4C));
+  static Color get g91 => _p('Grey91', DarkGrey.g91, const Color(0xFF242424));
+  static Color get g95 => _p('Grey95', DarkGrey.g95, const Color(0xFF141414));
   static Color get g100 =>
       _p('Grey100', DarkGrey.g100, const Color(0xFF000000));
   static Color get bandA => ColorTheme.of('BandA', g10);
