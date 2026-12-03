@@ -4,6 +4,8 @@
 // Waves and steps are entered as a count rather than a length, which is how people think of them.
 // Overshoot is switched here, next to the numbers it affects, rather than in a menu.
 // Without it Y stops at 0 and 1, so typing a number cannot silently push the curve out of reach.
+import 'dart:math' as math;
+
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -11,7 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip;
+import 'package:motolii/widgets/controls.dart' show Chip, Pressable;
 import 'package:motolii/widgets/number_field.dart';
 
 typedef _Number = ({String name, int at, double lo, double hi, bool many});
@@ -67,6 +69,24 @@ final _kinds = <String, (List<double>, List<_Number>)>{
     [_n('Steps', 0, 1, 20, many: true), _n('Over', 1, 0, 1)],
   ),
 };
+
+/// Maps perceptual Spring controls (`bounce` 0..1, `speed` 0.4..2.0) to Motolii's engine-native `Elastic` curve.
+String springToElastic({required double bounce, double speed = 1.0}) {
+  final b = bounce.clamp(0.0, 1.0);
+  final sp = speed.clamp(0.4, 2.0);
+  final half = (0.36 / sp).clamp(0.06, 0.85);
+  final decay = (0.14 + b * 0.78).clamp(0.05, 0.95);
+  final strength = (0.20 + b * 0.80).clamp(0.10, 1.0);
+  return 'Elastic ${half.toStringAsFixed(3)} 1 ${decay.toStringAsFixed(3)} ${strength.toStringAsFixed(3)}';
+}
+
+/// Curated perceptual spring presets exposed in the Ease editor.
+const springPresets = <(String, double, double)>[
+  ('Snappy', 0.22, 1.45),
+  ('Smooth', 0.35, 0.95),
+  ('Bouncy', 0.62, 1.15),
+  ('Wobbly', 0.86, 0.85),
+];
 
 /// Whether the numbers are open. It stays as the user left it, like the Inspector's cards.
 bool easeNumbersOpen = false;
@@ -234,6 +254,23 @@ class _EaseNumbersState extends State<EaseNumbers> {
                         onTap: widget.onOvershoot,
                       ),
                     ),
+                  if (w.first == 'Elastic' || bezier)
+                    for (final (label, bounce, speed) in springPresets)
+                      _SpringCurveTile(
+                        key: ValueKey('ease-spring-${label.toLowerCase()}'),
+                        tip: label,
+                        bounce: bounce,
+                        speed: speed,
+                        onTap: () {
+                          final made = springToElastic(
+                            bounce: bounce,
+                            speed: speed,
+                          );
+                          widget.onChanged(
+                            heard(turned ? easeTurn(made) : made),
+                          );
+                        },
+                      ),
                 ],
               );
             },
@@ -242,4 +279,99 @@ class _EaseNumbersState extends State<EaseNumbers> {
       ),
     );
   }
+}
+
+/// Visual spring-curve thumbnail tile (no text label) so the user picks bounce shape by eye.
+class _SpringCurveTile extends StatelessWidget {
+  const _SpringCurveTile({
+    super.key,
+    required this.tip,
+    required this.bounce,
+    required this.speed,
+    required this.onTap,
+  });
+
+  final String tip;
+  final double bounce;
+  final double speed;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    tip: tip,
+    onTap: onTap,
+    builder: (_, hot) => AnimatedContainer(
+      duration: Motion.effectsDur,
+      width: Shape.z(36),
+      height: Shape.z(22),
+      padding: EdgeInsets.all(Shape.s(3)),
+      decoration: BoxDecoration(
+        color: hot ? WindowTokens.raised : WindowTokens.well,
+        borderRadius: Shape.round(4),
+      ),
+      child: CustomPaint(
+        painter: _SpringPreviewPainter(
+          bounce: bounce,
+          speed: speed,
+          color: hot ? WindowTokens.accent : Grey.g76,
+        ),
+      ),
+    ),
+  );
+}
+
+class _SpringPreviewPainter extends CustomPainter {
+  const _SpringPreviewPainter({
+    required this.bounce,
+    required this.speed,
+    required this.color,
+  });
+
+  final double bounce;
+  final double speed;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    // Target baseline at y = 1.0 (leaving headroom above for spring overshoot).
+    final baseY = size.height * 0.34;
+    final floorY = size.height * 0.92;
+    final spanY = floorY - baseY;
+    canvas.drawLine(
+      Offset(0, baseY),
+      Offset(size.width, baseY),
+      Paint()
+        ..color = Grey.g26
+        ..strokeWidth = 0.75,
+    );
+    final path = Path();
+    const steps = 28;
+    final damping = 2.0 + (1.0 - bounce) * 6.5;
+    final omega = (4.0 + speed * 7.0);
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps;
+      final env = math.exp(-damping * t);
+      final v = 1.0 - env * math.cos(omega * t);
+      final x = t * size.width;
+      final y = (floorY - v * spanY).clamp(0.5, size.height - 0.5);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.35
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SpringPreviewPainter old) =>
+      old.bounce != bounce || old.speed != speed || old.color != color;
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -234,6 +236,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final doc = _x.doc, id = widget.id, ks = doc.keys[id] ?? _keys;
     return [
       ('reset', 'Reset', _reset),
+      ('randomize', 'Randomize Value', _randomize),
       (
         'copy',
         'Copy',
@@ -316,6 +319,32 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         ],
       ],
     ];
+  }
+
+  int _randStep = 0;
+
+  void _randomize() {
+    final doc = _x.doc, id = widget.id;
+    final targets = doc.fields.isPicked(id) ? doc.fields.picked.toList() : [id];
+    _randStep++;
+    final baseSeed = DateTime.now().microsecondsSinceEpoch ^ (_randStep * 7919);
+    if (targets.length > 1) {
+      doc.setMany({
+        for (var i = 0; i < targets.length; i++)
+          targets[i]: randomizedParameterValue(
+            _paramFor(doc, targets[i]) ?? _p,
+            doc.get(targets[i]),
+            baseSeed + i * 104729,
+          ),
+      });
+      return;
+    }
+    final next = randomizedParameterValue(_p, doc.get(id), baseSeed);
+    if (widget.onSet case final set?) {
+      set(next);
+    } else {
+      doc.set(id, next);
+    }
   }
 
   void _reset() {
@@ -706,6 +735,22 @@ class _RevertDot extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Generates a deterministic randomized value within [p]'s natural range (or around [current] when unbounded).
+double randomizedParameterValue(Parameter p, double? current, int seed) {
+  final rng = math.Random(seed);
+  final lo =
+      p.min ??
+      ((current ?? p.def) - math.max(10.0, (current ?? p.def).abs() * 0.5));
+  final hi =
+      p.max ??
+      ((current ?? p.def) + math.max(10.0, (current ?? p.def).abs() * 0.5));
+  final span = hi - lo;
+  final raw = span.abs() < 1e-6 ? lo : lo + rng.nextDouble() * span;
+  final factor = math.pow(10, p.dec).toDouble();
+  final rounded = (raw * factor).roundToDouble() / factor;
+  return p.typed(rounded);
 }
 
 final _relativeOp = RegExp(r'^([+\-*/])=\s*(.+)$');
