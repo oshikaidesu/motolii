@@ -202,27 +202,55 @@ CvFlowGrid cv_motion_flow(const uint8_t* rgbaPrev, const uint8_t* rgbaCur,
     double s = 1.0;
     cv::Mat g1 = rgba_to_gray_downsampled(rgbaPrev, w, h, 320, &s);
     cv::Mat g2 = rgba_to_gray_downsampled(rgbaCur, w, h, 320, &s);
-    if (g1.cols < 2 || g1.rows < 2 || g2.cols != g1.cols || g2.rows != g1.rows)
+    if (g1.cols < 4 || g1.rows < 4 || g2.cols != g1.cols || g2.rows != g1.rows)
       return out;
-    cv::Mat f1, f2;
-    g1.convertTo(f1, CV_32F);
-    g2.convertTo(f2, CV_32F);
+    // Lucas-Kanade Structure Tensor optical flow over smoothed intensity fields:
+    // handles both textured video and smooth/flat vector/p5.js shapes reliably.
+    cv::Mat f1, f2, b1, b2;
+    g1.convertTo(f1, CV_32F, 1.0 / 255.0);
+    g2.convertTo(f2, CV_32F, 1.0 / 255.0);
+    cv::GaussianBlur(f1, b1, cv::Size(9, 9), 2.5);
+    cv::GaussianBlur(f2, b2, cv::Size(9, 9), 2.5);
+
+    cv::Mat avg = 0.5f * (b1 + b2);
+    cv::Mat ix, iy;
+    cv::Sobel(avg, ix, CV_32F, 1, 0, 3, 0.125);
+    cv::Sobel(avg, iy, CV_32F, 0, 1, 3, 0.125);
+    cv::Mat it = b2 - b1;
+
+    cv::Mat ixx = ix.mul(ix);
+    cv::Mat iyy = iy.mul(iy);
+    cv::Mat ixy = ix.mul(iy);
+    cv::Mat ixt = ix.mul(it);
+    cv::Mat iyt = iy.mul(it);
+
     const int tw = std::min(f1.cols, std::max(8, f1.cols / cols));
     const int th = std::min(f1.rows, std::max(8, f1.rows / rows));
-    if (tw < 2 || th < 2) return out;
-    cv::Mat hann;
-    cv::createHanningWindow(hann, cv::Size(tw, th), CV_32F);
+    const double invW = 1.0 / (double)f1.cols;
+    const double invH = 1.0 / (double)f1.rows;
+    const double maxShift = 0.5 * (double)std::max(tw, th);
     for (int r = 0; r < rows; ++r) {
       const int y0 = std::max(0, std::min(r * th, f1.rows - th));
       for (int c = 0; c < cols; ++c) {
         const int x0 = std::max(0, std::min(c * tw, f1.cols - tw));
         const cv::Rect roi(x0, y0, tw, th);
-        double resp = 0.0;
-        const cv::Point2d sh =
-            cv::phaseCorrelate(f1(roi), f2(roi), hann, &resp);
-        if (resp > 0.05) {
-          out.vectors[(size_t)r * (size_t)cols + (size_t)c] = {
-              sh.x / (double)f1.cols, sh.y / (double)f1.rows};
+        const double sxx = cv::sum(ixx(roi))[0];
+        const double syy = cv::sum(iyy(roi))[0];
+        const double sxy = cv::sum(ixy(roi))[0];
+        const double sxt = cv::sum(ixt(roi))[0];
+        const double syt = cv::sum(iyt(roi))[0];
+        // Regularized 2x2 Lucas-Kanade normal equations (Tikhonov damping).
+        const double reg = 1e-2;
+        const double a = sxx + reg;
+        const double d = syy + reg;
+        const double det = a * d - sxy * sxy;
+        if (det > 1e-6 && (sxx + syy) > 0.02) {
+          const double vx = std::clamp((-d * sxt + sxy * syt) / det, -maxShift,
+                                       maxShift);
+          const double vy = std::clamp((sxy * sxt - a * syt) / det, -maxShift,
+                                       maxShift);
+          out.vectors[(size_t)r * (size_t)cols + (size_t)c] = {vx * invW,
+                                                               vy * invH};
         }
       }
     }

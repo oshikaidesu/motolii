@@ -25,6 +25,7 @@
 #include "community/vision/speech_run.h"
 #include "community/vision/vision_run.h"
 #include "document/document.h"
+#include "document/evaluate/bodies.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/evaluate_shape.h"
@@ -328,6 +329,19 @@ bool layer_pixel_size(Doc& d, int layer, double t, float2* half, double* w,
                       double* h) {
   if (!doc_half(d, layer, half) || half->x <= 0.f || half->y <= 0.f)
     return false;
+  // Fast-path: a shown p5.js sketch already knows its logical canvas pixel
+  // dimensions without re-entering draw() or rasterizing a frame.
+  if (const auto found = d.on_stage.shown.find(layer);
+      found != d.on_stage.shown.end() && found->second.drawn &&
+      found->second.drawn->sketchRun) {
+    const int sw = found->second.drawn->sketchRun->width();
+    const int sh = found->second.drawn->sketchRun->height();
+    if (sw > 0 && sh > 0) {
+      *w = sw;
+      *h = sh;
+      return true;
+    }
+  }
   std::shared_ptr<const ImagePixels> keeps;
   if (const ImagePixels* picture = layer_pixels(d, layer, t, keeps)) {
     *w = picture->w, *h = picture->h;
@@ -418,6 +432,40 @@ void doc_script_reads(Doc& d, Script& run) {
       ReadKey k;
       ~Guard() { s.erase(k); }
     } guard{active, std::move(key)};
+    // Live Jolt Physics telemetry (vx, vy, vz, speed, omega, impact,
+    // contact_x, contact_y) and post-physics pose for rigid-body layers/copies.
+    if (layer > 0) {
+      const bool isPhysStat =
+          name == "vx" || name == "vy" || name == "vz" || name == "speed" ||
+          name == "omega" || name == "impact" || name == "contact_x" ||
+          name == "contact_y";
+      const bool isPose = name == "x" || name == "y" || name == "z" ||
+                          name == "rotate" || name == "rotate_x" ||
+                          name == "rotate_y";
+      if (isPhysStat || (isPose && !d.solver.bodies.walking)) {
+        const DocBodyTelemetry tb =
+            doc_body_telemetry(d, layer, copy >= 0 ? copy : 0, at);
+        if (tb.valid) {
+          if (name == "x") return tb.x;
+          if (name == "y") return tb.y;
+          if (name == "z") return tb.z;
+          if (name == "rotate") return tb.rotate;
+          if (name == "rotate_x") return tb.rotate_x;
+          if (name == "rotate_y") return tb.rotate_y;
+          if (name == "vx") return tb.vx;
+          if (name == "vy") return tb.vy;
+          if (name == "vz") return tb.vz;
+          if (name == "speed")
+            return std::sqrt(tb.vx * tb.vx + tb.vy * tb.vy + tb.vz * tb.vz);
+          if (name == "omega") return tb.omega;
+          if (name == "impact") return tb.impact;
+          if (name == "contact_x") return tb.contact_x;
+          if (name == "contact_y") return tb.contact_y;
+        } else if (isPhysStat) {
+          return otherwise;
+        }
+      }
+    }
     for (const char* known : doc_relate_names) {
       if (name != known) continue;
       if (copy >= 0 && name.size() == 1 && name[0] >= 'x')
@@ -883,6 +931,15 @@ void doc_script_reads(Doc& d, Script& run) {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const double fps = doc_number(d, 0, "frame_rate", 0, 60.0);
     const double dt = 1.0 / std::max(1.0, fps);
+    using Key = std::tuple<uintptr_t, int, long long, int, int>;
+    static std::mutex lock;
+    static std::map<Key, std::vector<std::pair<double, double>>> cache;
+    const Key key{reinterpret_cast<uintptr_t>(&d), layer,
+                  std::llround(t * std::max(1.0, fps)), cols, rows};
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      if (const auto it = cache.find(key); it != cache.end()) return it->second;
+    }
     std::shared_ptr<const ImagePixels> k1, k2;
     const ImagePixels* prev = layer_pixels(d, layer, std::max(0.0, t - dt), k1);
     if (!prev || prev->rgba.empty()) return {};
@@ -894,8 +951,15 @@ void doc_script_reads(Doc& d, Script& run) {
     const int cw = cur->bufW > 0 ? cur->bufW : cur->w;
     const int ch = cur->bufH > 0 ? cur->bufH : cur->h;
     if (pw != cw || ph != ch) return {};
-    return cv_motion_flow(prevCopy.data(), cur->rgba.data(), cw, ch, cols, rows)
-        .vectors;
+    auto vecs =
+        cv_motion_flow(prevCopy.data(), cur->rgba.data(), cw, ch, cols, rows)
+            .vectors;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      if (cache.size() > 64) cache.clear();
+      cache[key] = vecs;
+    }
+    return vecs;
   };
   host.speech_transcribe =
       [&d](int layer, const std::string& locale)

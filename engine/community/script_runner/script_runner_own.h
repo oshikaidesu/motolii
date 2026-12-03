@@ -29,6 +29,7 @@ struct Script::Own {
   bool whole = false;   // no each(): the whole file says every copy at once, as
                         // a Cavalry distribution (a PointCloud)
   bool sketch = false;  // a p5.js sketch (p5_stand.h)
+  bool painting = false;  // re-entrancy guard while draw() is recording ops
   std::string made_p5, made_film;  // what it was made with, for its helpers
   // Scripts of the same file, one QuickJS runtime each, that lay a share of
   // many copies on threads of their own (copies()).

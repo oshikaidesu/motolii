@@ -705,6 +705,7 @@ function buildDescribe(inst) {
     needsCamera: Boolean(inst.userMod && inst.userMod.NEEDS_CAMERA),
     needsMesh: Boolean(inst.userMod && inst.userMod.NEEDS_MESH),
     needsAudio: Boolean(inst.userMod && inst.userMod.NEEDS_AUDIO),
+    needsScene: Boolean(inst.userMod && inst.userMod.NEEDS_SCENE),
     needsFeedback: Boolean(inst.userMod && inst.userMod.NEEDS_FEEDBACK),
     supportsAnalyze: Boolean(inst.userMod && typeof inst.userMod.analyze === 'function'),
     supportsGpuSurface: isDarwin,
@@ -750,6 +751,7 @@ async function handleRender(inst, req) {
           params,
           camera: req.camera || null,
           audio: req.audio || null,
+          scene: req.scene || { bodies: [] },
           hasInput: Boolean(req.hasInput),
         });
       } else {
@@ -875,6 +877,7 @@ async function handleRender(inst, req) {
         params,
         camera: req.camera || null,
         audio: req.audio || null,
+        scene: req.scene || { bodies: [] },
         hasInput: Boolean(req.hasInput),
         inputTexture: inputTexForRender,
         depthTexture: depthSlot ? depthSlot.texture : null,

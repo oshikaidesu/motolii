@@ -291,6 +291,7 @@ class RenderContext:
         "audio",
         "camera",
         "layers",
+        "scene",
         "input",
         "output",
         "np_in",
@@ -320,6 +321,7 @@ class RenderContext:
         self.audio = {}
         self.camera = {}
         self.layers = []
+        self.scene = {"bodies": []}
         self.input = None
         self.output = None
         self.np_in = None
@@ -376,6 +378,7 @@ def _describe_module(script_path, mod):
     outputs_depth = bool(getattr(mod, "OUTPUTS_DEPTH", False))
     needs_camera = bool(getattr(mod, "NEEDS_CAMERA", False))
     needs_audio = bool(getattr(mod, "NEEDS_AUDIO", False))
+    needs_scene = bool(getattr(mod, "NEEDS_SCENE", False))
     needs_feedback = bool(getattr(mod, "NEEDS_FEEDBACK", False))
     supports_analyze = callable(getattr(mod, "analyze", None))
     supports_gpu_surface = bool(
@@ -390,6 +393,7 @@ def _describe_module(script_path, mod):
         "outputsDepth": outputs_depth,
         "needsCamera": needs_camera,
         "needsAudio": needs_audio,
+        "needsScene": needs_scene,
         "needsFeedback": needs_feedback,
         "supportsAnalyze": supports_analyze,
         "supportsGpuSurface": supports_gpu_surface,
@@ -495,7 +499,8 @@ def main():
                     ctx.params = req.get("params") or {}
                     ctx.audio = req.get("audio") or {}
                     ctx.camera = req.get("camera") or {}
-                    ctx.layers = req.get("layers") or []
+                    ctx.scene = req.get("scene") or {"bodies": []}
+                    ctx.layers = req.get("layers") or ctx.scene.get("bodies") or []
                     ctx.has_input = bool(req.get("hasInput", False))
                     ctx.gpu_in = req.get("gpuIn")
                     ctx.gpu_prev = req.get("gpuPrev")

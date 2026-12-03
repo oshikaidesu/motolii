@@ -308,6 +308,25 @@ struct Stage {
   // canvas_edge.h).
   std::map<const void*, std::function<void()>> once;
   // Per-layer effect passes (layer_fx.h), drawn before the main view.
+  // Live per-frame scene & physics snapshot populated by doc_evaluate() for
+  // external GPU/CV workers that declare NEEDS_SCENE = true (Three.js TSL,
+  // WebGPU, ANGLE WebGL2, Python OpenCV).
+  struct SceneBody {
+    int layerId = 0;
+    int copy = 0;
+    std::string name;
+    std::string kind;
+    std::string shape;
+    float x = 0.f, y = 0.f, z = 0.f;
+    float rx = 0.f, ry = 0.f, rz = 0.f;  // radians
+    float hx = 0.5f, hy = 0.5f, hz = 0.5f;  // world half-extents
+    float vx = 0.f, vy = 0.f, vz = 0.f;
+    float impact = 0.f;
+    float color[3] = {1.f, 1.f, 1.f};
+    float opacity = 1.f;
+    float mass = -1.f;  // >= 0 when simulated by Jolt Physics
+  };
+  std::vector<SceneBody> sceneBodies;
   std::vector<std::function<void()>> before;
   // Run before each frame to set effect images and material parameters
   // (must precede FRenderer::beginFrame).

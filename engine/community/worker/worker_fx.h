@@ -43,6 +43,7 @@ struct WorkerDescribe {
   bool needs_camera = false;
   bool needs_mesh = false;
   bool needs_audio = false;
+  bool needs_scene = false;
   bool needs_feedback = false;
   bool supports_analyze = false;
   bool supports_gpu_surface = false;

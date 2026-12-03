@@ -1,4 +1,6 @@
-// Tests for in-memory FFmpeg C API datamosh (media/video_datamosh.h).
+// Tests for in-memory FFmpeg C API datamosh (media/video_datamosh.h) and
+// OpenCV 4.12 Lucas-Kanade motion flow (media/video_cv.h).
+#include "media/video_cv.h"
 #include "media/video_datamosh.h"
 
 #include <gtest/gtest.h>
@@ -143,6 +145,37 @@ TEST(VideoDatamosh, BuildsPlayableMp4InMemoryWithoutShell) {
   avcodec_free_context(&dec);
   avformat_close_input(&fmt);
   std::filesystem::remove_all(dir, e);
+}
+
+TEST(VideoCv, LucasKanadeDetectsSmoothBlobMotion) {
+  const int w = 128, h = 128;
+  auto draw_disc = [&](int cx, int cy, int rad) {
+    std::vector<uint8_t> rgba((size_t)w * (size_t)h * 4u, 0u);
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const int dx = x - cx, dy = y - cy;
+        if (dx * dx + dy * dy <= rad * rad) {
+          const size_t o = ((size_t)y * (size_t)w + (size_t)x) * 4u;
+          rgba[o + 0] = 0;
+          rgba[o + 1] = 230;
+          rgba[o + 2] = 255;
+          rgba[o + 3] = 255;
+        }
+      }
+    }
+    return rgba;
+  };
+  const auto f1 = draw_disc(56, 64, 24);
+  const auto f2 = draw_disc(64, 64, 24);  // shifted +8 px right
+  const CvFlowGrid flow = cv_motion_flow(f1.data(), f2.data(), w, h, 4, 4);
+  ASSERT_EQ(flow.vectors.size(), 16u);
+  double sumVx = 0.0, sumAbsVy = 0.0;
+  for (const auto& [vx, vy] : flow.vectors) {
+    sumVx += vx;
+    sumAbsVy += std::fabs(vy);
+  }
+  EXPECT_GT(sumVx, 0.01);
+  EXPECT_LT(sumAbsVy, sumVx * 0.5);
 }
 
 }  // namespace

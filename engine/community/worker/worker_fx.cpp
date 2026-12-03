@@ -340,6 +340,8 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
     desc.needs_mesh = d["needsMesh"].GetBool();
   if (d.HasMember("needsAudio") && d["needsAudio"].IsBool())
     desc.needs_audio = d["needsAudio"].GetBool();
+  if (d.HasMember("needsScene") && d["needsScene"].IsBool())
+    desc.needs_scene = d["needsScene"].GetBool();
   if (d.HasMember("needsFeedback") && d["needsFeedback"].IsBool())
     desc.needs_feedback = d["needsFeedback"].GetBool();
   if (d.HasMember("supportsAnalyze") && d["supportsAnalyze"].IsBool())
@@ -998,7 +1000,8 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  const std::string& script_path = "",
                                  const SharedImage* gpu_prev = nullptr,
                                  bool feedback_reset = false,
-                                 const WorkerAudioInput* audio = nullptr) {
+                                 const WorkerAudioInput* audio = nullptr,
+                                 const std::vector<Stage::SceneBody>* scene_bodies = nullptr) {
   rapidjson::StringBuffer sb;
   rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
   wr.StartObject();
@@ -1058,6 +1061,43 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
     for (float b : audio->fft) wr.Double(std::isfinite(b) ? b : 0.0);
     wr.EndArray();
     wr.Key("level"), wr.Double(std::isfinite(audio->level) ? audio->level : 0.0);
+    wr.EndObject();
+  }
+  if (scene_bodies) {
+    auto write_bodies = [&]() {
+      wr.StartArray();
+      for (const Stage::SceneBody& b : *scene_bodies) {
+        wr.StartObject();
+        wr.Key("id"), wr.Int(b.layerId);
+        wr.Key("copy"), wr.Int(b.copy);
+        wr.Key("name"), wr.String(b.name.c_str());
+        wr.Key("kind"), wr.String(b.kind.c_str());
+        wr.Key("shape"), wr.String(b.shape.c_str());
+        wr.Key("x"), wr.Double(std::isfinite(b.x) ? b.x : 0.0);
+        wr.Key("y"), wr.Double(std::isfinite(b.y) ? b.y : 0.0);
+        wr.Key("z"), wr.Double(std::isfinite(b.z) ? b.z : 0.0);
+        wr.Key("rx"), wr.Double(std::isfinite(b.rx) ? b.rx : 0.0);
+        wr.Key("ry"), wr.Double(std::isfinite(b.ry) ? b.ry : 0.0);
+        wr.Key("rz"), wr.Double(std::isfinite(b.rz) ? b.rz : 0.0);
+        wr.Key("hx"), wr.Double(std::isfinite(b.hx) ? b.hx : 0.5);
+        wr.Key("hy"), wr.Double(std::isfinite(b.hy) ? b.hy : 0.5);
+        wr.Key("hz"), wr.Double(std::isfinite(b.hz) ? b.hz : 0.5);
+        wr.Key("vx"), wr.Double(std::isfinite(b.vx) ? b.vx : 0.0);
+        wr.Key("vy"), wr.Double(std::isfinite(b.vy) ? b.vy : 0.0);
+        wr.Key("vz"), wr.Double(std::isfinite(b.vz) ? b.vz : 0.0);
+        wr.Key("impact"), wr.Double(std::isfinite(b.impact) ? b.impact : 0.0);
+        wr.Key("color"), wr.StartArray();
+        wr.Double(b.color[0]), wr.Double(b.color[1]), wr.Double(b.color[2]);
+        wr.EndArray();
+        wr.Key("opacity"), wr.Double(b.opacity);
+        wr.Key("mass"), wr.Double(b.mass);
+        wr.EndObject();
+      }
+      wr.EndArray();
+    };
+    wr.Key("scene"), wr.StartObject();
+    wr.Key("bodies");
+    write_bodies();
     wr.EndObject();
   }
   wr.Key("params"), wr.StartObject();
@@ -1309,6 +1349,12 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     for (float b : audio_in->fft) sig << b << ',';
     sig << audio_in->level;
   }
+  if (r.desc.needs_scene) {
+    sig << "|scn:" << s.sceneBodies.size();
+    for (const Stage::SceneBody& b : s.sceneBodies)
+      sig << ',' << b.x << ',' << b.y << ',' << b.z << ',' << b.rz << ','
+          << b.impact;
+  }
   const std::string cur_sig = sig.str();
   if (r.stuck && *r.stuck == cur_sig) return passthrough();
 
@@ -1377,7 +1423,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   // when a generator's inputs (resolution, time, params, camera) are unchanged.
   const bool cacheable_generator =
       !has_input && !r.desc.needs_depth && !r.desc.needs_mesh &&
-      !r.desc.needs_feedback;
+      !r.desc.needs_scene && !r.desc.needs_feedback;
   if (cacheable_generator && !r.cached_sig.empty() && r.cached_sig == cur_sig) {
     if (r.cached_direct && want_direct && s.dawn) {
       auto dit = r.direct_shaders.find(r.cached_direct_key);
@@ -1539,7 +1585,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       want_direct, gpu_depth_in_ptr, mesh_wire_ptr,
       r.spec.multiplex ? r.multiplex_inst_id : "",
       r.spec.multiplex ? r.file : "", gpu_prev_ptr, feedback_reset,
-      (r.desc.needs_audio && audio_in && audio_in->valid) ? audio_in : nullptr);
+      (r.desc.needs_audio && audio_in && audio_in->valid) ? audio_in : nullptr,
+      r.desc.needs_scene ? &s.sceneBodies : nullptr);
   std::string resp;
   if (r.spec.multiplex) {
     auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon);

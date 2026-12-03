@@ -1215,5 +1215,38 @@ TEST(WorkerFx, AngleNodeWebGl2ZeroCopy1080p) {
 #endif
 }
 
+TEST(WorkerFx, NeedsSceneCapabilityAndDelivery) {
+  TempPy script(
+      "scene_probe.py",
+      "# Scene Probe: reads ctx.scene['bodies'] and encodes body count/x into RGBA\n"
+      "NEEDS_INPUT = False\n"
+      "NEEDS_SCENE = True\n"
+      "def render(ctx):\n"
+      "  bodies = (ctx.scene or {}).get('bodies', [])\n"
+      "  r = min(255, len(bodies) * 80)\n"
+      "  g = min(255, int(round(bodies[0]['impact'] * 100))) if bodies else 0\n"
+      "  b = 200 if (bodies and bodies[0]['name'] == 'Orb') else 0\n"
+      "  ctx.output[:] = bytes([r, g, b, 255]) * (ctx.width * ctx.height)\n");
+
+  const WorkerDescribe desc = worker_fx_describe(script.file.generic_string());
+  ASSERT_TRUE(desc.ok) << desc.error;
+  EXPECT_TRUE(desc.needs_scene);
+  EXPECT_FALSE(desc.needs_input);
+
+  // Also verify TSL worker scripts declare NEEDS_SCENE = true properly.
+  const auto folders = doc_folders("runners/examples");
+  if (!folders.empty()) {
+    const std::string tsl_path =
+        (folders.front() / "tsl_jolt_compute_particles.tsl.js")
+            .generic_string();
+    if (std::filesystem::exists(tsl_path)) {
+      const WorkerDescribe tsl_desc = worker_fx_describe(tsl_path);
+      ASSERT_TRUE(tsl_desc.ok) << tsl_desc.error;
+      EXPECT_TRUE(tsl_desc.needs_scene);
+      EXPECT_TRUE(tsl_desc.needs_feedback);
+    }
+  }
+}
+
 }  // namespace
 }  // namespace motolii

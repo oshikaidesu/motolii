@@ -79,6 +79,20 @@ bool canvas_silhouette_polygons_bent(
     const PathDeform& deform,
     std::vector<std::vector<filament::math::float2>>& outPolys);
 
+// Extracts live convex 2D collider polygons directly from a p5.js/Canvas2D
+// sketch's recorded vector path commands at frame `frame` / time `at` (skipping
+// full-canvas background fills), in local stage coordinates (Y up).
+bool canvas_sketch_polygons(
+    Canvas2D* d, int frame, double at, float aboutX, float aboutY,
+    std::vector<std::vector<filament::math::float2>>& outPolys);
+
+// Decomposes normalized [0..1] 2D contours (e.g. from OpenCV cv_trace_contours)
+// into convex 2D polygons in local stage coordinates centered at (0, 0), Y up.
+bool canvas_contours_to_polygons(
+    const std::vector<std::vector<std::pair<double, double>>>& normContours,
+    float halfW, float halfH, float aboutX, float aboutY,
+    std::vector<std::vector<filament::math::float2>>& outPolys);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_STAGE_CANVAS_CANVAS_EXTRUDE_H_

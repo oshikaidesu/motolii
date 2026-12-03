@@ -354,5 +354,80 @@ TEST(RigidBodies, LiveDeformingSilhouettePushesRestingBall) {
   EXPECT_GT(liftedY, 1.45);
 }
 
+// A kinematic canvas (stationary root at 0,0) whose internal vector polygon
+// moves upward (like a p5.js paddle) transfers true MoveKinematic momentum to a
+// dynamic ball and reports live velocity & collision impact telemetry.
+TEST(RigidBodies, MovingKinematicPolygonLaunchesBallAndReportsImpact) {
+  auto makePaddle = [](float cy) {
+    RigidBodyTold p;
+    p.present = true;
+    p.half_wide = 3.0;
+    p.half_high = 3.0;
+    p.x = 0.0;
+    p.y = 0.0;
+    p.mass = 0.0;
+    p.shape = 0;
+    p.polygons.push_back(
+        {{-1.5f, cy - 0.15f}, {1.5f, cy - 0.15f}, {1.5f, cy + 0.15f}, {-1.5f, cy + 0.15f}});
+    return p;
+  };
+  RigidBodyTold ball;
+  ball.present = true;
+  ball.half_wide = 0.25;
+  ball.half_high = 0.25;
+  ball.x = 0.0;
+  ball.y = 0.8;
+  ball.mass = 1.0;
+  ball.restitution = 0.5;
+  ball.shape = 1;
+
+  RigidBodies sim;
+  std::vector<RigidBodyTold> told = {makePaddle(0.0f), ball};
+  sim.begin(told);
+  Step(&sim, told, 60);  // settle onto paddle at y ≈ 0.40
+
+  double peakVy = 0.0, peakImpact = 0.0;
+  for (int f = 1; f <= 20; ++f) {
+    told[0] = makePaddle(0.0f + 2.4f * ((float)f / 20.f));  // +7.2 m/s upward!
+    sim.step(told);
+    const auto pl = Places(sim, 2);
+    // Kinematic root stays transparently at (0, 0).
+    EXPECT_NEAR(pl[0].x, 0.0, 1e-4);
+    EXPECT_NEAR(pl[0].y, 0.0, 1e-4);
+    peakVy = std::max(peakVy, pl[1].vy);
+    peakImpact = std::max(peakImpact, pl[1].impact);
+  }
+  EXPECT_GT(peakVy, 4.0);
+  EXPECT_GT(peakImpact, 1.0);
+}
+
+// Per-subshape surface velocity via Jolt ContactListener pushes resting bodies
+// horizontally like a conveyor belt without moving the static collider.
+TEST(RigidBodies, SubshapeSurfaceVelocityDrivesRestingBox) {
+  RigidBodyTold belt;
+  belt.present = true;
+  belt.half_wide = 4.0;
+  belt.half_high = 0.4;
+  belt.x = 0.0;
+  belt.y = 0.0;
+  belt.mass = 0.0;
+  belt.friction = 0.9;
+  belt.shape = 0;
+  belt.polygons.push_back({{-4.f, -0.4f}, {0.f, -0.4f}, {0.f, 0.4f}, {-4.f, 0.4f}});
+  belt.polygons.push_back({{0.f, -0.4f}, {4.f, -0.4f}, {4.f, 0.4f}, {0.f, 0.4f}});
+  belt.poly_velocities = {{4.0f, 0.0f}, {-4.0f, 0.0f}};
+
+  RigidBodyTold crate = Box(-2.0, 1.0, 1.0);
+  crate.friction = 0.9;
+
+  RigidBodies sim;
+  std::vector<RigidBodyTold> told = {belt, crate};
+  sim.begin(told);
+  Step(&sim, told, 60);
+  const auto pl = Places(sim, 2);
+  // Left belt piece has +4 m/s surface velocity -> carries crate rightward!
+  EXPECT_GT(pl[1].x, -1.2);
+}
+
 }  // namespace
 }  // namespace motolii

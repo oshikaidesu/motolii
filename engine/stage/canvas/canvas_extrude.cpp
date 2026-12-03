@@ -606,4 +606,173 @@ bool canvas_silhouette_polygons_bent(
   return silhouette_polygons_from_raw(d, raw, copy, aboutX, aboutY, outPolys);
 }
 
+bool canvas_sketch_polygons(Canvas2D* d, int frame, double at, float aboutX,
+                            float aboutY,
+                            std::vector<std::vector<float2>>& outPolys) {
+  outPolys.clear();
+  if (!d || !d->sketch || d->canvasWide <= 0.f || d->canvasHigh <= 0.f)
+    return false;
+  const double prevNow = d->sketchNow;
+  d->sketchNow = at;
+  const std::vector<double> o = d->sketch(std::max(0, frame), -1);
+  d->sketchNow = prevNow;
+  if (o.size() <= 1) return false;
+
+  const float sc = d->sketchScale > 0.f ? d->sketchScale : 1.f;
+  const float cw = d->canvasWide, ch = d->canvasHigh;
+  const float hx = d->ownHalf.x > 0.f ? d->ownHalf.x : 0.5f;
+  const float hy = d->ownHalf.y > 0.f ? d->ownHalf.y : 0.5f;
+  auto to_local = [&](float px, float py) -> float2 {
+    return {(px * sc / cw * 2.f - 1.f) * hx,
+            (1.f - py * sc / ch * 2.f) * hy};
+  };
+
+  std::vector<std::vector<float>> raw;
+  for (size_t i = 1; i + 12 <= o.size();) {
+    const double* p = &o[i];
+    const size_t n = (size_t)p[9], more = (size_t)p[10];
+    const double *q = p + 12, *end = q + n;
+    if (i + 12 + n + more > o.size()) break;
+    const int kind = (int)p[0];
+    const double alpha = p[4];
+    if ((kind == 1 || kind == 2) && alpha > 5.0 && n >= 3) {
+      std::vector<tvg::PathCommand> cmds;
+      std::vector<tvg::Point> pts;
+      const double* cur = q;
+      while (cur < end) {
+        switch ((int)*cur) {
+          case 0:
+            if (cur + 3 > end) { cur = end; break; }
+            cmds.push_back(tvg::PathCommand::MoveTo);
+            pts.push_back({(float)cur[1], (float)cur[2]});
+            cur += 3;
+            break;
+          case 1:
+            if (cur + 3 > end) { cur = end; break; }
+            cmds.push_back(tvg::PathCommand::LineTo);
+            pts.push_back({(float)cur[1], (float)cur[2]});
+            cur += 3;
+            break;
+          case 2:
+            if (cur + 7 > end) { cur = end; break; }
+            cmds.push_back(tvg::PathCommand::CubicTo);
+            pts.push_back({(float)cur[1], (float)cur[2]});
+            pts.push_back({(float)cur[3], (float)cur[4]});
+            pts.push_back({(float)cur[5], (float)cur[6]});
+            cur += 7;
+            break;
+          default:
+            cmds.push_back(tvg::PathCommand::Close);
+            cur += 1;
+            break;
+        }
+      }
+      if (!cmds.empty() && !pts.empty()) {
+        std::vector<std::vector<float2>> rings;
+        path_to_rings(cmds.data(), (uint32_t)cmds.size(), pts.data(), rings,
+                      (uint32_t)pts.size());
+        if (kind == 1) {
+          for (const auto& ring : rings) {
+            if (ring.size() < 3) continue;
+            float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+            for (const float2& v : ring) {
+              minX = std::min(minX, v.x * sc);
+              maxX = std::max(maxX, v.x * sc);
+              minY = std::min(minY, v.y * sc);
+              maxY = std::max(maxY, v.y * sc);
+            }
+            // Skip full-canvas background() clears so they never turn the
+            // entire canvas into one solid immovable block.
+            if ((maxX - minX) >= 0.94f * cw && (maxY - minY) >= 0.94f * ch)
+              continue;
+            std::vector<float> flat;
+            flat.reserve(ring.size() * 2);
+            for (const float2& v : ring) {
+              const float2 lp = to_local(v.x, v.y);
+              flat.push_back(lp.x);
+              flat.push_back(lp.y);
+            }
+            if (flat.size() >= 6) raw.push_back(std::move(flat));
+          }
+        } else if (kind == 2 && p[6] >= 2.0) {
+          // Thicken stroked curves/lines (p[6] = strokeWidth) into ribbon
+          // polygons so moving p5.js lines/bars collide cleanly in Jolt.
+          const float halfW = 0.5f * (float)p[6];
+          for (const auto& ring : rings) {
+            if (ring.size() < 2) continue;
+            for (size_t k = 0; k + 1 < ring.size(); ++k) {
+              const float2 a = ring[k], b = ring[k + 1];
+              const float dx = b.x - a.x, dy = b.y - a.y;
+              const float len = std::hypot(dx, dy);
+              if (len < 1e-3f) continue;
+              const float nx = -dy / len * halfW, ny = dx / len * halfW;
+              const float2 q0 = to_local(a.x + nx, a.y + ny);
+              const float2 q1 = to_local(b.x + nx, b.y + ny);
+              const float2 q2 = to_local(b.x - nx, b.y - ny);
+              const float2 q3 = to_local(a.x - nx, a.y - ny);
+              raw.push_back({q0.x, q0.y, q1.x, q1.y, q2.x, q2.y, q3.x, q3.y});
+            }
+          }
+        }
+      }
+    }
+    i += 12 + n + more;
+  }
+  if (raw.empty()) return false;
+  return silhouette_polygons_from_raw(d, raw, -1, aboutX, aboutY, outPolys);
+}
+
+bool canvas_contours_to_polygons(
+    const std::vector<std::vector<std::pair<double, double>>>& normContours,
+    float halfW, float halfH, float aboutX, float aboutY,
+    std::vector<std::vector<float2>>& outPolys) {
+  outPolys.clear();
+  if (normContours.empty() || halfW <= 0.f || halfH <= 0.f) return false;
+  std::vector<std::vector<float2>> rings;
+  float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+  for (const auto& c : normContours) {
+    if (c.size() < 3) continue;
+    std::vector<float2> ring;
+    ring.reserve(c.size());
+    for (const auto& [nx, ny] : c) {
+      const float lx = ((float)nx * 2.f - 1.f) * halfW - aboutX;
+      const float ly = (1.f - (float)ny * 2.f) * halfH - aboutY;
+      ring.push_back({lx, ly});
+      minX = std::min(minX, lx);
+      maxX = std::max(maxX, lx);
+      minY = std::min(minY, ly);
+      maxY = std::max(maxY, ly);
+    }
+    if (ring.size() >= 3) rings.push_back(std::move(ring));
+  }
+  if (rings.empty()) return false;
+
+  const float span = std::max(maxX - minX, maxY - minY);
+  const float eps = span * 0.008f;
+  TESStesselator* tess = tessNewTess(nullptr);
+  for (auto& ring : rings) {
+    ring = simplify_ring(ring, eps);
+    if (ring.size() >= 3)
+      tessAddContour(tess, 2, ring.data(), sizeof(float2), (int)ring.size());
+  }
+  constexpr int kPolySize = 6;
+  const int ok = tessTesselate(tess, TESS_WINDING_NONZERO, TESS_POLYGONS,
+                               kPolySize, 2, nullptr);
+  if (ok) {
+    const float* verts = tessGetVertices(tess);
+    const TESSindex* elems = tessGetElements(tess);
+    const int nElems = tessGetElementCount(tess);
+    outPolys.reserve((size_t)nElems);
+    for (int i = 0; i < nElems; ++i) {
+      const TESSindex* p = &elems[i * kPolySize];
+      std::vector<float2> poly;
+      for (int k = 0; k < kPolySize && p[k] != TESS_UNDEF; ++k)
+        poly.push_back({verts[p[k] * 2], verts[p[k] * 2 + 1]});
+      if (poly.size() >= 3) outPolys.push_back(std::move(poly));
+    }
+  }
+  tessDeleteTess(tess);
+  return !outPolys.empty();
+}
+
 }  // namespace motolii

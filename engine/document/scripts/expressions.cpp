@@ -110,12 +110,23 @@ void doc_expression_over(ScriptCopy& c, const ScriptCopy& o) {
   c.size *= o.size, c.scale_x *= o.scale_x, c.scale_y *= o.scale_y,
       c.scale_z *= o.scale_z, c.opacity *= o.opacity;
   if (o.colour >= 0) c.colour = o.colour;
-  // A rigid body's values: what a later file says replaces, forces add.
+  // A rigid body's values: what a later file says replaces, forces/impulses/
+  // torques add.
   if (o.mass >= 0) c.mass = o.mass;
   if (!std::isnan(o.gravity_factor)) c.gravity_factor = o.gravity_factor;
   if (!std::isnan(o.restitution)) c.restitution = o.restitution;
   if (!std::isnan(o.friction)) c.friction = o.friction;
-  c.force_x += o.force_x, c.force_y += o.force_y;
+  if (!std::isnan(o.linear_damping)) c.linear_damping = o.linear_damping;
+  if (!std::isnan(o.angular_damping)) c.angular_damping = o.angular_damping;
+  if (!std::isnan(o.vel_x)) c.vel_x = o.vel_x;
+  if (!std::isnan(o.vel_y)) c.vel_y = o.vel_y;
+  if (!std::isnan(o.vel_z)) c.vel_z = o.vel_z;
+  if (o.physics_shape != 0) c.physics_shape = o.physics_shape;
+  if (o.physics_3d) c.physics_3d = true;
+  c.force_x += o.force_x, c.force_y += o.force_y, c.force_z += o.force_z;
+  c.impulse_x += o.impulse_x, c.impulse_y += o.impulse_y,
+      c.impulse_z += o.impulse_z;
+  c.torque_x += o.torque_x, c.torque_y += o.torque_y, c.torque_z += o.torque_z;
 }
 
 // Builds `:root { --var: val; }` overrides from every CSS custom-property

@@ -29,6 +29,19 @@ struct Doc;
 // replaced. `c` is left alone while no frame can be shown yet.
 void doc_body_over(Doc& d, int layer, int copy, double said, ScriptCopy& c);
 
+// Live post-physics pose, velocity, and peak collision telemetry for one Jolt
+// rigid body copy (in stage coordinates & degrees, impact in m/s).
+struct DocBodyTelemetry {
+  bool valid = false;
+  double x = 0, y = 0, z = 0;
+  double rotate = 0, rotate_x = 0, rotate_y = 0;
+  double vx = 0, vy = 0, vz = 0;
+  double omega = 0;
+  double impact = 0;
+  double contact_x = 0, contact_y = 0;
+};
+DocBodyTelemetry doc_body_telemetry(Doc& d, int layer, int copy, double said);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_DOCUMENT_EVALUATE_BODIES_H_

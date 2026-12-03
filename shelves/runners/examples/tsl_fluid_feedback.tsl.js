@@ -12,6 +12,7 @@ import {
   dot,
   float,
   max,
+  min,
   mix,
   pow,
   sin,
@@ -62,7 +63,9 @@ const uTexel = uniform(new THREE.Vector2(1 / 512, 1 / 512));
 function buildFeedbackScene(inGpu, prevGpu) {
   const sc = new THREE.Scene();
   const inTex = new THREE.ExternalTexture(inGpu);
+  inTex.colorSpace = THREE.SRGBColorSpace;
   const prevTex = prevGpu ? new THREE.ExternalTexture(prevGpu) : null;
+  if (prevTex) prevTex.colorSpace = THREE.SRGBColorSpace;
 
   const mat = new THREE.MeshBasicNodeMaterial();
   mat.transparent = false;
@@ -93,39 +96,38 @@ function buildFeedbackScene(inGpu, prevGpu) {
       .add(vec2(0.0, -0.0018)); // gentle upward thermal buoyancy
 
     const advUv = clamp(pUv.sub(vel), vec2(0.002), vec2(0.998));
-    // 5-tap mild viscous diffusion + reaction-like contrast sharpening
-    const prevC = texture(prevTex, advUv).rgb;
-    const prevR = texture(prevTex, clamp(advUv.add(vec2(uTexel.x.mul(1.5), 0.0)), vec2(0.002), vec2(0.998))).rgb;
-    const prevL = texture(prevTex, clamp(advUv.sub(vec2(uTexel.x.mul(1.5), 0.0)), vec2(0.002), vec2(0.998))).rgb;
-    const prevU = texture(prevTex, clamp(advUv.add(vec2(0.0, uTexel.y.mul(1.5))), vec2(0.002), vec2(0.998))).rgb;
-    const prevD = texture(prevTex, clamp(advUv.sub(vec2(0.0, uTexel.y.mul(1.5))), vec2(0.002), vec2(0.998))).rgb;
+    // 5-tap mild viscous diffusion with explicit sRGB->linear decode (ExternalTexture
+    // on bgra8unorm IOSurface reads raw sRGB bytes, so decode before multiplying decay!).
+    const srgbPrev = (u) => pow(max(texture(prevTex, u).rgb, vec3(0.0001)), vec3(2.2));
+    const prevC = srgbPrev(advUv);
+    const prevR = srgbPrev(clamp(advUv.add(vec2(uTexel.x.mul(1.5), 0.0)), vec2(0.002), vec2(0.998)));
+    const prevL = srgbPrev(clamp(advUv.sub(vec2(uTexel.x.mul(1.5), 0.0)), vec2(0.002), vec2(0.998)));
+    const prevU = srgbPrev(clamp(advUv.add(vec2(0.0, uTexel.y.mul(1.5))), vec2(0.002), vec2(0.998)));
+    const prevD = srgbPrev(clamp(advUv.sub(vec2(0.0, uTexel.y.mul(1.5))), vec2(0.002), vec2(0.998)));
     const blurred = prevC.mul(0.60).add(prevR.add(prevL).add(prevU).add(prevD).mul(0.10));
 
-    // Chromatic thermal shift as ink ages along the turbulent trail (cyan -> violet -> magma)
-    const aged = vec3(
-      blurred.r.mul(0.97).add(blurred.b.mul(0.035)),
-      blurred.g.mul(0.94).add(blurred.r.mul(0.045)),
-      blurred.b.mul(0.985).add(blurred.g.mul(0.02)),
-    );
-    wakeCol = aged.mul(uDecay).mul(float(1.0).sub(uReset));
+    // Pure linear exponential decay preserves exact RGB chroma/hue across 60fps feedback
+    // (never apply per-channel Reinhard inside feedback, which pulls all channels to a grey fixed point!).
+    wakeCol = blurred.mul(uDecay).mul(float(1.0).sub(uReset));
   }
 
   // Iridescent ink injection strictly along the moving layer's outline & interior
   const huePhase = pUv.x.mul(4.5).add(pUv.y.mul(3.5)).sub(uTime.mul(2.4));
-  const dyeA = vec3(0.04, 0.92, 1.0);
-  const dyeB = vec3(1.0, 0.28, 0.08);
-  const dyeC = vec3(0.75, 0.22, 1.0);
+  const dyeA = vec3(0.02, 0.88, 1.0);
+  const dyeB = vec3(1.0, 0.12, 0.52);
+  const dyeC = vec3(1.0, 0.68, 0.04);
   const t1 = sin(huePhase).mul(0.5).add(0.5);
   const t2 = cos(huePhase.mul(0.7).add(1.2)).mul(0.5).add(0.5);
   const dye = mix(mix(dyeA, dyeB, t1), dyeC, t2.mul(0.45));
 
-  const edgeInject = dye.mul(edge).mul(uInk).mul(1.15);
-  const bodyInject = src.rgb.mul(srcMask).mul(0.28);
-  const fluidField = clamp(wakeCol.add(edgeInject).add(bodyInject), vec3(0.0), vec3(1.6));
+  // Decode input RGB to linear too so injected ink retains rich saturation!
+  const srcLin = pow(max(src.rgb, vec3(0.0001)), vec3(2.2));
+  const edgeInject = mix(srcLin, dye, 0.35).mul(edge).mul(uInk).mul(0.85);
+  const bodyInject = srcLin.mul(srcMask).mul(0.18);
+  const fluidField = min(wakeCol.add(edgeInject).add(bodyInject), vec3(1.0));
 
-  // Crisp bright core of the live input object sits cleanly over its glowing fluid wake
-  const core = mix(fluidField, src.rgb.mul(1.18).add(dye.mul(0.20)), smoothstep(0.35, 0.92, srcMask).mul(0.90));
-  const outRgb = core.div(core.add(vec3(0.42))).mul(1.22);
+  // Crisp bright core of the live input object sits cleanly over its glowing fluid wake.
+  const outRgb = mix(fluidField, srcLin.mul(1.05).add(dye.mul(0.12)), smoothstep(0.35, 0.92, srcMask).mul(0.92));
 
   mat.colorNode = clamp(outRgb, vec3(0.0), vec3(1.0));
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);

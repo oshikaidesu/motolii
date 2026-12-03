@@ -386,6 +386,12 @@ std::vector<int> Script::lines() const {
   return all;
 }
 std::vector<double> Script::paints(int frame, int had, int pic) {
+  if (own->painting) return {};
+  struct PaintGuard {
+    bool& flag;
+    explicit PaintGuard(bool& f) : flag(f) { flag = true; }
+    ~PaintGuard() { flag = false; }
+  } guard(own->painting);
   JSValue argv[3] = {JS_NewInt32(own->cx, frame), JS_NewInt32(own->cx, had),
                      JS_NewInt32(own->cx, pic)};
   // Scale timeout when seeking multiple frames so dense p5.js/Dwitter loops
@@ -443,6 +449,12 @@ void Script::set_host_params(
   JS_FreeValue(own->cx, g);
 }
 std::vector<double> Script::paints_live(int frame, double timeSec) {
+  if (own->painting) return {};
+  struct PaintGuard {
+    bool& flag;
+    explicit PaintGuard(bool& f) : flag(f) { flag = true; }
+    ~PaintGuard() { flag = false; }
+  } guard(own->painting);
   JSValue argv[2] = {JS_NewInt32(own->cx, frame),
                      JS_NewFloat64(own->cx, timeSec)};
   return call_global_numbers(own->rt, own->cx, own->trouble, own->file,

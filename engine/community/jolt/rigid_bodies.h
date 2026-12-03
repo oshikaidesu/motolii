@@ -47,14 +47,24 @@ struct RigidBodyTold {
   int shape = 0;  // 0=auto(silhouette if polygons else box), 1=sphere, 2=capsule, 3=box, 4=hull
   bool allow_3d = false;
   // Optional convex 2D silhouette polygons (metres, body-local, Y up) from
-  // vector shapes or text glyphs; used when shape==0 (concave compound) or 4
-  // (single outer convex hull).
+  // vector shapes, p5.js sketches, OpenCV contours, or text glyphs; used when
+  // shape==0 (concave compound) or 4 (single outer convex hull).
   std::vector<std::vector<std::pair<float, float>>> polygons;
+  // Optional world-space surface velocity (m/s) applied via Jolt's official
+  // ContactSettings::mRelativeLinearSurfaceVelocity (e.g. conveyor belts or
+  // independently moving sub-shapes inside a kinematic canvas).
+  double surface_vx = 0, surface_vy = 0, surface_vz = 0;
+  // Optional per-polygon residual surface velocity (m/s, body-local XY) keyed
+  // to `polygons[i]` when multiple shapes move independently inside one canvas.
+  std::vector<std::pair<float, float>> poly_velocities;
 };
 
-// Where a body's own point is, and its Euler XYZ rotation (radians; `turn`=Z).
+// Where a body's own point is, its Euler XYZ rotation (radians; `turn`=Z),
+// plus live post-step physics telemetry (velocities and peak contact impact).
 struct RigidBodyPlace {
   double x = 0, y = 0, z = 0, turn = 0, rot_x = 0, rot_y = 0;
+  double vx = 0, vy = 0, vz = 0, omega = 0;
+  double impact = 0, contact_x = 0, contact_y = 0;
 };
 
 // One Jolt PhysicsSystem and the bodies in it.

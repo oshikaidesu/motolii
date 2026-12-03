@@ -28,7 +28,9 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/expressions.h"
+#include "media/video_cv.h"
 #include "stage/canvas/canvas_extrude.h"
+#include "stage/canvas/image_pixels.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -39,8 +41,9 @@ namespace {
 constexpr double kTau = 6.283185307179586;
 // How many pixels of the project a metre is (bodies.h).
 constexpr double kPixelsAMetre = 100.0;
-// What a frame keeps of each body: x, y, z, rz, rx, ry (metres & radians).
-constexpr size_t kKept = 6;
+// What a frame keeps of each body: x, y, z, rz, rx, ry, vx, vy, vz, omega,
+// impact, contact_x, contact_y (metres, radians, m/s, rad/s).
+constexpr size_t kKept = 13;
 
 // The plane a layer's copies are laid in: where a copy's offset (ScriptCopy's
 // x and y) counts from, before the layer's own size. doc_place puts a copy at
@@ -170,6 +173,11 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
   // zigzag, rough, offset, round) update Jolt colliders live at every frame.
   std::map<std::tuple<int, int, uint64_t>, std::vector<std::vector<math::float2>>>
       silhouetteCache;
+  // Previous frame's per-polygon centroids (in body-local metres) for kinematic
+  // sketch/contour bodies so independently moving sub-shapes impart real
+  // surface velocity via Jolt ContactSettings::mRelativeLinearSurfaceVelocity.
+  std::map<std::pair<int, int>, std::vector<std::pair<float, float>>>
+      prevPolyCentroids;
   std::vector<RigidBodyTold> told;
   const auto tell = [&](size_t f) {
     const double at = (double)f / 60.0;
@@ -260,9 +268,25 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
         body.vel_x = c.vel_x, body.vel_y = c.vel_y, body.vel_z = c.vel_z;
         body.shape = c.physics_shape;
         body.allow_3d = is3d;
-        // Preserve true concave vector silhouettes for shapes & text glyphs
-        // instead of flattening them to bounding boxes (unless user chose box).
+        // Preserve true concave vector silhouettes for shapes, text glyphs,
+        // live p5.js vector sketches, and OpenCV-traced images instead of
+        // flattening them to bounding boxes (unless user chose box).
         if (body.present && (body.shape == 0 || body.shape == 4)) {
+          const double scaleX = sx * plane.size_x * plane.wide / b.metre;
+          const double scaleY =
+              sy * plane.size_y * plane.tall * plane.high / b.metre;
+          auto push_scaled_polys =
+              [&](const std::vector<std::vector<math::float2>>& polys) {
+                body.polygons.reserve(polys.size());
+                for (const auto& poly : polys) {
+                  std::vector<std::pair<float, float>> scaled;
+                  scaled.reserve(poly.size());
+                  for (const math::float2& pt : poly)
+                    scaled.emplace_back((float)(pt.x * scaleX),
+                                        (float)(pt.y * scaleY));
+                  body.polygons.push_back(std::move(scaled));
+                }
+              };
           if (drawn && (drawn->outline || drawn->shape)) {
             const auto key = std::make_tuple(layer, i, deformHash);
             auto it = silhouetteCache.find(key);
@@ -273,18 +297,79 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
                                               (float)box.about_y, deform, polys);
               it = silhouetteCache.emplace(key, std::move(polys)).first;
             }
-            const double scaleX = sx * plane.size_x * plane.wide / b.metre;
-            const double scaleY =
-                sy * plane.size_y * plane.tall * plane.high / b.metre;
-            body.polygons.reserve(it->second.size());
-            for (const auto& poly : it->second) {
-              std::vector<std::pair<float, float>> scaled;
-              scaled.reserve(poly.size());
-              for (const math::float2& pt : poly)
-                scaled.emplace_back((float)(pt.x * scaleX),
-                                    (float)(pt.y * scaleY));
-              body.polygons.push_back(std::move(scaled));
+            push_scaled_polys(it->second);
+          } else if (drawn && drawn->sketch) {
+            std::vector<std::vector<math::float2>> polys;
+            canvas_sketch_polygons(const_cast<Canvas2D*>(drawn), (int)f, at,
+                                   (float)box.about_x, (float)box.about_y,
+                                   polys);
+            push_scaled_polys(polys);
+          } else if (doc_word(d, layer, "kind") == "image") {
+            const std::string file = doc_word(d, layer, "file");
+            if (auto pic = image_pixels(file);
+                pic && !pic->rgba.empty() && pic->w > 0 && pic->h > 0) {
+              const auto key = std::make_tuple(layer, i, 0x4356434Full);
+              auto it = silhouetteCache.find(key);
+              if (it == silhouetteCache.end()) {
+                const int pw = pic->bufW > 0 ? pic->bufW : pic->w;
+                const int ph = pic->bufH > 0 ? pic->bufH : pic->h;
+                const CvContoursResult traced =
+                    cv_trace_contours(pic->rgba.data(), pw, ph, 0.45, 0.006);
+                std::vector<std::vector<math::float2>> polys;
+                canvas_contours_to_polygons(
+                    traced.contours, (float)box.half_wide, (float)box.half_high,
+                    (float)box.about_x, (float)box.about_y, polys);
+                it = silhouetteCache.emplace(key, std::move(polys)).first;
+              }
+              push_scaled_polys(it->second);
             }
+          }
+          // For kinematic multi-polygon bodies (e.g. p5.js sketches with
+          // independently moving shapes), compute residual per-polygon
+          // velocities so Jolt ContactListener transfers local motion too.
+          if (body.mass <= 0.0 && !body.polygons.empty()) {
+            std::vector<std::pair<float, float>> curC;
+            curC.reserve(body.polygons.size());
+            double netX = 0.0, netY = 0.0;
+            size_t totalPts = 0;
+            for (const auto& poly : body.polygons) {
+              double px = 0.0, py = 0.0;
+              for (const auto& [x, y] : poly)
+                px += x, py += y, netX += x, netY += y, ++totalPts;
+              const double inv = poly.empty() ? 0.0 : 1.0 / (double)poly.size();
+              curC.emplace_back((float)(px * inv), (float)(py * inv));
+            }
+            const float avgX =
+                totalPts ? (float)(netX / (double)totalPts) : 0.f;
+            const float avgY =
+                totalPts ? (float)(netY / (double)totalPts) : 0.f;
+            const auto pk = std::make_pair(layer, i);
+            auto prevIt = prevPolyCentroids.find(pk);
+            if (f > 0 && prevIt != prevPolyCentroids.end() &&
+                !prevIt->second.empty() && body.polygons.size() > 1) {
+              double pNetX = 0.0, pNetY = 0.0;
+              for (const auto& [x, y] : prevIt->second) pNetX += x, pNetY += y;
+              const float pAvgX = (float)(pNetX / (double)prevIt->second.size());
+              const float pAvgY = (float)(pNetY / (double)prevIt->second.size());
+              const float netVx = (avgX - pAvgX) * 60.f;
+              const float netVy = (avgY - pAvgY) * 60.f;
+              body.poly_velocities.reserve(curC.size());
+              for (const auto& [cx, cy] : curC) {
+                float bestD2 = 0.25f;  // max 0.5m match radius per 1/60s step
+                float vx = 0.f, vy = 0.f;
+                for (const auto& [ox, oy] : prevIt->second) {
+                  const float dx = cx - ox, dy = cy - oy;
+                  const float d2 = dx * dx + dy * dy;
+                  if (d2 < bestD2) {
+                    bestD2 = d2;
+                    vx = dx * 60.f - netVx;
+                    vy = dy * 60.f - netVy;
+                  }
+                }
+                body.poly_velocities.emplace_back(vx, vy);
+              }
+            }
+            prevPolyCentroids[pk] = std::move(curC);
           }
         }
         told.push_back(body);
@@ -328,7 +413,9 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
     b.states[f] = b.jolt->state();
     std::vector<double> next;
     for (const RigidBodyPlace& p : b.jolt->places())
-      next.insert(next.end(), {p.x, p.y, p.z, p.turn, p.rot_x, p.rot_y});
+      next.insert(next.end(),
+                  {p.x, p.y, p.z, p.turn, p.rot_x, p.rot_y, p.vx, p.vy, p.vz,
+                   p.omega, p.impact, p.contact_x, p.contact_y});
     return next;
   };
   doc_kept_walk(d, k, t, tell, make);
@@ -356,6 +443,34 @@ void doc_body_over(Doc& d, int layer, int copy, double said, ScriptCopy& c) {
   c.rotate = (is[3] - plane.turn) * 360.0 / kTau;
   c.rotate_x = is[4] * 360.0 / kTau;
   c.rotate_y = is[5] * 360.0 / kTau;
+}
+
+DocBodyTelemetry doc_body_telemetry(Doc& d, int layer, int copy, double said) {
+  DocBodyTelemetry out;
+  if (layer <= 0 || copy < 0) return out;
+  const std::vector<double>* const frame = doc_bodies(d, said);
+  const DocSolver::Bodies& b = d.solver.bodies;
+  const auto first = b.first.find(layer);
+  if (!frame || first == b.first.end() ||
+      (first->second + (size_t)copy + 1) * kKept > frame->size() ||
+      !doc_body_layer_on(d, layer, said))
+    return out;
+  const double* const is = &(*frame)[(first->second + (size_t)copy) * kKept];
+  out.valid = true;
+  out.x = is[0] * b.metre;
+  out.y = is[1] * b.metre;
+  out.z = is[2] * b.metre;
+  out.rotate = is[3] * 360.0 / kTau;
+  out.rotate_x = is[4] * 360.0 / kTau;
+  out.rotate_y = is[5] * 360.0 / kTau;
+  out.vx = is[6] * b.metre;
+  out.vy = is[7] * b.metre;
+  out.vz = is[8] * b.metre;
+  out.omega = is[9] * 360.0 / kTau;
+  out.impact = is[10];
+  out.contact_x = is[11] * b.metre;
+  out.contact_y = is[12] * b.metre;
+  return out;
 }
 
 }  // namespace motolii

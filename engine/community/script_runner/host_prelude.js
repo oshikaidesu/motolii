@@ -191,6 +191,15 @@
       get rotate() { return num('rotate', 0); },
       get rotateX() { return num('rotate_x', 0); },
       get rotateY() { return num('rotate_y', 0); },
+      get vx() { return num('vx', 0); },
+      get vy() { return num('vy', 0); },
+      get vz() { return num('vz', 0); },
+      get vel() { return [num('vx', 0), num('vy', 0), num('vz', 0)]; },
+      get speed() { return num('speed', 0); },
+      get omega() { return num('omega', 0); },
+      get impact() { return num('impact', 0); },
+      get contactX() { return num('contact_x', 0); },
+      get contactY() { return num('contact_y', 0); },
       get opacity() { return num('opacity', 1); },
       get bounds() {
         return exists && g.layerBounds ? g.layerBounds(id, tOf()) : null;
