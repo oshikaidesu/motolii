@@ -98,6 +98,9 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
       _playFromEngine = null;
       ws.playing = !ws.playing;
     },
+    'play.slowMotion': () {
+      ws.playhead.toggleSlowMotion();
+    },
     'nudge.left': () => nudge(-1),
     'nudge.right': () => nudge(1),
     'nudge.left10': () => nudge(-Gestures.nudgeShift),

@@ -36,11 +36,61 @@ void syncLoopPreference(WorkspaceController ws) {
   m.looping = saved == 'true';
 }
 
+void setLooping(WorkspaceController ws, bool on) {
+  final m = ws.inside;
+  if (m == null || m.looping == on) return;
+  m.looping = on;
+  WindowFile.set('PlaybackLoop', '${m.looping}');
+}
+
 void toggleLooping(WorkspaceController ws) {
   final m = ws.inside;
   if (m == null) return;
   m.looping = !m.looping;
   WindowFile.set('PlaybackLoop', '${m.looping}');
+}
+
+/// True when the work area is narrower than the full composition.
+bool isWorkClamped(WorkspaceController ws) {
+  final total = WorkspaceController.duration / WorkspaceController.fps;
+  if (total <= 0) return false;
+  final (wFrom, wTo) = ws.work;
+  final eps = 0.5 / WorkspaceController.fps;
+  return wTo > wFrom + eps && (wFrom > eps || wTo < total - eps);
+}
+
+/// Clamps the work area to [target] (or selected layers) and enables looping;
+/// calling again on the same range (or with nothing selected while clamped) resets to the full composition.
+bool toggleWorkClamp(WorkspaceController ws, {Layer? target}) {
+  if (!isConnected(ws)) return false;
+  final fps = WorkspaceController.fps;
+  final total = WorkspaceController.duration / fps;
+  final eps = 0.5 / fps;
+  final (wFrom, wTo) = ws.work;
+  final bars = target != null
+      ? [target]
+      : [
+          for (final l in ws.layers)
+            if (ws.many.contains(l.id) || ws.selected == l.id) l,
+        ];
+  if (bars.isEmpty) {
+    if (!isWorkClamped(ws)) return false;
+    ws.after(setWorkArea(ws, 0.0, total));
+    return false;
+  }
+  final inF = bars.map((l) => l.inF).reduce(math.min);
+  final outF = bars.map((l) => l.outF).reduce(math.max);
+  final from = (inF / fps).clamp(0.0, total).toDouble();
+  final to = (outF / fps).clamp(from + 1 / fps, total).toDouble();
+  final sameSpan = (wFrom - from).abs() <= eps && (wTo - to).abs() <= eps;
+  if (sameSpan) {
+    ws.after(setWorkArea(ws, 0.0, total));
+    return false;
+  }
+  setLooping(ws, true);
+  ws.after(setWorkArea(ws, from, to));
+  if (ws.frame < inF || ws.frame > outF) ws.frame = inF;
+  return true;
 }
 
 List<double> keyframeTimes(WorkspaceController ws, int layer, String name) =>

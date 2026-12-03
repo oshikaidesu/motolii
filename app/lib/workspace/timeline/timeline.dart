@@ -55,6 +55,7 @@ class _TimelinePaneState extends State<TimelinePane>
   double _flingPpf = 1;
   // One closure, kept so that the listener removed is the one that was added.
   late final VoidCallback _listener = _changed;
+  late final VoidCallback _rateListener = _rateChanged;
   late final VoidCallback _pickedListener = _revealSelected;
   int? _lastRevealedId;
   final _focus = FocusNode(debugLabel: 'timeline');
@@ -165,9 +166,11 @@ class _TimelinePaneState extends State<TimelinePane>
     final ws = WorkspaceScope.read(context);
     if (ws != workspace) {
       workspace?.on[WorkspaceAspect.playing]!.removeListener(_listener);
+      workspace?.previewRateListenable.removeListener(_rateListener);
       workspace?.on[WorkspaceAspect.picked]!.removeListener(_pickedListener);
       workspace = ws
         ..on[WorkspaceAspect.playing]!.addListener(_listener)
+        ..previewRateListenable.addListener(_rateListener)
         ..on[WorkspaceAspect.picked]!.addListener(_pickedListener);
       timeline_service.syncLoopPreference(ws);
       if (ws.playing) {
@@ -182,6 +185,7 @@ class _TimelinePaneState extends State<TimelinePane>
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_escapeKey);
     workspace?.on[WorkspaceAspect.playing]!.removeListener(_listener);
+    workspace?.previewRateListenable.removeListener(_rateListener);
     workspace?.on[WorkspaceAspect.picked]!.removeListener(_pickedListener);
     _ticker.dispose();
     _autoScrollTicker.dispose();
@@ -205,6 +209,17 @@ class _TimelinePaneState extends State<TimelinePane>
 
   int _startFrame = -1;
   bool _clockCaughtUp = false;
+  double _slowFrame = 0.0;
+  Duration? _slowLastTick;
+
+  void _rateChanged() {
+    final ws = workspace;
+    if (ws == null) return;
+    _startFrame = ws.frame;
+    _clockCaughtUp = false;
+    _slowFrame = ws.frame.toDouble();
+    _slowLastTick = null;
+  }
 
   void _changed() {
     final ws = workspace!;
@@ -213,8 +228,11 @@ class _TimelinePaneState extends State<TimelinePane>
       _lastFrame = -1;
       _startFrame = ws.frame;
       _clockCaughtUp = false;
+      _slowFrame = ws.frame.toDouble();
+      _slowLastTick = null;
     } else if (!ws.playing && _ticker.isActive) {
       _ticker.stop();
+      _slowLastTick = null;
     }
     _follow(ws.frame);
   }
@@ -224,6 +242,45 @@ class _TimelinePaneState extends State<TimelinePane>
 
   void _tickNow(Duration e) {
     final ws = workspace!;
+    final rate = ws.previewRate;
+    if ((rate - 1.0).abs() >= 1e-4) {
+      final dt = _slowLastTick == null
+          ? 0.0
+          : ((e - _slowLastTick!).inMicroseconds / 1e6).clamp(0.0, 0.1);
+      _slowLastTick = e;
+      final (wFrom, wTo) = ws.work;
+      final wIn = (wFrom * WorkspaceController.fps).round().clamp(
+        0,
+        WorkspaceController.duration,
+      );
+      final wOut = (wTo * WorkspaceController.fps).round().clamp(
+        0,
+        WorkspaceController.duration,
+      );
+      final hasWork = wOut > wIn;
+      final startF = hasWork ? wIn : 0;
+      final endF = hasWork && _startFrame <= wOut
+          ? wOut
+          : WorkspaceController.duration;
+      _slowFrame += dt * WorkspaceController.fps * rate;
+      if (_slowFrame >= endF) {
+        if (timeline_service.isLooping(ws)) {
+          final span = math.max(1, endF - startF);
+          _slowFrame = startF + ((_slowFrame - startF) % span);
+        } else {
+          _slowFrame = endF.toDouble();
+          ws.playhead.stepPreview(endF);
+          _follow(endF);
+          ws.playing = false;
+          return;
+        }
+      }
+      final next = _slowFrame.round().clamp(0, WorkspaceController.duration);
+      _lastFrame = next;
+      ws.playhead.stepPreview(next);
+      _follow(next);
+      return;
+    }
     // The engine keeps the clock. The playhead shows the time of the last frame it drew.
     final nowSec = timeline_service.clockSeconds(ws);
     final candidate = (nowSec * WorkspaceController.fps).round().clamp(
@@ -557,11 +614,14 @@ class _TimelinePaneState extends State<TimelinePane>
                 builder: (_, _) => TimelineHeader(
                   ws: ws,
                   loop: timeline_service.isLooping(ws),
+                  clamped: timeline_service.isWorkClamped(ws),
                   zoom: viewport.zoom,
                   onToggle: _toggle,
                   onStep: _step,
                   onLoop: () =>
                       setState(() => timeline_service.toggleLooping(ws)),
+                  onClamp: () =>
+                      setState(() => timeline_service.toggleWorkClamp(ws)),
                   onZoom: (z, {anchor, animate = true}) =>
                       setZoom(z, anchor: anchor, animate: animate),
                   onFit: fitView,

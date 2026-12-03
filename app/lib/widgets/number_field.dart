@@ -58,7 +58,7 @@ class NumberField extends StatefulWidget {
     this.step,
     this.reach,
     this.parse,
-    this.allow = r'[0-9.\-+eE*/() ]',
+    this.allow = r'[0-9.\-+eE*/()= ]',
     this.keys = false,
     this.typeOnTap = true,
     this.sayOnLeave = true,

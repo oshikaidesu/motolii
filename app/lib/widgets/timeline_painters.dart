@@ -64,6 +64,7 @@ enum TimelineGlyphs implements GlyphKind {
   stepBack,
   stepFwd,
   loop,
+  clamp,
   fit,
   plus,
   minus,
@@ -161,6 +162,25 @@ enum TimelineGlyphs implements GlyphKind {
       case TimelineGlyphs.loop:
         c.drawRRect(RRect.fromLTRBR(-5, -3, 5, 3, Shape.r(3)), line);
         c.drawPath(tri(1.5, -5.6, 4.6, -3, 1.5, -.4), fill);
+      case TimelineGlyphs.clamp:
+        // [ ] work-area loop bracket.
+        c.drawPath(
+          Path()
+            ..moveTo(-2.2, -4.4)
+            ..lineTo(-4.6, -4.4)
+            ..lineTo(-4.6, 4.4)
+            ..lineTo(-2.2, 4.4),
+          line,
+        );
+        c.drawPath(
+          Path()
+            ..moveTo(2.2, -4.4)
+            ..lineTo(4.6, -4.4)
+            ..lineTo(4.6, 4.4)
+            ..lineTo(2.2, 4.4),
+          line,
+        );
+        c.drawLine(const Offset(-2.0, 0), const Offset(2.0, 0), line);
       case TimelineGlyphs.fit:
         for (final sx in const [-1.0, 1.0]) {
           for (final sy in const [-1.0, 1.0]) {

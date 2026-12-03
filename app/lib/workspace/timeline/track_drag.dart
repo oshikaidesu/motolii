@@ -148,6 +148,7 @@ class TrackDrag extends ChangeNotifier {
   ({int? layer, SelectedKeyframe? key, StretchPicked? stretch, bool clear})?
   _pendingTap;
   ({bool add, bool span}) _downMods = (add: false, span: false);
+  bool _downAlt = false;
 
   void _clearPendingTaps() => _pendingTap = null;
 
@@ -699,8 +700,21 @@ class TrackDrag extends ChangeNotifier {
   void _tapUpHit(Offset p, TrackHit? latchedHit) {
     final ws = workspace!;
     final pending = _pendingTap;
+    final wasAlt = _downAlt;
     _downMods = (add: false, span: false);
+    _downAlt = false;
     _clearPendingTaps();
+
+    if (wasAlt && timeline_service.isConnected(ws)) {
+      final hit = latchedHit ?? hitAt(p);
+      if (hit
+          case BarBodyHit(:final layer) ||
+              BarFadeHit(:final layer) ||
+              BarTrimHit(:final layer)) {
+        timeline_service.toggleWorkClamp(ws, target: layer);
+        return;
+      }
+    }
 
     if (pending?.key case final key?) {
       ws.pickKey(key);
@@ -776,6 +790,7 @@ class TrackDrag extends ChangeNotifier {
     final ws = workspace!;
     final k = clickKeys();
     _downMods = k;
+    _downAlt = HardwareKeyboard.instance.isAltPressed;
 
     switch (hit) {
       case StretchHandleHit():

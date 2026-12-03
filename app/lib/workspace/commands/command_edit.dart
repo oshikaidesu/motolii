@@ -27,7 +27,7 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageSeconds;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
-    show setWorkArea;
+    show setWorkArea, toggleWorkClamp;
 import 'package:motolii/workspace/easing/ease_text.dart' show heard, said;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
@@ -300,6 +300,7 @@ extension EditCommands on WorkspaceState {
         if (!projectOpen(ws)) return;
         ws.after(setWorkArea(ws, 0.0, stageSeconds(ws)));
       },
+      'edit.clampToggle': () => toggleWorkClamp(ws),
     };
   }
 }

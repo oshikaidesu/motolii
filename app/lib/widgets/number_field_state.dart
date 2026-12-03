@@ -212,7 +212,7 @@ class NumberFieldState extends State<NumberField> {
     if (_editing && !_ef.hasFocus) {
       // The editor receives keys one frame late; insert here so fast typing is not dropped.
       final c = e.character ?? '', at = _ctl.selection;
-      if (e is! KeyDownEvent || !RegExp(r'^[0-9.\-+*/]$').hasMatch(c)) {
+      if (e is! KeyDownEvent || !RegExp(r'^[0-9.\-+*/=]$').hasMatch(c)) {
         return _editKey(n, e);
       }
       _ctl.value = TextEditingValue(
@@ -259,7 +259,7 @@ class NumberFieldState extends State<NumberField> {
       reset();
       return KeyEventResult.handled;
     }
-    if (RegExp(r'^[0-9.\-]$').hasMatch(e.character ?? '')) {
+    if (RegExp(r'^[0-9.\-+*/]$').hasMatch(e.character ?? '')) {
       _startEdit(e.character);
       return KeyEventResult.handled;
     }

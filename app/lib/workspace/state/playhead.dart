@@ -33,6 +33,43 @@ class Playhead {
     }
   }
 
+  /// Non-destructive preview playback rate (1.0 = normal, 0.5 / 0.25 = slow motion).
+  static const previewRates = <double>[1.0, 0.5, 0.25];
+  final previewRate = ValueNotifier<double>(1.0);
+
+  double get rate => previewRate.value;
+  set rate(double v) {
+    final next = v.clamp(0.1, 4.0).toDouble();
+    if ((next - previewRate.value).abs() < 1e-4) return;
+    previewRate.value = next;
+    if (_playing) {
+      if ((next - 1.0).abs() < 1e-4) {
+        _engine()?.at(frame / _composition.frameRate);
+        _engine()?.play(true);
+      } else {
+        // Non-1x playback is stepped from Dart's ticker so layer speed stays untouched.
+        _engine()?.play(false);
+        _engine()?.at(frame / _composition.frameRate);
+      }
+    }
+  }
+
+  /// Toggles between 1x and 0.5x slow-motion preview.
+  void toggleSlowMotion() => rate = (rate - 1.0).abs() < 0.01 ? 0.5 : 1.0;
+
+  /// Cycles preview rate through 1x -> 0.5x -> 0.25x -> 1x.
+  void cyclePreviewRate() {
+    final i = previewRates.indexWhere((r) => (r - rate).abs() < 0.01);
+    rate = previewRates[(i + 1) % previewRates.length];
+  }
+
+  /// Steps the playhead during non-1x ticker-driven preview playback and seeks the engine.
+  void stepPreview(int f) {
+    final v = f.clamp(0, _composition.duration);
+    if (v != moment.value) moment.value = v;
+    _engine()?.at(v / _composition.frameRate);
+  }
+
   bool _playing = false;
 
   /// Whether the preview is playing.
@@ -41,10 +78,14 @@ class Playhead {
     if (p == _playing) return;
     _playing = p;
     if (p) _engine()?.at(frame / _composition.frameRate);
-    // The engine keeps the clock and the playhead follows it (see timeline.dart).
-    _engine()?.play(p);
-    // The clock can run ahead of a preview that is late with its frames, so on stop it returns to the playhead.
-    if (!p) _engine()?.at(frame / _composition.frameRate);
+    // At 1x the engine owns the clock; at slow/fast preview rates TimelinePane steps frames.
+    if (p && (rate - 1.0).abs() < 1e-4) {
+      _engine()?.play(true);
+    } else if (!p) {
+      _engine()?.play(false);
+      // The clock can run ahead of a preview that is late with its frames, so on stop it returns to the playhead.
+      _engine()?.at(frame / _composition.frameRate);
+    }
     _onPlayingChanged();
   }
 
@@ -59,6 +100,9 @@ class Playhead {
     return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}:${fr.toString().padLeft(2, '0')}';
   }
 
-  /// Releases the frame notifier.
-  void dispose() => moment.dispose();
+  /// Releases the frame and preview-rate notifiers.
+  void dispose() {
+    moment.dispose();
+    previewRate.dispose();
+  }
 }

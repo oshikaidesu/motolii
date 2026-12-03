@@ -39,6 +39,7 @@ const defaultKeys = <(String, String)>[
   ('b', 'edit.workStart'), // After Effects: Work Area Start / End.
   ('n', 'edit.workEnd'),
   ('alt+x', 'edit.workReset'),
+  ('alt+l', 'edit.clampToggle'),
   (
     'i',
     'frame.layerIn',
@@ -79,6 +80,7 @@ const defaultKeys = <(String, String)>[
   ('delete', 'thing.remove'),
   ('space', 'play.continue'),
   ('shift+space', 'play.fromStart'),
+  ('alt+space', 'play.slowMotion'),
   ('left', 'frame.previous'),
   ('right', 'frame.next'),
   ('shift+left', 'frame.back10'),
@@ -140,6 +142,7 @@ const commandTitles = <String, String>{
   'edit.workStart': 'Set Work Area Start',
   'edit.workEnd': 'Set Work Area End',
   'edit.workReset': 'Reset Work Area',
+  'edit.clampToggle': 'Clamp Loop to Selection',
   'thing.addAdjustment': 'Add Adjustment Layer',
   'thing.duplicate': 'Duplicate Layer',
   'thing.duplicateLinked': 'Duplicate Linked',
@@ -161,6 +164,7 @@ const commandTitles = <String, String>{
   'thing.remove': 'Delete Selection',
   'play.continue': 'Play / Pause',
   'play.fromStart': 'Play from Start',
+  'play.slowMotion': 'Toggle Slow-Motion Preview',
   'frame.previous': 'Previous Frame',
   'frame.next': 'Next Frame',
   'frame.back10': 'Back 10 Frames',

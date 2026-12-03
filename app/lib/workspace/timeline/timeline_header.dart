@@ -9,6 +9,7 @@ import 'package:motolii/workspace/commands/command_keys.dart' show keysOf;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, IconPress;
+import 'package:motolii/widgets/tip.dart' show Tip;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show MiniSlider;
 import 'package:motolii/widgets/number_field.dart';
@@ -30,18 +31,21 @@ class TimelineHeader extends StatelessWidget {
     super.key,
     required this.ws,
     required this.loop,
+    this.clamped = false,
     required this.zoom,
     required this.onToggle,
     required this.onStep,
     required this.onLoop,
+    this.onClamp,
     required this.onZoom,
     required this.onFit,
     required this.onMark,
   });
   final WorkspaceController ws;
-  final bool loop;
+  final bool loop, clamped;
   final double zoom;
   final VoidCallback onToggle, onLoop, onFit, onMark;
+  final VoidCallback? onClamp;
   final ValueChanged<int> onStep;
   final void Function(double z, {int? anchor, bool animate}) onZoom;
 
@@ -131,6 +135,18 @@ class TimelineHeader extends StatelessWidget {
                 on: loop,
                 onTap: onLoop,
               ),
+              if (onClamp != null) ...[
+                SizedBox(width: Shape.s(2)),
+                _RoundButton(
+                  TimelineGlyphs.clamp,
+                  key: const ValueKey('ws-tl-clamp'),
+                  tip: clamped ? 'Reset Loop Range' : 'Clamp Loop to Selection',
+                  keys: keysOf(context, 'edit.clampToggle'),
+                  lit: clamped,
+                  rest: clamped ? Grey.g95 : null,
+                  onTap: onClamp,
+                ),
+              ],
               SizedBox(width: Shape.s(2)),
               ValueListenableBuilder<int>(
                 // Like the Set button in Ableton Live: adds a marker at the playhead, or removes the one already there.
@@ -190,6 +206,8 @@ class TimelineHeader extends StatelessWidget {
                 SizedBox(width: Shape.s(10)),
               ],
               Chip(label: '${WorkspaceController.fps} fps', look: _readout()),
+              SizedBox(width: Shape.s(4)),
+              _PreviewRateChip(ws: ws),
               SizedBox(width: Shape.s(4)),
               _Tempo(ws: ws),
               SizedBox(width: Shape.s(12)),
@@ -499,6 +517,55 @@ class _TempoState extends State<_Tempo> {
       ],
     );
   }
+}
+
+/// Non-destructive preview speed toggle (1x / 0.5x / 0.25x) for slow-motion inspection.
+class _PreviewRateChip extends StatelessWidget {
+  const _PreviewRateChip({required this.ws});
+  final WorkspaceController ws;
+
+  static String _label(double r) => r == r.roundToDouble()
+      ? '${r.round()}×'
+      : '${r.toStringAsFixed(r == 0.25 ? 2 : 1)}×';
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: ws.previewRateListenable,
+    builder: (context, rate, _) {
+      final slow = (rate - 1.0).abs() >= 0.01;
+      final tip = slow
+          ? 'Preview Speed ${_label(rate)} · Click to cycle, right-click for 1×'
+          : 'Preview Speed 1× · Click for Slow Motion';
+      return GestureDetector(
+        onSecondaryTap: slow ? () => ws.previewRate = 1.0 : null,
+        child: Tip(
+          tip,
+          keys: keysOf(context, 'play.slowMotion'),
+          child: Chip(
+            key: const ValueKey('ws-tl-preview-rate'),
+            label: _label(rate),
+            on: slow,
+            onTap: ws.playhead.cyclePreviewRate,
+            look: ChipLook(
+              height: 20,
+              padX: 7,
+              radius: WindowTokens.radius,
+              center: true,
+              fill: WindowTokens.well,
+              hoverFill: WindowTokens.raised,
+              onFill: Grey.g91,
+              ink: Grey.g76,
+              hoverInk: Grey.g95,
+              onInk: Grey.g07,
+              onWeight: FontWeight.w600,
+              text: (c) =>
+                  TextStyles.value(c).copyWith(fontSize: TextStyles.px(10.5)),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 /// Chip style of the header's readouts: well background, Grey.g91 text, and the same corner radius as the buttons.

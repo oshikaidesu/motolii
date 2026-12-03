@@ -403,14 +403,9 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     return KeyEventResult.handled;
   }
 
-  // Text starting with * or / continues from the current value.
-  double? _typed(String said) {
-    final cur = _x.doc.get(widget.id);
-    return double.tryParse(said) ??
-        _x.doc.actions.onSum?.call(
-          said.startsWith(RegExp(r'[*/]')) && cur != null ? '$cur$said' : said,
-        );
-  }
+  // Supports plain numbers, relative operators (+=100, -=20, *=2, /=2), and expressions.
+  double? _typed(String said) =>
+      parseRelativeNumber(said, _x.doc.get(widget.id), _x.doc.actions.onSum);
 
   // Whether the value is outside the range the card vouches for, or is being dragged there. It is drawn inverted.
   bool _past(bool live) {
@@ -651,4 +646,41 @@ void _drawMacroRangeBand(
   c.drawLine(Offset(x1, 0), Offset(x1, s.height), tickPaint);
   // Live value pip.
   c.drawCircle(Offset(uNow * s.width, cy), 1.9, Paint()..color = col);
+}
+
+final _relativeOp = RegExp(r'^([+\-*/])=\s*(.+)$');
+final _shorthandMulDiv = RegExp(r'^([*/])\s*(.+)$');
+
+/// Parses plain numbers, relative operators (`+=100`, `-=20`, `*=2`, `/=2`),
+/// shorthand (`*2`, `/2`), and expressions via [onSum].
+double? parseRelativeNumber(
+  String said,
+  double? cur,
+  double? Function(String)? onSum,
+) {
+  final trimmed = said.trim();
+  if (trimmed.isEmpty) return null;
+  if (_relativeOp.firstMatch(trimmed) case final m? when cur != null) {
+    final op = m.group(1)!;
+    final rhsText = m.group(2)!.trim();
+    final rhs = double.tryParse(rhsText) ?? onSum?.call(rhsText);
+    if (rhs == null || !rhs.isFinite) return null;
+    return switch (op) {
+      '+' => cur + rhs,
+      '-' => cur - rhs,
+      '*' => cur * rhs,
+      '/' => rhs == 0 ? null : cur / rhs,
+      _ => null,
+    };
+  }
+  if (_shorthandMulDiv.firstMatch(trimmed) case final m? when cur != null) {
+    final op = m.group(1)!;
+    final rhsText = m.group(2)!.trim();
+    final rhs = double.tryParse(rhsText) ?? onSum?.call(rhsText);
+    if (rhs != null && rhs.isFinite) {
+      return op == '*' ? cur * rhs : (rhs == 0 ? null : cur / rhs);
+    }
+    return onSum?.call('$cur$trimmed');
+  }
+  return double.tryParse(trimmed) ?? onSum?.call(trimmed);
 }

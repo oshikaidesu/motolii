@@ -128,6 +128,7 @@ class WorkspaceController extends ChangeNotifier {
   void detach() {
     cancelTryOn();
     playhead.playing = false;
+    playhead.rate = 1.0;
     playhead.strikes = const [];
     trying = false;
     _recentActivity.clear();
@@ -147,6 +148,7 @@ class WorkspaceController extends ChangeNotifier {
   void join(Motolii inside) {
     cancelTryOn();
     playhead.playing = false;
+    playhead.rate = 1.0;
     playhead.strikes = const [];
     trying = false;
     _recentActivity.clear();
@@ -317,6 +319,9 @@ class WorkspaceController extends ChangeNotifier {
     },
   );
   ValueNotifier<int> get moment => playhead.moment;
+  ValueNotifier<double> get previewRateListenable => playhead.previewRate;
+  double get previewRate => playhead.rate;
+  set previewRate(double v) => playhead.rate = v;
   int get frame => playhead.frame;
   set frame(int f) => playhead.frame = f;
   bool get playing => playhead.playing;
