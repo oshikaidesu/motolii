@@ -34,7 +34,7 @@ class WorkerProc {
   bool alive() const;
   int pid() const {
 #ifdef _WIN32
-    return proc_ ? 1 : -1;
+    return proc_ ? win_pid_ : -1;
 #else
     return pid_;
 #endif
@@ -54,6 +54,7 @@ class WorkerProc {
   void* proc_ = nullptr;
   void* to_child_ = nullptr;
   void* from_child_ = nullptr;
+  int win_pid_ = -1;
 #else
   int pid_ = -1;
   int to_child_ = -1;

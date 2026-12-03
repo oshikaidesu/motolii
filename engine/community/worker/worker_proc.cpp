@@ -307,9 +307,42 @@ bool WorkerProc::start(const std::vector<std::string>& argv,
   si.hStdOutput = c_out;
   si.hStdError = nul != INVALID_HANDLE_VALUE ? nul : GetStdHandle(STD_ERROR_HANDLE);
 
+  // No OS sandbox exists here yet, so keep the user's runtime paths and let policy override individual variables.
+  std::wstring env_block;
+  if (policy) {
+    struct NoCase {
+      bool operator()(const std::wstring& a, const std::wstring& b) const {
+        return _wcsicmp(a.c_str(), b.c_str()) < 0;   // (CreateProcess wants the block sorted by name, ignoring case)
+      }
+    };
+    std::map<std::wstring, std::wstring, NoCase> env_map;
+    if (LPWCH parent_env = GetEnvironmentStringsW()) {
+      for (const wchar_t* p = parent_env; *p;) {
+        const std::wstring entry(p);
+        p += entry.size() + 1;
+        if (entry.empty() || entry[0] == L'=') continue;
+        const size_t eq = entry.find(L'=');
+        if (eq != std::wstring::npos && eq > 0)
+          env_map[entry.substr(0, eq)] = entry.substr(eq + 1);
+      }
+      FreeEnvironmentStringsW(parent_env);
+    }
+    wchar_t sys_root[MAX_PATH] = L"C:\\Windows";
+    GetEnvironmentVariableW(L"SystemRoot", sys_root, MAX_PATH);
+    if (!env_map.count(L"SystemRoot")) env_map[L"SystemRoot"] = sys_root;
+    if (!env_map.count(L"windir")) env_map[L"windir"] = sys_root;
+    if (!env_map.count(L"PATH"))
+      env_map[L"PATH"] = std::wstring(sys_root) + L"\\System32;" + sys_root;
+    for (const auto& [k, v] : policy->env) env_map[utf8_to_wide(k)] = utf8_to_wide(v);
+    for (const auto& [k, v] : env_map) env_block += k + L"=" + v + L'\0';
+    env_block.push_back(L'\0');
+  }
+
   PROCESS_INFORMATION pi{};
-  const BOOL ok = CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE,
-                                 CREATE_NO_WINDOW, nullptr, cwd_ptr, &si, &pi);
+  const BOOL ok = CreateProcessW(
+      nullptr, cmd_buf.data(), nullptr, nullptr, TRUE,
+      CREATE_NO_WINDOW | (policy ? CREATE_UNICODE_ENVIRONMENT : 0),
+      policy ? env_block.data() : nullptr, cwd_ptr, &si, &pi);
   CloseHandle(c_in);
   CloseHandle(c_out);
   if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
@@ -320,6 +353,7 @@ bool WorkerProc::start(const std::vector<std::string>& argv,
   }
   CloseHandle(pi.hThread);
   proc_ = pi.hProcess;
+  win_pid_ = (int)pi.dwProcessId;
   to_child_ = p_in;
   from_child_ = p_out;
   return true;

@@ -853,10 +853,27 @@ if(APPLE)
     "-framework Metal" "-framework QuartzCore" "-framework Foundation"
     "-framework CoreGraphics" "-framework IOSurface" "-framework IOKit" "-framework Cocoa")
   target_link_options(motolii_dawn_node PRIVATE "-Wl,-undefined,dynamic_lookup")
-else()
+elseif(WIN32)
+  # An addon on Windows imports Node-API from node.exe itself: the import library, from node-api-headers' own list.
+  find_program(NODE_API_LIB_TOOL NAMES llvm-lib lib REQUIRED)
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|AARCH64|arm64|aarch64)")
+    set(NODE_API_MACHINE arm64)
+  else()
+    set(NODE_API_MACHINE x64)
+  endif()
+  set(NODE_API_IMPLIB ${CMAKE_BINARY_DIR}/node_api.lib)
+  add_custom_command(
+    OUTPUT ${NODE_API_IMPLIB}
+    COMMAND ${NODE_API_LIB_TOOL} /def:${DAWN_ROOT}/third_party/node-api-headers/def/node_api.def
+      /out:${NODE_API_IMPLIB} /machine:${NODE_API_MACHINE} /name:node.exe
+    DEPENDS ${DAWN_ROOT}/third_party/node-api-headers/def/node_api.def)
+  add_custom_target(motolii_node_api_implib DEPENDS ${NODE_API_IMPLIB})
+  add_dependencies(motolii_dawn_node motolii_node_api_implib)
   target_link_directories(motolii_dawn_node PRIVATE ${FILAMENT_SDK}/lib/x86_64)
   target_link_libraries(motolii_dawn_node PRIVATE
-    webgpu_dawn d3d12 dxgi dxguid onecore_apiset user32 gdi32 ole32)
+    ${NODE_API_IMPLIB} webgpu_dawn
+    ${FILAMENT}/out/wgpu/third_party/dawn/src/dawn/utils/dawn_wgpu_utils.lib
+    d3d12 dxgi dxguid onecore_apiset user32 gdi32 ole32)
 endif()
 add_dependencies(motolii motolii_dawn_node)
 

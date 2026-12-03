@@ -22,6 +22,73 @@ fi
 # (View::pick reads RG32Uint into RGBA32Uint; copy directly instead of failing through WebGPUBlitter's float shader)
 (cd "$SRC" && { git apply --ignore-whitespace --reverse --check "$P/filament/filament_webgpu_pick.patch" 2>/dev/null || git apply --ignore-whitespace "$P/filament/filament_webgpu_pick.patch"; })
 (cd "$SRC" && { git apply --ignore-whitespace --reverse --check "$P/tint/tint_msl_let.patch" 2>/dev/null || git apply --ignore-whitespace "$P/tint/tint_msl_let.patch"; })   # (a first open of a 立体 took 76 s in Apple's compiler, on one shader, for a `const`)
+# (dawn.node, CMakeLists.txt: Dawn's DEPS fetch these only under its dawn_node condition, so they come here, at its pins)
+for dep in gpuweb node-addon-api node-api-headers; do
+    D="$SRC/third_party/dawn/third_party/$dep"
+    [ -d "$D" ] && continue
+    PYTHON=""
+    for py in python3 python; do
+        candidate="$(command -v "$py" 2>/dev/null || true)"
+        [ -n "$candidate" ] || continue
+        if "$candidate" -c 'import sys; raise SystemExit(sys.version_info[0] < 3)' >/dev/null 2>&1; then
+            PYTHON="$candidate"
+            break
+        fi
+    done
+    [ -n "$PYTHON" ] || { echo "deps/filament.sh: python is required to read Dawn's DEPS" >&2; exit 1; }
+    DEPS_PATH="$SRC/third_party/dawn/DEPS"
+    if [[ $OSTYPE == (msys|cygwin)* ]] && command -v cygpath >/dev/null 2>&1; then
+        DEPS_PATH="$(cygpath -m "$DEPS_PATH")"
+    fi
+    pin="$("$PYTHON" - "$DEPS_PATH" "third_party/$dep" <<'PY'
+import ast
+import sys
+
+deps_path, wanted = sys.argv[1], sys.argv[2]
+tree = ast.parse(open(deps_path, encoding="utf-8").read(), deps_path)
+vars_map = {}
+deps_node = None
+for node in tree.body:
+    if not isinstance(node, ast.Assign):
+        continue
+    names = {t.id for t in node.targets if isinstance(t, ast.Name)}
+    if "vars" in names and isinstance(node.value, ast.Dict):
+        for key, value in zip(node.value.keys, node.value.values):
+            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                try:
+                    vars_map[key.value] = ast.literal_eval(value)
+                except (ValueError, SyntaxError):
+                    pass
+    if "deps" in names:
+        deps_node = node.value
+if not isinstance(deps_node, ast.Dict):
+    raise SystemExit("no deps dict in " + deps_path)
+entry = None
+for key, value in zip(deps_node.keys, deps_node.values):
+    if isinstance(key, ast.Constant) and key.value == wanted:
+        entry = ast.literal_eval(value)
+        break
+if not isinstance(entry, dict) or not isinstance(entry.get("url"), str):
+    raise SystemExit("no pin for " + wanted + " in " + deps_path)
+url = entry["url"]
+for name, value in vars_map.items():
+    url = url.replace("{" + name + "}", str(value))
+if "{" in url or "@" not in url:
+    raise SystemExit("unresolved pin for " + wanted + ": " + url)
+repo, rev = url.rsplit("@", 1)
+print(repo)
+print(rev)
+PY
+)"
+    repo=""
+    rev=""
+    {
+        IFS= read -r repo
+        IFS= read -r rev
+    } <<< "$pin"
+    [ -n "$repo" ] && [ -n "$rev" ] || { echo "deps/filament.sh: no pin for $dep in Dawn's DEPS" >&2; exit 1; }
+    { git init -q "$D" && git -C "$D" fetch -q --depth 1 "$repo" "$rev" && git -C "$D" checkout -q FETCH_HEAD; } || { rm -rf "$D"; exit 1; }
+done
 WINDOWS=()
 if [[ $OSTYPE == (msys|cygwin)* ]]; then
     # (Dawn on D3D12 and the DXGI handles the live frames and videos are shared by: stage/live_shared_windows.cpp)
