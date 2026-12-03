@@ -8,12 +8,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "base/posix.h"
@@ -266,12 +270,110 @@ bool film(Stage& s, const char* path, int frameCount,
       if (pipe) pclose(pipe), pipe = nullptr;
     }
   } filmGuard{s, said.alpha, to};
-  std::vector<uint8_t> pic((size_t)s.w * s.h * 4);
+  // Async 4-slot frame writer overlaps CPU unpremultiply + 8.3 MB/frame ffmpeg
+  // pipe writes with the GPU rendering the next frame (zero per-frame mallocs).
+  struct AsyncPipeWriter {
+    FILE* pipe = nullptr;
+    bool alpha = false;
+    size_t frameBytes = 0;
+    std::mutex mu;
+    std::condition_variable cvEmpty;
+    std::condition_variable cvFull;
+    std::deque<std::vector<uint8_t>> freeBufs;
+    std::deque<std::vector<uint8_t>> readyBufs;
+    bool stop = false;
+    bool writeFailed = false;
+    std::thread worker;
+
+    AsyncPipeWriter(FILE* p, bool a, size_t bytes)
+        : pipe(p), alpha(a), frameBytes(bytes) {
+      for (int k = 0; k < 4; ++k) freeBufs.emplace_back(frameBytes);
+      worker = std::thread([this]() { run(); });
+    }
+
+    void run() {
+      for (;;) {
+        std::vector<uint8_t> buf;
+        {
+          std::unique_lock<std::mutex> lk(mu);
+          cvFull.wait(lk, [&]() { return stop || !readyBufs.empty(); });
+          if (readyBufs.empty() && stop) break;
+          buf = std::move(readyBufs.front());
+          readyBufs.pop_front();
+        }
+        if (alpha) {
+          for (size_t j = 0; j < buf.size(); j += 4) {
+            if (const int a = buf[j + 3]; a > 0 && a < 255) {
+              for (int c = 0; c < 3; ++c)
+                buf[j + c] =
+                    (uint8_t)std::min(255, (buf[j + c] * 255 + a / 2) / a);
+            }
+          }
+        }
+        const bool ok =
+            std::fwrite(buf.data(), 1, buf.size(), pipe) == buf.size();
+        {
+          std::lock_guard<std::mutex> lk(mu);
+          if (!ok) writeFailed = true;
+          freeBufs.push_back(std::move(buf));
+        }
+        cvEmpty.notify_one();
+        if (!ok) break;
+      }
+    }
+
+    std::vector<uint8_t> acquire(bool* failedOut) {
+      std::unique_lock<std::mutex> lk(mu);
+      cvEmpty.wait(lk, [&]() { return writeFailed || !freeBufs.empty(); });
+      if (writeFailed) {
+        if (failedOut) *failedOut = true;
+        return {};
+      }
+      std::vector<uint8_t> buf = std::move(freeBufs.front());
+      freeBufs.pop_front();
+      return buf;
+    }
+
+    void submit(std::vector<uint8_t>&& buf) {
+      {
+        std::lock_guard<std::mutex> lk(mu);
+        readyBufs.push_back(std::move(buf));
+      }
+      cvFull.notify_one();
+    }
+
+    void recycle(std::vector<uint8_t>&& buf) {
+      if (buf.empty()) return;
+      {
+        std::lock_guard<std::mutex> lk(mu);
+        freeBufs.push_back(std::move(buf));
+      }
+      cvEmpty.notify_one();
+    }
+
+    bool finish() {
+      {
+        std::lock_guard<std::mutex> lk(mu);
+        stop = true;
+      }
+      cvFull.notify_all();
+      if (worker.joinable()) worker.join();
+      return !writeFailed;
+    }
+
+    ~AsyncPipeWriter() { finish(); }
+  };
+
+  const size_t frameBytes = (size_t)s.w * s.h * 4;
+  AsyncPipeWriter writer(to, said.alpha, frameBytes);
   s.by_clock = false;
   const int samples = std::max(1, said.blur);
-  std::vector<uint32_t> sum(samples > 1 ? pic.size() : 0);
+  std::vector<uint32_t> sum(samples > 1 ? frameBytes : 0);
   bool cancelled = false;
-  for (int i = 0; i < frameCount && !cancelled; ++i) {
+  bool pipeFailed = false;
+  for (int i = 0; i < frameCount && !cancelled && !pipeFailed; ++i) {
+    std::vector<uint8_t> pic = writer.acquire(&pipeFailed);
+    if (pipeFailed) break;
     if (samples > 1) std::fill(sum.begin(), sum.end(), 0u);
     for (int k = 0; k < samples; ++k) {
       // Time of this sample: the frame itself, or one of several around it for
@@ -291,22 +393,19 @@ bool film(Stage& s, const char* path, int frameCount,
       if (samples > 1)
         for (size_t j = 0; j < pic.size(); ++j) sum[j] += pic[j];
     }
-    if (cancelled) break;
+    if (cancelled) {
+      writer.recycle(std::move(pic));
+      break;
+    }
     if (samples > 1)
       for (size_t j = 0; j < pic.size(); ++j)
         pic[j] = (uint8_t)((sum[j] + samples / 2) / samples);
-    // Convert from premultiplied alpha, which Filament produces, to straight
-    // alpha, which ffmpeg's rgba format expects.
-    if (said.alpha)
-      for (size_t j = 0; j < pic.size(); j += 4)
-        if (const int a = pic[j + 3]; a > 0 && a < 255)
-          for (int c = 0; c < 3; ++c)
-            pic[j + c] = (uint8_t)std::min(255, (pic[j + c] * 255 + a / 2) / a);
-    if (std::fwrite(pic.data(), 1, pic.size(), to) != pic.size()) break;
+    writer.submit(std::move(pic));
   }
+  const bool writeOk = writer.finish();
   FILE* closePipe = to;
   to = nullptr;
-  const bool ok = pclose(closePipe) == 0 && !cancelled;
+  const bool ok = pclose(closePipe) == 0 && writeOk && !cancelled;
   // Cancellation: the partial file on disk is not useful, so it is removed.
   if (cancelled) std::remove(path);
   return ok;
