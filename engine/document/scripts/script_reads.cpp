@@ -659,16 +659,29 @@ void doc_script_reads(Doc& d, Script& run) {
   };
   const auto resolve_midi_file = [&d](int current_layer,
                                       const std::string& source) {
+    const auto layer_mid = [&](int id) -> std::string {
+      if (id <= 0) return {};
+      for (const char* prop : {"script", "file"}) {
+        const std::string p = doc_word(d, id, prop);
+        if (std::filesystem::path(p).extension() == ".mid") return p;
+      }
+      return {};
+    };
     std::string file;
     if (source.empty()) {
-      if (current_layer > 0) file = doc_word(d, current_layer, "script");
+      file = layer_mid(current_layer);
+      if (file.empty()) {
+        for (const int id : doc_layers(d)) {
+          file = layer_mid(id);
+          if (!file.empty()) break;
+        }
+      }
     } else if (is_digits(source)) {
-      const int id = std::atoi(source.c_str());
-      if (id > 0) file = doc_word(d, id, "script");
+      file = layer_mid(std::atoi(source.c_str()));
     } else {
       for (const int id : doc_layers(d)) {
         if (doc_word(d, id, "name") == source) {
-          file = doc_word(d, id, "script");
+          file = layer_mid(id);
           break;
         }
       }

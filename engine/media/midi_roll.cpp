@@ -163,7 +163,8 @@ std::string midi_roll_file(const std::string& file, double bpm,
 }
 
 // Reads the roll's width and height directly from its generated <svg> root
-// attributes (zero ThorVG dependency), in points at 300 points per second.
+// attributes (viewBox first, then width/height; zero ThorVG dependency),
+// in points at 300 points per second.
 bool midi_roll_box(const std::string& svg, double& w, double& h) {
   const std::string text = read_text(svg);
   const size_t tag = text.find("<svg");
@@ -171,13 +172,24 @@ bool midi_roll_box(const std::string& svg, double& w, double& h) {
   const size_t end = text.find('>', tag);
   if (end == std::string::npos) return false;
   const std::string head = text.substr(tag, end - tag);
+  double fw = 0.0, fh = 0.0;
+  if (const size_t vb = head.find("viewBox=\""); vb != std::string::npos) {
+    double vx = 0.0, vy = 0.0, vw = 0.0, vh = 0.0;
+    if (std::sscanf(head.c_str() + vb + 9, "%lf %lf %lf %lf", &vx, &vy, &vw,
+                    &vh) == 4 &&
+        vw > 0.0 && vh > 0.0) {
+      fw = vw;
+      fh = vh;
+    }
+  }
   const auto attr = [&](const char* name) {
     const size_t at = head.find(name);
     return at == std::string::npos
                ? 0.0
                : std::atof(head.c_str() + at + std::strlen(name));
   };
-  const double fw = attr("width=\""), fh = attr("height=\"");
+  if (fw <= 0.0) fw = attr("width=\"");
+  if (fh <= 0.0) fh = attr("height=\"");
   if (fw <= 0.0 || fh <= 0.0) return false;
   w = fw, h = fh;
   return true;
