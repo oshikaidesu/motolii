@@ -1,4 +1,4 @@
-# GPU Zero-Copy Wave Mirror: Reads gpuIn IOSurface and writes gpuOut IOSurface
+# GPU Zero-Copy Wave Mirror: Reads gpuIn surface and writes gpuOut surface
 # --track@amp:Amplitude,0,48,18,1
 # --track@freq:Frequency,0.5,8,2.5,0.1
 
@@ -19,8 +19,8 @@ def render(ctx):
     if (
         ctx.gpu_in
         and ctx.gpu_out
-        and ctx.gpu_in.get("kind") == "iosurface"
-        and ctx.gpu_out.get("kind") == "iosurface"
+        and ctx.gpu_in.get("kind") in ("iosurface", "dxgi")
+        and ctx.gpu_out.get("kind") in ("iosurface", "dxgi")
     ):
         with ctx.lock_gpu_in() as inp, ctx.lock_gpu_out(premultiplied=True) as out:
             in_mv = inp.view

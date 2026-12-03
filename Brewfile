@@ -4,6 +4,8 @@ brew "cmake"
 brew "ninja"
 brew "meson"
 brew "pkgconf"
+# Generates Dawn's WebGPU C++/N-API bindings (engine/out/dawn.node) from WebIDL
+brew "go"
 # What builds the Rust inside the engine from CMake (community/css: CSS animations, Blitz and Stylo)
 brew "corrosion"
 # What the editor links: films (GStreamer), the document (SQLite), AviUtl's scripts (LuaJIT), effects and recipes (QuickJS-ng).

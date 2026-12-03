@@ -12,6 +12,17 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreVideo/CoreVideo.h>
 #include <IOSurface/IOSurface.h>
+#elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+#include <d3d12.h>
+#include <dawn/native/D3D12Backend.h>
+#include <wrl/client.h>
+
+#include <atomic>
 #endif
 
 namespace motolii {
@@ -67,6 +78,23 @@ WGPUTextureFormat to_wgpu_format(SharedImageFormat fmt) {
                                            : WGPUTextureFormat_BGRA8Unorm;
 }
 
+#if defined(_WIN32)
+std::wstring utf8_to_wide(const std::string& s) {
+  if (s.empty()) return {};
+  const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(),
+                                    nullptr, 0);
+  if (n <= 0) return {};
+  std::wstring out((size_t)n, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), out.data(), n);
+  return out;
+}
+
+DXGI_FORMAT to_dxgi_format(SharedImageFormat fmt) {
+  return fmt == SharedImageFormat::RGBA16F ? DXGI_FORMAT_R16G16B16A16_FLOAT
+                                           : DXGI_FORMAT_B8G8R8A8_UNORM;
+}
+#endif
+
 }  // namespace
 
 struct SharedImage::Impl {
@@ -81,6 +109,10 @@ struct SharedImage::Impl {
   uint64_t iosurface_id = 0;
   std::vector<MtlFencePoint> pending_for_dawn;
   std::vector<MtlFencePoint> pending_for_angle;
+#elif defined(_WIN32)
+  ID3D12Resource* d3d_resource = nullptr;
+  HANDLE dxgi_handle = nullptr;
+  std::string dxgi_name;
 #endif
 
   WGPUSharedTextureMemory dawn_mem = nullptr;
@@ -148,6 +180,84 @@ struct SharedImage::Impl {
   }
 #endif
 
+#if defined(_WIN32)
+  // Takes ownership of `resource` (when non-null) and `handle` even when Dawn
+  // import fails, so failure paths cannot leak the OS pair.
+  static std::unique_ptr<Impl> wrap_dxgi(const DawnHost& dawn,
+                                         ID3D12Resource* resource,
+                                         HANDLE handle, std::string name,
+                                         uint32_t w, uint32_t h,
+                                         SharedImageFormat fmt,
+                                         SharedImageOrigin orig,
+                                         std::string* error) {
+    if (!dawn.device() || !handle) {
+      if (error) *error = "invalid arguments to SharedImage";
+      return nullptr;
+    }
+    auto s = std::make_unique<Impl>();
+    s->dawn_device = dawn.device();
+    s->width = w;
+    s->height = h;
+    s->format = fmt;
+    s->origin = orig;
+    s->d3d_resource = resource;
+    s->dxgi_handle = handle;
+    s->dxgi_name = std::move(name);
+
+    WGPUSharedTextureMemoryDXGISharedHandleDescriptor dxgi_desc{};
+    dxgi_desc.chain.sType =
+        WGPUSType_SharedTextureMemoryDXGISharedHandleDescriptor;
+    dxgi_desc.handle = handle;
+    dxgi_desc.useKeyedMutex = false;
+    WGPUSharedTextureMemoryDescriptor mem_desc{};
+    mem_desc.nextInChain = &dxgi_desc.chain;
+    s->dawn_mem = wgpuDeviceImportSharedTextureMemory(dawn.device(), &mem_desc);
+    if (!s->dawn_mem) {
+      if (error)
+        *error = "wgpuDeviceImportSharedTextureMemory(DXGI) failed";
+      return nullptr;
+    }
+
+    WGPUSharedTextureMemoryProperties props{};
+    if (wgpuSharedTextureMemoryGetProperties(s->dawn_mem, &props) ==
+        WGPUStatus_Success) {
+      if (props.size.width && props.size.height) {
+        s->width = props.size.width;
+        s->height = props.size.height;
+      }
+      if (props.format == WGPUTextureFormat_RGBA16Float) {
+        s->format = SharedImageFormat::RGBA16F;
+      } else if (props.format == WGPUTextureFormat_BGRA8Unorm) {
+        s->format = SharedImageFormat::BGRA8;
+      } else if (props.format != WGPUTextureFormat_Undefined) {
+        if (error) *error = "unsupported DXGI SharedTextureMemory format";
+        return nullptr;
+      }
+    }
+    if (!s->width || !s->height) {
+      if (error) *error = "DXGI SharedTextureMemory has no texture size";
+      return nullptr;
+    }
+
+    WGPUTextureDescriptor td{};
+    td.label = {"motolii_shared_image", WGPU_STRLEN};
+    td.usage = WGPUTextureUsage_TextureBinding |
+               WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
+               WGPUTextureUsage_CopyDst;
+    td.dimension = WGPUTextureDimension_2D;
+    td.size = {s->width, s->height, 1};
+    td.format = to_wgpu_format(s->format);
+    td.mipLevelCount = 1;
+    td.sampleCount = 1;
+    s->dawn_tex = wgpuSharedTextureMemoryCreateTexture(s->dawn_mem, &td);
+    if (!s->dawn_tex) {
+      if (error) *error = "wgpuSharedTextureMemoryCreateTexture failed";
+      return nullptr;
+    }
+    return s;
+  }
+#endif
+
   ~Impl() {
     if (dawn_in_access && dawn_mem && dawn_tex) {
       WGPUSharedTextureMemoryEndAccessState ended{};
@@ -165,6 +275,9 @@ struct SharedImage::Impl {
     clear_fences(pending_for_dawn);
     clear_fences(pending_for_angle);
     if (iosurface) CFRelease(iosurface);
+#elif defined(_WIN32)
+    if (dxgi_handle) CloseHandle(dxgi_handle);
+    if (d3d_resource) d3d_resource->Release();
 #endif
   }
 };
@@ -206,7 +319,7 @@ WGPUTexture SharedImage::dawn_texture() const {
 }
 
 bool SharedImage::supports_external_sharing() {
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
   return true;
 #else
   return false;
@@ -231,9 +344,20 @@ uint64_t SharedImage::external_id() const {
 #endif
 }
 
+const std::string& SharedImage::external_name() const {
+  static const std::string empty;
+#if defined(_WIN32)
+  return impl_ ? impl_->dxgi_name : empty;
+#else
+  return empty;
+#endif
+}
+
 void* SharedImage::native_surface() const {
 #if defined(__APPLE__)
   return impl_ ? static_cast<void*>(impl_->iosurface) : nullptr;
+#elif defined(_WIN32)
+  return impl_ ? static_cast<void*>(impl_->d3d_resource) : nullptr;
 #else
   return nullptr;
 #endif
@@ -257,6 +381,56 @@ std::unique_ptr<SharedImage> SharedImage::create(const DawnHost& dawn,
     return nullptr;
   }
   return std::unique_ptr<SharedImage>(new SharedImage(std::move(impl)));
+#elif defined(_WIN32)
+  if (!dawn.device() || !width || !height) {
+    if (error) *error = "invalid arguments to SharedImage::create";
+    return nullptr;
+  }
+  Microsoft::WRL::ComPtr<ID3D12Device> d3d =
+      dawn::native::d3d12::GetD3D12Device(dawn.device());
+  if (!d3d) {
+    if (error) *error = "Dawn device is not a D3D12 device";
+    return nullptr;
+  }
+
+  static std::atomic<uint64_t> seq{0};
+  const std::string name = "Local\\motolii_si_" +
+                           std::to_string((unsigned long)GetCurrentProcessId()) +
+                           "_" + std::to_string(++seq);
+  const std::wstring wname = utf8_to_wide(name);
+
+  D3D12_HEAP_PROPERTIES heap{};
+  heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+  D3D12_RESOURCE_DESC like{};
+  like.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+  like.Width = width;
+  like.Height = height;
+  like.DepthOrArraySize = 1;
+  like.MipLevels = 1;
+  like.Format = to_dxgi_format(format);
+  like.SampleDesc.Count = 1;
+  like.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
+               D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+
+  ID3D12Resource* made = nullptr;
+  HANDLE handle = nullptr;
+  if (FAILED(d3d->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_SHARED, &like,
+                                          D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                          IID_PPV_ARGS(&made)))) {
+    if (error) *error = "D3D12 shared texture creation failed";
+    return nullptr;
+  }
+  if (FAILED(d3d->CreateSharedHandle(made, nullptr, GENERIC_ALL,
+                                     wname.c_str(), &handle))) {
+    made->Release();
+    if (error) *error = "D3D12 CreateSharedHandle failed";
+    return nullptr;
+  }
+
+  auto dxgi_impl = Impl::wrap_dxgi(dawn, made, handle, name, width, height,
+                                   format, SharedImageOrigin::TopLeft, error);
+  if (!dxgi_impl) return nullptr;
+  return std::unique_ptr<SharedImage>(new SharedImage(std::move(dxgi_impl)));
 #else
   if (!dawn.device() || !width || !height) {
     if (error) *error = "invalid arguments to SharedImage::create";
@@ -310,6 +484,40 @@ std::unique_ptr<SharedImage> SharedImage::import_external(
   (void)handle_id;
   (void)origin;
   if (error) *error = "external SharedImage import not implemented on platform";
+  return nullptr;
+#endif
+}
+
+std::unique_ptr<SharedImage> SharedImage::import_external(
+    const DawnHost& dawn, const std::string& handle_name,
+    SharedImageOrigin origin, std::string* error) {
+#if defined(_WIN32)
+  if (handle_name.empty()) {
+    if (error) *error = "empty DXGI shared-handle name";
+    return nullptr;
+  }
+  Microsoft::WRL::ComPtr<ID3D12Device> d3d =
+      dawn::native::d3d12::GetD3D12Device(dawn.device());
+  if (!d3d) {
+    if (error) *error = "Dawn device is not a D3D12 device";
+    return nullptr;
+  }
+  const std::wstring wname = utf8_to_wide(handle_name);
+  HANDLE handle = nullptr;
+  if (FAILED(d3d->OpenSharedHandleByName(wname.c_str(), GENERIC_ALL, &handle))) {
+    if (error) *error = "D3D12 OpenSharedHandleByName failed";
+    return nullptr;
+  }
+  auto impl = Impl::wrap_dxgi(dawn, nullptr, handle, handle_name, 0, 0,
+                              SharedImageFormat::BGRA8, origin, error);
+  if (!impl) return nullptr;
+  impl->cleared = true;
+  return std::unique_ptr<SharedImage>(new SharedImage(std::move(impl)));
+#else
+  (void)dawn;
+  (void)handle_name;
+  (void)origin;
+  if (error) *error = "named external SharedImage import is Windows-only";
   return nullptr;
 #endif
 }

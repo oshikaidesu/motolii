@@ -146,6 +146,7 @@ else()
   # the system's libraries after it.
   target_link_directories(filament_libraries INTERFACE ${FILAMENT_SDK}/lib/x86_64)
   target_link_libraries(filament_libraries INTERFACE
+    ${FILAMENT}/out/wgpu/filament/motolii_probe/motolii_interop.lib
     gltfio gltfio_core dracodec matp filament backend webgpu_dawn bluegl filabridge filaflat utils geometry smol-v
     ibl filament-iblprefilter ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
     matdbg filamat civetweb viewer
@@ -320,13 +321,15 @@ target_link_libraries(motolii_community_after_effects PUBLIC motolii_flags motol
 add_library(motolii_gpu STATIC
   gpu/angle_host.cpp
   gpu/angle_prelude.cpp
-  gpu/compute_interop.cpp
   gpu/dawn_host.cpp
   gpu/dawn_pass.cpp
   gpu/shared_image.cpp
   gpu/skia_graphite.cpp)
-set_source_files_properties(gpu/compute_interop.cpp PROPERTIES
-  INCLUDE_DIRECTORIES "${FILAMENT}/filament/src;${FILAMENT}/filament/include;${FILAMENT}/filament/backend/include;${FILAMENT}/libs/filabridge/include;${FILAMENT}/libs/filaflat/include;${FILAMENT}/libs/utils/include;${FILAMENT}/libs/math/include;${FILAMENT}/out/wgpu/filament/src/generated")
+if(NOT WIN32)
+  target_sources(motolii_gpu PRIVATE gpu/compute_interop.cpp)
+  set_source_files_properties(gpu/compute_interop.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${FILAMENT}/filament/src;${FILAMENT}/filament/include;${FILAMENT}/filament/backend/include;${FILAMENT}/libs/filabridge/include;${FILAMENT}/libs/filaflat/include;${FILAMENT}/libs/utils/include;${FILAMENT}/libs/math/include;${FILAMENT}/out/wgpu/filament/src/generated")
+endif()
 # Filament's backend libraries are built with -fno-rtti; match it for the
 # WebGPUPlatform subclass in dawn_host.cpp.
 set_source_files_properties(gpu/dawn_host.cpp PROPERTIES
@@ -850,10 +853,27 @@ if(APPLE)
     "-framework Metal" "-framework QuartzCore" "-framework Foundation"
     "-framework CoreGraphics" "-framework IOSurface" "-framework IOKit" "-framework Cocoa")
   target_link_options(motolii_dawn_node PRIVATE "-Wl,-undefined,dynamic_lookup")
-else()
+elseif(WIN32)
+  # An addon on Windows imports Node-API from node.exe itself: the import library, from node-api-headers' own list.
+  find_program(NODE_API_LIB_TOOL NAMES llvm-lib lib REQUIRED)
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|AARCH64|arm64|aarch64)")
+    set(NODE_API_MACHINE arm64)
+  else()
+    set(NODE_API_MACHINE x64)
+  endif()
+  set(NODE_API_IMPLIB ${CMAKE_BINARY_DIR}/node_api.lib)
+  add_custom_command(
+    OUTPUT ${NODE_API_IMPLIB}
+    COMMAND ${NODE_API_LIB_TOOL} /def:${DAWN_ROOT}/third_party/node-api-headers/def/node_api.def
+      /out:${NODE_API_IMPLIB} /machine:${NODE_API_MACHINE} /name:node.exe
+    DEPENDS ${DAWN_ROOT}/third_party/node-api-headers/def/node_api.def)
+  add_custom_target(motolii_node_api_implib DEPENDS ${NODE_API_IMPLIB})
+  add_dependencies(motolii_dawn_node motolii_node_api_implib)
   target_link_directories(motolii_dawn_node PRIVATE ${FILAMENT_SDK}/lib/x86_64)
   target_link_libraries(motolii_dawn_node PRIVATE
-    webgpu_dawn d3d12 dxgi dxguid onecore_apiset user32 gdi32 ole32)
+    ${NODE_API_IMPLIB} webgpu_dawn
+    ${FILAMENT}/out/wgpu/third_party/dawn/src/dawn/utils/dawn_wgpu_utils.lib
+    d3d12 dxgi dxguid onecore_apiset user32 gdi32 ole32)
 endif()
 add_dependencies(motolii motolii_dawn_node)
 

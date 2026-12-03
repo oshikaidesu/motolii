@@ -17,7 +17,9 @@ import mmap
 import os
 import re
 import sys
+import time
 import traceback
+import uuid
 
 try:
     import numpy as _np
@@ -135,6 +137,291 @@ class _IOSurfaceBridge:
             if raw_mv is not None:
                 raw_mv.release()
             self._ios.IOSurfaceUnlock(ref, opts, None)
+
+
+class _D3D11SampleDesc(ctypes.Structure):
+    _fields_ = [("Count", ctypes.c_uint), ("Quality", ctypes.c_uint)]
+
+
+class _D3D11Texture2DDesc(ctypes.Structure):
+    _fields_ = [
+        ("Width", ctypes.c_uint),
+        ("Height", ctypes.c_uint),
+        ("MipLevels", ctypes.c_uint),
+        ("ArraySize", ctypes.c_uint),
+        ("Format", ctypes.c_uint),
+        ("SampleDesc", _D3D11SampleDesc),
+        ("Usage", ctypes.c_uint),
+        ("BindFlags", ctypes.c_uint),
+        ("CPUAccessFlags", ctypes.c_uint),
+        ("MiscFlags", ctypes.c_uint),
+    ]
+
+
+class _D3D11MappedSubresource(ctypes.Structure):
+    _fields_ = [
+        ("pData", ctypes.c_void_p),
+        ("RowPitch", ctypes.c_uint),
+        ("DepthPitch", ctypes.c_uint),
+    ]
+
+
+class _D3D11QueryDesc(ctypes.Structure):
+    _fields_ = [("Query", ctypes.c_uint), ("MiscFlags", ctypes.c_uint)]
+
+
+def _com_method(obj, index, restype, *argtypes):
+    vtbl = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtbl[index])
+
+
+def _com_release(obj):
+    if obj:
+        _com_method(obj, 2, ctypes.c_ulong)(obj)
+
+
+def _com_iid(text):
+    return ctypes.create_string_buffer(uuid.UUID(text).bytes_le, 16)
+
+
+def _hr(hr):
+    return f"0x{(hr & 0xFFFFFFFF):08x}"
+
+
+class _DXGISurfaceBridge:
+    """Windows DXGI shared-surface access through D3D11 staging textures."""
+
+    def __init__(self):
+        self._ready = False
+        self._cache = {}
+        self._device = None
+        self._device1 = None
+        self._context = None
+        self._event = None
+        if sys.platform != "win32":
+            return
+        try:
+            d3d11 = ctypes.CDLL("d3d11.dll")
+            d3d11.D3D11CreateDevice.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_uint,
+                ctypes.c_void_p,
+                ctypes.c_uint,
+                ctypes.c_uint,
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.POINTER(ctypes.c_uint),
+                ctypes.POINTER(ctypes.c_void_p),
+            ]
+            d3d11.D3D11CreateDevice.restype = ctypes.c_long
+            device = ctypes.c_void_p()
+            context = ctypes.c_void_p()
+            feature_level = ctypes.c_uint()
+            hr = d3d11.D3D11CreateDevice(
+                None, 1, None, 0, None, 0, 7,
+                ctypes.byref(device), ctypes.byref(feature_level), ctypes.byref(context),
+            )
+            if hr < 0:
+                return
+            self._device = device
+            self._context = context
+
+            device1 = ctypes.c_void_p()
+            device1_iid = _com_iid("a04bfb29-08ef-43d6-a49c-a9bdbdcbe686")
+            qi = _com_method(
+                self._device, 0, ctypes.c_long,
+                ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p),
+            )
+            hr = qi(self._device, device1_iid, ctypes.byref(device1))
+            if hr < 0 or not device1:
+                self.close()
+                return
+            self._device1 = device1
+
+            query = ctypes.c_void_p()
+            query_desc = _D3D11QueryDesc(0, 0)  # D3D11_QUERY_EVENT
+            create_query = _com_method(
+                self._device, 24, ctypes.c_long,
+                ctypes.POINTER(_D3D11QueryDesc), ctypes.POINTER(ctypes.c_void_p),
+            )
+            hr = create_query(self._device, ctypes.byref(query_desc), ctypes.byref(query))
+            if hr < 0 or not query:
+                self.close()
+                return
+            self._event = query
+
+            self._create_texture = _com_method(
+                self._device, 5, ctypes.c_long,
+                ctypes.POINTER(_D3D11Texture2DDesc), ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_void_p),
+            )
+            self._open_shared_by_name = _com_method(
+                self._device1, 49, ctypes.c_long,
+                ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_void_p),
+            )
+            # ID3D11DeviceContext inherits ID3D11DeviceChild; these are full vtable indexes.
+            self._map = _com_method(
+                self._context, 14, ctypes.c_long,
+                ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint,
+                ctypes.POINTER(_D3D11MappedSubresource),
+            )
+            self._unmap = _com_method(self._context, 15, None, ctypes.c_void_p, ctypes.c_uint)
+            self._end_query = _com_method(self._context, 28, None, ctypes.c_void_p)
+            self._get_data = _com_method(
+                self._context, 29, ctypes.c_long,
+                ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint,
+            )
+            self._copy_resource = _com_method(
+                self._context, 47, None, ctypes.c_void_p, ctypes.c_void_p,
+            )
+            self._flush = _com_method(self._context, 111, None)
+            self._ready = True
+        except Exception:
+            self.close()
+
+    def close(self):
+        for entry in self._cache.values():
+            _com_release(entry.get("staging"))
+            _com_release(entry.get("shared"))
+        self._cache.clear()
+        for obj in (self._event, self._context, self._device1, self._device):
+            _com_release(obj)
+        self._event = None
+        self._context = None
+        self._device1 = None
+        self._device = None
+        self._ready = False
+
+    def _wait_gpu(self):
+        self._end_query(self._context, self._event)
+        self._flush(self._context)
+        done = ctypes.c_uint(0)
+        for _ in range(10000):
+            hr = self._get_data(
+                self._context, self._event, ctypes.byref(done), 4, 0,
+            )
+            if hr == 0 and done.value:
+                return
+            if hr < 0:
+                raise RuntimeError(f"D3D11 event query failed: {_hr(hr)}")
+            time.sleep(0.0002)
+        raise RuntimeError("D3D11 event query timed out")
+
+    def _release_entry(self, entry):
+        _com_release(entry.get("staging"))
+        _com_release(entry.get("shared"))
+
+    def lookup(self, name):
+        if not self._ready or not name:
+            return None
+        key = str(name)
+        entry = self._cache.get(key)
+        if entry:
+            self._cache[key] = self._cache.pop(key)
+            return entry
+
+        shared = ctypes.c_void_p()
+        texture_iid = _com_iid("6f15aaf2-d208-4e89-9ab4-489535d34f9c")
+        hr = self._open_shared_by_name(
+            self._device1, key, 0x10000000, texture_iid, ctypes.byref(shared),
+        )
+        if hr < 0 or not shared:
+            return None
+
+        desc = _D3D11Texture2DDesc()
+        get_desc = _com_method(shared, 10, None, ctypes.POINTER(_D3D11Texture2DDesc))
+        get_desc(shared, ctypes.byref(desc))
+        staging = ctypes.c_void_p()
+        staging_desc = _D3D11Texture2DDesc(
+            desc.Width,
+            desc.Height,
+            1,
+            1,
+            desc.Format,
+            _D3D11SampleDesc(1, 0),
+            3,  # D3D11_USAGE_STAGING
+            0,
+            0x10000 | 0x20000,  # CPU write | read
+            0,
+        )
+        hr = self._create_texture(
+            self._device, ctypes.byref(staging_desc), None, ctypes.byref(staging),
+        )
+        if hr < 0 or not staging:
+            _com_release(shared)
+            raise RuntimeError(f"D3D11 staging texture creation failed: {_hr(hr)}")
+
+        if len(self._cache) >= 8:
+            _, oldest = next(iter(self._cache.items()))
+            self._cache.pop(next(iter(self._cache)))
+            self._release_entry(oldest)
+        entry = {
+            "shared": shared,
+            "staging": staging,
+            "width": int(desc.Width),
+            "height": int(desc.Height),
+            "dxgi_format": int(desc.Format),
+        }
+        self._cache[key] = entry
+        return entry
+
+    @contextlib.contextmanager
+    def lock(self, desc, readonly=False):
+        if not desc or desc.get("kind") != "dxgi":
+            raise RuntimeError("GPU surface lock requires a DXGI descriptor")
+        entry = self.lookup(desc.get("name"))
+        if not entry:
+            raise RuntimeError(f"OpenSharedResourceByName failed for {desc.get('name')}")
+
+        if readonly:
+            self._copy_resource(self._context, entry["staging"], entry["shared"])
+            self._wait_gpu()
+            map_type = 1  # D3D11_MAP_READ
+        else:
+            map_type = 2  # D3D11_MAP_WRITE
+
+        mapped = _D3D11MappedSubresource()
+        hr = self._map(
+            self._context, entry["staging"], 0, map_type, 0, ctypes.byref(mapped),
+        )
+        if hr < 0 or not mapped.pData:
+            raise RuntimeError(f"D3D11 staging texture map failed: {_hr(hr)}")
+
+        raw_mv = None
+        mv = None
+        try:
+            width = entry["width"]
+            height = entry["height"]
+            bpr = int(mapped.RowPitch)
+            raw = (ctypes.c_uint8 * (bpr * height)).from_address(mapped.pData)
+            raw_mv = memoryview(raw)
+            mv = raw_mv.cast("B")
+            np_view = None
+            if _np is not None:
+                np_view = _np.ndarray(
+                    shape=(height, width, 4),
+                    dtype=_np.uint8,
+                    buffer=mv,
+                    strides=(bpr, 4, 1),
+                )
+            yield _LockedSurface(mv, bpr, width, height, desc.get("format", "bgra8"), np_view)
+        finally:
+            if mv is not None:
+                mv.release()
+            if raw_mv is not None:
+                raw_mv.release()
+            self._unmap(self._context, entry["staging"], 0)
+            if not readonly:
+                self._copy_resource(self._context, entry["shared"], entry["staging"])
+                self._wait_gpu()
+
+
+def _make_surface_bridge():
+    if sys.platform == "win32":
+        return _DXGISurfaceBridge()
+    return _IOSurfaceBridge()
 
 
 class _LockedSurface:
@@ -307,10 +594,10 @@ class RenderContext:
         "used_gpu_out",
         "gpu_out_premultiplied",
         "external_gpu_out",
-        "_iosurface",
+        "_surface",
     )
 
-    def __init__(self, iosurface=None):
+    def __init__(self, surface=None):
         self.width = 0
         self.height = 0
         self.time = 0.0
@@ -337,21 +624,21 @@ class RenderContext:
         self.used_gpu_out = False
         self.gpu_out_premultiplied = True
         self.external_gpu_out = None
-        self._iosurface = iosurface
+        self._surface = surface
 
     @contextlib.contextmanager
     def lock_gpu_in(self):
-        with self._iosurface.lock(self.gpu_in, readonly=True) as surf:
+        with self._surface.lock(self.gpu_in, readonly=True) as surf:
             yield surf
 
     @contextlib.contextmanager
     def lock_gpu_prev(self):
-        with self._iosurface.lock(self.gpu_prev, readonly=True) as surf:
+        with self._surface.lock(self.gpu_prev, readonly=True) as surf:
             yield surf
 
     @contextlib.contextmanager
     def lock_gpu_out(self, premultiplied=True):
-        with self._iosurface.lock(self.gpu_out, readonly=False) as surf:
+        with self._surface.lock(self.gpu_out, readonly=False) as surf:
             yield surf
             self.used_gpu_out = True
             self.gpu_out_premultiplied = bool(premultiplied)
@@ -382,7 +669,7 @@ def _describe_module(script_path, mod):
     needs_feedback = bool(getattr(mod, "NEEDS_FEEDBACK", False))
     feedback_window = max(0, int(round(float(getattr(mod, "FEEDBACK_WINDOW", 0) or 0))))
     supports_analyze = callable(getattr(mod, "analyze", None))
-    supports_gpu_surface = bool(
+    supports_gpu_surface = sys.platform in ("darwin", "win32") and bool(
         getattr(mod, "GPU_SURFACE", getattr(mod, "SUPPORTS_GPU_SURFACE", False))
     )
     return {
@@ -435,7 +722,7 @@ def main():
         return 1
     script_path = sys.argv[1]
     shm = _ShmMap()
-    iosurf = _IOSurfaceBridge()
+    surface = _make_surface_bridge()
     mod = None
 
     def ensure_mod():
@@ -451,7 +738,8 @@ def main():
             "ready": True,
             "runner": "python",
             "numpy": _np is not None,
-            "iosurface": iosurf._ready,
+            "iosurface": sys.platform == "darwin" and surface._ready,
+            "dxgi": sys.platform == "win32" and surface._ready,
         }
     )
 
@@ -491,7 +779,7 @@ def main():
                     px_bytes = w * h * 4
                     depth_bytes = w * h * 4
 
-                    ctx = RenderContext(iosurface=iosurf)
+                    ctx = RenderContext(surface=surface)
                     ctx.width = w
                     ctx.height = h
                     ctx.time = float(req.get("time", 0.0))
@@ -591,7 +879,7 @@ def main():
                 tb = traceback.format_exc(limit=4)
                 _send({"ok": False, "error": f"{exc}\n{tb}"})
     finally:
-        iosurf.close()
+        surface.close()
         shm.close()
     return 0
 

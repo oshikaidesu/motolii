@@ -40,9 +40,14 @@ class SharedImage {
       SharedImageFormat format = SharedImageFormat::BGRA8,
       std::string* error = nullptr);
 
-  // Imports an existing OS shared handle (e.g. IOSurfaceID from dawn.node).
+  // Imports an existing OS shared handle (IOSurfaceID on macOS, a named DXGI
+  // NT handle on Windows).
   static std::unique_ptr<SharedImage> import_external(
       const DawnHost& dawn, uint64_t handle_id,
+      SharedImageOrigin origin = SharedImageOrigin::TopLeft,
+      std::string* error = nullptr);
+  static std::unique_ptr<SharedImage> import_external(
+      const DawnHost& dawn, const std::string& handle_name,
       SharedImageOrigin origin = SharedImageOrigin::TopLeft,
       std::string* error = nullptr);
 
@@ -75,7 +80,8 @@ class SharedImage {
   static bool supports_external_sharing();
   const char* external_kind() const;
   uint64_t external_id() const;
-  void* native_surface() const;  // IOSurfaceRef on macOS
+  const std::string& external_name() const;
+  void* native_surface() const;  // IOSurfaceRef on macOS, ID3D12Resource on Windows
 
   // --- Dawn representation ---
   // Acquires Dawn GPU access and imports any pending cross-API SharedFences

@@ -449,11 +449,14 @@ function parseHeaderComments(src) {
   return { title, params };
 }
 
-// Zero-copy IOSurface slot cache keyed by host IOSurfaceID (shared across instances).
+// Zero-copy shared-surface slot cache keyed by the host's surface (shared across instances):
+// macOS IOSurfaceID ({ kind: 'iosurface', id }), Windows named DXGI NT handle ({ kind: 'dxgi', name }).
 const surfaceSlots = new Map();
 function acquireSurfaceSlot(obj, w, h, asInput) {
-  if (!obj || obj.kind !== 'iosurface' || !obj.id) return null;
-  const id = Number(obj.id);
+  if (!obj) return null;
+  const isDxgi = obj.kind === 'dxgi' && typeof obj.name === 'string' && obj.name;
+  if (!isDxgi && (obj.kind !== 'iosurface' || !obj.id)) return null;
+  const id = isDxgi ? 'dxgi:' + obj.name : Number(obj.id);
   const sw = Number(obj.width || w);
   const sh = Number(obj.height || h);
   const existing = surfaceSlots.get(id);
@@ -463,16 +466,18 @@ function acquireSurfaceSlot(obj, w, h, asInput) {
     return existing;
   }
   if (existing) {
-    dawn.releaseIOSurface(existing.slot);
+    dawn.releaseSurface(existing.slot);
     surfaceSlots.delete(id);
   }
   if (surfaceSlots.size >= 32) {
     const oldestKey = surfaceSlots.keys().next().value;
     const oldest = surfaceSlots.get(oldestKey);
-    if (oldest) dawn.releaseIOSurface(oldest.slot);
+    if (oldest) dawn.releaseSurface(oldest.slot);
     surfaceSlots.delete(oldestKey);
   }
-  const imported = dawn.importIOSurface(hostHandle, id, sw, sh, asInput);
+  const imported = isDxgi
+    ? dawn.importDXGI(hostHandle, obj.name, sw, sh, asInput)
+    : dawn.importIOSurface(hostHandle, id, sw, sh, asInput);
   if (!imported) return null;
   const rec = { id, w: sw, h: sh, asInput, texture: imported.texture, slot: imported.slot };
   surfaceSlots.set(id, rec);
@@ -591,9 +596,11 @@ async function readbackDepthToShm(depthSrc, w, h, shmPath, depthOutOffset) {
 
 const defaultScriptPath = _proc.argv[2] || '';
 
+// Zero-copy surfaces: IOSurface on macOS, named DXGI handles on Windows (dawn.node importIOSurface / importDXGI).
+const hasGpuSurface = _proc.platform === 'darwin' || _proc.platform === 'win32';
+
 // Defense-in-depth: hide globalThis.process from user scripts (OS Seatbelt is
 // the real security boundary, this removes casual access to getBuiltinModule/env).
-const isDarwin = _proc.platform === 'darwin';
 Object.defineProperty(globalThis, 'process', {
   value: undefined,
   configurable: false,
@@ -709,7 +716,7 @@ function buildDescribe(inst) {
     needsFeedback: Boolean(inst.userMod && inst.userMod.NEEDS_FEEDBACK),
     feedbackWindow: Math.max(0, Math.round(Number((inst.userMod && inst.userMod.FEEDBACK_WINDOW) || 0))),
     supportsAnalyze: Boolean(inst.userMod && typeof inst.userMod.analyze === 'function'),
-    supportsGpuSurface: isDarwin,
+    supportsGpuSurface: hasGpuSurface,
     supportsDirectShader: false,
   };
 }
@@ -782,10 +789,10 @@ async function handleRender(inst, req) {
   const depthSlot = acquireSurfaceSlot(req.gpuDepthIn, w, h, true);
   const prevSlot = acquireSurfaceSlot(req.gpuPrev, w, h, true);
 
-  if (outSlot) dawn.beginIOSurface(outSlot.slot, false);
-  if (inSlot) dawn.beginIOSurface(inSlot.slot, true);
-  if (depthSlot) dawn.beginIOSurface(depthSlot.slot, true);
-  if (prevSlot) dawn.beginIOSurface(prevSlot.slot, true);
+  if (outSlot) dawn.beginSurface(outSlot.slot, false);
+  if (inSlot) dawn.beginSurface(inSlot.slot, true);
+  if (depthSlot) dawn.beginSurface(depthSlot.slot, true);
+  if (prevSlot) dawn.beginSurface(prevSlot.slot, true);
 
   inst.currentOutputTexture = outSlot ? outSlot.texture : inst.ensureFallbackTarget(w, h);
   const mesh = loadMesh(inst, req.mesh);
@@ -902,10 +909,10 @@ async function handleRender(inst, req) {
   } catch (e) {
     err = e;
   } finally {
-    if (outSlot) dawn.endIOSurface(outSlot.slot);
-    if (inSlot) dawn.endIOSurface(inSlot.slot);
-    if (depthSlot) dawn.endIOSurface(depthSlot.slot);
-    if (prevSlot) dawn.endIOSurface(prevSlot.slot);
+    if (outSlot) dawn.endSurface(outSlot.slot);
+    if (inSlot) dawn.endSurface(inSlot.slot);
+    if (depthSlot) dawn.endSurface(depthSlot.slot);
+    if (prevSlot) dawn.endSurface(prevSlot.slot);
   }
 
   if (err) throw err;
@@ -940,7 +947,7 @@ rl.on('line', (line) => {
       if (req.op === 'quit') {
         sendJson({ ok: true });
         for (const id of Array.from(instances.keys())) releaseInstance(id);
-        for (const s of surfaceSlots.values()) dawn.releaseIOSurface(s.slot);
+        for (const s of surfaceSlots.values()) dawn.releaseSurface(s.slot);
         surfaceSlots.clear();
         _proc.exit(0);
       } else if (req.op === 'release') {

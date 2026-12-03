@@ -11,6 +11,7 @@
 #include <sstream>
 #include <system_error>
 
+#include "base/posix.h"
 #include "community/isf/isf.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"
