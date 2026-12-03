@@ -5,29 +5,42 @@ import 'package:material_color_utilities/hct/hct.dart';
 
 import 'package:motolii/skin/theme.dart';
 
-/// The app's one motion: 120 ms, ease-out, started the moment the input lands.
-/// Every state change (hover, select, drop) uses this and nothing else.
+/// Motion physics tokens split into Spatial (physical movement, slides, layout, press)
+/// and Effects (color, opacity, border transitions without bounce).
 abstract final class Motion {
-  static const dur = Duration(milliseconds: 120);
-  static const ease = Curves.easeOut;
+  /// Effects transitions (color, hover tint, opacity) — critically damped, zero bounce.
+  static const effectsDur = Duration(milliseconds: 100);
+  static const effectsCurve = Curves.easeOutCubic;
+
+  /// Spatial transitions (slides, disclosure panels, modal elevation) — subtle Pro-App spring settle.
+  static const spatialDur = Duration(milliseconds: 220);
+  static const spatialFastDur = Duration(milliseconds: 160);
+  static const spatialCurve = Cubic(0.22, 1.08, 0.36, 1.0);
+
+  /// Tactile scale compression on pressed controls.
+  static const pressScale = 0.97;
+
+  /// Legacy default aliases pointing to effects timing.
+  static const dur = effectsDur;
+  static const ease = effectsCurve;
 }
 
-/// The dark grey ramp, named by lightness from 00 to 100.
+/// The dark tonal grey ramp (subtle neutral-slate chroma for surface depth), named by lightness from 00 to 100.
 abstract final class DarkGrey {
-  static const g00 = Color(0xFF000000),
-      g07 = Color(0xFF131313),
-      g10 = Color(0xFF191919),
-      g13 = Color(0xFF202020),
-      g15 = Color(0xFF262626);
-  static const g20 = Color(0xFF343434),
-      g26 = Color(0xFF424242),
-      g38 = Color(0xFF616161),
-      g44 = Color(0xFF717171),
-      g56 = Color(0xFF8E8E8E);
-  static const g63 = Color(0xFFA1A1A1),
-      g76 = Color(0xFFC1C1C1),
-      g91 = Color(0xFFE7E7E7),
-      g95 = Color(0xFFF2F2F2),
+  static const g00 = Color(0xFF0A0B0E),
+      g07 = Color(0xFF111318),
+      g10 = Color(0xFF171A21),
+      g13 = Color(0xFF1E222B),
+      g15 = Color(0xFF252A35);
+  static const g20 = Color(0xFF303644),
+      g26 = Color(0xFF3D4454),
+      g38 = Color(0xFF5C6475),
+      g44 = Color(0xFF6D7586),
+      g56 = Color(0xFF8C93A3);
+  static const g63 = Color(0xFFA0A7B5),
+      g76 = Color(0xFFC1C7D2),
+      g91 = Color(0xFFE7EAF0),
+      g95 = Color(0xFFF3F5F8),
       g100 = Color(0xFFFFFFFF);
 }
 
@@ -237,7 +250,9 @@ abstract final class TextStyles {
     fontFamily: mono,
     fontFamilyFallback: const ['Noto Sans JP', '.AppleSystemUIFont'],
     fontSize: px(11),
-    color: ink(c ?? Grey.g91),
+    fontWeight: FontWeight.w500,
+    fontFeatures: const [FontFeature.tabularFigures()],
+    color: ink(c ?? Grey.g95),
     height: 1,
     decoration: TextDecoration.none,
   );

@@ -103,9 +103,9 @@ class Section extends StatelessWidget {
         enableFeedback: false,
         semanticLabel: title,
         animationStyle: AnimationStyle(
-          curve: Motion.ease,
-          duration: Motion.dur,
-          reverseDuration: Motion.dur,
+          curve: Motion.spatialCurve,
+          duration: Motion.spatialDur,
+          reverseDuration: Motion.spatialFastDur,
         ),
         builder: (_, st, _) => headRow(st.isHovered || st.isFocused),
         panel: SizedBox(

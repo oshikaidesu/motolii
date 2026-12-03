@@ -15,7 +15,7 @@ class InspectorSkin {
   static Color get accentInk => Accent.ink;
   static Color get alert => ColorTheme.of('Alert', const Color(0xFFE5484D));
   static Color get card => Grey.g13;
-  static Color get well => Grey.g15;
+  static Color get well => Grey.g10;
 
   /// The spacing rule: card content is inset [inset] at the sides and [insetY] top and bottom.
   /// A card's title sits [titleGap] above its content, and cards are [gap] apart and from the panel edge.

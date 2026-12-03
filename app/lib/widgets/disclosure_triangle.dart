@@ -15,8 +15,8 @@ class DisclosureTriangle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedRotation(
     turns: open ? .25 : 0,
-    duration: Motion.dur,
-    curve: Motion.ease,
+    duration: Motion.spatialFastDur,
+    curve: Motion.spatialCurve,
     child: glyph(10, (c, s) => _drawFold(c, s, hot ? Grey.g95 : Grey.g56), hot),
   );
 }

@@ -2,29 +2,36 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 
-/// The 28x16 on/off track.
+/// The 28x16 on/off track with separated Effects (track tint) and Spatial (spring thumb travel & sizing).
 class PopSwitch extends StatelessWidget {
   const PopSwitch({super.key, required this.on});
   final bool on;
   @override
   Widget build(BuildContext context) => AnimatedContainer(
-    duration: Motion.dur,
-    curve: Motion.ease,
+    duration: Motion.effectsDur,
+    curve: Motion.effectsCurve,
     width: Shape.z(28),
     height: Shape.z(16),
     padding: EdgeInsets.all(Shape.s(2)),
-    alignment: on ? Alignment.centerRight : Alignment.centerLeft,
     decoration: BoxDecoration(
       color: on ? InspectorSkin.accent : Grey.g26,
-      borderRadius: Shape.round(8),
+      borderRadius: Shape.round(WindowTokens.pillRadius),
     ),
-    child: Container(
-      width: Shape.z(12),
-      height: Shape.z(12),
-      decoration: BoxDecoration(
-        color: on ? InspectorSkin.onAccent : Grey.g63,
-        shape: BoxShape.circle,
+    child: AnimatedAlign(
+      duration: Motion.spatialFastDur,
+      curve: Motion.spatialCurve,
+      alignment: on ? Alignment.centerRight : Alignment.centerLeft,
+      child: AnimatedContainer(
+        duration: Motion.spatialFastDur,
+        curve: Motion.spatialCurve,
+        width: Shape.z(on ? 12 : 10),
+        height: Shape.z(on ? 12 : 10),
+        decoration: BoxDecoration(
+          color: on ? InspectorSkin.onAccent : Grey.g76,
+          shape: BoxShape.circle,
+        ),
       ),
     ),
   );

@@ -239,11 +239,11 @@ class ChipLook {
     text: (c) => TextStyles.micro(c).copyWith(fontWeight: FontWeight.w500),
   );
 
-  /// Emphasized push button for card/toolbar actions (slightly brighter bezel, no decorative dot).
+  /// Emphasized push button for card/toolbar actions (pill geometry separates actions from readouts).
   static ChipLook get action => ChipLook(
     height: 20,
-    padX: 9,
-    radius: 5,
+    padX: 11,
+    radius: WindowTokens.pillRadius,
     fill: Grey.light ? Grey.g13 : Grey.g26,
     hoverFill: Grey.light ? Grey.g10 : Grey.g38,
     pressedFill: Grey.light ? Grey.g20 : Grey.g20,
@@ -265,11 +265,11 @@ class ChipLook {
     text: (c) => TextStyles.micro(c),
   );
 
-  /// A non-pressable readout in a well, 20 high.
+  /// A non-pressable readout in a recessed well, 20 high.
   static ChipLook readout({
     required Color ink,
-    double size = 10,
-    double radius = 5,
+    double size = 10.5,
+    double radius = WindowTokens.wellRadius,
     bool mono = true,
   }) => ChipLook(
     height: 20,
@@ -327,11 +327,11 @@ class ChipLook {
     text: (c) => TextStyles.label(c),
   );
 
-  /// An operation for selected items. Outlined (not filled) when it only shows an existing relation.
+  /// An operation for selected items. Full pill geometry; outlined when showing an existing relation.
   static ChipLook get relate => ChipLook(
-    padX: 10,
+    padX: 11,
     padY: 5,
-    radius: 12,
+    radius: WindowTokens.pillRadius,
     fill: WindowTokens.body,
     onFill: WindowTokens.accent,
     ink: WindowTokens.accent,
@@ -388,9 +388,9 @@ class Chip extends StatelessWidget {
       final textStyle = on && l.onWeight != null
           ? l.text(ink).copyWith(fontWeight: l.onWeight)
           : l.text(ink);
-      return AnimatedContainer(
-        duration: down ? Duration.zero : Motion.dur,
-        curve: Motion.ease,
+      final body = AnimatedContainer(
+        duration: down ? Duration.zero : Motion.effectsDur,
+        curve: Motion.effectsCurve,
         height: l.height == null ? null : Shape.z(l.height!),
         margin: l.margin,
         padding: EdgeInsets.symmetric(
@@ -460,6 +460,13 @@ class Chip extends StatelessWidget {
           ],
         ),
       );
+      if (onTap == null) return body;
+      return AnimatedScale(
+        scale: down ? Motion.pressScale : 1.0,
+        duration: Motion.spatialFastDur,
+        curve: Motion.spatialCurve,
+        child: body,
+      );
     }
 
     if (!l.press && onTap == null) return chip(false, false);
@@ -514,6 +521,36 @@ class Segmented extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = onChanged != null;
+    final outerR = compact ? 6.0 : WindowTokens.controlRadius;
+    final innerR = compact ? 4.0 : WindowTokens.innerRadius;
+    final sliding = expand && items.length > 1;
+    final safeIdx = items.isEmpty ? 0 : index.clamp(0, items.length - 1);
+
+    BoxDecoration pillDecor() => BoxDecoration(
+      color: subtle ? (Grey.light ? Grey.g13 : Grey.g20) : Accent.fill,
+      border: subtle
+          ? Border.all(
+              color: Grey.light
+                  ? const Color(0x20000000)
+                  : const Color(0x22FFFFFF),
+              width: 0.5,
+              strokeAlign: BorderSide.strokeAlignInside,
+            )
+          : null,
+      boxShadow: subtle
+          ? [
+              BoxShadow(
+                color: Grey.light
+                    ? const Color(0x16000000)
+                    : const Color(0x55000000),
+                offset: const Offset(0, 1),
+                blurRadius: 2,
+              ),
+            ]
+          : null,
+      borderRadius: Shape.round(innerR),
+    );
+
     Widget seg(int i) => NakedToggleOption<int>(
       key: itemKeys?.elementAtOrNull(i),
       value: i,
@@ -522,43 +559,22 @@ class Segmented extends StatelessWidget {
       mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
       semanticLabel: items[i],
       builder: (context, st, _) {
-        final selected = i == index;
+        final selected = i == safeIdx;
         final hot = active && !selected && (st.isHovered || st.isFocused);
         final fg = selected
             ? (subtle ? Grey.g95 : Accent.on)
             : (hot ? Grey.g95 : Grey.g63);
-        final bg = selected
-            ? (subtle ? (Grey.light ? Grey.g13 : Grey.g20) : Accent.fill)
-            : (hot ? Grey.g15 : null);
         return AnimatedContainer(
-          duration: Motion.dur,
-          curve: Motion.ease,
+          duration: Motion.effectsDur,
+          curve: Motion.effectsCurve,
           padding: EdgeInsets.symmetric(horizontal: Shape.s(compact ? 7 : 8)),
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: bg,
-            border: selected && subtle
-                ? Border.all(
-                    color: Grey.light
-                        ? const Color(0x22000000)
-                        : const Color(0x1CFFFFFF),
-                    width: 0.5,
-                    strokeAlign: BorderSide.strokeAlignInside,
-                  )
-                : null,
-            boxShadow: selected && subtle
-                ? [
-                    BoxShadow(
-                      color: Grey.light
-                          ? const Color(0x14000000)
-                          : const Color(0x45000000),
-                      offset: const Offset(0, 0.5),
-                      blurRadius: 1,
-                    ),
-                  ]
-                : null,
-            borderRadius: Shape.round(compact ? 4 : 5),
-          ),
+          decoration: (!sliding && selected)
+              ? pillDecor()
+              : BoxDecoration(
+                  color: hot ? Grey.g15 : null,
+                  borderRadius: Shape.round(innerR),
+                ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Row(
@@ -586,8 +602,18 @@ class Segmented extends StatelessWidget {
         );
       },
     );
+
+    final row = Flex(
+      direction: Axis.horizontal,
+      mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        for (var i = 0; i < items.length; i++)
+          expand ? Expanded(child: seg(i)) : seg(i),
+      ],
+    );
+
     return NakedToggleGroup<int>(
-      selectedValue: index,
+      selectedValue: safeIdx,
       onChanged: onChanged == null
           ? null
           : (v) => v == null ? null : onChanged!(v),
@@ -595,17 +621,35 @@ class Segmented extends StatelessWidget {
         height: Shape.z(compact ? 20 : (subtle ? 24 : 26)),
         padding: EdgeInsets.all(Shape.s(2)),
         decoration: BoxDecoration(
-          color: Grey.light ? Grey.g20 : Grey.g07,
-          borderRadius: Shape.round(compact ? 5.5 : 7),
+          color: Grey.light ? Grey.g20 : WindowTokens.well,
+          borderRadius: Shape.round(outerR),
         ),
-        child: Flex(
-          direction: Axis.horizontal,
-          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-          children: [
-            for (var i = 0; i < items.length; i++)
-              expand ? Expanded(child: seg(i)) : seg(i),
-          ],
-        ),
+        child: sliding
+            ? Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Spatial sliding selection pill moves physically across equal-width segments.
+                  AnimatedAlign(
+                    alignment: Alignment(
+                      -1.0 + 2.0 * safeIdx / (items.length - 1),
+                      0,
+                    ),
+                    duration: Motion.spatialDur,
+                    curve: Motion.spatialCurve,
+                    child: FractionallySizedBox(
+                      widthFactor: 1.0 / items.length,
+                      heightFactor: 1.0,
+                      child: AnimatedContainer(
+                        duration: Motion.effectsDur,
+                        curve: Motion.effectsCurve,
+                        decoration: pillDecor(),
+                      ),
+                    ),
+                  ),
+                  row,
+                ],
+              )
+            : row,
       ),
     );
   }

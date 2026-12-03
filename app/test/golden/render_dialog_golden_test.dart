@@ -32,19 +32,11 @@ void main() {
             children: [
               RenderHeader(w: 1920, h: 1080, from: 0, to: 5, frames: 150),
               SizedBox(height: Shape.s(14)),
-              // Format tabs row (static, MP4 on)
-              Wrap(
-                spacing: Shape.s(4),
-                children: [
-                  for (final (label, on) in const [
-                    ('MP4', true),
-                    ('HEVC', false),
-                    ('GIF', false),
-                    ('PNG', false),
-                    ('JPEG', false),
-                  ])
-                    _FormatChip(label: label, on: on),
-                ],
+              // Format tabs row — uses the same sliding Segmented control as RenderButton
+              Segmented(
+                items: const ['MP4', 'HEVC', 'GIF', 'PNG', 'JPEG'],
+                index: 0,
+                onChanged: (_) {},
               ),
               SizedBox(height: Shape.s(6)),
               Text(
@@ -54,7 +46,7 @@ void main() {
                 style: TextStyles.label(Grey.g76),
               ),
               SizedBox(height: Shape.s(14)),
-              // File name stub
+              // Recessed tonal well input (no heavy outer stroke)
               Container(
                 padding: EdgeInsets.symmetric(
                   horizontal: Shape.s(10),
@@ -62,8 +54,11 @@ void main() {
                 ),
                 decoration: BoxDecoration(
                   color: WindowTokens.well,
-                  borderRadius: Shape.round(5),
-                  border: Border.all(color: WindowTokens.line),
+                  borderRadius: Shape.round(WindowTokens.wellRadius),
+                  border: Border.all(
+                    color: const Color(0x14FFFFFF),
+                    width: 0.5,
+                  ),
                 ),
                 child: Text('film.mp4', style: TextStyles.value(Grey.g95)),
               ),
@@ -93,12 +88,14 @@ void main() {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: WindowTokens.accent,
-                    borderRadius: Shape.round(6),
+                    borderRadius: Shape.round(WindowTokens.pillRadius),
                   ),
                   child: Text(
                     'Render',
-                    style: TextStyles.name(WindowTokens.onAccent)
-                        .copyWith(fontWeight: FontWeight.w700),
+                    style: TextStyles.name(WindowTokens.onAccent).copyWith(
+                      fontSize: TextStyles.px(12),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -107,34 +104,10 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     await expectLater(
       find.byType(ModalCard),
       matchesGoldenFile('goldens/render_dialog.png'),
     );
   });
-}
-
-/// A simple format pill for the golden snapshot (mimics _FormatTab visually without needing WorkspaceController).
-class _FormatChip extends StatelessWidget {
-  const _FormatChip({required this.label, required this.on});
-  final String label;
-  final bool on;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.symmetric(
-      horizontal: Shape.s(14),
-      vertical: Shape.s(7),
-    ),
-    decoration: BoxDecoration(
-      color: on ? WindowTokens.accent : WindowTokens.well,
-      borderRadius: Shape.round(5),
-      border: Border.all(color: on ? WindowTokens.accent : WindowTokens.line),
-    ),
-    child: Text(
-      label,
-      style: (on ? TextStyles.value(Accent.on) : TextStyles.value(Grey.g91))
-          .copyWith(fontWeight: FontWeight.w700),
-    ),
-  );
 }

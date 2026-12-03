@@ -122,11 +122,15 @@ class _ModalCardState extends State<ModalCard> {
                   child: Container(
                     key: widget.cardKey,
                     width: double.infinity,
-                    padding: EdgeInsets.all(Shape.s(16)),
+                    padding: EdgeInsets.all(Shape.s(18)),
                     decoration: BoxDecoration(
                       color: WindowTokens.card,
-                      borderRadius: Shape.round(8),
-                      border: Border.all(color: WindowTokens.line),
+                      borderRadius: Shape.round(WindowTokens.modalRadius),
+                      border: Border.all(
+                        color: WindowTokens.hairline,
+                        width: 0.5,
+                      ),
+                      boxShadow: WindowTokens.lift,
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -147,15 +151,28 @@ class _ModalCardState extends State<ModalCard> {
                             Pressable(
                               tip: 'Close',
                               onTap: widget.onClose,
-                              builder: (_, hot) => Glyph(
-                                AppGlyphs.close,
-                                size: Shape.z(14),
-                                color: hot ? Grey.g95 : Grey.g56,
+                              builder: (_, hot) => AnimatedContainer(
+                                duration: Motion.effectsDur,
+                                curve: Motion.effectsCurve,
+                                width: Shape.z(24),
+                                height: Shape.z(24),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: hot ? WindowTokens.raised : null,
+                                  borderRadius: Shape.round(
+                                    WindowTokens.pillRadius,
+                                  ),
+                                ),
+                                child: Glyph(
+                                  AppGlyphs.close,
+                                  size: Shape.z(13),
+                                  color: hot ? Grey.g95 : Grey.g56,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                        SizedBox(height: Shape.s(12)),
+                        SizedBox(height: Shape.s(14)),
                         ...widget.children,
                       ],
                     ),

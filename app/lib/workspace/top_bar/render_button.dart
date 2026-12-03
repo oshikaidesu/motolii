@@ -219,11 +219,12 @@ class _RenderState extends State<RenderButton> {
             ),
             decoration: BoxDecoration(
               color: WindowTokens.well,
-              borderRadius: Shape.round(5),
+              borderRadius: Shape.round(WindowTokens.wellRadius),
               border: Border.all(
                 color: field.isFocused
                     ? WindowTokens.accentInk
-                    : WindowTokens.line,
+                    : WindowTokens.hairline,
+                width: field.isFocused ? 1.2 : 0.5,
               ),
             ),
             child: editable,
@@ -428,8 +429,8 @@ class RenderHeader extends StatelessWidget {
           width: Shape.z(boxW),
           height: Shape.z(boxH),
           decoration: BoxDecoration(
-            borderRadius: Shape.round(3),
-            border: Border.all(color: WindowTokens.line),
+            borderRadius: Shape.round(WindowTokens.radius),
+            border: Border.all(color: WindowTokens.hairline, width: 0.5),
             color: WindowTokens.well,
           ),
         ),
@@ -440,9 +441,10 @@ class RenderHeader extends StatelessWidget {
             children: [
               Text(
                 '${w.round()} × ${h.round()}',
-                style: TextStyles.value(Grey.g95).bold,
+                style: TextStyles.value(Grey.g95).bold
+                    .copyWith(fontSize: TextStyles.px(13)),
               ),
-              SizedBox(height: Shape.s(2)),
+              SizedBox(height: Shape.s(3)),
               Text(
                 'Work area ${_fmtSeconds(from)} – ${_fmtSeconds(to)} · $frames frames',
                 style: TextStyles.label(Grey.g76),

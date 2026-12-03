@@ -19,13 +19,17 @@ abstract final class WindowTokens {
   static double get topBar => Shape.z(40);
   static const minWindow = Size(1280, 800);
 
-  /// Grounds: the gutter, a panel's body, a card or row inside it, a well (field) inside that.
+  /// Grounds: gutter < body < recessed well < card < elevated control.
   static Color get ground => Grey.g00;
   static Color get body => Grey.g07;
   static Color get card => Grey.g13;
-  static Color get well => Grey.g15;
+  static Color get well => Grey.g10;
   static Color get raised => Grey.g20;
   static Color get line => Grey.g20;
+
+  /// Subtle 0.5px elevation edge for floating cards, recessed inputs, and tonal thumbnails.
+  static Color get hairline =>
+      Grey.light ? const Color(0x18000000) : const Color(0x18FFFFFF);
 
   /// The one accent (same as the Inspector's) and the ink drawn on it.
   static Color get accent => Accent.fill;
@@ -40,21 +44,31 @@ abstract final class WindowTokens {
   /// The accent drawn as a line or text on a ground. Lime reads on dark but vanishes on white, so the light shade inks it darker; fills stay [accent].
   static Color get accentInk => Accent.ink;
 
-  /// Round things you touch: fields, chips, tabs, buttons.
-  static const radius = 6.0, chipRadius = 4.0;
+  /// Semantic shape scale (concentric radii: innerRadius = controlRadius - 2px padding).
+  static const radius = 6.0,
+      chipRadius = 4.0,
+      wellRadius = 5.0,
+      controlRadius = 7.0,
+      innerRadius = 5.0,
+      modalRadius = 14.0,
+      pillRadius = 999.0;
 
   /// The outline that marks a selected card, tile or preview. One width across the
   /// whole app, so a chosen item reads the same wherever it sits.
   static Border get chosen => Border.all(color: accent, width: 2);
 
-  /// The shadow a card, preview or menu casts when it rides above the body
-  /// (chooser, blend preview, effect drag ghost). One shadow across the app, so
-  /// the raised layer reads the same depth everywhere.
+  /// Two-layer grounded shadow for floating dialogs, popovers, and drag ghosts.
   static List<BoxShadow> get lift => [
     BoxShadow(
-      color: ColorTheme.of('Shadow', const Color(0x99000000)),
-      blurRadius: 16,
-      offset: const Offset(0, 6),
+      color: ColorTheme.of('Shadow', const Color(0x70000000)),
+      blurRadius: 24,
+      spreadRadius: -2,
+      offset: const Offset(0, 10),
+    ),
+    BoxShadow(
+      color: ColorTheme.of('Shadow', const Color(0x45000000)),
+      blurRadius: 6,
+      offset: const Offset(0, 2),
     ),
   ];
 
