@@ -66,7 +66,10 @@ class HostWebGPUPlatform final : public BaseWebGPUPlatform {
 constexpr std::array kRequiredFeatures = {
     wgpu::FeatureName::RG11B10UfloatRenderable,
     wgpu::FeatureName::Float32Filterable,
+#if !defined(_WIN32)
+    // Dawn exposes transient attachments on Metal/Vulkan, not D3D12.
     wgpu::FeatureName::TransientAttachments,
+#endif
 };
 
 constexpr std::array kOptionalFeatures = {

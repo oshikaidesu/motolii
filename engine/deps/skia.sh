@@ -16,8 +16,13 @@ PYTHON=python3 GN=() WINDOWS= O=o A=ar MAC_FONT=true
 if [[ $OSTYPE == (msys|cygwin)* ]]; then
     PYTHON=python GN=(--script-executable=$(python -c 'import sys;print(sys.executable)' | tr '\\' '/')) O=obj A=$AR MAC_FONT=false
     WINDOWS=" clang_win=\"$(cygpath -ms "${$(command -v clang-cl):h:h}")\" extra_cflags=[\"/MD\"]"
+    DAWN_INC=$(cygpath -m "$DAWN_INC")
+    DAWN_GEN=$(cygpath -m "$DAWN_GEN")
 fi
 [ -x $K/bin/gn ] || (cd $K && $PYTHON bin/fetch-gn > /dev/null)
+# SVG pulls in libexpat; Skia's DEPS pin it outside the main shallow Skia checkout.
+EXPAT=$K/third_party/externals/expat
+[ -f $EXPAT/expat/lib/xmlparse.c ] || { mkdir -p $EXPAT && git init -q $EXPAT && git -C $EXPAT -c core.hooksPath=/dev/null fetch -q --depth 1 https://chromium.googlesource.com/external/github.com/libexpat/libexpat.git 6154446fccefbf3ca644894f598969113b0c7bcd && git -C $EXPAT checkout -q FETCH_HEAD; }
 # Wire Skia's Dawn target to reuse Motolii's existing Filament Dawn headers without rebuilding Dawn.
 grep -q skia_external_dawn_include_dirs $K/third_party/dawn/args.gni || $PYTHON - "$K/third_party/dawn/args.gni" "$K/third_party/dawn/BUILD.gn" <<'PY'
 import sys
@@ -35,7 +40,7 @@ b = b.replace('group("dawn") {\n  public_deps = [ ":dawn_cmake" ]',
               'group("dawn") {\n  if (skia_external_dawn_include_dirs == []) { public_deps = [ ":dawn_cmake" ] }')
 with open(build_p, "w") as f: f.write(b)
 PY
-ARGS="is_official_build=true is_debug=false skia_enable_graphite=true skia_use_dawn=true dawn_enable_metal=true skia_external_dawn_include_dirs=[\"$DAWN_INC\",\"$DAWN_GEN\"] skia_enable_ganesh=false skia_enable_pdf=false skia_enable_discrete_gpu=false skia_enable_skottie=false skia_enable_svg=true skia_enable_skshaper=true skia_use_dng_sdk=false skia_use_expat=true skia_use_system_expat=false skia_use_freetype=false skia_use_fontconfig=false skia_use_fonthost_mac=$MAC_FONT skia_use_gl=false skia_use_harfbuzz=false skia_use_icu=false skia_use_libjpeg_turbo_encode=false skia_use_libjpeg_turbo_decode=false skia_use_libpng_encode=false skia_use_libpng_decode=false skia_use_libwebp_encode=false skia_use_libwebp_decode=false skia_use_piex=false skia_use_xps=false skia_use_zlib=false skia_enable_spirv_validation=false skia_use_lua=false skia_use_wuffs=false skia_use_partition_alloc=false skia_use_perfetto=false skia_enable_fontmgr_empty=true$WINDOWS"
+ARGS="is_official_build=true is_debug=false skia_enable_graphite=true skia_use_dawn=true dawn_enable_metal=$MAC_FONT skia_external_dawn_include_dirs=[\"$DAWN_INC\",\"$DAWN_GEN\"] skia_enable_ganesh=false skia_enable_pdf=false skia_enable_discrete_gpu=false skia_enable_skottie=false skia_enable_svg=true skia_enable_skshaper=true skia_use_dng_sdk=false skia_use_expat=true skia_use_system_expat=false skia_use_freetype=false skia_use_fontconfig=false skia_use_fonthost_mac=$MAC_FONT skia_use_gl=false skia_use_harfbuzz=false skia_use_icu=false skia_use_libjpeg_turbo_encode=false skia_use_libjpeg_turbo_decode=false skia_use_libpng_encode=false skia_use_libpng_decode=false skia_use_libwebp_encode=false skia_use_libwebp_decode=false skia_use_piex=false skia_use_xps=false skia_use_zlib=false skia_enable_spirv_validation=false skia_use_lua=false skia_use_wuffs=false skia_use_partition_alloc=false skia_use_perfetto=false skia_enable_fontmgr_empty=true$WINDOWS"
 if [ ! -f $K/out/graphite_dawn/build.ninja ] || ! grep -q "skia_enable_svg = true" $K/out/graphite_dawn/args.gn 2>/dev/null; then
     (cd $K && bin/gn gen out/graphite_dawn $GN --args="$ARGS" > /dev/null)
 fi
