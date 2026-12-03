@@ -198,79 +198,97 @@ class _EaseNumbersState extends State<EaseNumbers> {
                         kind.$2.length,
                       ) -
                   Shape.s(3);
-              return Wrap(
-                spacing: Shape.s(3),
-                runSpacing: Shape.s(3),
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final n in kind.$2)
-                    if ((
-                          n.name.startsWith('Y') && !widget.overshoot
-                              ? 0.0
-                              : n.lo,
-                          n.name.startsWith('Y') && !widget.overshoot
-                              ? 1.0
-                              : n.hi,
-                        )
-                        case (final lo, final hi))
-                      SizedBox(
-                        width: each,
-                        child: NumberField(
-                          key: ValueKey('ease-number-${n.name}'),
-                          inline: true,
-                          caption: n.name,
-                          accent: WindowTokens.accent,
-                          value: () => n.many ? 1 / now[n.at] : now[n.at],
-                          text: (v, _) => n.many
-                              ? v.toStringAsFixed(
-                                  v == v.roundToDouble() ? 0 : 2,
-                                )
-                              : v.toStringAsFixed(2),
-                          min: lo,
-                          max: hi,
-                          perPx: n.many ? .05 : (hi - lo) / 200,
-                          // Dragging stops at the range given in _kinds.
-                          reach: (to, _) => to.clamp(lo, hi),
-                          // A typed number is limited only where the engine limits it: Bezier X to 0..1
-                          // (interp_ease in engine/motion/easing_curves.h clamps x1 and x2), and Y too while Overshoot is off.
-                          onChange: (v) => change(
-                            n.at,
-                            n.many
-                                ? 1 / (v <= 0 ? 0.01 : v)
-                                : (n.name.startsWith('X') ||
-                                          n.name.startsWith('Y') &&
-                                              !widget.overshoot
-                                      ? v.clamp(lo, hi)
-                                      : v),
+                  Wrap(
+                    spacing: Shape.s(3),
+                    runSpacing: Shape.s(3),
+                    children: [
+                      for (final n in kind.$2)
+                        if ((
+                              n.name.startsWith('Y') && !widget.overshoot
+                                  ? 0.0
+                                  : n.lo,
+                              n.name.startsWith('Y') && !widget.overshoot
+                                  ? 1.0
+                                  : n.hi,
+                            )
+                            case (final lo, final hi))
+                          SizedBox(
+                            width: each,
+                            child: NumberField(
+                              key: ValueKey('ease-number-${n.name}'),
+                              inline: true,
+                              caption: n.name,
+                              accent: WindowTokens.accent,
+                              value: () => n.many ? 1 / now[n.at] : now[n.at],
+                              text: (v, _) => n.many
+                                  ? v.toStringAsFixed(
+                                      v == v.roundToDouble() ? 0 : 2,
+                                    )
+                                  : v.toStringAsFixed(2),
+                              min: lo,
+                              max: hi,
+                              perPx: n.many ? .05 : (hi - lo) / 200,
+                              // Dragging stops at the range given in _kinds.
+                              reach: (to, _) => to.clamp(lo, hi),
+                              // A typed number is limited only where the engine limits it: Bezier X to 0..1
+                              // (interp_ease in engine/motion/easing_curves.h clamps x1 and x2), and Y too while Overshoot is off.
+                              onChange: (v) => change(
+                                n.at,
+                                n.many
+                                    ? 1 / (v <= 0 ? 0.01 : v)
+                                    : (n.name.startsWith('X') ||
+                                              n.name.startsWith('Y') &&
+                                                  !widget.overshoot
+                                          ? v.clamp(lo, hi)
+                                          : v),
+                              ),
+                            ),
+                          ),
+                      if (bezier)
+                        SizedBox(
+                          width: each,
+                          child: Chip(
+                            key: const ValueKey('ease-overshoot'),
+                            label: 'Overshoot',
+                            on: widget.overshoot,
+                            onTap: widget.onOvershoot,
                           ),
                         ),
-                      ),
-                  if (bezier)
-                    SizedBox(
-                      width: each,
-                      child: Chip(
-                        key: const ValueKey('ease-overshoot'),
-                        label: 'Overshoot',
-                        on: widget.overshoot,
-                        onTap: widget.onOvershoot,
-                      ),
+                    ],
+                  ),
+                  if (w.first == 'Elastic' || bezier) ...[
+                    SizedBox(height: Shape.s(3)),
+                    Row(
+                      children: [
+                        for (var i = 0; i < springPresets.length; i++) ...[
+                          if (i > 0) SizedBox(width: Shape.s(3)),
+                          Expanded(
+                            child: _SpringCurveTile(
+                              key: ValueKey(
+                                'ease-spring-${springPresets[i].$1.toLowerCase()}',
+                              ),
+                              tip: springPresets[i].$1,
+                              bounce: springPresets[i].$2,
+                              speed: springPresets[i].$3,
+                              onTap: () {
+                                final made = springToElastic(
+                                  bounce: springPresets[i].$2,
+                                  speed: springPresets[i].$3,
+                                );
+                                widget.onChanged(
+                                  heard(turned ? easeTurn(made) : made),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  if (w.first == 'Elastic' || bezier)
-                    for (final (label, bounce, speed) in springPresets)
-                      _SpringCurveTile(
-                        key: ValueKey('ease-spring-${label.toLowerCase()}'),
-                        tip: label,
-                        bounce: bounce,
-                        speed: speed,
-                        onTap: () {
-                          final made = springToElastic(
-                            bounce: bounce,
-                            speed: speed,
-                          );
-                          widget.onChanged(
-                            heard(turned ? easeTurn(made) : made),
-                          );
-                        },
-                      ),
+                  ],
                 ],
               );
             },
@@ -302,7 +320,6 @@ class _SpringCurveTile extends StatelessWidget {
     onTap: onTap,
     builder: (_, hot) => AnimatedContainer(
       duration: Motion.effectsDur,
-      width: Shape.z(36),
       height: Shape.z(22),
       padding: EdgeInsets.all(Shape.s(3)),
       decoration: BoxDecoration(

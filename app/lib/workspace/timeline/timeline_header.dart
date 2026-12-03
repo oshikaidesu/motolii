@@ -62,12 +62,12 @@ class TimelineHeader extends StatelessWidget {
       height: TimelineMetrics.header,
       child: LayoutBuilder(
         builder: (context, box) {
-          final roomy = box.maxWidth >= 1000,
-              mid = box.maxWidth >= 820,
+          final roomy = box.maxWidth >= 1060,
+              mid = box.maxWidth >= 900,
               slide =
                   box.maxWidth >=
-                  700; // Narrower than this, only the zoom buttons remain.
-          final narrow = box.maxWidth < 700;
+                  760; // Narrower than this, only the zoom buttons remain.
+          final narrow = box.maxWidth < 760;
           final row = Row(
             mainAxisSize: narrow ? MainAxisSize.min : MainAxisSize.max,
             children: [
@@ -213,28 +213,25 @@ class TimelineHeader extends StatelessWidget {
               SizedBox(width: Shape.s(12)),
               if (mid && layer != null)
                 Flexible(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      layerKindChip(layer.kind, tone: layer.tone),
-                      SizedBox(width: Shape.s(6)),
-                      Flexible(
-                        child: FittedBox(
-                          // Scale the text down to fit instead of cutting it off.
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            picked > 0
-                                ? '${layer.name}  ·  $picked key${picked == 1 ? '' : 's'}'
-                                : '${layer.name}  ·  ${layer.keys.length} key${layer.keys.length == 1 ? '' : 's'}',
-                            style: TextStyles.label(Grey.g76),
-                            maxLines: 1,
-                          ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        layerKindChip(layer.kind, tone: layer.tone),
+                        SizedBox(width: Shape.s(6)),
+                        Text(
+                          picked > 0
+                              ? '${layer.name}  ·  $picked key${picked == 1 ? '' : 's'}'
+                              : '${layer.name}  ·  ${layer.keys.length} key${layer.keys.length == 1 ? '' : 's'}',
+                          style: TextStyles.label(Grey.g76),
+                          maxLines: 1,
                         ),
-                      ),
-                      SizedBox(width: Shape.s(6)),
-                      TimelineSpeedControl(ws: ws, layer: layer),
-                    ],
+                        SizedBox(width: Shape.s(6)),
+                        TimelineSpeedControl(ws: ws, layer: layer),
+                      ],
+                    ),
                   ),
                 ),
               if (!narrow) const Spacer() else SizedBox(width: Shape.s(8)),
