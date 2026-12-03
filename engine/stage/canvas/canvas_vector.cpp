@@ -16,6 +16,7 @@
 #include <include/core/SkPathBuilder.h>
 #include <include/core/SkPathEffect.h>
 #include <include/core/SkPixmap.h>
+#include <include/core/SkRRect.h>
 #include <include/core/SkSamplingOptions.h>
 #include <include/core/SkStream.h>
 #include <include/effects/SkDashPathEffect.h>
@@ -60,7 +61,7 @@ using filament::math::float4;
 using filament::math::mat4f;
 
 struct VectorScene {
-  enum class Kind { Path, Svg, Lottie } kind = Kind::Path;
+  enum class Kind { Path, Svg, Lottie, MidiRoll } kind = Kind::Path;
 
   // Logical vector coordinate space [0, logicalW] x [0, logicalH] mapped to
   // [-halfX, +halfX] x [-halfY, +halfY] on `d->sheet`.
@@ -104,6 +105,12 @@ struct VectorScene {
   tvg::Shape* lottieGround = nullptr;
   tvg::Scene* lottieRoot = nullptr;
   float lottieSrcW = 1.f, lottieSrcH = 1.f;
+
+  // MidiRoll-kind state (pure Skia Graphite viewport-culled RRect notes).
+  std::vector<VectorMidiNote> midiNotes;
+  std::vector<float> midiLit;
+  std::vector<tvg::Matrix> midiMoves;
+  float3 midiBaseColour{0xed / 255.f, 0x9e / 255.f, 0x85 / 255.f};
 
   // Dynamic GPU backing & dirty tracking.
   uint64_t contentVersion = 1;
@@ -527,6 +534,43 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
   for (auto it = ahead.rbegin(); it != ahead.rend(); ++it) draw_rim(*it);
 }
 
+void draw_midi_roll_scene(SkCanvas& c, const VectorScene& v) {
+  SkPaint bg;
+  bg.setColor(SK_ColorBLACK);
+  c.drawRect(SkRect::MakeWH(v.logicalW, v.logicalH), bg);
+  SkPaint np;
+  np.setAntiAlias(true);
+  np.setStyle(SkPaint::kFill_Style);
+  for (size_t i = 0; i < v.midiNotes.size(); ++i) {
+    const VectorMidiNote& n = v.midiNotes[i];
+    const float halfIn = 0.5f * std::max(0.f, n.inset);
+    const float rx0 = n.x + halfIn;
+    const float ry0 = n.y + halfIn;
+    const float rw = std::max(1.f, n.w - n.inset);
+    const float rh = std::max(1.f, n.h - n.inset);
+    const SkRect rect = SkRect::MakeXYWH(rx0, ry0, rw, rh);
+    const bool hasMove = i < v.midiMoves.size();
+    if (!hasMove && c.quickReject(rect)) continue;
+    const float lit = i < v.midiLit.size() ? v.midiLit[i] : 0.f;
+    const float3 col = min(v.midiBaseColour + 0.3f * lit, float3{1.f});
+    np.setColor4f({std::clamp(col.x, 0.f, 1.f), std::clamp(col.y, 0.f, 1.f),
+                   std::clamp(col.z, 0.f, 1.f), 1.f});
+    const float rad = 0.5f * rh;
+    if (hasMove) {
+      const tvg::Matrix& tm = v.midiMoves[i];
+      SkMatrix sm;
+      sm.setAll(tm.e11, tm.e12, tm.e13, tm.e21, tm.e22, tm.e23, 0.f, 0.f, 1.f);
+      c.save();
+      c.concat(sm);
+      if (!c.quickReject(rect))
+        c.drawRRect(SkRRect::MakeRectXY(rect, rad, rad), np);
+      c.restore();
+    } else {
+      c.drawRRect(SkRRect::MakeRectXY(rect, rad, rad), np);
+    }
+  }
+}
+
 void compute_stroke_reach(const VectorScene& v, float& maxOut, bool& hasMiter) {
   const float primaryW =
       v.openLine ? (v.livePrimaryW > 0.f ? v.livePrimaryW : v.openDefaultThick)
@@ -859,6 +903,8 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
               (float)v->allocH / std::max(v->logicalH, 1e-6f));
       if (v->kind == VectorScene::Kind::Svg && v->svgDom) {
         v->svgDom->render(&c);
+      } else if (v->kind == VectorScene::Kind::MidiRoll) {
+        draw_midi_roll_scene(c, *v);
       } else {
         draw_vector_path_scene(c, *v);
       }
@@ -1125,6 +1171,22 @@ Canvas2D* vector_svg(Stage& s, const char* file, const std::string& svgText,
   return finish_vector_canvas(s, d, std::move(v), place, high, shown, lay, fx);
 }
 
+Canvas2D* vector_midi_roll(Stage& s, float rollW, float rollH,
+                           std::vector<VectorMidiNote> notes,
+                           const mat4f& place, float high, const char* lay,
+                           const Canvas2DFx& fx) {
+  if (!s.dawn_device() || !s.ensure_skia() || rollW <= 0.f || rollH <= 0.f)
+    return nullptr;
+  Canvas2D* d = new Canvas2D;
+  auto v = std::make_shared<VectorScene>();
+  v->kind = VectorScene::Kind::MidiRoll;
+  v->logicalW = rollW;
+  v->logicalH = rollH;
+  v->fx = fx;
+  v->midiNotes = std::move(notes);
+  return finish_vector_canvas(s, d, std::move(v), place, high, true, lay, fx);
+}
+
 void vector_attach_lottie(Stage& s, Canvas2D* d, float srcW, float srcH,
                           float high, float3 ground, const Canvas2DFx& fx) {
   if (!d || !d->canvas || !d->film || srcW <= 0.f || srcH <= 0.f) return;
@@ -1188,6 +1250,19 @@ void vector_sync_svg_frame(Canvas2D* d, int frame) {
   VectorScene& v = *d->vector;
   if (!v.cssSvg || frame == v.svgFrame) return;
   v.svgFrame = frame;
+  ++v.contentVersion;
+  v.lastRenderHash = 0;
+}
+
+void vector_sync_midi_lit(Canvas2D* d, const std::vector<float>& lit,
+                          const std::vector<tvg::Matrix>& moves,
+                          float3 baseColour) {
+  if (!d || !d->vector || d->vector->kind != VectorScene::Kind::MidiRoll)
+    return;
+  VectorScene& v = *d->vector;
+  v.midiLit = lit;
+  v.midiMoves = moves;
+  v.midiBaseColour = baseColour;
   ++v.contentVersion;
   v.lastRenderHash = 0;
 }
@@ -1354,6 +1429,8 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
                   c.drawRect(SkRect::MakeWH(v.logicalW, v.logicalH), bg);
                 }
                 v.svgDom->render(&c);
+              } else if (v.kind == VectorScene::Kind::MidiRoll) {
+                draw_midi_roll_scene(c, v);
               } else {
                 draw_vector_path_scene(c, v);
               }
@@ -1429,6 +1506,8 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
                 (float)wantH / std::max(v.logicalH, 1e-6f));
         if (v.kind == VectorScene::Kind::Svg && v.svgDom) {
           v.svgDom->render(&c);
+        } else if (v.kind == VectorScene::Kind::MidiRoll) {
+          draw_midi_roll_scene(c, v);
         } else {
           draw_vector_path_scene(c, v);
         }

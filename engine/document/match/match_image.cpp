@@ -34,6 +34,7 @@
 #include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/canvas_sketch.h"
+#include "stage/canvas/canvas_vector.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -253,14 +254,26 @@ void match_image(LayerBuild& build) {
   made.cropPath = fxOk && aspect > 0.f && cropped;
   if (ext == ".js")
     sketch_picture(build);
-  else if (fxOk && aspect > 0.f)
+  else if (ext == ".mid" && fxOk && !shown.empty()) {
+    double rollW = 0.0, rollH = 0.0;
+    if (midi_roll_box(shown, rollW, rollH)) {
+      const std::vector<MidiRollNote> raw = midi_roll_notes(shown);
+      std::vector<VectorMidiNote> notes;
+      notes.reserve(raw.size());
+      for (const MidiRollNote& n : raw)
+        notes.push_back({(float)n.x, (float)n.y, (float)n.wide, (float)n.high,
+                         (float)n.inset});
+      if ((made.drawn = vector_midi_roll(s, (float)rollW, (float)rollH,
+                                         std::move(notes), mat4f{}, rollHigh,
+                                         lay, fx)))
+        s.playing.erase(made.drawn);
+    }
+  } else if (fxOk && aspect > 0.f)
     edged_photo(build, aspect, cropped, cl, ct, cr, cb);
   else if (fxOk && !shown.empty()) {
-    Canvas2DFx imgFx = fx;
-    imgFx.midiRoll = (ext == ".mid");
     if ((made.drawn =
              image_canvas(s, shown.c_str(), mat4f{}, rollHigh, float3{-1.f},
-                          true, lay, imgFx, build.word("marker").c_str())))
+                          true, lay, fx, build.word("marker").c_str())))
       s.playing.erase(made.drawn);
   }
   deep_layers(build);

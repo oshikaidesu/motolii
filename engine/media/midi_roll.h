@@ -27,11 +27,12 @@ std::string midi_roll_file(const std::string& file, double bpm,
 // `h`, in points. A roll is 300 points per second wide and each note is 18
 // points high. Returns false if the size cannot be read.
 bool midi_roll_box(const std::string& svg, double& w, double& h);
-// One note of a roll. Times are in seconds of the roll. x, y and high give the
-// note's rectangle: left edge, top edge and height, in points of the roll.
+// One note of a roll. Times are in seconds of the roll. x, y, wide and high
+// give the note's rectangle: left edge, top edge, width and height, in points
+// of the roll. inset is the background-colored stroke width between rows.
 // pitch and velocity are bladeSk's note.note and velOn.
 struct MidiRollNote {
-  double on = 0, off = 0, x = 0, y = 0, high = 0;
+  double on = 0, off = 0, x = 0, y = 0, wide = 0, high = 0, inset = 0;
   int pitch = 0, velocity = 0;
 };
 // Returns the notes of the roll stored at the path `svg`, in the order they are

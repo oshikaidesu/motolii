@@ -17,7 +17,6 @@
 #include "media/midi_roll.h"
 
 #include <quickjs.h>
-#include <thorvg.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -163,16 +162,25 @@ std::string midi_roll_file(const std::string& file, double bpm,
   return out;
 }
 
-// Reads the size with ThorVG, in points of the roll at 300 points per second.
+// Reads the roll's width and height directly from its generated <svg> root
+// attributes (zero ThorVG dependency), in points at 300 points per second.
 bool midi_roll_box(const std::string& svg, double& w, double& h) {
-  static const bool started = tvg::Initializer::init(0) == tvg::Result::Success;
-  tvg::Picture* p = tvg::Picture::gen();
-  float fw = 0.f, fh = 0.f;
-  const bool read = started && p->load(svg.c_str()) == tvg::Result::Success &&
-                    p->size(&fw, &fh) == tvg::Result::Success && fw > 0.f &&
-                    fh > 0.f;
-  tvg::Paint::rel(p);
-  return read && (w = fw, h = fh, true);
+  const std::string text = read_text(svg);
+  const size_t tag = text.find("<svg");
+  if (tag == std::string::npos) return false;
+  const size_t end = text.find('>', tag);
+  if (end == std::string::npos) return false;
+  const std::string head = text.substr(tag, end - tag);
+  const auto attr = [&](const char* name) {
+    const size_t at = head.find(name);
+    return at == std::string::npos
+               ? 0.0
+               : std::atof(head.c_str() + at + std::strlen(name));
+  };
+  const double fw = attr("width=\""), fh = attr("height=\"");
+  if (fw <= 0.0 || fh <= 0.0) return false;
+  w = fw, h = fh;
+  return true;
 }
 
 // Rectangles come from the SVG; pitch, velocity and timing come from the .notes
@@ -181,6 +189,9 @@ std::vector<MidiRollNote> midi_roll_notes(const std::string& svg) {
   const std::string text = read_text(svg);
   std::vector<MidiRollNote> notes;
   std::ifstream said(std::filesystem::path(svg).replace_extension(".notes"));
+  double inset = 0.0;
+  if (const size_t st = text.find("stroke-width: "); st != std::string::npos)
+    inset = std::atof(text.c_str() + st + 14);
   const auto number = [&](size_t from, const char* name) {
     const size_t at = text.find(name, from);
     return at == std::string::npos
@@ -191,7 +202,8 @@ std::vector<MidiRollNote> midi_roll_notes(const std::string& svg) {
        ++at) {
     MidiRollNote n;
     n.x = number(at, " x=\""), n.y = number(at, " y=\""),
-    n.high = number(at, " height=\"");
+    n.wide = number(at, " width=\""), n.high = number(at, " height=\"");
+    n.inset = inset;
     // bladeSk's time and duration, in ticks of one millisecond each; see
     // midi_roll.
     double time = 0, length = 0;

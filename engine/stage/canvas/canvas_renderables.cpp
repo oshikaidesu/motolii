@@ -290,8 +290,8 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
   std::string text;
   if (ext == ".svg") text = read_text(file);
   // Route SVG layers explicitly to official Skia SkSVGDOM + Graphite continuous
-  // rasterization unless explicitly declared as a MIDI piano roll (`fx.midiRoll`).
-  if (ext == ".svg" && !fx.midiRoll) {
+  // rasterization.
+  if (ext == ".svg") {
     if (Canvas2D* built =
             vector_svg(s, file, text, place, high, ground, shown, lay, fx))
       return built;

@@ -130,9 +130,6 @@ struct Canvas2DFx {
   bool radial = false;
   float rampAngle = 0.f, rampScale = 1.f;
   int spread = 0;
-  // Explicitly set by match_image when loading a generated MIDI piano-roll SVG
-  // whose per-note nodes are animated by ThorVG lit_at().
-  bool midiRoll = false;
   // Returns a copy for a layer `high` units tall.
   Canvas2DFx over(float high) const {
     Canvas2DFx f = *this;

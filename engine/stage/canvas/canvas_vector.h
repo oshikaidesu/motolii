@@ -75,19 +75,34 @@ Canvas2D* vector_svg(Stage& s, const char* file, const std::string& svgText,
                      filament::math::float3 ground, bool shown, const char* lay,
                      const Canvas2DFx& fx);
 
+// One note rectangle in a MIDI piano roll (in roll points, top-left origin).
+struct VectorMidiNote {
+  float x = 0.f, y = 0.f, w = 0.f, h = 0.f, inset = 0.f;
+};
+
+// Creates a continuously rasterized Skia Graphite MIDI piano-roll layer
+// (replaces fixed-texture ThorVG SVG node mutation with viewport-culled RRects).
+Canvas2D* vector_midi_roll(Stage& s, float rollW, float rollH,
+                           std::vector<VectorMidiNote> notes,
+                           const filament::math::mat4f& place, float high,
+                           const char* lay, const Canvas2DFx& fx);
+
 // Attaches viewport-bounded continuous rasterization to an existing ThorVG
 // Lottie `Canvas2D` so zooming re-rasterizes cleanly up to viewport resolution.
 void vector_attach_lottie(Stage& s, Canvas2D* d, float srcW, float srcH,
                           float high, filament::math::float3 ground,
                           const Canvas2DFx& fx);
 
-// Synchronizes live path/trim/stroke/SVG-frame updates into `d->vector`.
+// Synchronizes live path/trim/stroke/SVG-frame/MIDI-lit updates into `d->vector`.
 void vector_sync_path(Stage& s, Canvas2D* d, const tvg::PathCommand* cmds,
                       uint32_t cmdsCnt, const tvg::Point* pts, uint32_t ptsCnt);
 void vector_sync_trim(Canvas2D* d, filament::math::float3 trim);
 void vector_sync_strokes(Stage& s, Canvas2D* d, float primaryW,
                          const std::vector<float>& rimW);
 void vector_sync_svg_frame(Canvas2D* d, int frame);
+void vector_sync_midi_lit(Canvas2D* d, const std::vector<float>& lit,
+                          const std::vector<tvg::Matrix>& moves,
+                          filament::math::float3 baseColour);
 void vector_mark_dirty(Canvas2D* d);
 
 // Unregisters `d` from `s.continuousVectors` and releases retired GPU textures.

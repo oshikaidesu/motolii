@@ -305,13 +305,18 @@ void slots_at(Stage& s, Canvas2D* d, const std::string& slots) {
 
 void lit_at(Stage& s, Canvas2D* d, const std::vector<float>& lit,
             const std::vector<tvg::Matrix>& moves, float3 colour) {
-  if (!d->film || (lit == d->lit && moves.size() == d->moves.size() &&
-                   std::equal(moves.begin(), moves.end(), d->moves.begin(),
-                              [](const tvg::Matrix& a, const tvg::Matrix& b) {
-                                return !std::memcmp(&a, &b, sizeof a);
-                              })))
+  if ((!d->vector && !d->film) ||
+      (lit == d->lit && moves.size() == d->moves.size() &&
+       std::equal(moves.begin(), moves.end(), d->moves.begin(),
+                  [](const tvg::Matrix& a, const tvg::Matrix& b) {
+                    return !std::memcmp(&a, &b, sizeof a);
+                  })))
     return;
   d->lit = lit, d->moves = moves;
+  if (d->vector) {
+    vector_sync_midi_lit(d, lit, moves, colour);
+    return;
+  }
   cache_drop(s, d);
   {
     for (size_t i = 0; i < lit.size(); ++i)

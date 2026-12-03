@@ -6,14 +6,20 @@
 #include <filament/Renderer.h>
 #include <filament/Texture.h>
 #include <filament/View.h>
+#include <include/core/SkCanvas.h>
+#include <include/core/SkColor.h>
+#include <include/core/SkPaint.h>
+#include <include/core/SkPath.h>
+#include <include/core/SkPathBuilder.h>
+#include <include/core/SkRRect.h>
 #include <math/vec2.h>
-#include <thorvg.h>
 #include <webgpu/webgpu.h>
 
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
 
+#include "gpu/skia_graphite.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/render/render_layers.h"
@@ -32,34 +38,16 @@ namespace {
 // Draws the editing overlay on top of the frame in buffer i of the editing
 // window's Live.
 //
-// ThorVG draws directly on DawnHost into buffer i after Filament has submitted
-// (zero CPU GPU-wait, zero interop::on_driver), without clearing existing
-// pixels.
+// Skia Graphite draws directly on DawnHost into buffer i after Filament has
+// submitted (zero CPU GPU-wait, zero extra overlay render target), preserving
+// existing stage pixels without clearing.
 void desk_marks(Stage& s, Live* l, int i) {
   if (!s.dawn || !l || !l->shared[i]) return;
+  SkiaGraphiteHost* skia = s.ensure_skia();
+  if (!skia) return;
   const auto k = s.desk;
-  void* device = (void*)s.dawn_device();
-  void* instance = (void*)s.dawn_instance();
   const int s_w = s.w, s_h = s.h;
-  {
-    auto& canvas = reinterpret_cast<tvg::WgCanvas*&>(l->marks[i]);
-    if (!canvas) {
-      // Same as canvas.h. Initialization is reference counted, so once is
-      // enough.
-      tvg::Initializer::init(0);
-      canvas = tvg::WgCanvas::gen();
-      // The last argument, 2, selects drawing over existing content
-      // (thorvg_over.patch).
-      if (!canvas ||
-          canvas->target(device, instance, l->shared[i], k.w, k.h,
-                         tvg::ColorSpace::ABGR8888S, 2) !=
-              tvg::Result::Success) {
-        delete canvas;
-        canvas = nullptr;
-        return;
-      }
-    }
-    canvas->remove();
+  skia->draw(l->shared[i], [&](SkCanvas& canvas) {
     const float pt = (float)k.point;
     const auto at = [&](double x, double y) {
       return float2{(float)(x * k.scale + k.x), (float)(y * k.scale + k.y)};
@@ -82,45 +70,62 @@ void desk_marks(Stage& s, Live* l, int i) {
                    at(f[0], f[1]),
                    at(f[5], f[6])};
     };
+    const auto make_poly = [](std::initializer_list<float2> pts, bool closed) {
+      SkPathBuilder pb;
+      bool first = true;
+      for (float2 p : pts) {
+        if (first)
+          pb.moveTo(p.x, p.y);
+        else
+          pb.lineTo(p.x, p.y);
+        first = false;
+      }
+      if (closed) pb.close();
+      return pb.detach();
+    };
     // The overlay is deliberately quiet: no dark edging, thin lines, small
     // handles, and slight transparency. The accent color matches the app's.
     const auto line = [&](std::initializer_list<float2> pts, bool closed,
                           float width, uint8_t a) {
-      tvg::Shape* sh = tvg::Shape::gen();
-      bool first = true;
-      for (float2 p : pts) {
-        if (first)
-          sh->moveTo(p.x, p.y);
-        else
-          sh->lineTo(p.x, p.y);
-        first = false;
-      }
-      if (closed) sh->close();
-      sh->strokeWidth(width * pt), sh->strokeFill(0xB3, 0xC6, 0x6B, a),
-          sh->strokeCap(tvg::StrokeCap::Round);
-      canvas->add(sh);
+      SkPaint p;
+      p.setAntiAlias(true);
+      p.setStyle(SkPaint::kStroke_Style);
+      p.setStrokeWidth(width * pt);
+      p.setStrokeCap(SkPaint::kRound_Cap);
+      p.setColor(SkColorSetARGB(a, 0xB3, 0xC6, 0x6B));
+      canvas.drawPath(make_poly(pts, closed), p);
     };
     const auto square = [&](float2 c, float half) {
-      tvg::Shape* sh = tvg::Shape::gen();
-      sh->appendRect(c.x - half * pt, c.y - half * pt, 2.f * half * pt,
-                     2.f * half * pt, 0.6f * pt, 0.6f * pt);
-      sh->fill(0xB3, 0xC6, 0x6B, 230);
-      canvas->add(sh);
+      SkPaint p;
+      p.setAntiAlias(true);
+      p.setStyle(SkPaint::kFill_Style);
+      p.setColor(SkColorSetARGB(230, 0xB3, 0xC6, 0x6B));
+      const SkRect r = SkRect::MakeXYWH(c.x - half * pt, c.y - half * pt,
+                                        2.f * half * pt, 2.f * half * pt);
+      canvas.drawRRect(SkRRect::MakeRectXY(r, 0.6f * pt, 0.6f * pt), p);
     };
     const auto dot = [&](float2 c, float r) {
-      tvg::Shape* sh = tvg::Shape::gen();
-      sh->appendCircle(c.x, c.y, r * pt, r * pt);
-      sh->fill(0xB3, 0xC6, 0x6B, 230);
-      canvas->add(sh);
+      SkPaint p;
+      p.setAntiAlias(true);
+      p.setStyle(SkPaint::kFill_Style);
+      p.setColor(SkColorSetARGB(230, 0xB3, 0xC6, 0x6B));
+      canvas.drawCircle(c.x, c.y, r * pt, p);
     };
     // Half-cover the area outside the stage so the stage reads as the picture.
-    tvg::Shape* off = tvg::Shape::gen();
-    off->appendRect(0, 0, (float)k.w, (float)k.h);
-    off->appendRect((float)k.x, (float)k.y, (float)(s_w * k.scale),
-                    (float)(s_h * k.scale), 0, 0, false);
-    // The app's surround color, Grey.g10, at about half opacity.
-    off->fill(0x19, 0x19, 0x19, 140);
-    canvas->add(off);
+    {
+      SkPathBuilder off;
+      off.setFillType(SkPathFillType::kEvenOdd);
+      off.addRect(SkRect::MakeWH((float)k.w, (float)k.h));
+      off.addRect(SkRect::MakeXYWH((float)k.x, (float)k.y,
+                                   (float)(s_w * k.scale),
+                                   (float)(s_h * k.scale)));
+      SkPaint p;
+      p.setAntiAlias(false);
+      p.setStyle(SkPaint::kFill_Style);
+      // The app's surround color, Grey.g10, at about half opacity.
+      p.setColor(SkColorSetARGB(140, 0x19, 0x19, 0x19));
+      canvas.drawPath(off.detach(), p);
+    }
     // Boxcam camera gizmos in Edit View: rendered directly on the stage buffer
     // so camera frames stay locked to the rendered picture at 60fps.
     for (const Stage::CameraGizmo& cam : k.cameras) {
@@ -129,25 +134,23 @@ void desk_marks(Stage& s, Live* l, int i) {
       const uint8_t cb = cam.picked ? 0x6B : 0xC2;
       const auto legible = [&](std::initializer_list<float2> pts, bool closed,
                                float width) {
-        tvg::Shape* bg = tvg::Shape::gen();
-        tvg::Shape* fg = tvg::Shape::gen();
-        bool first = true;
-        for (float2 p : pts) {
-          if (first)
-            bg->moveTo(p.x, p.y), fg->moveTo(p.x, p.y);
-          else
-            bg->lineTo(p.x, p.y), fg->lineTo(p.x, p.y);
-          first = false;
-        }
-        if (closed) bg->close(), fg->close();
-        bg->strokeWidth((width + 2.f) * pt), bg->strokeFill(0x00, 0x00, 0x00, 210),
-            bg->strokeCap(tvg::StrokeCap::Round),
-            bg->strokeJoin(tvg::StrokeJoin::Round);
-        fg->strokeWidth(width * pt), fg->strokeFill(cr, cg, cb, 240),
-            fg->strokeCap(tvg::StrokeCap::Round),
-            fg->strokeJoin(tvg::StrokeJoin::Round);
-        canvas->add(bg);
-        canvas->add(fg);
+        const SkPath path = make_poly(pts, closed);
+        SkPaint bg;
+        bg.setAntiAlias(true);
+        bg.setStyle(SkPaint::kStroke_Style);
+        bg.setStrokeWidth((width + 2.f) * pt);
+        bg.setStrokeCap(SkPaint::kRound_Cap);
+        bg.setStrokeJoin(SkPaint::kRound_Join);
+        bg.setColor(SkColorSetARGB(210, 0x00, 0x00, 0x00));
+        canvas.drawPath(path, bg);
+        SkPaint fg;
+        fg.setAntiAlias(true);
+        fg.setStyle(SkPaint::kStroke_Style);
+        fg.setStrokeWidth(width * pt);
+        fg.setStrokeCap(SkPaint::kRound_Cap);
+        fg.setStrokeJoin(SkPaint::kRound_Join);
+        fg.setColor(SkColorSetARGB(240, cr, cg, cb));
+        canvas.drawPath(path, fg);
       };
       if (cam.hasFrame) {
         const float2 c0 = at(cam.corners[0][0], cam.corners[0][1]);
@@ -156,31 +159,32 @@ void desk_marks(Stage& s, Live* l, int i) {
         const float2 c3 = at(cam.corners[3][0], cam.corners[3][1]);
         legible({c0, c1, c2, c3}, true, cam.picked ? 2.f : 1.2f);
         // Rule-of-thirds guides.
+        SkPaint gp;
+        gp.setAntiAlias(true);
+        gp.setStyle(SkPaint::kStroke_Style);
+        gp.setStrokeWidth(1.f * pt);
+        gp.setColor(SkColorSetARGB(61, cr, cg, cb));
         for (float t : {1.f / 3.f, 2.f / 3.f}) {
           const float2 v0 = c0 + (c1 - c0) * t, v1 = c3 + (c2 - c3) * t;
           const float2 h0 = c0 + (c3 - c0) * t, h1 = c1 + (c2 - c1) * t;
-          for (const auto& seg :
-               std::initializer_list<std::pair<float2, float2>>{{v0, v1},
-                                                                {h0, h1}}) {
-            tvg::Shape* g = tvg::Shape::gen();
-            g->moveTo(seg.first.x, seg.first.y);
-            g->lineTo(seg.second.x, seg.second.y);
-            g->strokeWidth(1.f * pt), g->strokeFill(cr, cg, cb, 61);
-            canvas->add(g);
-          }
+          canvas.drawLine(v0.x, v0.y, v1.x, v1.y, gp);
+          canvas.drawLine(h0.x, h0.y, h1.x, h1.y, gp);
         }
         if (cam.picked) {
+          SkPaint outP, inP;
+          outP.setAntiAlias(true);
+          outP.setStyle(SkPaint::kFill_Style);
+          outP.setColor(SkColorSetARGB(230, 0x00, 0x00, 0x00));
+          inP.setAntiAlias(true);
+          inP.setStyle(SkPaint::kFill_Style);
+          inP.setColor(SkColorSetARGB(255, cr, cg, cb));
           for (float2 p : {c0, c1, c2, c3}) {
-            tvg::Shape* out = tvg::Shape::gen();
-            out->appendRect(p.x - 4.5f * pt, p.y - 4.5f * pt, 9.f * pt,
-                            9.f * pt);
-            out->fill(0x00, 0x00, 0x00, 230);
-            canvas->add(out);
-            tvg::Shape* in = tvg::Shape::gen();
-            in->appendRect(p.x - 3.5f * pt, p.y - 3.5f * pt, 7.f * pt,
-                           7.f * pt);
-            in->fill(cr, cg, cb, 255);
-            canvas->add(in);
+            canvas.drawRect(SkRect::MakeXYWH(p.x - 4.5f * pt, p.y - 4.5f * pt,
+                                             9.f * pt, 9.f * pt),
+                            outP);
+            canvas.drawRect(SkRect::MakeXYWH(p.x - 3.5f * pt, p.y - 3.5f * pt,
+                                             7.f * pt, 7.f * pt),
+                            inP);
           }
           // Roll knob extending 20pt above the top midpoint (matches
           // cameraFrameRollKnob in camera_gestures.dart).
@@ -191,38 +195,35 @@ void desk_marks(Stage& s, Live* l, int i) {
           if (upLen >= 12.f * pt) {
             const float2 knob = topMid + (up / upLen) * (20.f * pt);
             legible({topMid, knob}, false, 1.2f);
-            tvg::Shape* kOut = tvg::Shape::gen();
-            kOut->appendCircle(knob.x, knob.y, 4.5f * pt, 4.5f * pt);
-            kOut->fill(0x00, 0x00, 0x00, 230);
-            canvas->add(kOut);
-            tvg::Shape* kIn = tvg::Shape::gen();
-            kIn->appendCircle(knob.x, knob.y, 3.5f * pt, 3.5f * pt);
-            kIn->fill(cr, cg, cb, 255);
-            canvas->add(kIn);
+            canvas.drawCircle(knob.x, knob.y, 4.5f * pt, outP);
+            canvas.drawCircle(knob.x, knob.y, 3.5f * pt, inP);
           }
         }
       }
       if (cam.hasLook) {
         const float2 lk = at(cam.look[0], cam.look[1]);
-        tvg::Shape* bg = tvg::Shape::gen();
-        bg->appendCircle(lk.x, lk.y, 3.5f * pt, 3.5f * pt);
-        bg->strokeWidth(2.8f * pt), bg->strokeFill(0x00, 0x00, 0x00, 210);
-        canvas->add(bg);
-        tvg::Shape* fg = tvg::Shape::gen();
-        fg->appendCircle(lk.x, lk.y, 3.5f * pt, 3.5f * pt);
-        fg->strokeWidth(1.4f * pt), fg->strokeFill(cr, cg, cb, 240);
-        canvas->add(fg);
+        SkPaint bg, fg;
+        bg.setAntiAlias(true);
+        bg.setStyle(SkPaint::kStroke_Style);
+        bg.setStrokeWidth(2.8f * pt);
+        bg.setColor(SkColorSetARGB(210, 0x00, 0x00, 0x00));
+        fg.setAntiAlias(true);
+        fg.setStyle(SkPaint::kStroke_Style);
+        fg.setStrokeWidth(1.4f * pt);
+        fg.setColor(SkColorSetARGB(240, cr, cg, cb));
+        canvas.drawCircle(lk.x, lk.y, 3.5f * pt, bg);
+        canvas.drawCircle(lk.x, lk.y, 3.5f * pt, fg);
       }
     }
     // The layer under the pointer gets a thin pale outline.
     if (k.hovered) {
       const Frame f = frame(k.hover);
-      tvg::Shape* sh = tvg::Shape::gen();
-      sh->moveTo(f.c[0].x, f.c[0].y);
-      for (int i = 1; i < 4; ++i) sh->lineTo(f.c[i].x, f.c[i].y);
-      sh->close();
-      sh->strokeWidth(1.f * pt), sh->strokeFill(0xE6, 0xE6, 0xE6, 150);
-      canvas->add(sh);
+      SkPaint p;
+      p.setAntiAlias(true);
+      p.setStyle(SkPaint::kStroke_Style);
+      p.setStrokeWidth(1.f * pt);
+      p.setColor(SkColorSetARGB(150, 0xE6, 0xE6, 0xE6));
+      canvas.drawPath(make_poly({f.c[0], f.c[1], f.c[2], f.c[3]}, true), p);
     }
     if (k.picked) {
       const Frame f = frame(k.pick);
@@ -248,20 +249,17 @@ void desk_marks(Stage& s, Live* l, int i) {
         for (int i = 0; i < 4; ++i)
           square((f.c[i] + f.c[(i + 1) % 4]) * 0.5f, 2.75f);
       // The pivot that rotation turns about: a small ring and four short ticks.
-      tvg::Shape* ring = tvg::Shape::gen();
-      ring->appendCircle(f.pivot.x, f.pivot.y, 4.f * pt, 4.f * pt);
-      ring->strokeWidth(1.f * pt), ring->strokeFill(0xB3, 0xC6, 0x6B, 200);
-      canvas->add(ring);
+      SkPaint ringP;
+      ringP.setAntiAlias(true);
+      ringP.setStyle(SkPaint::kStroke_Style);
+      ringP.setStrokeWidth(1.f * pt);
+      ringP.setColor(SkColorSetARGB(200, 0xB3, 0xC6, 0x6B));
+      canvas.drawCircle(f.pivot.x, f.pivot.y, 4.f * pt, ringP);
       for (float2 d :
            {float2{1, 0}, float2{-1, 0}, float2{0, 1}, float2{0, -1}})
         line({f.pivot + d * 2.f * pt, f.pivot + d * 7.f * pt}, false, 1.f, 200);
     }
-    canvas->update();
-    // Clears the canvas's own content but draws over the buffer instead of
-    // replacing it (target type 2, thorvg_over.patch).
-    canvas->draw(true);
-    canvas->sync();
-  }
+  });
 }
 
 std::shared_ptr<std::atomic<bool>> queue_dawn_done(Stage& s) {
@@ -323,10 +321,6 @@ void live_close(Stage& s, Live* l) {
   if (!l) return;
   if (s.engine) s.engine->flushAndWait();
   if (s.dawn) s.dawn->wait_idle();
-  for (void*& c : l->marks) {
-    delete reinterpret_cast<tvg::WgCanvas*>(c);
-    c = nullptr;
-  }
   for (int i = 0; i < Live::N; ++i) {
     stage_destroy_rt(s, l->target[i]);
     stage_destroy_texture(s, l->seen[i]);

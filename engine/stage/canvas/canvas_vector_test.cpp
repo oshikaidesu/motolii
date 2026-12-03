@@ -438,6 +438,84 @@ TEST(VectorContinuous, TrackMatteAnd3DDepthIntersection) {
   close_stage(s);
 }
 
+TEST(VectorContinuous, MidiRollZoom20xAndLiveNoteLit) {
+  EngineCwdGuard cwd;
+  Stage s = open_stage(640, 360);
+  ASSERT_NE(s.engine, nullptr);
+  setup_camera(s);
+
+  // Build an ultra-wide 18000x688 piano roll (4.5x wider than the old 4096px
+  // cap) with 600 notes spanning the full timeline, including a featured chord
+  // centered at x = 9000 so 20x zoom lands cleanly on rounded pill corners.
+  constexpr float kRollW = 18000.f;
+  constexpr float kRollH = 688.f;
+  std::vector<VectorMidiNote> notes;
+  notes.reserve(600);
+  for (int i = 0; i < 596; ++i) {
+    const float nx = 40.f + (float)i * 30.f;
+    const float ny = 40.f + (float)((i * 37) % 580);
+    notes.push_back({nx, ny, 80.f, 16.f, 2.5f});
+  }
+  // Featured notes centered at (9000, 344).
+  const size_t heroIdx = notes.size();
+  notes.push_back({8910.f, 326.f, 180.f, 36.f, 4.f});
+  notes.push_back({8960.f, 276.f, 150.f, 36.f, 4.f});
+  notes.push_back({8860.f, 376.f, 160.f, 36.f, 4.f});
+  notes.push_back({9040.f, 376.f, 140.f, 36.f, 4.f});
+
+  Canvas2DFx fx;
+  Canvas2D* d = vector_midi_roll(s, kRollW, kRollH, notes, mat4f{}, 1.4f,
+                                 nullptr, fx);
+  ASSERT_NE(d, nullptr);
+  ASSERT_NE(d->vector, nullptr);
+  ASSERT_EQ(d->film, nullptr);  // Pure Skia Graphite, zero ThorVG!
+
+  // Zoom 20x onto the center of the 18000px roll.
+  const mat4f zoom20 = mat4f::scaling(float3{20.f, 20.f, 1.f});
+  move(s, d->sheet, [&](int, const mat4f&) { return zoom20; });
+
+  const auto unlit = render_rgba(s);
+  EXPECT_LE(wgpuTextureGetWidth(d->target), (uint32_t)s.w);
+  EXPECT_LE(wgpuTextureGetHeight(d->target), (uint32_t)s.h);
+  EXPECT_GE(max_edge_step(unlit, s.w, s.h), 45);
+  maybe_shoot(s, "10_midi_roll_20x_unlit.png");
+
+  auto center_sum = [&](const std::vector<uint8_t>& buf) {
+    long long sum = 0;
+    for (int y = 155; y < 205; ++y) {
+      for (int x = 260; x < 380; ++x) {
+        const size_t idx = ((size_t)y * (size_t)s.w + (size_t)x) * 4u;
+        sum += buf[idx] + buf[idx + 1] + buf[idx + 2];
+      }
+    }
+    return sum;
+  };
+  const long long beforeSum = center_sum(unlit);
+  EXPECT_GT(beforeSum, 100000);
+
+  // Light up hero note via lit_at() with live grow + dip transform.
+  std::vector<float> lit(notes.size(), 0.f);
+  std::vector<tvg::Matrix> moves(notes.size(),
+                                 tvg::Matrix{1, 0, 0, 0, 1, 0, 0, 0, 1});
+  lit[heroIdx] = 1.f;
+  const float x0 = notes[heroIdx].x;
+  const float y0 = notes[heroIdx].y + 0.5f * notes[heroIdx].h;
+  const float grow = 1.06f;
+  const float dip = 4.f;
+  moves[heroIdx] = tvg::Matrix{grow, 0.f, x0 * (1.f - grow), 0.f, grow,
+                               y0 * (1.f - grow) + dip, 0.f, 0.f, 1.f};
+  lit_at(s, d, lit, moves, float3{0xed, 0x9e, 0x85} / 255.f);
+
+  const auto litPx = render_rgba(s);
+  const long long afterSum = center_sum(litPx);
+  EXPECT_GT(afterSum, beforeSum + 50000);
+  EXPECT_GE(max_edge_step(litPx, s.w, s.h), 45);
+  maybe_shoot(s, "11_midi_roll_20x_lit.png");
+
+  canvas_off(s, d);
+  close_stage(s);
+}
+
 TEST(VectorContinuous, Bench1080pMixedContinuousVectors) {
   EngineCwdGuard cwd;
   const std::string font = find_roboto_font();

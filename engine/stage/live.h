@@ -59,9 +59,6 @@ struct Live {
   InFlight flight[MAX_FLIGHT] = {};
   int flightHead = 0;
   int flightCount = 0;
-  // One ThorVG canvas per buffer, used by desk_marks to draw the overlay. Only
-  // used on the Live that belongs to the editing window.
-  void* marks[N] = {};
   // The Live that covers the editing window's whole stage pane (see desk_lay in
   // render.h). While it is set, the stage is drawn there instead of into this
   Live* desk = nullptr;
