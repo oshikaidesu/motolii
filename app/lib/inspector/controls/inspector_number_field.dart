@@ -14,6 +14,7 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/context_menu.dart'
     show ContextMenu, ContextMenuItem, ContextMenuState;
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/widgets/number_format.dart';
@@ -429,6 +430,14 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     // Dim dot = animated, lit dot = keyframe at playhead, hollow = can be keyed but has none.
     final ks = _keys = x.doc.keys[widget.id] ?? RowInfo.of(context).keys;
     _marked = ks != KeyframeState.off || x.doc.keys.containsKey(widget.id);
+    final curVal = binding != null
+        ? evaluateBoundShown(x.doc, binding)
+        : x.doc.get(widget.id);
+    final isModified =
+        !widget.compact &&
+        binding == null &&
+        curVal != null &&
+        (curVal - _p.def).abs() > 1e-4;
     final field = ContextMenu(
       key: _menu,
       child: NumberField(
@@ -482,7 +491,26 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         pad: _pad,
       ),
     );
-    if (_propName == null) return field;
+    final revertRight = widget.glyph != null
+        ? InspectorSkin.glyph + _pad
+        : _pad - 3;
+    final withRevert = !isModified
+        ? field
+        : Stack(
+            children: [
+              field,
+              Positioned(
+                top: 4,
+                right: revertRight,
+                child: _RevertDot(
+                  key: ValueKey('revert:${widget.id}'),
+                  defaultLabel: formatNumber(_p.def, _p.dec),
+                  onReset: _reset,
+                ),
+              ),
+            ],
+          );
+    if (_propName == null) return withRevert;
     final dotColor = binding != null ? macroSlotColor(binding.slot) : null;
     final dragTone = dragSlot != null ? macroSlotColor(dragSlot) : null;
     final mNorm = binding != null
@@ -509,7 +537,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
             : dragTone;
         return Stack(
           children: [
-            field,
+            withRevert,
             if (hoverTone != null) ...[
               Positioned.fill(
                 child: IgnorePointer(
@@ -646,6 +674,38 @@ void _drawMacroRangeBand(
   c.drawLine(Offset(x1, 0), Offset(x1, s.height), tickPaint);
   // Live value pip.
   c.drawCircle(Offset(uNow * s.width, cy), 1.9, Paint()..color = col);
+}
+
+/// Quiet modified-value indicator in the corner of a property block; 1 click reverts to default.
+class _RevertDot extends StatelessWidget {
+  const _RevertDot({
+    super.key,
+    required this.defaultLabel,
+    required this.onReset,
+  });
+
+  final String defaultLabel;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    tip: 'Modified · Click to revert ($defaultLabel)',
+    onTap: onReset,
+    builder: (_, hot) => SizedBox.square(
+      dimension: Shape.z(12),
+      child: Center(
+        child: AnimatedContainer(
+          duration: Motion.effectsDur,
+          width: Shape.z(hot ? 6 : 4),
+          height: Shape.z(hot ? 6 : 4),
+          decoration: BoxDecoration(
+            color: hot ? Grey.g95 : Grey.g56,
+            shape: BoxShape.circle,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 final _relativeOp = RegExp(r'^([+\-*/])=\s*(.+)$');
