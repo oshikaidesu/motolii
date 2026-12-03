@@ -1,4 +1,4 @@
-# GPU Zero-Copy Bars: Writes BGRA8 directly into Motolii's shared IOSurface
+# GPU Zero-Copy Bars: Writes BGRA8 directly into Motolii's shared GPU surface
 # --track@speed:Speed,0,5,1.2,0.05
 # --track@glow:Glow,0,1,0.35,0.01
 
@@ -34,7 +34,7 @@ def render(ctx):
     glow = float(ctx.params.get("glow", 0.35))
     phase = ctx.time * speed * 4.0
 
-    if ctx.gpu_out and ctx.gpu_out.get("kind") == "iosurface":
+    if ctx.gpu_out and ctx.gpu_out.get("kind") in ("iosurface", "dxgi"):
         with ctx.lock_gpu_out(premultiplied=True) as surf:
             bpr = surf.bytes_per_row
             row = _build_scanline_bgra(w, phase, glow)

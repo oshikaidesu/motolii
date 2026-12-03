@@ -916,6 +916,7 @@ void destroy_shared_slot(Stage* stage, WorkerFxRun::SharedSlot& slot) {
   slot.image.reset();
   slot.as_render_target = false;
   slot.ext_id = 0;
+  slot.ext_name.clear();
 }
 
 bool allocate_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot, uint32_t w,
@@ -946,15 +947,27 @@ bool allocate_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot, uint32_t w,
   slot.render_target = rt;
   slot.as_render_target = as_rt;
   slot.ext_id = slot.image->external_id();
+  slot.ext_name = slot.image->external_name();
   return true;
 }
 
 bool import_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot,
-                        const std::string& kind, uint64_t id) {
-  if (!s.dawn || !s.engine || kind != "iosurface" || id == 0) return false;
-  if (slot.valid() && slot.ext_id == id) return true;
+                        const std::string& kind, uint64_t id,
+                        const std::string& name) {
+  if (!s.dawn || !s.engine) return false;
+  if (kind == "iosurface") {
+    if (!id) return false;
+    if (slot.valid() && slot.ext_id == id) return true;
+  } else if (kind == "dxgi") {
+    if (name.empty()) return false;
+    if (slot.valid() && slot.ext_name == name) return true;
+  } else {
+    return false;
+  }
   destroy_shared_slot(&s, slot);
-  auto img = SharedImage::import_external(*s.dawn, id);
+  auto img = kind == "dxgi"
+                 ? SharedImage::import_external(*s.dawn, name)
+                 : SharedImage::import_external(*s.dawn, id);
   if (!img) return false;
   WGPUTexture wtex = img->begin_dawn(true);
   if (!wtex) return false;
@@ -965,6 +978,7 @@ bool import_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot,
   slot.image = std::move(img);
   slot.texture = tex;
   slot.ext_id = id;
+  slot.ext_name = name;
   return true;
 }
 
@@ -974,6 +988,8 @@ void write_gpu_surface_json(rapidjson::Writer<rapidjson::StringBuffer>& wr,
   wr.Key(key), wr.StartObject();
   wr.Key("kind"), wr.String(img.external_kind());
   if (img.external_id() != 0) wr.Key("id"), wr.Uint64(img.external_id());
+  if (!img.external_name().empty())
+    wr.Key("name"), wr.String(img.external_name().c_str());
   wr.Key("width"), wr.Uint(img.width());
   wr.Key("height"), wr.Uint(img.height());
   wr.Key("bytesPerRow"), wr.Uint(img.bytes_per_row());
@@ -982,6 +998,10 @@ void write_gpu_surface_json(rapidjson::Writer<rapidjson::StringBuffer>& wr,
                                                            : "bgra8");
   wr.Key("premultiplied"), wr.Bool(premultiplied);
   wr.EndObject();
+}
+
+bool has_external_surface(const SharedImage* img) {
+  return img && (img->external_id() != 0 || !img->external_name().empty());
 }
 
 std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
@@ -1021,14 +1041,14 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
   wr.Key("depthOutOffset"), wr.Int64(depth_out_offset);
   wr.Key("hasInput"), wr.Bool(has_input);
   if (supports_direct_shader) wr.Key("supportsDirectShader"), wr.Bool(true);
-  if (gpu_in && gpu_in->external_id() != 0)
+  if (has_external_surface(gpu_in))
     write_gpu_surface_json(wr, "gpuIn", *gpu_in, true);
-  if (gpu_depth_in && gpu_depth_in->external_id() != 0)
+  if (has_external_surface(gpu_depth_in))
     write_gpu_surface_json(wr, "gpuDepthIn", *gpu_depth_in, false);
-  if (gpu_prev && gpu_prev->external_id() != 0)
+  if (has_external_surface(gpu_prev))
     write_gpu_surface_json(wr, "gpuPrev", *gpu_prev, false);
   if (feedback_reset) wr.Key("feedbackReset"), wr.Bool(true);
-  if (gpu_out && gpu_out->external_id() != 0)
+  if (has_external_surface(gpu_out))
     write_gpu_surface_json(wr, "gpuOut", *gpu_out, true);
   if (mesh && mesh->vertex_count > 0 && !mesh->shm_path.empty()) {
     wr.Key("mesh"), wr.StartObject();
@@ -1722,7 +1742,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     const bool is_premul =
         !(go.HasMember("premultiplied") && go["premultiplied"].IsBool() &&
           !go["premultiplied"].GetBool());
-    if (import_shared_slot(s, r.gpu_ext, kind, id)) {
+    if (import_shared_slot(s, r.gpu_ext, kind, id, name)) {
       color_tex = r.gpu_ext.texture;
       needs_premul = !is_premul;
       r.last_used_gpu = true;

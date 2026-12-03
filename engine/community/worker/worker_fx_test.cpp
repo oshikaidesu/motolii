@@ -384,7 +384,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
     EXPECT_GT(right[2], 200);
     EXPECT_LT(right[0], 120);
 
-    // 2. Motolii GPU -> gpuIn IOSurface -> Python -> gpuOut IOSurface -> Motolii GPU.
+    // 2. Motolii GPU -> gpuIn shared surface -> Python -> gpuOut shared surface -> Motolii GPU.
     worker_fx_draw_step(s, *run_wave, mid_tex, out_rt, {}, 300, 120);
     EXPECT_TRUE(run_wave->last_used_gpu);
     EXPECT_TRUE(run_wave->shm.path().empty());
@@ -402,8 +402,13 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
         "NEEDS_INPUT = True\n"
         "GPU_SURFACE = True\n"
         "def render(ctx):\n"
-        "  if ctx.gpu_in and ctx.gpu_in.get('kind') == 'iosurface':\n"
-        "    ctx.external_gpu_out = {'kind': 'iosurface', 'id': ctx.gpu_in['id'], 'premultiplied': False}\n");
+        "  kind = ctx.gpu_in.get('kind') if ctx.gpu_in else None\n"
+        "  if kind in ('iosurface', 'dxgi'):\n"
+        "    ctx.external_gpu_out = {'kind': kind, 'premultiplied': False}\n"
+        "    if kind == 'iosurface':\n"
+        "      ctx.external_gpu_out['id'] = ctx.gpu_in['id']\n"
+        "    else:\n"
+        "      ctx.external_gpu_out['name'] = ctx.gpu_in['name']\n");
     auto run_ext = worker_fx_open(s, ext_py.file.generic_string());
     worker_fx_draw_step(s, *run_ext, mid_tex, out_rt, {}, 300, 120);
     EXPECT_TRUE(run_ext->last_used_gpu);
@@ -419,14 +424,14 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
   s.engine->destroy(out_rt);
   s.engine->destroy(out_tex);
 
-  // 3. 1080p & 4K GPU zero-copy round-trip benchmark (IPC + IOSurface lock + GPU draw).
+  // 3. 1080p & 4K GPU zero-copy round-trip benchmark (IPC + surface lock + GPU draw).
   TempPy bench_py(
       "gpu_zero_copy_bench.py",
       "TITLE = 'GPU Zero-Copy Bench'\n"
       "NEEDS_INPUT = False\n"
       "GPU_SURFACE = True\n"
       "def render(ctx):\n"
-      "  if ctx.gpu_out and ctx.gpu_out.get('kind') == 'iosurface':\n"
+      "  if ctx.gpu_out and ctx.gpu_out.get('kind') in ('iosurface', 'dxgi'):\n"
       "    with ctx.lock_gpu_out(premultiplied=True) as surf:\n"
       "      surf.view[0] = ctx.frame & 255\n"
       "      surf.view[3] = 255\n");
@@ -438,7 +443,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
     make_target(bw, bh, btex, brt);
     {
       auto run = worker_fx_open(s, bench_py.file.generic_string());
-      // Warmup (process startup + IOSurface allocation + Dawn import).
+      // Warmup (process startup + surface allocation + Dawn import).
       s.now = 0.0;
       worker_fx_draw_step(s, *run, nullptr, brt, {}, bw, bh);
       ASSERT_TRUE(run->last_used_gpu);
@@ -458,7 +463,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
           kFrames;
       std::fprintf(
           stderr,
-          "[WorkerFx GPU Zero-Copy Bench] %s (%ux%u) IOSurface->Dawn draw: "
+          "[WorkerFx GPU Zero-Copy Bench] %s (%ux%u) GPU surface->Dawn draw: "
           "%.2f ms/frame (%.0f FPS)\n",
           label, bw, bh, avg_ms, avg_ms > 0.0 ? 1000.0 / avg_ms : 0.0);
       // 120fps budget is 8.33 ms/frame!
@@ -599,7 +604,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
     make_target(1920, 1080, tsl_tex, tsl_rt);
     {
       auto run_tsl = worker_fx_open(s, tsl_js);
-      // Warmup + first frame via IOSurface zero-copy.
+      // Warmup + first frame via shared-surface zero-copy.
       s.now = 0.5;
       worker_fx_draw_step(s, *run_tsl, nullptr, tsl_rt, {}, 1920, 1080);
       ASSERT_TRUE(run_tsl->last_used_gpu);
@@ -643,7 +648,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
       std::fprintf(
           stderr,
           "[WorkerFx 120fps Bench] 1080p Dawn Official dawn.node Three.js "
-          "PBR+TSL (Node.js + IOSurface zero-copy): %.2f ms/frame (%.0f FPS)\n",
+          "PBR+TSL (Node.js + shared-surface zero-copy): %.2f ms/frame (%.0f FPS)\n",
           tsl_ms, tsl_ms > 0.0 ? 1000.0 / tsl_ms : 0.0);
       EXPECT_LT(tsl_ms, 8.33);
     }

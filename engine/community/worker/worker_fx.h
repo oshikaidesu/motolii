@@ -105,6 +105,7 @@ struct WorkerFxRun {
     filament::RenderTarget* render_target = nullptr;
     bool as_render_target = false;
     uint64_t ext_id = 0;
+    std::string ext_name;
     bool valid() const { return image && texture; }
   };
   SharedSlot gpu_in;
