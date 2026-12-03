@@ -158,6 +158,10 @@ class _StageViewState extends State<StageView>
       form: form,
       round: round,
       crop: _cropOf(),
+      gizmo:
+          widget.tool.gizmo &&
+          _editingPath != widget.selected &&
+          _cropping != widget.selected,
     );
   }
 
@@ -620,37 +624,41 @@ class _StageViewState extends State<StageView>
             final croppingThis =
                 _cropping != null && _cropping == widget.selected;
             // What the stage paints around and over the preview: the one painter, once for all of it or once for each side of the engine's image.
-            ViewPainter painter(ViewPart part, {bool marked = false}) =>
-                ViewPainter(
-                  scene,
-                  v,
-                  editingThisPath ? null : widget.selected,
-                  _hover == widget.selected ? null : _hover,
-                  grid: widget.grid,
-                  safe: widget.safe,
-                  alpha: widget.alpha,
-                  part: part,
-                  pivots: widget.tool.pivots,
-                  met: _drag.met,
-                  gaps: _drag.gaps,
-                  hideGizmos: quiet,
-                  keepCameraGizmos: playing && !scrubbing,
-                  marked: marked,
-                  trail: trail,
-                  parent: _parentOf(),
-                  grip: _drag.heldGrip,
-                  form: _formOf(),
-                  crop: _cropOf(),
-                  cameraTarget: lockedTarget,
-                  cameraMode: camActive,
-                  cameraOrbiting: _drag.held?.by == 'orbit',
-                  cameraHover:
-                      (widget.tool.make == 'camera' && inCamView) ||
-                          pickingTarget
-                      ? _hover
-                      : null,
-                  falloffRing: _drag.falloffRing,
-                );
+            ViewPainter painter(
+              ViewPart part, {
+              bool marked = false,
+            }) => ViewPainter(
+              scene,
+              v,
+              editingThisPath ? null : widget.selected,
+              _hover == widget.selected ? null : _hover,
+              grid: widget.grid,
+              safe: widget.safe,
+              alpha: widget.alpha,
+              part: part,
+              pivots: widget.tool.pivots,
+              gizmo: widget.tool.gizmo && !editingThisPath && !croppingThis,
+              pivotMode:
+                  widget.tool.pivotMode && !editingThisPath && !croppingThis,
+              met: _drag.met,
+              gaps: _drag.gaps,
+              hideGizmos: quiet,
+              keepCameraGizmos: playing && !scrubbing,
+              marked: marked,
+              trail: trail,
+              parent: _parentOf(),
+              grip: _drag.heldGrip,
+              form: _formOf(),
+              crop: _cropOf(),
+              cameraTarget: lockedTarget,
+              cameraMode: camActive,
+              cameraOrbiting: _drag.held?.by == 'orbit',
+              cameraHover:
+                  (widget.tool.make == 'camera' && inCamView) || pickingTarget
+                  ? _hover
+                  : null,
+              falloffRing: _drag.falloffRing,
+            );
             desk.follow(
               WorkspaceScope.read(context),
               v,

@@ -25,6 +25,8 @@ class StageTool {
     this.fromCentre = false,
     this.snap = false,
     this.pivots = false,
+    this.gizmo = false,
+    this.pivotMode = false,
     this.group = false,
     this.mask = false,
     this.brushSize = 16,
@@ -45,6 +47,12 @@ class StageTool {
 
   /// Whether every layer's pivot point is shown.
   final bool pivots;
+
+  /// Whether the on-stage X/Y axis & rotation ring transform gizmo is active (`G`).
+  final bool gizmo;
+
+  /// Whether dragging moves the layer's anchor while keeping the layer pinned (`D`).
+  final bool pivotMode;
 
   /// Whether a click selects the outermost group that contains the layer instead of the layer itself.
   final bool group;

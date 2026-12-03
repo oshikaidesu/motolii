@@ -47,6 +47,8 @@ class ViewPainter extends CustomPainter {
     this.alpha = false,
     this.part = ViewPart.all,
     this.pivots = false,
+    this.gizmo = false,
+    this.pivotMode = false,
     this.met = (null, null),
     this.gaps = const [],
     this.hideGizmos = false,
@@ -96,6 +98,12 @@ class ViewPainter extends CustomPainter {
 
   /// Whether to show every layer's anchor point (Pivots).
   final bool pivots;
+
+  /// Whether to draw the interactive X/Y axis arrows and rotation ring over the selected layer (`G`).
+  final bool gizmo;
+
+  /// Whether Pivot Move Mode (`D`) is active, highlighting the selected layer's anchor crosshair.
+  final bool pivotMode;
 
   /// The snap lines (x, y) the dragged layer sits on, or null on an axis with none.
   final (double?, double?) met;
@@ -256,8 +264,15 @@ class ViewPainter extends CustomPainter {
             form: form.$1,
             round: form.$2,
             crop: crop,
+            gizmo: gizmo,
           ),
         );
+        if (gizmo && l.kind != LayerKind.camera && crop.length != 4) {
+          _drawTransformGizmo(c, b);
+        }
+        if (pivotMode && l.kind != LayerKind.camera) {
+          _drawPivotCrosshair(c, b);
+        }
       }
       return c.restore();
     }
@@ -266,7 +281,14 @@ class ViewPainter extends CustomPainter {
       _legible(c, _boxPath(b), layerLabelColor(hover!), 1);
     }
     if (ArtGeometry.boxOf(scene, sel) case final b?) {
-      _selection(c, b, scene.layer(sel)!);
+      final l = scene.layer(sel)!;
+      _selection(c, b, l);
+      if (gizmo && l.kind != LayerKind.camera && crop.length != 4) {
+        _drawTransformGizmo(c, b);
+      }
+      if (pivotMode && l.kind != LayerKind.camera) {
+        _drawPivotCrosshair(c, b);
+      }
     }
     c.restore();
   }
@@ -667,6 +689,85 @@ class ViewPainter extends CustomPainter {
     tp.paint(c, Offset(x, o.dy + (StageTokens.tagH - tp.height) / 2));
   }
 
+  /// Paints the direct-manipulation X/Y axis arrows and rotation ring centered on the anchor.
+  void _drawTransformGizmo(Canvas c, ArtBox b) {
+    final g = gizmoGeometry(v.toScreen, b);
+    final rotHot = grip == 'gizmo rot';
+    final xHot = grip == 'gizmo x';
+    final yHot = grip == 'gizmo y';
+
+    // Blue rotation ring around the anchor.
+    c.drawCircle(
+      g.origin,
+      g.ringRadius,
+      linePaint(Grey.g00.withValues(alpha: 0.55), rotHot ? 4.2 : 3.2),
+    );
+    c.drawCircle(
+      g.origin,
+      g.ringRadius,
+      linePaint(
+        WindowTokens.axisZ.withValues(alpha: rotHot ? 1.0 : 0.78),
+        rotHot ? 2.2 : 1.4,
+      ),
+    );
+
+    void drawArrow(Offset dir, Offset tip, Color color, bool hot) {
+      final shaftEnd = tip - dir * 8.0;
+      c.drawLine(
+        g.origin,
+        shaftEnd,
+        linePaint(Grey.g00.withValues(alpha: 0.65), hot ? 4.5 : 3.5),
+      );
+      c.drawLine(
+        g.origin,
+        shaftEnd,
+        linePaint(color, hot ? 2.5 : 1.8)..strokeCap = StrokeCap.round,
+      );
+      final perp = Offset(-dir.dy, dir.dx);
+      final head = Path()
+        ..moveTo(tip.dx, tip.dy)
+        ..lineTo(
+          tip.dx - dir.dx * 10.0 + perp.dx * 4.5,
+          tip.dy - dir.dy * 10.0 + perp.dy * 4.5,
+        )
+        ..lineTo(
+          tip.dx - dir.dx * 10.0 - perp.dx * 4.5,
+          tip.dy - dir.dy * 10.0 - perp.dy * 4.5,
+        )
+        ..close();
+      c.drawPath(head, linePaint(Grey.g00.withValues(alpha: 0.7), 2.0));
+      c.drawPath(head, Paint()..color = color);
+    }
+
+    drawArrow(g.xAxis, g.xTip, WindowTokens.axisX, xHot);
+    drawArrow(g.yAxis, g.yTip, WindowTokens.axisY, yHot);
+
+    c.drawCircle(g.origin, 4.0, Paint()..color = Grey.g00);
+    c.drawCircle(g.origin, 2.6, Paint()..color = Grey.g95);
+  }
+
+  /// Paints a high-contrast pivot target crosshair when Pivot Mode (`D`) is active.
+  void _drawPivotCrosshair(Canvas c, ArtBox b) {
+    final o = v.toScreen(b.anchor);
+    final accent = WindowTokens.accent;
+    c.drawCircle(o, 9.0, linePaint(Grey.g00.withValues(alpha: 0.75), 3.4));
+    c.drawCircle(o, 9.0, linePaint(accent, 1.5));
+    for (final (a, d) in const [
+      (Offset(-15, 0), Offset(-5, 0)),
+      (Offset(5, 0), Offset(15, 0)),
+      (Offset(0, -15), Offset(0, -5)),
+      (Offset(0, 5), Offset(0, 15)),
+    ]) {
+      c.drawLine(
+        o + a,
+        o + d,
+        linePaint(Grey.g00.withValues(alpha: 0.75), 3.2),
+      );
+      c.drawLine(o + a, o + d, linePaint(accent, 1.4));
+    }
+    c.drawCircle(o, 2.2, Paint()..color = accent);
+  }
+
   /// Draws an 8 px transparency checkerboard inside the composition rect.
   void _checkerboard(Canvas c, Rect comp) {
     final visible = comp.intersect(v.area);
@@ -701,6 +802,8 @@ class ViewPainter extends CustomPainter {
       o.alpha != alpha ||
       o.part != part ||
       o.pivots != pivots ||
+      o.gizmo != gizmo ||
+      o.pivotMode != pivotMode ||
       o.met != met ||
       !listEquals(o.gaps, gaps) ||
       o.hideGizmos != hideGizmos ||

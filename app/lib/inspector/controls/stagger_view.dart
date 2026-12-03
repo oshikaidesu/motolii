@@ -9,7 +9,7 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/gestures.dart' show pressingDevices;
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 /// Origins matching `doc_delay` in `engine/document/evaluate/relations.cpp`.
 const staggerOrigins = <String>['start', 'centre', 'end', 'edges'];

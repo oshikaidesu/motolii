@@ -22,6 +22,38 @@ abstract interface class StageHandles {
 /// polygon or star sits out from the middle of the right side.
 /// While an image is being cropped (after a double click), [crop] holds the left, top, right and bottom amounts cut
 /// away, as shares of its width or height. A bar is shown on each side where it is cut, in place of the side handles.
+/// Screen-space geometry of the on-stage transform gizmo (X/Y axis arrows and rotation ring).
+({
+  Offset origin,
+  Offset xAxis,
+  Offset yAxis,
+  Offset xTip,
+  Offset yTip,
+  double ringRadius,
+})
+gizmoGeometry(Offset Function(Offset doc) scr, ArtBox b) {
+  final origin = scr(b.anchor);
+  final c = [for (final p in b.corners) scr(p)];
+  final rawX = c[1] - c[0];
+  final rawY = c[3] - c[0];
+  final xAxis = rawX.distance < 1e-3
+      ? const Offset(1, 0)
+      : rawX / rawX.distance;
+  final yAxis = rawY.distance < 1e-3
+      ? const Offset(0, 1)
+      : rawY / rawY.distance;
+  const arm = 54.0;
+  const ringRadius = 38.0;
+  return (
+    origin: origin,
+    xAxis: xAxis,
+    yAxis: yAxis,
+    xTip: origin + xAxis * arm,
+    yTip: origin + yAxis * arm,
+    ringRadius: ringRadius,
+  );
+}
+
 Map<String, Offset> selectionHandles(
   Offset Function(Offset doc) scr,
   ArtBox b, {
@@ -29,6 +61,7 @@ Map<String, Offset> selectionHandles(
   String form = '',
   double round = 0,
   List<double> crop = const [],
+  bool gizmo = false,
 }) {
   final top = scr(b.top),
       dir = top - scr(b.c),
@@ -48,6 +81,19 @@ Map<String, Offset> selectionHandles(
     if (knob) 'turn': top + n * StageTokens.stem,
     'anchor': scr(b.anchor),
     'body': scr(b.c),
+    if (gizmo && knob && crop.length != 4)
+      ...() {
+        final g = gizmoGeometry(scr, b);
+        final diag = g.xAxis + g.yAxis;
+        final rotDir = diag.distance < 1e-3
+            ? const Offset(0.7071, 0.7071)
+            : diag / diag.distance;
+        return {
+          'gizmo x': g.xTip,
+          'gizmo y': g.yTip,
+          'gizmo rot': g.origin + rotDir * g.ringRadius,
+        };
+      }(),
     if (crop.length == 4)
       ...() {
         // Corners of the kept rectangle, then side bars centered along the kept edges.

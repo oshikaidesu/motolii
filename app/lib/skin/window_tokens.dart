@@ -94,6 +94,11 @@ abstract final class WindowTokens {
   /// The playhead line: the accent, so "now" is the loudest line in the window. Its head is an [accent] fill.
   static Color get playhead => accentInk;
 
+  /// Transform gizmo axis hues (standard X red, Y green, Z blue).
+  static Color get axisX => ColorTheme.of('AxisX', const Color(0xFFE55353));
+  static Color get axisY => ColorTheme.of('AxisY', const Color(0xFF56C96E));
+  static Color get axisZ => ColorTheme.of('AxisZ', const Color(0xFF539BF5));
+
   /// The brand triad from the website: seiji (青磁), nadeshiko (撫子), usuki (浅黄).
   static Color get seiji => ColorTheme.of('Seiji', const Color(0xFF69B0AC));
   static Color get nadeshiko =>

@@ -221,6 +221,8 @@ class OptionsStrip extends StatelessWidget {
       _seg(c, 'sel.level', const ['Layer', 'Group']),
       _flag('sel.snap', 'Snap'),
       _flag('sel.pivot', 'Pivots'),
+      _flag('sel.gizmo', 'Gizmo'),
+      _flag('sel.pivotMode', 'Pivot'),
     ],
     1 => [
       _Field('Fill', swatch: p.fill ?? WindowTokens.body),

@@ -38,13 +38,28 @@ class StagePane extends StatelessWidget {
 ///
 /// They work wherever the app has the keys and no text is being typed, as the tool letters of After Effects and
 /// Photoshop do, not only while the stage has focus.
-Map<String, VoidCallback> stageToolCommands(WorkspaceController ws) => {
-  for (final (i, t) in stageTools.indexed)
-    'tool.${t.$2.toLowerCase()}': () {
-      if (t.$2 == 'Camera') ensureCameraLayer(ws, keepTool: true);
-      ws.setView('stage.tool', i);
-    },
-};
+Map<String, VoidCallback> stageToolCommands(WorkspaceController ws) {
+  void toggleSelectOpt(String key) {
+    final prev = ws.view.putIfAbsent(
+      'stage.options',
+      () => <String, int>{},
+    ) as Map<String, int>;
+    final next = Map<String, int>.of(prev);
+    next[key] = (next[key] ?? 0) == 1 ? 0 : 1;
+    ws.setView('stage.tool', 0);
+    ws.setView('stage.options', next);
+  }
+
+  return {
+    for (final (i, t) in stageTools.indexed)
+      'tool.${t.$2.toLowerCase()}': () {
+        if (t.$2 == 'Camera') ensureCameraLayer(ws, keepTool: true);
+        ws.setView('stage.tool', i);
+      },
+    'tool.gizmo': () => toggleSelectOpt('sel.gizmo'),
+    'tool.pivotMode': () => toggleSelectOpt('sel.pivotMode'),
+  };
+}
 
 class _Stage extends StatefulWidget {
   const _Stage();
@@ -345,6 +360,12 @@ class _StageState extends State<_Stage> {
                                         _tool == 0 &&
                                         (_opts['sel.snap'] ?? 0) == 1,
                                     pivots: (_opts['sel.pivot'] ?? 0) == 1,
+                                    gizmo:
+                                        _tool == 0 &&
+                                        (_opts['sel.gizmo'] ?? 0) == 1,
+                                    pivotMode:
+                                        _tool == 0 &&
+                                        (_opts['sel.pivotMode'] ?? 0) == 1,
                                     group:
                                         _tool == 0 &&
                                         (_opts['sel.level'] ?? 0) == 1,

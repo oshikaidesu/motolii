@@ -130,6 +130,8 @@ const defaultKeys = <(String, String)>[
   ('t', 'tool.text'),
   ('shift+b', 'tool.brush'),
   ('c', 'tool.camera'),
+  ('g', 'tool.gizmo'),
+  ('d', 'tool.pivotMode'),
   ('shift+c', 'view.overview'),
   ('alt+c', 'camera.alignToView'),
 ];
@@ -218,6 +220,8 @@ const commandTitles = <String, String>{
   'tool.text': 'Text Tool',
   'tool.brush': 'Brush Tool',
   'tool.camera': 'Camera Tool',
+  'tool.gizmo': 'Toggle Transform Gizmo',
+  'tool.pivotMode': 'Toggle Pivot Mode',
   'view.overview': 'Toggle 3D Overview',
   'camera.alignToView': 'Align Camera to View',
 };

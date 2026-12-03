@@ -40,6 +40,7 @@ class StageDrag extends ChangeNotifier {
   // Immutable start snapshots so async handle/crop refreshes never compound mid-drag.
   ({List<Offset> corners, List<double> crop, Offset handleAt})? _cropStart;
   Offset? _edgeAxis;
+  Offset? _gizmoAxis;
 
   // Edges/centre and equal-spacing targets collected on drag start so holding ⌘
   // mid-drag activates snapping immediately.
@@ -371,6 +372,33 @@ class StageDrag extends ChangeNotifier {
         return null;
       }
       final alt = HardwareKeyboard.instance.isAltPressed;
+      final b = ArtGeometry.boxOf(_stage.scene, picked);
+      if (_stage.tool.gizmo && b != null && _stage.crop.length != 4) {
+        final g = gizmoGeometry(v.toScreen, b);
+        double distToSeg(Offset p, Offset a, Offset b) {
+          final ab = b - a;
+          final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+          if (len2 < 1e-6) return (p - a).distance;
+          final t = (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / len2).clamp(
+            0.0,
+            1.0,
+          );
+          return (p - (a + ab * t)).distance;
+        }
+
+        final dx = distToSeg(local, g.origin + g.xAxis * 8, g.xTip);
+        final dy = distToSeg(local, g.origin + g.yAxis * 8, g.yTip);
+        if (dx <= 9.0 && dx <= dy) {
+          return ('gizmo_x', 'gizmo x');
+        }
+        if (dy <= 9.0) {
+          return ('gizmo_y', 'gizmo y');
+        }
+        final ringDelta = ((local - g.origin).distance - g.ringRadius).abs();
+        if (ringDelta <= 7.0) {
+          return ('turn', 'gizmo rot');
+        }
+      }
       for (final MapEntry(:key, :value) in handles.entries) {
         final kind = switch (key.split(' ').first) {
           'corner' => 'scale',
@@ -381,16 +409,18 @@ class StageDrag extends ChangeNotifier {
           _ => null,
         };
         if (kind == null) continue;
-        // Prevent grabbing a centered anchor by accident during normal center drags; hold Alt to drag a centered anchor.
+        // Prevent grabbing a centered anchor by accident during normal center drags; hold Alt or press D (Pivot Mode) to grab it.
         if (kind == 'pivot' &&
             !alt &&
+            !_stage.tool.pivotMode &&
             body != null &&
             (value - body).distance <= 14.0) {
           continue;
         }
+        final tol = kind == 'pivot' && _stage.tool.pivotMode ? 16.0 : near;
         final d = (value - local).distance;
-        if (d > near) continue;
-        near = d;
+        if (d > tol) continue;
+        near = math.min(near, d);
         by = kind;
         grip = key;
       }
@@ -444,7 +474,11 @@ class StageDrag extends ChangeNotifier {
       final grip = found?.$2;
       if (by != null) {
         final peers =
-            (by == 'scale' || by == 'edge' || by == 'turn') &&
+            (by == 'scale' ||
+                    by == 'edge' ||
+                    by == 'turn' ||
+                    by == 'gizmo_x' ||
+                    by == 'gizmo_y') &&
                 ws.many.length > 1 &&
                 ws.many.contains(picked)
             ? [
@@ -469,6 +503,17 @@ class StageDrag extends ChangeNotifier {
               )
             : null;
         _edgeAxis = null;
+        _gizmoAxis = null;
+        if ((by == 'gizmo_x' || by == 'gizmo_y') &&
+            ArtGeometry.boxOf(_stage.scene, picked) != null) {
+          final b = ArtGeometry.boxOf(_stage.scene, picked)!;
+          final raw = by == 'gizmo_x'
+              ? (b.corners[1] - b.corners[0])
+              : (b.corners[3] - b.corners[0]);
+          _gizmoAxis = raw.distance < 1e-4
+              ? (by == 'gizmo_x' ? const Offset(1, 0) : const Offset(0, 1))
+              : raw / raw.distance;
+        }
         if (by == 'edge' && grip != null) {
           final gAt = _stage.handles[grip],
               across = _stage
@@ -537,6 +582,12 @@ class StageDrag extends ChangeNotifier {
         : const <int>[];
     ws.live.hold(id, peers: peers);
     if (ws.playing) ws.playing = false;
+    if (_stage.tool.pivotMode && ws.selected == id) {
+      held = (from: local, moved: false, by: 'pivot');
+      _heldGrip = 'anchor';
+      notifyListeners();
+      return;
+    }
     held = (from: local, moved: false, by: null);
     _snapFrom(id);
   }
@@ -614,6 +665,16 @@ class StageDrag extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (h.by == 'gizmo_x' || h.by == 'gizmo_y') {
+      final axis =
+          _gizmoAxis ??
+          (h.by == 'gizmo_x' ? const Offset(1, 0) : const Offset(0, 1));
+      final proj = axis * (all.dx * axis.dx + all.dy * axis.dy);
+      stageUpdateDrag(ws, 'place', proj.dx, proj.dy);
+      held = (from: h.from, moved: true, by: h.by);
+      notifyListeners();
+      return;
+    }
     if (h.by == 'cam_pan') {
       // Camera pan uses Shift as the Orbit<->Pan modifier, so never apply Shift axis-lock here.
       stageUpdateDrag(ws, 'place', all.dx, all.dy);
@@ -672,6 +733,7 @@ class StageDrag extends ChangeNotifier {
     _snapTo = null;
     _cropStart = null;
     _edgeAxis = null;
+    _gizmoAxis = null;
     if (_pointCenter != null) {
       _pointCenter = null;
       notifyListeners();
@@ -697,7 +759,7 @@ class StageDrag extends ChangeNotifier {
       return null;
     }
     return switch (by) {
-      null => '${f[0].round()}, ${f[1].round()}',
+      null || 'gizmo_x' || 'gizmo_y' => '${f[0].round()}, ${f[1].round()}',
       'scale' => '${f[2].round()} × ${f[3].round()}',
       'turn' => '${(f[4] % 360).round()}°',
       'pivot' => '${f[5].round()}, ${f[6].round()}',
