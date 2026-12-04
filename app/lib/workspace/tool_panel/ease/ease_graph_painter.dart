@@ -354,26 +354,50 @@ class EaseGraphPainter extends CustomPainter {
     double Function(double) along,
   ) {
     if (ease.kind == EaseKind.hold) return;
-    const steps = 48;
-    const eps = 1.0 / 240.0;
-    final speeds = List<double>.filled(steps + 1, 0.0);
+    final points = <(double x, double v)>[];
     var maxSpeed = 0.0;
-    for (var i = 0; i <= steps; i++) {
-      final x = i / steps;
-      final x0 = (x - eps).clamp(0.0, 1.0);
-      final x1 = (x + eps).clamp(0.0, 1.0);
-      final span = x1 - x0;
-      final v = span > 1e-6 ? ((along(x1) - along(x0)) / span).abs() : 0.0;
-      speeds[i] = v.isFinite ? v : 0.0;
-      if (speeds[i] > maxSpeed) maxSpeed = speeds[i];
+    if (ease.kind == EaseKind.bezier && ease.drawn == null) {
+      // Exact parametric derivative avoids Flutter Cubic's 1e-3 binary-search noise.
+      const steps = 80;
+      final x1 = ease.p1.dx, y1 = ease.p1.dy, x2 = ease.p2.dx, y2 = ease.p2.dy;
+      for (var i = 0; i <= steps; i++) {
+        final u = i / steps, m = 1.0 - u;
+        final x = 3 * m * m * u * x1 + 3 * m * u * u * x2 + u * u * u;
+        final dx =
+            3 * m * m * x1 + 6 * m * u * (x2 - x1) + 3 * u * u * (1.0 - x2);
+        final dy =
+            3 * m * m * y1 + 6 * m * u * (y2 - y1) + 3 * u * u * (1.0 - y2);
+        final raw = dx.abs() > 1e-4 ? (dy / dx).abs() : 8.0;
+        final v = raw.isFinite ? raw.clamp(0.0, 12.0) : 0.0;
+        points.add((x.clamp(0.0, 1.0), v));
+        if (v > maxSpeed) maxSpeed = v;
+      }
+    } else {
+      const steps = 64;
+      final ys = List<double>.generate(steps + 1, (i) => along(i / steps));
+      final speeds = List<double>.filled(steps + 1, 0.0);
+      for (var i = 0; i <= steps; i++) {
+        final i0 = (i - 1).clamp(0, steps), i1 = (i + 1).clamp(0, steps);
+        final span = (i1 - i0) / steps;
+        final v = span > 1e-6 ? ((ys[i1] - ys[i0]) / span).abs() : 0.0;
+        speeds[i] = v.isFinite ? v : 0.0;
+      }
+      for (var i = 0; i <= steps; i++) {
+        final v = (i == 0 || i == steps)
+            ? speeds[i]
+            : 0.25 * speeds[i - 1] + 0.5 * speeds[i] + 0.25 * speeds[i + 1];
+        points.add((i / steps, v));
+        if (v > maxSpeed) maxSpeed = v;
+      }
     }
-    if (maxSpeed < 1e-4) return;
+    if (maxSpeed < 1e-4 || points.length < 2) return;
     final peakH = (bottom - top) * 0.48;
     final fillPath = Path()..moveTo(g.left, bottom);
     final ridgePath = Path();
-    for (var i = 0; i <= steps; i++) {
-      final x = g.left + g.width * (i / steps);
-      final y = bottom - peakH * (speeds[i] / maxSpeed);
+    for (var i = 0; i < points.length; i++) {
+      final (nx, spd) = points[i];
+      final x = g.left + g.width * nx;
+      final y = bottom - peakH * (spd / maxSpeed);
       fillPath.lineTo(x, y);
       if (i == 0) {
         ridgePath.moveTo(x, y);
