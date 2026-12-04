@@ -711,10 +711,10 @@ AviutlShader aviutl_make(const std::string& hlsl, const std::string& entry,
   }
 
   for (const auto* fn : wp.AST().Functions()) {
-    if (fn->PipelineStage() == tint::ast::PipelineStage::kFragment &&
-        fn->name->symbol.Name() == entry) {
+    if (fn->PipelineStage() == tint::ast::PipelineStage::kFragment) {
       auto [fb, fe] = idx.span(fn->name->source.range);
       edits.push_back({fb, fe, "main"});
+      break;
     }
   }
 

@@ -216,9 +216,11 @@ class AviutlPlugin final : public FxPlugin {
                 run_->layerRect);
       run_->hasLayerRect = ctx.stack.hasLayerRectPx;
       run_->pieces = ctx.stack.splitPieces;
+      run_->layerText = ctx.stack.layerText;
     } else {
       run_->hasLayerRect = false;
       run_->pieces.clear();
+      run_->layerText.clear();
     }
     run_->ground = ctx.stack.ground;
     run_->sounds = &ctx.stack.sounds;

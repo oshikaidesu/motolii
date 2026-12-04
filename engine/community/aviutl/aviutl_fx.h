@@ -143,6 +143,7 @@ struct AviutlRun {
   double layerRect[4] = {0, 0, 0, 0};
   bool hasLayerRect = false;
   std::vector<std::array<float, 4>> pieces;
+  std::string layerText;
   // Current clip-local time and length in seconds for obj.time/totaltime and
   // time-sampled obj.getvalue("track.*", time, section).
   double clipTime = 0, clipLength = 1;

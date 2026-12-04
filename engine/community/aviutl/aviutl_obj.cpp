@@ -22,11 +22,6 @@
 
 namespace motolii {
 
-int aviutl_module(lua_State* L) {
-  return luaL_error(L,
-                    "needs %s.mod2, an AviUtl2 script module (a Windows DLL)",
-                    luaL_checkstring(L, 1));
-}
 int aviutl_ticks(lua_State* L) {
   return lua_pushnumber(
              L, (double)std::chrono::duration_cast<
@@ -269,6 +264,14 @@ int aviutl_getvalue(lua_State* L) {
              1;
     }
   if (n == "time") return lua_pushnumber(L, r.clipTime), 1;
+  if (n == "frame_s" || n == "frame_e") {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj);
+    double v = 0;
+    if (lua_istable(L, -1))
+      lua_getfield(L, -1, n.c_str()), v = aviutl_num(L, -1, 0), lua_pop(L, 1);
+    lua_pop(L, 1);
+    return lua_pushnumber(L, v), 1;
+  }
   if (n.rfind("layer", 0) == 0 && r.numbers) {
     // Another layer's value, at a time counted from that layer's start, or nil
     // if there is no such layer. The numbers callback supplies the document's
@@ -314,6 +317,13 @@ int aviutl_getvalue(lua_State* L) {
     return lua_pushnumber(L, 0), lua_pushnumber(L, 0), lua_pushnumber(L, 0), 3;
   if (n == "scale")
     return lua_pushnumber(L, 1), lua_pushnumber(L, 1), lua_pushnumber(L, 1), 3;
+  if (n == "テキスト" && lua_isstring(L, 2) && !r.layerText.empty()) {
+    const std::string field = lua_tostring(L, 2);
+    if (field == "文字毎に個別オブジェクト")
+      return lua_pushstring(L, r.pieces.size() > 1 ? "1" : "0"), 1;
+    if (field == "テキスト")
+      return lua_pushlstring(L, r.layerText.data(), r.layerText.size()), 1;
+  }
   return aviutl_no(L, "obj.getvalue " + n);
 }
 int aviutl_getaudio(lua_State* L) {

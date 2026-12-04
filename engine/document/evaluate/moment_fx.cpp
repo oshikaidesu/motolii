@@ -753,6 +753,9 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e) {
     e.st.hasLayerRectPx = e.hasCachedLayerRect;
     std::copy(e.cachedLayerRect, e.cachedLayerRect + 4, e.st.layerRectPx);
     e.st.splitPieces.clear();
+    e.st.layerText = doc_word(d, layer, "kind") == "text"
+                         ? doc_word(d, layer, "text")
+                         : std::string();
     // Flat 2D single-layer renderLayer bypass: when a standing flat
     // Canvas2D layer has no 3D/lit/wear/cut/copy/emissive/scissor/mask-top
     // modifiers, feed its straight-sRGB Canvas2D::texture directly into

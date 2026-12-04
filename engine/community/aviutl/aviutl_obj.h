@@ -10,10 +10,8 @@
 
 namespace motolii {
 
-// obj.module(name) loads a script module (.mod2), which lua.txt describes as a
-// way to get the functions of an AviUtl2 script module. A module is a Windows
-// DLL, so none can be loaded here. The script stops with an error naming the
-// module it wanted.
+// obj.module(name) loads an AviUtl2 script module (.mod2) and returns a Lua
+// table of its exported functions (implemented in aviutl_mod2.cpp).
 int aviutl_module(lua_State* L);
 // Stands in for the clock of ffi.load("kernel32"). Returns the monotonic clock
 // in 100 ns ticks, 10,000,000 per second, as Wine's NtQueryPerformanceCounter

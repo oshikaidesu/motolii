@@ -243,8 +243,8 @@ std::shared_ptr<AviutlRun> aviutl_open(
   lua_setglobal(L, "obj");
   // lua.txt allows these functions both as globals and as members of obj.
   luaL_dostring(L,
-                "obj.rand, obj.rand1, obj.interpolation = rand, rand1, "
-                "aviutl_interpolation");
+                "obj.rand, obj.rand1, obj.interpolation, obj.multiobject = "
+                "rand, rand1, aviutl_interpolation, aviutl_multiobject");
   lua_getglobal(L, "obj"), r->obj = luaL_ref(L, LUA_REGISTRYINDEX);
   std::string text =
       r->own.rfind("\xEF\xBB\xBF", 0) == 0 ? r->own.substr(3) : r->own;

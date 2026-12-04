@@ -398,6 +398,7 @@ target_link_libraries(motolii_stage_effects PUBLIC motolii_flags motolii_base mo
 add_library(motolii_community_aviutl STATIC
   community/aviutl/aviutl_fx.cpp
   community/aviutl/aviutl_load.cpp
+  community/aviutl/aviutl_mod2.cpp
   community/aviutl/aviutl_obj.cpp
   community/aviutl/aviutl_obj_draw.cpp
   community/aviutl/aviutl_obj_effect.cpp
@@ -768,6 +769,21 @@ if(APPLE)
 endif()
 set_target_properties(edit_wgpu PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out BUILD_RPATH "@executable_path")
 
+# ---- Isolated x86_64 PE32+ worker for AviUtl2 .mod2 script modules (runs via Rosetta 2 on Apple Silicon).
+if(APPLE OR (UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"))
+  add_executable(motolii_mod2_worker community/aviutl/aviutl_mod2_worker.c)
+  target_include_directories(motolii_mod2_worker PRIVATE ${ENGINE})
+  target_link_libraries(motolii_mod2_worker PRIVATE m pthread)
+  set_target_properties(motolii_mod2_worker PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out)
+  if(APPLE)
+    set_target_properties(motolii_mod2_worker PROPERTIES OSX_ARCHITECTURES "x86_64")
+  endif()
+  add_dependencies(motolii motolii_mod2_worker)
+endif()
+
 # ---- Official Google Dawn N-API addon (engine/out/dawn.node) + Motolii zero-copy IOSurface helpers.
 set(DAWN_ROOT ${FILAMENT}/third_party/dawn)
 set(DAWN_NODE_DIR ${DAWN_ROOT}/src/dawn/node)
@@ -937,6 +953,9 @@ if(BUILD_TESTING)
     if(TARGET motolii_angle_node)
       add_dependencies(motolii_community_worker_test motolii_angle_node)
     endif()
+  endif()
+  if(TARGET motolii_community_aviutl_test AND TARGET motolii_mod2_worker)
+    add_dependencies(motolii_community_aviutl_test motolii_mod2_worker)
   endif()
   foreach(folder render canvas effects layer_effects)
     motolii_module_tests(motolii_stage_${folder} stage/${folder}/*_test.cpp)

@@ -300,6 +300,7 @@ struct ScreenStack {
   double layerRectPx[4] = {0, 0, 0, 0};
   bool hasLayerRectPx = false;
   std::vector<std::array<float, 4>> splitPieces;
+  std::string layerText;
   // The layer's own rectangle on the image; a generator measures by this.
   double own[4] = {0, 0, 1, 1};
   // The share of the image that effects measure by (layer vs full image).

@@ -83,3 +83,29 @@ function rand(a, b, seed, frame)
 end
 -- obj.rand1: lua.txt's 0.0 up to (not) 1.0, from the same
 function rand1(seed, frame) return aviutl_rand(0, 4294967294, seed or 0, frame or obj.frame or 0) / 4294967295 end
+
+-- obj.multiobject(num, fn): runs fn for each synthetic sub-object (0..num-1),
+-- drawing any sub-object that did not explicitly draw itself.
+function aviutl_multiobject(num, fn)
+  local n = math.max(0, math.floor(tonumber(num) or 0))
+  if n == 0 or type(fn) ~= "function" then return end
+  local prev_index, prev_num = obj.index, obj.num
+  local orig_draw = obj.draw
+  for i = 0, n - 1 do
+    obj.index = i
+    obj.num = n
+    local drew_cb = false
+    obj.draw = function(...)
+      drew_cb = true
+      return orig_draw(...)
+    end
+    local ok, err = pcall(fn)
+    obj.draw = orig_draw
+    if not ok then
+      obj.index, obj.num = prev_index, prev_num
+      error(err, 2)
+    end
+    if not drew_cb then orig_draw() end
+  end
+  obj.index, obj.num = prev_index, prev_num
+end

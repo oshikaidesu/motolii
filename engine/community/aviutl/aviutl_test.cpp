@@ -237,5 +237,79 @@ TEST(Aviutl, MultiObjectAndTimeSampledTrackRunLyricMotionPerCharacter) {
   lua_close(L);
 }
 
+#ifndef _WIN32
+TEST(Aviutl, LoadsAndInvokesWindowsMod2ModulesViaWorker) {
+  const auto jpegScript =
+      doc_engine("../shelves/aviutl_scripts/しけもち__JPEGCrush/JPEGCrush.anm2");
+  ASSERT_TRUE(std::filesystem::exists(jpegScript)) << jpegScript;
+
+  AviutlRun r;
+  r.file = jpegScript.generic_string();
+
+  lua_State* L = luaL_newstate();
+  ASSERT_NE(L, nullptr);
+  luaL_openlibs(L);
+  lua_newtable(L);
+  lua_pushlightuserdata(L, &r);
+  lua_pushcclosure(L, aviutl_module, 1);
+  lua_setfield(L, -2, "module");
+  lua_setglobal(L, "obj");
+
+  constexpr int kW = 64, kH = 64;
+  constexpr size_t kBytes = (size_t)kW * kH * 4;
+  uint8_t* ud = (uint8_t*)lua_newuserdata(L, kBytes + 1);
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      const size_t o = ((size_t)y * kW + (size_t)x) * 4;
+      ud[o + 0] = (uint8_t)(x * 4);
+      ud[o + 1] = (uint8_t)(y * 4);
+      ud[o + 2] = (uint8_t)((x + y) * 2);
+      ud[o + 3] = 255;
+    }
+  }
+  ud[kBytes] = 1;  // is_bgra sentinel must survive in-place mutation
+  std::vector<uint8_t> before(ud, ud + kBytes);
+  lua_setglobal(L, "pix");
+
+  ASSERT_EQ(luaL_dostring(L,
+                          "local mod = obj.module('JPEGCrush')\n"
+                          "assert(type(mod.jpeg_glitch) == 'function')\n"
+                          "local err = mod.jpeg_glitch(pix, 64, 64, {\n"
+                          "  jpeg_quality = 10,\n"
+                          "  binary_glitch_enable = true,\n"
+                          "  binary_glitch_count = 8,\n"
+                          "  binary_range_start = 10,\n"
+                          "  binary_range_end = 90,\n"
+                          "  binary_seed = 42,\n"
+                          "  binary_replace_max = 255,\n"
+                          "  alpha_preserve_enable = true,\n"
+                          "})\n"
+                          "assert(err == nil or err == '')\n"),
+            0)
+      << lua_tostring(L, -1);
+
+  int changed = 0;
+  for (size_t i = 0; i < kBytes; ++i)
+    if (ud[i] != before[i]) ++changed;
+  EXPECT_GT(changed, 1000);
+  EXPECT_EQ(ud[kBytes], 1);
+
+  // Also verify Rust .mod2 (ntsc-rs) loads and returns its version string.
+  const auto ntscScript = doc_engine(
+      "../shelves/aviutl_scripts/sevenc-nanashi__ntsc-rs.anm2/Script/ntsc-rs.anm2.anm2");
+  if (std::filesystem::exists(ntscScript)) {
+    r.file = ntscScript.generic_string();
+    ASSERT_EQ(luaL_dostring(L,
+                            "local ntsc = obj.module('ntsc-rs')\n"
+                            "assert(type(ntsc.version) == 'function')\n"
+                            "local v = ntsc.version()\n"
+                            "assert(type(v) == 'string' and #v > 0, tostring(v))\n"),
+              0)
+        << lua_tostring(L, -1);
+  }
+  lua_close(L);
+}
+#endif
+
 }  // namespace
 }  // namespace motolii
