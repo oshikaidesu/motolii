@@ -18,6 +18,7 @@
 #include <filament/RenderTarget.h>
 #include <filament/Texture.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -137,6 +138,14 @@ struct AviutlRun {
   int at = 0;
   // The part of `box` where the layer itself is visible, in stage points.
   double seen[4] = {0, 0, 0, 0};
+  // Tight layer pixel rect {x, y, w, h} and split sub-rects [u0, v0, u1, v1]
+  // for AviUtl2 individual-object (multi_object) passes.
+  double layerRect[4] = {0, 0, 0, 0};
+  bool hasLayerRect = false;
+  std::vector<std::array<float, 4>> pieces;
+  // Current clip-local time and length in seconds for obj.time/totaltime and
+  // time-sampled obj.getvalue("track.*", time, section).
+  double clipTime = 0, clipLength = 1;
   // sashimono-edit's remakes of AviUtl's built-in effects that this script has
   // run, by file; see aviutl_sashimono.
   std::map<std::string, std::shared_ptr<struct AnglePluginRun>> angleIsf;

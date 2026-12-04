@@ -8,6 +8,7 @@
 
 #include <cstring>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -352,24 +353,22 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
   // coordinates start at the middle of the screen (lua.txt, obj.x).
   const bool tight = r.wide && r.seen[2] > r.seen[0] && r.seen[3] > r.seen[1] &&
                      r.box[2] > r.box[0] && r.box[3] > r.box[1];
-  // Scale and cut so that the object's edges fall on whole pixels of the frame.
-  // It is cut out and placed back without blurring.
-  const double kx = tight ? w / (r.box[2] - r.box[0]) : 1,
-               ky = tight ? h / (r.box[3] - r.box[1]) : 1;
-  const long left = tight ? std::lround((r.seen[0] - r.box[0]) * kx) : 0,
-             top = tight ? std::lround((r.seen[1] - r.box[1]) * ky) : 0;
-  const uint32_t ow = tight ? (uint32_t)std::max(
-                                  1L, std::lround((r.seen[2] - r.box[0]) * kx) -
-                                          left)
-                            : w,
-                 oh = tight ? (uint32_t)std::max(
-                                  1L, std::lround((r.seen[3] - r.box[1]) * ky) -
-                                          top)
-                            : h;
-  const double atX = left + ow / 2.0 - w / 2.0, atY = top + oh / 2.0 - h / 2.0;
-  const AviutlBuf& object = aviutl_buf(r, "object", ow, oh);
-  aviutl_lay(r, in, object.t, ow, oh, -atX, -atY, 1, 1, 0, 1, 0, 0, -1, 1, 0,
-             0);
+  const bool multi = r.pieces.size() > 1;
+  // Base pixel rectangle of the layer inside (w, h) for tight slicing and
+  // individual-object (multi_object) splits.
+  double baseL = 0, baseT = 0, baseR = (double)w, baseB = (double)h;
+  if (multi && r.hasLayerRect && r.layerRect[2] > 0 && r.layerRect[3] > 0) {
+    baseL = std::clamp(r.layerRect[0], 0.0, (double)w);
+    baseT = std::clamp(r.layerRect[1], 0.0, (double)h);
+    baseR = std::clamp(r.layerRect[0] + r.layerRect[2], baseL + 1.0, (double)w);
+    baseB = std::clamp(r.layerRect[1] + r.layerRect[3], baseT + 1.0, (double)h);
+  } else if (tight) {
+    const double kx = w / (r.box[2] - r.box[0]), ky = h / (r.box[3] - r.box[1]);
+    baseL = (r.seen[0] - r.box[0]) * kx;
+    baseT = (r.seen[1] - r.box[1]) * ky;
+    baseR = (r.seen[2] - r.box[0]) * kx;
+    baseB = (r.seen[3] - r.box[1]) * ky;
+  }
   const AviutlBuf& frame = aviutl_buf(r, "framebuffer", w, h);
   const bool behind =
       r.behind && s.behindWgpu && r.box[2] > r.box[0] && r.box[3] > r.box[1];
@@ -389,6 +388,18 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
     screen_tone_wgpu(s, there.t, toned.t, true);
     aviutl_lay(r, toned, frame.t, w, h, 0, 0, 1, 1, 0, 1, 0, 0, 0, 1);
   }
+  const double fps = screen_rate(s);
+  const double clipTime = std::max(0.0, numbers(r.file, "clip_time", s.now));
+  const double clipLen = std::max(
+      1.0 / std::max(fps, 1.0),
+      numbers(r.file, "clip_length", std::max(s.now, 1.0)));
+  r.clipTime = clipTime;
+  r.clipLength = clipLen;
+  const double curFrame = std::round(clipTime * fps);
+  // Keep totalframe >= 2 so `obj.frame / (obj.totalframe - 1)` never divides by 0.
+  const double totalFrames = std::max(2.0, std::round(clipLen * fps) + 1.0);
+  const double layerNum = numbers(r.file, "aviutl.layer", 1);
+  const size_t pieceCount = multi ? r.pieces.size() : 1;
   std::string trouble = r.trouble;
   lua_State* L = r.L;
   if (trouble.empty()) {
@@ -400,69 +411,129 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
         lua_setfield(L, LUA_REGISTRYINDEX, "motolii.run");
     lua_getglobal(L, "package"), lua_pushstring(L, r.path.c_str()),
         lua_setfield(L, -2, "path"), lua_pop(L, 1);
-    for (const AviutlVar& v : r.vars)
-      aviutl_set(L, v, [&](const std::string& k) {
-        return numbers(r.file, k, r.usual.count(k) ? r.usual[k] : v.usual);
-      });
-    lua_getglobal(L, "obj");
-    const double frame = std::round(s.now * screen_rate(s));
-    const std::pair<const char*, double> values[] = {
-        {"ox", 0},
-        {"oy", 0},
-        {"oz", 0},
-        {"rx", 0},
-        {"ry", 0},
-        {"rz", 0},
-        {"cx", 0},
-        {"cy", 0},
-        {"cz", 0},
-        {"sx", 1},
-        {"sy", 1},
-        {"sz", 1},
-        {"zoom", 1},
-        {"aspect", 0},
-        {"alpha", 1},
-        {"x", atX},
-        {"y", atY},
-        {"z", 0},
-        {"w", (double)ow},
-        {"h", (double)oh},
-        {"screen_w", (double)s.w},
-        {"screen_h", (double)s.h},
-        {"framerate", screen_rate(s)},
-        {"frame", frame},
-        {"time", s.now},
-        {"totalframe", frame + 1},
-        {"totaltime", s.now},
-        {"layer", numbers(r.file, "aviutl.layer", 1)},
-        {"index", 0},
-        {"num", 1},
-        {"id", 1},
-        {"effect_id", 1},
-        {"frame_s", 0},
-        {"frame_e", frame},
-        {"effect_layer", 1},
-        {"originframe", 0},
-        {"scene_id", 0}};
-    for (const auto& [n, v] : values)
-      lua_pushnumber(L, v), lua_setfield(L, -2, n);
-    lua_pop(L, 1);
     // The current parameter values, as text. If they equal the values of a run
     // that was stopped for taking too long, the script is not run again.
     std::string with;
     for (const AviutlVar& v : r.vars)
       with += std::to_string(numbers(r.file, v.var, NAN)) + ",";
-    if (with == r.late)
+    if (with == r.late) {
       trouble = aviutl_too_long;
-    else {
+    } else {
       r.until =
           std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
-      lua_sethook(L, aviutl_late, LUA_MASKCOUNT, 100000);
-      lua_rawgeti(L, LUA_REGISTRYINDEX, r.chunk);
-      if (lua_pcall(L, 0, 0, 0))
-        trouble = lua_tostring(L, -1) ? lua_tostring(L, -1) : "?",
+      for (size_t pieceIdx = 0; pieceIdx < pieceCount && trouble.empty();
+           ++pieceIdx) {
+        r.target = "framebuffer", r.blend = "none", r.sampler.clear(),
+        r.drew = false, r.pixelFrom = "object", r.pixelType = "col",
+        r.pixelRead = false;
+        const std::array<float, 4> uv =
+            multi ? r.pieces[pieceIdx] : std::array<float, 4>{0.f, 0.f, 1.f, 1.f};
+        const long left =
+            (multi || tight) ? std::lround(baseL + uv[0] * (baseR - baseL)) : 0;
+        const long top =
+            (multi || tight) ? std::lround(baseT + uv[1] * (baseB - baseT)) : 0;
+        const uint32_t ow =
+            (multi || tight)
+                ? (uint32_t)std::max(
+                      1L, std::lround(baseL + uv[2] * (baseR - baseL)) - left)
+                : w;
+        const uint32_t oh =
+            (multi || tight)
+                ? (uint32_t)std::max(
+                      1L, std::lround(baseT + uv[3] * (baseB - baseT)) - top)
+                : h;
+        const double atX = left + ow / 2.0 - w / 2.0,
+                     atY = top + oh / 2.0 - h / 2.0;
+        const AviutlBuf& object = aviutl_buf(r, "object", ow, oh);
+        aviutl_lay(r, in, object.t, ow, oh, -atX, -atY, 1, 1, 0, 1, 0, 0, -1, 1,
+                   0, 0);
+        // Scripts mutate parameter globals (e.g. `delay = delay * 0.01`), so
+        // re-seed parameter globals before every piece.
+        for (const AviutlVar& v : r.vars)
+          aviutl_set(L, v, [&](const std::string& k) {
+            return numbers(r.file, k, r.usual.count(k) ? r.usual[k] : v.usual);
+          });
+        lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj);
+        lua_setglobal(L, "obj");
+        lua_getglobal(L, "obj");
+        const std::pair<const char*, double> values[] = {
+            {"ox", 0},
+            {"oy", 0},
+            {"oz", 0},
+            {"rx", 0},
+            {"ry", 0},
+            {"rz", 0},
+            {"cx", 0},
+            {"cy", 0},
+            {"cz", 0},
+            {"sx", 1},
+            {"sy", 1},
+            {"sz", 1},
+            {"zoom", 1},
+            {"aspect", 0},
+            {"alpha", 1},
+            {"x", atX},
+            {"y", atY},
+            {"z", 0},
+            {"w", (double)ow},
+            {"h", (double)oh},
+            {"screen_w", (double)s.w},
+            {"screen_h", (double)s.h},
+            {"framerate", fps},
+            {"frame", curFrame},
+            {"time", clipTime},
+            {"totalframe", totalFrames},
+            {"totaltime", clipLen},
+            {"layer", layerNum},
+            {"index", (double)pieceIdx},
+            {"num", (double)pieceCount},
+            {"id", 1},
+            {"effect_id", 1},
+            {"frame_s", 0},
+            {"frame_e", totalFrames - 1},
+            {"effect_layer", 1},
+            {"originframe", 0},
+            {"scene_id", 0}};
+        for (const auto& [n, v] : values)
+          lua_pushnumber(L, v), lua_setfield(L, -2, n);
         lua_pop(L, 1);
-      lua_sethook(L, nullptr, 0, 0);
+        lua_sethook(L, aviutl_late, LUA_MASKCOUNT, 100000);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, r.chunk);
+        if (lua_pcall(L, 0, 0, 0))
+          trouble = lua_tostring(L, -1) ? lua_tostring(L, -1) : "?",
+          lua_pop(L, 1);
+        lua_sethook(L, nullptr, 0, 0);
+        if (!trouble.empty()) break;
+        // Read from the registry-pinned obj table via rawget so user scripts
+        // setting `obj = nil` or `obj.alpha = nil` never invoke __index outside
+        // lua_pcall.
+        lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj);
+        const auto f = [&](const char* k, double otherwise) {
+          if (!lua_istable(L, -1)) return otherwise;
+          lua_pushstring(L, k);
+          lua_rawget(L, -2);
+          const double v = aviutl_num(L, -1, otherwise);
+          lua_pop(L, 1);
+          return v;
+        };
+        const double zoom = f("zoom", 1), aspect = f("aspect", 0);
+        const AviutlBuf& fb = r.bufs["framebuffer"];
+        if (!r.drew && r.poly &&
+            (f("rx", 0) != 0 || f("ry", 0) != 0 || f("oz", 0) != 0))
+          aviutl_placed(r, r.bufs["object"], fb, f("x", 0) + f("ox", 0),
+                        f("y", 0) + f("oy", 0), f("oz", 0),
+                        zoom * f("sx", 1) * (aspect > 0 ? 1 - aspect : 1),
+                        zoom * f("sy", 1) * (aspect < 0 ? 1 + aspect : 1),
+                        f("rx", 0), f("ry", 0), f("rz", 0), f("cx", 0),
+                        f("cy", 0), f("alpha", 1), 0, 0);
+        else if (!r.drew)
+          aviutl_lay(r, r.bufs["object"], fb.t, w, h, f("x", 0) + f("ox", 0),
+                     f("y", 0) + f("oy", 0),
+                     zoom * f("sx", 1) * (aspect > 0 ? 1 - aspect : 1),
+                     zoom * f("sy", 1) * (aspect < 0 ? 1 + aspect : 1),
+                     f("rz", 0), f("alpha", 1), f("cx", 0), f("cy", 0), 0, 0);
+        lua_pop(L, 1);
+      }
       r.until = std::chrono::steady_clock::time_point::max();
       if (trouble.find(aviutl_too_long) != std::string::npos) r.late = with;
     }
@@ -475,40 +546,9 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
                    trouble.substr(0, 400).c_str());
     return aviutl_lay(r, in, toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
   }
-  const AviutlBuf& out = aviutl_buf(r, "~out", w, h);
-  aviutl_lay(r, r.bufs["framebuffer"], out.t, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1,
-             1);
-  // Read from the registry-pinned obj table via rawget so user scripts setting
-  // `obj = nil` or `obj.alpha = nil` never invoke __index outside lua_pcall.
-  lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj);
-  const auto f = [&](const char* k, double otherwise) {
-    if (!lua_istable(L, -1)) return otherwise;
-    lua_pushstring(L, k);
-    lua_rawget(L, -2);
-    const double v = aviutl_num(L, -1, otherwise);
-    lua_pop(L, 1);
-    return v;
-  };
-  const double zoom = f("zoom", 1), aspect = f("aspect", 0);
-  // If the object is rotated around x or y or moved in depth, aviutl_placed
-  // draws it.
-  if (!r.drew && r.poly &&
-      (f("rx", 0) != 0 || f("ry", 0) != 0 || f("oz", 0) != 0))
-    aviutl_placed(r, r.bufs["object"], out, f("x", 0) + f("ox", 0),
-                  f("y", 0) + f("oy", 0), f("oz", 0),
-                  zoom * f("sx", 1) * (aspect > 0 ? 1 - aspect : 1),
-                  zoom * f("sy", 1) * (aspect < 0 ? 1 + aspect : 1), f("rx", 0),
-                  f("ry", 0), f("rz", 0), f("cx", 0), f("cy", 0), f("alpha", 1),
-                  0, 0);
-  else if (!r.drew)
-    aviutl_lay(r, r.bufs["object"], out.t, w, h, f("x", 0) + f("ox", 0),
-               f("y", 0) + f("oy", 0),
-               zoom * f("sx", 1) * (aspect > 0 ? 1 - aspect : 1),
-               zoom * f("sy", 1) * (aspect < 0 ? 1 + aspect : 1), f("rz", 0),
-               f("alpha", 1), f("cx", 0), f("cy", 0), 0, 0);
-  lua_pop(L, 1);
   // Output stays premultiplied sRGB so downstream ToLinear does not unpremultiply twice.
-  aviutl_lay(r, out, toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 0);
+  aviutl_lay(r, r.bufs["framebuffer"], toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1,
+             0, 0);
 }
 
 }  // namespace motolii

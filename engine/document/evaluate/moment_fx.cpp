@@ -571,6 +571,18 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
                     : (e.box[3] - e.box[1]) / (work[3] - work[1]);
   }
   std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+  // Time-sampled AviUtl2 track lookup: "aviutl.track.<var>@<clipSec>".
+  if (name.rfind("aviutl.track.", 0) == 0) {
+    const size_t atPos = name.find('@', 13);
+    if (atPos != std::string::npos) {
+      const std::string varName = name.substr(13, atPos - 13);
+      const double sec = std::strtod(name.c_str() + atPos + 1, nullptr);
+      const double start = doc_number(d, layer, "start", 0, 0);
+      const std::string paramKey = doc_screen_parameter(
+          fx_entry_path(file), varName, fx_entry_id(file));
+      return doc_number(d, layer, paramKey.c_str(), start + sec, usual);
+    }
+  }
   // An AviUtl2 script asking about the other layers.
   if (name.rfind("aviutl.", 0) == 0)
     return doc_aviutl_asked(d, layer, e.box, name, usual);
@@ -738,6 +750,9 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e) {
     } else {
       e.hasCachedLayerRect = false;
     }
+    e.st.hasLayerRectPx = e.hasCachedLayerRect;
+    std::copy(e.cachedLayerRect, e.cachedLayerRect + 4, e.st.layerRectPx);
+    e.st.splitPieces.clear();
     // Flat 2D single-layer renderLayer bypass: when a standing flat
     // Canvas2D layer has no 3D/lit/wear/cut/copy/emissive/scissor/mask-top
     // modifiers, feed its straight-sRGB Canvas2D::texture directly into
@@ -746,6 +761,17 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e) {
     e.flatBypass = false;
     e.flatTex = nullptr;
     const auto shownIt = d.on_stage.shown.find(layer);
+    if (shownIt != d.on_stage.shown.end() && shownIt->second.drawn &&
+        shownIt->second.drawn->letters.size() > 1) {
+      const Canvas2D& c = *shownIt->second.drawn;
+      e.st.splitPieces.reserve(c.letters.size());
+      for (const float2& cut : c.letters) {
+        if (c.lettersDown)
+          e.st.splitPieces.push_back({0.f, cut.x, 1.f, cut.y});
+        else
+          e.st.splitPieces.push_back({cut.x, 0.f, cut.y, 1.f});
+      }
+    }
     const int parentLayer =
         (int)std::lround(doc_number(d, layer, "parent", 0, 0));
     const std::string parentMask =

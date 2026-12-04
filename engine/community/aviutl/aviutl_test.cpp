@@ -1,11 +1,17 @@
 // Verifies regex-free AviUtl2 directive parsing and HLSL -> Tint WGSL AST
 // compilation (both normal and clip-sampled variants).
 #include "community/aviutl/aviutl.h"
+#include "community/aviutl/aviutl_fx.h"
+#include "community/aviutl/aviutl_obj.h"
+#include "community/aviutl/aviutl_obj_effect.h"
 
 #include <gtest/gtest.h>
 #include <lua.hpp>
 
+#include <cmath>
+#include <filesystem>
 #include <string>
+#include <vector>
 
 #include "shelf/shelf_folders.h"
 
@@ -88,6 +94,99 @@ TEST(Aviutl, GlobalsLuaLoadsCleanlyInsideSandboxedLuaState) {
                     "assert(v >= 1 and v <= 100)\n"),
       0)
       << lua_tostring(L, -1);
+  lua_close(L);
+}
+
+TEST(Aviutl, MultiObjectAndTimeSampledTrackRunLyricMotionPerCharacter) {
+  const auto scriptPath =
+      doc_engine("../shelves/aviutl_scripts/NeAc__LyricMotioN/LyricMotioN.anm2");
+  ASSERT_TRUE(std::filesystem::exists(scriptPath)) << scriptPath;
+  std::string own, all, why;
+  ASSERT_TRUE(aviutl_text(scriptPath.generic_string(), own, all, why)) << why;
+
+  AviutlRun r;
+  r.file = scriptPath.generic_string();
+  r.own = own;
+  r.all = all;
+  r.vars = aviutl_vars(own);
+  r.clipTime = 1.5;
+  r.clipLength = 4.0;
+  r.pieces = {{0.f, 0.f, 0.25f, 1.f},
+              {0.25f, 0.f, 0.5f, 1.f},
+              {0.5f, 0.f, 0.75f, 1.f},
+              {0.75f, 0.f, 1.f, 1.f}};
+  // Linear 0 -> 1 motion curve across the 4-second clip.
+  const ScreenNumbers numbers = [&](const std::string&, const std::string& name,
+                                    double usual) {
+    if (name.rfind("aviutl.track.motion@", 0) == 0) {
+      const double sec = std::strtod(name.c_str() + 20, nullptr);
+      return std::clamp(sec / r.clipLength, 0.0, 1.0);
+    }
+    return usual;
+  };
+  r.numbers = &numbers;
+
+  lua_State* L = luaL_newstate();
+  ASSERT_NE(L, nullptr);
+  luaL_openlibs(L);
+  lua_newtable(L);
+  lua_pushlightuserdata(L, &r);
+  lua_pushcclosure(L, aviutl_getoption, 1);
+  lua_setfield(L, -2, "getoption");
+  lua_pushlightuserdata(L, &r);
+  lua_pushcclosure(L, aviutl_getvalue, 1);
+  lua_setfield(L, -2, "getvalue");
+  lua_setglobal(L, "obj");
+
+  ASSERT_EQ(luaL_dostring(L,
+                          "assert(obj.getoption('multi_object') == true)\n"
+                          "assert(math.abs(obj.getvalue('time') - 1.5) < 1e-9)\n"
+                          "assert(math.abs(obj.getvalue('track.motion', 0) - 0.0) < 1e-6)\n"
+                          "assert(math.abs(obj.getvalue('track.motion', 0, -1) - 1.0) < 1e-6)\n"
+                          "assert(math.abs(obj.getvalue('track.motion', 2.0) - 0.5) < 1e-6)\n"),
+            0)
+      << lua_tostring(L, -1);
+
+  std::string text = own.rfind("\xEF\xBB\xBF", 0) == 0 ? own.substr(3) : own;
+  ASSERT_EQ(luaL_loadbuffer(L, text.data(), text.size(), "@LyricMotioN.anm2"), 0)
+      << lua_tostring(L, -1);
+  const int chunk = luaL_ref(L, LUA_REGISTRYINDEX);
+
+  std::vector<double> disp;
+  for (size_t i = 0; i < r.pieces.size(); ++i) {
+    for (const AviutlVar& v : r.vars)
+      aviutl_set(L, v, [&](const std::string& k) {
+        return numbers(r.file, k, v.usual);
+      });
+    lua_getglobal(L, "obj");
+    const std::pair<const char*, double> fields[] = {
+        {"ox", 0},         {"oy", 0},       {"oz", 0},        {"zoom", 1},
+        {"alpha", 1},      {"frame", 90},   {"totalframe", 241},
+        {"time", 1.5},     {"totaltime", 4.0},
+        {"index", (double)i}, {"num", (double)r.pieces.size()},
+        {"effect_id", 1}};
+    for (const auto& [k, val] : fields)
+      lua_pushnumber(L, val), lua_setfield(L, -2, k);
+    lua_pop(L, 1);
+
+    lua_rawgeti(L, LUA_REGISTRYINDEX, chunk);
+    ASSERT_EQ(lua_pcall(L, 0, 0, 0), 0) << lua_tostring(L, -1);
+
+    lua_getglobal(L, "obj");
+    lua_getfield(L, -1, "ox");
+    const double ox = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    lua_getfield(L, -1, "oy");
+    const double oy = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    lua_pop(L, 1);
+    disp.push_back(std::hypot(ox, oy));
+  }
+  // Characters stagger by index, so earlier characters settle ahead of later ones.
+  EXPECT_LT(disp[0], disp[3]);
+  EXPECT_GT(disp[3], 1.0);
+
+  luaL_unref(L, LUA_REGISTRYINDEX, chunk);
   lua_close(L);
 }
 

@@ -212,11 +212,25 @@ class AviutlPlugin final : public FxPlugin {
     if (!ctx.isStage) {
       std::copy(ctx.stack.box, ctx.stack.box + 4, run_->box);
       std::copy(ctx.stack.thingSeen, ctx.stack.thingSeen + 4, run_->seen);
+      std::copy(ctx.stack.layerRectPx, ctx.stack.layerRectPx + 4,
+                run_->layerRect);
+      run_->hasLayerRect = ctx.stack.hasLayerRectPx;
+      run_->pieces = ctx.stack.splitPieces;
+    } else {
+      run_->hasLayerRect = false;
+      run_->pieces.clear();
     }
     run_->ground = ctx.stack.ground;
     run_->sounds = &ctx.stack.sounds;
+    const ScreenNumbers scoped =
+        id_.empty()
+            ? ctx.numbers
+            : ScreenNumbers([&](const std::string& f, const std::string& n,
+                                double u) {
+                return ctx.numbers(f == path_ ? (id_ + ":" + f) : f, n, u);
+              });
     aviutl_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
-                     ctx.numbers, ctx.width, ctx.height);
+                     scoped, ctx.width, ctx.height);
   }
 
  private:

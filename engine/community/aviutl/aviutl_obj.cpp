@@ -165,8 +165,10 @@ int aviutl_getoption(lua_State* L) {
     lua_pushinteger(L, 0);
   else if (n == "section_num")
     lua_pushinteger(L, 1);
-  else if (n == "gui" || n == "multi_object")
+  else if (n == "gui")
     lua_pushboolean(L, 0);
+  else if (n == "multi_object")
+    lua_pushboolean(L, r.pieces.size() > 1 ? 1 : 0);
   else if (n == "draw_state")
     lua_pushboolean(L, r.drew);
   else if (n == "drawtarget")
@@ -246,12 +248,26 @@ int aviutl_getvalue(lua_State* L) {
   int tracks = 0;
   for (const AviutlVar& v : r.vars)
     if (v.kind == "track" &&
-        (n == std::to_string(tracks++) || n == "track." + v.var))
+        (n == std::to_string(tracks++) || n == "track." + v.var)) {
+      if (lua_isnumber(L, 2) && r.numbers) {
+        double at = lua_tonumber(L, 2);
+        // Negative section (-1 in lua.txt) addresses relative to the end of the clip.
+        if (lua_isnumber(L, 3) && (int)lua_tonumber(L, 3) < 0)
+          at = r.clipLength + at;
+        at = std::clamp(at, 0.0, r.clipLength);
+        const double def = r.usual.count(v.var) ? r.usual[v.var] : v.usual;
+        lua_pushnumber(L, (*r.numbers)(r.file,
+                                       "aviutl.track." + v.var + "@" +
+                                           std::to_string(at),
+                                       def));
+        return 1;
+      }
       return aviutl_old(v)
                  ? (lua_getglobal(L, "obj"), lua_getfield(L, -1, v.var.c_str()))
                  : lua_getglobal(L, v.var.c_str()),
              1;
-  if (n == "time") return lua_pushnumber(L, r.s->now), 1;
+    }
+  if (n == "time") return lua_pushnumber(L, r.clipTime), 1;
   if (n.rfind("layer", 0) == 0 && r.numbers) {
     // Another layer's value, at a time counted from that layer's start, or nil
     // if there is no such layer. The numbers callback supplies the document's

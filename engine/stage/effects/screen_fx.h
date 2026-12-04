@@ -7,6 +7,7 @@
 #include <filament/RenderTarget.h>
 #include <filament/Texture.h>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -294,6 +295,11 @@ struct ScreenStack {
   // so RENDERSIZE stays invariant).
   bool anyHasFrameRect = false;
   double thingSeen[4] = {0, 0, 0, 0};
+  // Tight layer rect {x, y, w, h} in pixels of the effect texture and optional
+  // normalized [u0, v0, u1, v1] sub-rects for per-character/word/line effects.
+  double layerRectPx[4] = {0, 0, 0, 0};
+  bool hasLayerRectPx = false;
+  std::vector<std::array<float, 4>> splitPieces;
   // The layer's own rectangle on the image; a generator measures by this.
   double own[4] = {0, 0, 1, 1};
   // The share of the image that effects measure by (layer vs full image).
