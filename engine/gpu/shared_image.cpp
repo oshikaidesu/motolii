@@ -137,6 +137,7 @@ struct SharedImage::Impl {
                                               SharedImageOrigin orig,
                                               std::string* error) {
     if (!dawn.device() || !iosurf || !w || !h) {
+      if (iosurf) CFRelease(iosurf);
       if (error) *error = "invalid arguments to SharedImage";
       return nullptr;
     }
@@ -376,10 +377,7 @@ std::unique_ptr<SharedImage> SharedImage::create(const DawnHost& dawn,
   }
   auto impl = Impl::wrap_iosurface(dawn, iosurf, width, height, format,
                                    SharedImageOrigin::TopLeft, error);
-  if (!impl) {
-    CFRelease(iosurf);
-    return nullptr;
-  }
+  if (!impl) return nullptr;
   return std::unique_ptr<SharedImage>(new SharedImage(std::move(impl)));
 #elif defined(_WIN32)
   if (!dawn.device() || !width || !height) {
@@ -473,10 +471,7 @@ std::unique_ptr<SharedImage> SharedImage::import_external(
                                     ? SharedImageFormat::RGBA16F
                                     : SharedImageFormat::BGRA8;
   auto impl = Impl::wrap_iosurface(dawn, iosurf, w, h, fmt, origin, error);
-  if (!impl) {
-    CFRelease(iosurf);
-    return nullptr;
-  }
+  if (!impl) return nullptr;
   impl->cleared = true;
   return std::unique_ptr<SharedImage>(new SharedImage(std::move(impl)));
 #else
@@ -601,7 +596,6 @@ WGPUTexture SharedImage::begin_dawn(bool initialized) {
         values.push_back(fp.value);
       }
     }
-    clear_fences(impl_->pending_for_dawn);
   }
 #endif
   if (!imported_fences.empty()) {
@@ -617,6 +611,9 @@ WGPUTexture SharedImage::begin_dawn(bool initialized) {
                                          &desc);
   for (WGPUSharedFence f : imported_fences) wgpuSharedFenceRelease(f);
   if (st != WGPUStatus_Success) return nullptr;
+#if defined(__APPLE__)
+  clear_fences(impl_->pending_for_dawn);
+#endif
   impl_->dawn_in_access = true;
   if (initialized) impl_->cleared = true;
   return impl_->dawn_tex;
@@ -647,8 +644,8 @@ void SharedImage::end_dawn() {
     }
 #endif
     wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
+    impl_->dawn_in_access = false;
   }
-  impl_->dawn_in_access = false;
 }
 
 bool SharedImage::begin_angle(AngleHost& angle, uint32_t* gl_tex_out,
@@ -693,15 +690,22 @@ bool SharedImage::begin_angle(AngleHost& angle, uint32_t* gl_tex_out,
 
 void SharedImage::end_angle(AngleHost& angle, bool wrote) {
 #if defined(__APPLE__)
-  if (!impl_ || !wrote) return;
-  impl_->cleared = true;
-  void* ev = nullptr;
-  uint64_t val = 0;
-  if (angle.signal_mtl_shared_event(&ev, &val) && ev) {
-    impl_->pending_for_dawn.push_back({ev, val});
-    impl_->last_used_shared_fence = true;
-  } else {
-    impl_->last_used_shared_fence = false;
+  if (!impl_) return;
+  if (wrote) {
+    impl_->cleared = true;
+    void* ev = nullptr;
+    uint64_t val = 0;
+    if (angle.signal_mtl_shared_event(&ev, &val) && ev) {
+      impl_->pending_for_dawn.push_back({ev, val});
+      impl_->last_used_shared_fence = true;
+    } else {
+      impl_->last_used_shared_fence = false;
+    }
+  }
+  // Restore Dawn ownership so Filament/Skia passes always see active access
+  // (pending MTLSharedEvent fence waits GPU-side with zero CPU stall).
+  if (!impl_->dawn_in_access && impl_->dawn_mem && impl_->dawn_tex) {
+    begin_dawn(impl_->cleared);
   }
 #else
   (void)angle;

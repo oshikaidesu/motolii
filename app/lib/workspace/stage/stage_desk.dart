@@ -30,11 +30,12 @@ class StageDesk {
     required bool textured,
   }) {
     if (_link.changedFor(ws)) {
-      // A different project was opened: forget the old engine view and send it again.
+      // A different project was opened: forget the old engine view and adopt the current one immediately.
       _epoch++;
       id = null;
       _toldDesk = null;
       _toldPick = null;
+      _link.adopt(ws);
     }
     if (!textured || (v == _toldDesk && dpr == _toldDpr)) {
       return; // Also sent again when the window's pixel ratio changes.

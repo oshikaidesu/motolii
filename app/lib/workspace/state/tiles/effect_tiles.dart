@@ -43,7 +43,7 @@ abstract final class EffectTiles {
   static final _tiles = TileQueue<(String, String)>(
     draw,
     moving: true,
-    batch: 12,
+    batch: 48,
     progress: progress,
   );
 

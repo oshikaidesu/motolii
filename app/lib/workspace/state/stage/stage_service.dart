@@ -243,7 +243,10 @@ class StageDeskLink {
 
   void pick(int layer, int hover) => _engine!.pick(layer, hover);
 
-  void release() => _engine?.desk(0, 0, 0, 0, 0, 0);
+  void release() {
+    _engine?.desk(0, 0, 0, 0, 0, 0);
+    _engine = null;
+  }
 }
 
 // ---- what was last told to the engine, so each change is told once ------------------------------------------------------

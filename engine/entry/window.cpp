@@ -211,10 +211,14 @@ int desk_is(Motolii* m, int w, int h, double x, double y, double scale,
     std::lock_guard<std::mutex> hold(m->live_lock);
     m->live->desk = opened;
   }
+  if (!m->live->desk) {
+    s.desk.w = 0, s.desk.h = 0;
+    return 0;
+  }
   s.desk.w = (uint32_t)w, s.desk.h = (uint32_t)h, s.desk.x = x, s.desk.y = y,
   s.desk.scale = scale, s.desk.point = point;
   m->render_thread.changed = true;
-  return m->live->desk ? 1 : 0;
+  return 1;
 }
 int view_camera_is(Motolii* m, const char* word) {
   Doc& d = doc(m);

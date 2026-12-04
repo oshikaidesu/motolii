@@ -303,6 +303,10 @@ PooledLayerSlot* screen_pool_acquire_layer(Stage& s, uint32_t w, uint32_t h,
       }
       slot.inUse = true;
       slot.lastUsedFrame = s.frameCount;
+      if (slot.shared) {
+        slot.shared->set_origin(SharedImageOrigin::TopLeft);
+        slot.shared->begin_dawn(false);
+      }
       return &slot;
     }
   }

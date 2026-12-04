@@ -37,6 +37,7 @@ class TileQueue<T> {
   final ValueNotifier<(int, int)?>? progress;
   final _asked = <String>{}, _queue = <(String, T)>[];
   var _drawing = false;
+  var _scheduled = false;
 
   /// Notifies after a batch is drawn, so the tiles redraw.
   final drawn = ValueNotifier<int>(0);
@@ -76,7 +77,13 @@ class TileQueue<T> {
   void drop(bool Function(T job) where) =>
       _queue.removeWhere((e) => where(e.$2));
   void start() {
-    if (!_drawing && _queue.isNotEmpty) unawaited(_work());
+    if (_drawing || _scheduled || _queue.isEmpty) return;
+    // Coalesce same-frame tile requests into a single batch instead of spawning a 1-item engine on the first tile.
+    _scheduled = true;
+    scheduleMicrotask(() {
+      _scheduled = false;
+      if (!_drawing && _queue.isNotEmpty) unawaited(_work());
+    });
   }
 
   // Serialize tile isolates across all TileQueue instances (Effects, Materials,
@@ -137,6 +144,14 @@ class TileQueue<T> {
             _asked.remove(key);
           }
           continue;
+        }
+        final drawnSet = homes.toSet();
+        for (final (key, _) in batchItems) {
+          if (!drawnSet.contains(key) &&
+              !existsFile(key) &&
+              !existsFile('$key.none')) {
+            _asked.remove(key);
+          }
         }
         for (final h in homes) {
           for (final p in [

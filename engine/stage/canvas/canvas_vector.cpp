@@ -1294,6 +1294,7 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
 
   SkiaGraphiteHost* skia = s.ensure_skia();
   bool skiaBatched = false;
+  std::vector<Canvas2D*> needMips;
 
   for (Canvas2D* d : s.continuousVectors) {
     if (!d || !d->vector || !d->sheet || !d->look) continue;
@@ -1513,11 +1514,13 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
         }
       });
     }
-    if (v.allocMips > 1) canvas_refresh_mips(s, d);
+    if (v.allocMips > 1) needMips.push_back(d);
     v.lastRenderHash = h;
   }
 
+  // Submit batched Skia draws before regenerating mipmaps so mips read current pixels.
   if (skiaBatched && skia) skia->end_batch();
+  for (Canvas2D* d : needMips) canvas_refresh_mips(s, d);
 }
 
 float vector_svg_aspect(const char* file) {

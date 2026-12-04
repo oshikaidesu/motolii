@@ -1,9 +1,11 @@
+(() => {
 // Runs after the shape script is imported. It calls solid(k) and leaves the
 // result in globals as flat typed arrays: __pos, __nrm, __uv, __idx and
 // __repeat. Normals are computed if the geometry has none, and an unindexed
 // geometry gets a sequential index. On failure it sets __why.
 // three.js and shapes from the web call console.warn/log; QuickJS has no console, so a warning would throw.
 globalThis.console ??= { log() {}, info() {}, warn() {}, error() {}, debug() {} };
+const solid = globalThis.__solids?.[globalThis.__solidKey];
 const k = globalThis.__k;
 if (globalThis.__cover) k.alpha = { width: k.coverW, height: k.coverH, values: new Uint8Array(globalThis.__cover) };
 if (globalThis.__contours) k.contours = globalThis.__contours.map(b => new Float32Array(b));
@@ -22,6 +24,7 @@ const readAttr = (attr, n, comps) => {
     return out;
 };
 try {
+    if (typeof solid !== 'function') throw new Error('solid export is not a function');
     const g = solid(k), n = g.attributes.position ? g.attributes.position.count : 0;
     if (n && !g.attributes.normal) g.computeVertexNormals();
     globalThis.__pos = readAttr(g.attributes.position, n, 3);
@@ -36,3 +39,4 @@ try {
     }
     globalThis.__repeat = !!g.userData.repeat;
 } catch (e) { globalThis.__why = String(e) + ' ' + (e.stack || ''); }
+})();

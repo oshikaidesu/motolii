@@ -49,6 +49,8 @@ SkiaGraphiteHost::~SkiaGraphiteHost() {
     impl_->context->submit(skgpu::graphite::SyncToCpu::kYes);
     impl_->context.reset();
   }
+  for (WGPUTextureView v : impl_->batch_views) wgpuTextureViewRelease(v);
+  impl_->batch_views.clear();
 }
 
 std::unique_ptr<SkiaGraphiteHost> SkiaGraphiteHost::create(DawnHost& dawn) {

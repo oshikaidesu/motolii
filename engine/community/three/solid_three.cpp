@@ -152,6 +152,8 @@ bool solid_three(const std::string& file,
   if (!rt)
     rt = JS_NewRuntime(), cx = JS_NewContext(rt),
     JS_SetModuleLoaderFunc(rt, solid_name, solid_load, nullptr);
+  // Shared runtime may be called from different render/worker threads.
+  JS_UpdateStackTop(rt);
   JSValue g = JS_GetGlobalObject(cx), k = JS_NewObject(cx);
   for (const auto& [n, v] : numbers)
     JS_SetPropertyStr(cx, k, n.c_str(), JS_NewFloat64(cx, v));
@@ -180,9 +182,11 @@ bool solid_three(const std::string& file,
     JS_SetPropertyStr(cx, g, "__contours", JS_UNDEFINED);
   }
   JS_SetPropertyStr(cx, g, "__why", JS_NewString(cx, ""));
-  // Cache-bust QuickJS's module table whenever the solid script changes on disk.
+  // Cache-bust QuickJS's module table whenever the solid script changes on disk,
+  // and register the imported solid() once per (path, version) to avoid leaking wrapper modules.
   static std::map<std::string, std::pair<std::filesystem::file_time_type, int>>
       versions;
+  static std::map<std::string, int> registeredVersion;
   const std::string abs =
       std::filesystem::absolute(file).lexically_normal().generic_string();
   std::error_code ec;
@@ -192,15 +196,42 @@ bool solid_three(const std::string& file,
     verEntry.first = stamp;
     ++verEntry.second;
   }
-  const std::string code = "import { solid } from '" + abs +
-                           "?v=" + std::to_string(verEntry.second) + "';\n" +
-                           solid_wrap();
-  // Each call evaluates the wrapper as a module with a fresh name. The shape
-  // script itself is imported by path, so it is loaded only once.
-  const std::string name = "<solid " + std::to_string(++built) + ">";
-  JSValue ran =
-      JS_Eval(cx, code.c_str(), code.size(), name.c_str(), JS_EVAL_TYPE_MODULE);
-  for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
+  auto escapeJs = [](const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+      if (c == '\\' || c == '\'') out.push_back('\\');
+      out.push_back(c);
+    }
+    return out;
+  };
+  const std::string key = abs + "?v=" + std::to_string(verEntry.second);
+  JSValue ran = JS_UNDEFINED;
+  if (registeredVersion[abs] != verEntry.second) {
+    const std::string esc = escapeJs(key);
+    const std::string regCode =
+        "import { solid } from '" + esc +
+        "';\n(globalThis.__solids || (globalThis.__solids = "
+        "Object.create(null)))['" +
+        esc + "'] = solid;\n";
+    const std::string name = "<solid_reg " + std::to_string(++built) + ">";
+    ran = JS_Eval(cx, regCode.c_str(), regCode.size(), name.c_str(),
+                  JS_EVAL_TYPE_MODULE);
+    for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
+    }
+    if (!JS_IsException(ran)) {
+      registeredVersion[abs] = verEntry.second;
+      JS_FreeValue(cx, ran);
+      ran = JS_UNDEFINED;
+    }
+  }
+  if (!JS_IsException(ran)) {
+    JS_SetPropertyStr(cx, g, "__solidKey", JS_NewString(cx, key.c_str()));
+    const std::string& wrap = solid_wrap();
+    ran = JS_Eval(cx, wrap.c_str(), wrap.size(), "<solid_wrap>",
+                  JS_EVAL_TYPE_GLOBAL);
+    for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
+    }
   }
   if (JS_IsException(ran)) {
     JSValue e = JS_GetException(cx);

@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <thread>
 
 #include "gpu/skia_graphite.h"
 #include "stage/effects/screen_fx.h"
@@ -403,7 +404,9 @@ void live_draw(Stage& s, Live* l) {
     auto& oldest = l->flight[l->flightHead];
     if (oldest.dawnDone) {
       while (!oldest.dawnDone->load(std::memory_order_acquire)) {
-        if (s.dawn_instance()) wgpuInstanceProcessEvents(s.dawn_instance());
+        if (!s.dawn_instance()) break;
+        wgpuInstanceProcessEvents(s.dawn_instance());
+        std::this_thread::yield();
       }
       oldest.dawnDone.reset();
     }
@@ -463,7 +466,9 @@ void live_show(Stage& s, Live* l, Texture* frameTexture) {
     auto& oldest = l->flight[l->flightHead];
     if (oldest.dawnDone) {
       while (!oldest.dawnDone->load(std::memory_order_acquire)) {
-        if (s.dawn_instance()) wgpuInstanceProcessEvents(s.dawn_instance());
+        if (!s.dawn_instance()) break;
+        wgpuInstanceProcessEvents(s.dawn_instance());
+        std::this_thread::yield();
       }
       oldest.dawnDone.reset();
     }

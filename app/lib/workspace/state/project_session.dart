@@ -1,6 +1,8 @@
 // The engine calls a window makes to open, save, export and pack its project. The window holds a ProjectSession rather than
 // the engine itself, so the panels keep no engine handle; the functions below take the window's controller, as the other
 // state services do.
+import 'dart:async' show unawaited;
+
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
@@ -30,13 +32,16 @@ class ProjectSession {
     return _engine != null;
   }
 
-  /// Closes the engine and forgets it.
+  /// Stops Flutter stage textures first, then closes the engine once the host has detached its texture.
   void close() {
     final e = _engine;
     _engine = null;
     if (e == null) return;
-    stopStageTextures(e.handle.address);
-    e.close();
+    unawaited(
+      stopStageTextures(e.handle.address)
+          .catchError((Object _) {})
+          .whenComplete(() => e.close()),
+    );
   }
 
   /// Stops Flutter stage textures first, then closes the engine cleanly (used on project switch & hot restart).
