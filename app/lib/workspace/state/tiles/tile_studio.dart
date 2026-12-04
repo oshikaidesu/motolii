@@ -108,6 +108,7 @@ class TileStudio extends TileStage {
           !moving &&
           !passes &&
           alone == 0 &&
+          !f.endsWith('_points.wgsl') &&
           (f.endsWith('.fs') || f.endsWith('.wgsl') || f.endsWith('.json')) &&
           m.say(0, 'script', f);
       final thing = alone != 0

@@ -135,6 +135,7 @@ add_library(filament_libraries INTERFACE)
 if(APPLE)
   target_link_directories(filament_libraries INTERFACE ${FILAMENT_SDK}/lib/arm64)
   target_link_libraries(filament_libraries INTERFACE
+    ${FILAMENT}/out/wgpu/filament/motolii_probe/libmotolii_interop.a
     gltfio gltfio_core dracodec matp filament backend webgpu_dawn bluegl bluevk filabridge filaflat utils geometry smol-v
     ibl filament-iblprefilter ktxreader stb uberzlib zstd shaders perfetto abseil meshoptimizer camutils image basis_transcoder uberarchive
     matdbg filamat civetweb viewer z
@@ -325,11 +326,6 @@ add_library(motolii_gpu STATIC
   gpu/dawn_pass.cpp
   gpu/shared_image.cpp
   gpu/skia_graphite.cpp)
-if(NOT WIN32)
-  target_sources(motolii_gpu PRIVATE gpu/compute_interop.cpp)
-  set_source_files_properties(gpu/compute_interop.cpp PROPERTIES
-    INCLUDE_DIRECTORIES "${FILAMENT}/filament/src;${FILAMENT}/filament/include;${FILAMENT}/filament/backend/include;${FILAMENT}/libs/filabridge/include;${FILAMENT}/libs/filaflat/include;${FILAMENT}/libs/utils/include;${FILAMENT}/libs/math/include;${FILAMENT}/out/wgpu/filament/src/generated")
-endif()
 # Filament's backend libraries are built with -fno-rtti; match it for the
 # WebGPUPlatform subclass in dawn_host.cpp.
 set_source_files_properties(gpu/dawn_host.cpp PROPERTIES

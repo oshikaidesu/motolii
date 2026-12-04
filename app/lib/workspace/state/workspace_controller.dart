@@ -21,7 +21,6 @@ import 'package:motolii/workspace/timeline/frame_snap.dart' show SnapTarget;
 import 'package:motolii/workspace/state/row_folds.dart';
 import 'package:motolii/workspace/state/selection.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_versions.dart';
 
 /// Whether layer [t] is a sound-only video layer.
 bool isSoundLayer(Motolii m, int t) => ProjectReader.isSound(m, t);
@@ -63,10 +62,7 @@ class WorkspaceController extends ChangeNotifier {
     composition: _composition,
     playhead: playhead,
     onLayersRead: () => selection.syncWithLayers(),
-    onChanged: () {
-      versions.syncFromHistory();
-      _tell(WorkspaceAspect.document);
-    },
+    onChanged: () => _tell(WorkspaceAspect.document),
     onStructure: () {
       recordActivity('scene updated (${layers.length} layers)');
       _tell(WorkspaceAspect.structure);
@@ -128,9 +124,6 @@ class WorkspaceController extends ChangeNotifier {
     void Function(int answer)? got,
   ]) => project.after(ticket, then, got);
 
-  /// Session A/B version bookmarks over the engine's undo log (`Saved` / `V1..V9`).
-  late final versions = WorkspaceVersions(this);
-
   /// Detaches the current engine before closing it so widgets stop reading it across async project switches.
   void detach() {
     cancelTryOn();
@@ -145,7 +138,6 @@ class WorkspaceController extends ChangeNotifier {
     folds.reset();
     notices.reset();
     project.detach();
-    versions.resetForProject();
     _tell(WorkspaceAspect.layers);
     _tell(WorkspaceAspect.structure);
     _tell(WorkspaceAspect.document);
@@ -153,7 +145,7 @@ class WorkspaceController extends ChangeNotifier {
   }
 
   /// Connects the window to the engine [inside], resetting session-scoped state from any prior project.
-  void join(Motolii inside) {
+  void join(Motolii inside, {int? stageTexture}) {
     cancelTryOn();
     playhead.playing = false;
     playhead.rate = 1.0;
@@ -165,8 +157,7 @@ class WorkspaceController extends ChangeNotifier {
     selection.reset();
     folds.reset();
     notices.reset();
-    project.join(inside);
-    versions.resetForProject();
+    project.join(inside, stageTexture: stageTexture);
     inks.restore(inside.settings);
   }
 
@@ -235,7 +226,6 @@ class WorkspaceController extends ChangeNotifier {
     live.dispose();
     project.dispose();
     notices.dispose();
-    versions.dispose();
     playhead.dispose();
     for (final n in on.values) {
       n.dispose();

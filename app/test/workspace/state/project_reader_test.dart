@@ -284,6 +284,18 @@ void main() {
       },
     );
   }
+
+  test('join preserves stageTexture atomically and clears it when omitted', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    final m1 = _Engine()..hand(_document(3));
+    ws.join(m1, stageTexture: 42);
+    expect(ws.stageTexture, 42);
+
+    final m2 = _Engine()..hand(_document(3));
+    ws.join(m2);
+    expect(ws.stageTexture, isNull);
+  });
 }
 
 bool mapEquals(Map<int, int> a, Map<int, int> b) =>

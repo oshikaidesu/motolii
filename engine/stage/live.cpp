@@ -96,20 +96,33 @@ void desk_marks(Stage& s, Live* l, int i) {
       canvas.drawPath(make_poly(pts, closed), p);
     };
     const auto square = [&](float2 c, float half) {
-      SkPaint p;
-      p.setAntiAlias(true);
-      p.setStyle(SkPaint::kFill_Style);
-      p.setColor(SkColorSetARGB(230, 0xB3, 0xC6, 0x6B));
       const SkRect r = SkRect::MakeXYWH(c.x - half * pt, c.y - half * pt,
                                         2.f * half * pt, 2.f * half * pt);
-      canvas.drawRRect(SkRRect::MakeRectXY(r, 0.6f * pt, 0.6f * pt), p);
+      const SkRRect rr = SkRRect::MakeRectXY(r, 0.8f * pt, 0.8f * pt);
+      SkPaint fill;
+      fill.setAntiAlias(true);
+      fill.setStyle(SkPaint::kFill_Style);
+      fill.setColor(SkColorSetARGB(245, 0x19, 0x19, 0x19));
+      canvas.drawRRect(rr, fill);
+      SkPaint stroke;
+      stroke.setAntiAlias(true);
+      stroke.setStyle(SkPaint::kStroke_Style);
+      stroke.setStrokeWidth(1.25f * pt);
+      stroke.setColor(SkColorSetARGB(235, 0xB3, 0xC6, 0x6B));
+      canvas.drawRRect(rr, stroke);
     };
     const auto dot = [&](float2 c, float r) {
-      SkPaint p;
-      p.setAntiAlias(true);
-      p.setStyle(SkPaint::kFill_Style);
-      p.setColor(SkColorSetARGB(230, 0xB3, 0xC6, 0x6B));
-      canvas.drawCircle(c.x, c.y, r * pt, p);
+      SkPaint fill;
+      fill.setAntiAlias(true);
+      fill.setStyle(SkPaint::kFill_Style);
+      fill.setColor(SkColorSetARGB(245, 0x19, 0x19, 0x19));
+      canvas.drawCircle(c.x, c.y, r * pt, fill);
+      SkPaint stroke;
+      stroke.setAntiAlias(true);
+      stroke.setStyle(SkPaint::kStroke_Style);
+      stroke.setStrokeWidth(1.25f * pt);
+      stroke.setColor(SkColorSetARGB(235, 0xB3, 0xC6, 0x6B));
+      canvas.drawCircle(c.x, c.y, r * pt, stroke);
     };
     // Half-cover the area outside the stage so the stage reads as the picture.
     {
@@ -243,11 +256,12 @@ void desk_marks(Stage& s, Live* l, int i) {
       }
       // Corner handles, used to resize.
       for (float2 c : f.c) square(c, 2.75f);
-      // Side-middle handles, shown only together with the rotation handle (see
-      // stage_view.dart _handles).
+      // Side-middle handles, shown only on edges >= 28pt to match selection_handles.dart hit-testing.
       if (k.rotateHandle)
-        for (int i = 0; i < 4; ++i)
-          square((f.c[i] + f.c[(i + 1) % 4]) * 0.5f, 2.75f);
+        for (int i = 0; i < 4; ++i) {
+          const float2 a = f.c[i], b = f.c[(i + 1) % 4];
+          if (length(b - a) >= 28.f * pt) square((a + b) * 0.5f, 3.0f);
+        }
       // The pivot that rotation turns about: a small ring and four short ticks.
       SkPaint ringP;
       ringP.setAntiAlias(true);

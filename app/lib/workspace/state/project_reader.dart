@@ -80,9 +80,10 @@ class ProjectReader {
     if (!_gone) kept.value = const [];
   }
 
-  void join(Motolii inside) {
+  void join(Motolii inside, {int? stageTexture}) {
     detach();
     _inside = inside;
+    this.stageTexture = stageTexture;
     inside.shaping; // Read once at opening: it decides how cards are built.
     inside.listener = ({required document, required moment, required cache}) {
       // The engine has a new snapshot, see docs/app/BRIDGE.md.

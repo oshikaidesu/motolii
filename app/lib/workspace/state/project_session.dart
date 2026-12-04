@@ -57,7 +57,8 @@ class ProjectSession {
   Future<int> texture() => _engine!.texture();
 
   /// Connects [ws] to the engine that was opened, so it reads the document.
-  void joinInto(WorkspaceController ws) => ws.join(_engine!);
+  void joinInto(WorkspaceController ws, {int? stageTexture}) =>
+      ws.join(_engine!, stageTexture: stageTexture);
 
   /// Moves the engine's playhead to [seconds].
   void seek(double seconds) => _engine?.at(seconds);

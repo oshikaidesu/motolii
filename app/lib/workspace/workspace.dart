@@ -422,7 +422,6 @@ class WorkspaceState extends State<Workspace> {
       if (!mounted) _session.close();
       return;
     }
-    if (id >= 0) ws.stageTexture = id;
     ws
       ..document = doc.split('/').last
       ..documentFolder = parentFolderOf(doc)
@@ -438,7 +437,7 @@ class WorkspaceState extends State<Workspace> {
         await open(doc);
         if (mounted) _session.seek(at);
       };
-    _session.joinInto(ws);
+    _session.joinInto(ws, stageTexture: id >= 0 ? id : null);
     // Live-reload when the user's effects folder or an element file changes.
     _own?.cancel();
     _own = EffectTiles.watch(
