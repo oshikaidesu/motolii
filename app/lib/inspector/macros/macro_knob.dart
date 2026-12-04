@@ -17,6 +17,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/number_field_look.dart' show keyDiamond;
+import 'package:motolii/widgets/number_field_state.dart' show dragRate;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 
 /// One signal channel tile in the Macros card (`macro_1` .. `macro_8`).
@@ -49,6 +50,7 @@ class MacroKnob extends StatefulWidget {
 }
 
 class _MacroKnobState extends State<MacroKnob> {
+  final _focus = FocusNode(debugLabel: 'macro-knob');
   bool _dragging = false;
   bool _renaming = false;
   double _startY = 0;
@@ -56,46 +58,34 @@ class _MacroKnobState extends State<MacroKnob> {
 
   String get _id => 'v_macro_${widget.slot}';
 
-  bool _onEscape(KeyEvent e) {
-    if (e is KeyDownEvent &&
-        e.logicalKey == LogicalKeyboardKey.escape &&
-        _dragging) {
-      _dragEnd(cancel: true);
-      return true;
-    }
-    return false;
-  }
-
   void _dragStart(DragStartDetails d) {
+    _focus.requestFocus();
     _dragging = true;
     _startY = d.globalPosition.dy;
     _startVal = (widget.doc.get(_id) ?? 0.0).clamp(0.0, 100.0);
-    HardwareKeyboard.instance.addHandler(_onEscape);
     widget.doc.beginGesture();
     setState(() {});
   }
 
   void _dragUpdate(DragUpdateDetails d) {
     if (!_dragging) return;
-    final k = HardwareKeyboard.instance;
-    final rate = k.isAltPressed ? 0.1 : (k.isShiftPressed ? 4.0 : 1.0);
-    final delta = (_startY - d.globalPosition.dy) * 0.7 * rate;
+    final delta = (_startY - d.globalPosition.dy) * 0.7 * dragRate();
     final next = (_startVal + delta).clamp(0.0, 100.0);
     widget.doc.setMany({_id: next});
   }
 
   void _dragEnd({bool cancel = false}) {
     if (!_dragging) return;
-    HardwareKeyboard.instance.removeHandler(_onEscape);
     _dragging = false;
-    if (cancel) widget.doc.setMany({_id: _startVal});
-    widget.doc.endGesture();
+    if (cancel && !widget.doc.isDisposed) widget.doc.setMany({_id: _startVal});
+    if (!widget.doc.isDisposed) widget.doc.endGesture();
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onEscape);
+    if (_dragging) _dragEnd(cancel: true);
+    _focus.dispose();
     super.dispose();
   }
 
@@ -107,244 +97,257 @@ class _MacroKnobState extends State<MacroKnob> {
     final mapped = widget.mappedCount > 0;
     final tone = macroSlotColor(widget.slot);
 
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        doc.watch(_id),
-        doc.watch('key:$_id'),
-        doc.macroDrag,
-      ]),
-      builder: (context, _) {
-        final value = (doc.get(_id) ?? 0.0).clamp(0.0, 100.0);
-        final ks = doc.keys[_id] ?? KeyframeState.off;
-        final armed = doc.macroDrag.value == widget.slot;
-        final activeBorder = _dragging || armed || widget.configOpen;
+    return Focus(
+      focusNode: _focus,
+      skipTraversal: true,
+      onKeyEvent: (_, e) {
+        if (e is KeyDownEvent &&
+            e.logicalKey == LogicalKeyboardKey.escape &&
+            _dragging) {
+          _dragEnd(cancel: true);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          doc.watch(_id),
+          doc.watch('key:$_id'),
+          doc.macroDrag,
+        ]),
+        builder: (context, _) {
+          final value = (doc.get(_id) ?? 0.0).clamp(0.0, 100.0);
+          final ks = doc.keys[_id] ?? KeyframeState.off;
+          final armed = doc.macroDrag.value == widget.slot;
+          final activeBorder = _dragging || armed || widget.configOpen;
 
-        return Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: Shape.s(4),
-            vertical: Shape.s(4),
-          ),
-          decoration: BoxDecoration(
-            color: InspectorSkin.well,
-            borderRadius: Shape.round(6),
-            border: Border.all(
-              color: activeBorder
-                  ? tone.withValues(alpha: 0.80)
-                  : (mapped || !isKnob
-                        ? tone.withValues(alpha: 0.32)
-                        : Grey.g20),
+          return Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: Shape.s(4),
+              vertical: Shape.s(4),
             ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Top row: Source badge (opens inline source tray) + draggable patch Plug (`○`).
-              Row(
-                children: [
+            decoration: BoxDecoration(
+              color: InspectorSkin.well,
+              borderRadius: Shape.round(6),
+              border: Border.all(
+                color: activeBorder
+                    ? tone.withValues(alpha: 0.80)
+                    : (mapped || !isKnob
+                          ? tone.withValues(alpha: 0.32)
+                          : Grey.g20),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Top row: Source badge (opens inline source tray) + draggable patch Plug (`○`).
+                Row(
+                  children: [
+                    maybeTip(
+                      context,
+                      'Signal source (${src.badgeLabel}) — click to switch Knob / Audio / MIDI / Layer / Wave',
+                      Pressable(
+                        key: ValueKey('macros:src:${widget.slot}'),
+                        onTap: widget.onToggleConfig,
+                        builder: (_, hot) => Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: Shape.s(3),
+                            vertical: Shape.s(1),
+                          ),
+                          decoration: BoxDecoration(
+                            color: widget.configOpen || !isKnob
+                                ? Grey.g20
+                                : (hot ? Grey.g26 : Grey.g15),
+                            borderRadius: Shape.round(3),
+                            border: Border.all(
+                              color: widget.configOpen || !isKnob
+                                  ? tone
+                                  : Grey.g26,
+                            ),
+                          ),
+                          child: Text(
+                            src.badgeLabel,
+                            style: TextStyles.micro(
+                              widget.configOpen || !isKnob
+                                  ? Grey.g95
+                                  : (hot ? Grey.g91 : Grey.g56),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    if (widget.mappedCount > 1) ...[
+                      Text(
+                        '${widget.mappedCount}',
+                        style: TextStyles.micro(tone),
+                      ),
+                      SizedBox(width: Shape.s(2)),
+                    ],
+                    _PatchPlug(
+                      slot: widget.slot,
+                      label: widget.label,
+                      tone: tone,
+                      mapped: mapped,
+                      armed: armed,
+                      doc: doc,
+                    ),
+                  ],
+                ),
+                SizedBox(height: Shape.s(2)),
+
+                // Center: rotary dial for Knob, or live visual signal meter for Audio/MIDI/Layer/Wave.
+                if (isKnob)
+                  Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      MouseRegion(
+                        cursor: SystemMouseCursors.resizeUpDown,
+                        child: GestureDetector(
+                          key: ValueKey('macros:knob:${widget.slot}'),
+                          supportedDevices: pressingDevices,
+                          behavior: HitTestBehavior.opaque,
+                          onVerticalDragStart: _dragStart,
+                          onVerticalDragUpdate: _dragUpdate,
+                          onVerticalDragEnd: (_) => _dragEnd(),
+                          onVerticalDragCancel: () => _dragEnd(cancel: true),
+                          onTap: () {
+                            // Option/Alt+click resets knob to 0 (matching GESTURES.md double.1).
+                            if (HardwareKeyboard.instance.isAltPressed) {
+                              doc.set(_id, 0.0);
+                            }
+                          },
+                          child: SizedBox(
+                            width: Shape.z(36),
+                            height: Shape.z(32),
+                            child: CustomPaint(
+                              painter: Draw(
+                                (c, s) => _drawDial(
+                                  c,
+                                  s,
+                                  value / 100.0,
+                                  mapped ? tone : Grey.g63,
+                                  active: _dragging,
+                                  mapped: mapped,
+                                ),
+                                (value, mapped, _dragging),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: maybeTip(
+                          context,
+                          ks == KeyframeState.at
+                              ? 'Remove keyframe'
+                              : 'Keyframe Macro ${widget.slot}',
+                          Pressable(
+                            key: ValueKey('macros:key:${widget.slot}'),
+                            onTap: () => doc.setKey(
+                              _id,
+                              ks == KeyframeState.at
+                                  ? KeyframeState.anim
+                                  : KeyframeState.at,
+                            ),
+                            builder: (_, hot) => SizedBox(
+                              width: 11,
+                              height: 11,
+                              child: Center(
+                                child: keyDiamond(
+                                  ks == KeyframeState.at
+                                      ? Accent.fill
+                                      : (ks == KeyframeState.anim
+                                            ? Accent.fill.withValues(alpha: 0.6)
+                                            : (hot ? Grey.g91 : Grey.g44)),
+                                  empty: ks == KeyframeState.off,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else
                   maybeTip(
                     context,
-                    'Signal source (${src.badgeLabel}) — click to switch Knob / Audio / MIDI / Layer / Wave',
+                    '${src.badgeLabel}: ${src.shortSummary(widget.layers)} — click to configure',
                     Pressable(
-                      key: ValueKey('macros:src:${widget.slot}'),
+                      key: ValueKey('macros:meter:${widget.slot}'),
                       onTap: widget.onToggleConfig,
-                      builder: (_, hot) => Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: Shape.s(3),
-                          vertical: Shape.s(1),
-                        ),
-                        decoration: BoxDecoration(
-                          color: widget.configOpen || !isKnob
-                              ? Grey.g20
-                              : (hot ? Grey.g26 : Grey.g15),
-                          borderRadius: Shape.round(3),
-                          border: Border.all(
-                            color: widget.configOpen || !isKnob
-                                ? tone
-                                : Grey.g26,
-                          ),
-                        ),
-                        child: Text(
-                          src.badgeLabel,
-                          style: TextStyles.micro(
-                            widget.configOpen || !isKnob
-                                ? Grey.g95
-                                : (hot ? Grey.g91 : Grey.g56),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (widget.mappedCount > 1) ...[
-                    Text(
-                      '${widget.mappedCount}',
-                      style: TextStyles.micro(tone),
-                    ),
-                    SizedBox(width: Shape.s(2)),
-                  ],
-                  _PatchPlug(
-                    slot: widget.slot,
-                    label: widget.label,
-                    tone: tone,
-                    mapped: mapped,
-                    armed: armed,
-                    doc: doc,
-                  ),
-                ],
-              ),
-              SizedBox(height: Shape.s(2)),
-
-              // Center: rotary dial for Knob, or live visual signal meter for Audio/MIDI/Layer/Wave.
-              if (isKnob)
-                Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    MouseRegion(
-                      cursor: SystemMouseCursors.resizeUpDown,
-                      child: GestureDetector(
-                        key: ValueKey('macros:knob:${widget.slot}'),
-                        supportedDevices: pressingDevices,
-                        behavior: HitTestBehavior.opaque,
-                        onVerticalDragStart: _dragStart,
-                        onVerticalDragUpdate: _dragUpdate,
-                        onVerticalDragEnd: (_) => _dragEnd(),
-                        onVerticalDragCancel: () => _dragEnd(cancel: true),
-                        onTap: () {
-                          // Option/Alt+click resets knob to 0 (matching GESTURES.md double.1).
-                          if (HardwareKeyboard.instance.isAltPressed) {
-                            doc.set(_id, 0.0);
-                          }
-                        },
-                        child: SizedBox(
-                          width: Shape.z(36),
-                          height: Shape.z(32),
-                          child: CustomPaint(
-                            painter: Draw(
-                              (c, s) => _drawDial(
-                                c,
-                                s,
-                                value / 100.0,
-                                mapped ? tone : Grey.g63,
-                                active: _dragging,
-                                mapped: mapped,
-                              ),
-                              (value, mapped, _dragging),
+                      builder: (_, hot) => SizedBox(
+                        height: Shape.z(32),
+                        width: double.infinity,
+                        child: CustomPaint(
+                          painter: Draw(
+                            (c, s) => _drawSignalVisual(
+                              c,
+                              s,
+                              src,
+                              value / 100.0,
+                              tone,
+                              hot: hot || widget.configOpen,
                             ),
+                            (src.kind, src.sub, value, hot, widget.configOpen),
                           ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: maybeTip(
-                        context,
-                        ks == KeyframeState.at
-                            ? 'Remove keyframe'
-                            : 'Keyframe Macro ${widget.slot}',
-                        Pressable(
-                          key: ValueKey('macros:key:${widget.slot}'),
-                          onTap: () => doc.setKey(
-                            _id,
-                            ks == KeyframeState.at
-                                ? KeyframeState.anim
-                                : KeyframeState.at,
-                          ),
-                          builder: (_, hot) => SizedBox(
-                            width: 11,
-                            height: 11,
-                            child: Center(
-                              child: keyDiamond(
-                                ks == KeyframeState.at
-                                    ? Accent.fill
-                                    : (ks == KeyframeState.anim
-                                          ? Accent.fill.withValues(alpha: 0.6)
-                                          : (hot ? Grey.g91 : Grey.g44)),
-                                empty: ks == KeyframeState.off,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              else
-                maybeTip(
-                  context,
-                  '${src.badgeLabel}: ${src.shortSummary(widget.layers)} — click to configure',
-                  Pressable(
-                    key: ValueKey('macros:meter:${widget.slot}'),
-                    onTap: widget.onToggleConfig,
-                    builder: (_, hot) => SizedBox(
-                      height: Shape.z(32),
-                      width: double.infinity,
-                      child: CustomPaint(
-                        painter: Draw(
-                          (c, s) => _drawSignalVisual(
-                            c,
-                            s,
-                            src,
-                            value / 100.0,
-                            tone,
-                            hot: hot || widget.configOpen,
-                          ),
-                          (src.kind, src.sub, value, hot, widget.configOpen),
                         ),
                       ),
                     ),
                   ),
-                ),
 
-              // Readout: consistent 0..100% signal level across all source kinds.
-              Text(
-                '${value.round()}%',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyles.micro(
-                  mapped || _dragging || !isKnob ? Grey.g91 : Grey.g56,
-                ),
-              ),
-              SizedBox(height: Shape.s(1)),
-
-              // Editable channel label (double-click to rename).
-              if (_renaming)
-                SizedBox(
-                  height: Shape.z(16),
-                  child: TypedField(
-                    key: ValueKey('macros:rename:${widget.slot}'),
-                    text: widget.label,
-                    standing: true,
-                    take: true,
-                    escapes: true,
-                    align: TextAlign.center,
-                    style: TextStyles.micro(Grey.g95),
-                    cursor: Grey.g95,
-                    backgroundCursor: Grey.g20,
-                    selection: Role.selected.withValues(alpha: 0.4),
-                    onDone: (said) {
-                      if (said != null) widget.onRename(said.trim());
-                      if (mounted) setState(() => _renaming = false);
-                    },
+                // Readout: consistent 0..100% signal level across all source kinds.
+                Text(
+                  '${value.round()}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.micro(
+                    mapped || _dragging || !isKnob ? Grey.g91 : Grey.g56,
                   ),
-                )
-              else
-                GestureDetector(
-                  onDoubleTap: () => setState(() => _renaming = true),
-                  child: Text(
-                    widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyles.micro(
-                      mapped || !isKnob ? Grey.g91 : Grey.g56,
+                ),
+                SizedBox(height: Shape.s(1)),
+
+                // Editable channel label (double-click to rename).
+                if (_renaming)
+                  SizedBox(
+                    height: Shape.z(16),
+                    child: TypedField(
+                      key: ValueKey('macros:rename:${widget.slot}'),
+                      text: widget.label,
+                      standing: true,
+                      take: true,
+                      escapes: true,
+                      align: TextAlign.center,
+                      style: TextStyles.micro(Grey.g95),
+                      cursor: Grey.g95,
+                      backgroundCursor: Grey.g20,
+                      selection: Role.selected.withValues(alpha: 0.4),
+                      onDone: (said) {
+                        if (said != null) widget.onRename(said.trim());
+                        if (mounted) setState(() => _renaming = false);
+                      },
+                    ),
+                  )
+                else
+                  GestureDetector(
+                    onDoubleTap: () => setState(() => _renaming = true),
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyles.micro(
+                        mapped || !isKnob ? Grey.g91 : Grey.g56,
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
-        );
-      },
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

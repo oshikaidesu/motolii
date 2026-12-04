@@ -7,8 +7,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
-import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
@@ -21,6 +20,7 @@ import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/list_select.dart';
 import 'package:motolii/widgets/paint_helpers.dart' show drawWell;
 
@@ -37,6 +37,7 @@ class BlendPreview extends StatefulWidget {
 }
 
 class _BlendPreviewState extends State<BlendPreview> {
+  final _focus = FocusNode(debugLabel: 'blend-preview');
   // The mode hovered in the list, previewed live before committing.
   final _pending = ValueNotifier<int?>(null);
   bool _held = false;
@@ -45,19 +46,10 @@ class _BlendPreviewState extends State<BlendPreview> {
   int _fromI = 0;
   InspectorValues? _dragDoc;
 
-  bool _onEscape(KeyEvent e) {
-    if (e is KeyDownEvent &&
-        e.logicalKey == LogicalKeyboardKey.escape &&
-        _held) {
-      _let(cancel: true);
-      return true;
-    }
-    return false;
-  }
-
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onEscape);
+    if (_held) _let(cancel: true);
+    _focus.dispose();
     _pending.dispose();
     super.dispose();
   }
@@ -112,35 +104,49 @@ class _BlendPreviewState extends State<BlendPreview> {
                         // Layer 1: schematic canvas. Scrubbing cycles modes.
                         ValueListenableBuilder<int?>(
                           valueListenable: _pending,
-                          builder: (_, pending, _) => Listener(
-                            onPointerDown: (e) {
-                              if (e.buttons != kPrimaryButton) return;
-                              if (e.localPosition.dx >= textLeft) return;
-                              _fromX = e.localPosition.dx;
-                              _fromI = actualI;
-                              _moved = false;
-                              _dragDoc = doc;
-                              HardwareKeyboard.instance.addHandler(_onEscape);
-                              doc.beginGesture();
-                              setState(() => _held = true);
-                            },
-                            onPointerMove: (e) {
-                              if (!_held) return;
-                              if ((e.localPosition.dx - _fromX).abs() > 4) {
-                                _moved = true;
+                          builder: (_, pending, _) => Focus(
+                            focusNode: _focus,
+                            skipTraversal: true,
+                            onKeyEvent: (_, e) {
+                              if (e is KeyDownEvent &&
+                                  e.logicalKey == LogicalKeyboardKey.escape &&
+                                  _held) {
+                                _let(cancel: true);
+                                return KeyEventResult.handled;
                               }
-                              if (_moved) scrub(e.localPosition.dx);
+                              return KeyEventResult.ignored;
                             },
-                            onPointerUp: (_) => _let(),
-                            onPointerCancel: (_) => _let(cancel: true),
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.resizeLeftRight,
-                              child: CustomPaint(
-                                key: const ValueKey('blend-preview'),
-                                size: Size(w, h),
-                                painter: _BlendPaint(
-                                  word: opts[pending ?? actualI],
-                                  lit: _held || pending != null,
+                            child: Listener(
+                              onPointerDown: (e) {
+                                if (e.buttons != kPrimaryButton) return;
+                                if (e.localPosition.dx >= textLeft) return;
+                                _focus.requestFocus();
+                                _fromX = e.localPosition.dx;
+                                _fromI = actualI;
+                                _moved = false;
+                                _dragDoc = doc;
+                                doc.beginGesture();
+                                setState(() => _held = true);
+                              },
+                              onPointerMove: (e) {
+                                if (!_held) return;
+                                if ((e.localPosition.dx - _fromX).abs() >=
+                                    Gestures.dragSlop) {
+                                  _moved = true;
+                                }
+                                if (_moved) scrub(e.localPosition.dx);
+                              },
+                              onPointerUp: (_) => _let(),
+                              onPointerCancel: (_) => _let(cancel: true),
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.resizeLeftRight,
+                                child: CustomPaint(
+                                  key: const ValueKey('blend-preview'),
+                                  size: Size(w, h),
+                                  painter: _BlendPaint(
+                                    word: opts[pending ?? actualI],
+                                    lit: _held || pending != null,
+                                  ),
                                 ),
                               ),
                             ),
@@ -260,14 +266,14 @@ class _BlendPreviewState extends State<BlendPreview> {
 
   void _let({bool cancel = false}) {
     if (!_held) return;
-    HardwareKeyboard.instance.removeHandler(_onEscape);
+    _held = false;
     final doc = _dragDoc;
     _dragDoc = null;
-    if (cancel && doc != null) {
+    if (cancel && doc != null && !doc.isDisposed) {
       doc.set('v_blend', _fromI.toDouble());
     }
-    (doc ?? InspectorScope.of(context).doc).endGesture();
-    if (mounted) setState(() => _held = false);
+    if (doc != null && !doc.isDisposed) doc.endGesture();
+    if (mounted) setState(() {});
   }
 }
 
@@ -298,23 +304,15 @@ class _MatteWell extends StatefulWidget {
 }
 
 class _MatteWellState extends State<_MatteWell> {
+  final _focus = FocusNode(debugLabel: 'matte-well');
   bool _dragging = false;
   double _fromX = 0;
   double _fromFeather = 0;
 
-  bool _onEscape(KeyEvent e) {
-    if (e is KeyDownEvent &&
-        e.logicalKey == LogicalKeyboardKey.escape &&
-        _dragging) {
-      _endDrag(cancel: true);
-      return true;
-    }
-    return false;
-  }
-
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onEscape);
+    if (_dragging) _endDrag(cancel: true);
+    _focus.dispose();
     super.dispose();
   }
 
@@ -329,12 +327,12 @@ class _MatteWellState extends State<_MatteWell> {
 
   void _endDrag({bool cancel = false}) {
     if (!_dragging) return;
-    HardwareKeyboard.instance.removeHandler(_onEscape);
-    if (cancel) {
+    _dragging = false;
+    if (cancel && !widget.doc.isDisposed) {
       widget.doc.set('v_clip_feather', _fromFeather);
     }
-    widget.doc.endGesture();
-    if (mounted) setState(() => _dragging = false);
+    if (!widget.doc.isDisposed) widget.doc.endGesture();
+    if (mounted) setState(() {});
   }
 
   static String _cap(String s) =>
@@ -351,37 +349,50 @@ class _MatteWellState extends State<_MatteWell> {
           final size = Size(box.maxWidth, BlendPreview.matteHeight);
           return Stack(
             children: [
-              MouseRegion(
-                cursor: canScrub
-                    ? SystemMouseCursors.resizeLeftRight
-                    : SystemMouseCursors.basic,
-                child: Listener(
-                  onPointerDown: (e) {
-                    if (!canScrub || e.buttons != kPrimaryButton) return;
-                    _fromX = e.localPosition.dx;
-                    _fromFeather = widget.feather;
-                    HardwareKeyboard.instance.addHandler(_onEscape);
-                    widget.doc.beginGesture();
-                    setState(() => _dragging = true);
-                  },
-                  onPointerMove: (e) {
-                    if (!_dragging) return;
-                    final fp = widget.featherParam!;
-                    final next =
-                        (_fromFeather + (e.localPosition.dx - _fromX) * 0.4)
-                            .clamp(fp.min ?? 0.0, fp.max ?? 500.0);
-                    widget.doc.set('v_clip_feather', fp.typed(next));
-                  },
-                  onPointerUp: (_) => _endDrag(),
-                  onPointerCancel: (_) => _endDrag(cancel: true),
-                  child: CustomPaint(
-                    key: const ValueKey('matte-preview'),
-                    size: size,
-                    painter: _MattePaint(
-                      isLuma: widget.isLuma,
-                      inverted: widget.inverted,
-                      feather: widget.feather,
-                      lit: _dragging,
+              Focus(
+                focusNode: _focus,
+                skipTraversal: true,
+                onKeyEvent: (_, e) {
+                  if (e is KeyDownEvent &&
+                      e.logicalKey == LogicalKeyboardKey.escape &&
+                      _dragging) {
+                    _endDrag(cancel: true);
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: MouseRegion(
+                  cursor: canScrub
+                      ? SystemMouseCursors.resizeLeftRight
+                      : SystemMouseCursors.basic,
+                  child: Listener(
+                    onPointerDown: (e) {
+                      if (!canScrub || e.buttons != kPrimaryButton) return;
+                      _focus.requestFocus();
+                      _fromX = e.localPosition.dx;
+                      _fromFeather = widget.feather;
+                      widget.doc.beginGesture();
+                      setState(() => _dragging = true);
+                    },
+                    onPointerMove: (e) {
+                      if (!_dragging) return;
+                      final fp = widget.featherParam!;
+                      final next =
+                          (_fromFeather + (e.localPosition.dx - _fromX) * 0.4)
+                              .clamp(fp.min ?? 0.0, fp.max ?? 500.0);
+                      widget.doc.set('v_clip_feather', fp.typed(next));
+                    },
+                    onPointerUp: (_) => _endDrag(),
+                    onPointerCancel: (_) => _endDrag(cancel: true),
+                    child: CustomPaint(
+                      key: const ValueKey('matte-preview'),
+                      size: size,
+                      painter: _MattePaint(
+                        isLuma: widget.isLuma,
+                        inverted: widget.inverted,
+                        feather: widget.feather,
+                        lit: _dragging,
+                      ),
                     ),
                   ),
                 ),

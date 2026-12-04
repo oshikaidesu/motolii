@@ -85,29 +85,39 @@ abstract final class BaseControls {
     onChanged: (_) => f.onTap(),
     builder: (_, st, _) {
       final h = st.isHovered || st.isFocused;
-      final ink = f.on ? WindowTokens.accent : (h ? Grey.g91 : Grey.g56);
-      return AnimatedContainer(
-        duration: Motion.dur,
-        curve: Motion.ease,
-        height: Shape.z(20),
-        padding: EdgeInsets.only(left: Shape.s(6), right: Shape.s(8)),
-        decoration: BoxDecoration(
-          color: f.on
-              ? Grey.g26
-              : (h ? WindowTokens.raised : WindowTokens.well),
-          borderRadius: Shape.round(WindowTokens.radius),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (f.mark != null) f.mark!(ink),
-            if (f.mark != null) SizedBox(width: Shape.s(5)),
-            Text(
-              f.label,
-              style: TextStyles.label(f.on || h ? Grey.g95 : Grey.g63)
-                  .copyWith(fontWeight: FontWeight.w600),
-            ),
-          ],
+      final down = st.isPressed;
+      final ink = f.on
+          ? WindowTokens.accent
+          : (h || down ? Grey.g91 : Grey.g56);
+      return AnimatedScale(
+        scale: down ? Motion.pressScale : 1.0,
+        duration: Motion.spatialFastDur,
+        curve: Motion.spatialCurve,
+        child: AnimatedContainer(
+          duration: down ? Duration.zero : Motion.dur,
+          curve: Motion.ease,
+          height: Shape.z(20),
+          padding: EdgeInsets.only(left: Shape.s(6), right: Shape.s(8)),
+          decoration: BoxDecoration(
+            color: down
+                ? (f.on ? Grey.g20 : Grey.g15)
+                : f.on
+                ? Grey.g26
+                : (h ? WindowTokens.raised : WindowTokens.well),
+            borderRadius: Shape.round(WindowTokens.radius),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (f.mark != null) f.mark!(ink),
+              if (f.mark != null) SizedBox(width: Shape.s(5)),
+              Text(
+                f.label,
+                style: TextStyles.label(f.on || h || down ? Grey.g95 : Grey.g63)
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
         ),
       );
     },

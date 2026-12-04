@@ -115,7 +115,7 @@ class NumberFieldState extends State<NumberField> {
 
   void _onMove(PointerMoveEvent e) {
     if (!_drag || _cancelled || widget.perPx == null) return;
-    if (!_moved && (e.position - _down).distance < 4) return;
+    if (!_moved && (e.position - _down).distance < Gestures.dragSlop) return;
     if (!_moved) {
       // A scrub is a single gesture, so the caller can settle what it shows when the drag ends.
       // If a burst (wheel/arrow) gesture was open, close it first so the drag starts its own.
@@ -147,7 +147,7 @@ class NumberFieldState extends State<NumberField> {
       setState(() => _moved = false);
       return;
     }
-    if ((e.position - _down).distance < kTouchSlop) {
+    if ((e.position - _down).distance < Gestures.dragSlop) {
       // Alt/Option + click resets to default everywhere (modern standard, no double-click reset trap).
       if (HardwareKeyboard.instance.isAltPressed && widget.onReset != null) {
         widget.onReset!();

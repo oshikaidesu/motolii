@@ -6,8 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
-import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/link_line.dart'
@@ -18,6 +17,7 @@ import 'package:motolii/inspector/controls/well_pill.dart'
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/paint_helpers.dart' show drawWell;
 
 export 'package:motolii/inspector/controls/parameter_grid.dart'
@@ -66,6 +66,7 @@ class FillPreview extends StatefulWidget {
 }
 
 class _FillPreviewState extends State<FillPreview> {
+  final _focus = FocusNode(debugLabel: 'fill-preview');
   bool _hoverHandle = false;
   bool _dragging = false;
   Offset? _down;
@@ -73,19 +74,8 @@ class _FillPreviewState extends State<FillPreview> {
   double? _startScale;
   InspectorValues? _dragDoc;
 
-  bool _onEscape(KeyEvent e) {
-    if (e is KeyDownEvent &&
-        e.logicalKey == LogicalKeyboardKey.escape &&
-        _dragging) {
-      _finishDrag(cancel: true);
-      return true;
-    }
-    return false;
-  }
-
   void _finishDrag({required bool cancel}) {
     if (!_dragging) return;
-    HardwareKeyboard.instance.removeHandler(_onEscape);
     final doc = _dragDoc;
     final sa = _startAngle, ss = _startScale;
     _dragDoc = null;
@@ -95,14 +85,14 @@ class _FillPreviewState extends State<FillPreview> {
       if (sa != null) doc.set('v_gradient_angle', sa);
       if (ss != null) doc.set('v_gradient_scale', ss);
     }
-    doc?.endGesture();
+    if (doc != null && !doc.isDisposed) doc.endGesture();
     if (mounted) setState(() => _dragging = false);
   }
 
   @override
   void dispose() {
     if (_dragging) _finishDrag(cancel: false);
-    HardwareKeyboard.instance.removeHandler(_onEscape);
+    _focus.dispose();
     super.dispose();
   }
 
@@ -174,120 +164,136 @@ class _FillPreviewState extends State<FillPreview> {
       widget.spreadOptions.elementAtOrNull(widget.spreadIndex) ?? 'pad',
     );
 
-    return SizedBox(
-      height: FillPreview.height,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final size = Size(box.maxWidth, FillPreview.height);
-          final (_, handle) = _handlePoints(size);
-          return Stack(
-            children: [
-              MouseRegion(
-                cursor: _dragging
-                    ? SystemMouseCursors.grabbing
-                    : (_hoverHandle
-                          ? SystemMouseCursors.grab
-                          : SystemMouseCursors.click),
-                onHover: (e) {
-                  final near =
-                      _canDragHandle &&
-                      (e.localPosition - handle).distance <= 14;
-                  if (near != _hoverHandle) setState(() => _hoverHandle = near);
-                },
-                onExit: (_) {
-                  if (_hoverHandle) setState(() => _hoverHandle = false);
-                },
-                child: Listener(
-                  onPointerDown: (e) {
-                    if (e.buttons != kPrimaryButton) return;
-                    _down = e.localPosition;
-                    if (_canDragHandle &&
-                        (e.localPosition - handle).distance <= 16) {
-                      _dragDoc = doc;
-                      _startAngle = _canDragAngle ? widget.angle : null;
-                      _startScale = _canDragRadius ? widget.scale : null;
-                      HardwareKeyboard.instance.addHandler(_onEscape);
-                      doc.beginGesture();
-                      setState(() => _dragging = true);
+    return Focus(
+      focusNode: _focus,
+      skipTraversal: true,
+      onKeyEvent: (_, e) {
+        if (e is KeyDownEvent &&
+            e.logicalKey == LogicalKeyboardKey.escape &&
+            _dragging) {
+          _finishDrag(cancel: true);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: SizedBox(
+        height: FillPreview.height,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final size = Size(box.maxWidth, FillPreview.height);
+            final (_, handle) = _handlePoints(size);
+            return Stack(
+              children: [
+                MouseRegion(
+                  cursor: _dragging
+                      ? SystemMouseCursors.grabbing
+                      : (_hoverHandle
+                            ? SystemMouseCursors.grab
+                            : SystemMouseCursors.click),
+                  onHover: (e) {
+                    final near =
+                        _canDragHandle &&
+                        (e.localPosition - handle).distance <= 14;
+                    if (near != _hoverHandle) {
+                      setState(() => _hoverHandle = near);
                     }
                   },
-                  onPointerMove: (e) {
-                    if (!_dragging) return;
-                    _dragTo(doc, size, e.localPosition);
+                  onExit: (_) {
+                    if (_hoverHandle) setState(() => _hoverHandle = false);
                   },
-                  onPointerUp: (e) {
-                    final d = _down;
-                    _down = null;
-                    if (_dragging) {
-                      _finishDrag(cancel: false);
-                      return;
-                    }
-                    if (d != null && (e.localPosition - d).distance < 5) {
-                      _openColors(doc);
-                    }
-                  },
-                  onPointerCancel: (_) {
-                    _down = null;
-                    _finishDrag(cancel: true);
-                  },
-                  child: CustomPaint(
-                    key: const ValueKey('fill-preview'),
-                    size: size,
-                    painter: _FillPreviewPainter(
-                      colors: widget.colors,
-                      media: widget.media,
-                      hasGradient: widget.hasGradient,
-                      radial: widget.radial,
-                      angle: widget.angle,
-                      scale: widget.scale,
-                      spread: widget.spreadIndex,
-                      strokes: widget.strokes,
-                      showHandle: _canDragHandle,
-                      lit: _hoverHandle || _dragging,
-                      handlePoints: _handlePoints(size),
-                    ),
-                  ),
-                ),
-              ),
-              if (widget.hasGradient && widget.gradOptions.length >= 2)
-                Positioned(
-                  left: 16,
-                  bottom: 15,
-                  child: maybeTip(
-                    context,
-                    'Gradient type ($modeLabel)',
-                    WellPill(
-                      key: const ValueKey('fill-mode-pill'),
-                      label: modeLabel,
-                      icon: (c, s, col) =>
-                          _drawModeGlyph(c, s, col, radial: widget.radial),
-                      onTap: () => _cycleGradientMode(doc),
-                    ),
-                  ),
-                ),
-              if (widget.hasGradient && widget.spreadOptions.length >= 2)
-                Positioned(
-                  right: 16,
-                  bottom: 15,
-                  child: maybeTip(
-                    context,
-                    'Past end ($spreadLabel)',
-                    WellPill(
-                      key: const ValueKey('fill-spread-pill'),
-                      label: spreadLabel,
-                      icon: (c, s, col) => _drawSpreadGlyph(
-                        c,
-                        s,
-                        col,
+                  child: Listener(
+                    onPointerDown: (e) {
+                      if (e.buttons != kPrimaryButton) return;
+                      _down = e.localPosition;
+                      if (_canDragHandle &&
+                          (e.localPosition - handle).distance <= 16) {
+                        _focus.requestFocus();
+                        _dragDoc = doc;
+                        _startAngle = _canDragAngle ? widget.angle : null;
+                        _startScale = _canDragRadius ? widget.scale : null;
+                        doc.beginGesture();
+                        setState(() => _dragging = true);
+                      }
+                    },
+                    onPointerMove: (e) {
+                      if (!_dragging) return;
+                      _dragTo(doc, size, e.localPosition);
+                    },
+                    onPointerUp: (e) {
+                      final d = _down;
+                      _down = null;
+                      if (_dragging) {
+                        _finishDrag(cancel: false);
+                        return;
+                      }
+                      if (d != null &&
+                          (e.localPosition - d).distance < Gestures.dragSlop) {
+                        _openColors(doc);
+                      }
+                    },
+                    onPointerCancel: (_) {
+                      _down = null;
+                      _finishDrag(cancel: true);
+                    },
+                    child: CustomPaint(
+                      key: const ValueKey('fill-preview'),
+                      size: size,
+                      painter: _FillPreviewPainter(
+                        colors: widget.colors,
+                        media: widget.media,
+                        hasGradient: widget.hasGradient,
+                        radial: widget.radial,
+                        angle: widget.angle,
+                        scale: widget.scale,
                         spread: widget.spreadIndex,
+                        strokes: widget.strokes,
+                        showHandle: _canDragHandle,
+                        lit: _hoverHandle || _dragging,
+                        handlePoints: _handlePoints(size),
                       ),
-                      onTap: () => _cycleSpread(doc),
                     ),
                   ),
                 ),
-            ],
-          );
-        },
+                if (widget.hasGradient && widget.gradOptions.length >= 2)
+                  Positioned(
+                    left: 16,
+                    bottom: 15,
+                    child: maybeTip(
+                      context,
+                      'Gradient type ($modeLabel)',
+                      WellPill(
+                        key: const ValueKey('fill-mode-pill'),
+                        label: modeLabel,
+                        icon: (c, s, col) =>
+                            _drawModeGlyph(c, s, col, radial: widget.radial),
+                        onTap: () => _cycleGradientMode(doc),
+                      ),
+                    ),
+                  ),
+                if (widget.hasGradient && widget.spreadOptions.length >= 2)
+                  Positioned(
+                    right: 16,
+                    bottom: 15,
+                    child: maybeTip(
+                      context,
+                      'Past end ($spreadLabel)',
+                      WellPill(
+                        key: const ValueKey('fill-spread-pill'),
+                        label: spreadLabel,
+                        icon: (c, s, col) => _drawSpreadGlyph(
+                          c,
+                          s,
+                          col,
+                          spread: widget.spreadIndex,
+                        ),
+                        onTap: () => _cycleSpread(doc),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

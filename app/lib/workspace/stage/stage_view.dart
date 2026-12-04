@@ -27,6 +27,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/snapshot_files.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/single_pointer.dart';
@@ -424,7 +425,10 @@ class _StageViewState extends State<StageView>
 
   void _smoothZoomWheel(StageViewport v, Offset delta, Offset at) {
     final cur = _targetScale ?? _customScale ?? v.scale;
-    _targetScale = (cur * math.exp(-delta.dy * .0024)).clamp(.05, 16.0);
+    _targetScale = (cur * math.exp(-delta.dy * Gestures.zoomWheelRate)).clamp(
+      .05,
+      16.0,
+    );
     _zoomAnchor = at;
     _customScale ??= v.scale;
     if (!_zoomTicker.isActive) {

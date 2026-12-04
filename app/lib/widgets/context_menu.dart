@@ -367,7 +367,7 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
     _stopListening();
     final from = _from;
     if (e is! PointerUpEvent || !_m.isOpen || from == null) return;
-    if ((e.position - from).distance < 4) return;
+    if ((e.position - from).distance < Gestures.dragSlop) return;
     final hit = HitTestResult();
     WidgetsBinding.instance.hitTestInView(hit, e.position, e.viewId);
     for (final entry in hit.path) {

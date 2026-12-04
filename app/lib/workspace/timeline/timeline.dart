@@ -17,6 +17,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/window_settings.dart';
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
@@ -554,7 +555,7 @@ class _TimelinePaneState extends State<TimelinePane>
           : workspace!.frame;
       final delta = d.dy != 0 ? d.dy : d.dx;
       viewport.setZoom(
-        viewport.zoom * math.pow(1.0015, -delta),
+        viewport.zoom * math.exp(-delta * Gestures.zoomWheelRate),
         anchor: anchor,
       );
     } else if (sideways) {

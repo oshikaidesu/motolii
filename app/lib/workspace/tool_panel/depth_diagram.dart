@@ -2,12 +2,12 @@
 // Boxcam frame plane, DOF band, Z-target lock highlight, and spatial layer slabs.
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/paint_helpers.dart';
 import 'package:motolii/widgets/single_pointer.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -46,37 +46,27 @@ class _DiagramState extends State<DepthDiagram> {
   Offset? _downAt;
   bool _dragged = false;
 
+  final _focus = FocusNode(debugLabel: 'depth-diagram');
+
   void _cancelDrag() {
-    HardwareKeyboard.instance.removeHandler(_escapeKey);
     if (_drag == _DragKind.none) return;
     if (_focusBefore != null) widget.lens.focus = _focusBefore!;
     if (_focalBefore != null) widget.lens.focal = _focalBefore!;
     if (_autoBefore != null) widget.lens.autoFocus = _autoBefore!;
-    setState(() => _drag = _DragKind.none);
+    if (mounted) setState(() => _drag = _DragKind.none);
     widget.onCancel?.call();
     _focusBefore = null;
     _focalBefore = null;
     _autoBefore = null;
   }
 
-  bool _escapeKey(KeyEvent e) {
-    if (e is! KeyDownEvent ||
-        e.logicalKey != LogicalKeyboardKey.escape ||
-        _drag == _DragKind.none) {
-      return false;
-    }
-    _cancelDrag();
-    return true;
-  }
-
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_escapeKey);
+    _focus.dispose();
     super.dispose();
   }
 
   void _endDrag() {
-    HardwareKeyboard.instance.removeHandler(_escapeKey);
     if (_drag != _DragKind.none) widget.onDone();
     setState(() => _drag = _DragKind.none);
     _focusBefore = null;
@@ -95,106 +85,120 @@ class _DiagramState extends State<DepthDiagram> {
           final ws = WorkspaceScope.of(context, {WorkspaceAspect.document});
           return depthSlabsOf(ws, lens);
         }();
-    return LayoutBuilder(
-      builder: (context, box) {
-        final map = _RadarMap(box.biggest, lens, slabs);
+    return Focus(
+      focusNode: _focus,
+      skipTraversal: true,
+      onKeyEvent: (_, e) {
+        if (e is KeyDownEvent &&
+            e.logicalKey == LogicalKeyboardKey.escape &&
+            _drag != _DragKind.none) {
+          _cancelDrag();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final map = _RadarMap(box.biggest, lens, slabs);
 
-        int? hitSlab(Offset p) {
-          for (final s in slabs.reversed) {
-            final (a, b) = map.slabSegment(s);
-            if (_distToSegment(p, a, b) <= 9) return s.id;
+          int? hitSlab(Offset p) {
+            for (final s in slabs.reversed) {
+              final (a, b) = map.slabSegment(s);
+              if (_distToSegment(p, a, b) <= 9) return s.id;
+            }
+            return null;
           }
-          return null;
-        }
 
-        _DragKind hitControl(Offset p) {
-          if ((p - map.focalKnob).distance <= 12) return _DragKind.focal;
-          final (fa, fb) = map.focusSegment;
-          if (_distToSegment(p, fa, fb) <= 9) return _DragKind.focus;
-          return _DragKind.none;
-        }
+          _DragKind hitControl(Offset p) {
+            if ((p - map.focalKnob).distance <= 12) return _DragKind.focal;
+            final (fa, fb) = map.focusSegment;
+            if (_distToSegment(p, fa, fb) <= 9) return _DragKind.focus;
+            return _DragKind.none;
+          }
 
-        final d = lens.dof;
-        return MouseRegion(
-          cursor: switch (_drag != _DragKind.none ? _drag : _hot) {
-            _DragKind.focus => SystemMouseCursors.grab,
-            _DragKind.focal => SystemMouseCursors.resizeLeftRight,
-            _DragKind.none => MouseCursor.defer,
-          },
-          onHover: (e) {
-            final h = hitControl(e.localPosition);
-            if (h != _hot) setState(() => _hot = h);
-          },
-          onExit: (_) {
-            if (_hot != _DragKind.none) setState(() => _hot = _DragKind.none);
-          },
-          child: SinglePointerSurface(
-            onDown: (_, local) {
-              _downAt = local;
-              _dragged = false;
-              final kind = hitControl(local);
-              if (kind == _DragKind.none) return;
-              _focusBefore = lens.focus;
-              _focalBefore = lens.focal;
-              _autoBefore = lens.autoFocus;
-              HardwareKeyboard.instance.addHandler(_escapeKey);
-              setState(() => _drag = kind);
+          final d = lens.dof;
+          return MouseRegion(
+            cursor: switch (_drag != _DragKind.none ? _drag : _hot) {
+              _DragKind.focus => SystemMouseCursors.grab,
+              _DragKind.focal => SystemMouseCursors.resizeLeftRight,
+              _DragKind.none => MouseCursor.defer,
             },
-            onMove: (_, local) {
-              if (_downAt != null && (local - _downAt!).distance > 3.0) {
-                _dragged = true;
-              }
-              if (_drag == _DragKind.none) return;
-              final (wx, wz) = map.toWorld(local);
-              final (fx, fz) = lens.forward;
-              final (rx, rz) = lens.right;
-              final dx = wx - lens.eyeX, dz = wz - lens.eyeZ;
-              final along = dx * fx + dz * fz;
-              if (_drag == _DragKind.focus) {
-                final px = math.max(50.0, along * lens.point);
-                widget.onFocus(px, null);
-              } else if (_drag == _DragKind.focal && along > 0.3) {
-                final across = (dx * rx + dz * rz).abs();
-                final halfAngle = math.atan2(across, along).clamp(0.03, 1.35);
-                // Matches 24 mm sensor height (half = 12 mm).
-                widget.onFocal(12.0 / math.tan(halfAngle));
-              }
+            onHover: (e) {
+              final h = hitControl(e.localPosition);
+              if (h != _hot) setState(() => _hot = h);
             },
-            onUp: (_, local) {
-              if (_drag != _DragKind.none) {
-                _endDrag();
-              } else if (!_dragged) {
-                final id = hitSlab(local);
-                if (id != null) {
-                  final slab = slabs.firstWhere((s) => s.id == id);
-                  if (slab.depthPx > 10) {
-                    widget.onFocus(slab.depthPx, id);
-                    widget.onDone();
+            onExit: (_) {
+              if (_hot != _DragKind.none) setState(() => _hot = _DragKind.none);
+            },
+            child: SinglePointerSurface(
+              onDown: (_, local) {
+                _downAt = local;
+                _dragged = false;
+                final kind = hitControl(local);
+                if (kind == _DragKind.none) return;
+                _focusBefore = lens.focus;
+                _focalBefore = lens.focal;
+                _autoBefore = lens.autoFocus;
+                _focus.requestFocus();
+                setState(() => _drag = kind);
+              },
+              onMove: (_, local) {
+                if (_downAt != null &&
+                    (local - _downAt!).distance >= Gestures.dragSlop) {
+                  _dragged = true;
+                }
+                if (_drag == _DragKind.none) return;
+                final (wx, wz) = map.toWorld(local);
+                final (fx, fz) = lens.forward;
+                final (rx, rz) = lens.right;
+                final dx = wx - lens.eyeX, dz = wz - lens.eyeZ;
+                final along = dx * fx + dz * fz;
+                if (_drag == _DragKind.focus) {
+                  final px = math.max(50.0, along * lens.point);
+                  widget.onFocus(px, null);
+                } else if (_drag == _DragKind.focal && along > 0.3) {
+                  final across = (dx * rx + dz * rz).abs();
+                  final halfAngle = math.atan2(across, along).clamp(0.03, 1.35);
+                  // Matches 24 mm sensor height (half = 12 mm).
+                  widget.onFocal(12.0 / math.tan(halfAngle));
+                }
+              },
+              onUp: (_, local) {
+                if (_drag != _DragKind.none) {
+                  _endDrag();
+                } else if (!_dragged) {
+                  final id = hitSlab(local);
+                  if (id != null) {
+                    final slab = slabs.firstWhere((s) => s.id == id);
+                    if (slab.depthPx > 10) {
+                      widget.onFocus(slab.depthPx, id);
+                      widget.onDone();
+                    }
                   }
                 }
-              }
-              _downAt = null;
-              _dragged = false;
-            },
-            onCancel: (_) {
-              _downAt = null;
-              _dragged = false;
-              _cancelDrag();
-            },
-            child: CustomPaint(
-              size: box.biggest,
-              painter: _RadarPainter(
-                map: map,
-                lens: lens,
-                slabs: slabs,
-                near: d.near,
-                far: d.far,
-                hot: _drag != _DragKind.none ? _drag : _hot,
+                _downAt = null;
+                _dragged = false;
+              },
+              onCancel: (_) {
+                _downAt = null;
+                _dragged = false;
+                _cancelDrag();
+              },
+              child: CustomPaint(
+                size: box.biggest,
+                painter: _RadarPainter(
+                  map: map,
+                  lens: lens,
+                  slabs: slabs,
+                  near: d.near,
+                  far: d.far,
+                  hot: _drag != _DragKind.none ? _drag : _hot,
+                ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

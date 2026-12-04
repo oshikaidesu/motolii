@@ -82,33 +82,57 @@ class IconPress extends StatelessWidget {
   Widget build(BuildContext context) {
     final tile = rest != null;
     final restInk = ink ?? Grey.g63;
-    return Pressable(
-      onTap: onTap,
-      tip: tip,
+    final active = onTap != null;
+    return Tip(
+      tip,
       keys: keys,
-      cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
-      builder: (context, h) => AnimatedContainer(
-        duration: tile ? Duration.zero : Motion.dur,
-        curve: Motion.ease,
-        width: width ?? size ?? Shape.z(20),
-        height: size ?? Shape.z(20),
-        margin: tile ? null : EdgeInsets.only(left: Shape.s(2)),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: tile
-              ? (on
-                    ? WindowTokens.accent
-                    : (lit ? Grey.g26 : (h ? WindowTokens.raised : rest)))
-              : (on ? WindowTokens.raised : (h ? WindowTokens.card : null)),
-          borderRadius: Shape.round(
-            tile ? WindowTokens.radius : WindowTokens.chipRadius,
-          ),
-        ),
-        child: glyph(
-          tile
-              ? (on ? WindowTokens.onAccent : (h || lit ? Grey.g95 : restInk))
-              : (on || h ? Grey.g95 : Grey.g63),
-        ),
+      child: NakedButton(
+        enabled: active,
+        onPressed: onTap,
+        mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
+        enableFeedback: false,
+        builder: (context, st, _) {
+          final h = active && (st.isHovered || st.isFocused);
+          final down = active && st.isPressed;
+          final body = AnimatedContainer(
+            duration: tile || down ? Duration.zero : Motion.dur,
+            curve: Motion.ease,
+            width: width ?? size ?? Shape.z(20),
+            height: size ?? Shape.z(20),
+            margin: tile ? null : EdgeInsets.only(left: Shape.s(2)),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: tile
+                  ? (on
+                        ? WindowTokens.accent
+                        : down
+                        ? WindowTokens.well
+                        : (lit ? Grey.g26 : (h ? WindowTokens.raised : rest)))
+                  : (on
+                        ? WindowTokens.raised
+                        : down
+                        ? WindowTokens.well
+                        : (h ? WindowTokens.card : null)),
+              borderRadius: Shape.round(
+                tile ? WindowTokens.radius : WindowTokens.chipRadius,
+              ),
+            ),
+            child: glyph(
+              tile
+                  ? (on
+                        ? WindowTokens.onAccent
+                        : (h || lit ? Grey.g95 : restInk))
+                  : (on || h ? Grey.g95 : Grey.g63),
+            ),
+          );
+          if (!active) return body;
+          return AnimatedScale(
+            scale: down ? Motion.pressScale : 1.0,
+            duration: Motion.spatialFastDur,
+            curve: Motion.spatialCurve,
+            child: body,
+          );
+        },
       ),
     );
   }
@@ -560,19 +584,20 @@ class Segmented extends StatelessWidget {
       semanticLabel: items[i],
       builder: (context, st, _) {
         final selected = i == safeIdx;
+        final down = active && !selected && st.isPressed;
         final hot = active && !selected && (st.isHovered || st.isFocused);
         final fg = selected
             ? (subtle ? Grey.g95 : Accent.on)
-            : (hot ? Grey.g95 : Grey.g63);
-        return AnimatedContainer(
-          duration: Motion.effectsDur,
+            : (hot || down ? Grey.g95 : Grey.g63);
+        final tile = AnimatedContainer(
+          duration: down ? Duration.zero : Motion.effectsDur,
           curve: Motion.effectsCurve,
           padding: EdgeInsets.symmetric(horizontal: Shape.s(compact ? 7 : 8)),
           alignment: Alignment.center,
           decoration: (!sliding && selected)
               ? pillDecor()
               : BoxDecoration(
-                  color: hot ? Grey.g15 : null,
+                  color: down ? Grey.g10 : (hot ? Grey.g15 : null),
                   borderRadius: Shape.round(innerR),
                 ),
           child: FittedBox(
@@ -599,6 +624,13 @@ class Segmented extends StatelessWidget {
               ],
             ),
           ),
+        );
+        if (!active || selected) return tile;
+        return AnimatedScale(
+          scale: down ? Motion.pressScale : 1.0,
+          duration: Motion.spatialFastDur,
+          curve: Motion.spatialCurve,
+          child: tile,
         );
       },
     );

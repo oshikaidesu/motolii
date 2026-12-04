@@ -13,6 +13,7 @@ import 'package:motolii/inspector/transform/transform_layout.dart';
 import 'package:motolii/inspector/transform/transform_rows.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 
 const _ids = ['v_anchor_x', 'v_anchor_y', 'v_anchor_z'];
 const _spots = [
@@ -228,7 +229,10 @@ class _AnchorBoxState extends State<AnchorBox> {
                 onPointerMove: (e) {
                   final d = _down;
                   if (d == null) return;
-                  if (!_turning && (e.localPosition - d).distance < 4) return;
+                  if (!_turning &&
+                      (e.localPosition - d).distance < Gestures.dragSlop) {
+                    return;
+                  }
                   setState(() {
                     _turning = true;
                     _near = null;

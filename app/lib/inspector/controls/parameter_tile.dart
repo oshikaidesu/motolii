@@ -2,8 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
-import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/chooser.dart';
@@ -316,23 +315,13 @@ class _PadGlyph extends StatefulWidget {
 }
 
 class _PadGlyphState extends State<_PadGlyph> {
+  final _focus = FocusNode(debugLabel: 'pad-glyph');
   bool _drag = false, _hot = false;
   double? _startX, _startY;
   InspectorValues? _dragDoc;
 
-  bool _onEscape(KeyEvent e) {
-    if (e is KeyDownEvent &&
-        e.logicalKey == LogicalKeyboardKey.escape &&
-        _drag) {
-      _finish(cancel: true);
-      return true;
-    }
-    return false;
-  }
-
   void _finish({required bool cancel}) {
     if (!_drag) return;
-    HardwareKeyboard.instance.removeHandler(_onEscape);
     final doc = _dragDoc;
     final sx = _startX, sy = _startY;
     _drag = false;
@@ -346,13 +335,14 @@ class _PadGlyphState extends State<_PadGlyph> {
       };
       if (restore.isNotEmpty) doc.setMany(restore);
     }
-    doc?.endGesture();
+    if (doc != null && !doc.isDisposed) doc.endGesture();
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onEscape);
+    if (_drag) _finish(cancel: true);
+    _focus.dispose();
     super.dispose();
   }
 
@@ -369,40 +359,56 @@ class _PadGlyphState extends State<_PadGlyph> {
           )
           .toStringAsFixed(math.max(p.dec, 2)),
     );
-    return MouseRegion(
-      cursor: SystemMouseCursors.move,
-      onEnter: (_) => setState(() => _hot = true),
-      onExit: (_) => setState(() => _hot = false),
-      child: Listener(
-        onPointerDown: (e) {
-          if (e.buttons != kPrimaryButton) return;
-          _startX = doc.get(ix);
-          _startY = doc.get(iy);
-          _dragDoc = doc;
-          HardwareKeyboard.instance.addHandler(_onEscape);
-          doc.beginGesture();
-          setState(() => _drag = true);
-        },
-        onPointerMove: (e) {
-          if (!_drag) return;
-          doc.setMany({
-            ix: step(doc.get(ix) ?? 0, e.delta.dx),
-            iy: step(doc.get(iy) ?? 0, widget.size ? -e.delta.dy : e.delta.dy),
-          });
-        },
-        onPointerUp: (_) => _finish(cancel: false),
-        onPointerCancel: (_) => _finish(cancel: true),
-        child: Container(
-          width: InspectorSkin.tile,
-          height: InspectorSkin.tile,
-          decoration: BoxDecoration(
-            color: _drag || _hot ? Grey.g20 : InspectorSkin.well,
-            borderRadius: Shape.round(6),
-          ),
-          child: ListenableBuilder(
-            listenable: Listenable.merge([doc.watch(ix), doc.watch(iy)]),
-            builder: (_, _) => FittedBox(
-              child: Gauge(null, p, x: doc.get(ix), y: doc.get(iy)),
+    return Focus(
+      focusNode: _focus,
+      skipTraversal: true,
+      onKeyEvent: (_, e) {
+        if (e is KeyDownEvent &&
+            e.logicalKey == LogicalKeyboardKey.escape &&
+            _drag) {
+          _finish(cancel: true);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.move,
+        onEnter: (_) => setState(() => _hot = true),
+        onExit: (_) => setState(() => _hot = false),
+        child: Listener(
+          onPointerDown: (e) {
+            if (e.buttons != kPrimaryButton) return;
+            _focus.requestFocus();
+            _startX = doc.get(ix);
+            _startY = doc.get(iy);
+            _dragDoc = doc;
+            doc.beginGesture();
+            setState(() => _drag = true);
+          },
+          onPointerMove: (e) {
+            if (!_drag) return;
+            doc.setMany({
+              ix: step(doc.get(ix) ?? 0, e.delta.dx),
+              iy: step(
+                doc.get(iy) ?? 0,
+                widget.size ? -e.delta.dy : e.delta.dy,
+              ),
+            });
+          },
+          onPointerUp: (_) => _finish(cancel: false),
+          onPointerCancel: (_) => _finish(cancel: true),
+          child: Container(
+            width: InspectorSkin.tile,
+            height: InspectorSkin.tile,
+            decoration: BoxDecoration(
+              color: _drag || _hot ? Grey.g20 : InspectorSkin.well,
+              borderRadius: Shape.round(6),
+            ),
+            child: ListenableBuilder(
+              listenable: Listenable.merge([doc.watch(ix), doc.watch(iy)]),
+              builder: (_, _) => FittedBox(
+                child: Gauge(null, p, x: doc.get(ix), y: doc.get(iy)),
+              ),
             ),
           ),
         ),

@@ -6,8 +6,7 @@
 // with its own corner, so when the window is drawn scaled down (WindowZoom, 76%) clicks missed the wheel.
 // The ring and square used here convert the position with globalToLocal, which works at any scale.
 import 'package:flutter/gestures.dart' show kPrimaryButton;
-import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:flutter_colorpicker/flutter_colorpicker.dart'
@@ -38,23 +37,13 @@ class ColorWheel extends StatefulWidget {
 }
 
 class _ColorWheelState extends State<ColorWheel> {
+  final _focus = FocusNode(debugLabel: 'color-wheel');
   HSVColor? _startColor;
   bool _cancelled = false;
-
-  bool _onEscape(KeyEvent e) {
-    if (e is KeyDownEvent &&
-        e.logicalKey == LogicalKeyboardKey.escape &&
-        _startColor != null) {
-      _finish(cancel: true);
-      return true;
-    }
-    return false;
-  }
 
   void _finish({required bool cancel}) {
     final start = _startColor;
     if (start == null) return;
-    HardwareKeyboard.instance.removeHandler(_onEscape);
     _startColor = null;
     if (cancel) {
       _cancelled = true;
@@ -66,7 +55,7 @@ class _ColorWheelState extends State<ColorWheel> {
   @override
   void dispose() {
     if (_startColor != null) _finish(cancel: false);
-    HardwareKeyboard.instance.removeHandler(_onEscape);
+    _focus.dispose();
     super.dispose();
   }
 
@@ -76,56 +65,73 @@ class _ColorWheelState extends State<ColorWheel> {
   }
 
   @override
-  Widget build(BuildContext context) => Listener(
-    onPointerDown: (e) {
-      if (e.buttons != kPrimaryButton) return;
-      _cancelled = false;
-      _startColor = widget.color;
-      HardwareKeyboard.instance.addHandler(_onEscape);
-      widget.onStart?.call();
+  Widget build(BuildContext context) => Focus(
+    focusNode: _focus,
+    skipTraversal: true,
+    onKeyEvent: (_, e) {
+      if (e is KeyDownEvent &&
+          e.logicalKey == LogicalKeyboardKey.escape &&
+          _startColor != null) {
+        _finish(cancel: true);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
     },
-    onPointerUp: (_) => _finish(cancel: false),
-    onPointerCancel: (_) => _finish(cancel: true),
-    child: LayoutBuilder(
-      builder: (context, box) {
-        final s = box.biggest.shortestSide - ColorWheel._ring;
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            // The ring is stroked on the edge of its box, half of it outside, as HueRingPicker pads it.
-            // That outer half takes no clicks, so an invisible ring of the full size takes them instead.
-            // The hue is the angle from the center, so both rings give the same result.
-            SizedBox.square(
-              dimension: s,
-              child: IgnorePointer(
-                child: ColorPickerHueRing(
-                  widget.color,
-                  _forward,
-                  strokeWidth: ColorWheel._ring,
-                ),
-              ),
-            ),
-            SizedBox.square(
-              dimension: s + ColorWheel._ring,
-              child: Opacity(
-                opacity: 0,
-                child: ColorPickerHueRing(
-                  widget.color,
-                  _forward,
-                  strokeWidth: ColorWheel._ring,
-                ),
-              ),
-            ),
-            SizedBox.square(
-              dimension: s / 1.6,
-              child: ClipRRect(
-                borderRadius: Shape.round(3),
-                child: ColorPickerArea(widget.color, _forward, PaletteType.hsv),
-              ),
-            ),
-          ],
-        );
+    child: Listener(
+      onPointerDown: (e) {
+        if (e.buttons != kPrimaryButton) return;
+        _focus.requestFocus();
+        _cancelled = false;
+        _startColor = widget.color;
+        widget.onStart?.call();
       },
+      onPointerUp: (_) => _finish(cancel: false),
+      onPointerCancel: (_) => _finish(cancel: true),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final s = box.biggest.shortestSide - ColorWheel._ring;
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              // The ring is stroked on the edge of its box, half of it outside, as HueRingPicker pads it.
+              // That outer half takes no clicks, so an invisible ring of the full size takes them instead.
+              // The hue is the angle from the center, so both rings give the same result.
+              SizedBox.square(
+                dimension: s,
+                child: IgnorePointer(
+                  child: ColorPickerHueRing(
+                    widget.color,
+                    _forward,
+                    strokeWidth: ColorWheel._ring,
+                  ),
+                ),
+              ),
+              SizedBox.square(
+                dimension: s + ColorWheel._ring,
+                child: Opacity(
+                  opacity: 0,
+                  child: ColorPickerHueRing(
+                    widget.color,
+                    _forward,
+                    strokeWidth: ColorWheel._ring,
+                  ),
+                ),
+              ),
+              SizedBox.square(
+                dimension: s / 1.6,
+                child: ClipRRect(
+                  borderRadius: Shape.round(3),
+                  child: ColorPickerArea(
+                    widget.color,
+                    _forward,
+                    PaletteType.hsv,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     ),
   );
 }

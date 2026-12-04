@@ -42,6 +42,9 @@ abstract final class Gestures {
   /// other burst-like inputs.
   static const Duration burstRest = Duration(milliseconds: 300);
 
+  /// Shared wheel/trackpad exponential zoom sensitivity across Stage and Timeline.
+  static const double zoomWheelRate = 0.0020;
+
   /// Section 12 `menuWidth`: a context menu's own width, in design points
   /// (parts wrap this in `Shape.z` to get screen pixels).
   static const double menuWidth = 220.0;

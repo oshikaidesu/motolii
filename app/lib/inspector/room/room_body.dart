@@ -4,7 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
@@ -167,6 +167,7 @@ class _EnvironmentCompassState extends State<_EnvironmentCompass> {
   double? _startDeg;
   double _accumDeg = 0;
   InspectorValues? _dragDoc;
+  final _focus = FocusNode(debugLabel: 'room-compass');
   bool _hot = false;
 
   static double get _size => Shape.z(68);
@@ -176,19 +177,8 @@ class _EnvironmentCompassState extends State<_EnvironmentCompass> {
     return math.atan2(local.dy - c.dy, local.dx - c.dx);
   }
 
-  bool _onEscape(KeyEvent e) {
-    if (e is KeyDownEvent &&
-        e.logicalKey == LogicalKeyboardKey.escape &&
-        _lastRad != null) {
-      _finish(cancel: true);
-      return true;
-    }
-    return false;
-  }
-
   void _finish({required bool cancel}) {
     if (_lastRad == null) return;
-    HardwareKeyboard.instance.removeHandler(_onEscape);
     final doc = _dragDoc;
     final start = _startDeg;
     _lastRad = null;
@@ -197,7 +187,7 @@ class _EnvironmentCompassState extends State<_EnvironmentCompass> {
     if (cancel && doc != null && start != null) {
       doc.set(_rotId, start);
     }
-    doc?.endGesture();
+    if (doc != null && !doc.isDisposed) doc.endGesture();
     if (mounted) setState(() {});
   }
 
@@ -210,7 +200,8 @@ class _EnvironmentCompassState extends State<_EnvironmentCompass> {
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onEscape);
+    if (_lastRad != null) _finish(cancel: true);
+    _focus.dispose();
     super.dispose();
   }
 
@@ -219,55 +210,68 @@ class _EnvironmentCompassState extends State<_EnvironmentCompass> {
     final dragging = _lastRad != null;
     final side = _size;
     final size = Size.square(side);
-    return SizedBox(
-      key: const ValueKey('room:hdri-compass'),
-      width: side,
-      height: side,
-      child: GestureDetector(
-        onDoubleTap: _reset,
-        child: Listener(
-          onPointerDown: (e) {
-            if (e.buttons != kPrimaryButton) return;
-            final doc = InspectorScope.read(context).doc;
-            _lastRad = _pointerAngle(e.localPosition, size);
-            _startDeg = doc.get(_rotId) ?? 0;
-            _accumDeg = _startDeg!;
-            _dragDoc = doc;
-            HardwareKeyboard.instance.addHandler(_onEscape);
-            doc.beginGesture();
-            setState(() {});
-          },
-          onPointerMove: (e) {
-            final last = _lastRad;
-            final doc = _dragDoc;
-            if (last == null || doc == null) return;
-            final cur = _pointerAngle(e.localPosition, size);
-            var delta = cur - last;
-            if (delta > math.pi) delta -= 2 * math.pi;
-            if (delta < -math.pi) delta += 2 * math.pi;
-            _lastRad = cur;
-            _accumDeg = wrapEnvironmentDegrees(
-              _accumDeg + delta * 180 / math.pi,
-            );
-            final snapped = HardwareKeyboard.instance.isShiftPressed
-                ? (_accumDeg / 15).round() * 15.0
-                : _accumDeg.roundToDouble();
-            doc.set(_rotId, wrapEnvironmentDegrees(snapped));
-          },
-          onPointerUp: (_) => _finish(cancel: false),
-          onPointerCancel: (_) => _finish(cancel: true),
-          child: MouseRegion(
-            cursor: dragging
-                ? SystemMouseCursors.grabbing
-                : SystemMouseCursors.grab,
-            onEnter: (_) => setState(() => _hot = true),
-            onExit: (_) => setState(() => _hot = false),
-            child: CustomPaint(
-              size: size,
-              painter: _CompassPainter(
-                rotateDeg: widget.rotateDeg,
-                brightness: widget.brightness,
-                active: _hot || dragging,
+    return Focus(
+      focusNode: _focus,
+      skipTraversal: true,
+      onKeyEvent: (_, e) {
+        if (e is KeyDownEvent &&
+            e.logicalKey == LogicalKeyboardKey.escape &&
+            _lastRad != null) {
+          _finish(cancel: true);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: SizedBox(
+        key: const ValueKey('room:hdri-compass'),
+        width: side,
+        height: side,
+        child: GestureDetector(
+          onDoubleTap: _reset,
+          child: Listener(
+            onPointerDown: (e) {
+              if (e.buttons != kPrimaryButton) return;
+              _focus.requestFocus();
+              final doc = InspectorScope.read(context).doc;
+              _lastRad = _pointerAngle(e.localPosition, size);
+              _startDeg = doc.get(_rotId) ?? 0;
+              _accumDeg = _startDeg!;
+              _dragDoc = doc;
+              doc.beginGesture();
+              setState(() {});
+            },
+            onPointerMove: (e) {
+              final last = _lastRad;
+              final doc = _dragDoc;
+              if (last == null || doc == null) return;
+              final cur = _pointerAngle(e.localPosition, size);
+              var delta = cur - last;
+              if (delta > math.pi) delta -= 2 * math.pi;
+              if (delta < -math.pi) delta += 2 * math.pi;
+              _lastRad = cur;
+              _accumDeg = wrapEnvironmentDegrees(
+                _accumDeg + delta * 180 / math.pi,
+              );
+              final snapped = HardwareKeyboard.instance.isShiftPressed
+                  ? (_accumDeg / 15).round() * 15.0
+                  : _accumDeg.roundToDouble();
+              doc.set(_rotId, wrapEnvironmentDegrees(snapped));
+            },
+            onPointerUp: (_) => _finish(cancel: false),
+            onPointerCancel: (_) => _finish(cancel: true),
+            child: MouseRegion(
+              cursor: dragging
+                  ? SystemMouseCursors.grabbing
+                  : SystemMouseCursors.grab,
+              onEnter: (_) => setState(() => _hot = true),
+              onExit: (_) => setState(() => _hot = false),
+              child: CustomPaint(
+                size: size,
+                painter: _CompassPainter(
+                  rotateDeg: widget.rotateDeg,
+                  brightness: widget.brightness,
+                  active: _hot || dragging,
+                ),
               ),
             ),
           ),
