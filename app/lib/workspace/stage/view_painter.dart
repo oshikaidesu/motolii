@@ -12,6 +12,7 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraFrameRollKnob;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart' show SnapGap;
+import 'package:motolii/workspace/stage/stage_measure.dart' show MeasureLine;
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
@@ -50,6 +51,7 @@ class ViewPainter extends CustomPainter {
     this.gizmo = false,
     this.pivotMode = false,
     this.alignPreview,
+    this.measurements = const [],
     this.met = (null, null),
     this.gaps = const [],
     this.hideGizmos = false,
@@ -109,6 +111,9 @@ class ViewPainter extends CustomPainter {
   /// Hover landing guide `(horizontal, compCoordinate)` for StageAlignBar preview, or null.
   final ({bool horizontal, double at})? alignPreview;
 
+  /// Alt-hold quick measurement segments between selected and hovered layer or composition bounds.
+  final List<MeasureLine> measurements;
+
   /// The snap lines (x, y) the dragged layer sits on, or null on an axis with none.
   final (double?, double?) met;
 
@@ -144,6 +149,16 @@ class ViewPainter extends CustomPainter {
     c.clipRect(v.area);
     if (part != ViewPart.over) {
       if (alpha) _checkerboard(c, comp);
+      // Crisp 1px composition boundary so the canvas frame is unambiguous even with Safe Area off.
+      c.drawRect(
+        Rect.fromLTRB(
+          comp.left.floorToDouble() - 0.5,
+          comp.top.floorToDouble() - 0.5,
+          comp.right.ceilToDouble() + 0.5,
+          comp.bottom.ceilToDouble() + 0.5,
+        ),
+        linePaint(Grey.g26, 1.0),
+      );
       _captions(c, comp);
     }
     if (part == ViewPart.under) {
@@ -175,10 +190,19 @@ class ViewPainter extends CustomPainter {
         prev = p;
       }
       final start = pts.first, end = pts.last;
-      c.drawCircle(start, 3.0, Paint()..color = Grey.g00);
-      c.drawCircle(start, 3.0, linePaint(accent.withValues(alpha: .85), 1.2));
-      c.drawCircle(end, 3.4, Paint()..color = Grey.g00);
-      c.drawCircle(end, 2.3, Paint()..color = accent.withValues(alpha: .9));
+      void drawDiamond(Offset o, double r, {required bool filled}) {
+        final d = Path()
+          ..moveTo(o.dx, o.dy - r)
+          ..lineTo(o.dx + r, o.dy)
+          ..lineTo(o.dx, o.dy + r)
+          ..lineTo(o.dx - r, o.dy)
+          ..close();
+        c.drawPath(d, Paint()..color = filled ? accent : Grey.g07);
+        c.drawPath(d, linePaint(filled ? Grey.g00 : accent, 1.3));
+      }
+
+      drawDiamond(start, 4.0, filled: false);
+      drawDiamond(end, 4.2, filled: true);
     }
     if (met.$1 case final x?) {
       c.drawLine(
@@ -195,6 +219,7 @@ class ViewPainter extends CustomPainter {
       );
     }
     if (gaps.isNotEmpty) _drawGaps(c);
+    if (measurements.isNotEmpty) _drawMeasurements(c);
     if (alignPreview case final guide?) _drawAlignPreview(c, guide);
     if (hideGizmos) {
       if (keepCameraGizmos && !marked) {
@@ -281,9 +306,20 @@ class ViewPainter extends CustomPainter {
       }
       return c.restore();
     }
-    // The hovered layer's outline uses its label colour, like its row in the layer list.
+    // The hovered layer's outline uses its label colour, plus a subtle name pill on hover (Suika/Motion Canvas style).
     if (ArtGeometry.boxOf(scene, hover) case final b?) {
-      _legible(c, _boxPath(b), layerLabelColor(hover!), 1);
+      final col = layerLabelColor(hover!);
+      _legible(c, _boxPath(b), col, 1.0);
+      if (scene.layer(hover) case final hl?) {
+        final hPts = [for (final p in b.corners) v.toScreen(p)];
+        final hBounds = hPts
+            .skip(1)
+            .fold(
+              Rect.fromPoints(hPts[0], hPts[0]),
+              (r, p) => r.expandToInclude(Rect.fromPoints(p, p)),
+            );
+        _tag(c, hBounds.topLeft, hl.name, Grey.g10, Grey.g91, col);
+      }
     }
     if (ArtGeometry.boxOf(scene, sel) case final b?) {
       final l = scene.layer(sel)!;
@@ -546,7 +582,7 @@ class ViewPainter extends CustomPainter {
           crop: crop,
         ),
         pts = [for (var i = 0; i < 4; i++) h['corner $i']!];
-    _legible(c, Path()..addPolygon(pts, true), WindowTokens.accent);
+    _legible(c, Path()..addPolygon(pts, true), WindowTokens.accent, 1.15);
     final top = v.toScreen(b.top);
     final lit = WindowTokens.accent.withValues(alpha: 1);
     bool seen(String k) => grip == null || grip == k;
@@ -559,38 +595,69 @@ class ViewPainter extends CustomPainter {
         WindowTokens.accent,
         1,
       );
-      final big = grip == 'turn' ? 2.0 : 1.0;
-      c.drawCircle(knob, 4.5 * big, Paint()..color = Grey.g00);
-      c.drawCircle(knob, 3.5 * big, Paint()..color = lit);
+      final big = grip == 'turn' ? 1.5 : 1.0;
+      c.drawCircle(knob, 4.0 * big, Paint()..color = Grey.g07);
+      c.drawCircle(knob, 4.0 * big, linePaint(lit, 1.5));
     }
-    for (final (key, p) in [
-      for (final (i, p) in pts.indexed) ('corner $i', p),
-      for (var i = 0; i < 4; i++)
-        if (h['side $i'] case final s?) ('side $i', s),
-    ]) {
+    // Hollow precision corner handles (Suika/Graphite/Figma craft) so artwork corners stay visible.
+    for (final (i, p) in pts.indexed) {
+      final key = 'corner $i';
       if (!seen(key)) continue;
-      final r = Rect.fromCenter(
-        center: p,
-        width: StageTokens.handle,
-        height: StageTokens.handle,
-      ).inflate(grip == key ? StageTokens.handle / 2 : 0);
-      c.drawRect(r.inflate(1), Paint()..color = Grey.g00);
-      c.drawRect(r, Paint()..color = lit);
+      final size = grip == key ? StageTokens.handle + 2.5 : StageTokens.handle;
+      final r = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: p, width: size, height: size),
+        const Radius.circular(1.5),
+      );
+      c.drawRRect(
+        r.inflate(0.8),
+        Paint()..color = Grey.g00.withValues(alpha: 0.7),
+      );
+      c.drawRRect(r, Paint()..color = grip == key ? lit : Grey.g07);
+      c.drawRRect(r, linePaint(lit, 1.4));
+    }
+    // Slim edge-aligned pill side handles so sides read cleanly without heavy neon squares.
+    for (var i = 0; i < 4; i++) {
+      final key = 'side $i';
+      if (h[key] case final s? when seen(key)) {
+        final edge = i.isEven ? (pts[3] - pts[0]) : (pts[1] - pts[0]);
+        final angle = math.atan2(edge.dy, edge.dx);
+        final pillLen = grip == key ? 11.0 : 8.5;
+        final pillThk = grip == key ? 4.2 : 3.2;
+        c.save();
+        c.translate(s.dx, s.dy);
+        c.rotate(angle);
+        final r = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset.zero, width: pillLen, height: pillThk),
+          const Radius.circular(1.8),
+        );
+        c.drawRRect(
+          r.inflate(0.8),
+          Paint()..color = Grey.g00.withValues(alpha: 0.7),
+        );
+        c.drawRRect(r, Paint()..color = grip == key ? lit : Grey.g07);
+        c.drawRRect(r, linePaint(lit, 1.3));
+        c.restore();
+      }
     }
     _own(c, h);
     final a = h['anchor']!;
-    if (seen('anchor')) {
-      final big = grip == 'anchor' ? 1.6 : 1.0;
-      c.drawCircle(a, 6 * big, linePaint(Grey.g00, 3.5));
-      c.drawCircle(a, 6 * big, linePaint(lit, 1.5));
-      for (final d in const [
-        Offset(1, 0),
-        Offset(-1, 0),
-        Offset(0, 1),
-        Offset(0, -1),
-      ]) {
-        c.drawLine(a + d * 3, a + d * 10 * big, linePaint(Grey.g00, 3));
-        c.drawLine(a + d * 3, a + d * 10 * big, linePaint(lit, 1.2));
+    // Quiet minimal anchor ring at rest; expands to crosshair when dragging anchor or in Pivot Mode (D).
+    if (seen('anchor') && !pivotMode) {
+      if (grip == 'anchor') {
+        c.drawCircle(a, 7.5, linePaint(Grey.g00, 3.2));
+        c.drawCircle(a, 7.5, linePaint(lit, 1.5));
+        for (final d in const [
+          Offset(1, 0),
+          Offset(-1, 0),
+          Offset(0, 1),
+          Offset(0, -1),
+        ]) {
+          c.drawLine(a + d * 3, a + d * 12, linePaint(Grey.g00, 2.8));
+          c.drawLine(a + d * 3, a + d * 12, linePaint(lit, 1.2));
+        }
+      } else {
+        c.drawCircle(a, 3.5, Paint()..color = Grey.g07.withValues(alpha: 0.85));
+        c.drawCircle(a, 3.5, linePaint(lit.withValues(alpha: 0.85), 1.2));
       }
     }
     final bounds = pts
@@ -607,6 +674,34 @@ class ViewPainter extends CustomPainter {
       WindowTokens.onAccent,
       layerKindColor(l.kind),
     );
+    // Clean Figma/Suika W × H dimension pill below the selection (hidden mid-drag when live readout takes over).
+    if (grip == null && l.kind != LayerKind.camera) {
+      final wPx = (b.corners[1] - b.corners[0]).distance.round();
+      final hPx = (b.corners[3] - b.corners[0]).distance.round();
+      if (wPx > 0 && hPx > 0) {
+        final tp = lineText('$wPx × $hPx', TextStyles.micro(Grey.g91));
+        final pw = tp.width + 10, ph = tp.height + 4;
+        final cx = bounds.center.dx
+            .clamp(
+              v.area.left + pw / 2 + 4,
+              math.max(v.area.left + pw / 2 + 4, v.area.right - pw / 2 - 4),
+            )
+            .toDouble();
+        final cy = (bounds.bottom + 8 + ph / 2)
+            .clamp(
+              v.area.top + ph / 2 + 4,
+              math.max(v.area.top + ph / 2 + 4, v.area.bottom - ph / 2 - 4),
+            )
+            .toDouble();
+        final pill = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(cx, cy), width: pw, height: ph),
+          Shape.r(WindowTokens.chipRadius),
+        );
+        c.drawRRect(pill, Paint()..color = Grey.g10.withValues(alpha: 0.92));
+        c.drawRRect(pill, linePaint(Grey.g26, 0.75));
+        tp.paint(c, Offset(cx - tp.width / 2, cy - tp.height / 2));
+      }
+    }
   }
 
   /// Draws the selected layer's own handles (roundness, points, crop), besides the frame handles that the engine marks
@@ -692,6 +787,50 @@ class ViewPainter extends CustomPainter {
       x += 10;
     }
     tp.paint(c, Offset(x, o.dy + (StageTokens.tagH - tp.height) / 2));
+  }
+
+  /// Paints Graphite/Figma-style Alt-hold distance measurement guides with end ticks and pixel badges.
+  void _drawMeasurements(Canvas c) {
+    final col = WindowTokens.axisX;
+    final stroke = linePaint(col, 1.15);
+    final shadow = linePaint(Grey.g00.withValues(alpha: 0.7), 2.8);
+    const cap = 4.0;
+    for (final m in measurements) {
+      final p0 = m.horizontal
+          ? v.toScreen(Offset(m.from, m.at))
+          : v.toScreen(Offset(m.at, m.from));
+      final p1 = m.horizontal
+          ? v.toScreen(Offset(m.to, m.at))
+          : v.toScreen(Offset(m.at, m.to));
+      if ((p1 - p0).distance < 6.0) continue;
+      final path = Path()
+        ..moveTo(p0.dx, p0.dy)
+        ..lineTo(p1.dx, p1.dy);
+      if (m.horizontal) {
+        path
+          ..moveTo(p0.dx, p0.dy - cap)
+          ..lineTo(p0.dx, p0.dy + cap)
+          ..moveTo(p1.dx, p1.dy - cap)
+          ..lineTo(p1.dx, p1.dy + cap);
+      } else {
+        path
+          ..moveTo(p0.dx - cap, p0.dy)
+          ..lineTo(p0.dx + cap, p0.dy)
+          ..moveTo(p1.dx - cap, p1.dy)
+          ..lineTo(p1.dx + cap, p1.dy);
+      }
+      c.drawPath(path, shadow);
+      c.drawPath(path, stroke);
+      final mid = (p0 + p1) / 2;
+      final tp = lineText('${m.px.round()}', TextStyles.micro(Grey.g100).bold);
+      final bw = tp.width + 8, bh = tp.height + 3;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: mid, width: bw, height: bh),
+        Shape.r(3),
+      );
+      c.drawRRect(rect, Paint()..color = col);
+      tp.paint(c, Offset(mid.dx - tp.width / 2, mid.dy - tp.height / 2));
+    }
   }
 
   /// Paints a dashed accent landing guide when hovering an align icon in StageAlignBar.
@@ -835,6 +974,7 @@ class ViewPainter extends CustomPainter {
       o.gizmo != gizmo ||
       o.pivotMode != pivotMode ||
       o.alignPreview != alignPreview ||
+      !listEquals(o.measurements, measurements) ||
       o.met != met ||
       !listEquals(o.gaps, gaps) ||
       o.hideGizmos != hideGizmos ||

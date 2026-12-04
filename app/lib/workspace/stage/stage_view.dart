@@ -41,6 +41,7 @@ import 'package:motolii/workspace/stage/hud.dart';
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
+import 'package:motolii/workspace/stage/stage_measure.dart';
 import 'package:motolii/workspace/stage/stage_navigator.dart';
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
@@ -214,6 +215,11 @@ class _StageViewState extends State<StageView>
   }
 
   bool _enter(KeyEvent e) {
+    if (e.logicalKey == LogicalKeyboardKey.altLeft ||
+        e.logicalKey == LogicalKeyboardKey.altRight) {
+      final down = e is KeyDownEvent || e is KeyRepeatEvent;
+      if (down != _altHeld) setState(() => _altHeld = down);
+    }
     if (widget.tool.make == 'pen' &&
         _draw.penLast != null &&
         (e.logicalKey == LogicalKeyboardKey.shiftLeft ||
@@ -380,6 +386,27 @@ class _StageViewState extends State<StageView>
       'bottom' => (horizontal: true, at: ref.bottom),
       _ => null,
     };
+  }
+
+  /// Graphite/Figma-style Alt-hold distance measurements between selected and hovered layer (or canvas edges).
+  List<MeasureLine> _altMeasurementsOf(bool quiet) {
+    final alt = _altHeld || HardwareKeyboard.instance.isAltPressed;
+    if (!alt || quiet || _drag.held != null || widget.selected == null) {
+      return const [];
+    }
+    final selBox = ArtGeometry.boxOf(widget.scene, widget.selected);
+    if (selBox == null) return const [];
+    final hoverId = (_hover != null && _hover != widget.selected)
+        ? _hover
+        : null;
+    final targetBox = hoverId == null
+        ? null
+        : ArtGeometry.boxOf(widget.scene, hoverId);
+    return computeAltMeasurements(
+      selected: artBoxBounds(selBox),
+      target: targetBox == null ? null : artBoxBounds(targetBox),
+      comp: Offset.zero & ArtGeometry.comp,
+    );
   }
 
   @override
@@ -617,6 +644,7 @@ class _StageViewState extends State<StageView>
   );
 
   bool _midPanning = false;
+  bool _altHeld = false;
   bool _spaceHeld = false;
   bool _spacePanning = false;
   bool _spaceDragged = false;
@@ -679,6 +707,7 @@ class _StageViewState extends State<StageView>
               pivotMode:
                   widget.tool.pivotMode && !editingThisPath && !croppingThis,
               alignPreview: _alignGuideOf(wsNow, widget.hoverAlign?.value),
+              measurements: _altMeasurementsOf(quiet),
               met: _drag.met,
               gaps: _drag.gaps,
               hideGizmos: quiet,

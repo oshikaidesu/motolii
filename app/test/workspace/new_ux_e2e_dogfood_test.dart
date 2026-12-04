@@ -240,6 +240,13 @@ void main() {
       await _sync(tester, ws);
       expect(stageHandles().handles.containsKey('gizmo x'), isFalse);
 
+      // Hold Alt over canvas -> Graphite/Figma quick distance measurements appear!
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.pump();
+      await _capture(tester, '$outDir/e2e_05_alt_measure_overlay.png');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pump();
+
       // ------------------------------------------------------------------
       // 2. StageAlignBar: hover dashed landing guide + click Align / Flip / Distribute
       // ------------------------------------------------------------------

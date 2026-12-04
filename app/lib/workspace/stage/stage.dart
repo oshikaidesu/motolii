@@ -74,7 +74,7 @@ class _StageState extends State<_Stage> {
   set _zoom(int v) => _ws.setView('stage.zoom', v);
   int get _tool => _ws.viewOf('stage.tool', 0).clamp(0, stageTools.length - 1);
   set _tool(int v) => _ws.setView('stage.tool', v);
-  bool get _safe => _ws.viewOf('stage.safe', true);
+  bool get _safe => _ws.viewOf('stage.safe', false);
   set _safe(bool v) => _ws.setView('stage.safe', v);
   bool get _grid => _ws.viewOf('stage.grid', false);
   set _grid(bool v) => _ws.setView('stage.grid', v);
