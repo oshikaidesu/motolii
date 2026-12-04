@@ -85,7 +85,8 @@ String _choiceLabel(String baseName, String word) {
       _ => word,
     };
   }
-  return word;
+  // AviUtl2 --select@ encodes internal spaces as U+00A0 inside space-delimited words.
+  return word.replaceAll('\u00A0', ' ');
 }
 
 final _useId = RegExp(r'^[0-9a-f]{6}:');
@@ -93,7 +94,7 @@ final _useId = RegExp(r'^[0-9a-f]{6}:');
 /// Primary parameter names preferred as heroes when a newly added script/effect
 /// declares > [autoHeroLimit] parameters without any explicit `--group:` fold.
 final _representativeParam = RegExp(
-  r'(progress|phase|amount|strength|intensity|size|radius|scale|speed|count|spread|distance|angle|offset|height|width|gap|lag|delay|length)',
+  r'(progress|phase|amount|strength|intensity|size|radius|scale|speed|count|spread|distance|angle|offset|height|width|gap|lag|delay|length|強さ|強度|量|サイズ|半径|拡大|速度|数|間隔|距離|角度|方向|閾値|品質|減衰|ぼかし)',
   caseSensitive: false,
 );
 

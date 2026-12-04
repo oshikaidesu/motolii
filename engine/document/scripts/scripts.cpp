@@ -1,6 +1,7 @@
 #include "document/scripts/scripts.h"
 
 #include <cctype>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -131,6 +132,9 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
       // parameter shows and not a limit on what it may be, as in Houdini, where
       // a range is not strict, see FloatParmTemplate minIsStrict. A low bound
       // of 0 or more is still a floor, see engine/document/edit/layer_edit.h.
+      const bool isSelect = k.kind == "select";
+      const bool isText = k.kind == "text";
+      const bool isWord = isSelect || isText;
       const bool open = k.kind == "track";
       // The last text is the layer kinds that the property applies to. A layer
       // moved by AbsentMotion also allows a camera.
@@ -138,18 +142,19 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
           DocValue{s.names[i].c_str(),
                    absent ? "video image text shape solid stage camera"
                           : "video image text shape solid stage behaviour",
-                   k.kind == "select" ? 0.0 : k.low,
-                   k.kind == "select" ? 0.0 : k.high, k.kind == "track",
-                   k.kind == "select" ? k.words.c_str() : nullptr, open});
-      // Check boxes show as on and off, and picture and sound parameters are
-      // chosen from layers. The group names the fold of the card that holds the
-      // parameter, see engine/community/quickjs/script.h.
+                   isWord ? 0.0 : k.low, isWord ? 0.0 : k.high,
+                   k.kind == "track",
+                   isSelect ? k.words.c_str() : (isText ? "" : nullptr), open});
+      // Check boxes show as on and off, picture/sound parameters pick layers,
+      // and free-text script inputs use "words". The group names the fold.
       s.shown.push_back(
           DocShown{s.names[i].c_str(),
                    k.kind == "check"                          ? "onoff"
                    : k.kind == "picture" || k.kind == "sound" ? "thing"
+                   : isText                                   ? "words"
                                                               : "",
-                   "", k.label.c_str(), k.low, k.high,
+                   "", k.label.c_str(), isWord ? 0.0 : k.low,
+                   isWord ? 0.0 : k.high,
                    k.group.empty() ? nullptr : k.group.c_str(), open});
     }
     // An AbsentMotion file is read, not run. Its head says which motion it is.
@@ -221,6 +226,52 @@ std::vector<DocScript*> doc_scripts_on(Doc& d, int layer) {
   for (const std::string& file : script_files(said))
     if (DocScript* sc = doc_script_of(d, file)) all.push_back(sc);
   return all;
+}
+
+bool doc_word_stored(Doc& d, int layer, const char* name, std::string& out) {
+  if (!name || !*name) return false;
+  if (const auto* sd = d.held.said_for(layer))
+    if (const auto it = sd->find(name); it != sd->end()) {
+      out = it->second;
+      return true;
+    }
+  doc_core_refresh_store(d);
+  if (const auto lit = d.dag_state.store.words.find(layer);
+      lit != d.dag_state.store.words.end()) {
+    if (const auto wit = lit->second.find(std::string_view(name));
+        wit != lit->second.end()) {
+      out = wit->second;
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string doc_script_default_word(Doc& d, int layer, const char* name) {
+  if (!name || !*name) return "";
+  if (!fx_entry_id(name).empty()) name += 7;
+  if (strncmp(name, "js_", 3) != 0) return "";
+  for (const DocScript* sc : doc_scripts_on(d, layer)) {
+    for (size_t i = 0; i < sc->names.size() && i < sc->parameters.size(); ++i) {
+      if (sc->names[i] != name) continue;
+      const ScriptParameter& k = sc->parameters[i];
+      if (k.kind == "text") return k.words;
+      if (k.kind == "select" && !k.words.empty()) {
+        std::istringstream ws(k.words);
+        std::string tok, first;
+        const int want = (int)std::lround(k.usual);
+        int idx = 0;
+        while (ws >> tok) {
+          if (idx == 0) first = tok;
+          if (idx == want) return tok;
+          ++idx;
+        }
+        return first;
+      }
+      return "";
+    }
+  }
+  return "";
 }
 
 std::vector<AbsentEffect> doc_absent_on(Doc& d, int layer, double now) {

@@ -234,9 +234,11 @@ int aviutl_called(lua_State* L, AviutlRun& r, const std::string& n) {
 
 }  // namespace
 
-void aviutl_set(lua_State* L, const AviutlVar& v,
-                const std::function<double(const std::string&)>& num,
-                int said) {
+void aviutl_set(
+    lua_State* L, const AviutlVar& v,
+    const std::function<double(const std::string&)>& num, int said,
+    const std::function<std::string(const std::string&, const std::string&)>&
+        word) {
   const size_t lead = v.expr.find_first_not_of(" \t");
   // The first character of a --value's default gives its type: { is a table, "
   // is a string, and a digit is a number.
@@ -291,11 +293,17 @@ void aviutl_set(lua_State* L, const AviutlVar& v,
                      std::round(num(v.var)), 0, (double)v.values.size() - 1)]);
   else if (v.kind == "color" && v.unset && num(v.var + "_on") == 0)
     lua_pushnil(L);
-  else if (v.kind == "color")
-    lua_pushinteger(L, ((int)num(v.var + "_r") << 16) |
-                           ((int)num(v.var + "_g") << 8) |
-                           (int)num(v.var + "_b"));
-  else if (luaL_dostring(L, ("return " + v.expr).c_str()))
+  else if (v.kind == "color") {
+    const auto ch = [](double c) {
+      return std::clamp((int)std::lround(c * 255.0), 0, 255);
+    };
+    lua_pushinteger(L, (ch(num(v.var + "_x")) << 16) |
+                           (ch(num(v.var + "_y")) << 8) |
+                           ch(num(v.var + "_z")));
+  } else if (v.kind == "text") {
+    const std::string s = word ? word(v.var, v.expr) : v.expr;
+    lua_pushlstring(L, s.data(), s.size());
+  } else if (luaL_dostring(L, ("return " + v.expr).c_str()))
     lua_pop(L, 1), lua_pushnil(L);
   if (aviutl_old(v))
     lua_getglobal(L, "obj"), lua_insert(L, -2),

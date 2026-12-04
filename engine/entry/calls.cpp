@@ -137,9 +137,13 @@ int motolii_hits_at(Motolii* m, double x, double y, double slop, int* out,
 const char* motolii_word(Motolii* m, int layer, const char* name) {
   if (!name) return "";
   return by_look(m, [=] {
-    return (said_word() = !strcmp(name, "name") ? doc_name(*m->d, layer)
-                                                : doc_word(*m->d, layer, name))
-        .c_str();
+    if (!strcmp(name, "name")) return (said_word() = doc_name(*m->d, layer)).c_str();
+    std::string stored;
+    if (doc_word_stored(*m->d, layer, name, stored))
+      return (said_word() = std::move(stored)).c_str();
+    std::string w = doc_word(*m->d, layer, name);
+    if (w.empty()) w = doc_script_default_word(*m->d, layer, name);
+    return (said_word() = std::move(w)).c_str();
   });
 }
 double motolii_lasts(Motolii* m, int layer) {

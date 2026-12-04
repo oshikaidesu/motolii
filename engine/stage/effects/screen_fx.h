@@ -357,6 +357,10 @@ struct ScreenStack {
   std::function<std::vector<float>(const std::string& file,
                                    const std::string& name, bool fft, int wide)>
       sounds;
+  // Free-text script parameter lookup (--text@/--string@/--font@).
+  std::function<std::string(const std::string& file, const std::string& name,
+                            const std::string& def)>
+      words;
 };
 // Returns the stack's 1x1 transparent texture (creating it on first use).
 filament::Texture* screen_clear_texture(Stage& s, ScreenStack& st);

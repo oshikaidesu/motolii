@@ -44,6 +44,94 @@ TEST(Aviutl, ParsesTrackCheckSelectAndDialogDirectivesWithoutRegex) {
   EXPECT_DOUBLE_EQ(vars[4].step, 0.01);
 }
 
+TEST(Aviutl, ExposesSelectTextColorAndGroupDirectivesForInspector) {
+  const std::string src =
+      "--group:基本設定,true\n"
+      "--text@msg:文章,こんにちは\n"
+      "--select@mode:モード=1,Off=0,Soft Glow=1,Hard=2\n"
+      "--color@tint:色,0xff8000\n"
+      "--group:詳細設定,false\n"
+      "--string@tag:タグ,abc\n"
+      "--track@gain:強さ,0,100,50,1\n"
+      "--group\n"
+      "--check@dbg:デバッグ,0\n";
+  const auto tmp =
+      std::filesystem::temp_directory_path() / "motolii_ui_directives_test.anm2";
+  {
+    std::ofstream out(tmp, std::ios::binary);
+    out.write(src.data(), (std::streamsize)src.size());
+  }
+  const auto params = aviutl_parameters(tmp.generic_string());
+  std::error_code ec;
+  std::filesystem::remove(tmp, ec);
+
+  // msg, mode, tint_x/y/z, tag, gain, dbg = 8 parameters
+  ASSERT_EQ(params.size(), 8u);
+  // First open group stays expanded at card top (empty group).
+  EXPECT_EQ(params[0].name, "msg");
+  EXPECT_EQ(params[0].kind, "text");
+  EXPECT_EQ(params[0].words, "こんにちは");
+  EXPECT_EQ(params[0].group, "");
+
+  EXPECT_EQ(params[1].name, "mode");
+  EXPECT_EQ(params[1].kind, "select");
+  EXPECT_DOUBLE_EQ(params[1].usual, 1.0);
+  EXPECT_EQ(params[1].words, "Off Soft\xC2\xA0Glow Hard");
+  EXPECT_EQ(params[1].group, "");
+
+  // Color emits _x/_y/_z in 0..1 with " R/G/B" suffix for Flutter color picker.
+  EXPECT_EQ(params[2].name, "tint_x");
+  EXPECT_EQ(params[2].label, "色 R");
+  EXPECT_DOUBLE_EQ(params[2].low, 0.0);
+  EXPECT_DOUBLE_EQ(params[2].high, 1.0);
+  EXPECT_NEAR(params[2].usual, 1.0, 1e-3);
+  EXPECT_EQ(params[3].name, "tint_y");
+  EXPECT_EQ(params[3].label, "色 G");
+  EXPECT_NEAR(params[3].usual, 128.0 / 255.0, 1e-3);
+  EXPECT_EQ(params[4].name, "tint_z");
+  EXPECT_EQ(params[4].label, "色 B");
+  EXPECT_NEAR(params[4].usual, 0.0, 1e-3);
+
+  // Explicit closed group folds its parameters under the group name.
+  EXPECT_EQ(params[5].name, "tag");
+  EXPECT_EQ(params[5].kind, "text");
+  EXPECT_EQ(params[5].words, "abc");
+  EXPECT_EQ(params[5].group, "詳細設定");
+  EXPECT_EQ(params[6].name, "gain");
+  EXPECT_EQ(params[6].group, "詳細設定");
+
+  // Bare --group: closes the group.
+  EXPECT_EQ(params[7].name, "dbg");
+  EXPECT_EQ(params[7].group, "");
+
+  // Also verify aviutl_set injects overridden text and scales color_x/y/z back to 0xRRGGBB.
+  const auto vars = aviutl_vars(src);
+  lua_State* L = luaL_newstate();
+  ASSERT_NE(L, nullptr);
+  luaL_openlibs(L);
+  for (const AviutlVar& v : vars) {
+    aviutl_set(
+        L, v,
+        [&](const std::string& k) {
+          if (k == "tint_x") return 0.0;
+          if (k == "tint_y") return 1.0;
+          if (k == "tint_z") return 0.5;
+          return v.usual;
+        },
+        0,
+        [&](const std::string& k, const std::string& def) {
+          return k == "msg" ? std::string("カスタム文字列") : def;
+        });
+  }
+  ASSERT_EQ(luaL_dostring(L,
+                          "assert(msg == 'カスタム文字列', tostring(msg))\n"
+                          "assert(tag == 'abc', tostring(tag))\n"
+                          "assert(tint == 0x00ff80, string.format('0x%06x', tint))\n"),
+            0)
+      << lua_tostring(L, -1);
+  lua_close(L);
+}
+
 TEST(Aviutl, RecognizesAviutl1ExtensionsAndDecodesShiftJisScripts) {
   EXPECT_TRUE(aviutl_is("/tmp/ta_scatter.anm"));
   EXPECT_TRUE(aviutl_is("/tmp/@TA.anm#TA_Pop"));

@@ -414,8 +414,12 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
     // The current parameter values, as text. If they equal the values of a run
     // that was stopped for taking too long, the script is not run again.
     std::string with;
-    for (const AviutlVar& v : r.vars)
-      with += std::to_string(numbers(r.file, v.var, NAN)) + ",";
+    for (const AviutlVar& v : r.vars) {
+      if (v.kind == "text")
+        with += (r.words && *r.words ? (*r.words)(r.file, v.var, v.expr) : v.expr) + ",";
+      else
+        with += std::to_string(numbers(r.file, v.var, NAN)) + ",";
+    }
     if (with == r.late) {
       trouble = aviutl_too_long;
     } else {
@@ -458,9 +462,16 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
         // Scripts mutate parameter globals (e.g. `delay = delay * 0.01`), so
         // re-seed parameter globals before every piece.
         for (const AviutlVar& v : r.vars)
-          aviutl_set(L, v, [&](const std::string& k) {
-            return numbers(r.file, k, r.usual.count(k) ? r.usual[k] : v.usual);
-          });
+          aviutl_set(
+              L, v,
+              [&](const std::string& k) {
+                return numbers(r.file, k,
+                               r.usual.count(k) ? r.usual[k] : v.usual);
+              },
+              0,
+              [&](const std::string& k, const std::string& def) {
+                return r.words && *r.words ? (*r.words)(r.file, k, def) : def;
+              });
         lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj);
         lua_setglobal(L, "obj");
         lua_getglobal(L, "obj");

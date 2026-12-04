@@ -1363,6 +1363,15 @@ void doc_layers_fx(Doc& d) {
                                       int wide) {
       return doc_sound_now(d, layer, file, name, fft, wide);
     };
+    e.st.words = [&d, layer = layer](const std::string& file,
+                                     const std::string& name,
+                                     const std::string& def) {
+      const std::string key = doc_screen_parameter(
+          fx_entry_path(file), name, fx_entry_id(file));
+      std::string stored;
+      if (doc_word_stored(d, layer, key.c_str(), stored)) return stored;
+      return def;
+    };
     const ScreenNumbers numbers = make_layer_fx_numbers(d, layer, e);
     s.aim.push_back(
         [&s, &d, layer = layer, &e = e] { aim_layer_fx(s, d, layer, e); });

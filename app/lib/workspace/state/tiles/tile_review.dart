@@ -6,17 +6,60 @@ import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, motoliiShelves;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show folderAbove, readJsonFile;
+import 'package:motolii/workspace/inspector_feed/param_weight_analyzer.dart';
 
 abstract final class TileReview {
-  /// How much moving each parameter of [file] alone shows its effect, 0 to 10, as an agent that read only the effect's code judged it.
-  /// Read from app/assets/effect_parameter_weights.json by the shelf entry: the file path from the library folder, including an AviUtl2 script's #name.
-  /// AbsentMotion's effect_showcase.json names by hand the parameter its tile moves; its heaviest agreed with this in 26 of 28 cases.
-  /// Keys are the engine's parameter names (doc_screen_knob in engine/document/scripts/scripts.h), and `_time` is how much letting the effect run shows it.
-  /// Empty when the file was not weighed (the user's own).
-  static Map<String, double> weighed(String dir, String file) => {
-    for (final MapEntry(key: k, value: w) in entry(dir, file).entries)
-      if (w is num) k == '_time' ? k : 'js_${_stem(file)}_$k': w.toDouble(),
-  };
+  /// How much moving each parameter of [file] alone shows its effect, 0 to 10.
+  /// Reads reviewed weights from app/assets/effect_parameter_weights.json when
+  /// present and positive; otherwise falls back to static code analysis
+  /// ([ParamWeightAnalyzer]) so new, custom, and newly supported scripts get
+  /// automatic importance weights without manual JSON authoring.
+  static Map<String, double> weighed(String dir, String file) {
+    final stem = _stem(file);
+    final raw = entry(dir, file);
+    final out = <String, double>{};
+    var hasPositiveParam = false;
+    for (final MapEntry(key: k, value: w) in raw.entries) {
+      if (w is! num) continue;
+      final d = w.toDouble();
+      if (k == '_time') {
+        out[k] = d;
+        continue;
+      }
+      if (d > 0) hasPositiveParam = true;
+      out['js_${stem}_$k'] = d;
+      // Legacy AviUtl weights used _r/_g/_b; mirror to _x/_y/_z for native color pickers.
+      if (k.length > 2 && k[k.length - 2] == '_') {
+        final axis = switch (k[k.length - 1]) {
+          'r' => 'x',
+          'g' => 'y',
+          'b' => 'z',
+          _ => null,
+        };
+        if (axis != null) {
+          final base = k.substring(0, k.length - 2);
+          out.putIfAbsent('js_${stem}_${base}_$axis', () => d);
+        }
+      }
+    }
+    if (hasPositiveParam) return out;
+
+    final resolved = _resolvePath(dir, file);
+    final analyzed = ParamWeightAnalyzer.analyzeFile(resolved);
+    if (analyzed.isEmpty) return out;
+    return {
+      if (out.containsKey('_time')) '_time': out['_time']!,
+      for (final MapEntry(key: k, value: w) in analyzed.entries)
+        'js_${stem}_$k': w,
+    };
+  }
+
+  static String _resolvePath(String dir, String file) {
+    if (file.startsWith('/')) return file;
+    final effectiveDir = dir.isNotEmpty ? dir : motoliiDir;
+    final repoRoot = folderAbove(effectiveDir);
+    return '$repoRoot/shelves/$file';
+  }
 
   /// What the tile moves to show [file] best, as chosen by someone who tried each parameter on the sample (`_best` of the same entry):
   /// a parameter by the engine's name with the values it goes from and to, or ('_time', 0, 0) to let it run. Null when none was chosen.

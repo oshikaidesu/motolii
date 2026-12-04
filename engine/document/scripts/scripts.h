@@ -149,6 +149,12 @@ struct DocExact {
 // draw. For layer 0, the stage, these are the files in its "script" value, one
 // over another.
 std::vector<DocScript*> doc_scripts_on(Doc& d, int layer);
+// Returns the script-declared default word for a "text" or "select" parameter
+// (stripping any 6-hex instance prefix), or "" if none.
+std::string doc_script_default_word(Doc& d, int layer, const char* name);
+// Returns true if `name` has an explicitly stored word on `layer` (including
+// an explicit empty string) and writes it to `out`.
+bool doc_word_stored(Doc& d, int layer, const char* name, std::string& out);
 // Returns AbsentMotion's own motion effects on a layer, in order. They are the
 // .am files in its fx list. Each has the value of its parameters at time `now`,
 // under the names AbsentMotion reads them by. A point's x and y, and a colour's

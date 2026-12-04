@@ -429,6 +429,11 @@ std::vector<AviutlVar> aviutl_vars(const std::string& text) {
     } else if (v.kind == "value") {
       const size_t c = rest.find(',');
       v.expr = c == std::string::npos ? "nil" : rest.substr(c + 1);
+    } else if (v.kind == "text" || v.kind == "string" || v.kind == "font") {
+      const size_t c = rest.find(',');
+      v.kind = "text";
+      v.expr = c == std::string::npos ? "" : rest.substr(c + 1);
+      if (!v.expr.empty() && v.expr.back() == '\r') v.expr.pop_back();
     } else {
       const size_t c = rest.find(',');
       v.kind = "value",
@@ -442,28 +447,64 @@ std::vector<AviutlVar> aviutl_vars(const std::string& text) {
 
 std::vector<ScriptParameter> aviutl_parameters(const std::string& file) {
   static const std::vector<std::string_view> kParamKinds = {
-      "track", "checksection", "check", "color", "select"};
+      "track", "checksection", "check", "color", "select",
+      "text",  "string",       "font"};
   std::string own, all, why;
   std::vector<ScriptParameter> parameters;
   if (!aviutl_text(file, own, all, why)) return parameters;
+  std::string curGroup;
+  bool seenGroup = false;
+  auto pushColor = [&](const AviutlVar& v, const std::string& lbl) {
+    if (v.unset)
+      parameters.push_back(
+          {v.var + "_on", lbl, "check", 0, 1, 0, 1, "", curGroup});
+    // Emit _x/_y/_z in 0..1 with " R"/" G"/" B" suffix so the Inspector
+    // collapses the three channels into one native color picker (colourBaseOf).
+    for (int c = 0; c < 3; ++c) {
+      const double ch = (double)(((int)v.usual >> (16 - 8 * c)) & 255) / 255.0;
+      parameters.push_back({v.var + "_" + "xyz"[c],
+                            lbl + " " + std::string(1, "RGB"[c]), "track", 0, 1,
+                            ch, 1.0 / 255.0, "", curGroup});
+    }
+  };
   std::istringstream lines(own);
   for (std::string line; std::getline(lines, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line == "--group" || line.rfind("--group:", 0) == 0) {
+      const std::string rest =
+          line.size() > 8 ? trim_ws(std::string_view(line).substr(8)) : std::string();
+      if (rest.empty()) {
+        curGroup.clear();
+      } else {
+        const size_t comma = rest.find(',');
+        const std::string gname =
+            trim_ws(comma == std::string::npos ? std::string_view(rest)
+                                               : std::string_view(rest).substr(0, comma));
+        const std::string flag =
+            comma == std::string::npos
+                ? std::string()
+                : trim_ws(std::string_view(rest).substr(comma + 1));
+        // Keep the first non-closed group expanded at the top of the card;
+        // fold secondary groups and any explicitly closed (,false) group.
+        const bool explicitFalse = (flag == "false" || flag == "0");
+        const bool keepOpen =
+            !explicitFalse && (!seenGroup && parameters.empty());
+        seenGroup = true;
+        curGroup = keepOpen ? std::string() : gname;
+      }
+      continue;
+    }
     if (line.rfind("--dialog:", 0) == 0) {
       for (const AviutlVar& v : aviutl_vars(line)) {
         if (v.kind == "check") {
           parameters.push_back(
-              {v.var, trim_ws(v.label), "check", 0, 1, v.usual, 1, ""});
+              {v.var, trim_ws(v.label), "check", 0, 1, v.usual, 1, "", curGroup});
         } else if (v.kind == "color") {
-          const std::string lbl = trim_ws(v.label);
-          for (int c = 0; c < 3; ++c)
-            parameters.push_back(
-                {v.var + "_" + "rgb"[c], std::string(1, "RGB"[c]), "track", 0,
-                 255, (double)(((int)v.usual >> (16 - 8 * c)) & 255), 1, "",
-                 lbl});
+          pushColor(v, trim_ws(v.label));
         } else if (v.kind == "track") {
           const double span = std::max(1000.0, std::abs(v.usual) * 10.0);
           parameters.push_back({v.var, trim_ws(v.label), "track", -span, span,
-                                v.usual, v.step, ""});
+                                v.usual, v.step, "", curGroup});
         }
       }
       continue;
@@ -477,15 +518,17 @@ std::vector<ScriptParameter> aviutl_parameters(const std::string& file) {
     const AviutlVar& v = parsed[0];
     const size_t comma = rest.find(',');
     std::string label =
-        comma == std::string::npos ? rest : rest.substr(0, comma);
+        trim_ws(comma == std::string::npos ? std::string_view(rest)
+                                           : std::string_view(rest).substr(0, comma));
     if (const size_t eq = label.find('='); eq != std::string::npos)
       label.resize(eq);
+    label = trim_ws(label);
     const std::string tail =
         comma == std::string::npos ? "" : rest.substr(comma + 1);
     ScriptParameter k;
-    k.name = v.var, k.label = label,
-    k.kind = v.kind == "check" ? "check" : "track";
+    k.name = v.var, k.label = label, k.group = curGroup;
     if (v.kind == "track") {
+      k.kind = "track";
       std::vector<double> n;
       std::stringstream ss(tail);
       for (std::string one; std::getline(ss, one, ',');)
@@ -493,19 +536,30 @@ std::vector<ScriptParameter> aviutl_parameters(const std::string& file) {
       if (n.size() < 3) continue;
       k.low = n[0], k.high = n[1], k.usual = n[2],
       k.step = n.size() > 3 ? n[3] : 1;
-    } else if (v.kind == "check")
-      k.high = 1, k.usual = v.usual, k.step = 1;
-    else if (v.kind == "select")
-      k.high = std::max<double>(0, (double)v.values.size() - 1),
-      k.usual = v.usual, k.step = 1;
-    else {
-      if (v.unset)
-        parameters.push_back(
-            {v.var + "_on", label, "check", 0, 1, 0, 1, "", label});
-      for (int c = 0; c < 3; ++c)
-        parameters.push_back(
-            {v.var + "_" + "rgb"[c], std::string(1, "RGB"[c]), "track", 0, 255,
-             (double)(((int)v.usual >> (16 - 8 * c)) & 255), 1, "", label});
+    } else if (v.kind == "check") {
+      k.kind = "check", k.high = 1, k.usual = v.usual, k.step = 1;
+    } else if (v.kind == "select") {
+      k.kind = "select", k.usual = v.usual;
+      // Encode spaces inside each choice label as U+00A0 so space-delimited
+      // DocValue::words keeps multi-word choice labels intact.
+      for (size_t i = 0; i < v.choices.size(); ++i) {
+        std::string tok = v.choices[i].empty() ? std::to_string(i) : v.choices[i];
+        std::string enc;
+        for (char c : tok) {
+          if (c == ' ' || c == '\t') enc += "\xC2\xA0";
+          else enc += c;
+        }
+        if (i) k.words += ' ';
+        k.words += enc;
+      }
+      if (k.words.empty()) {
+        k.kind = "track", k.high = std::max<double>(0, (double)v.values.size() - 1),
+        k.step = 1;
+      }
+    } else if (v.kind == "text") {
+      k.kind = "text", k.words = v.expr;
+    } else {
+      pushColor(v, label);
       continue;
     }
     parameters.push_back(k);

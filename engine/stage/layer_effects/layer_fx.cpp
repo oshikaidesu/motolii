@@ -224,6 +224,23 @@ class AviutlPlugin final : public FxPlugin {
     }
     run_->ground = ctx.stack.ground;
     run_->sounds = &ctx.stack.sounds;
+    const std::function<std::string(const std::string&, const std::string&,
+                                    const std::string&)>
+        scopedWords =
+            ctx.stack.words && !id_.empty()
+                ? std::function<std::string(const std::string&,
+                                            const std::string&,
+                                            const std::string&)>(
+                      [&](const std::string& f, const std::string& n,
+                          const std::string& def) {
+                        return ctx.stack.words(
+                            f == path_ ? (id_ + ":" + f) : f, n, def);
+                      })
+                : std::function<std::string(const std::string&,
+                                            const std::string&,
+                                            const std::string&)>();
+    run_->words = scopedWords ? &scopedWords
+                              : (ctx.stack.words ? &ctx.stack.words : nullptr);
     const ScreenNumbers scoped =
         id_.empty()
             ? ctx.numbers
@@ -233,6 +250,7 @@ class AviutlPlugin final : public FxPlugin {
               });
     aviutl_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
                      scoped, ctx.width, ctx.height);
+    run_->words = nullptr;
   }
 
  private:

@@ -124,6 +124,9 @@ struct AviutlRun {
   // sounds).
   const std::function<std::vector<float>(const std::string&, const std::string&,
                                          bool, int)>* sounds = nullptr;
+  // Callback supplying free-text script parameter values (--text@/--string@/--font@).
+  const std::function<std::string(const std::string&, const std::string&,
+                                  const std::string&)>* words = nullptr;
   // The names of the effects on the layer in order, and the position of this
   // script in them, for obj.getoption "script_name".
   std::vector<std::string> chain;

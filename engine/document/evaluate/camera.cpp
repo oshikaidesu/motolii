@@ -390,6 +390,16 @@ void doc_look(Doc& d) {
                                  const std::string& name, bool fft, int wide) {
     return doc_sound_now(d, 0, file, name, fft, wide);
   };
+  d.effects.screen.words = [&d](const std::string& file,
+                                const std::string& name,
+                                const std::string& def) {
+    std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    const std::string key =
+        doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file));
+    std::string stored;
+    if (doc_word_stored(d, 0, key.c_str(), stored)) return stored;
+    return def;
+  };
   // Supplies the parameter values of the canvas effects.
   stage_effects(
       s, d.effects.screen, doc_word(d, 0, "script"),
@@ -421,8 +431,27 @@ void doc_look(Doc& d) {
         // The canvas's own time and length are the project's.
         if (name == "clip_time") return d.stage->now;
         if (name == "clip_length") return doc_seconds(d);
-        return doc_number(d, 0, doc_screen_parameter(file, name).c_str(),
-                          d.stage->now, usual);
+        const std::string srcPath = fx_entry_path(file);
+        const std::string paramKey =
+            doc_screen_parameter(srcPath, name, fx_entry_id(file));
+        if (const std::string chosen = doc_word(d, 0, paramKey.c_str());
+            !chosen.empty()) {
+          if (const DocScript* sc = doc_script_of(d, srcPath)) {
+            for (const ScriptParameter& sp : sc->parameters) {
+              if (sp.name != name || sp.kind != "select" || sp.words.empty())
+                continue;
+              std::istringstream ws(sp.words);
+              std::string tok;
+              int idx = 0;
+              while (ws >> tok) {
+                if (tok == chosen) return (double)idx;
+                ++idx;
+              }
+              break;
+            }
+          }
+        }
+        return doc_number(d, 0, paramKey.c_str(), d.stage->now, usual);
       },
       [&d](const std::string& file, const std::string& name) -> Texture* {
         std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
