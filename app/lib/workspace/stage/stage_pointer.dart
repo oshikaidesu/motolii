@@ -48,6 +48,10 @@ class StagePointer {
   int? _activePointer;
   Offset? _downPos;
   bool _dragging = false;
+  // Prevents a single click on a handle/guide from deselecting the layer on release.
+  bool _downOnHandle = false;
+  // Prevents newly appearing handles from hijacking a drag on a layer that was just selected on pointerDown.
+  bool _justSelected = false;
 
   bool get hasActivePointer => _activePointer != null;
   bool owns(int pointer) => _activePointer == pointer;
@@ -56,6 +60,8 @@ class StagePointer {
     _activePointer = null;
     _downPos = null;
     _dragging = false;
+    _downOnHandle = false;
+    _justSelected = false;
   }
 
   /// Unified pointer down: latches press position and selects a newly hit layer immediately.
@@ -64,6 +70,8 @@ class StagePointer {
     _activePointer = pointer;
     _downPos = local;
     _dragging = false;
+    _downOnHandle = false;
+    _justSelected = false;
     final w = ws();
     if (tool().make != null ||
         !stageConnected(w) ||
@@ -72,10 +80,14 @@ class StagePointer {
     }
     final keys = clickKeys();
     if (keys.add || keys.span || HardwareKeyboard.instance.isAltPressed) return;
-    if (drag.hasHandleOrGuideAt(v, local)) return;
+    if (drag.hasHandleOrGuideAt(v, local)) {
+      _downOnHandle = true;
+      return;
+    }
     final id = hit(v, local);
     if (id != null && id != w.selected && !w.many.contains(id)) {
       applyLayerSelection(w, [id], lead: id);
+      _justSelected = true;
     }
   }
 
@@ -100,11 +112,12 @@ class StagePointer {
   }) {
     if (pointer != _activePointer) return;
     final wasDragging = _dragging;
+    final wasHandle = _downOnHandle;
     final downPos = _downPos ?? local;
     _clearPointer();
     if (wasDragging) {
       end(v);
-    } else {
+    } else if (!wasHandle) {
       onTap(downPos);
     }
   }
@@ -142,7 +155,7 @@ class StagePointer {
       return;
     }
     final w = ws(), connected = stageConnected(w);
-    if (drag.handleDragStart(v, local)) return;
+    if (!_justSelected && drag.handleDragStart(v, local)) return;
     if (connected && camera.gizmoDragStart(v, local, wholeFrame: false)) return;
     // Guides come after the handles, which lie over everything else.
     if (drag.guideDragStart(v, local)) return;

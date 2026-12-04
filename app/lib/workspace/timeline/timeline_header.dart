@@ -205,8 +205,6 @@ class TimelineHeader extends StatelessWidget {
                 ),
                 SizedBox(width: Shape.s(10)),
               ],
-              Chip(label: '${WorkspaceController.fps} fps', look: _readout()),
-              SizedBox(width: Shape.s(4)),
               _PreviewRateChip(ws: ws),
               SizedBox(width: Shape.s(4)),
               _Tempo(ws: ws),

@@ -27,7 +27,6 @@ import 'package:motolii/workspace/commands/undo_step_name.dart'
     show undoStepName;
 import 'package:motolii/workspace/top_bar/size_chip.dart';
 import 'package:motolii/workspace/top_bar/timings.dart';
-import 'package:motolii/workspace/top_bar/version_pill.dart';
 import 'package:motolii/workspace/top_bar/workspace_switch.dart';
 import 'package:motolii/workspace/top_bar/zoom_readout.dart';
 
@@ -50,8 +49,6 @@ class TopBar extends StatelessWidget {
           const _Wordmark(),
           SizedBox(width: Shape.s(14)),
           const _UndoRedo(),
-          SizedBox(width: Shape.s(6)),
-          const VersionPill(),
           SizedBox(width: Shape.s(12)),
           Flexible(
             child: Text(

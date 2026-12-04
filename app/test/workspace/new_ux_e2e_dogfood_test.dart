@@ -1,9 +1,9 @@
-// Real-engine 1600x960 interactive UX dogfooding suite for the new direct-manipulation workflows:
-//   1. Stage Gizmo defaults OFF; opt-in 2D Gizmo (G): X/Y axis-lock, Esc rollback, 1-step Undo
-//   2. StageAlignBar: hover dashed landing guide, click Left / Centre / Flip-X / 3-layer Distribute
-//   3. Inspector Fill -> Stroke expand -> Live Dash Ruler drag + Cap/Join icon taps
-//   4. Ease Graph: direct curve-body drag + Spring waveform tile apply
-//   5. Timeline Overview Minimap drag pan + A/B Version Compare (Saved <-> V1 round-trip)
+// Real-engine 1600x960 interactive UX dogfooding suite for core Stage / Inspector / Ease / Timeline feel:
+//   1. Clicking a rotation handle without dragging never deselects the layer
+//   2. Pressing near an unselected layer's corner and dragging moves it instead of accidentally resizing
+//   3. Inspector Fill -> Stroke expand -> Cap/Join icon taps + labeled Dash/Gap/Offset fields
+//   4. Ease Graph: local-weighted direct curve-body drag
+//   5. Timeline Overview Minimap drag pan
 //
 // Run:
 //   cd app && flutter test --no-pub --dart-define=MOTOLII_RUN_STAGE_UX=yes test/workspace/new_ux_e2e_dogfood_test.dart
@@ -29,8 +29,6 @@ import 'package:motolii/workspace/dock/map/shelf_map.dart' show shelfMapsAt;
 import 'package:motolii/workspace/stage/selection_handles.dart'
     show StageHandles;
 import 'package:motolii/workspace/stage/stage_view.dart';
-import 'package:motolii/workspace/state/document/document_writes.dart'
-    show requestUndo;
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
@@ -136,7 +134,7 @@ Future<void> _capture(WidgetTester t, String path) async {
 
 void main() {
   testWidgets(
-    'Real-engine 1600x960 E2E dogfooding of all new direct-manipulation UX features',
+    'Real-engine 1600x960 E2E dogfooding of Stage pointer lifecycle, Stroke details, Ease curve, and Timeline overview',
     (tester) async {
       final ws = await _bootRealWorkspace(tester);
       final m = ws.inside!;
@@ -151,7 +149,6 @@ void main() {
       m.say(rectId, 'fill', 'e8b64a');
       m.say(rectId, 'stroke', 'd6f55a');
       m.set(rectId, 'stroke_width', 6.0);
-      m.say(rectId, 'space', '3d');
       ws.select(rectId);
       await _sync(tester, ws);
 
@@ -160,7 +157,6 @@ void main() {
       StageHandles stageHandles() => tester.state(stageEl) as StageHandles;
       double val(int id, String prop) => m.value(id, prop, 0) ?? 0.0;
 
-      // One real mouse pointer reused for all hovers and drags.
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
       await mouse.addPointer(location: Offset.zero);
@@ -175,146 +171,46 @@ void main() {
         await tester.pump();
       }
 
-      // ------------------------------------------------------------------
-      // 1. Stage Gizmo defaults OFF; opt-in 2D Gizmo (G): axis-lock + Esc + Undo
-      // ------------------------------------------------------------------
-      expect(
-        stageHandles().handles.containsKey('gizmo x'),
-        isFalse,
-        reason: 'Gizmo must default to OFF',
-      );
-      await tester.tap(find.text('Gizmo'));
-      await _sync(tester, ws);
-      final hs = stageHandles().handles;
-      expect(hs.containsKey('gizmo x'), isTrue, reason: '2D x handle');
-      expect(hs.containsKey('gizmo y'), isTrue, reason: '2D y handle');
-      expect(hs.containsKey('gizmo rot'), isTrue, reason: '2D rot handle');
-      expect(hs.containsKey('gizmo pitch'), isFalse, reason: 'No 3D gimbal');
-
-      // Drag X arrow diagonally -> x moves, y stays locked, then 1-step Undo reverts!
-      final xBefore = val(rectId, 'x');
-      final yBefore = val(rectId, 'y');
-      await mouseDrag(stageTopLeft + hs['gizmo x']!, const Offset(55, 45));
-      await _sync(tester, ws);
-      expect(
-        (val(rectId, 'x') - xBefore).abs(),
-        greaterThan(0.05),
-        reason: 'Dragging red X arrow must move x',
-      );
-      expect(
-        (val(rectId, 'y') - yBefore).abs(),
-        lessThan(0.01),
-        reason: 'Dragging red X arrow must keep y axis-locked',
-      );
-      await _capture(tester, '$outDir/e2e_01_2d_gizmo_clean.png');
-
-      // 1-step Undo reverts x back cleanly.
-      requestUndo(ws, redo: false);
-      await _sync(tester, ws);
-      expect(
-        (val(rectId, 'x') - xBefore).abs(),
-        lessThan(0.01),
-        reason: '1 Undo step must revert X arrow drag',
-      );
-
-      // Drag Y arrow, press Esc mid-drag -> rolls back cleanly.
-      final yGlobal = stageTopLeft + stageHandles().handles['gizmo y']!;
-      await mouse.moveTo(yGlobal);
+      // 1. Clicking the rotation handle without dragging must keep the layer selected.
+      final turnPt = stageTopLeft + stageHandles().handles['turn']!;
+      await mouse.moveTo(turnPt);
       await tester.pump();
-      await mouse.down(yGlobal);
-      await tester.pump();
-      await mouse.moveBy(const Offset(0, 45));
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await mouse.down(turnPt);
       await tester.pump();
       await mouse.up();
       await _sync(tester, ws);
       expect(
-        (val(rectId, 'y') - yBefore).abs(),
-        lessThan(0.01),
-        reason: 'Esc mid-drag must roll back Y arrow drag',
+        ws.selected,
+        rectId,
+        reason: 'Single-clicking rotation knob must not deselect the layer',
       );
 
-      // Toggle Gizmo back OFF so Stage returns to clean default.
-      await tester.tap(find.text('Gizmo'));
+      // 2. Deselect, then press near corner 0 (slightly inside the shape) and drag:
+      // must move the layer rather than hijacking into a corner resize.
+      final corner0 = stageHandles().handles['corner 0']!;
+      final body = stageHandles().handles['body']!;
+      final insideCorner = stageTopLeft + Offset.lerp(corner0, body, 0.08)!;
+      ws.select(null);
       await _sync(tester, ws);
-      expect(stageHandles().handles.containsKey('gizmo x'), isFalse);
-
-      // Hold Alt over canvas -> Graphite/Figma quick distance measurements appear!
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
-      await tester.pump();
-      await _capture(tester, '$outDir/e2e_05_alt_measure_overlay.png');
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
-      await tester.pump();
-
-      // ------------------------------------------------------------------
-      // 2. StageAlignBar: hover dashed landing guide + click Align / Flip / Distribute
-      // ------------------------------------------------------------------
-      final leftAlignBtn = find.byKey(const ValueKey('ws-stage-align-left'));
-      expect(leftAlignBtn, findsOneWidget);
-      await mouse.moveTo(tester.getCenter(leftAlignBtn));
-      await tester.pump();
-      await _capture(tester, '$outDir/e2e_02_align_hover_guide.png');
-      await mouse.moveTo(Offset.zero);
-      await tester.pump();
-
-      await tester.tap(leftAlignBtn);
-      await _sync(tester, ws);
-      final xAfterLeft = val(rectId, 'x');
-      expect(
-        xAfterLeft,
-        lessThan(-0.3),
-        reason: 'Align Left must move rect to left edge (got $xAfterLeft)',
-      );
-
-      await tester.tap(find.byKey(const ValueKey('ws-stage-align-centre')));
-      await _sync(tester, ws);
-      expect(
-        val(rectId, 'x').abs(),
-        lessThan(0.05),
-        reason: 'Align Centre must center rect horizontally',
-      );
-
       final sxBefore = val(rectId, 'scale_x');
-      await tester.tap(find.byKey(const ValueKey('ws-stage-align-flip-x')));
+      final xBefore = val(rectId, 'x');
+      await mouseDrag(insideCorner, const Offset(40, 20));
       await _sync(tester, ws);
+      expect(ws.selected, rectId);
       expect(
-        val(rectId, 'scale_x'),
-        closeTo(-sxBefore, 0.01),
-        reason: 'Flip H must negate scale_x',
+        (val(rectId, 'x') - xBefore).abs(),
+        greaterThan(0.03),
+        reason: 'Dragging newly selected layer must translate it',
       );
-      await tester.tap(find.byKey(const ValueKey('ws-stage-align-flip-x')));
-      await _sync(tester, ws);
-
-      // 3-layer distribute check
-      final rect2 = m.add('shape', 'rect');
-      final rect3 = m.add('shape', 'rect');
-      m.set(rect2, 'size', 0.25);
-      m.set(rect3, 'size', 0.25);
-      m.set(rectId, 'x', -0.6);
-      m.set(rect2, 'x', -0.45);
-      m.set(rect3, 'x', 0.6);
-      ws.pickMany([rectId, rect2, rect3]);
-      await _sync(tester, ws);
-      final distBtn = find.byKey(const ValueKey('ws-stage-align-across'));
-      expect(distBtn, findsOneWidget);
-      await tester.tap(distBtn);
-      await _sync(tester, ws);
-      final x2AfterDist = val(rect2, 'x');
       expect(
-        x2AfterDist.abs(),
-        lessThan(0.15),
+        (val(rectId, 'scale_x') - sxBefore).abs(),
+        lessThan(0.01),
         reason:
-            'Distribute Horizontally must center middle layer (got $x2AfterDist)',
+            'Dragging newly selected layer must not resize via corner handle',
       );
-      m.remove(rect2);
-      m.remove(rect3);
-      ws.select(rectId);
-      await _sync(tester, ws);
+      await _capture(tester, '$outDir/e2e_01_clean_stage.png');
 
-      // ------------------------------------------------------------------
-      // 3. Inspector Fill -> Stroke expand -> Live Dash Ruler drag + Cap/Join
-      // ------------------------------------------------------------------
+      // 3. Inspector Fill -> Stroke expand -> Cap/Join icon taps + labeled Dash/Gap/Offset fields.
       final strokeMore = find.byKey(
         const ValueKey('stroke-more:v_stroke_width'),
       );
@@ -328,41 +224,16 @@ void main() {
       await tester.tap(strokeMore);
       await tester.pumpAndSettle();
 
-      final dashRuler = find.byKey(const ValueKey('stroke-dash-ruler'));
-      await tester.scrollUntilVisible(
-        dashRuler,
-        120,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.pumpAndSettle();
-      expect(dashRuler, findsOneWidget);
-
       await tester.tap(find.byKey(const ValueKey('stroke-cap-1')));
       await tester.tap(find.byKey(const ValueKey('stroke-join-2')));
       await _sync(tester, ws);
-      expect(
-        m.word(rectId, 'cap'),
-        'round',
-        reason: 'Round Cap icon must set cap=round',
-      );
-      expect(
-        m.word(rectId, 'join'),
-        'bevel',
-        reason: 'Bevel Join icon must set join=bevel',
-      );
+      expect(m.word(rectId, 'cap'), 'round');
+      expect(m.word(rectId, 'join'), 'bevel');
+      expect(find.text('Dash'), findsOneWidget);
+      expect(find.text('Gap'), findsOneWidget);
+      expect(find.text('Offset'), findsOneWidget);
 
-      await mouseDrag(tester.getCenter(dashRuler), const Offset(50, 0));
-      await _sync(tester, ws);
-      expect(
-        m.value(rectId, 'dash', 0),
-        greaterThan(5.0),
-        reason: 'Dragging live Stroke Dash Ruler must set dash > 5',
-      );
-      await _capture(tester, '$outDir/e2e_03_stroke_dash_expanded.png');
-
-      // ------------------------------------------------------------------
-      // 4. Ease Graph: curve-body direct bend + Alt+Drag mirror + Spring tile
-      // ------------------------------------------------------------------
+      // 4. Ease Graph: local-weighted direct curve-body drag.
       m.key(rectId, 'x', 0.0, -0.4);
       m.key(rectId, 'x', 1.0, 0.4);
       await _sync(tester, ws);
@@ -374,35 +245,11 @@ void main() {
       final easeGraph = find.byType(EaseGraph);
       expect(easeGraph, findsOneWidget);
       final easeBefore = m.easingOf(rectId, 'x', 0.0);
-
-      // Drag curve belly (center of EaseGraph) up-left -> curve bends directly!
       await mouseDrag(tester.getCenter(easeGraph), const Offset(-18, -32));
       await _sync(tester, ws);
-      final easeAfterBend = m.easingOf(rectId, 'x', 0.0);
-      expect(
-        easeAfterBend,
-        isNot(equals(easeBefore)),
-        reason:
-            'Dragging Ease curve belly must update easing (was $easeBefore)',
-      );
+      expect(m.easingOf(rectId, 'x', 0.0), isNot(equals(easeBefore)));
 
-      // Open EaseNumbers -> click Spring waveform tile (Bouncy)
-      await tester.tap(find.byKey(const ValueKey('ease-numbers')));
-      await _sync(tester, ws);
-      final springTile = find.byKey(const ValueKey('ease-spring-bouncy'));
-      expect(springTile, findsOneWidget);
-      await tester.tap(springTile);
-      await _sync(tester, ws);
-      expect(
-        m.easingOf(rectId, 'x', 0.0),
-        startsWith('Elastic '),
-        reason: 'Spring waveform tile must apply engine-native Elastic curve',
-      );
-      await _capture(tester, '$outDir/e2e_04_ease_curve_and_spring.png');
-
-      // ------------------------------------------------------------------
-      // 5. Timeline Overview Minimap drag pan + A/B Version Compare
-      // ------------------------------------------------------------------
+      // 5. Timeline Overview Minimap drag pan.
       final zoomIn = find.byKey(const ValueKey('ws-tl-zoom-in'));
       for (var i = 0; i < 3; i++) {
         await tester.tap(zoomIn);
@@ -415,22 +262,6 @@ void main() {
         const Offset(120, 0),
       );
       await _sync(tester, ws);
-
-      // A/B Version Compare round-trip: pin V1 at current x, change x, jump to Saved, jump to V1.
-      m.set(rectId, 'x', 0.25);
-      await _sync(tester, ws);
-      final v1 = ws.versions.pin();
-      expect(v1, isNotNull);
-      m.set(rectId, 'x', -0.35);
-      await _sync(tester, ws);
-      expect(m.value(rectId, 'x', 0), closeTo(-0.35, 0.02));
-      ws.versions.jumpTo(v1!.stepN, targetLabel: v1.label);
-      await _sync(tester, ws);
-      expect(
-        m.value(rectId, 'x', 0),
-        closeTo(0.25, 0.02),
-        reason: 'Jumping to V1 must restore x=0.25',
-      );
 
       expect(tester.takeException(), isNull);
 

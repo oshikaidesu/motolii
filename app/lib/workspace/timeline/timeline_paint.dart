@@ -253,12 +253,14 @@ class TimelineOverviewPainter extends CustomPainter {
     required this.total,
     required this.duration,
     required this.frame,
+    this.moment,
     required this.hot,
     this.clips = const [],
     this.work,
-  });
+  }) : super(repaint: moment);
   final double from, to, total;
   final int duration, frame;
+  final ValueListenable<int>? moment;
   final bool hot;
   final List<({int inF, int outF, Color color})> clips;
   final (int, int)? work;
@@ -322,8 +324,9 @@ class TimelineOverviewPainter extends CustomPainter {
         ..strokeWidth = 1.0
         ..color = hot ? Grey.g76 : Grey.g44,
     );
+    final now = moment?.value ?? frame;
     c.drawRect(
-      Rect.fromLTWH(x(frame.toDouble()).roundToDouble(), 2, 2, s.height - 4),
+      Rect.fromLTWH(x(now.toDouble()).roundToDouble(), 2, 2, s.height - 4),
       p..color = WindowTokens.playhead,
     );
   }
@@ -335,9 +338,10 @@ class TimelineOverviewPainter extends CustomPainter {
       o.total != total ||
       o.duration != duration ||
       o.frame != frame ||
+      o.moment != moment ||
       o.hot != hot ||
       o.work != work ||
-      o.clips.length != clips.length;
+      !listEquals(o.clips, clips);
 }
 
 // ---------------------------------------------------------------- kind chip

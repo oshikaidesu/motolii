@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
-import 'package:motolii/inspector/controls/stagger_view.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -63,10 +62,6 @@ class ParameterGrid extends StatelessWidget {
         );
       }
 
-      final staggerParam = params.where((p) => p.id == 'stagger').firstOrNull;
-      final hasStaggerFrom = params.any((p) => p.id == 'stagger_from');
-      final hasCopies = params.any((p) => p.id == 'copies');
-
       return Padding(
         padding: EdgeInsets.only(top: Shape.s(4)),
         child: Column(
@@ -74,14 +69,6 @@ class ParameterGrid extends StatelessWidget {
             for (var i = 0; i < rows.length; i++) ...[
               if (i > 0) SizedBox(height: g),
               row(rows[i], i == rows.length - 1),
-            ],
-            if (staggerParam != null) ...[
-              SizedBox(height: g),
-              StaggerView(
-                staggerParam: staggerParam,
-                hasFrom: hasStaggerFrom,
-                hasCopies: hasCopies,
-              ),
             ],
           ],
         ),

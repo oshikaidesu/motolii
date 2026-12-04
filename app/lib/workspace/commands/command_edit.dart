@@ -301,18 +301,6 @@ extension EditCommands on WorkspaceState {
         ws.after(setWorkArea(ws, 0.0, stageSeconds(ws)));
       },
       'edit.clampToggle': () => toggleWorkClamp(ws),
-      'version.pin': () {
-        if (!projectOpen(ws)) return;
-        final bm = ws.versions.pin();
-        ws.notice = bm != null
-            ? 'Pinned ${bm.label}'
-            : 'Already at Saved baseline';
-      },
-      for (var slot = 0; slot <= 9; slot++)
-        'version.slot$slot': () {
-          if (!projectOpen(ws)) return;
-          ws.versions.jumpSlot(slot);
-        },
     };
   }
 }

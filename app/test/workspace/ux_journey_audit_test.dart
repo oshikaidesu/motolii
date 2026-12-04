@@ -225,52 +225,23 @@ void main() {
         'pass': tester.takeException() == null,
       });
 
-      // Step 6: Stage Transform Gizmo (G) + Slow-Motion Preview + Clamp Loop + A/B Version Compare.
+      // Step 6: Slow-Motion Preview + Clamp Loop + EaseNumbers fold-out.
       ws.select(rectId);
       await _sync(tester, ws);
-      final opts = Map<String, int>.of(
-        (ws.view['stage.options'] as Map?)?.cast<String, int>() ?? const {},
-      );
-      opts['sel.gizmo'] = 1;
-      opts['sel.pivotMode'] = 0;
-      ws.setView('stage.tool', 0);
-      ws.setView('stage.options', opts);
-      await _sync(tester, ws);
-
-      // Cycle preview speed 1x -> 0.5x and click Clamp Loop.
       await tester.tap(find.byKey(const ValueKey('ws-tl-preview-rate')));
       await tester.pump();
       expect(ws.previewRate, 0.5);
       await tester.tap(find.byKey(const ValueKey('ws-tl-clamp')));
-      await _sync(tester, ws);
-
-      // Pin A/B version V1 and verify real SQLite jump_history round-trip.
-      final pinned = ws.versions.pin();
-      expect(pinned, isNotNull);
-      expect(find.byKey(const ValueKey('ws-versions')), findsOneWidget);
-      await _sync(tester, ws);
-      await _capture(tester, '$outDir/06_gizmo_slowmo_clamp_versions.png');
-      report.add({
-        'step': '06_gizmo_slowmo_clamp_versions',
-        'clicks': 3,
-        'pass': tester.takeException() == null,
-      });
-
-      // Step 7: Pivot Mode (D) crosshair + visual Spring waveform tiles in EaseNumbers.
-      final opts2 = Map<String, int>.of(opts)
-        ..['sel.gizmo'] = 0
-        ..['sel.pivotMode'] = 1;
-      ws.setView('stage.options', opts2);
       await _sync(tester, ws);
       final easeNum = find.byKey(const ValueKey('ease-numbers'));
       if (easeNum.evaluate().isNotEmpty) {
         await tester.tap(easeNum);
         await _sync(tester, ws);
       }
-      await _capture(tester, '$outDir/07_pivot_crosshair_spring_tiles.png');
+      await _capture(tester, '$outDir/06_slowmo_clamp_ease_numbers.png');
       report.add({
-        'step': '07_pivot_crosshair_spring_tiles',
-        'clicks': 2,
+        'step': '06_slowmo_clamp_ease_numbers',
+        'clicks': 3,
         'pass': tester.takeException() == null,
       });
 

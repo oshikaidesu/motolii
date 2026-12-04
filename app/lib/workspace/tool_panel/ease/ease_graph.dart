@@ -89,6 +89,7 @@ class _EaseGraphState extends State<EaseGraph> {
   // Where the drag began, and where the handle was then. The handle moves by the pointer's movement
   Offset _from = Offset.zero, _handle = Offset.zero;
   Offset _curveP1 = Offset.zero, _curveP2 = Offset.zero;
+  double _curveU = 0.5;
   static const _curveBody = 200;
 
   @override
@@ -130,13 +131,14 @@ class _EaseGraphState extends State<EaseGraph> {
     return null;
   }
 
-  void _take(int? which, Offset at) {
+  void _take(Rect g, int? which, Offset at) {
     _drag = which;
     _from = at;
     if (which != null) _reachHeld = _reach;
     if (which == _curveBody) {
       _curveP1 = widget.ease.p1;
       _curveP2 = widget.ease.p2;
+      _curveU = ((at.dx - g.left) / math.max(1.0, g.width)).clamp(0.15, 0.85);
       return;
     }
     if (which != null && which >= easeEnd) {
@@ -160,13 +162,16 @@ class _EaseGraphState extends State<EaseGraph> {
           ((y1 - y0).abs() < 1e-6 ? 1 : y1 - y0);
       final minY = widget.overshoot ? lo : 0.0;
       final maxY = widget.overshoot ? hi : 1.0;
+      // Weight each Bezier handle by proximity to the grab point along t so left/right bends feel local.
+      final w1 = 2.0 * (1.0 - _curveU);
+      final w2 = 2.0 * _curveU;
       final p1 = Offset(
-        (_curveP1.dx + dx * 0.9).clamp(0.0, 1.0),
-        (_curveP1.dy + dy * 1.35).clamp(minY, maxY),
+        (_curveP1.dx + dx * w1 * 0.9).clamp(0.0, 1.0),
+        (_curveP1.dy + dy * w1 * 1.15).clamp(minY, maxY),
       );
       final p2 = Offset(
-        (_curveP2.dx + dx * 0.9).clamp(0.0, 1.0),
-        (_curveP2.dy + dy * 1.35).clamp(minY, maxY),
+        (_curveP2.dx + dx * w2 * 0.9).clamp(0.0, 1.0),
+        (_curveP2.dy + dy * w2 * 1.15).clamp(minY, maxY),
       );
       widget.onChanged(widget.ease.withHandles(p1, p2));
       return;
@@ -235,10 +240,16 @@ class _EaseGraphState extends State<EaseGraph> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final g = easeBox(box.biggest);
+      final active = _drag ?? _hot;
+      final cursor = active == null
+          ? MouseCursor.defer
+          : active >= easeEnd && active != _curveBody
+          ? SystemMouseCursors.resizeUpDown
+          : (_drag != null
+                ? SystemMouseCursors.grabbing
+                : SystemMouseCursors.grab);
       return MouseRegion(
-        cursor: _hot != null || _drag != null
-            ? SystemMouseCursors.grab
-            : MouseCursor.defer,
+        cursor: cursor,
         onHover: (e) {
           final n = _near(g, e.localPosition);
           if (n != _hot) setState(() => _hot = n);
@@ -250,7 +261,7 @@ class _EaseGraphState extends State<EaseGraph> {
           supportedDevices: pressingDevices,
           behavior: HitTestBehavior.opaque,
           onPanDown: (d) {
-            _take(_near(g, d.localPosition), d.localPosition);
+            _take(g, _near(g, d.localPosition), d.localPosition);
             if (_drag != null) setState(() {});
           },
           onPanUpdate: (d) {

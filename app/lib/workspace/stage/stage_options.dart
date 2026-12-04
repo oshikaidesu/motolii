@@ -17,7 +17,6 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
         cameraResetTilt,
         cameraTargetOf,
         ensureCameraLayer;
-import 'package:motolii/workspace/stage/stage_align_bar.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart'
     show strokeSmoothLabels;
@@ -96,10 +95,8 @@ class OptionsStrip extends StatelessWidget {
     required this.scene,
     required this.layer,
     required this.ws,
-    this.onHoverAlign,
   });
   final WorkspaceController ws;
-  final ValueChanged<String?>? onHoverAlign;
   final int tool;
   final Map<String, int> opts;
   final void Function(String, int) onOpt;
@@ -224,9 +221,6 @@ class OptionsStrip extends StatelessWidget {
       _seg(c, 'sel.level', const ['Layer', 'Group']),
       _flag('sel.snap', 'Snap'),
       _flag('sel.pivot', 'Pivots'),
-      _flag('sel.gizmo', 'Gizmo'),
-      _flag('sel.pivotMode', 'Pivot'),
-      StageAlignBar(ws: ws, onHoverAlign: onHoverAlign),
     ],
     1 => [
       _Field('Fill', swatch: p.fill ?? WindowTokens.body),

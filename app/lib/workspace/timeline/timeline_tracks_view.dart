@@ -172,15 +172,16 @@ mixin TimelineTracksView<T extends StatefulWidget>
                     ),
                   ),
                 ),
-                // The overview strip repaints from viewport and moment without rebuilding the timeline.
+                // The overview strip repaints playhead via `moment` listenable without rebuilding widgets at 60fps.
                 ListenableBuilder(
-                  listenable: Listenable.merge([viewport, ws.moment]),
+                  listenable: viewport,
                   builder: (_, _) => TimelineOverview(
                     from: viewport.scroll,
                     to: viewport.scroll + viewport.visible,
                     total: viewport.overviewSpan,
                     span: viewport.span.toDouble(),
-                    frame: ws.moment.value,
+                    frame: ws.frame,
+                    moment: ws.moment,
                     clips: [
                       for (final r in drawn)
                         if (r.lane == null)

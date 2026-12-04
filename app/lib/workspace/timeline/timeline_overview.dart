@@ -3,6 +3,7 @@
 // zooms the lanes
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -20,6 +21,7 @@ class TimelineOverview extends StatefulWidget {
     required this.total,
     required this.span,
     required this.frame,
+    this.moment,
     required this.onScrollTo,
     required this.onZoom,
     this.clips = const [],
@@ -27,6 +29,7 @@ class TimelineOverview extends StatefulWidget {
   });
   final double from, to, total, span;
   final int frame;
+  final ValueListenable<int>? moment;
   final ValueChanged<double> onScrollTo;
   final void Function(double zoom, int anchor) onZoom;
   final List<({int inF, int outF, Color color})> clips;
@@ -144,6 +147,7 @@ class _OverviewState extends State<TimelineOverview> {
             total: widget.total,
             duration: WorkspaceController.duration,
             frame: widget.frame,
+            moment: widget.moment,
             hot: _h,
             clips: widget.clips,
             work: widget.work,

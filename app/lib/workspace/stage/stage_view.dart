@@ -41,7 +41,6 @@ import 'package:motolii/workspace/stage/hud.dart';
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
-import 'package:motolii/workspace/stage/stage_measure.dart';
 import 'package:motolii/workspace/stage/stage_navigator.dart';
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
@@ -73,7 +72,6 @@ class StageView extends StatefulWidget {
     this.rulers = false,
     this.navigator = false,
     required this.cursor,
-    this.hoverAlign,
     this.onPoke,
     this.texture,
     this.tool = const StageTool(),
@@ -96,16 +94,13 @@ class StageView extends StatefulWidget {
 
   /// The pointer in composition px while it is over the viewport; the HUD and the rulers read it.
   final ValueNotifier<Offset?> cursor;
-
-  /// Active hovered align action from StageAlignBar (`left`/`centre`/`right`/`top`/`middle`/`bottom`), or null.
-  final ValueNotifier<String?>? hoverAlign;
   final VoidCallback? onPoke;
   @override
   State<StageView> createState() => _StageViewState();
 }
 
 class _StageViewState extends State<StageView>
-    with SingleTickerProviderStateMixin
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver
     implements StageHandles, StageContext {
   @override
   WorkspaceController get workspace => WorkspaceScope.read(context);
@@ -163,10 +158,6 @@ class _StageViewState extends State<StageView>
       form: form,
       round: round,
       crop: _cropOf(),
-      gizmo:
-          widget.tool.gizmo &&
-          _editingPath != widget.selected &&
-          _cropping != widget.selected,
     );
   }
 
@@ -201,6 +192,7 @@ class _StageViewState extends State<StageView>
   int? _cropping;
   int? _editingPath;
   int? _tapped;
+  Offset? _tappedAt;
   Timer? _tapWait;
 
   @override
@@ -216,11 +208,6 @@ class _StageViewState extends State<StageView>
 
   bool _enter(KeyEvent e) {
     final key = e.logicalKey;
-    if (key == LogicalKeyboardKey.altLeft ||
-        key == LogicalKeyboardKey.altRight) {
-      final down = e is KeyDownEvent || e is KeyRepeatEvent;
-      if (down != _altHeld) setState(() => _altHeld = down);
-    }
     // Re-evaluate active drag immediately when Shift/Alt/Cmd is pressed or released without waiting for pointer motion.
     if (_drag.held != null &&
         pointer.last != null &&
@@ -342,7 +329,6 @@ class _StageViewState extends State<StageView>
     _drag = StageDrag(this)..addListener(_rebuild);
     _camera = CameraGestures(this, _drag)..addListener(_rebuild);
     _draw = DrawTools(this)..addListener(_rebuild);
-    widget.hoverAlign?.addListener(_rebuild);
     pointer = StagePointer(
       drag: _drag,
       camera: _camera,
@@ -352,7 +338,21 @@ class _StageViewState extends State<StageView>
       hit: _hitLocal,
       cursor: widget.cursor,
     );
+    WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_enter);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed &&
+        (_spaceHeld || _spacePanning || _midPanning)) {
+      setState(() {
+        _spaceHeld = false;
+        _spacePanning = false;
+        _spaceDragged = false;
+        _midPanning = false;
+      });
+    }
   }
 
   /// The selected shape's kind and corner radius, for its handles.
@@ -365,73 +365,9 @@ class _StageViewState extends State<StageView>
     );
   }
 
-  /// Computes the composition-space landing guide for a hovered align button.
-  ({bool horizontal, double at})? _alignGuideOf(
-    WorkspaceController ws,
-    String? how,
-  ) {
-    if (how == null) return null;
-    final ids = ws.many.isNotEmpty
-        ? ws.many.toList()
-        : (ws.selected != null ? [ws.selected!] : const <int>[]);
-    if (ids.isEmpty) return null;
-    Rect ref;
-    if (ids.length == 1) {
-      ref = Offset.zero & ArtGeometry.comp;
-    } else {
-      Rect? union;
-      for (final id in ids) {
-        final b = ArtGeometry.boxOf(widget.scene, id);
-        if (b == null) continue;
-        final r = b.corners
-            .skip(1)
-            .fold(
-              Rect.fromPoints(b.corners[0], b.corners[0]),
-              (acc, p) => acc.expandToInclude(Rect.fromPoints(p, p)),
-            );
-        union = union == null ? r : union.expandToInclude(r);
-      }
-      ref = union ?? (Offset.zero & ArtGeometry.comp);
-    }
-    return switch (how) {
-      'left' => (horizontal: false, at: ref.left),
-      'centre' => (horizontal: false, at: ref.center.dx),
-      'right' => (horizontal: false, at: ref.right),
-      'top' => (horizontal: true, at: ref.top),
-      'middle' => (horizontal: true, at: ref.center.dy),
-      'bottom' => (horizontal: true, at: ref.bottom),
-      _ => null,
-    };
-  }
-
-  /// Graphite/Figma-style Alt-hold distance measurements between selected and hovered layer (or canvas edges).
-  List<MeasureLine> _altMeasurementsOf(bool quiet) {
-    final alt = _altHeld || HardwareKeyboard.instance.isAltPressed;
-    if (!alt || quiet || _drag.held != null || widget.selected == null) {
-      return const [];
-    }
-    final selBox = ArtGeometry.boxOf(widget.scene, widget.selected);
-    if (selBox == null) return const [];
-    final hoverId = (_hover != null && _hover != widget.selected)
-        ? _hover
-        : null;
-    final targetBox = hoverId == null
-        ? null
-        : ArtGeometry.boxOf(widget.scene, hoverId);
-    return computeAltMeasurements(
-      selected: artBoxBounds(selBox),
-      target: targetBox == null ? null : artBoxBounds(targetBox),
-      comp: Offset.zero & ArtGeometry.comp,
-    );
-  }
-
   @override
   void didUpdateWidget(StageView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.hoverAlign != widget.hoverAlign) {
-      oldWidget.hoverAlign?.removeListener(_rebuild);
-      widget.hoverAlign?.addListener(_rebuild);
-    }
     if (oldWidget.zoom != widget.zoom ||
         oldWidget.zoomReset != widget.zoomReset) {
       _stopZoomAnim();
@@ -451,7 +387,7 @@ class _StageViewState extends State<StageView>
 
   @override
   void dispose() {
-    widget.hoverAlign?.removeListener(_rebuild);
+    WidgetsBinding.instance.removeObserver(this);
     _zoomTicker.dispose();
     desk.release();
     _camera.dispose();
@@ -594,17 +530,17 @@ class _StageViewState extends State<StageView>
     return SystemMouseCursors.resizeUpRightDownLeft;
   }
 
-  Offset? _handleCursorAxis(String key) {
-    final hs = handles;
-    final c0 = hs['corner 0'], c1 = hs['corner 1'], c3 = hs['corner 3'];
+  Offset? _handleCursorAxis(String key, [Map<String, Offset>? hs]) {
+    final map = hs ?? handles;
+    final c0 = map['corner 0'], c1 = map['corner 1'], c3 = map['corner 3'];
     if (c0 == null || c1 == null || c3 == null) return null;
     final rawX = c1 - c0, rawY = c3 - c0;
     if (rawX.distance < 1e-3 || rawY.distance < 1e-3) return null;
     final x = rawX / rawX.distance;
     final y = rawY / rawY.distance;
     return switch (key) {
-      'side 0' || 'side 2' || 'gizmo x' => x,
-      'side 1' || 'side 3' || 'gizmo y' => y,
+      'side 0' || 'side 2' => x,
+      'side 1' || 'side 3' => y,
       'corner 0' || 'corner 2' => x + y,
       'corner 1' || 'corner 3' => x - y,
       _ => null,
@@ -621,8 +557,7 @@ class _StageViewState extends State<StageView>
     }
     return switch (heldBy) {
       'scale' => SystemMouseCursors.resizeUpLeftDownRight,
-      'edge' || 'gizmo_x' => SystemMouseCursors.resizeLeftRight,
-      'gizmo_y' => SystemMouseCursors.resizeUpDown,
+      'edge' => SystemMouseCursors.resizeLeftRight,
       _ when heldBy.startsWith('crop ') => SystemMouseCursors.resizeLeftRight,
       _ => SystemMouseCursors.grabbing,
     };
@@ -642,10 +577,10 @@ class _StageViewState extends State<StageView>
       if (_handleCursorAxis(key) case final axis?) {
         return _directionalResizeCursor(axis);
       }
-      if (by == 'gizmo_x' || key == 'crop 0' || key == 'crop 2') {
+      if (key == 'crop 0' || key == 'crop 2') {
         return SystemMouseCursors.resizeLeftRight;
       }
-      if (by == 'gizmo_y' || key == 'crop 1' || key == 'crop 3') {
+      if (key == 'crop 1' || key == 'crop 3') {
         return SystemMouseCursors.resizeUpDown;
       }
       if (key.startsWith('crop c')) {
@@ -688,7 +623,6 @@ class _StageViewState extends State<StageView>
   );
 
   bool _midPanning = false;
-  bool _altHeld = false;
   bool _spaceHeld = false;
   bool _spacePanning = false;
   bool _spaceDragged = false;
@@ -731,46 +665,38 @@ class _StageViewState extends State<StageView>
             final inCamView = camActive && !wsNow.freeEye;
             final editingThisPath =
                 _editingPath != null && _editingPath == widget.selected;
-            final croppingThis =
-                _cropping != null && _cropping == widget.selected;
             // What the stage paints around and over the preview: the one painter, once for all of it or once for each side of the engine's image.
-            ViewPainter painter(
-              ViewPart part, {
-              bool marked = false,
-            }) => ViewPainter(
-              scene,
-              v,
-              editingThisPath ? null : widget.selected,
-              _hover == widget.selected ? null : _hover,
-              grid: widget.grid,
-              safe: widget.safe,
-              alpha: widget.alpha,
-              part: part,
-              pivots: widget.tool.pivots,
-              gizmo: widget.tool.gizmo && !editingThisPath && !croppingThis,
-              pivotMode:
-                  widget.tool.pivotMode && !editingThisPath && !croppingThis,
-              alignPreview: _alignGuideOf(wsNow, widget.hoverAlign?.value),
-              measurements: _altMeasurementsOf(quiet),
-              met: _drag.met,
-              gaps: _drag.gaps,
-              hideGizmos: quiet,
-              keepCameraGizmos: playing && !scrubbing,
-              marked: marked,
-              trail: trail,
-              parent: _parentOf(),
-              grip: _drag.heldGrip,
-              form: _formOf(),
-              crop: _cropOf(),
-              cameraTarget: lockedTarget,
-              cameraMode: camActive,
-              cameraOrbiting: _drag.held?.by == 'orbit',
-              cameraHover:
-                  (widget.tool.make == 'camera' && inCamView) || pickingTarget
-                  ? _hover
-                  : null,
-              falloffRing: _drag.falloffRing,
-            );
+            ViewPainter painter(ViewPart part, {bool marked = false}) =>
+                ViewPainter(
+                  scene,
+                  v,
+                  editingThisPath ? null : widget.selected,
+                  _hover == widget.selected ? null : _hover,
+                  grid: widget.grid,
+                  safe: widget.safe,
+                  alpha: widget.alpha,
+                  part: part,
+                  pivots: widget.tool.pivots,
+                  met: _drag.met,
+                  gaps: _drag.gaps,
+                  hideGizmos: quiet,
+                  keepCameraGizmos: playing && !scrubbing,
+                  marked: marked,
+                  trail: trail,
+                  parent: _parentOf(),
+                  grip: _drag.heldGrip,
+                  form: _formOf(),
+                  crop: _cropOf(),
+                  cameraTarget: lockedTarget,
+                  cameraMode: camActive,
+                  cameraOrbiting: _drag.held?.by == 'orbit',
+                  cameraHover:
+                      (widget.tool.make == 'camera' && inCamView) ||
+                          pickingTarget
+                      ? _hover
+                      : null,
+                  falloffRing: _drag.falloffRing,
+                );
             desk.follow(
               WorkspaceScope.read(context),
               v,
@@ -961,6 +887,15 @@ class _StageViewState extends State<StageView>
                         );
                       },
                       onDown: (p, local) {
+                        if (_spaceHeld &&
+                            !HardwareKeyboard.instance.logicalKeysPressed
+                                .contains(LogicalKeyboardKey.space)) {
+                          setState(() {
+                            _spaceHeld = false;
+                            _spacePanning = false;
+                            _spaceDragged = false;
+                          });
+                        }
                         if (_spaceHeld || _spacePanning) return;
                         pointer.pointerDown(p, v, local);
                       },
@@ -1035,14 +970,19 @@ class _StageViewState extends State<StageView>
                             if (keys.add || keys.span) {
                               return hit == null ? null : clickLayer(ws, hit); // Shift or Cmd adds or removes the layer; on empty space nothing is lost.
                             }
-                            final twice = hit != null && hit == _tapped;
+                            final twice =
+                                hit != null &&
+                                hit == _tapped &&
+                                _tappedAt != null &&
+                                (localPosition - _tappedAt!).distance <= 8.0;
                             _tapWait?.cancel();
                             _tapped = twice ? null : hit;
+                            _tappedAt = twice ? null : localPosition;
                             if (!twice) {
-                              _tapWait = Timer(
-                                kDoubleTapTimeout,
-                                () => _tapped = null,
-                              );
+                              _tapWait = Timer(kDoubleTapTimeout, () {
+                                _tapped = null;
+                                _tappedAt = null;
+                              });
                             }
                             applyLayerSelection(ws, [?hit], lead: hit);
                             if (twice &&
@@ -1191,7 +1131,9 @@ class _StageViewState extends State<StageView>
                               'Editing Path',
                               () => setState(() => _editingPath = null),
                             )
-                          else if (!quiet && croppingThis)
+                          else if (!quiet &&
+                              _cropping != null &&
+                              _cropping == widget.selected)
                             _modePill(
                               'Cropping',
                               () => setState(() => _cropping = null),
