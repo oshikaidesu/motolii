@@ -246,12 +246,26 @@ abstract final class TextStyles {
   static TextStyle label([Color? c]) => _sans(c, Grey.g63, 11, null, 1, .1);
   static TextStyle micro([Color? c]) =>
       _sans(c, Grey.g63, 10, FontWeight.w500, 1, .15);
+
+  /// Numeric/readout style: uses [sans] with tabular figures by default so UI numbers match prose
+  /// without slashed-zero code glyphs; skins that declare `FontMono` keep their custom mono face.
   static TextStyle value([Color? c]) => TextStyle(
-    fontFamily: mono,
+    fontFamily: ColorTheme.word('FontMono', sans),
     fontFamilyFallback: const ['Noto Sans JP', '.AppleSystemUIFont'],
     fontSize: px(11),
     fontWeight: FontWeight.w500,
     fontFeatures: const [FontFeature.tabularFigures()],
+    color: ink(c ?? Grey.g95),
+    height: 1,
+    decoration: TextDecoration.none,
+  );
+
+  /// Monospace code style for inline code, signatures, and snippets.
+  static TextStyle code([Color? c]) => TextStyle(
+    fontFamily: mono,
+    fontFamilyFallback: const ['Noto Sans JP', '.AppleSystemUIFont'],
+    fontSize: px(11),
+    fontWeight: FontWeight.w500,
     color: ink(c ?? Grey.g95),
     height: 1,
     decoration: TextDecoration.none,

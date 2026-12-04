@@ -522,7 +522,7 @@ extension _AgentPaneMessages on _AgentPaneState {
       strong: const TextStyle(fontWeight: FontWeight.w700),
       em: const TextStyle(fontStyle: FontStyle.italic),
       a: TextStyle(color: Accent.ink),
-      code: TextStyles.value(Grey.g95)
+      code: TextStyles.code(Grey.g95)
           .copyWith(backgroundColor: WindowTokens.well),
       codeblockDecoration: block,
       codeblockPadding: EdgeInsets.all(Shape.s(7)),

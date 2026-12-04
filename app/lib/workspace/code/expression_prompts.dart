@@ -155,7 +155,7 @@ PreferredSizeWidget expressionPromptsView(
                           e?.signature ?? p.word,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyles.value(Grey.g95),
+                          style: TextStyles.code(Grey.g95),
                         ),
                         if (e != null && e.about.isNotEmpty)
                           Text(
