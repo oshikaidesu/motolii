@@ -22,11 +22,15 @@ class TimelineOverview extends StatefulWidget {
     required this.frame,
     required this.onScrollTo,
     required this.onZoom,
+    this.clips = const [],
+    this.work,
   });
   final double from, to, total, span;
   final int frame;
   final ValueChanged<double> onScrollTo;
   final void Function(double zoom, int anchor) onZoom;
+  final List<({int inF, int outF, Color color})> clips;
+  final (int, int)? work;
   @override
   State<TimelineOverview> createState() => _OverviewState();
 }
@@ -141,6 +145,8 @@ class _OverviewState extends State<TimelineOverview> {
             duration: WorkspaceController.duration,
             frame: widget.frame,
             hot: _h,
+            clips: widget.clips,
+            work: widget.work,
           ),
         ),
       ),

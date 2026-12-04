@@ -138,6 +138,8 @@ class EaseGraphPainter extends CustomPainter {
       4,
       3,
     );
+    // Velocity silhouette (|dy/dt|) behind the curve so acceleration peaks line up visibly with beat lines.
+    _drawVelocitySilhouette(c, g, top, bottom, along);
     // The delayed copies of the curve: thin and faint, under the curve being edited.
     c.save();
     c.clipRect(g);
@@ -330,6 +332,69 @@ class EaseGraphPainter extends CustomPainter {
         Paint()..color = WindowTokens.accentInk,
       );
     }
+    // Equal-time spacing beads along the right rail: dense = slow, wide = fast.
+    final beadCount = (from != null && to != null && to! > from!)
+        ? (to! - from!).clamp(8, 16)
+        : 12;
+    final beadX = g.right + rail;
+    final beadPaint = Paint()..color = Grey.g76.withValues(alpha: 0.72);
+    for (var i = 1; i < beadCount; i++) {
+      final y = px(Offset(1, along(i / beadCount))).dy;
+      if (y >= g.top - 4 && y <= g.bottom + 4) {
+        c.drawCircle(Offset(beadX, y), 1.8, beadPaint);
+      }
+    }
+  }
+
+  void _drawVelocitySilhouette(
+    Canvas c,
+    Rect g,
+    double top,
+    double bottom,
+    double Function(double) along,
+  ) {
+    if (ease.kind == EaseKind.hold) return;
+    const steps = 48;
+    const eps = 1.0 / 240.0;
+    final speeds = List<double>.filled(steps + 1, 0.0);
+    var maxSpeed = 0.0;
+    for (var i = 0; i <= steps; i++) {
+      final x = i / steps;
+      final x0 = (x - eps).clamp(0.0, 1.0);
+      final x1 = (x + eps).clamp(0.0, 1.0);
+      final span = x1 - x0;
+      final v = span > 1e-6 ? ((along(x1) - along(x0)) / span).abs() : 0.0;
+      speeds[i] = v.isFinite ? v : 0.0;
+      if (speeds[i] > maxSpeed) maxSpeed = speeds[i];
+    }
+    if (maxSpeed < 1e-4) return;
+    final peakH = (bottom - top) * 0.48;
+    final fillPath = Path()..moveTo(g.left, bottom);
+    final ridgePath = Path();
+    for (var i = 0; i <= steps; i++) {
+      final x = g.left + g.width * (i / steps);
+      final y = bottom - peakH * (speeds[i] / maxSpeed);
+      fillPath.lineTo(x, y);
+      if (i == 0) {
+        ridgePath.moveTo(x, y);
+      } else {
+        ridgePath.lineTo(x, y);
+      }
+    }
+    fillPath
+      ..lineTo(g.right, bottom)
+      ..close();
+    c.save();
+    c.clipRect(g);
+    c.drawPath(fillPath, Paint()..color = Grey.g56.withValues(alpha: 0.13));
+    c.drawPath(
+      ridgePath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9
+        ..color = Grey.g63.withValues(alpha: 0.28),
+    );
+    c.restore();
   }
 
   @override

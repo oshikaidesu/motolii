@@ -155,6 +155,10 @@ class _StageViewState extends State<StageView>
         l = scene.layer(widget.selected);
     if (v == null || b == null || l == null) return const {};
     final (form, round) = _formOf();
+    final ws = WorkspaceScope.read(context);
+    final is3d =
+        widget.selected != null &&
+        stageWord(ws, widget.selected!, 'space') != '2d';
     return selectionHandles(
       v.toScreen,
       b,
@@ -166,6 +170,7 @@ class _StageViewState extends State<StageView>
           widget.tool.gizmo &&
           _editingPath != widget.selected &&
           _cropping != widget.selected,
+      gizmo3d: is3d,
     );
   }
 
@@ -687,6 +692,9 @@ class _StageViewState extends State<StageView>
               part: part,
               pivots: widget.tool.pivots,
               gizmo: widget.tool.gizmo && !editingThisPath && !croppingThis,
+              gizmo3d:
+                  widget.selected != null &&
+                  stageWord(wsNow, widget.selected!, 'space') != '2d',
               pivotMode:
                   widget.tool.pivotMode && !editingThisPath && !croppingThis,
               alignPreview: _alignGuideOf(wsNow, widget.hoverAlign?.value),

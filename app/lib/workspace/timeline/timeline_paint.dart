@@ -245,7 +245,7 @@ class TimelinePlayheadPainter extends CustomPainter {
 
 // ---------------------------------------------------------------- overview (the horizontal scroll strip)
 
-/// Paints the overview strip: the whole project in miniature with the visible range and the playhead.
+/// Paints the overview strip: the whole project in miniature with layer bars, work range, visible window, and playhead.
 class TimelineOverviewPainter extends CustomPainter {
   const TimelineOverviewPainter({
     required this.from,
@@ -254,10 +254,14 @@ class TimelineOverviewPainter extends CustomPainter {
     required this.duration,
     required this.frame,
     required this.hot,
+    this.clips = const [],
+    this.work,
   });
   final double from, to, total;
   final int duration, frame;
   final bool hot;
+  final List<({int inF, int outF, Color color})> clips;
+  final (int, int)? work;
 
   @override
   void paint(Canvas c, Size s) {
@@ -268,6 +272,30 @@ class TimelineOverviewPainter extends CustomPainter {
       RRect.fromLTRBR(4, 3, s.width - 4, s.height - 3, Shape.r(3)),
       p..color = Grey.g13,
     );
+    // Clamped work-area band inside the overview track.
+    if (work case (final wIn, final wOut)? when wOut > wIn) {
+      c.drawRect(
+        Rect.fromLTRB(x(wIn.toDouble()), 3, x(wOut.toDouble()), s.height - 3),
+        p..color = Grey.g20.withValues(alpha: 0.7),
+      );
+    }
+    // Miniature layer clip bars across the full composition.
+    if (clips.isNotEmpty) {
+      final n = math.min(clips.length, 6);
+      final innerTop = 4.5;
+      final innerH = math.max(2.0, s.height - 9.0);
+      final rowH = math.max(1.0, (innerH - (n - 1) * 0.8) / n);
+      for (var i = 0; i < n; i++) {
+        final clip = clips[i];
+        final x0 = x(clip.inF.toDouble());
+        final x1 = math.max(x0 + 2.0, x(clip.outF.toDouble()));
+        final y = innerTop + i * (rowH + 0.8);
+        c.drawRect(
+          Rect.fromLTRB(x0, y, x1, y + rowH),
+          p..color = clip.color.withValues(alpha: 0.55),
+        );
+      }
+    }
     if (duration < span) {
       c.drawRect(
         Rect.fromLTWH(
@@ -279,15 +307,20 @@ class TimelineOverviewPainter extends CustomPainter {
         p..color = Grey.g38,
       );
     }
+    // Viewport window frame (translucent fill + crisp border so miniature clips read through).
+    final vx0 = x(from);
+    final vx1 = math.max(x(to), vx0 + 12);
+    final win = RRect.fromLTRBR(vx0, 3, vx1, s.height - 3, Shape.r(3));
     c.drawRRect(
-      RRect.fromLTRBR(
-        x(from),
-        3,
-        math.max(x(to), x(from) + 12),
-        s.height - 3,
-        Shape.r(3),
-      ),
-      p..color = hot ? Grey.g44 : Grey.g26,
+      win,
+      p..color = (hot ? Grey.g56 : Grey.g38).withValues(alpha: 0.35),
+    );
+    c.drawRRect(
+      win,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = hot ? Grey.g76 : Grey.g44,
     );
     c.drawRect(
       Rect.fromLTWH(x(frame.toDouble()).roundToDouble(), 2, 2, s.height - 4),
@@ -302,7 +335,9 @@ class TimelineOverviewPainter extends CustomPainter {
       o.total != total ||
       o.duration != duration ||
       o.frame != frame ||
-      o.hot != hot;
+      o.hot != hot ||
+      o.work != work ||
+      o.clips.length != clips.length;
 }
 
 // ---------------------------------------------------------------- kind chip

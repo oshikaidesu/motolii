@@ -48,6 +48,7 @@ class ViewPainter extends CustomPainter {
     this.part = ViewPart.all,
     this.pivots = false,
     this.gizmo = false,
+    this.gizmo3d = false,
     this.pivotMode = false,
     this.alignPreview,
     this.met = (null, null),
@@ -102,6 +103,9 @@ class ViewPainter extends CustomPainter {
 
   /// Whether to draw the interactive X/Y axis arrows and rotation ring over the selected layer (`G`).
   final bool gizmo;
+
+  /// True when the selected layer is in 2.5D/3D space, adding Pitch/Yaw gimbal arcs and Z depth handle.
+  final bool gizmo3d;
 
   /// Whether Pivot Move Mode (`D`) is active, highlighting the selected layer's anchor crosshair.
   final bool pivotMode;
@@ -741,6 +745,78 @@ class ViewPainter extends CustomPainter {
       ),
     );
 
+    if (gizmo3d) {
+      final g3 = gizmo3dGeometry(v.toScreen, b);
+      final pitchHot = grip == 'gizmo pitch';
+      final yawHot = grip == 'gizmo yaw';
+      final zHot = grip == 'gizmo z';
+      final pitchRect = Rect.fromCenter(
+        center: g3.origin,
+        width: g3.minorR * 2,
+        height: g3.majorR * 2,
+      );
+      final yawRect = Rect.fromCenter(
+        center: g3.origin,
+        width: g3.majorR * 2,
+        height: g3.minorR * 2,
+      );
+      // Red vertical Pitch ellipse (rotate_x).
+      c.drawOval(
+        pitchRect,
+        linePaint(Grey.g00.withValues(alpha: 0.45), pitchHot ? 3.8 : 2.6),
+      );
+      c.drawOval(
+        pitchRect,
+        linePaint(
+          WindowTokens.axisX.withValues(alpha: pitchHot ? 1.0 : 0.58),
+          pitchHot ? 2.0 : 1.2,
+        ),
+      );
+      c.drawCircle(
+        g3.pitchTip,
+        pitchHot ? 3.8 : 2.6,
+        Paint()..color = WindowTokens.axisX,
+      );
+      // Green horizontal Yaw ellipse (rotate_y).
+      c.drawOval(
+        yawRect,
+        linePaint(Grey.g00.withValues(alpha: 0.45), yawHot ? 3.8 : 2.6),
+      );
+      c.drawOval(
+        yawRect,
+        linePaint(
+          WindowTokens.axisY.withValues(alpha: yawHot ? 1.0 : 0.58),
+          yawHot ? 2.0 : 1.2,
+        ),
+      );
+      c.drawCircle(
+        g3.yawTip,
+        yawHot ? 3.8 : 2.6,
+        Paint()..color = WindowTokens.axisY,
+      );
+      // Blue diagonal Z depth shaft + diamond tip.
+      c.drawLine(
+        g3.origin,
+        g3.zTip,
+        linePaint(Grey.g00.withValues(alpha: 0.6), zHot ? 4.0 : 3.0),
+      );
+      c.drawLine(
+        g3.origin,
+        g3.zTip,
+        linePaint(WindowTokens.axisZ, zHot ? 2.2 : 1.5)
+          ..strokeCap = StrokeCap.round,
+      );
+      final dR = zHot ? 4.8 : 3.8;
+      final diamond = Path()
+        ..moveTo(g3.zTip.dx, g3.zTip.dy - dR)
+        ..lineTo(g3.zTip.dx + dR, g3.zTip.dy)
+        ..lineTo(g3.zTip.dx, g3.zTip.dy + dR)
+        ..lineTo(g3.zTip.dx - dR, g3.zTip.dy)
+        ..close();
+      c.drawPath(diamond, linePaint(Grey.g00.withValues(alpha: 0.7), 1.8));
+      c.drawPath(diamond, Paint()..color = WindowTokens.axisZ);
+    }
+
     void drawArrow(Offset dir, Offset tip, Color color, bool hot) {
       final shaftEnd = tip - dir * 8.0;
       c.drawLine(
@@ -833,6 +909,7 @@ class ViewPainter extends CustomPainter {
       o.part != part ||
       o.pivots != pivots ||
       o.gizmo != gizmo ||
+      o.gizmo3d != gizmo3d ||
       o.pivotMode != pivotMode ||
       o.alignPreview != alignPreview ||
       o.met != met ||

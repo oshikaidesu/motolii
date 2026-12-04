@@ -41,6 +41,18 @@ void main() {
         expect(on['gizmo y']!.dy, closeTo(204.0, 1e-6));
         expect(on['gizmo rot'], isNotNull);
         expect((on['gizmo rot']! - g.origin).distance, closeTo(38.0, 1e-3));
+        expect(on.containsKey('gizmo pitch'), isFalse);
+
+        final on3d = selectionHandles(
+          (p) => p,
+          box,
+          knob: true,
+          gizmo: true,
+          gizmo3d: true,
+        );
+        expect(on3d['gizmo pitch'], const Offset(200, 112));
+        expect(on3d['gizmo yaw'], const Offset(162, 150));
+        expect(on3d['gizmo z'], const Offset(176, 174));
       },
     );
 

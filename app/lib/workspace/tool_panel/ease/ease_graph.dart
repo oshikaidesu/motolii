@@ -88,6 +88,8 @@ class _EaseGraphState extends State<EaseGraph> {
   (double, double)? _reachHeld;
   // Where the drag began, and where the handle was then. The handle moves by the pointer's movement
   Offset _from = Offset.zero, _handle = Offset.zero;
+  Offset _curveP1 = Offset.zero, _curveP2 = Offset.zero;
+  static const _curveBody = 200;
 
   @override
   void didUpdateWidget(EaseGraph oldWidget) {
@@ -116,13 +118,27 @@ class _EaseGraphState extends State<EaseGraph> {
       for (final (i, h) in easeHandles(widget.ease).indexed)
         ((_px(g, Offset(h.x, h.y)) - p).distance, i),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
-    return d.isEmpty || d.first.$1 > 14 ? null : d.first.$2;
+    if (d.isNotEmpty && d.first.$1 <= 14) return d.first.$2;
+    // Direct curve-body bend hit (lower priority than handles/end bars).
+    if (widget.ease.kind == EaseKind.bezier && !easeOther(widget.ease)) {
+      for (var i = 2; i <= 18; i++) {
+        final u = i / 20.0;
+        final pt = _px(g, Offset(u, widget.ease.at(u)));
+        if ((pt - p).distance <= 10.0) return _curveBody;
+      }
+    }
+    return null;
   }
 
   void _take(int? which, Offset at) {
     _drag = which;
     _from = at;
     if (which != null) _reachHeld = _reach;
+    if (which == _curveBody) {
+      _curveP1 = widget.ease.p1;
+      _curveP2 = widget.ease.p2;
+      return;
+    }
     if (which != null && which >= easeEnd) {
       _endFrom = which == easeEnd ? widget.ends.$1 : widget.ends.$2;
     }
@@ -135,6 +151,26 @@ class _EaseGraphState extends State<EaseGraph> {
   void _move(Rect g, Offset p) {
     final (lo, hi) = _reach;
     final (y0, y1) = widget.ends;
+    if (_drag == _curveBody) {
+      final dx = (p.dx - _from.dx) / g.width;
+      final dy =
+          -(p.dy - _from.dy) /
+          g.height *
+          (hi - lo) /
+          ((y1 - y0).abs() < 1e-6 ? 1 : y1 - y0);
+      final minY = widget.overshoot ? lo : 0.0;
+      final maxY = widget.overshoot ? hi : 1.0;
+      final p1 = Offset(
+        (_curveP1.dx + dx * 0.9).clamp(0.0, 1.0),
+        (_curveP1.dy + dy * 1.35).clamp(minY, maxY),
+      );
+      final p2 = Offset(
+        (_curveP2.dx + dx * 0.9).clamp(0.0, 1.0),
+        (_curveP2.dy + dy * 1.35).clamp(minY, maxY),
+      );
+      widget.onChanged(widget.ease.withHandles(p1, p2));
+      return;
+    }
     if (_drag! >= easeEnd) {
       setState(
         () => _endAt = (lo + (g.bottom - p.dy) / g.height * (hi - lo)).clamp(
@@ -156,16 +192,33 @@ class _EaseGraphState extends State<EaseGraph> {
         if ((b - u).abs() * g.width <= Shape.z(6)) u = b;
       }
     }
-    widget.onChanged(
-      h.moved(
-        u,
-        h.along
-            ? u
-            : h.overshoot || widget.overshoot
-            ? v.clamp(lo, hi)
-            : v.clamp(0.0, 1.0),
-      ),
-    );
+    final clampedV = h.along
+        ? u
+        : h.overshoot || widget.overshoot
+        ? v.clamp(lo, hi)
+        : v.clamp(0.0, 1.0);
+    // Holding Alt while dragging a Bezier handle mirrors the opposite handle symmetrically for clean S-curves.
+    if (!h.param &&
+        HardwareKeyboard.instance.isAltPressed &&
+        widget.ease.kind == EaseKind.bezier &&
+        !easeOther(widget.ease) &&
+        (_drag == 0 || _drag == 1)) {
+      final a = Offset(u, clampedV);
+      final b = Offset(
+        (1.0 - u).clamp(0.0, 1.0),
+        (1.0 - clampedV).clamp(
+          widget.overshoot ? lo : 0.0,
+          widget.overshoot ? hi : 1.0,
+        ),
+      );
+      widget.onChanged(
+        _drag == 0
+            ? widget.ease.withHandles(a, b)
+            : widget.ease.withHandles(b, a),
+      );
+      return;
+    }
+    widget.onChanged(h.moved(u, clampedV));
   }
 
   void _let(_) {

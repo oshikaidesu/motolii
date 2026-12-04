@@ -181,6 +181,15 @@ mixin TimelineTracksView<T extends StatefulWidget>
                     total: viewport.overviewSpan,
                     span: viewport.span.toDouble(),
                     frame: ws.moment.value,
+                    clips: [
+                      for (final r in drawn)
+                        if (r.lane == null)
+                          (inF: r.inF, outF: r.outF, color: r.tone ?? Grey.g63),
+                    ],
+                    work: (
+                      (ws.work.$1 * WorkspaceController.fps).round(),
+                      (ws.work.$2 * WorkspaceController.fps).round(),
+                    ),
                     onScrollTo: overviewScrollTo,
                     onZoom: overviewZoom,
                   ),
