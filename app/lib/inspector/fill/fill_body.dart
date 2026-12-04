@@ -13,6 +13,7 @@ import 'package:motolii/inspector/controls/parameter_tile.dart';
 import 'package:motolii/inspector/controls/well_pill.dart'
     show drawThinCross, maybeTip;
 import 'package:motolii/inspector/fill/fill_preview.dart';
+import 'package:motolii/inspector/fill/stroke_details_view.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -558,8 +559,16 @@ class _StrokeLineState extends State<_StrokeLine> {
         ),
         if (_open && widget.details.isNotEmpty)
           Padding(
-            padding: EdgeInsets.only(left: Shape.s(8), bottom: Shape.s(4)),
-            child: ParameterGrid(widget.details),
+            padding: EdgeInsets.only(
+              left: Shape.s(8),
+              top: Shape.s(4),
+              bottom: Shape.s(6),
+            ),
+            child: StrokeDetailsView(
+              doc: widget.doc,
+              colorId: widget.colorId,
+              details: widget.details,
+            ),
           ),
       ],
     );

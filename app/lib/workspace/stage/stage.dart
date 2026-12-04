@@ -95,6 +95,7 @@ class _StageState extends State<_Stage> {
       _ws.view.putIfAbsent('stage.options', () => <String, int>{})
           as Map<String, int>;
   final _cursor = ValueNotifier<Offset?>(null);
+  final _hoverAlign = ValueNotifier<String?>(null);
   final _focus = FocusNode(debugLabel: 'stage');
   // Used to find what is under a shelf tile dropped on the stage.
   final _view = GlobalKey();
@@ -106,6 +107,7 @@ class _StageState extends State<_Stage> {
   @override
   void dispose() {
     _cursor.dispose();
+    _hoverAlign.dispose();
     _focus.dispose();
     _forget();
     super.dispose();
@@ -329,6 +331,7 @@ class _StageState extends State<_Stage> {
                                   rulers: _rulers,
                                   navigator: _navigator,
                                   cursor: _cursor,
+                                  hoverAlign: _hoverAlign,
                                   onPoke: _focus.requestFocus,
                                   texture: ws.stageTexture,
                                   snapshot: _showing ? _shot : null,
@@ -389,6 +392,7 @@ class _StageState extends State<_Stage> {
                           scene: scene,
                           layer: ws.layer,
                           ws: ws,
+                          onHoverAlign: (how) => _hoverAlign.value = how,
                         ),
                       ],
                     );

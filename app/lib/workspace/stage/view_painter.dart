@@ -49,6 +49,7 @@ class ViewPainter extends CustomPainter {
     this.pivots = false,
     this.gizmo = false,
     this.pivotMode = false,
+    this.alignPreview,
     this.met = (null, null),
     this.gaps = const [],
     this.hideGizmos = false,
@@ -104,6 +105,9 @@ class ViewPainter extends CustomPainter {
 
   /// Whether Pivot Move Mode (`D`) is active, highlighting the selected layer's anchor crosshair.
   final bool pivotMode;
+
+  /// Hover landing guide `(horizontal, compCoordinate)` for StageAlignBar preview, or null.
+  final ({bool horizontal, double at})? alignPreview;
 
   /// The snap lines (x, y) the dragged layer sits on, or null on an axis with none.
   final (double?, double?) met;
@@ -191,6 +195,7 @@ class ViewPainter extends CustomPainter {
       );
     }
     if (gaps.isNotEmpty) _drawGaps(c);
+    if (alignPreview case final guide?) _drawAlignPreview(c, guide);
     if (hideGizmos) {
       if (keepCameraGizmos && !marked) {
         for (final id in scene.gizmos.keys) {
@@ -689,6 +694,31 @@ class ViewPainter extends CustomPainter {
     tp.paint(c, Offset(x, o.dy + (StageTokens.tagH - tp.height) / 2));
   }
 
+  /// Paints a dashed accent landing guide when hovering an align icon in StageAlignBar.
+  void _drawAlignPreview(Canvas c, ({bool horizontal, double at}) guide) {
+    final p = linePaint(WindowTokens.accent.withValues(alpha: 0.85), 1.2);
+    const dash = 5.0, gap = 4.0;
+    if (guide.horizontal) {
+      final y = v.toScreen(Offset(0, guide.at)).dy.roundToDouble() + 0.5;
+      for (var x = v.area.left; x < v.area.right; x += dash + gap) {
+        c.drawLine(
+          Offset(x, y),
+          Offset(math.min(x + dash, v.area.right), y),
+          p,
+        );
+      }
+    } else {
+      final x = v.toScreen(Offset(guide.at, 0)).dx.roundToDouble() + 0.5;
+      for (var y = v.area.top; y < v.area.bottom; y += dash + gap) {
+        c.drawLine(
+          Offset(x, y),
+          Offset(x, math.min(y + dash, v.area.bottom)),
+          p,
+        );
+      }
+    }
+  }
+
   /// Paints the direct-manipulation X/Y axis arrows and rotation ring centered on the anchor.
   void _drawTransformGizmo(Canvas c, ArtBox b) {
     final g = gizmoGeometry(v.toScreen, b);
@@ -804,6 +834,7 @@ class ViewPainter extends CustomPainter {
       o.pivots != pivots ||
       o.gizmo != gizmo ||
       o.pivotMode != pivotMode ||
+      o.alignPreview != alignPreview ||
       o.met != met ||
       !listEquals(o.gaps, gaps) ||
       o.hideGizmos != hideGizmos ||

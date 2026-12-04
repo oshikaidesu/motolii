@@ -72,6 +72,7 @@ class StageView extends StatefulWidget {
     this.rulers = false,
     this.navigator = false,
     required this.cursor,
+    this.hoverAlign,
     this.onPoke,
     this.texture,
     this.tool = const StageTool(),
@@ -94,6 +95,9 @@ class StageView extends StatefulWidget {
 
   /// The pointer in composition px while it is over the viewport; the HUD and the rulers read it.
   final ValueNotifier<Offset?> cursor;
+
+  /// Active hovered align action from StageAlignBar (`left`/`centre`/`right`/`top`/`middle`/`bottom`), or null.
+  final ValueNotifier<String?>? hoverAlign;
   final VoidCallback? onPoke;
   @override
   State<StageView> createState() => _StageViewState();
@@ -316,6 +320,7 @@ class _StageViewState extends State<StageView>
     _drag = StageDrag(this)..addListener(_rebuild);
     _camera = CameraGestures(this, _drag)..addListener(_rebuild);
     _draw = DrawTools(this)..addListener(_rebuild);
+    widget.hoverAlign?.addListener(_rebuild);
     pointer = StagePointer(
       drag: _drag,
       camera: _camera,
@@ -338,9 +343,52 @@ class _StageViewState extends State<StageView>
     );
   }
 
+  /// Computes the composition-space landing guide for a hovered align button.
+  ({bool horizontal, double at})? _alignGuideOf(
+    WorkspaceController ws,
+    String? how,
+  ) {
+    if (how == null) return null;
+    final ids = ws.many.isNotEmpty
+        ? ws.many.toList()
+        : (ws.selected != null ? [ws.selected!] : const <int>[]);
+    if (ids.isEmpty) return null;
+    Rect ref;
+    if (ids.length == 1) {
+      ref = Offset.zero & ArtGeometry.comp;
+    } else {
+      Rect? union;
+      for (final id in ids) {
+        final b = ArtGeometry.boxOf(widget.scene, id);
+        if (b == null) continue;
+        final r = b.corners
+            .skip(1)
+            .fold(
+              Rect.fromPoints(b.corners[0], b.corners[0]),
+              (acc, p) => acc.expandToInclude(Rect.fromPoints(p, p)),
+            );
+        union = union == null ? r : union.expandToInclude(r);
+      }
+      ref = union ?? (Offset.zero & ArtGeometry.comp);
+    }
+    return switch (how) {
+      'left' => (horizontal: false, at: ref.left),
+      'centre' => (horizontal: false, at: ref.center.dx),
+      'right' => (horizontal: false, at: ref.right),
+      'top' => (horizontal: true, at: ref.top),
+      'middle' => (horizontal: true, at: ref.center.dy),
+      'bottom' => (horizontal: true, at: ref.bottom),
+      _ => null,
+    };
+  }
+
   @override
   void didUpdateWidget(StageView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.hoverAlign != widget.hoverAlign) {
+      oldWidget.hoverAlign?.removeListener(_rebuild);
+      widget.hoverAlign?.addListener(_rebuild);
+    }
     if (oldWidget.zoom != widget.zoom ||
         oldWidget.zoomReset != widget.zoomReset) {
       _stopZoomAnim();
@@ -360,6 +408,7 @@ class _StageViewState extends State<StageView>
 
   @override
   void dispose() {
+    widget.hoverAlign?.removeListener(_rebuild);
     _zoomTicker.dispose();
     desk.release();
     _camera.dispose();
@@ -640,6 +689,7 @@ class _StageViewState extends State<StageView>
               gizmo: widget.tool.gizmo && !editingThisPath && !croppingThis,
               pivotMode:
                   widget.tool.pivotMode && !editingThisPath && !croppingThis,
+              alignPreview: _alignGuideOf(wsNow, widget.hoverAlign?.value),
               met: _drag.met,
               gaps: _drag.gaps,
               hideGizmos: quiet,
