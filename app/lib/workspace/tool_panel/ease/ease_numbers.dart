@@ -193,7 +193,7 @@ class _EaseNumbersState extends State<EaseNumbers> {
             builder: (_, box) {
               final each =
                   (box.maxWidth - Shape.s(3)) /
-                      (box.maxWidth / Shape.z(82)).floor().clamp(
+                      (box.maxWidth / Shape.z(92)).floor().clamp(
                         1,
                         kind.$2.length,
                       ) -
@@ -320,11 +320,15 @@ class _SpringCurveTile extends StatelessWidget {
     onTap: onTap,
     builder: (_, hot) => AnimatedContainer(
       duration: Motion.effectsDur,
-      height: Shape.z(22),
+      height: Shape.z(24),
       padding: EdgeInsets.all(Shape.s(3)),
       decoration: BoxDecoration(
         color: hot ? WindowTokens.raised : WindowTokens.well,
         borderRadius: Shape.round(4),
+        border: Border.all(
+          color: hot ? WindowTokens.accent : Grey.g20,
+          width: 0.5,
+        ),
       ),
       child: CustomPaint(
         painter: _SpringPreviewPainter(
@@ -352,8 +356,8 @@ class _SpringPreviewPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
     // Target baseline at y = 1.0 (leaving headroom above for spring overshoot).
-    final baseY = size.height * 0.34;
-    final floorY = size.height * 0.92;
+    final baseY = size.height * 0.40;
+    final floorY = size.height * 0.88;
     final spanY = floorY - baseY;
     canvas.drawLine(
       Offset(0, baseY),

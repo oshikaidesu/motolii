@@ -3,9 +3,14 @@
 import 'dart:io';
 
 /// Makes a new folder in the system's temporary folder, and returns its path.
-String makeThumbnailFolder() =>
-    Directory.systemTemp.createTempSync('motolii_home').path;
+String makeThumbnailFolder() {
+  final root = Directory.systemTemp;
+  if (!root.existsSync()) root.createSync(recursive: true);
+  return root.createTempSync('motolii_home').path;
+}
 
 /// Removes the folder at [path] and everything in it.
-void removeThumbnailFolder(String path) =>
-    Directory(path).deleteSync(recursive: true);
+void removeThumbnailFolder(String path) {
+  final dir = Directory(path);
+  if (dir.existsSync()) dir.deleteSync(recursive: true);
+}

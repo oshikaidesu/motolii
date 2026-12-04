@@ -54,29 +54,6 @@ gizmoGeometry(Offset Function(Offset doc) scr, ArtBox b) {
   );
 }
 
-/// Screen-space geometry for 3D gimbal extensions (Pitch/Yaw foreshortened arcs + Z depth handle).
-({
-  Offset origin,
-  Offset pitchTip,
-  Offset yawTip,
-  Offset zTip,
-  double majorR,
-  double minorR,
-})
-gizmo3dGeometry(Offset Function(Offset doc) scr, ArtBox b) {
-  final origin = scr(b.anchor);
-  const majorR = 38.0;
-  const minorR = 14.0;
-  return (
-    origin: origin,
-    pitchTip: origin + const Offset(0, -majorR),
-    yawTip: origin + const Offset(-majorR, 0),
-    zTip: origin + const Offset(-24.0, 24.0),
-    majorR: majorR,
-    minorR: minorR,
-  );
-}
-
 Map<String, Offset> selectionHandles(
   Offset Function(Offset doc) scr,
   ArtBox b, {
@@ -85,7 +62,6 @@ Map<String, Offset> selectionHandles(
   double round = 0,
   List<double> crop = const [],
   bool gizmo = false,
-  bool gizmo3d = false,
 }) {
   final top = scr(b.top),
       dir = top - scr(b.c),
@@ -116,15 +92,6 @@ Map<String, Offset> selectionHandles(
           'gizmo x': g.xTip,
           'gizmo y': g.yTip,
           'gizmo rot': g.origin + rotDir * g.ringRadius,
-          if (gizmo3d)
-            ...() {
-              final g3 = gizmo3dGeometry(scr, b);
-              return {
-                'gizmo pitch': g3.pitchTip,
-                'gizmo yaw': g3.yawTip,
-                'gizmo z': g3.zTip,
-              };
-            }(),
         };
       }(),
     if (crop.length == 4)

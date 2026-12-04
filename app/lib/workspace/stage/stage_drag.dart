@@ -41,7 +41,6 @@ class StageDrag extends ChangeNotifier {
   ({List<Offset> corners, List<double> crop, Offset handleAt})? _cropStart;
   Offset? _edgeAxis;
   Offset? _gizmoAxis;
-  double _gizmoStartVal = 0.0;
 
   // Edges/centre and equal-spacing targets collected on drag start so holding ⌘
   // mid-drag activates snapping immediately.
@@ -340,7 +339,7 @@ class StageDrag extends ChangeNotifier {
   }
 
   /// Finds a handle or path point near [local] without starting a drag.
-  (String, String?)? _findHandle(StageViewport v, Offset local) {
+  (String, String?)? findHandle(StageViewport v, Offset local) {
     final ws = _stage.workspace;
     final picked = _stage.selected;
     if (!stageConnected(ws) || picked == null) return null;
@@ -394,29 +393,6 @@ class StageDrag extends ChangeNotifier {
         }
         if (dy <= 9.0) {
           return ('gizmo_y', 'gizmo y');
-        }
-        if (stageWord(ws, picked, 'space') != '2d') {
-          final g3 = gizmo3dGeometry(v.toScreen, b);
-          if ((local - g3.zTip).distance <= 10.0 ||
-              distToSeg(local, g3.origin + const Offset(-7, 7), g3.zTip) <=
-                  7.0) {
-            return ('gizmo_z', 'gizmo z');
-          }
-          final rel = local - g3.origin;
-          final pitchNorm =
-              (rel.dx / g3.minorR) * (rel.dx / g3.minorR) +
-              (rel.dy / g3.majorR) * (rel.dy / g3.majorR);
-          if ((local - g3.pitchTip).distance <= 9.0 ||
-              (pitchNorm - 1.0).abs() <= 0.34) {
-            return ('gizmo_pitch', 'gizmo pitch');
-          }
-          final yawNorm =
-              (rel.dx / g3.majorR) * (rel.dx / g3.majorR) +
-              (rel.dy / g3.minorR) * (rel.dy / g3.minorR);
-          if ((local - g3.yawTip).distance <= 9.0 ||
-              (yawNorm - 1.0).abs() <= 0.34) {
-            return ('gizmo_yaw', 'gizmo yaw');
-          }
         }
         final ringDelta = ((local - g.origin).distance - g.ringRadius).abs();
         if (ringDelta <= 7.0) {
@@ -477,7 +453,7 @@ class StageDrag extends ChangeNotifier {
 
   /// Whether [local] sits on a handle, path point, ruler, or guide.
   bool hasHandleOrGuideAt(StageViewport v, Offset local) {
-    if (_findHandle(v, local) != null) return true;
+    if (findHandle(v, local) != null) return true;
     if (local.dy < v.area.top || local.dx < v.area.left) return true;
     final ws = _stage.workspace;
     if (!stageConnected(ws)) return false;
@@ -493,7 +469,7 @@ class StageDrag extends ChangeNotifier {
     final ws = _stage.workspace;
     final picked = _stage.selected;
     if (stageConnected(ws) && picked != null) {
-      final found = _findHandle(v, local);
+      final found = findHandle(v, local);
       final by = found?.$1;
       final grip = found?.$2;
       if (by != null) {
@@ -502,10 +478,7 @@ class StageDrag extends ChangeNotifier {
                     by == 'edge' ||
                     by == 'turn' ||
                     by == 'gizmo_x' ||
-                    by == 'gizmo_y' ||
-                    by == 'gizmo_pitch' ||
-                    by == 'gizmo_yaw' ||
-                    by == 'gizmo_z') &&
+                    by == 'gizmo_y') &&
                 ws.many.length > 1 &&
                 ws.many.contains(picked)
             ? [
@@ -531,13 +504,6 @@ class StageDrag extends ChangeNotifier {
             : null;
         _edgeAxis = null;
         _gizmoAxis = null;
-        _gizmoStartVal = switch (by) {
-          'gizmo_pitch' =>
-            stageValue(ws, picked, 'rotate_x', stageNow(ws)) ?? 0,
-          'gizmo_yaw' => stageValue(ws, picked, 'rotate_y', stageNow(ws)) ?? 0,
-          'gizmo_z' => stageValue(ws, picked, 'z', stageNow(ws)) ?? 0,
-          _ => 0.0,
-        };
         if ((by == 'gizmo_x' || by == 'gizmo_y') &&
             ArtGeometry.boxOf(_stage.scene, picked) != null) {
           final b = ArtGeometry.boxOf(_stage.scene, picked)!;
@@ -699,27 +665,6 @@ class StageDrag extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (h.by == 'gizmo_pitch' || h.by == 'gizmo_yaw' || h.by == 'gizmo_z') {
-      final delta = local - h.from;
-      final shift = HardwareKeyboard.instance.isShiftPressed;
-      if (h.by == 'gizmo_z') {
-        final dz = (delta.dx * -0.7071 + delta.dy * 0.7071) / 140.0;
-        stageUpdateDrag(ws, 'z', _gizmoStartVal + dz);
-      } else {
-        final raw =
-            _gizmoStartVal +
-            (h.by == 'gizmo_pitch' ? delta.dy : delta.dx) * 0.45;
-        final deg = shift ? (raw / 15.0).round() * 15.0 : raw;
-        stageUpdateDrag(
-          ws,
-          h.by == 'gizmo_pitch' ? 'rotate_x' : 'rotate_y',
-          deg,
-        );
-      }
-      held = (from: h.from, moved: true, by: h.by);
-      notifyListeners();
-      return;
-    }
     if (h.by == 'gizmo_x' || h.by == 'gizmo_y') {
       final axis =
           _gizmoAxis ??
@@ -812,19 +757,6 @@ class StageDrag extends ChangeNotifier {
     final f = t == null ? null : stageBounds(ws, t);
     if (f == null || f.length < 7 || !f.take(7).every((v) => v.isFinite)) {
       return null;
-    }
-    if (by == 'gizmo_pitch' || by == 'gizmo_yaw' || by == 'gizmo_z') {
-      final prop = switch (by) {
-        'gizmo_pitch' => 'rotate_x',
-        'gizmo_yaw' => 'rotate_y',
-        _ => 'z',
-      };
-      final val = stageValue(ws, t!, prop, stageNow(ws)) ?? 0.0;
-      return switch (by) {
-        'gizmo_pitch' => 'X ${val.round()}°',
-        'gizmo_yaw' => 'Y ${val.round()}°',
-        _ => 'Z ${val.toStringAsFixed(2)}',
-      };
     }
     return switch (by) {
       null || 'gizmo_x' || 'gizmo_y' => '${f[0].round()}, ${f[1].round()}',

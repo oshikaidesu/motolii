@@ -155,10 +155,6 @@ class _StageViewState extends State<StageView>
         l = scene.layer(widget.selected);
     if (v == null || b == null || l == null) return const {};
     final (form, round) = _formOf();
-    final ws = WorkspaceScope.read(context);
-    final is3d =
-        widget.selected != null &&
-        stageWord(ws, widget.selected!, 'space') != '2d';
     return selectionHandles(
       v.toScreen,
       b,
@@ -170,7 +166,6 @@ class _StageViewState extends State<StageView>
           widget.tool.gizmo &&
           _editingPath != widget.selected &&
           _cropping != widget.selected,
-      gizmo3d: is3d,
     );
   }
 
@@ -551,50 +546,39 @@ class _StageViewState extends State<StageView>
     if (heldBy != null) {
       return switch (heldBy) {
         'scale' => SystemMouseCursors.resizeUpLeftDownRight,
-        'edge' => SystemMouseCursors.resizeLeftRight,
+        'edge' || 'gizmo_x' => SystemMouseCursors.resizeLeftRight,
+        'gizmo_y' => SystemMouseCursors.resizeUpDown,
         'turn' || 'pivot' || 'point' => SystemMouseCursors.grabbing,
         _ when heldBy.startsWith('crop ') => SystemMouseCursors.resizeLeftRight,
         _ => SystemMouseCursors.grabbing,
       };
     }
-    final ws = WorkspaceScope.read(context);
-    final picked = widget.selected;
-    if (picked != null && stageConnected(ws)) {
-      if (editingPath) {
-        for (final p in [
-          ...stagePathPoints(ws, picked),
-          for (final (h, _) in stagePathHandles(ws, picked)) h,
-        ]) {
-          if ((v.toScreen(p) - local).distance <= 8.0) {
-            return SystemMouseCursors.grab;
-          }
-        }
-      } else {
-        for (final MapEntry(:key, :value) in handles.entries) {
-          if (key == 'body' || key == 'anchor') continue;
-          if ((value - local).distance > 8.0) continue;
-          if (key.startsWith('corner ')) {
-            return (key == 'corner 0' || key == 'corner 2')
-                ? SystemMouseCursors.resizeUpLeftDownRight
-                : SystemMouseCursors.resizeUpRightDownLeft;
-          }
-          if (key == 'side 0' ||
-              key == 'side 2' ||
-              key == 'crop 0' ||
-              key == 'crop 2') {
-            return SystemMouseCursors.resizeLeftRight;
-          }
-          if (key == 'side 1' ||
-              key == 'side 3' ||
-              key == 'crop 1' ||
-              key == 'crop 3') {
-            return SystemMouseCursors.resizeUpDown;
-          }
-          if (key.startsWith('crop c')) {
-            return SystemMouseCursors.resizeUpLeftDownRight;
-          }
-          if (key == 'turn') return SystemMouseCursors.grab;
-        }
+    if (_drag.findHandle(v, local) case (final by, final grip)) {
+      if (by == 'gizmo_x') return SystemMouseCursors.resizeLeftRight;
+      if (by == 'gizmo_y') return SystemMouseCursors.resizeUpDown;
+      if (by == 'turn' || by == 'pivot' || by == 'point') {
+        return SystemMouseCursors.grab;
+      }
+      final key = grip ?? by;
+      if (key.startsWith('corner ')) {
+        return (key == 'corner 0' || key == 'corner 2')
+            ? SystemMouseCursors.resizeUpLeftDownRight
+            : SystemMouseCursors.resizeUpRightDownLeft;
+      }
+      if (key == 'side 0' ||
+          key == 'side 2' ||
+          key == 'crop 0' ||
+          key == 'crop 2') {
+        return SystemMouseCursors.resizeLeftRight;
+      }
+      if (key == 'side 1' ||
+          key == 'side 3' ||
+          key == 'crop 1' ||
+          key == 'crop 3') {
+        return SystemMouseCursors.resizeUpDown;
+      }
+      if (key.startsWith('crop c')) {
+        return SystemMouseCursors.resizeUpLeftDownRight;
       }
     }
     return _hover != null ? SystemMouseCursors.move : MouseCursor.defer;
@@ -692,9 +676,6 @@ class _StageViewState extends State<StageView>
               part: part,
               pivots: widget.tool.pivots,
               gizmo: widget.tool.gizmo && !editingThisPath && !croppingThis,
-              gizmo3d:
-                  widget.selected != null &&
-                  stageWord(wsNow, widget.selected!, 'space') != '2d',
               pivotMode:
                   widget.tool.pivotMode && !editingThisPath && !croppingThis,
               alignPreview: _alignGuideOf(wsNow, widget.hoverAlign?.value),
