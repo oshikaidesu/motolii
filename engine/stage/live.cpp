@@ -15,6 +15,7 @@
 #include <math/vec2.h>
 #include <webgpu/webgpu.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
@@ -384,9 +385,16 @@ void live_draw(Stage& s, Live* l) {
   }
   s.view->setBlendMode(s.transparentStage ? filament::View::BlendMode::TRANSLUCENT
                                           : filament::View::BlendMode::OPAQUE);
-  draw(s, nullptr, false);
+  const bool drew = draw(s, nullptr, false);
   s.vizLastly = nullptr;
   s.drawTarget = wasInto;
+  if (!drew) {
+    if (desk && !placed) desk_lay(s, false);
+    if (!hasOver) s.view->setRenderTarget(nullptr);
+    s.out = nullptr;
+    s.outShared = nullptr;
+    return;
+  }
   if (desk) {
     // Ensure Filament submitted the frame before ThorVG draws directly on Dawn.
     if (!s.vizOver && !placed) filament_sync_submit(s);
@@ -403,8 +411,11 @@ void live_draw(Stage& s, Live* l) {
   if (l->flightCount >= Live::MAX_FLIGHT) {
     auto& oldest = l->flight[l->flightHead];
     if (oldest.dawnDone) {
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(2);
       while (!oldest.dawnDone->load(std::memory_order_acquire)) {
-        if (!s.dawn_instance()) break;
+        if (!s.dawn_instance() || std::chrono::steady_clock::now() >= deadline)
+          break;
         wgpuInstanceProcessEvents(s.dawn_instance());
         std::this_thread::yield();
       }
@@ -437,25 +448,22 @@ void live_draw(Stage& s, Live* l) {
   s.outShared = nullptr;
 }
 
-void live_show(Stage& s, Live* l, Texture* frameTexture) {
+void live_show(Stage& s, Live* l, WGPUTexture frameTexture) {
+  if (!s.dawn || !frameTexture) return;
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
-  if (!begins(s)) return;
+  DawnPass* copy = screen_shared_copy(s);
+  if (!copy) return;
   if (desk) {
-    const int at[4] = {
-        (int)std::lround(s.desk.x),
-        (int)std::lround((double)s.desk.h - s.desk.y - s.h * s.desk.scale),
-        (int)std::lround(s.w * s.desk.scale),
-        (int)std::lround(s.h * s.desk.scale)};
-    screen_place(s, frameTexture, desk->target[desk->next], s.desk.w, s.desk.h,
-                 at);
-  } else
-    screen_place(s, frameTexture, l->target[l->next], (uint32_t)s.w,
-                 (uint32_t)s.h, nullptr);
-  s.renderer->endFrame();
-  s.inFilamentFrame = false;
+    const int vp[4] = {(int)std::lround(s.desk.x), (int)std::lround(s.desk.y),
+                       (int)std::lround(s.w * s.desk.scale),
+                       (int)std::lround(s.h * s.desk.scale)};
+    copy->draw(*s.dawn, &frameTexture, 1, desk->shared[desk->next], nullptr, 0,
+               true, false, vp);
+  } else {
+    copy->draw(*s.dawn, &frameTexture, 1, l->shared[l->next]);
+  }
   int deskSlot = -1;
   if (desk) {
-    filament_sync_submit(s);
     desk_marks(s, desk, desk->next);
     deskSlot = desk->next;
     desk->next = (desk->next + 1) % Live::N;
@@ -465,8 +473,11 @@ void live_show(Stage& s, Live* l, Texture* frameTexture) {
   if (l->flightCount >= Live::MAX_FLIGHT) {
     auto& oldest = l->flight[l->flightHead];
     if (oldest.dawnDone) {
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(2);
       while (!oldest.dawnDone->load(std::memory_order_acquire)) {
-        if (!s.dawn_instance()) break;
+        if (!s.dawn_instance() || std::chrono::steady_clock::now() >= deadline)
+          break;
         wgpuInstanceProcessEvents(s.dawn_instance());
         std::this_thread::yield();
       }

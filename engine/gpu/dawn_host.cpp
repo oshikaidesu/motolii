@@ -66,10 +66,6 @@ class HostWebGPUPlatform final : public BaseWebGPUPlatform {
 constexpr std::array kRequiredFeatures = {
     wgpu::FeatureName::RG11B10UfloatRenderable,
     wgpu::FeatureName::Float32Filterable,
-#if !defined(_WIN32)
-    // Dawn exposes transient attachments on Metal/Vulkan, not D3D12.
-    wgpu::FeatureName::TransientAttachments,
-#endif
 };
 
 constexpr std::array kOptionalFeatures = {
@@ -80,6 +76,8 @@ constexpr std::array kOptionalFeatures = {
     wgpu::FeatureName::TextureComponentSwizzle,
     wgpu::FeatureName::IndirectFirstInstance,
     wgpu::FeatureName::ImplicitDeviceSynchronization,
+    wgpu::FeatureName::DawnLoadResolveTexture,
+    wgpu::FeatureName::DawnPartialLoadResolveTexture,
 #if defined(__APPLE__)
     wgpu::FeatureName::SharedTextureMemoryIOSurface,
     wgpu::FeatureName::SharedFenceMTLSharedEvent,
@@ -205,6 +203,14 @@ std::shared_ptr<DawnHost> DawnHost::create(std::string* error) {
   for (wgpu::FeatureName f : kOptionalFeatures) {
     if (impl->adapter.HasFeature(f)) enabled.push_back(f);
   }
+#if !defined(_WIN32)
+  // Skia Graphite requires DawnLoadResolveTexture alongside TransientAttachments
+  // so discardable MSAA attachments never fall back to invalid LoadOp::Load/TextureBinding.
+  if (impl->adapter.HasFeature(wgpu::FeatureName::TransientAttachments) &&
+      impl->adapter.HasFeature(wgpu::FeatureName::DawnLoadResolveTexture)) {
+    enabled.push_back(wgpu::FeatureName::TransientAttachments);
+  }
+#endif
 
   wgpu::Limits supported{};
   if (impl->adapter.GetLimits(&supported) != wgpu::Status::Success) {

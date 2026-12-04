@@ -172,7 +172,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   // rather than with the target, so a stale pointer would be destroyed twice,
   // and a stale `target` would be drawn into after it was destroyed.
   if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
-  if (k.shown) stage_destroy_texture(s, k.shown);
+  if (k.shown) wgpuTextureRelease(k.shown), k.shown = nullptr;
   // Empty projects render effortlessly; skip disk cache lookup so fresh
   // timelines do not show stale cache dots from earlier empty sessions.
   if (d.on_stage.shown.empty() && !s.over) {
@@ -355,22 +355,25 @@ bool stage_cache_show(StageCache& k, Stage& s, Live* l, double now, int rate) {
     stage_cache_tell(k);
     return false;
   }
-  if (!k.shown)
-    k.shown =
-        Texture::Builder()
-            .width(s.w)
-            .height(s.h)
-            .levels(1)
-            .format(Texture::InternalFormat::RGBA8)
-            .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
-            .build(*s.engine);
-  k.shown->setImage(
-      *s.engine, 0,
-      backend::PixelBufferDescriptor(
-          pixels->data(), pixels->size(), backend::PixelDataFormat::RGBA,
-          backend::PixelDataType::UBYTE,
-          [](void*, size_t, void* user) { delete (std::vector<uint8_t>*)user; },
-          pixels));
+  if (!k.shown && s.dawn) {
+    k.shown = s.dawn->create_texture(
+        (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+        "stage_cache_shown");
+  }
+  if (!k.shown || !s.dawn_queue()) {
+    delete pixels;
+    return false;
+  }
+  WGPUTexelCopyTextureInfo dst{};
+  dst.texture = k.shown;
+  WGPUTexelCopyBufferLayout layout{};
+  layout.bytesPerRow = (uint32_t)s.w * 4u;
+  layout.rowsPerImage = (uint32_t)s.h;
+  const WGPUExtent3D ext{(uint32_t)s.w, (uint32_t)s.h, 1};
+  wgpuQueueWriteTexture(s.dawn_queue(), &dst, pixels->data(), pixels->size(),
+                        &layout, &ext);
+  delete pixels;
   live_show(s, l, k.shown);
   return true;
 }

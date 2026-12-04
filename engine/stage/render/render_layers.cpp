@@ -516,8 +516,8 @@ void textures_of(Stage& s) {
   if (s.over) s.over();
 }
 
-void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
-  if (!begins(s)) return;
+bool draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
+  if (!begins(s)) return false;
   textures_of(s);
   const bool vizHandlesOutput = (s.vizOver != nullptr);
   if (pic && !vizHandlesOutput)
@@ -543,6 +543,7 @@ void draw(Stage& s, std::vector<uint8_t>* pic, bool wait) {
       s.engine->flushAndWait();
     }
   }
+  return true;
 }
 
 void take_off(Stage& s, Mesh* m) {

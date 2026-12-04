@@ -580,7 +580,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       m->s->engine->destroy(m->playback.cache.into),
           m->playback.cache.into = nullptr;
     if (m->playback.cache.shown)
-      m->s->engine->destroy(m->playback.cache.shown),
+      wgpuTextureRelease(m->playback.cache.shown),
           m->playback.cache.shown = nullptr;
     if (m->d) doc_teardown(*m->d);
     if (m->s->fxCacheDrop)

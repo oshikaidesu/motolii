@@ -132,7 +132,7 @@ void textures_of(Stage& s);
 // Draws one frame of the stage, the helper images first. If `pic` is given, the
 // image is read back into it as RGBA bytes. If `wait` is true, returns only
 // after the GPU has finished.
-void draw(Stage& s, std::vector<uint8_t>* pic = nullptr, bool wait = true);
+bool draw(Stage& s, std::vector<uint8_t>* pic = nullptr, bool wait = true);
 
 // Removes from the stage for good every entity made from mesh `m` and
 // destroys its GPU buffers and owned textures.

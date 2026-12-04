@@ -81,7 +81,7 @@ void live_draw(Stage& s, Live* l);
 // drawing the stage again. In the editing window it is placed where the stage
 // lies, since the area outside the stage is not part of the frame, and the
 // overlay is drawn over it as live_draw does.
-void live_show(Stage& s, Live* l, filament::Texture* frameTexture);
+void live_show(Stage& s, Live* l, WGPUTexture frameTexture);
 // Publishes every finished in-flight frame and returns true when another frame
 // may be submitted (fewer than N - 1 frames still in flight).
 bool live_ready(Stage& s, Live* l);

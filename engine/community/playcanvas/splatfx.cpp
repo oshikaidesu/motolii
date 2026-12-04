@@ -273,6 +273,8 @@ std::vector<std::pair<std::string, std::vector<float>>> SplatEffect::uniforms(
   }
   JS_SetPropertyStr(cx, own->effect, "effectTime", JS_NewFloat64(cx, time));
   JS_SetPropertyStr(cx, own->effect, "enabled", JS_TRUE);
+  // SplatEffect may be evaluated from a different thread than the one that built it.
+  JS_UpdateStackTop(JS_GetRuntime(cx));
   JSValue fn = JS_GetPropertyStr(cx, own->effect, "updateEffect");
   JSValue args[2] = {JS_NewFloat64(cx, time), JS_NewFloat64(cx, dt)};
   JS_FreeValue(cx, JS_Call(cx, fn, own->effect, 2, args));
