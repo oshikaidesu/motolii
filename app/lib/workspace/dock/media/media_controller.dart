@@ -80,25 +80,32 @@ class MediaController {
     if (!_reading.add(path)) return;
     _lists.putIfAbsent(path, () => const []);
     () async {
-      final out = await entriesKept<FileNode>(path, (e, size) async {
-        final name = basename(e.path);
-        if (name.startsWith('.')) return null;
-        if (e.folder) return FileNode(e.path, name, AppGlyphs.folder);
-        if (glyphOf(name) case final g?) {
-          return FileNode(
-            e.path,
-            name,
-            g,
-            meta:
-                '${name.substring(name.lastIndexOf('.') + 1).toUpperCase()} · ${_size(await size())}',
+      try {
+        final out = await entriesKept<FileNode>(path, (e, size) async {
+          final name = basename(e.path);
+          if (name.startsWith('.')) return null;
+          if (e.folder) return FileNode(e.path, name, AppGlyphs.folder);
+          if (glyphOf(name) case final g?) {
+            return FileNode(
+              e.path,
+              name,
+              g,
+              meta:
+                  '${name.substring(name.lastIndexOf('.') + 1).toUpperCase()} · ${_size(await size())}',
+            );
+          }
+          return null;
+        });
+        _lists[path] = out
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
           );
-        }
-        return null;
-      });
-      _lists[path] = out
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      _reading.remove(path);
-      if (!_disposed) reads.value++;
+      } catch (_) {
+        // Leave existing list intact on I/O failure; always clear `_reading` in finally.
+      } finally {
+        _reading.remove(path);
+        if (!_disposed) reads.value++;
+      }
     }();
   }
 

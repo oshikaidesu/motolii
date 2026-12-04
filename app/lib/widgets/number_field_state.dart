@@ -66,7 +66,11 @@ class NumberFieldState extends State<NumberField> {
 
   @override
   void dispose() {
+    final wasHolding = _drag || _burst != null;
     _burst?.cancel();
+    _burst = null;
+    _drag = false;
+    if (wasHolding) widget.onDrop?.call();
     NumberField.asked.removeListener(_askedToType);
     _ime.dispose();
     _ef.dispose();
@@ -290,7 +294,7 @@ class NumberFieldState extends State<NumberField> {
     }
     if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
       // Let IME cancel composition instead of aborting the edit.
-      if (_composing) return KeyEventResult.ignored;
+      if (_ime.consumeIfActive()) return KeyEventResult.ignored;
       _close();
       return KeyEventResult.handled;
     }
@@ -298,18 +302,19 @@ class NumberFieldState extends State<NumberField> {
         (e.logicalKey == LogicalKeyboardKey.enter ||
             e.logicalKey == LogicalKeyboardKey.numpadEnter)) {
       // Let IME confirm composition before committing the number.
-      if (_composing) return KeyEventResult.ignored;
+      if (_ime.consumeIfActive()) return KeyEventResult.ignored;
       _commit();
       return KeyEventResult.handled;
     }
     if (e is KeyDownEvent &&
         e.logicalKey == LogicalKeyboardKey.tab &&
         widget.keys) {
-      if (_composing) return KeyEventResult.ignored;
+      if (_ime.consumeIfActive()) return KeyEventResult.ignored;
       // Tab commits this number and opens the next field for typing.
       if (_commit()) {
         final back = HardwareKeyboard.instance.isShiftPressed;
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
           // Wait until this field's own editor is gone, because until then it would be the next focus target.
           _tabbed = true;
           back ? _node.previousFocus() : _node.nextFocus();
@@ -436,7 +441,28 @@ class NumberFieldState extends State<NumberField> {
                   ),
                   inputFormatters: [
                     if (widget.allow case final letters?)
-                      FilteringTextInputFormatter.allow(RegExp(letters)),
+                      TextInputFormatter.withFunction((oldValue, newValue) {
+                        // Never strip text during active IME composition (e.g. Japanese full-width digits).
+                        if (newValue.composing.isValid &&
+                            !newValue.composing.isCollapsed) {
+                          return newValue;
+                        }
+                        final normalized = halfWidth(newValue.text);
+                        final re = RegExp(letters);
+                        final filtered = [
+                          for (final m in re.allMatches(normalized))
+                            m.group(0)!,
+                        ].join();
+                        if (filtered == newValue.text) return newValue;
+                        final offset = newValue.selection.extentOffset.clamp(
+                          0,
+                          filtered.length,
+                        );
+                        return TextEditingValue(
+                          text: filtered,
+                          selection: TextSelection.collapsed(offset: offset),
+                        );
+                      }),
                   ],
                   onChanged: (_) {
                     if (_err) setState(() => _err = false);

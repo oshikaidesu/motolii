@@ -217,6 +217,7 @@ class FillBody extends StatelessWidget {
                 for (final sc in extraStrokes)
                   _ExtraStrokeLine(
                     sc,
+                    key: ValueKey('extra-stroke:${sc.name}'),
                     doc: doc,
                     reserveAlignSlot: hasAlignControl,
                     reserveDetailsSlot: hasExtraDetails,
@@ -325,6 +326,7 @@ class _FillRow extends StatelessWidget {
 class _ExtraStrokeLine extends StatelessWidget {
   const _ExtraStrokeLine(
     this.card, {
+    super.key,
     required this.doc,
     required this.reserveAlignSlot,
     required this.reserveDetailsSlot,

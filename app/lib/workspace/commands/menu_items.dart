@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/storage/open_in_host.dart';
 import 'package:motolii/storage/window_paths.dart' show clipboardFileThere;
+import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
+import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show selectedMarker;
 import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
@@ -25,15 +27,32 @@ extension WorkspaceMenuItems on WorkspaceState {
 
   List<PlatformMenuItem> menus() {
     final does = commands();
-    PlatformMenuItem item(
-      String label,
-      String command, {
-      bool enabled = true,
-    }) => PlatformMenuItem(
-      label: label,
-      shortcut: keymap.keyOf(command),
-      onSelected: enabled ? does[command] : null,
-    );
+    const textSafe = {
+      'edit.undo',
+      'edit.redo',
+      'edit.cut',
+      'edit.copy',
+      'edit.paste',
+      'edit.selectAll',
+    };
+    PlatformMenuItem item(String label, String command, {bool enabled = true}) {
+      final run = does[command];
+      return PlatformMenuItem(
+        label: label,
+        shortcut: keymap.keyOf(command),
+        onSelected: enabled && run != null
+            ? () {
+                if (home && !command.startsWith('file.')) return;
+                if (ModalCard.isAnyOpen && !textSafe.contains(command)) return;
+                if (isEditableTextFocused() && !textSafe.contains(command)) {
+                  return;
+                }
+                run();
+              }
+            : null,
+      );
+    }
+
     return [
       _motoliiMenu(),
       _fileMenu(item),

@@ -128,6 +128,7 @@ class TimelineRow {
       other.fill == fill &&
       other.outline == outline &&
       listEquals(other.lane, lane) &&
+      listEquals(other.laneWays, laneWays) &&
       setEquals(other.laneOn, laneOn) &&
       other.groupCount == groupCount &&
       other.groupOpen == groupOpen &&

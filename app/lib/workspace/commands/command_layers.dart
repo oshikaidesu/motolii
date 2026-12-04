@@ -25,6 +25,8 @@ import 'package:motolii/workspace/state/stage/stage_service.dart'
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     show loudnessOf, removeMarker, reorderLayer, setLayerVisible;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show applyLayerSelection;
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
     show easeStretches;
 import 'package:motolii/workspace/workspace.dart';
@@ -48,12 +50,17 @@ extension LayerCommands on WorkspaceState {
     // See docs/design/alight_motion_ui.md.
     void group(String mask) {
       final all = pickedLayers();
+      if (!projectOpen(ws) || all.isEmpty) return;
       final frames = [for (final t in all) ?layerBounds(ws, t)];
-      if (!projectOpen(ws) || frames.isEmpty) return;
-      final c = Offset(
-        frames.map((f) => f[0]).reduce((a, b) => a + b) / frames.length,
-        frames.map((f) => f[1]).reduce((a, b) => a + b) / frames.length,
-      );
+      final c = frames.isEmpty
+          ? Offset(
+              WorkspaceController.comp.width / 2,
+              WorkspaceController.comp.height / 2,
+            )
+          : Offset(
+              frames.map((f) => f[0]).reduce((a, b) => a + b) / frames.length,
+              frames.map((f) => f[1]).reduce((a, b) => a + b) / frames.length,
+            );
       final order = stageLayers(ws), top = order.lastIndexWhere(all.contains);
       if (top < 0) return;
       final rawPpu = stagePointsPerUnit(ws);
@@ -271,16 +278,23 @@ extension LayerCommands on WorkspaceState {
         final kids = <int>[];
         groupBegin(ws);
         for (final g in groups) {
+          final grandParent = stageParentOf(ws, g);
           for (final t in stageLayers(ws)) {
             if (stageParentOf(ws, t) == g) {
-              setNumber(ws, t, 'parent', 0);
+              setNumber(ws, t, 'parent', grandParent.toDouble());
               kids.add(t);
             }
           }
           removeLayer(ws, g);
         }
-        ws.after(groupEnd(ws), (_, _) => ws.reread());
-        if (kids.isNotEmpty) ws.pickMany(kids);
+        ws.after(groupEnd(ws), (_, _) {
+          ws.reread();
+          if (kids.isNotEmpty) {
+            applyLayerSelection(ws, kids, lead: kids.first);
+          } else {
+            ws.select(null);
+          }
+        });
       },
       'thing.unlinkElement': () {
         // The element becomes a plain group and no longer follows its file.

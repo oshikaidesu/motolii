@@ -101,6 +101,7 @@ class _FillPreviewState extends State<FillPreview> {
 
   @override
   void dispose() {
+    if (_dragging) _finishDrag(cancel: false);
     HardwareKeyboard.instance.removeHandler(_onEscape);
     super.dispose();
   }
@@ -144,16 +145,8 @@ class _FillPreviewState extends State<FillPreview> {
   void _cycleGradientMode(InspectorValues doc) {
     final opts = widget.gradOptions;
     if (opts.length < 2) return;
-    // Skip any "none" entry when toggling between gradient types while active.
-    final activeIndices = [
-      for (var i = 0; i < opts.length; i++)
-        if (opts[i].toLowerCase() != 'none') i,
-    ];
-    final pool = activeIndices.length >= 2
-        ? activeIndices
-        : [for (var i = 0; i < opts.length; i++) i];
-    final pos = pool.indexOf(widget.gradIndex);
-    final next = pool[(pos + 1) % pool.length];
+    // Include every mode (including "none") so users can always return to a solid fill.
+    final next = (widget.gradIndex + 1) % opts.length;
     doc.set('v_gradient', next.toDouble());
   }
 

@@ -65,6 +65,7 @@ class _ColorWheelState extends State<ColorWheel> {
 
   @override
   void dispose() {
+    if (_startColor != null) _finish(cancel: false);
     HardwareKeyboard.instance.removeHandler(_onEscape);
     super.dispose();
   }

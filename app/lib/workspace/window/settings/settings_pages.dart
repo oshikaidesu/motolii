@@ -177,13 +177,13 @@ List<Widget> settingsPageSections({
                   _SmallButton(
                     key: const ValueKey('settings-zoom-down'),
                     label: '−',
-                    onTap: () => WindowZoom.set(zoom - .01),
+                    onTap: () => WindowZoom.set(zoom - .05),
                   ),
                   SizedBox(width: Shape.s(4)),
                   _SmallButton(
                     key: const ValueKey('settings-zoom-up'),
                     label: '+',
-                    onTap: () => WindowZoom.set(zoom + .01),
+                    onTap: () => WindowZoom.set(zoom + .05),
                   ),
                   SizedBox(width: Shape.s(6)),
                   Pressable(

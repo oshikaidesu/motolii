@@ -5,6 +5,7 @@ import 'package:motolii/skin/window_tokens.dart';
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_handle.dart';
@@ -335,7 +336,7 @@ class EaseGraphPainter extends CustomPainter {
   @override
   bool shouldRepaint(EaseGraphPainter o) =>
       o.trial != trial ||
-      o.beats != beats ||
+      !listEquals(o.beats, beats) ||
       o.reach != reach ||
       o.ease != ease ||
       o.onion != onion ||

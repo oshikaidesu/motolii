@@ -6,7 +6,7 @@ import 'package:motolii/workspace/commands/keymap.dart'
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show selectedMarker;
 import 'package:motolii/workspace/edits/keyframe_edits.dart'
-    show copiedKeyframes, copyKeyframes, pasteKeyframes, removeKeyframes;
+    show copiedKeyframes, removeKeyframes;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraLockTarget, cameraReleaseTarget, cameraTargetOf;
 import 'package:motolii/workspace/state/layer.dart';
@@ -189,16 +189,19 @@ List<ContextMenuItem> keyframeContextMenu(
 ) {
   final (say, keys) = _commands(context);
   final hasKeys = ws.keys.isNotEmpty;
+  final hasStretches = ws.stretches.isNotEmpty;
   return [
     ContextMenuItem(
       'Copy',
-      hasKeys ? () => copyKeyframes(ws, ws.keys) : null,
+      hasKeys || hasStretches ? () => say('edit.copy') : null,
       keys: keys('edit.copy'),
       why: 'No keyframes selected',
     ),
     ContextMenuItem(
       'Paste',
-      copiedKeyframes.isNotEmpty ? () => pasteKeyframes(ws) : null,
+      copiedKeyframes.isNotEmpty || hasStretches
+          ? () => say('edit.paste')
+          : null,
       keys: keys('edit.paste'),
       why: 'Nothing copied',
     ),

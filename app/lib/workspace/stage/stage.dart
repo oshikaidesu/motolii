@@ -183,7 +183,7 @@ class _StageState extends State<_Stage> {
                   _HeaderMenu(
                     buttonKey: const ValueKey('ws-stage-view'),
                     label: 'View',
-                    active: _grid || _alpha || _rulers || _navigator,
+                    active: _safe || _grid || _alpha || _rulers || _navigator,
                     width: Shape.z(164),
                     items: [
                       ContextMenuItem(

@@ -203,7 +203,9 @@ class _EaseNumbersState extends State<EaseNumbers> {
                               inline: true,
                               caption: n.name,
                               accent: WindowTokens.accent,
-                              value: () => n.many ? 1 / now[n.at] : now[n.at],
+                              value: () => n.many
+                                  ? (now[n.at] <= 0 ? 1.0 : 1 / now[n.at])
+                                  : now[n.at],
                               text: (v, _) => n.many
                                   ? v.toStringAsFixed(
                                       v == v.roundToDouble() ? 0 : 2,

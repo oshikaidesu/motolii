@@ -124,7 +124,7 @@ extension EditCommands on WorkspaceState {
         ws.select(null);
       },
       'edit.copy': () {
-        if (typed(CopySelectionTextIntent.copy)) return;
+        if (typed(CopySelectionTextIntent.copy) || isTextInputFocused()) return;
         copiedKeyframes = const [];
         if (ws.stretches.isNotEmpty) {
           final s = ws.stretch!;
@@ -140,7 +140,8 @@ extension EditCommands on WorkspaceState {
         }
       },
       'edit.paste': () {
-        if (typed(const PasteTextIntent(SelectionChangedCause.keyboard))) {
+        if (typed(const PasteTextIntent(SelectionChangedCause.keyboard)) ||
+            isTextInputFocused()) {
           return;
         }
         // Paste easing onto selected stretches.
@@ -231,13 +232,17 @@ extension EditCommands on WorkspaceState {
         }
         ws.after(groupEnd(ws));
       },
-      'edit.selectAll': () =>
-          typed(const SelectAllTextIntent(SelectionChangedCause.keyboard))
-          ? null
-          : applyLayerSelection(ws, visibleLayerOrder(ws)), // Unless typing: all visible layers, keeping selected/many/lead in sync.
+      'edit.selectAll': () {
+        if (typed(const SelectAllTextIntent(SelectionChangedCause.keyboard)) ||
+            isTextInputFocused()) {
+          return;
+        }
+        applyLayerSelection(ws, visibleLayerOrder(ws));
+      },
       // Selects nothing, as a click below the rows does.
       // This is the only way to deselect when one layer covers the whole canvas.
       'edit.deselectAll': () {
+        if (isTextInputFocused()) return;
         selectedMarker.value = null;
         ws
           ..clearKeys()

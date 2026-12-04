@@ -549,9 +549,16 @@ class _Areas with AreaBuilderMixin {
     if (dynamic != null) {
       return _panes._item(dynamic, weight: weight, closable: true);
     }
-    return _panes._item(
-      _panes.widget.panes.firstWhere((p) => p.name == id),
-      weight: weight,
-    );
+    final matched = _panes.widget.panes.where((p) => p.name == id).firstOrNull;
+    if (matched == null) {
+      return DockingItem(
+        id: id,
+        name: id,
+        weight: weight,
+        closable: true,
+        widget: const SizedBox.shrink(),
+      );
+    }
+    return _panes._item(matched, weight: weight);
   }
 }

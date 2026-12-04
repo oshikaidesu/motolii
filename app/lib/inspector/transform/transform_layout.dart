@@ -231,11 +231,17 @@ class TransformLayout {
           'v_scale_y': value('v_scale_y') * eased(fy),
         };
       case TransformZone.pivot:
-        // The anchor is a share of the layer's box, and may lie outside it
+        // The anchor is a share of the layer's box, and may lie outside it.
         final d = local(now) - local(last);
+        final dx = half.dx.abs() < 1e-4
+            ? 0.0
+            : d.dx / (2 * half.dx) * 100 * rate;
+        final dy = half.dy.abs() < 1e-4
+            ? 0.0
+            : d.dy / (2 * half.dy) * 100 * rate;
         return {
-          'v_anchor_x': cur('v_anchor_x') + d.dx / (2 * half.dx) * 100 * rate,
-          'v_anchor_y': cur('v_anchor_y') + d.dy / (2 * half.dy) * 100 * rate,
+          'v_anchor_x': cur('v_anchor_x') + dx,
+          'v_anchor_y': cur('v_anchor_y') + dy,
         };
     }
   }

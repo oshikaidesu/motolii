@@ -61,10 +61,9 @@ class _TransformCanvasState extends State<TransformCanvas> {
     if (_grab == null || doc == null) return;
     if (cancel && _before != null) doc.setMany(_before!);
     doc.endGesture();
-    setState(() {
-      _grab = null;
-      _start = null;
-    });
+    _grab = null;
+    _start = null;
+    if (mounted) setState(() {});
   }
 
   @override

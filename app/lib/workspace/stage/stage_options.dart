@@ -116,12 +116,17 @@ class OptionsStrip extends StatelessWidget {
       onSelect: (i) => onOpt(key, i),
     ),
   );
-  Widget _flag(String key, String label, {bool initial = false}) {
+  Widget _flag(
+    String key,
+    String label, {
+    StageIcon icon = StageIcon.safe,
+    bool initial = false,
+  }) {
     final on = (opts[key] ?? (initial ? 1 : 0)) == 1;
     return Toggle(
       label: label,
       on: on,
-      icon: StageIcon.safe,
+      icon: icon,
       onTap: () => onOpt(key, on ? 0 : 1),
     );
   }
@@ -219,8 +224,8 @@ class OptionsStrip extends StatelessWidget {
   ) => switch (_tool) {
     0 => [
       _seg(c, 'sel.level', const ['Layer', 'Group']),
-      _flag('sel.snap', 'Snap'),
-      _flag('sel.pivot', 'Pivots'),
+      _flag('sel.snap', 'Snap', icon: StageIcon.snap),
+      _flag('sel.pivot', 'Pivots', icon: StageIcon.show),
     ],
     1 => [
       _Field('Fill', swatch: p.fill ?? WindowTokens.body),
@@ -235,7 +240,7 @@ class OptionsStrip extends StatelessWidget {
     ],
     3 => [
       _seg(c, 'pen.mode', const ['Path', 'Mask']),
-      const _Field('Smooth', value: ''),
+      Text('Smooth', style: TextStyles.label(Grey.g56)),
       _seg(c, 'draw.smooth', strokeSmoothLabels, initial: 2),
     ],
     // Camera mode strip: direct controls only (view, orbit/pan, match view, flat reset, target).
@@ -244,7 +249,7 @@ class OptionsStrip extends StatelessWidget {
       _Field('Fill', swatch: p.fill ?? WindowTokens.body),
       _seg(c, 'brush.kind', const ['Brush', 'Pen', 'Fill', 'Eraser']),
       _seg(c, 'brush.size', const ['Thin', 'Medium', 'Thick'], initial: 1),
-      const _Field('Smooth', value: ''),
+      Text('Smooth', style: TextStyles.label(Grey.g56)),
       _seg(c, 'draw.smooth', strokeSmoothLabels, initial: 2),
     ], // Alight Motion's drawing tools: pen (width follows pressure), brush (constant width), fill, and eraser.
     _ => [
@@ -258,7 +263,11 @@ class OptionsStrip extends StatelessWidget {
           onSelect: (i) {
             // Aligns the selected text's lines and anchor in one undo step, respecting Animate all via doc_put.
             final t = ws.selected;
-            if (t == null || !stageConnected(ws)) return;
+            if (t == null ||
+                !stageConnected(ws) ||
+                stageWord(ws, t, 'kind') != 'text') {
+              return;
+            }
             ws.live.put(t, {'align': i / 2, 'anchor_x': i - 1.0});
           },
         ),
@@ -409,7 +418,13 @@ class _Readout extends StatelessWidget {
           // The same numbers as the inspector shows, which come from the document.
           if (layerPlacement(ws, l.id) case final at) ...[
             pair('P', '${at['x']?.round()}, ${at['y']?.round()}'),
-            pair('S', '${at['scale_y']?.round()}%'),
+            pair(
+              'S',
+              at['scale_x'] == null ||
+                      at['scale_x']?.round() == at['scale_y']?.round()
+                  ? '${at['scale_y']?.round()}%'
+                  : '${at['scale_x']?.round()}×${at['scale_y']?.round()}%',
+            ),
             pair('R', '${at['rotate']?.round()}°'),
           ],
         ],

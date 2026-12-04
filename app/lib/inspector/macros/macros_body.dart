@@ -694,7 +694,7 @@ class _SourceConfigTray extends StatelessWidget {
                     Expanded(
                       child: source.path == 'live'
                           ? Text(
-                              'Listening to CoreMIDI live input (all devices)',
+                              'Listening to MIDI live input (all devices)',
                               style: TextStyles.micro(Grey.g76),
                             )
                           : Container(

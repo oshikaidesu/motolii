@@ -434,16 +434,15 @@ class _HeightsState extends State<_Heights> {
   }
 
   void _at(Offset p, Size box) {
-    final v = _held!,
+    final v = [..._held!],
         i = (p.dx / box.width * v.length).floor().clamp(0, v.length - 1);
-    setState(
-      () => v[i] =
-          (((1 - p.dy / box.height) * _top) * 10).roundToDouble().clamp(
-            0,
-            _top * 10,
-          ) /
-          10,
-    );
+    v[i] =
+        (((1 - p.dy / box.height) * _top) * 10).roundToDouble().clamp(
+          0,
+          _top * 10,
+        ) /
+        10;
+    setState(() => _held = v);
   }
 
   @override

@@ -1,7 +1,7 @@
 // The timeline's ruler: work-area band, time ticks, beats, retimed ends and marker flags.
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart'
     show markerFlagRoom;
@@ -243,7 +243,9 @@ class TimelineRulerPainter extends CustomPainter {
       o.fps != fps ||
       o.workIn != workIn ||
       o.workOut != workOut ||
-      o.markers != markers ||
+      !listEquals(o.markers, markers) ||
       !mapEquals(o.markColors, markColors) ||
-      !identical(o.beats, beats);
+      !identical(o.beats, beats) ||
+      o.tempo != tempo ||
+      o.retimed != retimed;
 }

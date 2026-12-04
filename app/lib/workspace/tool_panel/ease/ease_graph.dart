@@ -192,7 +192,8 @@ class _EaseGraphState extends State<EaseGraph> {
     final v =
         _handle.dy -
         d.dy / g.height * (hi - lo) / ((y1 - y0).abs() < 1e-6 ? 1 : y1 - y0);
-    if (!HardwareKeyboard.instance.isMetaPressed) {
+    if (!HardwareKeyboard.instance.isMetaPressed &&
+        !HardwareKeyboard.instance.isControlPressed) {
       for (final b in widget.beats) {
         if ((b - u).abs() * g.width <= Shape.z(6)) u = b;
       }

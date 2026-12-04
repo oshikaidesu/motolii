@@ -93,7 +93,6 @@ class _LooksShelfState extends State<LooksShelf> {
     if (c.chip != 'All') {
       filtered = filtered.where((e) => e.$1 == c.chip).toList();
     }
-    if (filtered.isEmpty) return EmptyShelf(c.query);
     final sel = c.foot(
       filtered.expand((e) => e.$2).where((e) => e.$2 == c.sel).firstOrNull,
     );
@@ -112,105 +111,112 @@ class _LooksShelfState extends State<LooksShelf> {
             onPick: c.pickChip,
           ),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                const gap = 3.0;
-                final pad = EdgeInsets.fromLTRB(
-                  Shape.s(4),
-                  look.top,
-                  Shape.s(4),
-                  WindowTokens.inset,
-                );
-                final wide = box.maxWidth - pad.horizontal;
-                final across = gridColumns(
-                  wide,
-                  look.sized ? Shape.z(look.cell) : look.cell,
-                  gap: gap,
-                  min: look.min,
-                );
-                final extent =
-                    gridCellWidth(wide, across, gap: gap) / look.aspect +
-                    Shape.z(ShelfTile.bar);
-                // Direct SliverGrid.builder per section preserves full virtualization even with 500+ looks.
-                return RawScrollbar(
-                  controller: _scroll,
-                  child: CustomScrollView(
-                    controller: _scroll,
-                    primary: false,
-                    slivers: [
-                      for (final (group, items) in filtered) ...[
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.only(
-                              bottom: WindowTokens.gutter,
-                            ),
-                            child: ShelfSection(
-                              group,
-                              count: items.length,
-                              hue: group == 'Looks'
-                                  ? InspectorSkin.tonePlace
-                                  : Grey.g76,
-                            ),
-                          ),
-                        ),
-                        SliverPadding(
-                          padding: pad,
-                          sliver: SliverGrid.builder(
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: across,
-                                  crossAxisSpacing: gap,
-                                  mainAxisSpacing: gap,
-                                  mainAxisExtent: extent,
+            child: filtered.isEmpty
+                ? EmptyShelf(c.query)
+                : LayoutBuilder(
+                    builder: (context, box) {
+                      const gap = 3.0;
+                      final pad = EdgeInsets.fromLTRB(
+                        Shape.s(4),
+                        look.top,
+                        Shape.s(4),
+                        WindowTokens.inset,
+                      );
+                      final wide = box.maxWidth - pad.horizontal;
+                      final across = gridColumns(
+                        wide,
+                        look.sized ? Shape.z(look.cell) : look.cell,
+                        gap: gap,
+                        min: look.min,
+                      );
+                      final extent =
+                          gridCellWidth(wide, across, gap: gap) / look.aspect +
+                          Shape.z(ShelfTile.bar);
+                      // Direct SliverGrid.builder per section preserves full virtualization even with 500+ looks.
+                      return RawScrollbar(
+                        controller: _scroll,
+                        child: CustomScrollView(
+                          controller: _scroll,
+                          primary: false,
+                          slivers: [
+                            for (final (group, items) in filtered) ...[
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: WindowTokens.gutter,
+                                  ),
+                                  child: ShelfSection(
+                                    group,
+                                    count: items.length,
+                                    hue: group == 'Looks'
+                                        ? InspectorSkin.tonePlace
+                                        : Grey.g76,
+                                  ),
                                 ),
-                            itemCount: items.length,
-                            itemBuilder: (_, i) {
-                              final (name, file) = items[i];
-                              final item =
-                                  itemOf(ws, file) ?? ShelfItem(file, name);
-                              return ShelfTile(
-                                item,
-                                look,
-                                picked: c.sel == file,
-                                onTap: () => c.pick(file),
-                                onApply: () => ws.lookPut(file),
-                                onMenu: (at) {
-                                  final box =
-                                      _menu.currentContext?.findRenderObject()
-                                          as RenderBox?;
-                                  _menu.currentState?.show(
-                                    box?.globalToLocal(at) ?? Offset.zero,
-                                    [
-                                      ContextMenuItem(
-                                        'Apply',
-                                        () => ws.lookPut(file),
+                              ),
+                              SliverPadding(
+                                padding: pad,
+                                sliver: SliverGrid.builder(
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: across,
+                                        crossAxisSpacing: gap,
+                                        mainAxisSpacing: gap,
+                                        mainAxisExtent: extent,
                                       ),
-                                      ContextMenuItem('Apply to New Layer', () {
-                                        final was = ws.selected;
-                                        ws.select(null);
-                                        ws.lookPut(file);
-                                        if (was != null) ws.select(was);
-                                      }),
-                                      if (existsFile(file)) ...[
-                                        const ContextMenuItem.rule(),
-                                        ContextMenuItem(
-                                          revealLabel,
-                                          () => revealFile(file),
-                                        ),
-                                      ],
-                                    ],
-                                  );
-                                },
-                              );
-                            },
-                          ),
+                                  itemCount: items.length,
+                                  itemBuilder: (_, i) {
+                                    final (name, file) = items[i];
+                                    final item =
+                                        itemOf(ws, file) ??
+                                        ShelfItem(file, name);
+                                    return ShelfTile(
+                                      item,
+                                      look,
+                                      picked: c.sel == file,
+                                      onTap: () => c.pick(file),
+                                      onApply: () => ws.lookPut(file),
+                                      onMenu: (at) {
+                                        final box =
+                                            _menu.currentContext
+                                                    ?.findRenderObject()
+                                                as RenderBox?;
+                                        _menu.currentState?.show(
+                                          box?.globalToLocal(at) ?? Offset.zero,
+                                          [
+                                            ContextMenuItem(
+                                              'Apply',
+                                              () => ws.lookPut(file),
+                                            ),
+                                            ContextMenuItem(
+                                              'Apply to New Layer',
+                                              () {
+                                                final was = ws.selected;
+                                                ws.select(null);
+                                                ws.lookPut(file);
+                                                if (was != null) ws.select(was);
+                                              },
+                                            ),
+                                            if (existsFile(file)) ...[
+                                              const ContextMenuItem.rule(),
+                                              ContextMenuItem(
+                                                revealLabel,
+                                                () => revealFile(file),
+                                              ),
+                                            ],
+                                          ],
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                      ],
-                    ],
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
           if (sel != null)
             ShelfFooter(

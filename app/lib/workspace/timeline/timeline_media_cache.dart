@@ -3,7 +3,8 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart'
+    show ChangeNotifier, VoidCallback, WidgetsBinding;
 
 import 'package:motolii/storage/media_cache_files.dart';
 import 'package:motolii/workspace/state/layer.dart';
@@ -55,12 +56,15 @@ class TimelineMediaCache extends ChangeNotifier {
     }
     final prev = _frames[id]?.$2;
     _frames[id] = next;
-    if (prev != null && !identical(prev, next.$2)) {
-      for (final img in prev) {
-        img.dispose();
-      }
-    }
     notifyListeners();
+    if (prev != null && !identical(prev, next.$2)) {
+      // Dispose old GPU textures after the next frame finishes painting with the new list.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final img in prev) {
+          img.dispose();
+        }
+      });
+    }
   }
 
   @override

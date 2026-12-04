@@ -101,7 +101,7 @@ class HomeSidebar extends StatelessWidget {
           ),
           SizedBox(height: Shape.s(24)),
           SizedBox(
-            height: Shape.z(28),
+            height: Shape.z(34),
             child: ShelfSearchField(controller: find, hint: 'Search'),
           ),
           SizedBox(height: Shape.s(28)),

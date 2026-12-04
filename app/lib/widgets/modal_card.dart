@@ -173,7 +173,15 @@ class _ModalCardState extends State<ModalCard> {
                           ],
                         ),
                         SizedBox(height: Shape.s(14)),
-                        ...widget.children,
+                        Flexible(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: widget.across,
+                              children: widget.children,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),

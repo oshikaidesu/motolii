@@ -2,6 +2,8 @@
 // lane labels, Shift+Arrow, and marquee boxes). Every new selectable timeline entity plugs into
 // [applyClickSelection] and [applyMarqueeSelection] so plain/Cmd/Shift/Cmd+Shift/marquee rules never drift.
 import 'package:motolii/widgets/picks.dart';
+import 'package:motolii/workspace/commands/panel_requests.dart'
+    show selectedMarker;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -69,6 +71,7 @@ void applyLayerSelection(
   int? primary,
   bool inOrder = true,
 }) {
+  selectedMarker.value = null;
   final ids = picked.toSet();
   if (ids.isEmpty) {
     ws.select(null);

@@ -25,7 +25,7 @@ class _ZoomReadoutState extends State<ZoomReadout> {
       child: NumberField(
         key: const ValueKey('ws-zoom'),
         value: () => WindowZoom.value.value * 100,
-        text: (v, _) => '${v.round()}%',
+        text: (v, _) => 'UI ${v.round()}%',
         style: TextStyles.micro(z == WindowZoom.usual ? Grey.g56 : Grey.g91),
         perPx: 1 / 3,
         typeOnTap: false,

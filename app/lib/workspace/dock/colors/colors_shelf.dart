@@ -89,15 +89,24 @@ class _ColorsShelfState extends State<ColorsShelf> {
         none = isStroke ? word.isEmpty : word == 'none';
     if (colors.stop >= stops.length) colors.stop = 0;
     // The picker follows the target (or selected stop) when it changes externally, not mid-drag.
+    // Defer the ValueNotifier write past build() so descendant ValueListenableBuilders never throw markNeedsBuild during build.
     if (!colors.wheelHeld && word != colors.wheelFrom) {
       colors.wheelFrom = word;
+      HSVColor? nextHsv;
       if (gradient) {
-        colors.wheelColor.value = HSVColor.fromColor(
+        nextHsv = HSVColor.fromColor(
           stops[colors.stop].$1.withValues(alpha: 1),
         );
       } else if (colorOfHex(word.split(' ').first.split('@').first)
           case final col?) {
-        colors.wheelColor.value = HSVColor.fromColor(col);
+        nextHsv = HSVColor.fromColor(col);
+      }
+      if (nextHsv case final hsv?) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!colors.wheelHeld && colors.wheelFrom == word) {
+            colors.wheelColor.value = hsv;
+          }
+        });
       }
     }
     String hexOf(Color col) => hexOfColor(col).substring(1).toLowerCase();

@@ -86,6 +86,16 @@ class _HomeWindowState extends State<HomeWindow> {
     });
   }
 
+  @override
+  void didUpdateWidget(HomeWindow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.folder != widget.folder) {
+      _selected = null;
+      _picked.clear();
+      _read();
+    }
+  }
+
   void _found() {
     if (_findText.text != _find) setState(() => _find = _findText.text);
   }

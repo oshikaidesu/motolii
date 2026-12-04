@@ -32,6 +32,12 @@ class _CardMoreState extends State<CardMore> {
   final _m = MenuController();
 
   @override
+  void dispose() {
+    MenuHost.releaseActive(_m);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => MenuHost(
     controller: _m,
     useRootOverlay: true,

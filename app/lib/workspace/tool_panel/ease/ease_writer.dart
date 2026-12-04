@@ -12,7 +12,7 @@ import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-// The segments of every picked keyframe, on any layer, one for each property keyed there.
+// The segments of every picked keyframe, on any layer, scoped to its property lane when picked on a lane.
 // A last keyframe has no segment after it, so the segment ending at it is used.
 List<(int, String, double)> easeStretches(WorkspaceController ws) => [
   if (ws.stretches.isNotEmpty)
@@ -22,13 +22,23 @@ List<(int, String, double)> easeStretches(WorkspaceController ws) => [
       for (final at in keysAt(ws, s).entries) (s.layer.id, at.key, at.value),
   for (final k in ws.keys)
     if (ws.layers.where((l) => l.id == k.layer).firstOrNull case final l?)
-      for (final at in keysAt(ws, _spanOfKey(l, k.frame)).entries)
-        (l.id, at.key, at.value),
+      for (final at in keysAt(
+        ws,
+        _spanOfKey(l, k.frame, property: k.property),
+      ).entries)
+        if (k.property == null || at.key == k.property)
+          (l.id, at.key, at.value),
 ];
 
-// The span a picked keyframe belongs to, using the same last-keyframe fallback as easeSpan.
-EaseSpan _spanOfKey(Layer l, int frame) {
-  final keys = [...l.keys]..sort();
+// The span a picked keyframe belongs to, using the property's own lane keys when scoped to a lane.
+EaseSpan _spanOfKey(Layer l, int frame, {String? property}) {
+  final lane = property == null
+      ? null
+      : l.lanes.where((a) => a.name == property).firstOrNull;
+  final keys = lane != null
+      ? ([for (final s in lane.at) (s * WorkspaceController.fps).round()]
+          ..sort())
+      : ([...l.keys]..sort());
   final next = keys.where((f) => f > frame).firstOrNull,
       prev = keys.where((f) => f < frame).lastOrNull;
   return next != null
@@ -81,7 +91,9 @@ class EaseWriter {
     pending = null;
     if (e == null && base != null) {
       // A tile was previewed and released. A drop on the graph or the flow is handled in this same event.
-      scheduleMicrotask(() => pending == null && !down ? giveUp(ws) : null);
+      scheduleMicrotask(
+        () => base != null && pending == null && !down ? giveUp(ws) : null,
+      );
       return;
     }
     base = null;

@@ -389,6 +389,7 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    MenuHost.releaseActive(_m);
     WidgetsBinding.instance.removeObserver(this);
     _stopListening();
     super.dispose();

@@ -491,7 +491,14 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         parse: _typed,
         onGrab: () => _x.doc.beginGesture(),
         onChange: _apply,
-        onBy: (d) => _x.doc.delta(widget.id, d),
+        onBy: (d) {
+          final cur = _x.doc.get(widget.id);
+          if (cur == null) {
+            _x.doc.delta(widget.id, d);
+          } else {
+            _apply(_p.typed(cur + d));
+          }
+        },
         onType: (v) => _apply(v, same: true),
         onDrop: () => _x.doc.endGesture(),
         onReset: _reset,

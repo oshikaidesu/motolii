@@ -1,7 +1,6 @@
 // The app's top bar: wordmark, project name, selected layer, size, light or dark mode, and the Render button.
 import 'package:motolii/workspace/commands/command_keys.dart' show keysOf;
 import 'package:motolii/workspace/commands/keymap.dart' show CommandIntent;
-import 'package:motolii/workspace/top_bar/load_meter.dart';
 import 'package:motolii/workspace/top_bar/render_button.dart';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -26,7 +25,6 @@ import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/commands/undo_step_name.dart'
     show undoStepName;
 import 'package:motolii/workspace/top_bar/size_chip.dart';
-import 'package:motolii/workspace/top_bar/timings.dart';
 import 'package:motolii/workspace/top_bar/workspace_switch.dart';
 import 'package:motolii/workspace/top_bar/zoom_readout.dart';
 
@@ -100,8 +98,6 @@ class TopBar extends StatelessWidget {
           const _ShadeSwitch(),
           if (kDebugMode) const _ReloadButton(),
           SizedBox(width: Shape.s(10)),
-          const LoadMeter(),
-          const Waited(),
           const _Saved(),
           SizedBox(width: Shape.s(12)),
           const RenderButton(),

@@ -142,13 +142,12 @@ class _ShelfPaneState extends State<ShelfPane> {
       TextEditingController(
         text: WorkspaceScope.read(context)
             .viewOf('dock.${widget.name}.search', ''),
-      )..addListener(
-        () => setState(
-          () =>
-              WorkspaceScope.read(context).view['dock.${widget.name}.search'] =
-                  _search.text,
-        ),
-      );
+      )..addListener(() {
+        final ws = WorkspaceScope.read(context);
+        final key = 'dock.${widget.name}.search';
+        if (ws.view[key] == _search.text) return;
+        setState(() => ws.view[key] = _search.text);
+      });
 
   // The shelf follows the document one frame after the render thread. After a change, the inspector and the canvas
   // build in that frame and the shelf in the next, once for all the changes since. Building them together

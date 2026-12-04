@@ -89,7 +89,10 @@ class _DepthToolState extends State<DepthTool> {
                   (b.depthPx - lens.focus).abs(),
                 ),
               );
-    lens.target = sharp.firstOrNull?.id;
+    if (lens.autoFocus ||
+        (lens.target != null && !ws.layers.any((l) => l.id == lens.target))) {
+      lens.target = sharp.firstOrNull?.id;
+    }
     final target = ws.layers.where((l) => l.id == lens.target).firstOrNull;
     final locked = ws.layers.where((l) => l.id == lens.lockTarget).firstOrNull;
     return Column(

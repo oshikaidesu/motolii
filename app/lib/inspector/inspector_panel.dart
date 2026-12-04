@@ -296,6 +296,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
                                 child: TypedField(
                                   key: const ValueKey('inspector-card-filter'),
                                   text: _filter,
+                                  standing: true,
                                   placeholder:
                                       'Filter ${doc.cards.length} cards…',
                                   style: TextStyles.micro(Grey.g95),

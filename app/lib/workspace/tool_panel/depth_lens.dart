@@ -42,9 +42,10 @@ class DepthLens {
   ({double near, double far}) get dof {
     const c = .03, k = 4.0;
     final f = math.max(focal, 1.0);
-    final s = focus * k, h = f * f / (fstop * c) + f;
-    final near = s * (h - f) / (h + s - 2 * f),
-        far = s >= h ? double.infinity : s * (h - f) / (h - s);
+    final s = math.max(focus * k, f + 1.0), h = f * f / (fstop * c) + f;
+    final denom = math.max(h + s - 2 * f, 1e-3);
+    final near = s * (h - f) / denom,
+        far = s >= h ? double.infinity : s * (h - f) / math.max(h - s, 1e-3);
     return (near: near / k, far: far / k);
   }
 }

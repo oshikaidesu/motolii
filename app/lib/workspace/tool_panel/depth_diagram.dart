@@ -42,6 +42,7 @@ class _DiagramState extends State<DepthDiagram> {
   _DragKind _drag = _DragKind.none;
   _DragKind _hot = _DragKind.none;
   double? _focusBefore, _focalBefore;
+  bool? _autoBefore;
   Offset? _downAt;
   bool _dragged = false;
 
@@ -50,10 +51,12 @@ class _DiagramState extends State<DepthDiagram> {
     if (_drag == _DragKind.none) return;
     if (_focusBefore != null) widget.lens.focus = _focusBefore!;
     if (_focalBefore != null) widget.lens.focal = _focalBefore!;
+    if (_autoBefore != null) widget.lens.autoFocus = _autoBefore!;
     setState(() => _drag = _DragKind.none);
     widget.onCancel?.call();
     _focusBefore = null;
     _focalBefore = null;
+    _autoBefore = null;
   }
 
   bool _escapeKey(KeyEvent e) {
@@ -78,6 +81,7 @@ class _DiagramState extends State<DepthDiagram> {
     setState(() => _drag = _DragKind.none);
     _focusBefore = null;
     _focalBefore = null;
+    _autoBefore = null;
   }
 
   @override
@@ -132,6 +136,7 @@ class _DiagramState extends State<DepthDiagram> {
               if (kind == _DragKind.none) return;
               _focusBefore = lens.focus;
               _focalBefore = lens.focal;
+              _autoBefore = lens.autoFocus;
               HardwareKeyboard.instance.addHandler(_escapeKey);
               setState(() => _drag = kind);
             },
@@ -492,26 +497,19 @@ class _RadarPainter extends CustomPainter {
     );
     c.drawCircle(e, 2.2, fill..color = WindowTokens.onAccent);
 
-    // Focus distance pill at top-right of the radar.
-    final tag = lens.autoFocus
-        ? 'AUTO ${lens.focus.round()}'
-        : '${lens.focus.round()}';
-    final tp = lineText(
-      tag,
-      TextStyles.value(WindowTokens.onAccent)
-          .copyWith(fontSize: TextStyles.px(9.5), fontWeight: FontWeight.w700),
-    );
-    final pill = RRect.fromRectAndRadius(
-      Rect.fromLTWH(s.width - tp.width - 16, 6, tp.width + 10, 16),
-      Shape.r(WindowTokens.chipRadius),
-    );
-    c.drawRRect(pill, fill..color = WindowTokens.accent);
-    tp.paint(c, Offset(pill.left + 5, pill.top + (16 - tp.height) * .5));
-    tp.dispose();
-
     c.restore();
   }
 
   @override
-  bool shouldRepaint(_RadarPainter o) => true;
+  bool shouldRepaint(_RadarPainter o) =>
+      o.lens.focus != lens.focus ||
+      o.lens.focal != lens.focal ||
+      o.lens.fstop != lens.fstop ||
+      o.lens.autoFocus != lens.autoFocus ||
+      o.lens.target != lens.target ||
+      o.lens.lockTarget != lens.lockTarget ||
+      o.lens.distance != lens.distance ||
+      o.lens.yaw != lens.yaw ||
+      o.hot != hot ||
+      o.slabs.length != slabs.length;
 }
