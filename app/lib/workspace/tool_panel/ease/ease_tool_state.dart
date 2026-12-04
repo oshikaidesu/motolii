@@ -275,6 +275,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       ends: endsOf(ws, span),
       span: span,
       frame: frame,
+      moment: span == null ? null : ws.moment,
       onChanged: put,
       jump: easeJump,
       overshoot: overshoot && !whole,
@@ -284,6 +285,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       onEndMove: !isConnected(ws)
           ? null
           : (start, by) => toEnd(ws, span, start, by),
+      onEndCancel: !isConnected(ws) ? null : () => cancelEnd(ws),
       endSays: (start, by) => endSays(ws, span, start, by),
       trial: trial,
       cancelSeq: _cancelSeq,

@@ -172,9 +172,9 @@ mixin TimelineTracksView<T extends StatefulWidget>
                     ),
                   ),
                 ),
-                // The overview strip repaints playhead via `moment` listenable without rebuilding widgets at 60fps.
+                // The overview strip listens only to horizontal/zoom viewport changes and repaints playhead via moment.
                 ListenableBuilder(
-                  listenable: viewport,
+                  listenable: viewport.horizontalChanged,
                   builder: (_, _) => TimelineOverview(
                     from: viewport.scroll,
                     to: viewport.scroll + viewport.visible,
@@ -182,11 +182,6 @@ mixin TimelineTracksView<T extends StatefulWidget>
                     span: viewport.span.toDouble(),
                     frame: ws.frame,
                     moment: ws.moment,
-                    clips: [
-                      for (final r in drawn)
-                        if (r.lane == null)
-                          (inF: r.inF, outF: r.outF, color: r.tone ?? Grey.g63),
-                    ],
                     work: (
                       (ws.work.$1 * WorkspaceController.fps).round(),
                       (ws.work.$2 * WorkspaceController.fps).round(),
@@ -224,7 +219,7 @@ mixin TimelineTracksView<T extends StatefulWidget>
               bottom: TimelineMetrics.overview + 2,
               width: Shape.z(10),
               child: ListenableBuilder(
-                listenable: viewport,
+                listenable: viewport.verticalChanged,
                 builder: (_, _) => _TimelineVerticalScrollbar(
                   viewport: viewport,
                   totalRows: drawn.length,

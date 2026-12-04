@@ -205,10 +205,10 @@ extension WorkspaceEffects on WorkspaceController {
     }
   }
 
-  /// Applies the saved preset [file] to the selected layer(s), or to a new canvas-sized layer when none is selected.
-  void lookPut(String file) {
+  /// Applies the saved preset [file] to the selected layer(s), or to a new canvas-sized layer when [newLayer] or none is selected.
+  void lookPut(String file, {bool newLayer = false}) {
     _cancelTry();
-    final m = inside, t = selected;
+    final m = inside, t = newLayer ? null : selected;
     if (m == null) return;
     if (t == null) {
       return whole(

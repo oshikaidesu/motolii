@@ -1,5 +1,4 @@
-// The selected layer's handles on the stage: where each one is drawn, and the frame a shape's own handles move in.
-import 'dart:math' as math;
+// The selected layer's handles on the stage: where each one is drawn.
 import 'dart:ui' show Offset;
 
 import 'package:motolii/workspace/stage/stage_tokens.dart';
@@ -17,17 +16,12 @@ abstract interface class StageHandles {
 /// The selection's handles where they are drawn, by name.
 /// They are the four corners, the rotation knob, the anchor point and the middle (the body).
 /// The painter draws them from here and [StageHandles] hands them out from here.
-/// A shape also has its own handles. The corner roundness handle sits on the diagonal from the
-/// first corner, as far in as the corners are rounded ([round] is a share of the shorter side). The points handle of a
-/// polygon or star sits out from the middle of the right side.
 /// While an image is being cropped (after a double click), [crop] holds the left, top, right and bottom amounts cut
 /// away, as shares of its width or height. A bar is shown on each side where it is cut, in place of the side handles.
 Map<String, Offset> selectionHandles(
   Offset Function(Offset doc) scr,
   ArtBox b, {
   required bool knob,
-  String form = '',
-  double round = 0,
   List<double> crop = const [],
 }) {
   final top = scr(b.top),
@@ -72,30 +66,6 @@ Map<String, Offset> selectionHandles(
         };
       }(),
   };
-}
-
-/// The reference frame for a shape's own handles, in app points.
-/// It holds the first corner, the unit directions along the top and down the left side, and the shorter side's length.
-({Offset c0, Offset u, Offset w, double short}) gripOf(List<Offset> c) {
-  final top = c[1] - c[0], side = c[3] - c[0];
-  return (
-    c0: c[0],
-    u: top.distance < 1e-6 ? const Offset(1, 0) : top / top.distance,
-    w: side.distance < 1e-6 ? const Offset(0, 1) : side / side.distance,
-    short: math.max(1.0, math.min(top.distance, side.distance)),
-  );
-}
-
-extension GripFrame on ({Offset c0, Offset u, Offset w, double short}) {
-  /// The roundness handle: in along the diagonal as far as the corners are round, never on the corner itself.
-  Offset roundAt(double round) =>
-      c0 + (u + w) * math.max(round.clamp(0.0, .5) * short, 12.0);
-
-  /// How round the corners become when the handle is dragged to [at].
-  /// It is how far in along the diagonal the handle is, as a share of the shorter side.
-  double roundOf(Offset at) =>
-      (((at - c0).dx * (u + w).dx + (at - c0).dy * (u + w).dy) / 2 / short)
-          .clamp(0.0, .5);
 }
 
 /// The engine's value name for the crop of each side of an image, in the order of the crop handles: left, top,

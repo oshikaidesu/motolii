@@ -152,7 +152,7 @@ void main() {
   );
 
   testWidgets(
-    'ValuesCard shows ACP badge and save-to-shelf bar when temporary',
+    'ValuesCard shows AI badge and save-to-shelf bar when temporary',
     (tester) async {
       String? savedName;
       final card = CardDeclaration(
@@ -183,7 +183,7 @@ void main() {
           child: InspectorScope(doc: doc, tick: 0, child: ValuesCard(card)),
         ),
       );
-      expect(find.text('ACP'), findsOneWidget);
+      expect(find.text('AI'), findsOneWidget);
       final saveBtn = find.byKey(const ValueKey('card-save-shelf:HUD'));
       expect(saveBtn, findsOneWidget);
       await tester.tap(saveBtn);

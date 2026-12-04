@@ -161,7 +161,10 @@ class _SizeChipState extends State<SizeChip> {
                 onTap: () => _to(
                   ws,
                   now == null
-                      ? ((p * w0 / short).round(), (p * h0 / short).round())
+                      ? (
+                          (((p * w0 / short).round().clamp(16, 8192)) ~/ 2) * 2,
+                          (((p * h0 / short).round().clamp(16, 8192)) ~/ 2) * 2,
+                        )
                       : sizeOf(now, p),
                 ),
               ),
@@ -309,22 +312,28 @@ class _SizeChipState extends State<SizeChip> {
             behavior: HitTestBehavior.opaque,
             onTap: ws.onSize == null ? null : _box.show,
             onHorizontalDragStart: ws.onSize == null ? null : (_) => _dx = 0,
-            onHorizontalDragCancel: () => setState(() => _scrub = null),
-            onHorizontalDragUpdate: (e) => setState(
-              () => _scrub = math.max(
-                16,
-                w0 + w0 * ((_dx += e.delta.dx) / 3).round() / 100,
-              ),
-            ),
-            onHorizontalDragEnd: (_) {
-              final rawW = _scrub?.round();
-              setState(() => _scrub = null);
-              if (rawW != null && rawW != w0.round() && ws.onSize != null) {
-                int fit(int v) => (v.clamp(16, 8192) ~/ 2) * 2;
-                final w = fit(rawW), h = fit((w * h0 / w0).round());
-                if (w != w0.round() || h != h0.round()) ws.onSize!(w, h);
-              }
-            },
+            onHorizontalDragCancel: ws.onSize == null
+                ? null
+                : () => setState(() => _scrub = null),
+            onHorizontalDragUpdate: ws.onSize == null
+                ? null
+                : (e) => setState(
+                    () => _scrub = math.max(
+                      16,
+                      w0 + w0 * ((_dx += e.delta.dx) / 3).round() / 100,
+                    ),
+                  ),
+            onHorizontalDragEnd: ws.onSize == null
+                ? null
+                : (_) {
+                    final rawW = _scrub?.round();
+                    setState(() => _scrub = null);
+                    if (rawW != null && rawW != w0.round()) {
+                      int fit(int v) => (v.clamp(16, 8192) ~/ 2) * 2;
+                      final w = fit(rawW), h = fit((w * h0 / w0).round());
+                      if (w != w0.round() || h != h0.round()) ws.onSize!(w, h);
+                    }
+                  },
             child: Chip(
               label: '$shownW × $shownH',
               look: ChipLook.readout(ink: Grey.g76),

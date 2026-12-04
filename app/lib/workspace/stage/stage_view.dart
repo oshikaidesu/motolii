@@ -150,13 +150,10 @@ class _StageViewState extends State<StageView>
         b = ArtGeometry.boxOf(scene, widget.selected),
         l = scene.layer(widget.selected);
     if (v == null || b == null || l == null) return const {};
-    final (form, round) = _formOf();
     return selectionHandles(
       v.toScreen,
       b,
       knob: l.kind != LayerKind.camera,
-      form: form,
-      round: round,
       crop: _cropOf(),
     );
   }
@@ -248,13 +245,16 @@ class _StageViewState extends State<StageView>
         return true;
       }
       if (_spaceHeld && e is KeyRepeatEvent) return true;
+      final busy =
+          _drag.held != null ||
+          _draw.drawFrom != null ||
+          _draw.brush != null ||
+          _draw.lasso != null;
+      // Swallow Space mid-drag/stroke so it never falls through to global play/pause.
+      if (busy) return true;
       final k = HardwareKeyboard.instance;
       if (e is KeyDownEvent &&
           _hoverLocal != null &&
-          _drag.held == null &&
-          _draw.drawFrom == null &&
-          _draw.brush == null &&
-          _draw.lasso == null &&
           !ModalCard.isAnyOpen &&
           !isEditableTextFocused() &&
           primaryFocus?.context?.findAncestorWidgetOfExactType<CodeField>() ==
@@ -361,16 +361,6 @@ class _StageViewState extends State<StageView>
         _midPanning = false;
       });
     }
-  }
-
-  /// The selected shape's kind and corner radius, for its handles.
-  (String, double) _formOf() {
-    final ws = WorkspaceScope.read(context), t = widget.selected;
-    if (t == null || stageWord(ws, t, 'kind') != 'shape') return ('', 0);
-    return (
-      stageWord(ws, t, 'shape'),
-      stageValue(ws, t, 'round', stageNow(ws)) ?? 0,
-    );
   }
 
   @override
@@ -693,7 +683,6 @@ class _StageViewState extends State<StageView>
                   trail: trail,
                   parent: _parentOf(),
                   grip: _drag.heldGrip,
-                  form: _formOf(),
                   crop: _cropOf(),
                   cameraTarget: lockedTarget,
                   cameraMode: camActive,
@@ -801,13 +790,15 @@ class _StageViewState extends State<StageView>
                       },
                       onPointerUp: (_) {
                         _midPanning = false;
-                        if (_spacePanning)
+                        if (_spacePanning) {
                           setState(() => _spacePanning = false);
+                        }
                       },
                       onPointerCancel: (_) {
                         _midPanning = false;
-                        if (_spacePanning)
+                        if (_spacePanning) {
                           setState(() => _spacePanning = false);
+                        }
                       },
                       child: MouseRegion(
                         cursor: (_midPanning || _spacePanning)
@@ -1172,6 +1163,7 @@ class _StageViewState extends State<StageView>
                                   scene: scene,
                                   v: v,
                                   lasso: _draw.lasso,
+                                  marked: desk.id != null,
                                 ),
                               if (!quiet && editingThisPath)
                                 _modePill(
@@ -1213,7 +1205,6 @@ class _StageViewState extends State<StageView>
                       right: StageTokens.pad,
                       bottom: StageTokens.pad,
                       child: StageNavigator(
-                        scene: scene,
                         view: v,
                         texture: widget.texture,
                         onPanTo: (pt) => _panTo(pt, v),

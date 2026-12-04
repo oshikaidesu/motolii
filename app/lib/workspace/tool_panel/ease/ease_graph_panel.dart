@@ -57,10 +57,8 @@ class EaseGraphPanel extends StatelessWidget {
                   way: said(ease),
                   builder: (trial) => graph(ws.frame, trial),
                 )
-              : ValueListenableBuilder<int>(
-                  valueListenable: ws.moment,
-                  builder: (_, frame, _) => graph(frame),
-                ),
+              // EaseGraph repaints the playhead via ws.moment without rebuilding widgets at 60fps.
+              : graph(ws.frame),
         ),
         if (trouble case final why?)
           Positioned(

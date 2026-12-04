@@ -1,5 +1,6 @@
 // Each row's switches as the project stores them: hidden, solo and locked.
 import 'package:motolii/workspace/state/engine_access.dart' show projectSession;
+import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -14,13 +15,20 @@ class RowFlags {
   /// The workspace whose layers are read and whose engine takes the commands.
   final WorkspaceController workspace;
 
+  static final _byIdCache = Expando<Map<int, Layer>>();
+
+  Map<int, Layer> get _byId {
+    final layers = workspace.layers;
+    return _byIdCache[layers] ??= {for (final l in layers) l.id: l};
+  }
+
   /// Whether the layer [id] is hidden.
   /// Hiding sets the layer's visible property to 0 in the project, so the layer is not on the canvas.
-  bool isHidden(int id) => workspace.layers.any((l) => l.id == id && l.hidden);
+  bool isHidden(int id) => _byId[id]?.hidden ?? false;
 
   /// Whether [id] or any of its ancestor groups is hidden.
   bool isEffectivelyHidden(int id) {
-    final byId = {for (final l in workspace.layers) l.id: l};
+    final byId = _byId;
     final l = byId[id];
     return l != null && (l.hidden || l.ancestors(byId).any((p) => p.hidden));
   }
@@ -73,21 +81,20 @@ class RowFlags {
   }
 
   /// Whether the layer [id] is solo. While any layer is solo, only the solo layers are shown.
-  bool isSolo(int id) => workspace.layers.any((l) => l.id == id && l.solo);
+  bool isSolo(int id) => _byId[id]?.solo ?? false;
 
   /// Whether the layer [id] is locked. The engine refuses to change a locked layer and reports an error.
-  bool isLocked(int id) => workspace.layers.any((l) => l.id == id && l.locked);
+  bool isLocked(int id) => _byId[id]?.locked ?? false;
 
   /// Whether [id] or any of its ancestor groups is locked.
   bool isEffectivelyLocked(int id) {
-    final byId = {for (final l in workspace.layers) l.id: l};
+    final byId = _byId;
     final l = byId[id];
     return l != null && (l.locked || l.ancestors(byId).any((p) => p.locked));
   }
 
   /// Whether the layer [id] is clipped to the layer below it.
-  bool isClipped(int id) =>
-      workspace.layers.any((l) => l.id == id && l.clipped);
+  bool isClipped(int id) => _byId[id]?.clipped ?? false;
 
   /// Clips the layer [id] to the layer below it, or removes the clip. It is one undo step.
   void toggleClipped(int id) {

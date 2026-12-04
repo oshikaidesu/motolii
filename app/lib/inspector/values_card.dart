@@ -162,7 +162,7 @@ class _ValuesCardState extends State<ValuesCard> {
                       ),
                     ),
                     child: Text(
-                      temp.isAgent ? 'ACP' : 'TEMP',
+                      temp.isAgent ? 'AI' : 'TEMP',
                       style:
                           TextStyles.micro(
                             temp.isAgent ? WindowTokens.accent : Grey.g76,
@@ -280,10 +280,10 @@ class _ValuesCardState extends State<ValuesCard> {
                         ),
                       if (doc.actions.onCardPaste case final paste?)
                         ('paste', 'Paste Effect Values', paste),
-                      if (customEval != null)
+                      if (customEval != null && doc.actions.onCardSave == null)
                         (
                           'vism_preset',
-                          'Save Vism Preset',
+                          'Save as Preset',
                           () => saveVismCardPreset(doc, card, customEval.names),
                         ),
                       if (doc.actions.onCardSave case final save?)

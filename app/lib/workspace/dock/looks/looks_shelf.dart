@@ -190,12 +190,10 @@ class _LooksShelfState extends State<LooksShelf> {
                                             ),
                                             ContextMenuItem(
                                               'Apply to New Layer',
-                                              () {
-                                                final was = ws.selected;
-                                                ws.select(null);
-                                                ws.lookPut(file);
-                                                if (was != null) ws.select(was);
-                                              },
+                                              () => ws.lookPut(
+                                                file,
+                                                newLayer: true,
+                                              ),
                                             ),
                                             if (existsFile(file)) ...[
                                               const ContextMenuItem.rule(),

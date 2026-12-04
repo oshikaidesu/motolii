@@ -147,6 +147,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
 
   final _node = FocusNode(debugLabel: 'inspector');
   final _scroll = ScrollController();
+  InspectorValues? _doc;
   Object? _stateKey;
   String _filter = '';
 
@@ -167,6 +168,13 @@ class _InspectorPanelState extends State<InspectorPanel> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final doc = InspectorScope.of(context).doc;
+    // Close any open gesture on the outgoing document so layer switches never leave inGesture stuck.
+    if (!identical(_doc, doc)) {
+      if (_doc case final prev? when !prev.isDisposed && prev.inGesture) {
+        prev.endGesture();
+      }
+      _doc = doc;
+    }
     final nextKey = (doc.kind, doc.name);
     if (_stateKey != nextKey) {
       _stateKey = nextKey;
@@ -196,6 +204,10 @@ class _InspectorPanelState extends State<InspectorPanel> {
 
   @override
   void dispose() {
+    if (_doc case final prev? when !prev.isDisposed && prev.inGesture) {
+      prev.endGesture();
+    }
+    _doc = null;
     _rememberScroll();
     _scroll
       ..removeListener(_rememberScroll)

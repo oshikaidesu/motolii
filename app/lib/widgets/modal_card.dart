@@ -1,7 +1,10 @@
 // A dialog over the window, and the pieces that fill it: a dimmed scrim that closes the dialog when it is pressed, a card in the middle
 // with a title, a labelled group of chips, and a labelled dropdown. The size box and the render box are made of these.
+import 'dart:ui' show SemanticsRole;
+
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedDialog;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -111,7 +114,7 @@ class _ModalCardState extends State<ModalCard> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onClose,
-                child: const ColoredBox(color: Color(0x88000000)),
+                child: ColoredBox(color: Grey.g00.withValues(alpha: 0.53)),
               ),
             ),
             Center(
@@ -119,70 +122,74 @@ class _ModalCardState extends State<ModalCard> {
                 padding: EdgeInsets.all(Shape.s(20)),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: Shape.z(widget.width)),
-                  child: Container(
-                    key: widget.cardKey,
-                    width: double.infinity,
-                    padding: EdgeInsets.all(Shape.s(18)),
-                    decoration: BoxDecoration(
-                      color: WindowTokens.card,
-                      borderRadius: Shape.round(WindowTokens.modalRadius),
-                      border: Border.all(
-                        color: WindowTokens.hairline,
-                        width: 0.5,
+                  child: NakedDialog(
+                    semanticsRole: SemanticsRole.dialog,
+                    semanticLabel: widget.title,
+                    child: Container(
+                      key: widget.cardKey,
+                      width: double.infinity,
+                      padding: EdgeInsets.all(Shape.s(18)),
+                      decoration: BoxDecoration(
+                        color: WindowTokens.card,
+                        borderRadius: Shape.round(WindowTokens.modalRadius),
+                        border: Border.all(
+                          color: WindowTokens.hairline,
+                          width: 0.5,
+                        ),
+                        boxShadow: WindowTokens.lift,
                       ),
-                      boxShadow: WindowTokens.lift,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: widget.across,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                widget.title,
-                                style: TextStyles.title(Grey.g95).bold,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: widget.across,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  widget.title,
+                                  style: TextStyles.title(Grey.g95).bold,
+                                ),
                               ),
-                            ),
-                            if (widget.headerTrailing case final extra?) ...[
-                              extra,
-                              SizedBox(width: Shape.s(10)),
-                            ],
-                            Pressable(
-                              tip: 'Close',
-                              onTap: widget.onClose,
-                              builder: (_, hot) => AnimatedContainer(
-                                duration: Motion.effectsDur,
-                                curve: Motion.effectsCurve,
-                                width: Shape.z(24),
-                                height: Shape.z(24),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: hot ? WindowTokens.raised : null,
-                                  borderRadius: Shape.round(
-                                    WindowTokens.pillRadius,
+                              if (widget.headerTrailing case final extra?) ...[
+                                extra,
+                                SizedBox(width: Shape.s(10)),
+                              ],
+                              Pressable(
+                                tip: 'Close',
+                                onTap: widget.onClose,
+                                builder: (_, hot) => AnimatedContainer(
+                                  duration: Motion.effectsDur,
+                                  curve: Motion.effectsCurve,
+                                  width: Shape.z(24),
+                                  height: Shape.z(24),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: hot ? WindowTokens.raised : null,
+                                    borderRadius: Shape.round(
+                                      WindowTokens.pillRadius,
+                                    ),
+                                  ),
+                                  child: Glyph(
+                                    AppGlyphs.close,
+                                    size: Shape.z(13),
+                                    color: hot ? Grey.g95 : Grey.g56,
                                   ),
                                 ),
-                                child: Glyph(
-                                  AppGlyphs.close,
-                                  size: Shape.z(13),
-                                  color: hot ? Grey.g95 : Grey.g56,
-                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: Shape.s(14)),
+                          Flexible(
+                            child: SingleChildScrollView(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: widget.across,
+                                children: widget.children,
                               ),
                             ),
-                          ],
-                        ),
-                        SizedBox(height: Shape.s(14)),
-                        Flexible(
-                          child: SingleChildScrollView(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: widget.across,
-                              children: widget.children,
-                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

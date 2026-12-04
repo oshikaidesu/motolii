@@ -14,6 +14,7 @@ import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/easing_preset_tile.dart';
 import 'package:motolii/widgets/paint_helpers.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
 /// The easing shapes shown in one row, one click each.
@@ -195,7 +196,16 @@ class EaseStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = span, ws = WorkspaceScope.of(context, {WorkspaceAspect.layers});
-    final keys = s == null ? const <int>[] : ([...s.layer.keys]..sort());
+    final prop = ws.keys.firstOrNull?.property;
+    final lane = s == null || prop == null
+        ? null
+        : s.layer.lanes.where((a) => a.name == prop).firstOrNull;
+    final keys = s == null
+        ? const <int>[]
+        : lane != null
+        ? ([for (final sec in lane.at) (sec * WorkspaceController.fps).round()]
+            ..sort())
+        : ([...s.layer.keys]..sort());
     final to = s == null
         ? null
         : back
@@ -215,11 +225,8 @@ class EaseStep extends StatelessWidget {
             key: ValueKey(back ? 'ease-previous' : 'ease-next'),
             tip: back ? 'Previous Easing' : 'Next Easing',
             size: Shape.z(18),
-            onTap: () => ws.pickKey((
-              layer: s!.layer.id,
-              frame: to,
-              property: ws.keys.firstOrNull?.property,
-            )),
+            onTap: () =>
+                ws.pickKey((layer: s!.layer.id, frame: to, property: prop)),
           );
   }
 }

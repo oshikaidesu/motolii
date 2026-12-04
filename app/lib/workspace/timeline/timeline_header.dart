@@ -148,10 +148,13 @@ class TimelineHeader extends StatelessWidget {
                 ),
               ],
               SizedBox(width: Shape.s(2)),
-              ValueListenableBuilder<int>(
+              ListenableBuilder(
                 // Like the Set button in Ableton Live: adds a marker at the playhead, or removes the one already there.
-                valueListenable: ws.moment,
-                builder: (_, _, _) => _RoundButton(
+                listenable: Listenable.merge([
+                  ws.moment,
+                  ws.on[WorkspaceAspect.document],
+                ]),
+                builder: (_, _) => _RoundButton(
                   ws.marks.any(
                         (k) =>
                             (k.$1 * WorkspaceController.fps).round() ==

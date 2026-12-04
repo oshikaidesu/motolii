@@ -16,7 +16,6 @@ import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// A stroke of [w] pixels in the colour [c].
 Paint linePaint(Color c, [double w = 1]) => Paint()
@@ -55,7 +54,6 @@ class ViewPainter extends CustomPainter {
     this.trail,
     this.parent,
     this.grip,
-    this.form = ('', 0),
     this.crop = const [],
     this.cameraTarget,
     this.cameraMode = false,
@@ -81,9 +79,6 @@ class ViewPainter extends CustomPainter {
 
   /// The handle being dragged. Only it is drawn, highlighted, until the drag ends.
   final String? grip;
-
-  /// The selected shape's form and corner roundness, which decide its own handles.
-  final (String, double) form;
 
   /// The selected image's crop, drawn as a bar on each side.
   final List<double> crop;
@@ -142,7 +137,6 @@ class ViewPainter extends CustomPainter {
         ),
         linePaint(Grey.g26, 1.0),
       );
-      _captions(c, comp);
     }
     if (part == ViewPart.under) {
       c.restore();
@@ -272,8 +266,6 @@ class ViewPainter extends CustomPainter {
             v.toScreen,
             b,
             knob: l.kind != LayerKind.camera,
-            form: form.$1,
-            round: form.$2,
             crop: crop,
           ),
         );
@@ -289,24 +281,6 @@ class ViewPainter extends CustomPainter {
       _selection(c, b, l);
     }
     c.restore();
-  }
-
-  void _captions(Canvas c, Rect comp) {
-    if (comp.top - v.area.top < 18) return;
-    final l = lineText(scene.title, TextStyles.micro(Grey.g76).bold),
-        d = lineText(
-          '${ArtGeometry.comp.width.round()} × ${ArtGeometry.comp.height.round()}  ·  ${WorkspaceController.fps} fps',
-          TextStyles.micro(Grey.g56),
-        );
-    final y = comp.top - 6 - l.height;
-    l.paint(c, Offset(comp.left, y));
-    d.paint(c, Offset(comp.left + l.width + 8, y));
-    final f = scene.frame,
-        tc = lineText(
-          'F ${f.toString().padLeft(3, '0')}',
-          TextStyles.value(Grey.g76),
-        );
-    tc.paint(c, Offset(comp.right - tc.width, comp.top - 6 - tc.height));
   }
 
   void _grid(Canvas c, Rect comp) {
@@ -534,8 +508,6 @@ class ViewPainter extends CustomPainter {
           v.toScreen,
           b,
           knob: l.kind != LayerKind.camera,
-          form: form.$1,
-          round: form.$2,
           crop: crop,
         ),
         pts = [for (var i = 0; i < 4; i++) h['corner $i']!];
@@ -742,29 +714,44 @@ class ViewPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(ViewPainter o) =>
-      o.scene != scene ||
-      o.v != v ||
-      o.sel != sel ||
-      o.hover != hover ||
-      o.grid != grid ||
-      o.safe != safe ||
-      o.alpha != alpha ||
-      o.part != part ||
-      o.pivots != pivots ||
-      o.met != met ||
-      !listEquals(o.gaps, gaps) ||
-      o.hideGizmos != hideGizmos ||
-      o.keepCameraGizmos != keepCameraGizmos ||
-      o.marked != marked ||
-      !identical(o.trail, trail) ||
-      o.parent != parent ||
-      o.grip != grip ||
-      o.cameraTarget != cameraTarget ||
-      o.cameraMode != cameraMode ||
-      o.cameraOrbiting != cameraOrbiting ||
-      o.cameraHover != cameraHover ||
-      o.falloffRing != falloffRing ||
-      o.form != form ||
-      !listEquals(o.crop, crop);
+  bool shouldRepaint(ViewPainter o) {
+    if (o.part != part || o.v != v) return true;
+    // The backdrop under the engine texture depends only on viewport and alpha checkerboard.
+    if (part == ViewPart.under) return o.alpha != alpha;
+    // During normal playback (gizmos hidden, no Flutter camera gizmo pass), only grid/safe/guides/snap draw.
+    if (part == ViewPart.over &&
+        hideGizmos &&
+        o.hideGizmos &&
+        (!keepCameraGizmos || marked) &&
+        (!o.keepCameraGizmos || o.marked)) {
+      return o.grid != grid ||
+          o.safe != safe ||
+          o.met != met ||
+          !listEquals(o.gaps, gaps) ||
+          !listEquals(o.scene.guidesX, scene.guidesX) ||
+          !listEquals(o.scene.guidesY, scene.guidesY) ||
+          (o.scene.gizmos.isEmpty != scene.gizmos.isEmpty);
+    }
+    return o.scene != scene ||
+        o.sel != sel ||
+        o.hover != hover ||
+        o.grid != grid ||
+        o.safe != safe ||
+        o.alpha != alpha ||
+        o.pivots != pivots ||
+        o.met != met ||
+        !listEquals(o.gaps, gaps) ||
+        o.hideGizmos != hideGizmos ||
+        o.keepCameraGizmos != keepCameraGizmos ||
+        o.marked != marked ||
+        !identical(o.trail, trail) ||
+        o.parent != parent ||
+        o.grip != grip ||
+        o.cameraTarget != cameraTarget ||
+        o.cameraMode != cameraMode ||
+        o.cameraOrbiting != cameraOrbiting ||
+        o.cameraHover != cameraHover ||
+        o.falloffRing != falloffRing ||
+        !listEquals(o.crop, crop);
+  }
 }

@@ -5,7 +5,7 @@ import 'package:motolii/skin/window_tokens.dart';
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_handle.dart';
@@ -63,6 +63,7 @@ class EaseGraphPainter extends CustomPainter {
     required this.from,
     required this.to,
     required this.frame,
+    this.moment,
     required this.active,
     required this.dragging,
     this.ghosts = const [],
@@ -74,7 +75,7 @@ class EaseGraphPainter extends CustomPainter {
     required this.reach,
     this.endAt,
     this.jump = true,
-  });
+  }) : super(repaint: moment);
   final (double, double) reach;
 
   /// A behaviour's member layers: how much later each starts across the span, and its colour.
@@ -84,6 +85,7 @@ class EaseGraphPainter extends CustomPainter {
   final Ease ease;
   final int? from, to, active;
   final int frame;
+  final ValueListenable<int>? moment;
   final bool dragging, jump, overshoot;
   final Ease? onion;
   final (double, double) ends;
@@ -213,14 +215,15 @@ class EaseGraphPainter extends CustomPainter {
     );
     // The timeline position: the playhead in its own color, where the easing is now, and the frame numbers.
     final numbers = TextStyles.micro(Grey.g56);
+    final now = moment?.value ?? frame;
     if (from != null && to != null && to! > from!) {
       if (g.width > Shape.z(80)) {
         // When too narrow, only the current frame is shown.
         toolText(c, '$from', Offset(g.left, bottom + 6), numbers);
         toolText(c, '$to', Offset(g.right, bottom + 6), numbers, ax: 1);
       }
-      if (frame >= from! && frame <= to!) {
-        final u = (frame - from!) / (to! - from!),
+      if (now >= from! && now <= to!) {
+        final u = (now - from!) / (to! - from!),
             x = g.left + g.width * u,
             y = y0 + (y1 - y0) * (onion ?? ease).at(u),
             line = Paint()
@@ -232,10 +235,10 @@ class EaseGraphPainter extends CustomPainter {
           4.5,
           Paint()..color = WindowTokens.playhead,
         );
-        if (frame != from && frame != to) {
+        if (now != from && now != to) {
           toolText(
             c,
-            '$frame',
+            '$now',
             Offset(x, bottom + 6),
             TextStyles.micro(WindowTokens.playhead).bold,
             ax: .5,
@@ -243,10 +246,10 @@ class EaseGraphPainter extends CustomPainter {
         }
       } else if (g.width > Shape.z(80)) {
         // The frame is outside this span: show which side it lies on.
-        final before = frame < from!;
+        final before = now < from!;
         toolText(
           c,
-          before ? '‹ $frame' : '$frame ›',
+          before ? '‹ $now' : '$now ›',
           Offset(g.center.dx, bottom + 6),
           TextStyles.micro(WindowTokens.playhead).bold,
           ax: .5,
@@ -346,7 +349,8 @@ class EaseGraphPainter extends CustomPainter {
       o.jump != jump ||
       o.from != from ||
       o.to != to ||
-      o.frame != frame ||
+      o.moment != moment ||
+      (moment == null && o.frame != frame) ||
       o.active != active ||
       o.dragging != dragging ||
       o.ghosts.length != ghosts.length ||

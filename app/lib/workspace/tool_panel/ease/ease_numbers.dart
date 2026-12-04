@@ -117,22 +117,29 @@ class _EaseNumbersState extends State<EaseNumbers> {
     final w = plain.split(' '),
         bezier = w.first == 'Linear' || w.first == 'Bezier',
         kind = laid ? null : _kinds[bezier ? 'Bezier' : w.first];
-    Widget name(bool hot, bool open) => SizedBox(
-      height: Shape.z(16),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            (laid ? 'Result' : easeWord(widget.card)).toUpperCase(),
-            maxLines: 1,
-            style: TextStyles.micro(hot ? Grey.g95 : Grey.g63)
-                .copyWith(letterSpacing: .6),
-          ),
-          if (kind != null) ...[
-            SizedBox(width: Shape.s(3)),
-            DisclosureTriangle(open: open, hot: hot),
+    Widget name(bool hot, bool open) => Padding(
+      // Leave horizontal room at the foot for EaseStep's < and > buttons in the bottom corners.
+      padding: EdgeInsets.symmetric(horizontal: Shape.z(24)),
+      child: SizedBox(
+        height: Shape.z(16),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                (laid ? 'Result' : easeWord(widget.card)).toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyles.micro(hot ? Grey.g95 : Grey.g63)
+                    .copyWith(letterSpacing: .6),
+              ),
+            ),
+            if (kind != null) ...[
+              SizedBox(width: Shape.s(3)),
+              DisclosureTriangle(open: open, hot: hot),
+            ],
           ],
-        ],
+        ),
       ),
     );
     if (kind == null) {

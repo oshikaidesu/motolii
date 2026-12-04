@@ -24,7 +24,6 @@ class TimelineOverview extends StatefulWidget {
     this.moment,
     required this.onScrollTo,
     required this.onZoom,
-    this.clips = const [],
     this.work,
   });
   final double from, to, total, span;
@@ -32,7 +31,6 @@ class TimelineOverview extends StatefulWidget {
   final ValueListenable<int>? moment;
   final ValueChanged<double> onScrollTo;
   final void Function(double zoom, int anchor) onZoom;
-  final List<({int inF, int outF, Color color})> clips;
   final (int, int)? work;
   @override
   State<TimelineOverview> createState() => _OverviewState();
@@ -44,6 +42,10 @@ class _OverviewState extends State<TimelineOverview> {
   _Grab? _hoverGrab;
   // Offset in frames from the thumb's left edge where the user grabbed it.
   double _grabOffsetFrames = 0;
+  // Frozen anchor and initial span for edge drags so repeated moves never accumulate rounding drift.
+  int _edgeAnchor = 0;
+  double _edgeStartSpan = 1;
+  double _edgeStartDx = 0;
 
   double _x(double f, double w) =>
       4 + f / math.max(1.0, widget.total) * (w - 8);
@@ -94,6 +96,13 @@ class _OverviewState extends State<TimelineOverview> {
         _grabOffsetFrames = (widget.to - widget.from) / 2;
         widget.onScrollTo(f - _grabOffsetFrames);
       }
+    } else {
+      final dur = math.max(1.0, widget.total).round();
+      _edgeAnchor = (grab == _Grab.start ? widget.to : widget.from)
+          .round()
+          .clamp(0, dur);
+      _edgeStartSpan = math.max(1.0, widget.to - widget.from);
+      _edgeStartDx = d.localPosition.dx;
     }
   }
 
@@ -109,17 +118,14 @@ class _OverviewState extends State<TimelineOverview> {
       return;
     }
 
-    final df = d.delta.dx / strip * dur;
-    final visibleSpan = widget.to - widget.from;
-    if (_grab == _Grab.start) {
-      final newSpan = math.max(6.0, visibleSpan - df);
-      final anchor = widget.to.round().clamp(0, dur.round());
-      widget.onZoom(baseSpan / newSpan, anchor);
-    } else {
-      final newSpan = math.max(6.0, visibleSpan + df);
-      final anchor = widget.from.round().clamp(0, dur.round());
-      widget.onZoom(baseSpan / newSpan, anchor);
-    }
+    final totalDf = (d.localPosition.dx - _edgeStartDx) / strip * dur;
+    final newSpan = math.max(
+      6.0,
+      _grab == _Grab.start
+          ? _edgeStartSpan - totalDf
+          : _edgeStartSpan + totalDf,
+    );
+    widget.onZoom(baseSpan / newSpan, _edgeAnchor);
   }
 
   @override
@@ -149,7 +155,6 @@ class _OverviewState extends State<TimelineOverview> {
             frame: widget.frame,
             moment: widget.moment,
             hot: _h,
-            clips: widget.clips,
             work: widget.work,
           ),
         ),

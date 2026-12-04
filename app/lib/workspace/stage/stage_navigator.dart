@@ -12,12 +12,10 @@ import 'package:motolii/workspace/state/art_scene.dart';
 class StageNavigator extends StatelessWidget {
   const StageNavigator({
     super.key,
-    required this.scene,
     required this.view,
     this.texture,
     this.onPanTo,
   });
-  final ArtScene scene;
   final StageViewport view;
 
   /// The engine's preview of the whole frame, drawn under the outline. It is the same texture the stage shows.
@@ -46,7 +44,6 @@ class StageNavigator extends StatelessWidget {
           Texture(textureId: texture!, filterQuality: FilterQuality.medium),
         CustomPaint(
           painter: _MapPainter(
-            scene,
             Rect.fromPoints(
               view.toComposition(view.area.topLeft),
               view.toComposition(view.area.bottomRight),
@@ -78,17 +75,12 @@ class StageNavigator extends StatelessWidget {
 }
 
 class _MapPainter extends CustomPainter {
-  _MapPainter(this.scene, this.shown);
-  final ArtScene scene;
+  _MapPainter(this.shown);
   final Rect shown;
   @override
   void paint(Canvas c, Size s) {
     final compW = ArtGeometry.comp.width > 0 ? ArtGeometry.comp.width : 1.0;
     final k = s.width / compW;
-    c.save();
-    c.clipRect(Offset.zero & s);
-    c.scale(k);
-    c.restore();
     final r = Rect.fromLTRB(
       shown.left * k,
       shown.top * k,
@@ -99,5 +91,5 @@ class _MapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MapPainter o) => o.scene != scene || o.shown != shown;
+  bool shouldRepaint(_MapPainter o) => o.shown != shown;
 }

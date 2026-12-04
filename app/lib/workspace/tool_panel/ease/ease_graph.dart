@@ -6,6 +6,7 @@ import 'package:motolii/skin/layer_colors.dart';
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -30,9 +31,11 @@ class EaseGraph extends StatefulWidget {
     required this.ease,
     required this.span,
     required this.frame,
+    this.moment,
     required this.onChanged,
     this.onEnd,
     this.onEndMove,
+    this.onEndCancel,
     this.endSays,
     this.jump = true,
     this.overshoot = false,
@@ -55,11 +58,13 @@ class EaseGraph extends StatefulWidget {
   final EaseSpan? span;
 
   final int frame;
+  final ValueListenable<int>? moment;
 
   final ValueChanged<Ease> onChanged;
 
-  /// Called when an end drag is released ([onEnd]) and on every update during it ([onEndMove]).
+  /// Called when an end drag is released ([onEnd]), updated ([onEndMove]), or cancelled ([onEndCancel]).
   final void Function(bool start, double by)? onEnd, onEndMove;
+  final VoidCallback? onEndCancel;
 
   /// The text shown beside the dragged end, describing the value it now gives.
   final String? Function(bool start, double by)? endSays;
@@ -269,9 +274,13 @@ class _EaseGraphState extends State<EaseGraph> {
             if (_drag != null) _move(g, d.localPosition);
           },
           onPanEnd: _let,
-          onPanCancel: () => setState(() {
-            _drag = _endAt = _reachHeld = null;
-          }),
+          onPanCancel: () {
+            final wasEnd = _drag != null && _drag! >= easeEnd;
+            setState(() {
+              _drag = _endAt = _reachHeld = null;
+            });
+            if (wasEnd) widget.onEndCancel?.call();
+          },
           child: Stack(
             children: [
               CustomPaint(
@@ -285,6 +294,7 @@ class _EaseGraphState extends State<EaseGraph> {
                   from: widget.span?.from,
                   to: widget.span?.to,
                   frame: widget.frame,
+                  moment: widget.moment,
                   active: _drag ?? _hot,
                   dragging: _drag != null,
                   endAt: _endAt,

@@ -127,7 +127,7 @@ class ArtScene {
   }) : frame = ws.frame,
        // The document's own name.
        title = ws.document == null
-           ? 'CODA_main'
+           ? 'Untitled'
            : ws.document!.replaceFirst(RegExp(r'\.motolii$'), ''),
        rev = ws.rev,
        eye = ws.eye,

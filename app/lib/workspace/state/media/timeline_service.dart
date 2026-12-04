@@ -235,6 +235,8 @@ int commitGroupBulkTrim(
   required Map<int, ({int inF, int outF})> origChildSpans,
   required Map<int, ({int inF, int outF})> nextChildSpans,
   required Set<int> groupIds,
+  Map<int, ({int inF, int outF})> origPeerSpans = const {},
+  Map<int, ({int inF, int outF})> nextPeerSpans = const {},
 }) {
   final m = ws.inside;
   if (m == null) return 0;
@@ -247,26 +249,38 @@ int commitGroupBulkTrim(
     name: 'element_length',
     number: math.max(1e-3, (leadSpan.outF - leadSpan.inF) / fps),
   );
-  for (final MapEntry(key: childId, value: next) in nextChildSpans.entries) {
-    final orig = origChildSpans[childId];
-    if (orig == null) continue;
+  void applyTrim(
+    int id,
+    ({int inF, int outF}) orig,
+    ({int inF, int outF}) next,
+  ) {
     final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
-    if (deltaF == 0) continue;
-    m.later('drag_start', layer: childId);
+    if (deltaF == 0) return;
+    m.later('drag_start', layer: id);
     m.later(
       'drag_update',
       name: isHead ? 'head' : 'tail',
       number: deltaF / fps,
     );
     m.later('drag_end', number: 1);
-    if (groupIds.contains(childId)) {
+    if (groupIds.contains(id)) {
       m.later(
         'set',
-        layer: childId,
+        layer: id,
         name: 'element_length',
         number: math.max(1e-3, (next.outF - next.inF) / fps),
       );
     }
+  }
+
+  for (final MapEntry(key: childId, value: next) in nextChildSpans.entries) {
+    final orig = origChildSpans[childId];
+    if (orig != null) applyTrim(childId, orig, next);
+  }
+  for (final MapEntry(key: peerId, value: next) in nextPeerSpans.entries) {
+    if (nextChildSpans.containsKey(peerId)) continue;
+    final orig = origPeerSpans[peerId];
+    if (orig != null) applyTrim(peerId, orig, next);
   }
   return m.later('together');
 }

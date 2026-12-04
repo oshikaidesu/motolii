@@ -119,8 +119,9 @@ List<Widget> settingsPageSections({
             },
           ),
           toggleRow(
-            'Vism Card Faceplates',
-            subtitle: 'Allow Vism custom card skins (off = uniform Motolii UI)',
+            'Custom Card Faceplates',
+            subtitle:
+                'Allow custom effect card skins (off = uniform Motolii UI)',
             value: ColorTheme.customCardSkins.value,
             onToggle: (v) {
               ColorTheme.setCustomCardSkins(v);

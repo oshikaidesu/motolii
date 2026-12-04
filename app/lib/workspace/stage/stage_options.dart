@@ -92,7 +92,6 @@ class OptionsStrip extends StatelessWidget {
     required this.tool,
     required this.opts,
     required this.onOpt,
-    required this.scene,
     required this.layer,
     required this.ws,
   });
@@ -100,7 +99,6 @@ class OptionsStrip extends StatelessWidget {
   final int tool;
   final Map<String, int> opts;
   final void Function(String, int) onOpt;
-  final ArtScene scene;
   final Layer? layer;
 
   Widget _seg(
@@ -312,11 +310,8 @@ class OptionsStrip extends StatelessWidget {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
-              child: ValueListenableBuilder<int>(
-                valueListenable: ws.seen,
-                builder: (_, _, _) => _Readout(scene: scene, layer: layer),
-              ),
-            ), // Also rebuilt while a value is being dragged.
+              child: _Readout(ws: ws, layer: layer),
+            ), // Rebuilds only this leaf on playhead/drag ticks.
           ),
         ],
       ),
@@ -357,78 +352,100 @@ class _Field extends StatelessWidget {
 }
 
 /// The selected layer at this frame: its hue and name, then position, scale and rotation as the stage sees them.
-class _Readout extends StatelessWidget {
-  const _Readout({required this.scene, required this.layer});
-  final ArtScene scene;
+class _Readout extends StatefulWidget {
+  const _Readout({required this.ws, required this.layer});
+  final WorkspaceController ws;
   final Layer? layer;
+
+  @override
+  State<_Readout> createState() => _ReadoutState();
+}
+
+class _ReadoutState extends State<_Readout> {
+  late Listenable _tick = Listenable.merge([widget.ws.moment, widget.ws.seen]);
+
+  @override
+  void didUpdateWidget(_Readout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.ws, widget.ws)) {
+      _tick = Listenable.merge([widget.ws.moment, widget.ws.seen]);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final l = layer,
-        box = ArtGeometry.boxOf(scene, l?.id),
-        ws = WorkspaceScope.of(context, {
-          WorkspaceAspect.document,
-          WorkspaceAspect.picked,
-        });
-    if (l == null || ws.many.length > 1) {
-      return Text(
-        ws.many.isEmpty ? 'Nothing selected' : '${ws.many.length} picked',
-        style: TextStyles.label(Grey.g56),
-      ); // Several layers selected together: say so, as the bar above the stage does.
-    }
-    Widget pair(String k, String v) => Padding(
-      padding: EdgeInsets.only(left: Shape.s(10)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(k, style: TextStyles.micro(Grey.g56)),
-          SizedBox(width: Shape.s(4)),
-          Text(v, style: TextStyles.value(Grey.g91)),
-        ],
-      ),
-    );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Badge(l.tone, size: Shape.z(8), radius: Shape.r(2)),
-        SizedBox(width: Shape.s(6)),
-        Text(
-          l.name,
-          style: TextStyles.name(Grey.g95)
-              .copyWith(fontWeight: FontWeight.w600),
-        ),
-        // A behaviour layer has no image of its own, so there is nothing to say. A camera layer, while its bar covers
-        // the current frame, also has no size: only its name is shown
-        if (box == null &&
-            stageWord(ws, l.id, 'kind') != 'behaviour' &&
-            !(l.kind == LayerKind.camera &&
-                (scene.layer(l.id)?.live(scene.frame) ?? false)))
-          Padding(
-            padding: EdgeInsets.only(left: Shape.s(10)),
-            child: Text(
-              l.kind == LayerKind.audio
-                  ? 'No picture'
-                  : ws.freeEye &&
-                        (scene.layer(l.id)?.live(scene.frame) ?? false)
-                  ? 'In Camera View'
-                  : 'Not on this frame',
-              style: TextStyles.label(Grey.g56),
-            ), // A 2D layer shows only through the camera, as in After Effects' working views.
-          )
-        else if (l.kind != LayerKind.camera) ...[
-          // The same numbers as the inspector shows, which come from the document.
-          if (layerPlacement(ws, l.id) case final at) ...[
-            pair('P', '${at['x']?.round()}, ${at['y']?.round()}'),
-            pair(
-              'S',
-              at['scale_x'] == null ||
-                      at['scale_x']?.round() == at['scale_y']?.round()
-                  ? '${at['scale_y']?.round()}%'
-                  : '${at['scale_x']?.round()}×${at['scale_y']?.round()}%',
+    final ws = WorkspaceScope.of(context, {
+      WorkspaceAspect.document,
+      WorkspaceAspect.picked,
+    });
+    return ListenableBuilder(
+      listenable: _tick,
+      builder: (context, _) {
+        final l = widget.layer;
+        if (l == null || ws.many.length > 1) {
+          return Text(
+            ws.many.isEmpty ? 'Nothing selected' : '${ws.many.length} picked',
+            style: TextStyles.label(Grey.g56),
+          ); // Several layers selected together: say so, as the bar above the stage does.
+        }
+        final scene = ArtScene.of(ws, camera: !ws.freeEye);
+        final box = ArtGeometry.boxOf(scene, l.id);
+        Widget pair(String k, String v) => Padding(
+          padding: EdgeInsets.only(left: Shape.s(10)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(k, style: TextStyles.micro(Grey.g56)),
+              SizedBox(width: Shape.s(4)),
+              Text(v, style: TextStyles.value(Grey.g91)),
+            ],
+          ),
+        );
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Badge(l.tone, size: Shape.z(8), radius: Shape.r(2)),
+            SizedBox(width: Shape.s(6)),
+            Text(
+              l.name,
+              style: TextStyles.name(Grey.g95)
+                  .copyWith(fontWeight: FontWeight.w600),
             ),
-            pair('R', '${at['rotate']?.round()}°'),
+            // A behaviour layer has no image of its own, so there is nothing to say. A camera layer, while its bar covers
+            // the current frame, also has no size: only its name is shown
+            if (box == null &&
+                stageWord(ws, l.id, 'kind') != 'behaviour' &&
+                !(l.kind == LayerKind.camera &&
+                    (scene.layer(l.id)?.live(scene.frame) ?? false)))
+              Padding(
+                padding: EdgeInsets.only(left: Shape.s(10)),
+                child: Text(
+                  l.kind == LayerKind.audio
+                      ? 'No picture'
+                      : ws.freeEye &&
+                            (scene.layer(l.id)?.live(scene.frame) ?? false)
+                      ? 'In Camera View'
+                      : 'Not on this frame',
+                  style: TextStyles.label(Grey.g56),
+                ), // A 2D layer shows only through the camera, as in After Effects' working views.
+              )
+            else if (l.kind != LayerKind.camera) ...[
+              // The same numbers as the inspector shows, which come from the document.
+              if (layerPlacement(ws, l.id) case final at) ...[
+                pair('P', '${at['x']?.round()}, ${at['y']?.round()}'),
+                pair(
+                  'S',
+                  at['scale_x'] == null ||
+                          at['scale_x']?.round() == at['scale_y']?.round()
+                      ? '${at['scale_y']?.round()}%'
+                      : '${at['scale_x']?.round()}×${at['scale_y']?.round()}%',
+                ),
+                pair('R', '${at['rotate']?.round()}°'),
+              ],
+            ],
           ],
-        ],
-      ],
+        );
+      },
     );
   }
 }

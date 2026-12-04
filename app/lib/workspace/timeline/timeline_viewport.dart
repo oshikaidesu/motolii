@@ -37,17 +37,22 @@ class TimelineViewport extends ChangeNotifier {
   double? _pixelsPerFrame;
 
   final _zoomChanged = _ViewportSignal();
+  final _horizontalChanged = _ViewportSignal();
   final _verticalChanged = _ViewportSignal();
 
   /// Fires only when zoom changes, so TimelineHeader ignores pure scroll ticks.
   Listenable get zoomChanged => _zoomChanged;
 
-  /// Fires only when vertical row scroll changes, so label rows ignore horizontal scroll.
+  /// Fires only when horizontal scroll or zoom changes, so TimelineOverview ignores vertical scroll.
+  Listenable get horizontalChanged => _horizontalChanged;
+
+  /// Fires only when vertical row scroll changes, so label rows and the vertical scrollbar ignore horizontal scroll.
   Listenable get verticalChanged => _verticalChanged;
 
   @override
   void dispose() {
     _zoomChanged.dispose();
+    _horizontalChanged.dispose();
     _verticalChanged.dispose();
     super.dispose();
   }
@@ -146,6 +151,7 @@ class TimelineViewport extends ChangeNotifier {
     _pixelsPerFrame = nextPpf;
     _scroll = clampScroll(a - (ax - TimelineMetrics.padL) / nextPpf);
     _zoomChanged.fire();
+    _horizontalChanged.fire();
     notifyListeners();
   }
 
@@ -156,6 +162,7 @@ class TimelineViewport extends ChangeNotifier {
     _pixelsPerFrame = fit * nz;
     _scroll = clampScroll(scroll);
     _zoomChanged.fire();
+    _horizontalChanged.fire();
     notifyListeners();
   }
 
@@ -164,6 +171,7 @@ class TimelineViewport extends ChangeNotifier {
     _pixelsPerFrame = null;
     _scroll = 0;
     _zoomChanged.fire();
+    _horizontalChanged.fire();
     notifyListeners();
   }
 
@@ -190,19 +198,28 @@ class TimelineViewport extends ChangeNotifier {
         }
       }
     }
-    if (_scroll != was) notifyListeners();
+    if (_scroll != was) {
+      _horizontalChanged.fire();
+      notifyListeners();
+    }
   }
 
   /// Scrolls so that frame [s] is at the left end.
   void scrollTo(double s) {
     if (!s.isFinite) return;
-    _scroll = clampScroll(s);
+    final next = clampScroll(s);
+    if (next == _scroll) return;
+    _scroll = next;
+    _horizontalChanged.fire();
     notifyListeners();
   }
 
   void scrollBy(double pixels) {
     if (!pixels.isFinite) return;
-    _scroll = clampScroll(_scroll + pixels / view.pixelsPerFrame);
+    final next = clampScroll(_scroll + pixels / view.pixelsPerFrame);
+    if (next == _scroll) return;
+    _scroll = next;
+    _horizontalChanged.fire();
     notifyListeners();
   }
 

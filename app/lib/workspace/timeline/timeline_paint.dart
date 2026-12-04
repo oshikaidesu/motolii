@@ -256,14 +256,12 @@ class TimelineOverviewPainter extends CustomPainter {
     required this.frame,
     this.moment,
     required this.hot,
-    this.clips = const [],
     this.work,
   }) : super(repaint: moment);
   final double from, to, total;
   final int duration, frame;
   final ValueListenable<int>? moment;
   final bool hot;
-  final List<({int inF, int outF, Color color})> clips;
   final (int, int)? work;
 
   @override
@@ -281,23 +279,6 @@ class TimelineOverviewPainter extends CustomPainter {
         Rect.fromLTRB(x(wIn.toDouble()), 3, x(wOut.toDouble()), s.height - 3),
         p..color = Grey.g20.withValues(alpha: 0.7),
       );
-    }
-    // Miniature layer clip bars across the full composition.
-    if (clips.isNotEmpty) {
-      final n = math.min(clips.length, 6);
-      final innerTop = 4.5;
-      final innerH = math.max(2.0, s.height - 9.0);
-      final rowH = math.max(1.0, (innerH - (n - 1) * 0.8) / n);
-      for (var i = 0; i < n; i++) {
-        final clip = clips[i];
-        final x0 = x(clip.inF.toDouble());
-        final x1 = math.max(x0 + 2.0, x(clip.outF.toDouble()));
-        final y = innerTop + i * (rowH + 0.8);
-        c.drawRect(
-          Rect.fromLTRB(x0, y, x1, y + rowH),
-          p..color = clip.color.withValues(alpha: 0.55),
-        );
-      }
     }
     if (duration < span) {
       c.drawRect(
@@ -338,11 +319,10 @@ class TimelineOverviewPainter extends CustomPainter {
       o.to != to ||
       o.total != total ||
       o.duration != duration ||
-      o.frame != frame ||
       o.moment != moment ||
+      (moment == null && o.frame != frame) ||
       o.hot != hot ||
-      o.work != work ||
-      !listEquals(o.clips, clips);
+      o.work != work;
 }
 
 // ---------------------------------------------------------------- kind chip

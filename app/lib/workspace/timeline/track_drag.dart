@@ -635,6 +635,8 @@ class TrackDrag extends ChangeNotifier {
             origChildSpans: block.childSpans,
             nextChildSpans: nextChildren,
             groupIds: groupIds,
+            origPeerSpans: block.peerSpans,
+            nextPeerSpans: _span.targetPeerSpans,
           ),
           (done, why) {
             finishClear(token);

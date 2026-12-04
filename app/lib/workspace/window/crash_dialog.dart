@@ -38,7 +38,7 @@ Future<void> showCrashDialogIfNeeded(BuildContext context) async {
   );
 }
 
-class _CrashDialog extends StatelessWidget {
+class _CrashDialog extends StatefulWidget {
   const _CrashDialog({
     required this.report,
     required this.path,
@@ -49,53 +49,59 @@ class _CrashDialog extends StatelessWidget {
   final VoidCallback onClose;
 
   @override
-  Widget build(BuildContext context) {
-    void dismiss() {
-      deleteFile(path);
-      onClose();
-    }
+  State<_CrashDialog> createState() => _CrashDialogState();
+}
 
-    return ModalCard(
-      title: '前回クラッシュしました',
-      onClose: dismiss,
-      across: CrossAxisAlignment.stretch,
-      children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: Shape.z(280)),
-          child: Container(
-            padding: EdgeInsets.all(Shape.s(10)),
-            decoration: BoxDecoration(
-              color: WindowTokens.well,
-              borderRadius: Shape.round(6),
-              border: Border.all(color: WindowTokens.line),
-            ),
-            child: SingleChildScrollView(
-              child: Text(
-                report,
-                style: TextStyles.value(Grey.g63).copyWith(height: 1.5),
-              ),
+class _CrashDialogState extends State<_CrashDialog> {
+  bool _copied = false;
+
+  void _dismiss() {
+    deleteFile(widget.path);
+    widget.onClose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ModalCard(
+    title: 'Previous Session Crashed',
+    onClose: _dismiss,
+    across: CrossAxisAlignment.stretch,
+    children: [
+      ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: Shape.z(280)),
+        child: Container(
+          padding: EdgeInsets.all(Shape.s(10)),
+          decoration: BoxDecoration(
+            color: WindowTokens.well,
+            borderRadius: Shape.round(6),
+            border: Border.all(color: WindowTokens.line),
+          ),
+          child: SingleChildScrollView(
+            child: Text(
+              widget.report,
+              style: TextStyles.value(Grey.g63).copyWith(height: 1.5),
             ),
           ),
         ),
-        SizedBox(height: Shape.s(12)),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            _button('コピー', () {
-              Clipboard.setData(ClipboardData(text: report));
-            }),
-            SizedBox(width: Shape.s(8)),
-            _button('問題を報告', () {
-              Clipboard.setData(ClipboardData(text: report));
-              openInHost(issueReportUrl);
-            }),
-            SizedBox(width: Shape.s(8)),
-            _button('閉じる', dismiss),
-          ],
-        ),
-      ],
-    );
-  }
+      ),
+      SizedBox(height: Shape.s(12)),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          _button(_copied ? 'Copied' : 'Copy', () {
+            Clipboard.setData(ClipboardData(text: widget.report));
+            setState(() => _copied = true);
+          }),
+          SizedBox(width: Shape.s(8)),
+          _button('Report Issue', () {
+            Clipboard.setData(ClipboardData(text: widget.report));
+            openInHost(issueReportUrl);
+          }),
+          SizedBox(width: Shape.s(8)),
+          _button('Close', _dismiss),
+        ],
+      ),
+    ],
+  );
 
   Widget _button(String label, VoidCallback onPressed) => Pressable(
     onTap: onPressed,

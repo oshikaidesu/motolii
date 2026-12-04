@@ -101,7 +101,11 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                               ),
                             Padding(
                               padding: EdgeInsets.only(
-                                left: Shape.s(34),
+                                left: rails.isEmpty
+                                    ? Shape.s(34)
+                                    : Shape.z(45) +
+                                          rails.length * Shape.z(10) +
+                                          Shape.s(6),
                                 right: Shape.s(8),
                               ),
                               child: Pressable(
@@ -163,7 +167,11 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                               ),
                             Padding(
                               padding: EdgeInsets.only(
-                                left: Shape.s(34),
+                                left: rails.isEmpty
+                                    ? Shape.s(34)
+                                    : Shape.z(45) +
+                                          rails.length * Shape.z(10) +
+                                          Shape.s(6),
                                 right: Shape.s(8),
                               ),
                               child: Pressable(

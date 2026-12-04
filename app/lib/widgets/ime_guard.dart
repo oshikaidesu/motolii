@@ -51,11 +51,14 @@ class ImeGuard {
     _confirmedAt = null;
   }
 
+  static DateTime? _lastConfirmAt;
+
   void _onChanged() {
     final c = _controller;
     if (c == null) return;
     final now = isTextComposing(c.value);
     if (_wasComposing && !now) {
+      _lastConfirmAt = clock?.call() ?? DateTime.now();
       _graceTimer?.cancel();
       if (clock case final clk?) {
         _confirmedAt = clk();
@@ -126,6 +129,14 @@ bool isAnyImeComposing() {
   return c != null && c.isValid && !c.isCollapsed;
 }
 
+/// True while any text field is composing or just confirmed/cancelled an IME session
+/// within [grace], covering macOS's key-event ordering where composing clears before Esc/Enter arrives.
+bool isAnyImeActive({Duration grace = const Duration(milliseconds: 80)}) {
+  if (isAnyImeComposing()) return true;
+  final at = ImeGuard._lastConfirmAt;
+  return at != null && DateTime.now().difference(at) < grace;
+}
+
 /// A [DismissIntent] action disabled during IME composition so Escape cancels
 /// the composition instead of closing dialogs or screens.
 class ImeSafeDismissAction extends Action<DismissIntent> {
@@ -133,7 +144,7 @@ class ImeSafeDismissAction extends Action<DismissIntent> {
   final VoidCallback onDismiss;
 
   @override
-  bool isEnabled(DismissIntent intent) => !isAnyImeComposing();
+  bool isEnabled(DismissIntent intent) => !isAnyImeActive();
 
   @override
   Object? invoke(DismissIntent intent) {
