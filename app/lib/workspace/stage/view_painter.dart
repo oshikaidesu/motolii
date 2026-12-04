@@ -306,20 +306,9 @@ class ViewPainter extends CustomPainter {
       }
       return c.restore();
     }
-    // The hovered layer's outline uses its label colour, plus a subtle name pill on hover (Suika/Motion Canvas style).
+    // The hovered layer's outline uses its label colour, like its row in the layer list.
     if (ArtGeometry.boxOf(scene, hover) case final b?) {
-      final col = layerLabelColor(hover!);
-      _legible(c, _boxPath(b), col, 1.0);
-      if (scene.layer(hover) case final hl?) {
-        final hPts = [for (final p in b.corners) v.toScreen(p)];
-        final hBounds = hPts
-            .skip(1)
-            .fold(
-              Rect.fromPoints(hPts[0], hPts[0]),
-              (r, p) => r.expandToInclude(Rect.fromPoints(p, p)),
-            );
-        _tag(c, hBounds.topLeft, hl.name, Grey.g10, Grey.g91, col);
-      }
+      _legible(c, _boxPath(b), layerLabelColor(hover!), 1.0);
     }
     if (ArtGeometry.boxOf(scene, sel) case final b?) {
       final l = scene.layer(sel)!;
@@ -674,34 +663,6 @@ class ViewPainter extends CustomPainter {
       WindowTokens.onAccent,
       layerKindColor(l.kind),
     );
-    // Clean Figma/Suika W × H dimension pill below the selection (hidden mid-drag when live readout takes over).
-    if (grip == null && l.kind != LayerKind.camera) {
-      final wPx = (b.corners[1] - b.corners[0]).distance.round();
-      final hPx = (b.corners[3] - b.corners[0]).distance.round();
-      if (wPx > 0 && hPx > 0) {
-        final tp = lineText('$wPx × $hPx', TextStyles.micro(Grey.g91));
-        final pw = tp.width + 10, ph = tp.height + 4;
-        final cx = bounds.center.dx
-            .clamp(
-              v.area.left + pw / 2 + 4,
-              math.max(v.area.left + pw / 2 + 4, v.area.right - pw / 2 - 4),
-            )
-            .toDouble();
-        final cy = (bounds.bottom + 8 + ph / 2)
-            .clamp(
-              v.area.top + ph / 2 + 4,
-              math.max(v.area.top + ph / 2 + 4, v.area.bottom - ph / 2 - 4),
-            )
-            .toDouble();
-        final pill = RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(cx, cy), width: pw, height: ph),
-          Shape.r(WindowTokens.chipRadius),
-        );
-        c.drawRRect(pill, Paint()..color = Grey.g10.withValues(alpha: 0.92));
-        c.drawRRect(pill, linePaint(Grey.g26, 0.75));
-        tp.paint(c, Offset(cx - tp.width / 2, cy - tp.height / 2));
-      }
-    }
   }
 
   /// Draws the selected layer's own handles (roundness, points, crop), besides the frame handles that the engine marks

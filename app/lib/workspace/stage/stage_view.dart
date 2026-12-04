@@ -215,10 +215,26 @@ class _StageViewState extends State<StageView>
   }
 
   bool _enter(KeyEvent e) {
-    if (e.logicalKey == LogicalKeyboardKey.altLeft ||
-        e.logicalKey == LogicalKeyboardKey.altRight) {
+    final key = e.logicalKey;
+    if (key == LogicalKeyboardKey.altLeft ||
+        key == LogicalKeyboardKey.altRight) {
       final down = e is KeyDownEvent || e is KeyRepeatEvent;
       if (down != _altHeld) setState(() => _altHeld = down);
+    }
+    // Re-evaluate active drag immediately when Shift/Alt/Cmd is pressed or released without waiting for pointer motion.
+    if (_drag.held != null &&
+        pointer.last != null &&
+        _shown != null &&
+        (e is KeyDownEvent || e is KeyUpEvent) &&
+        (key == LogicalKeyboardKey.shiftLeft ||
+            key == LogicalKeyboardKey.shiftRight ||
+            key == LogicalKeyboardKey.altLeft ||
+            key == LogicalKeyboardKey.altRight ||
+            key == LogicalKeyboardKey.metaLeft ||
+            key == LogicalKeyboardKey.metaRight ||
+            key == LogicalKeyboardKey.controlLeft ||
+            key == LogicalKeyboardKey.controlRight)) {
+      _drag.dragUpdate(_shown!, pointer.last!);
     }
     if (widget.tool.make == 'pen' &&
         _draw.penLast != null &&
@@ -568,47 +584,75 @@ class _StageViewState extends State<StageView>
     _panBy(delta, v);
   }
 
-  MouseCursor _selectHoverCursor(StageViewport v, Offset local) {
-    final heldBy = _drag.held?.by;
-    if (heldBy != null) {
-      return switch (heldBy) {
-        'scale' => SystemMouseCursors.resizeUpLeftDownRight,
-        'edge' || 'gizmo_x' => SystemMouseCursors.resizeLeftRight,
-        'gizmo_y' => SystemMouseCursors.resizeUpDown,
-        'turn' || 'pivot' || 'point' => SystemMouseCursors.grabbing,
-        _ when heldBy.startsWith('crop ') => SystemMouseCursors.resizeLeftRight,
-        _ => SystemMouseCursors.grabbing,
-      };
+  MouseCursor _directionalResizeCursor(Offset dir) {
+    if (dir.distance < 1e-3) return SystemMouseCursors.resizeUpLeftDownRight;
+    var deg = (math.atan2(dir.dy, dir.dx) * 180 / math.pi) % 180;
+    if (deg < 0) deg += 180;
+    if (deg < 22.5 || deg >= 157.5) return SystemMouseCursors.resizeLeftRight;
+    if (deg < 67.5) return SystemMouseCursors.resizeUpLeftDownRight;
+    if (deg < 112.5) return SystemMouseCursors.resizeUpDown;
+    return SystemMouseCursors.resizeUpRightDownLeft;
+  }
+
+  Offset? _handleCursorAxis(String key) {
+    final hs = handles;
+    final c0 = hs['corner 0'], c1 = hs['corner 1'], c3 = hs['corner 3'];
+    if (c0 == null || c1 == null || c3 == null) return null;
+    final rawX = c1 - c0, rawY = c3 - c0;
+    if (rawX.distance < 1e-3 || rawY.distance < 1e-3) return null;
+    final x = rawX / rawX.distance;
+    final y = rawY / rawY.distance;
+    return switch (key) {
+      'side 0' || 'side 2' || 'gizmo x' => x,
+      'side 1' || 'side 3' || 'gizmo y' => y,
+      'corner 0' || 'corner 2' => x + y,
+      'corner 1' || 'corner 3' => x - y,
+      _ => null,
+    };
+  }
+
+  MouseCursor _dragCursor(String? heldBy) {
+    if (heldBy == null) return SystemMouseCursors.grabbing;
+    final grip = _drag.heldGrip;
+    if (grip != null) {
+      if (_handleCursorAxis(grip) case final axis?) {
+        return _directionalResizeCursor(axis);
+      }
     }
+    return switch (heldBy) {
+      'scale' => SystemMouseCursors.resizeUpLeftDownRight,
+      'edge' || 'gizmo_x' => SystemMouseCursors.resizeLeftRight,
+      'gizmo_y' => SystemMouseCursors.resizeUpDown,
+      _ when heldBy.startsWith('crop ') => SystemMouseCursors.resizeLeftRight,
+      _ => SystemMouseCursors.grabbing,
+    };
+  }
+
+  MouseCursor _selectHoverCursor(
+    StageViewport v,
+    Offset local, {
+    int? hovered,
+  }) {
+    if (_drag.held != null) return _dragCursor(_drag.held?.by);
     if (_drag.findHandle(v, local) case (final by, final grip)) {
-      if (by == 'gizmo_x') return SystemMouseCursors.resizeLeftRight;
-      if (by == 'gizmo_y') return SystemMouseCursors.resizeUpDown;
       if (by == 'turn' || by == 'pivot' || by == 'point') {
         return SystemMouseCursors.grab;
       }
       final key = grip ?? by;
-      if (key.startsWith('corner ')) {
-        return (key == 'corner 0' || key == 'corner 2')
-            ? SystemMouseCursors.resizeUpLeftDownRight
-            : SystemMouseCursors.resizeUpRightDownLeft;
+      if (_handleCursorAxis(key) case final axis?) {
+        return _directionalResizeCursor(axis);
       }
-      if (key == 'side 0' ||
-          key == 'side 2' ||
-          key == 'crop 0' ||
-          key == 'crop 2') {
+      if (by == 'gizmo_x' || key == 'crop 0' || key == 'crop 2') {
         return SystemMouseCursors.resizeLeftRight;
       }
-      if (key == 'side 1' ||
-          key == 'side 3' ||
-          key == 'crop 1' ||
-          key == 'crop 3') {
+      if (by == 'gizmo_y' || key == 'crop 1' || key == 'crop 3') {
         return SystemMouseCursors.resizeUpDown;
       }
       if (key.startsWith('crop c')) {
         return SystemMouseCursors.resizeUpLeftDownRight;
       }
     }
-    return _hover != null ? SystemMouseCursors.move : MouseCursor.defer;
+    return hovered != null ? SystemMouseCursors.move : MouseCursor.defer;
   }
 
   Widget _modePill(String label, VoidCallback onDone) => Align(
@@ -765,9 +809,11 @@ class _StageViewState extends State<StageView>
                 ? SystemMouseCursors.text
                 : make != null
                 ? SystemMouseCursors.precise
-                : (_hoverLocal != null && !quiet
-                      ? _hoverCursor
-                      : MouseCursor.defer);
+                : (_drag.held != null
+                      ? _dragCursor(_drag.held?.by)
+                      : (_hoverLocal != null && !quiet
+                            ? _hoverCursor
+                            : MouseCursor.defer));
             return ContextMenu(
               key: _menu,
               child: TwoFingerGestures(
@@ -834,7 +880,7 @@ class _StageViewState extends State<StageView>
                       final penLive =
                           widget.tool.make == 'pen' && _draw.penLast != null;
                       final nextCursor = widget.tool.make == null && !quiet
-                          ? _selectHoverCursor(v, e.localPosition)
+                          ? _selectHoverCursor(v, e.localPosition, hovered: h)
                           : MouseCursor.defer;
                       if (h != _hover ||
                           penLive ||

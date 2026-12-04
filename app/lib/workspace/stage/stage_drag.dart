@@ -344,7 +344,7 @@ class StageDrag extends ChangeNotifier {
     final picked = _stage.selected;
     if (!stageConnected(ws) || picked == null) return null;
     String? by, grip;
-    var near = 8.0;
+    var near = 10.0;
     if (_stage.editingPath) {
       for (final p in [
         ...stagePathPoints(ws, picked),
