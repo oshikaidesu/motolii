@@ -102,6 +102,80 @@ fn _skslMain(_stageIn: FSIn, _stageOut: ptr<function, FSOut>) {
         expect(w['seed']!, lessThan(w['strength']!));
       },
     );
+
+    test('honors explicit @weight(N) annotations in WGSL structs', () {
+      const src = '''
+struct Knobs {
+  @range(0, 1, 0.01, 0.5) @weight(9.0) hero: f32,
+  @range(0, 1, 0.01, 0.5) @weight(2.0) subtle: f32,
+};
+@group(0) @binding(2) var<uniform> _uniform0 : Knobs;
+fn _skslMain(_stageIn: FSIn, _stageOut: ptr<function, FSOut>) {
+  (*_stageOut).sk_FragColor = vec4<f32>(_uniform0.hero + _uniform0.subtle);
+}
+''';
+      final w = ParamWeightAnalyzer.analyzeSource(src, extension: '.wgsl');
+      expect(w['hero'], 9.0);
+      expect(w['subtle'], 2.0);
+    });
+
+    test('bridges Lua pixelshader constant slots to HLSL cbuffer fields and early-return guards', () {
+      const src = '''
+--track0:Threshold,0,255,32
+--track1:Aux,0,10,1
+--[[pixelshader@ps_main:
+cbuffer params : register(b0) {
+  float cut;
+  float aux_v;
+};
+float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
+  float4 c = src.Sample(smp, uv + float2(cut, 0.0));
+  return mix(c, float4(1,1,1,1), cut);
+}
+]]
+if obj.track0 <= 0 then return end
+local v0 = obj.track0 / 255.0
+local v1 = obj.track1
+obj.pixelshader("ps_main", "object", "object", { v0, v1 })
+''';
+      final w = ParamWeightAnalyzer.analyzeSource(src, extension: '.anm2');
+      expect(w['track0'], greaterThanOrEqualTo(8.0));
+      expect(w['track0']!, greaterThan(w['track1']!));
+    });
+
+    test(
+      'scoreMetadata provides unified weights for source-less binary plugins',
+      () {
+        final w = ParamWeightAnalyzer.scoreMetadata(const [
+          ParamMeta(name: 'blur_radius', label: 'Blur Radius', high: 100),
+          ParamMeta(name: 'intensity', label: 'Intensity', high: 100),
+          ParamMeta(
+            name: 'quality_mode',
+            label: 'Quality Mode',
+            kind: ParamMetaKind.select,
+            folded: true,
+            group: 'Advanced',
+            choiceCount: 3,
+          ),
+          ParamMeta(
+            name: 'debug_overlay',
+            label: 'デバッグ表示',
+            kind: ParamMetaKind.check,
+            folded: true,
+            group: 'Debug',
+          ),
+        ]);
+        expect(w['blur_radius'], greaterThanOrEqualTo(8.0));
+        expect(w['intensity'], greaterThanOrEqualTo(6.0));
+        expect(w['quality_mode']!, lessThan(4.0));
+        expect(w['debug_overlay'], 0.0);
+        expect(ParamWeightAnalyzer.isRepresentativeName('Blur Radius'), isTrue);
+        expect(
+          ParamWeightAnalyzer.isRepresentativeName('resize_height'),
+          isFalse,
+        );
+      },
+    );
   });
 
   group('TileReview.weighed integration', () {

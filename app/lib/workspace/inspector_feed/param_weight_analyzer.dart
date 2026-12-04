@@ -1,22 +1,55 @@
-// Static code analyzer estimating per-parameter visual importance weights (0..10)
-// for AviUtl (.anm2/.obj2/.anm/.obj), ISF (.fs), WGSL (.wgsl), and JS/p5 (.js/.mjs).
+// Unified static-analysis parameter importance engine (0..10) driving:
+//   - Inspector 3-step Nippon Colors duotone tinting (ParameterTile.step)
+//   - Ungrouped hero selection (cards.dart splitCardParams)
+//   - Shelf tile preview knob selection (TileReview.weighed / tile_knob.dart)
+// Supports AviUtl (.anm2/.obj2/.anm/.obj + embedded HLSL cbuffer mapping),
+// ISF (.fs), WGSL (.wgsl + @weight/@range), JS/p5 (.js/.mjs), and metadata-only
+// fallback for binary plugins (AE/Vision/Worker/.am/.lot).
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readBytes;
 
-/// Estimates visual importance weights (`0..10`) for each declared parameter of
-/// an effect/script file using multi-layer static analysis:
-///   1. Parameter & UI structure parsing (order, groups, folds, `--hide@`, types)
-///   2. Lightweight 2-hop dataflow & visual sink reachability (Lua/GLSL/WGSL/HLSL/JS)
-///   3. Default-off toggle gating & no-op master-mix detection
-///   4. Bilingual (EN + JA) semantic priors & per-card contrast calibration
+/// Lightweight descriptor for metadata-only weighting when no script source is
+/// available (e.g. binary plugins, `.am` presets, or synthetic test cards).
+class ParamMeta {
+  const ParamMeta({
+    required this.name,
+    this.label = '',
+    this.kind = ParamMetaKind.track,
+    this.folded = false,
+    this.group = '',
+    this.low = 0,
+    this.high = 1,
+    this.choiceCount = 0,
+  });
+
+  final String name;
+  final String label;
+  final ParamMetaKind kind;
+  final bool folded;
+  final String group;
+  final double low;
+  final double high;
+  final int choiceCount;
+}
+
+enum ParamMetaKind { track, select, color, check, text, point, image, other }
+
+/// Single source of truth for static parameter importance estimation (`0..10`).
 abstract final class ParamWeightAnalyzer {
   static final _cache = <String, (int, Map<String, double>)>{};
 
   /// Clears the file mtime cache (for tests).
   static void clearCache() => _cache.clear();
+
+  /// Single semantic priority hint used as a tie-breaker in [splitCardParams]
+  /// when cards have no explicit weights (replaces duplicated regexes in cards.dart).
+  static bool isRepresentativeName(String nameOrLabel) =>
+      !_hardZeroRe.hasMatch(nameOrLabel) &&
+      !_overrideWeakRe.hasMatch(nameOrLabel) &&
+      _strongSemanticRe.hasMatch(nameOrLabel);
 
   /// Analyzes [filePath] (may include `#section` for AviUtl `@` scripts) and
   /// returns weights keyed by raw parameter name (without `js_<stem>_` prefix).
@@ -60,6 +93,29 @@ abstract final class ParamWeightAnalyzer {
     return _scoreAndCalibrate(parsed);
   }
 
+  /// Metadata-only fallback scoring for plugins or cards without readable
+  /// source code (AE plugins, Vision FX, Worker FX, `.am`, Lottie slots).
+  static Map<String, double> scoreMetadata(List<ParamMeta> params) {
+    if (params.isEmpty) return const {};
+    final decls = [
+      for (var i = 0; i < params.length; i++)
+        _Decl(
+          name: params[i].name,
+          label: params[i].label.isEmpty ? params[i].name : params[i].label,
+          kind: params[i].kind,
+          index: i,
+          group: params[i].group,
+          folded: params[i].folded,
+          low: params[i].low,
+          high: params[i].high,
+          choiceCount: params[i].choiceCount,
+        ),
+    ];
+    return _scoreAndCalibrate(
+      _Parsed(lang: 'meta', decls: decls, codeBody: ''),
+    );
+  }
+
   static String _extOf(String path) {
     final slash = path.lastIndexOf('/');
     final dot = path.lastIndexOf('.');
@@ -75,8 +131,6 @@ abstract final class ParamWeightAnalyzer {
     }
   }
 }
-
-enum _ParamKind { track, select, color, check, text, point, image, other }
 
 class _Decl {
   _Decl({
@@ -94,11 +148,12 @@ class _Decl {
     this.defaultBool = false,
     this.choiceCount = 0,
     this.colorUnset = false,
+    this.explicitWeight,
   });
 
   final String name;
   final String label;
-  final _ParamKind kind;
+  final ParamMetaKind kind;
   final int index;
   final String group;
   final bool folded;
@@ -110,9 +165,16 @@ class _Decl {
   final bool defaultBool;
   final int choiceCount;
   final bool colorUnset;
+  final double? explicitWeight;
 
   final List<String> hiddenBy = [];
   int hidesOthers = 0;
+}
+
+class _ShaderBlock {
+  _ShaderBlock(this.name, this.body);
+  final String name;
+  final String body;
 }
 
 class _Parsed {
@@ -120,13 +182,13 @@ class _Parsed {
     required this.lang,
     required this.decls,
     required this.codeBody,
-    this.shaderBodies = const [],
+    this.shaders = const [],
   });
 
-  final String lang; // 'lua' | 'glsl' | 'wgsl' | 'js'
+  final String lang; // 'lua' | 'glsl' | 'wgsl' | 'js' | 'meta'
   final List<_Decl> decls;
   final String codeBody;
-  final List<String> shaderBodies;
+  final List<_ShaderBlock> shaders;
 }
 
 // ---------------------------------------------------------------------------
@@ -137,7 +199,9 @@ final _aviutlDirectiveRe = RegExp(
   r'^--(track|check|checksection|select|color|text|string|font|file|value|figure)(?:@([A-Za-z_][A-Za-z0-9_]*)|(\d+))?:(.*)$',
 );
 final _aviutlHideRe = RegExp(r'^--hide@([A-Za-z_][A-Za-z0-9_]*):(.*)$');
-final _pixelShaderBlockRe = RegExp(r'--\[\[pixelshader@[^\n]*\n([\s\S]*?)\]\]');
+final _pixelShaderBlockRe = RegExp(
+  r'--\[\[pixelshader@([A-Za-z0-9_]+)\s*:[^\n]*\n([\s\S]*?)\]\]',
+);
 
 String _extractAviutlSection(String source, String section) {
   if (section.isEmpty) return source;
@@ -164,9 +228,11 @@ String _extractAviutlSection(String source, String section) {
 
 _Parsed _parseAviutl(String source, String section) {
   final text = _extractAviutlSection(source, section);
-  final shaders = <String>[];
+  final shaders = <_ShaderBlock>[];
   final bodyWithoutShaders = text.replaceAllMapped(_pixelShaderBlockRe, (m) {
-    shaders.add(_stripCComments(m.group(1) ?? ''));
+    shaders.add(
+      _ShaderBlock(m.group(1) ?? '', _stripCComments(m.group(2) ?? '')),
+    );
     return '';
   });
 
@@ -210,9 +276,7 @@ _Parsed _parseAviutl(String source, String section) {
 
     if (trimmed.startsWith('--hide@')) {
       final m = _aviutlHideRe.firstMatch(trimmed);
-      if (m != null) {
-        hideLinks.add((m.group(1)!, m.group(2)!.trim()));
-      }
+      if (m != null) hideLinks.add((m.group(1)!, m.group(2)!.trim()));
       continue;
     }
 
@@ -253,7 +317,7 @@ _Parsed _parseAviutl(String source, String section) {
         decl = _Decl(
           name: varName,
           label: label,
-          kind: _ParamKind.track,
+          kind: ParamMetaKind.track,
           index: decls.length,
           group: curGroup,
           folded: curFolded,
@@ -269,7 +333,7 @@ _Parsed _parseAviutl(String source, String section) {
         decl = _Decl(
           name: varName,
           label: label,
-          kind: _ParamKind.check,
+          kind: ParamMetaKind.check,
           index: decls.length,
           group: curGroup,
           folded: curFolded,
@@ -286,7 +350,7 @@ _Parsed _parseAviutl(String source, String section) {
         decl = _Decl(
           name: varName,
           label: label,
-          kind: _ParamKind.select,
+          kind: ParamMetaKind.select,
           index: decls.length,
           group: curGroup,
           folded: curFolded,
@@ -300,7 +364,7 @@ _Parsed _parseAviutl(String source, String section) {
         decl = _Decl(
           name: varName,
           label: label,
-          kind: _ParamKind.color,
+          kind: ParamMetaKind.color,
           index: decls.length,
           group: curGroup,
           folded: curFolded,
@@ -314,7 +378,7 @@ _Parsed _parseAviutl(String source, String section) {
         decl = _Decl(
           name: varName,
           label: label,
-          kind: _ParamKind.text,
+          kind: ParamMetaKind.text,
           index: decls.length,
           group: curGroup,
           folded: curFolded,
@@ -349,7 +413,7 @@ _Parsed _parseAviutl(String source, String section) {
     lang: 'lua',
     decls: decls,
     codeBody: codeLines.join('\n'),
-    shaderBodies: shaders,
+    shaders: shaders,
   );
 }
 
@@ -375,17 +439,17 @@ void _parseAviutlDialog(
 
     final slash = rawLabel.indexOf('/');
     final label = (slash >= 0 ? rawLabel.substring(0, slash) : rawLabel).trim();
-    final _ParamKind kind;
+    final ParamMetaKind kind;
     var def = 0.0;
     var defBool = false;
     if (rawLabel.contains('/chk')) {
-      kind = _ParamKind.check;
+      kind = ParamMetaKind.check;
       defBool = (double.tryParse(expr) ?? 0) != 0;
       def = defBool ? 1 : 0;
     } else if (rawLabel.contains('/col')) {
-      kind = _ParamKind.color;
+      kind = ParamMetaKind.color;
     } else if (double.tryParse(expr) case final n?) {
-      kind = _ParamKind.track;
+      kind = ParamMetaKind.track;
       def = n;
     } else {
       continue;
@@ -434,13 +498,13 @@ _Parsed? _parseIsf(String source) {
     final type = (item['TYPE']?.toString() ?? '').toLowerCase();
     final label = item['LABEL']?.toString() ?? name;
     final kind = switch (type) {
-      'float' || 'int' => _ParamKind.track,
-      'long' => _ParamKind.select,
-      'bool' || 'event' => _ParamKind.check,
-      'color' => _ParamKind.color,
-      'point2d' => _ParamKind.point,
-      'image' || 'audio' || 'audiofft' => _ParamKind.image,
-      _ => _ParamKind.other,
+      'float' || 'int' => ParamMetaKind.track,
+      'long' => ParamMetaKind.select,
+      'bool' || 'event' => ParamMetaKind.check,
+      'color' => ParamMetaKind.color,
+      'point2d' => ParamMetaKind.point,
+      'image' || 'audio' || 'audiofft' => ParamMetaKind.image,
+      _ => ParamMetaKind.other,
     };
     final lo = (item['MIN'] is num) ? (item['MIN'] as num).toDouble() : 0.0;
     final hi = (item['MAX'] is num) ? (item['MAX'] as num).toDouble() : 1.0;
@@ -513,14 +577,14 @@ _Parsed _parseWgsl(String source) {
     final eq = rawLabel.indexOf('=');
     final label = (eq >= 0 ? rawLabel.substring(0, eq) : rawLabel).trim();
     final kind = switch (rawKind) {
-      'track' => _ParamKind.track,
-      'check' => _ParamKind.check,
-      'select' => _ParamKind.select,
-      'color' => _ParamKind.color,
-      'text' || 'string' => _ParamKind.text,
-      'point' => _ParamKind.point,
-      'picture' || 'sound' => _ParamKind.image,
-      _ => _ParamKind.other,
+      'track' => ParamMetaKind.track,
+      'check' => ParamMetaKind.check,
+      'select' => ParamMetaKind.select,
+      'color' => ParamMetaKind.color,
+      'text' || 'string' => ParamMetaKind.text,
+      'point' => ParamMetaKind.point,
+      'picture' || 'sound' => ParamMetaKind.image,
+      _ => ParamMetaKind.other,
     };
     final lo = parts.length > 1 ? (double.tryParse(parts[1]) ?? 0) : 0.0;
     final hi = parts.length > 2 ? (double.tryParse(parts[2]) ?? 1) : 1.0;
@@ -545,7 +609,7 @@ _Parsed _parseWgsl(String source) {
     byName[name] = d;
   }
 
-  // Parse annotated WGSL uniform structs (`struct Knobs { @range(...) x: f32, }`).
+  // Parse annotated WGSL uniform structs (`struct Knobs { @range(...) @weight(8) x: f32, }`).
   var structEnd = 0;
   if (decls.isEmpty) {
     const builtins = {
@@ -586,7 +650,7 @@ _Parsed _parseWgsl(String source) {
       var pendingAuto = false;
       var pendingToggle = false;
       var pendingChoices = 0;
-      double? pLo, pHi, pUsual;
+      double? pLo, pHi, pUsual, pWeight;
 
       void resetPending() {
         pendingLabel = null;
@@ -595,48 +659,64 @@ _Parsed _parseWgsl(String source) {
         pendingAuto = false;
         pendingToggle = false;
         pendingChoices = 0;
-        pLo = pHi = pUsual = null;
+        pLo = pHi = pUsual = pWeight = null;
       }
 
       for (final rawLine in (sm.group(1) ?? '').split('\n')) {
-        final line = rawLine.replaceFirst(RegExp(r'//.*$'), '').trim();
-        if (line.isEmpty) continue;
+        // Attributes may live inside trailing `// @weight(7)` comments too.
+        final trimmed = rawLine.trim();
+        if (trimmed.isEmpty) continue;
+        final codePart = trimmed.replaceFirst(RegExp(r'//.*$'), '').trim();
+        final commentPart = trimmed.contains('//')
+            ? trimmed.substring(trimmed.indexOf('//') + 2)
+            : '';
 
-        // Collect all `@attr(...)` annotations on this line.
-        var rest = line;
-        for (final am in _wgslAttrRe.allMatches(line)) {
-          final attr = am.group(1)!.toLowerCase();
-          final args = (am.group(2) ?? '').trim();
-          if (attr == 'auto' || attr == 'builtin' || attr == 'location') {
-            pendingAuto = true;
-          } else if (attr == 'label') {
-            pendingLabel = args.replaceAll('"', '').replaceAll("'", '').trim();
-          } else if (attr == 'advanced') {
-            pendingAdvanced = true;
-            if (args.isNotEmpty) {
-              pendingFold = args.replaceAll('"', '').replaceAll("'", '').trim();
-            }
-          } else if (attr == 'toggle') {
-            pendingToggle = true;
-          } else if (attr == 'enum') {
-            pendingChoices = args.isEmpty ? 2 : args.split(',').length;
-          } else if (attr == 'range') {
-            final nums = args
-                .split(',')
-                .map((s) => double.tryParse(s.trim()))
-                .whereType<double>()
-                .toList();
-            if (nums.length >= 2) {
-              pLo = nums[0];
-              pHi = nums[1];
-              if (nums.length >= 4) {
-                pUsual = nums[3];
-              } else if (nums.length == 3) {
-                pUsual = nums[2];
+        var rest = codePart;
+        for (final attrSrc in [codePart, commentPart]) {
+          for (final am in _wgslAttrRe.allMatches(attrSrc)) {
+            final attr = am.group(1)!.toLowerCase();
+            final args = (am.group(2) ?? '').trim();
+            if (attr == 'auto' || attr == 'builtin' || attr == 'location') {
+              pendingAuto = true;
+            } else if (attr == 'label') {
+              pendingLabel = args
+                  .replaceAll('"', '')
+                  .replaceAll("'", '')
+                  .trim();
+            } else if (attr == 'advanced') {
+              pendingAdvanced = true;
+              if (args.isNotEmpty) {
+                pendingFold = args
+                    .replaceAll('"', '')
+                    .replaceAll("'", '')
+                    .trim();
+              }
+            } else if (attr == 'toggle') {
+              pendingToggle = true;
+            } else if (attr == 'weight') {
+              pWeight = double.tryParse(args);
+            } else if (attr == 'enum') {
+              pendingChoices = args.isEmpty ? 2 : args.split(',').length;
+            } else if (attr == 'range') {
+              final nums = args
+                  .split(',')
+                  .map((s) => double.tryParse(s.trim()))
+                  .whereType<double>()
+                  .toList();
+              if (nums.length >= 2) {
+                pLo = nums[0];
+                pHi = nums[1];
+                if (nums.length >= 4) {
+                  pUsual = nums[3];
+                } else if (nums.length == 3) {
+                  pUsual = nums[2];
+                }
               }
             }
+            if (identical(attrSrc, codePart)) {
+              rest = rest.replaceFirst(am.group(0)!, '').trim();
+            }
           }
-          rest = rest.replaceFirst(am.group(0)!, '').trim();
         }
 
         final fm = _wgslFieldLineRe.firstMatch(rest);
@@ -651,14 +731,14 @@ _Parsed _parseWgsl(String source) {
           continue;
         }
         final kind = pendingChoices > 0
-            ? _ParamKind.select
+            ? ParamMetaKind.select
             : (pendingToggle || ty == 'bool')
-            ? _ParamKind.check
+            ? ParamMetaKind.check
             : (ty.startsWith('vec3') || ty.startsWith('vec4'))
-            ? _ParamKind.color
+            ? ParamMetaKind.color
             : ty.startsWith('vec2')
-            ? _ParamKind.point
-            : _ParamKind.track;
+            ? ParamMetaKind.point
+            : ParamMetaKind.track;
         final lo = pLo ?? 0.0;
         final hi = pHi ?? 1.0;
         final usual = pUsual ?? lo;
@@ -674,6 +754,7 @@ _Parsed _parseWgsl(String source) {
           usual: usual,
           defaultBool: usual != 0,
           choiceCount: pendingChoices,
+          explicitWeight: pWeight,
         );
         decls.add(d);
         byName[name] = d;
@@ -699,14 +780,12 @@ _Parsed _parseJs(String source) {
   );
 }
 
-String _stripCComments(String src) {
-  return src
-      .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
-      .replaceAll(RegExp(r'//[^\n]*'), '');
-}
+String _stripCComments(String src) => src
+    .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
+    .replaceAll(RegExp(r'//[^\n]*'), '');
 
 // ---------------------------------------------------------------------------
-// Multi-layer static scoring & per-card calibration
+// Unified dataflow, cbuffer slot mapping, early-return & semantic scoring
 // ---------------------------------------------------------------------------
 
 final _identRe = RegExp(r'\b[A-Za-z_][A-Za-z0-9_]*\b');
@@ -822,9 +901,18 @@ final _sinkMathRe = RegExp(
   r'length|distance|dot|cross|reflect|refract|noise|snoise|fbm|hash|hsv2rgb|rgb2hsv|'
   r'RGB|HSV|math\.(?:sin|cos|rad|pow|exp|sqrt|floor|atan2?))\s*\(',
 );
+final _earlyReturnRe = RegExp(
+  r'^\s*if\b([^\n]*(?:<=|==|<)\s*0(?:\.0+)?|[^\n]*<\s*1\b)[^\n]*\breturn\b',
+);
+final _mixThirdArgRe = RegExp(r'\b(?:mix|lerp)\s*\([^,]+,[^,]+,([^)]+)\)');
 final _modCallRe = RegExp(r'\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*obj\.module\s*\(');
 final _multiLineCallRe = RegExp(
   r'(?:obj\.(?:pixelshader|effect|draw|drawpoly|load)|[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)\s*\(',
+);
+final _pixelShaderCallRe = RegExp(r'obj\.pixelshader\s*\(\s*"([A-Za-z0-9_]+)"');
+final _cbufferRe = RegExp(r'cbuffer\s+\w+[^{]*\{([\s\S]*?)\}');
+final _cbufferFieldRe = RegExp(
+  r'\b(float[234]?|int[234]?|uint[234]?)\s+([A-Za-z_][A-Za-z0-9_]*)\s*;',
 );
 
 final _hardZeroRe = RegExp(
@@ -838,18 +926,20 @@ final _masterMixNameRe = RegExp(
   caseSensitive: false,
 );
 
+// Unified EN+JA semantic lexicon (also shared with cards.dart via isRepresentativeName).
 final _strongSemanticRe = RegExp(
-  r'(?:^|_|\b)(?:progress|amount|amt|strength|str|intensity|amplitude|amp|radius|size|scale|zoom|'
-  r'threshold|thresh|th|count|num|parts|density|distortion|displace|glitch|crush|blur|glow|bloom|'
-  r'exposure|contrast|saturation|vibrance|temperature|tint|gamma|wave|ripple|twist|swirl|vortex|'
-  r'mosaic|halftone|dither|noise|grain|scratch|decay|echo|trail|fade|speed|rate|freq|frequency|'
-  r'phase|angle|rot|rotx|roty|rotz|rotation|direction|dir|shape|pattern|sort|quality|compression|'
-  r'stroke|thickness|width|height|distance|dist|spread|depth|length|spacing|gap|interval|level|'
-  r'vertices|star|columns|rows|grid|cell|pixel|block|typing|lift|shift|cycle|mix|blend|power|gain|'
-  r'force|darkness|snow|tracking|vhs|sharpen|chroma|luma|scanline)(?:$|_|\b|\d)|'
+  r'(?:^|_|\b)(?:progress|completion|evolution|amount|amt|strength|str|intensity|amplitude|amp|'
+  r'radius|size|scale|zoom|threshold|thresh|th|count|num|parts|density|distortion|displace|'
+  r'glitch|crush|blur|glow|bloom|exposure|contrast|saturation|vibrance|temperature|tint|gamma|'
+  r'wave|ripple|twist|swirl|vortex|mosaic|halftone|dither|noise|grain|scratch|decay|echo|trail|'
+  r'fade|speed|rate|freq|frequency|phase|angle|rot|rotx|roty|rotz|rotation|direction|dir|shape|'
+  r'pattern|sort|quality|compression|stroke|thickness|width|height|distance|dist|spread|depth|'
+  r'length|spacing|gap|interval|level|vertices|star|columns|rows|grid|cell|pixel|block|typing|'
+  r'lift|shift|cycle|mix|blend|power|gain|force|darkness|snow|tracking|vhs|sharpen|chroma|luma|'
+  r'scanline|ratio|lag|delay|offset)(?:$|_|\b|\d)|'
   r'強さ|強度|量|サイズ|大きさ|半径|拡大|太さ|幅|高さ|距離|間隔|数|個数|密度|移動量|量子化|'
   r'歪み|グリッチ|破壊|ぼかし|発光|露出|コントラスト|彩度|色温度|色相|閾値|しきい値|波|振幅|'
-  r'ノイズ|減衰|残像|速度|入力速度|文字サイズ|角度|回転|方向|形状|品質|圧縮|ソート|文章|対象文字|進行|濃度',
+  r'ノイズ|減衰|残像|速度|入力速度|文字サイズ|角度|回転|方向|形状|品質|圧縮|ソート|文章|対象文字|進行|進捗|位相|濃度',
   caseSensitive: false,
 );
 
@@ -865,10 +955,9 @@ final _weakSemanticRe = RegExp(
   caseSensitive: false,
 );
 
-// Strong modifiers that override any co-occurring strong noun (e.g. `resize_height`
-// is a resize control, not a primary height control; `cursor_height_scale` is cursor).
 final _overrideWeakRe = RegExp(
-  r'(?:^|_|\b)(?:resize|cursor|underline|seed|random_seed|margin|pad|padding|bypass|restart|cache|loop_count|sample_count|pass_count|quality_mode|color_space|col_space|anisotropy|alpha_mode)(?:$|_|\b|\d)|'
+  r'(?:^|_|\b)(?:resize|cursor|underline|seed|random_seed|margin|pad|padding|bypass|restart|'
+  r'cache|loop_count|sample_count|pass_count|quality_mode|color_space|col_space|anisotropy|alpha_mode)(?:$|_|\b|\d)|'
   r'リサイズ|カーソル|下線|未確定|シード|乱数|余白|色空間|スキップ',
   caseSensitive: false,
 );
@@ -884,8 +973,84 @@ final _togglePrefixRe = RegExp(
   caseSensitive: false,
 );
 
-/// Analyzes one code body (Lua, GLSL, WGSL, HLSL, or JS) and adds dataflow
-/// sink scores + reference counts into [sinkScore] and [refCount].
+/// Maps Lua `obj.pixelshader("ps", dst, src, { a, b, c })` constant array slots
+/// to HLSL `cbuffer` field names so dataflow survives variable renames across
+/// the Lua -> HLSL boundary (e.g. `track0 -> sort_from -> range`).
+void _linkPixelShaderCbuffers(
+  String luaCode,
+  List<_ShaderBlock> shaders,
+  Set<String> declNames,
+  Map<String, Set<String>> aliasToParam,
+  Map<String, Set<String>> paramAliases,
+) {
+  if (shaders.isEmpty) return;
+  final shaderSlots = <String, List<String>>{};
+  for (final sh in shaders) {
+    final cm = _cbufferRe.firstMatch(sh.body);
+    if (cm == null) continue;
+    final slots = <String>[];
+    for (final fm in _cbufferFieldRe.allMatches(cm.group(1)!)) {
+      final ty = fm.group(1)!;
+      final fname = fm.group(2)!;
+      final width = ty.endsWith('4')
+          ? 4
+          : ty.endsWith('3')
+          ? 3
+          : ty.endsWith('2')
+          ? 2
+          : 1;
+      for (var k = 0; k < width; k++) {
+        slots.add(fname);
+      }
+    }
+    if (slots.isNotEmpty) shaderSlots[sh.name] = slots;
+  }
+  if (shaderSlots.isEmpty) return;
+
+  for (final m in _pixelShaderCallRe.allMatches(luaCode)) {
+    final psName = m.group(1)!;
+    final slots = shaderSlots[psName];
+    if (slots == null) continue;
+    final openParen = luaCode.indexOf('(', m.start);
+    if (openParen < 0) continue;
+    final callArgs = _extractBalanced(
+      luaCode,
+      openParen,
+      '(',
+      ')',
+      maxChars: 700,
+    );
+    // Find the `{ ... }` constants table (4th argument in AviUtl2 pixelshader).
+    final braceStart = callArgs.indexOf('{');
+    if (braceStart < 0) continue;
+    final tableBody = _extractBalanced(
+      callArgs,
+      braceStart,
+      '{',
+      '}',
+      maxChars: 500,
+    );
+    final elems = tableBody.split(',');
+    for (var i = 0; i < elems.length && i < slots.length; i++) {
+      final cbufField = slots[i];
+      if (cbufField.startsWith('_') || cbufField == 'pad') continue;
+      for (final id in _extractIdents(elems[i])) {
+        final owners = <String>{
+          if (declNames.contains(id)) id,
+          ...?aliasToParam[id],
+        };
+        for (final p in owners) {
+          if (cbufField.length >= 2) {
+            paramAliases[p]!.add(cbufField);
+            (aliasToParam[cbufField] ??= <String>{}).add(p);
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Single-pass statement tokenizer + 2-hop distance-decayed dataflow analyzer.
 void _analyzeCodeBlock({
   required String code,
   required String lang,
@@ -896,10 +1061,12 @@ void _analyzeCodeBlock({
   required Map<String, int> gatedCount,
   required Map<String, int> ungatedCount,
   required Map<String, double> sinkScore,
+  required Set<String> earlyReturnDrivers,
+  required Set<String> mixCoeffDrivers,
   required Set<String> defaultOffChecks,
   required Set<String> modVars,
 }) {
-  final lines = code.split('\n');
+  final rawLines = code.split('\n');
   final varDeps = <String, Set<String>>{};
   final gateStack = <bool>[];
   var inDefaultOffGate = false;
@@ -908,14 +1075,16 @@ void _analyzeCodeBlock({
   String? currentTableVar;
   final tableMembers = <String, Set<String>>{};
 
-  // Resolve any identifier (param name or alias) back to its owning param(s).
+  // Pre-tokenized lines so the second pass does zero regex identifier extraction.
+  final tokenized = <(String, Set<String>, bool, bool, bool, bool)>[];
+
   Iterable<String> ownersOf(String id) sync* {
     if (targetNames.contains(id)) yield id;
     final aliased = aliasToParam[id];
     if (aliased != null) yield* aliased;
   }
 
-  for (final rawLine in lines) {
+  for (final rawLine in rawLines) {
     final line = rawLine.trim();
     if (line.isEmpty) continue;
 
@@ -963,11 +1132,31 @@ void _analyzeCodeBlock({
       }
     }
 
+    final lineIdents = _extractIdents(line);
+
+    // Detect early-return gating (`if intensity <= 0 then return end`).
+    final er = _earlyReturnRe.firstMatch(line);
+    if (er != null) {
+      for (final id in _extractIdents(er.group(1)!)) {
+        for (final p in ownersOf(id)) {
+          earlyReturnDrivers.add(p);
+        }
+      }
+    }
+
+    // Detect `mix(a, b, factor)` / `lerp(a, b, factor)` interpolation coefficients.
+    for (final mm in _mixThirdArgRe.allMatches(line)) {
+      for (final id in _extractIdents(mm.group(1)!)) {
+        for (final p in ownersOf(id)) {
+          mixCoeffDrivers.add(p);
+        }
+      }
+    }
+
     final am = assignRe.firstMatch(line);
     if (am != null) {
       final lhsList = am.group(1)!.split(',').map((s) => s.trim());
-      final rhs = am.group(2)!;
-      final rhsIdents = _extractIdents(rhs);
+      final rhsIdents = _extractIdents(am.group(2)!);
       for (final lhs in lhsList) {
         if (lhs.isEmpty ||
             _skipBridgeVars.contains(lhs) ||
@@ -986,7 +1175,6 @@ void _analyzeCodeBlock({
       }
     }
 
-    final lineIdents = _extractIdents(line);
     for (final id in lineIdents) {
       for (final p in ownersOf(id)) {
         refCount[p] = (refCount[p] ?? 0) + 1;
@@ -997,98 +1185,125 @@ void _analyzeCodeBlock({
         }
       }
     }
-  }
 
-  // Build 2-hop forward taint sets per parameter.
-  final taint = <String, Set<String>>{};
-  for (final p in targetNames) {
-    final s = <String>{p, ...?paramAliases[p]};
-    for (final MapEntry(key: v, value: deps) in varDeps.entries) {
-      if (deps.any(s.contains)) s.add(v);
-    }
-    final hop1 = Set<String>.from(s);
-    for (final MapEntry(key: v, value: deps) in varDeps.entries) {
-      if (deps.any(hop1.contains)) s.add(v);
-    }
-    taint[p] = s;
-  }
-
-  // Scan statements and accumulate logarithmic sink scores so heavy dataflow
-  // hubs separate cleanly from one-off auxiliary uses.
-  final primaryHits = <String, int>{for (final p in targetNames) p: 0};
-  final mathHits = <String, int>{for (final p in targetNames) p: 0};
-  final modPassed = <String>{};
-  for (final rawLine in lines) {
-    final line = rawLine.trim();
-    if (line.isEmpty) continue;
     final primary = _sinkPrimaryRe.hasMatch(line);
     final uvSink = _sinkUvRe.hasMatch(line);
     final mathOp = _sinkMathRe.hasMatch(line);
     final modCall = modVars.any((mv) => line.contains('$mv.'));
-    if (!primary && !uvSink && !mathOp && !modCall) continue;
+    if (primary || uvSink || mathOp || modCall) {
+      tokenized.add((line, lineIdents, primary, uvSink, mathOp, modCall));
+    }
+  }
 
-    final lineIdents = _extractIdents(line);
+  // Build distance-labeled 2-hop taint sets: hop 0 (direct/alias), hop 1, hop 2.
+  final hop0 = <String, Set<String>>{};
+  final hop1 = <String, Set<String>>{};
+  final hop2 = <String, Set<String>>{};
+  for (final p in targetNames) {
+    final s0 = <String>{p, ...?paramAliases[p]};
+    final s1 = <String>{};
+    for (final MapEntry(key: v, value: deps) in varDeps.entries) {
+      if (!s0.contains(v) && deps.any(s0.contains)) s1.add(v);
+    }
+    final s2 = <String>{};
+    if (s1.isNotEmpty) {
+      for (final MapEntry(key: v, value: deps) in varDeps.entries) {
+        if (!s0.contains(v) && !s1.contains(v) && deps.any(s1.contains)) {
+          s2.add(v);
+        }
+      }
+    }
+    hop0[p] = s0;
+    hop1[p] = s1;
+    hop2[p] = s2;
+  }
+
+  // Accumulate hop-decayed sink hits (direct=1.0, hop1=0.75, hop2=0.5).
+  final primaryWeight = <String, double>{for (final p in targetNames) p: 0.0};
+  final mathWeight = <String, double>{for (final p in targetNames) p: 0.0};
+  final modPassed = <String>{};
+
+  for (final (_, lineIdents, primary, uvSink, mathOp, modCall) in tokenized) {
     if (modCall) {
       for (final id in lineIdents) {
         if (tableMembers.containsKey(id)) modPassed.addAll(tableMembers[id]!);
       }
     }
-
     for (final p in targetNames) {
-      final tset = taint[p]!;
-      if (!lineIdents.any(tset.contains)) continue;
-      if (primary || uvSink) {
-        primaryHits[p] = (primaryHits[p] ?? 0) + 1;
-      } else if (modCall) {
-        primaryHits[p] = (primaryHits[p] ?? 0) + 1;
+      final double decay;
+      if (lineIdents.any(hop0[p]!.contains)) {
+        decay = 1.0;
+      } else if (lineIdents.any(hop1[p]!.contains)) {
+        decay = 0.75;
+      } else if (lineIdents.any(hop2[p]!.contains)) {
+        decay = 0.5;
+      } else {
+        continue;
+      }
+      if (primary || uvSink || modCall) {
+        primaryWeight[p] = (primaryWeight[p] ?? 0) + decay;
       } else if (mathOp) {
-        mathHits[p] = (mathHits[p] ?? 0) + 1;
+        mathWeight[p] = (mathWeight[p] ?? 0) + decay;
       }
     }
   }
 
-  // Also capture multi-line `obj.pixelshader(...)` / `mod.fn(...)` argument lists.
+  // Capture multi-line `obj.pixelshader(...)` / `mod.fn(...)` argument lists.
   if (lang == 'lua') {
     for (final m in _multiLineCallRe.allMatches(code)) {
       final callHead = m.group(0)!;
       final isPixelOrEffect = callHead.startsWith('obj.');
       final isMod = modVars.any((mv) => callHead.startsWith('$mv.'));
       if (!isPixelOrEffect && !isMod) continue;
-      final argsText = _extractBalancedParens(code, m.end - 1, maxChars: 600);
+      final argsText = _extractBalanced(
+        code,
+        m.end - 1,
+        '(',
+        ')',
+        maxChars: 600,
+      );
       if (argsText.isEmpty) continue;
       final argIdents = _extractIdents(argsText);
       for (final id in argIdents) {
         if (tableMembers.containsKey(id)) modPassed.addAll(tableMembers[id]!);
       }
       for (final p in targetNames) {
-        if (argIdents.any(taint[p]!.contains)) {
-          primaryHits[p] = (primaryHits[p] ?? 0) + (isPixelOrEffect ? 2 : 1);
+        if (argIdents.any(hop0[p]!.contains) ||
+            argIdents.any(hop1[p]!.contains)) {
+          primaryWeight[p] =
+              (primaryWeight[p] ?? 0) + (isPixelOrEffect ? 1.8 : 1.0);
         }
       }
     }
   }
 
   for (final p in modPassed) {
-    primaryHits[p] = (primaryHits[p] ?? 0) + 1;
+    primaryWeight[p] = (primaryWeight[p] ?? 0) + 1.0;
   }
 
   for (final p in targetNames) {
-    final ph = primaryHits[p] ?? 0;
-    final mh = mathHits[p] ?? 0;
-    final add = 1.65 * math.log(1 + ph) + 0.75 * math.log(1 + mh);
+    final pw = primaryWeight[p] ?? 0;
+    final mw = mathWeight[p] ?? 0;
+    final add = 1.65 * math.log(1 + pw) + 0.75 * math.log(1 + mw);
     sinkScore[p] = math.min(6.0, (sinkScore[p] ?? 0) + add);
   }
 }
 
-String _extractBalancedParens(String src, int openIdx, {int maxChars = 600}) {
-  if (openIdx < 0 || openIdx >= src.length || src[openIdx] != '(') return '';
+String _extractBalanced(
+  String src,
+  int openIdx,
+  String openCh,
+  String closeCh, {
+  int maxChars = 600,
+}) {
+  if (openIdx < 0 || openIdx >= src.length || src[openIdx] != openCh) return '';
   var depth = 0;
   final endLimit = math.min(src.length, openIdx + maxChars);
   for (var i = openIdx; i < endLimit; i++) {
     final c = src[i];
-    if (c == '(') {
+    if (c == openCh) {
       depth++;
-    } else if (c == ')') {
+    } else if (c == closeCh) {
       depth--;
       if (depth == 0) return src.substring(openIdx + 1, i);
     }
@@ -1099,6 +1314,7 @@ String _extractBalancedParens(String src, int openIdx, {int maxChars = 600}) {
 Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
   final decls = parsed.decls;
   final body = parsed.codeBody;
+  final hasCode = parsed.lang != 'meta' && body.length > 40;
 
   final modVars = <String>{};
   if (parsed.lang == 'lua') {
@@ -1110,7 +1326,7 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
   final declNames = {for (final d in decls) d.name};
   final defaultOffChecks = {
     for (final d in decls)
-      if (d.kind == _ParamKind.check && !d.defaultBool) d.name,
+      if (d.kind == ParamMetaKind.check && !d.defaultBool) d.name,
   };
 
   final paramAliases = <String, Set<String>>{
@@ -1121,27 +1337,13 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
   final gatedCount = <String, int>{for (final d in decls) d.name: 0};
   final ungatedCount = <String, int>{for (final d in decls) d.name: 0};
   final sinkScore = <String, double>{for (final d in decls) d.name: 0.0};
+  final earlyReturnDrivers = <String>{};
+  final mixCoeffDrivers = <String>{};
 
-  // Primary language body analysis.
-  _analyzeCodeBlock(
-    code: body,
-    lang: parsed.lang,
-    targetNames: declNames,
-    aliasToParam: aliasToParam,
-    paramAliases: paramAliases,
-    refCount: refCount,
-    gatedCount: gatedCount,
-    ungatedCount: ungatedCount,
-    sinkScore: sinkScore,
-    defaultOffChecks: defaultOffChecks,
-    modVars: modVars,
-  );
-
-  // Embedded HLSL pixelshader blocks get full dataflow + sink analysis too!
-  for (final hlsl in parsed.shaderBodies) {
+  if (parsed.lang != 'meta') {
     _analyzeCodeBlock(
-      code: hlsl,
-      lang: 'glsl',
+      code: body,
+      lang: parsed.lang,
       targetNames: declNames,
       aliasToParam: aliasToParam,
       paramAliases: paramAliases,
@@ -1149,35 +1351,61 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
       gatedCount: gatedCount,
       ungatedCount: ungatedCount,
       sinkScore: sinkScore,
+      earlyReturnDrivers: earlyReturnDrivers,
+      mixCoeffDrivers: mixCoeffDrivers,
       defaultOffChecks: defaultOffChecks,
-      modVars: const {},
+      modVars: modVars,
     );
+
+    // Bridge Lua -> HLSL cbuffer fields by positional slot before analyzing HLSL.
+    if (parsed.lang == 'lua' && parsed.shaders.isNotEmpty) {
+      _linkPixelShaderCbuffers(
+        body,
+        parsed.shaders,
+        declNames,
+        aliasToParam,
+        paramAliases,
+      );
+      for (final sh in parsed.shaders) {
+        _analyzeCodeBlock(
+          code: sh.body,
+          lang: 'glsl',
+          targetNames: declNames,
+          aliasToParam: aliasToParam,
+          paramAliases: paramAliases,
+          refCount: refCount,
+          gatedCount: gatedCount,
+          ungatedCount: ungatedCount,
+          sinkScore: sinkScore,
+          earlyReturnDrivers: earlyReturnDrivers,
+          mixCoeffDrivers: mixCoeffDrivers,
+          defaultOffChecks: defaultOffChecks,
+          modVars: const {},
+        );
+      }
+    }
   }
 
-  // Detect prefix/group-leading default-off toggles (`foo_enable = 0` at group start).
+  // Prefix/group-leading default-off toggles (`foo_enable = 0` at group start).
   final offTogglePrefixes = <String>{};
   final offToggleGroups = <String>{};
   for (final d in decls) {
-    if (d.kind == _ParamKind.check && !d.defaultBool) {
+    if (d.kind == ParamMetaKind.check && !d.defaultBool) {
       final low = d.name.toLowerCase();
       final isEnabler = low.contains('enable') || low.startsWith('use_');
       if (!isEnabler) continue;
       final pm = _togglePrefixRe.firstMatch(low);
       final stem = pm?.group(1) ?? '';
       if (stem.length >= 3) offTogglePrefixes.add(stem);
-      // Only gate an entire group when the toggle is the FIRST control in that group.
-      if (d.group.isNotEmpty && d.isFirstInGroup) {
-        offToggleGroups.add(d.group);
-      }
+      if (d.group.isNotEmpty && d.isFirstInGroup) offToggleGroups.add(d.group);
     }
   }
 
-  // Detect "no-op master mix" pattern (e.g. Color Grade with `intensity=100`
-  // while the actual adjustment sliders default to 0).
+  // Detect "no-op master mix" pattern (`intensity=100` over bipolar 0-default sliders).
   var zeroDefaultTracks = 0;
   var totalTracks = 0;
   for (final d in decls) {
-    if (d.kind == _ParamKind.track && !_masterMixNameRe.hasMatch(d.name)) {
+    if (d.kind == ParamMetaKind.track && !_masterMixNameRe.hasMatch(d.name)) {
       totalTracks++;
       if (d.low < 0 && d.high > 0 && d.usual.abs() < 1e-6) {
         zeroDefaultTracks++;
@@ -1190,9 +1418,14 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
   final total = decls.length;
 
   for (final d in decls) {
+    if (d.explicitWeight != null) {
+      rawScores[d.name] = -1.0; // Handled directly during emission.
+      continue;
+    }
+
     final combinedText = [d.name, d.label, ...paramAliases[d.name]!].join(' ');
 
-    if (d.kind == _ParamKind.image ||
+    if (d.kind == ParamMetaKind.image ||
         _hardZeroRe.hasMatch(d.name) ||
         _hardZeroRe.hasMatch(d.label)) {
       rawScores[d.name] = 0.0;
@@ -1200,28 +1433,39 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
     }
 
     final refs = refCount[d.name] ?? 0;
-    if (refs == 0 && body.length > 40) {
+    if (hasCode && refs == 0) {
       rawScores[d.name] = 0.0;
       continue;
     }
 
     var score = 1.0;
 
-    // A) Dataflow & visual sink reachability
-    score += sinkScore[d.name] ?? 0.0;
-    score += math.min(2.2, 0.75 * math.log(1 + refs));
+    // A) Dataflow, sink reachability, early-return dominance & mix-factor leverage
+    if (hasCode) {
+      score += sinkScore[d.name] ?? 0.0;
+      score += math.min(2.2, 0.75 * math.log(1 + refs));
+      if (earlyReturnDrivers.contains(d.name) &&
+          d.kind == ParamMetaKind.track) {
+        score += 1.45;
+      }
+      if (mixCoeffDrivers.contains(d.name) &&
+          d.kind == ParamMetaKind.track &&
+          !(hasNeutralZeroSliders && _masterMixNameRe.hasMatch(d.name))) {
+        score += 0.9;
+      }
+    }
 
     // B) Control kind & range
     switch (d.kind) {
-      case _ParamKind.track:
+      case ParamMetaKind.track:
         score += 1.2;
         final span = (d.high - d.low).abs();
         if (span > 0.01 && span <= 200000) score += 0.25;
-      case _ParamKind.select:
+      case ParamMetaKind.select:
         score += 0.75 + (d.choiceCount >= 3 ? 0.35 : 0.0);
-      case _ParamKind.text:
+      case ParamMetaKind.text:
         score += 0.9;
-      case _ParamKind.color:
+      case ParamMetaKind.color:
         score += d.colorUnset ? 0.2 : 1.05;
         if (RegExp(
           r'(?:[2-9]$|edge|back|shadow|bg)',
@@ -1229,16 +1473,16 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
         ).hasMatch(d.name)) {
           score -= 0.55;
         }
-      case _ParamKind.point:
+      case ParamMetaKind.point:
         score += 0.15;
-      case _ParamKind.check:
+      case ParamMetaKind.check:
         score -= 0.55;
         if (d.hidesOthers > 0) score += 0.5;
-      case _ParamKind.image || _ParamKind.other:
+      case ParamMetaKind.image || ParamMetaKind.other:
         score = 0.0;
     }
 
-    // C) Declaration order prior (strong signal: authors place hero knobs first)
+    // C) Declaration order prior
     if (!d.folded || d.explicitOpenGroup) {
       if (d.index == 0) {
         score += 2.2;
@@ -1253,7 +1497,7 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
       }
     }
 
-    // D) Bilingual (EN + JA) semantic boost / penalty
+    // D) Bilingual (EN + JA) semantic boost / penalty (modifier overrides noun)
     final weakOverride = _overrideWeakRe.hasMatch(combinedText);
     if (!weakOverride && _strongSemanticRe.hasMatch(combinedText)) {
       score += 1.9;
@@ -1264,7 +1508,7 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
       score -= 1.65;
     }
 
-    // No-op master mix dampener (e.g. `intensity = 100` when color sliders default to 0).
+    // No-op master mix dampener
     if (hasNeutralZeroSliders &&
         _masterMixNameRe.hasMatch(d.name) &&
         d.high > d.low &&
@@ -1273,9 +1517,7 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
     }
 
     // E) UI group / fold / `--hide@` hierarchy
-    if (d.hiddenBy.isNotEmpty) {
-      score *= 0.52;
-    }
+    if (d.hiddenBy.isNotEmpty) score *= 0.52;
     if (d.folded) {
       if (d.explicitOpenGroup) {
         score *= 0.92;
@@ -1289,9 +1531,9 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
     // F) Default-off toggle gating
     final gated = gatedCount[d.name] ?? 0;
     final ungated = ungatedCount[d.name] ?? 0;
-    if (gated > 0 && ungated == 0 && d.kind != _ParamKind.check) {
+    if (gated > 0 && ungated == 0 && d.kind != ParamMetaKind.check) {
       score *= 0.58;
-    } else if (d.kind != _ParamKind.check) {
+    } else if (d.kind != ParamMetaKind.check) {
       final lowName = d.name.toLowerCase();
       final prefixGated = offTogglePrefixes.any(
         (p) => lowName.startsWith('${p}_') || lowName.startsWith(p),
@@ -1304,23 +1546,24 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
     rawScores[d.name] = math.max(0.0, score);
   }
 
-  // Per-card contrast calibration to 0..10 (matching Nippon Colors 4/6/8 steps).
+  // Per-card contrast calibration to 0..10 (Nippon Colors 4/6/8 steps).
   final positives = [
     for (final d in decls)
-      if ((rawScores[d.name] ?? 0) > 0) (d, rawScores[d.name]!),
+      if (d.explicitWeight == null && (rawScores[d.name] ?? 0) > 0)
+        (d, rawScores[d.name]!),
   ]..sort((a, b) => b.$2.compareTo(a.$2));
 
   final out = <String, double>{};
   void emit(_Decl d, double w) {
-    final rounded = (w * 10).round() / 10.0;
-    if (d.kind == _ParamKind.color) {
+    final rounded = (w.clamp(0.0, 10.0) * 10).round() / 10.0;
+    if (d.kind == ParamMetaKind.color) {
       out['${d.name}_x'] = rounded;
       out['${d.name}_y'] = rounded;
       out['${d.name}_z'] = rounded;
       out['${d.name}_r'] = rounded;
       out['${d.name}_g'] = rounded;
       out['${d.name}_b'] = rounded;
-    } else if (d.kind == _ParamKind.point) {
+    } else if (d.kind == ParamMetaKind.point) {
       out['${d.name}_x'] = rounded;
       out['${d.name}_y'] = rounded;
       out[d.name] = rounded;
@@ -1330,7 +1573,11 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
   }
 
   for (final d in decls) {
-    if ((rawScores[d.name] ?? 0) <= 0) emit(d, 0.0);
+    if (d.explicitWeight != null) {
+      emit(d, d.explicitWeight!);
+    } else if ((rawScores[d.name] ?? 0) <= 0) {
+      emit(d, 0.0);
+    }
   }
   if (positives.isEmpty) return out;
 
@@ -1338,11 +1585,12 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
   final nPos = positives.length;
   final goldCap = math.max(1, math.min(3, (nPos * 0.14).ceil()));
   final pinkCap = math.max(2, math.min(7, (nPos * 0.35).ceil()));
+  final absDenom = hasCode ? 4.2 : 2.6;
 
   for (var rank = 0; rank < nPos; rank++) {
     final (d, raw) = positives[rank];
     final ratio = maxRaw > 0 ? (raw / maxRaw) : 0.0;
-    final absFactor = (raw / 4.2).clamp(0.45, 1.0);
+    final absFactor = (raw / absDenom).clamp(0.45, 1.0);
     double calibrated;
     if (rank < goldCap && ratio >= 0.84) {
       calibrated =

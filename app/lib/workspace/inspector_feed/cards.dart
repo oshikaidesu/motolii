@@ -1,6 +1,7 @@
 // The inspector's cards, built from what the engine reports for a layer: its cards, and the range and look of each value.
 import 'dart:math' as math;
 
+import 'package:motolii/workspace/inspector_feed/param_weight_analyzer.dart';
 import 'package:motolii/workspace/shelf/effect_tiles_review.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
@@ -91,13 +92,6 @@ String _choiceLabel(String baseName, String word) {
 
 final _useId = RegExp(r'^[0-9a-f]{6}:');
 
-/// Primary parameter names preferred as heroes when a newly added script/effect
-/// declares > [autoHeroLimit] parameters without any explicit `--group:` fold.
-final _representativeParam = RegExp(
-  r'(progress|phase|amount|strength|intensity|size|radius|scale|speed|count|spread|distance|angle|offset|height|width|gap|lag|delay|length|強さ|強度|量|サイズ|半径|拡大|速度|数|間隔|距離|角度|方向|閾値|品質|減衰|ぼかし)',
-  caseSensitive: false,
-);
-
 /// Maximum ungrouped script parameters kept visible before folding the rest into Advanced.
 const autoHeroLimit = 4;
 
@@ -123,7 +117,9 @@ const autoHeroLimit = 4;
         name: n,
         index: i,
         weight: weightOf(weights, n) ?? -1.0,
-        rep: _representativeParam.hasMatch(labelOf?.call(n) ?? n) ? 1 : 0,
+        rep: ParamWeightAnalyzer.isRepresentativeName(labelOf?.call(n) ?? n)
+            ? 1
+            : 0,
       ),
   ];
   indexed.sort((a, b) {
@@ -163,7 +159,12 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
       .replaceAll('Colour', 'Color')
       .replaceAll('colours', 'colors')
       .replaceAll('colour', 'color');
-  Parameter field(String n, {bool advanced = false, String? fold}) {
+  Parameter field(
+    String n, {
+    bool advanced = false,
+    String? fold,
+    Map<String, double>? fallbackWeights,
+  }) {
     final sh = shownFactOf(ws, n),
         shownLabel = usSpelling(
           sh?.label ??
@@ -173,7 +174,9 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
                         .replaceAll('_', ' ')
                         .replaceRange(0, 1, n[0].toUpperCase())),
         ),
-        weight = weightOf(weights, n);
+        weight = fallbackWeights != null
+            ? weightOf(fallbackWeights, n)
+            : weightOf(weights, n);
     if (sh?.look == 'thing') {
       // Another layer, listed by the names the timeline shows. Transition
       // `endImage` defaults to the live backdrop copy behind this layer (0),
@@ -315,7 +318,12 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
   }
 
   // An ISF colour input is stored by the engine as three numbers (_x, _y, _z) plus an alpha.
-  Parameter colour(String base, {bool advanced = false, String? fold}) {
+  Parameter colour(
+    String base, {
+    bool advanced = false,
+    String? fold,
+    Map<String, double>? fallbackWeights,
+  }) {
     final xLabel = shownFactOf(ws, '${base}_x')?.label ?? base;
     final label = xLabel.length >= 2
         ? xLabel.substring(0, xLabel.length - 2)
@@ -327,7 +335,9 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
       unit: 'colours',
       advanced: advanced,
       fold: fold,
-      weight: weightOf(weights, '${base}_x'),
+      weight: fallbackWeights != null
+          ? weightOf(fallbackWeights, '${base}_x')
+          : weightOf(weights, '${base}_x'),
     );
   }
 
@@ -361,11 +371,60 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
               if (f != 'Composite') f,
             if (explicitFolds.contains('Composite')) 'Composite',
           ];
+          // Fallback to unified metadata scoring when an effect card has no
+          // source-derived weights (e.g. binary AE/Vision/Worker plugins, .am, Lottie).
+          Map<String, double>? metaWeights;
+          final scriptNames = [
+            for (final n in names)
+              if (!colourParts.contains(n) &&
+                  (n.startsWith('js_') || _useId.hasMatch(n)) &&
+                  shownFactOf(ws, n)?.fold != 'Composite')
+                n,
+          ];
+          if (!hostCards.containsKey(title) &&
+              scriptNames.isNotEmpty &&
+              scriptNames.every((n) => (weightOf(weights, n) ?? 0) <= 0)) {
+            final metas = <ParamMeta>[];
+            for (final n in scriptNames) {
+              final sh = shownFactOf(ws, n);
+              final base = colourBaseOf(ws, n, names);
+              final words = layerWords(ws, t, n);
+              final range = layerRangeOf(ws, t, n);
+              final kind = base != null
+                  ? ParamMetaKind.color
+                  : sh?.look == 'onoff'
+                  ? ParamMetaKind.check
+                  : sh?.look == 'thing'
+                  ? ParamMetaKind.image
+                  : sh?.look == 'words'
+                  ? ParamMetaKind.text
+                  : words.isNotEmpty
+                  ? ParamMetaKind.select
+                  : ParamMetaKind.track;
+              final cleanId = (base ?? n).replaceFirst(_useId, '');
+              metas.add(
+                ParamMeta(
+                  name: cleanId,
+                  label: sh?.label ?? cleanId,
+                  kind: kind,
+                  folded: sh?.fold != null,
+                  group: sh?.fold ?? '',
+                  low: range?.$1 ?? 0,
+                  high: range?.$2 ?? 1,
+                  choiceCount: words.length,
+                ),
+              );
+            }
+            metaWeights = ParamWeightAnalyzer.scoreMetadata(metas);
+          }
+          final cardWeights = metaWeights == null
+              ? weights
+              : {...weights, ...metaWeights};
           final (heroes, autoAdv) = splitCardParams(
             title: title,
             plain: plain,
             hasExplicitFolds: explicitFolds.any((f) => f != 'Composite'),
-            weights: weights,
+            weights: cardWeights,
             labelOf: (n) => shownFactOf(ws, n)?.label ?? n,
           );
           Parameter buildEntry(
@@ -373,8 +432,18 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
             bool advanced = false,
             String? fold,
           }) => switch (colourBaseOf(ws, n, names)) {
-            final base? => colour(base, advanced: advanced, fold: fold),
-            null => field(n, advanced: advanced, fold: fold),
+            final base? => colour(
+              base,
+              advanced: advanced,
+              fold: fold,
+              fallbackWeights: metaWeights,
+            ),
+            null => field(
+              n,
+              advanced: advanced,
+              fold: fold,
+              fallbackWeights: metaWeights,
+            ),
           };
           return CardDeclaration.fromParams(title, [
             for (final n in heroes) buildEntry(n),

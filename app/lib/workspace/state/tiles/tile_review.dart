@@ -42,10 +42,16 @@ abstract final class TileReview {
         }
       }
     }
-    if (hasPositiveParam) return out;
-
     final resolved = _resolvePath(dir, file);
     final analyzed = ParamWeightAnalyzer.analyzeFile(resolved);
+    if (hasPositiveParam) {
+      // Supplement any newly added parameters missing from the reviewed JSON
+      // while keeping all reviewed parameter weights intact.
+      for (final MapEntry(key: k, value: w) in analyzed.entries) {
+        out.putIfAbsent('js_${stem}_$k', () => w);
+      }
+      return out;
+    }
     if (analyzed.isEmpty) return out;
     return {
       if (out.containsKey('_time')) '_time': out['_time']!,
