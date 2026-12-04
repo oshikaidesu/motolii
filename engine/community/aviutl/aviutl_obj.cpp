@@ -149,9 +149,10 @@ int aviutl_setoption(lua_State* L) {
     r.drew = lua_toboolean(L, 2);
   else if (n == "sampler")
     r.sampler = aviutl_str(L, 2);
-  // culling, billboard and focus_mode change nothing when drawing flat, so they
-  // are accepted and ignored.
-  else if (n != "culling" && n != "billboard" && n != "focus_mode")
+  // culling, billboard, focus_mode, antialias, and camera_mode change nothing
+  // when drawing flat, so they are accepted and ignored.
+  else if (n != "culling" && n != "billboard" && n != "focus_mode" &&
+           n != "antialias" && n != "camera_mode")
     return aviutl_no(L, "obj.setoption " + n);
   return 0;
 }
@@ -281,11 +282,34 @@ int aviutl_getvalue(lua_State* L) {
     return std::isnan(v) ? lua_pushnil(L) : lua_pushnumber(L, v), 1;
   }
   if (n == "x" || n == "y" || n == "z" || n == "rx" || n == "ry" || n == "rz" ||
-      n == "cx" || n == "cy" || n == "cz" || n == "aspect")
+      n == "zoom" || n == "alpha") {
+    double base = n == "zoom" ? 100.0 : n == "alpha" ? 1.0 : 0.0;
+    if (n == "x" || n == "y") {
+      lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj);
+      if (lua_istable(L, -1)) {
+        lua_pushstring(L, n.c_str());
+        lua_rawget(L, -2);
+        base = aviutl_num(L, -1, 0.0);
+        lua_pop(L, 1);
+      }
+      lua_pop(L, 1);
+    }
+    if (lua_isnumber(L, 2) && r.numbers) {
+      double at = lua_tonumber(L, 2);
+      if (lua_isnumber(L, 3) && (int)lua_tonumber(L, 3) < 0)
+        at = r.clipLength + at;
+      return lua_pushnumber(L, (*r.numbers)(r.file,
+                                            "aviutl.self." + n + "@" +
+                                                std::to_string(at),
+                                            base)),
+             1;
+    }
+    return lua_pushnumber(L, base), 1;
+  }
+  if (n == "cx" || n == "cy" || n == "cz" || n == "aspect")
     return lua_pushnumber(L, 0), 1;
-  if (n == "sx" || n == "sy" || n == "sz" || n == "alpha")
+  if (n == "sx" || n == "sy" || n == "sz")
     return lua_pushnumber(L, 1), 1;
-  if (n == "zoom") return lua_pushnumber(L, 100), 1;
   if (n == "pos" || n == "angle" || n == "center")
     return lua_pushnumber(L, 0), lua_pushnumber(L, 0), lua_pushnumber(L, 0), 3;
   if (n == "scale")

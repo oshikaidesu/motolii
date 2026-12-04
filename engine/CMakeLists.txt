@@ -407,7 +407,7 @@ target_link_libraries(motolii_community_aviutl PUBLIC motolii_flags motolii_base
 target_sources(motolii_community_aviutl PRIVATE $<TARGET_OBJECTS:aviutl_translation>)
 if(APPLE)
   target_link_directories(motolii_community_aviutl PUBLIC ${HOMEBREW}/opt/luajit/lib)
-  target_link_libraries(motolii_community_aviutl PUBLIC luajit-5.1)
+  target_link_libraries(motolii_community_aviutl PUBLIC luajit-5.1 iconv)
   target_link_options(motolii_community_aviutl PUBLIC -Wl,-rpath,${HOMEBREW}/opt/luajit/lib)
 else()
   target_link_libraries(motolii_community_aviutl PUBLIC ${LUAJIT_LIBRARY})

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -14,6 +16,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <iconv.h>
+#endif
 
 #include "SPIRV/GlslangToSpv.h"
 #include "base/file_read.h"
@@ -171,14 +178,108 @@ std::pair<size_t, size_t> attr_span(const std::string& src,
   return {b, e};
 }
 
+bool is_valid_utf8(const std::string& s) {
+  const auto* p = (const unsigned char*)s.data();
+  const size_t n = s.size();
+  for (size_t i = 0; i < n;) {
+    const unsigned char c = p[i];
+    if (c < 0x80) {
+      ++i;
+      continue;
+    }
+    size_t len = 0;
+    uint32_t cp = 0;
+    if ((c & 0xE0) == 0xC0)
+      len = 2, cp = c & 0x1F;
+    else if ((c & 0xF0) == 0xE0)
+      len = 3, cp = c & 0x0F;
+    else if ((c & 0xF8) == 0xF0)
+      len = 4, cp = c & 0x07;
+    else
+      return false;
+    if (i + len > n) return false;
+    for (size_t k = 1; k < len; ++k) {
+      if ((p[i + k] & 0xC0) != 0x80) return false;
+      cp = (cp << 6) | (p[i + k] & 0x3F);
+    }
+    if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) ||
+        (len == 4 && (cp < 0x10000 || cp > 0x10FFFF)) ||
+        (cp >= 0xD800 && cp <= 0xDFFF))
+      return false;
+    i += len;
+  }
+  return true;
+}
+
+bool is_plain_number(const std::string& s, double* out) {
+  if (s.empty()) return false;
+  char* end = nullptr;
+  const double v = std::strtod(s.c_str(), &end);
+  if (end == s.c_str() || !std::isfinite(v)) return false;
+  while (*end && std::isspace((unsigned char)*end)) ++end;
+  if (*end != '\0') return false;
+  if (out) *out = v;
+  return true;
+}
+
 }  // namespace
 
+std::string aviutl_read_file(const std::string& path) {
+  std::string raw = read_text(path);
+  if (raw.empty() || raw.rfind("\xEF\xBB\xBF", 0) == 0 || is_valid_utf8(raw))
+    return raw;
+#ifdef _WIN32
+  const int wlen = MultiByteToWideChar(932, 0, raw.data(), (int)raw.size(),
+                                       nullptr, 0);
+  if (wlen <= 0) return raw;
+  std::wstring wide((size_t)wlen, L'\0');
+  MultiByteToWideChar(932, 0, raw.data(), (int)raw.size(), wide.data(), wlen);
+  const int ulen = WideCharToMultiByte(CP_UTF8, 0, wide.data(), wlen, nullptr,
+                                       0, nullptr, nullptr);
+  if (ulen <= 0) return raw;
+  std::string out((size_t)ulen, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide.data(), wlen, out.data(), ulen, nullptr,
+                      nullptr);
+  return out;
+#else
+  iconv_t cd = iconv_open("UTF-8//IGNORE", "CP932");
+  if (cd == (iconv_t)-1) cd = iconv_open("UTF-8", "SHIFT_JIS");
+  if (cd == (iconv_t)-1) return raw;
+  std::string out;
+  out.resize(raw.size() * 3 + 16);
+  char* inPtr = raw.data();
+  size_t inLeft = raw.size();
+  char* outPtr = out.data();
+  size_t outLeft = out.size();
+  while (inLeft > 0) {
+    const size_t r = iconv(cd, &inPtr, &inLeft, &outPtr, &outLeft);
+    if (r == (size_t)-1) {
+      if (errno == E2BIG) {
+        const size_t used = (size_t)(outPtr - out.data());
+        out.resize(out.size() * 2);
+        outPtr = out.data() + used;
+        outLeft = out.size() - used;
+        continue;
+      }
+      // Skip one undecodable byte so malformed comments never truncate a script.
+      ++inPtr;
+      --inLeft;
+    }
+  }
+  out.resize((size_t)(outPtr - out.data()));
+  iconv_close(cd);
+  return out;
+#endif
+}
+
 bool aviutl_is(const std::string& file) {
-  for (const char* e : {".anm2", ".obj2"})
+  for (const char* e : {".anm2", ".obj2", ".anm", ".obj"}) {
+    const size_t elen = std::strlen(e);
     if (const size_t at = file.rfind(e);
         at != std::string::npos &&
-        (at + 5 == file.size() || file[at + 5] == '#'))
+        (at + elen == file.size() || file[at + elen] == '#'))
       return true;
+  }
   return false;
 }
 
@@ -188,7 +289,7 @@ bool aviutl_text(const std::string& file, std::string& own, std::string& all,
   std::error_code wrong;
   if (!std::filesystem::is_regular_file(aviutl_path(file), wrong))
     return why = "there is no such file: " + file, false;
-  own = all = read_text(aviutl_path(file));
+  own = all = aviutl_read_file(aviutl_path(file));
   if (std::filesystem::path(aviutl_path(file)).filename().generic_string()[0] !=
       '@')
     return true;
@@ -275,6 +376,12 @@ std::vector<AviutlVar> aviutl_vars(const std::string& text) {
         v.label = label.substr(0, label.find('/'));
         if (label.find("/chk") != std::string::npos)
           v.kind = "check", v.usual = std::atof(v.expr.c_str()) != 0;
+        else if (label.find("/col") != std::string::npos)
+          v.kind = "color",
+          v.usual = std::strtod(v.expr.c_str(), nullptr);
+        else if (double numVal = 0; is_plain_number(v.expr, &numVal))
+          v.kind = "track", v.usual = numVal,
+          v.step = v.expr.find('.') != std::string::npos ? 0.01 : 1;
         else
           v.kind = "value";
         vars.push_back(v);
@@ -342,10 +449,23 @@ std::vector<ScriptParameter> aviutl_parameters(const std::string& file) {
   std::istringstream lines(own);
   for (std::string line; std::getline(lines, line);) {
     if (line.rfind("--dialog:", 0) == 0) {
-      for (const AviutlVar& v : aviutl_vars(line))
-        if (v.kind == "check")
+      for (const AviutlVar& v : aviutl_vars(line)) {
+        if (v.kind == "check") {
           parameters.push_back(
               {v.var, trim_ws(v.label), "check", 0, 1, v.usual, 1, ""});
+        } else if (v.kind == "color") {
+          const std::string lbl = trim_ws(v.label);
+          for (int c = 0; c < 3; ++c)
+            parameters.push_back(
+                {v.var + "_" + "rgb"[c], std::string(1, "RGB"[c]), "track", 0,
+                 255, (double)(((int)v.usual >> (16 - 8 * c)) & 255), 1, "",
+                 lbl});
+        } else if (v.kind == "track") {
+          const double span = std::max(1000.0, std::abs(v.usual) * 10.0);
+          parameters.push_back({v.var, trim_ws(v.label), "track", -span, span,
+                                v.usual, v.step, ""});
+        }
+      }
       continue;
     }
     std::string kind, varName, rest;

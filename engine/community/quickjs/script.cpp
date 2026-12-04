@@ -95,9 +95,13 @@ std::vector<std::string> script_files(const std::string& word) {
   std::vector<std::string> all;
   std::istringstream each(word);
   const auto ends = [](const std::string& w) {
-    if (w.find(".anm2") != std::string::npos ||
-        w.find(".obj2") != std::string::npos)
-      return true;
+    for (const char* ae : {".anm2", ".obj2", ".anm", ".obj"}) {
+      const size_t elen = strlen(ae);
+      if (const size_t at = w.rfind(ae);
+          at != std::string::npos &&
+          (at + elen == w.size() || w[at + elen] == '#'))
+        return true;
+    }
     for (const char* e :
          {".wgsl", ".fs", ".glsl", ".frag", ".fsh", ".js", ".mjs", ".json",
           ".am", ".css", ".plugin", ".aex", ".vision", ".onnx", ".vism", ".mat",

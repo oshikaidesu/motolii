@@ -444,6 +444,14 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
                 : h;
         const double atX = left + ow / 2.0 - w / 2.0,
                      atY = top + oh / 2.0 - h / 2.0;
+        const double layerCX =
+            multi ? (baseL + baseR) / 2.0 - w / 2.0 : atX;
+        const double layerCY =
+            multi ? (baseT + baseB) / 2.0 - h / 2.0 : atY;
+        // Individual objects carry each piece's offset from the layer center in
+        // obj.ox/oy (matching AviUtl1/2 lua.txt so spacing and circular layout
+        // scripts read the piece's natural position from obj.ox/oy).
+        const double relX = atX - layerCX, relY = atY - layerCY;
         const AviutlBuf& object = aviutl_buf(r, "object", ow, oh);
         aviutl_lay(r, in, object.t, ow, oh, -atX, -atY, 1, 1, 0, 1, 0, 0, -1, 1,
                    0, 0);
@@ -457,8 +465,8 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
         lua_setglobal(L, "obj");
         lua_getglobal(L, "obj");
         const std::pair<const char*, double> values[] = {
-            {"ox", 0},
-            {"oy", 0},
+            {"ox", relX},
+            {"oy", relY},
             {"oz", 0},
             {"rx", 0},
             {"ry", 0},
@@ -472,8 +480,8 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
             {"zoom", 1},
             {"aspect", 0},
             {"alpha", 1},
-            {"x", atX},
-            {"y", atY},
+            {"x", layerCX},
+            {"y", layerCY},
             {"z", 0},
             {"w", (double)ow},
             {"h", (double)oh},

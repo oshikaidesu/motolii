@@ -418,21 +418,21 @@ std::string doc_aviutl_names() {
       auto& [when, lines] = read[f.generic_string()];
       if (lines.empty() || when != stamp) {
         when = stamp, lines.clear();
-        std::ifstream in(f);
+        std::istringstream in(aviutl_read_file(f.generic_string()));
         const bool many = f.filename().generic_string()[0] == '@';
         std::string name = many ? "" : f.stem().generic_string(), label;
         // Also read the tags from the script, as isf_tags does for an ISF file.
-        // The extension gives AviUtl's own kinds: a custom object .obj2 is a
-        // "generator" and a scene change .scn2 is a "transition". obj.getaudio
-        // marks "sound" and obj.time or obj.frame marks "time".
+        // The extension gives AviUtl's own kinds: a custom object .obj/.obj2 is
+        // a "generator" and a scene change .scn/.scn2 is a "transition".
+        // obj.getaudio marks "sound" and obj.time or obj.frame marks "time".
         bool sound = false, clock = false;
         const std::string ext = f.extension().generic_string();
         // Writes the line for the script read so far, then resets the tags.
         const auto put = [&] {
           std::string tags;
           for (const auto& [on, word] :
-               {std::pair{ext == ".scn2", "transition"},
-                {ext == ".obj2", "generator"},
+               {std::pair{ext == ".scn2" || ext == ".scn", "transition"},
+                {ext == ".obj2" || ext == ".obj", "generator"},
                 {sound, "sound"},
                 {clock, "time"}})
             if (on) tags += (tags.empty() ? "" : " ") + std::string(word);

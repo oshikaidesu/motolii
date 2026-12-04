@@ -61,8 +61,10 @@ std::string aviutl_hlsl(AviutlRun& r, const std::string& name) {
     bool found = false;
     for (const std::filesystem::path& dir : aviutl_shared(
              std::filesystem::path(aviutl_path(r.file)).parent_path())) {
-      for (const std::string f : {stem + ".anm2", "@" + stem + ".anm2",
-                                  stem + ".obj2", "@" + stem + ".obj2"}) {
+      for (const std::string f :
+           {stem + ".anm2", "@" + stem + ".anm2", stem + ".obj2",
+            "@" + stem + ".obj2", stem + ".anm", "@" + stem + ".anm",
+            stem + ".obj", "@" + stem + ".obj"}) {
         std::string own, all, why;
         if (std::filesystem::exists(dir / f, wrong) &&
             aviutl_text(

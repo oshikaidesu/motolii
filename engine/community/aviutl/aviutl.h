@@ -21,9 +21,12 @@
 
 namespace motolii {
 
-// Returns true if `file` names an AviUtl2 script: a path ending in .anm2 or
-// .obj2, optionally followed by "#" and the name of one script.
+// Returns true if `file` names an AviUtl/AviUtl2 script: a path ending in
+// .anm2, .obj2, .anm, or .obj, optionally followed by "#" and one script name.
 bool aviutl_is(const std::string& file);
+// Reads a script file as UTF-8, converting CP932 (Shift-JIS) AviUtl1 scripts
+// automatically when the bytes are not valid UTF-8.
+std::string aviutl_read_file(const std::string& path);
 // Returns the file part of a script name such as "@x.anm2#name", without the
 // "#" suffix.
 inline std::string aviutl_path(const std::string& file) {

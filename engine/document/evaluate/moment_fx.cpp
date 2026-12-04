@@ -1641,6 +1641,51 @@ double doc_aviutl_asked(Doc& d, int layer, const double* box,
     return std::isnan(layerOf(layer)) ? usual : layerOf(layer);
   if (name == "aviutl.layer_max")
     return (double)std::max<size_t>(1, laid.size());
+  // Time-sampled self transform delta relative to current frame so Motolii's
+  // outer layer transform is not double-applied while velocity/delay scripts
+  // (e.g. Auto Elastic, @TA_mim#Delay) observe exact motion curves.
+  if (name.rfind("aviutl.self.", 0) == 0) {
+    const size_t atPos = name.find('@', 12);
+    if (atPos != std::string::npos) {
+      const std::string what = name.substr(12, atPos - 12);
+      const double start = doc_number(d, layer, "start", 0, 0);
+      const double now = d.stage->now;
+      const double target =
+          start + std::strtod(name.c_str() + atPos + 1, nullptr);
+      const double ppp =
+          (double)d.stage->view->getViewport().width / std::max(1, d.stage->w);
+      if (what == "x" || what == "y") {
+        double fNow[8], fAt[8];
+        if (!doc_frame(d, layer, now, fNow) ||
+            !doc_frame(d, layer, target, fAt))
+          return usual;
+        const int idx = what == "x" ? 0 : 1;
+        return usual + (fAt[idx] - fNow[idx]) * ppp;
+      }
+      if (what == "z")
+        return (doc_number(d, layer, "z", target, 0) -
+                doc_number(d, layer, "z", now, 0)) *
+               ppp;
+      if (what == "rx" || what == "ry" || what == "rz") {
+        const char* k = what == "rx"   ? "rotate_x"
+                        : what == "ry" ? "rotate_y"
+                                       : "rotate";
+        return doc_number(d, layer, k, target, 0) -
+               doc_number(d, layer, k, now, 0);
+      }
+      if (what == "zoom") {
+        const double sNow = doc_number(d, layer, "scale_x", now, 1);
+        const double sAt = doc_number(d, layer, "scale_x", target, 1);
+        return std::abs(sNow) > 1e-6 ? 100.0 * sAt / sNow : 100.0;
+      }
+      if (what == "alpha") {
+        const double aNow = doc_number(d, layer, "opacity", now, 1);
+        const double aAt = doc_number(d, layer, "opacity", target, 1);
+        return std::abs(aNow) > 1e-6 ? aAt / aNow : 1.0;
+      }
+    }
+    return usual;
+  }
   if (name.rfind("aviutl.group", 0) == 0 && name.size() > 12 &&
       std::all_of(name.begin() + 12, name.end(),
                   [](unsigned char c) { return std::isdigit(c); })) {

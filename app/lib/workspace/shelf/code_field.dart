@@ -94,7 +94,11 @@ class _CodeFieldState extends State<CodeField> {
         file.endsWith('.anm2') ||
         file.endsWith('.obj2') ||
         file.endsWith('.scn2') ||
-        file.endsWith('.tra2')) {
+        file.endsWith('.tra2') ||
+        file.endsWith('.anm') ||
+        file.endsWith('.obj') ||
+        file.endsWith('.scn') ||
+        file.endsWith('.tra')) {
       return langLua;
     }
     return langJavascript;

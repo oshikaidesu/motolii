@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -38,7 +39,53 @@ TEST(Aviutl, ParsesTrackCheckSelectAndDialogDirectivesWithoutRegex) {
   EXPECT_EQ(vars[3].var, "on");
   EXPECT_EQ(vars[3].kind, "check");
   EXPECT_EQ(vars[4].var, "pow");
-  EXPECT_EQ(vars[4].expr, "3.0");
+  EXPECT_EQ(vars[4].kind, "track");
+  EXPECT_DOUBLE_EQ(vars[4].usual, 3.0);
+  EXPECT_DOUBLE_EQ(vars[4].step, 0.01);
+}
+
+TEST(Aviutl, RecognizesAviutl1ExtensionsAndDecodesShiftJisScripts) {
+  EXPECT_TRUE(aviutl_is("/tmp/ta_scatter.anm"));
+  EXPECT_TRUE(aviutl_is("/tmp/@TA.anm#TA_Pop"));
+  EXPECT_TRUE(aviutl_is("/tmp/custom.obj"));
+  EXPECT_FALSE(aviutl_is("/tmp/script.lua"));
+
+  // Shift-JIS (CP932) encoded AviUtl1 @-script:
+  //   @文字テスト
+  //   --track0:間隔,0,500,50,1
+  //   --dialog:距離,dist=120;フェード/chk,fade=1;色/col,col=0xff8800;
+  //   obj.ox = obj.ox * (1 + obj.track0 / 100)
+  const std::string sjis =
+      "@\x95\xb6\x8e\x9a\x83\x65\x83\x58\x83\x67\r\n"
+      "--track0:\x8a\xd4\x8a\x75,0,500,50,1\r\n"
+      "--dialog:\x8b\x97\x97\xa3,dist=120;\x83\x74\x83\x46\x81\x5b\x83\x68/chk,fade=1;"
+      "\x90\x46/col,col=0xff8800;\r\n"
+      "obj.ox = obj.ox * (1 + obj.track0 / 100)\r\n";
+  const auto tmp =
+      std::filesystem::temp_directory_path() / "@motolii_sjis_test.anm";
+  {
+    std::ofstream out(tmp, std::ios::binary);
+    out.write(sjis.data(), (std::streamsize)sjis.size());
+  }
+  std::string own, all, why;
+  const std::string target = tmp.generic_string() + "#文字テスト";
+  ASSERT_TRUE(aviutl_text(target, own, all, why)) << why;
+  EXPECT_NE(own.find("間隔"), std::string::npos);
+  const auto vars = aviutl_vars(own);
+  ASSERT_EQ(vars.size(), 4u);
+  EXPECT_EQ(vars[0].var, "track0");
+  EXPECT_EQ(vars[1].var, "dist");
+  EXPECT_EQ(vars[1].kind, "track");
+  EXPECT_DOUBLE_EQ(vars[1].usual, 120.0);
+  EXPECT_EQ(vars[2].var, "fade");
+  EXPECT_EQ(vars[2].kind, "check");
+  EXPECT_EQ(vars[3].var, "col");
+  EXPECT_EQ(vars[3].kind, "color");
+  const auto params = aviutl_parameters(target);
+  // track0 + dist + fade + col_r/g/b = 6 parameters exposed to the Inspector.
+  EXPECT_EQ(params.size(), 6u);
+  std::error_code ec;
+  std::filesystem::remove(tmp, ec);
 }
 
 TEST(Aviutl, CompilesHlslPixelShaderToWgslViaGlslangAndTintAst) {
