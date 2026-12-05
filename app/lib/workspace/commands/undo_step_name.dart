@@ -11,7 +11,7 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 String undoStepName(WorkspaceController ws, String verb) {
   final c = ws.lastChange;
   if (c == null || !isConnected(ws)) return verb;
-  if (c.layers) return '$verb: things added or taken away';
+  if (c.layers) return '$verb: layers';
   final byThing = <int, Set<String>>{};
   for (final (t, n) in c.values) {
     (byThing[t] ??= {}).add(propertyLook(ws, n)?.label ?? n);

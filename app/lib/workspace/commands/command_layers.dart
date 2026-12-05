@@ -189,6 +189,9 @@ extension LayerCommands on WorkspaceState {
               made.last,
             ); // The new layers become selected, as in After Effects.
             if (made.length > 1) ws.pickMany(made);
+            ws.notice = made.length == 1
+                ? 'Duplicated layer'
+                : 'Duplicated ${made.length} layers';
           });
         }
         ws.after(groupEnd(ws));

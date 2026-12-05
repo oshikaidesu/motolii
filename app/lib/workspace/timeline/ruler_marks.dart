@@ -188,7 +188,9 @@ class RulerMarks extends ChangeNotifier {
         _workDrag = 1;
         _workGrab = f - _workOut;
         return;
-      } else if (p.dx > a && p.dx < b) {
+      } else if (p.dx > a &&
+          p.dx < b &&
+          (_workOut - _workIn) < WorkspaceController.duration) {
         _workDrag = 2;
         _workGrab = f - _workIn;
         return;
