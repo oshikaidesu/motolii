@@ -20,7 +20,7 @@ Everyday Japanese packaging-back and physical media marks (CD backs, recycling/h
   - **Triangular Recycle Loop (`recycle_tri`):** wrap a real measurement (`33` / `CM`, `60` / `FPS`, `44` / `kHz`)
   - **Right-Chamfered Pill (`chamfer_pill`):** `[ 1781 /` (paper year), `[ U+1F427 /`, `[ RAW /`
   - **Oval Emblem (`oval_badge`):** `( !!! )`, `( 488 )`, `( S38° )`
-  - **Manifest Spec Block (`spec_block`):** Small geometric icon + `南極標本™` + 1px underline + real physical specs (`38°30'S / 145°09'E`) + 2-column realistic archival filenames (`darwin_1839.txt`, `forster_1781.pdf`, `u1f427.utf8`, `checksum.md5`)
+  - **Manifest Spec Block (`spec_block`):** Small geometric icon + `南極標本™` + 1px underline + real physical specs (`38°30'S / 145°09'E`) + 2-column realistic archival filenames ("darwin_1839.txt", "forster_1781.pdf", "u1f427.utf8", "checksum.md5")
   - **Deterministic Barcode (`barcode`):** Variable-width crisp bars derived from the hero's Unicode/title string!
   - **Horizontal Micro-Info Strip:** Chain 5–7 of these micro-modules along a single horizontal baseline near the bottom or top margin (`y ≈ -1.26` or `+1.30`), separated by hairline connectors (`—`), chevrons (`>>>`), and 2px colon pips (`- :`).
 

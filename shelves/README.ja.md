@@ -13,7 +13,7 @@
 
 | フォルダ | 表示先 | 対象ファイル・形式 | 表示名 |
 |---|---|---|---|
-| `effects/` | Effects タブ | `.wgsl`・`.fs`（ISF）・`.tgpu.js`・`.js`（three.js）・`.mjs`・`.json`（Filament 設定）。サブフォルダは管理用のみ（AE 準拠の `blur/` `color/` `distort/` `generate/` `stylize/` `transition/` `key/` `utility/` `move/` `geometry/` `glitch/`。`sources/` は改名不可）。 | `// 名前:` またはファイル名（`.fs` は常にファイル名） |
+| `effects/` | Effects タブ | `.wgsl`・`.fs`（ISF）・`*.tgpu.js`・`.js`（three.js）・`.mjs`・`.json`（Filament 設定）。サブフォルダは管理用のみ（AE 準拠の `blur/` `color/` `distort/` `generate/` `stylize/` `transition/` `key/` `utility/` `move/` `geometry/` `glitch/`。`sources/` は改名不可）。 | `// 名前:` またはファイル名（`.fs` は常にファイル名） |
 | `ae_plugins/` | Effects タブ（サブフォルダがパック） | ユーザー配置／シンボリックリンクの `.plugin`（macOS）/ `.aex`（Windows）。非同梱。[`docs/AFTER_EFFECTS.ja.md`](../docs/AFTER_EFFECTS.ja.md) 参照。 | ファイル名 stem（`_` を空白化） |
 | `aviutl_scripts/` | Effects タブ（パッケージがパック） | 無改変の AviUtl2 パッケージ（`.anm2` / `.obj2` / `@`）を `<作者>__<パッケージ>/` に配置＋`LICENSE`・`SOURCE.txt`。 | スクリプト名＆`--label:`、パック名は `__` 以降 |
 | `create/` | Create タブ（Recipes。`function each` 付きは Expression にも表示） | `// make` レシピ、Cavalry 点配置、裸の p5.js スケッチ（`.js`）。サブフォルダ：`shapes/` `cavalry/` `repeats/` `over_footage/`。 | `// 名前:`（裸 p5 はファイル名） |

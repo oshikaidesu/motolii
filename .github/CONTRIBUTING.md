@@ -41,5 +41,5 @@ Non-negotiable engineering principles (same as [`AGENTS.md`](../AGENTS.md)):
 | Task | Starting points | Difficulty |
 |---|---|---|
 | Implement remaining AviUtl2 script APIs (`obj.computeshader`, built-ins) | `engine/community/aviutl/aviutl.cpp` | Medium–Hard |
-| Expand TSL effects on the Effects shelf | `engine/community/three_shading_language_to_shelf/` | Medium |
+| Expand TSL / WebGPU effects on the Effects shelf | `shelves/effects/`, `shelves/runners/dawn_webgpu_runner.mjs` | Medium |
 | Linux desktop runner & zero-copy DMA-BUF/Vulkan frame sharing | `engine/stage/live.h`, `app/` | Hard |

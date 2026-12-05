@@ -13,7 +13,7 @@ External formats follow their upstream specifications — see [`docs/CODING.md`]
 
 | Folder | Appears in | File types & formats | Display name |
 |---|---|---|---|
-| `effects/` | Effects tab | `.wgsl`, `.fs` (ISF), `.tgpu.js`, `.js` (three.js), `.mjs`, `.json` (Filament settings). Subfolders are organizational only (mirrored from AE categories: `blur/`, `color/`, `distort/`, `generate/`, `stylize/`, `transition/`, `key/`, `utility/`, `move/`, `geometry/`, `glitch/`; do not rename `sources/`). | `// Name:` or filename (`.fs` always uses filename) |
+| `effects/` | Effects tab | `.wgsl`, `.fs` (ISF), `*.tgpu.js`, `.js` (three.js), `.mjs`, `.json` (Filament settings). Subfolders are organizational only (mirrored from AE categories: `blur/`, `color/`, `distort/`, `generate/`, `stylize/`, `transition/`, `key/`, `utility/`, `move/`, `geometry/`, `glitch/`; do not rename `sources/`). | `// Name:` or filename (`.fs` always uses filename) |
 | `ae_plugins/` | Effects tab (subfolders → Packs) | User-placed or symlinked `.plugin` (macOS) / `.aex` (Windows); never bundled. See [`docs/AFTER_EFFECTS.md`](../docs/AFTER_EFFECTS.md). | Filename stem (`_` → space) |
 | `aviutl_scripts/` | Effects tab (package → Pack) | Unmodified AviUtl2 packages (`.anm2`, `.obj2`, `@` files) in `<author>__<package>/` + `LICENSE` & `SOURCE.txt`. | Script name & `--label:`; pack after `__` |
 | `create/` | Create tab (Recipes; `function each` also in Expression) | `// make` recipes, Cavalry point scripts, bare p5.js sketches (`.js`). Subfolders: `shapes/`, `cavalry/`, `repeats/`, `over_footage/`. | `// Name:` (bare p5 uses filename) |

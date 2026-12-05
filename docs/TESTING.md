@@ -36,4 +36,4 @@ Scrolls the Timeline 120 wheel notches and fails if any frame exceeds the ~16 ms
 - **Engine-backed UI tests**: `app/test/accessibility_guidelines_test.dart` opts in with `--dart-define=MOTOLII_RUN_A11Y=yes` when `engine/out/libmotolii.dylib` is built.
 - **Goldens**: `app/test/golden/` renders PNGs without the engine or screen access; inspect visually with `read_file`.
 - **Engine build cache**: `engine/build.sh` auto-uses `sccache`/`ccache` (`MOTOLII_NO_CACHE=1` to disable, `MOTOLII_FORCE_BUILD=1` to force).
-- **CI workflows**: `.github/workflows/checks.yml` (Dart format/analyze/test + path check), `.github/workflows/build.yml` (macOS engine + app build & checks).
+- **CI workflows**: `.github/workflows/checks.yml` (Dart format/analyze/test + `ast-grep`), `.github/workflows/build.yml` (macOS engine + app build & checks).

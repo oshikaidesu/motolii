@@ -14,8 +14,8 @@ Motolii is a **cross-platform desktop** (macOS, Windows, Linux) motion-graphics 
 ## 1. Use `apple-design` for *principles*, implement in cross-platform Flutter
 
 Before designing or reviewing any screen or shared control, read the relevant Apple HIG pages in `~/.agents/skills/apple-design/references/`:
-- Always: `hig/designing-for-macos.md`, `hig/dark-mode.md`, `hig/layout.md`, `hig/typography.md`, `cross-platform.md`
-- As needed: `hig/buttons.md`, `hig/toggles.md`, `hig/segmented-controls.md`, `hig/popovers.md`, `hig/offering-help.md`, `hig/toolbars.md`
+- Always: `hig/{designing-for-macos,dark-mode,layout,typography}.md`, `cross-platform` (`.md`)
+- As needed: `hig/{buttons,toggles,segmented-controls,popovers,offering-help,toolbars}.md`
 
 **Cross-platform rule:** Take Apple HIG's *information design and component discipline* (hierarchy, contrast, control roles, Popovers, Segmented Controls) and render everything with **pure cross-platform Flutter** and Motolii's tokens (`WindowTokens`, `InspectorSkin`, `Grey`, `TextStyles`, `Shape`). Never rely on macOS-only native chrome, platform blur/vibrancy, or OS-specific assumptions.
 
@@ -43,6 +43,6 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
 
 ## 4. Review & verification loop
 
-1. **Measure, don't hand-wave.** Verify contrast (≥ 4.5:1 normal, target ≥ 7:1 for small dark-mode text per `dark-mode.md`) and Light/Dark parity via `Grey` tokens.
+1. **Measure, don't hand-wave.** Verify contrast (≥ 4.5:1 normal, target ≥ 7:1 for small dark-mode text per Apple HIG dark-mode guidelines) and Light/Dark parity via `Grey` tokens.
 2. **Look for one thing to remove.** Before finishing any UI change, strip at least one unnecessary border, label, icon, or container.
 3. **Inspect real Flutter goldens.** Run `app/test/golden/` and visually inspect the PNG with `read_file`.

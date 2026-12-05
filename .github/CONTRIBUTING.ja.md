@@ -41,5 +41,5 @@ python3 .githooks/path_check.py --all
 | タスク | 起点 | 難易度 |
 |---|---|---|
 | 未実装の AviUtl2 スクリプト API（`obj.computeshader` 等） | `engine/community/aviutl/aviutl.cpp` | 中〜高 |
-| Effects 棚の TSL エフェクト拡充 | `engine/community/three_shading_language_to_shelf/` | 中 |
+| Effects 棚の TSL / WebGPU エフェクト拡充 | `shelves/effects/`, `shelves/runners/dawn_webgpu_runner.mjs` | 中 |
 | Linux デスクトップ対応＆DMA-BUF / Vulkan ゼロコピー共有 | `engine/stage/live.h`, `app/` | 高 |
