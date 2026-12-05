@@ -337,7 +337,7 @@ class _TextNotebookState extends State<TextNotebook> {
                         child: ClipRect(
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
-                              minHeight: notebookRowStep * 1.4,
+                              minHeight: notebookRowStep * 2,
                               maxHeight: notebookRowStep * 5,
                             ),
                             child: TypedField(
@@ -489,15 +489,10 @@ class _ClassScopeFooter extends StatelessWidget {
             final col = selected
                 ? Accent.fill
                 : (hot ? Grey.g95 : (hasRule ? Grey.g76 : Grey.g56));
-            return Container(
-              margin: EdgeInsets.only(right: Shape.s(3)),
+            return Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: Shape.s(5),
-                vertical: Shape.s(1),
-              ),
-              decoration: BoxDecoration(
-                color: selected ? Grey.g20 : (hot ? Grey.g15 : null),
-                borderRadius: Shape.round(4),
+                horizontal: Shape.s(4),
+                vertical: Shape.s(2),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

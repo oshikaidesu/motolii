@@ -32,7 +32,6 @@ class InspectorNumberField extends StatefulWidget {
     this.glyphOwnsPointer = false,
     this.glyphTall = false,
     this.compact = false,
-    this.showUnit = false,
     this.onSet,
   });
 
@@ -56,9 +55,6 @@ class InspectorNumberField extends StatefulWidget {
 
   /// One row high, the number alone.
   final bool compact;
-
-  /// Shows the parameter's unit even when [compact] is true (for standalone rows like Stroke width).
-  final bool showUnit;
 
   /// Sets a new value instead of this field's id alone (for linked axes).
   final ValueChanged<double>? onSet;
@@ -481,8 +477,8 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
             ? evaluateBoundShown(x.doc, binding)
             : _x.doc.get(widget.id),
         text: (v, w) => formatNumber(v, _p.dec, tight: w < decimalsMinWidth),
-        // A compact field's row names the unit once, before its cells, unless showUnit opts in.
-        unit: (v, w) => w < unitMinWidth || (widget.compact && !widget.showUnit)
+        // A compact field's row names the unit once, before its cells.
+        unit: (v, w) => w < unitMinWidth || widget.compact
             ? ''
             : (_turns && v.abs() >= 360 && w >= 120
                   ? '° ${(v / 360).truncate()}x ${formatNumber(v.remainder(360), 0)}'

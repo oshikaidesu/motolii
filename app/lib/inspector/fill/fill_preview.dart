@@ -62,8 +62,8 @@ class FillPreview extends StatefulWidget {
   final double? height;
   final bool showPills;
 
-  static double get compactWidth => Shape.z(48);
-  static double get compactHeight => Shape.z(48);
+  static double get compactWidth => Shape.z(40);
+  static double get compactHeight => Shape.z(32);
   static double get gradientSize => Shape.z(64);
 
   @override
@@ -108,7 +108,7 @@ class _FillPreviewState extends State<FillPreview> {
   bool get _canDragHandle => _canDragAngle || _canDragRadius;
 
   static Rect _plateRect(Size s) {
-    final inset = math.min(8.0, math.min(s.width, s.height) * 0.12);
+    final inset = math.min(10.0, math.min(s.width, s.height) * 0.16);
     return Rect.fromLTWH(
       inset,
       inset,

@@ -178,7 +178,7 @@ class FillBody extends StatelessWidget {
                         : FillPreview.compactHeight,
                   ),
                   if (fillP != null || mediaP != null || hasGradient) ...[
-                    SizedBox(width: Shape.s(8)),
+                    SizedBox(width: Shape.s(6)),
                     Expanded(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -190,7 +190,6 @@ class FillBody extends StatelessWidget {
                               fillRaw: fillWord,
                               hasMediaParam: mediaP != null,
                               mediaRaw: mediaWord,
-                              stacked: !hasGradient,
                             ),
                           if (hasGradient &&
                               ((gradP?.options.length ?? 0) >= 2 ||
@@ -307,14 +306,12 @@ class _FillRow extends StatelessWidget {
     required this.fillRaw,
     required this.hasMediaParam,
     required this.mediaRaw,
-    required this.stacked,
   });
 
   final InspectorValues doc;
   final String fillRaw;
   final bool hasMediaParam;
   final String mediaRaw;
-  final bool stacked;
 
   @override
   Widget build(BuildContext context) {
@@ -327,7 +324,6 @@ class _FillRow extends StatelessWidget {
             raw: fillRaw,
             label: 'Fill',
             trailingHint: true,
-            stacked: stacked,
             showSwatch: false,
           ),
         ),
@@ -337,7 +333,7 @@ class _FillRow extends StatelessWidget {
             key: const ValueKey('link:media:v_fill_media'),
             onTap: () => openPanelLink(doc, 'v_fill_media', LinkTo.media),
             builder: (_, hot) => Container(
-              height: stacked ? Shape.z(48) : Shape.z(32),
+              height: Shape.z(32),
               padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
               decoration: BoxDecoration(
                 color: hot ? Grey.g15 : Grey.g10,
@@ -498,12 +494,7 @@ class _StrokeLineState extends State<_StrokeLine> {
           ),
           child: Row(
             children: [
-              ColorLink(
-                doc: widget.doc,
-                id: widget.colorId,
-                raw: raw,
-                emptyText: widget.label,
-              ),
+              ColorLink(doc: widget.doc, id: widget.colorId, raw: raw),
               SizedBox(width: Shape.s(4)),
               Expanded(
                 child: RowInfo(
@@ -514,7 +505,6 @@ class _StrokeLineState extends State<_StrokeLine> {
                     id: widget.widthId,
                     caption: widget.label,
                     compact: true,
-                    showUnit: true,
                   ),
                 ),
               ),
