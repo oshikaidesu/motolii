@@ -2,12 +2,15 @@
 // the effect on, chooses what to turn (the weights, the table, the reviewer), takes sixteen pictures, judges whether the effect did
 // anything, and writes the still, the moving pictures and the marks beside them. EffectTiles queues the effects and runs this in another isolate.
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/inspector/controls/parameter_inference.dart'
+    show seedLabel;
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart';
@@ -149,7 +152,14 @@ class TileStudio extends TileStage {
         heard = true;
       }
       if ((whole || onIt) && !TileReview.hasReviewedPositive(dir, f)) {
-        probeEmpiricalWeights(m, on, dir, f, folder, own: own);
+        probeEmpiricalAdaptive(
+          f,
+          on,
+          isScreen: whole,
+          moving: moving,
+          passes: passes,
+          alone: alone,
+        );
       }
       final sweeps = _sweeps(f, on, profile);
       if (!moving &&
@@ -355,11 +365,96 @@ class TileStudio extends TileStage {
     writeText('$home.tells', TileReview.tells(dir, f));
   }
 
+  /// Runs Layer-2 empirical probing on the current stage layout and, when the
+  /// Coverage Gate rejects a static opaque photo (e.g. alpha-cutout splitters
+  /// or frame-history motion trails), automatically falls back to the studio's
+  /// transparent [cutout] and moving [card] (with multi-frame history warmup)
+  /// before restoring the original layout and effect attachment.
+  Map<String, double>? probeEmpiricalAdaptive(
+    String file,
+    int on, {
+    bool isScreen = false,
+    bool moving = false,
+    bool passes = false,
+    int alone = 0,
+    int maxProbes = 10,
+    bool force = false,
+  }) {
+    final resolved = TileReview.resolveEffectPath(dir, file);
+    if (!force && EmpiricalWeightsStore.read(resolved) != null) return null;
+
+    final direct = probeEmpiricalWeights(
+      m,
+      on,
+      dir,
+      file,
+      folder,
+      own: own,
+      maxProbes: maxProbes,
+      force: force,
+      warmupFrames: moving,
+    );
+    if (direct != null || isScreen) return direct;
+
+    // Detach from the original layer before testing alternate sample scenes.
+    m.say(on, 'fx', 'none');
+    Map<String, double>? result;
+    try {
+      // Fallback A: transparent alpha cutout for silhouette/outline/splitter effects.
+      if (cutout > 0 && on != cutout) {
+        lay(false, only: cutout);
+        if (m.say(cutout, 'fx', file)) {
+          result = probeEmpiricalWeights(
+            m,
+            cutout,
+            dir,
+            file,
+            folder,
+            own: own,
+            maxProbes: maxProbes,
+            force: force,
+          );
+          m.say(cutout, 'fx', 'none');
+        }
+      }
+      // Fallback B: moving video clip (object-local motion) or moving card with
+      // multi-frame history warmup for trail/echo/temporal effects.
+      final motionLayer = film > 0 ? film : card;
+      if (result == null && on != motionLayer) {
+        if (motionLayer == film) {
+          lay(false, only: film);
+        } else {
+          lay(true);
+        }
+        if (m.say(motionLayer, 'fx', file)) {
+          result = probeEmpiricalWeights(
+            m,
+            motionLayer,
+            dir,
+            file,
+            folder,
+            own: own,
+            maxProbes: maxProbes,
+            force: force,
+            warmupFrames: true,
+          );
+          m.say(motionLayer, 'fx', 'none');
+        }
+      }
+    } finally {
+      lay(moving, road: passes, only: alone);
+      m.say(on, 'fx', file);
+    }
+    return result;
+  }
+
   /// Layer-2 empirical rigid-invariant probe for an effect already applied on
-  /// layer [on]. Measures up to [maxProbes] top candidates in pure Dart (zero
-  /// ffmpeg subprocesses) and persists calibrated weights to
-  /// [EmpiricalWeightsStore] keyed by the file's mtime. Returns the saved map,
-  /// or null if already cached or no measurable change occurred.
+  /// layer [on]. Combines:
+  ///   - Rigid- and cyclic-invariant visual sensitivity ([measurePvSensitivity])
+  ///   - Mini Morris 2-trajectory probing (unlocks gated child knobs behind a
+  ///     default-OFF toggle or default-0 master knob)
+  ///   - Design-Galleries MMR dispersion on 16-D visual signatures
+  /// Persists calibrated weights to [EmpiricalWeightsStore] keyed by mtime.
   static Map<String, double>? probeEmpiricalWeights(
     Motolii m,
     int on,
@@ -369,6 +464,7 @@ class TileStudio extends TileStage {
     Set<String> own = const {},
     int maxProbes = 10,
     bool force = false,
+    bool warmupFrames = false,
   }) {
     final resolved = TileReview.resolveEffectPath(dir, file);
     if (!force && EmpiricalWeightsStore.read(resolved) != null) return null;
@@ -414,39 +510,62 @@ class TileStudio extends TileStage {
     }
     if (candidates.isEmpty) return null;
 
-    // Probe the top Layer-1 candidates first to keep background work fast.
     candidates.sort((a, b) => b.$4.compareTo(a.$4));
     final toProbe = candidates.take(maxProbes).toList();
 
     final basePath = '$folder/emp_base.png';
     final probePath = '$folder/emp_probe.png';
-    if (!m.at(tileMoments[tileStill]) || !m.still(basePath)) return null;
-    final baseImg = decodePngToRgba64(readBytes(basePath));
-    if (existsFile(basePath)) deleteFile(basePath);
-    if (baseImg == null) return null;
+    final warmPath = '$folder/emp_warm.png';
 
-    final rawScores = <String, double>{};
-    final toggleKeys = <String>{};
-    for (final (full, raw, isColor, _) in toProbe) {
+    Rgba64? captureFrame(String outPath) {
+      if (warmupFrames) {
+        final start = math.max(0, tileStill - 3);
+        for (var idx = start; idx < tileStill; idx++) {
+          if (!m.at(tileMoments[idx]) || !m.still(warmPath)) return null;
+        }
+      }
+      if (!m.at(tileMoments[tileStill]) || !m.still(outPath)) return null;
+      return decodePngToRgba64(readBytes(outPath));
+    }
+
+    bool isToggleKnob(
+      String full,
+      String raw,
+      double low,
+      double high,
+      double from,
+    ) {
+      final sh = m.shown(full);
+      return sh?.look == 'onoff' ||
+          (low == 0 &&
+              high == 1 &&
+              (from == 0 || from == 1) &&
+              raw.startsWith('check'));
+    }
+
+    ProbeEffect? probeOne(
+      Rgba64 refImg,
+      String full,
+      String raw,
+      bool isColor,
+      Set<String> toggleKeys,
+      Set<String> seedKeys, {
+      bool singleStep = false,
+    }) {
       if (isColor) {
         final ox = m.value(on, '${full}_x', 0);
         final oy = m.value(on, '${full}_y', 0);
         final oz = m.value(on, '${full}_z', 0);
-        if (ox == null || oy == null || oz == null) continue;
-        // Shift to a contrasting chromatic color so color levers visibly register.
+        if (ox == null || oy == null || oz == null) return null;
         final nearRed = ox > 0.65 && oy < 0.4 && oz < 0.4;
         m.set(on, '${full}_x', nearRed ? 0.12 : 0.95);
         m.set(on, '${full}_y', nearRed ? 0.85 : 0.22);
         m.set(on, '${full}_z', nearRed ? 0.95 : 0.15);
-        final ok = m.still(probePath);
+        final img = captureFrame(probePath);
         m.set(on, '${full}_x', ox);
         m.set(on, '${full}_y', oy);
         m.set(on, '${full}_z', oz);
-        if (ok) {
-          final img = decodePngToRgba64(readBytes(probePath));
-          if (img != null) rawScores[raw] = pvSensitivity(baseImg, img);
-        }
-        continue;
+        return img == null ? null : measurePvSensitivity(refImg, img);
       }
 
       final words = m.words(on, full);
@@ -454,84 +573,213 @@ class TileStudio extends TileStage {
         final orig = m.word(on, full);
         final next = words.firstWhere((w) => w != orig, orElse: () => words[1]);
         m.say(on, full, next);
-        final ok = m.still(probePath);
+        final img = captureFrame(probePath);
         if (orig.isNotEmpty) m.say(on, full, orig);
-        if (ok) {
-          final img = decodePngToRgba64(readBytes(probePath));
-          if (img != null) {
-            rawScores[raw] = pvSensitivity(
-              baseImg,
-              img,
-              isBinaryChoice: words.length == 2,
-            );
-          }
-        }
-        continue;
+        return img == null
+            ? null
+            : measurePvSensitivity(
+                refImg,
+                img,
+                isBinaryChoice: words.length == 2,
+              );
       }
 
       final range = m.range(on, full);
       final from = m.value(on, full, 0);
-      if (range == null || from == null) continue;
+      if (range == null || from == null) return null;
       final sh = m.shown(full);
       final (low, high) = sh != null && sh.high > sh.low
           ? (sh.low, sh.high)
           : range;
-      if ((high - low).abs() < 1e-6) continue;
-      final isToggle =
-          sh?.look == 'onoff' ||
-          (low == 0 &&
-              high == 1 &&
-              (from == 0 || from == 1) &&
-              raw.startsWith('check'));
+      if ((high - low).abs() < 1e-6) return null;
+      final isToggle = isToggleKnob(full, raw, low, high, from);
       if (isToggle) toggleKeys.add(raw);
       if (isToggle) {
         m.set(on, full, from > 0.5 ? 0.0 : 1.0);
-        final ok = m.still(probePath);
+        final img = captureFrame(probePath);
         m.set(on, full, from);
-        if (ok) {
-          final img = decodePngToRgba64(readBytes(probePath));
-          if (img != null) {
-            rawScores[raw] = pvSensitivity(baseImg, img, isToggle: true);
+        return img == null
+            ? null
+            : measurePvSensitivity(refImg, img, isToggle: true);
+      }
+      final isSeed =
+          sh?.look == 'seed' || seedLabel(sh?.label ?? '') || seedLabel(raw);
+      if (isSeed) seedKeys.add(raw);
+
+      // Asymmetric positive-tail multipliers (e.g. scale [0.05..10] def 1) stay
+      // in-frame while asymptotic knobs (e.g. jpeg_quality [1..100] def 80)
+      // sweep deep enough to reveal their visual signature.
+      final List<double> targets;
+      if (low >= 0 &&
+          from > low &&
+          high > from &&
+          (high - from) > 3.0 * (from - low)) {
+        final shrink = low + (from - low) * 0.45;
+        final grow = math.min(high, from + (from - low) * 0.9);
+        targets = singleStep || warmupFrames ? [grow] : [shrink, grow];
+      } else {
+        final far = (high - from).abs() >= (from - low).abs() ? high : low;
+        targets = singleStep || warmupFrames
+            ? [from + (far - from) * 0.68]
+            : [from + (far - from) * 0.38, from + (far - from) * 0.82];
+      }
+      ProbeEffect? best;
+      for (final target in targets) {
+        m.set(on, full, target);
+        final img = captureFrame(probePath);
+        if (img != null) {
+          final eff = measurePvSensitivity(refImg, img, isSeed: isSeed);
+          if (best == null || eff.score > best.score) best = eff;
+        }
+      }
+      m.set(on, full, from);
+      return best;
+    }
+
+    final baseImg = captureFrame(basePath);
+    if (existsFile(basePath)) deleteFile(basePath);
+    if (baseImg == null) return null;
+
+    final rawScores = <String, double>{};
+    final signatures = <String, Float64List>{};
+    final toggleKeys = <String>{};
+    final seedKeys = <String>{};
+
+    // Trajectory 1: probe around the default operating point.
+    var activePass1 = 0;
+    for (final (full, raw, isColor, _) in toProbe) {
+      final eff = probeOne(baseImg, full, raw, isColor, toggleKeys, seedKeys);
+      if (eff != null) {
+        rawScores[raw] = eff.score;
+        signatures[raw] = eff.signature;
+        if (!toggleKeys.contains(raw) &&
+            !seedKeys.contains(raw) &&
+            eff.score > 0.025) {
+          activePass1++;
+        }
+      }
+    }
+
+    // Trajectory 2 (Mini Morris): when Pass 1 hits a gated wall (many dormant
+    // knobs), find an activating gate (a default-OFF toggle or default-0 master
+    // knob) and re-probe up to 6 dormant candidates from that active point.
+    final dormant = [
+      for (final c in toProbe)
+        if (!toggleKeys.contains(c.$2) &&
+            !seedKeys.contains(c.$2) &&
+            (rawScores[c.$2] ?? 0.0) < 0.015)
+          c,
+    ];
+    if (dormant.length >= 2 &&
+        (activePass1 < 2 || dormant.length * 3 >= toProbe.length)) {
+      (String full, double orig, double activeVal, double gateScore)? gate;
+
+      // Priority 1: any default-OFF toggle (including ones just outside top-N
+      // that share a prefix with dormant knobs, e.g. binary_glitch_enable).
+      final dormantPrefixes = {
+        for (final d in dormant)
+          if (d.$2.contains('_')) d.$2.split('_').first.toLowerCase(),
+      };
+      final toggleCandidates = <(String full, String raw, bool prefMatch)>[];
+      for (final c in candidates) {
+        if (c.$3) continue;
+        final range = m.range(on, c.$1);
+        final from = m.value(on, c.$1, 0);
+        if (range == null || from == null) continue;
+        final sh = m.shown(c.$1);
+        final (lo, hi) = sh != null && sh.high > sh.low
+            ? (sh.low, sh.high)
+            : range;
+        if (isToggleKnob(c.$1, c.$2, lo, hi, from) && from < 0.5) {
+          final pref = c.$2.contains('_')
+              ? c.$2.split('_').first.toLowerCase()
+              : '';
+          toggleCandidates.add((
+            c.$1,
+            c.$2,
+            pref.isNotEmpty && dormantPrefixes.contains(pref),
+          ));
+        }
+      }
+      toggleCandidates.sort((a, b) => (b.$3 ? 1 : 0).compareTo(a.$3 ? 1 : 0));
+      for (final (full, raw, _) in toggleCandidates.take(3)) {
+        double score;
+        if (rawScores.containsKey(raw)) {
+          score = rawScores[raw]!;
+        } else {
+          final eff = probeOne(baseImg, full, raw, false, toggleKeys, seedKeys);
+          score = eff?.score ?? 0.0;
+          if (eff != null) {
+            rawScores[raw] = eff.score;
+            signatures[raw] = eff.signature;
           }
         }
-      } else {
-        // Choose probe values that stay in-frame for asymmetric positive-tail
-        // multipliers (e.g. scale [0.05..10] default 1) while still sweeping
-        // deep enough for asymptotic controls (e.g. jpeg_quality [1..100] def 80).
-        final List<double> targets;
-        if (low >= 0 &&
-            from > low &&
-            high > from &&
-            (high - from) > 3.0 * (from - low)) {
-          final shrink = low + (from - low) * 0.45;
-          final grow = math.min(high, from + (from - low) * 0.9);
-          targets = [shrink, grow];
-        } else {
-          final far = (high - from).abs() >= (from - low).abs() ? high : low;
-          targets = [from + (far - from) * 0.38, from + (far - from) * 0.82];
+        if (score > 0.04 && (gate == null || score > gate.$4)) {
+          gate = (full, 0.0, 1.0, score);
         }
-        var best = 0.0;
-        for (final target in targets) {
-          m.set(on, full, target);
-          if (m.still(probePath)) {
-            final img = decodePngToRgba64(readBytes(probePath));
-            if (img != null) {
-              final s = pvSensitivity(baseImg, img);
-              if (s > best) best = s;
+      }
+
+      // Priority 2: active default-zero continuous knob (e.g. strength = 0).
+      if (gate == null) {
+        for (final c in toProbe) {
+          if (c.$3 || toggleKeys.contains(c.$2) || seedKeys.contains(c.$2)) {
+            continue;
+          }
+          final sc = rawScores[c.$2] ?? 0.0;
+          if (sc <= 0.08) continue;
+          final range = m.range(on, c.$1);
+          final from = m.value(on, c.$1, 0);
+          if (range == null || from == null) continue;
+          final sh = m.shown(c.$1);
+          final (lo, hi) = sh != null && sh.high > sh.low
+              ? (sh.low, sh.high)
+              : range;
+          if (lo >= 0 && (from - lo).abs() < 1e-5 && hi > lo) {
+            final active = lo + (hi - lo) * 0.55;
+            if (gate == null || sc > gate.$4) {
+              gate = (c.$1, from, active, sc);
             }
           }
         }
-        m.set(on, full, from);
-        rawScores[raw] = best;
+      }
+
+      if (gate != null) {
+        m.set(on, gate.$1, gate.$3);
+        final activeBase = captureFrame(basePath);
+        if (existsFile(basePath)) deleteFile(basePath);
+        if (activeBase != null) {
+          for (final (full, raw, isColor, _) in dormant.take(6)) {
+            if (full == gate.$1) continue;
+            final eff = probeOne(
+              activeBase,
+              full,
+              raw,
+              isColor,
+              toggleKeys,
+              seedKeys,
+              singleStep: true,
+            );
+            if (eff != null && eff.score > 0.015) {
+              // Gated child knobs get 0.72 factor so always-on heroes keep lead.
+              rawScores[raw] = eff.score * 0.72;
+              signatures[raw] = eff.signature;
+            }
+          }
+        }
+        m.set(on, gate.$1, gate.$2);
       }
     }
+
     if (existsFile(probePath)) deleteFile(probePath);
+    if (existsFile(warmPath)) deleteFile(warmPath);
 
     final calibrated = calibrateEmpiricalWeights(
       rawScores,
       staticPrior: staticPrior,
       colorBases: colorBases,
       toggleKeys: toggleKeys,
+      seedKeys: seedKeys,
+      signatures: signatures,
     );
     if (calibrated.isEmpty) return null;
     EmpiricalWeightsStore.save(resolved, calibrated);

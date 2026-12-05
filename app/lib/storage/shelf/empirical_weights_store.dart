@@ -10,7 +10,7 @@ import 'package:motolii/storage/shelf/shelf_disk.dart'
     show keepText, readJsonFile;
 
 /// Version tag bumped whenever the Layer-2 visual sensitivity metric changes.
-const empiricalWeightsVersion = 1;
+const empiricalWeightsVersion = 2;
 
 abstract final class EmpiricalWeightsStore {
   static final _mem = <String, (int, Map<String, double>?)>{};

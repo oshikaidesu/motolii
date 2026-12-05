@@ -247,6 +247,54 @@ void main() {
       },
     );
 
+    test('Design-Galleries MMR damps visually redundant sibling knobs and seedKeys caps random seeds', () {
+      final sigAxisA = Float64List(16)..[0] = 1.0;
+      final sigAxisADup = Float64List(16)
+        ..[0] = 0.99
+        ..[1] = 0.14;
+      final sigAxisB = Float64List(16)..[9] = 1.0;
+
+      final cal = calibrateEmpiricalWeights(
+        {
+          'stretch_x': 0.90,
+          'stretch_y': 0.86,
+          'block_size': 0.80,
+          'binary_seed': 0.95,
+        },
+        staticPrior: {
+          'stretch_x': 6.0,
+          'stretch_y': 6.0,
+          'block_size': 6.0,
+          'binary_seed': 5.0,
+        },
+        seedKeys: {'binary_seed'},
+        signatures: {
+          'stretch_x': sigAxisA,
+          'stretch_y': sigAxisADup,
+          'block_size': sigAxisB,
+        },
+      );
+      expect(cal['stretch_x'], greaterThanOrEqualTo(8.0));
+      expect(cal['block_size']!, greaterThan(cal['stretch_y']!));
+      expect(cal['binary_seed']!, lessThanOrEqualTo(3.8));
+    });
+
+    test('measurePvSensitivity emits unit-normalized 16-D signatures', () {
+      final base = _drawScene(fullOpaque: true);
+      final warped = _drawScene(warp: true, fullOpaque: true);
+      final eff = measurePvSensitivity(base, warped);
+      expect(eff.score, greaterThan(0.1));
+      expect(eff.signature.length, 16);
+      final norm = math.sqrt(
+        eff.signature.fold<double>(0.0, (s, v) => s + v * v),
+      );
+      expect(norm, closeTo(1.0, 1e-6));
+      expect(
+        pvSensitivity(base, warped, isSeed: true),
+        lessThan(eff.score * 0.5),
+      );
+    });
+
     test(
       'persists weights and invalidates automatically when file mtime changes',
       () {

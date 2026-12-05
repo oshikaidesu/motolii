@@ -167,6 +167,16 @@ int _paeth(int a, int b, int c) {
   return pb <= pc ? b : c;
 }
 
+/// Result of a single Layer-2 rigid-invariant visual probe: scalar PV
+/// sensitivity plus a compact 16-D normalized visual-change signature used for
+/// Design-Galleries dispersion (MMR) so redundant knobs do not crowd the top.
+class ProbeEffect {
+  const ProbeEffect({required this.score, required this.signature});
+
+  final double score;
+  final Float64List signature;
+}
+
 /// Computes the rigid-invariant PV visual sensitivity between [base] and
 /// [probe]. Pure translation (`offset`, `position`), uniform scaling (`scale`),
 /// cyclic UV scroll (`scroll`), solid collapse, and B&W mask toggles are
@@ -177,9 +187,29 @@ double pvSensitivity(
   Rgba64 probe, {
   bool isToggle = false,
   bool isBinaryChoice = false,
+  bool isSeed = false,
+}) => measurePvSensitivity(
+  base,
+  probe,
+  isToggle: isToggle,
+  isBinaryChoice: isBinaryChoice,
+  isSeed: isSeed,
+).score;
+
+/// Full Layer-2 measurement returning both scalar sensitivity and a 16-D
+/// unit-normalized visual delta signature (8 orientation-bin shifts, 4 coarse
+/// luma-quartile shifts, chroma delta, HF texture delta, R-B hue shift, and
+/// foreground aspect-ratio shift).
+ProbeEffect measurePvSensitivity(
+  Rgba64 base,
+  Rgba64 probe, {
+  bool isToggle = false,
+  bool isBinaryChoice = false,
+  bool isSeed = false,
 }) {
   final bStats = _imageStats(base);
   final pStats = _imageStats(probe);
+  final zeroSig = Float64List(16);
 
   // Fast exit if raw pixels are practically identical.
   var rawMse = 0.0;
@@ -192,7 +222,7 @@ double pvSensitivity(
     rawMse += (dr * dr + dg * dg + db * db + da * da) * 0.25;
   }
   rawMse /= Rgba64.pixels;
-  if (rawMse < 1e-5) return 0.0;
+  if (rawMse < 1e-5) return ProbeEffect(score: 0.0, signature: zeroSig);
 
   // 1. Similarity-aligned residual (cancels pure translation & uniform scale).
   final mseSim = _similarityAlignedMse(base, probe, bStats, pStats);
@@ -233,12 +263,48 @@ double pvSensitivity(
 
   final kindFactor = isToggle
       ? 0.40
+      : isSeed
+      ? 0.38
       : isBinaryChoice
       ? 0.55
       : 1.0;
-  return (1.6 * nonRigid + 1.2 * dOri + 0.9 * dColor + 0.8 * dHf) *
+  final score =
+      (1.6 * nonRigid + 1.2 * dOri + 0.9 * dColor + 0.8 * dHf) *
       alive *
       kindFactor;
+
+  // Compact 16-D unit-normalized visual delta signature for MMR dispersion.
+  final sig = Float64List(16);
+  for (var i = 0; i < 8; i++) {
+    sig[i] = (pStats.oriHist[i] - bStats.oriHist[i]) * 2.5;
+  }
+  for (var q = 0; q < 4; q++) {
+    var dq = 0.0;
+    for (var j = 0; j < 4; j++) {
+      dq += pStats.lumaHist[q * 4 + j] - bStats.lumaHist[q * 4 + j];
+    }
+    sig[8 + q] = dq * 2.0;
+  }
+  sig[12] = (pStats.meanChroma - bStats.meanChroma) * 3.0;
+  sig[13] =
+      (pStats.hfEnergy - bStats.hfEnergy) /
+      math.max(0.03, bStats.hfEnergy + pStats.hfEnergy);
+  sig[14] = (pStats.meanR - bStats.meanR) - (pStats.meanB - bStats.meanB);
+  sig[15] =
+      math.log((pStats.sx / pStats.sy).clamp(0.2, 5.0)) -
+      math.log((bStats.sx / bStats.sy).clamp(0.2, 5.0));
+
+  var norm2 = 0.0;
+  for (var i = 0; i < 16; i++) {
+    norm2 += sig[i] * sig[i];
+  }
+  if (norm2 > 1e-10) {
+    final inv = 1.0 / math.sqrt(norm2);
+    for (var i = 0; i < 16; i++) {
+      sig[i] *= inv;
+    }
+  }
+  return ProbeEffect(score: score, signature: sig);
 }
 
 class _ImgStats {
@@ -605,9 +671,24 @@ double _l1Dist(Float64List a, Float64List b) {
   return s;
 }
 
+double _cosineSim(Float64List a, Float64List b) {
+  var dot = 0.0;
+  var na = 0.0;
+  var nb = 0.0;
+  final len = math.min(a.length, b.length);
+  for (var i = 0; i < len; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  if (na < 1e-10 || nb < 1e-10) return 0.0;
+  return dot / math.sqrt(na * nb);
+}
+
 /// Calibrates raw Layer-2 empirical sensitivities into the Inspector's 0..9.5
 /// scale, softly blending with the Layer-1 static prior (`0.82 * empirical +
-/// 0.18 * staticPrior`) so ties and unprobed secondary params stay ordered.
+/// 0.18 * staticPrior`) and applying Design-Galleries MMR dispersion when
+/// [signatures] are provided so redundant knobs do not crowd the top slots.
 /// Keys in [rawScores] are raw parameter names (without `js_<stem>_`).
 /// Color bases in [colorBases] are automatically mirrored to `_x/_y/_z/_r/_g/_b`.
 Map<String, double> calibrateEmpiricalWeights(
@@ -615,6 +696,8 @@ Map<String, double> calibrateEmpiricalWeights(
   Map<String, double> staticPrior = const {},
   Set<String> colorBases = const {},
   Set<String> toggleKeys = const {},
+  Set<String> seedKeys = const {},
+  Map<String, Float64List> signatures = const {},
 }) {
   if (rawScores.isEmpty) return const {};
   var maxSens = 0.0;
@@ -622,7 +705,7 @@ Map<String, double> calibrateEmpiricalWeights(
   var activeContinuous = 0;
   for (final MapEntry(:key, :value) in rawScores.entries) {
     if (value > maxSens) maxSens = value;
-    if (!toggleKeys.contains(key)) {
+    if (!toggleKeys.contains(key) && !seedKeys.contains(key)) {
       if (value > maxContinuous) maxContinuous = value;
       if (value > 0.025) activeContinuous++;
     }
@@ -638,7 +721,7 @@ Map<String, double> calibrateEmpiricalWeights(
       : maxSens;
 
   // Blend normalized empirical sensitivity with Layer-1 static prior.
-  final blended = <(String, double)>[];
+  final pool = <(String, double)>[];
   for (final MapEntry(:key, :value) in rawScores.entries) {
     final empNorm = (value / normBase).clamp(0.0, 1.0);
     // Non-linear contrast curve so top showcase levers clearly separate from noise.
@@ -648,9 +731,50 @@ Map<String, double> calibrateEmpiricalWeights(
       9.5,
     );
     final combined = value < 0.005 ? 0.0 : (0.82 * empScore + 0.18 * prior);
-    blended.add((key, combined));
+    pool.add((key, combined));
   }
-  blended.sort((a, b) => b.$2.compareTo(a.$2));
+
+  // Design-Galleries MMR dispersion: greedily select top showcase knobs while
+  // gently damping candidates whose 16-D visual-change signature closely mirrors
+  // an already-selected knob (zero extra renders).
+  final blended = <(String, double)>[];
+  final selectedSigs = <Float64List>[];
+  final remaining = [...pool];
+  while (remaining.isNotEmpty) {
+    var bestIdx = 0;
+    var bestAdj = -1.0;
+    for (var i = 0; i < remaining.length; i++) {
+      final (k, baseScore) = remaining[i];
+      var adj = baseScore;
+      final sig = signatures[k];
+      if (selectedSigs.isNotEmpty && baseScore > 0 && sig != null) {
+        var maxSim = 0.0;
+        for (final prev in selectedSigs) {
+          final sim = _cosineSim(sig, prev);
+          if (sim > maxSim) maxSim = sim;
+        }
+        // Only damp high redundancy (cos > 0.55) so orthogonal visual axes
+        // keep full strength while sibling duplicates spread out.
+        if (maxSim > 0.55) {
+          final excess = (maxSim - 0.55) / 0.45;
+          adj *= (1.0 - 0.28 * excess);
+        }
+      }
+      if (adj > bestAdj) {
+        bestAdj = adj;
+        bestIdx = i;
+      }
+    }
+    final picked = remaining.removeAt(bestIdx);
+    blended.add((picked.$1, bestAdj));
+    if (selectedSigs.length < 4 &&
+        !toggleKeys.contains(picked.$1) &&
+        bestAdj >= 5.0) {
+      if (signatures[picked.$1] case final sig?) {
+        selectedSigs.add(sig);
+      }
+    }
+  }
 
   // Apply the same calm Nippon Colors density cap as Layer 1.
   final total = blended.length;
@@ -670,7 +794,8 @@ Map<String, double> calibrateEmpiricalWeights(
   final topVal = blended.first.$2;
   for (final (key, score) in blended) {
     var w = score;
-    if (toggleKeys.contains(key) && activeContinuous >= 2) {
+    if ((toggleKeys.contains(key) || seedKeys.contains(key)) &&
+        activeContinuous >= 2) {
       w = math.min(w, 3.8);
     }
     if (w >= 8.0) {
