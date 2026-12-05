@@ -42,8 +42,10 @@ class CreateCommands {
     }
     if (tile.pasted) return _createFromCode(tile);
     if (tile.file != null) return _putExpression(tile);
-    // After Effects: New > Adjustment Layer.
-    if (name == 'Adjustment') return c.ws.adjustment();
+    // Background-sampling layer (Copy Background).
+    if (name == 'Copy Background' || name == 'Adjustment') {
+      return c.ws.adjustment();
+    }
     if (name == 'Empty') {
       // An empty expression for the user to write (empty_effect.dart). Any earlier error for this tile is cleared.
       c.set(() => c.mem.trouble.remove(name));

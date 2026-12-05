@@ -12,6 +12,8 @@ DateTime? modifiedOf(String path) {
 
 bool existsFile(String path) => File(path).existsSync();
 
+bool existsFolder(String path) => Directory(path).existsSync();
+
 /// Reads [path] as UTF-8 asynchronously, or null if missing/unreadable.
 Future<String?> readTextFileAsync(String path) async {
   try {

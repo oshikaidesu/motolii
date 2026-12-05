@@ -1,6 +1,9 @@
 // A pasted code file on the Create shelf: code that came from outside, kept as written (the group Code).
+import 'package:motolii/storage/disk.dart' show existsFile, existsFolder;
 import 'package:motolii/storage/script_files.dart'
     show filesUnder, linesOf, writtenAt;
+import 'package:motolii/storage/shelf/shelf_disk.dart'
+    show deleteFile, removeFolder;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfSidecarDelete, shelfSidecarText, shelfSidecarWrite;
 import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
@@ -60,6 +63,18 @@ class CodeFile {
       }
     }
     shelfSidecarWrite(file, to);
+    forgetCodeFiles();
+  }
+
+  /// Removes this user code file, its sidecar name, and any sibling asset folder.
+  void delete() {
+    shelfSidecarDelete(file);
+    if (existsFile(file)) deleteFile(file);
+    final dot = file.lastIndexOf('.');
+    if (dot > 0) {
+      final dir = file.substring(0, dot);
+      if (existsFolder(dir)) removeFolder(dir);
+    }
     forgetCodeFiles();
   }
 

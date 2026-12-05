@@ -59,18 +59,20 @@ class _CreateShelfState extends State<CreateShelf> {
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
+    final shapesGroup = builtInGroups.firstWhere((g) => g.$1 == 'Shapes');
+    final expressionGroup = builtInGroups.firstWhere(
+      (g) => g.$1 == 'Expression',
+    );
     final makes = [
-      recipeGroup(c.ws),
-      builtInGroups.first,
+      builtInGroups.first, // Layers
+      shapesGroup, // Shapes (parametric built-ins)
+      vectorShapeGroup(c.ws), // Vector Shapes (static SVG/path shapes)
+      generatorGroup(c.ws), // Generators (Cavalry, repeats, pasted JS/shaders)
       elementGroup(c.ws),
-      for (final (g, items) in builtInGroups.skip(1))
-        g == 'Expression'
-            ? (g, [...items, ...expressionsOf(c.ws)])
-            : (g, items),
+      (expressionGroup.$1, [...expressionGroup.$2, ...expressionsOf(c.ws)]),
       solidGroupOf(),
       materialGroupOf(),
       lightGroup,
-      codeGroup(),
     ].where((e) => e.$2.isNotEmpty).toList();
     final rFiles = recipeFiles();
     // A pasted code file's tile is drawn again when the file has changed since (code_tiles.dart).
@@ -485,6 +487,14 @@ class _OwnTileState extends State<_OwnTile> {
       ContextMenuItem('Rename…', () => setState(() => _naming = true)),
       if (widget.m.file case final f? when existsFile(f))
         ContextMenuItem(revealLabel, () => revealFile(f)),
+      if (widget.m.pasted && widget.m.file != null) ...[
+        const ContextMenuItem.rule(),
+        ContextMenuItem('Delete', () {
+          CodeFile(widget.m.file!).delete();
+          widget.c.ws.notice = 'Removed "${widget.m.name}"';
+          widget.c.set(() {});
+        }),
+      ],
     ]),
   );
 }

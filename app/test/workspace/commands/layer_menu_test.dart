@@ -62,10 +62,10 @@ void main() {
     expect(sanitizeElementName('Torus Glass'), 'Torus Glass');
   });
 
-  test('Adjustment tile uses a distinct glyph from Null', () {
+  test('Copy Background tile uses a distinct glyph from Null', () {
     final layers = builtInGroups.firstWhere((g) => g.$1 == 'Layers').$2;
     final nullTile = layers.firstWhere((t) => t.name == 'Null');
-    final adjTile = layers.firstWhere((t) => t.name == 'Adjustment');
+    final adjTile = layers.firstWhere((t) => t.name == 'Copy Background');
     expect(nullTile.g, AppGlyphs.nullObj);
     expect(adjTile.g, AppGlyphs.adjustment);
     expect(adjTile.g, isNot(nullTile.g));

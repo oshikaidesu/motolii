@@ -24,12 +24,13 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 /// The "N ready" count: how many of the Create shelf's tiles can make or lay out something in the project.
 String createFact(WorkspaceController ws) {
   // Scripts that are expressions have tiles in the Expression group, so they are counted with the expressions.
-  final recipes = recipeGroup(ws).$2.length,
+  final vectorShapes = vectorShapeGroup(ws).$2.length,
+      generators = generatorGroup(ws).$2.length,
       expressions = expressionsOf(ws).length,
       extraSolids = solidGroupOf().$2.length - solidGroup.$2.length,
       extraMaterials = materialGroupOf().$2.length - materialGroup.$2.length;
   // The shelf shows only these tiles.
-  return '${layerOfTile.length + shadingOfTile.length + extraSolids + extraMaterials + recipes + expressions + codeGroup().$2.length} ready';
+  return '${layerOfTile.length + shadingOfTile.length + extraSolids + extraMaterials + vectorShapes + generators + expressions} ready';
 }
 
 String _shelfTitle(String file, String ext) {
@@ -170,21 +171,25 @@ Map<String, String> recipeFiles() {
   return _recipeFilesCache = by;
 }
 
-/// The engine's create scripts, each shown as a tile, as the group Recipes. A script builds a whole image in one call,
-(String, List<CreateTile>) recipeGroup(WorkspaceController ws) {
-  // Scripts that are expressions are left out: their tiles are in the Expression group.
+bool _isVectorShapeFile(String? file) =>
+    file != null && file.replaceAll('\\', '/').contains('/create/shapes/');
+
+/// Static vector/SVG shapes from `shelves/create/shapes/`, split out from generative scripts.
+(String, List<CreateTile>) vectorShapeGroup(WorkspaceController ws) {
   final expressions = {for (final (name, _) in expressionRecipes()) name};
-  // Code the user pasted is left out too: its tile is in the group Code, with the user's own name for it.
   final pasted = {for (final p in codeFiles()) p.stem};
+  final rFiles = recipeFiles();
   return (
-    'Recipes',
+    'Vector Shapes',
     [
       for (final (name, what) in createScriptsOf(ws))
-        if (!expressions.contains(name) && !pasted.contains(name))
+        if (!expressions.contains(name) &&
+            !pasted.contains(name) &&
+            _isVectorShapeFile(rFiles[name]))
           CreateTile(
             name,
-            AppGlyphs.copies,
-            InspectorSkin.tonePlace,
+            AppGlyphs.polygon,
+            WindowTokens.toneShape,
             '',
             what,
             recipe: true,
@@ -193,23 +198,39 @@ Map<String, String> recipeFiles() {
   );
 }
 
-/// The code the user pasted or dropped in, kept as written in the user's own folder, as the group Code.
-/// Each makes a layer of its own through the adapter of what it was written for; its code is then a cell of the Code tab.
-(String, List<CreateTile>) codeGroup() => (
-  'Code',
-  [
-    for (final p in codeFiles())
-      CreateTile(
-        p.name,
-        AppGlyphs.code,
-        WindowTokens.toneText,
-        '',
-        p.first,
-        file: p.file,
-        pasted: true,
-      ),
-  ],
-);
+/// Procedural & code-driven generators (Cavalry curves, generative patterns, footage overlays, and pasted JS/shader sketches).
+(String, List<CreateTile>) generatorGroup(WorkspaceController ws) {
+  final expressions = {for (final (name, _) in expressionRecipes()) name};
+  final pasted = {for (final p in codeFiles()) p.stem};
+  final rFiles = recipeFiles();
+  return (
+    'Generators',
+    [
+      for (final (name, what) in createScriptsOf(ws))
+        if (!expressions.contains(name) &&
+            !pasted.contains(name) &&
+            !_isVectorShapeFile(rFiles[name]))
+          CreateTile(
+            name,
+            AppGlyphs.copies,
+            InspectorSkin.tonePlace,
+            '',
+            what,
+            recipe: true,
+          ),
+      for (final p in codeFiles())
+        CreateTile(
+          p.name,
+          AppGlyphs.code,
+          WindowTokens.toneText,
+          '',
+          p.first,
+          file: p.file,
+          pasted: true,
+        ),
+    ],
+  );
+}
 
 /// Goes up each time a pasted code file's tile has been drawn, so its tile shows the new picture.
 final codeTilesDrawn = ValueNotifier<int>(0);
@@ -280,7 +301,11 @@ String? createTileFile(
 /// All names on Create, the library's and the user's. An expression cannot be added under one of them (shelf_add.dart).
 Set<String> createNames(WorkspaceController ws) => {
   for (final (_, items) in [
-    if (projectOpen(ws)) ...[recipeGroup(ws), elementGroup(ws)],
+    if (projectOpen(ws)) ...[
+      vectorShapeGroup(ws),
+      generatorGroup(ws),
+      elementGroup(ws),
+    ],
     ...builtInGroups,
     solidGroupOf(),
     materialGroupOf(),

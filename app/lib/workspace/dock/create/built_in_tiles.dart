@@ -28,11 +28,11 @@ final builtInGroups = <(String, List<CreateTile>)>[
       ),
       CreateTile('Null', AppGlyphs.nullObj, Grey.g76, '⇧N', 'Invisible parent'),
       CreateTile(
-        'Adjustment',
+        'Copy Background',
         AppGlyphs.adjustment,
         WindowTokens.toneGroup,
         '',
-        'What is put on it works on all under it',
+        'Samples everything below — add effects to grade or distort the composite',
       ),
     ],
   ),

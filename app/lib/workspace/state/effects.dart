@@ -79,7 +79,7 @@ extension WorkspaceEffects on WorkspaceController {
   void adjustment([String? file]) => whole('rect', (m) {
     m
       ..later('say', layer: -1, name: 'fill', word: 'behind')
-      ..later('say', layer: -1, name: 'name', word: 'Adjustment');
+      ..later('say', layer: -1, name: 'name', word: 'Copy Background');
     if (file != null) m.later('fx_file', layer: -1, word: file);
   });
 

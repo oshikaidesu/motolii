@@ -8,7 +8,9 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/controls.dart' show Chip;
 import 'package:motolii/widgets/grid_columns.dart';
+import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
@@ -17,9 +19,13 @@ import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/state/document/command_writes.dart'
+    show keepLook;
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
+import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/workspace_scope.dart';
 
 /// The Looks shelf: saved looks and elements as tiles.
 class LooksShelf extends StatefulWidget {
@@ -40,17 +46,57 @@ class _LooksShelfState extends State<LooksShelf> {
     super.dispose();
   }
 
+  void _saveCurrentLook() {
+    final ws = c.ws, l = ws.layer;
+    if (!projectOpen(ws) || l == null) return;
+    keepLook(ws, l.id, l.name, (done, why) {
+      ws.notice = done ? 'Look saved: ${l.name}' : 'Not saved: $why';
+      ws.reread();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    WorkspaceScope.of(context, {
+      WorkspaceAspect.picked,
+      WorkspaceAspect.structure,
+    });
     final ws = c.ws;
     if (!projectOpen(ws)) return EmptyShelf(c.query);
     final look = shelfLooks['Looks']!;
     final looks = presetsOf(ws);
     final elements = elementsOf(ws);
+    final picked = ws.layer;
+    final saveButton = Tip(
+      picked != null
+          ? 'Save "${picked.name}" as a Look'
+          : 'Select a layer to save as a Look',
+      child: Chip(
+        key: const ValueKey('looks-save'),
+        label: '+ Save Look',
+        onTap: picked != null ? _saveCurrentLook : null,
+      ),
+    );
     if (looks.isEmpty && elements.isEmpty) {
-      return EmptyShelf(
-        c.query,
-        said: 'No looks yet. Use Edit > Save Look to save one here.',
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              WindowTokens.inset,
+              Shape.s(6),
+              WindowTokens.inset,
+              Shape.s(2),
+            ),
+            child: Row(children: [const Spacer(), saveButton]),
+          ),
+          Expanded(
+            child: EmptyShelf(
+              c.query,
+              said: 'No looks yet. Select a layer and click + Save Look.',
+            ),
+          ),
+        ],
       );
     }
     final all = <(String, String, String)>[
@@ -101,14 +147,24 @@ class _LooksShelfState extends State<LooksShelf> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FilterChips(
-            [
-              ('All', looks.length + elements.length),
-              if (looks.isNotEmpty) ('Looks', looks.length),
-              if (elements.isNotEmpty) ('Elements', elements.length),
+          Row(
+            children: [
+              Expanded(
+                child: FilterChips(
+                  [
+                    ('All', looks.length + elements.length),
+                    if (looks.isNotEmpty) ('Looks', looks.length),
+                    if (elements.isNotEmpty) ('Elements', elements.length),
+                  ],
+                  active: c.chip,
+                  onPick: c.pickChip,
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.only(right: WindowTokens.inset),
+                child: saveButton,
+              ),
             ],
-            active: c.chip,
-            onPick: c.pickChip,
           ),
           Expanded(
             child: filtered.isEmpty
