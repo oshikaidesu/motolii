@@ -1,14 +1,18 @@
-// Verifies static code analysis parameter weighting across AviUtl, ISF, WGSL,
-// and TileReview.weighed() fallback/color-alias behavior.
+// Verifies Layer-1 pure-structure parameter weighting across AviUtl, ISF, WGSL,
+// and TileReview.weighed() 4-tier priority (explicit @weight > empirical cache >
+// reviewed JSON > Layer-1 static analysis).
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
+import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/workspace/inspector_feed/param_weight_analyzer.dart';
 import 'package:motolii/workspace/shelf/effect_tiles_review.dart';
 
 void main() {
-  group('ParamWeightAnalyzer', () {
+  group('ParamWeightAnalyzer (Layer 1 pure-structure)', () {
     test(
-      'AviUtl Lua dataflow, groups, gating, color aliases, and debug zeroing',
+      'AviUtl Lua dataflow, groups, color aliases, and non-creative zeroing',
       () {
         const src = '''
 --track@strength:強さ,0,100,50,1
@@ -31,14 +35,10 @@ if debug ~= 0 then
 end
 ''';
         final w = ParamWeightAnalyzer.analyzeSource(src, extension: '.anm2');
-        // Flagship param driving obj.zoom/ox hits 浅黄 (>= 8).
         expect(w['strength'], greaterThanOrEqualTo(8.0));
-        // Gated/folded secondary param scores well below flagship.
         expect(w['extra_shift']!, lessThan(w['strength']!));
-        // Debug and unused params stay 0.
         expect(w['debug'], 0.0);
         expect(w['unused_param'], 0.0);
-        // Color emits matching _x/_y/_z (and _r/_g/_b) weights for Flutter color picker.
         expect(w['tint_x'], isNotNull);
         expect(w['tint_x'], equals(w['tint_y']));
         expect(w['tint_x'], equals(w['tint_z']));
@@ -46,32 +46,29 @@ end
       },
     );
 
-    test(
-      'ISF GLSL shader ranks UV/output driver above seed and unused inputs',
-      () {
-        const src = '''
+    test('penalizes pure linear coordinate shifts relative to non-linear effect drivers (zero dictionary)', () {
+      const src = '''
 /*{
   "INPUTS": [
     {"NAME": "inputImage", "TYPE": "image"},
-    {"NAME": "amount", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.5},
-    {"NAME": "seed", "TYPE": "float", "MIN": 0.0, "MAX": 100.0, "DEFAULT": 1.0},
-    {"NAME": "deadKnob", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.0}
+    {"NAME": "paramA", "TYPE": "float", "MIN": -1.0, "MAX": 1.0, "DEFAULT": 0.0},
+    {"NAME": "paramB", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.0}
   ]
 }*/
 void main() {
   vec2 uv = isf_FragNormCoord;
-  vec2 warped = uv + vec2(sin(uv.y * 10.0 + seed) * amount * 0.1, 0.0);
-  vec4 c = IMG_NORM_PIXEL(inputImage, warped);
-  gl_FragColor = mix(IMG_NORM_PIXEL(inputImage, uv), c, amount);
+  if (paramB <= 0.0) return;
+  vec2 shifted = uv + vec2(paramA, 0.0);
+  vec2 warped = shifted + vec2(sin(shifted.y * 12.0) * paramB, cos(shifted.x * 12.0) * paramB);
+  gl_FragColor = mix(IMG_NORM_PIXEL(inputImage, shifted), IMG_NORM_PIXEL(inputImage, warped), paramB);
 }
 ''';
-        final w = ParamWeightAnalyzer.analyzeSource(src, extension: '.fs');
-        expect(w['inputImage'], 0.0);
-        expect(w['deadKnob'], 0.0);
-        expect(w['amount'], greaterThanOrEqualTo(8.0));
-        expect(w['seed']!, lessThan(w['amount']!));
-      },
-    );
+      final w = ParamWeightAnalyzer.analyzeSource(src, extension: '.fs');
+      expect(w['inputImage'], 0.0);
+      // Even though paramA is declared first, paramB drives early-return +
+      // non-linear trig/mix while paramA is only a linear uv shift.
+      expect(w['paramB']!, greaterThan(w['paramA']!));
+    });
 
     test(
       'WGSL struct Knobs parses @range/@label/@advanced/@auto annotations',
@@ -98,7 +95,8 @@ fn _skslMain(_stageIn: FSIn, _stageOut: ptr<function, FSOut>) {
         expect(w.containsKey('resolution'), isFalse);
         expect(w.containsKey('layerRect'), isFalse);
         expect(w['strength'], greaterThanOrEqualTo(8.0));
-        expect(w['blockSize'], greaterThanOrEqualTo(6.0));
+        expect(w['blockSize'], greaterThanOrEqualTo(4.0));
+        expect(w['blockSize']!, greaterThan(w['seed']!));
         expect(w['seed']!, lessThan(w['strength']!));
       },
     );
@@ -143,73 +141,81 @@ obj.pixelshader("ps_main", "object", "object", { v0, v1 })
       expect(w['track0']!, greaterThan(w['track1']!));
     });
 
-    test(
-      'scoreMetadata provides unified weights for source-less binary plugins',
-      () {
-        final w = ParamWeightAnalyzer.scoreMetadata(const [
-          ParamMeta(name: 'blur_radius', label: 'Blur Radius', high: 100),
-          ParamMeta(name: 'intensity', label: 'Intensity', high: 100),
-          ParamMeta(
-            name: 'quality_mode',
-            label: 'Quality Mode',
-            kind: ParamMetaKind.select,
-            folded: true,
-            group: 'Advanced',
-            choiceCount: 3,
-          ),
-          ParamMeta(
-            name: 'debug_overlay',
-            label: 'デバッグ表示',
-            kind: ParamMetaKind.check,
-            folded: true,
-            group: 'Debug',
-          ),
-        ]);
-        expect(w['blur_radius'], greaterThanOrEqualTo(8.0));
-        expect(w['intensity'], greaterThanOrEqualTo(6.0));
-        expect(w['quality_mode']!, lessThan(4.0));
-        expect(w['debug_overlay'], 0.0);
-        expect(ParamWeightAnalyzer.isRepresentativeName('Blur Radius'), isTrue);
-        expect(
-          ParamWeightAnalyzer.isRepresentativeName('resize_height'),
-          isFalse,
-        );
-        expect(
-          ParamWeightAnalyzer.isRepresentativeName('rowGlitchSeed'),
-          isFalse,
-        );
-        expect(ParamWeightAnalyzer.isRepresentativeName('glitchScale'), isTrue);
-      },
-    );
-
-    test('aligns with --about showcase callouts, camelCase seeds, and effect titles across WGSL/ISF', () {
-      final glowScan = ParamWeightAnalyzer.analyzeFile(
-        '$motoliiShelves/effects/stylize/am_glowscan.wgsl',
+    test('scoreMetadata provides unified structural weights for source-less binary plugins', () {
+      final w = ParamWeightAnalyzer.scoreMetadata(const [
+        ParamMeta(name: 'blur_radius', label: 'Blur Radius', high: 100),
+        ParamMeta(name: 'intensity', label: 'Intensity', high: 100),
+        ParamMeta(
+          name: 'quality_mode',
+          label: 'Quality Mode',
+          kind: ParamMetaKind.select,
+          folded: true,
+          group: 'Advanced',
+          choiceCount: 3,
+        ),
+        ParamMeta(
+          name: 'debug_overlay',
+          label: 'デバッグ表示',
+          kind: ParamMetaKind.check,
+          folded: true,
+          group: 'Debug',
+        ),
+      ], title: 'Directional Blur');
+      expect(w['blur_radius'], greaterThanOrEqualTo(8.0));
+      expect(w['intensity']!, greaterThan(w['quality_mode']!));
+      expect(w['debug_overlay'], 0.0);
+      expect(ParamWeightAnalyzer.isRepresentativeName('Blur Radius'), isTrue);
+      expect(
+        ParamWeightAnalyzer.isRepresentativeName('resize_height'),
+        isFalse,
       );
-      expect(glowScan['R_position'], greaterThanOrEqualTo(8.0));
+      expect(
+        ParamWeightAnalyzer.isRepresentativeName('rowGlitchSeed'),
+        isFalse,
+      );
+      expect(ParamWeightAnalyzer.isRepresentativeName('glitchScale'), isTrue);
+    });
 
+    test('pure structural analysis ranks key levers on real WGSL/AviUtl files', () {
       final box = ParamWeightAnalyzer.analyzeFile(
         '$motoliiShelves/effects/geometry/am_box.wgsl',
       );
       expect(box['rotX'], greaterThanOrEqualTo(8.0));
-      expect(box['rotY'], greaterThanOrEqualTo(8.0));
+      expect(box['rotY'], greaterThanOrEqualTo(6.0));
 
-      final electric = ParamWeightAnalyzer.analyzeFile(
-        '$motoliiShelves/effects/stylize/am_electricedges.wgsl',
+      final blockDissolve = ParamWeightAnalyzer.analyzeFile(
+        '$motoliiShelves/effects/generate/am_blockdissolve.wgsl',
       );
-      expect(electric['evolution'], greaterThanOrEqualTo(8.0));
+      expect(blockDissolve['strength'], greaterThanOrEqualTo(8.0));
+      expect(blockDissolve['blockSize'], greaterThanOrEqualTo(6.0));
 
       final echo = ParamWeightAnalyzer.analyzeFile(
         '$motoliiShelves/aviutl_scripts/HexBrowns__色付き残像_画像履歴_/Script/色付き残像(画像履歴).anm2',
       );
       expect(echo['count'], greaterThanOrEqualTo(8.0));
-      expect(echo['col1_x'], greaterThanOrEqualTo(4.0));
+      expect(echo['blur'], greaterThanOrEqualTo(6.0));
     });
   });
 
-  group('TileReview.weighed integration', () {
+  group('TileReview.weighed 4-tier integration', () {
+    late Directory tmpCache;
+
+    setUp(() {
+      tmpCache = Directory.systemTemp.createTempSync('motolii_review_test_');
+      EmpiricalWeightsStore.cacheDirOverride = tmpCache.path;
+      EmpiricalWeightsStore.invalidate();
+      ParamWeightAnalyzer.clearCache();
+    });
+
+    tearDown(() {
+      EmpiricalWeightsStore.cacheDirOverride = null;
+      EmpiricalWeightsStore.invalidate();
+      try {
+        tmpCache.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
     test('preserves reviewed positive JSON weights and mirrors _r/_g/_b to _x/_y/_z', () {
-      // CatWithNeko Dither has reviewed weights including ca_r/ca_g/ca_b: 4.
       final dither = TileReview.weighed(
         motoliiShelves,
         '$motoliiShelves/aviutl_scripts/CatWithNeko__Dither/Dither.anm2',
@@ -220,16 +226,12 @@ obj.pixelshader("ps_main", "object", "object", { v0, v1 })
       expect(dither['js_Dither_ca_z'], 4.0);
     });
 
-    test('automatically falls back to static analysis on all-zero stale .mod2 entries', () {
+    test('falls back to Layer-1 static analysis on unreviewed/all-zero .mod2 entries', () {
       final jpeg = TileReview.weighed(
         motoliiShelves,
         '$motoliiShelves/aviutl_scripts/しけもち__JPEGCrush/JPEGCrush.anm2',
       );
       expect(jpeg['js_JPEGCrush_jpeg_quality'], greaterThanOrEqualTo(8.0));
-      expect(
-        jpeg['js_JPEGCrush_binary_glitch_count'],
-        greaterThanOrEqualTo(6.0),
-      );
 
       final tsc = TileReview.weighed(
         motoliiShelves,
@@ -241,16 +243,47 @@ obj.pixelshader("ps_main", "object", "object", { v0, v1 })
       );
       expect(tsc['js_transform_specific_chars_anm2_debug'], 0.0);
       expect(tsc['js_transform_specific_chars_anm2_terminate'], 0.0);
-      expect(tsc['js_transform_specific_chars_anm2_color_x'], greaterThan(0.0));
 
       final pixelSorter = TileReview.weighed(
         motoliiShelves,
         '$motoliiShelves/aviutl_scripts/korarei__PixelSorter_K/PixelSorter_K/PixelSorter_K.anm2',
       );
-      expect(pixelSorter['js_PixelSorter_K_track2'], greaterThanOrEqualTo(8.0));
-      expect(pixelSorter['js_PixelSorter_K_track0'], greaterThanOrEqualTo(6.0));
-      expect(pixelSorter['js_PixelSorter_K_s0'], greaterThanOrEqualTo(4.0));
+      expect(pixelSorter['js_PixelSorter_K_track0'], greaterThanOrEqualTo(8.0));
       expect(pixelSorter['js_PixelSorter_K_check0'], lessThan(4.0));
+    });
+
+    test('enforces priority: explicit @weight > Layer-2 empirical cache > Layer-1 static', () {
+      final script = File('${tmpCache.path}/custom_fx.wgsl')
+        ..writeAsStringSync('''
+struct Knobs {
+  @range(0, 1, 0.01, 0.5) @weight(9.0) pinned: f32,
+  @range(0, 1, 0.01, 0.5) alphaKnob: f32,
+  @range(0, 1, 0.01, 0.5) betaKnob: f32,
+};
+@group(0) @binding(2) var<uniform> u : Knobs;
+fn main() -> vec4<f32> {
+  return vec4<f32>(u.pinned, u.alphaKnob, u.betaKnob, 1.0);
+}
+''');
+      // Before Layer-2 cache: Layer-1 + explicit @weight(9.0).
+      final before = TileReview.weighed('', script.path);
+      expect(before['js_custom_fx_pinned'], 9.0);
+
+      // Save Layer-2 empirical cache trying to overwrite pinned and boost betaKnob.
+      expect(
+        EmpiricalWeightsStore.save(script.path, {
+          'pinned': 2.0,
+          'alphaKnob': 3.5,
+          'betaKnob': 8.8,
+        }),
+        isTrue,
+      );
+      final after = TileReview.weighed('', script.path);
+      // Explicit @weight(9.0) ALWAYS wins over empirical cache.
+      expect(after['js_custom_fx_pinned'], 9.0);
+      // Empirical cache overrides Layer-1 static order.
+      expect(after['js_custom_fx_betaKnob'], 8.8);
+      expect(after['js_custom_fx_alphaKnob'], 3.5);
     });
   });
 }

@@ -142,6 +142,10 @@ const autoHeroLimit = 4;
   );
 }
 
+/// Clears cached [CardDeclaration] lists so open Inspector cards pick up fresh
+/// Layer-2 empirical parameter weights when background tile probing completes.
+void invalidateCardCache() => _cardsMade.clear();
+
 final _cardsMade = <int, (String, List<CardDeclaration>, Object?)>{};
 
 List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {

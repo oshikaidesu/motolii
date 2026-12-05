@@ -4,30 +4,50 @@ import 'dart:convert';
 
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, motoliiShelves;
+import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show folderAbove, readJsonFile;
 import 'package:motolii/workspace/inspector_feed/param_weight_analyzer.dart';
 
 abstract final class TileReview {
+  /// Resolves a shelf-relative or absolute effect path [file] against [dir].
+  static String resolveEffectPath(String dir, String file) {
+    if (file.startsWith('/')) return file;
+    final effectiveDir = dir.isNotEmpty ? dir : motoliiDir;
+    final repoRoot = folderAbove(effectiveDir);
+    return '$repoRoot/shelves/$file';
+  }
+
+  /// True when [file] already has at least one positive reviewed parameter
+  /// weight in `app/assets/effect_parameter_weights.json`.
+  static bool hasReviewedPositive(String dir, String file) {
+    for (final MapEntry(key: k, value: w) in entry(dir, file).entries) {
+      if (k != '_time' && w is num && w > 0) return true;
+    }
+    return false;
+  }
+
   /// How much moving each parameter of [file] alone shows its effect, 0 to 10.
-  /// Reads reviewed weights from app/assets/effect_parameter_weights.json when
-  /// present and positive; otherwise falls back to static code analysis
-  /// ([ParamWeightAnalyzer]) so new, custom, and newly supported scripts get
-  /// automatic importance weights without manual JSON authoring.
+  /// Unified 4-tier priority:
+  ///   1. Explicit author `@weight(N)` annotations in source (always wins)
+  ///   2. Layer-2 empirical visual sensitivity cache ([EmpiricalWeightsStore])
+  ///   3. Reviewed static weights in `app/assets/effect_parameter_weights.json`
+  ///   4. Layer-1 pure-structure static analysis ([ParamWeightAnalyzer])
   static Map<String, double> weighed(String dir, String file) {
     final stem = _stem(file);
     final raw = entry(dir, file);
-    final out = <String, double>{};
+    final reviewed = <String, double>{};
+    double? timeWeight;
     var hasPositiveParam = false;
     for (final MapEntry(key: k, value: w) in raw.entries) {
       if (w is! num) continue;
       final d = w.toDouble();
       if (k == '_time') {
-        out[k] = d;
+        timeWeight = d;
         continue;
       }
       if (d > 0) hasPositiveParam = true;
-      out['js_${stem}_$k'] = d;
+      reviewed['js_${stem}_$k'] = d;
       // Legacy AviUtl weights used _r/_g/_b; mirror to _x/_y/_z for native color pickers.
       if (k.length > 2 && k[k.length - 2] == '_') {
         final axis = switch (k[k.length - 1]) {
@@ -38,33 +58,44 @@ abstract final class TileReview {
         };
         if (axis != null) {
           final base = k.substring(0, k.length - 2);
-          out.putIfAbsent('js_${stem}_${base}_$axis', () => d);
+          reviewed.putIfAbsent('js_${stem}_${base}_$axis', () => d);
         }
       }
     }
-    final resolved = _resolvePath(dir, file);
+
+    final resolved = resolveEffectPath(dir, file);
+    final explicit = ParamWeightAnalyzer.explicitWeightsOf(resolved);
+    final empirical = EmpiricalWeightsStore.read(resolved);
     final analyzed = ParamWeightAnalyzer.analyzeFile(resolved);
-    if (hasPositiveParam) {
+
+    final out = <String, double>{'_time': ?timeWeight};
+    if (empirical != null && empirical.isNotEmpty) {
+      for (final MapEntry(key: k, value: w) in analyzed.entries) {
+        out['js_${stem}_$k'] = w;
+      }
+      for (final MapEntry(key: k, value: w) in empirical.entries) {
+        out['js_${stem}_$k'] = w;
+      }
+    } else if (hasPositiveParam) {
+      out.addAll(reviewed);
       // Supplement any newly added parameters missing from the reviewed JSON
       // while keeping all reviewed parameter weights intact.
       for (final MapEntry(key: k, value: w) in analyzed.entries) {
         out.putIfAbsent('js_${stem}_$k', () => w);
       }
-      return out;
+    } else if (analyzed.isNotEmpty) {
+      for (final MapEntry(key: k, value: w) in analyzed.entries) {
+        out['js_${stem}_$k'] = w;
+      }
+    } else {
+      out.addAll(reviewed);
     }
-    if (analyzed.isEmpty) return out;
-    return {
-      if (out.containsKey('_time')) '_time': out['_time']!,
-      for (final MapEntry(key: k, value: w) in analyzed.entries)
-        'js_${stem}_$k': w,
-    };
-  }
 
-  static String _resolvePath(String dir, String file) {
-    if (file.startsWith('/')) return file;
-    final effectiveDir = dir.isNotEmpty ? dir : motoliiDir;
-    final repoRoot = folderAbove(effectiveDir);
-    return '$repoRoot/shelves/$file';
+    // Author's explicit `@weight(N)` always overrides automatic layers.
+    for (final MapEntry(key: k, value: w) in explicit.entries) {
+      out['js_${stem}_$k'] = w;
+    }
+    return out;
   }
 
   /// What the tile moves to show [file] best, as chosen by someone who tried each parameter on the sample (`_best` of the same entry):

@@ -6,16 +6,20 @@ import 'dart:math' as math;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
+import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
+import 'package:motolii/workspace/inspector_feed/param_weight_analyzer.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_knob.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/tiles/tile_profile.dart';
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/tiles/tile_stage.dart';
+import 'package:motolii/workspace/state/tiles/visual_sensitivity.dart';
 
 class TileStudio extends TileStage {
   TileStudio._(super.dir, super.folder, super.m);
@@ -144,6 +148,9 @@ class TileStudio extends TileStage {
         pauseFor(const Duration(seconds: 1));
         heard = true;
       }
+      if ((whole || onIt) && !TileReview.hasReviewedPositive(dir, f)) {
+        probeEmpiricalWeights(m, on, dir, f, folder, own: own);
+      }
       final sweeps = _sweeps(f, on, profile);
       if (!moving &&
           alone == 0 &&
@@ -227,7 +234,11 @@ class TileStudio extends TileStage {
   Map<String, List<double>> _sweeps(String f, int on, TileProfile p) {
     final show = p.show,
         said = p.said,
-        weights = p.weights,
+        // Re-read weights so freshly probed Layer-2 empirical weights immediately guide tile sweep selection.
+        weights = TileReview.weighed(
+          dir,
+          f,
+        ),
         time = p.time,
         chosen = p.chosen,
         runs = p.runs,
@@ -342,5 +353,188 @@ class TileStudio extends TileStage {
       same ? writeText('$home.same', '') : deleteFile('$home.same');
     } catch (_) {}
     writeText('$home.tells', TileReview.tells(dir, f));
+  }
+
+  /// Layer-2 empirical rigid-invariant probe for an effect already applied on
+  /// layer [on]. Measures up to [maxProbes] top candidates in pure Dart (zero
+  /// ffmpeg subprocesses) and persists calibrated weights to
+  /// [EmpiricalWeightsStore] keyed by the file's mtime. Returns the saved map,
+  /// or null if already cached or no measurable change occurred.
+  static Map<String, double>? probeEmpiricalWeights(
+    Motolii m,
+    int on,
+    String dir,
+    String file,
+    String folder, {
+    Set<String> own = const {},
+    int maxProbes = 10,
+    bool force = false,
+  }) {
+    final resolved = TileReview.resolveEffectPath(dir, file);
+    if (!force && EmpiricalWeightsStore.read(resolved) != null) return null;
+
+    final stem = TileReview.knobStem(file);
+    final prefix = 'js_${stem}_';
+    final knobs = [
+      for (final v in m.values(on))
+        if (v.startsWith(prefix) && !own.contains(v)) v,
+    ];
+    if (knobs.length < 2) return null;
+
+    final knobSet = knobs.toSet();
+    final staticPrior = ParamWeightAnalyzer.analyzeFile(resolved);
+
+    // Group RGB `_x/_y/_z` color triplets into a single candidate per color.
+    final colorParts = <String>{};
+    final colorBases = <String>{};
+    final candidates =
+        <(String full, String raw, bool isColor, double prior)>[];
+    for (final k in knobs) {
+      if (colorParts.contains(k)) continue;
+      final raw = k.substring(prefix.length);
+      if (k.endsWith('_x')) {
+        final base = k.substring(0, k.length - 2);
+        if (knobSet.contains('${base}_y') && knobSet.contains('${base}_z')) {
+          colorParts.add('${base}_y');
+          colorParts.add('${base}_z');
+          final rawBase = base.substring(prefix.length);
+          colorBases.add(rawBase);
+          final prior = staticPrior[rawBase] ?? staticPrior[raw] ?? 2.0;
+          candidates.add((base, rawBase, true, prior));
+          continue;
+        }
+      }
+      final sh = m.shown(k);
+      if (sh?.look == 'thing' || sh?.look == 'words' || sh?.look == 'file') {
+        continue;
+      }
+      final prior = staticPrior[raw] ?? 2.0;
+      if (prior <= 0 && staticPrior.containsKey(raw)) continue;
+      candidates.add((k, raw, false, prior));
+    }
+    if (candidates.isEmpty) return null;
+
+    // Probe the top Layer-1 candidates first to keep background work fast.
+    candidates.sort((a, b) => b.$4.compareTo(a.$4));
+    final toProbe = candidates.take(maxProbes).toList();
+
+    final basePath = '$folder/emp_base.png';
+    final probePath = '$folder/emp_probe.png';
+    if (!m.at(tileMoments[tileStill]) || !m.still(basePath)) return null;
+    final baseImg = decodePngToRgba64(readBytes(basePath));
+    if (existsFile(basePath)) deleteFile(basePath);
+    if (baseImg == null) return null;
+
+    final rawScores = <String, double>{};
+    final toggleKeys = <String>{};
+    for (final (full, raw, isColor, _) in toProbe) {
+      if (isColor) {
+        final ox = m.value(on, '${full}_x', 0);
+        final oy = m.value(on, '${full}_y', 0);
+        final oz = m.value(on, '${full}_z', 0);
+        if (ox == null || oy == null || oz == null) continue;
+        // Shift to a contrasting chromatic color so color levers visibly register.
+        final nearRed = ox > 0.65 && oy < 0.4 && oz < 0.4;
+        m.set(on, '${full}_x', nearRed ? 0.12 : 0.95);
+        m.set(on, '${full}_y', nearRed ? 0.85 : 0.22);
+        m.set(on, '${full}_z', nearRed ? 0.95 : 0.15);
+        final ok = m.still(probePath);
+        m.set(on, '${full}_x', ox);
+        m.set(on, '${full}_y', oy);
+        m.set(on, '${full}_z', oz);
+        if (ok) {
+          final img = decodePngToRgba64(readBytes(probePath));
+          if (img != null) rawScores[raw] = pvSensitivity(baseImg, img);
+        }
+        continue;
+      }
+
+      final words = m.words(on, full);
+      if (words.length >= 2) {
+        final orig = m.word(on, full);
+        final next = words.firstWhere((w) => w != orig, orElse: () => words[1]);
+        m.say(on, full, next);
+        final ok = m.still(probePath);
+        if (orig.isNotEmpty) m.say(on, full, orig);
+        if (ok) {
+          final img = decodePngToRgba64(readBytes(probePath));
+          if (img != null) {
+            rawScores[raw] = pvSensitivity(
+              baseImg,
+              img,
+              isBinaryChoice: words.length == 2,
+            );
+          }
+        }
+        continue;
+      }
+
+      final range = m.range(on, full);
+      final from = m.value(on, full, 0);
+      if (range == null || from == null) continue;
+      final sh = m.shown(full);
+      final (low, high) = sh != null && sh.high > sh.low
+          ? (sh.low, sh.high)
+          : range;
+      if ((high - low).abs() < 1e-6) continue;
+      final isToggle =
+          sh?.look == 'onoff' ||
+          (low == 0 &&
+              high == 1 &&
+              (from == 0 || from == 1) &&
+              raw.startsWith('check'));
+      if (isToggle) toggleKeys.add(raw);
+      if (isToggle) {
+        m.set(on, full, from > 0.5 ? 0.0 : 1.0);
+        final ok = m.still(probePath);
+        m.set(on, full, from);
+        if (ok) {
+          final img = decodePngToRgba64(readBytes(probePath));
+          if (img != null) {
+            rawScores[raw] = pvSensitivity(baseImg, img, isToggle: true);
+          }
+        }
+      } else {
+        // Choose probe values that stay in-frame for asymmetric positive-tail
+        // multipliers (e.g. scale [0.05..10] default 1) while still sweeping
+        // deep enough for asymptotic controls (e.g. jpeg_quality [1..100] def 80).
+        final List<double> targets;
+        if (low >= 0 &&
+            from > low &&
+            high > from &&
+            (high - from) > 3.0 * (from - low)) {
+          final shrink = low + (from - low) * 0.45;
+          final grow = math.min(high, from + (from - low) * 0.9);
+          targets = [shrink, grow];
+        } else {
+          final far = (high - from).abs() >= (from - low).abs() ? high : low;
+          targets = [from + (far - from) * 0.38, from + (far - from) * 0.82];
+        }
+        var best = 0.0;
+        for (final target in targets) {
+          m.set(on, full, target);
+          if (m.still(probePath)) {
+            final img = decodePngToRgba64(readBytes(probePath));
+            if (img != null) {
+              final s = pvSensitivity(baseImg, img);
+              if (s > best) best = s;
+            }
+          }
+        }
+        m.set(on, full, from);
+        rawScores[raw] = best;
+      }
+    }
+    if (existsFile(probePath)) deleteFile(probePath);
+
+    final calibrated = calibrateEmpiricalWeights(
+      rawScores,
+      staticPrior: staticPrior,
+      colorBases: colorBases,
+      toggleKeys: toggleKeys,
+    );
+    if (calibrated.isEmpty) return null;
+    EmpiricalWeightsStore.save(resolved, calibrated);
+    return calibrated;
   }
 }

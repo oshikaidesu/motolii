@@ -25,7 +25,10 @@ import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/folder_entries.dart' show folderThere;
+import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart';
+import 'package:motolii/workspace/inspector_feed/cards.dart'
+    show invalidateCardCache;
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_queue.dart';
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
@@ -210,6 +213,8 @@ abstract final class EffectTiles {
     _told = changed;
     _tiles.onDrawn = (homes) {
       if (m.isClosed) return;
+      EmpiricalWeightsStore.invalidate();
+      invalidateCardCache();
       for (final h in homes) {
         _toldCache.remove(h);
         onInvalidate?.call(h);
