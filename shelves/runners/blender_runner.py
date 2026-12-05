@@ -772,10 +772,18 @@ class _BlenderSession:
         if cam_mode == 2 and camera_dict:
             _apply_motolii_camera(scene.camera, camera_dict)
         elif cam_mode == 1 and self.native_cam_matrix is not None:
-            scene.camera.matrix_world = self.native_cam_matrix.copy()
-            if self.native_cam_lens is not None:
-                scene.camera.data.lens_unit = "MILLIMETERS"
-                scene.camera.data.lens = self.native_cam_lens
+            cam_animated = False
+            cur = scene.camera
+            while cur is not None:
+                if (cur.animation_data and (cur.animation_data.action or cur.animation_data.drivers)) or cur.constraints:
+                    cam_animated = True
+                    break
+                cur = cur.parent
+            if not cam_animated:
+                scene.camera.matrix_world = self.native_cam_matrix.copy()
+                if self.native_cam_lens is not None:
+                    scene.camera.data.lens_unit = "MILLIMETERS"
+                    scene.camera.data.lens = self.native_cam_lens
         else:
             _position_auto_orbit_camera(
                 scene.camera,
