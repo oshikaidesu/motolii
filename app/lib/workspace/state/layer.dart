@@ -44,6 +44,7 @@ class Layer {
     this.parent,
     this.lined = false,
     this.hidden = false,
+    this.muted = false,
     this.solo = false,
     this.locked = false,
     this.clipped = false,
@@ -72,7 +73,7 @@ class Layer {
 
   /// The layer's flags as the engine reported them at the last read, so a row asks nothing of the engine while the preview plays.
   /// [clipped] means it is shown only inside the layer below it (Clip to Below).
-  final bool hidden, solo, locked, clipped;
+  final bool hidden, muted, solo, locked, clipped;
 
   /// A shape's form as the engine names it (rect, circle, star...), its colour, and whether it is an outline (no fill,
   /// so the colour is the stroke's). Null for other layers.
@@ -105,6 +106,7 @@ class Layer {
       parent == o.parent &&
       lined == o.lined &&
       hidden == o.hidden &&
+      muted == o.muted &&
       solo == o.solo &&
       locked == o.locked &&
       clipped == o.clipped &&

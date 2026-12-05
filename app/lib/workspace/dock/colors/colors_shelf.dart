@@ -8,7 +8,8 @@ import 'package:motolii/inspector/text/text_ranges.dart' show labelForClass;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip;
+import 'package:motolii/widgets/controls.dart' show Chip, IconPress;
+import 'package:motolii/widgets/media.dart' show glyph;
 import 'package:motolii/widgets/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/colors/color_bento.dart';
@@ -261,11 +262,15 @@ class _ColorsShelfState extends State<ColorsShelf> {
                 ),
               ),
               SizedBox(width: Shape.s(6)),
-              Chip(
+              IconPress(
+                (col) => glyph(13, (cv, s) => _drawEyedropper(cv, s, col), col),
                 key: const ValueKey('colour-sample'),
-                label: 'Sample',
+                tip: 'Eyedropper',
                 onTap: () => commands.sample(),
-              ), // Samples a color from anywhere on the screen with the Mac's eyedropper.
+                size: Shape.z(22),
+                rest: WindowTokens.well,
+                ink: Grey.g76,
+              ),
             ],
           ),
           if (c.mem.trouble['fill'] case final why?)
@@ -303,8 +308,6 @@ class _ColorsShelfState extends State<ColorsShelf> {
                   ),
                 ),
               ],
-              SizedBox(width: Shape.s(4)),
-              kind('None', none, () => commands.fill(isStroke ? '' : 'none')),
               const Spacer(),
               if (gradient && stops.length > 2)
                 Chip(
@@ -413,7 +416,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
             },
           ),
           SizedBox(height: Shape.s(6)),
-          ColorSamples(commands),
+          ColorSamples(commands, recent: colors.recent, used: used),
           SizedBox(height: Shape.s(10)),
           ColorSavedBar(
             c: c,
@@ -606,4 +609,34 @@ String? _pickedPhoto(ShelfContext c) {
           RegExp(r'\.(png|jpe?g|webp)$', caseSensitive: false).hasMatch(id)
       ? id
       : null;
+}
+
+void _drawEyedropper(Canvas c, Size s, Color col) {
+  final w = s.width, h = s.height;
+  final stroke = Paint()
+    ..color = col
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.35
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  final fill = Paint()..color = col;
+  // Tip to barrel diagonal
+  final barrel = Path()
+    ..moveTo(w * 0.16, h * 0.84)
+    ..lineTo(w * 0.24, h * 0.62)
+    ..lineTo(w * 0.60, h * 0.26)
+    ..lineTo(w * 0.74, h * 0.40)
+    ..lineTo(w * 0.38, h * 0.76)
+    ..close();
+  c.drawPath(barrel, stroke);
+  // Collar crossbar
+  c.drawLine(Offset(w * 0.52, h * 0.18), Offset(w * 0.82, h * 0.48), stroke);
+  // Top-right squeeze bulb
+  final bulb = Path()
+    ..moveTo(w * 0.61, h * 0.25)
+    ..lineTo(w * 0.73, h * 0.13)
+    ..arcToPoint(Offset(w * 0.87, h * 0.27), radius: Radius.circular(w * 0.12))
+    ..lineTo(w * 0.75, h * 0.39)
+    ..close();
+  c.drawPath(bulb, fill);
 }

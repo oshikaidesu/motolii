@@ -4,6 +4,7 @@ import 'package:motolii/inspector/controls/parameter_grid.dart'
     show Swatch, parseColorTokens;
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
+import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show glyph;
@@ -108,8 +109,10 @@ class ColorLink extends StatelessWidget {
     required this.id,
     required this.raw,
     this.label,
+    this.emptyText,
     this.trailingHint = false,
     this.showSwatch = true,
+    this.fillBar = false,
     this.summaryWidth,
   });
 
@@ -117,18 +120,24 @@ class ColorLink extends StatelessWidget {
   final String id;
   final String raw;
   final String? label;
+  final String? emptyText;
   final bool trailingHint;
   final bool showSwatch;
+  final bool fillBar;
   final double? summaryWidth;
 
   @override
   Widget build(BuildContext context) {
-    final rampHex = parseColorTokens(raw);
-    final summary = rampHex.length > 1
-        ? '${rampHex.length} colors'
-        : (rampHex.isNotEmpty ? rampHex.first.toUpperCase() : '—');
+    final isNone = raw.trim().toLowerCase() == 'none';
+    final rampHex = isNone ? const <String>[] : parseColorTokens(raw);
+    final hasColor = rampHex.isNotEmpty;
+    final summary = isNone
+        ? 'Transparent'
+        : (rampHex.length > 1
+              ? '${rampHex.length} colors'
+              : (hasColor ? rampHex.first.toUpperCase() : (emptyText ?? '—')));
     final swatch = Swatch(
-      rampHex.isNotEmpty ? rampHex.first : null,
+      hasColor ? rampHex.first : null,
       ramp: rampHex.length > 1 ? rampHex : null,
     );
     return Pressable(
@@ -151,14 +160,35 @@ class ColorLink extends StatelessWidget {
                   Text(label!, style: TextStyles.label(Grey.g56)),
                 ],
                 if (showSwatch || label != null) SizedBox(width: Shape.s(8)),
-                Expanded(
-                  child: Text(
+                if (fillBar) ...[
+                  Text(
                     summary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyles.value(hot ? Grey.g95 : Grey.g91),
+                    style: TextStyles.value(
+                      isNone ? Grey.g56 : (hot ? Grey.g95 : Grey.g91),
+                    ),
                   ),
-                ),
+                  SizedBox(width: Shape.s(8)),
+                  Expanded(
+                    child: _InlineFillSwatchBar(
+                      raw: raw,
+                      isNone: isNone,
+                      hot: hot,
+                    ),
+                  ),
+                  SizedBox(width: Shape.s(8)),
+                ] else
+                  Expanded(
+                    child: Text(
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyles.value(
+                        isNone ? Grey.g56 : (hot ? Grey.g95 : Grey.g91),
+                      ),
+                    ),
+                  ),
                 Text(
                   'Colors ↗',
                   style: TextStyles.micro(hot ? Grey.g91 : Grey.g44),
@@ -178,7 +208,9 @@ class ColorLink extends StatelessWidget {
                 summary,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyles.value(hot ? Grey.g95 : Grey.g76),
+                style: hasColor
+                    ? TextStyles.value(hot ? Grey.g95 : Grey.g76)
+                    : TextStyles.label(hot ? Grey.g91 : Grey.g56),
               ),
             ),
           ],
@@ -186,4 +218,94 @@ class ColorLink extends StatelessWidget {
       },
     );
   }
+}
+
+/// Live color/gradient/transparent bar filling the inline space inside a Fill row.
+class _InlineFillSwatchBar extends StatelessWidget {
+  const _InlineFillSwatchBar({
+    required this.raw,
+    required this.isNone,
+    required this.hot,
+  });
+
+  final String raw;
+  final bool isNone;
+  final bool hot;
+
+  @override
+  Widget build(BuildContext context) {
+    final ramp = isNone ? const <String>[] : parseColorTokens(raw);
+    final colors = [for (final h in ramp) ?colorOfHex(h)];
+    return ClipRRect(
+      borderRadius: Shape.round(4),
+      child: SizedBox(
+        height: Shape.z(18),
+        child: CustomPaint(
+          painter: _FillBarPainter(
+            colors: colors,
+            isNone: isNone,
+            borderColor: hot ? Grey.g56 : Grey.g26,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FillBarPainter extends CustomPainter {
+  const _FillBarPainter({
+    required this.colors,
+    required this.isNone,
+    required this.borderColor,
+  });
+
+  final List<Color> colors;
+  final bool isNone;
+  final Color borderColor;
+
+  @override
+  void paint(Canvas c, Size s) {
+    final rect = Offset.zero & s;
+    const cell = 5.0;
+    c.drawRect(rect, Paint()..color = Grey.g10);
+    final light = Paint()..color = Grey.g20;
+    for (var y = 0.0, r = 0; y < s.height; y += cell, r++) {
+      for (var x = 0.0, col = 0; x < s.width; x += cell, col++) {
+        if ((r + col).isEven) {
+          c.drawRect(Rect.fromLTWH(x, y, cell, cell), light);
+        }
+      }
+    }
+    if (!isNone && colors.length >= 2) {
+      c.drawRect(
+        rect,
+        Paint()..shader = LinearGradient(colors: colors).createShader(rect),
+      );
+    } else if (!isNone && colors.isNotEmpty) {
+      c.drawRect(rect, Paint()..color = colors.first);
+    } else if (isNone) {
+      c.drawLine(
+        Offset(2, s.height - 2),
+        Offset(s.width - 2, 2),
+        Paint()
+          ..color = Grey.g56
+          ..strokeWidth = 1.2,
+      );
+    }
+    c.drawRRect(
+      RRect.fromRectAndRadius(rect.deflate(0.5), const Radius.circular(4)),
+      Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FillBarPainter o) =>
+      o.isNone != isNone ||
+      o.borderColor != borderColor ||
+      o.colors.length != colors.length ||
+      [for (var i = 0; i < colors.length; i++) o.colors[i] == colors[i]]
+          .any((same) => !same);
 }

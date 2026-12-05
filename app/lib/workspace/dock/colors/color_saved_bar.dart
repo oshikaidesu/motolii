@@ -11,58 +11,88 @@ import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
 import 'package:motolii/widgets/controls.dart' show Chip, IconPress, Pressable;
 import 'package:motolii/widgets/dice_painter.dart';
 import 'package:motolii/widgets/media.dart' show MiniSlider, glyph;
+import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
-import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/photo_palette.dart';
 import 'package:motolii/workspace/dock/colors/saved_colors.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 
-/// Fourteen sample colors, white and black included, one press each.
+/// Recent colors row (1:1 squares): starts with recently picked colors, then
+/// falls back to colors currently used in the video and basic neutrals.
 class ColorSamples extends StatelessWidget {
-  const ColorSamples(this.commands, {super.key});
+  const ColorSamples(
+    this.commands, {
+    super.key,
+    this.recent = const [],
+    this.used = const [],
+  });
   final ColorCommands commands;
+  final List<Color> recent;
+  final List<Color> used;
+
+  static const _fallbackRgb = [
+    0xFFFFFF,
+    0x000000,
+    0xFF4444,
+    0xF4B446,
+    0xFAE965,
+    0x1ED91E,
+    0x17E1E1,
+    0x3D4CF5,
+    0xDD44DD,
+  ];
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      // Fourteen sample colors, white and black included, one press each.
-      // White needs a swatch because it is hard to hit in the square's corner.
-      for (final row in const [
-        [0xFF4444, 0xF4B446, 0xFAE965, 0x1ED91E, 0x17E1E1, 0x3D4CF5, 0xDD44DD],
-        [0xFFFFFF, 0xBEBEBE, 0x888888, 0x444444, 0x000000, 0x5EB7D9, 0x98C99C],
-      ])
-        Padding(
-          padding: EdgeInsets.only(bottom: Shape.s(3)),
-          child: Row(
-            children: [
-              for (final (i, rgb) in row.indexed) ...[
-                if (i > 0) SizedBox(width: Shape.s(3)),
-                Expanded(
-                  child: Pressable(
-                    key: ValueKey(
-                      'colour-sample-${rgb.toRadixString(16).padLeft(6, '0')}',
-                    ),
-                    onTap: () => commands.takeColor(colorOfRgb(rgb)),
-                    builder: (context, h) => Container(
-                      height: Shape.z(18),
-                      decoration: BoxDecoration(
-                        color: colorOfRgb(rgb),
-                        borderRadius: Shape.round(3),
-                        border: Border.all(color: h ? Grey.g95 : Grey.g26),
-                      ),
-                    ),
+  Widget build(BuildContext context) {
+    const slots = 9;
+    final shown = <Color>[];
+    final seen = <int>{};
+    void add(Color col) {
+      if (shown.length >= slots) return;
+      final k = col.toARGB32();
+      if (seen.add(k)) shown.add(col);
+    }
+
+    for (final c in recent) {
+      add(c);
+    }
+    for (final c in used) {
+      add(c);
+    }
+    for (final rgb in _fallbackRgb) {
+      add(colorOfRgb(rgb));
+    }
+
+    return Row(
+      children: [
+        for (final (i, col) in shown.indexed) ...[
+          if (i > 0) SizedBox(width: Shape.s(4)),
+          Expanded(
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Pressable(
+                key: ValueKey(
+                  'colour-recent-${col.toARGB32().toRadixString(16)}',
+                ),
+                tip:
+                    '#${(col.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}',
+                onTap: () => commands.takeColor(col, solid: true),
+                builder: (context, h) => Container(
+                  decoration: BoxDecoration(
+                    color: col,
+                    borderRadius: Shape.round(4),
+                    border: Border.all(color: h ? Grey.g95 : Grey.g26),
                   ),
                 ),
-              ],
-            ],
+              ),
+            ),
           ),
-        ),
-    ],
-  );
+        ],
+      ],
+    );
+  }
 }
 
 /// The bar under the picker: the size of the boxes and the buttons that add to what is saved.
@@ -121,47 +151,33 @@ class ColorSavedBar extends StatelessWidget {
           ),
         ),
         SizedBox(width: Shape.s(6)),
-        Chip(
-          key: const ValueKey('colour-add'),
-          label: '+',
-          onTap: () => c.set(commands.keepNow),
-        ), // Saves the current color, or the whole gradient, as the user's own, like CLIP STUDIO PAINT's Add Color.
-        SizedBox(width: Shape.s(4)),
-        Chip(
-          key: const ValueKey('colour-keep'),
-          label: 'Keep',
-          onTap: used.isEmpty
-              ? null
-              : () => c.set(() {
-                  // Saves the project's colors as a palette of the user's own.
-                  colors.saved.palettes.insert(
-                    0,
-                    ColorPalette(
-                      'mine${colors.saved.palettes.length}',
-                      'Used ${colors.saved.palettes.length + 1}',
-                      used,
-                      saved: true,
-                    ),
-                  );
-                  colors.saved.keep();
-                }),
+        Tip(
+          'Save current color',
+          child: Chip(
+            key: const ValueKey('colour-add'),
+            label: '+',
+            onTap: () => c.set(commands.keepNow),
+          ),
         ),
         SizedBox(width: Shape.s(4)),
-        Chip(
-          key: const ValueKey('colour-photo'),
-          label: 'Photo',
-          onTap: photo == null
-              ? null
-              : () async {
-                  // Takes the palette from the photo selected in Media.
-                  final p = await paletteFromPhoto(photo, colors.saved);
-                  if (p != null) {
-                    c.set(() {
-                      colors.saved.palettes.insert(0, p);
-                      colors.saved.keep();
-                    });
-                  }
-                },
+        Tip(
+          'Extract palette from selected Media photo',
+          child: Chip(
+            key: const ValueKey('colour-photo'),
+            label: 'Photo',
+            onTap: photo == null
+                ? null
+                : () async {
+                    // Takes the palette from the photo selected in Media.
+                    final p = await paletteFromPhoto(photo, colors.saved);
+                    if (p != null) {
+                      c.set(() {
+                        colors.saved.palettes.insert(0, p);
+                        colors.saved.keep();
+                      });
+                    }
+                  },
+          ),
         ),
         if (!c.mem.colorGrid) ...[
           SizedBox(width: Shape.s(6)),

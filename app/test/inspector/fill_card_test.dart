@@ -224,7 +224,7 @@ void main() {
   });
 
   testWidgets(
-    'empty v_fill_media sentinel "—" does not hide solid fill preview or button',
+    'solid fill omits Media button and Transparent toggle switches none and restores color',
     (tester) async {
       const fillWithMedia = '''
 struct Params {
@@ -245,6 +245,7 @@ struct Params {
             const {},
           ));
       addTearDown(live.dispose);
+      final writtenWords = <Map<String, String>>[];
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
@@ -270,7 +271,10 @@ struct Params {
                 onValues: (_, {required live}) {},
                 onDrop: () {},
                 onKey: (_, _) {},
-                onWords: (_, {required live}) => true,
+                onWords: (changed, {required live}) {
+                  writtenWords.add(Map.of(changed));
+                  return true;
+                },
                 onAnimateAll: (_) {},
                 together: (tells) => tells(),
                 onRoute: (_) {},
@@ -283,9 +287,18 @@ struct Params {
         ),
       );
       await tester.pump();
-      expect(find.text('Media'), findsOneWidget);
+      expect(find.text('Media'), findsNothing);
       expect(find.text('#59AEA5'), findsOneWidget);
       expect(find.text('—'), findsNothing);
+
+      final toggle = find.byKey(const ValueKey('fill:transparent'));
+      expect(toggle, findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(writtenWords.last['v_fill'], 'none');
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(writtenWords.last['v_fill'], '#59AEA5');
     },
   );
 }

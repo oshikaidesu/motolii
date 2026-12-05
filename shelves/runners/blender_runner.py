@@ -34,6 +34,34 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 import numpy as np
 
+# Prevent macOS Dock from showing/bouncing a Blender icon for headless background workers.
+if sys.platform == "darwin":
+    try:
+        import ctypes
+
+        _objc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.A.dylib")
+        ctypes.cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
+        _objc.objc_getClass.restype = ctypes.c_void_p
+        _objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        _objc.sel_registerName.restype = ctypes.c_void_p
+        _objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        _send_id = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
+            ("objc_msgSend", _objc)
+        )
+        _send_bool_long = ctypes.CFUNCTYPE(
+            ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long
+        )(("objc_msgSend", _objc))
+        _ns_app_cls = _objc.objc_getClass(b"NSApplication")
+        if _ns_app_cls:
+            _app = _send_id(_ns_app_cls, _objc.sel_registerName(b"sharedApplication"))
+            if _app:
+                # NSApplicationActivationPolicyProhibited = 2
+                _send_bool_long(
+                    _app, _objc.sel_registerName(b"setActivationPolicy:"), 2
+                )
+    except Exception:
+        pass
+
 # Guard against headless Blender crash when third-party add-ons invoke popup_menu().
 if getattr(bpy.app, "background", False):
     try:

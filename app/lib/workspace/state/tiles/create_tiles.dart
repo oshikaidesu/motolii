@@ -21,7 +21,7 @@ typedef _CreateJob = ({String kind, String name, String file, String home});
 /// Disk-cached engine thumbnails for Create shelf tiles (3D, Light, Shapes,
 /// Text, Recipes, and Elements).
 abstract final class CreateTiles {
-  static const _version = 'create_v4';
+  static const _version = 'create_v5';
   static final _tiles = TileQueue<_CreateJob>(
     _drawBatch,
     moving: true,
@@ -45,6 +45,16 @@ abstract final class CreateTiles {
     'Rectangle',
     'Ellipse',
     'Line',
+    'Polygon',
+    'Star',
+    'Donut',
+    'Arc',
+    'Arrow',
+    'Squircle',
+    'Cog',
+    'Spiral',
+    'Chamfer',
+    'Wave',
     'Text',
   };
 
@@ -284,6 +294,16 @@ abstract final class CreateTiles {
       case 'Rectangle':
       case 'Ellipse':
       case 'Line':
+      case 'Polygon':
+      case 'Star':
+      case 'Donut':
+      case 'Arc':
+      case 'Arrow':
+      case 'Squircle':
+      case 'Cog':
+      case 'Spiral':
+      case 'Chamfer':
+      case 'Wave':
       case 'Text':
         _addBackdrop(m, '1d212b 12151c');
         if (name == 'Text') {
@@ -297,28 +317,60 @@ abstract final class CreateTiles {
           final shape = switch (name) {
             'Rectangle' => 'rect',
             'Ellipse' => 'circle',
-            _ => 'line',
+            'Line' => 'line',
+            'Polygon' => 'polygon',
+            'Star' => 'star',
+            'Donut' => 'ring',
+            'Arc' => 'arc',
+            'Arrow' => 'arrow',
+            'Squircle' => 'squircle',
+            'Cog' => 'cog',
+            'Spiral' => 'spiral',
+            'Chamfer' => 'chamfer',
+            'Wave' => 'wave',
+            _ => 'rect',
           };
           final s = m.add('shape', shape);
-          if (name == 'Line') {
+          final isStrokeShape =
+              name == 'Line' ||
+              name == 'Arc' ||
+              name == 'Spiral' ||
+              name == 'Wave';
+          if (isStrokeShape) {
             m
               ..say(s, 'fill', 'none')
-              ..say(s, 'stroke', '5eead4')
-              ..set(s, 'stroke_width', 14)
+              ..say(s, 'stroke', switch (name) {
+                'Arc' => '60a5fa',
+                'Spiral' => 'c084fc',
+                'Wave' => '34d399',
+                _ => '5eead4',
+              })
+              ..set(s, 'stroke_width', name == 'Spiral' ? 8 : 12)
               ..say(s, 'cap', 'round')
-              ..say(s, 'heads', 'end')
-              ..set(s, 'size', 1.8)
-              ..set(s, 'rotate', 32);
+              ..set(s, 'size', name == 'Line' ? 1.8 : 1.5);
+            if (name == 'Line') {
+              m
+                ..say(s, 'heads', 'end')
+                ..set(s, 'rotate', 32);
+            }
           } else {
+            final grad = switch (name) {
+              'Rectangle' => '5b8cff 8b6dff',
+              'Ellipse' => 'ff6b8b ff9f43',
+              'Polygon' => '38bdf8 6366f1',
+              'Star' => 'fbbf24 f97316',
+              'Donut' => 'f472b6 a855f7',
+              'Arrow' => '2dd4bf 3b82f6',
+              'Squircle' => 'a78bfa ec4899',
+              'Cog' => '94a3b8 64748b',
+              'Chamfer' => 'fb7185 f59e0b',
+              _ => '5b8cff 8b6dff',
+            };
             m
-              ..say(
-                s,
-                'fill',
-                name == 'Rectangle' ? '5b8cff 8b6dff' : 'ff6b8b ff9f43',
-              )
+              ..say(s, 'fill', grad)
               ..say(s, 'stroke', 'ffffff')
               ..set(s, 'stroke_width', 4)
-              ..set(s, 'size', name == 'Rectangle' ? 1.35 : 1.55);
+              ..set(s, 'size', name == 'Rectangle' ? 1.35 : 1.5);
             if (name == 'Rectangle') {
               m
                 ..set(s, 'wide', 1.25)

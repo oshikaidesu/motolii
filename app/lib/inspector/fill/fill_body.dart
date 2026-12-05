@@ -5,8 +5,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
-import 'package:motolii/inspector/controls/link_line.dart'
-    show ColorLink, LinkTo, openPanelLink;
+import 'package:motolii/inspector/controls/link_line.dart' show ColorLink;
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
@@ -54,7 +53,6 @@ class FillBody extends StatelessWidget {
     final doc = InspectorScope.of(context).doc;
     final byId = {for (final p in card.params) p.id: p};
     final fillP = byId['fill'];
-    final mediaP = byId['fill_media'];
     final gradP = byId['gradient'];
     final strokeP = byId['stroke'];
     final strokeWidthP = byId['stroke_width'];
@@ -156,40 +154,37 @@ class FillBody extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  FillPreview(
-                    colors: colors,
-                    media: mediaWord,
-                    hasGradient: hasGradient,
-                    gradIndex: gradVal,
-                    gradOptions: gradP?.options ?? const [],
-                    radial: isRadial,
-                    angle: doc.get('v_gradient_angle') ?? 0,
-                    scale: doc.get('v_gradient_scale') ?? 1,
-                    spreadIndex: spreadVal,
-                    spreadOptions: spreadP?.options ?? const [],
-                    strokes: previewStrokes,
-                    angleParam: byId['gradient_angle'],
-                    scaleParam: byId['gradient_scale'],
-                    width: hasGradient
-                        ? FillPreview.gradientSize
-                        : FillPreview.compactWidth,
-                    height: hasGradient
-                        ? FillPreview.gradientSize
-                        : FillPreview.compactHeight,
-                  ),
-                  if (fillP != null || mediaP != null || hasGradient) ...[
+                  if (hasGradient) ...[
+                    FillPreview(
+                      colors: colors,
+                      media: mediaWord,
+                      hasGradient: hasGradient,
+                      gradIndex: gradVal,
+                      gradOptions: gradP?.options ?? const [],
+                      radial: isRadial,
+                      angle: doc.get('v_gradient_angle') ?? 0,
+                      scale: doc.get('v_gradient_scale') ?? 1,
+                      spreadIndex: spreadVal,
+                      spreadOptions: spreadP?.options ?? const [],
+                      strokes: previewStrokes,
+                      angleParam: byId['gradient_angle'],
+                      scaleParam: byId['gradient_scale'],
+                      width: FillPreview.gradientSize,
+                      height: FillPreview.gradientSize,
+                    ),
                     SizedBox(width: Shape.s(6)),
+                  ],
+                  if (fillP != null || hasGradient)
                     Expanded(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (fillP != null || mediaP != null)
+                          if (fillP != null)
                             _FillRow(
                               doc: doc,
                               fillRaw: fillWord,
-                              hasMediaParam: mediaP != null,
-                              mediaRaw: mediaWord,
+                              inlineBar: !hasGradient,
                             ),
                           if (hasGradient &&
                               ((gradP?.options.length ?? 0) >= 2 ||
@@ -207,7 +202,6 @@ class FillBody extends StatelessWidget {
                         ],
                       ),
                     ),
-                  ],
                 ],
               ),
               if (hasGradient &&
@@ -299,61 +293,89 @@ class FillBody extends StatelessWidget {
   }
 }
 
-/// Compact 32px row for the Fill color/ramp and optional Media link.
-class _FillRow extends StatelessWidget {
+/// Compact 32px row for the Fill color/ramp (with inline color swatch bar when
+/// solid) plus a quiet transparent/no-fill toggle.
+class _FillRow extends StatefulWidget {
   const _FillRow({
     required this.doc,
     required this.fillRaw,
-    required this.hasMediaParam,
-    required this.mediaRaw,
+    required this.inlineBar,
   });
 
   final InspectorValues doc;
   final String fillRaw;
-  final bool hasMediaParam;
-  final String mediaRaw;
+  final bool inlineBar;
+
+  @override
+  State<_FillRow> createState() => _FillRowState();
+}
+
+class _FillRowState extends State<_FillRow> {
+  String _lastFilled = 'ffffff';
 
   @override
   Widget build(BuildContext context) {
+    final trimmed = widget.fillRaw.trim();
+    final isNone = trimmed.toLowerCase() == 'none';
+    if (!isNone && trimmed.isNotEmpty) _lastFilled = trimmed;
+
     return Row(
       children: [
         Expanded(
           child: ColorLink(
-            doc: doc,
+            doc: widget.doc,
             id: 'v_fill',
-            raw: fillRaw,
+            raw: widget.fillRaw,
             label: 'Fill',
             trailingHint: true,
             showSwatch: false,
+            fillBar: widget.inlineBar,
           ),
         ),
-        if (hasMediaParam) ...[
-          SizedBox(width: InspectorSkin.tileGap),
+        SizedBox(width: Shape.s(4)),
+        maybeTip(
+          context,
+          isNone ? 'Restore fill color' : 'Transparent (no fill)',
           Pressable(
-            key: const ValueKey('link:media:v_fill_media'),
-            onTap: () => openPanelLink(doc, 'v_fill_media', LinkTo.media),
+            key: const ValueKey('fill:transparent'),
+            onTap: () =>
+                widget.doc.str('v_fill', isNone ? _lastFilled : 'none'),
             builder: (_, hot) => Container(
+              width: Shape.z(28),
               height: Shape.z(32),
-              padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
               decoration: BoxDecoration(
-                color: hot ? Grey.g15 : Grey.g10,
+                color: isNone ? Grey.g20 : (hot ? Grey.g15 : Grey.g10),
                 borderRadius: Shape.round(6),
               ),
               alignment: Alignment.center,
-              child: Text(
-                mediaRaw.isEmpty ? 'Media' : mediaRaw.split('/').last,
-                style: TextStyles.micro(
-                  mediaRaw.isEmpty
-                      ? (hot ? Grey.g76 : Grey.g44)
-                      : (hot ? Grey.g95 : Grey.g91),
+              child: CustomPaint(
+                size: const Size(12, 12),
+                painter: Draw(
+                  (c, s) => _drawTransparentGlyph(
+                    c,
+                    s,
+                    isNone ? Grey.g95 : (hot ? Grey.g91 : Grey.g56),
+                  ),
+                  (isNone, hot),
                 ),
               ),
             ),
           ),
-        ],
+        ),
       ],
     );
   }
+}
+
+void _drawTransparentGlyph(Canvas c, Size s, Color col) {
+  final p = Paint()
+    ..color = col
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.3
+    ..strokeCap = StrokeCap.round;
+  c
+    ..drawCircle(s.center(Offset.zero), s.width * 0.42, p)
+    ..drawLine(Offset(2.2, s.height - 2.2), Offset(s.width - 2.2, 2.2), p);
 }
 
 /// Wrapper that maps an absorbed `Stroke` CardDeclaration onto [_StrokeLine].
@@ -494,7 +516,12 @@ class _StrokeLineState extends State<_StrokeLine> {
           ),
           child: Row(
             children: [
-              ColorLink(doc: widget.doc, id: widget.colorId, raw: raw),
+              ColorLink(
+                doc: widget.doc,
+                id: widget.colorId,
+                raw: raw,
+                emptyText: widget.label,
+              ),
               SizedBox(width: Shape.s(4)),
               Expanded(
                 child: RowInfo(

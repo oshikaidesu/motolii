@@ -459,27 +459,10 @@ extension _AgentPaneChrome on _AgentPaneState {
               ),
               if (a.installed || a.method.isNotEmpty) ...[
                 SizedBox(width: Shape.s(6)),
-                Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: Shape.s(5),
-                    vertical: Shape.s(1),
-                  ),
-                  decoration: BoxDecoration(
-                    color: a.installed
-                        ? WindowTokens.accent
-                        : WindowTokens.well,
-                    borderRadius: Shape.round(WindowTokens.chipRadius),
-                  ),
-                  child: Text(
-                    a.installed ? 'ready' : a.method,
-                    style:
-                        TextStyles.micro(
-                          a.installed ? WindowTokens.onAccent : Grey.g56,
-                        ).copyWith(
-                          fontSize: TextStyles.px(9),
-                          fontWeight: a.installed ? FontWeight.w700 : null,
-                        ),
-                  ),
+                Text(
+                  a.installed ? 'ready' : a.method,
+                  style: TextStyles.micro(a.installed ? Grey.g76 : Grey.g44)
+                      .copyWith(fontSize: TextStyles.px(10)),
                 ),
               ],
             ],

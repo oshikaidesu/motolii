@@ -390,7 +390,7 @@ class _ColorBoxState extends State<_ColorBox> {
         child: Pressable(
           onTap: () {
             colors.paletteShown.value = colors.palettePressed = b.group;
-            commands.takeColor(col);
+            commands.takeColor(col, solid: true);
           },
           builder: (context, _) {
             final box = Container(

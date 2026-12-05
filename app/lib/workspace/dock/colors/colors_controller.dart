@@ -47,6 +47,16 @@ class ColorsController {
   /// The colors, palettes and gradients the user has saved.
   final saved = SavedColors();
 
+  /// Most recently applied colors (newest first, deduplicated, up to 9 squares).
+  final List<Color> recent = [];
+
+  void rememberRecent(Color col) {
+    final argb = col.toARGB32();
+    recent.removeWhere((c) => c.toARGB32() == argb);
+    recent.insert(0, col);
+    if (recent.length > 9) recent.removeRange(9, recent.length);
+  }
+
   void dispose() {
     tileKept?.cancel();
     tileKept = null;

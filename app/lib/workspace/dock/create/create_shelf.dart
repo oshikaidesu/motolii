@@ -289,14 +289,15 @@ Widget _makeTile(
               vertical: Shape.s(1),
             ),
             decoration: BoxDecoration(
-              color: WindowTokens.accent,
+              color: WindowTokens.scrim,
               borderRadius: Shape.round(3),
+              border: Border.all(color: WindowTokens.hairline),
             ),
             child: Text(
-              'VISM',
-              style: TextStyles.micro(WindowTokens.onAccent).copyWith(
-                fontSize: TextStyles.px(7.5),
-                fontWeight: FontWeight.w800,
+              'vism',
+              style: TextStyles.micro(Grey.g91).copyWith(
+                fontSize: TextStyles.px(8),
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),

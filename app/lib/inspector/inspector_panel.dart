@@ -278,7 +278,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
           color: Grey.g07,
           child: Column(
             children: [
-              // The name, Animate switch, and Align strip stay pinned while the cards scroll under them.
+              // The name and Animate switch stay pinned while the cards scroll under them.
               if (k != Kind.none)
                 Padding(
                   padding: EdgeInsets.fromLTRB(
@@ -287,14 +287,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
                     InspectorSkin.gap,
                     0,
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const InspectorHeader(),
-                      if (doc.actions.onAlign != null)
-                        const InspectorAlignBar(),
-                    ],
-                  ),
+                  child: const InspectorHeader(),
                 ),
               if (showTools)
                 Padding(

@@ -82,6 +82,7 @@ class TileMovingState extends State<TileMoving> {
   DateTime? _stamp;
   bool _clocked = false;
   bool _awake = true;
+  bool _everPainted = false;
 
   void _follow() {
     _stamp = TileMoving._stampOf(widget.file);
@@ -135,6 +136,7 @@ class TileMovingState extends State<TileMoving> {
   @override
   void didUpdateWidget(TileMoving oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.file != widget.file) _everPainted = false;
     _follow();
   }
 
@@ -158,8 +160,19 @@ class TileMovingState extends State<TileMoving> {
     ),
     fit: BoxFit.cover,
     gaplessPlayback: true,
-    frameBuilder: (_, child, frame, wasSync) =>
-        wasSync || frame != null ? child : const TileLoading(),
-    errorBuilder: (_, _, _) => const SizedBox(),
+    frameBuilder: (_, child, frame, wasSync) {
+      if (wasSync || frame != null) {
+        _everPainted = true;
+        return child;
+      }
+      // Once painted, keep gaplessPlayback's previous frame instead of flashing TileLoading.
+      return _everPainted ? child : const TileLoading();
+    },
+    errorBuilder: (_, _, _) => Image(
+      image: imageFile(widget.file, cacheWidth: EffectTiles.readWide),
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => const SizedBox(),
+    ),
   );
 }

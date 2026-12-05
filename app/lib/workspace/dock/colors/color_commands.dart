@@ -182,11 +182,16 @@ class ColorCommands {
     return wordOf(c.ws, 0, aim);
   }
 
-  /// Applies a color to the target, or to the selected gradient stop.
-  void takeColor(Color col) {
+  /// Applies a color to the target. Preset/recent swatches pass [solid: true]
+  /// so clicking a solid color switches directly to solid instead of hijacking a gradient stop.
+  void takeColor(Color col, {bool solid = false}) {
+    colors.rememberRecent(col);
+    final hex = hexOfColor(col).substring(1).toLowerCase();
     final stops = stopsIn(paintNow);
-    if (stops.length < 2) {
-      return fill(hexOfColor(col).substring(1).toLowerCase());
+    if (solid || stops.length < 2) {
+      colors.wheelColor.value = HSVColor.fromColor(col);
+      colors.wheelFrom = '';
+      return fill(hex);
     }
     final next = [...stops];
     next[colors.stop.clamp(0, stops.length - 1)] = (
@@ -263,6 +268,7 @@ class ColorCommands {
             colors.wheelColor.value.toColor(),
           ); // At the top, as the newest.
     colors.saved.keep();
+    c.ws.notice = stops.length > 1 ? 'Saved gradient' : 'Saved color';
   }
 
   // Whether a drag on the wheel or a gradient stop is in progress.

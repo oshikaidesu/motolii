@@ -23,16 +23,17 @@ class RowFolds {
   final _lanesOpen = <int>{}, _lanesShut = <int>{};
 
   /// Whether layer [id] shows its keyframed properties in lanes under its row.
-  bool lanesOpen(int id) =>
-      _animating() ? !_lanesShut.contains(id) : _lanesOpen.contains(id);
+  /// Animate all (Shift+A) preserves the user's current row expansion so the
+  /// timeline scroll position does not jump away from the layer being edited.
+  bool lanesOpen(int id) => _lanesOpen.contains(id);
 
-  /// Whether the user opened the lanes of what a relation aims at. Animate opens keyframe lanes only.
-  bool aimsOpen(int id) => _lanesOpen.contains(id) && !_lanesShut.contains(id);
+  /// Whether the user opened the lanes of what a relation aims at.
+  bool aimsOpen(int id) => _lanesOpen.contains(id);
 
   /// Opens the lanes of the layers [ids] when none of them is open, else shuts them all.
   void twirl(Iterable<int> ids) {
-    final open = ids.any(lanesOpen), s = _animating() ? _lanesShut : _lanesOpen;
-    open == _animating() ? s.addAll(ids) : s.removeAll(ids);
+    final open = ids.any(lanesOpen);
+    open ? _lanesOpen.removeAll(ids) : _lanesOpen.addAll(ids);
     _onChanged();
   }
 

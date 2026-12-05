@@ -367,7 +367,7 @@ void main() {
       expect((ws.groupOpen(1), ws.lanesOpen(1)), (false, false));
     });
 
-    test('RowFolds turnGroup also closes and reopens a group\'s lanes while Animate all is on', () {
+    test('RowFolds keeps lanes closed when Animate all is on and toggles with turnGroup', () {
       var animating = true;
       var changes = 0;
       final folds = RowFolds(
@@ -375,7 +375,7 @@ void main() {
         layers: () => const [],
         onChanged: () => changes++,
       );
-      expect(folds.lanesOpen(1), isTrue);
+      expect(folds.lanesOpen(1), isFalse);
       folds.turnGroup(1);
       expect((folds.groupOpen(1), folds.lanesOpen(1)), (true, true));
       folds.turnGroup(1);

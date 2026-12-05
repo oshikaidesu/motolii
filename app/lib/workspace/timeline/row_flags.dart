@@ -17,12 +17,10 @@ class RowFlags {
   /// The workspace whose layers are read and whose engine takes the commands.
   final WorkspaceController workspace;
 
-  static final _byIdCache = Expando<Map<int, Layer>>();
-
-  Map<int, Layer> get _byId {
-    final layers = workspace.layers;
-    return _byIdCache[layers] ??= {for (final l in layers) l.id: l};
-  }
+  // Always read the live map owned by ProjectReader: ProjectReader updates
+  // `layers[i]` in place on flag changes, so an Expando keyed on `layers`
+  // served stale solo/hidden flags.
+  Map<int, Layer> get _byId => workspace.project.byId;
 
   /// Whether the layer [id] is hidden.
   /// Hiding sets the layer's visible property to 0 in the project, so the layer is not on the canvas.
@@ -49,6 +47,7 @@ class RowFlags {
 
   /// Whether an audio layer is muted (volume near 0).
   bool isAudioMuted(int id) {
+    if (_byId[id]?.muted == true) return true;
     if (!timeline_service.isConnected(workspace)) return false;
     final vol = layerValue(
       workspace,

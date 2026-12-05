@@ -312,19 +312,20 @@ class ProjectReader {
     final keys = <int>{
       for (final s in m.layerKeyTimes(t)) (s * _frameRate).round(),
     }.toList()..sort();
+    final resolvedKind = switch (kind) {
+      'text' => LayerKind.text,
+      'camera' => LayerKind.camera,
+      'environment' => LayerKind.environment,
+      'video' || 'film' when isSound(m, t) => LayerKind.audio,
+      'video' || 'film' || 'image' || 'picture' => LayerKind.image,
+      'shape' when m.word(t, 'shape') == 'null' && _holding.contains(t) =>
+        LayerKind.group,
+      _ => LayerKind.shape,
+    };
     return Layer(
       t,
       m.word(t, 'name'),
-      switch (kind) {
-        'text' => LayerKind.text,
-        'camera' => LayerKind.camera,
-        'environment' => LayerKind.environment,
-        'video' || 'film' when isSound(m, t) => LayerKind.audio,
-        'video' || 'film' || 'image' || 'picture' => LayerKind.image,
-        'shape' when m.word(t, 'shape') == 'null' && _holding.contains(t) =>
-          LayerKind.group,
-        _ => LayerKind.shape,
-      },
+      resolvedKind,
       from,
       _outF(from, lasts),
       keys,
@@ -333,6 +334,9 @@ class ProjectReader {
           (_isImageKind(kind) || kind == 'solid') &&
           m.values(t).any((n) => n.startsWith('js_line_')),
       hidden: (m.value(t, 'visible', 0) ?? 1) < .5,
+      muted:
+          resolvedKind == LayerKind.audio &&
+          (m.value(t, 'volume', 0) ?? 1) < 0.001,
       solo: (m.value(t, 'solo', 0) ?? 0) > .5,
       locked: (m.value(t, 'lock', 0) ?? 0) > .5,
       clipped: (m.value(t, 'clip', 0) ?? 0) > .5,
