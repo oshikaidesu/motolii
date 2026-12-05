@@ -10,7 +10,6 @@ import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/media.dart' show MiniSlider;
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/panel_header.dart';
-import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/colors_shelf.dart';
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
@@ -358,8 +357,7 @@ class _ShelfPaneState extends State<ShelfPane> {
                         (final done, final all) => '$done of $all',
                         null => '',
                       },
-                      'Colors' =>
-                        '${usedColors(ws).values.toSet().length} used here',
+                      'Colors' => '',
                       'Create' => createFact(ws),
                       'Looks' => () {
                         final n = presetsOf(ws).length + elementsOf(ws).length;

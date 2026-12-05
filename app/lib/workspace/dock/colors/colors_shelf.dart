@@ -368,7 +368,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
                   ],
                   Center(
                     child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: Shape.z(170)),
+                      constraints: BoxConstraints(maxWidth: Shape.z(146)),
                       child: AspectRatio(
                         aspectRatio: 1,
                         child: ColorWheel(
@@ -466,18 +466,12 @@ class _ColorsShelfState extends State<ColorsShelf> {
       ...gradBoxes,
     ];
     final activeFilter =
-        const {
-          'All',
-          'Palettes',
-          'In Video',
-          'Gradients',
-          'Saved',
-        }.contains(c.chip)
+        const {'All', 'Palettes', 'Used', 'Gradients', 'Saved'}.contains(c.chip)
         ? c.chip
         : 'All';
     final visibleBoxes = switch (activeFilter) {
       'Palettes' => paletteBoxes,
-      'In Video' => usedBoxes,
+      'Used' => usedBoxes,
       'Gradients' => [
         for (final (i, g) in grads) BentoBox('grads', i, 1, grad: g),
       ],
@@ -487,11 +481,11 @@ class _ColorsShelfState extends State<ColorsShelf> {
 
     final filters = FilterChips(
       [
-        ('All', allBoxes.length),
-        ('Palettes', pals.length),
-        if (usedBoxes.isNotEmpty) ('In Video', usedBoxes.length),
-        if (grads.isNotEmpty) ('Gradients', grads.length),
-        if (savedBoxes.isNotEmpty) ('Saved', savedBoxes.length),
+        ('All', null),
+        ('Palettes', null),
+        if (usedBoxes.isNotEmpty) ('Used', null),
+        if (grads.isNotEmpty) ('Gradients', null),
+        if (savedBoxes.isNotEmpty) ('Saved', null),
       ],
       active: activeFilter,
       onPick: c.pickChip,

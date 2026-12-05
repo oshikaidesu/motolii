@@ -88,19 +88,9 @@ class ColorSavedBar extends StatelessWidget {
     final photo = this.photo;
     return Row(
       children: [
+        Text('Size', style: TextStyles.micro(Grey.g56)),
+        SizedBox(width: Shape.s(6)),
         Expanded(
-          child: Text(
-            'Colors',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyles.label(Grey.g76)
-                .copyWith(fontWeight: FontWeight.w600),
-          ),
-        ),
-        Text('size', style: TextStyles.label(Grey.g76)),
-        SizedBox(width: Shape.s(4)),
-        Flexible(
-          // Shrinks in a narrow shelf so it never pushes the row out.
           child: LayoutBuilder(
             builder: (context, b) => MiniSlider(
               // The box size can be any value. It is saved once the user stops dragging, not on every frame.
@@ -108,7 +98,7 @@ class ColorSavedBar extends StatelessWidget {
               values: [colors.saved.tile],
               min: bentoTileLeast,
               max: bentoTileMost,
-              width: math.min(Shape.z(64), b.maxWidth),
+              width: math.min(Shape.z(72), b.maxWidth),
               onChanged: (v) {
                 c.set(() => colors.saved.tile = v.first);
                 colors.tileKept?.cancel();
