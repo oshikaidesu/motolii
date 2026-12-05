@@ -33,13 +33,26 @@ class BentoBox {
   BentoItem get _item => BentoItem(group, i, weight, wide: grad != null);
 }
 
-/// One gapless Bento card inside [BentoScrollView]: a single palette (60-30-10 area ratio),
-/// a gradient, or a cohesive group of swatches (In Video / Saved).
-class BentoCard {
-  const BentoCard(this.id, this.boxes, {this.fullWidth = false});
-  final String id;
-  final List<BentoBox> boxes;
-  final bool fullWidth;
+/// Splits [boxes] into balanced, palette-preserving chunks so each full-width Treemap band
+/// stays gapless, scrolls lazily, and never leaves a tiny orphan strip at the bottom.
+List<List<BentoBox>> _chunkBoxes(List<BentoBox> boxes, int target) {
+  final n = boxes.length;
+  if (n <= target + 3) return [boxes];
+  final chunks = <List<BentoBox>>[];
+  var cur = <BentoBox>[];
+  String? lastGroup;
+  for (var i = 0; i < n; i++) {
+    final b = boxes[i];
+    final remaining = n - i;
+    if (cur.length >= target && b.group != lastGroup && remaining >= 4) {
+      chunks.add(cur);
+      cur = <BentoBox>[];
+    }
+    cur.add(b);
+    lastGroup = b.group;
+  }
+  if (cur.isNotEmpty) chunks.add(cur);
+  return chunks;
 }
 
 /// Squarified Treemap layout (Bruls–Huizing–van Wijk): partitions [bounds] into
@@ -49,21 +62,18 @@ List<Rect> treemapRects(List<double> weights, Rect bounds, {int seed = 0}) {
   if (n == 0 || bounds.width <= 0 || bounds.height <= 0) return const [];
   if (n == 1) return [bounds];
 
-  // Rotate item order gently on dice roll while preserving exact area ratios and zero holes.
-  final order = [for (var i = 0; i < n; i++) i];
-  if (seed != 0) {
-    final shift = seed % n;
-    order
-      ..clear()
-      ..addAll([for (var i = 0; i < n; i++) (i + shift) % n]);
-  }
-
-  final totalWeight = weights.fold(0.0, (a, w) => a + math.max(0.05, w));
-  final totalArea = bounds.width * bounds.height;
-  final areas = [
-    for (final idx in order)
-      math.max(0.05, weights[idx]) / totalWeight * totalArea,
+  // Keep order intact when seed == 0 so sibling palette swatches stay adjacent;
+  // on dice roll, vary weights/orientation gently while keeping zero holes.
+  final rng = seed == 0 ? null : math.Random(seed * 2654435761);
+  final eff = [
+    for (var i = 0; i < n; i++)
+      math.max(0.08, weights[i]) *
+          (rng == null ? 1.0 : (0.7 + rng.nextDouble() * 0.9)),
   ];
+
+  final totalWeight = eff.fold(0.0, (a, w) => a + w);
+  final totalArea = bounds.width * bounds.height;
+  final areas = [for (final w in eff) w / totalWeight * totalArea];
 
   double worst(List<double> row, double side) {
     if (row.isEmpty || side <= 0) return double.infinity;
@@ -91,13 +101,13 @@ List<Rect> treemapRects(List<double> weights, Rect bounds, {int seed = 0}) {
         : rem.width >= rem.height;
     flipFirst = false;
     final side = horizontalStrip ? rem.height : rem.width;
-    final rowIdx = <int>[order[i]];
+    final rowIdx = <int>[i];
     final rowArea = <double>[areas[i]];
     i++;
     while (i < n) {
       final cand = [...rowArea, areas[i]];
       if (worst(cand, side) <= worst(rowArea, side)) {
-        rowIdx.add(order[i]);
+        rowIdx.add(i);
         rowArea.add(areas[i]);
         i++;
       } else {
@@ -133,13 +143,14 @@ List<Rect> treemapRects(List<double> weights, Rect bounds, {int seed = 0}) {
   return placed;
 }
 
-/// Virtualized scroll view of gapless Color Bento cards (default) or uniform swatch tiles.
+/// Virtualized scroll view of full-bleed gapless 1-color-per-block Bento (default)
+/// or uniform swatch tiles.
 class BentoScrollView extends StatelessWidget {
   const BentoScrollView({
     super.key,
     required this.controller,
     required this.grid,
-    required this.cards,
+    required this.boxes,
     required this.c,
     required this.colors,
     this.commands,
@@ -147,7 +158,7 @@ class BentoScrollView extends StatelessWidget {
 
   final ScrollController controller;
   final bool grid;
-  final List<BentoCard> cards;
+  final List<BentoBox> boxes;
   final ShelfContext c;
   final ColorsController colors;
   final ColorCommands? commands;
@@ -166,9 +177,9 @@ class BentoScrollView extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final innerW = math.max(40.0, box.maxWidth - pad.horizontal);
-          final gap = Shape.s(5);
+          final gap = Shape.s(3);
 
-          Widget tile(BentoBox b, {double radius = 3}) => b.grad != null
+          Widget tile(BentoBox b, {double radius = 6}) => b.grad != null
               ? _GradientTile(
                   'grad-${b.i}',
                   b.grad!,
@@ -180,9 +191,7 @@ class BentoScrollView extends StatelessWidget {
               : _ColorBox(b, c, colors, cmds, radius: radius);
 
           if (grid) {
-            final flat = [for (final card in cards) ...card.boxes];
             final cols = math.max(1, innerW ~/ Shape.z(colors.saved.tile));
-            final g = Shape.s(3);
             return RawScrollbar(
               controller: controller,
               child: CustomScrollView(
@@ -194,12 +203,12 @@ class BentoScrollView extends StatelessWidget {
                     sliver: SliverGrid.builder(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: cols,
-                        crossAxisSpacing: g,
-                        mainAxisSpacing: g,
+                        crossAxisSpacing: gap,
+                        mainAxisSpacing: gap,
                         childAspectRatio: 1,
                       ),
-                      itemCount: flat.length,
-                      itemBuilder: (_, i) => tile(flat[i], radius: 4),
+                      itemCount: boxes.length,
+                      itemBuilder: (_, i) => tile(boxes[i], radius: 4),
                     ),
                   ),
                 ],
@@ -207,22 +216,11 @@ class BentoScrollView extends StatelessWidget {
             );
           }
 
-          // Bento mode: full-width cards (e.g. In Video / Saved swatch tray) sit cleanly
-          // above a crisp multi-column grid of gapless 60-30-10 Bento cards (Palettes & Gradients).
-          final fullCards = [
-            for (final card in cards)
-              if (card.fullWidth) card,
-          ];
-          final gridCards = [
-            for (final card in cards)
-              if (!card.fullWidth) card,
-          ];
-          // Tile slider scales Bento card width cleanly (default tile=32 -> ~102px -> 2 cols at 230px).
-          final targetCardW = Shape.z((colors.saved.tile * 3.1).clamp(78, 170));
-          final cols = math.max(
-            1,
-            ((innerW + gap) / (targetCardW + gap)).floor().clamp(1, 5),
-          );
+          // Full-width, gapless 1-color-per-block Treemap bands:
+          // each swatch gets a bold, generous area driven by the size slider and its weight.
+          final cellPx = Shape.z(colors.saved.tile * 1.45);
+          final targetAreaPerItem = cellPx * cellPx;
+          final chunks = _chunkBoxes(boxes, 10);
 
           return RawScrollbar(
             controller: controller,
@@ -230,57 +228,31 @@ class BentoScrollView extends StatelessWidget {
               controller: controller,
               primary: false,
               slivers: [
-                if (fullCards.isNotEmpty)
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      pad.left,
-                      pad.top,
-                      pad.right,
-                      gridCards.isEmpty ? pad.bottom : gap,
-                    ),
-                    sliver: SliverList.separated(
-                      itemCount: fullCards.length,
-                      separatorBuilder: (_, _) => SizedBox(height: gap),
-                      itemBuilder: (_, i) {
-                        final card = fullCards[i];
-                        final count = card.boxes.length;
-                        final h = Shape.z(
-                          count <= 4 ? 54 : (count <= 10 ? 74 : 104),
-                        );
-                        return SizedBox(
-                          height: h,
-                          child: _TreemapBentoCard(
-                            card: card,
-                            seed: colors.dice + i * 17,
-                            tile: tile,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                if (gridCards.isNotEmpty)
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      pad.left,
-                      fullCards.isEmpty ? pad.top : 0,
-                      pad.right,
-                      pad.bottom,
-                    ),
-                    sliver: SliverGrid.builder(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: cols,
-                        crossAxisSpacing: gap,
-                        mainAxisSpacing: gap,
-                        childAspectRatio: 1.48,
-                      ),
-                      itemCount: gridCards.length,
-                      itemBuilder: (_, i) => _TreemapBentoCard(
-                        card: gridCards[i],
-                        seed: colors.dice + i * 13,
+                SliverPadding(
+                  padding: pad,
+                  sliver: SliverList.separated(
+                    itemCount: chunks.length,
+                    separatorBuilder: (_, _) => SizedBox(height: gap),
+                    itemBuilder: (_, ci) {
+                      final chunk = chunks[ci];
+                      final rawH = (chunk.length * targetAreaPerItem) / innerW;
+                      final bandH = rawH
+                          .clamp(
+                            Shape.z(64),
+                            math.max(Shape.z(120), innerW * 1.35),
+                          )
+                          .toDouble();
+                      return _TreemapBand(
+                        boxes: chunk,
+                        width: innerW,
+                        height: bandH,
+                        gap: gap,
+                        seed: colors.dice == 0 ? 0 : colors.dice + ci * 19,
                         tile: tile,
-                      ),
-                    ),
+                      );
+                    },
                   ),
+                ),
               ],
             ),
           );
@@ -290,61 +262,55 @@ class BentoScrollView extends StatelessWidget {
   }
 }
 
-/// One gapless Bento rectangle: outer 8px rounded frame, crisp 2px inner slits, 3px inner corners.
-class _TreemapBentoCard extends StatelessWidget {
-  const _TreemapBentoCard({
-    required this.card,
+/// One full-width gapless Bento band of individual color/gradient blocks.
+class _TreemapBand extends StatelessWidget {
+  const _TreemapBand({
+    required this.boxes,
+    required this.width,
+    required this.height,
+    required this.gap,
     required this.seed,
     required this.tile,
   });
 
-  final BentoCard card;
+  final List<BentoBox> boxes;
+  final double width;
+  final double height;
+  final double gap;
   final int seed;
   final Widget Function(BentoBox, {double radius}) tile;
 
   @override
   Widget build(BuildContext context) {
-    final boxes = card.boxes;
     if (boxes.isEmpty) return const SizedBox.shrink();
-    if (boxes.length == 1) {
-      return ClipRRect(
-        borderRadius: Shape.round(8),
-        child: tile(boxes.first, radius: 8),
-      );
-    }
-    return ClipRRect(
-      borderRadius: Shape.round(8),
-      child: LayoutBuilder(
-        builder: (_, box) {
-          final w = box.maxWidth, h = box.maxHeight;
-          final rects = treemapRects(
-            [for (final b in boxes) b.weight],
-            Rect.fromLTWH(0, 0, w, h),
-            seed: seed,
-          );
-          final slit = Shape.s(2);
-          final half = slit * 0.5;
-          return Stack(
-            children: [
-              for (var i = 0; i < boxes.length; i++)
-                () {
-                  final r = rects[i];
-                  final l = r.left > 0.5 ? r.left + half : 0.0;
-                  final t = r.top > 0.5 ? r.top + half : 0.0;
-                  final rr = r.right < w - 0.5 ? r.right - half : w;
-                  final b = r.bottom < h - 0.5 ? r.bottom - half : h;
-                  return Positioned(
-                    key: ValueKey('${boxes[i].group}-${boxes[i].i}'),
-                    left: l,
-                    top: t,
-                    width: math.max(1.0, rr - l),
-                    height: math.max(1.0, b - t),
-                    child: tile(boxes[i], radius: 3),
-                  );
-                }(),
-            ],
-          );
-        },
+    final rects = treemapRects(
+      [for (final b in boxes) b.weight],
+      Rect.fromLTWH(0, 0, width, height),
+      seed: seed,
+    );
+    final half = gap * 0.5;
+    return SizedBox(
+      width: width,
+      height: height,
+      child: Stack(
+        children: [
+          for (var i = 0; i < boxes.length; i++)
+            () {
+              final r = rects[i];
+              final l = r.left > 0.5 ? r.left + half : 0.0;
+              final t = r.top > 0.5 ? r.top + half : 0.0;
+              final rr = r.right < width - 0.5 ? r.right - half : width;
+              final b = r.bottom < height - 0.5 ? r.bottom - half : height;
+              return Positioned(
+                key: ValueKey('${boxes[i].group}-${boxes[i].i}'),
+                left: l,
+                top: t,
+                width: math.max(1.0, rr - l),
+                height: math.max(1.0, b - t),
+                child: tile(boxes[i], radius: 6),
+              );
+            }(),
+        ],
       ),
     );
   }

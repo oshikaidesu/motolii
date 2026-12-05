@@ -427,15 +427,12 @@ class _ColorsShelfState extends State<ColorsShelf> {
         ],
       ),
     );
-    final savedColorBoxes = <BentoBox>[
+    final savedBoxes = <BentoBox>[
       if (q.isEmpty)
         for (final (i, col) in colors.saved.colors.indexed)
-          BentoBox('mine', i, 1, colour: col),
-    ];
-    final savedGradCards = <BentoCard>[
+          BentoBox('mine', i, 1.1, colour: col),
       for (final (i, g) in grads)
-        if (g.saved)
-          BentoCard('saved-grad-$i', [BentoBox('grads', i, 1, grad: g)]),
+        if (g.saved) BentoBox('grads', i, 1.8, grad: g),
     ];
     final usedTotal = usedCount.values.fold(0, (a, b) => a + b);
     final usedBoxes = <BentoBox>[
@@ -448,36 +445,30 @@ class _ColorsShelfState extends State<ColorsShelf> {
             colour: col,
           ),
     ];
-    // Each palette is its own gapless Bento card weighted by palette shares (or a 60-30-10 harmonic ramp).
-    final paletteCards = <BentoCard>[
+    // Individual color blocks weighted by palette share (or harmonic 60-30-10 ratios),
+    // kept adjacent by palette so hovering lights up the whole palette family.
+    final paletteBoxes = <BentoBox>[
       for (final p in pals)
-        if (p.colors.isNotEmpty)
-          BentoCard(p.id, [
-            for (final (i, col) in p.colors.indexed)
-              BentoBox(
-                p.id,
-                i,
-                p.shares != null && i < p.shares!.length
-                    ? p.shares![i]
-                    : math.pow(0.64, i).toDouble(),
-                colour: col,
-              ),
-          ]),
+        for (final (i, col) in p.colors.indexed)
+          BentoBox(
+            p.id,
+            i,
+            p.shares != null && i < p.shares!.length
+                ? p.shares![i] * p.colors.length
+                : math.pow(0.68, i).toDouble() * 1.9,
+            colour: col,
+          ),
     ];
-    final gradCards = <BentoCard>[
+    final gradBoxes = <BentoBox>[
       for (final (i, g) in grads)
-        if (!g.saved) BentoCard('grad-$i', [BentoBox('grads', i, 1, grad: g)]),
+        if (!g.saved) BentoBox('grads', i, 1.8, grad: g),
     ];
 
-    final savedCount = savedColorBoxes.length + savedGradCards.length;
-    final usedCountTotal = usedBoxes.length;
-    final allCards = <BentoCard>[
-      ...paletteCards,
-      ...gradCards,
-      if (usedBoxes.isNotEmpty) BentoCard('used', usedBoxes),
-      if (savedColorBoxes.isNotEmpty)
-        BentoCard('saved-colors', savedColorBoxes),
-      ...savedGradCards,
+    final allBoxes = <BentoBox>[
+      ...paletteBoxes,
+      ...gradBoxes,
+      ...usedBoxes,
+      ...savedBoxes,
     ];
     final activeFilter =
         const {
@@ -489,28 +480,23 @@ class _ColorsShelfState extends State<ColorsShelf> {
         }.contains(c.chip)
         ? c.chip
         : 'All';
-    final visibleCards = switch (activeFilter) {
-      'Palettes' => paletteCards,
-      'In Video' => [
-        if (usedBoxes.isNotEmpty) BentoCard('used', usedBoxes, fullWidth: true),
+    final visibleBoxes = switch (activeFilter) {
+      'Palettes' => paletteBoxes,
+      'In Video' => usedBoxes,
+      'Gradients' => [
+        for (final (i, g) in grads) BentoBox('grads', i, 1.8, grad: g),
       ],
-      'Gradients' => [...savedGradCards, ...gradCards],
-      'Saved' => [
-        if (savedColorBoxes.isNotEmpty)
-          BentoCard('saved-colors', savedColorBoxes, fullWidth: true),
-        ...savedGradCards,
-      ],
-      _ => allCards,
+      'Saved' => savedBoxes,
+      _ => allBoxes,
     };
 
     final filters = FilterChips(
       [
-        ('All', allCards.length),
-        ('Palettes', paletteCards.length),
-        if (usedCountTotal > 0) ('In Video', usedCountTotal),
-        if (gradCards.isNotEmpty || savedGradCards.isNotEmpty)
-          ('Gradients', gradCards.length + savedGradCards.length),
-        if (savedCount > 0) ('Saved', savedCount),
+        ('All', allBoxes.length),
+        ('Palettes', pals.length),
+        if (usedBoxes.isNotEmpty) ('In Video', usedBoxes.length),
+        if (grads.isNotEmpty) ('Gradients', grads.length),
+        if (savedBoxes.isNotEmpty) ('Saved', savedBoxes.length),
       ],
       active: activeFilter,
       onPick: c.pickChip,
@@ -519,7 +505,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final list = BentoScrollView(
       controller: _scroll,
       grid: c.mem.colorGrid,
-      cards: visibleCards,
+      boxes: visibleBoxes,
       c: c,
       colors: colors,
       commands: commands,
