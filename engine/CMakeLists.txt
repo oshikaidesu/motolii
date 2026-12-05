@@ -894,8 +894,23 @@ add_dependencies(motolii motolii_dawn_node)
 # ---- Google ANGLE WebGL 2.0 / OpenGL ES 3.0 N-API addon (engine/out/angle.node)
 if((APPLE AND EXISTS ${THIRD_PARTY}/angle/libEGL.dylib AND EXISTS ${THIRD_PARTY}/angle/libGLESv2.dylib) OR
    (WIN32 AND EXISTS ${THIRD_PARTY}/angle/libEGL.dll.lib AND EXISTS ${THIRD_PARTY}/angle/libGLESv2.dll.lib))
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(ANGLE_WEBGL_CONSTANTS_INC ${CMAKE_CURRENT_BINARY_DIR}/gen/angle_webgl_constants.inc)
+  add_custom_command(
+    OUTPUT ${ANGLE_WEBGL_CONSTANTS_INC}
+    COMMAND ${Python3_EXECUTABLE}
+      ${ENGINE}/community/worker/gen_webgl_constants.py
+      --out ${ANGLE_WEBGL_CONSTANTS_INC}
+      ${THIRD_PARTY}/angle/include/GLES2/gl2.h
+      ${THIRD_PARTY}/angle/include/GLES3/gl3.h
+    DEPENDS
+      ${ENGINE}/community/worker/gen_webgl_constants.py
+      ${THIRD_PARTY}/angle/include/GLES2/gl2.h
+      ${THIRD_PARTY}/angle/include/GLES3/gl3.h
+    COMMENT "Generating angle_webgl_constants.inc from ANGLE GLES headers")
   add_library(motolii_angle_node SHARED
-    community/worker/angle_node_module.cpp)
+    community/worker/angle_node_module.cpp
+    ${ANGLE_WEBGL_CONSTANTS_INC})
   set_target_properties(motolii_angle_node PROPERTIES
     PREFIX ""
     OUTPUT_NAME "angle"
@@ -905,7 +920,8 @@ if((APPLE AND EXISTS ${THIRD_PARTY}/angle/libEGL.dylib AND EXISTS ${THIRD_PARTY}
     LIBRARY_OUTPUT_DIRECTORY ${ENGINE}/out
     RUNTIME_OUTPUT_DIRECTORY ${ENGINE}/out)
   target_include_directories(motolii_angle_node PRIVATE
-    ${THIRD_PARTY}/angle/include)
+    ${THIRD_PARTY}/angle/include
+    ${CMAKE_CURRENT_BINARY_DIR}/gen)
   target_include_directories(motolii_angle_node SYSTEM PRIVATE
     ${DAWN_ROOT}/third_party/node-addon-api
     ${DAWN_ROOT}/third_party/node-api-headers/include)
