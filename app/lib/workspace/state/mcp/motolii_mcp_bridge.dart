@@ -40,13 +40,14 @@ import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
         rankSimilarEffects;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show
-        applyPanelOpsAsync,
         customPanelCtxJson,
         customPanelListRaw,
         invalidateShelfCaches,
         layerPxRect,
         layerStageRect,
         openVismPanelInDock;
+import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'
+    show applyPanelOpsAsync;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
     show readCodeFile;
 import 'package:motolii/workspace/state/engine_access.dart'

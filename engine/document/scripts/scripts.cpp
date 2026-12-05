@@ -59,7 +59,7 @@ std::string doc_screen_parameter(const std::string& file,
   // Replace byte by byte, ASCII letters and digits are kept. std::isalnum
   // depends on the locale and takes the byte of a UTF-8 character for a letter,
   // which leaves half a letter in the name. See _stem in
-  // app/lib/workspace/shelf/effect_tiles.dart.
+  // app/lib/workspace/state/tiles/effect_tiles.dart.
   for (char& c : stem)
     if (!(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'Z') &&
         !(c >= 'a' && c <= 'z') && c != '_')

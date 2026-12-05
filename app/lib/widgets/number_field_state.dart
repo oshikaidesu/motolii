@@ -501,7 +501,7 @@ class NumberFieldState extends State<NumberField> {
                           ? Role.selected.withValues(alpha: .8)
                           : (_focus || _editing
                                 ? Grey.g63
-                                : const Color(0x00000000))),
+                                : DarkGrey.transparent)),
                 rangeColor: accent ?? Grey.g56,
                 fill: _bounded && v != null
                     ? ((v - widget.min!) / (widget.max! - widget.min!)).clamp(

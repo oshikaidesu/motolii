@@ -63,11 +63,9 @@ import 'package:motolii/workspace/agent/reference_analysis.dart'
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/shelf/empty_effect.dart' show putEffectFile;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
-    show
-        applyPanelOpsAsync,
-        openVismPanelInDock,
-        reloadAgentShelves,
-        writeAgentSceneSnapshot;
+    show openVismPanelInDock, reloadAgentShelves, writeAgentSceneSnapshot;
+import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'
+    show applyPanelOpsAsync;
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart';
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/document/expression_engine.dart';

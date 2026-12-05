@@ -6,6 +6,7 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:motolii/skin/hex_color.dart' show argbOfRgb;
 import 'package:motolii/storage/halt_flag.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
@@ -170,10 +171,10 @@ abstract final class RecipeMotions {
               edge = fill == 'none';
           final outline = m.word(t, 'shape') == 'path' ? m.word(t, 'path') : '';
           parts.add((
-            colour:
-                0xFF000000 |
-                (int.tryParse(edge ? m.word(t, 'stroke') : fill, radix: 16) ??
-                    0xD9D2C3),
+            colour: argbOfRgb(
+              int.tryParse(edge ? m.word(t, 'stroke') : fill, radix: 16) ??
+                  0xD9D2C3,
+            ),
             copies: copies,
             outline: outline,
             evenOdd: m.word(t, 'fill_rule') == 'evenodd',

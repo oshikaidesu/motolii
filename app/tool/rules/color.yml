@@ -44,42 +44,17 @@ ignores:
   - lib/skin/**
   - lib/bridge/**
   # baseline
-  - lib/inspector/chooser.dart
-  - lib/inspector/controls/parameter_grid.dart
-  - lib/inspector/controls/parameter_tile.dart
-  - lib/inspector/effect_drag_ghost.dart
-  - lib/main.dart
-  - lib/widgets/context_menu.dart
-  - lib/widgets/controls.dart
-  - lib/widgets/forms/forms.dart
-  - lib/widgets/forms/lighttable_forms.dart
-  - lib/widgets/forms/poster_forms.dart
-  - lib/widgets/number_field_state.dart
-  - lib/workspace/dock/colors/color_bento.dart
-  - lib/workspace/dock/colors/color_commands.dart
-  - lib/workspace/dock/colors/color_palette.dart
-  - lib/workspace/dock/colors/colors_shelf.dart
-  - lib/workspace/dock/colors/photo_palette.dart
-  - lib/workspace/dock/common/shelf_footer.dart
-  - lib/workspace/dock/effects/effect_drawings.dart
-  - lib/workspace/dock/media/file_footer.dart
-  - lib/workspace/dock/media/file_tile.dart
-  - lib/workspace/shelf/create_preview.dart
-  - lib/workspace/stage/stage_tokens.dart
-  - lib/workspace/stage/view_painter.dart
-  - lib/workspace/timeline/timeline_header.dart
-  - lib/workspace/timeline/timeline_rows.dart
-  - lib/workspace/timeline/timeline_tracks_paint.dart
-  - lib/workspace/tool_panel/blend.dart
-  - lib/workspace/tool_panel/ease/easing_preset_tile.dart
-  - lib/workspace/top_bar/size_chip.dart
-  - lib/workspace/top_bar/timings.dart
-  - lib/workspace/top_bar/top_bar.dart
   - lib/inspector/blend/blend_preview.dart
+  - lib/inspector/controls/parameter_tile.dart
   - lib/inspector/transform/transform_canvas.dart
   - lib/inspector/transform/transform_layout.dart
-  - lib/widgets/modal_card.dart
+  - lib/widgets/controls.dart
+  - lib/widgets/forms/lighttable_forms.dart
+  - lib/widgets/forms/poster_forms.dart
   - lib/workspace/agent/magpie.dart
-  - lib/workspace/dock/colors/color_saved_bar.dart
-  - lib/workspace/stage/ruler_painter.dart
-  - lib/workspace/state/tiles/recipe_motions.dart
+  - lib/workspace/dock/colors/color_bento.dart
+  - lib/workspace/dock/colors/color_palette.dart
+  - lib/workspace/dock/effects/effect_drawings.dart
+  - lib/workspace/dock/media/file_tile.dart
+  - lib/workspace/stage/stage_tokens.dart
+  - lib/workspace/tool_panel/blend.dart

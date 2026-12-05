@@ -4,7 +4,8 @@ import 'package:motolii/storage/script_files.dart'
     show filesUnder, linesOf, textOf;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/workspace/dock/create/create_tile.dart';
-import 'package:motolii/workspace/shelf/effect_tiles.dart' show EffectTiles;
+import 'package:motolii/workspace/state/tiles/effect_tiles.dart'
+    show EffectTiles;
 import 'package:motolii/workspace/shelf/shelf_add.dart';
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show hasCustomCardUi;

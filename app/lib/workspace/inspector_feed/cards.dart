@@ -2,7 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:motolii/workspace/inspector_feed/param_weight_analyzer.dart';
-import 'package:motolii/workspace/shelf/effect_tiles_review.dart';
+import 'package:motolii/workspace/state/tiles/tile_review.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';

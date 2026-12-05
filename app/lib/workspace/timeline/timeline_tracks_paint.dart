@@ -339,7 +339,7 @@ class TimelineTracksPainter extends CustomPainter {
           ..shader = LinearGradient(
             colors: [
               for (final m in mix)
-                r.selected ? Color.lerp(m, const Color(0xFFFFFFFF), .18)! : m,
+                r.selected ? Color.lerp(m, DarkGrey.g100, .18)! : m,
             ],
           ).createShader(bar),
       );

@@ -140,7 +140,7 @@ class PointsPainter extends CustomPainter {
   @override
   void paint(Canvas c, Size _) {
     final edge = linePaint(WindowTokens.accent),
-        white = Paint()..color = const Color(0xFFFFFFFF);
+        white = Paint()..color = DarkGrey.g100;
     for (final (h, o) in handles) {
       if ((h - o).distance < 1) continue;
       c

@@ -1,8 +1,6 @@
 // The layer name column: a header, and one row per layer with visibility, solo and lock toggles.
 import 'package:flutter/widgets.dart';
 
-import 'package:naked_ui/naked_ui.dart';
-
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
@@ -10,7 +8,6 @@ import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
-import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
@@ -278,31 +275,29 @@ class _Toggle extends StatelessWidget {
   final String tip;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => Tip(
-    tip,
-    child: NakedButton(
-      enableFeedback: false,
-      onPressed: onTap,
-      mouseCursor: SystemMouseCursors.click,
-      child: SizedBox(
-        width: Shape.z(20),
-        height: TimelineMetrics.row - 1,
-        child: Center(
-          child: Container(
-            width: Shape.z(17),
-            height: Shape.z(17),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? WindowTokens.accent : (strong ? Grey.g26 : null),
-              borderRadius: Shape.round(WindowTokens.chipRadius),
-            ),
-            child: Glyph(
-              g,
-              size: 10,
-              color: on
-                  ? WindowTokens.onAccent
-                  : (strong ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
-            ),
+  Widget build(BuildContext context) => Pressable(
+    tip: tip,
+    onTap: onTap,
+    builder: (_, hot) => SizedBox(
+      width: Shape.z(20),
+      height: TimelineMetrics.row - 1,
+      child: Center(
+        child: Container(
+          width: Shape.z(17),
+          height: Shape.z(17),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on
+                ? WindowTokens.accent
+                : (strong ? Grey.g26 : (hot ? WindowTokens.raised : null)),
+            borderRadius: Shape.round(WindowTokens.chipRadius),
+          ),
+          child: Glyph(
+            g,
+            size: 10,
+            color: on
+                ? WindowTokens.onAccent
+                : (strong || hot ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
           ),
         ),
       ),
@@ -323,28 +318,24 @@ class _MenuButton extends StatelessWidget {
   final ValueChanged<Offset> onMenu;
 
   @override
-  Widget build(BuildContext context) => Tip(
-    tip,
-    child: Builder(
-      builder: (ctx) => NakedButton(
-        enableFeedback: false,
-        onPressed: () {
-          final box = ctx.findRenderObject() as RenderBox?;
-          final pos = box == null
-              ? Offset.zero
-              : box.localToGlobal(Offset(0, box.size.height));
-          onMenu(pos);
-        },
-        mouseCursor: SystemMouseCursors.click,
-        child: SizedBox(
-          width: Shape.z(16),
-          height: TimelineMetrics.row - 1,
-          child: Center(
-            child: Glyph(
-              TimelineGlyphs.more,
-              size: 10,
-              color: lit ? Grey.g76 : Grey.g38,
-            ),
+  Widget build(BuildContext context) => Builder(
+    builder: (ctx) => Pressable(
+      tip: tip,
+      onTap: () {
+        final box = ctx.findRenderObject() as RenderBox?;
+        final pos = box == null
+            ? Offset.zero
+            : box.localToGlobal(Offset(0, box.size.height));
+        onMenu(pos);
+      },
+      builder: (_, hot) => SizedBox(
+        width: Shape.z(16),
+        height: TimelineMetrics.row - 1,
+        child: Center(
+          child: Glyph(
+            TimelineGlyphs.more,
+            size: 10,
+            color: hot ? Grey.g95 : (lit ? Grey.g76 : Grey.g38),
           ),
         ),
       ),

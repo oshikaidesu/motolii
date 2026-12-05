@@ -3,7 +3,7 @@ import 'package:motolii/storage/script_files.dart'
     show filesUnder, linesOf, writtenAt;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfSidecarDelete, shelfSidecarText, shelfSidecarWrite;
-import 'package:motolii/workspace/shelf/effect_tiles.dart';
+import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/shelf/shelf_add.dart';
 
 /// One code file on the shelf: its path, what it was written for, and the hash that tells it from the others of those.

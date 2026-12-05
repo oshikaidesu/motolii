@@ -167,7 +167,7 @@ class _UndoRedo extends StatelessWidget {
           tip: flip ? 'Redo' : 'Undo',
           keys: keysOf(context, flip ? 'edit.redo' : 'edit.undo'),
           size: Shape.z(24),
-          rest: const Color(0x00000000),
+          rest: DarkGrey.transparent,
           ink: Grey.g63,
           onTap: () {
             final ws = WorkspaceScope.read(context);
@@ -276,7 +276,7 @@ class _ShadeSwitch extends StatelessWidget {
     tip: 'Light or Dark',
     onTap: flip,
     size: Shape.z(24),
-    rest: const Color(0x00000000),
+    rest: DarkGrey.transparent,
     ink: Grey.g63,
   );
 }

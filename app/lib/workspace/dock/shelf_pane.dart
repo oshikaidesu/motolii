@@ -24,7 +24,7 @@ import 'package:motolii/workspace/dock/fonts/fonts_shelf.dart';
 import 'package:motolii/workspace/dock/looks/looks_shelf.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/dock/media/media_shelf.dart';
-import 'package:motolii/workspace/shelf/effect_tiles.dart';
+import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 import 'package:motolii/workspace/shelf/tile_hover.dart';

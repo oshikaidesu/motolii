@@ -13,7 +13,8 @@ import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
 import 'package:motolii/workspace/dock/create/code_file.dart';
 import 'package:motolii/workspace/dock/create/create_tile.dart';
 import 'package:motolii/workspace/dock/create/expressions.dart';
-import 'package:motolii/workspace/shelf/effect_tiles.dart' show EffectTiles;
+import 'package:motolii/workspace/state/tiles/effect_tiles.dart'
+    show EffectTiles;
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/media/create_service.dart'
     show elementFile;

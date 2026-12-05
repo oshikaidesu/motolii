@@ -50,7 +50,7 @@ namespace {
 // to any of them draws the tile again. For a script inside an @ file the path
 // is "file#name", as midi_roll_file names its rolls. same: "same" when none of
 // the frames differs from the sample (home.same). The app draws and measures
-// the frames in app/lib/workspace/shelf/effect_tiles.dart.
+// the frames in app/lib/workspace/state/tiles/effect_tiles.dart.
 std::string doc_tile(const std::string& ref,
                      const std::filesystem::path& beside) {
   std::error_code wrong;

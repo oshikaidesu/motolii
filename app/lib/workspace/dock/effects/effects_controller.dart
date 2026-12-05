@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
 import 'package:motolii/workspace/dock/map/image_features.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
-import 'package:motolii/workspace/shelf/effect_tiles.dart';
+import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 
 /// What the Effects shelf keeps while the window is open: its map, what the tiles' pictures look like to the map, and

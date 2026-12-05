@@ -149,7 +149,7 @@ abstract class Forms {
   Color trackFill(Color kind, {required bool dim, required bool selected}) =>
       dim
       ? Grey.g26
-      : (selected ? Color.lerp(kind, const Color(0xFFFFFFFF), .18)! : kind);
+      : (selected ? Color.lerp(kind, DarkGrey.g100, .18)! : kind);
   double get trackRadius => 4;
   double trackBar({required bool selected}) => Shape.z(18);
   Color trackBand(int index, bool selected) => selected

@@ -18,17 +18,4 @@ ignores:
   - lib/widgets/**
   - lib/bridge/**
   - lib/skin/**
-  # baseline
-  - lib/workspace/stage/stage_view.dart   # only asks whether the focus is inside an EditableText (findAncestorWidgetOfExactType); builds none
-  - lib/workspace/dock/common/shelf_search_field.dart
-  - lib/workspace/dock/effects/effect_places.dart
-  - lib/workspace/shelf/effect_code.dart
-  - lib/workspace/timeline/timeline.dart
-  - lib/workspace/timeline/timeline_header.dart
-  - lib/workspace/timeline/timeline_labels.dart
-  - lib/workspace/timeline/timeline_requests.dart
-  - lib/workspace/top_bar/size_chip.dart
-  - lib/workspace/top_bar/timings.dart
-  - lib/workspace/top_bar/top_bar.dart
-  - lib/workspace/timeline/timeline_labels_view.dart
-  - lib/workspace/top_bar/render_button.dart
+  # baseline (empty: all panels use standard lib/widgets primitives)

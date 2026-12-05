@@ -5,25 +5,22 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+    show customPanelBodyBuilder, customPanelPane;
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart';
-import 'package:motolii/workspace/tool_panel/custom_panel/panel_node.dart';
+import 'package:motolii/widgets/custom_ui/panel_node.dart';
 
 /// All tools in the Tool Panel catalog: built-in tools followed by `.js` Vism custom panels.
-List<Pane> allPanelTools(WorkspaceController ws) => [
-  ...ws.tools,
-  for (final d in discoverJsPanels(ws))
-    Pane(
-      d.name,
-      null,
-      () => JsPanelTool(d),
-      at: PaneStrip.catalog,
-      tone: panelToneColor(d.tone),
-      acts: d.acts,
-    ),
-];
+List<Pane> allPanelTools(WorkspaceController ws) {
+  customPanelBodyBuilder ??= JsPanelTool.new;
+  return [
+    ...ws.tools,
+    for (final d in discoverJsPanels(ws)) customPanelPane(d),
+  ];
+}
 
 /// Every panel in the workspace on equal footing: Vism custom panels, built-in catalog tools,
 /// and all default dockable panels (except `Tool Panel` itself).

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:material_color_utilities/material_color_utilities.dart'
     show QuantizerCelebi;
 
+import 'package:motolii/skin/hex_color.dart' show argbOfRgb;
 import 'package:motolii/storage/saved_colors_file.dart'
     show keepReference, photoBytes;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
@@ -26,10 +27,11 @@ Future<ColorPalette?> paletteFromPhoto(String path, SavedColors saved) async {
     final pixels = <int>[
       for (var i = 0; i + 3 < data.lengthInBytes; i += 4)
         if (data.getUint8(i + 3) > 200)
-          0xFF000000 |
-              (data.getUint8(i) << 16) |
-              (data.getUint8(i + 1) << 8) |
-              data.getUint8(i + 2),
+          argbOfRgb(
+            (data.getUint8(i) << 16) |
+                (data.getUint8(i + 1) << 8) |
+                data.getUint8(i + 2),
+          ),
     ];
     if (pixels.isEmpty) return null;
     final found =

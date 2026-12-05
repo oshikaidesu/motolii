@@ -27,7 +27,7 @@ import 'package:motolii/workspace/commands/menu_shown.dart';
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/dock/create/create_catalog.dart'
     show forgetRecipeFiles;
-import 'package:motolii/workspace/shelf/effect_tiles.dart';
+import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show copyLayerStyle, copyLayerThing;
 import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
@@ -47,6 +47,10 @@ import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageError, stageErrorWithHint, stageTakeStill;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+    show customPanelBodyBuilder;
+import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart'
+    show JsPanelTool;
 import 'package:motolii/workspace/top_bar/top_bar.dart';
 import 'package:motolii/workspace/window/home.dart';
 import 'package:motolii/workspace/window/panes.dart';
@@ -86,6 +90,7 @@ class WorkspaceState extends State<Workspace> {
     // The Edit menu's undo label and the window's title follow the document.
     ws.on[WorkspaceAspect.document]!.addListener(_rebuildMenus);
     ws.onReload = reloadApp;
+    customPanelBodyBuilder = JsPanelTool.new;
     onDroppedFiles(_addDroppedPaths);
     final resumed = consumeRestartResume();
     final doc = resumed?.doc ?? widget.document ?? untitledProjectPath();

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/workspace/inspector_feed/cards.dart'
     show autoHeroLimit, isEndImageParam, splitCardParams, weightOf;
-import 'package:motolii/workspace/shelf/effect_tiles_review.dart';
+import 'package:motolii/workspace/state/tiles/tile_review.dart';
 
 void main() {
   final weights = TileReview.weighed(

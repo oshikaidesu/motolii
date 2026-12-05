@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:motolii/skin/hex_color.dart' show colorOfRgb;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
@@ -45,11 +46,11 @@ class ColorSamples extends StatelessWidget {
                     key: ValueKey(
                       'colour-sample-${rgb.toRadixString(16).padLeft(6, '0')}',
                     ),
-                    onTap: () => commands.takeColor(Color(0xFF000000 | rgb)),
+                    onTap: () => commands.takeColor(colorOfRgb(rgb)),
                     builder: (context, h) => Container(
                       height: Shape.z(18),
                       decoration: BoxDecoration(
-                        color: Color(0xFF000000 | rgb),
+                        color: colorOfRgb(rgb),
                         borderRadius: Shape.round(3),
                         border: Border.all(color: h ? Grey.g95 : Grey.g26),
                       ),

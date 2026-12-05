@@ -175,7 +175,7 @@ class ShelfFooter extends StatelessWidget {
                     color: done ? WindowTokens.raised : WindowTokens.accent,
                     borderRadius: Shape.round(WindowTokens.radius),
                     border: Border.all(
-                      color: h && !done ? Grey.g95 : const Color(0x00000000),
+                      color: h && !done ? Grey.g95 : DarkGrey.transparent,
                     ),
                   ),
                   child: Text(

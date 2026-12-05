@@ -17,8 +17,8 @@ import 'package:motolii/workspace/state/pack_service.dart'
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
-import 'package:motolii/workspace/tool_panel/custom_panel/panel_node.dart';
-import 'package:motolii/workspace/tool_panel/custom_panel/panel_renderer.dart';
+import 'package:motolii/widgets/custom_ui/panel_node.dart';
+import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
 
 final _panelListCache = Expando<(int, List<PanelDescriptor>)>('jsPanelList');
 

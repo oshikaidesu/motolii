@@ -126,7 +126,7 @@ class FileFooter extends StatelessWidget {
                     color: WindowTokens.raised,
                     borderRadius: Shape.round(WindowTokens.radius),
                     border: Border.all(
-                      color: h ? Grey.g95 : const Color(0x00000000),
+                      color: h ? Grey.g95 : DarkGrey.transparent,
                     ),
                   ),
                   child: Text(

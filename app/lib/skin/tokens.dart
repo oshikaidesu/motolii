@@ -27,7 +27,10 @@ abstract final class Motion {
 
 /// Strict achromatic (R=G=B) dark grey ramp so UI chrome never biases color grading or video evaluation.
 abstract final class DarkGrey {
-  static const g00 = Color(0xFF0A0A0A),
+  static const transparent = Color(0x00000000),
+      black = Color(0xFF000000),
+      shadow = Color(0x80000000),
+      g00 = Color(0xFF0A0A0A),
       g07 = Color(0xFF121212),
       g10 = Color(0xFF171717),
       g13 = Color(0xFF202020),

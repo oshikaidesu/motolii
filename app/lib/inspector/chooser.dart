@@ -39,7 +39,7 @@ class ChooserState extends State<Chooser> {
           color: st.isHovered || st.isOpen ? Grey.g10 : InspectorSkin.well,
           borderRadius: Shape.round(6),
           border: Border.all(
-            color: st.isOpen ? Grey.g63 : const Color(0x00000000),
+            color: st.isOpen ? Grey.g63 : DarkGrey.transparent,
           ),
         ),
         // The mark at the right shows that this is a menu, so no extra label is needed.

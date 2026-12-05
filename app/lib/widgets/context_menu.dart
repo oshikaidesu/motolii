@@ -107,7 +107,7 @@ class ContextMenuList extends StatelessWidget {
                       border: Border.all(
                         color: k == it.picked || h
                             ? Grey.g95
-                            : const Color(0x00000000),
+                            : DarkGrey.transparent,
                         width: 2,
                       ),
                     ),
@@ -200,7 +200,7 @@ class ContextMenuList extends StatelessWidget {
       border: Border.all(color: Grey.g26),
       boxShadow: [
         BoxShadow(
-          color: const Color(0x80000000),
+          color: DarkGrey.shadow,
           blurRadius: 24,
           offset: const Offset(0, 8),
         ),

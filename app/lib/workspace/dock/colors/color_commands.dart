@@ -2,6 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/skin/hex_color.dart' show colorOfRgb;
 import 'package:motolii/inspector/text/text_ranges.dart';
 import 'package:motolii/widgets/text_gestures.dart' show wordsPicked;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
@@ -168,7 +169,7 @@ class ColorCommands {
         .invokeMethod<String>('sample');
     final parsed = hex == null ? null : int.tryParse(hex, radix: 16);
     if (parsed == null) return;
-    final col = Color(0xFF000000 | parsed);
+    final col = colorOfRgb(parsed);
     colors.wheelColor.value = HSVColor.fromColor(col);
     takeColor(col);
   }

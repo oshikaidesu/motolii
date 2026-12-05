@@ -1,9 +1,9 @@
 // A card's code cell in the Code tab: .wgsl, ISF .fs, or expression .js.
 // The first edit copies the shelf file to the user's own folder (copy-on-write); the filename stays so values and keys stay.
 import 'package:flutter/widgets.dart';
-import 'package:naked_ui/naked_ui.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
 import 'package:motolii/storage/text_file.dart' show readTextNow;
 import 'package:motolii/workspace/code/expression_prompts.dart';
@@ -223,13 +223,15 @@ class _EffectCodeState extends State<EffectCode> {
     }
     return Row(
       children: [
-        NakedButton(
-          onPressed: () => setState(() {
+        Pressable(
+          onTap: () => setState(() {
             _adding = EffectCode.titleOf(_mine ?? widget.word);
             _added = '';
           }),
-          enableFeedback: false,
-          child: Text('Add to shelf', style: TextStyles.label(Grey.g76)),
+          builder: (_, hot) => Text(
+            'Add to shelf',
+            style: TextStyles.label(hot ? Grey.g95 : Grey.g76),
+          ),
         ),
         if (_added.isNotEmpty) ...[
           SizedBox(width: Shape.s(8)),

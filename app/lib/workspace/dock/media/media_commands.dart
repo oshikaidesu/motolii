@@ -7,7 +7,7 @@ import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/dock/media/timesheet.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'
     show applyPanelOpsAsync;
 import 'package:motolii/workspace/state/media/media_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';

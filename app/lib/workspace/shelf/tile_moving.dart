@@ -3,7 +3,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/disk.dart';
 import 'package:motolii/widgets/tile_loading.dart';
-import 'package:motolii/workspace/shelf/effect_tiles.dart';
+import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
 
 export '../../bridge/motolii.dart' show ShelfItem;
 

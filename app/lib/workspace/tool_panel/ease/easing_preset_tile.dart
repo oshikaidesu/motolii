@@ -70,7 +70,7 @@ class EasingPresetTile extends StatelessWidget {
 }
 
 const easeShadow = [
-  BoxShadow(color: Color(0x80000000), blurRadius: 10, offset: Offset(0, 4)),
+  BoxShadow(color: DarkGrey.shadow, blurRadius: 10, offset: Offset(0, 4)),
 ];
 
 /// The drag feedback for a card: centred on the pointer and tilted slightly.

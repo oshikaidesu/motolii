@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
@@ -80,7 +81,7 @@ class ParameterGrid extends StatelessWidget {
 /// Parses `#RRGGBB` into an opaque colour, or returns null if [s] is not in that form.
 Color? hexControls(String? s) =>
     s != null && RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(s)
-    ? Color(int.parse(s.substring(1), radix: 16) | 0xFF000000)
+    ? colorOfHex(s)
     : null;
 
 /// Parses space-separated hex color tokens (stripping optional `@stop` suffixes

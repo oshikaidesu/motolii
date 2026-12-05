@@ -3,8 +3,8 @@
 // and the counts the places and chips display. It draws nothing and changes nothing.
 import 'package:flutter/widgets.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
-import 'package:motolii/workspace/shelf/effect_decks.dart';
-import 'package:motolii/workspace/shelf/effect_tiles_review.dart';
+import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
+import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show hasCustomCardUi;

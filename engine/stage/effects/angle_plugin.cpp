@@ -11,6 +11,7 @@
 #include <sstream>
 #include <system_error>
 
+#include "base/math_expr.h"
 #include "base/posix.h"
 #include "community/isf/isf.h"
 #include "stage/effects/screen_fx.h"
@@ -155,97 +156,24 @@ bool compile_run(AngleHost& angle, AnglePluginRun& run) {
   return true;
 }
 
-// Evaluates official ISF 2.0 PASSES WIDTH/HEIGHT expressions ($WIDTH, $HEIGHT,
-// arithmetic, floor/ceil/max/min).
-struct IsfExpr {
-  const char* p;
-  double w, h;
-  void skip() {
-    while (*p == ' ' || *p == '\t') ++p;
-  }
-  double parse_expr() {
-    double v = parse_term();
-    for (;;) {
-      skip();
-      if (*p == '+') {
-        ++p;
-        v += parse_term();
-      } else if (*p == '-') {
-        ++p;
-        v -= parse_term();
-      } else
-        break;
-    }
-    return v;
-  }
-  double parse_term() {
-    double v = parse_primary();
-    for (;;) {
-      skip();
-      if (*p == '*') {
-        ++p;
-        v *= parse_primary();
-      } else if (*p == '/') {
-        ++p;
-        double d = parse_primary();
-        v = std::fabs(d) > 1e-9 ? v / d : v;
-      } else
-        break;
-    }
-    return v;
-  }
-  double parse_primary() {
-    skip();
-    if (*p == '(') {
-      ++p;
-      double v = parse_expr();
-      skip();
-      if (*p == ')') ++p;
-      return v;
-    }
-    if (*p == '$') {
-      ++p;
-      std::string id;
-      while (std::isalnum((unsigned char)*p) || *p == '_') id.push_back(*p++);
-      if (id == "WIDTH") return w;
-      if (id == "HEIGHT") return h;
-      return 1.0;
-    }
-    if (std::isalpha((unsigned char)*p)) {
-      std::string fn;
-      while (std::isalnum((unsigned char)*p) || *p == '_') fn.push_back(*p++);
-      skip();
-      if (*p == '(') {
-        ++p;
-        double a = parse_expr(), b = 0.0;
-        skip();
-        if (*p == ',') {
-          ++p;
-          b = parse_expr();
-          skip();
-        }
-        if (*p == ')') ++p;
-        if (fn == "floor") return std::floor(a);
-        if (fn == "ceil") return std::ceil(a);
-        if (fn == "max") return std::max(a, b);
-        if (fn == "min") return std::min(a, b);
-        return a;
-      }
-      return 1.0;
-    }
-    char* end = nullptr;
-    double v = std::strtod(p, &end);
-    if (end && end != p) p = end;
-    return v;
-  }
-};
-
+// Evaluates official ISF 2.0 PASSES WIDTH/HEIGHT expressions via shared
+// `eval_math_expr` ($WIDTH, $HEIGHT, arithmetic, floor/ceil/max/min).
 uint32_t eval_isf_dim(const std::string& expr, uint32_t fallback, uint32_t w,
                       uint32_t h) {
   if (expr.empty()) return fallback;
-  IsfExpr ex{expr.c_str(), (double)w, (double)h};
-  const double v = ex.parse_expr();
-  if (!std::isfinite(v) || v < 1.0) return fallback;
+  double v = 0.0;
+  const bool ok = eval_math_expr(
+      expr.c_str(), v, [w, h](const std::string& name, double& out) {
+        if (name == "$WIDTH") {
+          out = (double)w;
+        } else if (name == "$HEIGHT") {
+          out = (double)h;
+        } else {
+          out = 1.0;
+        }
+        return true;
+      });
+  if (!ok || !std::isfinite(v) || v < 1.0) return fallback;
   return (uint32_t)std::clamp<long long>(std::llround(v), 1, 8192);
 }
 

@@ -1,5 +1,11 @@
 import 'package:flutter/widgets.dart' show Color;
 
+/// Packs a 24-bit `0xRRGGBB` integer into an opaque `0xFFRRGGBB` ARGB integer.
+int argbOfRgb(int rgb) => 0xFF000000 | (rgb & 0xFFFFFF);
+
+/// Builds an opaque [Color] from a 24-bit `0xRRGGBB` integer.
+Color colorOfRgb(int rgb) => Color(argbOfRgb(rgb));
+
 /// Parses a hex colour as the project and the theme file write it: `rrggbb` or `rrggbbaa` (alpha last), with or without a `#`.
 /// Returns null if [word] is not such a hex colour.
 /// flutter_colorpicker's colorFromHex is not used because it reads `aarrggbb`.

@@ -49,7 +49,7 @@ void main() {
       pushShade();
       runApp(
         WidgetsApp(
-          color: const Color(0xFF000000),
+          color: DarkGrey.black,
           debugShowCheckedModeBanner: false,
           builder: (c, _) => Workspace(document: motoliiDoc),
         ),

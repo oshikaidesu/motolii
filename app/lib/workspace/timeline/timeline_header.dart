@@ -3,12 +3,12 @@ import 'dart:async' show Timer;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:naked_ui/naked_ui.dart';
 
 import 'package:motolii/workspace/commands/command_keys.dart' show keysOf;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, IconPress;
+import 'package:motolii/widgets/controls.dart'
+    show Chip, ChipLook, IconPress, Pressable;
 import 'package:motolii/widgets/tip.dart' show Tip;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show MiniSlider;
@@ -392,9 +392,8 @@ class _RoundButton extends StatelessWidget {
     lit: lit,
     size: size,
     width: width,
-    rest: const Color(
-      0x00000000,
-    ), // Flat at rest; the button shows itself on hover.
+    rest:
+        DarkGrey.transparent, // Flat at rest; the button shows itself on hover.
     ink: rest ?? Grey.g56,
   );
 }
@@ -468,15 +467,14 @@ class _TempoState extends State<_Tempo> {
     final ws = widget.ws, bpm = ws.bpm;
     if (!timeline_service.isConnected(ws)) return const SizedBox.shrink();
     if (!_typing) {
-      return NakedButton(
+      return Pressable(
         key: const ValueKey('ws-tl-bpm'),
-        mouseCursor: SystemMouseCursors.text,
-        enableFeedback: false,
-        onPressed: () {
+        cursor: SystemMouseCursors.text,
+        onTap: () {
           _taps.clear();
           setState(() => _typing = true);
         },
-        child: Chip(
+        builder: (_, _) => Chip(
           label: bpm > 0 ? '${_said(bpm)} BPM' : 'BPM',
           look: _readout(),
         ),
@@ -504,12 +502,10 @@ class _TempoState extends State<_Tempo> {
         SizedBox(width: Shape.s(4)),
         Listener(
           onPointerDown: (_) => _tapping = true,
-          child: NakedButton(
+          child: Pressable(
             key: const ValueKey('ws-tl-bpm-tap'),
-            enableFeedback: false,
-            mouseCursor: SystemMouseCursors.click,
-            onPressed: _tap,
-            child: Chip(label: 'Tap', look: _readout(mono: false)),
+            onTap: _tap,
+            builder: (_, _) => Chip(label: 'Tap', look: _readout(mono: false)),
           ),
         ),
       ],

@@ -4,18 +4,14 @@
 import 'package:motolii/storage/motolii_pack.dart';
 import 'package:motolii/storage/open_in_host.dart'
     show openInEditor, pickFile, saveFile;
-import 'package:motolii/widgets/custom_ui/panel_node.dart'
-    show panelToneColor, parsePanelList;
+import 'package:motolii/widgets/custom_ui/panel_node.dart' show parsePanelList;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
-    show customPanelListRaw, invalidateShelfCaches;
+    show customPanelListRaw, customPanelPane, invalidateShelfCaches;
 import 'package:motolii/workspace/state/engine_access.dart'
     show ownFolder, shelvesFolder;
-import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/tiles/effect_put.dart'
     show putEffectFile;
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart'
-    show JsPanelTool;
 
 /// Exports an effect, expression, or custom Vism panel [sourceFile] as a `.vism` archive via save dialog (or [outPath]).
 Future<PackExportResult?> exportPackFromWorkspace(
@@ -65,16 +61,7 @@ void createNewVismPanel(WorkspaceController ws, {bool launchEditor = true}) {
     acts: 'Selection',
     tone: 'accent',
   );
-  ws.openDockTab(
-    Pane(
-      desc.name,
-      null,
-      () => JsPanelTool(desc),
-      at: PaneStrip.catalog,
-      tone: panelToneColor(desc.tone),
-      acts: desc.acts,
-    ),
-  );
+  ws.openDockTab(customPanelPane(desc));
   if (launchEditor) openInEditor(made.path);
   ws.notice = 'Created Vism "${made.name}" — save in your editor to hot-reload';
 }
@@ -121,16 +108,7 @@ void _activateInstalledBundle(WorkspaceController ws, PackImportResult res) {
         )
         .firstOrNull;
     if (hit != null) {
-      ws.openDockTab(
-        Pane(
-          hit.name,
-          null,
-          () => JsPanelTool(hit),
-          at: PaneStrip.catalog,
-          tone: panelToneColor(hit.tone),
-          acts: hit.acts,
-        ),
-      );
+      ws.openDockTab(customPanelPane(hit));
     }
     return;
   }
