@@ -1,6 +1,6 @@
 // A shelf's map: items laid out so that similar ones lie near each other, like XLN Audio XO's Space.
 // Positions come from the engine's t-SNE (motolii_map), then items are pushed apart until none covers another
-// ([spreadApart], after FontMap) and optionally drawn together. The shelf's chips and
+// A shelf's items laid out as a 2D similarity map and optionally drawn together. The shelf's chips and
 // search words narrow which items are shown, as XO's filters do. Flutter's InteractiveViewer pans and zooms. Below the
 // map, a similarity list shows the items nearest the picked one (XO's Similarity List, Splice's Similar Sounds). The user
 // steps through it with its arrows or the left and right keys. The map is laid out again when the shelf's contents
@@ -21,7 +21,7 @@ typedef MapLayout = Future<List<(double, double)>?> Function(
   List<Float32List> points,
 );
 
-/// Where one shelf's items lie on its map, by id, on a canvas shaped like the viewport ([spreadApart]). [laying] is true
+/// Where one shelf's items lie on its map, by id, on a canvas shaped like the viewport. [laying] is true
 /// while the layout is being computed. A shelf keeps its map while the window is open.
 class ShelfMap {
   /// The map of the shelf called [name]; its positions are cached under that name.
