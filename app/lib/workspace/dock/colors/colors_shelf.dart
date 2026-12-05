@@ -2,6 +2,8 @@
 import 'package:motolii/storage/host_platform.dart' show isRooted;
 import 'package:motolii/workspace/dock/colors/color_saved_bar.dart';
 
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/text/text_ranges.dart' show labelForClass;
@@ -18,6 +20,7 @@ import 'package:motolii/workspace/dock/colors/color_wheel.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/gradient_stops.dart';
 import 'package:motolii/workspace/dock/colors/hex_field.dart';
+import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -424,12 +427,15 @@ class _ColorsShelfState extends State<ColorsShelf> {
         ],
       ),
     );
-    final myBoxes = <BentoBox>[
+    final savedColorBoxes = <BentoBox>[
       if (q.isEmpty)
         for (final (i, col) in colors.saved.colors.indexed)
           BentoBox('mine', i, 1, colour: col),
+    ];
+    final savedGradCards = <BentoCard>[
       for (final (i, g) in grads)
-        if (g.saved) BentoBox('grads', i, 1, grad: g),
+        if (g.saved)
+          BentoCard('saved-grad-$i', [BentoBox('grads', i, 1, grad: g)]),
     ];
     final usedTotal = usedCount.values.fold(0, (a, b) => a + b);
     final usedBoxes = <BentoBox>[
@@ -442,33 +448,78 @@ class _ColorsShelfState extends State<ColorsShelf> {
             colour: col,
           ),
     ];
-    final paletteBoxes = <BentoBox>[
+    // Each palette is its own gapless Bento card weighted by palette shares (or a 60-30-10 harmonic ramp).
+    final paletteCards = <BentoCard>[
       for (final p in pals)
-        for (final (i, col) in p.colors.indexed)
-          BentoBox(
-            p.id,
-            i,
-            (p.shares?[i] ?? 1 / p.colors.length) * p.colors.length,
-            colour: col,
-          ),
+        if (p.colors.isNotEmpty)
+          BentoCard(p.id, [
+            for (final (i, col) in p.colors.indexed)
+              BentoBox(
+                p.id,
+                i,
+                p.shares != null && i < p.shares!.length
+                    ? p.shares![i]
+                    : math.pow(0.64, i).toDouble(),
+                colour: col,
+              ),
+          ]),
     ];
-    final gradBoxes = <BentoBox>[
+    final gradCards = <BentoCard>[
       for (final (i, g) in grads)
-        if (!g.saved) BentoBox('grads', i, 1, grad: g),
+        if (!g.saved) BentoCard('grad-$i', [BentoBox('grads', i, 1, grad: g)]),
     ];
-    // Separate sections keep clicking a color (which updates "In Video") from shifting
-    // or re-packing other sections, placing the large Palettes swatch tile grid at the bottom.
-    final sections = <BentoSection>[
-      if (myBoxes.isNotEmpty) BentoSection('Saved', myBoxes),
-      if (usedBoxes.isNotEmpty) BentoSection('In Video', usedBoxes),
-      if (gradBoxes.isNotEmpty) BentoSection('Gradients', gradBoxes),
-      if (paletteBoxes.isNotEmpty)
-        BentoSection('Palettes', paletteBoxes, count: pals.length),
+
+    final savedCount = savedColorBoxes.length + savedGradCards.length;
+    final usedCountTotal = usedBoxes.length;
+    final allCards = <BentoCard>[
+      ...paletteCards,
+      ...gradCards,
+      if (usedBoxes.isNotEmpty) BentoCard('used', usedBoxes),
+      if (savedColorBoxes.isNotEmpty)
+        BentoCard('saved-colors', savedColorBoxes),
+      ...savedGradCards,
     ];
+    final activeFilter =
+        const {
+          'All',
+          'Palettes',
+          'In Video',
+          'Gradients',
+          'Saved',
+        }.contains(c.chip)
+        ? c.chip
+        : 'All';
+    final visibleCards = switch (activeFilter) {
+      'Palettes' => paletteCards,
+      'In Video' => [
+        if (usedBoxes.isNotEmpty) BentoCard('used', usedBoxes, fullWidth: true),
+      ],
+      'Gradients' => [...savedGradCards, ...gradCards],
+      'Saved' => [
+        if (savedColorBoxes.isNotEmpty)
+          BentoCard('saved-colors', savedColorBoxes, fullWidth: true),
+        ...savedGradCards,
+      ],
+      _ => allCards,
+    };
+
+    final filters = FilterChips(
+      [
+        ('All', allCards.length),
+        ('Palettes', paletteCards.length),
+        if (usedCountTotal > 0) ('In Video', usedCountTotal),
+        if (gradCards.isNotEmpty || savedGradCards.isNotEmpty)
+          ('Gradients', gradCards.length + savedGradCards.length),
+        if (savedCount > 0) ('Saved', savedCount),
+      ],
+      active: activeFilter,
+      onPick: c.pickChip,
+    );
+
     final list = BentoScrollView(
       controller: _scroll,
       grid: c.mem.colorGrid,
-      sections: sections,
+      cards: visibleCards,
       c: c,
       colors: colors,
       commands: commands,
@@ -477,6 +528,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
       children: [
         top,
         Container(height: 1, color: WindowTokens.line),
+        filters,
         Expanded(child: list),
         PaletteDetails(c, colors),
       ],
