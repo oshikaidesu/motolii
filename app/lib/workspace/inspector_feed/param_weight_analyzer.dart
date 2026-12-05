@@ -1583,8 +1583,12 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
 
   final maxRaw = positives.first.$2;
   final nPos = positives.length;
-  final goldCap = math.max(1, math.min(3, (nPos * 0.14).ceil()));
-  final pinkCap = math.max(2, math.min(7, (nPos * 0.35).ceil()));
+  // Keep card visual hierarchy calm: highlight top 1-2 flagship controls (浅黄),
+  // 2-4 secondary controls (撫子), and a modest supporting tier (青磁), leaving
+  // the majority of knobs quiet/untinted so the eye lands on what matters.
+  final goldCap = math.max(1, math.min(2, (nPos * 0.10).ceil()));
+  final pinkCap = math.max(2, math.min(5, (nPos * 0.24).ceil()));
+  final tealCap = math.max(3, math.min(9, (nPos * 0.42).ceil()));
   final absDenom = hasCode ? 4.2 : 2.6;
 
   for (var rank = 0; rank < nPos; rank++) {
@@ -1592,17 +1596,17 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
     final ratio = maxRaw > 0 ? (raw / maxRaw) : 0.0;
     final absFactor = (raw / absDenom).clamp(0.45, 1.0);
     double calibrated;
-    if (rank < goldCap && ratio >= 0.84) {
+    if (rank < goldCap && ratio >= 0.87) {
       calibrated =
-          (8.0 + 1.2 * ((ratio - 0.84) / 0.16).clamp(0.0, 1.0)) * absFactor;
-    } else if (rank < pinkCap && ratio >= 0.54) {
+          (8.0 + 1.2 * ((ratio - 0.87) / 0.13).clamp(0.0, 1.0)) * absFactor;
+    } else if (rank < pinkCap && ratio >= 0.60) {
       calibrated =
-          (6.0 + 1.8 * ((ratio - 0.54) / 0.46).clamp(0.0, 1.0)) * absFactor;
-    } else if (ratio >= 0.34) {
+          (6.0 + 1.8 * ((ratio - 0.60) / 0.40).clamp(0.0, 1.0)) * absFactor;
+    } else if (rank < tealCap && ratio >= 0.44) {
       calibrated =
-          (4.0 + 1.8 * ((ratio - 0.34) / 0.66).clamp(0.0, 1.0)) * absFactor;
+          (4.0 + 1.8 * ((ratio - 0.44) / 0.56).clamp(0.0, 1.0)) * absFactor;
     } else {
-      calibrated = (3.6 * (ratio / 0.34).clamp(0.0, 1.0)) * absFactor;
+      calibrated = (3.5 * (ratio / 0.44).clamp(0.0, 1.0)) * absFactor;
     }
     emit(d, calibrated.clamp(0.0, 9.5));
   }

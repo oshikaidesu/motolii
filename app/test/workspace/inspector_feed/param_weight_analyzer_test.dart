@@ -219,7 +219,8 @@ obj.pixelshader("ps_main", "object", "object", { v0, v1 })
         '$motoliiShelves/aviutl_scripts/korarei__PixelSorter_K/PixelSorter_K/PixelSorter_K.anm2',
       );
       expect(pixelSorter['js_PixelSorter_K_track2'], greaterThanOrEqualTo(8.0));
-      expect(pixelSorter['js_PixelSorter_K_s0'], greaterThanOrEqualTo(6.0));
+      expect(pixelSorter['js_PixelSorter_K_track0'], greaterThanOrEqualTo(6.0));
+      expect(pixelSorter['js_PixelSorter_K_s0'], greaterThanOrEqualTo(4.0));
       expect(pixelSorter['js_PixelSorter_K_check0'], lessThan(4.0));
     });
   });

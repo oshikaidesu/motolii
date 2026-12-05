@@ -102,15 +102,23 @@ class ParameterTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => switch (step(p.weight)) {
-    0 => _body(context),
-    final s => ColorFiltered(
+  Widget build(BuildContext context) {
+    final s = step(p.weight);
+    // Keep true color swatches untinted so weighted color tiles never misrepresent their chosen color.
+    if (s == 0 ||
+        (p.look == ParameterLook.color &&
+            p.unit != 'words' &&
+            p.unit != 'file' &&
+            p.unit != 'numbers')) {
+      return _body(context, tintStep: s);
+    }
+    return ColorFiltered(
       colorFilter: duotone(steps[s - 1]),
       child: _body(context),
-    ),
-  };
+    );
+  }
 
-  Widget _body(BuildContext context) {
+  Widget _body(BuildContext context, {int tintStep = 0}) {
     final x = InspectorScope.of(context), doc = x.doc, v = doc.get(id);
     final gauge = SizedBox.square(
       dimension: InspectorSkin.glyph,
@@ -125,27 +133,26 @@ class ParameterTile extends StatelessWidget {
       VoidCallback? onTap,
       Widget? glyph,
       bool tall = false,
-    }) => Pressable(
-      onTap: onTap,
-      builder: (_, h) => Container(
-        height: tall
-            ? InspectorSkin.tile * 2 + InspectorSkin.tileGap
-            : InspectorSkin.tile,
-        decoration: BoxDecoration(
-          color: h && onTap != null ? Grey.g20 : InspectorSkin.well,
-          borderRadius: Shape.round(6),
-        ),
-        child: Stack(
-          children: [
-            if (glyph != null)
-              Positioned(
-                right: InspectorSkin.tilePad - 3,
-                top: 4,
-                width: InspectorSkin.glyph,
-                height: Shape.z(16),
-                child: Center(child: glyph),
-              ),
-            Padding(
+      bool untintedGlyph = false,
+    }) {
+      Widget wrapTint(Widget child) => tintStep > 0
+          ? ColorFiltered(
+              colorFilter: duotone(steps[tintStep - 1]),
+              child: child,
+            )
+          : child;
+      return Pressable(
+        onTap: onTap,
+        builder: (_, h) {
+          final base = Container(
+            height: tall
+                ? InspectorSkin.tile * 2 + InspectorSkin.tileGap
+                : InspectorSkin.tile,
+            decoration: BoxDecoration(
+              color: h && onTap != null ? Grey.g20 : InspectorSkin.well,
+              borderRadius: Shape.round(6),
+            ),
+            child: Padding(
               padding: EdgeInsets.fromLTRB(
                 InspectorSkin.tilePad,
                 Shape.s(4),
@@ -172,10 +179,23 @@ class ParameterTile extends StatelessWidget {
                 ],
               ),
             ),
-          ],
-        ),
-      ),
-    );
+          );
+          if (glyph == null) return wrapTint(base);
+          final positionedGlyph = Positioned(
+            right: InspectorSkin.tilePad - 3,
+            top: 4,
+            width: InspectorSkin.glyph,
+            height: Shape.z(16),
+            child: Center(child: glyph),
+          );
+          if (untintedGlyph) {
+            return Stack(children: [wrapTint(base), positionedGlyph]);
+          }
+          return wrapTint(Stack(children: [base, positionedGlyph]));
+        },
+      );
+    }
+
     switch (p.look) {
       case ParameterLook.toggle:
         final b = (v ?? 0) > 0;
@@ -238,6 +258,7 @@ class ParameterTile extends StatelessWidget {
         final all = parseColorTokens(doc.strings[id]);
         return shell(
           glyph: Swatch(doc.strings[id], ramp: all.length > 1 ? all : null),
+          untintedGlyph: true,
           Padding(
             padding: EdgeInsets.only(bottom: Shape.s(3)),
             // With several colours, the line shows how many and the swatch strip shows which.
