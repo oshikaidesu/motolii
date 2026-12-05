@@ -2378,6 +2378,46 @@ class MotoliiBindings {
           ffi.Pointer<ffi.Double>,
         )
       >();
+
+  ffi.Pointer<pkg_ffi.Utf8> motolii_workers_status() {
+    return _motolii_workers_status();
+  }
+
+  late final _motolii_workers_statusPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<pkg_ffi.Utf8> Function()>>(
+        'motolii_workers_status',
+      );
+  late final _motolii_workers_status = _motolii_workers_statusPtr
+      .asFunction<ffi.Pointer<pkg_ffi.Utf8> Function()>();
+
+  int motolii_worker_stop(ffi.Pointer<pkg_ffi.Utf8> runnerId) {
+    return _motolii_worker_stop(runnerId);
+  }
+
+  late final _motolii_worker_stopPtr =
+      _lookup<ffi.NativeFunction<ffi.Int Function(ffi.Pointer<pkg_ffi.Utf8>)>>(
+        'motolii_worker_stop',
+      );
+  late final _motolii_worker_stop = _motolii_worker_stopPtr
+      .asFunction<int Function(ffi.Pointer<pkg_ffi.Utf8>)>();
+
+  int motolii_worker_set_path(
+    ffi.Pointer<pkg_ffi.Utf8> runnerId,
+    ffi.Pointer<pkg_ffi.Utf8> exePath,
+  ) {
+    return _motolii_worker_set_path(runnerId, exePath);
+  }
+
+  late final _motolii_worker_set_pathPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(ffi.Pointer<pkg_ffi.Utf8>, ffi.Pointer<pkg_ffi.Utf8>)
+        >
+      >('motolii_worker_set_path');
+  late final _motolii_worker_set_path = _motolii_worker_set_pathPtr
+      .asFunction<
+        int Function(ffi.Pointer<pkg_ffi.Utf8>, ffi.Pointer<pkg_ffi.Utf8>)
+      >();
 }
 
 final class Motolii extends ffi.Opaque {}

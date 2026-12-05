@@ -99,6 +99,11 @@ std::string build_seatbelt_profile(const std::string& exe,
      << "(allow mach-lookup)\n"
      << "(allow ipc-posix-shm*)\n"
      << "(allow file-read-metadata)\n";
+  if (!policy.allow_issue_ext.empty()) {
+    std::set<std::string> ext_paths;
+    for (const auto& p : policy.allow_issue_ext) collect_path_variants(p, ext_paths);
+    emit_path_rules(sb, "allow file-issue-extension", ext_paths, false);
+  }
 
   std::set<std::string> dylib_dirs = {
       "/System",

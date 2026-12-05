@@ -17,6 +17,21 @@
       "commands": ["node"],
       "args": ["--experimental-strip-types", "--permission", "--allow-addons"],
       "multiplex": true
+    },
+    {
+      "id": "blender",
+      "extensions": [".blend", ".blend.py"],
+      "script": "blender_runner.py",
+      "env": "MOTOLII_BLENDER",
+      "commands": [
+        "/Applications/Blender.app/Contents/MacOS/Blender",
+        "blender",
+        "C:/Program Files/Blender Foundation/Blender 4.4/blender.exe",
+        "C:/Program Files/Blender Foundation/Blender 4.3/blender.exe",
+        "C:/Program Files/Blender Foundation/Blender 4.2/blender.exe"
+      ],
+      "args": ["--background", "--factory-startup", "-noaudio", "--python-exit-code", "1", "--python"],
+      "multiplex": true
     }
   ]
 }

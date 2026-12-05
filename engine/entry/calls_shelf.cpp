@@ -4,6 +4,7 @@
 #include "base/json.h"
 #include <cstdio>
 #include "community/quickjs/panel_script.h"
+#include "community/worker/worker_fx.h"
 #include "document/cards.h"
 #include "document/edit/fx_put.h"
 #include "document/edit/layer_edit.h"
@@ -41,6 +42,17 @@ const char* motolii_effects(Motolii* m) {
 }
 // Records that files on the shelves changed on disk.
 void motolii_files_changed(void) { ++files_changed(); }
+const char* motolii_workers_status(void) {
+  static thread_local std::string buf;
+  buf = worker_fx_status_json();
+  return buf.c_str();
+}
+int motolii_worker_stop(const char* runner_id) {
+  return worker_fx_stop(runner_id ? runner_id : "");
+}
+void motolii_worker_set_path(const char* runner_id, const char* path) {
+  worker_fx_set_override(runner_id ? runner_id : "", path ? path : "");
+}
 // Returns the names of the presets on the shelf.
 const char* motolii_presets(Motolii* m) {
   return by_look(m, [=] { return (said_word() = doc_preset_names()).c_str(); });

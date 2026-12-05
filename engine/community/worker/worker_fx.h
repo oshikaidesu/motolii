@@ -200,6 +200,16 @@ bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
                        std::string& result_json, std::string& error,
                        int timeout_ms = 120000);
 
+// Returns a JSON array describing every configured external worker runner, its
+// detected runtime executable, and live process status (for Settings > Workers).
+std::string worker_fx_status_json();
+// Stops active pooled daemons for `runner_id` (or all daemons when empty).
+// Returns the number of stopped daemon processes.
+int worker_fx_stop(const std::string& runner_id);
+// Overrides the detected runtime executable path for `runner_id` (empty clears).
+void worker_fx_set_override(const std::string& runner_id,
+                            const std::string& exe_path);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_WORKER_WORKER_FX_H_

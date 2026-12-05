@@ -80,9 +80,35 @@ TEST(WorkerFx, ExtensionRecognitionFromRunnersJson) {
   EXPECT_TRUE(worker_fx_is("/tmp/demo.tsl.js"));
   EXPECT_TRUE(worker_fx_is("/tmp/demo.webgpu.js"));
   EXPECT_TRUE(worker_fx_is("/tmp/demo.webgl.js"));
+  EXPECT_TRUE(worker_fx_is("/tmp/building.blend"));
+  EXPECT_TRUE(worker_fx_is("/tmp/building.BLEND"));
+  EXPECT_TRUE(worker_fx_is("/tmp/generator.blend.py"));
   EXPECT_FALSE(worker_fx_is("/tmp/blur.wgsl"));
   EXPECT_FALSE(worker_fx_is("/tmp/glow.fs"));
   EXPECT_FALSE(worker_fx_is("/tmp/script.anm2"));
+}
+
+TEST(WorkerFx, WorkerStatusJsonAndRuntimeOverride) {
+  const std::string status = worker_fx_status_json();
+  ASSERT_FALSE(status.empty());
+  EXPECT_EQ(status.front(), '[');
+  EXPECT_NE(status.find("\"id\":\"python\""), std::string::npos);
+  EXPECT_NE(status.find("\"id\":\"dawn_webgpu\""), std::string::npos);
+  EXPECT_NE(status.find("\"id\":\"blender\""), std::string::npos);
+  EXPECT_NE(status.find("\".blend\""), std::string::npos);
+  EXPECT_NE(status.find("\".blend.py\""), std::string::npos);
+
+  worker_fx_set_override("blender", "/custom/path/to/blender");
+  const std::string overridden = worker_fx_status_json();
+  EXPECT_NE(overridden.find("\"override\":\"/custom/path/to/blender\""),
+            std::string::npos);
+
+  // Clearing the override restores automatic detection.
+  worker_fx_set_override("blender", "");
+  const std::string restored = worker_fx_status_json();
+  EXPECT_EQ(restored.find("/custom/path/to/blender"), std::string::npos);
+
+  EXPECT_EQ(worker_fx_stop("nonexistent_runner"), 0);
 }
 
 TEST(WorkerFx, PythonDescribeRenderFilterReloadAndAnalyze) {

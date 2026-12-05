@@ -362,6 +362,15 @@ const char* motolii_effects(Motolii* m);
    it. The shelves, effects, scripts and create scripts read their files again
    at their next use, and not before. */
 void motolii_files_changed(void);
+/* Returns a JSON array describing every configured external worker runner
+   (Python, Node/Dawn WebGPU, Blender, etc.), its detected executable path,
+   extensions, and active process count/PIDs. Valid until the next call. */
+const char* motolii_workers_status(void);
+/* Stops active pooled daemon processes for `runner_id` (or all when empty/NULL).
+   Returns the number of stopped daemons. */
+int motolii_worker_stop(const char* runner_id);
+/* Overrides the runtime executable path for `runner_id` (empty/NULL clears). */
+void motolii_worker_set_path(const char* runner_id, const char* path);
 /* Returns the motions a layer may be given (Cavalry's Animators), one per line,
    "name\tpath\tlabel". Valid until the next call. A layer's script is the path
    of the one it has. A text layer that is given one moves letter by letter. */

@@ -14,12 +14,14 @@ import 'package:motolii/workspace/window/settings/settings_pages.dart';
 enum SettingsPage {
   appearance,
   workspace,
+  workers,
   projectDefaults,
   keyboard;
 
   String get label => switch (this) {
     appearance => 'Appearance',
     workspace => 'Workspace',
+    workers => 'Workers',
     projectDefaults => 'New Project',
     keyboard => 'Shortcuts',
   };
@@ -32,18 +34,20 @@ class HomeSettingsPopover extends StatefulWidget {
     required this.onFolder,
     required this.onSkin,
     this.onClose,
+    this.initialPage = SettingsPage.appearance,
   });
   final String folder;
   final VoidCallback? onFolder;
   final void Function(String?) onSkin;
   final VoidCallback? onClose;
+  final SettingsPage initialPage;
 
   @override
   State<HomeSettingsPopover> createState() => _HomeSettingsPopoverState();
 }
 
 class _HomeSettingsPopoverState extends State<HomeSettingsPopover> {
-  SettingsPage _page = SettingsPage.appearance;
+  late SettingsPage _page = widget.initialPage;
 
   @override
   Widget build(BuildContext context) {

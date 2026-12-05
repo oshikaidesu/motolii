@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
 
 import 'package:motolii/bridge/engine_paths.dart';
+import 'package:motolii/bridge/worker_status.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/window_shade.dart';
@@ -32,6 +33,7 @@ void main() {
     return false; // Let the platform also handle it (crash reporter etc.).
   };
   ColorTheme.setSkinRoots(shelves: motoliiShelves, own: motoliiOwn);
+  ExternalWorkers.syncSavedOverrides();
   runZonedGuarded(
     () {
       if (kDebugMode) {

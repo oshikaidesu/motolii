@@ -23,6 +23,10 @@
 #include <mutex>
 #include <sstream>
 #include <system_error>
+#ifdef __APPLE__
+#include <climits>
+#include <unistd.h>
+#endif
 
 #include "base/file_read.h"
 #include "base/json.h"
@@ -39,16 +43,27 @@ namespace backend = filament::backend;
 
 namespace {
 
-constexpr int kStartTimeoutMs = 10000;
+constexpr int kStartTimeoutMs = 15000;
 constexpr int kRenderTimeoutMs = 5000;
 
-int worker_render_timeout_ms(bool exporting) {
+int worker_render_timeout_ms(bool exporting, const std::string& spec_id = "") {
   if (const char* env = std::getenv("MOTOLII_WORKER_TIMEOUT_MS"); env && *env) {
     char* end = nullptr;
     const long v = std::strtol(env, &end, 10);
     if (end != env && v >= 0) return v == 0 ? 3600000 : (int)v;
   }
+  if (spec_id == "blender") return exporting ? 120000 : 30000;
   return exporting ? 60000 : kRenderTimeoutMs;
+}
+
+std::mutex& runtime_override_mu() {
+  static std::mutex mu;
+  return mu;
+}
+
+std::map<std::string, std::string>& runtime_overrides() {
+  static std::map<std::string, std::string> m;
+  return m;
 }
 
 std::string lower_ascii(std::string s) {
@@ -198,7 +213,16 @@ std::string resolve_runtime_exe(const WorkerSpec& spec) {
 #endif
     return p;
   };
-  // 1. Explicit environment override (e.g. MOTOLII_PYTHON / MOTOLII_NODE).
+  // 1. User override from Settings > Workers.
+  {
+    std::lock_guard<std::mutex> lk(runtime_override_mu());
+    if (const auto it = runtime_overrides().find(spec.id);
+        it != runtime_overrides().end() && !it->second.empty()) {
+      const std::string found = find_in_path(it->second);
+      if (!found.empty()) return resolve_mac_python_shim(found);
+    }
+  }
+  // 2. Explicit environment override (e.g. MOTOLII_PYTHON / MOTOLII_NODE / MOTOLII_BLENDER).
   if (!spec.env_var.empty()) {
     if (const char* env = std::getenv(spec.env_var.c_str()); env && *env) {
       const std::string found = find_in_path(env);
@@ -280,7 +304,53 @@ bool build_launch(const WorkerSpec& spec, const std::string& script_path,
     }
   }
 
+  if (spec.id == "blender") {
+    // Allow Blender to read its own application bundle and map its embedded
+    // Python / Cycles / OpenColorIO / Metal dylibs under Seatbelt while keeping
+    // writes strictly confined to shm_dir.
+    std::error_code ec;
+    const auto canon = std::filesystem::weakly_canonical(exe, ec);
+    const std::filesystem::path exePath =
+        (!ec && !canon.empty()) ? canon : std::filesystem::path(exe);
+    std::filesystem::path bundleRoot = exePath.parent_path();
+#ifdef __APPLE__
+    for (std::filesystem::path p = exePath; !p.empty() && p != p.parent_path();
+         p = p.parent_path()) {
+      if (p.extension() == ".app") {
+        bundleRoot = p;
+        break;
+      }
+    }
+#endif
+    push_unique_paths(policy.allow_read, bundleRoot);
+    push_unique_paths(policy.allow_dylib, bundleRoot);
+#ifdef __APPLE__
+    // Metal's shader compiler (MTLCompilerService) requires sandbox extensions
+    // for Blender's bundle and its non-executable DARWIN_USER_CACHE_DIR subdir.
+    push_unique_paths(policy.allow_issue_ext, bundleRoot);
+    char cache_buf[PATH_MAX];
+    const size_t n = ::confstr(_CS_DARWIN_USER_CACHE_DIR, cache_buf, sizeof(cache_buf));
+    if (n > 0 && n < sizeof(cache_buf)) {
+      const auto metal_cache =
+          std::filesystem::path(cache_buf) / "org.blenderfoundation.blender";
+      std::filesystem::create_directories(metal_cache, ec);
+      push_unique_paths(policy.allow_write, metal_cache);
+      push_unique_paths(policy.allow_issue_ext, metal_cache);
+    }
+#endif
+    if (!shm_dir.empty()) {
+      const auto canon_shm = std::filesystem::weakly_canonical(shm_dir, ec);
+      const std::string shm =
+          (!ec && !canon_shm.empty()) ? canon_shm.generic_string() : shm_dir;
+      policy.env["HOME"] = shm;
+      policy.env["TMPDIR"] = shm;
+      policy.env["BLENDER_USER_CONFIG"] = shm;
+      policy.env["BLENDER_USER_CACHE"] = shm;
+    }
+  }
+
   if (!spec.script.empty()) argv.push_back(spec.script);
+  if (spec.id == "blender") argv.push_back("--");
   argv.push_back(script_path);
   return true;
 }
@@ -1370,7 +1440,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   const bool exporting = s.desk.w == 0;
   const uint32_t rw = (!exporting && r.use_half_preview && w >= 64) ? w / 2 : w;
   const uint32_t rh = (!exporting && r.use_half_preview && h >= 64) ? h / 2 : h;
-  const int timeout_ms = worker_render_timeout_ms(exporting);
+  const int timeout_ms = worker_render_timeout_ms(exporting, r.spec.id);
 
   std::string err;
   if (!ensure_worker_ready(r, err)) {
@@ -1951,6 +2021,98 @@ bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
     result_json = "null";
   }
   return true;
+}
+
+std::string worker_fx_status_json() {
+  const auto& specs = load_runners();
+  // Snapshot active pooled daemon counts & PIDs grouped by runner id.
+  std::map<std::string, std::vector<int>> pids_by_id;
+  {
+    auto& pool = daemon_pool();
+    std::lock_guard<std::mutex> lk(pool.mu);
+    for (auto it = pool.daemons.begin(); it != pool.daemons.end();) {
+      if (!it->second || !it->second->proc.alive()) {
+        it = pool.daemons.erase(it);
+        continue;
+      }
+      const size_t sep = it->first.find('|');
+      const std::string rid =
+          sep == std::string::npos ? it->first : it->first.substr(0, sep);
+      pids_by_id[rid].push_back(it->second->proc.pid());
+      ++it;
+    }
+  }
+  std::map<std::string, std::string> overrides_copy;
+  {
+    std::lock_guard<std::mutex> lk(runtime_override_mu());
+    overrides_copy = runtime_overrides();
+  }
+  rapidjson::StringBuffer sb;
+  rapidjson::Writer<rapidjson::StringBuffer> wr(sb);
+  wr.StartArray();
+  for (const auto& sp : specs) {
+    const std::string exe = resolve_runtime_exe(sp);
+    const auto pit = pids_by_id.find(sp.id);
+    const int active = pit == pids_by_id.end() ? 0 : (int)pit->second.size();
+    const char* state = active > 0    ? "running"
+                        : !exe.empty() ? "ready"
+                                       : "missing";
+    wr.StartObject();
+    wr.Key("id"), wr.String(sp.id.c_str());
+    wr.Key("state"), wr.String(state);
+    wr.Key("executable"), wr.String(exe.c_str());
+    wr.Key("env"), wr.String(sp.env_var.c_str());
+    wr.Key("override"),
+        wr.String(overrides_copy.count(sp.id) ? overrides_copy[sp.id].c_str()
+                                              : "");
+    wr.Key("multiplex"), wr.Bool(sp.multiplex);
+    wr.Key("activeCount"), wr.Int(active);
+    wr.Key("pids"), wr.StartArray();
+    if (pit != pids_by_id.end()) {
+      for (int p : pit->second) wr.Int(p);
+    }
+    wr.EndArray();
+    wr.Key("extensions"), wr.StartArray();
+    for (const auto& ext : sp.extensions) wr.String(ext.c_str());
+    wr.EndArray();
+    wr.EndObject();
+  }
+  wr.EndArray();
+  return sb.GetString();
+}
+
+int worker_fx_stop(const std::string& runner_id) {
+  auto& pool = daemon_pool();
+  std::lock_guard<std::mutex> lk(pool.mu);
+  int stopped = 0;
+  for (auto it = pool.daemons.begin(); it != pool.daemons.end();) {
+    const size_t sep = it->first.find('|');
+    const std::string rid =
+        sep == std::string::npos ? it->first : it->first.substr(0, sep);
+    if (runner_id.empty() || rid == runner_id) {
+      if (it->second) it->second->proc.stop();
+      it = pool.daemons.erase(it);
+      ++stopped;
+    } else {
+      ++it;
+    }
+  }
+  return stopped;
+}
+
+void worker_fx_set_override(const std::string& runner_id,
+                            const std::string& exe_path) {
+  if (runner_id.empty()) return;
+  {
+    std::lock_guard<std::mutex> lk(runtime_override_mu());
+    if (exe_path.empty())
+      runtime_overrides().erase(runner_id);
+    else
+      runtime_overrides()[runner_id] = exe_path;
+  }
+  // Stop existing daemons for this runner so the new binary takes effect.
+  worker_fx_stop(runner_id);
+  ++files_changed();
 }
 
 }  // namespace motolii

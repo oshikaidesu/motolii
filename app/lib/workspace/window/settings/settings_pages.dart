@@ -25,6 +25,8 @@ import 'package:motolii/workspace/window/home_card.dart' show homeCaps;
 import 'package:motolii/workspace/window/home_sidebar.dart' show folderName;
 import 'package:motolii/workspace/window/settings/settings_popover.dart'
     show SettingsPage;
+import 'package:motolii/workspace/window/settings/workers_settings_page.dart'
+    show WorkersSettingsView;
 
 /// Builds the sections for the given settings [page].
 /// [onChanged] triggers a rebuild in the popover when a persisted value changes.
@@ -417,6 +419,7 @@ List<Widget> settingsPageSections({
         ],
       ),
     ],
+    SettingsPage.workers => [const WorkersSettingsView()],
     SettingsPage.keyboard => _keyboardSections(),
   };
 }

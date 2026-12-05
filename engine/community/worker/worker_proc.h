@@ -17,6 +17,7 @@ struct WorkerLaunchPolicy {
   std::vector<std::string> allow_write;  // Additional writable dirs/files (never executable).
   std::vector<std::string> allow_exec;   // Additional executable literals/subpaths.
   std::vector<std::string> allow_dylib;  // Additional dirs for file-map-executable.
+  std::vector<std::string> allow_issue_ext;  // macOS sandbox extension targets (e.g. Metal shader cache).
   std::map<std::string, std::string> env; // Explicit clean environment variables.
 };
 
