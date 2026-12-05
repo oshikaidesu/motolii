@@ -55,6 +55,8 @@ import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show customPanelBodyBuilder;
 import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart'
     show JsPanelTool;
+import 'package:motolii/workspace/feedback/feedback_overlay.dart'
+    show FeedbackHost;
 import 'package:motolii/workspace/top_bar/top_bar.dart';
 import 'package:motolii/workspace/window/home.dart';
 import 'package:motolii/workspace/window/panes.dart';
@@ -627,7 +629,9 @@ class WorkspaceState extends State<Workspace> {
     if (!projectOpen(ws)) {
       _framed = null;
       return home && _openFailed
-          ? WindowZoomed(child: window)
+          ? WindowZoomed(
+              child: FeedbackHost(ws: ws, isHome: home, child: window),
+            )
           : ColoredBox(color: WindowTokens.ground);
     }
     _menusNow = menus();
@@ -645,7 +649,9 @@ class WorkspaceState extends State<Workspace> {
           keymap: keymap,
           commands: commands(),
           enabled: !home,
-          child: WindowZoomed(child: window),
+          child: WindowZoomed(
+            child: FeedbackHost(ws: ws, isHome: home, child: window),
+          ),
         ),
       ),
     );

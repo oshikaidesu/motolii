@@ -1,6 +1,8 @@
 // The app's top bar: wordmark, project name, selected layer, size, light or dark mode, and the Render button.
 import 'package:motolii/workspace/commands/command_keys.dart' show keysOf;
 import 'package:motolii/workspace/commands/keymap.dart' show CommandIntent;
+import 'package:motolii/workspace/feedback/feedback_overlay.dart'
+    show TopBarFeedbackControls;
 import 'package:motolii/workspace/top_bar/render_button.dart';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -98,6 +100,7 @@ class TopBar extends StatelessWidget {
           const ZoomReadout(),
           const _ShadeSwitch(),
           const _SettingsButton(),
+          const TopBarFeedbackControls(),
           if (kDebugMode) const _ReloadButton(),
           SizedBox(width: Shape.s(10)),
           const _Saved(),
