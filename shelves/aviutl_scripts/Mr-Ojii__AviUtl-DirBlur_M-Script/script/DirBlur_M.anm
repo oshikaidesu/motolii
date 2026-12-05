@@ -1,0 +1,22 @@
+--track0:amount,0,3000,20,1
+--track1:angle,-3600,3600,50
+--track2:----,-10000,10000,0
+--track3:----,-10000,10000,0
+--dialog:keep_size/chk,_1=0;quality,_2=4;ignore_out/chk,_3=0;reload/chk,_4=0;PI,_0=nil
+
+_0 = _0 or {}
+local amount = _0[1] or obj.track0
+local angle = (_0[2] or obj.track1) / 180 * math.pi
+local keep_size = (_1 or 1) ~= 0
+local quality = math.max(_2 or 4, 0)
+local ignore_out = (_3 or 1) ~= 0
+local reload = (_4 or 0) ~= 0
+
+_0 = nil
+_1 = nil
+_2 = nil
+_3 = nil
+_4 = nil
+
+local DirBlur_M = require("DirBlur_M")
+DirBlur_M.DirBlur_M(amount, angle, keep_size, quality, ignore_out, reload)
