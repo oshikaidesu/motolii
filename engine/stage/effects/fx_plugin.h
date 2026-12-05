@@ -2,7 +2,7 @@
 #define MOTOLII_STAGE_EFFECTS_FX_PLUGIN_H_
 
 // Uniform VST-style effect plugin contract shared by GPU shaders (WGSL/ISF/
-// Hydra/Three/TypeGPU) and external runtimes (Workers, AviUtl2, Vision/ONNX,
+// Three/TypeGPU) and external runtimes (Workers, AviUtl2, Vision/ONNX,
 // After Effects plugins) across per-layer tracks and the Layer 0 master stage.
 
 #include <filament/RenderTarget.h>

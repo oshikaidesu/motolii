@@ -99,7 +99,7 @@ void forgetCodeFiles() {
 }
 
 /// The user's code files, most recently written first.
-/// A Hydra or p5 source is hidden when the shader it became sits beside it, because that shader stands for it.
+/// A p5 source is hidden when the shader it became sits beside it, because that shader stands for it.
 List<CodeFile> codeFiles() {
   final root = EffectTiles.own;
   if (_codeFilesRoot == root && _codeFilesCache != null) {
@@ -107,12 +107,11 @@ List<CodeFile> codeFiles() {
   }
   final all = [
     for (final p in filesUnder('$root/programs'))
-      if (RegExp(r'\.(js|fs|hydra)$').hasMatch(p)) p,
+      if (RegExp(r'\.(js|fs)$').hasMatch(p)) p,
   ];
   final made = {
     for (final p in all)
-      if (RegExp(r'\.(hydra|js)$').hasMatch(p))
-        p.replaceFirst(RegExp(r'\.(hydra|js)$'), '.fs'),
+      if (p.endsWith('.js')) '${p.substring(0, p.length - 3)}.fs',
   };
   final kept = all.where((p) => !made.contains(p)).toList()
     ..sort((a, b) => writtenAt(b).compareTo(writtenAt(a)));

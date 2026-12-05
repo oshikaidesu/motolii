@@ -14,7 +14,7 @@ namespace motolii {
 enum class FxKind {
   None,
   Wgsl,          // .wgsl pixel or compute screen shader
-  Isf,           // .fs, .glsl, .frag, .fsh, .hydra, Hydra .js
+  Isf,           // .fs, .glsl, .frag, .fsh
   TypeGpu,       // .tgpu.js
   Worker,        // .tsl.js, .webgpu.js, .ts, .py
   AviUtl,        // .anm2, .obj2, .cam2, .scn2

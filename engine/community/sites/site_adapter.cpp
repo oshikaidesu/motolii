@@ -289,7 +289,6 @@ std::string adapter_name(const std::string& form) {
       {"shadertoy", "Shadertoy"},
       {"sandbox", "GLSL Sandbox"},
       {"three", "three.js"},
-      {"hydra", "Hydra"},
       {"dweet", "Dwitter"},
       {"after_effects", "After Effects"},
       {"webgpu", "WebGPU"},
@@ -348,10 +347,6 @@ std::string adapter_form(const std::string& t) {
                n == "u_resolution";
       }))
     return "sandbox";
-  if (adapter_has(t, ".out(") &&
-      has_call_of(t, {"osc", "noise", "voronoi", "shape", "gradient", "solid",
-                      "src"}))
-    return "hydra";
   // Strip comments and string literals before token heuristics like `THREE.`
   // so p5.js sketches displaying text such as "THREE.JS" aren't misclassified.
   auto strip_strings_and_comments = [](std::string_view src) {

@@ -24,9 +24,8 @@ External formats follow their upstream specifications — see [`docs/CODING.md`]
 | `ease/` | Ease shelf | `.way` easing formula (line 1 `// Name:`, body uses `a`, `b`, `u`, `p1`–`p4`, `bezier()`, `way()`). | `// Name:` or filename |
 | `workspaces/` | Top-bar workspace switcher | `code.layout`. | `Code` |
 | `skins/` | `View › Skin` menu | Theme folder (`theme.xml`, assets, fonts; see [`skins/README.md`](skins/README.md)). | Folder name |
-| `extensions/` | Not a shelf | `hydra/get.sh` (fetches AGPL-3.0 `hydra-synth` into user `extensions/hydra/`). | — |
 
-- **Paste instead of files (`⌘V`):** Shadertoy, GLSL Sandbox, twigl, Bonzomatic, p5.js, three.js TSL, Paper.js, Two.js, Dwitter, tixy, Turtletoy, Hydra, CSS `@keyframes`, and bare AE expressions can be pasted straight onto the Stage/Layer.
+- **Paste instead of files (`⌘V`):** Shadertoy, GLSL Sandbox, twigl, Bonzomatic, p5.js, three.js TSL, Paper.js, Two.js, Dwitter, tixy, Turtletoy, CSS `@keyframes`, and bare AE expressions can be pasted straight onto the Stage/Layer.
 - Legacy user folders (`recipes/`, `animators/`, `ways/`) remain supported.
 
 ---

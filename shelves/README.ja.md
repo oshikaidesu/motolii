@@ -24,9 +24,8 @@
 | `ease/` | Ease 棚 | `.way` イージング数式（1 行目 `// 名前:`、本体は `a`, `b`, `u`, `p1`〜`p4`, `bezier()`, `way()`）。 | `// 名前:` またはファイル名 |
 | `workspaces/` | トップバー切替 | `code.layout`。 | `Code` |
 | `skins/` | `View › Skin` メニュー | テーマフォルダ（`theme.xml`・画像・フォント。[`skins/README.ja.md`](skins/README.ja.md)）。 | フォルダ名 |
-| `extensions/` | 棚には非表示 | `hydra/get.sh`（AGPL-3.0 の `hydra-synth` をユーザー側 `extensions/hydra/` へ取得）。 | — |
 
-- **ファイル配置ではなく `⌘V` 貼り付けで使えるもの：** Shadertoy・GLSL Sandbox・twigl・Bonzomatic・p5.js・three.js TSL・Paper.js・Two.js・Dwitter・tixy・Turtletoy・Hydra・CSS `@keyframes`・裸の AE 式。
+- **ファイル配置ではなく `⌘V` 貼り付けで使えるもの：** Shadertoy・GLSL Sandbox・twigl・Bonzomatic・p5.js・three.js TSL・Paper.js・Two.js・Dwitter・tixy・Turtletoy・CSS `@keyframes`・裸の AE 式。
 - 旧フォルダ名（`recipes/`・`animators/`・`ways/`）も後方互換で読み込みます。
 
 ---

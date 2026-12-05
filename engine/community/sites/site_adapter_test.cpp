@@ -20,7 +20,6 @@ TEST(SiteAdapter, DetectsFormsAndRewritesThreeImportsWithoutRegex) {
   EXPECT_EQ(adapter_form("uniform float fGlobalTime; void main(){}"),
             "bonzomatic");
   EXPECT_EQ(adapter_form("wiggle(3, 50)"), "after_effects");
-  EXPECT_EQ(adapter_form("osc(10).out()"), "hydra");
   EXPECT_EQ(adapter_form(
                 "function setup(){ createCanvas(480,480); }\n"
                 "function draw(){ // THREE.Mesh note\n"
