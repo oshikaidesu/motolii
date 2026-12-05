@@ -289,7 +289,10 @@ class _InspectorPanelState extends State<InspectorPane> {
             l?.id,
           )?.where((c) => own || widget.only!.contains(c.name)).toList();
           if (all == null) return null;
-          return orderInspectorCards(k, all);
+          return [
+            ...all.where((c) => hostCards.containsKey(c.name)),
+            ...all.where((c) => !hostCards.containsKey(c.name)),
+          ];
         }),
         title: l?.name,
         movable: !own || l == null

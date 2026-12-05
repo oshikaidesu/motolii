@@ -5,7 +5,6 @@ import 'package:motolii/inspector/blend/blend_preview.dart';
 import 'package:motolii/inspector/camera/camera_view.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/fill/fill_body.dart';
-import 'package:motolii/inspector/inspector_state.dart' show Kind;
 import 'package:motolii/inspector/macros/macros_body.dart';
 import 'package:motolii/inspector/paths/paths_body.dart';
 import 'package:motolii/inspector/room/room_body.dart';
@@ -84,24 +83,3 @@ final hostCards =
         fold: null,
       ),
     };
-
-/// Orders Inspector cards so host cards precede effects, and Text layers lead with
-/// `Text` and `Fill` (words, font, size, color, strokes) visible without scrolling.
-List<CardDeclaration> orderInspectorCards(
-  Kind kind,
-  List<CardDeclaration> cards,
-) {
-  int rank(CardDeclaration c) {
-    if (kind == Kind.text) {
-      if (c.name == 'Text') return 0;
-      if (c.name == 'Fill') return 1;
-    }
-    return hostCards.containsKey(c.name) ? 2 : 3;
-  }
-
-  return [
-    for (var r = 0; r <= 3; r++)
-      for (final c in cards)
-        if (rank(c) == r) c,
-  ];
-}

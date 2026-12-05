@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
-import 'package:motolii/inspector/host_cards.dart' show orderInspectorCards;
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
@@ -480,32 +479,6 @@ void main() {
       await tester.pump();
       expect(textClassPicked.value, isNull);
       expect(find.byKey(const ValueKey('text:scope')), findsNothing);
-    },
-  );
-
-  test(
-    'orderInspectorCards prioritizes Text and Fill for Text layers only',
-    () {
-      CardDeclaration card(String name) => CardDeclaration(
-        name,
-        'struct Params {}',
-        toneOf: () => const Color(0xFFFFFFFF),
-      );
-      final input = [
-        card('Transform'),
-        card('Blending'),
-        card('Text'),
-        card('Fill'),
-        card('Glow'),
-      ];
-      expect(
-        [for (final c in orderInspectorCards(Kind.text, input)) c.name],
-        ['Text', 'Fill', 'Transform', 'Blending', 'Glow'],
-      );
-      expect(
-        [for (final c in orderInspectorCards(Kind.shape, input)) c.name],
-        ['Transform', 'Blending', 'Text', 'Fill', 'Glow'],
-      );
     },
   );
 }
