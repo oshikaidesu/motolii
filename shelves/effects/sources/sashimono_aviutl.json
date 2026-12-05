@@ -666,7 +666,38 @@
  },
  "マスク": {
   "file": "Mask (Sashimono).fs",
-  "params": {}
+  "params": {
+   "type": [
+    "shape",
+    "",
+    ""
+   ],
+   "X": [
+    "center_x",
+    "",
+    ""
+   ],
+   "Y": [
+    "center_y",
+    "flip",
+    ""
+   ],
+   "サイズ": [
+    "mask_width",
+    "",
+    "mask_height"
+   ],
+   "ぼかし": [
+    "feather",
+    "",
+    ""
+   ],
+   "マスクの反転": [
+    "invert",
+    "",
+    ""
+   ]
+  }
  },
  "クリッピング": {
   "file": "Crop (Sashimono).fs",

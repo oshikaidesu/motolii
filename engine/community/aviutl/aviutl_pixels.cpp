@@ -61,6 +61,7 @@ bool aviutl_read(AviutlRun& r, const std::string& target,
 
 int aviutl_getpixeldata(lua_State* L) {
   AviutlRun& r = aviutl_of(L);
+  aviutl_pixel_flush(r);
   const int argc = lua_gettop(L);
   std::string rawTarget = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
   std::string order;
@@ -107,14 +108,74 @@ int aviutl_getpixeldata(lua_State* L) {
   return lua_pushinteger(L, w), lua_pushinteger(L, h), 3;
 }
 
+void aviutl_pixel_flush(AviutlRun& r) {
+  if (!r.pixelDirty || r.pixelW == 0 || r.pixelH == 0 || !r.s || !r.s->dawn ||
+      r.pixelSeen.size() < (size_t)r.pixelW * r.pixelH * 4) {
+    r.pixelDirty = false;
+    return;
+  }
+  const AviutlBuf img = aviutl_bytes(r, r.pixelW, r.pixelH);
+  WGPUTexelCopyTextureInfo dst{};
+  dst.texture = img.t;
+  WGPUTexelCopyBufferLayout layout{};
+  layout.bytesPerRow = r.pixelW * 4u;
+  layout.rowsPerImage = r.pixelH;
+  const WGPUExtent3D ext{r.pixelW, r.pixelH, 1};
+  wgpuQueueWriteTexture(r.s->dawn_queue(), &dst, r.pixelSeen.data(),
+                        (size_t)r.pixelW * r.pixelH * 4, &layout, &ext);
+  const AviutlBuf& to = aviutl_buf(r, r.pixelTo, r.pixelW, r.pixelH);
+  aviutl_lay(r, img, to.t, to.w, to.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 1);
+  aviutl_let_go(r, img);
+  r.pixelDirty = false;
+}
+
+void aviutl_invert_pixels(AviutlRun& r, bool invertAlpha, bool invertRgb) {
+  aviutl_pixel_flush(r);
+  std::vector<uint8_t> p;
+  uint32_t w = 0, h = 0;
+  if (!aviutl_read(r, "object", p, w, h) || w == 0 || h == 0) return;
+  for (size_t i = 0; i + 3 < p.size(); i += 4) {
+    if (invertAlpha) {
+      const uint8_t prevA = p[i + 3];
+      p[i + 3] = (uint8_t)(255 - prevA);
+      // Pixels that were fully transparent have zeroed RGB; fill white so
+      // inverted alpha masks (e.g. sigma_objanm_core invert_opacity) are valid.
+      if (prevA == 0 && p[i + 3] > 0) p[i] = p[i + 1] = p[i + 2] = 255;
+    }
+    if (invertRgb) {
+      p[i] = (uint8_t)(255 - p[i]);
+      p[i + 1] = (uint8_t)(255 - p[i + 1]);
+      p[i + 2] = (uint8_t)(255 - p[i + 2]);
+    }
+  }
+  const AviutlBuf img = aviutl_bytes(r, w, h);
+  WGPUTexelCopyTextureInfo dst{};
+  dst.texture = img.t;
+  WGPUTexelCopyBufferLayout layout{};
+  layout.bytesPerRow = w * 4u;
+  layout.rowsPerImage = h;
+  const WGPUExtent3D ext{w, h, 1};
+  wgpuQueueWriteTexture(r.s->dawn_queue(), &dst, p.data(), p.size(), &layout,
+                        &ext);
+  const AviutlBuf& to = aviutl_buf(r, "object", w, h);
+  aviutl_lay(r, img, to.t, to.w, to.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1, 0, 1);
+  aviutl_let_go(r, img);
+  r.pixelRead = false;
+}
+
 int aviutl_pixeloption(lua_State* L) {
   AviutlRun& r = aviutl_of(L);
   const std::string n = aviutl_str(L, 1);
-  if (n == "get")
+  if (n == "get") {
+    aviutl_pixel_flush(r);
     r.pixelFrom = aviutl_name(aviutl_str(L, 2)), r.pixelRead = false;
-  else if (n == "type")
+  } else if (n == "put") {
+    aviutl_pixel_flush(r);
+    r.pixelTo = aviutl_name(aviutl_str(L, 2));
+    if (r.pixelTo != r.pixelFrom) r.pixelRead = false;
+  } else if (n == "type")
     r.pixelType = aviutl_str(L, 2);
-  else if (n != "put" && n != "blend")
+  else if (n != "blend")
     return aviutl_no(L, "obj.pixeloption " + n);
   return 0;
 }
@@ -145,8 +206,40 @@ int aviutl_getpixel(lua_State* L) {
          lua_pushnumber(L, p[3] / 255.0), 2;
 }
 
+int aviutl_putpixel(lua_State* L) {
+  AviutlRun& r = aviutl_of(L);
+  if (!r.pixelRead) {
+    r.pixelRead = true, r.pixelW = r.pixelH = 0;
+    aviutl_read(r, r.pixelTo, r.pixelSeen, r.pixelW, r.pixelH);
+  }
+  const long x = (long)std::floor(aviutl_num(L, 1)),
+             y = (long)std::floor(aviutl_num(L, 2));
+  if (x < 0 || y < 0 || x >= (long)r.pixelW || y >= (long)r.pixelH) return 0;
+  uint8_t* p = r.pixelSeen.data() + ((size_t)y * r.pixelW + (size_t)x) * 4;
+  const auto clampByte = [](double v) {
+    return (uint8_t)std::clamp<int>((int)std::lround(v), 0, 255);
+  };
+  if (lua_gettop(L) >= 5 || r.pixelType == "rgb") {
+    p[0] = clampByte(aviutl_num(L, 3, 0));
+    p[1] = clampByte(aviutl_num(L, 4, 0));
+    p[2] = clampByte(aviutl_num(L, 5, 0));
+    const double a = aviutl_num(L, 6, 255);
+    p[3] = a <= 1.0 ? clampByte(a * 255.0) : clampByte(a);
+  } else {
+    const int col = (int)aviutl_num(L, 3, 0);
+    p[0] = (uint8_t)((col >> 16) & 255);
+    p[1] = (uint8_t)((col >> 8) & 255);
+    p[2] = (uint8_t)(col & 255);
+    p[3] = clampByte(aviutl_num(L, 4, 1.0) * 255.0);
+  }
+  r.pixelDirty = true;
+  return 0;
+}
+
 int aviutl_putpixeldata(lua_State* L) {
   AviutlRun& r = aviutl_of(L);
+  aviutl_pixel_flush(r);
+  r.pixelRead = false;
   // AviUtl1 calling form: obj.putpixeldata(userdata[, w, h[, order]])
   const bool omitTarget = lua_type(L, 1) == LUA_TUSERDATA;
   std::string rawTarget = omitTarget ? "object" : aviutl_str(L, 1);

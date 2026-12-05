@@ -1,5 +1,7 @@
 #include "community/aviutl/aviutl_obj_draw.h"
 
+#include "community/aviutl/aviutl_pixels.h"
+
 #include <filament/Texture.h>
 
 #include <algorithm>
@@ -163,6 +165,7 @@ int aviutl_draw(lua_State* L) {
   // transparency. The script that places an object at four corners does the
   // same with its four.
   const bool own = r.target == "framebuffer";
+  aviutl_pixel_flush(r);
   const double zoom = aviutl_num(L, 4, 1) * f("zoom", 1),
                aspect = f("aspect", 0);
   const AviutlBuf& to = r.bufs[r.target];
@@ -198,6 +201,7 @@ int aviutl_draw(lua_State* L) {
 }
 int aviutl_drawpoly(lua_State* L) {
   AviutlRun& r = aviutl_of(L);
+  aviutl_pixel_flush(r);
   const AviutlBuf& from = r.bufs["object"];
   std::vector<std::vector<AviutlCorner>> faces;
   double alpha = 1;

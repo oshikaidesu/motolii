@@ -130,14 +130,14 @@ struct AviutlRun {
   // The names of the effects on the layer in order, and the position of this
   // script in them, for obj.getoption "script_name".
   std::vector<std::string> chain;
-  // The buffer that obj.getpixel reads and the format in which it returns a
-  // pixel; both are set by obj.pixeloption.
-  std::string pixelFrom = "object", pixelType = "col";
+  // The buffer that obj.getpixel reads / obj.putpixel writes and the pixel format.
+  std::string pixelFrom = "object", pixelTo = "object", pixelType = "col";
   // That buffer read back once and kept until obj.pixeloption "get" is called
   // again; see aviutl_pixels.h.
   std::vector<uint8_t> pixelSeen;
   uint32_t pixelW = 0, pixelH = 0;
   bool pixelRead = false;
+  bool pixelDirty = false;
   int at = 0;
   // The part of `box` where the layer itself is visible, in stage points.
   double seen[4] = {0, 0, 0, 0};

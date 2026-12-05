@@ -35,15 +35,14 @@
 
 namespace motolii {
 
+struct AviutlRun;
+
 // obj.getpixeldata(target, order) returns a userdata holding the pixels, then w
 // and h. If the buffer does not exist it returns nil, 0, 0.
 int aviutl_getpixeldata(lua_State* L);
 // obj.pixeloption, as lua.txt describes it. "get" chooses the buffer that
-// obj.getpixel reads, "obj" or "frm", and saying it again makes the buffer be
-// read again. TextBackplate.anm2 relies on this: it specifies "get" again to
-// refresh the getpixel cache. "type" chooses how a pixel is returned, "col" or
-// "rgb". "put" and "blend" are stored, but putting by pixel is not implemented
-// yet.
+// obj.getpixel reads, "put" chooses where obj.putpixel writes, and "type"
+// chooses "col" or "rgb".
 int aviutl_pixeloption(lua_State* L);
 // obj.getpixel. With no arguments it returns the size of the buffer it reads.
 // With (x, y[, "col" or "rgb"]) it returns one pixel, as sashimono-edit does
@@ -52,6 +51,13 @@ int aviutl_pixeloption(lua_State* L);
 // image it returns 0, 0. The buffer is read back once, until obj.pixeloption
 // "get" is called again.
 int aviutl_getpixel(lua_State* L);
+// obj.putpixel(x, y, col, a) or (x, y, r, g, b, a) mutates one pixel in the
+// CPU pixel cache and marks it dirty for flush back to the GPU buffer.
+int aviutl_putpixel(lua_State* L);
+// Uploads pending obj.putpixel mutations back to r.bufs[r.pixelTo].
+void aviutl_pixel_flush(AviutlRun& r);
+// Inverts alpha and/or RGB channels of `object` in place for AviUtl 反転.
+void aviutl_invert_pixels(AviutlRun& r, bool invertAlpha, bool invertRgb);
 // obj.putpixeldata(target, userdata, w, h[, order]) replaces the buffer with
 // the pixels in the userdata. It does nothing if the userdata holds fewer than
 // w x h pixels or if w or h is 0 or above 8192.

@@ -261,6 +261,7 @@ std::shared_ptr<AviutlRun> aviutl_open(
       {"getvalue", aviutl_getvalue},
       {"setanchor", aviutl_setanchor},
       {"getpixel", aviutl_getpixel},
+      {"putpixel", aviutl_putpixel},
       {"setfont", aviutl_setfont},
       {"draw", aviutl_draw},
       {"drawpoly", aviutl_drawpoly},
@@ -489,8 +490,8 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
       for (size_t pieceIdx = 0; pieceIdx < pieceCount && trouble.empty();
            ++pieceIdx) {
         r.target = "framebuffer", r.blend = "none", r.sampler.clear(),
-        r.drew = false, r.pixelFrom = "object", r.pixelType = "col",
-        r.pixelRead = false;
+        r.drew = false, r.pixelFrom = "object", r.pixelTo = "object",
+        r.pixelType = "col", r.pixelRead = false, r.pixelDirty = false;
         const std::array<float, 4> uv =
             multi ? r.pieces[pieceIdx] : std::array<float, 4>{0.f, 0.f, 1.f, 1.f};
         const long left =
@@ -593,6 +594,7 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
           lua_pop(L, 1);
         lua_sethook(L, nullptr, 0, 0);
         if (!trouble.empty()) break;
+        aviutl_pixel_flush(r);
         // Read from the registry-pinned obj table via rawget so user scripts
         // setting `obj = nil` or `obj.alpha = nil` never invoke __index outside
         // lua_pcall.

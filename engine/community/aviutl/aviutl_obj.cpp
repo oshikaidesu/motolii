@@ -1,5 +1,7 @@
 #include "community/aviutl/aviutl_obj.h"
 
+#include "community/aviutl/aviutl_pixels.h"
+
 #include <filament/Texture.h>
 
 #include <algorithm>
@@ -109,6 +111,8 @@ int aviutl_clearbuffer(lua_State* L) {
 }
 int aviutl_copybuffer(lua_State* L) {
   AviutlRun& r = aviutl_of(L);
+  aviutl_pixel_flush(r);
+  r.pixelRead = false;
   const std::string to = aviutl_name(luaL_checkstring(L, 1)),
                     from = aviutl_name(luaL_checkstring(L, 2));
   if (from.rfind("image:", 0) == 0 && to != "framebuffer") {

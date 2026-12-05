@@ -1,5 +1,7 @@
 #include "community/aviutl/aviutl_obj_effect.h"
 
+#include "community/aviutl/aviutl_pixels.h"
+
 #include <filament/Texture.h>
 
 #include <algorithm>
@@ -373,7 +375,8 @@ int aviutl_effect(lua_State* L) {
   const auto at = [&](const char* k, double otherwise) {
     return said.count(k) ? said[k] : otherwise;
   };
-  // Invalidate cached CPU pixel readback whenever an effect mutates `object`.
+  // Flush and invalidate CPU pixel cache before any effect mutates `object`.
+  aviutl_pixel_flush(r);
   r.pixelRead = false;
   // AviUtl's default blur radius is 5 when "範囲" is omitted.
   const double blurRadius = at("範囲", 5.0);
@@ -484,6 +487,20 @@ int aviutl_effect(lua_State* L) {
       lua_pop(L, 1);
     }
     return 0;
+  }
+  // AviUtl 反転 supports 透明度反転 and 輝度反転 in addition to flip H/V.
+  if (n == "反転") {
+    const bool invA = at("透明度反転", 0) != 0;
+    const bool invRgb = at("輝度反転", 0) != 0;
+    if (invA || invRgb) {
+      aviutl_invert_pixels(r, invA, invRgb);
+      if (at("上下反転", 0) == 0 && at("左右反転", 0) == 0) return 0;
+    }
+  }
+  // AviUtl マスク: type 1 = 円 (ellipse -> shape 1), type 2/0 = 四角形 (rect -> 0).
+  if (n == "マスク") {
+    const int t = (int)at("type", 1);
+    said["type"] = (t == 1) ? 1.0 : 0.0;
   }
   // AviUtl1 ルミナンスキー uses 0..4096 for 基準輝度/ぼかし, whereas Sashimono's
   // Luminance Key ISF uses 0..100 for threshold/smoothness.

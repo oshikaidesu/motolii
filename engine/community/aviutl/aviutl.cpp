@@ -379,9 +379,16 @@ std::vector<AviutlVar> aviutl_vars(const std::string& text) {
         v.label = label.substr(0, label.find('/'));
         if (label.find("/chk") != std::string::npos)
           v.kind = "check", v.usual = std::atof(v.expr.c_str()) != 0;
-        else if (label.find("/col") != std::string::npos)
-          v.kind = "color",
-          v.usual = std::strtod(v.expr.c_str(), nullptr);
+        else if (label.find("/col") != std::string::npos &&
+                 (v.expr.empty() || v.expr[0] != '{')) {
+          std::string rawCol = v.expr;
+          if (rawCol.size() >= 2 &&
+              ((rawCol.front() == '"' && rawCol.back() == '"') ||
+               (rawCol.front() == '\'' && rawCol.back() == '\'')))
+            rawCol = rawCol.substr(1, rawCol.size() - 2);
+          v.kind = "color";
+          v.usual = std::strtod(rawCol.c_str(), nullptr);
+        }
         else if (double numVal = 0; is_plain_number(v.expr, &numVal))
           v.kind = "track", v.usual = numVal,
           v.step = v.expr.find('.') != std::string::npos ? 0.01 : 1;
