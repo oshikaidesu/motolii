@@ -79,11 +79,11 @@ class ShelfTile extends StatelessWidget {
     },
   );
 
-  // Animate only when hovered or selected so 30+ visible grid tiles do not
-  // decode and rebuild concurrently at every tick.
-  Widget? _image(bool h) => item.picture.isEmpty
-      ? null
-      : TileMoving(item.picture, playing: h || picked);
+  // Play all animated tiles while visible on screen so motion effects and
+  // expressions show their movement immediately (TileMoving skips off-screen
+  // tiles and pauses while fast-scrolling).
+  Widget? _image(bool h) =>
+      item.picture.isEmpty ? null : TileMoving(item.picture, playing: true);
 
   Widget _box({
     double? height,

@@ -261,6 +261,7 @@ class _HomeWindowState extends State<HomeWindow> {
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
         SingleActivator(LogicalKeyboardKey.period, meta: true): DismissIntent(),
+        SingleActivator(LogicalKeyboardKey.comma, meta: true): ActivateIntent(),
       },
       child: Actions(
         actions: {
@@ -271,6 +272,12 @@ class _HomeWindowState extends State<HomeWindow> {
               widget.onClose();
             }
           }),
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              setState(() => _settings = !_settings);
+              return null;
+            },
+          ),
         },
         child: ColoredBox(
           key: const ValueKey('ws-home'),

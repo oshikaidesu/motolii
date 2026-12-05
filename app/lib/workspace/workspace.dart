@@ -4,12 +4,16 @@ import 'package:motolii/workspace/workspace_panes.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show Clipboard, MethodChannel;
+import 'package:flutter/services.dart'
+    show Clipboard, LogicalKeyboardKey, MethodChannel;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/skin_parts.dart';
 import 'package:motolii/skin/theme.dart';
+import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/open_in_host.dart' show pickFolder;
+import 'package:motolii/widgets/ime_guard.dart' show ImeSafeDismissAction;
 import 'package:motolii/storage/flutter_reload.dart'
     show consumeRestartResume, saveRestartResume, triggerFlutterReload;
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
@@ -54,6 +58,7 @@ import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart'
 import 'package:motolii/workspace/top_bar/top_bar.dart';
 import 'package:motolii/workspace/window/home.dart';
 import 'package:motolii/workspace/window/panes.dart';
+import 'package:motolii/workspace/window/settings/settings_popover.dart';
 import 'package:motolii/workspace/window/zoom.dart';
 
 class Workspace extends StatefulWidget {
@@ -197,6 +202,7 @@ class WorkspaceState extends State<Workspace> {
   void keepPoster() => _session.keepPoster(posterPath());
 
   bool home = false;
+  bool settings = false;
   bool _openFailed = false;
 
   /// The other projects in the same folder.
@@ -553,6 +559,63 @@ class WorkspaceState extends State<Workspace> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              if (settings && !home)
+                Positioned.fill(
+                  child: Shortcuts(
+                    shortcuts: const {
+                      SingleActivator(LogicalKeyboardKey.escape):
+                          DismissIntent(),
+                      SingleActivator(LogicalKeyboardKey.period, meta: true):
+                          DismissIntent(),
+                    },
+                    child: Actions(
+                      actions: {
+                        DismissIntent: ImeSafeDismissAction(
+                          () => setState(() => settings = false),
+                        ),
+                      },
+                      child: FocusScope(
+                        autofocus: true,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: ExcludeFocus(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => setState(() => settings = false),
+                                  child: ColoredBox(
+                                    color: Grey.g00.withValues(alpha: .45),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Center(
+                              child: HomeSettingsPopover(
+                                folder:
+                                    WindowFile.projectsFolder ??
+                                    (documentPath != null
+                                        ? parentFolderOf(documentPath!)
+                                        : '.'),
+                                onFolder: () async {
+                                  final folder = await pickFolder(
+                                    prompt: 'Choose projects folder',
+                                  );
+                                  if (folder != null && mounted) {
+                                    WindowFile.projectsFolder = folder;
+                                    setState(() {});
+                                  }
+                                },
+                                onSkin: (name) =>
+                                    setState(() => ColorTheme.wear(name)),
+                                onClose: () => setState(() => settings = false),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
             ],

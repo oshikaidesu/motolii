@@ -97,6 +97,7 @@ class TopBar extends StatelessWidget {
           SizedBox(width: Shape.s(10)),
           const ZoomReadout(),
           const _ShadeSwitch(),
+          const _SettingsButton(),
           if (kDebugMode) const _ReloadButton(),
           SizedBox(width: Shape.s(10)),
           const _Saved(),
@@ -276,6 +277,24 @@ class _ShadeSwitch extends StatelessWidget {
     key: const ValueKey('ws-shade'),
     tip: 'Light or Dark',
     onTap: flip,
+    size: Shape.z(24),
+    rest: DarkGrey.transparent,
+    ink: Grey.g63,
+  );
+}
+
+class _SettingsButton extends StatelessWidget {
+  const _SettingsButton();
+  @override
+  Widget build(BuildContext context) => IconPress(
+    (c) => Glyph(AppGlyphs.tools, size: Shape.z(13), color: c),
+    key: const ValueKey('ws-settings'),
+    tip: 'Settings',
+    keys: keysOf(context, 'file.settings'),
+    onTap: () => Actions.maybeInvoke(
+      context,
+      const CommandIntent('file.settings', false),
+    ),
     size: Shape.z(24),
     rest: DarkGrey.transparent,
     ink: Grey.g63,

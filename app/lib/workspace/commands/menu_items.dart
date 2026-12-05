@@ -54,7 +54,7 @@ extension WorkspaceMenuItems on WorkspaceState {
     }
 
     return [
-      _motoliiMenu(),
+      _motoliiMenu(item),
       _fileMenu(item),
       _editMenu(item),
       _markMenu(item),
@@ -66,7 +66,9 @@ extension WorkspaceMenuItems on WorkspaceState {
     ];
   }
 
-  PlatformMenu _motoliiMenu() => PlatformMenu(
+  PlatformMenu _motoliiMenu(
+    PlatformMenuItem Function(String, String, {bool enabled}) item,
+  ) => PlatformMenu(
     label: 'Motolii',
     menus: [
       // macOS's own About panel, which shows macos/Runner/Credits.rtf (FFmpeg's LGPL notice is there).
@@ -74,6 +76,7 @@ extension WorkspaceMenuItems on WorkspaceState {
         const PlatformProvidedMenuItem(
           type: PlatformProvidedMenuItemType.about,
         ),
+      PlatformMenuItemGroup(members: [item('Settings…', 'file.settings')]),
       if (PlatformProvidedMenuItem.hasMenu(PlatformProvidedMenuItemType.quit))
         const PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.quit),
     ],

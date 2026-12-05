@@ -338,7 +338,7 @@ Widget _makeArt(
                 child: mark(),
               ),
             ),
-            final p => TileMoving(p, playing: sel),
+            final p => TileMoving(p, playing: true),
           };
         },
       ),
@@ -355,7 +355,7 @@ Widget _makeArt(
           return existsFile(drawn)
               ? TileMoving(
                   drawn,
-                  playing: sel,
+                  playing: true,
                   key: ValueKey(
                     '$drawn ${writtenAt(drawn).millisecondsSinceEpoch}',
                   ),
@@ -369,14 +369,14 @@ Widget _makeArt(
   }
   if (m.file case final f?
       when !f.endsWith('.mat') && !f.contains('/solids/')) {
-    // An expression/relation/CSS: drawn by the engine like an effect's tile and played while hovered or picked (copies_tiles.dart).
+    // An expression/relation/CSS: drawn by the engine like an effect's tile and played whenever visible on screen (copies_tiles.dart).
     return Positioned.fill(
       child: ValueListenableBuilder(
         valueListenable: CopiesTiles.drawn,
         builder: (_, _, _) => switch (CopiesTiles.of(f)) {
           '' when CopiesTiles.isPending(f) => TileLoading(child: mark()),
           '' => mark(),
-          final p => TileMoving(p, playing: sel),
+          final p => TileMoving(p, playing: true),
         },
       ),
     );
@@ -418,7 +418,7 @@ Widget _makeArt(
               child: mark(),
             ),
             '' => mark(),
-            final p => TileMoving(p, playing: false),
+            final p => TileMoving(p, playing: true),
           },
         ),
       );

@@ -18,6 +18,10 @@ import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 const defaultKeys = <(String, String)>[
   ('cmd+n', 'file.new'),
   ('cmd+o', 'file.home'), // Lists the projects: the Mac's Open, as Alight Motion's home screen lists its projects.
+  (
+    'cmd+,',
+    'file.settings',
+  ), // macOS / cross-platform standard Settings shortcut.
   ('cmd+shift+r', 'file.render'), // Live 42.3: Export Audio/Video.
   ('shift+e', 'file.exportFrame'), // Premiere Pro's Export Frame.
   ('cmd+z', 'edit.undo'),
@@ -127,6 +131,7 @@ const defaultKeys = <(String, String)>[
 const commandTitles = <String, String>{
   'file.new': 'New Project',
   'file.home': 'Projects Home',
+  'file.settings': 'Settings',
   'file.render': 'Render Video',
   'file.exportFrame': 'Export Frame',
   'edit.undo': 'Undo',
@@ -338,6 +343,7 @@ const _keys = {
   'pagedown': LogicalKeyboardKey.pageDown,
   'backspace': LogicalKeyboardKey.backspace,
   'delete': LogicalKeyboardKey.delete,
+  'comma': LogicalKeyboardKey.comma,
   'enter': LogicalKeyboardKey.enter,
   'escape': LogicalKeyboardKey.escape,
   'tab': LogicalKeyboardKey.tab,

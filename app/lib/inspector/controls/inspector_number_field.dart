@@ -394,9 +394,10 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
       _connectToSlot(_x.doc, _x.doc.macroDrag.value!);
       return true;
     }
-    if (_marked &&
-        e.buttons == kPrimaryButton &&
-        (e.localPosition - Offset(w - _pad - 3, _height - 10)).distance <= 9) {
+    final inKeyZone =
+        e.localPosition.dx >= w - _pad - Shape.z(14) &&
+        (widget.compact || e.localPosition.dy >= _height - Shape.z(20));
+    if (_marked && e.buttons == kPrimaryButton && inKeyZone) {
       // Read the document's current state, because the field may not have been rebuilt since an undo.
       final now = _x.doc.keys[widget.id] ?? _keys;
       // Pressing the mark adds a keyframe at this time or removes it.

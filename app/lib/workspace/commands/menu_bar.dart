@@ -37,8 +37,10 @@ extension WorkspaceMenus on WorkspaceState {
         ws.playing = false;
         // Save the current project's picture first, so its card shows it as it is.
         keepPoster();
+        settings = false;
         home = true;
       }),
+      'file.settings': () => setState(() => settings = !settings),
       'file.poster': () {
         // The frame the project picture is drawn at from now on.
         if (setProjectPoster(ws, ws.frame / WorkspaceController.fps)) {

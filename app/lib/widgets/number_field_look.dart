@@ -65,11 +65,11 @@ class NumberSpec {
 Widget keyDiamond(Color colour, {bool empty = false}) => Transform.rotate(
   angle: math.pi / 4,
   child: Container(
-    width: Shape.z(5),
-    height: Shape.z(5),
+    width: Shape.z(6.5),
+    height: Shape.z(6.5),
     decoration: BoxDecoration(
       color: empty ? null : colour,
-      border: empty ? Border.all(color: colour) : null,
+      border: empty ? Border.all(color: colour, width: 1.1) : null,
     ),
   ),
 );
@@ -116,7 +116,7 @@ Widget usualNumber(BuildContext context, NumberSpec n) {
             ),
           if (n.keyDot != null)
             Positioned(
-              bottom: 7,
+              bottom: Shape.z(7),
               right: n.pad,
               child: keyDiamond(n.keyDot!, empty: n.keyEmpty),
             ),
