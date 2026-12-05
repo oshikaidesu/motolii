@@ -1,4 +1,6 @@
 // The settings popover: a thin naked_ui sidebar of pages and the active page's controls.
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
     show NakedToggleGroup, NakedToggleOption;
@@ -8,6 +10,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/workspace/window/home_card.dart' show homeCaps;
 import 'package:motolii/workspace/window/settings/settings_pages.dart';
 
@@ -48,6 +51,29 @@ class HomeSettingsPopover extends StatefulWidget {
 
 class _HomeSettingsPopoverState extends State<HomeSettingsPopover> {
   late SettingsPage _page = widget.initialPage;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        widget.onClose != null &&
+        !isEditableTextFocused()) {
+      widget.onClose!();
+      return true;
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {

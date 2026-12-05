@@ -54,6 +54,7 @@ class EasingPresetTile extends StatelessWidget {
   // The tile lifts slightly while hovered.
   Widget _tile() => Pressable(
     onTap: onTap,
+    tip: ease.name ?? said(ease).split(' ').first,
     builder: (_, h) => Center(
       child: Transform.translate(
         offset: Offset(0, h && carried ? -Shape.s(2) : 0),

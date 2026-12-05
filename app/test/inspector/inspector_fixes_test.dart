@@ -22,7 +22,9 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/paths/paths_picker.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
+import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/inspector/text/text_body.dart';
+import 'package:motolii/workspace/window/settings/settings_popover.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart'
     show PanelTreeView;
 import 'package:motolii/widgets/number_field.dart' show NumberField;
@@ -540,6 +542,89 @@ struct Text {
         await tester.tap(find.byKey(const ValueKey('inspector-align-across')));
         await tester.pump();
         expect(aligned, ['centre', 'across']);
+      },
+    );
+
+    test('InspectorValues.setKey syncs scale_x and scale_y when transform.link is active', () {
+      final doc = InspectorValues(Kind.shape)
+        ..numbers['v_scale_x'] = 100
+        ..numbers['v_scale_y'] = 100;
+      addTearDown(doc.dispose);
+
+      // Linked by default: keying scale_x also keys scale_y.
+      doc.setKey('v_scale_x', KeyframeState.at);
+      expect(doc.keys['v_scale_x'], KeyframeState.at);
+      expect(doc.keys['v_scale_y'], KeyframeState.at);
+
+      // Unlinked: keying scale_x leaves scale_y untouched.
+      doc.flag('transform.link', false);
+      doc.setKey('v_scale_x', KeyframeState.anim);
+      expect(doc.keys['v_scale_x'], KeyframeState.anim);
+      expect(doc.keys['v_scale_y'], KeyframeState.at);
+    });
+
+    testWidgets('Section dims body when bypassed is true', (tester) async {
+      final doc = InspectorValues(Kind.shape);
+      addTearDown(doc.dispose);
+      await tester.pumpWidget(
+        _surface(
+          InspectorScope(
+            doc: doc,
+            tick: 0,
+            child: const Section(
+              title: 'Bad TV',
+              tone: Color(0xFF88AAFF),
+              trailing: null,
+              bypassed: true,
+              children: [Text('Param')],
+            ),
+          ),
+        ),
+      );
+      final opacities = tester.widgetList<Opacity>(find.byType(Opacity));
+      expect(opacities.any((o) => o.opacity < 0.5), isTrue);
+    });
+
+    testWidgets(
+      'HomeSettingsPopover closes on Escape key even after switching tabs',
+      (tester) async {
+        tester.view.physicalSize = const Size(900, 700);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        var closed = false;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(900, 700)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: DefaultTextStyle(
+                style: const TextStyle(),
+                child: Overlay(
+                  initialEntries: [
+                    OverlayEntry(
+                      builder: (_) => Center(
+                        child: HomeSettingsPopover(
+                          folder: '/tmp',
+                          onFolder: null,
+                          onSkin: (_) {},
+                          onClose: () => closed = true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('settings-nav-workers')));
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(closed, isTrue);
       },
     );
   });

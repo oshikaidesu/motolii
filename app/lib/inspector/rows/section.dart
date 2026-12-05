@@ -24,6 +24,7 @@ class Section extends StatelessWidget {
     required this.tone,
     this.surface,
     this.leading,
+    this.bypassed = false,
   });
 
   /// The heading text. It also names the card's fold flag in the document.
@@ -44,6 +45,9 @@ class Section extends StatelessWidget {
   /// Optional leading visual (e.g. an 18x18 hover-playing effect thumbnail)
   /// shown in place of the generic layer badge dot.
   final Widget Function(bool hover)? leading;
+
+  /// When true (effect bypassed via eye toggle), dims title and body for instant 0.1s clarity.
+  final bool bypassed;
 
   @override
   Widget build(BuildContext context) {
@@ -72,15 +76,22 @@ class Section extends StatelessWidget {
           // The mark is centred in its box and the gap after it equals the card's inset, so it has equal space on both sides.
           DisclosureTriangle(open: open, hot: h),
           SizedBox(width: InspectorSkin.inset),
-          leading != null ? leading!(h) : layerBadge(badgeTone),
+          Opacity(
+            opacity: bypassed ? 0.4 : 1.0,
+            child: leading != null ? leading!(h) : layerBadge(badgeTone),
+          ),
           SizedBox(width: Shape.s(6)),
           Expanded(
             child: Text(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyles.title(customFg ?? (h ? Grey.g100 : Grey.g95))
-                  .copyWith(
+              style:
+                  TextStyles.title(
+                    bypassed
+                        ? Grey.g56
+                        : (customFg ?? (h ? Grey.g100 : Grey.g95)),
+                  ).copyWith(
                     fontSize: TextStyles.px(surf?.fontSize ?? 12),
                     letterSpacing: surf?.letterSpacing ?? 0,
                     fontWeight: FontWeight.w700,
@@ -113,15 +124,18 @@ class Section extends StatelessWidget {
           reverseDuration: Motion.spatialFastDur,
         ),
         builder: (_, st, _) => headRow(st.isHovered || st.isFocused),
-        panel: SizedBox(
-          width: double.infinity,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(height: InspectorSkin.titleGap),
-              ...children,
-            ],
+        panel: Opacity(
+          opacity: bypassed ? 0.42 : 1.0,
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(height: InspectorSkin.titleGap),
+                ...children,
+              ],
+            ),
           ),
         ),
       ),

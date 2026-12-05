@@ -95,11 +95,13 @@ class _ValuesCardState extends State<ValuesCard> {
     // The main params show first. The advanced ones are folded under a row named for what they are.
     // The index of this card among the movable effects, or -1. Effects can be dragged up or down their stack
     final at = doc.layer.movable.indexOf(card.name);
+    final bypassed = at >= 0 && doc.layer.cardsOff.contains(card.name);
     final sect = Section(
       title: card.name,
       tone: card.tone,
       surface: customEval?.result.surface,
       leading: doc.actions.cardPreview?.call(card.name, paramIds),
+      bypassed: bypassed,
       trailing:
           temp == null &&
               editCode == null &&
@@ -232,20 +234,18 @@ class _ValuesCardState extends State<ValuesCard> {
                   if (doc.actions.onCardEye != null)
                     Pressable(
                       key: ValueKey(
-                        'card-${doc.layer.cardsOff.contains(card.name) ? 'show' : 'hide'}:${card.name}',
+                        'card-${bypassed ? 'show' : 'hide'}:${card.name}',
                       ),
-                      tip: doc.layer.cardsOff.contains(card.name)
-                          ? 'Enable Effect'
-                          : 'Bypass Effect',
+                      tip: bypassed ? 'Enable Effect' : 'Bypass Effect',
                       onTap: () => doc.actions.onCardEye!(card.name),
                       builder: (_, h) => Padding(
                         padding: EdgeInsets.only(right: Shape.s(6)),
                         child: Glyph(
-                          doc.layer.cardsOff.contains(card.name)
-                              ? TimelineGlyphs.eyeOff
-                              : TimelineGlyphs.eye,
+                          bypassed ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
                           size: 12,
-                          color: h ? Grey.g95 : Grey.g56,
+                          color: h
+                              ? Grey.g95
+                              : (bypassed ? Grey.g76 : Grey.g56),
                           fade: true,
                         ),
                       ),

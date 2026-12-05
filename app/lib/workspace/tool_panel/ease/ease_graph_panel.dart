@@ -104,11 +104,11 @@ class EaseGraphPanel extends StatelessWidget {
             right: Shape.s(6),
             child: IgnorePointer(
               child: Text(
-                '${s.layer.name}  ${s.from} → ${s.to}',
+                _spanTitle(ws, s),
                 key: const ValueKey('ease-span'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyles.micro(Grey.g63),
+                style: TextStyles.micro(Grey.g76),
               ),
             ),
           ),
@@ -133,4 +133,34 @@ class EaseGraphPanel extends StatelessWidget {
       ],
     ),
   );
+}
+
+String _spanTitle(WorkspaceController ws, EaseSpan s) {
+  final props = keysAt(ws, s).keys.toList();
+  final propText = _formatEaseProps(props);
+  final fps = WorkspaceController.fps;
+  final fromSec = (s.from / fps).toStringAsFixed(2);
+  final toSec = (s.to / fps).toStringAsFixed(2);
+  final head = propText.isEmpty ? s.layer.name : '${s.layer.name} · $propText';
+  return '$head  ${fromSec}s → ${toSec}s (${s.from}–${s.to}f)';
+}
+
+String _formatEaseProps(List<String> props) {
+  if (props.isEmpty) return '';
+  String label(String raw) => switch (raw) {
+    'x' => 'Position X',
+    'y' => 'Position Y',
+    'z' => 'Position Z',
+    'scale_x' => 'Scale X',
+    'scale_y' => 'Scale Y',
+    'scale_z' => 'Scale Z',
+    'rotate' => 'Rotation',
+    'rotate_x' => 'Rotate X',
+    'rotate_y' => 'Rotate Y',
+    'opacity' => 'Opacity',
+    _ => raw.replaceAll('_', ' '),
+  };
+  if (props.length == 1) return label(props.first);
+  if (props.length == 2) return '${label(props[0])}, ${label(props[1])}';
+  return '${label(props.first)} +${props.length - 1}';
 }

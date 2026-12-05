@@ -415,6 +415,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
                   ? sel.said
                   : '${sel.label} · ${sel.said} · double-click to add',
               action: sel.on ? 'Remove' : 'Add',
+              destructive: sel.on,
               fresh: !picked,
               onAction: commands.off(sel) ?? sel.apply,
               extra: _footerTags(sel.id, seen, chip, c),

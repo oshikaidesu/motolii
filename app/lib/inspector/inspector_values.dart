@@ -183,6 +183,15 @@ class InspectorValues extends ChangeNotifier {
     keys[prop] = s;
     // Notify the field that draws this key mark.
     _watched['key:$prop']?.value++;
+    // Keep X/Y scale keyframes synchronized while Constrain Proportions (transform.link) is active.
+    if ((flags['transform.link'] ?? true) &&
+        (prop == 'v_scale_x' || prop == 'v_scale_y')) {
+      final twin = prop == 'v_scale_x' ? 'v_scale_y' : 'v_scale_x';
+      if (numbers.containsKey(twin) && keys[twin] != s) {
+        keys[twin] = s;
+        _watched['key:$twin']?.value++;
+      }
+    }
     notifyListeners();
   }
 
