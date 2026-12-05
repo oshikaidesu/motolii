@@ -14,6 +14,7 @@ import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/link_line.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart' show Swatch;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -67,7 +68,6 @@ class _TextBodyState extends State<TextBody> {
   _RangeValues? _range;
   final _staleRanges = <_RangeValues>[];
   String? _made;
-  String? _activeClass;
   final _axesBy = <String, List<FontAxis>>{};
   final _metaBy = <String, FontMeta>{};
 
@@ -137,11 +137,12 @@ class _TextBodyState extends State<TextBody> {
     );
     final layer = {for (final p in widget.card.params) p.id: p};
 
-    return ValueListenableBuilder(
-      valueListenable: wordsPicked,
-      builder: (context, p, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([wordsPicked, textClassPicked]),
+      builder: (context, _) {
+        final p = wordsPicked.value;
         final picked = pickedLetters(text, p);
-        final activeClass = picked != null ? null : _activeClass;
+        final activeClass = picked != null ? null : textClassPicked.value;
         final scoped = picked != null || activeClass != null;
         final all = (start: 0, count: text.runes.length);
         final letters = picked ?? all;
@@ -180,23 +181,35 @@ class _TextBodyState extends State<TextBody> {
           InspectorValues target,
           Parameter param, {
           String? label,
+          String? tip,
           void Function(Canvas, Size, Color, double)? mark,
-        }) => _CompactNumberCell(
-          doc: target,
-          tick: x.tick,
-          param: param,
-          label: label ?? param.label,
-          mark: mark,
-        );
+        }) {
+          final cell = _CompactNumberCell(
+            doc: target,
+            tick: x.tick,
+            param: param,
+            label: label ?? param.label,
+            mark: mark,
+          );
+          return tip == null ? cell : maybeTip(context, tip, cell);
+        }
 
         // Compact 24px rows: 1 primary row (Size / Track / Line) for whole layer;
         // same slot switches to scoped overrides (Size % / Color / Track + Base) when range/class active.
+        const trackTip =
+            'Letter spacing (drag to scrub; Cmd+Opt+←/→ in box for pair kerning)';
         final glyphRow = !scoped
             ? <Widget>[
                 if (layer['size'] case final s?)
                   numCell(doc, s, mark: drawTextSize),
                 if (layer['letter_spacing'] case final t?)
-                  numCell(doc, t, label: 'Track', mark: drawTextTracking),
+                  numCell(
+                    doc,
+                    t,
+                    label: 'Track',
+                    tip: trackTip,
+                    mark: drawTextTracking,
+                  ),
                 if (layer['line_spacing'] case final l?)
                   numCell(doc, l, label: 'Line', mark: drawTextLineHeight),
               ]
@@ -212,6 +225,7 @@ class _TextBodyState extends State<TextBody> {
                     range,
                     _like(t, def: doc.get('v_letter_spacing') ?? 0),
                     label: 'Track',
+                    tip: trackTip,
                     mark: drawTextTracking,
                   ),
               ];
@@ -309,7 +323,11 @@ class _TextBodyState extends State<TextBody> {
               activeClass: activeClass,
               canClearScope: canClearScope,
               onClearScope: clearScope,
-              onSelectClass: (cls) => setState(() => _activeClass = cls),
+              onExitScope: () {
+                wordsPicked.value = null;
+                textClassPicked.value = null;
+              },
+              onSelectClass: (cls) => textClassPicked.value = cls,
               onNudgeKerning: (d, c) => nudgeScope('letter-spacing', d, c),
               onNudgeBaseline: (d, c) => nudgeScope('baseline-shift', d, c),
               styled: (t, style) =>
@@ -318,8 +336,8 @@ class _TextBodyState extends State<TextBody> {
               onPick: (v) {
                 _typing(doc, text, v.text);
                 final hasSel = v.selection.isValid && !v.selection.isCollapsed;
-                if (hasSel && _activeClass != null) {
-                  setState(() => _activeClass = null);
+                if (hasSel && textClassPicked.value != null) {
+                  textClassPicked.value = null;
                 }
                 wordsPicked.value = hasSel
                     ? (
@@ -343,16 +361,19 @@ class _TextBodyState extends State<TextBody> {
                       ? 'Mixed'
                       : cleanFontDisplayName(shownFont),
                   scoped: scoped,
+                  onStep: doc.actions.onStepFont == null
+                      ? null
+                      : (delta) => doc.actions.onStepFont!(
+                          delta,
+                          currentPath: shownFont,
+                        ),
                 ),
               ),
               if (lacksMsg.isNotEmpty) ...[
                 SizedBox(height: Shape.s(3)),
                 _MissingGlyphRow(
                   message: lacksMsg,
-                  onOpenFonts: () {
-                    doc.strings['route.at'] = 'v_file';
-                    doc.str('route', 'fonts');
-                  },
+                  onOpenFonts: () => openPanelLink(doc, 'v_file', LinkTo.fonts),
                 ),
               ],
             ],
@@ -734,36 +755,63 @@ class _CompactRow extends StatelessWidget {
   }
 }
 
-/// Slim 28px Font link row.
+/// Slim 28px Font link row with optional quick previous/next font cycling (`‹ ›`).
 class _FontRow extends StatelessWidget {
   const _FontRow({
     required this.label,
     required this.value,
     required this.scoped,
+    this.onStep,
   });
 
   final String label;
   final String value;
   final bool scoped;
+  final ValueChanged<int>? onStep;
 
   @override
-  Widget build(BuildContext context) => Container(
-    height: Shape.z(28),
-    padding: EdgeInsets.symmetric(horizontal: InspectorSkin.tilePad),
-    decoration: BoxDecoration(
-      color: InspectorSkin.well,
-      borderRadius: Shape.round(6),
-    ),
-    child: Row(
-      children: [
-        Text(label, style: TextStyles.micro(scoped ? Accent.fill : Grey.g63)),
-        SizedBox(width: Shape.s(8)),
-        Expanded(
-          child: LinkLine(to: LinkTo.fonts, value: value, id: 'v_file'),
+  Widget build(BuildContext context) {
+    Widget stepBtn(Key key, String glyph, String tip, int delta) => maybeTip(
+      context,
+      tip,
+      Pressable(
+        key: key,
+        onTap: () => onStep!(delta),
+        builder: (_, hot) => SizedBox(
+          width: Shape.z(16),
+          height: Shape.z(20),
+          child: Center(
+            child: Text(
+              glyph,
+              style: TextStyles.label(hot ? Grey.g95 : Grey.g56),
+            ),
+          ),
         ),
-      ],
-    ),
-  );
+      ),
+    );
+    return Container(
+      height: Shape.z(28),
+      padding: EdgeInsets.symmetric(horizontal: InspectorSkin.tilePad),
+      decoration: BoxDecoration(
+        color: InspectorSkin.well,
+        borderRadius: Shape.round(6),
+      ),
+      child: Row(
+        children: [
+          Text(label, style: TextStyles.micro(scoped ? Accent.fill : Grey.g63)),
+          SizedBox(width: Shape.s(8)),
+          Expanded(
+            child: LinkLine(to: LinkTo.fonts, value: value, id: 'v_file'),
+          ),
+          if (onStep != null) ...[
+            SizedBox(width: Shape.s(4)),
+            stepBtn(const ValueKey('text:font:prev'), '‹', 'Previous font', -1),
+            stepBtn(const ValueKey('text:font:next'), '›', 'Next font', 1),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /// Quiet clickable notice shown only when the active font is missing glyphs in the layer's text.

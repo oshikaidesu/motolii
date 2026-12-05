@@ -11,13 +11,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
+import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
+import 'package:motolii/inspector/host_cards.dart' show orderInspectorCards;
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
 import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
-import 'package:motolii/widgets/text_gestures.dart' show wordsPicked;
+import 'package:motolii/widgets/text_gestures.dart'
+    show textClassPicked, wordsPicked;
 
 // Text as workspace/inspector_feed/cards.dart writes it from engine/document/card_table.h and values.h.
 const _text = '''
@@ -52,6 +55,8 @@ struct Params {
   wrap: u32,
   /// @label(Wrap at) @ui(bar) @range(0, 40) @unit(×) @default(12)
   wrap_at: f32,
+  /// @label(Split) @enum(none, letters, words, lines) @default(0)
+  split: u32,
 }
 ''';
 
@@ -71,6 +76,8 @@ void main() {
     String lacks = '',
     String Function(String)? textClasses,
     void Function(String)? onRoute,
+    void Function(int delta, {String? currentPath})? onStepFont,
+    VoidCallback? onAddEffect,
   }) async {
     numbers = [];
     words = [];
@@ -78,6 +85,11 @@ void main() {
     textLive = [];
     drops = 0;
     wordsPicked.value = null;
+    textClassPicked.value = null;
+    addTearDown(() {
+      wordsPicked.value = null;
+      textClassPicked.value = null;
+    });
     tester.view.physicalSize = const Size(372, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -114,6 +126,8 @@ void main() {
             ),
             actions: CardActions(
               fontMeta: fontMeta.isEmpty ? null : (_) => fontMeta,
+              onStepFont: onStepFont,
+              onAddEffect: onAddEffect,
               textClasses: textClasses,
             ),
             edits: InspectorEdits(
@@ -292,7 +306,7 @@ void main() {
       expect(find.byKey(const ValueKey('text:lacks')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('text:lacks')));
       await tester.pump();
-      expect(routes, contains('fonts'));
+      expect(routes, contains(LinkTo.fonts.route));
     },
   );
 
@@ -463,6 +477,76 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('text:class:devanagari')));
       await tester.pump();
       expect(find.text('न font'), findsOneWidget);
+      expect(textClassPicked.value, 'devanagari');
+
+      // One-click exit (`×`) clears composite class scope and returns to whole-layer editing.
+      await tester.tap(find.byKey(const ValueKey('text:scope:exit')));
+      await tester.pump();
+      expect(textClassPicked.value, isNull);
+      expect(find.byKey(const ValueKey('text:scope')), findsNothing);
+    },
+  );
+
+  testWidgets('quick font step buttons invoke onStepFont with current path', (
+    tester,
+  ) async {
+    final steps = <(int, String?)>[];
+    await mount(
+      tester,
+      file: '/fonts/Inter.ttf',
+      onStepFont: (delta, {currentPath}) => steps.add((delta, currentPath)),
+    );
+    await tester.tap(find.byKey(const ValueKey('text:font:next')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('text:font:prev')));
+    await tester.pump();
+    expect(steps, [(1, '/fonts/Inter.ttf'), (-1, '/fonts/Inter.ttf')]);
+  });
+
+  testWidgets(
+    'Split motion link appears only when Split != None and opens Effects',
+    (tester) async {
+      var opened = 0;
+      await mount(tester, onAddEffect: () => opened++);
+      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('text:split:add-effect')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('text:split:1')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('text:split:add-effect')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('text:split:add-effect')));
+      await tester.pump();
+      expect(opened, 1);
+    },
+  );
+
+  test(
+    'orderInspectorCards prioritizes Text and Fill for Text layers only',
+    () {
+      CardDeclaration card(String name) => CardDeclaration(
+        name,
+        'struct Params {}',
+        toneOf: () => const Color(0xFFFFFFFF),
+      );
+      final input = [
+        card('Transform'),
+        card('Blending'),
+        card('Text'),
+        card('Fill'),
+        card('Glow'),
+      ];
+      expect(
+        [for (final c in orderInspectorCards(Kind.text, input)) c.name],
+        ['Text', 'Fill', 'Transform', 'Blending', 'Glow'],
+      );
+      expect(
+        [for (final c in orderInspectorCards(Kind.shape, input)) c.name],
+        ['Transform', 'Blending', 'Text', 'Fill', 'Glow'],
+      );
     },
   );
 }

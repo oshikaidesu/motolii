@@ -4,7 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/hex_color.dart' show colorOfRgb;
 import 'package:motolii/inspector/text/text_ranges.dart';
-import 'package:motolii/widgets/text_gestures.dart' show wordsPicked;
+import 'package:motolii/widgets/text_gestures.dart'
+    show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/gradient_stops.dart';
@@ -34,6 +35,14 @@ class ColorCommands {
     return pickedLetters(wordOf(c.ws, t, 'text'), wordsPicked.value);
   }
 
+  /// Active composite character class for the text layer (when no explicit range is selected), or null.
+  String? classPicked(int? t) {
+    if (t == null || wordOf(c.ws, t, 'kind') != 'text') return null;
+    if (lettersPicked(t) != null) return null;
+    final cls = textClassPicked.value;
+    return (cls != null && cls.isNotEmpty) ? cls : null;
+  }
+
   /// Colors selected letters via text_styles CSS color.
   void _fillLetters(int t, ({int start, int count}) at, String word) {
     final styles = styleRange(
@@ -51,14 +60,39 @@ class ColorCommands {
     );
   }
 
+  /// Colors a composite character class (`@hiragana`, `@digit`, etc.) via text_styles CSS color.
+  void _fillClass(int t, String cls, String word) {
+    final styles = styleClass(
+      wordOf(c.ws, t, 'text_styles'),
+      cls,
+      'color',
+      '#$word',
+    );
+    c.ws.after(
+      sayWord(c.ws, t, 'text_styles', styles),
+      (done, why) => c.set(
+        () => done ? c.mem.trouble.remove('fill') : c.mem.trouble['fill'] = why,
+      ),
+    );
+  }
+
   /// Sets the fill to [word]. During a wheel drag, held in engine memory
   /// (zero SQLite writes) and committed as one undo step on [endUndoStep].
   void fill(String word) {
     final t = colored, prop = c.ws.aim ?? 'fill';
-    // Selected letters inside a text layer are coloured via text_styles CSS.
+    // Selected letters or composite character class inside a text layer are coloured via text_styles CSS.
     if (prop == 'fill' && RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(word)) {
       if (lettersPicked(t) case final at?) {
         void apply() => _fillLetters(t!, at, word.toLowerCase());
+        return _dragged
+            ? c.ws.live.move((_) {
+                apply();
+                return [t!];
+              })
+            : apply();
+      }
+      if (classPicked(t) case final cls?) {
+        void apply() => _fillClass(t!, cls, word.toLowerCase());
         return _dragged
             ? c.ws.live.move((_) {
                 apply();

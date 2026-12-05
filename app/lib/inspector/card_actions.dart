@@ -79,6 +79,7 @@ class CardActions {
     this.onCardPaste,
     this.shapeSvg,
     this.fontMeta,
+    this.onStepFont,
     this.textClasses,
     this.propScale,
     this.layerChoices,
@@ -168,6 +169,9 @@ class CardActions {
 
   /// OpenType features (GSUB/GPOS) and variable-font axes (fvar) reported by the engine for a font file path.
   final String Function(String path)? fontMeta;
+
+  /// Steps the active text layer (or scoped selection/class) to the previous (-1) or next (+1) available font.
+  final void Function(int delta, {String? currentPath})? onStepFont;
 
   /// Unicode character classes present in a text string, detected by the engine via ICU4X (`id\tlabel\tname` lines).
   final String Function(String words)? textClasses;

@@ -23,6 +23,11 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 
 final _fontFile = RegExp(r'\.(ttf|otf|ttc|otc)$', caseSensitive: false);
 
+// Cached sorted list of engine-usable font paths populated by [readFontFiles]
+// so Inspector quick font cycling (`‹ ›`) steps instantaneously without re-scanning disk.
+List<String> _cachedFontPaths = const [];
+Future<List<String>>? _loadingFontPaths;
+
 typedef FontsRead = ({
   List<({String path, String family, String? script, String? sample})> fonts,
   int unoffered,
@@ -106,6 +111,7 @@ Future<FontsRead> readFontFiles(
               : scripts[first[i] - 1].$2,
         ),
   ]..sort((a, b) => a.family.toLowerCase().compareTo(b.family.toLowerCase()));
+  _cachedFontPaths = [for (final f in fonts) f.path];
   return (
     fonts: fonts,
     unoffered: first.where((k) => k < 0).length,
@@ -143,6 +149,7 @@ void setFontOnSelection(
   WorkspaceController ws,
   String path, {
   required ({String text, int start, int end})? picked,
+  String? charClass,
   required void Function(bool done, String why) told,
 }) {
   final m = ws.inside;
@@ -168,9 +175,66 @@ void setFontOnSelection(
         told,
       );
     }
+    if (charClass != null && charClass.isNotEmpty) {
+      return ws.after(
+        m.later(
+          'say',
+          layer: t,
+          name: 'text_styles',
+          word: styleClass(
+            m.word(t, 'text_styles'),
+            charClass,
+            'font-family',
+            "'$path'",
+          ),
+        ),
+        told,
+      );
+    }
     return ws.after(m.later('say', layer: t, name: 'file', word: path), told);
   }
   addTextIn(ws, path, told);
+}
+
+/// Steps the selected text layer (or its active range / character-class scope)
+/// forward or backward through available fonts without leaving the Inspector.
+void stepFontOnSelection(
+  WorkspaceController ws,
+  int delta, {
+  String? currentPath,
+  required ({String text, int start, int end})? picked,
+  String? charClass,
+}) {
+  void applyFrom(List<String> paths) {
+    if (paths.isEmpty) return;
+    final m = ws.inside;
+    final t = ws.selected;
+    if (m == null || t == null || m.word(t, 'kind') != 'text') return;
+    final cur = currentPath?.isNotEmpty == true
+        ? currentPath!
+        : m.word(t, 'file');
+    final idx = cur.isEmpty ? -1 : paths.indexOf(cur);
+    final nextIdx = idx < 0
+        ? (delta >= 0 ? 0 : paths.length - 1)
+        : (idx + delta) % paths.length;
+    final target = paths[nextIdx < 0 ? nextIdx + paths.length : nextIdx];
+    setFontOnSelection(
+      ws,
+      target,
+      picked: picked,
+      charClass: charClass,
+      told: (_, _) {},
+    );
+  }
+
+  if (_cachedFontPaths.isNotEmpty) {
+    applyFrom(_cachedFontPaths);
+    return;
+  }
+  final pending = _loadingFontPaths ??= readFontFiles(ws, 'AaBb123')
+      .then((r) => [for (final f in r.fonts) f.path])
+      .whenComplete(() => _loadingFontPaths = null);
+  pending.then(applyFrom);
 }
 
 void addTextIn(

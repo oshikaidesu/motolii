@@ -4,11 +4,13 @@ import 'package:motolii/workspace/dock/colors/color_saved_bar.dart';
 
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/text/text_ranges.dart' show labelForClass;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip;
-import 'package:motolii/widgets/text_gestures.dart' show wordsPicked;
+import 'package:motolii/widgets/text_gestures.dart'
+    show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/colors/color_bento.dart';
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
@@ -221,13 +223,14 @@ class _ColorsShelfState extends State<ColorsShelf> {
           Row(
             children: [
               Expanded(
-                child: ValueListenableBuilder(
-                  // When letters are selected in the text, only those are colored.
-                  valueListenable: wordsPicked,
-                  builder: (context, _, _) {
+                child: ListenableBuilder(
+                  // When letters or a composite character class are scoped in text, only those are colored.
+                  listenable: Listenable.merge([wordsPicked, textClassPicked]),
+                  builder: (context, _) {
                     final at = name == 'fill'
                         ? commands.lettersPicked(t)
                         : null;
+                    final cls = name == 'fill' ? commands.classPicked(t) : null;
                     final runes = at == null || t == null
                         ? const <int>[]
                         : wordOf(c.ws, t, 'text').runes.toList();
@@ -237,9 +240,11 @@ class _ColorsShelfState extends State<ColorsShelf> {
                     final end = at == null
                         ? 0
                         : (at.start + at.count).clamp(start, runes.length);
-                    final who = at == null || end <= start
-                        ? whom
-                        : '“${String.fromCharCodes(runes.sublist(start, end))}” in $whom';
+                    final who = at != null && end > start
+                        ? '“${String.fromCharCodes(runes.sublist(start, end))}” in $whom'
+                        : (cls != null
+                              ? '${labelForClass(cls)} in $whom'
+                              : whom);
                     return Text(
                       '${name == 'fill'
                           ? 'Fill'

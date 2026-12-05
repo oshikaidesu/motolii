@@ -1,5 +1,6 @@
 // What the Fonts shelf asks the engine to do: set a text layer's font, add a text layer in a font.
-import 'package:motolii/widgets/text_gestures.dart' show wordsPicked;
+import 'package:motolii/widgets/text_gestures.dart'
+    show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
@@ -24,7 +25,13 @@ class FontCommands {
       () =>
           done ? c.mem.trouble.remove(f.family) : c.mem.trouble[f.family] = why,
     );
-    setFontOnSelection(c.ws, f.path!, picked: wordsPicked.value, told: told);
+    setFontOnSelection(
+      c.ws,
+      f.path!,
+      picked: wordsPicked.value,
+      charClass: textClassPicked.value,
+      told: told,
+    );
   }
 
   /// With no text layer selected, a click on a font sets the font of the current role, like a color click on the

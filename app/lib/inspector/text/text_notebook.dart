@@ -47,6 +47,7 @@ class TextNotebook extends StatefulWidget {
     required this.activeClass,
     required this.canClearScope,
     required this.onClearScope,
+    required this.onExitScope,
     required this.onSelectClass,
     required this.onNudgeKerning,
     required this.onNudgeBaseline,
@@ -65,6 +66,7 @@ class TextNotebook extends StatefulWidget {
   final String? activeClass;
   final bool canClearScope;
   final VoidCallback onClearScope;
+  final VoidCallback onExitScope;
   final ValueChanged<String?> onSelectClass;
   final void Function(double deltaEm, int caretUtf16) onNudgeKerning;
   final void Function(double deltaEm, int caretUtf16) onNudgeBaseline;
@@ -285,6 +287,7 @@ class _TextNotebookState extends State<TextNotebook> {
                 scopeLabel: scopeLabel,
                 canClearScope: widget.canClearScope,
                 onClearScope: widget.onClearScope,
+                onExitScope: widget.onExitScope,
               ),
             LayoutBuilder(
               builder: (context, box) {
@@ -549,6 +552,7 @@ class _NotebookRuler extends StatelessWidget {
     required this.scopeLabel,
     required this.canClearScope,
     required this.onClearScope,
+    required this.onExitScope,
   });
 
   final InspectorValues doc;
@@ -560,6 +564,7 @@ class _NotebookRuler extends StatelessWidget {
   final String? scopeLabel;
   final bool canClearScope;
   final VoidCallback onClearScope;
+  final VoidCallback onExitScope;
 
   @override
   Widget build(BuildContext context) {
@@ -615,17 +620,38 @@ class _NotebookRuler extends StatelessWidget {
               ),
               SizedBox(width: Shape.s(4)),
             ],
-            Container(
-              key: const ValueKey('text:scope'),
-              padding: EdgeInsets.symmetric(
-                horizontal: Shape.s(5),
-                vertical: Shape.s(1),
+            maybeTip(
+              context,
+              'Click to return to whole layer',
+              Pressable(
+                key: const ValueKey('text:scope:exit'),
+                onTap: onExitScope,
+                builder: (_, hot) => Container(
+                  key: const ValueKey('text:scope'),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(5),
+                    vertical: Shape.s(1),
+                  ),
+                  decoration: BoxDecoration(
+                    color: Accent.fill.withValues(alpha: hot ? 0.26 : 0.16),
+                    borderRadius: Shape.round(3),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        scopeLabel!,
+                        style: TextStyles.micro(hot ? Grey.g95 : Accent.fill),
+                      ),
+                      SizedBox(width: Shape.s(3)),
+                      Text(
+                        '×',
+                        style: TextStyles.micro(hot ? Grey.g95 : Accent.fill),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              decoration: BoxDecoration(
-                color: Accent.fill.withValues(alpha: 0.16),
-                borderRadius: Shape.round(3),
-              ),
-              child: Text(scopeLabel!, style: TextStyles.micro(Accent.fill)),
             ),
           ] else if (layer.containsKey('wrap'))
             _RulerMark(

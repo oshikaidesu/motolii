@@ -16,6 +16,8 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart' show Shape;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
+import 'package:motolii/widgets/text_gestures.dart'
+    show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/inspector_feed/keyframe_marks.dart';
@@ -24,6 +26,8 @@ import 'package:motolii/workspace/inspector_feed/values.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart' show TileMoving;
 import 'package:motolii/workspace/shelf/shelf_add.dart' show shelfTaken;
+import 'package:motolii/workspace/state/media/fonts_service.dart'
+    show stepFontOnSelection;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket, shelfPromoteTemporary;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
@@ -156,6 +160,9 @@ class _InspectorPanelState extends State<InspectorPane> {
       _frame = ws.frame;
       if (was is (int, int?, int, bool, int) && was.$2 != _id(ws)) {
         _cards = null;
+        // Drop any text range or character-class scope from the previous layer.
+        wordsPicked.value = null;
+        textClassPicked.value = null;
       }
       if (was is (int, int?, int, bool, int) &&
           was.$2 == _id(ws) &&
@@ -284,10 +291,7 @@ class _InspectorPanelState extends State<InspectorPane> {
             l?.id,
           )?.where((c) => own || widget.only!.contains(c.name)).toList();
           if (all == null) return null;
-          return [
-            ...all.where((c) => hostCards.containsKey(c.name)),
-            ...all.where((c) => !hostCards.containsKey(c.name)),
-          ];
+          return orderInspectorCards(k, all);
         }),
         title: l?.name,
         movable: !own || l == null
@@ -411,6 +415,15 @@ class _InspectorPanelState extends State<InspectorPane> {
             : () => pasteCardValues(ws, l.id, WorkspaceState.clipboard('card')),
         shapeSvg: l == null ? null : () => shapeSvgOf(ws, l.id),
         fontMeta: (path) => fontMetaOf(ws, path),
+        onStepFont: l?.kind != LayerKind.text
+            ? null
+            : (delta, {currentPath}) => stepFontOnSelection(
+                ws,
+                delta,
+                currentPath: currentPath,
+                picked: wordsPicked.value,
+                charClass: textClassPicked.value,
+              ),
         textClasses: (words) => textClassesOf(ws, words),
         propScale: l == null ? null : (prop) => propScaleOf(ws, l.id, prop),
         layerChoices: l == null

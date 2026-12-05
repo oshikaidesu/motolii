@@ -278,6 +278,13 @@ class _Styled extends TextEditingController {
 /// Holds the text and the start and end of the selection, or null when nothing is selected.
 final wordsPicked = ValueNotifier<({String text, int start, int end})?>(null);
 
+/// Active composite character-class scope (e.g. `hiragana`, `hangul`, `digit`) in the Text card,
+/// shared with Colors and Fonts shelves so class overrides work consistently across panels.
+final textClassPicked = ValueNotifier<String?>(null);
+
+/// Layer id requesting inline text editing directly on the Stage (cleared once opened or cancelled).
+final stageInlineTextLayer = ValueNotifier<int?>(null);
+
 /// Fires whenever [textToType] is armed so mounted text editors can scroll into view and focus immediately.
 final textToTypeRequest = ValueNotifier<int>(0);
 
