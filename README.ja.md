@@ -149,7 +149,7 @@ cd app && flutter run -d macos
 - [タブ・パネル一覧](docs/TABS.ja.md) — 全タブの機能紹介（スクリーンショット付き）
 - [After Effects 資産の持ち込みガイド](docs/AFTER_EFFECTS.ja.md) — 手持ちの AE プラグイン・エクスプレッション・Lottie の使い方
 - [Vism 開発クイックスタート](docs/VISM_QUICKSTART.ja.md) / [カスタムカード仕様](docs/CUSTOM_CARDS.ja.md) — JS だけで 3D・シェーダー・音声連動の独自 UI を作る
-- [ACP Agent チュートリアル](docs/ACP_TUTORIAL.ja.md) — AI と進める PSD 自動リグ・Group Focus・`ops.json` 編集
+- [ACP Agent チュートリアル](docs/ACP_TUTORIAL.ja.md) — AI と進める PSD 自動リグ・Group Focus・`PanelOp` 編集
 - [カメラガイド](docs/CAMERA.ja.md) — Boxcam 3D カメラ・Z ターゲット・Depth レーダー
 - [コーディング・シェーダー開発リファレンス](docs/CODING.ja.md) — 対応形式・WESL WGSL 属性・IDE 連携
 - [使い方ガイド](docs/GUIDE.md) — プロジェクト作成から書き出しまでの操作リファレンス

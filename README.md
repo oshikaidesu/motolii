@@ -148,7 +148,7 @@ Paste code (`⌘V`) or drop files into your shelf folders — formats are detect
 - [Tabs & Panels](docs/TABS.md) — Visual overview of every tab and feature
 - [After Effects Migration Guide](docs/AFTER_EFFECTS.md) — Using your existing AE plugins, expressions, and Lottie assets
 - [Vism Custom Panel & Card Quickstart (Japanese)](docs/VISM_QUICKSTART.ja.md) / [Specification](docs/CUSTOM_CARDS.md)
-- [ACP Agent Tutorial (Japanese)](docs/ACP_TUTORIAL.ja.md) — PSD auto-rigging, Group Focus, and `ops.json` workflows
+- [ACP Agent Tutorial (Japanese)](docs/ACP_TUTORIAL.ja.md) — PSD auto-rigging, Group Focus, and `PanelOp` workflows
 - [Camera Guide (Japanese)](docs/CAMERA.ja.md) — Boxcam 3D camera, Z-target lock-on, and Depth radar
 - [Coding & Shader Reference](docs/CODING.md) — Supported formats, WESL WGSL attributes, and IDE workflow
 - [User Guide (Japanese)](docs/GUIDE.md) — End-to-end guide from project creation to export

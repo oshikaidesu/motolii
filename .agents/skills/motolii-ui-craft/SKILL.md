@@ -39,7 +39,7 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
 3. **No decorative status dots on action buttons.** A colored dot means *live state* or *layer kind* — never "click me".
 4. **No `ALL CAPS` micro-headers with wide letter-spacing** (`GUIDE`, `TIPS`, `STATUS`).
 5. **No nested scrollboxes or floating overlays covering sliders** for Inspector guides — keep them as clean, full-bleed inline reading sections below the sliders.
-6. **No translucent neon-tinted alert washes** (`accent.withValues(alpha: 0.12)` banners). Keep surfaces flat and opaque (`app/lib/workspace/README.md`).
+6. **No translucent neon-tinted alert washes** (`accent.withValues(alpha: 0.12)` banners). Keep surfaces flat and opaque (`WindowTokens` / `Grey`).
 
 ## 4. Review & verification loop
 

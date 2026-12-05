@@ -1,13 +1,4 @@
-# 画面操作
+# Gemini Notes
 
-画面操作（computer use）には **Cua Driver** (`cua-driver`) を使う。
-組み込みの computer-use ツールやスクリーンショットベースの代替は使わない。
-
-- コマンド: `cua-driver mcp`（stdio MCP サーバー）
-- 方式: アクセシビリティツリー＋スクリーンショットのハイブリッド
-- 対応: click / type / drag / scroll / 要素名指定
-
-# UI の確かめ方
-
-UI デバッグの正本は `test/golden/`（ゴールデンテスト）。エンジン不要・画面アクセス不要で PNG が手に入る。
-画面操作は実アプリのインタラクション（ドラッグ、タイムラインのスクラブ等）を見たいときだけ使う。
+開発原則・検証コマンド・Cua Driver ルールはすべて [`AGENTS.md`](AGENTS.md) を正本とする。
+コード構造の探索は `codebase-memory-mcp` と [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) を起点にし、UI デバッグは `app/test/golden/` を優先して実アプリ操作のみ `cua-driver` を使う。

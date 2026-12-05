@@ -1,0 +1,26 @@
+# Exclude third-party bundles and shelf asset collections from codebase-memory-mcp
+# so the code graph stays focused on Motolii's own code (app/, engine/, shelves/runners/, shelves/*.d.ts).
+engine/third_party/
+shelves/aviutl_scripts/
+shelves/effects/
+shelves/create/
+shelves/expressions/
+shelves/relations/
+shelves/looks/
+shelves/materials/
+shelves/solids/
+shelves/skins/
+shelves/ease/
+shelves/samples/
+shelves/audio_fx/
+shelves/behaviours/
+shelves/extensions/
+shelves/panels/
+shelves/words/
+shelves/workspaces/
+shelves/skills/
+docs/internal/
+docs/archive/
+docs/pictures/
+drafts/
+app/mutation-test-report/

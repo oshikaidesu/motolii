@@ -15,7 +15,7 @@ if (( n % 20 == 0 )); then
   cat <<'EOF'
 <uat-reminder>
 20 ターンごとの UAT 目標リマインダー:
-- 目標: docs/design/uat_scenarios.md と docs/design/uat_order.md の UAT を上の段から進める。必要なら UI/UX 改善も同じ流れで
+- 目標: 作業中の機能・UX 改善を小さく刻まず 1 まとまりとして完遂する
 - 「動く」の定義: analyze/build だけでなく、実際にアプリ (preview_start / computer-use / Simulator) で動かして見た
 - 1 UAT まとまり = 1 本の仕事。途中の tick は沈黙でいい。tick を埋めるための微調整コミットは積まない
 - /loop は進捗が止まった時に叩くためのもの。リズム作りではない
