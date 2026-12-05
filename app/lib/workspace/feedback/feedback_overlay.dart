@@ -49,11 +49,13 @@ class FeedbackHost extends StatefulWidget {
     required this.ws,
     required this.isHome,
     required this.child,
+    this.persistTelemetry = true,
   });
 
   final WorkspaceController ws;
   final bool isHome;
   final Widget child;
+  final bool persistTelemetry;
 
   @override
   State<FeedbackHost> createState() => _FeedbackHostState();
@@ -61,7 +63,27 @@ class FeedbackHost extends StatefulWidget {
 
 class _FeedbackHostState extends State<FeedbackHost> {
   final _captureKey = GlobalKey();
-  late final FeedbackController _ctrl = FeedbackController();
+  Size _lastSize = Size.zero;
+  late final FeedbackController _ctrl = FeedbackController(
+    telemetry: UxTelemetry(
+      persist: widget.persistTelemetry,
+      onResolveTarget: (pos) {
+        if (!mounted || _lastSize.isEmpty) return (target: null, source: null);
+        final resolved = resolveTargetAt(
+          context,
+          pos,
+          _lastSize,
+          rootBox: _captureRootBox(),
+        );
+        return (
+          target: resolved.keyLabel ?? resolved.widgetName,
+          source: resolved.primarySource.isEmpty
+              ? null
+              : resolved.primarySource,
+        );
+      },
+    ),
+  );
   Timer? _deadClickTimer;
   Timer? _hudTick;
   int _lastRev = -1;
@@ -273,7 +295,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
       openMarkMode: () => unawaited(_ctrl.enterMarkMode(_captureKey)),
       child: LayoutBuilder(
         builder: (context, box) {
-          final size = box.biggest;
+          final size = _lastSize = box.biggest;
           return Stack(
             children: [
               Listener(

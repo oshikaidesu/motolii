@@ -15,25 +15,33 @@ void main() {
 
   test('detects cursor circling (looping in place without clicking)', () {
     var t = 1000;
-    final tel = UxTelemetry(clock: () => t);
+    final tel = UxTelemetry(
+      clock: () => t,
+      persist: false,
+      onResolveTarget: (_) => (
+        target: 'FillPreview',
+        source: 'app/lib/inspector/fill/fill_preview.dart:159',
+      ),
+    );
     // Simulate orbiting around (1200, 320) over ~2 seconds.
     for (var i = 0; i < 36; i++) {
       final a = i * 0.55;
       final pos = Offset(1200 + math.cos(a) * 42, 320 + math.sin(a) * 32);
-      tel.recordPointerMove(pos, win, down: false, hoverTarget: 'FillPreview');
+      tel.recordPointerMove(pos, win, down: false);
       t += 60;
     }
     final summary = tel.summarize();
-    expect(
-      summary.frictions.any((f) => f.kind == FrictionKind.circling),
-      isTrue,
-    );
+    final circling = summary.frictions
+        .where((f) => f.kind == FrictionKind.circling)
+        .firstOrNull;
+    expect(circling, isNotNull);
+    expect(circling!.source, 'app/lib/inspector/fill/fill_preview.dart:159');
     expect(summary.totalTravelPx, greaterThan(220));
   });
 
   test('detects cross-screen ping-pong between Inspector and LeftDock', () {
     var t = 5000;
-    final tel = UxTelemetry(clock: () => t);
+    final tel = UxTelemetry(clock: () => t, persist: false);
     final stops = [
       const Offset(1250, 300), // Inspector
       const Offset(140, 300), // LeftDock
@@ -54,7 +62,7 @@ void main() {
 
   test('detects rage clicks, dead clicks, and immediate undo bounces', () {
     var t = 10000;
-    final tel = UxTelemetry(clock: () => t);
+    final tel = UxTelemetry(clock: () => t, persist: false);
 
     // 3 rapid clicks on the same spot -> rage click.
     for (var i = 0; i < 3; i++) {
@@ -110,6 +118,7 @@ void main() {
           home: FeedbackHost(
             ws: ws,
             isHome: false,
+            persistTelemetry: false,
             child: const Column(
               children: [
                 TopBarFeedbackControls(),

@@ -158,23 +158,32 @@ class UxFlowSummary {
 /// Zero allocation hot-path: samples move events at <=25 Hz and flushes JSONL
 /// batches lazily so interactive scrubbing and rendering stay unaffected.
 class UxTelemetry {
-  UxTelemetry({int Function()? clock})
-    : _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
+  UxTelemetry({
+    int Function()? clock,
+    this.persist = true,
+    this.onResolveTarget,
+  }) : _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   static const int maxTrailPoints = 1800;
   static const int maxEvents = 160;
   static const int maxFrictions = 40;
 
   final int Function() _clock;
+  final bool persist;
+  final ({String? target, String? source}) Function(Offset pos)?
+  onResolveTarget;
   final ListQueue<TrailPoint> _trail = ListQueue<TrailPoint>();
   final ListQueue<UxEvent> _events = ListQueue<UxEvent>();
   final ListQueue<UxFriction> _frictions = ListQueue<UxFriction>();
   final List<String> _pendingDiskLines = [];
+  final List<TrailPoint> _pendingTrailBatch = [];
+  double _pendingTrailTravelPx = 0;
 
   int _lastSampleMs = 0;
   Offset? _lastSamplePos;
   int _lastFlushMs = 0;
   int _lastCirclingCheckMs = 0;
+  int _lastTrailCommitMs = 0;
 
   // Click / drag / dead-click state.
   Offset? _downPos;
@@ -208,6 +217,8 @@ class UxTelemetry {
     _frictions.clear();
     _recentClicks.clear();
     _zoneVisits.clear();
+    _pendingTrailBatch.clear();
+    _pendingTrailTravelPx = 0;
     _lastSamplePos = null;
   }
 
@@ -434,7 +445,11 @@ class UxTelemetry {
 
   /// Flushes pending JSONL lines to disk immediately (e.g. on export/dispose).
   void flushToDisk() {
-    if (_pendingDiskLines.isEmpty) return;
+    _commitTrailBatch(_clock(), force: true);
+    if (!persist || _pendingDiskLines.isEmpty) {
+      _pendingDiskLines.clear();
+      return;
+    }
     final batch = List<String>.of(_pendingDiskLines);
     _pendingDiskLines.clear();
     _lastFlushMs = _clock();
@@ -572,6 +587,11 @@ class UxTelemetry {
     // Circling / hunting: cursor loops repeatedly in a local zone without clicking.
     final tortuosity = diag > 12 ? pathLen / diag : 0.0;
     if (pathLen >= 220 && diag <= 320 && tortuosity >= 2.8) {
+      final resolved = (target == null && source == null)
+          ? onResolveTarget?.call(center)
+          : null;
+      final hitTarget = target ?? resolved?.target;
+      final hitSource = source ?? resolved?.source;
       _pushFriction(
         UxFriction(
           kind: FrictionKind.circling,
@@ -579,11 +599,11 @@ class UxTelemetry {
           center: center,
           radius: (diag * 0.5).clamp(24.0, 90.0),
           zone: zone,
-          target: target,
-          source: source,
+          target: hitTarget,
+          source: hitSource,
           metric: tortuosity,
           summary:
-              'Cursor circling in $zone (${pathLen.round()}px path / ${diag.round()}px area, ${(durationMs / 1000).toStringAsFixed(1)}s)${target != null ? ' near $target' : ''}',
+              'Cursor circling in $zone (${pathLen.round()}px path / ${diag.round()}px area, ${(durationMs / 1000).toStringAsFixed(1)}s)${hitTarget != null ? ' near $hitTarget' : ''}',
         ),
       );
       return;
@@ -591,6 +611,11 @@ class UxTelemetry {
 
     // Local hesitation: hovering slowly in a tight spot for 1.8s+ without clicking.
     if (durationMs >= 1800 && pathLen >= 16 && pathLen <= 120 && diag <= 48) {
+      final resolved = (target == null && source == null)
+          ? onResolveTarget?.call(center)
+          : null;
+      final hitTarget = target ?? resolved?.target;
+      final hitSource = source ?? resolved?.source;
       _pushFriction(
         UxFriction(
           kind: FrictionKind.hesitation,
@@ -598,21 +623,63 @@ class UxTelemetry {
           center: center,
           radius: 28,
           zone: zone,
-          target: target,
-          source: source,
+          target: hitTarget,
+          source: hitSource,
           metric: durationMs / 1000.0,
           summary:
-              'Hover hesitation (${(durationMs / 1000).toStringAsFixed(1)}s) in $zone${target != null ? ' over $target' : ''}',
+              'Hover hesitation (${(durationMs / 1000).toStringAsFixed(1)}s) in $zone${hitTarget != null ? ' over $hitTarget' : ''}',
         ),
       );
     }
   }
 
   void _pushTrail(TrailPoint pt) {
+    if (_trail.isNotEmpty) {
+      _pendingTrailTravelPx += (pt.pos - _trail.last.pos).distance;
+    }
     _trail.addLast(pt);
     while (_trail.length > maxTrailPoints) {
       _trail.removeFirst();
     }
+    // Downsample persisted trail points (~120ms / 18px) so background logs stay tiny.
+    if (_pendingTrailBatch.isEmpty ||
+        pt.atMs - _pendingTrailBatch.last.atMs >= 120 ||
+        (pt.pos - _pendingTrailBatch.last.pos).distance >= 18 ||
+        pt.down != _pendingTrailBatch.last.down) {
+      _pendingTrailBatch.add(pt);
+    }
+    _commitTrailBatch(pt.atMs, force: false);
+  }
+
+  void _commitTrailBatch(int now, {required bool force}) {
+    if (_pendingTrailBatch.length < 2) return;
+    final elapsed = _lastTrailCommitMs == 0 ? 9999 : now - _lastTrailCommitMs;
+    if (!force &&
+        _pendingTrailBatch.length < 28 &&
+        _pendingTrailTravelPx < 600 &&
+        elapsed < 5000) {
+      return;
+    }
+    final zones = <String>[];
+    for (final p in _pendingTrailBatch) {
+      if (zones.isEmpty || zones.last != p.zone) zones.add(p.zone);
+    }
+    _pendingDiskLines.add(
+      jsonEncode({
+        'type': 'trail',
+        'fromMs': _pendingTrailBatch.first.atMs,
+        'toMs': _pendingTrailBatch.last.atMs,
+        'travelPx': _pendingTrailTravelPx.round(),
+        'zones': zones,
+        'pts': [
+          for (final p in _pendingTrailBatch)
+            [p.pos.dx.round(), p.pos.dy.round(), p.down ? 1 : 0],
+        ],
+      }),
+    );
+    _pendingTrailBatch.clear();
+    _pendingTrailTravelPx = 0;
+    _lastTrailCommitMs = now;
   }
 
   void _pushEvent(UxEvent ev) {
