@@ -174,8 +174,37 @@ obj.pixelshader("ps_main", "object", "object", { v0, v1 })
           ParamWeightAnalyzer.isRepresentativeName('resize_height'),
           isFalse,
         );
+        expect(
+          ParamWeightAnalyzer.isRepresentativeName('rowGlitchSeed'),
+          isFalse,
+        );
+        expect(ParamWeightAnalyzer.isRepresentativeName('glitchScale'), isTrue);
       },
     );
+
+    test('aligns with --about showcase callouts, camelCase seeds, and effect titles across WGSL/ISF', () {
+      final glowScan = ParamWeightAnalyzer.analyzeFile(
+        '$motoliiShelves/effects/stylize/am_glowscan.wgsl',
+      );
+      expect(glowScan['R_position'], greaterThanOrEqualTo(8.0));
+
+      final box = ParamWeightAnalyzer.analyzeFile(
+        '$motoliiShelves/effects/geometry/am_box.wgsl',
+      );
+      expect(box['rotX'], greaterThanOrEqualTo(8.0));
+      expect(box['rotY'], greaterThanOrEqualTo(8.0));
+
+      final electric = ParamWeightAnalyzer.analyzeFile(
+        '$motoliiShelves/effects/stylize/am_electricedges.wgsl',
+      );
+      expect(electric['evolution'], greaterThanOrEqualTo(8.0));
+
+      final echo = ParamWeightAnalyzer.analyzeFile(
+        '$motoliiShelves/aviutl_scripts/HexBrowns__色付き残像_画像履歴_/Script/色付き残像(画像履歴).anm2',
+      );
+      expect(echo['count'], greaterThanOrEqualTo(8.0));
+      expect(echo['col1_x'], greaterThanOrEqualTo(4.0));
+    });
   });
 
   group('TileReview.weighed integration', () {

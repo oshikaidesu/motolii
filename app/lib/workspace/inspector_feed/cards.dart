@@ -415,7 +415,10 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
                 ),
               );
             }
-            metaWeights = ParamWeightAnalyzer.scoreMetadata(metas);
+            metaWeights = ParamWeightAnalyzer.scoreMetadata(
+              metas,
+              title: title,
+            );
           }
           final cardWeights = metaWeights == null
               ? weights

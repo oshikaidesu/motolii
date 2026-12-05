@@ -46,10 +46,12 @@ abstract final class ParamWeightAnalyzer {
 
   /// Single semantic priority hint used as a tie-breaker in [splitCardParams]
   /// when cards have no explicit weights (replaces duplicated regexes in cards.dart).
-  static bool isRepresentativeName(String nameOrLabel) =>
-      !_hardZeroRe.hasMatch(nameOrLabel) &&
-      !_overrideWeakRe.hasMatch(nameOrLabel) &&
-      _strongSemanticRe.hasMatch(nameOrLabel);
+  static bool isRepresentativeName(String nameOrLabel) {
+    final norm = _normalizeWords(nameOrLabel);
+    return !_hardZeroRe.hasMatch(norm) &&
+        !_overrideWeakRe.hasMatch(norm) &&
+        _strongSemanticRe.hasMatch(norm);
+  }
 
   /// Analyzes [filePath] (may include `#section` for AviUtl `@` scripts) and
   /// returns weights keyed by raw parameter name (without `js_<stem>_` prefix).
@@ -65,10 +67,16 @@ abstract final class ParamWeightAnalyzer {
 
     final source = _readTextSafe(diskPath);
     if (source.isEmpty) return const {};
+    final fileName = diskPath
+        .split('/')
+        .last
+        .replaceFirst(RegExp(r'\.[^.]*$'), '');
+    final title = section.isNotEmpty ? '$fileName $section' : fileName;
     final result = analyzeSource(
       source,
       extension: _extOf(diskPath),
       section: section,
+      title: title,
     );
     if (_cache.length >= 256) _cache.remove(_cache.keys.first);
     _cache[filePath] = (mtime, result);
@@ -80,13 +88,17 @@ abstract final class ParamWeightAnalyzer {
     String source, {
     required String extension,
     String section = '',
+    String title = '',
   }) {
     final ext = extension.toLowerCase();
     final _Parsed? parsed = switch (ext) {
-      '.anm2' || '.obj2' || '.anm' || '.obj' => _parseAviutl(source, section),
-      '.fs' => _parseIsf(source),
-      '.wgsl' => _parseWgsl(source),
-      '.js' || '.mjs' => _parseJs(source),
+      '.anm2' ||
+      '.obj2' ||
+      '.anm' ||
+      '.obj' => _parseAviutl(source, section, title),
+      '.fs' => _parseIsf(source, title),
+      '.wgsl' => _parseWgsl(source, title),
+      '.js' || '.mjs' => _parseJs(source, title),
       _ => null,
     };
     if (parsed == null || parsed.decls.isEmpty) return const {};
@@ -95,7 +107,10 @@ abstract final class ParamWeightAnalyzer {
 
   /// Metadata-only fallback scoring for plugins or cards without readable
   /// source code (AE plugins, Vision FX, Worker FX, `.am`, Lottie slots).
-  static Map<String, double> scoreMetadata(List<ParamMeta> params) {
+  static Map<String, double> scoreMetadata(
+    List<ParamMeta> params, {
+    String title = '',
+  }) {
     if (params.isEmpty) return const {};
     final decls = [
       for (var i = 0; i < params.length; i++)
@@ -112,7 +127,7 @@ abstract final class ParamWeightAnalyzer {
         ),
     ];
     return _scoreAndCalibrate(
-      _Parsed(lang: 'meta', decls: decls, codeBody: ''),
+      _Parsed(lang: 'meta', decls: decls, codeBody: '', title: title),
     );
   }
 
@@ -183,12 +198,16 @@ class _Parsed {
     required this.decls,
     required this.codeBody,
     this.shaders = const [],
+    this.title = '',
+    this.about = '',
   });
 
   final String lang; // 'lua' | 'glsl' | 'wgsl' | 'js' | 'meta'
   final List<_Decl> decls;
   final String codeBody;
   final List<_ShaderBlock> shaders;
+  final String title;
+  final String about;
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +245,7 @@ String _extractAviutlSection(String source, String section) {
   return foundAny ? out.join('\n') : source;
 }
 
-_Parsed _parseAviutl(String source, String section) {
+_Parsed _parseAviutl(String source, String section, String title) {
   final text = _extractAviutlSection(source, section);
   final shaders = <_ShaderBlock>[];
   final bodyWithoutShaders = text.replaceAllMapped(_pixelShaderBlockRe, (m) {
@@ -240,6 +259,7 @@ _Parsed _parseAviutl(String source, String section) {
   final byName = <String, _Decl>{};
   final hideLinks = <(String, String)>[];
   final codeLines = <String>[];
+  final aboutBuf = StringBuffer();
 
   var curGroup = '';
   var curFolded = false;
@@ -250,6 +270,12 @@ _Parsed _parseAviutl(String source, String section) {
   for (final raw in bodyWithoutShaders.split('\n')) {
     final line = raw.endsWith('\r') ? raw.substring(0, raw.length - 1) : raw;
     final trimmed = line.trim();
+
+    if (trimmed.startsWith('--information:') ||
+        trimmed.startsWith('--infomation:')) {
+      aboutBuf.writeln(trimmed.substring(trimmed.indexOf(':') + 1).trim());
+      continue;
+    }
 
     if (trimmed == '--group' || trimmed.startsWith('--group:')) {
       final rest = trimmed.length > 8 ? trimmed.substring(8).trim() : '';
@@ -414,6 +440,8 @@ _Parsed _parseAviutl(String source, String section) {
     decls: decls,
     codeBody: codeLines.join('\n'),
     shaders: shaders,
+    title: title,
+    about: aboutBuf.toString(),
   );
 }
 
@@ -474,7 +502,7 @@ void _parseAviutlDialog(
 
 final _isfHeaderRe = RegExp(r'/\*(\s*\{[\s\S]*?\})\s*\*/');
 
-_Parsed? _parseIsf(String source) {
+_Parsed? _parseIsf(String source, String title) {
   final hm = _isfHeaderRe.firstMatch(source);
   if (hm == null) return null;
   Map<String, dynamic> meta;
@@ -489,6 +517,7 @@ _Parsed? _parseIsf(String source) {
   }
   final inputs = meta['INPUTS'];
   if (inputs is! List) return null;
+  final desc = meta['DESCRIPTION']?.toString() ?? '';
 
   final decls = <_Decl>[];
   for (final item in inputs) {
@@ -527,7 +556,13 @@ _Parsed? _parseIsf(String source) {
     );
   }
   final body = _stripCComments(source.substring(hm.end));
-  return _Parsed(lang: 'glsl', decls: decls, codeBody: body);
+  return _Parsed(
+    lang: 'glsl',
+    decls: decls,
+    codeBody: body,
+    title: title,
+    about: desc,
+  );
 }
 
 final _cDirectiveRe = RegExp(
@@ -541,15 +576,32 @@ final _wgslFieldLineRe = RegExp(
   r'([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-Za-z0-9_<>]+)\s*,?\s*$',
 );
 
-_Parsed _parseWgsl(String source) {
+_Parsed _parseWgsl(String source, String title) {
   final decls = <_Decl>[];
   final byName = <String, _Decl>{};
+  final aboutBuf = StringBuffer();
+  var headerTitle = title;
   var curGroup = '';
   var curFolded = false;
   var seenGroup = false;
 
-  for (final raw in source.split('\n')) {
+  final lines = source.split('\n');
+  if (lines.isNotEmpty) {
+    final first = lines.first.trim();
+    if (first.startsWith('// ') && first.contains(':')) {
+      headerTitle = '$headerTitle ${first.substring(3, first.indexOf(':'))}';
+    }
+  }
+  for (final raw in lines) {
     final trimmed = raw.trim();
+    if (trimmed.startsWith('// --about:')) {
+      aboutBuf.writeln(trimmed.substring(11).trim());
+      continue;
+    }
+    if (trimmed.startsWith('// --label:')) {
+      headerTitle = '$headerTitle ${trimmed.substring(11).trim()}';
+      continue;
+    }
     if (trimmed.startsWith('// --group:')) {
       final rest = trimmed.substring(11).trim();
       if (rest.isEmpty) {
@@ -768,15 +820,19 @@ _Parsed _parseWgsl(String source) {
     lang: 'wgsl',
     decls: decls,
     codeBody: _stripCComments(bodySrc),
+    title: headerTitle,
+    about: aboutBuf.toString(),
   );
 }
 
-_Parsed _parseJs(String source) {
-  final wgslStyle = _parseWgsl(source);
+_Parsed _parseJs(String source, String title) {
+  final wgslStyle = _parseWgsl(source, title);
   return _Parsed(
     lang: 'js',
     decls: wgslStyle.decls,
     codeBody: _stripCComments(source),
+    title: wgslStyle.title,
+    about: wgslStyle.about,
   );
 }
 
@@ -926,41 +982,101 @@ final _masterMixNameRe = RegExp(
   caseSensitive: false,
 );
 
-// Unified EN+JA semantic lexicon (also shared with cards.dart via isRepresentativeName).
+// Unified EN+JA semantic lexicon (matched against camelCase-split normalized text).
 final _strongSemanticRe = RegExp(
-  r'(?:^|_|\b)(?:progress|completion|evolution|amount|amt|strength|str|intensity|amplitude|amp|'
-  r'radius|size|scale|zoom|threshold|thresh|th|count|num|parts|density|distortion|displace|'
-  r'glitch|crush|blur|glow|bloom|exposure|contrast|saturation|vibrance|temperature|tint|gamma|'
-  r'wave|ripple|twist|swirl|vortex|mosaic|halftone|dither|noise|grain|scratch|decay|echo|trail|'
-  r'fade|speed|rate|freq|frequency|phase|angle|rot|rotx|roty|rotz|rotation|direction|dir|shape|'
-  r'pattern|sort|quality|compression|stroke|thickness|width|height|distance|dist|spread|depth|'
-  r'length|spacing|gap|interval|level|vertices|star|columns|rows|grid|cell|pixel|block|typing|'
-  r'lift|shift|cycle|mix|blend|power|gain|force|darkness|snow|tracking|vhs|sharpen|chroma|luma|'
-  r'scanline|ratio|lag|delay|offset)(?:$|_|\b|\d)|'
+  r'\b(?:progress|completion|evolution|amount|amt|strength|str|intensity|amplitude|amp|'
+  r'radius|size|scale|zoom|threshold|thresh|th|tolerance|tol|similarity|sensitivity|'
+  r'count|num|parts|density|distortion|displace|glitch|crush|blur|glow|bloom|'
+  r'exposure|contrast|saturation|vibrance|temperature|tint|gamma|hue|bright|brightness|'
+  r'wave|ripple|twist|swirl|vortex|mosaic|halftone|dither|noise|grain|scratch|decay|'
+  r'echo|trail|fade|speed|rate|freq|frequency|phase|angle|rot|rotation|direction|dir|'
+  r'shape|form|kind|pattern|solid|preset|sort|quality|compression|stroke|thickness|'
+  r'width|height|distance|dist|spread|depth|length|spacing|gap|interval|level|flicker|'
+  r'vertices|star|columns|rows|grid|cell|pixel|block|typing|lift|shift|cycle|mix|blend|'
+  r'power|gain|force|darkness|snow|tracking|vhs|sharpen|chroma|luma|scanline|ratio|'
+  r'lag|delay|offset|focus|feather|softness)\b|'
   r'強さ|強度|量|サイズ|大きさ|半径|拡大|太さ|幅|高さ|距離|間隔|数|個数|密度|移動量|量子化|'
-  r'歪み|グリッチ|破壊|ぼかし|発光|露出|コントラスト|彩度|色温度|色相|閾値|しきい値|波|振幅|'
-  r'ノイズ|減衰|残像|速度|入力速度|文字サイズ|角度|回転|方向|形状|品質|圧縮|ソート|文章|対象文字|進行|進捗|位相|濃度',
+  r'歪み|グリッチ|破壊|ぼかし|発光|露出|コントラスト|彩度|色温度|色相|閾値|しきい値|許容|波|振幅|'
+  r'ノイズ|減衰|残像|速度|入力速度|文字サイズ|角度|回転|方向|形状|種類|模様|品質|圧縮|ソート|文章|対象文字|進行|進捗|位相|濃度',
+  caseSensitive: false,
+);
+
+// Showcase / PV animation levers: continuous motion/rotation axes that demonstrate
+// an effect immediately when swept over time.
+final _showcaseMotionRe = RegExp(
+  r'\b(?:progress|completion|evolution|phase|rot\s*[xy]|rotation\s*[xy]|typing\s*speed)\b|'
+  r'進行|進捗|位相|入力速度',
+  caseSensitive: false,
+);
+
+// Showcase mode/variant switches that dramatically change the visual identity
+// (excluding technical settings like color_space / blend_mode / quality_mode).
+final _showcaseVariantRe = RegExp(
+  r'\b(?:shape|form|kind|pattern|solid|preset|style|sort\s*mode|cursor\s*type|mask\s*shape)\b|'
+  r'形状|種類|模様|ソート方向|プリセット',
   caseSensitive: false,
 );
 
 final _weakSemanticRe = RegExp(
-  r'(?:^|_|\b)(?:seed|random_seed|center|cx|cy|anchor|pivot|origin|margin|pad|padding|expand|'
-  r'border|wrap|clamp|clip|overflow|res|resolution|steps|iter|iterations|loop_count|samples|sample_count|'
-  r'pass_count|precision|quality_mode|max_mpx|cache|bilinear|bi|aa|antialias|color_space|col_space|'
+  r'\b(?:seed|center|cx|cy|anchor|pivot|origin|margin|pad|padding|expand|'
+  r'border|wrap|clamp|clip|overflow|res|resolution|steps|iter|iterations|loop\s*count|'
+  r'samples|sample\s*count|pass\s*count|precision|quality\s*mode|max\s*mpx|cache|'
+  r'bilinear|bi|aa|antialias|color\s*space|col\s*space|filter\s*type|alpha\s*mode|'
   r'keep|preserve|pause|fix|fixed|invert|reverse|rev|flip|mirror|cursor|underline|'
-  r'replace_min|replace_max|range_start|range_end|bypass|restart|resize|log|mask|single|'
-  r'anisotropy|vert_blend|alpha_mode)(?:$|_|\b|\d)|'
+  r'replace\s*min|replace\s*max|range\s*start|range\s*end|bypass|restart|resize|'
+  r'log|mask|single|anisotropy|vert\s*blend|bracket|smoothing|perspective|ambient|shine)\b|'
   r'シード|乱数|中心|基準座標|位置を変更|余白|範囲開始|範囲終了|開始位置|終了位置|'
   r'解像度|分割数|色空間|品質モード|保持|反転|固定|スキップ|完了後|カーソル|下線|未確定|リサイズ|マスク|単一|その他',
   caseSensitive: false,
 );
 
 final _overrideWeakRe = RegExp(
-  r'(?:^|_|\b)(?:resize|cursor|underline|seed|random_seed|margin|pad|padding|bypass|restart|'
-  r'cache|loop_count|sample_count|pass_count|quality_mode|color_space|col_space|anisotropy|alpha_mode)(?:$|_|\b|\d)|'
+  r'\b(?:resize|cursor|underline|seed|margin|pad|padding|bypass|restart|'
+  r'cache|loop\s*count|sample\s*count|pass\s*count|quality\s*mode|color\s*space|'
+  r'col\s*space|anisotropy|alpha\s*mode|filter\s*type|bracket)\b|'
   r'リサイズ|カーソル|下線|未確定|シード|乱数|余白|色空間|スキップ',
   caseSensitive: false,
 );
+
+final _blurEffectTitleRe = RegExp(
+  r'\b(?:blur|bokeh|soft|glow|defocus|focus|tilt|bloom|halation|shadow|drop|outline|stroke)\b|'
+  r'ぼかし|ボケ|ブラー|グロー|ハレーション|影|縁取り|光',
+  caseSensitive: false,
+);
+
+final _colorEffectTitleRe = RegExp(
+  r'\b(?:color|colour|tint|duotone|gradient|hue|chroma|tone|grade|palette)\b|'
+  r'色|カラー|トーン|階調|グラデーション',
+  caseSensitive: false,
+);
+
+final _keyColorNameRe = RegExp(
+  r'\b(?:key\s*color|key|mask\s*color|chroma\s*key|target\s*color)\b',
+  caseSensitive: false,
+);
+
+final _aboutAnimateRe = RegExp(
+  r'(?:animate|sweep|move|drag|keyframe|adjust|turn|slide|vary)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9 _-]{1,28})|'
+  r'([A-Za-z][A-Za-z0-9 _-]{1,24})\s+(?:is\s+animated|to\s+sweep|to\s+take\s+away|moves|rotates|changes)',
+  caseSensitive: false,
+);
+
+/// Splits camelCase/snake_case and strips AbsentMotion `R_` prefixes into clean
+/// lowercase space-separated words so multi-word English & Japanese tokens match.
+String _normalizeWords(String input) {
+  final noR = input.replaceAll(RegExp(r'\bR_'), '');
+  final splitCamel = noR
+      .replaceAllMapped(RegExp(r'([a-z0-9])([A-Z])'), (m) => '${m[1]} ${m[2]}')
+      .replaceAllMapped(
+        RegExp(r'([A-Z]+)([A-Z][a-z])'),
+        (m) => '${m[1]} ${m[2]}',
+      );
+  return splitCamel
+      .replaceAll(RegExp(r'[_\-/]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim()
+      .toLowerCase();
+}
 
 final _auxGroupRe = RegExp(
   r'その他|高度|詳細|オプション|デバッグ|カーソル|未確定|リサイズ|アルファ|バイパス|マーカー|'
@@ -1414,6 +1530,48 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
   }
   final hasNeutralZeroSliders = totalTracks >= 3 && zeroDefaultTracks >= 2;
 
+  final normTitle = _normalizeWords(parsed.title);
+  final normAbout = _normalizeWords(parsed.about);
+  final isBlurEffect = _blurEffectTitleRe.hasMatch(normTitle);
+  final isColorEffect = _colorEffectTitleRe.hasMatch(normTitle);
+  final isCursorEffect = RegExp(r'cursor|pointer|ポインタ|カーソル')
+      .hasMatch(normTitle);
+  final isResizeEffect = RegExp(r'resize|リサイズ').hasMatch(normTitle);
+
+  // Extract explicit "animate/sweep <Param>" showcase callouts from --about / DESCRIPTION.
+  final animateMentions = <String>[];
+  if (parsed.about.isNotEmpty) {
+    for (final m in _aboutAnimateRe.allMatches(parsed.about)) {
+      final phrase = (m.group(1) ?? m.group(2) ?? '').trim();
+      if (phrase.isNotEmpty) animateMentions.add(_normalizeWords(phrase));
+    }
+  }
+  // Extract meaningful topic tokens from the effect title / section name.
+  const titleStopWords = {
+    'am',
+    'the',
+    'and',
+    'for',
+    'with',
+    'from',
+    'effect',
+    'filter',
+    'script',
+    'sashimono',
+    'anm2',
+    'obj2',
+    'wgsl',
+    'fs',
+    'js',
+    '2d',
+    '3d',
+    'pro',
+  };
+  final titleTokens = {
+    for (final w in normTitle.split(' '))
+      if (w.length >= 3 && !titleStopWords.contains(w)) w,
+  };
+
   final rawScores = <String, double>{};
   final total = decls.length;
 
@@ -1423,7 +1581,11 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
       continue;
     }
 
-    final combinedText = [d.name, d.label, ...paramAliases[d.name]!].join(' ');
+    final normName = _normalizeWords(d.name);
+    final normLabel = _normalizeWords(d.label);
+    final combinedNorm = _normalizeWords(
+      [d.name, d.label, ...paramAliases[d.name]!].join(' '),
+    );
 
     if (d.kind == ParamMetaKind.image ||
         _hardZeroRe.hasMatch(d.name) ||
@@ -1439,13 +1601,18 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
     }
 
     var score = 1.0;
+    final isAuxBlur = !isBlurEffect && normName == 'blur';
 
     // A) Dataflow, sink reachability, early-return dominance & mix-factor leverage
     if (hasCode) {
-      score += sinkScore[d.name] ?? 0.0;
+      final sHit = sinkScore[d.name] ?? 0.0;
+      // Non-blur effects often use a gaussian blur helper pass; avoid letting
+      // preprocessing `blur` overshadow the effect's flagship showcase lever.
+      score += isAuxBlur ? sHit * 0.52 : sHit;
       score += math.min(2.2, 0.75 * math.log(1 + refs));
       if (earlyReturnDrivers.contains(d.name) &&
-          d.kind == ParamMetaKind.track) {
+          d.kind == ParamMetaKind.track &&
+          !isAuxBlur) {
         score += 1.45;
       }
       if (mixCoeffDrivers.contains(d.name) &&
@@ -1462,16 +1629,23 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
         final span = (d.high - d.low).abs();
         if (span > 0.01 && span <= 200000) score += 0.25;
       case ParamMetaKind.select:
-        score += 0.75 + (d.choiceCount >= 3 ? 0.35 : 0.0);
+        score += 0.8 + (d.choiceCount >= 3 ? 0.45 : 0.0);
       case ParamMetaKind.text:
         score += 0.9;
       case ParamMetaKind.color:
-        score += d.colorUnset ? 0.2 : 1.05;
-        if (RegExp(
-          r'(?:[2-9]$|edge|back|shadow|bg)',
+        // Keying reference colors specify what to remove, not the primary PV lever.
+        final isKeyColor =
+            _keyColorNameRe.hasMatch(normName) ||
+            _keyColorNameRe.hasMatch(normLabel);
+        final isSecondaryColor = RegExp(
+          r'(?:[2-9]$|\bedge\b|\bback\b|\bshadow\b|\bbg\b)',
           caseSensitive: false,
-        ).hasMatch(d.name)) {
-          score -= 0.55;
+        ).hasMatch(normName);
+        if (isKeyColor) {
+          score += 0.05;
+        } else {
+          score += d.colorUnset ? 0.15 : (isColorEffect ? 1.15 : 0.65);
+          if (isSecondaryColor) score -= 0.55;
         }
       case ParamMetaKind.point:
         score += 0.15;
@@ -1485,27 +1659,78 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
     // C) Declaration order prior
     if (!d.folded || d.explicitOpenGroup) {
       if (d.index == 0) {
-        score += 2.2;
+        score += 2.1;
       } else if (d.index == 1) {
-        score += 1.55;
+        score += 1.5;
       } else if (d.index == 2) {
-        score += 1.05;
+        score += 1.0;
       } else if (d.index == 3) {
-        score += 0.65;
+        score += 0.6;
       } else if (total > 8 && d.index < total * 0.25) {
         score += 0.3;
       }
     }
 
-    // D) Bilingual (EN + JA) semantic boost / penalty (modifier overrides noun)
-    final weakOverride = _overrideWeakRe.hasMatch(combinedText);
-    if (!weakOverride && _strongSemanticRe.hasMatch(combinedText)) {
+    // D) Bilingual (EN + JA) semantic & PV showcase-lever scoring
+    var weakOverride = _overrideWeakRe.hasMatch(combinedNorm);
+    if (weakOverride) {
+      // Do not penalize `cursor`/`resize` when the effect itself IS a cursor/resize effect.
+      if (isCursorEffect && RegExp(r'cursor|カーソル').hasMatch(combinedNorm)) {
+        weakOverride = false;
+      }
+      if (isResizeEffect && RegExp(r'resize|リサイズ').hasMatch(combinedNorm)) {
+        weakOverride = false;
+      }
+    }
+
+    if (!weakOverride &&
+        !isAuxBlur &&
+        _strongSemanticRe.hasMatch(combinedNorm)) {
       score += 1.9;
     }
+    if (!weakOverride && _showcaseMotionRe.hasMatch(combinedNorm)) {
+      score += 1.35;
+    }
+    if (!weakOverride && _showcaseVariantRe.hasMatch(combinedNorm)) {
+      score += 1.25;
+    }
     if (weakOverride) {
-      score -= 2.2;
-    } else if (_weakSemanticRe.hasMatch(combinedText)) {
+      score -= 2.3;
+    } else if (_weakSemanticRe.hasMatch(combinedNorm)) {
       score -= 1.65;
+    }
+
+    // D2) Effect-identity / PV callout alignment (--about, DESCRIPTION, title)
+    if (animateMentions.isNotEmpty) {
+      final labelMatch =
+          normLabel.length >= 3 &&
+          animateMentions.any((p) => p.contains(normLabel));
+      final nameMatch =
+          normName.length >= 4 &&
+          animateMentions.any((p) => p.contains(normName));
+      if (labelMatch || nameMatch) {
+        score += 3.4;
+      }
+    }
+    if (titleTokens.isNotEmpty) {
+      final pTokens = {...normName.split(' '), ...normLabel.split(' ')};
+      if (pTokens.any(titleTokens.contains)) {
+        score += 1.25;
+      }
+    }
+    // Single-kanji Japanese topic alignment (e.g. "色付き残像" -> "色1").
+    if (isColorEffect &&
+        d.kind == ParamMetaKind.color &&
+        !RegExp(r'[2-9]$').hasMatch(d.name)) {
+      score += 1.45;
+    }
+    // Also credit parameters explicitly named in --about / DESCRIPTION (mildly).
+    if (normAbout.isNotEmpty &&
+        normLabel.length >= 4 &&
+        !isAuxBlur &&
+        !weakOverride &&
+        normAbout.contains(normLabel)) {
+      score += 0.65;
     }
 
     // No-op master mix dampener
@@ -1599,14 +1824,14 @@ Map<String, double> _scoreAndCalibrate(_Parsed parsed) {
     if (rank < goldCap && ratio >= 0.87) {
       calibrated =
           (8.0 + 1.2 * ((ratio - 0.87) / 0.13).clamp(0.0, 1.0)) * absFactor;
-    } else if (rank < pinkCap && ratio >= 0.60) {
+    } else if (rank < pinkCap && ratio >= 0.55) {
       calibrated =
-          (6.0 + 1.8 * ((ratio - 0.60) / 0.40).clamp(0.0, 1.0)) * absFactor;
-    } else if (rank < tealCap && ratio >= 0.44) {
+          (6.0 + 1.8 * ((ratio - 0.55) / 0.45).clamp(0.0, 1.0)) * absFactor;
+    } else if (rank < tealCap && ratio >= 0.42) {
       calibrated =
-          (4.0 + 1.8 * ((ratio - 0.44) / 0.56).clamp(0.0, 1.0)) * absFactor;
+          (4.0 + 1.8 * ((ratio - 0.42) / 0.58).clamp(0.0, 1.0)) * absFactor;
     } else {
-      calibrated = (3.5 * (ratio / 0.44).clamp(0.0, 1.0)) * absFactor;
+      calibrated = (3.5 * (ratio / 0.42).clamp(0.0, 1.0)) * absFactor;
     }
     emit(d, calibrated.clamp(0.0, 9.5));
   }
