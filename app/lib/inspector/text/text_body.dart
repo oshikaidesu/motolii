@@ -26,6 +26,7 @@ import 'package:motolii/inspector/text/text_typeset_bar.dart';
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/font_files.dart';
 import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/text_gestures.dart';
@@ -35,8 +36,7 @@ class TextBody extends StatefulWidget {
   const TextBody(this.card, {super.key});
   final CardDeclaration card;
 
-  /// Parameters drawn directly by TextBody; remaining ones (such as Split)
-  /// stay as standard parameter blocks below.
+  /// Parameters drawn directly by TextBody (primary rows + Typesetting fold).
   static const drawn = {
     'text',
     'text_styles',
@@ -53,6 +53,7 @@ class TextBody extends StatefulWidget {
     'font_features',
     'wrap',
     'wrap_at',
+    'split',
   };
 
   @override
@@ -188,19 +189,16 @@ class _TextBodyState extends State<TextBody> {
           mark: mark,
         );
 
-        // Compact 24px rows for continuous keyframeable values.
+        // Compact 24px rows: 1 primary row (Size / Track / Line) for whole layer;
+        // same slot switches to scoped overrides (Size % / Color / Track + Base) when range/class active.
         final glyphRow = !scoped
             ? <Widget>[
                 if (layer['size'] case final s?)
                   numCell(doc, s, mark: drawTextSize),
-                if (layer['italic'] case final s?)
-                  numCell(doc, s, mark: drawTextSlant),
-                numCell(
-                  range,
-                  _baseline,
-                  label: 'Base',
-                  mark: drawTextBaseline,
-                ),
+                if (layer['letter_spacing'] case final t?)
+                  numCell(doc, t, label: 'Track', mark: drawTextTracking),
+                if (layer['line_spacing'] case final l?)
+                  numCell(doc, l, label: 'Line', mark: drawTextLineHeight),
               ]
             : <Widget>[
                 numCell(
@@ -220,10 +218,6 @@ class _TextBodyState extends State<TextBody> {
 
         final flowRow = !scoped
             ? <Widget>[
-                if (layer['letter_spacing'] case final t?)
-                  numCell(doc, t, label: 'Track', mark: drawTextTracking),
-                if (layer['line_spacing'] case final l?)
-                  numCell(doc, l, label: 'Line', mark: drawTextLineHeight),
                 if (wrapping && layer['wrap_at'] != null)
                   numCell(doc, layer['wrap_at']!, mark: drawTextWrapWidth),
               ]
@@ -235,6 +229,10 @@ class _TextBodyState extends State<TextBody> {
                   mark: drawTextBaseline,
                 ),
               ];
+
+        final slantCell = !scoped && layer['italic'] != null
+            ? numCell(doc, layer['italic']!, mark: drawTextSlant)
+            : null;
 
         final axisCells = <Widget>[
           for (final a in axes)
@@ -256,11 +254,51 @@ class _TextBodyState extends State<TextBody> {
             : (activeClass != null
                   ? '${labelForClass(activeClass, detected)} font'
                   : 'Font');
+        final canClearScope = picked != null
+            ? hasRangeStyle(styles, picked.start, picked.count)
+            : (activeClass != null &&
+                  styledClasses(styles).contains(activeClass));
+
+        void clearScope() {
+          final next = picked != null
+              ? clearRange(styles, picked.start, picked.count)
+              : (activeClass != null
+                    ? clearClassRule(styles, activeClass)
+                    : styles);
+          if (next != styles) doc.str('v_text_styles', next);
+        }
+
+        void nudgeScope(String prop, double deltaEm, int caretUtf16) {
+          final int s, cnt;
+          if (picked != null) {
+            s = picked.start;
+            cnt = picked.count;
+          } else {
+            final safeCaret = caretUtf16.clamp(0, text.length);
+            final before = text.substring(0, safeCaret).runes.length;
+            if (before <= 0) return;
+            s = before - 1;
+            cnt = 1;
+          }
+          final next = nudgeRangeStyle(
+            styles,
+            s,
+            cnt,
+            prop,
+            deltaEm,
+            fallback: prop == 'letter-spacing'
+                ? (doc.get('v_letter_spacing') ?? 0) / 1000.0
+                : 0.0,
+          );
+          if (next != styles) doc.str('v_text_styles', next);
+        }
+
+        final lacksMsg = !scoped ? (doc.strings['lacks'] ?? '') : '';
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 1. Ruled notebook editor with borderless ruler, margin rail, and class scope footer.
+            // 1. Minimal ruled notebook editor with scope badge/Reset and pro Cmd+Opt+Arrow kerning.
             TextNotebook(
               doc: doc,
               layer: layer,
@@ -269,7 +307,11 @@ class _TextBodyState extends State<TextBody> {
               base: base,
               pickedCount: picked?.count,
               activeClass: activeClass,
+              canClearScope: canClearScope,
+              onClearScope: clearScope,
               onSelectClass: (cls) => setState(() => _activeClass = cls),
+              onNudgeKerning: (d, c) => nudgeScope('letter-spacing', d, c),
+              onNudgeBaseline: (d, c) => nudgeScope('baseline-shift', d, c),
               styled: (t, style) =>
                   _spans(t, styles, style, highlightClass: activeClass),
               onDone: (said) => _typed(doc, text, said),
@@ -289,7 +331,7 @@ class _TextBodyState extends State<TextBody> {
               },
             ),
 
-            // 2. Slim Font row + 24px compact rows for continuous motion parameters.
+            // 2. Slim Font row (+ quiet missing-glyph notice when the active font lacks characters).
             if (layer.containsKey('file')) ...[
               SizedBox(height: Shape.s(5)),
               InspectorScope(
@@ -299,10 +341,20 @@ class _TextBodyState extends State<TextBody> {
                   label: fontLabel,
                   value: shownFont == null
                       ? 'Mixed'
-                      : (shownFont.isEmpty ? 'Default' : shownFont),
+                      : cleanFontDisplayName(shownFont),
                   scoped: scoped,
                 ),
               ),
+              if (lacksMsg.isNotEmpty) ...[
+                SizedBox(height: Shape.s(3)),
+                _MissingGlyphRow(
+                  message: lacksMsg,
+                  onOpenFonts: () {
+                    doc.strings['route.at'] = 'v_file';
+                    doc.str('route', 'fonts');
+                  },
+                ),
+              ],
             ],
             if (glyphRow.isNotEmpty) ...[
               SizedBox(height: InspectorSkin.tileGap),
@@ -319,6 +371,8 @@ class _TextBodyState extends State<TextBody> {
                   axisCells.sublist(i, math.min(i + 3, axisCells.length)),
                 ),
               ],
+            if (!scoped)
+              TextTypesetFold(doc: doc, layer: layer, slantCell: slantCell),
             if (!scoped && layer.containsKey('font_features'))
               TextFeaturesFold(
                 doc: doc,
@@ -712,6 +766,47 @@ class _FontRow extends StatelessWidget {
   );
 }
 
+/// Quiet clickable notice shown only when the active font is missing glyphs in the layer's text.
+class _MissingGlyphRow extends StatelessWidget {
+  const _MissingGlyphRow({required this.message, required this.onOpenFonts});
+
+  final String message;
+  final VoidCallback onOpenFonts;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    key: const ValueKey('text:lacks'),
+    onTap: onOpenFonts,
+    builder: (_, hot) => Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: Shape.s(7),
+        vertical: Shape.s(3),
+      ),
+      decoration: BoxDecoration(
+        color: hot
+            ? Role.warning.withValues(alpha: 0.16)
+            : Role.warning.withValues(alpha: 0.10),
+        borderRadius: Shape.round(5),
+        border: Border.all(color: Role.warning.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              message,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyles.micro(Role.warning),
+            ),
+          ),
+          SizedBox(width: Shape.s(4)),
+          Text('Fonts ↗', style: TextStyles.micro(Grey.g76)),
+        ],
+      ),
+    ),
+  );
+}
+
 class _RangeValues extends InspectorValues {
   _RangeValues(this.whole) : super(whole.kind);
   final InspectorValues whole;
@@ -757,25 +852,31 @@ InlineSpan _spans(
     return TextSpan(text: text, style: base);
   }
   final runes = text.runes.toList(), runs = <TextSpan>[];
-  (Map<String, String>, bool) styleAt(int i) {
+  (Map<String, String>, bool, bool) styleAt(int i) {
     final u = runes[i];
     final sets = <String, String>{};
     for (final c in classes) {
       if (charMatchesClass(u, c.name)) sets.addAll(c.sets);
     }
+    var hasPos = false;
     for (final r in ranges) {
-      if (i >= r.start && i < r.start + r.count) sets.addAll(r.sets);
+      if (i >= r.start && i < r.start + r.count && r.sets.isNotEmpty) {
+        sets.addAll(r.sets);
+        hasPos = true;
+      }
     }
     final lit = highlightClass != null && charMatchesClass(u, highlightClass);
-    return (sets, lit);
+    return (sets, lit, hasPos);
   }
 
   var from = 0;
   for (var i = 1; i <= runes.length; i++) {
-    final (sets, lit) = styleAt(from);
+    final (sets, lit, hasPos) = styleAt(from);
     if (i < runes.length) {
-      final (nextSets, nextLit) = styleAt(i);
-      if (nextLit == lit && _same(nextSets, sets)) continue;
+      final (nextSets, nextLit, nextPos) = styleAt(i);
+      if (nextLit == lit && nextPos == hasPos && _same(nextSets, sets)) {
+        continue;
+      }
     }
     final s = _style(base, sets);
     runs.add(
@@ -783,7 +884,13 @@ InlineSpan _spans(
         text: String.fromCharCodes(runes, from, i),
         style: lit
             ? s.copyWith(backgroundColor: Accent.fill.withValues(alpha: 0.18))
-            : s,
+            : (hasPos
+                  ? s.copyWith(
+                      decoration: TextDecoration.underline,
+                      decorationStyle: TextDecorationStyle.dotted,
+                      decorationColor: Accent.fill.withValues(alpha: 0.55),
+                    )
+                  : s),
       ),
     );
     from = i;

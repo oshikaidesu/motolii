@@ -68,7 +68,9 @@ void main() {
     String styles = '',
     String file = '',
     String fontMeta = '',
+    String lacks = '',
     String Function(String)? textClasses,
+    void Function(String)? onRoute,
   }) async {
     numbers = [];
     words = [];
@@ -107,6 +109,7 @@ void main() {
                 'v_text': text,
                 'v_text_styles': styles,
                 if (file.isNotEmpty) 'v_file': file,
+                if (lacks.isNotEmpty) 'lacks': lacks,
               },
             ),
             actions: CardActions(
@@ -126,7 +129,7 @@ void main() {
               },
               onAnimateAll: (_) {},
               together: (tells) => tells(),
-              onRoute: (_) {},
+              onRoute: onRoute ?? (_) {},
               onAim: (_) {},
             ),
             live: live,
@@ -221,29 +224,43 @@ void main() {
   });
 
   testWidgets(
-    'with letters selected, Font shows the font file their range names',
+    'with letters selected, Font shows the cleaned font name their range sets',
     (tester) async {
       await mount(tester, styles: "1 2 font-family: '/fonts/Range.ttf'");
-      expect(find.textContaining('/fonts/Range.ttf'), findsNothing);
+      expect(find.text('Range'), findsNothing);
       expect(find.text('#FFFFFF'), findsNothing);
       expect(find.text('Default'), findsOneWidget);
       wordsPicked.value = (text: 'Hello', start: 1, end: 3);
       await tester.pump();
-      expect(find.textContaining('/fonts/Range.ttf'), findsOneWidget);
+      expect(find.text('Range'), findsOneWidget);
       expect(find.byKey(const ValueKey('text:scope')), findsOneWidget);
       expect(find.text('2 ch'), findsOneWidget);
+      // Reset button appears for styled selection and clears range styles in 1 tap.
+      expect(find.byKey(const ValueKey('text:scope:reset')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('text:scope:reset')));
+      await tester.pump();
+      expect(words.last['v_text_styles'], '');
     },
   );
 
   testWidgets(
-    'typesetting pills toggle direction, metrics, kinsoku, hanging and wrap',
+    'typesetting controls toggle direction/wrap on top bar and metrics/kinsoku/hanging/split in fold',
     (tester) async {
       await mount(tester);
       expect(find.text('Wrap at'), findsNothing);
+      expect(find.byKey(const ValueKey('text:metrics')), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('text:writing')));
       await tester.pump();
       expect(numbers.last['v_writing'], 1);
+
+      await tester.tap(find.byKey(const ValueKey('text:wrap')));
+      await tester.pump();
+      expect(numbers.last['v_wrap'], 2);
+      expect(find.text('Wrap at'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('text:metrics')));
       await tester.pump();
@@ -258,11 +275,41 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('text:hanging')));
       await tester.pump();
       expect(numbers.last['v_hanging'], 1);
+    },
+  );
 
-      await tester.tap(find.byKey(const ValueKey('text:wrap')));
+  testWidgets(
+    'missing-glyph notice renders when font lacks characters and routes to Fonts shelf on tap',
+    (tester) async {
+      final routes = <String>[];
+      await mount(
+        tester,
+        text: 'Hello あい',
+        file: '/fonts/Inter.ttf',
+        lacks: 'Not in this font: あい. Shown in NotoSansJP',
+        onRoute: routes.add,
+      );
+      expect(find.byKey(const ValueKey('text:lacks')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('text:lacks')));
       await tester.pump();
-      expect(numbers.last['v_wrap'], 2);
-      expect(find.text('Wrap at'), findsOneWidget);
+      expect(routes, contains('fonts'));
+    },
+  );
+
+  testWidgets(
+    'composite class Reset clears @class rule while preserving other rules',
+    (tester) async {
+      await mount(
+        tester,
+        text: 'Hello あいう',
+        styles: '@hiragana font-size: 88%\n@upper color: #ff0000',
+      );
+      await tester.tap(find.byKey(const ValueKey('text:class:hiragana')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('text:scope:reset')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('text:scope:reset')));
+      await tester.pump();
+      expect(words.last['v_text_styles'], '@upper color: #ff0000');
     },
   );
 

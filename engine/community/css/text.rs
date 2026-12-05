@@ -83,6 +83,19 @@ fn is_hanging_punct(c: char) -> bool {
     )
 }
 
+/// True when the first strong directional character belongs to an RTL script (UAX #9 heuristic).
+fn starts_rtl(words: &str) -> bool {
+    let scripts = CodePointMapData::<Script>::new();
+    for c in words.chars() {
+        match scripts.get(c) {
+            Script::Arabic | Script::Hebrew | Script::Syriac | Script::Thaana | Script::Nko => return true,
+            Script::Common | Script::Inherited | Script::Unknown => continue,
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// Detects the primary BCP-47 language tag and HarfRust script from Unicode script properties.
 fn detect_locale(words: &str) -> (&'static str, harfrust::Script) {
     let scripts = CodePointMapData::<Script>::new();
@@ -935,13 +948,13 @@ pub fn set(words: &str, styles: &str, fonts: &[Vec<u8>], size: f32, line: f32, t
            wrap: f32, break_all: bool, align: f32, vertical: bool, kinsoku: &str, hanging: bool,
            features: &str) -> Option<Text> {
     let shared: Vec<Arc<Vec<u8>>> = fonts.iter().map(|b| Arc::new(b.clone())).collect();
-    set_shared(words, styles, &shared, size, line, tracking, slant, wrap, break_all, align, vertical, kinsoku,
-               hanging, features)
+    set_shared(words, styles, &shared, size, line, tracking, slant, wrap, if break_all { 1 } else { 0 }, align,
+               vertical, kinsoku, hanging, features)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line: f32, tracking: f32, slant: f32,
-              wrap: f32, break_all: bool, align: f32, vertical: bool, kinsoku: &str, hanging: bool,
+              wrap: f32, break_mode: i32, align: f32, vertical: bool, kinsoku: &str, hanging: bool,
               features: &str) -> Option<Text> {
     if vertical {
         return set_vertical(words, styles, fonts, size, line, tracking, slant, wrap, kinsoku, hanging, align, features);
@@ -975,15 +988,23 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line
     } else {
         "width: max-content; white-space: pre;".into()
     };
-    let breaks = if break_all { "word-break: break-all;" } else { "" };
+    let breaks = match break_mode {
+        1 => "word-break: break-all;",
+        2 => "word-break: keep-all;",
+        _ => "",
+    };
     let lb = css_line_break(kinsoku);
     let feat_css = format_css_features(&parse_features(features));
     // Tracking in thousandths of an em, as After Effects' Character panel gives it.
     let tracking = tracking / 1000.0;
-    // Auto-detected BCP-47 locale enables script-appropriate ICU4X line-breaking and OpenType `locl` forms.
+    // Auto-detected BCP-47 locale enables script-appropriate ICU4X line-breaking and OpenType `locl` forms;
+    // `dir` + CSS `direction` enable native Unicode BiDi for Arabic/Hebrew/Persian text.
     let (lang, _) = detect_locale(words);
+    let rtl = starts_rtl(words);
+    let dir_attr = if rtl { "rtl" } else { "ltr" };
+    let dir_css = if rtl { "direction: rtl;" } else { "" };
     let page = format!(
-        r#"<html lang="{lang}"><body style="margin: 0"><div id="motolii-text" lang="{lang}" style="font-family: {}; font-size: {size}px; line-height: {line}; letter-spacing: {tracking}em; font-style: oblique {slant}deg; line-break: {lb}; color: {UNSET}; {width} {breaks} {feat_css}">{}</div></body></html>"#,
+        r#"<html lang="{lang}" dir="{dir_attr}"><body style="margin: 0"><div id="motolii-text" lang="{lang}" dir="{dir_attr}" style="font-family: {}; font-size: {size}px; line-height: {line}; letter-spacing: {tracking}em; font-style: oblique {slant}deg; line-break: {lb}; color: {UNSET}; {dir_css} {width} {breaks} {feat_css}">{}</div></body></html>"#,
         families.join(", "),
         spans(words, styles, &families.join(", "))
     );
@@ -1183,7 +1204,7 @@ unsafe fn text<'a>(p: *const c_char) -> &'a str {
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn motolii_text_new(words: *const c_char, styles: *const c_char, fonts: *const c_char,
                                           size: f32, line: f32, tracking: f32, slant: f32, wrap: f32,
-                                          break_all: i32, align: f32, vertical: i32, kinsoku: *const c_char,
+                                          break_mode: i32, align: f32, vertical: i32, kinsoku: *const c_char,
                                           hanging: i32, features: *const c_char) -> *mut Text {
     let (words, styles, fonts, kinsoku, features) =
         unsafe { (text(words), text(styles), text(fonts), text(kinsoku), text(features)) };
@@ -1198,7 +1219,7 @@ pub unsafe extern "C" fn motolii_text_new(words: *const c_char, styles: *const c
             tracking,
             slant,
             wrap,
-            break_all != 0,
+            break_mode,
             align,
             vertical != 0,
             kinsoku,
@@ -1602,5 +1623,38 @@ mod tests {
         assert!(report.contains("devanagari\t"), "{report}");
         assert!(report.contains("digit\t"), "{report}");
         assert!(report.contains("punct\t"), "{report}");
+    }
+
+    #[test]
+    fn starts_rtl_and_keep_all_preserve_multilingual_layout() {
+        assert!(super::starts_rtl("مرحبا Motolii"));
+        assert!(super::starts_rtl("2026 שלום"));
+        assert!(!super::starts_rtl("Hello مرحبا"));
+        assert!(!super::starts_rtl("안녕하세요"));
+
+        // `break_mode == 2` (`word-break: keep-all`) keeps CJK/Korean word groups intact across line wraps.
+        let jp = std::sync::Arc::new(noto_jp());
+        let kept = super::set_shared(
+            "あいう かきくけこ",
+            "",
+            std::slice::from_ref(&jp),
+            100.0,
+            1.2,
+            0.0,
+            0.0,
+            550.0,
+            2,
+            0.0,
+            false,
+            "normal",
+            false,
+            "",
+        )
+        .unwrap();
+        // With keep-all at 550px, "かきくけこ" (500px) moves intact onto line 1 instead of splitting mid-word.
+        assert_eq!(kept.letters[0][4], 0.0, "{:?}", kept.letters);
+        for idx in 4..9 {
+            assert_eq!(kept.letters[idx][4], 1.0, "char {idx} split under keep-all: {:?}", kept.letters);
+        }
     }
 }

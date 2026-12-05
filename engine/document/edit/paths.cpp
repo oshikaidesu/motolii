@@ -343,7 +343,9 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
   const float align = (float)doc_number(d, layer, "align", now, 0.0);
   const std::string wrapWord = doc_word(d, layer, "wrap");
   const float wrapAt = (float)doc_number(d, layer, "wrap_at", now, 0.0);
-  const int breakAll = wrapWord == "anywhere" ? 1 : 0;
+  const int breakMode = (wrapWord == "anywhere" || wrapWord == "character")
+                            ? 1
+                            : (wrapWord == "word" ? 2 : 0);
   const int vertical = doc_word(d, layer, "writing") == "vertical" ? 1 : 0;
   const std::string kinsoku = doc_word(d, layer, "kinsoku");
   const int hanging = doc_number(d, layer, "hanging", now, 0.0) > 0.5 ? 1 : 0;
@@ -353,7 +355,7 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
   out.text = motolii_text_new(
       out.words.c_str(), styles.c_str(), fonts.c_str(),
       fine * kPixelsPerPoint, lineSpacing, tracking, slant,
-      wrapAt > 0.f ? wrapAt * fine : 0.f, breakAll, align, vertical,
+      wrapAt > 0.f ? wrapAt * fine : 0.f, breakMode, align, vertical,
       kinsoku.empty() ? "normal" : kinsoku.c_str(), hanging, features.c_str());
   if (!out.text) {
     d.error = "could not lay out text outlines";

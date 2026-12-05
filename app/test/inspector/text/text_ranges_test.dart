@@ -377,4 +377,55 @@ void main() {
       );
     });
   });
+
+  group(
+    'scope reset, pair kerning nudge, and multilingual display helpers',
+    () {
+      test('clearRange splits partial overlaps and preserves @class rules', () {
+        const styles = '@hiragana font-size: 88%\n0 6 color: #ff0000';
+        expect(hasRangeStyle(styles, 2, 2), isTrue);
+        expect(hasRangeStyle(styles, 6, 2), isFalse);
+        final cleared = clearRange(styles, 2, 2);
+        expect(
+          cleared,
+          '@hiragana font-size: 88%\n0 2 color: #ff0000\n4 2 color: #ff0000',
+        );
+        expect(
+          clearClassRule(cleared, 'hiragana'),
+          '0 2 color: #ff0000\n4 2 color: #ff0000',
+        );
+      });
+
+      test(
+        'nudgeRangeStyle increments/clears per-character kerning cleanly',
+        () {
+          final a = nudgeRangeStyle('', 1, 1, 'letter-spacing', -0.02);
+          expect(a, '1 1 letter-spacing: -0.02em');
+          final b = nudgeRangeStyle(a, 1, 1, 'letter-spacing', -0.02);
+          expect(b, '1 1 letter-spacing: -0.04em');
+          final c = nudgeRangeStyle(b, 1, 1, 'letter-spacing', 0.04);
+          expect(c, '');
+        },
+      );
+
+      test(
+        'cleanFontDisplayName & hasCjkScript handle multilingual strings',
+        () {
+          expect(
+            cleanFontDisplayName('/fonts/DIN Alternate Bold.ttf'),
+            'DIN Alternate Bold',
+          );
+          expect(
+            cleanFontDisplayName('NotoSansKR-Variable.otf'),
+            'NotoSansKR-Variable',
+          );
+          expect(cleanFontDisplayName(''), 'Default');
+          expect(hasCjkScript('Hello World'), isFalse);
+          expect(hasCjkScript('مرحبا 2026'), isFalse);
+          expect(hasCjkScript('안녕하세요'), isFalse);
+          expect(hasCjkScript('Hello 日本語'), isTrue);
+        },
+      );
+    },
+  );
 }

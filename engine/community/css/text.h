@@ -18,7 +18,7 @@ struct MotoliiText;
 // `size`: font size in px; `line`: CSS line-height multiplier;
 // `tracking`: thousandths of an em; `slant`: oblique degrees;
 // `wrap`: line/column measure in px (0 = unwrapped);
-// `breakAll`: break between any characters;
+// `breakMode`: 0 normal (UAX #14), 1 break-all (character), 2 keep-all (word/eojeol);
 // `align`: 0 start, 0.5 center, 1 end;
 // `vertical`: non-zero for vertical-rl OpenType typesetting (vert/vrt2/vmtx);
 // `kinsoku`: "normal", "strict", "loose", or "none" (CSS line-break);
@@ -28,7 +28,7 @@ struct MotoliiText;
 MotoliiText* motolii_text_new(const char* words, const char* styles,
                               const char* fonts, float size, float line,
                               float tracking, float slant, float wrap,
-                              int32_t breakAll, float align, int32_t vertical,
+                              int32_t breakMode, float align, int32_t vertical,
                               const char* kinsoku, int32_t hanging,
                               const char* features);
 

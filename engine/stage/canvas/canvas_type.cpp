@@ -142,15 +142,16 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
   // Letter height in points, about an eighth of the stage's longer side.
   const float fine = 0.12f * (float)std::max(s.w, s.h);
   const std::string ranges = styles ? styles : "";
-  // ThorVG's wrap modes (tvg::TextWrap): 1 breaks between any two letters.
+  // wrap 1 = break-all (character), wrap 2 = keep-all (word/eojeol), else UAX #14 normal.
   const auto set =
       [fonts, ranges, fine, align, lines = fx.lines, tracking = fx.letters,
-       slant = fx.italic, wrap = fx.wrapWidth, breakAll = fx.wrap == 1,
+       slant = fx.italic, wrap = fx.wrapWidth,
+       breakMode = fx.wrap == 1 ? 1 : (fx.wrap == 2 ? 2 : 0),
        vertical = fx.column, kinsoku = fx.kinsoku, hanging = fx.hanging,
        features = fx.fontFeatures](const char* some, float sized) {
         return motolii_text_new(
             some, ranges.c_str(), fonts.c_str(), sized * kPixelsPerPoint, lines,
-            tracking, slant, wrap > 0.f ? wrap * fine : 0.f, breakAll, align,
+            tracking, slant, wrap > 0.f ? wrap * fine : 0.f, breakMode, align,
             vertical ? 1 : 0, kinsoku.empty() ? "normal" : kinsoku.c_str(),
             hanging ? 1 : 0, features.c_str());
       };

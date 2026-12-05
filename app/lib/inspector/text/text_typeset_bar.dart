@@ -1,10 +1,10 @@
-// Collapsible OpenType feature section (`v_font_features`) for the Text card:
-// closed by default as a quiet 1-line fold row matching ValuesCard's Advanced
-// fold (showing any enabled tags inline); when expanded, renders real OFF vs ON
-// glyph comparisons using the layer's actual font + Flutter FontFeature.
+// Collapsible Typesetting (`Slant`, `Split`, `Metrics`, `Kinsoku`, `Hanging`) and OpenType
+// feature (`v_font_features`) folds for the Text card so secondary typography controls stay
+// tucked behind quiet 1-line summaries until needed.
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/inspector_disclosure.dart';
+import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/text/text_meta.dart';
@@ -12,6 +12,255 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
+
+/// Collapsible `Typesetting` fold holding secondary typography parameters (`Slant`, `Split`,
+/// `Metrics`, `Kinsoku`, `Hanging`) so the primary Text card stays calm across all scripts.
+class TextTypesetFold extends StatelessWidget {
+  const TextTypesetFold({
+    required this.doc,
+    required this.layer,
+    this.slantCell,
+    super.key,
+  });
+
+  final InspectorValues doc;
+  final Map<String, Parameter> layer;
+  final Widget? slantCell;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasMetrics = layer.containsKey('metrics');
+    final hasKinsoku = layer.containsKey('kinsoku');
+    final hasHanging = layer.containsKey('hanging');
+    final hasSplit = layer.containsKey('split');
+    if (slantCell == null &&
+        !hasMetrics &&
+        !hasKinsoku &&
+        !hasHanging &&
+        !hasSplit) {
+      return const SizedBox.shrink();
+    }
+
+    final slant = doc.get('v_italic') ?? 0.0;
+    final metrics = (doc.get('v_metrics') ?? 0).round().clamp(0, 2);
+    final kinsoku = (doc.get('v_kinsoku') ?? 0).round().clamp(0, 3);
+    final hanging = (doc.get('v_hanging') ?? 0) > 0.5;
+    final split = (doc.get('v_split') ?? 0).round().clamp(0, 3);
+
+    final summary = <String>[
+      if (slant.abs() >= 0.1)
+        'Slant ${slant.toStringAsFixed(slant == slant.roundToDouble() ? 0 : 1)}°',
+      if (hasSplit && split != 0)
+        const ['', 'Letters', 'Words', 'Lines'][split],
+      if (hasMetrics && metrics != 0) const ['', 'palt', 'halt'][metrics],
+      if (hasKinsoku && kinsoku != 0)
+        const ['', 'Strict', 'Loose', 'No kinsoku'][kinsoku],
+      if (hasHanging && hanging) 'Hanging',
+    ];
+
+    final open = doc.flags['text.typeset'] ?? false;
+
+    return InspectorFold(
+      triggerKey: const ValueKey('text:typesetting:toggle'),
+      label: 'Typesetting',
+      summary: summary.isNotEmpty ? summary.join(' · ') : null,
+      open: open,
+      onChanged: (v) => doc.flag('text.typeset', v),
+      panel: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (slantCell != null) ...[slantCell!, SizedBox(height: Shape.s(4))],
+          if (hasSplit) ...[
+            _OptionStrip(
+              label: 'Split',
+              keysPrefix: 'text:split',
+              options: const ['None', 'Letters', 'Words', 'Lines'],
+              selected: split,
+              onSelect: (i) => doc.set('v_split', i.toDouble()),
+            ),
+            SizedBox(height: Shape.s(4)),
+          ],
+          if (hasMetrics || hasKinsoku || hasHanging)
+            Row(
+              children: [
+                if (hasMetrics)
+                  Expanded(
+                    child: _FoldCyclePill(
+                      key: const ValueKey('text:metrics'),
+                      label: 'Metrics',
+                      value: const ['Fixed', 'palt', 'halt'][metrics],
+                      active: metrics != 0,
+                      tip: const [
+                        'Fixed width (full-width monospace grid)',
+                        'Proportional metrics (palt + kern)',
+                        'Half-width punctuation (halt)',
+                      ][metrics],
+                      onTap: () =>
+                          doc.set('v_metrics', ((metrics + 1) % 3).toDouble()),
+                    ),
+                  ),
+                if (hasMetrics && (hasKinsoku || hasHanging))
+                  SizedBox(width: Shape.s(4)),
+                if (hasKinsoku)
+                  Expanded(
+                    child: _FoldCyclePill(
+                      key: const ValueKey('text:kinsoku'),
+                      label: 'Break',
+                      value: const ['Auto', 'Strict', 'Loose', 'Off'][kinsoku],
+                      active: kinsoku != 0,
+                      tip: const [
+                        'Line break (kinsoku): Normal',
+                        'Line break (kinsoku): Strict',
+                        'Line break (kinsoku): Loose',
+                        'Line break (kinsoku): Off',
+                      ][kinsoku],
+                      onTap: () =>
+                          doc.set('v_kinsoku', ((kinsoku + 1) % 4).toDouble()),
+                    ),
+                  ),
+                if (hasKinsoku && hasHanging) SizedBox(width: Shape.s(4)),
+                if (hasHanging)
+                  _FoldCyclePill(
+                    key: const ValueKey('text:hanging'),
+                    label: 'Hang',
+                    value: hanging ? 'On' : 'Off',
+                    active: hanging,
+                    tip: hanging
+                        ? 'Hanging punctuation ON (、。，． hang past margin)'
+                        : 'Hanging punctuation OFF — click to hang 、。，． past margin',
+                    onTap: () => doc.set('v_hanging', hanging ? 0 : 1),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OptionStrip extends StatelessWidget {
+  const _OptionStrip({
+    required this.label,
+    required this.keysPrefix,
+    required this.options,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final String label;
+  final String keysPrefix;
+  final List<String> options;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: Shape.z(24),
+    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+    decoration: BoxDecoration(
+      color: InspectorSkin.well,
+      borderRadius: Shape.round(6),
+    ),
+    child: Row(
+      children: [
+        Text(label, style: TextStyles.micro(Grey.g56)),
+        SizedBox(width: Shape.s(6)),
+        for (var i = 0; i < options.length; i++)
+          Expanded(
+            child: Pressable(
+              key: ValueKey('$keysPrefix:$i'),
+              onTap: () => onSelect(i),
+              builder: (_, hot) {
+                final on = i == selected;
+                return Container(
+                  height: Shape.z(18),
+                  margin: EdgeInsets.only(left: i == 0 ? 0 : Shape.s(2)),
+                  decoration: BoxDecoration(
+                    color: on
+                        ? Accent.fill.withValues(alpha: 0.18)
+                        : (hot ? Grey.g20 : null),
+                    borderRadius: Shape.round(4),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    options[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyles.micro(
+                      on ? Accent.fill : (hot ? Grey.g95 : Grey.g63),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _FoldCyclePill extends StatelessWidget {
+  const _FoldCyclePill({
+    required this.label,
+    required this.value,
+    required this.active,
+    required this.tip,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final String value;
+  final bool active;
+  final String tip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => maybeTip(
+    context,
+    tip,
+    Pressable(
+      onTap: onTap,
+      builder: (_, hot) => Container(
+        height: Shape.z(24),
+        padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+        decoration: BoxDecoration(
+          color: active
+              ? Color.alphaBlend(
+                  Accent.fill.withValues(alpha: hot ? 0.16 : 0.10),
+                  InspectorSkin.well,
+                )
+              : (hot ? Grey.g20 : InspectorSkin.well),
+          borderRadius: Shape.round(6),
+          border: Border.all(
+            color: active
+                ? Accent.fill.withValues(alpha: 0.45)
+                : Grey.g20.withValues(alpha: 0.6),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: TextStyles.micro(Grey.g56)),
+            SizedBox(width: Shape.s(4)),
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyles.micro(
+                  active ? Accent.fill : (hot ? Grey.g95 : Grey.g76),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 /// Collapsible `OpenType` section showing live before/after glyph comparisons
 /// for every user-facing feature in the active font, plus arbitrary tag entry.

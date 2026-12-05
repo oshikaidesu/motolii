@@ -263,6 +263,107 @@ Set<String> styledClasses(String styles) => {
     if (c.sets.isNotEmpty) c.name,
 };
 
+/// Removes all style declarations for character class [className], keeping all other rules and ranges.
+String clearClassRule(String styles, String className) => writeStyles([
+  for (final c in readClassRules(styles))
+    if (c.name != className) c,
+], readRanges(styles));
+
+/// True when any positional range overlaps `[start, start + count)`.
+bool hasRangeStyle(String styles, int start, int count) {
+  if (count <= 0) return false;
+  final end = start + count;
+  for (final r in readRanges(styles)) {
+    if (r.sets.isNotEmpty && r.start < end && r.start + r.count > start) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Removes positional style ranges covering `[start, start + count)` (splitting partial overlaps),
+/// while preserving all `@class` rules untouched.
+String clearRange(String styles, int start, int count) {
+  if (count <= 0) return styles;
+  final end = start + count;
+  final kept = <TextRange>[];
+  for (final r in readRanges(styles)) {
+    final rs = r.start, re = r.start + r.count;
+    if (re <= start || rs >= end) {
+      kept.add(r);
+      continue;
+    }
+    if (rs < start) {
+      kept.add((start: rs, count: start - rs, sets: Map.of(r.sets)));
+    }
+    if (re > end) {
+      kept.add((start: end, count: re - end, sets: Map.of(r.sets)));
+    }
+  }
+  return writeStyles(readClassRules(styles), kept);
+}
+
+/// Nudges a numeric CSS range property (`letter-spacing` or `baseline-shift`) on `[start, start + count)`
+/// by [delta] in [unit] (e.g. `em`), clamping to `[min, max]`.
+String nudgeRangeStyle(
+  String styles,
+  int start,
+  int count,
+  String property,
+  double delta, {
+  double fallback = 0,
+  String unit = 'em',
+  double min = -1.0,
+  double max = 2.0,
+}) {
+  if (count <= 0) return styles;
+  final raw = rangeValue(
+    styles,
+    start,
+    count,
+    property,
+    otherwise: '$fallback$unit',
+  );
+  final cur = raw == null
+      ? fallback
+      : (double.tryParse(raw.replaceAll(RegExp(r'[^-0-9.]'), '')) ?? fallback);
+  final next = (cur + delta).clamp(min, max);
+  final text = next == next.roundToDouble()
+      ? '${next.round()}$unit'
+      : '${next.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')}$unit';
+  return styleRange(
+    styles,
+    start,
+    count,
+    property,
+    next.abs() < 1e-4 ? null : text,
+  );
+}
+
+/// True when [text] contains CJK ideographs or kana (Japanese/Chinese), used to keep
+/// CJK-specific paper affordances quiet for non-CJK scripts.
+bool hasCjkScript(String text) {
+  for (final u in text.runes) {
+    if (charMatchesClass(u, 'kanji') ||
+        charMatchesClass(u, 'hiragana') ||
+        charMatchesClass(u, 'katakana')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Strips directory paths and font file extensions (`.ttf`, `.otf`, `.ttc`, `.woff2`)
+/// for clean display in the Text card font row.
+String cleanFontDisplayName(String raw) {
+  if (raw.isEmpty) return 'Default';
+  final base = raw.split('/').last.split('\\').last;
+  return base.replaceFirst(
+    RegExp(r'\.(ttf|otf|ttc|woff2?)$', caseSensitive: false),
+    '',
+  );
+}
+
 /// Sets CSS [property] to [value] for the characters from [start], [count] of them, or takes it off them when [value]
 /// is null. Preserves all `@class` rules untouched.
 String styleRange(

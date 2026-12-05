@@ -6,6 +6,7 @@
 // hanging punctuation mark right across the margin rail.
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
@@ -13,7 +14,12 @@ import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/text/text_ranges.dart'
-    show TextCharClass, detectedCharClasses, styledClasses;
+    show
+        TextCharClass,
+        detectedCharClasses,
+        hasCjkScript,
+        labelForClass,
+        styledClasses;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart' show WindowTokens;
@@ -39,7 +45,11 @@ class TextNotebook extends StatefulWidget {
     required this.base,
     required this.pickedCount,
     required this.activeClass,
+    required this.canClearScope,
+    required this.onClearScope,
     required this.onSelectClass,
+    required this.onNudgeKerning,
+    required this.onNudgeBaseline,
     required this.styled,
     required this.onDone,
     required this.onPick,
@@ -53,7 +63,11 @@ class TextNotebook extends StatefulWidget {
   final TextStyle base;
   final int? pickedCount;
   final String? activeClass;
+  final bool canClearScope;
+  final VoidCallback onClearScope;
   final ValueChanged<String?> onSelectClass;
+  final void Function(double deltaEm, int caretUtf16) onNudgeKerning;
+  final void Function(double deltaEm, int caretUtf16) onNudgeBaseline;
   final InlineSpan Function(String text, TextStyle style) styled;
   final void Function(String?) onDone;
   final void Function(TextEditingValue) onPick;
@@ -67,14 +81,45 @@ class _TextNotebookState extends State<TextNotebook> {
 
   final _fieldFocus = FocusNode();
   int _takeNonce = 0;
+  int _caretUtf16 = 0;
   bool _draggingMargin = false;
   double _dragStartX = 0;
   double _dragStartWrap = 12.0;
   double _dragStartWrapMode = 0.0;
 
+  KeyEventResult _handleProNudge(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final k = HardwareKeyboard.instance;
+    // Cmd+Opt+Arrow (macOS) / Ctrl+Alt+Arrow: manual pair kerning & baseline nudge
+    // without clashing with OS word-jump (Opt+Arrow) or selection (Shift+Opt+Arrow).
+    final chord = k.isAltPressed && (k.isMetaPressed || k.isControlPressed);
+    if (!chord) return KeyEventResult.ignored;
+    final fine = k.isShiftPressed;
+    if (e.logicalKey == LogicalKeyboardKey.arrowLeft) {
+      widget.onNudgeKerning(fine ? -0.005 : -0.02, _caretUtf16);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.arrowRight) {
+      widget.onNudgeKerning(fine ? 0.005 : 0.02, _caretUtf16);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.arrowUp) {
+      widget.onNudgeBaseline(fine ? 0.01 : 0.05, _caretUtf16);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.arrowDown) {
+      widget.onNudgeBaseline(fine ? -0.01 : -0.05, _caretUtf16);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   void initState() {
     super.initState();
+    _fieldFocus.onKeyEvent = _handleProNudge;
     _fieldFocus.addListener(_onFocusChanged);
     textToTypeRequest.addListener(_onTextToTypeRequest);
   }
@@ -191,7 +236,6 @@ class _TextNotebookState extends State<TextNotebook> {
       2 => TextAlign.right,
       _ => TextAlign.center,
     };
-    final metrics = (doc.get('v_metrics') ?? 0).round().clamp(0, 2);
     final kinsoku = (doc.get('v_kinsoku') ?? 0).round().clamp(0, 3);
     final hanging = (doc.get('v_hanging') ?? 0) > 0.5;
     final wrap = (doc.get('v_wrap') ?? 0).round().clamp(0, 5);
@@ -199,11 +243,19 @@ class _TextNotebookState extends State<TextNotebook> {
     final wb = _wrapBounds();
     final wrapAt = (doc.get('v_wrap_at') ?? wb.def).clamp(wb.min, wb.max);
 
+    final detected = detectedCharClasses(
+      widget.text,
+      widget.styles,
+      detect: doc.actions.textClasses,
+    );
+    final scopeLabel = widget.pickedCount != null
+        ? '${widget.pickedCount} ch'
+        : (widget.activeClass != null
+              ? labelForClass(widget.activeClass!, detected)
+              : null);
     final hasRuler =
         layer.containsKey('writing') ||
         layer.containsKey('align') ||
-        layer.containsKey('metrics') ||
-        layer.containsKey('kinsoku') ||
         layer.containsKey('wrap') ||
         scoped;
 
@@ -228,31 +280,36 @@ class _TextNotebookState extends State<TextNotebook> {
                 layer: layer,
                 vertical: vertical,
                 alignIdx: alignIdx,
-                metrics: metrics,
-                kinsoku: kinsoku,
                 wrap: wrap,
                 wrapCycle: _wrapCycle,
-                pickedCount: widget.pickedCount,
+                scopeLabel: scopeLabel,
+                canClearScope: widget.canClearScope,
+                onClearScope: widget.onClearScope,
               ),
             LayoutBuilder(
               builder: (context, box) {
                 final w = box.maxWidth;
                 final marginX = _marginX(w, wrapOn, wrapAt);
-                final rightPad = math.max(22.0, w - marginX + 6.0);
-                final hasMargin =
-                    layer.containsKey('wrap') || layer.containsKey('hanging');
+                final showMargin =
+                    (wrapOn || _draggingMargin) && layer.containsKey('wrap');
+                final showHangingMark =
+                    layer.containsKey('hanging') &&
+                    !scoped &&
+                    (hanging || (wrapOn && hasCjkScript(widget.text)));
+                final rightPad = showMargin
+                    ? math.max(22.0, w - marginX + 6.0)
+                    : Shape.s(10);
 
                 return Stack(
                   children: [
-                    // Ruled notebook lines, optional genkouyoushi cells (Fixed), and right margin rail.
+                    // Calm ruled notebook lines and right wrap margin rail (shown only when wrapping).
                     Positioned.fill(
                       child: IgnorePointer(
                         child: CustomPaint(
                           painter: _NotebookPaperPainter(
                             rowStep: notebookRowStep,
                             topInset: Shape.s(6),
-                            metrics: metrics,
-                            marginX: hasMargin ? marginX : null,
+                            marginX: showMargin ? marginX : null,
                             wrapOn: wrapOn,
                             kinsoku: kinsoku,
                             draggingMargin: _draggingMargin,
@@ -271,14 +328,14 @@ class _TextNotebookState extends State<TextNotebook> {
                         padding: EdgeInsets.fromLTRB(
                           Shape.s(10),
                           Shape.s(6),
-                          hasMargin ? rightPad : Shape.s(10),
+                          rightPad,
                           Shape.s(7),
                         ),
                         child: ClipRect(
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
                               minHeight: notebookRowStep * 2,
-                              maxHeight: notebookRowStep * 4,
+                              maxHeight: notebookRowStep * 5,
                             ),
                             child: TypedField(
                               key: const ValueKey('text:box'),
@@ -298,14 +355,19 @@ class _TextNotebookState extends State<TextNotebook> {
                               selection: Role.selected.withValues(alpha: .4),
                               styled: widget.styled,
                               onDone: widget.onDone,
-                              onPick: widget.onPick,
+                              onPick: (v) {
+                                if (v.selection.isValid) {
+                                  _caretUtf16 = v.selection.baseOffset;
+                                }
+                                widget.onPick(v);
+                              },
                             ),
                           ),
                         ),
                       ),
                     ),
-                    // Direct drag hit strip on the margin rail for Wrap / Wrap at.
-                    if (layer.containsKey('wrap'))
+                    // Direct drag hit strip on the margin rail while Wrap is active.
+                    if (showMargin)
                       Positioned(
                         left: (marginX - 7).clamp(0.0, math.max(0.0, w - 14)),
                         top: 0,
@@ -313,9 +375,7 @@ class _TextNotebookState extends State<TextNotebook> {
                         width: 14,
                         child: maybeTip(
                           context,
-                          wrapOn
-                              ? 'Drag margin to adjust Wrap at — tap to cycle wrap mode'
-                              : 'Drag left to wrap text — tap to toggle Wrap',
+                          'Drag margin to adjust Wrap at — tap to cycle wrap mode',
                           MouseRegion(
                             cursor: SystemMouseCursors.resizeColumn,
                             child: GestureDetector(
@@ -337,8 +397,8 @@ class _TextNotebookState extends State<TextNotebook> {
                           ),
                         ),
                       ),
-                    // Hanging punctuation mark seated right across the margin rail.
-                    if (layer.containsKey('hanging') && !scoped)
+                    // Hanging punctuation mark on the margin rail only when active or CJK-wrapping.
+                    if (showHangingMark)
                       Positioned(
                         left: (hanging ? marginX + 1 : marginX - 15).clamp(
                           0.0,
@@ -351,7 +411,6 @@ class _TextNotebookState extends State<TextNotebook> {
                               ? 'Hanging punctuation ON (、。，． hang past margin)'
                               : 'Hanging punctuation OFF — click to hang 、。，． past margin',
                           Pressable(
-                            key: const ValueKey('text:hanging'),
                             onTap: () => doc.set('v_hanging', hanging ? 0 : 1),
                             builder: (_, hot) => SizedBox(
                               width: 16,
@@ -383,19 +442,13 @@ class _TextNotebookState extends State<TextNotebook> {
             // Borderless composite character-class footer: auto-detected from
             // the scripts actually present in the text (only shown when 2+
             // classes mix or a class rule is already configured).
-            if (widget.pickedCount == null)
-              if (detectedCharClasses(
-                    widget.text,
-                    widget.styles,
-                    detect: doc.actions.textClasses,
-                  )
-                  case final classes when classes.isNotEmpty)
-                _ClassScopeFooter(
-                  classes: classes,
-                  activeClass: widget.activeClass,
-                  customized: styledClasses(widget.styles),
-                  onSelect: widget.onSelectClass,
-                ),
+            if (widget.pickedCount == null && detected.isNotEmpty)
+              _ClassScopeFooter(
+                classes: detected,
+                activeClass: widget.activeClass,
+                customized: styledClasses(widget.styles),
+                onSelect: widget.onSelectClass,
+              ),
           ],
         ),
       ),
@@ -483,35 +536,34 @@ class _ClassScopeFooter extends StatelessWidget {
   }
 }
 
-/// Borderless 20px top ruler strip on the notebook: writing direction at left,
-/// clickable Left/Center/Right alignment marks across the center, and paper
-/// metrics / wrap / kinsoku marks along the right without any boxed buttons.
+/// Minimal 22px top ruler strip on the notebook: writing direction + alignment on the left,
+/// and either the active scope badge + Reset or the universal Wrap control on the right.
 class _NotebookRuler extends StatelessWidget {
   const _NotebookRuler({
     required this.doc,
     required this.layer,
     required this.vertical,
     required this.alignIdx,
-    required this.metrics,
-    required this.kinsoku,
     required this.wrap,
     required this.wrapCycle,
-    required this.pickedCount,
+    required this.scopeLabel,
+    required this.canClearScope,
+    required this.onClearScope,
   });
 
   final InspectorValues doc;
   final Map<String, Parameter> layer;
   final bool vertical;
   final int alignIdx;
-  final int metrics;
-  final int kinsoku;
   final int wrap;
   final List<int> wrapCycle;
-  final int? pickedCount;
+  final String? scopeLabel;
+  final bool canClearScope;
+  final VoidCallback onClearScope;
 
   @override
   Widget build(BuildContext context) {
-    final scoped = pickedCount != null;
+    final scoped = scopeLabel != null;
     return Container(
       height: Shape.z(22),
       padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
@@ -541,7 +593,28 @@ class _NotebookRuler extends StatelessWidget {
             ),
           ],
           const Spacer(),
-          if (scoped)
+          if (scoped) ...[
+            if (canClearScope) ...[
+              maybeTip(
+                context,
+                'Clear style overrides for $scopeLabel',
+                Pressable(
+                  key: const ValueKey('text:scope:reset'),
+                  onTap: onClearScope,
+                  builder: (_, hot) => Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(4),
+                      vertical: Shape.s(1),
+                    ),
+                    child: Text(
+                      'Reset',
+                      style: TextStyles.micro(hot ? Grey.g95 : Grey.g63),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(width: Shape.s(4)),
+            ],
             Container(
               key: const ValueKey('text:scope'),
               padding: EdgeInsets.symmetric(
@@ -552,67 +625,30 @@ class _NotebookRuler extends StatelessWidget {
                 color: Accent.fill.withValues(alpha: 0.16),
                 borderRadius: Shape.round(3),
               ),
-              child: Text(
-                '$pickedCount ch',
-                style: TextStyles.micro(Accent.fill),
-              ),
-            )
-          else ...[
-            if (layer.containsKey('metrics'))
-              _RulerMark(
-                key: const ValueKey('text:metrics'),
-                tip: const [
-                  'Fixed width (full-width monospace grid)',
-                  'Proportional metrics (palt + kern)',
-                  'Half-width punctuation (halt)',
-                ][metrics],
-                active: metrics != 0,
-                label: const ['Fixed', 'palt', 'halt'][metrics],
-                icon: (c, s, col) => _paperIcon(c, s, col, metrics),
-                onTap: () =>
-                    doc.set('v_metrics', ((metrics + 1) % 3).toDouble()),
-              ),
-            if (layer.containsKey('wrap')) ...[
-              SizedBox(width: Shape.s(7)),
-              _RulerMark(
-                key: const ValueKey('text:wrap'),
-                tip: wrap == 0
-                    ? 'No wrap — click or drag margin rail'
-                    : 'Wrap: ${const ['None', 'Char', 'Word', 'Smart', 'Clip', 'Col'][wrap]}',
-                active: wrap != 0,
-                label: const [
-                  '↵',
-                  'Char',
-                  'Word',
-                  'Smart',
-                  'Clip',
-                  'Col',
-                ][wrap],
-                icon: (c, s, col) => _marginMarkIcon(c, s, col, wrap != 0),
-                onTap: () {
-                  final at = wrapCycle.indexOf(wrap);
-                  final next = wrapCycle[(at + 1) % wrapCycle.length];
-                  doc.set('v_wrap', next.toDouble());
-                },
-              ),
-            ],
-            if (layer.containsKey('kinsoku')) ...[
-              SizedBox(width: Shape.s(7)),
-              _RulerMark(
-                key: const ValueKey('text:kinsoku'),
-                tip: const [
-                  'Line break (kinsoku): Normal',
-                  'Line break (kinsoku): Strict',
-                  'Line break (kinsoku): Loose',
-                  'Line break (kinsoku): None',
-                ][kinsoku],
-                active: kinsoku == 1 || kinsoku == 2,
-                label: const ['Auto', 'Strict', 'Loose', 'Off'][kinsoku],
-                onTap: () =>
-                    doc.set('v_kinsoku', ((kinsoku + 1) % 4).toDouble()),
-              ),
-            ],
-          ],
+              child: Text(scopeLabel!, style: TextStyles.micro(Accent.fill)),
+            ),
+          ] else if (layer.containsKey('wrap'))
+            _RulerMark(
+              key: const ValueKey('text:wrap'),
+              tip: wrap == 0
+                  ? 'Wrap: Off — click for Word (keep-all), Char, or Smart wrap'
+                  : 'Wrap: ${const ['None', 'Char', 'Word (keep-all)', 'Smart', 'Clip', 'Col'][wrap]} — click to cycle',
+              active: wrap != 0,
+              label: const [
+                'Wrap',
+                'Char',
+                'Word',
+                'Smart',
+                'Clip',
+                'Col',
+              ][wrap],
+              icon: (c, s, col) => _marginMarkIcon(c, s, col, wrap != 0),
+              onTap: () {
+                final at = wrapCycle.indexOf(wrap);
+                final next = wrapCycle[(at + 1) % wrapCycle.length];
+                doc.set('v_wrap', next.toDouble());
+              },
+            ),
         ],
       ),
     );
@@ -723,13 +759,12 @@ class _AlignRuler extends StatelessWidget {
   );
 }
 
-/// Draws ruled horizontal lines aligned to the text rows, optional genkouyoushi
-/// vertical grid for Fixed metrics, and the right-hand wrap margin rail.
+/// Draws calm ruled horizontal lines aligned to text rows, plus the right-hand
+/// wrap margin rail when Wrap is active.
 class _NotebookPaperPainter extends CustomPainter {
   const _NotebookPaperPainter({
     required this.rowStep,
     required this.topInset,
-    required this.metrics,
     required this.marginX,
     required this.wrapOn,
     required this.kinsoku,
@@ -738,7 +773,6 @@ class _NotebookPaperPainter extends CustomPainter {
 
   final double rowStep;
   final double topInset;
-  final int metrics;
   final double? marginX;
   final bool wrapOn;
   final int kinsoku;
@@ -747,7 +781,7 @@ class _NotebookPaperPainter extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     final rulePaint = Paint()
-      ..color = Grey.g26.withValues(alpha: 0.55)
+      ..color = Grey.g26.withValues(alpha: 0.48)
       ..strokeWidth = 0.75;
 
     // Horizontal notebook lines seated under each text line.
@@ -755,42 +789,15 @@ class _NotebookPaperPainter extends CustomPainter {
       c.drawLine(Offset(6, y), Offset(s.width - 6, y), rulePaint);
     }
 
-    // Genkouyoushi (manuscript paper) subtle vertical cells when Fixed-width.
-    if (metrics == 0) {
-      final cellPaint = Paint()
-        ..color = Grey.g26.withValues(alpha: 0.28)
-        ..strokeWidth = 0.6;
-      final limit = marginX ?? (s.width - 8);
-      for (
-        var x = 10.0 + notebookFontSize;
-        x < limit - 4;
-        x += notebookFontSize
-      ) {
-        c.drawLine(Offset(x, topInset), Offset(x, s.height - 4), cellPaint);
-      }
-    }
-
-    // Right margin rail (solid when Wrap is ON, faint dashed line when OFF).
+    // Right margin rail (shown only when Wrap is active or dragging).
     if (marginX case final mx?) {
       final railCol = draggingMargin
           ? Accent.fill
-          : (wrapOn
-                ? Accent.fill.withValues(alpha: 0.65)
-                : Grey.g38.withValues(alpha: 0.45));
+          : Accent.fill.withValues(alpha: 0.65);
       final p = Paint()
         ..color = railCol
-        ..strokeWidth = draggingMargin ? 1.4 : (wrapOn ? 1.0 : 0.8);
-      if (wrapOn || draggingMargin) {
-        c.drawLine(Offset(mx, 0), Offset(mx, s.height), p);
-      } else {
-        for (var y = 4.0; y < s.height - 4; y += 5.0) {
-          c.drawLine(
-            Offset(mx, y),
-            Offset(mx, math.min(y + 2.5, s.height - 4)),
-            p,
-          );
-        }
-      }
+        ..strokeWidth = draggingMargin ? 1.4 : 1.0;
+      c.drawLine(Offset(mx, 0), Offset(mx, s.height), p);
       // Subtle kinsoku guard bar near the top of the margin rail.
       if (kinsoku == 1) {
         c.drawLine(
@@ -809,7 +816,6 @@ class _NotebookPaperPainter extends CustomPainter {
   bool shouldRepaint(_NotebookPaperPainter o) =>
       rowStep != o.rowStep ||
       topInset != o.topInset ||
-      metrics != o.metrics ||
       marginX != o.marginX ||
       wrapOn != o.wrapOn ||
       kinsoku != o.kinsoku ||
@@ -897,30 +903,6 @@ void _alignTick(Canvas c, Size s, Color col, int idx, bool on) {
       Offset(x + s.width * 0.45, s.height - 2.2),
       p,
     );
-}
-
-void _paperIcon(Canvas c, Size s, Color col, int mode) {
-  final p = Paint()
-    ..color = col
-    ..strokeWidth = 1.0
-    ..style = PaintingStyle.stroke;
-  if (mode == 0) {
-    c
-      ..drawRect(Rect.fromLTWH(0.8, 1.2, 3.5, s.height - 2.4), p)
-      ..drawRect(Rect.fromLTWH(4.8, 1.2, 3.5, s.height - 2.4), p);
-  } else {
-    c
-      ..drawLine(
-        Offset(0.8, s.height * 0.3),
-        Offset(s.width - 0.8, s.height * 0.3),
-        p,
-      )
-      ..drawLine(
-        Offset(0.8, s.height * 0.72),
-        Offset(s.width - 0.8, s.height * 0.72),
-        p,
-      );
-  }
 }
 
 void _marginMarkIcon(Canvas c, Size s, Color col, bool on) {
