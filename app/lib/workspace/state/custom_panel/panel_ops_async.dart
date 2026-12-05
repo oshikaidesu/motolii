@@ -1,24 +1,26 @@
 // Atomic async PanelOp batch executor (SVG expansion, pre-flight validation,
 // single engine undo step, and post-commit UI ops) for ACP agents & Vism panels.
 // 詳細: docs/design/custom_panels.md
+import 'dart:convert' show utf8;
+
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/importers/svg/svg_compiler.dart'
-    show compileSvgToPanelOps, probeImageSizeFromBytes;
 import 'package:motolii/storage/agent/agent_files.dart'
     show fileExistsOnDisk, resolveAgentFontFile, resolveAgentWorkspacePath;
 import 'package:motolii/storage/host_platform.dart' show tempFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show readBytesAt, readTextIfThere;
+    show makeFolder, writeText;
 import 'package:motolii/widgets/custom_ui/panel_node.dart' show PanelOp;
 import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show
-        applyPanelUiOp,
-        dispatchCommonDocOp,
+        PanelOpEmitter,
+        applyPanelUiOps,
+        isStandaloneUndoOp,
         normalizePanelColorWord,
         relationLabel,
         resolveRelationScript,
@@ -71,10 +73,6 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       warnings: const <String>[],
     );
   }
-  final pt = m.point;
-  final safePt = (pt.isFinite && pt > 0) ? pt : 1.0;
-  final stageW = WorkspaceController.comp.width / safePt;
-  final stageH = WorkspaceController.comp.height / safePt;
   final workspaceCwd =
       (ws.documentFolder != null && ws.documentFolder!.isNotEmpty)
       ? ws.documentFolder!
@@ -86,62 +84,64 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   for (var i = 0; i < rawOps.length; i++) {
     final o = rawOps[i];
     if (o.op == 'import_svg' || o.op == 'svg') {
-      var source = o.svg.trim().isNotEmpty ? o.svg : o.word;
-      String? resolvedSvgPath;
+      final inlineSvg = o.svg.trim().isNotEmpty ? o.svg.trim() : o.word.trim();
+      String? svgPath;
       if (o.file.trim().isNotEmpty) {
-        resolvedSvgPath = resolveAgentWorkspacePath(
+        svgPath = resolveAgentWorkspacePath(
           o.file.trim(),
           workspaceCwd,
           allowedReadRoots,
         );
-        if (resolvedSvgPath == null) {
+        if (svgPath == null) {
           svgErrors.add(
             'ops[$i] import_svg: path "${o.file}" is outside allowed workspace folders',
           );
           continue;
         }
-      }
-      if (source.trim().isEmpty && resolvedSvgPath != null) {
-        final diskText = readTextIfThere(resolvedSvgPath);
-        if (diskText == null) {
+        if (inlineSvg.isEmpty && !fileExistsOnDisk(svgPath)) {
           svgErrors.add('ops[$i] import_svg: file not found "${o.file}"');
           continue;
         }
-        source = diskText;
       }
-      if (source.trim().isEmpty) {
-        svgErrors.add(
-          'ops[$i] import_svg: provide inline `svg` markup or `file` path',
-        );
-        continue;
-      }
-      final baseDir = resolvedSvgPath != null && resolvedSvgPath.contains('/')
-          ? resolvedSvgPath.substring(0, resolvedSvgPath.lastIndexOf('/'))
-          : null;
-      final compiled = compileSvgToPanelOps(
-        source,
-        stageWidth: stageW,
-        stageHeight: stageH,
-        defaultName: o.name.isNotEmpty ? o.name : 'SVG Graphic',
-        defaultPlace: o.place,
-        behindLayer: o.behindLayer,
-        aboveLayer: o.aboveLayer,
-        raiseBy: o.raiseBy,
-        baseDir: baseDir,
-        probeImageSize: (path) {
-          final safeImg = resolveAgentWorkspacePath(
-            path,
-            baseDir ?? workspaceCwd,
-            allowedReadRoots,
+      if (svgPath == null) {
+        if (inlineSvg.isEmpty) {
+          svgErrors.add(
+            'ops[$i] import_svg: provide inline `svg` markup or `file` path',
           );
-          if (safeImg == null) return null;
-          final head = readBytesAt(safeImg, 0, 65536);
-          return head == null ? null : probeImageSizeFromBytes(head);
-        },
+          continue;
+        }
+        if (!RegExp(r'<svg[\s>]', caseSensitive: false).hasMatch(inlineSvg)) {
+          svgErrors.add('ops[$i] import_svg: expected a root <svg> element');
+          continue;
+        }
+        // Persist inline SVG so the engine renders it natively via SkSVGDOM + Firefox Stylo.
+        final dir = '${ownFolder()}/svg_imports';
+        makeFolder(dir);
+        final stem = (o.name.isNotEmpty ? o.name : 'svg_graphic')
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+            .replaceAll(RegExp(r'^_+|_+$'), '');
+        final hash = sha256
+            .convert(utf8.encode(inlineSvg))
+            .toString()
+            .substring(0, 8);
+        svgPath = '$dir/${stem.isEmpty ? 'svg' : stem}_$hash.svg';
+        writeText(svgPath, inlineSvg);
+      }
+      expandedOps.add(
+        PanelOp(
+          op: 'add',
+          kind: 'image',
+          file: svgPath,
+          name: o.name.isNotEmpty ? o.name : 'SVG Graphic',
+          place: o.place,
+          behindLayer: o.behindLayer,
+          aboveLayer: o.aboveLayer,
+          raiseBy: o.raiseBy,
+          setMap: o.setMap,
+          sayMap: o.sayMap,
+        ),
       );
-      svgErrors.addAll(compiled.errors.map((e) => 'ops[$i] $e'));
-      svgWarnings.addAll(compiled.warnings);
-      expandedOps.addAll(compiled.ops);
     } else {
       expandedOps.add(o);
     }
@@ -207,26 +207,9 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     return fut;
   }
 
-  final pendingFx = <int, String>{};
   final stackIds = <int>[for (final l in ws.layers) l.id];
 
   bool engineAlive() => identical(ws.inside, m) && !m.isClosed;
-
-  void sendSay(int layer, String name, String rawWord) {
-    final word = normalizePanelColorWord(name, rawWord);
-    if (name == 'fx') pendingFx[layer] = word;
-    track(
-      m.later('say', layer: layer, name: name, word: word),
-      'say(layer:$layer, $name="$word")',
-    );
-  }
-
-  void appendFx(int layer, List<String> files) {
-    final cur =
-        pendingFx[layer] ?? (layer >= 0 ? m.word(layer, 'fx').trim() : '');
-    final joined = files.join(' ');
-    sendSay(layer, 'fx', cur.isEmpty ? joined : '$cur $joined');
-  }
 
   void ensureGroup() {
     if (!grouped) {
@@ -234,6 +217,8 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       grouped = true;
     }
   }
+
+  final emit = PanelOpEmitter(m, ensureGroup: ensureGroup, onTicket: track);
 
   Future<(bool, String)> closeGroup() async {
     if (!grouped) return (true, '');
@@ -356,10 +341,10 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     bool newlyCreated = false,
   }) {
     if (o.name.isNotEmpty && !o.sayMap.containsKey('name')) {
-      sendSay(layer, 'name', o.name);
+      emit.sendSay(layer, 'name', o.name);
     }
     for (final e in o.sayMap.entries) {
-      sendSay(layer, e.key, e.value);
+      emit.sendSay(layer, e.key, e.value);
     }
     for (final e in o.setMap.entries) {
       track(
@@ -394,7 +379,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       }
     }
     if (o.fxFiles.isNotEmpty) {
-      appendFx(layer, o.fxFiles);
+      emit.appendFx(layer, o.fxFiles);
     }
     if (includeRaise && hasStacking(o)) {
       applyStacking(layer, o, newlyCreated: newlyCreated);
@@ -513,15 +498,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   try {
     for (final o in ops) {
       if (!engineAlive()) throw StateError('Project closed during batch');
-      final isStandaloneUndo =
-          o.op == 'undo' ||
-          o.op == 'redo' ||
-          o.op == 'jump_history' ||
-          (o.op == 'later' &&
-              (o.name == 'undo' ||
-                  o.name == 'redo' ||
-                  o.name == 'jump_history'));
-      if (isStandaloneUndo) {
+      if (isStandaloneUndoOp(o)) {
         final (closedOk, closedWhy) = await closeGroup();
         if (!engineAlive()) throw StateError('Project closed during batch');
         if (!closedOk) {
@@ -543,26 +520,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         }
         continue;
       }
-      if (dispatchCommonDocOp(
-        m,
-        op: o.op,
-        layer: o.layer,
-        name: o.name,
-        word: o.word,
-        file: o.file,
-        ease: o.ease,
-        mode: o.mode,
-        value: o.value,
-        at: o.at,
-        x: o.x,
-        y: o.y,
-        fxFiles: o.fxFiles,
-        ensureGroup: ensureGroup,
-        onTicket: track,
-        appendFx: appendFx,
-      )) {
-        continue;
-      }
+      if (emit.dispatchCommon(o)) continue;
       switch (o.op) {
         case 'group':
         case 'add':
@@ -574,7 +532,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
             ensureGroup();
             if (o.value == null && o.word.isNotEmpty) {
-              sendSay(o.layer, o.name, o.word);
+              emit.sendSay(o.layer, o.name, o.word);
             } else {
               track(
                 m.later(
@@ -594,7 +552,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
         case 'say':
           if (o.name.isNotEmpty) {
             ensureGroup();
-            sendSay(o.layer, o.name, o.word);
+            emit.sendSay(o.layer, o.name, o.word);
           } else if (o.sayMap.isNotEmpty) {
             ensureGroup();
             applyInlineProps(o.layer, o);
@@ -613,8 +571,8 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
             );
             if (relId > 0) {
               created.add({'id': relId, 'name': label, 'kind': 'behaviour'});
-              sendSay(relId, 'script', scriptPath);
-              sendSay(relId, 'name', label);
+              emit.sendSay(relId, 'script', scriptPath);
+              emit.sendSay(relId, 'name', label);
               final strength = o.value ?? o.setMap['strength'] ?? 1.0;
               track(
                 m.later(
@@ -677,19 +635,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
     );
   }
   if (engineAlive()) {
-    for (final o in ops) {
-      applyPanelUiOp(
-        ws,
-        m,
-        op: o.op,
-        layers: o.layers,
-        at: o.at,
-        value: o.value,
-        file: o.file,
-        name: o.name,
-        word: o.word,
-      );
-    }
+    applyPanelUiOps(ws, m, ops);
     // Always reread even on rollback so stale pre-rollback layer IDs never linger.
     ws.reread();
   }

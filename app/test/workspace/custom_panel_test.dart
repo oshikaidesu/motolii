@@ -1,7 +1,6 @@
 // Unit & widget tests for WebView-less JS Custom Panels (panel_node + panel_renderer).
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:docking/docking.dart' show DockingRow;
 import 'package:flutter/widgets.dart';
@@ -22,8 +21,6 @@ import 'package:motolii/storage/motolii_pack.dart'
     show createVismPanelStarter, importMotoliiPack, isMotoliiPackPath;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
-import 'package:motolii/widgets/custom_ui/scene3d_view.dart'
-    show parseGlbMesh, parseObjMesh;
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -601,7 +598,7 @@ struct Params {
   );
 
   testWidgets(
-    'VST primitives: ui.knob drag/reset, ui.scene3d orbit drag, ui.box, ui.stack, and card surface',
+    'VST primitives: ui.knob drag/reset, ui.shader drag, ui.box, ui.stack, and card surface',
     (tester) async {
       final fired = <(String, Object?, bool)>[];
       final tree = PanelNode.fromJson({
@@ -617,15 +614,13 @@ struct Params {
             'type': 'stack',
             'children': [
               {
-                'type': 'scene3d',
-                'id': 'cube3d',
+                'type': 'shader',
+                'id': 'holo1',
+                'preset': 'holo',
                 'height': 100,
-                'shape': 'cube',
-                'look': 'toon',
-                'yaw': 0.5,
-                'pitch': 0.3,
+                'paramA': 0.5,
+                'paramB': 0.3,
                 'color': '#00D4FF',
-                'grid': true,
               },
               {
                 'type': 'badge',
@@ -705,92 +700,19 @@ struct Params {
       await tester.pumpAndSettle();
       expect(fired.last, ('bounce', 0.25, false));
 
-      // Orbit drag on `ui.scene3d` emits yaw/pitch phases.
+      // Drag on `ui.shader` emits pointer x/y/phase.
       fired.clear();
       await tester.drag(
-        find.byKey(const ValueKey('panel:3d:cube3d')),
+        find.byKey(const ValueKey('panel:shader:holo1')),
         const Offset(40, -15),
       );
       await tester.pumpAndSettle();
-      final orbitEvents = fired.where((e) => e.$1 == 'cube3d').toList();
-      expect(orbitEvents, isNotEmpty);
-      final finalPayload = orbitEvents.last.$2 as Map<String, Object?>;
+      final shaderEvents = fired.where((e) => e.$1 == 'holo1').toList();
+      expect(shaderEvents, isNotEmpty);
+      final finalPayload = shaderEvents.last.$2 as Map<String, Object?>;
       expect(finalPayload['phase'], 'up');
-      expect((finalPayload['yaw'] as double), greaterThan(0.5));
     },
   );
-
-  test('parseObjMesh and parseGlbMesh decode external 3D meshes cleanly', () {
-    const obj = '''
-v 0 1 0
-v -1 -1 1
-v 1 -1 1
-v 0 -1 -1
-f 1 2 3
-f 1 3 4
-f 1 4 2
-f 2 4 3
-''';
-    final mesh = parseObjMesh(obj);
-    expect(mesh, isNotNull);
-    expect(mesh!.verts.length, 4);
-    expect(mesh.faces.length, 4);
-
-    // Build a minimal valid binary glTF 2.0 (.glb) triangle in memory.
-    final bin = ByteData(36 + 6);
-    final coords = [0.0, 1.0, 0.0, -1.0, -1.0, 0.0, 1.0, -1.0, 0.0];
-    for (var i = 0; i < coords.length; i++) {
-      bin.setFloat32(i * 4, coords[i], Endian.little);
-    }
-    bin.setUint16(36, 0, Endian.little);
-    bin.setUint16(38, 1, Endian.little);
-    bin.setUint16(40, 2, Endian.little);
-    final binBytes = Uint8List(44)..setRange(0, 42, bin.buffer.asUint8List());
-
-    final jsonMap = {
-      'asset': {'version': '2.0'},
-      'meshes': [
-        {
-          'primitives': [
-            {
-              'attributes': {'POSITION': 0},
-              'indices': 1,
-            },
-          ],
-        },
-      ],
-      'accessors': [
-        {'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3'},
-        {'bufferView': 1, 'componentType': 5123, 'count': 3, 'type': 'SCALAR'},
-      ],
-      'bufferViews': [
-        {'buffer': 0, 'byteOffset': 0, 'byteLength': 36},
-        {'buffer': 0, 'byteOffset': 36, 'byteLength': 6},
-      ],
-    };
-    final jsonBytes = List<int>.from(utf8.encode(jsonEncode(jsonMap)));
-    while (jsonBytes.length % 4 != 0) {
-      jsonBytes.add(0x20);
-    }
-    final total = 12 + 8 + jsonBytes.length + 8 + binBytes.length;
-    final glb = ByteData(total);
-    final out = glb.buffer.asUint8List();
-    out.setRange(0, 4, utf8.encode('glTF'));
-    glb.setUint32(4, 2, Endian.little);
-    glb.setUint32(8, total, Endian.little);
-    glb.setUint32(12, jsonBytes.length, Endian.little);
-    out.setRange(16, 20, utf8.encode('JSON'));
-    out.setRange(20, 20 + jsonBytes.length, jsonBytes);
-    final binChunkStart = 20 + jsonBytes.length;
-    glb.setUint32(binChunkStart, binBytes.length, Endian.little);
-    out.setRange(binChunkStart + 4, binChunkStart + 8, utf8.encode('BIN\x00'));
-    out.setRange(binChunkStart + 8, total, binBytes);
-
-    final glbMesh = parseGlbMesh(out);
-    expect(glbMesh, isNotNull);
-    expect(glbMesh!.verts.length, 3);
-    expect(glbMesh.faces.length, 1);
-  });
 
   testWidgets(
     'Pro VST controls: waveform, sequencer, fader, vu, shader, curve, gradient, picker, and uniform skin toggle',
@@ -1088,7 +1010,7 @@ f 2 4 3
     expect(made1.name, 'My Vism');
     expect(made2.name, 'My Vism 2');
     expect(File(made1.path).existsSync(), isTrue);
-    expect(File(made1.path).readAsStringSync(), contains('ui.scene3d'));
+    expect(File(made1.path).readAsStringSync(), contains('ui.shader'));
     expect(File('$own/motolii-ui.d.ts').existsSync(), isTrue);
     expect(File('$own/motolii-host.d.ts').existsSync(), isTrue);
     final jsconfigText = File('$own/jsconfig.json').readAsStringSync();

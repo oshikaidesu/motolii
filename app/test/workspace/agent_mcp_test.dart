@@ -42,15 +42,13 @@ import 'package:motolii/workspace/agent/layer_code.dart'
         buildMotoliiGuide,
         composerHintFor,
         isCodeWorkspace;
-import 'package:motolii/workspace/agent/reference_analysis.dart'
+import 'package:motolii/workspace/state/mcp/reference_analysis.dart'
     show analyzeReferenceRgba;
 import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
 import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
     show AgentEffectEntry, AgentFontEntry, rankFonts, rankSimilarEffects;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show normalizePanelColorWord;
-import 'package:motolii/importers/svg/svg_compiler.dart'
-    show compileSvgToPanelOps;
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
@@ -1120,19 +1118,7 @@ struct Params {
       isTrue,
     );
 
-    // 4. Malformed data-trim produces a clear warning instead of silent 0% motion
-    final svgRes = compileSvgToPanelOps(
-      '<svg viewBox="0 0 1920 1080"><rect x="40" y="40" width="200" height="100" fill="none" stroke="#111111" stroke-width="2" data-trim="0.0:1->0.9:0"/></svg>',
-      stageWidth: 5.716,
-      stageHeight: 3.215,
-    );
-    expect(svgRes.errors, isEmpty);
-    expect(
-      svgRes.warnings.join('\n'),
-      contains('data-trim="0.0:1->0.9:0" ignored'),
-    );
-
-    // 5. ACP visual tracking: recordVisual attaches to the latest tool card and updates latestVisual
+    // 4. ACP visual tracking: recordVisual attaches to the latest tool card and updates latestVisual
     final visSession = AcpChatSession(
       'Cursor',
       const AcpAgentConfig(command: 'echo'),

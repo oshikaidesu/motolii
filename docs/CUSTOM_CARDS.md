@@ -53,7 +53,7 @@ function onCardAction(action, ctx) {
 
 ## 3. UI Primitives, `ui.svg(...)` & Multi-Handle Dragging
 
-- **Builders (see [`shelves/motolii-ui.d.ts`](../shelves/motolii-ui.d.ts)):** Layout (`column`, `row`, `grid`, `section`, `box`, `stack`, `divider`, `spacer`), Display (`text`, `badge`, `meter`, `swatch`, `image`, `waveform`, `vu`), Controls (`button`, `toggle`, `slider`, `number`, `knob`, `fader`, `select`, `input`, `color`, `xy`, `curve`, `gradient`, `sequencer`, `picker`), Visual (`svg`, `canvas`, `scene3d`, `shader`).
+- **Builders (see [`shelves/motolii-ui.d.ts`](../shelves/motolii-ui.d.ts)):** Layout (`column`, `row`, `grid`, `section`, `box`, `stack`, `divider`, `spacer`), Display (`text`, `badge`, `meter`, `swatch`, `image`, `waveform`, `vu`), Controls (`button`, `toggle`, `slider`, `number`, `knob`, `fader`, `select`, `input`, `color`, `xy`, `curve`, `gradient`, `sequencer`, `picker`), Visual (`svg`, `canvas`, `shader`).
 - **`ui.svg(height, markup, { id?, label?, fit? })`:** Native `flutter_svg` rendering; supports skin tokens (`var(--accent)`, `var(--text)`, `var(--muted)`, `var(--border)`, `var(--surface)`, `var(--well)`, etc.), `fit: "contain" | "fill" | "cover"`, and interactive pointer events `{ x, y, phase: "down"|"drag"|"up", shift }` when `id` is set.
 - **Multi-handle dragging:** Store the grabbed handle in `ctx.state` during `"down"`/`"drag"` and clear on `"up"` (`state: { drag: null }`).
 

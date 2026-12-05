@@ -13,9 +13,8 @@ import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:path/path.dart' as p;
 
 const _packVersion = 1;
-const _packExtension = '.motoliipack';
 const _vismExtension = '.vism';
-const _cardExtension = '.motolii-card';
+const _legacyPackExtension = '.motoliipack';
 const _allowedRoots = {'effects', 'expressions', 'panels', 'create'};
 const _companionSuffixes = [
   '.vs',
@@ -38,19 +37,21 @@ typedef PackImportResult = ({
   List<String> installedPaths,
 });
 
-/// True if [path] is a `.vism` / `.motoliipack` / `.motolii-card` archive, OR a dropped
-/// 1-folder Vism bundle containing `motoliipack.json` or a `*.ui.js` file.
+/// True if [path] is a `.vism` (or legacy `.motoliipack`) archive, OR a dropped
+/// 1-folder `.vism/` / Vism bundle containing `vism.json`, `motoliipack.json`, `ui.js`, or `*.ui.js`.
 bool isMotoliiPackPath(String path) {
   final lower = path.toLowerCase();
-  if (lower.endsWith(_vismExtension) ||
-      lower.endsWith(_packExtension) ||
-      lower.endsWith(_cardExtension)) {
+  if (lower.endsWith(_vismExtension) || lower.endsWith(_legacyPackExtension)) {
     return true;
   }
   try {
     final dir = Directory(path);
     if (!dir.existsSync()) return false;
-    if (File('${dir.path}/motoliipack.json').existsSync()) return true;
+    if (File('${dir.path}/vism.json').existsSync() ||
+        File('${dir.path}/motoliipack.json').existsSync() ||
+        File('${dir.path}/ui.js').existsSync()) {
+      return true;
+    }
     for (final e in dir.listSync()) {
       if (e is File && e.path.toLowerCase().endsWith('.ui.js')) return true;
     }
@@ -94,137 +95,33 @@ bool isMotoliiPackPath(String path) {
     name = 'My Vism $index';
     target = File('${panelsDir.path}/$name.js');
   }
-  target.writeAsStringSync(_vismStarterTemplate(name));
+  target.writeAsStringSync(
+    _vismStarterTemplate(name, shelvesFolder: shelvesFolder),
+  );
   return (name: name, path: slashed(target.path));
 }
 
-String _vismStarterTemplate(String title) =>
-    '''
+String _vismStarterTemplate(String title, {String shelvesFolder = ''}) {
+  if (shelvesFolder.isNotEmpty) {
+    final tmpl = File('$shelvesFolder/templates/vism_starter.js');
+    if (tmpl.existsSync()) {
+      return tmpl.readAsStringSync().replaceAll('{{TITLE}}', title);
+    }
+  }
+  return '''
 // --title: $title
-// --about: Custom Vism panel starter — edit & save for instant hot reload!
+// --about: Custom Vism panel starter
 // --acts: Selection
 // --tone: accent
-
-// Full API & IntelliSense: see motolii-ui.d.ts (or docs/VISM_QUICKSTART.ja.md).
 function render(ctx) {
-  const s = ctx.state || {};
-  const yaw = Number(s.yaw ?? 0.6);
-  const pitch = Number(s.pitch ?? 0.35);
-  const amount = Number(s.amount ?? 0.65);
-  const pulse = Number(s.pulse ?? 0.45);
-  const selected = (ctx.selected || []).length;
-
-  return ui.box([
-    ui.row([
-      ui.badge("VISM STARTER", {
-        style: {
-          bg: "#FF3B7F",
-          fg: "#FFFFFF",
-          border: "#141414",
-          borderWidth: 2,
-          radius: 99,
-          shadow: { x: 2, y: 2, blur: 0, color: "#141414" },
-        },
-      }),
-      ui.spacer(),
-      ui.text(selected + " selected", {
-        bold: true,
-        style: { fg: "#141414", fontSize: 9.5 },
-      }),
-    ]),
-    ui.scene3d(118, {
-      id: "orbit",
-      shape: "cube",
-      look: "toon",
-      yaw: yaw,
-      pitch: pitch,
-      color: "#00D4FF",
-      color2: "#B8FF2C",
-      outline: "#141414",
-      outlineWidth: 2.2,
-      bg: "#FFFFFF",
-      grid: true,
-      style: {
-        border: "#141414",
-        borderWidth: 2.2,
-        radius: 10,
-        shadow: { x: 3, y: 3, blur: 0, color: "#141414" },
-      },
-    }),
-    ui.row([
-      ui.knob("AMOUNT", amount, {
-        id: "amount",
-        min: 0,
-        max: 1,
-        def: 0.65,
-        look: "pop",
-        size: 44,
-        color: "#FF3B7F",
-        capColor: "#FFFFFF",
-        borderColor: "#141414",
-      }),
-      ui.knob("PULSE", pulse, {
-        id: "pulse",
-        min: 0,
-        max: 1,
-        def: 0.45,
-        look: "pop",
-        size: 44,
-        color: "#00D4FF",
-        capColor: "#FFFFFF",
-        borderColor: "#141414",
-      }),
-    ]),
-    ui.button("Apply Scale to Selection", "apply", {
-      accent: true,
-      style: {
-        bg: "#FFE600",
-        fg: "#141414",
-        border: "#141414",
-        borderWidth: 2,
-        radius: 8,
-        height: 26,
-        shadow: { x: 2, y: 2, blur: 0, color: "#141414" },
-      },
-    }),
-  ], {
-    bg: "#FFF4C4",
-    fg: "#141414",
-    muted: "#473F22",
-    accent: "#FF3B7F",
-    border: "#141414",
-    borderWidth: 2.4,
-    radius: 14,
-    pad: 12,
-    gap: 8,
-    shadow: { x: 4, y: 4, blur: 0, color: "#141414" },
-  });
+  return ui.column([
+    ui.shader(118, "metaball", { id: "canvas", time: ctx.time || 0, paramA: 0.65, paramB: 0.45 }),
+    ui.button("Apply", "apply", { accent: true }),
+  ]);
 }
-
-function onAction(action, ctx) {
-  if (action.id === "orbit" && action.value) {
-    return {
-      state: { yaw: Number(action.value.yaw), pitch: Number(action.value.pitch) },
-    };
-  }
-  if (action.id === "amount" || action.id === "pulse") {
-    return { state: { [action.id]: Number(action.value) } };
-  }
-  if (action.id === "apply") {
-    const scale = 0.5 + Number((ctx.state && ctx.state.amount) ?? 0.65);
-    const ops = [];
-    for (const id of ctx.selected || []) {
-      ops.push({ op: "set", layer: id, name: "scale_x", value: scale });
-      ops.push({ op: "set", layer: id, name: "scale_y", value: scale });
-    }
-    return {
-      ops: ops,
-      notice: ops.length ? "Applied scale " + scale.toFixed(2) : "Select a layer first",
-    };
-  }
-  return {};
-}
+function onAction(action, ctx) { return {}; }
 ''';
+}
 
 /// Target shelf subfolder for a pack [kind].
 String _rootForKind(String kind) => switch (kind) {
@@ -281,7 +178,7 @@ PackExportResult exportMotoliiPack({
   }
   final destPath = isMotoliiPackPath(outPath)
       ? outPath
-      : '$outPath$_packExtension';
+      : '$outPath$_vismExtension';
   final root = _rootForKind(kind);
   final mainBase = slashed(main.path).split('/').last;
   final stem = mainBase.contains('.')
@@ -344,7 +241,7 @@ PackExportResult exportMotoliiPack({
   }
 }
 
-/// Imports a `.motoliipack` / `.motolii-card` archive or a dropped 1-folder VST bundle
+/// Imports a `.vism` / `.motoliipack` archive or a dropped 1-folder `.vism/` bundle
 /// into [ownFolder] (`effects/`, `expressions/`, `panels/`, `create/`).
 PackImportResult importMotoliiPack(
   String packPath, {
@@ -378,6 +275,17 @@ bool _isInsideStageRoot(String realPath, String stageRoot) {
   final normReal = hostIsWindows ? realPath.toLowerCase() : realPath;
   final normPrefix = hostIsWindows ? rootPrefix.toLowerCase() : rootPrefix;
   return normReal.startsWith(normPrefix);
+}
+
+String _assertSafeStageFile(File file, String stageRoot, String label) {
+  if (FileSystemEntity.isLinkSync(file.path)) {
+    throw FormatException('Symlinks are not allowed for $label');
+  }
+  final real = slashed(file.resolveSymbolicLinksSync());
+  if (!_isInsideStageRoot(real, stageRoot)) {
+    throw FormatException('Unsafe path escaping pack root: $label');
+  }
+  return real;
 }
 
 String _sanitizePackBucketName(String raw) {
@@ -426,10 +334,22 @@ PackImportResult _importFolderBundle(
           f.path.endsWith('.onnx') ||
           f.path.endsWith('.mjs'),
     );
-    final hasUiCard = entries.any((f) => f.path.endsWith('.ui.js'));
+    final hasUiCard = entries.any(
+      (f) => f.path.endsWith('.ui.js') || slashed(f.path).endsWith('/ui.js'),
+    );
+    final isVismBundleDir =
+        stage.path.toLowerCase().endsWith(_vismExtension) ||
+        File('${stage.path}/vism.json').existsSync();
     final kind = hasShader ? 'effect' : (hasUiCard ? 'expression' : 'panel');
     final root = _rootForKind(kind);
-    final bundleName = slashed(fallbackName ?? stage.path).split('/').last;
+    final rawName = slashed(fallbackName ?? stage.path).split('/').last;
+    final bundleName =
+        isVismBundleDir && !rawName.toLowerCase().endsWith(_vismExtension)
+        ? '$rawName$_vismExtension'
+        : rawName;
+    final baseDestDir = isVismBundleDir
+        ? '$ownFolder/$root/${_sanitizePackBucketName(bundleName)}'
+        : '$ownFolder/$root';
     final installed = <String>[];
     for (final f in entries) {
       final real = slashed(f.resolveSymbolicLinksSync());
@@ -440,22 +360,14 @@ PackImportResult _importFolderBundle(
           rel.contains(':')) {
         continue;
       }
-      final dest = File('$ownFolder/$root/$rel');
+      final dest = File('$baseDestDir/$rel');
       dest.parent.createSync(recursive: true);
       f.copySync(dest.path);
       installed.add(slashed(dest.path));
     }
     return (name: bundleName, kind: kind, installedPaths: installed);
   }
-  if (FileSystemEntity.isLinkSync(manifestFile.path) ||
-      !_isInsideStageRoot(
-        slashed(manifestFile.resolveSymbolicLinksSync()),
-        stageRoot,
-      )) {
-    throw const FormatException(
-      'Symlinks are not allowed for motoliipack.json',
-    );
-  }
+  _assertSafeStageFile(manifestFile, stageRoot, 'motoliipack.json');
   final decoded = jsonDecode(manifestFile.readAsStringSync());
   if (decoded is! Map<String, dynamic>) {
     throw const FormatException('Invalid pack: manifest is not an object');
@@ -478,16 +390,10 @@ PackImportResult _importFolderBundle(
       throw FormatException('Unsafe path in pack: $rel');
     }
     final src = File('${stage.path}/$rel');
-    if (FileSystemEntity.isLinkSync(src.path)) {
-      throw FormatException('Symlinks are not allowed in pack: $rel');
-    }
     if (!src.existsSync()) {
       throw FormatException('Missing file in pack: $rel');
     }
-    final realSrc = slashed(src.resolveSymbolicLinksSync());
-    if (!_isInsideStageRoot(realSrc, stageRoot)) {
-      throw FormatException('Unsafe path escaping pack root: $rel');
-    }
+    _assertSafeStageFile(src, stageRoot, rel);
     final dest = File('$ownFolder/$rel');
     dest.parent.createSync(recursive: true);
     src.copySync(dest.path);
@@ -513,13 +419,7 @@ PackImportResult _importFolderBundle(
     name.isEmpty ? slashed(fallbackName ?? stage.path).split('/').last : name,
   );
   if (presetsFile.existsSync()) {
-    if (FileSystemEntity.isLinkSync(presetsFile.path) ||
-        !_isInsideStageRoot(
-          slashed(presetsFile.resolveSymbolicLinksSync()),
-          stageRoot,
-        )) {
-      throw const FormatException('Symlinks are not allowed for presets.json');
-    }
+    _assertSafeStageFile(presetsFile, stageRoot, 'presets.json');
     try {
       final rawPresets = jsonDecode(presetsFile.readAsStringSync());
       if (rawPresets is Map) {

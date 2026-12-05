@@ -132,23 +132,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
     if (res.notice != null && res.notice!.isNotEmpty) {
       ws.notice = res.notice;
     }
-    var presetsChanged = false;
-    final nextPresets = Map<String, Object?>.of(presets);
-    for (final o in res.ops) {
-      if (o.op == 'preset_save' && o.name.isNotEmpty) {
-        try {
-          nextPresets[o.name] = jsonDecode(o.word);
-        } catch (_) {
-          nextPresets[o.name] = o.word;
-        }
-        presetsChanged = true;
-      } else if (o.op == 'preset_delete' && o.name.isNotEmpty) {
-        nextPresets.remove(o.name);
-        presetsChanged = true;
-      }
-    }
-    if (presetsChanged) {
-      writePanelPresets(widget.panel.name, nextPresets);
+    if (applyPanelPresetOps(widget.panel.name, res.ops, base: presets)) {
       setState(() {});
     }
     if (res.ops.isNotEmpty || (!live && _panelGestureActive)) {

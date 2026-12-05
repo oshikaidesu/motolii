@@ -61,7 +61,7 @@ void main() {
       outPath: '${tmp.path}/DiagonalBlur',
       name: 'Diagonal Blur',
     );
-    expect(exported.path, endsWith('.motoliipack'));
+    expect(exported.path, endsWith('.vism'));
     expect(exported.fileCount, greaterThanOrEqualTo(2));
 
     final cleanOwn = '${tmp.path}/clean_own';
@@ -145,5 +145,22 @@ void main() {
     importMotoliiPack(exported.path, ownFolder: '${tmp.path}/own');
     final restored = readPanelPresets(testName);
     expect(restored['Punchy'], {'amount': 0.88, 'mode': 'POP'});
+  });
+
+  test('preserves .vism/ bundle directory structure on folder drop import', () {
+    final tmp = Directory.systemTemp.createTempSync('vism_dir_bundle_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+
+    final bundleDir = Directory('${tmp.path}/Aura.vism')..createSync();
+    File('${bundleDir.path}/main.js').writeAsStringSync('function each(){}');
+    File('${bundleDir.path}/ui.js')
+        .writeAsStringSync('function renderCard(){}');
+    expect(isMotoliiPackPath(bundleDir.path), isTrue);
+
+    final own = '${tmp.path}/own';
+    final res = importMotoliiPack(bundleDir.path, ownFolder: own);
+    expect(res.kind, 'expression');
+    expect(File('$own/expressions/Aura.vism/main.js').existsSync(), isTrue);
+    expect(File('$own/expressions/Aura.vism/ui.js').existsSync(), isTrue);
   });
 }

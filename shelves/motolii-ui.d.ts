@@ -113,56 +113,6 @@ declare namespace MotoliiUi {
     controlBorder?: string;
   }
 
-  interface Scene3dObject {
-    shape?: "cube" | "sphere" | "torus" | "icosahedron" | "crystal" | "pyramid" | "cone" | "cylinder" | "ring";
-    x?: number;
-    y?: number;
-    z?: number;
-    scale?: number;
-    rx?: number;
-    ry?: number;
-    rz?: number;
-    color?: string;
-    look?: "studio" | "toon" | "wireframe" | "holo" | "clay";
-  }
-
-  interface Scene3dOptions {
-    id?: string;
-    label?: string;
-    shape?: "cube" | "sphere" | "torus" | "icosahedron" | "crystal" | "pyramid" | "cone" | "cylinder" | "ring" | "wavetable" | "gizmo";
-    /** Optional relative or absolute `.glb` / `.obj` model file next to `.ui.js`. */
-    model?: string;
-    look?: "studio" | "toon" | "wireframe" | "holo" | "clay";
-    yaw?: number;
-    pitch?: number;
-    roll?: number;
-    zoom?: number;
-    color?: string;
-    color2?: string;
-    outline?: string;
-    outlineWidth?: number;
-    bg?: string;
-    bg2?: string;
-    lightYaw?: number;
-    lightPitch?: number;
-    rimColor?: string;
-    ambientColor?: string;
-    ambient?: number;
-    gloss?: number;
-    grid?: boolean;
-    axes?: boolean;
-    shadow?: boolean;
-    wireframe?: boolean;
-    warp?: number;
-    phase?: number;
-    harmonics?: number;
-    vertices?: Array<[number, number, number]>;
-    faces?: number[][];
-    objects?: Scene3dObject[];
-    framed?: boolean;
-    style?: PanelStyle;
-  }
-
   interface UiBuilder {
     column(children: UiNode[], opts?: { style?: PanelStyle } & Record<string, unknown>): UiNode;
     row(children: UiNode[], opts?: { style?: PanelStyle } & Record<string, unknown>): UiNode;
@@ -237,11 +187,6 @@ declare namespace MotoliiUi {
       src: string,
       opts?: { id?: string; label?: string; height?: number; fit?: "contain" | "fill" | "cover"; framed?: boolean; style?: PanelStyle }
     ): UiNode;
-    /**
-     * Flutter-native 3D viewport widget (primitives, Serum-style 3D wavetable, `.glb`/`.obj` models,
-     * interactive orbit drag emitting `{ yaw, pitch, x, y, phase, shift }`).
-     */
-    scene3d(height: number, opts?: Scene3dOptions): UiNode;
     /** Flutter-native 60fps FragmentShader visualizer (`holo`, `metaball`, `vhs`, `scope`, `aurora`, `grid`). */
     shader(
       height: number,

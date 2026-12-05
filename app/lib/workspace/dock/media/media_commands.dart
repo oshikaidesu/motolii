@@ -2,13 +2,10 @@
 import 'dart:async';
 
 import 'package:motolii/storage/text_file.dart' show readTextOrEmpty;
-import 'package:motolii/widgets/custom_ui/panel_node.dart' show PanelOp;
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/dock/media/timesheet.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'
-    show applyPanelOpsAsync;
 import 'package:motolii/workspace/state/media/media_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -77,59 +74,18 @@ class MediaCommands {
             ? media.filmRanges[n.id]
             : null,
         fit = _fitted(n.id); // The engine works out what the file is without waiting, and the layer is selected once made.
-    // An SVG comes in as editable native shapes/text/groups/animations via
-    // import_svg by default (falling back to the C++ vector importer if needed),
-    // or as a single picture when the viewer switched it (file_tile.dart).
-    if (MediaController.isSvg(n.id) && !media.svgAsPicture.contains(n.id)) {
-      unawaited(_placeSvgAsEditable(n));
-      return;
-    }
+    // SVGs go straight to the engine's native vector/SkSVGDOM+Stylo pipeline.
+    final verb =
+        MediaController.isSvg(n.id) && !media.svgAsPicture.contains(n.id)
+        ? 'vector'
+        : 'add';
     placeFileLayer(
       c.ws,
       file: n.id,
-      verb: 'add',
+      verb: verb,
       fit: fit,
       stillSeconds: still ? media.stillSeconds : null,
       cut: cut,
-      settled: (done, why) {
-        media.placing.remove(n.id);
-        c.set(
-          () => done ? c.mem.trouble.remove(n.id) : c.mem.trouble[n.id] = why,
-        );
-      },
-    );
-  }
-
-  /// Imports an SVG file as editable native Motolii groups, shapes, gradients,
-  /// text, and CSS/SMIL animations, falling back to C++ `vector` on error.
-  Future<void> _placeSvgAsEditable(FileNode n) async {
-    final label = n.name.replaceFirst(
-      RegExp(r'\.svg$', caseSensitive: false),
-      '',
-    );
-    final res = await applyPanelOpsAsync(c.ws, [
-      PanelOp(
-        op: 'import_svg',
-        file: n.id,
-        name: label.isNotEmpty ? label : 'SVG Graphic',
-        setMap: const {},
-        sayMap: const {},
-      ),
-    ]);
-    if (res.ok && res.created.isNotEmpty) {
-      media.placing.remove(n.id);
-      final firstId = res.created.first['id'];
-      if (firstId is int && firstId > 0) c.ws.pickMany([firstId]);
-      c.set(() => c.mem.trouble.remove(n.id));
-      return;
-    }
-    placeFileLayer(
-      c.ws,
-      file: n.id,
-      verb: 'vector',
-      fit: false,
-      stillSeconds: null,
-      cut: null,
       settled: (done, why) {
         media.placing.remove(n.id);
         c.set(

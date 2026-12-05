@@ -438,22 +438,7 @@ CardCustomUi? cardCustomUiOf(
     },
     applyOps: (List<PanelOp> ops, String? notice) {
       if (notice != null && notice.isNotEmpty) ws.notice = notice;
-      final presets = Map<String, Object?>.of(readPanelPresets(presetBucket));
-      var presetsChanged = false;
-      for (final o in ops) {
-        if (o.op == 'preset_save' && o.name.isNotEmpty) {
-          try {
-            presets[o.name] = jsonDecode(o.word);
-          } catch (_) {
-            presets[o.name] = o.word;
-          }
-          presetsChanged = true;
-        } else if (o.op == 'preset_delete' && o.name.isNotEmpty) {
-          presets.remove(o.name);
-          presetsChanged = true;
-        }
-      }
-      if (presetsChanged) writePanelPresets(presetBucket, presets);
+      applyPanelPresetOps(presetBucket, ops);
       if (ops.isNotEmpty) {
         applyCustomPanelOps(ws, ops);
       }
@@ -547,197 +532,273 @@ String relationLabel(String name, String scriptPath) {
   return base.endsWith('.js') ? base.substring(0, base.length - 3) : base;
 }
 
+/// Non-document panel ops executed on UI/workspace state rather than engine transactions.
+const panelNonDocOps = {
+  'select',
+  'time',
+  'play',
+  'open_panel',
+  'reload_shelves',
+  'preset_save',
+  'preset_delete',
+};
+
+/// True when [o] is an engine history command that cannot run inside `together`.
+bool isStandaloneUndoOp(PanelOp o) =>
+    o.op == 'undo' ||
+    o.op == 'redo' ||
+    o.op == 'jump_history' ||
+    (o.op == 'later' &&
+        (o.name == 'undo' || o.name == 'redo' || o.name == 'jump_history'));
+
+/// Persists `preset_save` / `preset_delete` ops into [bucket] and returns true when changed.
+bool applyPanelPresetOps(
+  String bucket,
+  List<PanelOp> ops, {
+  Map<String, Object?>? base,
+}) {
+  Map<String, Object?>? next;
+  for (final o in ops) {
+    if (o.op == 'preset_save' && o.name.isNotEmpty) {
+      next ??= Map<String, Object?>.of(base ?? readPanelPresets(bucket));
+      try {
+        next[o.name] = jsonDecode(o.word);
+      } catch (_) {
+        next[o.name] = o.word;
+      }
+    } else if (o.op == 'preset_delete' && o.name.isNotEmpty) {
+      next ??= Map<String, Object?>.of(base ?? readPanelPresets(bucket));
+      next.remove(o.name);
+    }
+  }
+  if (next == null) return false;
+  writePanelPresets(bucket, next);
+  return true;
+}
+
 /// Applies non-document UI ops (`select`, `time`, `play`, `reload_shelves`,
 /// `open_panel`) shared by sync and async panel op batches.
-void applyPanelUiOp(
-  WorkspaceController ws,
-  Motolii m, {
-  required String op,
-  required List<int> layers,
-  required double? at,
-  required double? value,
-  required String file,
-  required String name,
-  required String word,
-}) {
-  switch (op) {
-    case 'select':
-      final ids = layers.toSet();
-      if (ids.isEmpty) {
-        ws.select(null);
-      } else if (ids.length == 1) {
-        ws.select(ids.first);
-      } else {
-        ws.select(ids.last);
-        ws.pickMany(ids, lead: ids.last);
-      }
-    case 'time' when at != null && at.isFinite:
-      ws.frame = (at * WorkspaceController.fps).round();
-    case 'play':
-      ws.playing = (value ?? 1) > 0.5;
-    case 'reload_shelves':
-      invalidateShelfCaches(m);
-      ws.reread();
-    case 'open_panel':
-      openVismPanelInDock(
-        ws,
-        path: file.isNotEmpty ? file : null,
-        name: name.isNotEmpty ? name : (word.isNotEmpty ? word : null),
-      );
+void applyPanelUiOps(WorkspaceController ws, Motolii m, Iterable<PanelOp> ops) {
+  for (final o in ops) {
+    switch (o.op) {
+      case 'select':
+        final ids = o.layers.toSet();
+        if (ids.isEmpty) {
+          ws.select(null);
+        } else if (ids.length == 1) {
+          ws.select(ids.first);
+        } else {
+          ws.select(ids.last);
+          ws.pickMany(ids, lead: ids.last);
+        }
+      case 'time' when o.at != null && o.at!.isFinite:
+        ws.frame = (o.at! * WorkspaceController.fps).round();
+      case 'play':
+        ws.playing = (o.value ?? 1) > 0.5;
+      case 'reload_shelves':
+        invalidateShelfCaches(m);
+        ws.reread();
+      case 'open_panel':
+        openVismPanelInDock(
+          ws,
+          path: o.file.isNotEmpty ? o.file : null,
+          name: o.name.isNotEmpty
+              ? o.name
+              : (o.word.isNotEmpty ? o.word : null),
+        );
+    }
   }
 }
 
-/// Dispatches single-call document ops shared between [applyCustomPanelOps] and
-/// [applyPanelOpsAsync]. Returns true when [op] was handled.
-bool dispatchCommonDocOp(
-  Motolii m, {
-  required String op,
-  required int layer,
-  required String name,
-  required String word,
-  required String file,
-  required String ease,
-  required String mode,
-  required double? value,
-  required double? at,
-  required double? x,
-  required double? y,
-  required List<String> fxFiles,
-  required void Function() ensureGroup,
-  required void Function(int ticket, String label) onTicket,
-  required void Function(int layer, List<String> files) appendFx,
-}) {
-  switch (op) {
-    case 'raise':
-      if (layer != 0 && value != null && value != 0) {
-        ensureGroup();
-        onTicket(
-          m.later('raise', layer: layer, number: value),
-          'raise(layer:$layer, $value)',
-        );
-      }
-      return true;
-    case 'key':
-      if (name.isNotEmpty && at != null && value != null) {
-        ensureGroup();
-        onTicket(
-          m.later('key', layer: layer, name: name, word: '$at', number: value),
-          'key(layer:$layer, $name@$at=$value)',
-        );
-        if (ease.isNotEmpty) {
+/// Shared low-level engine op emitter (fx list accumulation + single-call doc ops)
+/// used by both [applyCustomPanelOps] and [applyPanelOpsAsync].
+final class PanelOpEmitter {
+  PanelOpEmitter(this.m, {required this.ensureGroup, required this.onTicket});
+
+  final Motolii m;
+  final void Function() ensureGroup;
+  final void Function(int ticket, String label) onTicket;
+  final _pendingFx = <int, String>{};
+
+  void sendSay(int layer, String name, String rawWord) {
+    final word = normalizePanelColorWord(name, rawWord);
+    if (name == 'fx') _pendingFx[layer] = word;
+    onTicket(
+      m.later('say', layer: layer, name: name, word: word),
+      'say(layer:$layer, $name="$word")',
+    );
+  }
+
+  void appendFx(int layer, List<String> files) {
+    final cur =
+        _pendingFx[layer] ?? (layer >= 0 ? m.word(layer, 'fx').trim() : '');
+    final joined = files.join(' ');
+    sendSay(layer, 'fx', cur.isEmpty ? joined : '$cur $joined');
+  }
+
+  /// Dispatches single-call document ops shared between sync and async batches.
+  bool dispatchCommon(PanelOp o) {
+    switch (o.op) {
+      case 'raise':
+        if (o.layer != 0 && o.value != null && o.value != 0) {
+          ensureGroup();
           onTicket(
-            m.later('easing', layer: layer, name: name, number: at, word: ease),
-            'easing(layer:$layer, $name@$at="$ease")',
+            m.later('raise', layer: o.layer, number: o.value!),
+            'raise(layer:${o.layer}, ${o.value})',
           );
         }
-      }
-      return true;
-    case 'create':
-      final recipe = word.isNotEmpty ? word : name;
-      if (recipe.isNotEmpty) {
-        ensureGroup();
-        onTicket(m.later('create', word: recipe), 'create("$recipe")');
-      }
-      return true;
-    case 'psd':
-      if (file.isNotEmpty) {
-        ensureGroup();
-        onTicket(m.later('psd', word: file), 'psd("$file")');
-      }
-      return true;
-    case 'pivot':
-      if (layer != 0) {
-        ensureGroup();
-        onTicket(
-          m.later('pivot', layer: layer, word: '${x ?? 0.0} ${y ?? 0.0}'),
-          'pivot(layer:$layer)',
-        );
-      }
-      return true;
-    case 'explode':
-      if (layer > 0) {
-        ensureGroup();
-        onTicket(
-          m.later(
-            'text_explode',
-            layer: layer,
-            word: mode.isEmpty ? 'letters' : mode,
-          ),
-          'explode(layer:$layer)',
-        );
-      }
-      return true;
-    case 'outline':
-      if (layer > 0) {
-        ensureGroup();
-        onTicket(m.later('outline', layer: layer), 'outline(layer:$layer)');
-      }
-      return true;
-    case 'unkey':
-      if (name.isNotEmpty && at != null) {
-        ensureGroup();
-        onTicket(
-          m.later('unkey', layer: layer, name: name, number: at),
-          'unkey(layer:$layer, $name@$at)',
-        );
-      }
-      return true;
-    case 'duplicate':
-      if (layer > 0) {
-        ensureGroup();
-        onTicket(m.later('duplicate', layer: layer), 'duplicate(layer:$layer)');
-      }
-      return true;
-    case 'mark':
-      if (at != null) {
-        ensureGroup();
-        onTicket(
-          m.later('mark', number: at, word: word.isNotEmpty ? word : name),
-          'mark($at)',
-        );
-      }
-      return true;
-    case 'unmark':
-      if (at != null) {
-        ensureGroup();
-        onTicket(m.later('unmark', number: at), 'unmark($at)');
-      }
-      return true;
-    case 'remove':
-      if (layer > 0) {
-        ensureGroup();
-        onTicket(m.later('remove', layer: layer), 'remove(layer:$layer)');
-      }
-      return true;
-    case 'fx':
-      final files = fxFiles.isNotEmpty ? fxFiles : [if (file.isNotEmpty) file];
-      if (files.isNotEmpty) {
-        ensureGroup();
-        appendFx(layer, files);
-      }
-      return true;
-    case 'later':
-      if (name.isNotEmpty) {
-        ensureGroup();
-        onTicket(
-          m.later(
-            name,
-            layer: layer,
-            name: mode,
-            word: word.isNotEmpty ? word : file,
-            number: value ?? at ?? 0,
-          ),
-          'later($name)',
-        );
-      }
-      return true;
-    default:
-      return false;
+        return true;
+      case 'key':
+        if (o.name.isNotEmpty && o.at != null && o.value != null) {
+          ensureGroup();
+          onTicket(
+            m.later(
+              'key',
+              layer: o.layer,
+              name: o.name,
+              word: '${o.at}',
+              number: o.value!,
+            ),
+            'key(layer:${o.layer}, ${o.name}@${o.at}=${o.value})',
+          );
+          if (o.ease.isNotEmpty) {
+            onTicket(
+              m.later(
+                'easing',
+                layer: o.layer,
+                name: o.name,
+                number: o.at!,
+                word: o.ease,
+              ),
+              'easing(layer:${o.layer}, ${o.name}@${o.at}="${o.ease}")',
+            );
+          }
+        }
+        return true;
+      case 'create':
+        final recipe = o.word.isNotEmpty ? o.word : o.name;
+        if (recipe.isNotEmpty) {
+          ensureGroup();
+          onTicket(m.later('create', word: recipe), 'create("$recipe")');
+        }
+        return true;
+      case 'psd':
+        if (o.file.isNotEmpty) {
+          ensureGroup();
+          onTicket(m.later('psd', word: o.file), 'psd("${o.file}")');
+        }
+        return true;
+      case 'pivot':
+        if (o.layer != 0) {
+          ensureGroup();
+          onTicket(
+            m.later(
+              'pivot',
+              layer: o.layer,
+              word: '${o.x ?? 0.0} ${o.y ?? 0.0}',
+            ),
+            'pivot(layer:${o.layer})',
+          );
+        }
+        return true;
+      case 'explode':
+        if (o.layer > 0) {
+          ensureGroup();
+          onTicket(
+            m.later(
+              'text_explode',
+              layer: o.layer,
+              word: o.mode.isEmpty ? 'letters' : o.mode,
+            ),
+            'explode(layer:${o.layer})',
+          );
+        }
+        return true;
+      case 'outline':
+        if (o.layer > 0) {
+          ensureGroup();
+          onTicket(
+            m.later('outline', layer: o.layer),
+            'outline(layer:${o.layer})',
+          );
+        }
+        return true;
+      case 'unkey':
+        if (o.name.isNotEmpty && o.at != null) {
+          ensureGroup();
+          onTicket(
+            m.later('unkey', layer: o.layer, name: o.name, number: o.at!),
+            'unkey(layer:${o.layer}, ${o.name}@${o.at})',
+          );
+        }
+        return true;
+      case 'duplicate':
+        if (o.layer > 0) {
+          ensureGroup();
+          onTicket(
+            m.later('duplicate', layer: o.layer),
+            'duplicate(layer:${o.layer})',
+          );
+        }
+        return true;
+      case 'mark':
+        if (o.at != null) {
+          ensureGroup();
+          onTicket(
+            m.later(
+              'mark',
+              number: o.at!,
+              word: o.word.isNotEmpty ? o.word : o.name,
+            ),
+            'mark(${o.at})',
+          );
+        }
+        return true;
+      case 'unmark':
+        if (o.at != null) {
+          ensureGroup();
+          onTicket(m.later('unmark', number: o.at!), 'unmark(${o.at})');
+        }
+        return true;
+      case 'remove':
+        if (o.layer > 0) {
+          ensureGroup();
+          onTicket(
+            m.later('remove', layer: o.layer),
+            'remove(layer:${o.layer})',
+          );
+        }
+        return true;
+      case 'fx':
+        final files = o.fxFiles.isNotEmpty
+            ? o.fxFiles
+            : [if (o.file.isNotEmpty) o.file];
+        if (files.isNotEmpty) {
+          ensureGroup();
+          appendFx(o.layer, files);
+        }
+        return true;
+      case 'later':
+        if (o.name.isNotEmpty) {
+          ensureGroup();
+          onTicket(
+            m.later(
+              o.name,
+              layer: o.layer,
+              name: o.mode,
+              word: o.word.isNotEmpty ? o.word : o.file,
+              number: o.value ?? o.at ?? 0,
+            ),
+            'later(${o.name})',
+          );
+        }
+        return true;
+      default:
+        return false;
+    }
   }
 }
 
-/// Dispatches ops returned by an interactive Vism dock panel (`JsPanelTool`) through
-/// [WorkspaceController.live] so panel authors get zero-SQLite live scrubbing,
 /// Validates every filesystem path and raw `later` command in [ops] against
 /// workspace read/write boundaries using a strict allowlist.
 List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
@@ -1003,7 +1064,9 @@ List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
   return pathErrors;
 }
 
-/// automatic multi-selection propagation, single-step undo, and Escape cancel for free.
+/// Dispatches ops returned by an interactive Vism dock panel (`JsPanelTool`) through
+/// [WorkspaceController.live] for zero-SQLite scrubbing, multi-selection propagation,
+/// single-step undo, and Escape cancel.
 void applyCustomPanelLiveAction(
   WorkspaceController ws,
   List<PanelOp> ops, {
@@ -1012,18 +1075,9 @@ void applyCustomPanelLiveAction(
   final m = ws.inside;
   if (m == null) return;
   if (validatePanelOpPaths(ws, ops).isNotEmpty) return;
-  const nonDocOps = {
-    'select',
-    'time',
-    'play',
-    'open_panel',
-    'reload_shelves',
-    'preset_save',
-    'preset_delete',
-  };
   final docOps = [
     for (final o in ops)
-      if (!nonDocOps.contains(o.op)) o,
+      if (!panelNonDocOps.contains(o.op)) o,
   ];
 
   // Empty release closes any gesture this panel opened.
@@ -1035,19 +1089,7 @@ void applyCustomPanelLiveAction(
         ws.live.done();
       }
     }
-    for (final o in ops) {
-      applyPanelUiOp(
-        ws,
-        m,
-        op: o.op,
-        layers: o.layers,
-        at: o.at,
-        value: o.value,
-        file: o.file,
-        name: o.name,
-        word: o.word,
-      );
-    }
+    applyPanelUiOps(ws, m, ops);
     return;
   }
 
@@ -1109,7 +1151,7 @@ void applyCustomPanelLiveAction(
       // One-shot settled click on multi-selection: apply to target + peers in one undo step.
       final expanded = <PanelOp>[
         for (final o in ops)
-          if (!nonDocOps.contains(o.op) && o.layer <= 0 && target > 0)
+          if (!panelNonDocOps.contains(o.op) && o.layer <= 0 && target > 0)
             o.copyWith(layer: target)
           else
             o,
@@ -1120,21 +1162,7 @@ void applyCustomPanelLiveAction(
       applyCustomPanelOps(ws, expanded);
       return;
     }
-    for (final o in ops) {
-      if (nonDocOps.contains(o.op)) {
-        applyPanelUiOp(
-          ws,
-          m,
-          op: o.op,
-          layers: o.layers,
-          at: o.at,
-          value: o.value,
-          file: o.file,
-          name: o.name,
-          word: o.word,
-        );
-      }
-    }
+    applyPanelUiOps(ws, m, ops.where((o) => panelNonDocOps.contains(o.op)));
     return;
   }
 
@@ -1180,16 +1208,7 @@ void applyCustomPanelOps(
     );
     return;
   }
-  const nonDocOps = {
-    'select',
-    'time',
-    'play',
-    'open_panel',
-    'reload_shelves',
-    'preset_save',
-    'preset_delete',
-  };
-  final docOps = ops.where((o) => !nonDocOps.contains(o.op)).toList();
+  final docOps = ops.where((o) => !panelNonDocOps.contains(o.op)).toList();
   var openedGroup = false;
   int? lastTicket;
   void ensureGroup() {
@@ -1206,31 +1225,15 @@ void applyCustomPanelOps(
     }
   }
 
-  final pendingFx = <int, String>{};
-  void sendSay(int layer, String name, String word) {
-    final normalized = normalizePanelColorWord(name, word);
-    if (name == 'fx') pendingFx[layer] = normalized;
-    lastTicket = m.later('say', layer: layer, name: name, word: normalized);
-  }
-
-  void appendFx(int layer, List<String> files) {
-    final cur =
-        pendingFx[layer] ?? (layer >= 0 ? m.word(layer, 'fx').trim() : '');
-    final joined = files.join(' ');
-    sendSay(layer, 'fx', cur.isEmpty ? joined : '$cur $joined');
-  }
+  final emit = PanelOpEmitter(
+    m,
+    ensureGroup: ensureGroup,
+    onTicket: (t, _) => lastTicket = t,
+  );
 
   try {
     for (final o in docOps) {
-      final isStandaloneUndo =
-          o.op == 'undo' ||
-          o.op == 'redo' ||
-          o.op == 'jump_history' ||
-          (o.op == 'later' &&
-              (o.name == 'undo' ||
-                  o.name == 'redo' ||
-                  o.name == 'jump_history'));
-      if (isStandaloneUndo) {
+      if (isStandaloneUndoOp(o)) {
         // Engine undo/redo/history jumps cannot execute inside an open `together` transaction.
         closeGroup();
         final call = o.op == 'later' ? o.name : o.op;
@@ -1239,32 +1242,13 @@ void applyCustomPanelOps(
             : m.later(call);
         continue;
       }
-      if (dispatchCommonDocOp(
-        m,
-        op: o.op,
-        layer: o.layer,
-        name: o.name,
-        word: o.word,
-        file: o.file,
-        ease: o.ease,
-        mode: o.mode,
-        value: o.value,
-        at: o.at,
-        x: o.x,
-        y: o.y,
-        fxFiles: o.fxFiles,
-        ensureGroup: ensureGroup,
-        onTicket: (t, _) => lastTicket = t,
-        appendFx: appendFx,
-      )) {
-        continue;
-      }
+      if (emit.dispatchCommon(o)) continue;
       switch (o.op) {
         case 'set':
           if (o.name.isNotEmpty && (o.value != null || o.word.isNotEmpty)) {
             ensureGroup();
             if (o.value == null && o.word.isNotEmpty) {
-              sendSay(o.layer, o.name, o.word);
+              emit.sendSay(o.layer, o.name, o.word);
             } else {
               lastTicket = m.later(
                 'set',
@@ -1278,7 +1262,7 @@ void applyCustomPanelOps(
         case 'say':
           if (o.name.isNotEmpty) {
             ensureGroup();
-            sendSay(o.layer, o.name, o.word);
+            emit.sendSay(o.layer, o.name, o.word);
           }
         case 'add':
           if (o.kind.isNotEmpty || o.file.isNotEmpty) {
@@ -1320,19 +1304,7 @@ void applyCustomPanelOps(
   } else {
     onDone?.call(true, '');
   }
-  for (final o in ops) {
-    applyPanelUiOp(
-      ws,
-      m,
-      op: o.op,
-      layers: o.layers,
-      at: o.at,
-      value: o.value,
-      file: o.file,
-      name: o.name,
-      word: o.word,
-    );
-  }
+  applyPanelUiOps(ws, m, ops);
 }
 
 /// Returns the live stage-unit bounding box `{left, right, bottom, top}` for [layerId],

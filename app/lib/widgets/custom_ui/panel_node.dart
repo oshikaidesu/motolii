@@ -13,15 +13,12 @@ import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
 import 'package:motolii/widgets/custom_ui/panel_shader.dart'
     show PanelShaderSpec;
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
-import 'package:motolii/widgets/custom_ui/scene3d_view.dart' show Scene3dSpec;
 
 export 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
     show CurvePoint, GradientStop, PickerPin;
 export 'package:motolii/widgets/custom_ui/panel_shader.dart'
     show PanelShaderSpec;
 export 'package:motolii/widgets/custom_ui/panel_style.dart';
-export 'package:motolii/widgets/custom_ui/scene3d_view.dart'
-    show Scene3dObjectSpec, Scene3dSpec;
 
 /// Metadata for one `.js` custom tab discovered under `shelves/panels/` or user `panels/`.
 typedef PanelDescriptor = ({
@@ -240,7 +237,6 @@ class PanelNode {
     this.inset,
     this.framed,
     this.style,
-    this.scene3d,
     this.shader,
     this.samples = const [],
     this.strikes = const [],
@@ -303,7 +299,6 @@ class PanelNode {
   final double? inset;
   final bool? framed;
   final PanelStyle? style;
-  final Scene3dSpec? scene3d;
   final PanelShaderSpec? shader;
   final List<double> samples;
   final List<double> strikes;
@@ -434,7 +429,6 @@ class PanelNode {
       inset: raw['inset'] is num ? (raw['inset'] as num).toDouble() : null,
       framed: raw['framed'] is bool ? raw['framed'] as bool : null,
       style: style,
-      scene3d: type == 'scene3d' ? Scene3dSpec.fromJson(raw) : null,
       shader: type == 'shader' ? PanelShaderSpec.fromJson(raw) : null,
       samples: numList(raw['samples']),
       strikes: numList(raw['strikes']),

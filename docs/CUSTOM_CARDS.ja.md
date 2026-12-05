@@ -53,7 +53,7 @@ function onCardAction(action, ctx) {
 
 ## 3. UI プリミティブ・`ui.svg(...)`・マルチハンドル
 
-- **ビルダー一覧（正本：[`shelves/motolii-ui.d.ts`](../shelves/motolii-ui.d.ts)）：** レイアウト（`column`, `row`, `grid`, `section`, `box`, `stack`, `divider`, `spacer`）、表示（`text`, `badge`, `meter`, `swatch`, `image`, `waveform`, `vu`）、操作（`button`, `toggle`, `slider`, `number`, `knob`, `fader`, `select`, `input`, `color`, `xy`, `curve`, `gradient`, `sequencer`, `picker`）、描画（`svg`, `canvas`, `scene3d`, `shader`）。
+- **ビルダー一覧（正本：[`shelves/motolii-ui.d.ts`](../shelves/motolii-ui.d.ts)）：** レイアウト（`column`, `row`, `grid`, `section`, `box`, `stack`, `divider`, `spacer`）、表示（`text`, `badge`, `meter`, `swatch`, `image`, `waveform`, `vu`）、操作（`button`, `toggle`, `slider`, `number`, `knob`, `fader`, `select`, `input`, `color`, `xy`, `curve`, `gradient`, `sequencer`, `picker`）、描画（`svg`, `canvas`, `shader`）。
 - **`ui.svg(height, markup, { id?, label?, fit? })`：** `flutter_svg` でネイティブ描画。スキン変数（`var(--accent)`, `var(--text)`, `var(--muted)`, `var(--border)`, `var(--surface)`, `var(--well)` 等）と `fit: "contain" | "fill" | "cover"` に対応し、`id` 指定で `{ x, y, phase: "down"|"drag"|"up", shift }` を受け取る。
 - **マルチハンドル操作：** `"down"`/`"drag"` 中は掴んでいるハンドル名を `ctx.state` に保持し、`"up"` で `state: { drag: null }` に戻す。
 

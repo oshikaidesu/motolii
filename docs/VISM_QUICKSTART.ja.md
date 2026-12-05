@@ -34,9 +34,9 @@ HTML や WebView を一切使わず、**1 本の JavaScript（＋任意のアセ
 ## 3. 使える主要 UI プリミティブ（抜粋）
 
 - **外装＆レイアウト**: `surface`（カード全体のフェイスプレート）、`ui.box`（背景グラデ・太枠・ハード／ソフト影）、`ui.stack`（バッジや SVG の重ね配置）、`ui.image`（相対パス PNG/WebP）
-- **3D ＆ GPU ビジュアライザ**:
-  - `ui.scene3d(height, { shape, model, look, yaw, pitch, ... })` — プリミティブ・3D ウェーブテーブル・同じフォルダの **`.glb` / `.obj`** 読み込み対応（`look`: `"studio"` / `"toon"` / `"wireframe"` / `"holo"` / `"clay"`）
+- **GPU ビジュアライザ＆自由描画**:
   - `ui.shader(height, preset, { time, paramA, paramB, color, ... })` — Flutter ネイティブ GLSL（`holo` / `metaball` / `vhs` / `scope` / `aurora` / `grid`）
+  - `ui.svg(height, markup, { id, fit })` / `ui.canvas(height, commands)` — ベクター図解・コンパス・カスタム描画
 - **共通ホスト API**: エクスプレッションと同じ `layer()`・`stage`（`stage.fps` / `stage.beat` / `stage.layers`）・`audio`（`audio.bass` / `audio.rms`）が Vism パネル・カード内でもそのまま使えます（[expression_host_api.md](design/expression_host_api.md)）。
 - **音声＆リズム**: `ctx.audio`（24 バンド FFT）・`ctx.waveform`（波形ピーク）・`ctx.strikes`（ビート打点）・`ctx.bpm` ＋ `ui.waveform` / `ui.sequencer` / `ui.vu`
 - **触覚操作子**: `ui.knob`（`arc` / `pop` / `hardware` / `minimal`）、`ui.fader`、`ui.curve`、`ui.gradient`、`ui.picker`（キャラリグ用ボディピッカー）

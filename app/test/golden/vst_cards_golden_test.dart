@@ -173,7 +173,8 @@ void main() {
             'type': 'stack',
             'children': [
               {
-                'type': 'scene3d',
+                'type': 'shader',
+                'preset': 'holo',
                 'id': 'orbit',
                 'height': 116,
                 'shape': 'cube',
@@ -318,7 +319,8 @@ void main() {
             'type': 'stack',
             'children': [
               {
-                'type': 'scene3d',
+                'type': 'shader',
+                'preset': 'holo',
                 'id': 'wt',
                 'height': 116,
                 'shape': 'wavetable',
@@ -469,7 +471,8 @@ void main() {
                 ],
               },
               {
-                'type': 'scene3d',
+                'type': 'shader',
+                'preset': 'holo',
                 'id': 'ico',
                 'height': 90,
                 'shape': 'icosahedron',
@@ -588,7 +591,8 @@ void main() {
             'type': 'stack',
             'children': [
               {
-                'type': 'scene3d',
+                'type': 'shader',
+                'preset': 'holo',
                 'id': 'rig',
                 'height': 116,
                 'shape': 'sphere',
@@ -735,7 +739,8 @@ void main() {
             ],
           },
           {
-            'type': 'scene3d',
+            'type': 'shader',
+            'preset': 'holo',
             'id': 'crt',
             'height': 116,
             'shape': 'torus',
@@ -833,7 +838,8 @@ void main() {
             'type': 'stack',
             'children': [
               {
-                'type': 'scene3d',
+                'type': 'shader',
+                'preset': 'holo',
                 'id': 'gem',
                 'height': 116,
                 'shape': 'crystal',
@@ -1031,7 +1037,8 @@ void main() {
                     'framed': false,
                   },
                   {
-                    'type': 'scene3d',
+                    'type': 'shader',
+                    'preset': 'holo',
                     'id': 'pyr',
                     'height': 112,
                     'shape': 'pyramid',

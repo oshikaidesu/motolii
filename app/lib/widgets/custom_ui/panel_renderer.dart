@@ -20,7 +20,6 @@ import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart';
 import 'package:motolii/widgets/custom_ui/panel_knob.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_shader.dart';
-import 'package:motolii/widgets/custom_ui/scene3d_view.dart';
 import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/list_select.dart';
 import 'package:motolii/widgets/media.dart' show Draw;
@@ -902,29 +901,6 @@ class PanelTreeView extends StatelessWidget {
                   gaplessPlayback: true,
                 )
               : const SizedBox.shrink(),
-        );
-
-      case 'scene3d':
-        return PanelScene3d(
-          surfaceKey: n.id.isEmpty ? null : ValueKey('panel:3d:${n.id}'),
-          spec: n.scene3d ?? const Scene3dSpec(),
-          height: (n.height ?? 120.0).clamp(48.0, 360.0),
-          interactive: n.id.isNotEmpty,
-          label: n.label,
-          baseFile: baseFile,
-          framed: n.framed ?? st?.framed ?? true,
-          style: st,
-          onOrbit: n.id.isEmpty
-              ? null
-              : (yaw, pitch, x, y, phase, {bool live = false}) =>
-                    onAction(n.id, {
-                      'yaw': yaw,
-                      'pitch': pitch,
-                      'x': x,
-                      'y': y,
-                      'phase': phase,
-                      'shift': HardwareKeyboard.instance.isShiftPressed,
-                    }, live: live),
         );
 
       case 'shader':

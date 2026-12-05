@@ -4,7 +4,7 @@
 // --tone: accent
 
 // Live interactive gallery demonstrating Motolii's VST-grade custom UI primitives:
-// `ui.box`, `ui.stack`, `ui.knob`, `ui.scene3d`, `ui.svg`, and custom faceplates.
+// `ui.box`, `ui.stack`, `ui.knob`, `ui.shader`, `ui.svg`, and custom faceplates.
 function render(ctx) {
   const s = ctx.state || {};
   const skin = String(s.skin || "Pop 3D");
@@ -40,22 +40,16 @@ function render(ctx) {
         }),
       ]),
       ui.stack([
-        ui.scene3d(132, {
+        ui.shader(132, "metaball", {
           id: "orbit",
-          shape: "cube",
-          look: "toon",
-          yaw: yaw,
-          pitch: pitch,
-          zoom: 0.92,
+          time: ctx.time || 0,
+          paramA: a,
+          paramB: b,
+          mouseX: (yaw + 1.5) / 3,
+          mouseY: (pitch + 1.5) / 3,
           color: "#00D4FF",
           color2: "#B8FF2C",
-          outline: "#141414",
-          outlineWidth: 2.2,
           bg: "#FFFFFF",
-          grid: true,
-          objects: [
-            { shape: "ring", x: 0, y: 0, z: 0, scale: 1.28, rx: 1.1, ry: yaw * 0.5, color: "#FF3B7F", look: "toon" },
-          ],
           style: {
             border: "#141414",
             borderWidth: 2.5,
@@ -102,20 +96,16 @@ function render(ctx) {
   } else if (skin === "Wavetable") {
     card = ui.box([
       ui.stack([
-        ui.scene3d(132, {
+        ui.shader(132, "aurora", {
           id: "orbit",
-          shape: "wavetable",
-          look: "holo",
-          yaw: yaw,
-          pitch: pitch,
-          zoom: 1.0,
+          time: (ctx.time || 0) + b * 2,
+          paramA: a,
+          paramB: c,
+          mouseX: (yaw + 1.5) / 3,
+          mouseY: (pitch + 1.5) / 3,
           color: "#00F0FF",
           color2: "#A855F7",
           bg: "#070B12",
-          bg2: "#101829",
-          warp: a,
-          phase: b * 6.28,
-          harmonics: 1 + c * 4,
           style: {
             border: "#00F0FF55",
             borderWidth: 1.2,
@@ -156,15 +146,14 @@ function render(ctx) {
           ui.spacer(4),
           ui.text(`Y:${(yaw * 57.3).toFixed(0)}° P:${(pitch * 57.3).toFixed(0)}°`, { style: { fg: "#FF521B", fontSize: 9, mono: true } }),
         ]),
-        ui.scene3d(106, {
+        ui.shader(106, "grid", {
           id: "orbit",
-          shape: "icosahedron",
-          look: "wireframe",
-          yaw: yaw,
-          pitch: pitch,
-          zoom: 0.96,
+          time: ctx.time || 0,
+          paramA: a,
+          paramB: b,
+          mouseX: (yaw + 1.5) / 3,
+          mouseY: (pitch + 1.5) / 3,
           color: "#F4F4EE",
-          axes: true,
           framed: false,
         }),
       ], { bg: "#111311", border: "#2B2E2B", borderWidth: 1.5, radius: 6, pad: 8, gap: 4 }),
@@ -295,24 +284,14 @@ function render(ctx) {
     const lx = Math.cos(a * 6.28) * 1.15;
     const lz = Math.sin(a * 6.28) * 1.15;
     card = ui.box([
-      ui.scene3d(132, {
+      ui.shader(132, "holo", {
         id: "orbit",
-        shape: "sphere",
-        look: "studio",
-        yaw: yaw,
-        pitch: pitch,
-        zoom: 0.92,
+        time: ctx.time || 0,
+        paramA: a,
+        paramB: b,
         color: "#6C7A94",
-        rimColor: "#48C9FF",
-        lightYaw: a * 6.28,
-        lightPitch: 0.25 + b * 1.1,
+        color2: "#48C9FF",
         bg: "#13161D",
-        bg2: "#0B0D12",
-        grid: true,
-        shadow: true,
-        objects: [
-          { shape: "icosahedron", x: lx, y: 0.55 + (b - 0.5) * 0.8, z: lz, scale: 0.14, color: "#FFB547", look: "toon" },
-        ],
         style: { border: "#2B313D", borderWidth: 1, radius: 8 },
       }),
       ui.row([
@@ -337,16 +316,13 @@ function render(ctx) {
       ui.box([
         ui.text("GLITCH98.VST — [CRT 3D]", { bold: true, style: { fg: "#FFFFFF", fontSize: 10, mono: true } }),
       ], { bg: "#0A246A", bg2: "#3A6EA5", gradAngle: 0, radius: 0, padX: 8, padY: 4, borderWidth: 0 }),
-      ui.scene3d(118, {
+      ui.shader(118, "vhs", {
         id: "orbit",
-        shape: "torus",
-        look: "wireframe",
-        yaw: yaw,
-        pitch: pitch,
-        zoom: 0.96,
+        time: ctx.time || 0,
+        paramA: a,
+        paramB: b,
         color: "#00FF66",
         bg: "#051409",
-        grid: true,
         style: { border: "#404040", borderWidth: 2, radius: 0 },
       }),
       ui.row([
@@ -369,22 +345,14 @@ function render(ctx) {
   } else {
     card = ui.box([
       ui.stack([
-        ui.scene3d(128, {
+        ui.shader(128, "holo", {
           id: "orbit",
-          shape: "crystal",
-          look: "studio",
-          yaw: yaw,
-          pitch: pitch,
-          zoom: 0.96,
+          time: ctx.time || 0,
+          paramA: a,
+          paramB: b,
           color: "#FF85C0",
           color2: "#93B4FF",
-          rimColor: "#FFFFFF",
-          ambientColor: "#F6D5FF",
-          ambient: 0.58,
-          gloss: 0.95,
           bg: "#FFF5FA",
-          bg2: "#EEF2FF",
-          shadow: true,
           style: { border: "#FFB8DA", borderWidth: 1.6, radius: 14 },
         }),
         ui.badge("★ PRISM", {

@@ -1,4 +1,4 @@
-// Workspace actions for exporting and importing `.motoliipack` / `.motolii-card` / 1-folder VST bundles
+// Workspace actions for exporting and importing `.vism` / `.motoliipack` archives and bundles
 // with automatic shelf hot-reload and immediate open/apply.
 // 詳細: docs/design/motoliipack.md
 import 'package:motolii/storage/motolii_pack.dart';
@@ -135,11 +135,11 @@ void _activateInstalledBundle(WorkspaceController ws, PackImportResult res) {
   }
 }
 
-/// Prompts the user for a `.vism` / `.motoliipack` file and installs it with hot-reload.
+/// Prompts the user for a `.vism` (or legacy `.motoliipack`) file and installs it with hot-reload.
 Future<void> importPackFromDialog(WorkspaceController ws) async {
   final picked = await pickFile(
-    prompt: 'Import Vism Pack (.vism / .motoliipack)',
-    extensions: const ['vism', 'motoliipack', 'motolii-card', 'zip'],
+    prompt: 'Import Vism Pack (.vism)',
+    extensions: const ['vism', 'motoliipack', 'zip'],
   );
   if (picked == null || picked.isEmpty || ws.isDisposed) return;
   importPacksIntoWorkspace(ws, [picked]);

@@ -23,7 +23,6 @@ const ui = {
   stack(children, opts) { return Object.assign({ type: "stack", children: children || [] }, opts); },
   knob(label, value, opts) { return Object.assign({ type: "knob", label: String(label ?? ""), value: Number(value ?? 0) }, opts); },
   image(src, opts) { return Object.assign({ type: "image", src: String(src ?? "") }, opts); },
-  scene3d(height, opts) { return Object.assign({ type: "scene3d", height: Number(height ?? 120) }, opts); },
   shader(height, preset, opts) { return Object.assign({ type: "shader", height: Number(height ?? 100), preset: String(preset ?? "holo") }, opts); },
   waveform(height, samples, opts) { return Object.assign({ type: "waveform", height: Number(height ?? 72), samples: samples || [] }, opts); },
   sequencer(steps, opts) { return Object.assign({ type: "sequencer", steps: steps || [] }, opts); },
