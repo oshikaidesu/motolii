@@ -188,12 +188,14 @@ double pvSensitivity(
   bool isToggle = false,
   bool isBinaryChoice = false,
   bool isSeed = false,
+  bool isPointAxis = false,
 }) => measurePvSensitivity(
   base,
   probe,
   isToggle: isToggle,
   isBinaryChoice: isBinaryChoice,
   isSeed: isSeed,
+  isPointAxis: isPointAxis,
 ).score;
 
 /// Full Layer-2 measurement returning both scalar sensitivity and a 16-D
@@ -206,6 +208,7 @@ ProbeEffect measurePvSensitivity(
   bool isToggle = false,
   bool isBinaryChoice = false,
   bool isSeed = false,
+  bool isPointAxis = false,
 }) {
   final bStats = _imageStats(base);
   final pStats = _imageStats(probe);
@@ -232,6 +235,11 @@ ProbeEffect measurePvSensitivity(
 
   final nonRigid = math.sqrt(math.min(rawMse, math.min(mseSim, mseCyc)));
 
+  // 2b. Coarse 16x16 macro-structure non-rigid diff (4x4 box-averaged).
+  //     White pixel noise averages out by ~4x at 16x16, whereas real geometric
+  //     warps (distortion, 3D rotation, pixel sort, block dissolve) stay strong.
+  final macroNonRigid = _coarseMacroNonRigid(base, probe, bStats, pStats);
+
   // 3. Translation- and scale-invariant gradient orientation histogram diff.
   final dOri = _l1Dist(bStats.oriHist, pStats.oriHist);
 
@@ -246,9 +254,25 @@ ProbeEffect measurePvSensitivity(
   final dColor = math.min(1.5, dLumaHist * 0.65 + dChroma * 0.5);
 
   // 5. High-frequency texture / edge energy change (blur, sharpen, crush, CRT).
-  final dHf =
+  var dHf =
       (bStats.hfEnergy - pStats.hfEnergy).abs() /
       math.max(0.03, bStats.hfEnergy + pStats.hfEnergy);
+
+  // Pure similarity-transform guard: when translation + uniform scale already
+  // explains >72% of pixel MSE with stable orientation/color, suppress scaling
+  // resampling artifacts in dHf (e.g. 3D Box `scale`).
+  final pureSimilarity = mseSim < rawMse * 0.28 && dOri < 0.14 && dColor < 0.22;
+  if (pureSimilarity) {
+    dHf *= 0.20;
+  }
+
+  // White-noise guard: fine pixel-level static inflates fine nonRigid & dHf
+  // while leaving the 16x16 macro structure nearly intact.
+  final isFineGrainNoise =
+      nonRigid > 0.08 &&
+      macroNonRigid < nonRigid * 0.45 &&
+      pStats.hfEnergy > bStats.hfEnergy * 1.35;
+  final noiseGuard = isFineGrainNoise ? 0.58 : 1.0;
 
   // 6. Guard against solid-color collapse (black/white wipe) & B&W mask toggles.
   var alive = 1.0;
@@ -267,9 +291,16 @@ ProbeEffect measurePvSensitivity(
       ? 0.38
       : isBinaryChoice
       ? 0.55
+      : isPointAxis
+      ? 0.62
       : 1.0;
   final score =
-      (1.6 * nonRigid + 1.2 * dOri + 0.9 * dColor + 0.8 * dHf) *
+      (1.35 * macroNonRigid +
+          0.85 * nonRigid +
+          1.25 * dOri +
+          0.85 * dColor +
+          0.75 * dHf) *
+      noiseGuard *
       alive *
       kindFactor;
 
@@ -669,6 +700,159 @@ double _l1Dist(Float64List a, Float64List b) {
     s += (a[i] - b[i]).abs();
   }
   return s;
+}
+
+/// Computes rigid- and cyclic-invariant RMSE on 4x4 box-averaged 16x16 coarse
+/// RGB images. Independent pixel noise attenuates strongly under 4x4 averaging,
+/// while macro geometric warps, 3D rotation, and block/band deformations stay large.
+double _coarseMacroNonRigid(
+  Rgba64 base,
+  Rgba64 probe,
+  _ImgStats bs,
+  _ImgStats ps,
+) {
+  const n = Rgba64.size;
+  const c = 16;
+  const block = n ~/ c; // 4
+  final b16 = Float64List(c * c * 3);
+  final p16 = Float64List(c * c * 3);
+
+  for (var cy = 0; cy < c; cy++) {
+    for (var cx = 0; cx < c; cx++) {
+      var br = 0.0, bg = 0.0, bb = 0.0;
+      var pr = 0.0, pg = 0.0, pb = 0.0;
+      for (var dy = 0; dy < block; dy++) {
+        final y = cy * block + dy;
+        for (var dx = 0; dx < block; dx++) {
+          final o = (y * n + cx * block + dx) * 4;
+          br += base.rgba[o];
+          bg += base.rgba[o + 1];
+          bb += base.rgba[o + 2];
+          pr += probe.rgba[o];
+          pg += probe.rgba[o + 1];
+          pb += probe.rgba[o + 2];
+        }
+      }
+      const inv = 1.0 / (block * block * 255.0);
+      final idx = (cy * c + cx) * 3;
+      b16[idx] = br * inv;
+      b16[idx + 1] = bg * inv;
+      b16[idx + 2] = bb * inv;
+      p16[idx] = pr * inv;
+      p16[idx + 1] = pg * inv;
+      p16[idx + 2] = pb * inv;
+    }
+  }
+
+  // Raw 16x16 MSE.
+  var rawMse = 0.0;
+  for (var i = 0; i < b16.length; i++) {
+    final d = b16[i] - p16[i];
+    rawMse += d * d;
+  }
+  rawMse /= b16.length;
+
+  // Similarity-aligned 16x16 MSE (cancels translation & uniform scale).
+  final scale = ((ps.sx / bs.sx + ps.sy / bs.sy) * 0.5).clamp(0.35, 3.0);
+  final bcx = bs.cx / block;
+  final bcy = bs.cy / block;
+  final pcx = ps.cx / block;
+  final pcy = ps.cy / block;
+  var simErr = 0.0;
+  var simCnt = 0;
+  for (var y = 0; y < c; y++) {
+    final py = (y - bcy) * scale + pcy;
+    if (py < 0 || py >= c - 1) continue;
+    final y0 = py.floor();
+    final fy = py - y0;
+    for (var x = 0; x < c; x++) {
+      final px = (x - bcx) * scale + pcx;
+      if (px < 0 || px >= c - 1) continue;
+      final x0 = px.floor();
+      final fx = px - x0;
+      final bo = (y * c + x) * 3;
+      final p00 = (y0 * c + x0) * 3;
+      final p10 = p00 + 3;
+      final p01 = p00 + c * 3;
+      final p11 = p01 + 3;
+      for (var ch = 0; ch < 3; ch++) {
+        final top = p16[p00 + ch] * (1 - fx) + p16[p10 + ch] * fx;
+        final bot = p16[p01 + ch] * (1 - fx) + p16[p11 + ch] * fx;
+        final d = b16[bo + ch] - (top * (1 - fy) + bot * fy);
+        simErr += d * d;
+      }
+      simCnt++;
+    }
+  }
+  final simMse = simCnt >= (c * c) ~/ 5 ? simErr / (simCnt * 3) : rawMse;
+
+  // Cyclic-aligned 16x16 MSE with sub-pixel bilinear refinement so fractional
+  // shifts (not multiples of 4px on 64x64) cancel cleanly to ~0.
+  var bestDx = 0;
+  var bestDy = 0;
+  var cycMse = rawMse;
+  for (var dy = 0; dy < c; dy++) {
+    for (var dx = 0; dx < c; dx++) {
+      var e = 0.0;
+      for (var y = 0; y < c; y++) {
+        final by = y * c;
+        final py = ((y + dy) & (c - 1)) * c;
+        for (var x = 0; x < c; x++) {
+          final bo = (by + x) * 3;
+          final po = (py + ((x + dx) & (c - 1))) * 3;
+          final dr = b16[bo] - p16[po];
+          final dg = b16[bo + 1] - p16[po + 1];
+          final db = b16[bo + 2] - p16[po + 2];
+          e += dr * dr + dg * dg + db * db;
+        }
+      }
+      final m = e / (c * c * 3);
+      if (m < cycMse) {
+        cycMse = m;
+        bestDx = dx;
+        bestDy = dy;
+      }
+    }
+  }
+  for (var qdy = -3; qdy <= 3; qdy++) {
+    final fy = bestDy + qdy * 0.25;
+    final y0 = fy.floor();
+    final ty = fy - y0;
+    final y0m = y0 & (c - 1);
+    final y1m = (y0 + 1) & (c - 1);
+    for (var qdx = -3; qdx <= 3; qdx++) {
+      final fx = bestDx + qdx * 0.25;
+      final x0 = fx.floor();
+      final tx = fx - x0;
+      final x0m = x0 & (c - 1);
+      final x1m = (x0 + 1) & (c - 1);
+      var e = 0.0;
+      for (var y = 0; y < c; y++) {
+        final by = y * c;
+        final py0 = ((y + y0m) & (c - 1)) * c;
+        final py1 = ((y + y1m) & (c - 1)) * c;
+        for (var x = 0; x < c; x++) {
+          final px0 = (x + x0m) & (c - 1);
+          final px1 = (x + x1m) & (c - 1);
+          final bo = (by + x) * 3;
+          final p00 = (py0 + px0) * 3;
+          final p10 = (py0 + px1) * 3;
+          final p01 = (py1 + px0) * 3;
+          final p11 = (py1 + px1) * 3;
+          for (var ch = 0; ch < 3; ch++) {
+            final top = p16[p00 + ch] * (1 - tx) + p16[p10 + ch] * tx;
+            final bot = p16[p01 + ch] * (1 - tx) + p16[p11 + ch] * tx;
+            final d = b16[bo + ch] - (top * (1 - ty) + bot * ty);
+            e += d * d;
+          }
+        }
+      }
+      final m = e / (c * c * 3);
+      if (m < cycMse) cycMse = m;
+    }
+  }
+
+  return math.sqrt(math.min(rawMse, math.min(simMse, cycMse)));
 }
 
 double _cosineSim(Float64List a, Float64List b) {

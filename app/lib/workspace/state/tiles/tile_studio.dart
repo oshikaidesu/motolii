@@ -480,9 +480,12 @@ class TileStudio extends TileStage {
     final knobSet = knobs.toSet();
     final staticPrior = ParamWeightAnalyzer.analyzeFile(resolved);
 
-    // Group RGB `_x/_y/_z` color triplets into a single candidate per color.
+    // Group RGB `_x/_y/_z` color triplets into a single candidate per color,
+    // and track 2D point pairs (`_x`/`_y` without `_z`) so spatial anchors
+    // (center/position/offset) are damped relative to creative intensity knobs.
     final colorParts = <String>{};
     final colorBases = <String>{};
+    final pointAxes = <String>{};
     final candidates =
         <(String full, String raw, bool isColor, double prior)>[];
     for (final k in knobs) {
@@ -499,6 +502,10 @@ class TileStudio extends TileStage {
           candidates.add((base, rawBase, true, prior));
           continue;
         }
+        if (knobSet.contains('${base}_y') && !knobSet.contains('${base}_z')) {
+          pointAxes.add(raw);
+          pointAxes.add('${base.substring(prefix.length)}_y');
+        }
       }
       final sh = m.shown(k);
       if (sh?.look == 'thing' || sh?.look == 'words' || sh?.look == 'file') {
@@ -511,7 +518,53 @@ class TileStudio extends TileStage {
     if (candidates.isEmpty) return null;
 
     candidates.sort((a, b) => b.$4.compareTo(a.$4));
-    final toProbe = candidates.take(maxProbes).toList();
+    // For large effects/plugins (>16 knobs, e.g. 65-param .mod2 DLLs), use
+    // stratified group/prefix round-robin sampling so deep feature groups get
+    // measured instead of only probing the first 10 declared parameters.
+    final isLargeEffect = candidates.length > 16;
+    final budget = isLargeEffect
+        ? math.min(18, math.max(maxProbes, 18))
+        : math.min(maxProbes, candidates.length);
+    final toProbe = <(String full, String raw, bool isColor, double prior)>[];
+    if (!isLargeEffect) {
+      toProbe.addAll(candidates.take(budget));
+    } else {
+      final keepHead = math.min(6, budget);
+      toProbe.addAll(candidates.take(keepHead));
+      final picked = {for (final c in toProbe) c.$1};
+      final buckets =
+          <
+            String,
+            List<(String full, String raw, bool isColor, double prior)>
+          >{};
+      for (final c in candidates.skip(keepHead)) {
+        final parts = c.$2
+            .toLowerCase()
+            .split('_')
+            .where((p) => p.isNotEmpty && p != 'param')
+            .toList();
+        final fold = m.shown(c.$1)?.fold;
+        final key = (fold != null && fold.isNotEmpty)
+            ? 'fold:$fold'
+            : (parts.isNotEmpty ? parts.first : c.$2);
+        (buckets[key] ??= []).add(c);
+      }
+      var added = true;
+      var round = 0;
+      while (toProbe.length < budget && added) {
+        added = false;
+        for (final list in buckets.values) {
+          if (round < list.length && toProbe.length < budget) {
+            final c = list[round];
+            if (picked.add(c.$1)) {
+              toProbe.add(c);
+              added = true;
+            }
+          }
+        }
+        round++;
+      }
+    }
 
     final basePath = '$folder/emp_base.png';
     final probePath = '$folder/emp_probe.png';
@@ -607,32 +660,49 @@ class TileStudio extends TileStage {
       if (isSeed) seedKeys.add(raw);
 
       // Asymmetric positive-tail multipliers (e.g. scale [0.05..10] def 1) stay
-      // in-frame while asymptotic knobs (e.g. jpeg_quality [1..100] def 80)
-      // sweep deep enough to reveal their visual signature.
-      final List<double> targets;
-      if (low >= 0 &&
+      // well inside the frame (`shrink` and modest `mildGrow`) and average both
+      // directions so pure uniform scale cannot spike from edge clipping.
+      // Normal/asymptotic knobs (e.g. jpeg_quality [1..100] def 80, distortion1)
+      // sweep deep (0.92) to expose their full visual signature.
+      final asymmetricScale =
+          low >= 0 &&
           from > low &&
           high > from &&
-          (high - from) > 3.0 * (from - low)) {
-        final shrink = low + (from - low) * 0.45;
-        final grow = math.min(high, from + (from - low) * 0.9);
-        targets = singleStep || warmupFrames ? [grow] : [shrink, grow];
+          (high - from) > 3.0 * (from - low);
+      final List<double> targets;
+      if (asymmetricScale) {
+        final shrink = low + (from - low) * 0.48;
+        final mildGrow = math.min(high, from + (from - low) * 0.45);
+        targets = singleStep || warmupFrames ? [shrink] : [shrink, mildGrow];
       } else {
         final far = (high - from).abs() >= (from - low).abs() ? high : low;
         targets = singleStep || warmupFrames
-            ? [from + (far - from) * 0.68]
-            : [from + (far - from) * 0.38, from + (far - from) * 0.82];
+            ? [from + (far - from) * 0.78]
+            : [from + (far - from) * 0.38, from + (far - from) * 0.92];
       }
       ProbeEffect? best;
+      var sumScore = 0.0;
+      var hitCount = 0;
+      final isPointAxis = pointAxes.contains(raw);
       for (final target in targets) {
         m.set(on, full, target);
         final img = captureFrame(probePath);
         if (img != null) {
-          final eff = measurePvSensitivity(refImg, img, isSeed: isSeed);
+          final eff = measurePvSensitivity(
+            refImg,
+            img,
+            isSeed: isSeed,
+            isPointAxis: isPointAxis,
+          );
+          sumScore += eff.score;
+          hitCount++;
           if (best == null || eff.score > best.score) best = eff;
         }
       }
       m.set(on, full, from);
+      if (best != null && asymmetricScale && hitCount == 2) {
+        return ProbeEffect(score: sumScore * 0.5, signature: best.signature);
+      }
       return best;
     }
 
@@ -645,10 +715,19 @@ class TileStudio extends TileStage {
     final toggleKeys = <String>{};
     final seedKeys = <String>{};
 
-    // Trajectory 1: probe around the default operating point.
+    // Trajectory 1: probe around the default operating point (single-step on
+    // large >16-knob plugins to keep stratified 18-knob probing fast).
     var activePass1 = 0;
     for (final (full, raw, isColor, _) in toProbe) {
-      final eff = probeOne(baseImg, full, raw, isColor, toggleKeys, seedKeys);
+      final eff = probeOne(
+        baseImg,
+        full,
+        raw,
+        isColor,
+        toggleKeys,
+        seedKeys,
+        singleStep: isLargeEffect,
+      );
       if (eff != null) {
         rawScores[raw] = eff.score;
         signatures[raw] = eff.signature;

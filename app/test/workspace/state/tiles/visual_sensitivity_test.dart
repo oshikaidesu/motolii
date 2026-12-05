@@ -293,6 +293,10 @@ void main() {
         pvSensitivity(base, warped, isSeed: true),
         lessThan(eff.score * 0.5),
       );
+      expect(
+        pvSensitivity(base, warped, isPointAxis: true),
+        lessThan(eff.score * 0.7),
+      );
     });
 
     test(
