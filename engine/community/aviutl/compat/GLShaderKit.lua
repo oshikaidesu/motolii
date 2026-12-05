@@ -8,7 +8,7 @@ local _uniforms = {}
 local _textures = {}
 
 function M.isInitialized() return true end
-function M.version() return "0.4.0-motolii" end
+function M.version() return "0.4.0" end
 function M.glVendor() return "Motolii Dawn WebGPU" end
 function M.glRenderer() return "Dawn (glslang+Tint)" end
 function M.glVersion() return "4.60" end

@@ -485,6 +485,16 @@ int aviutl_effect(lua_State* L) {
     }
     return 0;
   }
+  // AviUtl1 ルミナンスキー uses 0..4096 for 基準輝度/ぼかし, whereas Sashimono's
+  // Luminance Key ISF uses 0..100 for threshold/smoothness.
+  if (n == "ルミナンスキー") {
+    if (said.count("基準輝度") && said["基準輝度"] > 100.0)
+      said["基準輝度"] = said["基準輝度"] * 100.0 / 4096.0;
+    if (said.count("ぼかし") && !said.count("輝度範囲"))
+      said["輝度範囲"] = said["ぼかし"] > 100.0
+                             ? said["ぼかし"] * 100.0 / 4096.0
+                             : said["ぼかし"];
+  }
   // An effect that Sashimono Edit remakes.
   if (const auto built = aviutl_sashimono(L, r, n, said); built >= 0)
     return built;

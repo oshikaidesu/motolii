@@ -66,21 +66,15 @@ int aviutl_getpixeldata(lua_State* L) {
   std::string order;
   // AviUtl1 calling forms:
   //   obj.getpixeldata()          -> ("object", "bgra")
-  //   obj.getpixeldata("alloc")   -> zeroed BGRA buffer matching current object
+  //   obj.getpixeldata("alloc")   -> fresh BGRA copy of current object
   //   obj.getpixeldata("work")    -> ("tempbuffer", "bgra")
   //   obj.getpixeldata("rgba"|"bgra") -> ("object", order)
   if (argc == 0 || rawTarget.empty()) {
     rawTarget = "object";
     order = "bgra";
   } else if (rawTarget == "alloc") {
-    const uint32_t w = r.bufs.count("object") ? r.bufs["object"].w : 1;
-    const uint32_t h = r.bufs.count("object") ? r.bufs["object"].h : 1;
+    rawTarget = "object";
     order = lua_isstring(L, 2) ? lua_tostring(L, 2) : "bgra";
-    const size_t n = (size_t)w * h * 4;
-    uint8_t* copy = (uint8_t*)lua_newuserdata(L, n + 1);
-    std::memset(copy, 0, n);
-    copy[n] = (order == "bgra") ? 1 : 0;
-    return lua_pushinteger(L, w), lua_pushinteger(L, h), 3;
   } else if (rawTarget == "rgba" || rawTarget == "bgra") {
     order = rawTarget;
     rawTarget = "object";
