@@ -3,7 +3,7 @@
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/workspace/easing/ease.dart';
-import 'package:motolii/workspace/easing/ease_curve.dart';
+import 'package:motolii/workspace/easing/ease_stacks.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/workspace/state/live_edit.dart' show LiveWrites;
 import 'package:motolii/workspace/state/workspace_controller.dart';

@@ -14,6 +14,7 @@ import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/storage/sound_play.dart';
 import 'package:motolii/workspace/state/document/document_service.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/media/media_service.dart';
 
 /// The footer for the selected file: a file the engine can show is placed, a folder is opened.

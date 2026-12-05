@@ -31,6 +31,38 @@ abstract final class WindowTokens {
   static Color get hairline =>
       Grey.light ? const Color(0x18000000) : const Color(0x18FFFFFF);
 
+  /// Push-control bezel border and micro-shadow optics.
+  static Color get bezelEdge =>
+      Grey.light ? const Color(0x24000000) : const Color(0x18FFFFFF);
+  static Color get bezelShadow =>
+      Grey.light ? const Color(0x14000000) : const Color(0x45000000);
+  static Color get segmentEdge =>
+      Grey.light ? const Color(0x20000000) : const Color(0x22FFFFFF);
+  static Color get segmentShadow =>
+      Grey.light ? const Color(0x16000000) : const Color(0x55000000);
+
+  /// Translucent dark scrim behind overlay badges on thumbnails.
+  static const scrim = Color(0xAA000000);
+
+  /// Ink for built-in path-effect tile drawings.
+  static const effectInk = Color(0xFFE0A35A);
+
+  /// Stage overlay grid and safe-area guide colours.
+  static const stageOverlay = Color(0x40FFFFFF);
+  static const stageSafe = Color(0x99F6EFDD);
+
+  /// Hover rim spectrum for color palette groups.
+  static const spectrum = [
+    Color(0xFFFF3B30),
+    Color(0xFFFF9500),
+    Color(0xFFFFCC00),
+    Color(0xFF34C759),
+    Color(0xFF00C7BE),
+    Color(0xFF007AFF),
+    Color(0xFFAF52DE),
+    Color(0xFFFF3B30),
+  ];
+
   /// The one accent (same as the Inspector's) and the ink drawn on it.
   static Color get accent => Accent.fill;
 
@@ -110,4 +142,9 @@ abstract final class WindowTokens {
       ColorTheme.of('NadeshikoInk', const Color(0xFFa85b77));
   static Color get usukiInk =>
       ColorTheme.of('UsukiInk', const Color(0xFF8a6a16));
+
+  /// Mascot (magpie) body and motif colours.
+  static Color get magpieBody =>
+      Grey.light ? const Color(0xFF0F0F0F) : const Color(0xFFEDEAE0);
+  static const magpieMotif = Color(0xFF3ED9A4);
 }

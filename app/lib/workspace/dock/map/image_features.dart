@@ -7,8 +7,6 @@ import 'package:motolii/storage/picture_files.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-export 'package:motolii/storage/picture_files.dart' show likenessModel;
-
 /// The feature vectors of the pictures a shelf's map has compared, remembered while the window is open so each picture
 /// is read once.
 class ImageFeatures {

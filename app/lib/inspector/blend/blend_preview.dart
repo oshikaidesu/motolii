@@ -532,7 +532,7 @@ class _MattePaint extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF59C3E8), Color(0xFF6B5CE7)],
+          colors: [InspectorSkin.blendCoolTop, InspectorSkin.matteCoolEnd],
         ).createShader(plate),
     );
 
@@ -556,13 +556,13 @@ class _MattePaint extends CustomPainter {
       maskPaint.shader = ui.Gradient.linear(
         plate.centerLeft,
         plate.centerRight,
-        const [Color(0xFFFFFFFF), Color(0x00FFFFFF)],
+        const [DarkGrey.g100, DarkGrey.transparentWhite],
         [lo, hi],
       );
       c.drawRect(plate, maskPaint);
     } else {
       // Alpha matte: crisp central disc silhouette softened by Feather.
-      maskPaint.color = const Color(0xFFFFFFFF);
+      maskPaint.color = DarkGrey.g100;
       c.drawCircle(plate.center, plate.height * 0.44, maskPaint);
     }
     c.restore();
@@ -673,10 +673,10 @@ class _BlendPaint extends CustomPainter {
   final String word;
   final bool lit;
 
-  static const _bgLeft = Color(0xFFE8A13C);
-  static const _bgRight = Color(0xFFD64B7A);
-  static const _discTop = Color(0xFF59C3E8);
-  static const _discBottom = Color(0xFF2E57E8);
+  static const _bgLeft = InspectorSkin.blendWarmLeft;
+  static const _bgRight = InspectorSkin.blendWarmRight;
+  static const _discTop = InspectorSkin.blendCoolTop;
+  static const _discBottom = InspectorSkin.blendCoolBottom;
 
   void _drawExactDisc(Canvas c, Rect box, Rect disc) {
     const n = 16;

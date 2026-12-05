@@ -11,13 +11,12 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/forms/base_controls.dart';
 import 'package:motolii/widgets/forms/forms.dart';
 
-const _red = Color(0xFFE5432D),
-    _yellow = Color(0xFFF7D046),
-    _blue = Color(0xFF2A62C9),
-    _green = Color(0xFF6BBF8C),
-    _pink = Color(0xFFF2A7C6);
-const _ink = Color(0xFF111111), _paper = Color(0xFFF4F1EA);
-const _blocks = [_red, _yellow, _blue, _green, _pink];
+const _red = PosterPalette.red,
+    _yellow = PosterPalette.yellow,
+    _green = PosterPalette.green,
+    _pink = PosterPalette.pink;
+const _ink = PosterPalette.ink, _paper = PosterPalette.paper;
+const _blocks = PosterPalette.blocks;
 
 /// The poster's shapes, each filling its box.
 enum PosterShapes { circle, half, quarter, triangle, stripes, dot }

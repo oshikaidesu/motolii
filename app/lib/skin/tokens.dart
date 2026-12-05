@@ -28,6 +28,7 @@ abstract final class Motion {
 /// Strict achromatic (R=G=B) dark grey ramp so UI chrome never biases color grading or video evaluation.
 abstract final class DarkGrey {
   static const transparent = Color(0x00000000),
+      transparentWhite = Color(0x00FFFFFF),
       black = Color(0xFF000000),
       shadow = Color(0x80000000),
       g00 = Color(0xFF0A0A0A),
@@ -138,6 +139,27 @@ abstract final class Role {
   static const selected = Color(0xFF7A87E3);
   static const warning = Color(0xFFF69260);
   static const error = Color(0xFFE5584B);
+}
+
+/// Colours for the Light Table form skin (film, opal glass, grease pencil, graphite, loupe).
+abstract final class LightTablePalette {
+  static const film = Color(0xFF1B1A18),
+      opal = Color(0xFFF6F7F4),
+      grease = Color(0xFFF06A1E),
+      graphite = Color(0xFF26292B),
+      loupe = Color(0xFFA9AEAB);
+}
+
+/// Colours for the Swiss Poster form skin.
+abstract final class PosterPalette {
+  static const red = Color(0xFFE5432D),
+      yellow = Color(0xFFF7D046),
+      blue = Color(0xFF2A62C9),
+      green = Color(0xFF6BBF8C),
+      pink = Color(0xFFF2A7C6),
+      ink = Color(0xFF111111),
+      paper = Color(0xFFF4F1EA);
+  static const blocks = [red, yellow, blue, green, pink];
 }
 
 /// The accent colour: fill, ink drawn on it, keyframe mark, and [ink] for lines/text.

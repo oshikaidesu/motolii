@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
-import 'package:motolii/workspace/inspector_feed/param_weight_analyzer.dart';
+import 'package:motolii/workspace/state/tiles/param_weight_analyzer.dart';
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
 
 void main() {

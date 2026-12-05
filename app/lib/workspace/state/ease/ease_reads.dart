@@ -3,7 +3,7 @@
 import 'package:flutter/widgets.dart' show Offset;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/workspace/easing/ease.dart';
-import 'package:motolii/workspace/easing/ease_curve.dart';
+import 'package:motolii/workspace/state/ease/ease_curves.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';

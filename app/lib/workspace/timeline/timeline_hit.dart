@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/timeline/audio_fade.dart'
+import 'package:motolii/workspace/state/media/audio_fade.dart'
     show layerHasAudio, readAudioFade;
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';

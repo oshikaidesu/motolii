@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/controls.dart' show Badge;
 
 /// A [Badge] for a shelf: a tile of [hue] with the glyph at 0.62 of its size.

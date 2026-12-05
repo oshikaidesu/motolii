@@ -7,6 +7,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart'

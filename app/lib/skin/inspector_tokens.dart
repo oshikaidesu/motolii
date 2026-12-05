@@ -55,6 +55,31 @@ class InspectorSkin {
       ColorTheme.of('ToneTime', const Color(0xFFE58FB4));
   static Color get toneLayout =>
       ColorTheme.of('ToneLayout', const Color(0xFF7C9CBF));
+
+  /// Parameter weight tint steps: 青磁 (seiji), 撫子 (nadeshiko), 浅黄 (usuki), each >= 6:1 against [well].
+  static const weightSteps = [
+    Color(0xFF69B0AC),
+    Color(0xFFDC9FB4),
+    Color(0xFFFAD689),
+  ];
+
+  /// Transform preview handle defaults and layer highlight.
+  static const handleMove = Color(0xFF3D6BFF);
+  static const handleScale = Color(0xFFB3C66B);
+  static const handleRotate = Color(0xFFFF6A2B);
+  static const handlePivot = Color(0xFFB57CFF);
+  static const handleLift = Color(0xFF8FB0FF);
+  static const transformGlow = Color(0xFF8FE3FF);
+  static const transformAxisX = Color(0xFFE974AB);
+  static const transformAxisY = Color(0xFF7DD5B1);
+  static const transformAxisZ = Color(0xFF4781E5);
+
+  /// Blend and matte schematic preview swatches.
+  static const blendWarmLeft = Color(0xFFE8A13C);
+  static const blendWarmRight = Color(0xFFD64B7A);
+  static const blendCoolTop = Color(0xFF59C3E8);
+  static const blendCoolBottom = Color(0xFF2E57E8);
+  static const matteCoolEnd = Color(0xFF6B5CE7);
 }
 
 /// The inspector's hairline: adapts to dark and light shades.

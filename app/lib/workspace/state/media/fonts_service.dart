@@ -17,6 +17,7 @@ import 'package:motolii/storage/picture_files.dart'
 import 'package:motolii/storage/text_file.dart' show readTextNow;
 import 'package:motolii/workspace/state/document/document_service.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/media/pictures_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

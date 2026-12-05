@@ -12,7 +12,7 @@ import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/timeline/audio_fade.dart';
+import 'package:motolii/workspace/state/media/audio_fade.dart';
 import 'package:motolii/workspace/timeline/timeline_speed.dart'
     show formatSpeed;
 

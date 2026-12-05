@@ -6,14 +6,20 @@ import 'dart:ui' show Color, Size;
 import 'package:flutter/foundation.dart'
     show ValueNotifier, VoidCallback, listEquals, mapEquals, setEquals;
 
-import 'package:motolii/panel.dart';
+import 'package:motolii/bridge/motolii.dart';
+import 'package:motolii/bridge/motolii_document.dart';
+import 'package:motolii/bridge/motolii_moment.dart';
+import 'package:motolii/bridge/motolii_questions.dart';
+import 'package:motolii/bridge/motolii_shelves.dart';
+import 'package:motolii/bridge/motolii_watch.dart';
+import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/layer_colors.dart';
-import 'package:motolii/workspace/easing/ease_curve.dart';
+import 'package:motolii/workspace/state/ease/ease_curves.dart';
 import 'package:motolii/workspace/state/beats.dart';
 import 'package:motolii/workspace/state/composition_settings.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/playhead.dart';
-import 'package:motolii/workspace/timeline/frame_snap.dart'
+import 'package:motolii/workspace/state/snap_target.dart'
     show SnapKind, SnapTarget;
 
 typedef _Listed = ({

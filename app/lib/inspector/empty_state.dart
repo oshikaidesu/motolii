@@ -6,6 +6,7 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 
 /// What the Inspector shows when nothing is selected.

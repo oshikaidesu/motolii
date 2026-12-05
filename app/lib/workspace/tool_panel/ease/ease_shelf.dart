@@ -19,8 +19,6 @@ import 'package:motolii/widgets/media.dart' show Draw;
 
 import 'package:motolii/widgets/controls.dart' show Pressable;
 
-export 'package:motolii/storage/ease_kept.dart' show easeKeptAt;
-
 // Each saved easing is parsed once, so fifty of them are not parsed again whenever a handle moves.
 final _tiles = <String, Ease>{};
 

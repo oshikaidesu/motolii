@@ -58,10 +58,11 @@ import 'package:motolii/workspace/agent/agent_composer.dart';
 import 'package:motolii/workspace/agent/agent_sign_in.dart' show signInCard;
 import 'package:motolii/workspace/agent/layer_code.dart';
 import 'package:motolii/workspace/agent/magpie.dart';
-import 'package:motolii/workspace/agent/reference_analysis.dart'
+import 'package:motolii/workspace/state/mcp/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
-import 'package:motolii/workspace/shelf/empty_effect.dart' show putEffectFile;
+import 'package:motolii/workspace/state/tiles/effect_put.dart'
+    show putEffectFile;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show openVismPanelInDock, reloadAgentShelves, writeAgentSceneSnapshot;
 import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'

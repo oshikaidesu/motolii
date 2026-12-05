@@ -1,6 +1,7 @@
 // The Colors shelf's palettes and gradients: what each is, the starters, and the colors a project uses.
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -50,68 +51,72 @@ class ShelfGradient {
 }
 
 /// The palettes the shelf shows before the user has saved any.
-const starterPalettes = <ColorPalette>[
-  ColorPalette('pop', 'Pop Poster', [
-    Color(0xFFB3C66B),
-    Color(0xFF4781E5),
-    Color(0xFFF08A5D),
-    Color(0xFFE974AB),
-    Color(0xFFEFCB4E),
-    Color(0xFF15170D),
-  ]),
-  ColorPalette('riso', 'Riso Print', [
-    Color(0xFFFF48B0),
-    Color(0xFF0078BF),
-    Color(0xFFFFE800),
-    Color(0xFF00A95C),
-    Color(0xFFF15060),
-    Color(0xFFF2EDE4),
-  ]),
-  ColorPalette('coda', 'Coda Title', [
-    Color(0xFFD9D2C3),
-    Color(0xFFF08A5D),
-    Color(0xFF7FB8B0),
-    Color(0xFF3B3631),
-    Color(0xFFF2C94C),
-  ]),
-  ColorPalette('market', 'Night Market', [
-    Color(0xFF1B1F3B),
-    Color(0xFF53354A),
-    Color(0xFFE84545),
-    Color(0xFFFFB740),
-    Color(0xFF2B9EB3),
-  ]),
-  ColorPalette('candy', 'Candy Shop', [
-    Color(0xFFFFB5C2),
-    Color(0xFFB5EAD7),
-    Color(0xFFC7CEEA),
-    Color(0xFFFFDAC1),
-    Color(0xFFE2F0CB),
-    Color(0xFF9ADCFF),
-  ]),
-  ColorPalette('signal', 'Signal', [
-    Color(0xFFFF3B30),
-    Color(0xFFFF9500),
-    Color(0xFFFFCC00),
-    Color(0xFF34C759),
-    Color(0xFF007AFF),
-    Color(0xFFAF52DE),
-  ]),
+final starterPalettes = <ColorPalette>[
+  ColorPalette(
+    'pop',
+    'Pop Poster',
+    colorsOfRgb(const [
+      0xB3C66B,
+      0x4781E5,
+      0xF08A5D,
+      0xE974AB,
+      0xEFCB4E,
+      0x15170D,
+    ]),
+  ),
+  ColorPalette(
+    'riso',
+    'Riso Print',
+    colorsOfRgb(const [
+      0xFF48B0,
+      0x0078BF,
+      0xFFE800,
+      0x00A95C,
+      0xF15060,
+      0xF2EDE4,
+    ]),
+  ),
+  ColorPalette(
+    'coda',
+    'Coda Title',
+    colorsOfRgb(const [0xD9D2C3, 0xF08A5D, 0x7FB8B0, 0x3B3631, 0xF2C94C]),
+  ),
+  ColorPalette(
+    'market',
+    'Night Market',
+    colorsOfRgb(const [0x1B1F3B, 0x53354A, 0xE84545, 0xFFB740, 0x2B9EB3]),
+  ),
+  ColorPalette(
+    'candy',
+    'Candy Shop',
+    colorsOfRgb(const [
+      0xFFB5C2,
+      0xB5EAD7,
+      0xC7CEEA,
+      0xFFDAC1,
+      0xE2F0CB,
+      0x9ADCFF,
+    ]),
+  ),
+  ColorPalette(
+    'signal',
+    'Signal',
+    colorsOfRgb(const [
+      0xFF3B30,
+      0xFF9500,
+      0xFFCC00,
+      0x34C759,
+      0x007AFF,
+      0xAF52DE,
+    ]),
+  ),
 ];
 
 /// The gradients the shelf shows before the user has saved any.
-const starterGradients = <ShelfGradient>[
-  ShelfGradient('Lime dusk', [Color(0xFFB3C66B), Color(0xFF4781E5)]),
-  ShelfGradient('Hot pink', [
-    Color(0xFFE974AB),
-    Color(0xFFF08A5D),
-    Color(0xFFEFCB4E),
-  ]),
-  ShelfGradient('Deep sea', [
-    Color(0xFF15170D),
-    Color(0xFF2B9EB3),
-    Color(0xFF7DD5B1),
-  ]),
+final starterGradients = <ShelfGradient>[
+  ShelfGradient('Lime dusk', colorsOfRgb(const [0xB3C66B, 0x4781E5])),
+  ShelfGradient('Hot pink', colorsOfRgb(const [0xE974AB, 0xF08A5D, 0xEFCB4E])),
+  ShelfGradient('Deep sea', colorsOfRgb(const [0x15170D, 0x2B9EB3, 0x7DD5B1])),
 ];
 
 /// The color [c] as #RRGGBB.
@@ -127,7 +132,6 @@ Map<String, Color> usedColors(WorkspaceController ws) {
     for (final l in ws.layers)
       if (wordOf(ws, l.id, 'fill').split(' ').first.split('@').first
           case final f when f.length == 6)
-        if (int.tryParse(f, radix: 16) case final v?)
-          l.name: Color(0xFF000000 | v),
+        if (int.tryParse(f, radix: 16) case final v?) l.name: colorOfRgb(v),
   };
 }

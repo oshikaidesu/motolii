@@ -64,11 +64,7 @@ class ParameterTile extends StatelessWidget {
 
   /// The tint of each step above 0: 青磁 (seiji), 撫子 (nadeshiko) and 浅黄 (usuki) from nipponcolors.com.
   /// Each has a contrast of at least 6:1 against `InspectorSkin.well`. It is not final so a picture test can try others.
-  static var steps = const [
-    Color(0xFF69B0AC),
-    Color(0xFFDC9FB4),
-    Color(0xFFFAD689),
-  ];
+  static var steps = InspectorSkin.weightSteps;
 
   /// A filter that draws the block as a duotone: `InspectorSkin.well` maps to the tinted background, `Grey.g95` to [to], and greys between.
   static ColorFilter duotone(Color to) {

@@ -8,8 +8,6 @@ import 'package:motolii/storage/saved_colors_file.dart'
     show keepSavedColors, savedColorsJson;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 
-export 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
-
 /// The range of the box size slider. The size can be any value in it, not a few steps,
 /// like Finder's icon size, Photoshop's Swatches panel and Lightroom's thumbnails.
 const bentoTileLeast = 16.0, bentoTileMost = 120.0;

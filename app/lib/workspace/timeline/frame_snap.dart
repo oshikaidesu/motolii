@@ -9,21 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/gestures.dart';
 import 'package:motolii/workspace/state/beats.dart';
-
-enum SnapKind { layerIn, layerOut, keyframe, marker, playhead, workArea, beat }
-
-@immutable
-class SnapTarget {
-  const SnapTarget(this.frame, this.kind);
-  final int frame;
-  final SnapKind kind;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SnapTarget && other.frame == frame && other.kind == kind;
-  @override
-  int get hashCode => Object.hash(frame, kind);
-}
+import 'package:motolii/workspace/state/snap_target.dart';
 
 /// The frames a drag can snap to, at one zoom of the timeline.
 @immutable

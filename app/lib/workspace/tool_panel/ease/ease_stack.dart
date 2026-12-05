@@ -2,7 +2,7 @@
 // the stack is stored as one easing built from `way()`. These are the pure edits the Ease tool's cards ask for: replace, remove, move,
 // insert, lay on. The tool sets what they return; nothing here draws or writes.
 import 'package:motolii/workspace/easing/ease.dart';
-import 'package:motolii/workspace/easing/ease_curve.dart';
+import 'package:motolii/workspace/easing/ease_stacks.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/workspace/state/ease/ease_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';

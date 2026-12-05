@@ -4,16 +4,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/theme.dart';
 
 /// What a point of the preview grabs. Each part edits one Transform row and wears that row's colour on both.
 /// The colours are the skin's handle roles (`shelves/skins/*/theme.xml`).
 enum TransformZone {
-  move('v_x', 'HandleMove', Color(0xFF3D6BFF)),
-  scale('v_scale_x', 'HandleScale', Color(0xFFB3C66B)),
-  rotate('v_rotate', 'HandleRotate', Color(0xFFFF6A2B)),
-  pivot('v_anchor_x', 'HandlePivot', Color(0xFFB57CFF)),
-  lift('v_z', 'HandleLift', Color(0xFF8FB0FF));
+  move('v_x', 'HandleMove', InspectorSkin.handleMove),
+  scale('v_scale_x', 'HandleScale', InspectorSkin.handleScale),
+  rotate('v_rotate', 'HandleRotate', InspectorSkin.handleRotate),
+  pivot('v_anchor_x', 'HandlePivot', InspectorSkin.handlePivot),
+  lift('v_z', 'HandleLift', InspectorSkin.handleLift);
 
   const TransformZone(this.id, this.role, this.usual);
 
@@ -25,9 +26,9 @@ enum TransformZone {
 }
 
 /// The axis colours, Blender's names for them.
-Color get axisX => ColorTheme.of('AxisX', const Color(0xFFE974AB));
-Color get axisY => ColorTheme.of('AxisY', const Color(0xFF7DD5B1));
-Color get axisZ => ColorTheme.of('AxisZ', const Color(0xFF4781E5));
+Color get axisX => ColorTheme.of('AxisX', InspectorSkin.transformAxisX);
+Color get axisY => ColorTheme.of('AxisY', InspectorSkin.transformAxisY);
+Color get axisZ => ColorTheme.of('AxisZ', InspectorSkin.transformAxisZ);
 
 /// Sizes of the preview's parts, in logical pixels.
 abstract final class PreviewSize {

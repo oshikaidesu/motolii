@@ -15,7 +15,7 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
-import 'package:motolii/workspace/inspector_feed/param_weight_analyzer.dart';
+import 'package:motolii/workspace/state/tiles/param_weight_analyzer.dart';
 import 'package:motolii/workspace/state/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/tiles/tile_knob.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/picture_files.dart' show likenessModel;
 import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/font_files.dart' show fontFilesReady;
@@ -30,6 +31,7 @@ import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/state/document/document_service.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/media/fonts_service.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart';
 

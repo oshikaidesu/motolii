@@ -1,7 +1,7 @@
 // Easings stacked as cards, each acting on the result above it.
 // Stored as one custom easing built from `way()` (document/undo.h).
 import 'package:motolii/workspace/easing/ease.dart';
-import 'package:motolii/workspace/easing/ease_curve.dart';
+import 'package:motolii/workspace/easing/ease_stacks.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/skin/window_tokens.dart';
 

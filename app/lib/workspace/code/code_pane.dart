@@ -38,7 +38,7 @@ import 'package:motolii/workspace/code/functions_panel.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
 import 'package:motolii/workspace/shelf/effect_code.dart';
-import 'package:motolii/workspace/shelf/empty_effect.dart';
+import 'package:motolii/workspace/state/tiles/effect_put.dart' show emptyPut;
 import 'package:motolii/workspace/shelf/shelf_add.dart' show ShelfNameField;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show reloadAgentShelves;

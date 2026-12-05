@@ -5,8 +5,6 @@ import 'package:motolii/storage/disk.dart';
 import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
 
-export '../../bridge/motolii.dart' show ShelfItem;
-
 /// One VSync-aligned 12 fps clock for moving tiles, matching the 1/12s capture interval.
 class _Beat {
   static const _interval = Duration(microseconds: 83333);

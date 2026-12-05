@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
+import 'package:motolii/workspace/state/snap_target.dart';
 import 'package:motolii/workspace/timeline/timeline_span_drag.dart';
 
 void main() {

@@ -17,7 +17,7 @@ import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/panel_layout.dart';
 import 'package:motolii/workspace/state/playhead.dart';
 import 'package:motolii/workspace/state/project_reader.dart';
-import 'package:motolii/workspace/timeline/frame_snap.dart' show SnapTarget;
+import 'package:motolii/workspace/state/snap_target.dart' show SnapTarget;
 import 'package:motolii/workspace/state/row_folds.dart';
 import 'package:motolii/workspace/state/selection.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';

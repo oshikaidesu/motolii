@@ -29,6 +29,9 @@ import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/shelf/shelf_add.dart';
+import 'package:motolii/workspace/state/media/shelf_items.dart'
+    show shelfRename;
+import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';

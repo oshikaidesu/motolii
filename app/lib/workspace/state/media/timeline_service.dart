@@ -7,18 +7,14 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/window_settings.dart';
-import 'package:motolii/workspace/edits/keyframe_edits.dart' show slideWrites;
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
-    show SlideEntry, cacheSlide;
+    show SlideEntry, cacheSlide, slideWrites;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerKeyTimes, layerValue;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/timeline/audio_fade.dart'
+import 'package:motolii/workspace/state/media/audio_fade.dart'
     show buildAudioFadeKeys;
-
-export 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerValue;
 
 /// Whether the window is connected to the engine's document.
 bool isConnected(WorkspaceController ws) => ws.inside != null;

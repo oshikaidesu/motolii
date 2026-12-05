@@ -2,7 +2,8 @@
 // the app draws for them. The expected values are what the code gave when this was written, so a move that changes one
 // fails here. Every call here passes no engine (null), so an easing only the engine can draw keeps its straight line.
 import 'package:motolii/workspace/easing/ease.dart';
-import 'package:motolii/workspace/easing/ease_curve.dart';
+import 'package:motolii/workspace/easing/ease_stacks.dart';
+import 'package:motolii/workspace/state/ease/ease_curves.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 

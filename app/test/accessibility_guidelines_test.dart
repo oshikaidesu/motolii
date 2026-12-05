@@ -11,14 +11,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, libraryExtension;
 import 'package:motolii/skin/theme.dart' show ColorTheme;
-import 'package:motolii/workspace/shelf/create_preview.dart' show RecipeMotions;
-import 'package:motolii/workspace/dock/fonts/fonts_controller.dart'
-    show fontRecentAt;
-import 'package:motolii/workspace/dock/colors/saved_colors.dart' show colorsAt;
-import 'package:motolii/workspace/dock/map/shelf_map.dart' show shelfMapsAt;
+import 'package:motolii/storage/ease_kept.dart' show easeKeptAt;
+import 'package:motolii/storage/font_recent.dart' show fontRecentAt;
+import 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
+import 'package:motolii/storage/shelf/map_cache.dart' show shelfMapsAt;
+import 'package:motolii/workspace/state/tiles/recipe_motions.dart'
+    show RecipeMotions;
 import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
-import 'package:motolii/workspace/tool_panel/ease/ease_shelf.dart'
-    show easeKeptAt;
 import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
     show dockStarsAt, effectDecksAt, effectRecentAt;
 import 'package:motolii/workspace/timeline/timeline.dart' show TimelinePane;

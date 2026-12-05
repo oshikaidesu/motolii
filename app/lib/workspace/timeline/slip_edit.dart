@@ -7,6 +7,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -47,7 +49,7 @@ class SlipEdit extends ChangeNotifier {
   }
 
   double _speedOf(WorkspaceController ws, int t) =>
-      switch ((timeline_service.layerValue(ws, t, 'speed', 0) ?? 1).abs()) {
+      switch ((layerValue(ws, t, 'speed', 0) ?? 1).abs()) {
         0 => 1,
         final s => s,
       };

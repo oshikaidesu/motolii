@@ -17,8 +17,6 @@ import 'package:motolii/workspace/dock/create/create_catalog.dart'
 import 'package:motolii/workspace/state/media/shelf_items.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-export 'package:motolii/workspace/state/media/shelf_items.dart';
-
 /// The names already on the shelf that a new item goes to, from the library and the user.
 /// An effect goes to the Effects shelf (dock_effects.dart); an expression ([expression]) goes to Create (dock_make.dart).
 Set<String> shelfTaken(WorkspaceController ws, {required bool expression}) {

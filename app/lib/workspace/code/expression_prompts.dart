@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/workspace/code/expression_reference.dart';
+import 'package:motolii/workspace/state/document/expression_reference.dart';
 
 // What a completion is and what choosing it writes.
 

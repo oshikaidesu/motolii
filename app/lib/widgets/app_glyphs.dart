@@ -6,8 +6,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/widgets/glyphs.dart' show GlyphKind;
 
-export 'glyphs.dart' show Glyph;
-
 enum AppGlyphs implements GlyphKind {
   media,
   effects,

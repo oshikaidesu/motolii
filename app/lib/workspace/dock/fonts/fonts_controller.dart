@@ -14,8 +14,6 @@ import 'package:motolii/workspace/state/media/fonts_service.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-export 'package:motolii/storage/font_recent.dart' show fontRecentAt;
-
 /// The size in pixels of a font's dot on the map.
 /// The engine draws each family's sample word into [FontsController.dotsDrawn], because not every font is loaded in
 /// Flutter. The embedding input is that image at half size, where each pixel averages four.

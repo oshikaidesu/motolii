@@ -9,10 +9,6 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-// slideWrites is the engine's side of the slide; timeline_service.dart takes it from here.
-export 'package:motolii/workspace/state/layers/keyframe_moves.dart'
-    show slideWrites;
-
 /// Moves the keyframes [keys] (each a row and a frame) [by] frames later, or earlier when [by] is negative.
 void slideKeyframes(
   WorkspaceController ws,

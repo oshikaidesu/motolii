@@ -12,12 +12,16 @@ import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, commitCachedKeyMoves, duplicateCachedKeyMoves;
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/pending_commit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/timeline/audio_fade.dart' show readAudioFade;
+import 'package:motolii/workspace/state/media/audio_fade.dart'
+    show readAudioFade;
 import 'package:motolii/workspace/timeline/frame_snap.dart';
+import 'package:motolii/workspace/state/snap_target.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_hit.dart';
@@ -974,7 +978,7 @@ class TrackDrag extends ChangeNotifier {
 
       case BarFadeHit(:final layer, :final isIn):
         final vol =
-            timeline_service.layerValue(
+            layerValue(
               ws,
               layer.id,
               'volume',

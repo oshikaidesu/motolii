@@ -21,11 +21,10 @@ import 'package:motolii/bridge/engine_paths.dart'
     show libraryExtension, motoliiDir;
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
-import 'package:motolii/workspace/dock/colors/saved_colors.dart' show colorsAt;
+import 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
 import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
-import 'package:motolii/workspace/dock/fonts/fonts_controller.dart'
-    show fontRecentAt;
-import 'package:motolii/workspace/dock/map/shelf_map.dart' show shelfMapsAt;
+import 'package:motolii/storage/font_recent.dart' show fontRecentAt;
+import 'package:motolii/storage/shelf/map_cache.dart' show shelfMapsAt;
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_view.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
@@ -41,8 +40,7 @@ import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/timeline/timeline.dart' show TimelinePane;
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
-import 'package:motolii/workspace/tool_panel/ease/ease_shelf.dart'
-    show easeKeptAt;
+import 'package:motolii/storage/ease_kept.dart' show easeKeptAt;
 import 'package:motolii/workspace/workspace.dart'
     show Workspace, WorkspaceState;
 

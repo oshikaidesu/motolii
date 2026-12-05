@@ -10,9 +10,7 @@ import 'package:motolii/widgets/grid_columns.dart';
 import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
-
-// Re-exported so that whoever builds a tile gets the type it takes.
-export '../../bridge/motolii.dart' show ShelfItem;
+import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 
 /// One shelf item, drawn in the form its shelf's [look] names, or as a row when [list] is true.
 class ShelfTile extends StatelessWidget {

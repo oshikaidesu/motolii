@@ -8,7 +8,7 @@ import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
     show imageMimeForPath, listProjectFonts, readBase64Image;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
-import 'package:motolii/workspace/agent/reference_analysis.dart'
+import 'package:motolii/workspace/state/mcp/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';

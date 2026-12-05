@@ -14,7 +14,6 @@ import 'package:motolii/storage/guide_translator.dart'
     show GuideTranslator, detectGuideLanguage, supportedAppLanguages;
 import 'package:motolii/storage/script_files.dart' show textOf;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
-import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
     show aboutEffect;
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart'
@@ -22,7 +21,13 @@ import 'package:motolii/workspace/state/inspector/inspector_reads.dart'
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
-    show codeOfCard, codeSource, isVismPackPath, readVismPack, vismPackDir;
+    show
+        codeOfCard,
+        codeSource,
+        isVismPackPath,
+        readVismPack,
+        showCodeCell,
+        vismPackDir;
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -504,7 +509,7 @@ CardHint? cardHintOf(
   if (names.isEmpty) {
     return (
       message: 'No sliders declared — open Code or add // --track@',
-      actions: [(label: 'Open Code', run: () => EffectCode.show(ws, title))],
+      actions: [(label: 'Open Code', run: () => showCodeCell(ws, title))],
     );
   }
 

@@ -9,7 +9,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 
 const _stand = [
   '.KKK....',
@@ -138,8 +138,8 @@ class _Dots extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     // The body turns over with the background; the motif colour stays.
-    final body = Paint()..color = Color(Grey.light ? 0xFF0F0F0F : 0xFFEDEAE0);
-    final motif = Paint()..color = const Color(0xFF3ED9A4);
+    final body = Paint()..color = WindowTokens.magpieBody;
+    final motif = Paint()..color = WindowTokens.magpieMotif;
     for (var y = 0; y < rows.length; y++) {
       for (var x = 0; x < rows[y].length; x++) {
         final c = rows[y][x];

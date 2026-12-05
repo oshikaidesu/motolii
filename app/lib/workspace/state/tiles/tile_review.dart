@@ -7,7 +7,7 @@ import 'package:motolii/bridge/engine_paths.dart'
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show folderAbove, readJsonFile;
-import 'package:motolii/workspace/inspector_feed/param_weight_analyzer.dart';
+import 'package:motolii/workspace/state/tiles/param_weight_analyzer.dart';
 
 abstract final class TileReview {
   /// Resolves a shelf-relative or absolute effect path [file] against [dir].

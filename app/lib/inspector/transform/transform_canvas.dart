@@ -11,6 +11,7 @@ import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/transform/transform_layout.dart';
+import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/gestures.dart';
 import 'package:motolii/widgets/number_field_state.dart' show dragRate;
@@ -249,7 +250,7 @@ class _PreviewPaint extends CustomPainter {
       front,
       Paint()
         ..shader = LinearGradient(
-          colors: [body, Color.lerp(body, const Color(0xFF8FE3FF), .55)!],
+          colors: [body, Color.lerp(body, InspectorSkin.transformGlow, .55)!],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ).createShader(front.getBounds()),

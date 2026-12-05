@@ -7,6 +7,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/state/beats.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
+import 'package:motolii/workspace/state/snap_target.dart';
 
 import '../../main_tests_only.dart';
 

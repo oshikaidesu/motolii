@@ -20,9 +20,6 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/paint_helpers.dart' show drawWell;
 
-export 'package:motolii/inspector/controls/parameter_grid.dart'
-    show parseFillColors;
-
 /// One rendered stroke layer in the preview.
 /// `align`: -1 inside, 0 center (both), 1 outside.
 typedef FillPreviewStroke = ({List<Color> colors, double width, int align});

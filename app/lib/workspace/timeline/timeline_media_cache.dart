@@ -8,6 +8,8 @@ import 'package:flutter/widgets.dart'
 
 import 'package:motolii/storage/media_cache_files.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -88,7 +90,7 @@ class TimelineMediaCache extends ChangeNotifier {
     if (_beatsAsked == ws.reads) return _beats?.$2 ?? const [];
     final asks = <Future<List<double>>>[];
     for (final l in ws.layers) {
-      final rise = timeline_service.layerValue(ws, l.id, 'beats', 0) ?? 0;
+      final rise = layerValue(ws, l.id, 'beats', 0) ?? 0;
       if (rise > 0 && waveOf(ws, l) != null) {
         asks.add(timeline_service.strikesOf(ws, l.id, rise));
       }

@@ -1,11 +1,7 @@
-// The inspector's flags, which are view state and not the document. The engine's reads and writes of values are in
-// state/inspector_values.dart; layerPlacement is re-exported here because the stage's options read it from this file.
+// The inspector's flags, which are view state and not the document.
 import 'package:motolii/workspace/state/inspector/inspector_values.dart'
     show tellRefusal;
 import 'package:motolii/workspace/state/workspace_controller.dart';
-
-export 'package:motolii/workspace/state/inspector/inspector_values.dart'
-    show layerPlacement;
 
 /// How the inspector is displayed, such as its folds and whether an effect's Advanced section is open.
 /// This is part of the app's view, not the document.

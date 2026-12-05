@@ -1,6 +1,8 @@
 // The pictures the app draws itself on an Effects tile, where the engine has no image.
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/skin/window_tokens.dart';
+
 /// A tile's image drawn by the app where the engine has none: a layer effect gets its small drawing, Empty gets its plus.
 Widget Function(bool) paintedArt(CustomPainter p) =>
     (_) => FittedBox(
@@ -10,7 +12,7 @@ Widget Function(bool) paintedArt(CustomPainter p) =>
 /// Small drawings of what the engine's path effects do to a square, for effects the shelf has no image for:
 /// a half-drawn path, and a dot moving along one. An effect the app does not know has no drawing.
 void drawEffectLook(Canvas c, String name) {
-  const ink = Color(0xFFE0A35A), r = Rect.fromLTWH(4, 3, 10, 10);
+  const ink = WindowTokens.effectInk, r = Rect.fromLTWH(4, 3, 10, 10);
   switch (name) {
     case 'Trim Paths':
       c.drawArc(

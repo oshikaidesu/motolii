@@ -8,6 +8,7 @@ import 'package:material_color_utilities/material_color_utilities.dart'
     show Cam16, ViewingConditions;
 import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
+import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
@@ -39,17 +40,6 @@ class BentoSection {
   final List<BentoBox> boxes;
   final int? count;
 }
-
-const _rainbow = [
-  Color(0xFFFF3B30),
-  Color(0xFFFF9500),
-  Color(0xFFFFCC00),
-  Color(0xFF34C759),
-  Color(0xFF00C7BE),
-  Color(0xFF007AFF),
-  Color(0xFFAF52DE),
-  Color(0xFFFF3B30),
-];
 
 /// Where each box lies, in grid cells, as (x, y, width, height).
 /// Delegates to the shared [bentoPack] in grid_columns.dart.
@@ -371,8 +361,8 @@ class _ColorBoxState extends State<_ColorBox> {
               }
               if (b.i < 0 || b.i >= colors.saved.colors.length) return;
               c.set(() {
-                colors.saved.colors[b.i] = Color(
-                  0xFF000000 | int.parse(whole, radix: 16),
+                colors.saved.colors[b.i] = colorOfRgb(
+                  int.parse(whole, radix: 16),
                 );
                 colors.saved.keep();
               });
@@ -447,7 +437,9 @@ class _ColorBoxState extends State<_ColorBox> {
                     padding: const EdgeInsets.all(2),
                     decoration: BoxDecoration(
                       borderRadius: Shape.round(5),
-                      gradient: const SweepGradient(colors: _rainbow),
+                      gradient: const SweepGradient(
+                        colors: WindowTokens.spectrum,
+                      ),
                     ),
                     child: box,
                   );

@@ -6,9 +6,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 
-export 'package:motolii/workspace/state/tiles/effect_put.dart'
-    show emptyPut, putEffectFile;
-
 /// The "+" drawn on the empty effect's tile.
 class EmptyLook extends CustomPainter {
   const EmptyLook();

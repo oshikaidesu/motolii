@@ -14,9 +14,6 @@ import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
 import 'package:motolii/workspace/state/tiles/recipe_motions.dart';
 
-export 'package:motolii/workspace/state/tiles/recipe_motions.dart'
-    show RecipeMotion, RecipeMotions;
-
 /// Ref-counted VSync clock (~8 fps) that stops completely when no animated recipe tile is visible.
 abstract final class _MotionClock {
   static const _interval = Duration(milliseconds: 125);

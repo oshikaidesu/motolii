@@ -8,7 +8,7 @@ import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/pending_commit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/timeline/audio_fade.dart'
+import 'package:motolii/workspace/state/media/audio_fade.dart'
     show layerHasAudio, readAudioFade;
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';

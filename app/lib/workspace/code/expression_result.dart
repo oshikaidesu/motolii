@@ -16,7 +16,7 @@ import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/text_file.dart' show readText;
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 import 'package:motolii/widgets/number_field.dart' show NumberField;
-import 'package:motolii/workspace/code/expression_reference.dart'
+import 'package:motolii/workspace/state/document/expression_reference.dart'
     show expressionReference;
 import 'package:motolii/workspace/shelf/code_field.dart' show CodeMark;
 import 'package:motolii/workspace/state/engine_access.dart';

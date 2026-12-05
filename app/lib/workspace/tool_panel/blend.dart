@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
     show NakedDisclosure, NakedFocusableDetector;
 
+import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/paint_helpers.dart';
 import 'package:motolii/widgets/tip.dart' show Tip;
@@ -252,33 +253,33 @@ class _Way extends CustomPainter {
   _Way(this.way, this.ink);
   final String way;
   final Color ink;
-  static const _under = Color(0xFFCC4D33), _over = Color(0xFF3380E6);
-  static const _meets = <String, Color>{
-    'normal': Color(0xFF3380E6),
-    'add': Color(0xFFD193EA),
-    'multiply': Color(0xFF27222D),
-    'screen': Color(0xFFCE8FE7),
-    'darken': Color(0xFF334D33),
-    'lighten': Color(0xFFCC80E6),
-    'overlay': Color(0xFFAD4D5C),
-    'soft_light': Color(0xFFB34D66),
-    'hard_light': Color(0xFF524ED7),
-    'color_dodge': Color(0xFFFF9BFF),
-    'color_burn': Color(0xFF00001D),
-    'difference': Color(0xFF9933B3),
-    'exclusion': Color(0xFFAD80BD),
-    'hue': Color(0xFF397AD2),
-    'saturation': Color(0xFFDC4729),
-    'color': Color(0xFF2F7CE2),
-    'luminosity': Color(0xFFD05137),
-    'linear_burn': Color(0xFF00001A),
-    'linear_light': Color(0xFF334EFF),
-    'vivid_light': Color(0xFF804DFF),
-    'pin_light': Color(0xFF664DCD),
-    'darker_color': Color(0xFFCC4D33),
-    'lighter_color': Color(0xFF3380E6),
-    'subtract': Color(0xFF990000),
-    'divide': Color(0xFFFF9939),
+  static final _under = colorOfRgb(0xCC4D33), _over = colorOfRgb(0x3380E6);
+  static final _meets = <String, Color>{
+    'normal': colorOfRgb(0x3380E6),
+    'add': colorOfRgb(0xD193EA),
+    'multiply': colorOfRgb(0x27222D),
+    'screen': colorOfRgb(0xCE8FE7),
+    'darken': colorOfRgb(0x334D33),
+    'lighten': colorOfRgb(0xCC80E6),
+    'overlay': colorOfRgb(0xAD4D5C),
+    'soft_light': colorOfRgb(0xB34D66),
+    'hard_light': colorOfRgb(0x524ED7),
+    'color_dodge': colorOfRgb(0xFF9BFF),
+    'color_burn': colorOfRgb(0x00001D),
+    'difference': colorOfRgb(0x9933B3),
+    'exclusion': colorOfRgb(0xAD80BD),
+    'hue': colorOfRgb(0x397AD2),
+    'saturation': colorOfRgb(0xDC4729),
+    'color': colorOfRgb(0x2F7CE2),
+    'luminosity': colorOfRgb(0xD05137),
+    'linear_burn': colorOfRgb(0x00001A),
+    'linear_light': colorOfRgb(0x334EFF),
+    'vivid_light': colorOfRgb(0x804DFF),
+    'pin_light': colorOfRgb(0x664DCD),
+    'darker_color': colorOfRgb(0xCC4D33),
+    'lighter_color': colorOfRgb(0x3380E6),
+    'subtract': colorOfRgb(0x990000),
+    'divide': colorOfRgb(0xFF9939),
   };
   @override
   void paint(Canvas c, Size s) {

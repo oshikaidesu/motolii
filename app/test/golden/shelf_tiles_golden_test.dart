@@ -13,6 +13,7 @@ import 'package:motolii/widgets/number_field_look.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
+import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 
 import '../main_tests_only.dart';
 

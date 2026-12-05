@@ -14,6 +14,7 @@ import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/flutter_reload.dart' show triggerFlutterReload;
 import 'package:motolii/storage/window_shade.dart' show syncWindowShade;
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/controls.dart'
     show Badge, Chip, ChipLook, IconPress, Pressable;
 import 'package:motolii/workspace/top_bar/saved_display.dart';

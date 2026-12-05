@@ -179,7 +179,7 @@ extension _McpSceneTools on MotoliiMcpBridge {
     final cards = valueCards(ws, id) ?? const [];
     final codeFiles = <Map<String, String>>[
       for (final c in cards)
-        if (EffectCode.ofCard(ws, id, c.name, [for (final p in c.params) p.id])
+        if (codeOfCard(ws, id, c.name, [for (final p in c.params) p.id])
             case final code?)
           {'card': c.name, 'file': code.word, 'slot': code.slot},
     ];

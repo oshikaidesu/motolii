@@ -10,6 +10,7 @@ import 'package:motolii/storage/guide_translator.dart'
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
 import 'package:motolii/storage/window_shade.dart' show syncWindowShade;
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/controls.dart' show Chip, Pressable;
 import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/forms/forms.dart';

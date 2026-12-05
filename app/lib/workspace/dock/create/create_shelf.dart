@@ -10,7 +10,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/storage/script_files.dart' show writtenAt;
-import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
@@ -30,6 +30,9 @@ import 'package:motolii/workspace/shelf/create_preview.dart';
 import 'package:motolii/workspace/state/tiles/create_tiles.dart';
 import 'package:motolii/workspace/state/tiles/material_tiles.dart';
 import 'package:motolii/workspace/shelf/shelf_add.dart';
+import 'package:motolii/workspace/state/media/shelf_items.dart'
+    show shelfAdded, shelfRename;
+import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';

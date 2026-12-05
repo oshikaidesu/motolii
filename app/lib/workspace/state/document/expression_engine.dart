@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show modifiedOf;
-import 'package:motolii/workspace/code/expression_reference.dart'
+import 'package:motolii/workspace/state/document/expression_reference.dart'
     show expressionReference, runsHere, runtimeAdds;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

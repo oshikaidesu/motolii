@@ -8,7 +8,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Badge, Chip, ChipLook;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/tool_strip.dart';
-import 'package:motolii/workspace/inspector_feed/values.dart'
+import 'package:motolii/workspace/state/inspector/inspector_values.dart'
     show layerPlacement;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show

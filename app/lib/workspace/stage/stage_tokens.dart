@@ -21,5 +21,6 @@ abstract final class StageTokens {
   static Color get rulerSpan => Grey.g15;
   static Color get tick => Grey.g38;
   static Color get guide => WindowTokens.toneAudio;
-  static const overlay = Color(0x40FFFFFF), safe = Color(0x99F6EFDD);
+  static const overlay = WindowTokens.stageOverlay,
+      safe = WindowTokens.stageSafe;
 }

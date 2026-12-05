@@ -4,7 +4,7 @@ import 'package:motolii/workspace/tool_panel/ease/ease_graph_panel.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_stack.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart';
 import 'package:motolii/workspace/easing/ease.dart';
-import 'package:motolii/workspace/easing/ease_curve.dart';
+import 'package:motolii/workspace/easing/ease_stacks.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/skin/window_tokens.dart';
 

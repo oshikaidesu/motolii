@@ -398,11 +398,7 @@ class Chip extends StatelessWidget {
       final borderColor = on
           ? l.onEdge
           : (lit ? l.hoverEdge ?? l.edge : l.edge) ??
-                (useBezel
-                    ? (Grey.light
-                          ? const Color(0x24000000)
-                          : const Color(0x18FFFFFF))
-                    : null);
+                (useBezel ? WindowTokens.bezelEdge : null);
       final borderWidth = l.edge == null && useBezel ? 0.5 : l.edgeWidth;
       final bg = on
           ? l.onFill ?? l.fill
@@ -434,9 +430,7 @@ class Chip extends StatelessWidget {
           boxShadow: useBezel && !down
               ? [
                   BoxShadow(
-                    color: Grey.light
-                        ? const Color(0x14000000)
-                        : const Color(0x45000000),
+                    color: WindowTokens.bezelShadow,
                     offset: const Offset(0, 0.5),
                     blurRadius: Grey.light ? 1.0 : 0.5,
                   ),
@@ -554,9 +548,7 @@ class Segmented extends StatelessWidget {
       color: subtle ? (Grey.light ? Grey.g13 : Grey.g20) : Accent.fill,
       border: subtle
           ? Border.all(
-              color: Grey.light
-                  ? const Color(0x20000000)
-                  : const Color(0x22FFFFFF),
+              color: WindowTokens.segmentEdge,
               width: 0.5,
               strokeAlign: BorderSide.strokeAlignInside,
             )
@@ -564,9 +556,7 @@ class Segmented extends StatelessWidget {
       boxShadow: subtle
           ? [
               BoxShadow(
-                color: Grey.light
-                    ? const Color(0x16000000)
-                    : const Color(0x55000000),
+                color: WindowTokens.segmentShadow,
                 offset: const Offset(0, 1),
                 blurRadius: 2,
               ),

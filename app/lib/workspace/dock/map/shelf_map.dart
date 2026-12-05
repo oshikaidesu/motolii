@@ -15,8 +15,6 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/shelf/map_cache.dart';
 import 'package:motolii/workspace/dock/map/map_palette.dart';
 
-export 'package:motolii/storage/shelf/map_cache.dart' show shelfMapsAt;
-
 typedef MapLayout = Future<List<(double, double)>?> Function(
   List<Float32List> points,
 );

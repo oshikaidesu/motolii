@@ -23,12 +23,9 @@ import 'package:motolii/workspace/inspector_feed/relation_stack.dart';
 import 'package:motolii/workspace/inspector_feed/values.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart' show TileMoving;
-import 'package:motolii/workspace/shelf/shelf_add.dart'
-    show
-        shelfBucketForCode,
-        shelfLabelForBucket,
-        shelfPromoteTemporary,
-        shelfTaken;
+import 'package:motolii/workspace/shelf/shelf_add.dart' show shelfTaken;
+import 'package:motolii/workspace/state/media/shelf_items.dart'
+    show shelfBucketForCode, shelfLabelForBucket, shelfPromoteTemporary;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraReleaseTarget;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'

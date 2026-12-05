@@ -14,11 +14,11 @@ import 'package:motolii/widgets/forms/base_controls.dart';
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/media.dart' show Draw;
 
-const _film = Color(0xFF1B1A18),
-    _opal = Color(0xFFF6F7F4),
-    _grease = Color(0xFFF06A1E),
-    _graphite = Color(0xFF26292B),
-    _loupe = Color(0xFFA9AEAB);
+const _film = LightTablePalette.film,
+    _opal = LightTablePalette.opal,
+    _grease = LightTablePalette.grease,
+    _graphite = LightTablePalette.graphite,
+    _loupe = LightTablePalette.loupe;
 
 TextStyle _mono(Color c, double size) => TextStyles.name(c).copyWith(
   fontFamily: TextStyles.mono,

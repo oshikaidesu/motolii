@@ -11,6 +11,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show imageFile, readTextFileAsync;
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
@@ -19,6 +20,7 @@ import 'package:motolii/workspace/dock/media/media_commands.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
+import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 
 /// A file's thumbnail if it is media, otherwise a flat tile with its kind's mark.
@@ -311,7 +313,7 @@ class _FileTileState extends State<FileTile> {
                 width: Shape.z(16),
                 height: Shape.z(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xAA000000),
+                  color: WindowTokens.scrim,
                   borderRadius: Shape.round(8),
                 ),
                 child: Center(
@@ -320,7 +322,7 @@ class _FileTileState extends State<FileTile> {
                     style: TextStyle(
                       fontSize: Shape.z(8),
                       height: 1,
-                      color: const Color(0xFFFFFFFF),
+                      color: DarkGrey.g100,
                     ),
                   ),
                 ),
@@ -364,7 +366,7 @@ class _FileTileState extends State<FileTile> {
                 width: Shape.z(16),
                 height: Shape.z(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xAA000000),
+                  color: WindowTokens.scrim,
                   borderRadius: Shape.round(8),
                 ),
                 child: Center(
@@ -372,7 +374,7 @@ class _FileTileState extends State<FileTile> {
                     media.svgAsPicture.contains(n.id)
                         ? AppGlyphs.image
                         : AppGlyphs.shape,
-                    const Color(0xFFFFFFFF),
+                    DarkGrey.g100,
                     size: Shape.z(10),
                   ),
                 ),

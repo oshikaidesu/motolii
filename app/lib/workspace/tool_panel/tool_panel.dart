@@ -11,6 +11,7 @@ import 'package:motolii/storage/open_in_host.dart' show openInEditor;
 import 'package:motolii/storage/reveal_in_finder.dart' show revealFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show makeFolder;
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/workspace/state/engine_access.dart' show ownFolder;
 import 'package:motolii/workspace/state/pack_service.dart'
     show createNewVismPanel, exportPackFromWorkspace, importPackFromDialog;
