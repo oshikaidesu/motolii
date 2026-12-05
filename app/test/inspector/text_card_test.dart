@@ -76,8 +76,6 @@ void main() {
     String lacks = '',
     String Function(String)? textClasses,
     void Function(String)? onRoute,
-    void Function(int delta, {String? currentPath})? onStepFont,
-    VoidCallback? onAddEffect,
   }) async {
     numbers = [];
     words = [];
@@ -126,8 +124,6 @@ void main() {
             ),
             actions: CardActions(
               fontMeta: fontMeta.isEmpty ? null : (_) => fontMeta,
-              onStepFont: onStepFont,
-              onAddEffect: onAddEffect,
               textClasses: textClasses,
             ),
             edits: InspectorEdits(
@@ -484,43 +480,6 @@ void main() {
       await tester.pump();
       expect(textClassPicked.value, isNull);
       expect(find.byKey(const ValueKey('text:scope')), findsNothing);
-    },
-  );
-
-  testWidgets('quick font step buttons invoke onStepFont with current path', (
-    tester,
-  ) async {
-    final steps = <(int, String?)>[];
-    await mount(
-      tester,
-      file: '/fonts/Inter.ttf',
-      onStepFont: (delta, {currentPath}) => steps.add((delta, currentPath)),
-    );
-    await tester.tap(find.byKey(const ValueKey('text:font:next')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('text:font:prev')));
-    await tester.pump();
-    expect(steps, [(1, '/fonts/Inter.ttf'), (-1, '/fonts/Inter.ttf')]);
-  });
-
-  testWidgets(
-    'Split motion link appears only when Split != None and opens Effects',
-    (tester) async {
-      var opened = 0;
-      await mount(tester, onAddEffect: () => opened++);
-      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('text:split:add-effect')), findsNothing);
-
-      await tester.tap(find.byKey(const ValueKey('text:split:1')));
-      await tester.pump();
-      expect(
-        find.byKey(const ValueKey('text:split:add-effect')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('text:split:add-effect')));
-      await tester.pump();
-      expect(opened, 1);
     },
   );
 

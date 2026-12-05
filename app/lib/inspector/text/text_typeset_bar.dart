@@ -79,26 +79,6 @@ class TextTypesetFold extends StatelessWidget {
               selected: split,
               onSelect: (i) => doc.set('v_split', i.toDouble()),
             ),
-            if (split != 0 && doc.actions.onAddEffect != null)
-              Padding(
-                padding: EdgeInsets.only(top: Shape.s(3)),
-                child: Pressable(
-                  key: const ValueKey('text:split:add-effect'),
-                  onTap: doc.actions.onAddEffect,
-                  builder: (_, hot) => Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: Shape.s(4),
-                      vertical: Shape.s(1),
-                    ),
-                    child: Text(
-                      '+ Add motion effect for split ${const ['', 'letters', 'words', 'lines'][split]} ↗',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyles.micro(hot ? Grey.g95 : Grey.g63),
-                    ),
-                  ),
-                ),
-              ),
             SizedBox(height: Shape.s(4)),
           ],
           if (hasMetrics || hasKinsoku || hasHanging)

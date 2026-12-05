@@ -282,9 +282,6 @@ final wordsPicked = ValueNotifier<({String text, int start, int end})?>(null);
 /// shared with Colors and Fonts shelves so class overrides work consistently across panels.
 final textClassPicked = ValueNotifier<String?>(null);
 
-/// Layer id requesting inline text editing directly on the Stage (cleared once opened or cancelled).
-final stageInlineTextLayer = ValueNotifier<int?>(null);
-
 /// Fires whenever [textToType] is armed so mounted text editors can scroll into view and focus immediately.
 final textToTypeRequest = ValueNotifier<int>(0);
 

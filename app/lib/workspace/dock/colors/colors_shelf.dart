@@ -457,13 +457,13 @@ class _ColorsShelfState extends State<ColorsShelf> {
         if (!g.saved) BentoBox('grads', i, 1, grad: g),
     ];
     // Separate sections keep clicking a color (which updates "In Video") from shifting
-    // or re-packing Saved Colors, Palettes, or Gradients, and let 500+ items virtualize cleanly.
+    // or re-packing other sections, placing the large Palettes swatch tile grid at the bottom.
     final sections = <BentoSection>[
       if (myBoxes.isNotEmpty) BentoSection('Saved', myBoxes),
       if (usedBoxes.isNotEmpty) BentoSection('In Video', usedBoxes),
+      if (gradBoxes.isNotEmpty) BentoSection('Gradients', gradBoxes),
       if (paletteBoxes.isNotEmpty)
         BentoSection('Palettes', paletteBoxes, count: pals.length),
-      if (gradBoxes.isNotEmpty) BentoSection('Gradients', gradBoxes),
     ];
     final list = BentoScrollView(
       controller: _scroll,

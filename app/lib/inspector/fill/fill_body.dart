@@ -153,30 +153,63 @@ class FillBody extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FillPreview(
-                colors: colors,
-                media: mediaWord,
-                hasGradient: hasGradient,
-                gradIndex: gradVal,
-                gradOptions: gradP?.options ?? const [],
-                radial: isRadial,
-                angle: doc.get('v_gradient_angle') ?? 0,
-                scale: doc.get('v_gradient_scale') ?? 1,
-                spreadIndex: spreadVal,
-                spreadOptions: spreadP?.options ?? const [],
-                strokes: previewStrokes,
-                angleParam: byId['gradient_angle'],
-                scaleParam: byId['gradient_scale'],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  FillPreview(
+                    colors: colors,
+                    media: mediaWord,
+                    hasGradient: hasGradient,
+                    gradIndex: gradVal,
+                    gradOptions: gradP?.options ?? const [],
+                    radial: isRadial,
+                    angle: doc.get('v_gradient_angle') ?? 0,
+                    scale: doc.get('v_gradient_scale') ?? 1,
+                    spreadIndex: spreadVal,
+                    spreadOptions: spreadP?.options ?? const [],
+                    strokes: previewStrokes,
+                    angleParam: byId['gradient_angle'],
+                    scaleParam: byId['gradient_scale'],
+                    width: hasGradient
+                        ? FillPreview.gradientSize
+                        : FillPreview.compactWidth,
+                    height: hasGradient
+                        ? FillPreview.gradientSize
+                        : FillPreview.compactHeight,
+                  ),
+                  if (fillP != null || mediaP != null || hasGradient) ...[
+                    SizedBox(width: Shape.s(6)),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (fillP != null || mediaP != null)
+                            _FillRow(
+                              doc: doc,
+                              fillRaw: fillWord,
+                              hasMediaParam: mediaP != null,
+                              mediaRaw: mediaWord,
+                            ),
+                          if (hasGradient &&
+                              ((gradP?.options.length ?? 0) >= 2 ||
+                                  (spreadP?.options.length ?? 0) >= 2)) ...[
+                            SizedBox(height: Shape.s(5)),
+                            FillGradientPills(
+                              doc: doc,
+                              gradIndex: gradVal,
+                              gradOptions: gradP?.options ?? const [],
+                              radial: isRadial,
+                              spreadIndex: spreadVal,
+                              spreadOptions: spreadP?.options ?? const [],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              if (fillP != null || mediaP != null) ...[
-                SizedBox(height: Shape.s(6)),
-                _FillRow(
-                  doc: doc,
-                  fillRaw: fillWord,
-                  hasMediaParam: mediaP != null,
-                  mediaRaw: mediaWord,
-                ),
-              ],
               if (hasGradient &&
                   (gradContinuous.isNotEmpty || blendP != null)) ...[
                 SizedBox(height: Shape.s(4)),
@@ -291,6 +324,7 @@ class _FillRow extends StatelessWidget {
             raw: fillRaw,
             label: 'Fill',
             trailingHint: true,
+            showSwatch: false,
           ),
         ),
         if (hasMediaParam) ...[

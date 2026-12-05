@@ -26,8 +26,6 @@ import 'package:motolii/workspace/inspector_feed/values.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart' show TileMoving;
 import 'package:motolii/workspace/shelf/shelf_add.dart' show shelfTaken;
-import 'package:motolii/workspace/state/media/fonts_service.dart'
-    show stepFontOnSelection;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket, shelfPromoteTemporary;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
@@ -415,15 +413,6 @@ class _InspectorPanelState extends State<InspectorPane> {
             : () => pasteCardValues(ws, l.id, WorkspaceState.clipboard('card')),
         shapeSvg: l == null ? null : () => shapeSvgOf(ws, l.id),
         fontMeta: (path) => fontMetaOf(ws, path),
-        onStepFont: l?.kind != LayerKind.text
-            ? null
-            : (delta, {currentPath}) => stepFontOnSelection(
-                ws,
-                delta,
-                currentPath: currentPath,
-                picked: wordsPicked.value,
-                charClass: textClassPicked.value,
-              ),
         textClasses: (words) => textClassesOf(ws, words),
         propScale: l == null ? null : (prop) => propScaleOf(ws, l.id, prop),
         layerChoices: l == null

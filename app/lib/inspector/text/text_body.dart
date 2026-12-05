@@ -361,12 +361,6 @@ class _TextBodyState extends State<TextBody> {
                       ? 'Mixed'
                       : cleanFontDisplayName(shownFont),
                   scoped: scoped,
-                  onStep: doc.actions.onStepFont == null
-                      ? null
-                      : (delta) => doc.actions.onStepFont!(
-                          delta,
-                          currentPath: shownFont,
-                        ),
                 ),
               ),
               if (lacksMsg.isNotEmpty) ...[
@@ -755,63 +749,36 @@ class _CompactRow extends StatelessWidget {
   }
 }
 
-/// Slim 28px Font link row with optional quick previous/next font cycling (`‹ ›`).
+/// Slim 28px Font link row.
 class _FontRow extends StatelessWidget {
   const _FontRow({
     required this.label,
     required this.value,
     required this.scoped,
-    this.onStep,
   });
 
   final String label;
   final String value;
   final bool scoped;
-  final ValueChanged<int>? onStep;
 
   @override
-  Widget build(BuildContext context) {
-    Widget stepBtn(Key key, String glyph, String tip, int delta) => maybeTip(
-      context,
-      tip,
-      Pressable(
-        key: key,
-        onTap: () => onStep!(delta),
-        builder: (_, hot) => SizedBox(
-          width: Shape.z(16),
-          height: Shape.z(20),
-          child: Center(
-            child: Text(
-              glyph,
-              style: TextStyles.label(hot ? Grey.g95 : Grey.g56),
-            ),
-          ),
+  Widget build(BuildContext context) => Container(
+    height: Shape.z(28),
+    padding: EdgeInsets.symmetric(horizontal: InspectorSkin.tilePad),
+    decoration: BoxDecoration(
+      color: InspectorSkin.well,
+      borderRadius: Shape.round(6),
+    ),
+    child: Row(
+      children: [
+        Text(label, style: TextStyles.micro(scoped ? Accent.fill : Grey.g63)),
+        SizedBox(width: Shape.s(8)),
+        Expanded(
+          child: LinkLine(to: LinkTo.fonts, value: value, id: 'v_file'),
         ),
-      ),
-    );
-    return Container(
-      height: Shape.z(28),
-      padding: EdgeInsets.symmetric(horizontal: InspectorSkin.tilePad),
-      decoration: BoxDecoration(
-        color: InspectorSkin.well,
-        borderRadius: Shape.round(6),
-      ),
-      child: Row(
-        children: [
-          Text(label, style: TextStyles.micro(scoped ? Accent.fill : Grey.g63)),
-          SizedBox(width: Shape.s(8)),
-          Expanded(
-            child: LinkLine(to: LinkTo.fonts, value: value, id: 'v_file'),
-          ),
-          if (onStep != null) ...[
-            SizedBox(width: Shape.s(4)),
-            stepBtn(const ValueKey('text:font:prev'), '‹', 'Previous font', -1),
-            stepBtn(const ValueKey('text:font:next'), '›', 'Next font', 1),
-          ],
-        ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
 /// Quiet clickable notice shown only when the active font is missing glyphs in the layer's text.

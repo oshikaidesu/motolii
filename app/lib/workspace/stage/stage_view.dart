@@ -31,7 +31,7 @@ import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/single_pointer.dart';
-import 'package:motolii/widgets/text_gestures.dart' show stageInlineTextLayer;
+import 'package:motolii/widgets/text_gestures.dart' show textToType;
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/layer_menu.dart';
 import 'package:motolii/workspace/edits/make_relation.dart';
@@ -42,7 +42,6 @@ import 'package:motolii/workspace/stage/hud.dart';
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
-import 'package:motolii/workspace/stage/stage_inline_text.dart';
 import 'package:motolii/workspace/stage/stage_navigator.dart';
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
@@ -190,7 +189,6 @@ class _StageViewState extends State<StageView>
   // croppable layer starts cropping. Esc, Enter, clicking outside, or changing tool exits.
   int? _cropping;
   int? _editingPath;
-  int? _editingText;
   int? _tapped;
   Offset? _tappedAt;
   Timer? _tapWait;
@@ -351,19 +349,6 @@ class _StageViewState extends State<StageView>
     );
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_enter);
-    stageInlineTextLayer.addListener(_onInlineTextRequest);
-  }
-
-  void _onInlineTextRequest() {
-    final id = stageInlineTextLayer.value;
-    if (id == null) return;
-    stageInlineTextLayer.value = null;
-    if (!mounted) return;
-    setState(() {
-      _editingText = id;
-      _cropping = null;
-      _editingPath = null;
-    });
   }
 
   @override
@@ -392,11 +377,9 @@ class _StageViewState extends State<StageView>
       _draw.endPenPath(); // Another tool: the pen's next point starts a new shape.
       _cropping = null;
       _editingPath = null;
-      _editingText = null;
     } else if (oldWidget.selected != widget.selected) {
       if (_cropping != widget.selected) _cropping = null;
       if (_editingPath != widget.selected) _editingPath = null;
-      if (_editingText != widget.selected) _editingText = null;
       if (widget.tool.make != 'pen') _draw.endPenPath();
     }
   }
@@ -410,7 +393,6 @@ class _StageViewState extends State<StageView>
     _drag.dispose();
     _draw.dispose();
     _tapWait?.cancel();
-    stageInlineTextLayer.removeListener(_onInlineTextRequest);
     HardwareKeyboard.instance.removeHandler(_enter);
     super.dispose();
   }
@@ -1033,15 +1015,17 @@ class _StageViewState extends State<StageView>
                                 if (twice &&
                                     widget.scene.layer(hit)?.kind ==
                                         LayerKind.text) {
-                                  setState(() {
-                                    _editingText = hit;
-                                    _cropping = null;
-                                    _editingPath = null;
-                                  });
+                                  textToType = true;
+                                  ws.front('Inspector');
+                                  ws.reread();
+                                  if (_cropping != null ||
+                                      _editingPath != null) {
+                                    setState(() {
+                                      _cropping = null;
+                                      _editingPath = null;
+                                    });
+                                  }
                                   return;
-                                }
-                                if (_editingText != null) {
-                                  setState(() => _editingText = null);
                                 }
                                 final nextPath = twice && _hasEditablePath(hit)
                                     ? hit
@@ -1208,23 +1192,6 @@ class _StageViewState extends State<StageView>
                       ),
                     ),
                   ),
-                  if (!quiet &&
-                      _editingText != null &&
-                      _editingText == widget.selected &&
-                      widget.scene.layer(_editingText)?.kind == LayerKind.text)
-                    StageInlineTextEditor(
-                      key: ValueKey('stage:inline-text:$_editingText'),
-                      layerId: _editingText!,
-                      scene: scene,
-                      viewport: v,
-                      canvasSize: box.biggest,
-                      ruler: _ruler,
-                      onClose: () {
-                        if (mounted && _editingText != null) {
-                          setState(() => _editingText = null);
-                        }
-                      },
-                    ),
                   // Placed outside SinglePointerSurface so StageNavigator drags and Hud clicks are never stolen by the canvas.
                   Positioned(
                     left: _ruler + StageTokens.pad,

@@ -109,6 +109,7 @@ class ColorLink extends StatelessWidget {
     required this.raw,
     this.label,
     this.trailingHint = false,
+    this.showSwatch = true,
     this.summaryWidth,
   });
 
@@ -117,6 +118,7 @@ class ColorLink extends StatelessWidget {
   final String raw;
   final String? label;
   final bool trailingHint;
+  final bool showSwatch;
   final double? summaryWidth;
 
   @override
@@ -143,12 +145,12 @@ class ColorLink extends StatelessWidget {
             ),
             child: Row(
               children: [
-                swatch,
+                if (showSwatch) swatch,
                 if (label != null) ...[
-                  SizedBox(width: Shape.s(8)),
+                  if (showSwatch) SizedBox(width: Shape.s(8)),
                   Text(label!, style: TextStyles.label(Grey.g56)),
                 ],
-                SizedBox(width: Shape.s(8)),
+                if (showSwatch || label != null) SizedBox(width: Shape.s(8)),
                 Expanded(
                   child: Text(
                     summary,

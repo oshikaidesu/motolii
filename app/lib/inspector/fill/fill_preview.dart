@@ -39,6 +39,9 @@ class FillPreview extends StatefulWidget {
     required this.strokes,
     required this.angleParam,
     required this.scaleParam,
+    this.width,
+    this.height,
+    this.showPills = false,
     super.key,
   });
 
@@ -55,8 +58,13 @@ class FillPreview extends StatefulWidget {
   final List<FillPreviewStroke> strokes;
   final Parameter? angleParam;
   final Parameter? scaleParam;
+  final double? width;
+  final double? height;
+  final bool showPills;
 
-  static double get height => Shape.z(64);
+  static double get compactWidth => Shape.z(40);
+  static double get compactHeight => Shape.z(32);
+  static double get gradientSize => Shape.z(64);
 
   @override
   State<FillPreview> createState() => _FillPreviewState();
@@ -99,8 +107,18 @@ class _FillPreviewState extends State<FillPreview> {
       widget.hasGradient && widget.radial && widget.scaleParam != null;
   bool get _canDragHandle => _canDragAngle || _canDragRadius;
 
+  static Rect _plateRect(Size s) {
+    final inset = math.min(10.0, math.min(s.width, s.height) * 0.16);
+    return Rect.fromLTWH(
+      inset,
+      inset,
+      math.max(4.0, s.width - inset * 2),
+      math.max(4.0, s.height - inset * 2),
+    );
+  }
+
   (Offset center, Offset handle) _handlePoints(Size s) {
-    final rect = Rect.fromLTWH(11, 11, s.width - 22, s.height - 22);
+    final rect = _plateRect(s);
     final c = rect.center;
     if (widget.radial) {
       final maxR = rect.width * 0.34;
@@ -122,7 +140,7 @@ class _FillPreviewState extends State<FillPreview> {
       final deg = (math.atan2(-d.dx, d.dy) * 180 / math.pi).roundToDouble();
       doc.set('v_gradient_angle', widget.angleParam!.typed(deg));
     } else if (_canDragRadius) {
-      final rect = Rect.fromLTWH(11, 11, s.width - 22, s.height - 22);
+      final rect = _plateRect(s);
       final maxR = rect.width * 0.34;
       final next = (d.distance / maxR * 4.0).clamp(0.1, 4.0);
       doc.set('v_gradient_scale', widget.scaleParam!.typed(next));
@@ -174,10 +192,12 @@ class _FillPreviewState extends State<FillPreview> {
         return KeyEventResult.ignored;
       },
       child: SizedBox(
-        height: FillPreview.height,
+        width: widget.width,
+        height: widget.height ?? FillPreview.gradientSize,
         child: LayoutBuilder(
           builder: (context, box) {
-            final size = Size(box.maxWidth, FillPreview.height);
+            final h = widget.height ?? FillPreview.gradientSize;
+            final size = Size(widget.width ?? box.maxWidth, h);
             final (_, handle) = _handlePoints(size);
             return Stack(
               children: [
@@ -251,7 +271,9 @@ class _FillPreviewState extends State<FillPreview> {
                     ),
                   ),
                 ),
-                if (widget.hasGradient && widget.gradOptions.length >= 2)
+                if (widget.showPills &&
+                    widget.hasGradient &&
+                    widget.gradOptions.length >= 2)
                   Positioned(
                     left: 16,
                     bottom: 15,
@@ -267,7 +289,9 @@ class _FillPreviewState extends State<FillPreview> {
                       ),
                     ),
                   ),
-                if (widget.hasGradient && widget.spreadOptions.length >= 2)
+                if (widget.showPills &&
+                    widget.hasGradient &&
+                    widget.spreadOptions.length >= 2)
                   Positioned(
                     right: 16,
                     bottom: 15,
@@ -292,6 +316,75 @@ class _FillPreviewState extends State<FillPreview> {
           },
         ),
       ),
+    );
+  }
+}
+
+/// Compact inline pills for Gradient mode (Linear/Radial) and Past end (Pad/Reflect/Repeat),
+/// placed beside the square gradient preview instead of covering it.
+class FillGradientPills extends StatelessWidget {
+  const FillGradientPills({
+    super.key,
+    required this.doc,
+    required this.gradIndex,
+    required this.gradOptions,
+    required this.radial,
+    required this.spreadIndex,
+    required this.spreadOptions,
+  });
+
+  final InspectorValues doc;
+  final int gradIndex;
+  final List<String> gradOptions;
+  final bool radial;
+  final int spreadIndex;
+  final List<String> spreadOptions;
+
+  static String _cap(String s) =>
+      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final modeLabel = _cap(
+      gradOptions.elementAtOrNull(gradIndex) ?? (radial ? 'radial' : 'linear'),
+    );
+    final spreadLabel = _cap(
+      spreadOptions.elementAtOrNull(spreadIndex) ?? 'pad',
+    );
+    return Row(
+      children: [
+        if (gradOptions.length >= 2)
+          maybeTip(
+            context,
+            'Gradient type ($modeLabel)',
+            WellPill(
+              key: const ValueKey('fill-mode-pill'),
+              label: modeLabel,
+              icon: (c, s, col) => _drawModeGlyph(c, s, col, radial: radial),
+              onTap: () => doc.set(
+                'v_gradient',
+                ((gradIndex + 1) % gradOptions.length).toDouble(),
+              ),
+            ),
+          ),
+        if (gradOptions.length >= 2 && spreadOptions.length >= 2)
+          SizedBox(width: Shape.s(6)),
+        if (spreadOptions.length >= 2)
+          maybeTip(
+            context,
+            'Past end ($spreadLabel)',
+            WellPill(
+              key: const ValueKey('fill-spread-pill'),
+              label: spreadLabel,
+              icon: (c, s, col) =>
+                  _drawSpreadGlyph(c, s, col, spread: spreadIndex),
+              onTap: () => doc.set(
+                'v_gradient_spread',
+                ((spreadIndex + 1) % spreadOptions.length).toDouble(),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -420,12 +513,9 @@ class _FillPreviewPainter extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     drawWell(c, s);
-    final plate = Rect.fromLTWH(11, 11, s.width - 22, s.height - 22);
-    const baseRadius = 5.0;
-    final rrect = RRect.fromRectAndRadius(
-      plate,
-      const Radius.circular(baseRadius),
-    );
+    final plate = _FillPreviewState._plateRect(s);
+    final baseRadius = math.min(5.0, plate.shortestSide * 0.22);
+    final rrect = RRect.fromRectAndRadius(plate, Radius.circular(baseRadius));
 
     // Checkerboard under transparent / empty fills.
     c.save();
@@ -445,14 +535,16 @@ class _FillPreviewPainter extends CustomPainter {
     // Fill body: media, gradient, or solid.
     if (media.isNotEmpty) {
       c.drawRect(plate, Paint()..color = Grey.g20);
-      final name = media.split('/').last;
-      final tp = TextPainter(
-        text: TextSpan(text: name, style: TextStyles.micro(Grey.g91)),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-        ellipsis: '…',
-      )..layout(maxWidth: plate.width - 16);
-      tp.paint(c, plate.center - Offset(tp.width / 2, tp.height / 2));
+      if (plate.width >= 36) {
+        final name = media.split('/').last;
+        final tp = TextPainter(
+          text: TextSpan(text: name, style: TextStyles.micro(Grey.g91)),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+          ellipsis: '…',
+        )..layout(maxWidth: plate.width - 8);
+        tp.paint(c, plate.center - Offset(tp.width / 2, tp.height / 2));
+      }
     } else if (colors.length >= 2 && hasGradient) {
       c.drawRect(plate, Paint()..shader = _buildShader(plate, colors));
     } else if (colors.isNotEmpty) {

@@ -13,7 +13,7 @@ import 'package:perfect_freehand/perfect_freehand.dart'
 import 'package:perfect_freehand/src/get_stroke_radius.dart'
     show getStrokeRadius;
 
-import 'package:motolii/widgets/text_gestures.dart' show stageInlineTextLayer;
+import 'package:motolii/widgets/text_gestures.dart' show textToType;
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart';
@@ -316,9 +316,9 @@ class DrawTools extends ChangeNotifier {
     }
     ws.after(stageEndUndoStep(ws), (done, _) {
       if (!done || made <= 0) return;
+      // The new text's field takes the keyboard at once (see parameter_tile.dart).
+      if (kind == 'text') textToType = true;
       ws.select(made);
-      // Open inline Stage text editing right under the newly created text layer.
-      if (kind == 'text') stageInlineTextLayer.value = made;
     });
     // Back to the select tool after one shape.
     ws.setView('stage.tool', 0);

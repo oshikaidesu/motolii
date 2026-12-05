@@ -163,8 +163,10 @@ class ColorSavedBar extends StatelessWidget {
                   }
                 },
         ),
-        SizedBox(width: Shape.s(6)),
-        _colourDice(() => c.set(() => colors.dice++)),
+        if (!c.mem.colorGrid) ...[
+          SizedBox(width: Shape.s(6)),
+          _colourDice(() => c.set(() => colors.dice++)),
+        ],
       ],
     );
   }
