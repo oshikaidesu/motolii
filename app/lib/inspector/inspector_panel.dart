@@ -155,6 +155,16 @@ class _InspectorPanelState extends State<InspectorPanel> {
   void initState() {
     super.initState();
     _scroll.addListener(_rememberScroll);
+    textToTypeRequest.addListener(_onTextToTypeRequest);
+  }
+
+  void _onTextToTypeRequest() {
+    if (!mounted || !textToType) return;
+    final doc = _doc;
+    if (doc != null && !doc.isDisposed && doc.flags['fold.Text'] == true) {
+      doc.setFlags({'fold.Text': false});
+    }
+    setState(() {});
   }
 
   void _rememberScroll() {
@@ -204,6 +214,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
 
   @override
   void dispose() {
+    textToTypeRequest.removeListener(_onTextToTypeRequest);
     if (_doc case final prev? when !prev.isDisposed && prev.inGesture) {
       prev.endGesture();
     }
@@ -267,7 +278,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
           color: Grey.g07,
           child: Column(
             children: [
-              // The name and Animate button stay put while the cards scroll under them.
+              // The name, Animate switch, and Align strip stay pinned while the cards scroll under them.
               if (k != Kind.none)
                 Padding(
                   padding: EdgeInsets.fromLTRB(
@@ -276,7 +287,14 @@ class _InspectorPanelState extends State<InspectorPanel> {
                     InspectorSkin.gap,
                     0,
                   ),
-                  child: const InspectorHeader(),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const InspectorHeader(),
+                      if (doc.actions.onAlign != null)
+                        const InspectorAlignBar(),
+                    ],
+                  ),
                 ),
               if (showTools)
                 Padding(

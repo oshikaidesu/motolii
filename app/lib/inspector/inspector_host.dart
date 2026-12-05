@@ -112,8 +112,9 @@ class _InspectorHostState extends State<InspectorHost> {
     }
     if (was.title != now.title ||
         was.kindWord != now.kindWord ||
+        was.pickedCount != now.pickedCount ||
         !listEquals(was.cardsOff, now.cardsOff)) {
-      // The eye of an effect was shut or opened, so its card must change.
+      // Header or card state changed (e.g. multi-select count or effect eye), so rebuild InspectorScope.
       _tick++;
     }
     _wire(doc);

@@ -13,6 +13,7 @@ class InspectedLayer {
     this.movable = const [],
     this.moreCards = const [],
     this.cardsOff = const [],
+    this.pickedCount = 1,
   });
 
   /// The kind of the layer, or [Kind.none] when no layer is selected.
@@ -35,4 +36,7 @@ class InspectedLayer {
 
   /// Titles of the effects that are turned off.
   final List<String> cardsOff;
+
+  /// Number of layers currently selected (> 1 indicates multi-selection).
+  final int pickedCount;
 }

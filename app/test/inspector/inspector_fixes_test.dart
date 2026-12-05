@@ -2,6 +2,7 @@
 // and naked_ui / canonical primitive delegations.
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,6 +15,8 @@ import 'package:motolii/inspector/controls/parameter_grid.dart'
 import 'package:motolii/inspector/controls/parameter_tile.dart';
 import 'package:motolii/inspector/custom_card_body.dart';
 import 'package:motolii/inspector/empty_state.dart';
+import 'package:motolii/inspector/inspected_layer.dart';
+import 'package:motolii/inspector/inspector_header.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -426,5 +429,118 @@ struct Stage {
       expect(parseColorTokens(null), isEmpty);
       expect(parseFillColors('   '), isEmpty);
     });
+
+    testWidgets(
+      'TextNotebook Escape commits edited text and re-focuses on repeat textToType',
+      (tester) async {
+        const textWgsl = '''
+struct Text {
+  text: vec3<f32>, // @unit(words)
+  text_styles: vec3<f32>, // @unit(words)
+}
+''';
+        final card = CardDeclaration('Text', textWgsl, toneOf: _tone);
+        final doc = InspectorValues(Kind.text, cards: [card]);
+        doc.strings['v_text'] = 'Text';
+        addTearDown(() {
+          textToType = false;
+          wordsPicked.value = null;
+          doc.dispose();
+        });
+
+        await tester.pumpWidget(
+          _surface(
+            InspectorScope(
+              doc: doc,
+              tick: 0,
+              child: SingleChildScrollView(child: TextBody(card)),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Arming textToType on an already-mounted TextNotebook immediately focuses & selects all.
+        textToType = true;
+        await tester.pump();
+        await tester.pump();
+        expect(textToType, isFalse);
+
+        // Typing then pressing Escape commits the new text instead of reverting to 'Text'.
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey('text:box')),
+            matching: find.byType(EditableText),
+          ),
+          'MOTOLII PRO',
+        );
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(doc.strings['v_text'], 'MOTOLII PRO');
+      },
+    );
+
+    testWidgets(
+      'InspectorHeader shows multi-select count and InspectorAlignBar dispatches align/distribute',
+      (tester) async {
+        final aligned = <String>[];
+        final doc = InspectorValues(Kind.text)
+          ..layer = const InspectedLayer(
+            kind: Kind.text,
+            title: 'Hero Title',
+            pickedCount: 2,
+          )
+          ..actions = CardActions(onAlign: aligned.add);
+        addTearDown(doc.dispose);
+
+        await tester.pumpWidget(
+          _surface(
+            InspectorScope(
+              doc: doc,
+              tick: 0,
+              child: const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [InspectorHeader(), InspectorAlignBar()],
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('2 layers'), findsOneWidget);
+        expect(find.text('Hero Title'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('inspector-align-centre')));
+        await tester.pump();
+        expect(aligned, ['centre']);
+
+        // Distribute buttons are disabled when fewer than 3 layers are selected.
+        await tester.tap(find.byKey(const ValueKey('inspector-align-across')));
+        await tester.pump();
+        expect(aligned, ['centre']);
+
+        // Selecting 3 layers enables horizontal/vertical distribute.
+        doc.layer = const InspectedLayer(
+          kind: Kind.text,
+          title: 'Hero Title',
+          pickedCount: 3,
+        );
+        await tester.pumpWidget(
+          _surface(
+            InspectorScope(
+              doc: doc,
+              tick: 1,
+              child: const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [InspectorHeader(), InspectorAlignBar()],
+              ),
+            ),
+          ),
+        );
+        expect(find.text('3 layers'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('inspector-align-across')));
+        await tester.pump();
+        expect(aligned, ['centre', 'across']);
+      },
+    );
   });
 }

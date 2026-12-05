@@ -30,6 +30,8 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraReleaseTarget;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show cardCustomUiOf;
+import 'package:motolii/workspace/state/document/command_writes.dart'
+    show alignPicked;
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show cardGuideOf, cardHintOf, cardIoSummaryOf, cardPreviewPathOf;
@@ -97,8 +99,13 @@ class _InspectorPanelState extends State<InspectorPane> {
       ));
   int? _frame;
   String? _cards; // (the picked thing's cards, titles and values, as last read)
-  Object _now(WorkspaceController ws) =>
-      (ws.rev, _id(ws), ws.animating, ws.on[WorkspaceAspect.view]!.value);
+  Object _now(WorkspaceController ws) => (
+    ws.rev,
+    _id(ws),
+    ws.many.length,
+    ws.animating,
+    ws.on[WorkspaceAspect.view]!.value,
+  );
 
   // (the reading of the document changed only numbers of what is picked, none that changes its cards: they are told
   //  to the fields that show them, as a moment's are; anything else, or not known: the inspector built again)
@@ -147,11 +154,14 @@ class _InspectorPanelState extends State<InspectorPane> {
     if (now != _seen) {
       _seen = now;
       _frame = ws.frame;
-      if (was is (int, int?, bool, int) && was.$2 != _id(ws)) _cards = null;
-      if (was is (int, int?, bool, int) &&
+      if (was is (int, int?, int, bool, int) && was.$2 != _id(ws)) {
+        _cards = null;
+      }
+      if (was is (int, int?, int, bool, int) &&
           was.$2 == _id(ws) &&
-          was.$3 == ws.animating &&
-          was.$4 == ws.on[WorkspaceAspect.view]!.value &&
+          was.$3 == ws.many.length &&
+          was.$4 == ws.animating &&
+          was.$5 == ws.on[WorkspaceAspect.view]!.value &&
           _onlyNumbers(ws)) {
         _tellLive(ws);
         return;
@@ -290,6 +300,7 @@ class _InspectorPanelState extends State<InspectorPane> {
                   if (l.kind != LayerKind.audio || c == 'Media') c,
               ], // (a sound's speed, Alight Motion's; nothing else)
         cardsOff: l == null ? const [] : effectsOff(ws, l.id),
+        pickedCount: ws.many.length > 1 ? ws.many.length : (l != null ? 1 : 0),
       ),
       actions: CardActions(
         onCardMove: !own || l == null
@@ -439,6 +450,19 @@ class _InspectorPanelState extends State<InspectorPane> {
             ? null
             : (prop) => undrivePropByBehaviour(ws, l.id, prop),
         onSelectLayer: (id) => ws.select(id),
+        onAlign:
+            !own ||
+                l == null ||
+                l.kind == LayerKind.audio ||
+                l.kind == LayerKind.camera ||
+                l.kind == LayerKind.environment
+            ? null
+            : (how) {
+                final all = ws.many.length > 1 ? ws.many.toList() : [l.id];
+                if (projectOpen(ws) && all.isNotEmpty) {
+                  ws.after(alignPicked(ws, how, all));
+                }
+              },
       ),
       snapshot: InspectorSnapshot(
         numbers: WorkspaceController.timed(

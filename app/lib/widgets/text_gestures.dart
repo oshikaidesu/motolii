@@ -58,6 +58,8 @@ class TypedField extends StatefulWidget {
     this.pickOnFocus = false,
     this.sayOnLeave = true,
     this.escapes = true,
+    this.escapeCommits = false,
+    this.takeNonce = 0,
     this.hold,
     this.onPick,
     this.styled,
@@ -74,11 +76,13 @@ class TypedField extends StatefulWidget {
   final int lines;
 
   /// [take]: when built with true, takes focus and selects all the text.
+  /// [takeNonce]: incrementing non-zero value triggers focus + select-all again on an already-mounted field.
   /// [standing]: the field is always shown, displays [text] while unfocused, and reports only a changed text.
   /// [pickOnFocus]: selects all the text whenever the field gains focus.
   /// [sayOnLeave]: when false, only Return reports the text.
-  /// [escapes]: Esc cancels.
-  final bool take, standing, pickOnFocus, sayOnLeave, escapes;
+  /// [escapes]: Esc leaves the field (cancels unless [escapeCommits] is true).
+  final bool take, standing, pickOnFocus, sayOnLeave, escapes, escapeCommits;
+  final int takeNonce;
   final void Function(String? said) onDone;
 
   /// When it returns true, leaving the field is ignored.
@@ -112,6 +116,7 @@ class TypedFieldState extends State<TypedField> {
   // The text when the user entered the field. Null while the field is not focused.
   String? _was;
   bool _took = false;
+  int _lastTakeNonce = 0;
   // How the user is leaving: true for Return, false for Esc.
   bool? _end;
 
@@ -172,6 +177,10 @@ class TypedFieldState extends State<TypedField> {
     final w = widget;
     // Once for each request.
     if (w.take != _took && (_took = w.take)) _take();
+    if (w.takeNonce > 0 && w.takeNonce != _lastTakeNonce) {
+      _lastTakeNonce = w.takeNonce;
+      _take();
+    }
     // Without focus the field shows the caller's current text.
     if (w.standing && !_f.hasFocus && _c.text != w.text) _c.text = w.text;
     Widget field = NakedTextField(
@@ -216,16 +225,23 @@ class TypedFieldState extends State<TypedField> {
         child: field,
       );
     }
-    // Let IME handle Escape while composing instead of aborting the whole edit.
+    // Let IME handle Escape while composing instead of leaving the edit.
     return w.escapes
         ? Focus(
             skipTraversal: true,
             onKeyEvent: (_, event) {
-              if (event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.escape &&
-                  !_composing) {
-                _leave(false);
-                return KeyEventResult.handled;
+              if (event is KeyDownEvent && !_composing) {
+                if (event.logicalKey == LogicalKeyboardKey.escape) {
+                  _leave(w.escapeCommits);
+                  return KeyEventResult.handled;
+                }
+                if (w.styled != null &&
+                    event.logicalKey == LogicalKeyboardKey.enter &&
+                    (HardwareKeyboard.instance.isMetaPressed ||
+                        HardwareKeyboard.instance.isControlPressed)) {
+                  _leave(true);
+                  return KeyEventResult.handled;
+                }
               }
               return KeyEventResult.ignored;
             },
@@ -262,7 +278,14 @@ class _Styled extends TextEditingController {
 /// Holds the text and the start and end of the selection, or null when nothing is selected.
 final wordsPicked = ValueNotifier<({String text, int start, int end})?>(null);
 
+/// Fires whenever [textToType] is armed so mounted text editors can scroll into view and focus immediately.
+final textToTypeRequest = ValueNotifier<int>(0);
+
+bool _textToType = false;
+
 /// Whether the next text-content field should take keyboard focus with all its text selected.
-/// The preview sets it when it places a new text, so that typing replaces the text at once.
-/// AbsentMotion's addText opens its EditText panel, and Figma's text tool types where the text was placed.
-bool textToType = false;
+bool get textToType => _textToType;
+set textToType(bool value) {
+  _textToType = value;
+  if (value) textToTypeRequest.value++;
+}

@@ -16,9 +16,11 @@ import 'package:motolii/inspector/text/text_ranges.dart'
     show TextCharClass, detectedCharClasses, styledClasses;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart' show WindowTokens;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show Draw;
-import 'package:motolii/widgets/text_gestures.dart' show TypedField, textToType;
+import 'package:motolii/widgets/text_gestures.dart'
+    show TypedField, textToType, textToTypeRequest;
 
 /// Line height in CSS pixels used for both the real preview text and the ruled
 /// notebook lines underneath so each line sits squarely on its rule.
@@ -64,14 +66,46 @@ class _TextNotebookState extends State<TextNotebook> {
   static const _wrapCycle = [0, 2, 1, 3, 4, 5];
 
   final _fieldFocus = FocusNode();
+  int _takeNonce = 0;
   bool _draggingMargin = false;
   double _dragStartX = 0;
   double _dragStartWrap = 12.0;
   double _dragStartWrapMode = 0.0;
 
   @override
+  void initState() {
+    super.initState();
+    _fieldFocus.addListener(_onFocusChanged);
+    textToTypeRequest.addListener(_onTextToTypeRequest);
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onTextToTypeRequest() {
+    if (!mounted || !textToType) return;
+    setState(() {});
+  }
+
+  void _scrollIntoView() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        alignment: 0.12,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
   void dispose() {
-    _fieldFocus.dispose();
+    textToTypeRequest.removeListener(_onTextToTypeRequest);
+    _fieldFocus
+      ..removeListener(_onFocusChanged)
+      ..dispose();
     super.dispose();
   }
 
@@ -139,7 +173,11 @@ class _TextNotebookState extends State<TextNotebook> {
   @override
   Widget build(BuildContext context) {
     final take = textToType;
-    if (take) textToType = false;
+    if (take) {
+      textToType = false;
+      _takeNonce++;
+      _scrollIntoView();
+    }
     final doc = widget.doc;
     final layer = widget.layer;
     final scoped = widget.pickedCount != null || widget.activeClass != null;
@@ -176,7 +214,9 @@ class _TextNotebookState extends State<TextNotebook> {
           color: InspectorSkin.well,
           borderRadius: Shape.round(6),
           border: Border.all(
-            color: scoped ? Accent.fill.withValues(alpha: 0.45) : Grey.g20,
+            color: _fieldFocus.hasFocus
+                ? WindowTokens.accent.withValues(alpha: 0.8)
+                : (scoped ? Accent.fill.withValues(alpha: 0.45) : Grey.g20),
           ),
         ),
         child: Column(
@@ -246,7 +286,9 @@ class _TextNotebookState extends State<TextNotebook> {
                               text: widget.text,
                               standing: true,
                               take: take,
+                              takeNonce: _takeNonce,
                               escapes: true,
+                              escapeCommits: true,
                               align: layer.containsKey('align')
                                   ? textAlign
                                   : TextAlign.start,

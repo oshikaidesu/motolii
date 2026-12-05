@@ -91,6 +91,7 @@ class CardActions {
     this.onDriveBy,
     this.onUndriveBy,
     this.onSelectLayer,
+    this.onAlign,
   });
 
   /// Moves a card that can move (see [InspectedLayer.movable]) by that many places in its stack.
@@ -203,4 +204,7 @@ class CardActions {
 
   /// Selects another layer (e.g. a driving behaviour layer).
   final void Function(int id)? onSelectLayer;
+
+  /// Aligns or distributes the selected layer(s) (`left`, `centre`, `right`, `top`, `middle`, `bottom`, `across`, `down`).
+  final void Function(String how)? onAlign;
 }
