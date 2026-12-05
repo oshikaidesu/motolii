@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/single_pointer.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
@@ -231,12 +232,11 @@ class _GradientStopsState extends State<GradientStops> {
                           decoration: BoxDecoration(
                             color: col,
                             borderRadius: Shape.round(2),
-                            border: Border.all(
-                              color: i == widget.colors.stop
-                                  ? Grey.g95
-                                  : Grey.g44,
-                              width: i == widget.colors.stop ? 2 : 1,
-                            ),
+                            border: i == widget.colors.stop
+                                ? (widget.colors.stopPicked
+                                      ? WindowTokens.chosen
+                                      : Border.all(color: Grey.g95, width: 1.5))
+                                : Border.all(color: Grey.g44, width: 1),
                           ),
                         ),
                       ),

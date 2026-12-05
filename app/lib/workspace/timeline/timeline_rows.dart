@@ -314,7 +314,7 @@ class TimelineRows extends ChangeNotifier {
       tone: l.tone,
       dim:
           flags.isEffectivelyHidden(l.id) ||
-          (flags.anySolo && !flags.isSolo(l.id)),
+          (flags.anySolo && !flags.isEffectivelySolo(l.id)),
       locked: flags.isEffectivelyLocked(l.id),
       lane: [
         for (final (i, v) in lane.values.indexed)
@@ -394,7 +394,7 @@ class TimelineRows extends ChangeNotifier {
           (l.kind == LayerKind.audio
               ? flags.isAudioMuted(l.id)
               : flags.isEffectivelyHidden(l.id)) ||
-          (flags.anySolo && !flags.isSolo(l.id));
+          (flags.anySolo && !flags.isEffectivelySolo(l.id));
       for (final g in ancs) {
         groupCountById[g.id] = (groupCountById[g.id] ?? 0) + 1;
         if (l.kind != LayerKind.group) {
@@ -456,7 +456,7 @@ class TimelineRows extends ChangeNotifier {
                   (l.kind == LayerKind.audio
                       ? flags.isAudioMuted(l.id)
                       : flags.isEffectivelyHidden(l.id)) ||
-                  (flags.anySolo && !flags.isSolo(l.id)),
+                  (flags.anySolo && !flags.isEffectivelySolo(l.id)),
               locked: flags.isEffectivelyLocked(l.id),
               clipped: l.clipped,
               hasAudio: audio,

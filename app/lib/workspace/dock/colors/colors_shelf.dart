@@ -91,6 +91,11 @@ class _ColorsShelfState extends State<ColorsShelf> {
         isStroke = name == 'stroke' || name.endsWith(':stroke'),
         allowsGradient = name == 'fill' || isStroke,
         none = isStroke ? word.isEmpty : word == 'none';
+    final targetKey = '$t:$name';
+    if (targetKey != colors.stopTarget || !gradient) {
+      colors.stopTarget = targetKey;
+      colors.stopPicked = false;
+    }
     if (colors.stop >= stops.length) colors.stop = 0;
     // The picker follows the target (or selected stop) when it changes externally, not mid-drag.
     // Defer the ValueNotifier write past build() so descendant ValueListenableBuilders never throw markNeedsBuild during build.
@@ -281,23 +286,21 @@ class _ColorsShelfState extends State<ColorsShelf> {
           SizedBox(height: Shape.s(6)),
           Row(
             children: [
-              kind(
-                'Solid',
-                !gradient && !none,
-                () => commands.fill(
+              kind('Solid', !gradient && !none, () {
+                colors.stopPicked = false;
+                commands.fill(
                   hexOf(
                     gradient
                         ? stops[colors.stop].$1
                         : colors.wheelColor.value.toColor(),
                   ),
-                ),
-              ),
+                );
+              }),
               if (allowsGradient) ...[
                 SizedBox(width: Shape.s(4)),
-                kind(
-                  'Gradient',
-                  gradient,
-                  () => commands.fill(
+                kind('Gradient', gradient, () {
+                  colors.stopPicked = false;
+                  commands.fill(
                     wordOfStops([
                       (colors.wheelColor.value.toColor(), 0),
                       (
@@ -305,8 +308,8 @@ class _ColorsShelfState extends State<ColorsShelf> {
                         1,
                       ),
                     ]),
-                  ),
-                ),
+                  );
+                }),
               ],
               const Spacer(),
               if (gradient && stops.length > 2)
@@ -346,6 +349,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
                       (next) => commands.fill(wordOfStops(next)),
                       (i) => c.set(() {
                         colors.stop = i;
+                        colors.stopPicked = true;
                         colors.wheelFrom = '';
                       }),
                       onDrag: (down) => down

@@ -23,6 +23,13 @@ class ColorsController {
   /// The stop the picker edits.
   int stop = 0;
 
+  /// True after the user explicitly clicks/adds a stop in GradientStops so
+  /// clicking a solid preset edits that stop instead of replacing the gradient.
+  bool stopPicked = false;
+
+  /// Target layer+property key (`$layer:$prop`) used to reset [stopPicked] on target switch.
+  String stopTarget = '';
+
   /// The palette whose details the shelf footer shows: the one under the pointer, else the one pressed last.
   final paletteShown = ValueNotifier<String?>(null);
 

@@ -182,22 +182,23 @@ class ColorCommands {
     return wordOf(c.ws, 0, aim);
   }
 
-  /// Applies a color to the target. Preset/recent swatches pass [solid: true]
-  /// so clicking a solid color switches directly to solid instead of hijacking a gradient stop.
+  /// Applies a color to the target. When [solid] is true (preset/recent click),
+  /// replaces a gradient with solid unless the user explicitly clicked a
+  /// gradient stop (`colors.stopPicked`), in which case it edits that stop.
   void takeColor(Color col, {bool solid = false}) {
     colors.rememberRecent(col);
     final hex = hexOfColor(col).substring(1).toLowerCase();
     final stops = stopsIn(paintNow);
-    if (solid || stops.length < 2) {
+    if ((solid && !colors.stopPicked) || stops.length < 2) {
+      colors.stopPicked = false;
       colors.wheelColor.value = HSVColor.fromColor(col);
       colors.wheelFrom = '';
       return fill(hex);
     }
+    final idx = colors.stop.clamp(0, stops.length - 1);
     final next = [...stops];
-    next[colors.stop.clamp(0, stops.length - 1)] = (
-      col,
-      stops[colors.stop.clamp(0, stops.length - 1)].$2,
-    );
+    next[idx] = (col, stops[idx].$2);
+    colors.wheelColor.value = HSVColor.fromColor(col);
     colors.wheelFrom = '';
     fill(wordOfStops(next));
   }
@@ -227,6 +228,7 @@ class ColorCommands {
 
   /// Puts a gradient on the target. One undo step.
   void putGradient(List<Color> cs, String blend, [List<double>? at]) {
+    colors.stopPicked = false;
     final t = _blendLayer(c.ws.aim ?? 'fill');
     final word = at != null && at.length == cs.length
         ? wordOfStops([for (var i = 0; i < cs.length; i++) (cs[i], at[i])])

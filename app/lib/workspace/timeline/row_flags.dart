@@ -84,6 +84,29 @@ class RowFlags {
   /// Whether the layer [id] is solo. While any layer is solo, only the solo layers are shown.
   bool isSolo(int id) => _byId[id]?.solo ?? false;
 
+  /// Whether [id] is effectively kept active under solo: solo itself, inside a
+  /// soloed group/null (matching engine `solo_of`), or a group holding a soloed child.
+  bool isEffectivelySolo(int id) {
+    final byId = _byId;
+    final l = byId[id];
+    if (l == null) return false;
+    if (l.solo) return true;
+    if (l
+        .ancestors(byId)
+        .any(
+          (p) =>
+              p.solo && (p.kind == LayerKind.group || p.form?.shape == 'null'),
+        )) {
+      return true;
+    }
+    if (l.kind == LayerKind.group) {
+      for (final child in workspace.project.under(id)) {
+        if (byId[child]?.solo == true) return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether the layer [id] is locked. The engine refuses to change a locked layer and reports an error.
   bool isLocked(int id) => _byId[id]?.locked ?? false;
 
