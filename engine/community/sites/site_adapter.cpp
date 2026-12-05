@@ -196,26 +196,6 @@ bool has_call_of(std::string_view s, const std::set<std::string_view>& fns) {
   return false;
 }
 
-bool has_void_main(std::string_view s) {
-  for (size_t i = 0; i < s.size();) {
-    if (is_ident_start(s[i])) {
-      const size_t start = i;
-      while (i < s.size() && is_ident_char(s[i])) ++i;
-      if (s.substr(start, i - start) == "void") {
-        size_t p = skip_ws(s, i);
-        if (s.substr(p, 4) == "main" &&
-            (p + 4 == s.size() || !is_ident_char(s[p + 4]))) {
-          p = skip_ws(s, p + 4);
-          if (p < s.size() && s[p] == '(') return true;
-        }
-      }
-    } else {
-      ++i;
-    }
-  }
-  return false;
-}
-
 bool is_bundled_library_name(std::string_view base) {
   static const std::set<std::string_view> kOurs = {
       "p5.js",           "p5.min.js",       "p5.sound.js",     "p5.sound.min.js",
@@ -754,12 +734,6 @@ std::string adapter_js(const std::string& src, const std::string& form) {
            adapter_quoted(src) +
            ",paper);paper.view.play&&paper.view.play()}\n";
   return src;
-}
-
-std::string adapter_isf(const std::string& text) {
-  // Zero GLSL translation: Shadertoy, ISF 2.0, GLSL Sandbox, Bonzomatic, and
-  // twigl shaders pass through untouched to Google ANGLE.
-  return text;
 }
 
 }  // namespace motolii

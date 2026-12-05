@@ -296,8 +296,7 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
     const int probed = sh.alphaProbe->load(std::memory_order_acquire);
     if (probed >= 0) fx.fillsAlpha = (probed == 1);
   }
-  fx.usesTime = sh.proto.usesTime || static_cast<bool>(sh.proto.liveParam);
-  fx.liveParam = sh.proto.liveParam;
+  fx.usesTime = sh.proto.usesTime;
   fx.spillKind = sh.proto.spillKind;
   fx.spillField = sh.proto.spillField;
   fx.spillScale = sh.proto.spillScale;

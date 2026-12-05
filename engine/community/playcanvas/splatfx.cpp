@@ -410,9 +410,7 @@ std::vector<uint8_t> splat_effect_look(const std::string& mat,
       "void gsplatMakeSpherical(inout vec3 scale, float size);\n"
       "float gsplatGetSizeFromScale(vec3 scale);\n";
   GlslReflection refl;
-  if (!glsl_reflect(glsl, /*isVertex=*/true, "", kSplatBuiltins, nullptr, refl,
-                    why))
-    return {};
+  if (!glsl_reflect(glsl, kSplatBuiltins, refl, why)) return {};
   std::string params;
   std::map<std::string, std::string> renames;
   for (const auto& u : refl.uniforms) {
@@ -421,8 +419,7 @@ std::vector<uint8_t> splat_effect_look(const std::string& mat,
     params += "        { type : " + type + ", name : " + u.name + " },\n";
     renames[u.name] = "materialParams." + u.name;
   }
-  const std::string stripped = glsl_strip_decls(
-      refl.preprocessed, /*stripUniforms=*/true, /*stripVaryings=*/false);
+  const std::string stripped = glsl_strip_uniform_decls(refl.preprocessed);
   const std::string code = glsl_rename_idents(stripped, renames);
   std::string text = mat;
   const size_t list = text.find("parameters : [");

@@ -473,121 +473,7 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
     s.engine->destroy(btex);
   }
 
-  // 4. Real full-screen 1080p & 4K Deno WebGPU 72-step 3D Raymarch &
-  //    Chromatic Wave input filter via direct zero-copy shader path -> 120fps+!
-  const auto raymarch_ts =
-      (runners.front() / "examples" / "webgpu_raymarch.ts").generic_string();
-  const auto ripple_ts =
-      (runners.front() / "examples" / "webgpu_ripple.ts").generic_string();
-  const WorkerDescribe d_rm = worker_fx_describe(raymarch_ts);
-  if (d_rm.ok && d_rm.supports_direct_shader) {
-    // Configure a real 16:9 camera and disable Z-merge against unrendered depth
-    // so every pixel runs the full 72-step raymarcher with zero culling shortcuts.
-    s.film->setProjection(45.0, 16.0 / 9.0, 0.05, 100.0,
-                          filament::Camera::Fov::VERTICAL);
-    s.film->lookAt({0.0, 0.0, 3.2}, {0.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
-    const ScreenNumbers no_zmerge = [](const std::string&,
-                                       const std::string& param, double usual) {
-      return param == "z_merge" ? 0.0 : usual;
-    };
-
-    filament::Texture* rm_tex = nullptr;
-    filament::RenderTarget* rm_rt = nullptr;
-    filament::Texture* rp_tex = nullptr;
-    filament::RenderTarget* rp_rt = nullptr;
-    make_target(1920, 1080, rm_tex, rm_rt);
-    make_target(1920, 1080, rp_tex, rp_rt);
-    {
-      auto run_rm = worker_fx_open(s, raymarch_ts);
-      auto run_rp = worker_fx_open(s, ripple_ts);
-      // Warmup (Deno startup + WGSL compile on Motolii Dawn GPU).
-      s.now = 0.25;
-      worker_fx_draw_step(s, *run_rm, nullptr, rm_rt, no_zmerge, 1920, 1080);
-      ASSERT_TRUE(run_rm->last_used_direct_shader);
-      ASSERT_TRUE(run_rm->shm.path().empty());
-      worker_fx_draw_step(s, *run_rp, rm_tex, rp_rt, {}, 1920, 1080);
-      ASSERT_TRUE(run_rp->last_used_direct_shader);
-      ASSERT_TRUE(run_rp->shm.path().empty());
-      s.engine->flushAndWait();
-
-      // Verify real rendered pixels (non-black lit 3D torus/orb across full 1080p).
-      const auto check_px = read_rt(rm_rt, 1920, 1080);
-      int lit = 0;
-      for (size_t i = 0; i < check_px.size(); i += 64) {
-        if (check_px[i + 3] > 200) ++lit;
-      }
-      EXPECT_GT(lit, 2000);
-
-      constexpr int kFrames = 30;
-      const auto t_rm0 = std::chrono::steady_clock::now();
-      for (int i = 1; i <= kFrames; ++i) {
-        s.now = i / 120.0;
-        worker_fx_draw_step(s, *run_rm, nullptr, rm_rt, no_zmerge, 1920, 1080);
-      }
-      s.engine->flushAndWait();
-      const double rm_ms =
-          std::chrono::duration<double, std::milli>(
-              std::chrono::steady_clock::now() - t_rm0)
-              .count() /
-          kFrames;
-      std::fprintf(
-          stderr,
-          "[WorkerFx 120fps Bench] 1080p Deno WebGPU 72-step 3D Raymarch "
-          "(full-screen zero-copy): %.2f ms/frame (%.0f FPS)\n",
-          rm_ms, rm_ms > 0.0 ? 1000.0 / rm_ms : 0.0);
-      EXPECT_LT(rm_ms, 8.33);
-
-      const auto t_rp0 = std::chrono::steady_clock::now();
-      for (int i = 1; i <= kFrames; ++i) {
-        s.now = i / 120.0;
-        worker_fx_draw_step(s, *run_rp, rm_tex, rp_rt, {}, 1920, 1080);
-      }
-      s.engine->flushAndWait();
-      const double rp_ms =
-          std::chrono::duration<double, std::milli>(
-              std::chrono::steady_clock::now() - t_rp0)
-              .count() /
-          kFrames;
-      std::fprintf(
-          stderr,
-          "[WorkerFx 120fps Bench] 1080p Deno WebGPU Chromatic Wave Filter "
-          "(input->output zero-copy): %.2f ms/frame (%.0f FPS)\n",
-          rp_ms, rp_ms > 0.0 ? 1000.0 / rp_ms : 0.0);
-      EXPECT_LT(rp_ms, 8.33);
-
-      // Bonus: 4K (3840x2160) 72-step 3D Raymarch full-screen zero-copy!
-      filament::Texture* rm4k_tex = nullptr;
-      filament::RenderTarget* rm4k_rt = nullptr;
-      make_target(3840, 2160, rm4k_tex, rm4k_rt);
-      worker_fx_draw_step(s, *run_rm, nullptr, rm4k_rt, no_zmerge, 3840, 2160);
-      s.engine->flushAndWait();
-      constexpr int kFrames4k = 15;
-      const auto t_4k0 = std::chrono::steady_clock::now();
-      for (int i = 1; i <= kFrames4k; ++i) {
-        s.now = i / 120.0;
-        worker_fx_draw_step(s, *run_rm, nullptr, rm4k_rt, no_zmerge, 3840, 2160);
-      }
-      s.engine->flushAndWait();
-      const double rm4k_ms =
-          std::chrono::duration<double, std::milli>(
-              std::chrono::steady_clock::now() - t_4k0)
-              .count() /
-          kFrames4k;
-      std::fprintf(
-          stderr,
-          "[WorkerFx 120fps Bench] 4K (3840x2160) Deno WebGPU 72-step 3D "
-          "Raymarch (full-screen zero-copy): %.2f ms/frame (%.0f FPS)\n",
-          rm4k_ms, rm4k_ms > 0.0 ? 1000.0 / rm4k_ms : 0.0);
-      s.engine->destroy(rm4k_rt);
-      s.engine->destroy(rm4k_tex);
-    }
-    s.engine->destroy(rm_rt);
-    s.engine->destroy(rm_tex);
-    s.engine->destroy(rp_rt);
-    s.engine->destroy(rp_tex);
-  }
-
-  // 5. Official Google Dawn dawn.node + Node.js zero-copy WebGPU / Three.js TSL
+  // 4. Official Google Dawn dawn.node + Node.js zero-copy WebGPU / Three.js TSL
   //    worker under macOS Seatbelt + scoped --permission sandbox.
   const auto tsl_js =
       (runners.front() / "examples" / "three_tsl_neon_knot.tsl.js")
@@ -596,7 +482,6 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
   ASSERT_TRUE(d_tsl.ok) << d_tsl.error;
   EXPECT_EQ(d_tsl.title, "Three.js TSL Neon Knot");
   EXPECT_TRUE(d_tsl.supports_gpu_surface);
-  EXPECT_FALSE(d_tsl.supports_direct_shader);
   EXPECT_GE(d_tsl.params.size(), 4u);
   {
     filament::Texture* tsl_tex = nullptr;
@@ -608,7 +493,6 @@ TEST(WorkerFx, GpuZeroCopySurfaceChannelOrderChainAnd1080p4KBench) {
       s.now = 0.5;
       worker_fx_draw_step(s, *run_tsl, nullptr, tsl_rt, {}, 1920, 1080);
       ASSERT_TRUE(run_tsl->last_used_gpu);
-      ASSERT_FALSE(run_tsl->last_used_direct_shader);
       ASSERT_TRUE(run_tsl->shm.path().empty());
       s.engine->flushAndWait();
 

@@ -117,10 +117,12 @@ target_include_directories(video_cv PRIVATE ${IRIS}/opencv_out/include/opencv4)
 
 # Shaders inspected by Tint (WGSL reflection) and Filament's glslang (AviUtl2 HLSL, splatfx).
 add_library(glsl_frontend OBJECT community/glsl/glsl_frontend.cpp)
+target_include_directories(glsl_frontend PRIVATE
+  ${FILAMENT}/third_party/glslang ${FILAMENT}/libs/filamat/src)
 add_library(isf_translation OBJECT community/isf/isf.cpp community/isf/wgsl_frontend.cpp)
 add_library(aviutl_translation OBJECT community/aviutl/aviutl.cpp)
 target_compile_definitions(aviutl_translation PRIVATE ENABLE_HLSL)
-foreach(translation glsl_frontend isf_translation aviutl_translation)
+foreach(translation isf_translation aviutl_translation)
   target_compile_definitions(${translation} PRIVATE TINT_BUILD_SPV_READER=1 TINT_BUILD_WGSL_WRITER=1 TINT_BUILD_WGSL_READER=1)
   target_include_directories(${translation} PRIVATE
   ${FILAMENT}/third_party/libassimp/contrib/rapidjson/include ${SQLITE_INCLUDE}
@@ -363,7 +365,7 @@ target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base 
 
 # Adapter: native ANGLE ISF/GLSL validation + Tint WGSL reflection.
 add_library(motolii_community_isf STATIC $<TARGET_OBJECTS:isf_translation>)
-target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_gpu motolii_community_quickjs motolii_community_sites ${SQLITE_LIBRARY})
+target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_gpu motolii_community_quickjs ${SQLITE_LIBRARY})
 
 # Adapter: playcanvas code run as it is.
 add_library(motolii_community_playcanvas STATIC

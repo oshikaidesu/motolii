@@ -136,11 +136,6 @@ struct ScreenFx {
   std::string computeMainEntry = "main";
   std::shared_ptr<struct ComputeProgram> computeProg;
   std::shared_ptr<struct ComputeInstance> computeInst;
-  // Optional plugin-provided live default parameter evaluator (VST-style
-  // per-frame fallback overridden whenever host automation/keyframes exist).
-  LiveParamFn liveParam;
-  // Latest 4-band audio FFT sidechain values fed to `liveParam`.
-  float liveFft[4] = {0.f, 0.f, 0.f, 0.f};
   // Image count: stage image + one per ISF pass target.
   int textureCount = 1;
   // `// --spill`: effect adds light beyond the layer's shape (rays, trails).

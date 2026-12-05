@@ -91,12 +91,6 @@ std::string adapter_library_text(const std::string& form, std::string text);
 // they were. Returns the source as it is for any other form.
 std::string adapter_js(const std::string& src, const std::string& form);
 
-// Converts shader code to an ISF effect, expressing what the shader asks of its
-// site in ISF terms. A shader that reads iChannel takes the image of the layer
-// it is applied to, whether that is a video or anything else. Returns `text`
-// unchanged for any other form.
-std::string adapter_isf(const std::string& text);
-
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_SITES_SITE_ADAPTER_H_

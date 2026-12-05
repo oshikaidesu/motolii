@@ -278,30 +278,6 @@ bool build_launch(const WorkerSpec& spec, const std::string& script_path,
       argv.push_back("--allow-fs-read=" + w);
       argv.push_back("--allow-fs-write=" + w);
     }
-  } else if (spec.id == "webgpu") {
-    policy.env["NO_COLOR"] = "1";
-    std::string read_list;
-    auto append_csv = [&](const std::string& p) {
-      if (p.empty()) return;
-      if (!read_list.empty()) read_list.push_back(',');
-      read_list += p;
-    };
-    for (const auto& r : policy.allow_read) append_csv(r);
-    for (const auto& w : policy.allow_write) append_csv(w);
-    if (!read_list.empty()) argv.push_back("--allow-read=" + read_list);
-    if (!policy.allow_write.empty()) {
-      std::string write_list;
-      for (const auto& w : policy.allow_write) {
-        if (!write_list.empty()) write_list.push_back(',');
-        write_list += w;
-      }
-      argv.push_back("--allow-write=" + write_list);
-    }
-    const auto cfg = runners_dir / "deno.json";
-    if (is_executable_file(cfg)) {
-      argv.push_back("--config");
-      argv.push_back(cfg.generic_string());
-    }
   }
 
   if (!spec.script.empty()) argv.push_back(spec.script);
@@ -350,8 +326,6 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
     desc.supports_analyze = d["supportsAnalyze"].GetBool();
   if (d.HasMember("supportsGpuSurface") && d["supportsGpuSurface"].IsBool())
     desc.supports_gpu_surface = d["supportsGpuSurface"].GetBool();
-  if (d.HasMember("supportsDirectShader") && d["supportsDirectShader"].IsBool())
-    desc.supports_direct_shader = d["supportsDirectShader"].GetBool();
 
   if (d.HasMember("params") && d["params"].IsArray()) {
     for (const auto& item : d["params"].GetArray()) {
@@ -590,6 +564,24 @@ bool daemon_rpc(const std::shared_ptr<WorkerDaemon>& d, const std::string& req,
   return true;
 }
 
+bool worker_rpc(WorkerFxRun& r, const std::string& req, std::string& resp,
+                int timeout_ms) {
+  if (r.spec.multiplex) {
+    auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon);
+    if (!daemon_rpc(d, req, resp, timeout_ms)) {
+      r.daemon_ready = false;
+      return false;
+    }
+    return true;
+  }
+  if (!r.proc.write_line(req, timeout_ms) ||
+      !r.proc.read_line(resp, timeout_ms)) {
+    r.proc.stop();
+    return false;
+  }
+  return true;
+}
+
 std::string next_multiplex_id() {
   static std::atomic<uint64_t> seq{0};
   return "inst_" + std::to_string(++seq);
@@ -641,7 +633,6 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
       r.stuck.reset();
       r.cached_sig.clear();
       r.cached_color_tex = nullptr;
-      r.cached_direct = false;
       r.gpu_out_ready[0] = r.gpu_out_ready[1] = false;
       r.last_feedback_time = -1.0;
       worker_fx_clear_feedback_cache(r);
@@ -653,10 +644,8 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
       r.stamp = st;
       r.stuck.reset();
       ++r.reload_gen;
-      r.direct_shaders.clear();
       r.cached_sig.clear();
       r.cached_color_tex = nullptr;
-      r.cached_direct = false;
       worker_fx_clear_feedback_cache(r);
       std::string line;
       if (daemon_rpc(cur_d,
@@ -708,7 +697,6 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
     r.stuck.reset();
     r.cached_sig.clear();
     r.cached_color_tex = nullptr;
-    r.cached_direct = false;
     return true;
   }
 
@@ -717,10 +705,8 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
     r.stamp = st;
     r.stuck.reset();
     ++r.reload_gen;
-    r.direct_shaders.clear();
     r.cached_sig.clear();
     r.cached_color_tex = nullptr;
-    r.cached_direct = false;
     worker_fx_clear_feedback_cache(r);
     if (r.proc.write_line("{\"op\":\"reload\"}", kStartTimeoutMs)) {
       std::string line;
@@ -1018,7 +1004,6 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  const std::map<std::string, double>& params,
                                  const SharedImage* gpu_in = nullptr,
                                  const SharedImage* gpu_out = nullptr,
-                                 bool supports_direct_shader = false,
                                  const SharedImage* gpu_depth_in = nullptr,
                                  const WorkerMeshWire* mesh = nullptr,
                                  const std::string& instance_id = "",
@@ -1045,7 +1030,6 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
   wr.Key("outOffset"), wr.Uint64((uint64_t)out_offset);
   wr.Key("depthOutOffset"), wr.Int64(depth_out_offset);
   wr.Key("hasInput"), wr.Bool(has_input);
-  if (supports_direct_shader) wr.Key("supportsDirectShader"), wr.Bool(true);
   if (has_external_surface(gpu_in))
     write_gpu_surface_json(wr, "gpuIn", *gpu_in, true);
   if (has_external_surface(gpu_depth_in))
@@ -1151,7 +1135,6 @@ WorkerFxRun::~WorkerFxRun() {
   mesh_shm.close();
   worker_shm_remove_dir(shm_dir);
   shm_dir.clear();
-  direct_shaders.clear();
   worker_fx_clear_feedback_cache(*this);
   if (stage && stage->engine) {
     destroy_shared_slot(stage, gpu_in);
@@ -1343,28 +1326,13 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
   const std::string req = build_render_request(
       w, h, time_sec, duration_sec, frame, fps, r.shm.path(), r.shm.size(), 0,
       px_bytes, want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam,
-      params, nullptr, nullptr, false, nullptr, nullptr,
+      params, nullptr, nullptr, nullptr, nullptr,
       r.spec.multiplex ? r.multiplex_inst_id : "",
       r.spec.multiplex ? r.file : "", nullptr, false, audio_in);
   std::string resp;
-  if (r.spec.multiplex) {
-    auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon);
-    if (!daemon_rpc(d, req, resp, timeout_ms)) {
-      error = "worker render timed out or exited";
-      r.daemon_ready = false;
-      return false;
-    }
-  } else {
-    if (!r.proc.write_line(req, timeout_ms)) {
-      error = "failed writing render request";
-      r.proc.stop();
-      return false;
-    }
-    if (!r.proc.read_line(resp, timeout_ms)) {
-      error = "worker render timed out or exited";
-      r.proc.stop();
-      return false;
-    }
+  if (!worker_rpc(r, req, resp, timeout_ms)) {
+    error = "worker render timed out or exited";
+    return false;
   }
   rapidjson::Document d;
   if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject() ||
@@ -1456,8 +1424,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   const size_t px_bytes = (size_t)rw * rh * 4;
   const bool want_depth = r.desc.outputs_depth;
   const bool has_wgpu = s.dawn_device() != nullptr;
-  const bool want_direct = r.desc.supports_direct_shader && has_wgpu;
-  const bool want_gpu = !want_direct && r.desc.supports_gpu_surface &&
+  const bool want_gpu = r.desc.supports_gpu_surface &&
                         SharedImage::supports_external_sharing() && has_wgpu;
   const bool has_input = r.desc.needs_input && from != nullptr;
 
@@ -1528,39 +1495,15 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   const bool cacheable_generator =
       !has_input && !r.desc.needs_depth && !r.desc.needs_mesh &&
       !r.desc.needs_feedback;
-  if (cacheable_generator && !r.cached_sig.empty() && r.cached_sig == cur_sig) {
-    if (r.cached_direct && want_direct && s.dawn) {
-      auto dit = r.direct_shaders.find(r.cached_direct_key);
-      WGPUTexture toW = stage_wgpu_of(s, to);
-      if (dit != r.direct_shaders.end() && dit->second.pass && toW &&
-          (!dit->second.uses_scene_depth || s.behindDepthWgpu)) {
-        WGPUTexture inW = stage_wgpu_of(s, from ? from : white_point(s));
-        WGPUTexture texs[2] = {inW, s.behindDepthWgpu};
-        const uint32_t ubytes =
-            !r.cached_direct_uniforms.empty() && dit->second.param_bytes > 0
-                ? std::min<uint32_t>(
-                      (uint32_t)(r.cached_direct_uniforms.size() * sizeof(float)),
-                      dit->second.param_bytes)
-                : 0u;
-        dit->second.pass->draw(*s.dawn, texs, dit->second.tex_count, toW,
-                               ubytes ? r.cached_direct_uniforms.data()
-                                      : nullptr,
-                               ubytes);
-        r.last_used_direct_shader = true;
-        r.last_used_gpu = true;
-        ++r.cache_hits;
-        return;
-      }
-    } else if (!r.cached_direct && r.cached_color_tex) {
-      composite_output(r.cached_color_tex, r.cached_premul, r.cached_bottom_up,
-                       r.cached_has_depth, r.cached_rw, r.cached_rh);
-      ++r.cache_hits;
-      return;
-    }
+  if (cacheable_generator && !r.cached_sig.empty() && r.cached_sig == cur_sig &&
+      r.cached_color_tex) {
+    composite_output(r.cached_color_tex, r.cached_premul, r.cached_bottom_up,
+                     r.cached_has_depth, r.cached_rw, r.cached_rh);
+    ++r.cache_hits;
+    return;
   }
   r.cached_sig.clear();
   r.cached_color_tex = nullptr;
-  r.cached_direct = false;
 
   // Zero-copy GPU temporal frame history cache for NEEDS_FEEDBACK workers:
   // scrubbing back/forth across already-simulated frames hits VRAM directly
@@ -1710,11 +1653,11 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     }
   }
 
-  const bool need_shm = !want_direct && (!gpu_out_slot || want_depth);
+  const bool need_shm = !gpu_out_slot || want_depth;
   if (need_shm && !r.shm.ensure(px_bytes * (want_depth ? 3 : 2)))
     return passthrough();
 
-  if (has_input && !want_direct && !gpu_in_ptr &&
+  if (has_input && !gpu_in_ptr &&
       !read_texture_to_shm(s, r, from, rw, rh, r.shm.data(), px_bytes))
     return passthrough();
 
@@ -1724,38 +1667,19 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       need_shm ? r.shm.size() : 0, 0, px_bytes,
       want_depth ? (int64_t)(px_bytes * 2) : -1, has_input, cam, params,
       gpu_in_ptr, gpu_out_slot ? gpu_out_slot->image.get() : nullptr,
-      want_direct, gpu_depth_in_ptr, mesh_wire_ptr,
+      gpu_depth_in_ptr, mesh_wire_ptr,
       r.spec.multiplex ? r.multiplex_inst_id : "",
       r.spec.multiplex ? r.file : "", gpu_prev_ptr, feedback_reset,
       (r.desc.needs_audio && audio_in && audio_in->valid) ? audio_in : nullptr,
       r.desc.needs_scene ? &s.sceneBodies : nullptr);
   std::string resp;
-  if (r.spec.multiplex) {
-    auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon);
-    if (!daemon_rpc(d, req, resp, timeout_ms)) {
-      r.daemon_ready = false;
-      r.stuck = cur_sig;
-      if (!r.reported) {
-        std::fprintf(stderr, "worker fx %s timed out\n", r.file.c_str());
-        r.reported = true;
-      }
-      return passthrough();
+  if (!worker_rpc(r, req, resp, timeout_ms)) {
+    r.stuck = cur_sig;
+    if (!r.reported) {
+      std::fprintf(stderr, "worker fx %s timed out\n", r.file.c_str());
+      r.reported = true;
     }
-  } else {
-    if (!r.proc.write_line(req, timeout_ms)) {
-      r.proc.stop();
-      r.stuck = cur_sig;
-      return passthrough();
-    }
-    if (!r.proc.read_line(resp, timeout_ms)) {
-      r.proc.stop();
-      r.stuck = cur_sig;
-      if (!r.reported) {
-        std::fprintf(stderr, "worker fx %s timed out\n", r.file.c_str());
-        r.reported = true;
-      }
-      return passthrough();
-    }
+    return passthrough();
   }
   rapidjson::Document d;
   if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject() ||
@@ -1773,75 +1697,6 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   }
   r.stuck.reset();
   r.reported = false;
-
-  r.last_used_direct_shader = false;
-  if (want_direct && d.HasMember("directShader") &&
-      d["directShader"].IsObject()) {
-    const auto& ds = d["directShader"];
-    const std::string skey = (ds.HasMember("key") && ds["key"].IsString())
-                                 ? ds["key"].GetString()
-                                 : "main";
-    std::vector<float> udata;
-    if (ds.HasMember("uniforms") && ds["uniforms"].IsArray()) {
-      const auto arr = ds["uniforms"].GetArray();
-      udata.reserve(arr.Size());
-      for (const auto& v : arr)
-        udata.push_back(v.IsNumber() ? (float)v.GetDouble() : 0.f);
-    }
-    const uint32_t ubytes =
-        (uint32_t)(((udata.size() * sizeof(float)) + 15u) & ~15u);
-    if (ubytes > udata.size() * sizeof(float)) udata.resize(ubytes / 4u, 0.f);
-    const bool uses_scene_depth =
-        ds.HasMember("usesSceneDepth") && ds["usesSceneDepth"].IsBool() &&
-        ds["usesSceneDepth"].GetBool();
-
-    auto& entry = r.direct_shaders[skey];
-    if (ds.HasMember("wgsl") && ds["wgsl"].IsString()) {
-      auto& cache = screen_cache(s).workerScreens;
-      const std::string cache_key =
-          r.file + "#" + std::to_string(r.reload_gen) + "#" + skey;
-      auto [it, inserted] = cache.emplace(cache_key, nullptr);
-      const int tex_count = uses_scene_depth ? 2 : 1;
-      const unsigned depth_mask = uses_scene_depth ? (1u << 1) : 0u;
-      if (!it->second && s.dawn) {
-        std::string why;
-        DawnPassOptions opts{};
-        opts.depth_mask = depth_mask;
-        it->second = DawnPass::create(*s.dawn, it->first.c_str(),
-                                      ds["wgsl"].GetString(), tex_count, ubytes,
-                                      opts, &why);
-        if (!it->second) {
-          std::fprintf(stderr, "worker direct shader '%s' failed: %s\n",
-                       skey.c_str(), why.c_str());
-          return passthrough();
-        }
-      }
-      entry.pass = it->second.get();
-      entry.param_bytes = ubytes;
-      entry.tex_count = tex_count;
-      entry.uses_scene_depth = uses_scene_depth;
-    }
-    WGPUTexture toW = stage_wgpu_of(s, to);
-    if (!entry.pass || !s.dawn || !toW) return passthrough();
-    if (entry.uses_scene_depth && !s.behindDepthWgpu) return passthrough();
-    WGPUTexture inW = stage_wgpu_of(s, from ? from : white_point(s));
-    WGPUTexture texs[2] = {inW, s.behindDepthWgpu};
-    const uint32_t ulen =
-        !udata.empty() && entry.param_bytes > 0
-            ? std::min<uint32_t>(ubytes, entry.param_bytes)
-            : 0u;
-    entry.pass->draw(*s.dawn, texs, entry.tex_count, toW,
-                     ulen ? udata.data() : nullptr, ulen);
-    r.last_used_direct_shader = true;
-    r.last_used_gpu = true;
-    if (cacheable_generator) {
-      r.cached_sig = cur_sig;
-      r.cached_direct = true;
-      r.cached_direct_key = skey;
-      r.cached_direct_uniforms = std::move(udata);
-    }
-    return;
-  }
 
   Texture* color_tex = nullptr;
   bool needs_premul = false;
@@ -1959,7 +1814,6 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     r.cached_premul = needs_premul;
     r.cached_bottom_up = bottom_up;
     r.cached_has_depth = has_depth;
-    r.cached_direct = false;
   }
   if (r.desc.needs_feedback && color_tex) {
     r.last_feedback_frame = cur_frame;

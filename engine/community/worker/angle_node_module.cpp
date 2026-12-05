@@ -215,15 +215,16 @@ bool ApplyOptionalRange(const Napi::CallbackInfo& info, size_t offset_idx,
   return true;
 }
 
-// Reads float sequence from Float32Array (zero-copy when possible) or JS Array / TypedArray.
-bool ExtractFloatSequence(const Napi::CallbackInfo& info, size_t val_idx,
+// Reads a numeric sequence from a matching TypedArray (zero-copy) or JS Array.
+template <typename T, typename TypedArr, napi_typedarray_type Tag,
+          typename ExtractElem>
+bool ExtractTypedSequence(const Napi::CallbackInfo& info, size_t val_idx,
                           size_t offset_idx, size_t length_idx,
-                          const float** out_ptr, size_t* out_count,
-                          std::vector<float>* scratch) {
+                          const T** out_ptr, size_t* out_count,
+                          std::vector<T>* scratch, ExtractElem extract_elem) {
   if (info.Length() <= val_idx) return false;
   Napi::Value val = info[val_idx];
-  size_t elem_off = 0;
-  size_t elem_len = 0;
+  size_t elem_off = 0, elem_len = 0;
   if (info.Length() > offset_idx && info[offset_idx].IsNumber()) {
     const int64_t o = info[offset_idx].As<Napi::Number>().Int64Value();
     if (o < 0) return false;
@@ -234,19 +235,14 @@ bool ExtractFloatSequence(const Napi::CallbackInfo& info, size_t val_idx,
     if (l < 0) return false;
     elem_len = static_cast<size_t>(l);
   }
-
-  if (val.IsTypedArray()) {
-    Napi::TypedArray ta = val.As<Napi::TypedArray>();
-    if (ta.TypedArrayType() == napi_float32_array) {
-      Napi::Float32Array f32 = val.As<Napi::Float32Array>();
-      const size_t total = f32.ElementLength();
-      if (elem_off > total) return false;
-      const size_t avail = total - elem_off;
-      const size_t count = elem_len > 0 ? std::min(avail, elem_len) : avail;
-      *out_ptr = f32.Data() + elem_off;
-      *out_count = count;
-      return true;
-    }
+  if (val.IsTypedArray() && val.As<Napi::TypedArray>().TypedArrayType() == Tag) {
+    TypedArr ta = val.As<TypedArr>();
+    const size_t total = ta.ElementLength();
+    if (elem_off > total) return false;
+    const size_t avail = total - elem_off;
+    *out_ptr = reinterpret_cast<const T*>(ta.Data() + elem_off);
+    *out_count = elem_len > 0 ? std::min(avail, elem_len) : avail;
+    return true;
   }
   if (val.IsArray()) {
     Napi::Array arr = val.As<Napi::Array>();
@@ -255,117 +251,40 @@ bool ExtractFloatSequence(const Napi::CallbackInfo& info, size_t val_idx,
     const size_t avail = total - elem_off;
     const size_t count = elem_len > 0 ? std::min(avail, elem_len) : avail;
     scratch->resize(count);
-    for (size_t i = 0; i < count; ++i) {
-      (*scratch)[i] =
-          arr.Get(static_cast<uint32_t>(elem_off + i)).ToNumber().FloatValue();
-    }
+    for (size_t i = 0; i < count; ++i)
+      (*scratch)[i] = extract_elem(arr.Get(static_cast<uint32_t>(elem_off + i)));
     *out_ptr = scratch->data();
     *out_count = count;
     return true;
   }
   return false;
+}
+
+bool ExtractFloatSequence(const Napi::CallbackInfo& info, size_t val_idx,
+                          size_t offset_idx, size_t length_idx,
+                          const float** out_ptr, size_t* out_count,
+                          std::vector<float>* scratch) {
+  return ExtractTypedSequence<float, Napi::Float32Array, napi_float32_array>(
+      info, val_idx, offset_idx, length_idx, out_ptr, out_count, scratch,
+      [](Napi::Value v) { return v.ToNumber().FloatValue(); });
 }
 
 bool ExtractIntSequence(const Napi::CallbackInfo& info, size_t val_idx,
                         size_t offset_idx, size_t length_idx,
                         const GLint** out_ptr, size_t* out_count,
                         std::vector<GLint>* scratch) {
-  if (info.Length() <= val_idx) return false;
-  Napi::Value val = info[val_idx];
-  size_t elem_off = 0;
-  size_t elem_len = 0;
-  if (info.Length() > offset_idx && info[offset_idx].IsNumber()) {
-    const int64_t o = info[offset_idx].As<Napi::Number>().Int64Value();
-    if (o < 0) return false;
-    elem_off = static_cast<size_t>(o);
-  }
-  if (info.Length() > length_idx && info[length_idx].IsNumber()) {
-    const int64_t l = info[length_idx].As<Napi::Number>().Int64Value();
-    if (l < 0) return false;
-    elem_len = static_cast<size_t>(l);
-  }
-
-  if (val.IsTypedArray()) {
-    Napi::TypedArray ta = val.As<Napi::TypedArray>();
-    if (ta.TypedArrayType() == napi_int32_array) {
-      Napi::Int32Array i32 = val.As<Napi::Int32Array>();
-      const size_t total = i32.ElementLength();
-      if (elem_off > total) return false;
-      const size_t avail = total - elem_off;
-      const size_t count = elem_len > 0 ? std::min(avail, elem_len) : avail;
-      *out_ptr = reinterpret_cast<const GLint*>(i32.Data() + elem_off);
-      *out_count = count;
-      return true;
-    }
-  }
-  if (val.IsArray()) {
-    Napi::Array arr = val.As<Napi::Array>();
-    const size_t total = arr.Length();
-    if (elem_off > total) return false;
-    const size_t avail = total - elem_off;
-    const size_t count = elem_len > 0 ? std::min(avail, elem_len) : avail;
-    scratch->resize(count);
-    for (size_t i = 0; i < count; ++i) {
-      (*scratch)[i] = static_cast<GLint>(
-          arr.Get(static_cast<uint32_t>(elem_off + i)).ToNumber().Int32Value());
-    }
-    *out_ptr = scratch->data();
-    *out_count = count;
-    return true;
-  }
-  return false;
+  return ExtractTypedSequence<GLint, Napi::Int32Array, napi_int32_array>(
+      info, val_idx, offset_idx, length_idx, out_ptr, out_count, scratch,
+      [](Napi::Value v) { return static_cast<GLint>(v.ToNumber().Int32Value()); });
 }
 
 bool ExtractUintSequence(const Napi::CallbackInfo& info, size_t val_idx,
                          size_t offset_idx, size_t length_idx,
                          const GLuint** out_ptr, size_t* out_count,
                          std::vector<GLuint>* scratch) {
-  if (info.Length() <= val_idx) return false;
-  Napi::Value val = info[val_idx];
-  size_t elem_off = 0;
-  size_t elem_len = 0;
-  if (info.Length() > offset_idx && info[offset_idx].IsNumber()) {
-    const int64_t o = info[offset_idx].As<Napi::Number>().Int64Value();
-    if (o < 0) return false;
-    elem_off = static_cast<size_t>(o);
-  }
-  if (info.Length() > length_idx && info[length_idx].IsNumber()) {
-    const int64_t l = info[length_idx].As<Napi::Number>().Int64Value();
-    if (l < 0) return false;
-    elem_len = static_cast<size_t>(l);
-  }
-
-  if (val.IsTypedArray()) {
-    Napi::TypedArray ta = val.As<Napi::TypedArray>();
-    if (ta.TypedArrayType() == napi_uint32_array) {
-      Napi::Uint32Array u32 = val.As<Napi::Uint32Array>();
-      const size_t total = u32.ElementLength();
-      if (elem_off > total) return false;
-      const size_t avail = total - elem_off;
-      const size_t count = elem_len > 0 ? std::min(avail, elem_len) : avail;
-      *out_ptr = reinterpret_cast<const GLuint*>(u32.Data() + elem_off);
-      *out_count = count;
-      return true;
-    }
-  }
-  if (val.IsArray()) {
-    Napi::Array arr = val.As<Napi::Array>();
-    const size_t total = arr.Length();
-    if (elem_off > total) return false;
-    const size_t avail = total - elem_off;
-    const size_t count = elem_len > 0 ? std::min(avail, elem_len) : avail;
-    scratch->resize(count);
-    for (size_t i = 0; i < count; ++i) {
-      (*scratch)[i] = static_cast<GLuint>(
-          arr.Get(static_cast<uint32_t>(elem_off + i))
-              .ToNumber()
-              .Uint32Value());
-    }
-    *out_ptr = scratch->data();
-    *out_count = count;
-    return true;
-  }
-  return false;
+  return ExtractTypedSequence<GLuint, Napi::Uint32Array, napi_uint32_array>(
+      info, val_idx, offset_idx, length_idx, out_ptr, out_count, scratch,
+      [](Napi::Value v) { return static_cast<GLuint>(v.ToNumber().Uint32Value()); });
 }
 
 // ---- Texture format normalization & WebGL pixel-unpack transforms ----
@@ -2038,14 +1957,12 @@ void AngleWebGLContext::VertexAttrib1f(const Napi::CallbackInfo& info) {
   glVertexAttrib1f(info[0].ToNumber().Uint32Value(),
                    info[1].ToNumber().FloatValue());
 }
-
 void AngleWebGLContext::VertexAttrib2f(const Napi::CallbackInfo& info) {
   if (!MakeCurrent() || info.Length() < 3) return;
   glVertexAttrib2f(info[0].ToNumber().Uint32Value(),
                    info[1].ToNumber().FloatValue(),
                    info[2].ToNumber().FloatValue());
 }
-
 void AngleWebGLContext::VertexAttrib3f(const Napi::CallbackInfo& info) {
   if (!MakeCurrent() || info.Length() < 4) return;
   glVertexAttrib3f(info[0].ToNumber().Uint32Value(),
@@ -2053,7 +1970,6 @@ void AngleWebGLContext::VertexAttrib3f(const Napi::CallbackInfo& info) {
                    info[2].ToNumber().FloatValue(),
                    info[3].ToNumber().FloatValue());
 }
-
 void AngleWebGLContext::VertexAttrib4f(const Napi::CallbackInfo& info) {
   if (!MakeCurrent() || info.Length() < 5) return;
   glVertexAttrib4f(info[0].ToNumber().Uint32Value(),
@@ -2063,45 +1979,21 @@ void AngleWebGLContext::VertexAttrib4f(const Napi::CallbackInfo& info) {
                    info[4].ToNumber().FloatValue());
 }
 
-void AngleWebGLContext::VertexAttrib1fv(const Napi::CallbackInfo& info) {
-  if (!MakeCurrent()) return;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 1, 99, 99, &ptr, &count, &tmp) && count >= 1) {
-    glVertexAttrib1fv(info[0].ToNumber().Uint32Value(), ptr);
+#define DEFINE_VERTEX_ATTRIB_FV(Name, N, GlFn)                               \
+  void AngleWebGLContext::Name(const Napi::CallbackInfo& info) {             \
+    if (!MakeCurrent()) return;                                              \
+    const float* ptr = nullptr;                                              \
+    size_t count = 0;                                                        \
+    std::vector<float> tmp;                                                  \
+    if (ExtractFloatSequence(info, 1, 99, 99, &ptr, &count, &tmp) &&         \
+        count >= (N))                                                        \
+      GlFn(info[0].ToNumber().Uint32Value(), ptr);                           \
   }
-}
-
-void AngleWebGLContext::VertexAttrib2fv(const Napi::CallbackInfo& info) {
-  if (!MakeCurrent()) return;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 1, 99, 99, &ptr, &count, &tmp) && count >= 2) {
-    glVertexAttrib2fv(info[0].ToNumber().Uint32Value(), ptr);
-  }
-}
-
-void AngleWebGLContext::VertexAttrib3fv(const Napi::CallbackInfo& info) {
-  if (!MakeCurrent()) return;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 1, 99, 99, &ptr, &count, &tmp) && count >= 3) {
-    glVertexAttrib3fv(info[0].ToNumber().Uint32Value(), ptr);
-  }
-}
-
-void AngleWebGLContext::VertexAttrib4fv(const Napi::CallbackInfo& info) {
-  if (!MakeCurrent()) return;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 1, 99, 99, &ptr, &count, &tmp) && count >= 4) {
-    glVertexAttrib4fv(info[0].ToNumber().Uint32Value(), ptr);
-  }
-}
+DEFINE_VERTEX_ATTRIB_FV(VertexAttrib1fv, 1, glVertexAttrib1fv)
+DEFINE_VERTEX_ATTRIB_FV(VertexAttrib2fv, 2, glVertexAttrib2fv)
+DEFINE_VERTEX_ATTRIB_FV(VertexAttrib3fv, 3, glVertexAttrib3fv)
+DEFINE_VERTEX_ATTRIB_FV(VertexAttrib4fv, 4, glVertexAttrib4fv)
+#undef DEFINE_VERTEX_ATTRIB_FV
 
 Napi::Value AngleWebGLContext::CreateVertexArray(
     const Napi::CallbackInfo& info) {
@@ -2140,313 +2032,92 @@ Napi::Value AngleWebGLContext::IsVertexArray(const Napi::CallbackInfo& info) {
 
 // ---- Uniforms ----
 
-void AngleWebGLContext::Uniform1f(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform1f(loc, info[1].ToNumber().FloatValue());
-}
-
-void AngleWebGLContext::Uniform2f(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 3 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform2f(loc, info[1].ToNumber().FloatValue(),
-              info[2].ToNumber().FloatValue());
-}
-
-void AngleWebGLContext::Uniform3f(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 4 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform3f(loc, info[1].ToNumber().FloatValue(),
-              info[2].ToNumber().FloatValue(), info[3].ToNumber().FloatValue());
-}
-
-void AngleWebGLContext::Uniform4f(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 5 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform4f(loc, info[1].ToNumber().FloatValue(),
-              info[2].ToNumber().FloatValue(), info[3].ToNumber().FloatValue(),
-              info[4].ToNumber().FloatValue());
-}
-
-void AngleWebGLContext::Uniform1i(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform1i(loc, info[1].ToNumber().Int32Value());
-}
-
-void AngleWebGLContext::Uniform2i(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 3 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform2i(loc, info[1].ToNumber().Int32Value(),
-              info[2].ToNumber().Int32Value());
-}
-
-void AngleWebGLContext::Uniform3i(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 4 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform3i(loc, info[1].ToNumber().Int32Value(),
-              info[2].ToNumber().Int32Value(), info[3].ToNumber().Int32Value());
-}
-
-void AngleWebGLContext::Uniform4i(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 5 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform4i(loc, info[1].ToNumber().Int32Value(),
-              info[2].ToNumber().Int32Value(), info[3].ToNumber().Int32Value(),
-              info[4].ToNumber().Int32Value());
-}
-
-void AngleWebGLContext::Uniform1ui(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || !is_es3_ || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform1ui(loc, info[1].ToNumber().Uint32Value());
-}
-
-void AngleWebGLContext::Uniform2ui(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || !is_es3_ || info.Length() < 3 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform2ui(loc, info[1].ToNumber().Uint32Value(),
-               info[2].ToNumber().Uint32Value());
-}
-
-void AngleWebGLContext::Uniform3ui(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || !is_es3_ || info.Length() < 4 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform3ui(loc, info[1].ToNumber().Uint32Value(),
-               info[2].ToNumber().Uint32Value(),
-               info[3].ToNumber().Uint32Value());
-}
-
-void AngleWebGLContext::Uniform4ui(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || !is_es3_ || info.Length() < 5 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  glUniform4ui(loc, info[1].ToNumber().Uint32Value(),
-               info[2].ToNumber().Uint32Value(),
-               info[3].ToNumber().Uint32Value(),
-               info[4].ToNumber().Uint32Value());
-}
-
-void AngleWebGLContext::Uniform1fv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count > 0) {
-    glUniform1fv(loc, static_cast<GLsizei>(count), ptr);
+#define DEFINE_UNIFORM_SCALARS(Sfx, Guard, Conv, GlPrefix)                    \
+  void AngleWebGLContext::Uniform1##Sfx(const Napi::CallbackInfo& info) {     \
+    GLint loc = -1;                                                           \
+    if (!MakeCurrent() || (Guard) || info.Length() < 2 ||                     \
+        !UnwrapUniformLocation(info.Env(), info[0], &loc))                    \
+      return;                                                                 \
+    GlPrefix##1##Sfx(loc, info[1].ToNumber().Conv());                         \
+  }                                                                           \
+  void AngleWebGLContext::Uniform2##Sfx(const Napi::CallbackInfo& info) {     \
+    GLint loc = -1;                                                           \
+    if (!MakeCurrent() || (Guard) || info.Length() < 3 ||                     \
+        !UnwrapUniformLocation(info.Env(), info[0], &loc))                    \
+      return;                                                                 \
+    GlPrefix##2##Sfx(loc, info[1].ToNumber().Conv(),                          \
+                     info[2].ToNumber().Conv());                              \
+  }                                                                           \
+  void AngleWebGLContext::Uniform3##Sfx(const Napi::CallbackInfo& info) {     \
+    GLint loc = -1;                                                           \
+    if (!MakeCurrent() || (Guard) || info.Length() < 4 ||                     \
+        !UnwrapUniformLocation(info.Env(), info[0], &loc))                    \
+      return;                                                                 \
+    GlPrefix##3##Sfx(loc, info[1].ToNumber().Conv(),                          \
+                     info[2].ToNumber().Conv(), info[3].ToNumber().Conv());   \
+  }                                                                           \
+  void AngleWebGLContext::Uniform4##Sfx(const Napi::CallbackInfo& info) {     \
+    GLint loc = -1;                                                           \
+    if (!MakeCurrent() || (Guard) || info.Length() < 5 ||                     \
+        !UnwrapUniformLocation(info.Env(), info[0], &loc))                    \
+      return;                                                                 \
+    GlPrefix##4##Sfx(loc, info[1].ToNumber().Conv(),                          \
+                     info[2].ToNumber().Conv(), info[3].ToNumber().Conv(),    \
+                     info[4].ToNumber().Conv());                              \
   }
-}
 
-void AngleWebGLContext::Uniform2fv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count >= 2) {
-    glUniform2fv(loc, static_cast<GLsizei>(count / 2), ptr);
-  }
-}
+DEFINE_UNIFORM_SCALARS(f, false, FloatValue, glUniform)
+DEFINE_UNIFORM_SCALARS(i, false, Int32Value, glUniform)
+DEFINE_UNIFORM_SCALARS(ui, !is_es3_, Uint32Value, glUniform)
+#undef DEFINE_UNIFORM_SCALARS
 
-void AngleWebGLContext::Uniform3fv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count >= 3) {
-    glUniform3fv(loc, static_cast<GLsizei>(count / 3), ptr);
+#define DEFINE_UNIFORM_VEC(Name, Guard, ElemT, ExtractFn, Comps, GlFn)        \
+  void AngleWebGLContext::Name(const Napi::CallbackInfo& info) {              \
+    GLint loc = -1;                                                           \
+    if (!MakeCurrent() || (Guard) || info.Length() < 2 ||                     \
+        !UnwrapUniformLocation(info.Env(), info[0], &loc))                    \
+      return;                                                                 \
+    const ElemT* ptr = nullptr;                                               \
+    size_t count = 0;                                                         \
+    std::vector<ElemT> tmp;                                                   \
+    if (ExtractFn(info, 1, 2, 3, &ptr, &count, &tmp) && count >= (Comps))     \
+      GlFn(loc, static_cast<GLsizei>(count / (Comps)), ptr);                  \
   }
-}
 
-void AngleWebGLContext::Uniform4fv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count >= 4) {
-    glUniform4fv(loc, static_cast<GLsizei>(count / 4), ptr);
-  }
-}
+DEFINE_UNIFORM_VEC(Uniform1fv, false, float, ExtractFloatSequence, 1, glUniform1fv)
+DEFINE_UNIFORM_VEC(Uniform2fv, false, float, ExtractFloatSequence, 2, glUniform2fv)
+DEFINE_UNIFORM_VEC(Uniform3fv, false, float, ExtractFloatSequence, 3, glUniform3fv)
+DEFINE_UNIFORM_VEC(Uniform4fv, false, float, ExtractFloatSequence, 4, glUniform4fv)
+DEFINE_UNIFORM_VEC(Uniform1iv, false, GLint, ExtractIntSequence, 1, glUniform1iv)
+DEFINE_UNIFORM_VEC(Uniform2iv, false, GLint, ExtractIntSequence, 2, glUniform2iv)
+DEFINE_UNIFORM_VEC(Uniform3iv, false, GLint, ExtractIntSequence, 3, glUniform3iv)
+DEFINE_UNIFORM_VEC(Uniform4iv, false, GLint, ExtractIntSequence, 4, glUniform4iv)
+DEFINE_UNIFORM_VEC(Uniform1uiv, !is_es3_, GLuint, ExtractUintSequence, 1, glUniform1uiv)
+DEFINE_UNIFORM_VEC(Uniform2uiv, !is_es3_, GLuint, ExtractUintSequence, 2, glUniform2uiv)
+DEFINE_UNIFORM_VEC(Uniform3uiv, !is_es3_, GLuint, ExtractUintSequence, 3, glUniform3uiv)
+DEFINE_UNIFORM_VEC(Uniform4uiv, !is_es3_, GLuint, ExtractUintSequence, 4, glUniform4uiv)
+#undef DEFINE_UNIFORM_VEC
 
-void AngleWebGLContext::Uniform1iv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLint* ptr = nullptr;
-  size_t count = 0;
-  std::vector<GLint> tmp;
-  if (ExtractIntSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count > 0) {
-    glUniform1iv(loc, static_cast<GLsizei>(count), ptr);
+#define DEFINE_UNIFORM_MAT(Name, Elems, GlFn)                                 \
+  void AngleWebGLContext::Name(const Napi::CallbackInfo& info) {              \
+    GLint loc = -1;                                                           \
+    if (!MakeCurrent() || info.Length() < 3 ||                                \
+        !UnwrapUniformLocation(info.Env(), info[0], &loc))                    \
+      return;                                                                 \
+    const GLboolean transpose =                                               \
+        info[1].ToBoolean().Value() ? GL_TRUE : GL_FALSE;                     \
+    const float* ptr = nullptr;                                               \
+    size_t count = 0;                                                         \
+    std::vector<float> tmp;                                                   \
+    if (ExtractFloatSequence(info, 2, 3, 4, &ptr, &count, &tmp) &&            \
+        count >= (Elems))                                                     \
+      GlFn(loc, static_cast<GLsizei>(count / (Elems)), transpose, ptr);       \
   }
-}
 
-void AngleWebGLContext::Uniform2iv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLint* ptr = nullptr;
-  size_t count = 0;
-  std::vector<GLint> tmp;
-  if (ExtractIntSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count >= 2) {
-    glUniform2iv(loc, static_cast<GLsizei>(count / 2), ptr);
-  }
-}
-
-void AngleWebGLContext::Uniform3iv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLint* ptr = nullptr;
-  size_t count = 0;
-  std::vector<GLint> tmp;
-  if (ExtractIntSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count >= 3) {
-    glUniform3iv(loc, static_cast<GLsizei>(count / 3), ptr);
-  }
-}
-
-void AngleWebGLContext::Uniform4iv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLint* ptr = nullptr;
-  size_t count = 0;
-  std::vector<GLint> tmp;
-  if (ExtractIntSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count >= 4) {
-    glUniform4iv(loc, static_cast<GLsizei>(count / 4), ptr);
-  }
-}
-
-void AngleWebGLContext::Uniform1uiv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || !is_es3_ || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLuint* ptr = nullptr;
-  size_t count = 0;
-  std::vector<GLuint> tmp;
-  if (ExtractUintSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count > 0) {
-    glUniform1uiv(loc, static_cast<GLsizei>(count), ptr);
-  }
-}
-
-void AngleWebGLContext::Uniform2uiv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || !is_es3_ || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLuint* ptr = nullptr;
-  size_t count = 0;
-  std::vector<GLuint> tmp;
-  if (ExtractUintSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count >= 2) {
-    glUniform2uiv(loc, static_cast<GLsizei>(count / 2), ptr);
-  }
-}
-
-void AngleWebGLContext::Uniform3uiv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || !is_es3_ || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLuint* ptr = nullptr;
-  size_t count = 0;
-  std::vector<GLuint> tmp;
-  if (ExtractUintSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count >= 3) {
-    glUniform3uiv(loc, static_cast<GLsizei>(count / 3), ptr);
-  }
-}
-
-void AngleWebGLContext::Uniform4uiv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || !is_es3_ || info.Length() < 2 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLuint* ptr = nullptr;
-  size_t count = 0;
-  std::vector<GLuint> tmp;
-  if (ExtractUintSequence(info, 1, 2, 3, &ptr, &count, &tmp) && count >= 4) {
-    glUniform4uiv(loc, static_cast<GLsizei>(count / 4), ptr);
-  }
-}
-
-void AngleWebGLContext::UniformMatrix2fv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 3 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLboolean transpose = info[1].ToBoolean().Value() ? GL_TRUE : GL_FALSE;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 2, 3, 4, &ptr, &count, &tmp) && count >= 4) {
-    glUniformMatrix2fv(loc, static_cast<GLsizei>(count / 4), transpose, ptr);
-  }
-}
-
-void AngleWebGLContext::UniformMatrix3fv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 3 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLboolean transpose = info[1].ToBoolean().Value() ? GL_TRUE : GL_FALSE;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 2, 3, 4, &ptr, &count, &tmp) && count >= 9) {
-    glUniformMatrix3fv(loc, static_cast<GLsizei>(count / 9), transpose, ptr);
-  }
-}
-
-void AngleWebGLContext::UniformMatrix4fv(const Napi::CallbackInfo& info) {
-  GLint loc = -1;
-  if (!MakeCurrent() || info.Length() < 3 ||
-      !UnwrapUniformLocation(info.Env(), info[0], &loc))
-    return;
-  const GLboolean transpose = info[1].ToBoolean().Value() ? GL_TRUE : GL_FALSE;
-  const float* ptr = nullptr;
-  size_t count = 0;
-  std::vector<float> tmp;
-  if (ExtractFloatSequence(info, 2, 3, 4, &ptr, &count, &tmp) && count >= 16) {
-    glUniformMatrix4fv(loc, static_cast<GLsizei>(count / 16), transpose, ptr);
-  }
-}
+DEFINE_UNIFORM_MAT(UniformMatrix2fv, 4, glUniformMatrix2fv)
+DEFINE_UNIFORM_MAT(UniformMatrix3fv, 9, glUniformMatrix3fv)
+DEFINE_UNIFORM_MAT(UniformMatrix4fv, 16, glUniformMatrix4fv)
+#undef DEFINE_UNIFORM_MAT
 
 // ---- Textures & Pixel Store ----
 

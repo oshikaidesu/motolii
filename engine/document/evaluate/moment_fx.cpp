@@ -1167,14 +1167,6 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
       const bool synthMotionBlur =
           fx->file.ends_with("am_directionalblur.wgsl") &&
           fxWord.find("am_directionalblur.wgsl") == std::string::npos;
-      if (fx->liveParam) {
-        const std::vector<float> bands =
-            e.st.sounds ? e.st.sounds(fx->file, "", true, 4)
-                        : std::vector<float>{};
-        for (int b = 0; b < 4; ++b)
-          fx->liveFft[b] = (size_t)b < bands.size() ? bands[(size_t)b] : 0.f;
-      }
-      const LiveParamInput liveIn{now, fx->liveFft, 4};
       for (ScreenFx::Field& f : fx->fields) {
         if (f.kind != ScreenFx::FieldKind::Param) continue;
         if (f.hasDynamicKey ||
@@ -1184,10 +1176,8 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e) {
           continue;
         }
         for (uint32_t i = 0; i < f.floats && i < 4; ++i) {
-          double fallback = f.usual[i];
-          if (fx->liveParam) fx->liveParam(f.paramNames[i], liveIn, fallback);
           f.paramVal[i] = (float)doc_number(
-              d, layer, f.docParamKeys[i].c_str(), now, fallback);
+              d, layer, f.docParamKeys[i].c_str(), now, f.usual[i]);
         }
         f.useCachedVal = true;
       }

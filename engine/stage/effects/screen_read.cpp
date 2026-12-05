@@ -34,7 +34,6 @@ std::filesystem::file_time_type screen_stamp(const std::string& file) {
 bool screen_read(ScreenFx& fx, std::string& code) {
   // An ISF effect is converted to WGSL first.
   const std::string file = isf_file(fx.file);
-  fx.liveParam = isf_live_param(fx.file);
   fx.source =
       isf_tags(fx_source(fx.file)).find("generator") != std::string::npos;
   if (file.empty()) {

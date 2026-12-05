@@ -20,7 +20,6 @@
 #include "base/file_read.h"
 #include "base/hash.h"
 #include "community/quickjs/tgpu_compile.h"
-#include "community/sites/site_adapter.h"
 #include "gpu/angle_host.h"
 #include "gpu/angle_prelude.h"
 #include "shelf/shelf_folders.h"
@@ -159,7 +158,7 @@ std::string isf_built(const std::string& file, const std::string& out) {
 
 IsfMeta isf_meta(const std::string& file) {
   IsfMeta m;
-  const std::string text = adapter_isf(read_text(file));
+  const std::string text = read_text(file);
   AnglePreparedGlsl prep;
   if (text.empty() || !angle_prepare_glsl(text, prep) || !prep.is_isf) return m;
   m.ok = true;
@@ -172,7 +171,7 @@ IsfMeta isf_meta(const std::string& file) {
 }
 
 std::string isf_tags(const std::string& file) {
-  const std::string text = adapter_isf(read_text(file));
+  const std::string text = read_text(file);
   AnglePreparedGlsl prep;
   if (text.empty() || !angle_prepare_glsl(text, prep)) return "";
   if (!prep.is_isf && !prep.is_shadertoy) return "";
@@ -184,8 +183,6 @@ std::string isf_trouble(const std::string& asked) {
   const auto why = isf_why.find(fx_source(asked));
   return why == isf_why.end() ? "" : why->second;
 }
-
-LiveParamFn isf_live_param(const std::string& /*asked*/) { return {}; }
 
 bool isf_is(const std::string& asked) {
   const std::string file = fx_source(asked);
@@ -274,7 +271,7 @@ std::string isf_file(const std::string& asked) {
   }
 
   // Native Google ANGLE validation: zero WGSL translation, zero disk cache.
-  const std::string raw = adapter_isf(read_text(file));
+  const std::string raw = read_text(file);
   const std::string rawVs =
       std::filesystem::exists(vsPath, vsErr) ? read_text(vsPath) : std::string();
   AnglePreparedGlsl prep;

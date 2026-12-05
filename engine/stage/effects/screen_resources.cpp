@@ -83,12 +83,6 @@ WGPUTexture screen_image(Stage& s, const std::string& file) {
 }  // namespace
 
 void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx) {
-  if (fx.liveParam) {
-    const std::vector<float> bands =
-        st.sounds ? st.sounds(fx.file, "", true, 4) : std::vector<float>{};
-    for (int i = 0; i < 4; ++i)
-      fx.liveFft[i] = (size_t)i < bands.size() ? bands[(size_t)i] : 0.f;
-  }
   fx.othersNow.resize(fx.others.size(), nullptr);
   fx.othersWgpu.assign(fx.others.size(), nullptr);
   fx.imagesBuilt.resize(fx.others.size(), nullptr);
@@ -218,12 +212,8 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
         if (fx.paramValsFrame == s.frameCount && f.useCachedVal) {
           for (uint32_t i = 0; i < f.floats && i < 4; ++i) v[i] = f.paramVal[i];
         } else {
-          const LiveParamInput liveIn{s.now, fx.liveFft, 4};
-          for (uint32_t i = 0; i < f.floats && i < 4; ++i) {
-            double fallback = f.usual[i];
-            if (fx.liveParam) fx.liveParam(f.paramNames[i], liveIn, fallback);
-            v[i] = (float)numbers(key, f.paramNames[i], fallback);
-          }
+          for (uint32_t i = 0; i < f.floats && i < 4; ++i)
+            v[i] = (float)numbers(key, f.paramNames[i], f.usual[i]);
         }
         break;
     }

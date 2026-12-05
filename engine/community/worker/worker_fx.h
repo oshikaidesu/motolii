@@ -50,7 +50,6 @@ struct WorkerDescribe {
   int feedback_window = 0;
   bool supports_analyze = false;
   bool supports_gpu_surface = false;
-  bool supports_direct_shader = false;
   std::string error;
 };
 
@@ -70,13 +69,6 @@ struct WorkerAudioInput {
 };
 
 struct WorkerFxRun {
-  struct DirectShader {
-    DawnPass* pass = nullptr;
-    uint32_t param_bytes = 0;
-    int tex_count = 1;
-    bool uses_scene_depth = false;
-  };
-
   std::string file, instance_id, trouble;
   WorkerSpec spec;
   WorkerDescribe desc;
@@ -123,11 +115,7 @@ struct WorkerFxRun {
   // Binary shared memory for live 3D mesh geometry passed to `needsMesh` workers.
   WorkerShm mesh_shm;
   uint64_t last_mesh_version = 0;
-
-  // Metadata for direct WGSL pipelines owned by StageFxCache::workerScreens.
-  std::map<std::string, DirectShader> direct_shaders;
   uint64_t reload_gen = 0;
-  bool last_used_direct_shader = false;
 
   // Differential node output cache: skips worker IPC & GPU re-render when
   // inputs (dimensions, time, params, camera, reload_gen) are unchanged.
@@ -137,9 +125,6 @@ struct WorkerFxRun {
   bool cached_premul = false;
   bool cached_bottom_up = false;
   bool cached_has_depth = false;
-  bool cached_direct = false;
-  std::string cached_direct_key;
-  std::vector<float> cached_direct_uniforms;
   uint64_t cache_hits = 0;
 
   // Zero-copy GPU frame history cache for NEEDS_FEEDBACK workers: enables

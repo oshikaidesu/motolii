@@ -1,5 +1,4 @@
-// Verifies regex-free site_adapter format detection, Three.js import rewriting,
-// native Shadertoy passthrough, and Bonzomatic/twigl/GLSL Sandbox ISF 2.0 wrap.
+// Verifies regex-free site_adapter format detection and Three.js import rewriting.
 #include "community/sites/site_adapter.h"
 
 #include <gtest/gtest.h>
@@ -38,24 +37,6 @@ TEST(SiteAdapter, DetectsFormsAndRewritesThreeImportsWithoutRegex) {
   EXPECT_NE(js.find("var THREE=globalThis.THREE;"), std::string::npos);
   EXPECT_NE(js.find("var { Scene, Mesh:M }=THREE;"), std::string::npos);
   EXPECT_NE(js.find("var { OrbitControls }=__any_names;"), std::string::npos);
-}
-
-TEST(SiteAdapter, PassesAllGlslFormatsUnmodifiedZeroTranslation) {
-  const std::string shadertoy =
-      "void mainImage(out vec4 o, in vec2 u){ o = vec4(u/iResolution.xy,0,1); }\n";
-  EXPECT_EQ(adapter_isf(shadertoy), shadertoy);
-
-  const std::string bonzo =
-      "#version 410 core\n"
-      "uniform float fGlobalTime;\n"
-      "void main(void){ }\n";
-  EXPECT_EQ(adapter_isf(bonzo), bonzo);
-
-  const std::string sandbox =
-      "uniform float u_time;\n"
-      "uniform vec2 u_resolution;\n"
-      "void main(void){ gl_FragColor = vec4(1.0); }\n";
-  EXPECT_EQ(adapter_isf(sandbox), sandbox);
 }
 
 TEST(SiteAdapter, DetectsNativeWebGpuOverStaticTsl) {

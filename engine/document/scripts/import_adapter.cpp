@@ -246,10 +246,8 @@ int doc_door(Doc& d, const std::string& said, int picked) {
                       form == "twigl" || form == "bonzomatic";
   if (!shader && !script_is_sketch(told))
     return d.error = "this is not code that Motolii can read", 0;
-  // Shadertoy saves unmodified as .glsl; sandbox/twigl/bonzomatic wrap as
-  // standard ISF 2.0 .fs for native Google ANGLE execution.
-  if (form == "sandbox" || form == "twigl" || form == "bonzomatic")
-    text = adapter_isf(text);
+  // All GLSL formats pass unmodified to Google ANGLE (Shadertoy as .glsl,
+  // sandbox/twigl/bonzomatic as .fs).
   const std::filesystem::path file =
       stored(form == "shadertoy" ? ".glsl" : (shader ? ".fs" : ".js"));
   const std::string name = adapter_name(form);

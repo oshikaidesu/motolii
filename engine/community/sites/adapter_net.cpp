@@ -2,10 +2,9 @@
 
 #include <glib.h>
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
-#include <cctype>
-#include <sstream>
 #include <string>
 #include <system_error>
 #include <vector>
