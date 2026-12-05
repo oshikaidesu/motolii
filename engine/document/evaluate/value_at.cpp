@@ -1,21 +1,21 @@
 #include "document/evaluate/value_at.h"
 
+#include <quickjs.h>
 #include <sqlite3.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <memory>
 #include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -47,7 +47,6 @@ bool doc_rows(Doc& d, char* ask,
 void doc_clear_derived_caches(Doc& d) {
   d.place_cache.scripted.clear();
   d.place_cache.tracks.clear();
-  d.value_cache.easing_ast.clear();
   d.value_cache.macro_maps.clear();
   d.value_cache.macro_sources.clear();
   d.relations.drivers.clear();
@@ -99,579 +98,197 @@ const std::vector<int>& doc_laid(Doc& d) {
   return d.dag_state.store.laid;
 }
 
-struct EasingExpr {
-  enum class Kind : uint8_t {
-    Number,
-    String,
-    Var,
-    Unary,
-    Binary,
-    Call,
-    Ternary,
-    Case,
-  };
-  Kind kind = Kind::Number;
-  double num = 0.0;
-  std::string text;
-  std::vector<EasingExpr> kids;
-};
-
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
-
-// Native evaluation of built-in Cavalry Magic Easing names (easing_names.h).
-bool eval_builtin_named_way(const std::string& name, double u, double& out) {
-  if (name == "SlowIn") return out = std::pow(u, 3.0), true;
-  if (name == "SlowOut") return out = 1.0 - std::pow(1.0 - u, 3.0), true;
-  if (name == "SlowInSlowOut")
-    return out = u * u * u * (u * (6.0 * u - 15.0) + 10.0), true;
-  if (name == "VerySlowIn") return out = std::pow(u, 5.0), true;
-  if (name == "VerySlowOut") return out = 1.0 - std::pow(1.0 - u, 5.0), true;
-  if (name == "SpringOut")
-    return out = 1.0 - std::exp(-5.0 * u) * std::cos(3.0 * kPi * u) * (1.0 - u),
-           true;
-  if (name == "SmallSpringOut")
-    return out = 1.0 - std::exp(-7.0 * u) * std::cos(2.0 * kPi * u) * (1.0 - u),
-           true;
-  if (name == "BounceOut")
-    return out = 1.0 - std::fabs(std::cos(3.5 * kPi * u)) *
-                           std::pow(1.0 - u, 2.0),
-           true;
-  if (name == "Overshoot")
-    return out = 1.0 + 2.70158 * std::pow(u - 1.0, 3.0) +
-                 1.70158 * std::pow(u - 1.0, 2.0),
-           true;
-  return false;
-}
-
-std::string lower_ascii(std::string_view s) {
-  std::string out(s);
-  for (char& c : out) c = (char)std::tolower((unsigned char)c);
-  return out;
-}
-
-struct EasingParser {
-  const std::string& src;
-  size_t pos = 0;
+// Thread-local QuickJS runtime caching compiled easing expression functions.
+struct EasingJsVm {
+  JSRuntime* rt = nullptr;
+  JSContext* cx = nullptr;
+  std::unordered_map<std::string, JSValue> compiled;
+  Doc* active_doc = nullptr;
   int depth = 0;
-  static constexpr int kMaxDepth = 64;
-  std::string error;
+  double current_u = 0.0;
+  uint32_t ticks = 0;
+  bool timed_out = false;
 
-  struct DepthGuard {
-    int& d;
-    explicit DepthGuard(int& depth) : d(depth) { ++d; }
-    ~DepthGuard() { --d; }
-  };
+  EasingJsVm() = default;
+  EasingJsVm(const EasingJsVm&) = delete;
+  EasingJsVm& operator=(const EasingJsVm&) = delete;
 
-  void skip_ws() {
-    while (pos < src.size() && std::isspace((unsigned char)src[pos])) ++pos;
+  ~EasingJsVm() {
+    if (cx) {
+      for (auto& [_, fn] : compiled) JS_FreeValue(cx, fn);
+      compiled.clear();
+      JS_FreeContext(cx);
+      cx = nullptr;
+    }
+    if (rt) {
+      JS_FreeRuntime(rt);
+      rt = nullptr;
+    }
   }
 
-  bool match_kw(const char* kw) {
-    skip_ws();
-    const size_t n = std::strlen(kw);
-    if (pos + n > src.size()) return false;
-    for (size_t i = 0; i < n; ++i) {
-      if (std::tolower((unsigned char)src[pos + i]) !=
-          std::tolower((unsigned char)kw[i]))
-        return false;
+  static int on_interrupt(JSRuntime*, void* opaque) {
+    auto* vm = static_cast<EasingJsVm*>(opaque);
+    if (++vm->ticks > 200u) {
+      vm->timed_out = true;
+      return 1;
     }
-    if (pos + n < src.size() &&
-        (std::isalnum((unsigned char)src[pos + n]) || src[pos + n] == '_'))
+    return 0;
+  }
+
+  static JSValue js_bezier(JSContext* cx, JSValueConst, int argc,
+                           JSValueConst* argv) {
+    if (argc != 5) return JS_ThrowTypeError(cx, "bezier() expects 5 arguments");
+    double v[5];
+    for (int i = 0; i < 5; ++i)
+      if (JS_ToFloat64(cx, &v[i], argv[i])) return JS_EXCEPTION;
+    return JS_NewFloat64(
+        cx, interp_bezier(interp_clamp(v[1], 0.0, 1.0), v[2],
+                          interp_clamp(v[3], 0.0, 1.0), v[4], v[0]));
+  }
+
+  static JSValue js_way(JSContext* cx, JSValueConst, int argc,
+                        JSValueConst* argv) {
+    if (argc != 2 || !JS_IsString(argv[0]))
+      return JS_ThrowTypeError(cx, "way() expects (name, u)");
+    auto* vm = static_cast<EasingJsVm*>(JS_GetContextOpaque(cx));
+    double uu = 0.0;
+    if (JS_ToFloat64(cx, &uu, argv[1])) return JS_EXCEPTION;
+    if (!vm || vm->depth >= 16)
+      return JS_NewFloat64(cx, vm ? vm->current_u : uu);
+    if (!std::isfinite(uu) || uu <= 0.0 || uu >= 1.0)
+      return JS_NewFloat64(cx, uu);
+    const char* raw = JS_ToCString(cx, argv[0]);
+    if (!raw) return JS_EXCEPTION;
+    std::string spec(raw);
+    JS_FreeCString(cx, raw);
+    Interp kind;
+    if (interp_said(spec, &kind) == 0)
+      return JS_NewFloat64(cx, interp_ease(kind, uu));
+    if (!vm->active_doc) return JS_NewFloat64(cx, uu);
+    const double went =
+        doc_went_by(*vm->active_doc, spec, uu, uu, 1.0, 0.0, 1.0);
+    if (vm->timed_out)
+      return JS_ThrowInternalError(cx, "easing expression timed out");
+    return JS_NewFloat64(cx, went);
+  }
+
+  static JSValue js_anime(JSContext* cx, JSValueConst, int argc,
+                          JSValueConst* argv) {
+    if (argc != 2 || !JS_IsString(argv[0]))
+      return JS_ThrowTypeError(cx, "anime() expects (spec, u)");
+    double uu = 0.0;
+    if (JS_ToFloat64(cx, &uu, argv[1])) return JS_EXCEPTION;
+    const char* raw = JS_ToCString(cx, argv[0]);
+    if (!raw) return JS_EXCEPTION;
+    std::string spec(raw);
+    JS_FreeCString(cx, raw);
+    static const std::string bundle =
+        (doc_engine("third_party/anime") / "anime.umd.min.js").generic_string();
+    std::string err;
+    const double went = anime_ease(bundle, spec, uu, &err);
+    if (!err.empty()) return JS_ThrowInternalError(cx, "%s", err.c_str());
+    return JS_NewFloat64(cx, went);
+  }
+
+  bool ensure_init() {
+    if (cx) return true;
+    rt = JS_NewRuntime();
+    if (!rt) return false;
+    JS_SetMemoryLimit(rt, 16u * 1024u * 1024u);
+    JS_SetMaxStackSize(rt, 256u * 1024u);
+    JS_SetInterruptHandler(rt, &on_interrupt, this);
+    cx = JS_NewContext(rt);
+    if (!cx) {
+      JS_FreeRuntime(rt);
+      rt = nullptr;
       return false;
-    pos += n;
+    }
+    JS_SetContextOpaque(cx, this);
+    JSValue global = JS_GetGlobalObject(cx);
+    JS_SetPropertyStr(cx, global, "bezier",
+                      JS_NewCFunction(cx, &js_bezier, "bezier", 5));
+    JS_SetPropertyStr(cx, global, "way",
+                      JS_NewCFunction(cx, &js_way, "way", 2));
+    JS_SetPropertyStr(cx, global, "easing",
+                      JS_NewCFunction(cx, &js_way, "easing", 2));
+    JS_SetPropertyStr(cx, global, "anime",
+                      JS_NewCFunction(cx, &js_anime, "anime", 2));
+    JS_FreeValue(cx, global);
+    static constexpr const char kPrelude[] =
+        "var pow = Math.pow, power = Math.pow, exp = Math.exp,"
+        " cos = Math.cos, sin = Math.sin, tan = Math.tan,"
+        " asin = Math.asin, acos = Math.acos, atan = Math.atan, atan2 = Math.atan2,"
+        " sinh = Math.sinh, cosh = Math.cosh, tanh = Math.tanh,"
+        " abs = Math.abs, sqrt = Math.sqrt, floor = Math.floor,"
+        " ceil = Math.ceil, ceiling = Math.ceil, round = Math.round,"
+        " min = Math.min, max = Math.max, log = Math.log, ln = Math.log,"
+        " log10 = Math.log10, log2 = Math.log2, hypot = Math.hypot,"
+        " sign = Math.sign, PI = Math.PI;"
+        "function pi() { return Math.PI; }"
+        "pi.valueOf = function() { return Math.PI; };"
+        "function clamp(x, a, b) {"
+        " var lo = a < b ? a : b, hi = a < b ? b : a;"
+        " return Number.isFinite(x) ? (x < lo ? lo : x > hi ? hi : x) : lo;"
+        "}"
+        "function mod(a, b) { return b === 0 ? 0 : a % b; }";
+    JSValue res = JS_Eval(cx, kPrelude, sizeof(kPrelude) - 1, "<easing>",
+                          JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(res)) {
+      JS_FreeValue(cx, JS_GetException(cx));
+      JS_FreeValue(cx, res);
+      JS_FreeContext(cx);
+      JS_FreeRuntime(rt);
+      cx = nullptr;
+      rt = nullptr;
+      return false;
+    }
+    JS_FreeValue(cx, res);
     return true;
   }
 
-  bool match_op(const char* op) {
-    skip_ws();
-    const size_t n = std::strlen(op);
-    if (pos + n > src.size() || src.compare(pos, n, op) != 0) return false;
-    pos += n;
-    return true;
+  std::string take_exception() {
+    JSValue exc = JS_GetException(cx);
+    std::string msg = timed_out ? "easing expression timed out" : "";
+    if (msg.empty()) {
+      const char* s = JS_ToCString(cx, exc);
+      msg = s ? s : "easing expression error";
+      if (s) JS_FreeCString(cx, s);
+    }
+    JS_FreeValue(cx, exc);
+    return msg;
   }
 
-  bool fail(const std::string& msg) {
-    if (error.empty()) error = msg;
-    return false;
-  }
-
-  bool parse_expr(EasingExpr& out) {
-    if (depth >= kMaxDepth) return fail("easing expression nesting too deep");
-    DepthGuard guard(depth);
-    return parse_ternary(out);
-  }
-
-  bool parse_ternary(EasingExpr& out) {
-    if (!parse_or(out)) return false;
-    if (match_op("?")) {
-      EasingExpr t, f;
-      if (!parse_expr(t)) return false;
-      if (!match_op(":")) return fail("expected ':' in ternary expression");
-      if (!parse_ternary(f)) return false;
-      EasingExpr node;
-      node.kind = EasingExpr::Kind::Ternary;
-      node.kids = {std::move(out), std::move(t), std::move(f)};
-      out = std::move(node);
+  JSValue compile(const std::string& expression, std::string& err) {
+    if (depth == 1 && compiled.size() >= 1024) {
+      for (auto& [_, fn] : compiled) JS_FreeValue(cx, fn);
+      compiled.clear();
     }
-    return true;
-  }
-
-  bool parse_or(EasingExpr& out) {
-    if (!parse_and(out)) return false;
-    while (match_op("||") || match_kw("or")) {
-      EasingExpr rhs;
-      if (!parse_and(rhs)) return false;
-      EasingExpr node;
-      node.kind = EasingExpr::Kind::Binary;
-      node.text = "or";
-      node.kids = {std::move(out), std::move(rhs)};
-      out = std::move(node);
+    if (const auto it = compiled.find(expression); it != compiled.end())
+      return JS_DupValue(cx, it->second);
+    const std::string wrapped =
+        "(function(u, t, d, a, b, p1, p2, p3, p4){\nreturn (\n" + expression +
+        "\n);\n})";
+    JSValue fn = JS_Eval(cx, wrapped.c_str(), wrapped.size(), "<easing>",
+                         JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(fn)) {
+      err = take_exception();
+      return JS_EXCEPTION;
     }
-    return true;
-  }
-
-  bool parse_and(EasingExpr& out) {
-    if (!parse_cmp(out)) return false;
-    while (match_op("&&") || match_kw("and")) {
-      EasingExpr rhs;
-      if (!parse_cmp(rhs)) return false;
-      EasingExpr node;
-      node.kind = EasingExpr::Kind::Binary;
-      node.text = "and";
-      node.kids = {std::move(out), std::move(rhs)};
-      out = std::move(node);
+    if (!JS_IsFunction(cx, fn)) {
+      JS_FreeValue(cx, fn);
+      err = "invalid easing expression";
+      return JS_EXCEPTION;
     }
-    return true;
-  }
-
-  bool parse_cmp(EasingExpr& out) {
-    if (!parse_add(out)) return false;
-    for (;;) {
-      std::string op;
-      if (match_op("<=")) op = "<=";
-      else if (match_op(">=")) op = ">=";
-      else if (match_op("<>") || match_op("!=")) op = "!=";
-      else if (match_op("==") || match_op("=")) op = "=";
-      else if (match_op("<")) op = "<";
-      else if (match_op(">")) op = ">";
-      else break;
-      EasingExpr rhs;
-      if (!parse_add(rhs)) return false;
-      EasingExpr node;
-      node.kind = EasingExpr::Kind::Binary;
-      node.text = std::move(op);
-      node.kids = {std::move(out), std::move(rhs)};
-      out = std::move(node);
-    }
-    return true;
-  }
-
-  bool parse_add(EasingExpr& out) {
-    if (!parse_mul(out)) return false;
-    for (;;) {
-      std::string op;
-      if (match_op("+")) op = "+";
-      else if (match_op("-")) op = "-";
-      else break;
-      EasingExpr rhs;
-      if (!parse_mul(rhs)) return false;
-      EasingExpr node;
-      node.kind = EasingExpr::Kind::Binary;
-      node.text = std::move(op);
-      node.kids = {std::move(out), std::move(rhs)};
-      out = std::move(node);
-    }
-    return true;
-  }
-
-  bool parse_mul(EasingExpr& out) {
-    if (!parse_unary(out)) return false;
-    for (;;) {
-      std::string op;
-      if (match_op("*")) op = "*";
-      else if (match_op("/")) op = "/";
-      else if (match_op("%")) op = "%";
-      else break;
-      EasingExpr rhs;
-      if (!parse_unary(rhs)) return false;
-      EasingExpr node;
-      node.kind = EasingExpr::Kind::Binary;
-      node.text = std::move(op);
-      node.kids = {std::move(out), std::move(rhs)};
-      out = std::move(node);
-    }
-    return true;
-  }
-
-  bool parse_unary(EasingExpr& out) {
-    if (depth >= kMaxDepth) return fail("easing expression nesting too deep");
-    DepthGuard guard(depth);
-    if (match_op("+")) return parse_unary(out);
-    if (match_op("-")) {
-      EasingExpr sub;
-      if (!parse_unary(sub)) return false;
-      out.kind = EasingExpr::Kind::Unary;
-      out.text = "-";
-      out.kids = {std::move(sub)};
-      return true;
-    }
-    if (match_op("!") || match_kw("not")) {
-      EasingExpr sub;
-      if (!parse_unary(sub)) return false;
-      out.kind = EasingExpr::Kind::Unary;
-      out.text = "not";
-      out.kids = {std::move(sub)};
-      return true;
-    }
-    return parse_primary(out);
-  }
-
-  bool parse_primary(EasingExpr& out) {
-    skip_ws();
-    if (pos >= src.size()) return fail("unexpected end of easing expression");
-
-    if (match_kw("case")) {
-      out.kind = EasingExpr::Kind::Case;
-      out.kids.clear();
-      const size_t save = pos;
-      const bool hasBase = !match_kw("when");
-      pos = save;
-      out.num = hasBase ? 1.0 : 0.0;
-      if (hasBase) {
-        EasingExpr base;
-        if (!parse_expr(base)) return false;
-        out.kids.push_back(std::move(base));
-      }
-      int branches = 0;
-      while (match_kw("when")) {
-        EasingExpr cond, val;
-        if (!parse_expr(cond)) return false;
-        if (!match_kw("then")) return fail("expected THEN in CASE expression");
-        if (!parse_expr(val)) return false;
-        out.kids.push_back(std::move(cond));
-        out.kids.push_back(std::move(val));
-        ++branches;
-      }
-      if (branches == 0) return fail("expected WHEN in CASE expression");
-      if (match_kw("else")) {
-        EasingExpr el;
-        if (!parse_expr(el)) return false;
-        out.kids.push_back(std::move(el));
-      } else {
-        EasingExpr zero;
-        zero.kind = EasingExpr::Kind::Number;
-        zero.num = 0.0;
-        out.kids.push_back(std::move(zero));
-      }
-      if (!match_kw("end")) return fail("expected END in CASE expression");
-      return true;
-    }
-
-    if (src[pos] == '(') {
-      ++pos;
-      if (!parse_expr(out)) return false;
-      if (!match_op(")")) return fail("missing ')' in easing expression");
-      return true;
-    }
-
-    if (src[pos] == '\'' || src[pos] == '"') {
-      const char quote = src[pos++];
-      std::string s;
-      bool closed = false;
-      while (pos < src.size()) {
-        if (src[pos] == quote) {
-          if (pos + 1 < src.size() && src[pos + 1] == quote) {
-            s.push_back(quote);
-            pos += 2;
-            continue;
-          }
-          ++pos;
-          closed = true;
-          break;
-        }
-        s.push_back(src[pos++]);
-      }
-      if (!closed) return fail("unterminated string in easing expression");
-      out.kind = EasingExpr::Kind::String;
-      out.text = std::move(s);
-      return true;
-    }
-
-    if (std::isdigit((unsigned char)src[pos]) ||
-        (src[pos] == '.' && pos + 1 < src.size() &&
-         std::isdigit((unsigned char)src[pos + 1]))) {
-      const char* start = src.c_str() + pos;
-      char* end = nullptr;
-      const double v = std::strtod(start, &end);
-      if (!end || end == start) return fail("invalid number in easing expression");
-      pos = (size_t)(end - src.c_str());
-      out.kind = EasingExpr::Kind::Number;
-      out.num = v;
-      return true;
-    }
-
-    if (std::isalpha((unsigned char)src[pos]) || src[pos] == '_') {
-      const size_t start = pos;
-      while (pos < src.size() &&
-             (std::isalnum((unsigned char)src[pos]) || src[pos] == '_'))
-        ++pos;
-      const std::string ident =
-          lower_ascii(std::string_view(src).substr(start, pos - start));
-      if (match_op("(")) {
-        out.kind = EasingExpr::Kind::Call;
-        out.text = ident;
-        out.kids.clear();
-        if (!match_op(")")) {
-          for (;;) {
-            EasingExpr arg;
-            if (!parse_expr(arg)) return false;
-            out.kids.push_back(std::move(arg));
-            if (match_op(")")) break;
-            if (!match_op(","))
-              return fail("expected ',' or ')' in function call " + ident);
-          }
-        }
-        return true;
-      }
-      if (ident == "u" || ident == "t" || ident == "d" || ident == "a" ||
-          ident == "b" || ident == "p1" || ident == "p2" || ident == "p3" ||
-          ident == "p4" || ident == "pi") {
-        out.kind = EasingExpr::Kind::Var;
-        out.text = ident;
-        return true;
-      }
-      return fail("unknown identifier in easing expression: " + ident);
-    }
-
-    return fail(std::string("unexpected character in easing expression: ") +
-                src[pos]);
+    compiled.emplace(expression, JS_DupValue(cx, fn));
+    return fn;
   }
 };
 
-struct EasingEvalCtx {
-  Doc& d;
-  double u, t, length, a, b;
-  const double* p;
-  int depth = 0;
-  std::string* error = nullptr;
-
-  bool fail(const std::string& msg) {
-    if (error && error->empty()) *error = msg;
-    return false;
-  }
-
-  bool eval(const EasingExpr& e, double& out) {
-    switch (e.kind) {
-      case EasingExpr::Kind::Number:
-        out = e.num;
-        return true;
-      case EasingExpr::Kind::String:
-        out = std::strtod(e.text.c_str(), nullptr);
-        return true;
-      case EasingExpr::Kind::Var:
-        if (e.text == "u") out = u;
-        else if (e.text == "t") out = t;
-        else if (e.text == "d") out = length;
-        else if (e.text == "a") out = a;
-        else if (e.text == "b") out = b;
-        else if (e.text == "p1") out = p[0];
-        else if (e.text == "p2") out = p[1];
-        else if (e.text == "p3") out = p[2];
-        else if (e.text == "p4") out = p[3];
-        else if (e.text == "pi") out = kPi;
-        else return fail("unknown variable: " + e.text);
-        return true;
-      case EasingExpr::Kind::Unary: {
-        double v = 0.0;
-        if (!eval(e.kids[0], v)) return false;
-        out = (e.text == "-") ? -v : (v == 0.0 ? 1.0 : 0.0);
-        return true;
-      }
-      case EasingExpr::Kind::Binary: {
-        double l = 0.0;
-        if (!eval(e.kids[0], l)) return false;
-        if (e.text == "and") {
-          if (l == 0.0) return out = 0.0, true;
-          double r = 0.0;
-          if (!eval(e.kids[1], r)) return false;
-          return out = (r != 0.0 ? 1.0 : 0.0), true;
-        }
-        if (e.text == "or") {
-          if (l != 0.0) return out = 1.0, true;
-          double r = 0.0;
-          if (!eval(e.kids[1], r)) return false;
-          return out = (r != 0.0 ? 1.0 : 0.0), true;
-        }
-        double r = 0.0;
-        if (!eval(e.kids[1], r)) return false;
-        if (e.text == "+") out = l + r;
-        else if (e.text == "-") out = l - r;
-        else if (e.text == "*") out = l * r;
-        else if (e.text == "/") out = (r == 0.0 ? 0.0 : l / r);
-        else if (e.text == "%") out = (r == 0.0 ? 0.0 : std::fmod(l, r));
-        else if (e.text == "<") out = l < r ? 1.0 : 0.0;
-        else if (e.text == "<=") out = l <= r ? 1.0 : 0.0;
-        else if (e.text == ">") out = l > r ? 1.0 : 0.0;
-        else if (e.text == ">=") out = l >= r ? 1.0 : 0.0;
-        else if (e.text == "=") out = l == r ? 1.0 : 0.0;
-        else if (e.text == "!=") out = l != r ? 1.0 : 0.0;
-        else return fail("unknown operator: " + e.text);
-        return true;
-      }
-      case EasingExpr::Kind::Ternary: {
-        double c = 0.0;
-        if (!eval(e.kids[0], c)) return false;
-        return eval(c != 0.0 ? e.kids[1] : e.kids[2], out);
-      }
-      case EasingExpr::Kind::Case: {
-        const bool hasBase = e.num != 0.0;
-        double base = 0.0;
-        size_t i = 0;
-        if (hasBase) {
-          if (!eval(e.kids[0], base)) return false;
-          i = 1;
-        }
-        const size_t endPairs = e.kids.size() - 1;
-        for (; i + 1 < endPairs; i += 2) {
-          double cond = 0.0;
-          if (!eval(e.kids[i], cond)) return false;
-          if (hasBase ? (cond == base) : (cond != 0.0))
-            return eval(e.kids[i + 1], out);
-        }
-        return eval(e.kids.back(), out);
-      }
-      case EasingExpr::Kind::Call: {
-        const std::string& fn = e.text;
-        if (fn == "pi") {
-          if (!e.kids.empty()) return fail("pi() takes no arguments");
-          return out = kPi, true;
-        }
-        if (fn == "way" || fn == "easing") {
-          if (e.kids.size() != 2 || e.kids[0].kind != EasingExpr::Kind::String)
-            return fail(fn + "() expects (name, u)");
-          if (depth >= 16) return out = u, true;
-          double uu = 0.0;
-          if (!eval(e.kids[1], uu)) return false;
-          if (uu <= 0.0 || uu >= 1.0) return out = uu, true;
-          Interp kind;
-          if (interp_said(e.kids[0].text, &kind) == 0)
-            return out = interp_ease(kind, uu), true;
-          out = doc_went_by(d, e.kids[0].text, uu, uu, 1.0, 0.0, 1.0);
-          return true;
-        }
-        if (fn == "anime") {
-          if (e.kids.size() != 2 || e.kids[0].kind != EasingExpr::Kind::String)
-            return fail("anime() expects (spec, u)");
-          double uu = 0.0;
-          if (!eval(e.kids[1], uu)) return false;
-          static const std::string bundle =
-              (doc_engine("third_party/anime") / "anime.umd.min.js")
-                  .generic_string();
-          std::string err;
-          const double went =
-              anime_ease(bundle, e.kids[0].text.c_str(), uu, &err);
-          if (!err.empty()) return fail(err);
-          return out = went, true;
-        }
-        std::vector<double> args;
-        args.reserve(e.kids.size());
-        for (const EasingExpr& k : e.kids) {
-          double v = 0.0;
-          if (!eval(k, v)) return false;
-          args.push_back(v);
-        }
-        if (fn == "bezier") {
-          if (args.size() != 5) return fail("bezier() expects 5 arguments");
-          out = interp_bezier(interp_clamp(args[1], 0.0, 1.0), args[2],
-                              interp_clamp(args[3], 0.0, 1.0), args[4],
-                              args[0]);
-          return true;
-        }
-        auto finite_out = [&](double v) {
-          out = std::isfinite(v) ? v : 0.0;
-          return true;
-        };
-        if (args.size() == 1) {
-          const double x = args[0];
-          if (fn == "sin") return finite_out(std::sin(x));
-          if (fn == "cos") return finite_out(std::cos(x));
-          if (fn == "tan") return finite_out(std::tan(x));
-          if (fn == "asin") return finite_out(std::asin(std::clamp(x, -1.0, 1.0)));
-          if (fn == "acos") return finite_out(std::acos(std::clamp(x, -1.0, 1.0)));
-          if (fn == "atan") return finite_out(std::atan(x));
-          if (fn == "sinh") return finite_out(std::sinh(x));
-          if (fn == "cosh") return finite_out(std::cosh(x));
-          if (fn == "tanh") return finite_out(std::tanh(x));
-          if (fn == "exp") return finite_out(std::exp(x));
-          if (fn == "log" || fn == "ln") return finite_out(x > 0.0 ? std::log(x) : 0.0);
-          if (fn == "log10") return finite_out(x > 0.0 ? std::log10(x) : 0.0);
-          if (fn == "log2") return finite_out(x > 0.0 ? std::log2(x) : 0.0);
-          if (fn == "sqrt") return finite_out(x >= 0.0 ? std::sqrt(x) : 0.0);
-          if (fn == "abs") return finite_out(std::fabs(x));
-          if (fn == "floor") return finite_out(std::floor(x));
-          if (fn == "ceil" || fn == "ceiling") return finite_out(std::ceil(x));
-          if (fn == "round") return finite_out(std::round(x));
-        } else if (args.size() == 2) {
-          if (fn == "pow" || fn == "power")
-            return finite_out(std::pow(args[0], args[1]));
-          if (fn == "atan2") return finite_out(std::atan2(args[0], args[1]));
-          if (fn == "mod")
-            return finite_out(args[1] == 0.0 ? 0.0 : std::fmod(args[0], args[1]));
-          if (fn == "round") {
-            const double scale = std::pow(10.0, args[1]);
-            return finite_out(
-                scale > 0.0 && std::isfinite(scale)
-                    ? std::round(args[0] * scale) / scale
-                    : args[0]);
-          }
-        }
-        if (fn == "min" && !args.empty()) {
-          out = *std::min_element(args.begin(), args.end());
-          return true;
-        }
-        if (fn == "max" && !args.empty()) {
-          out = *std::max_element(args.begin(), args.end());
-          return true;
-        }
-        if (fn == "clamp" && args.size() == 3) {
-          const double lo = std::min(args[1], args[2]);
-          const double hi = std::max(args[1], args[2]);
-          out = std::isfinite(args[0]) ? std::clamp(args[0], lo, hi) : lo;
-          return true;
-        }
-        return fail("unknown easing function: " + fn);
-      }
-    }
-    return false;
-  }
-};
-
-std::shared_ptr<EasingExpr> compile_easing_expr(Doc& d,
-                                                const std::string& expression,
-                                                std::string* error) {
-  auto it = d.value_cache.easing_ast.find(expression);
-  if (it != d.value_cache.easing_ast.end()) return it->second;
-  EasingParser parser{expression};
-  auto ast = std::make_shared<EasingExpr>();
-  if (!parser.parse_expr(*ast)) {
-    const std::string msg =
-        parser.error.empty() ? "invalid easing expression" : parser.error;
-    if (error) *error = msg;
-    d.error = msg;
-    return nullptr;
-  }
-  parser.skip_ws();
-  if (parser.pos != expression.size()) {
-    const std::string msg = "unexpected trailing text in easing expression: " +
-                            expression.substr(parser.pos);
-    if (error) *error = msg;
-    d.error = msg;
-    return nullptr;
-  }
-  d.value_cache.easing_ast[expression] = ast;
-  return ast;
+EasingJsVm& easing_js_vm() {
+  static thread_local EasingJsVm vm;
+  return vm;
 }
 
 }  // namespace
@@ -687,22 +304,78 @@ bool doc_easing_has_named(Doc& d, const std::string& name) {
 bool doc_easing_eval(Doc& d, const std::string& expression, double u, double t,
                      double length, double a, double b, const double* p,
                      double& out, std::string* error) {
-  std::shared_ptr<EasingExpr> ast = compile_easing_expr(d, expression, error);
-  if (!ast) return false;
-  static thread_local int depth = 0;
-  struct Guard {
-    int& d;
-    Guard(int& d) : d(d) { ++d; }
-    ~Guard() { --d; }
-  } guard{depth};
-  if (depth > 16) return out = a, true;
-  std::string localErr;
-  EasingEvalCtx ctx{d, u, t, length, a, b, p, depth, &localErr};
-  if (!ctx.eval(*ast, out)) {
-    if (error) *error = localErr;
-    d.error = localErr;
+  EasingJsVm& vm = easing_js_vm();
+  if (!vm.ensure_init()) {
+    const std::string msg = "failed to initialize easing JS runtime";
+    if (error) *error = msg;
+    d.error = msg;
     return false;
   }
+  struct Guard {
+    EasingJsVm& vm;
+    Doc* prev_doc;
+    double prev_u;
+    Guard(EasingJsVm& v, Doc* doc, double u_val)
+        : vm(v), prev_doc(v.active_doc), prev_u(v.current_u) {
+      ++vm.depth;
+      vm.active_doc = doc;
+      vm.current_u = u_val;
+    }
+    ~Guard() {
+      vm.active_doc = prev_doc;
+      vm.current_u = prev_u;
+      --vm.depth;
+    }
+  } guard{vm, &d, u};
+  if (vm.depth > 16) return out = a, true;
+  if (vm.depth == 1) {
+    vm.ticks = 0;
+    vm.timed_out = false;
+    JS_UpdateStackTop(vm.rt);
+  }
+  std::string err;
+  JSValue fn = vm.compile(expression, err);
+  if (JS_IsException(fn)) {
+    if (error) *error = err;
+    d.error = err;
+    return false;
+  }
+  JSValue args[9] = {
+      JS_NewFloat64(vm.cx, u),
+      JS_NewFloat64(vm.cx, t),
+      JS_NewFloat64(vm.cx, length),
+      JS_NewFloat64(vm.cx, a),
+      JS_NewFloat64(vm.cx, b),
+      JS_NewFloat64(vm.cx, p ? p[0] : 0.0),
+      JS_NewFloat64(vm.cx, p ? p[1] : 0.0),
+      JS_NewFloat64(vm.cx, p ? p[2] : 0.0),
+      JS_NewFloat64(vm.cx, p ? p[3] : 0.0),
+  };
+  JSValue res = JS_Call(vm.cx, fn, JS_UNDEFINED, 9, args);
+  JS_FreeValue(vm.cx, fn);
+  if (JS_IsException(res)) {
+    const std::string msg = vm.take_exception();
+    if (error) *error = msg;
+    d.error = msg;
+    return false;
+  }
+  double val = 0.0;
+  const bool nullish = JS_IsNull(res) || JS_IsUndefined(res);
+  const bool conv_err = !nullish && JS_ToFloat64(vm.cx, &val, res) != 0;
+  JS_FreeValue(vm.cx, res);
+  if (conv_err) {
+    const std::string msg = vm.take_exception();
+    if (error) *error = msg;
+    d.error = msg;
+    return false;
+  }
+  if (nullish || !std::isfinite(val)) {
+    const std::string msg = "easing expression returned non-finite value";
+    if (error) *error = msg;
+    d.error = msg;
+    return false;
+  }
+  out = val;
   return true;
 }
 
@@ -719,14 +392,11 @@ double doc_went_by(Doc& d, const std::string& own, double u, double t,
     double out = a;
     return doc_easing_eval(d, it->second, u, t, length, a, b, p, out) ? out : a;
   }
-  double f = 0.0;
-  if (eval_builtin_named_way(easing, u, f)) return a + (b - a) * f;
   for (const auto& one : named_ways) {
     if (easing == one.name) {
-      double out = a;
-      return doc_easing_eval(d, std::string("a + (b - a) * (") + one.goes + ")",
-                             u, t, length, a, b, p, out)
-                 ? out
+      double f = 0.0;
+      return doc_easing_eval(d, one.goes, u, t, length, 0.0, 1.0, p, f)
+                 ? a + (b - a) * f
                  : a;
     }
   }

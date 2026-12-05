@@ -32,16 +32,14 @@ String _goes(List<String> cards) {
   return went;
 }
 
-String _quoted(String word) => word.replaceAll("'", "''");
+String _quoted(String word) =>
+    word.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
 
 /// The custom easings a stack needs defined before a span can use it, as (name, expression) pairs.
 List<(String, String)> easeDefines(String word) => [
   for (final c in easeCards(word)) ...[
     if (easeIsTurned(c))
-      (
-        c,
-        "a + (b - a) * (1 - way('${easeTurn(c).replaceAll("'", "''")}', 1 - u))",
-      ),
+      (c, "a + (b - a) * (1 - way('${_quoted(easeTurn(c))}', 1 - u))"),
     if (easeIsPoints(c))
       (
         c,

@@ -346,16 +346,16 @@ TEST(CoreBridge, IncrementalCoreAndDagSyncSkipsUntouchedLayersDuringDragAndPlayb
   EXPECT_EQ(d.dag.sync_cache().topologyBuilds, 1u);
 }
 
-TEST(CoreBridge, NativeEasingAstEvaluatesWithoutSqliteVmAndAutoInvalidates) {
+TEST(CoreBridge, QuickJsEasingEvaluatesWithoutSqliteVmAndAutoInvalidates) {
   BridgeDoc env;
   Doc& d = *env.d;
-  // Define custom easings using bezier(), way(), CASE WHEN, and SQL '' escaping.
+  // Define custom easings using bezier(), way(), and JS ternary expressions.
   sqlite3_exec(
       d.file,
       "insert into easing(name, expression) values "
       "('Snappy', 'a + (b - a) * bezier(u, .2, 0, 0, 1)'),"
       "('Reverse:Hold', 'a + (b - a) * (1 - way(''Hold'', 1 - u))'),"
-      "('StepHalf', 'case when u < 0.5 then a else b end');",
+      "('StepHalf', 'u < 0.5 ? a : b');",
       nullptr, nullptr, nullptr);
 
   // Prime store once; repeated evaluations do ZERO SQLite scans.
@@ -371,6 +371,29 @@ TEST(CoreBridge, NativeEasingAstEvaluatesWithoutSqliteVmAndAutoInvalidates) {
               1e-6);
   EXPECT_NEAR(doc_went_by(d, "StepHalf", 0.25, 0.25, 1.0, 2.0, 8.0), 2.0, 1e-6);
   EXPECT_NEAR(doc_went_by(d, "StepHalf", 0.75, 0.75, 1.0, 2.0, 8.0), 8.0, 1e-6);
+  EXPECT_NEAR(doc_went_by(d, "SlowIn", 0.5, 0.5, 1.0, 0.0, 100.0), 12.5, 1e-6);
+  EXPECT_NEAR(doc_went_by(d, "SpringOut", 0.0, 0.0, 1.0, 0.0, 100.0), 0.0,
+              1e-6);
+  EXPECT_NEAR(doc_went_by(d, "SpringOut", 1.0, 1.0, 1.0, 0.0, 100.0), 100.0,
+              1e-6);
+  // Both pi() and bare pi work via pi.valueOf.
+  double piCall = 0.0, piBare = 0.0;
+  const double zeros[4] = {0, 0, 0, 0};
+  EXPECT_TRUE(doc_easing_eval(d, "3 * pi() * u", 0.5, 0.5, 1.0, 0.0, 1.0, zeros,
+                              piCall));
+  EXPECT_TRUE(doc_easing_eval(d, "3 * pi * u", 0.5, 0.5, 1.0, 0.0, 1.0, zeros,
+                              piBare));
+  EXPECT_NEAR(piCall, piBare, 1e-12);
+  // Syntax errors and non-finite outputs fail cleanly with an error message.
+  double badOut = 0.0;
+  std::string badErr;
+  EXPECT_FALSE(doc_easing_eval(d, "a + (", 0.5, 0.5, 1.0, 0.0, 1.0, zeros,
+                               badOut, &badErr));
+  EXPECT_FALSE(badErr.empty());
+  badErr.clear();
+  EXPECT_FALSE(doc_easing_eval(d, "1 / 0", 0.5, 0.5, 1.0, 0.0, 1.0, zeros,
+                               badOut, &badErr));
+  EXPECT_FALSE(badErr.empty());
   EXPECT_EQ(d.dag_state.store.sql_scans, scansAfterPrime);
 
   // Direct SQLite edit without doc_forget() automatically refreshes easings &

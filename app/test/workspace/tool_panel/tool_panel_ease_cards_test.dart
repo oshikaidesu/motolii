@@ -98,12 +98,12 @@ void main() {
       ]);
     });
 
-    test('a stack defines its reversed cards first, and doubles a quote inside a name', () {
+    test('a stack defines its reversed cards first, and escapes a quote inside a name', () {
       expect(easeDefines("Reverse:Hold×Mine's"), [
         ('Reverse:Hold', "a + (b - a) * (1 - way('Hold', 1 - u))"),
         (
           "Reverse:Hold×Mine's",
-          "a + (b - a) * (way('Mine''s', way('Reverse:Hold', u)))",
+          r"a + (b - a) * (way('Mine\'s', way('Reverse:Hold', u)))",
         ),
       ]);
     });

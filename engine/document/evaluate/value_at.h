@@ -35,10 +35,9 @@ struct DocKeys {
   bool has_explicit_easing = false;
 };
 
-// Lightweight derived caches (compiled native easing ASTs and parsed macro
-// maps). Primary layer/property/keyframe/easing reads live in DocMemStore
+// Lightweight derived caches (parsed macro maps and signal input sources).
+// Primary layer/property/keyframe/easing reads live in DocMemStore
 // (core_bridge.h) and auto-refresh on SQLite generation changes.
-struct EasingExpr;
 struct DocValueCache {
   // Hash that lets a map be searched with a std::string_view without building a
   // std::string.
@@ -48,8 +47,6 @@ struct DocValueCache {
       return std::hash<std::string_view>{}(n);
     }
   };
-  // Compiled native ASTs for custom easing expressions (zero SQLite VM).
-  std::unordered_map<std::string, std::shared_ptr<EasingExpr>> easing_ast;
   // Parsed user macro mappings (`macro_map` word property) per layer:
   // prop_name -> {macro slot 1..8, doc-unit min, doc-unit max}.
   struct MacroTarget {
@@ -95,9 +92,9 @@ const std::vector<int>& doc_laid(Doc& d);
 // Returns true if `name` is defined in the project's easing table or built-in
 // named_ways (served from DocMemStore with zero SQLite queries).
 bool doc_easing_has_named(Doc& d, const std::string& name);
-// Evaluates a custom easing formula natively in C++ (zero SQLite VM).
-// Supports variables u, t, d, a, b, p1..p4, math funcs, bezier(), way()/easing(),
-// anime(), comparisons, and CASE WHEN expressions. Returns false on syntax/eval error.
+// Evaluates a custom JS easing expression via a cached QuickJS function.
+// Supports variables u, t, d, a, b, p1..p4, math globals, pi/pi(), clamp(),
+// bezier(), way()/easing(), and anime(). Returns false on syntax/eval error.
 bool doc_easing_eval(Doc& d, const std::string& expression, double u, double t,
                      double length, double a, double b, const double* p,
                      double& out, std::string* error = nullptr);
