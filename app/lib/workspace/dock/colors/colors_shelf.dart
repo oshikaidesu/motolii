@@ -2,8 +2,6 @@
 import 'package:motolii/storage/host_platform.dart' show isRooted;
 import 'package:motolii/workspace/dock/colors/color_saved_bar.dart';
 
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/text/text_ranges.dart' show labelForClass;
@@ -430,9 +428,9 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final savedBoxes = <BentoBox>[
       if (q.isEmpty)
         for (final (i, col) in colors.saved.colors.indexed)
-          BentoBox('mine', i, 1.1, colour: col),
+          BentoBox('mine', i, 1, colour: col),
       for (final (i, g) in grads)
-        if (g.saved) BentoBox('grads', i, 1.8, grad: g),
+        if (g.saved) BentoBox('grads', i, 1, grad: g),
     ];
     final usedTotal = usedCount.values.fold(0, (a, b) => a + b);
     final usedBoxes = <BentoBox>[
@@ -445,30 +443,27 @@ class _ColorsShelfState extends State<ColorsShelf> {
             colour: col,
           ),
     ];
-    // Individual color blocks weighted by palette share (or harmonic 60-30-10 ratios),
-    // kept adjacent by palette so hovering lights up the whole palette family.
     final paletteBoxes = <BentoBox>[
       for (final p in pals)
         for (final (i, col) in p.colors.indexed)
           BentoBox(
             p.id,
             i,
-            p.shares != null && i < p.shares!.length
-                ? p.shares![i] * p.colors.length
-                : math.pow(0.68, i).toDouble() * 1.9,
+            (p.shares?[i] ?? 1 / p.colors.length) * p.colors.length,
             colour: col,
           ),
     ];
     final gradBoxes = <BentoBox>[
       for (final (i, g) in grads)
-        if (!g.saved) BentoBox('grads', i, 1.8, grad: g),
+        if (!g.saved) BentoBox('grads', i, 1, grad: g),
     ];
 
+    // Original order: newest user additions first, then video colors, palettes, and gradients — one continuous bento.
     final allBoxes = <BentoBox>[
+      ...savedBoxes,
+      ...usedBoxes,
       ...paletteBoxes,
       ...gradBoxes,
-      ...usedBoxes,
-      ...savedBoxes,
     ];
     final activeFilter =
         const {
@@ -484,7 +479,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
       'Palettes' => paletteBoxes,
       'In Video' => usedBoxes,
       'Gradients' => [
-        for (final (i, g) in grads) BentoBox('grads', i, 1.8, grad: g),
+        for (final (i, g) in grads) BentoBox('grads', i, 1, grad: g),
       ],
       'Saved' => savedBoxes,
       _ => allBoxes,
