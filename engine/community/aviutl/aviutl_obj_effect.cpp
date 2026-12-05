@@ -313,10 +313,63 @@ void aviutl_set(
 }
 int aviutl_effect(lua_State* L) {
   AviutlRun& r = aviutl_of(L);
-  const std::string n = aviutl_str(L, 1);
+  static const std::map<std::string, std::string> kEffectAliases = {
+      {"Clipping", "クリッピング"},
+      {"Edge extraction", "エッジ抽出"},
+      {"Blur", "ぼかし"},
+      {"Resize", "リサイズ"},
+      {"Monochromatic", "単色化"},
+      {"Color correction", "色調補正"},
+      {"Mask", "マスク"},
+      {"Border", "縁取り"},
+      {"Rotation", "ローテーション"},
+      {"Inversion", "反転"},
+      {"Image loop", "画像ループ"},
+      {"Extended area", "領域拡張"},
+      {"Diagonal clipping", "斜めクリッピング"},
+      {"Mosaic", "モザイク"},
+      {"Luminance key", "ルミナンスキー"},
+      {"Gradient", "グラデーション"},
+      {"Directional blur", "方向ブラー"},
+      {"Radial blur", "放射ブラー"},
+      {"Diffuse glow", "拡散光"},
+      {"Bevel", "凸エッジ"},
+  };
+  static const std::map<std::string, std::string> kParamAliases = {
+      {"Top", "上"},
+      {"Bottom", "下"},
+      {"Left", "左"},
+      {"Right", "右"},
+      {"Strength", "強さ"},
+      {"Threshold", "しきい値"},
+      {"Range", "範囲"},
+      {"Size", "サイズ"},
+      {"Aspect", "縦横比"},
+      {"Color", "色"},
+      {"Alpha", "透明度"},
+      {"Center", "中心の位置を変更"},
+  };
+  std::string n = aviutl_str(L, 1);
+  if (const auto it = kEffectAliases.find(n); it != kEffectAliases.end())
+    n = it->second;
+  if (n == "アニメーション効果") {
+    // AviUtl1 nested animation-effect call: dispatch to named script if present.
+    std::string subName;
+    for (int i = 2; i + 1 <= lua_gettop(L); i += 2) {
+      if (aviutl_str(L, i) == "name") subName = aviutl_str(L, i + 1);
+    }
+    if (!subName.empty()) {
+      if (const int ran = aviutl_called(L, r, subName); ran >= 0) return ran;
+    }
+    return 0;
+  }
   std::map<std::string, double> said;
-  for (int i = 2; i + 1 <= lua_gettop(L); i += 2)
-    said[aviutl_str(L, i)] = aviutl_num(L, i + 1);
+  for (int i = 2; i + 1 <= lua_gettop(L); i += 2) {
+    std::string k = aviutl_str(L, i);
+    if (const auto pit = kParamAliases.find(k); pit != kParamAliases.end())
+      k = pit->second;
+    said[k] = aviutl_num(L, i + 1);
+  }
   const auto at = [&](const char* k, double otherwise) {
     return said.count(k) ? said[k] : otherwise;
   };

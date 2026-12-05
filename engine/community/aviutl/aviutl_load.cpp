@@ -363,6 +363,16 @@ int aviutl_load(lua_State* L) {
              lua_pushboolean(L, 1), 1;
     return lay(aviutl_text(r, words));
   }
+  // AviUtl1 shorthand: 1-argument obj.load("text") loads text directly when
+  // arg 1 is not a reserved load keyword.
+  if (lua_gettop(L) == 1 && kind != "movie" && kind != "image" &&
+      kind != "figure" && kind != "framebuffer" && kind != "tempbuffer" &&
+      kind != "before" && kind.rfind("layer", 0) != 0) {
+    if (kind.empty())
+      return aviutl_clear(r, aviutl_buf(r, "object", 1, 1), 0, false),
+             lua_pushboolean(L, 1), 1;
+    return lay(aviutl_text(r, kind));
+  }
   return aviutl_no(
       L, "obj.load " + kind + (kind == "figure" ? " " + aviutl_str(L, 2) : ""));
 }

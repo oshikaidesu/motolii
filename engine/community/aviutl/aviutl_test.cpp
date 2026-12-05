@@ -399,5 +399,102 @@ TEST(Aviutl, LoadsAndInvokesWindowsMod2ModulesViaWorker) {
 }
 #endif
 
+TEST(Aviutl, GlslShaderKitCompilesMat2AndUniforms) {
+  const std::string frag = R"(#version 460 core
+in vec2 TexCoord;
+layout(location = 0) out vec4 FragColor;
+uniform sampler2D texture0;
+uniform vec2 resolution;
+uniform mat2 rot1;
+uniform mat2 rot_mat_45;
+uniform float tan_22_5;
+void main() {
+  vec2 p = (TexCoord * resolution) * rot1 * rot_mat_45;
+  FragColor = texture(texture0, p / max(resolution, vec2(1.0))) * tan_22_5;
+}
+)";
+  const auto tmp =
+      std::filesystem::temp_directory_path() / "motolii_test_glsk.frag";
+  {
+    std::ofstream out(tmp);
+    out << frag;
+  }
+  const AviutlGlslShader& sh = aviutl_glsl_shader(tmp.generic_string(), true);
+  std::filesystem::remove(tmp);
+  ASSERT_TRUE(sh.why.empty()) << sh.why;
+  EXPECT_EQ(sh.textureCount, 1);
+  EXPECT_GT(sh.uboBytes, 0u);
+  EXPECT_NE(sh.wgsl.find("@binding(0)"), std::string::npos);
+  EXPECT_NE(sh.wgsl.find("@binding(1)"), std::string::npos);
+  EXPECT_NE(sh.wgsl.find("@binding(2)"), std::string::npos);
+
+  const auto findUniform = [&](const std::string& name)
+      -> const AviutlGlslUniform* {
+    for (const auto& u : sh.uniforms)
+      if (u.name == name) return &u;
+    return nullptr;
+  };
+  const auto* res = findUniform("resolution");
+  ASSERT_NE(res, nullptr);
+  EXPECT_EQ(res->cols, 1);
+  EXPECT_EQ(res->rows, 2);
+
+  const auto* rot1 = findUniform("rot1");
+  ASSERT_NE(rot1, nullptr);
+  EXPECT_EQ(rot1->cols, 2);
+  EXPECT_EQ(rot1->rows, 2);
+  EXPECT_EQ(rot1->colStride, 16u);
+
+  const auto* rot45 = findUniform("rot_mat_45");
+  ASSERT_NE(rot45, nullptr);
+  EXPECT_EQ(rot45->cols, 2);
+  EXPECT_EQ(rot45->rows, 2);
+
+  const auto* tan22 = findUniform("tan_22_5");
+  ASSERT_NE(tan22, nullptr);
+  EXPECT_EQ(tan22->cols, 1);
+  EXPECT_EQ(tan22->rows, 1);
+}
+
+TEST(Aviutl, Aviutl1CompatShimsAndGlobalsWork) {
+  lua_State* L = luaL_newstate();
+  ASSERT_NE(L, nullptr);
+  luaL_openlibs(L);
+  const auto globals = doc_engine("community/aviutl/aviutl_globals.lua");
+  ASSERT_EQ(luaL_dofile(L, globals.generic_string().c_str()), 0)
+      << lua_tostring(L, -1);
+
+  const std::string compatDir =
+      doc_engine("community/aviutl/compat").generic_string();
+  const std::string testScript =
+      "package.path = '" + compatDir + "/?.lua;' .. package.path\n"
+      "obj = { w = 100, h = 80, frame = 10, totalframe = 60, totaltime = 1,\n"
+      "        framerate = 60, ox = 0, oy = 0, oz = 0, rx = 0, ry = 0, rz = 0,\n"
+      "        cx = 0, cy = 0, cz = 0, zoom = 1, alpha = 1, aspect = 0,\n"
+      "        track0 = 42, copybuffer = function() return true end,\n"
+      "        getinfo = function() return '' end,\n"
+      "        getoption = function() return 'object' end }\n"
+      "local r0, g0, b0 = RGB(nil)\n"
+      "assert(r0 == 0 and g0 == 0 and b0 == 0)\n"
+      "assert(aviutl_getpoint(0) == 42)\n"
+      "local rng = aviutl_randex(7, 3)\n"
+      "local a, b = rng(1, 100), rng(1, 100)\n"
+      "assert(a >= 1 and a <= 100 and b >= 1 and b <= 100)\n"
+      "local rm = require('rikky_module')\n"
+      "assert(_G.rikky_module == rm)\n"
+      "assert(rm.image('w', 'slot1') == true)\n"
+      "local ok, iw, ih = rm.image('i', 'slot1')\n"
+      "assert(ok and iw == 100 and ih == 80)\n"
+      "assert(#rm.image('g+') == 1)\n"
+      "assert(rm.image('c+') == true and #rm.image('g+') == 0)\n"
+      "local E = require('easing_aviutl')\n"
+      "assert(E.is_easing_type(1) and not E.is_easing_type(999))\n"
+      "assert(math.abs(E.easing(1, 0.5, 10, 20, 1) - 15) < 1e-6)\n"
+      "local glsk = require('GLShaderKit')\n"
+      "assert(glsk.isInitialized() == true)\n";
+  ASSERT_EQ(luaL_dostring(L, testScript.c_str()), 0) << lua_tostring(L, -1);
+  lua_close(L);
+}
+
 }  // namespace
 }  // namespace motolii

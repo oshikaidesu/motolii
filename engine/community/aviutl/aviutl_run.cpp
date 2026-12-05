@@ -64,6 +64,43 @@ const std::string& aviutl_wgsl(const char* name) {
              doc_engine((std::string("community/aviutl/") + name).c_str()));
 }
 
+// Custom package.loaders[2] that decodes CP932 (Shift-JIS) .lua modules to
+// UTF-8 via aviutl_read_file so AviUtl1 shared libraries never garble Japanese
+// identifiers or string literals.
+int aviutl_lua_loader(lua_State* L) {
+  const char* rawName = luaL_checkstring(L, 1);
+  std::string mod(rawName);
+  for (char& c : mod)
+    if (c == '.') c = '/';
+  lua_getglobal(L, "package");
+  lua_getfield(L, -1, "path");
+  const std::string ppath = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+  lua_pop(L, 2);
+  std::string tried;
+  for (size_t i = 0; i < ppath.size();) {
+    const size_t sep = ppath.find(';', i);
+    std::string tmpl = ppath.substr(i, sep == std::string::npos ? sep : sep - i);
+    i = sep == std::string::npos ? ppath.size() : sep + 1;
+    if (tmpl.empty()) continue;
+    for (size_t q = 0; (q = tmpl.find('?', q)) != std::string::npos;) {
+      tmpl.replace(q, 1, mod);
+      q += mod.size();
+    }
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(tmpl, ec)) {
+      std::string src = aviutl_read_file(tmpl);
+      if (src.rfind("\xEF\xBB\xBF", 0) == 0) src.erase(0, 3);
+      const std::string chunkName = "@" + tmpl;
+      if (luaL_loadbuffer(L, src.data(), src.size(), chunkName.c_str()) != 0)
+        return lua_error(L);
+      return 1;
+    }
+    tried += "\n\tno file '" + tmpl + "'";
+  }
+  lua_pushlstring(L, tried.data(), tried.size());
+  return 1;
+}
+
 }  // namespace
 
 AviutlRun::~AviutlRun() {
@@ -146,13 +183,23 @@ std::shared_ptr<AviutlRun> aviutl_open(
   r->wide = hasCall("obj.draw") || hasCall("obj.drawpoly");
   for (const ScriptParameter& k : aviutl_parameters(file))
     r->usual[k.name] = k.usual;
-  // Search path for require: the script's own folder first, then the other
-  // folders returned by aviutl_shared.
+  // Search path for require: the script's own folder first, then shared shelf
+  // folders, then Motolii's built-in AviUtl1 compatibility shims (last so any
+  // script-local or user-provided library always wins).
   std::string& path = r->path;
-  for (const std::filesystem::path& dir :
-       aviutl_shared(std::filesystem::path(file).parent_path()))
+  auto addSearchDir = [&](const std::filesystem::path& dir) {
+    if (dir.empty()) return;
     path += (path.empty() ? "" : ";") + dir.generic_string() + "/?.lua;" +
             dir.generic_string() + "/?/init.lua";
+  };
+  for (const std::filesystem::path& dir :
+       aviutl_shared(std::filesystem::path(file).parent_path()))
+    addSearchDir(dir);
+  // Also search the script's parent directory (e.g. repo root / sibling folder)
+  // and built-in AviUtl1 compat shims (rikky_module, GLShaderKit, easing_aviutl).
+  const auto scriptDir = std::filesystem::path(file).parent_path();
+  if (scriptDir.has_parent_path()) addSearchDir(scriptDir.parent_path());
+  addSearchDir(doc_engine("community/aviutl/compat"));
   r->ownedLua = with ? with
                      : std::shared_ptr<lua_State>(
                            luaL_newstate(),
@@ -166,9 +213,13 @@ std::shared_ptr<AviutlRun> aviutl_open(
     luaL_openlibs(L);
     lua_pushcfunction(L, aviutl_ticks), lua_setglobal(L, "__motolii_ticks");
     const std::string sandbox =
-        "os, io, debug, dofile, loadfile = nil, nil, nil, nil, "
-        "nil\npackage.loaded.os, package.loaded.io, package.loaded.debug = "
-        "nil, nil, nil\n"
+        "local _os, _dbg = os, debug\n"
+        "os = { clock = _os.clock, time = _os.time, date = _os.date, difftime = "
+        "_os.difftime }\n"
+        "debug = { getinfo = _dbg.getinfo }\n"
+        "io, dofile, loadfile = nil, nil, nil\n"
+        "package.loaded.os, package.loaded.io, package.loaded.debug = "
+        "os, nil, debug\n"
         "local ffi = require('ffi'); ffi.C = nil\nlocal ticks = "
         "__motolii_ticks; __motolii_ticks = nil\n"
         "local clock = setmetatable({QueryPerformanceFrequency = function(p) "
@@ -189,6 +240,12 @@ std::shared_ptr<AviutlRun> aviutl_open(
     if (lua_istable(L, -1)) {
       lua_pushlstring(L, path.data(), path.size());
       lua_setfield(L, -2, "path");
+      lua_getfield(L, -1, "loaders");
+      if (lua_istable(L, -1)) {
+        lua_pushcfunction(L, aviutl_lua_loader);
+        lua_rawseti(L, -2, 2);
+      }
+      lua_pop(L, 1);
     }
     lua_pop(L, 1);
   }
@@ -213,7 +270,8 @@ std::shared_ptr<AviutlRun> aviutl_open(
       {"pixeloption", aviutl_pixeloption},
       {"getaudio", aviutl_getaudio},
       {"data", aviutl_data},
-      {"module", aviutl_module}};
+      {"module", aviutl_module},
+      {"__glshaderkit_draw", aviutl_glshaderkit_draw}};
   for (const auto& [n, f] : calls)
     lua_pushlightuserdata(L, r.get()), lua_pushcclosure(L, f, 1),
         lua_setfield(L, -2, n);
@@ -231,7 +289,8 @@ std::shared_ptr<AviutlRun> aviutl_open(
                 "getpixeldata getpoint getvalue h id index interpolation layer "
                 "load mes module multiobject num '\n"
                 "  .. 'originframe ox oy oz pixeloption pixelshader putpixel "
-                "putpixeldata rand rand1 rx ry rz scene_id screen_h screen_w "
+                "putpixeldata rand rand1 randex rx ry rz scene_id screen_h "
+                "screen_w "
                 "setanchor setfont setoption sx sy sz '\n"
                 "  .. 'time totalframe totaltime track0 track1 track2 track3 "
                 "check0 w x y z zoom'):gmatch('%S+') do named[n] = true end\n"
@@ -243,8 +302,10 @@ std::shared_ptr<AviutlRun> aviutl_open(
   lua_setglobal(L, "obj");
   // lua.txt allows these functions both as globals and as members of obj.
   luaL_dostring(L,
-                "obj.rand, obj.rand1, obj.interpolation, obj.multiobject = "
-                "rand, rand1, aviutl_interpolation, aviutl_multiobject");
+                "obj.rand, obj.rand1, obj.randex, obj.interpolation, "
+                "obj.multiobject, obj.getpoint = "
+                "rand, rand1, aviutl_randex, aviutl_interpolation, "
+                "aviutl_multiobject, aviutl_getpoint");
   lua_getglobal(L, "obj"), r->obj = luaL_ref(L, LUA_REGISTRYINDEX);
   std::string text =
       r->own.rfind("\xEF\xBB\xBF", 0) == 0 ? r->own.substr(3) : r->own;
@@ -459,6 +520,15 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
         const AviutlBuf& object = aviutl_buf(r, "object", ow, oh);
         aviutl_lay(r, in, object.t, ow, oh, -atX, -atY, 1, 1, 0, 1, 0, 0, -1, 1,
                    0, 0);
+        // Default AviUtl1 track0..3 and check0 before aviutl_set overwrites
+        // declared directives so shared helper libraries can probe them safely.
+        lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj);
+        lua_pushnumber(L, 0), lua_setfield(L, -2, "track0");
+        lua_pushnumber(L, 0), lua_setfield(L, -2, "track1");
+        lua_pushnumber(L, 0), lua_setfield(L, -2, "track2");
+        lua_pushnumber(L, 0), lua_setfield(L, -2, "track3");
+        lua_pushboolean(L, 0), lua_setfield(L, -2, "check0");
+        lua_pop(L, 1);
         // Scripts mutate parameter globals (e.g. `delay = delay * 0.01`), so
         // re-seed parameter globals before every piece.
         for (const AviutlVar& v : r.vars)
@@ -568,6 +638,43 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
   // Output stays premultiplied sRGB so downstream ToLinear does not unpremultiply twice.
   aviutl_lay(r, r.bufs["framebuffer"], toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1,
              0, 0);
+}
+
+// Custom package.loaders[2] that decodes CP932 (Shift-JIS) .lua modules to
+// UTF-8 via aviutl_read_file so AviUtl1 shared libraries never garble Japanese
+// identifiers or string literals.
+int aviutl_lua_loader(lua_State* L) {
+  const char* rawName = luaL_checkstring(L, 1);
+  std::string mod(rawName);
+  for (char& c : mod)
+    if (c == '.') c = '/';
+  lua_getglobal(L, "package");
+  lua_getfield(L, -1, "path");
+  const std::string ppath = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+  lua_pop(L, 2);
+  std::string tried;
+  for (size_t i = 0; i < ppath.size();) {
+    const size_t sep = ppath.find(';', i);
+    std::string tmpl = ppath.substr(i, sep == std::string::npos ? sep : sep - i);
+    i = sep == std::string::npos ? ppath.size() : sep + 1;
+    if (tmpl.empty()) continue;
+    for (size_t q = 0; (q = tmpl.find('?', q)) != std::string::npos;) {
+      tmpl.replace(q, 1, mod);
+      q += mod.size();
+    }
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(tmpl, ec)) {
+      std::string src = aviutl_read_file(tmpl);
+      if (src.rfind("\xEF\xBB\xBF", 0) == 0) src.erase(0, 3);
+      const std::string chunkName = "@" + tmpl;
+      if (luaL_loadbuffer(L, src.data(), src.size(), chunkName.c_str()) != 0)
+        return lua_error(L);
+      return 1;
+    }
+    tried += "\n\tno file '" + tmpl + "'";
+  }
+  lua_pushlstring(L, tried.data(), tried.size());
+  return 1;
 }
 
 }  // namespace motolii

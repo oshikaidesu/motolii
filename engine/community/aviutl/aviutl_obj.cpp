@@ -118,8 +118,11 @@ int aviutl_copybuffer(lua_State* L) {
     aviutl_lay(r, *img, t.t, t.w, t.h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1);
     return lua_pushboolean(L, 1), 1;
   }
-  if ((from == "framebuffer" || to == "framebuffer") && !r.behind)
-    return aviutl_no(L, "obj.copybuffer " + to + " from " + from);
+  if ((from == "framebuffer" || to == "framebuffer") && !r.behind) {
+    // Required Lua modules may read framebuffer even when the top-level script
+    // did not mention it; enable capture for subsequent frames and proceed.
+    r.behind = true;
+  }
   if (!r.bufs.count(from)) return lua_pushboolean(L, 0), 1;
   aviutl_copy(r, to, from);
   return lua_pushboolean(L, 1), 1;

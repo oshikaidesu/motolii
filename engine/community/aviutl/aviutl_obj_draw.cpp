@@ -94,12 +94,17 @@ void aviutl_mesh(AviutlRun& r, const AviutlBuf& from, const AviutlBuf& to,
 // (multiply) is done as Motolii's own sheets multiply (flat.mat), treating what
 // is underneath as opaque.
 int aviutl_way(const std::string& b) {
-  if (b.empty() || b == "none" || b == "0") return 0;
+  if (b.empty() || b == "none" || b == "0" || b == "8" || b == "9" ||
+      b == "10" || b == "11" || b == "12")
+    return 0;
   if (b == "add" || b == "1" || b == "rgba_add" || b == "alpha_add") return 1;
-  if (b == "alpha_sub") return 3;
+  if (b == "sub" || b == "2" || b == "alpha_sub") return 3;
   if (b == "alpha_add2") return 4;
-  if (b == "screen" || b == "4") return 5;
-  if (b == "3") return 6;
+  if (b == "screen" || b == "4" || b == "5" || b == "6" || b == "overlay" ||
+      b == "lighten")
+    return 5;
+  if (b == "3" || b == "7" || b == "mul" || b == "multiply" || b == "darken")
+    return 6;
   return -1;
 }
 // Maps the current sampler name to the interop's sampler number.

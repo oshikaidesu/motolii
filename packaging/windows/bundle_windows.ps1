@@ -133,5 +133,13 @@ foreach ($relDir in @(
     Copy-Item -Recurse -Force $src (Join-Path $DstDir $relDir)
   }
 }
+$AviutlDst = Join-Path $DstDir "engine/community/aviutl"
+New-Item -ItemType Directory -Path (Join-Path $AviutlDst "compat") -Force | Out-Null
+Get-ChildItem -Path (Join-Path $RepoRoot "engine/community/aviutl") -Include "*.lua","*.wgsl" -File | ForEach-Object {
+  Copy-Item -Force $_.FullName $AviutlDst
+}
+Get-ChildItem -Path (Join-Path $RepoRoot "engine/community/aviutl/compat") -Filter "*.lua" -File | ForEach-Object {
+  Copy-Item -Force $_.FullName (Join-Path $AviutlDst "compat")
+}
 
 Write-Host "==> Done: $DstDir"

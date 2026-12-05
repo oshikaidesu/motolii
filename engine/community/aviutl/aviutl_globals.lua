@@ -8,8 +8,8 @@ local ffi = require("ffi")
 local function byte(v) return math.max(0, math.min(255, math.floor(v))) end
 function RGB(r, g, b, ...)
   if select("#", ...) > 0 then error("not yet: RGB between two colours") end
-  if g == nil then r = math.floor(r); return bit.band(bit.rshift(r, 16), 255), bit.band(bit.rshift(r, 8), 255), bit.band(r, 255) end
-  return bit.bor(bit.lshift(byte(r), 16), bit.lshift(byte(g), 8), byte(b))
+  if g == nil then r = math.floor(tonumber(r) or 0); return bit.band(bit.rshift(r, 16), 255), bit.band(bit.rshift(r, 8), 255), bit.band(r, 255) end
+  return bit.bor(bit.lshift(byte(tonumber(r) or 0), 16), bit.lshift(byte(tonumber(g) or 0), 8), byte(tonumber(b) or 0))
 end
 function OR(a, b) return bit.bor(a, b) end
 function AND(a, b) return bit.band(a, b) end
@@ -44,6 +44,8 @@ function aviutl_interpolation(t, ...)
 end
 function rotation() error("not yet: rotation") end
 debug_print = print
+log = print
+function setfont(...) return obj.setfont(...) end
 global = {}
 -- obj.rand: YMM4-LuaScript's, as it is (native/shim.lua 4-14, 310-328; native/worker.lua 445-447).
 -- MIT License, Copyright (c) 2026 routersys (https://github.com/routersys/YMM4-LuaScript).
@@ -108,4 +110,42 @@ function aviutl_multiobject(num, fn)
     if not drew_cb then orig_draw() end
   end
   obj.index, obj.num = prev_index, prev_num
+end
+
+-- AviUtl1 obj.getpoint(target[, index]): midpoint / trackbar point helper.
+function aviutl_getpoint(target, idx)
+  if target == "index" then return 0 end
+  if target == "num" then return 2 end
+  if target == "time" then
+    local i = tonumber(idx) or 0
+    return i <= 0 and 0 or (obj.totaltime or 1)
+  end
+  if target == "param" then return 0 end
+  if target == "link" then return 0 end
+  if target == "accelerate" or target == "decelerate" then return false end
+  if target == "framerate" then return obj.framerate or 60 end
+  local n = tonumber(target)
+  if n ~= nil then
+    local k = "track" .. tostring(math.floor(n))
+    return rawget(obj, k) or 0
+  end
+  return 0
+end
+
+-- AviUtl1 obj.randex(seed[, frame]): returns a deterministic PRNG closure.
+function aviutl_randex(seed, frame)
+  local s = math.floor(tonumber(seed) or 0)
+  local f = frame ~= nil and math.floor(tonumber(frame) or 0) or (obj.frame or 0)
+  local step = 0
+  return function(lo, hi)
+    step = step + 1
+    local k = s * 1664525 + step * 1013904223
+    if lo == nil then
+      return rand(0, 1000000, k, f) / 1000000
+    end
+    if hi == nil then
+      return rand(0, math.floor(lo), k, f)
+    end
+    return rand(math.floor(lo), math.floor(hi), k, f)
+  end
 end

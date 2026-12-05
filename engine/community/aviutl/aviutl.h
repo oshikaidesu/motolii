@@ -119,6 +119,29 @@ struct AviutlShader {
 const AviutlShader& aviutl_shader(const std::string& hlsl,
                                   const std::string& entry, bool clip);
 
+// Reflected uniform field inside a GLShaderKit GLSL 460 fragment shader.
+struct AviutlGlslUniform {
+  std::string name;
+  uint32_t offset = 0;
+  uint32_t bytes = 0;
+  uint8_t kind = 0;  // 0 = f32, 1 = i32, 2 = u32
+  uint8_t cols = 1;
+  uint8_t rows = 1;
+  uint32_t colStride = 4;
+};
+
+// GLShaderKit GLSL 460 fragment shader compiled to Dawn WGSL + uniform layout.
+struct AviutlGlslShader {
+  std::string wgsl, why;
+  int textureCount = 0;
+  uint32_t uboBytes = 0;
+  std::vector<AviutlGlslUniform> uniforms;
+};
+
+// Compiles a GLShaderKit .frag file to WGSL (cached by path; reload if forced).
+const AviutlGlslShader& aviutl_glsl_shader(const std::string& path,
+                                           bool forceReload);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_AVIUTL_AVIUTL_H_

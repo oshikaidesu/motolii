@@ -165,6 +165,9 @@ fi
   cp -f "$REPO_ROOT/engine/third_party/js/three/shader_chunks.json" "$RESOURCES/engine/third_party/js/three/shader_chunks.json"
 [ -f "$REPO_ROOT/engine/third_party/anime/anime.umd.min.js" ] && \
   cp -f "$REPO_ROOT/engine/third_party/anime/anime.umd.min.js" "$RESOURCES/engine/third_party/anime/anime.umd.min.js"
+mkdir -p "$RESOURCES/engine/community/aviutl/compat"
+cp -f "$REPO_ROOT/engine/community/aviutl/"*.lua "$REPO_ROOT/engine/community/aviutl/"*.wgsl "$RESOURCES/engine/community/aviutl/"
+cp -f "$REPO_ROOT/engine/community/aviutl/compat/"*.lua "$RESOURCES/engine/community/aviutl/compat/"
 ditto "$REPO_ROOT/shelves" "$RESOURCES/shelves"
 
 # 4. Verify zero Homebrew or local user paths remain in bundled dylib dependencies (indented lines from otool -L)

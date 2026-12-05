@@ -29,8 +29,11 @@
 #include "spirv-tools/optimizer.hpp"
 #include "src/tint/lang/core/ir/module.h"
 #include "src/tint/lang/core/type/array.h"
+#include "src/tint/lang/core/type/i32.h"
 #include "src/tint/lang/core/type/matrix.h"
+#include "src/tint/lang/core/type/sampler.h"
 #include "src/tint/lang/core/type/struct.h"
+#include "src/tint/lang/core/type/u32.h"
 #include "src/tint/lang/core/type/vector.h"
 #include "src/tint/lang/spirv/reader/reader.h"
 #include "src/tint/lang/wgsl/ast/binding_attribute.h"
@@ -816,6 +819,369 @@ const AviutlShader& aviutl_shader(const std::string& hlsl,
   const std::string key = entry + (clip ? "|clip|" : "||") + hlsl;
   if (auto m = built.find(key); m != built.end()) return m->second;
   return built[key] = aviutl_make(hlsl, entry, clip);
+}
+
+namespace {
+
+// Rewrites an OpenGL desktop GLSL 460 fragment shader (GLShaderKit format) into
+// Vulkan-compatible GLSL 460 by grouping bare non-sampler uniforms into one
+// std140 uniform block (binding=144) and assigning explicit bindings/locations.
+std::string glsk_to_vulkan_glsl(const std::string& raw) {
+  std::string src = raw;
+  if (src.rfind("\xEF\xBB\xBF", 0) == 0) src.erase(0, 3);
+  std::string out;
+  out.reserve(src.size() + 256);
+  std::vector<std::string> uboDecls;
+  int nextTexBinding = 0;
+  int braceDepth = 0;
+  size_t versionInsertPos = std::string::npos;
+
+  auto skipWs = [&](size_t i) {
+    while (i < src.size() && std::isspace((unsigned char)src[i])) ++i;
+    return i;
+  };
+  auto isWord = [&](size_t i, std::string_view w) {
+    return i + w.size() <= src.size() && src.compare(i, w.size(), w) == 0 &&
+           (i == 0 || !is_ident_char(src[i - 1])) &&
+           (i + w.size() == src.size() || !is_ident_char(src[i + w.size()]));
+  };
+
+  for (size_t i = 0; i < src.size();) {
+    // Preserve comments verbatim.
+    if (i + 1 < src.size() && src[i] == '/' && src[i + 1] == '/') {
+      const size_t e = src.find('\n', i);
+      const size_t end = e == std::string::npos ? src.size() : e + 1;
+      out.append(src, i, end - i);
+      i = end;
+      continue;
+    }
+    if (i + 1 < src.size() && src[i] == '/' && src[i + 1] == '*') {
+      const size_t e = src.find("*/", i + 2);
+      const size_t end = e == std::string::npos ? src.size() : e + 2;
+      out.append(src, i, end - i);
+      i = end;
+      continue;
+    }
+    // Track #version line so we can insert the UBO right after it.
+    if (src[i] == '#' && (i == 0 || src[i - 1] == '\n')) {
+      const size_t e = src.find('\n', i);
+      const size_t end = e == std::string::npos ? src.size() : e + 1;
+      const std::string line = src.substr(i, end - i);
+      out += line;
+      if (line.find("#version") != std::string::npos &&
+          versionInsertPos == std::string::npos) {
+        versionInsertPos = out.size();
+      }
+      i = end;
+      continue;
+    }
+    if (src[i] == '{') {
+      ++braceDepth;
+      out.push_back(src[i++]);
+      continue;
+    }
+    if (src[i] == '}') {
+      braceDepth = std::max(0, braceDepth - 1);
+      out.push_back(src[i++]);
+      continue;
+    }
+    // Top-level `in vec2 TexCoord;` without layout(location=...) -> add location 0.
+    if (braceDepth == 0 && isWord(i, "in")) {
+      const size_t semi = src.find(';', i);
+      const size_t open = src.find('{', i);
+      if (semi != std::string::npos &&
+          (open == std::string::npos || semi < open)) {
+        const std::string stmt = src.substr(i, semi - i + 1);
+        if (stmt.find("TexCoord") != std::string::npos &&
+            out.rfind("layout") < (out.size() > 32 ? out.size() - 32 : 0)) {
+          out += "layout(location = 0) " + stmt;
+          i = semi + 1;
+          continue;
+        }
+      }
+    }
+    // Top-level `uniform ...;` (optionally preceded by `layout(...)`).
+    if (braceDepth == 0 && (isWord(i, "uniform") || isWord(i, "layout"))) {
+      size_t start = i;
+      int explicitBinding = -1;
+      bool isLayoutUniform = false;
+      if (isWord(i, "layout")) {
+        size_t p = skipWs(i + 6);
+        if (p < src.size() && src[p] == '(') {
+          const size_t close = src.find(')', p);
+          if (close != std::string::npos) {
+            const std::string lay = src.substr(p + 1, close - p - 1);
+            if (const size_t bp = lay.find("binding"); bp != std::string::npos) {
+              const size_t eq = lay.find('=', bp);
+              if (eq != std::string::npos)
+                explicitBinding = std::atoi(lay.c_str() + eq + 1);
+            }
+            size_t after = skipWs(close + 1);
+            if (isWord(after, "uniform")) {
+              isLayoutUniform = true;
+              i = after;
+            }
+          }
+        }
+      }
+      if (isWord(i, "uniform")) {
+        const size_t semi = src.find(';', i);
+        const size_t open = src.find('{', i);
+        // Leave uniform blocks alone; rewrite bare `uniform <type> <name>;`.
+        if (semi != std::string::npos &&
+            (open == std::string::npos || semi < open)) {
+          const std::string body = trim_ws(src.substr(i + 7, semi - (i + 7)));
+          if (body.find("sampler") != std::string::npos ||
+              body.find("image2D") != std::string::npos) {
+            int bind = explicitBinding >= 0 ? explicitBinding : nextTexBinding;
+            // Honor conventional texture0..texture7 names when no explicit binding.
+            if (explicitBinding < 0) {
+              const size_t tp = body.find("texture");
+              if (tp != std::string::npos && tp + 7 < body.size() &&
+                  std::isdigit((unsigned char)body[tp + 7])) {
+                bind = body[tp + 7] - '0';
+              }
+            }
+            nextTexBinding = std::max(nextTexBinding, bind + 1);
+            out += "layout(binding = " + std::to_string(bind) + ") uniform " +
+                   body + ";";
+            i = semi + 1;
+            continue;
+          }
+          // Uniforms with default initializers (e.g. gaussianBlur offset/weight)
+          // become `const` so Vulkan GLSL accepts them directly.
+          if (body.find('=') != std::string::npos) {
+            out += "const " + body + ";";
+          } else {
+            uboDecls.push_back("  " + body + ";");
+          }
+          i = semi + 1;
+          continue;
+        }
+      }
+      if (isLayoutUniform) i = start;
+    }
+    out.push_back(src[i++]);
+  }
+
+  if (versionInsertPos == std::string::npos) {
+    out = "#version 460 core\n" + out;
+    versionInsertPos = std::string("#version 460 core\n").size();
+  }
+  if (!uboDecls.empty()) {
+    std::string block = "\nlayout(std140, binding = 144) uniform _GlskUbo {\n";
+    for (const auto& d : uboDecls) block += d + "\n";
+    block += "};\n";
+    out.insert(versionInsertPos, block);
+  }
+  return out;
+}
+
+AviutlGlslShader aviutl_glsl_make(const std::string& rawGlsl) {
+  AviutlGlslShader sh;
+  static std::once_flag once;
+  std::call_once(once, [] { glslang::InitializeProcess(); });
+  const std::string vkGlsl = glsk_to_vulkan_glsl(rawGlsl);
+  glslang::TShader s(EShLangFragment);
+  const char* src = vkGlsl.c_str();
+  s.setStrings(&src, 1);
+  s.setEntryPoint("main");
+  s.setSourceEntryPoint("main");
+  s.setEnvInput(glslang::EShSourceGlsl, EShLangFragment,
+                glslang::EShClientVulkan, 460);
+  s.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_1);
+  s.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_3);
+  s.setAutoMapBindings(true), s.setAutoMapLocations(true);
+  const EShMessages msg = EShMessages(EShMsgSpvRules | EShMsgVulkanRules);
+  if (!s.parse(&DefaultTBuiltInResource, 460, false, msg))
+    return sh.why = std::string("GLSL: ") + s.getInfoLog(), sh;
+  glslang::TProgram program;
+  program.addShader(&s);
+  if (!program.link(msg) || !program.mapIO())
+    return sh.why = std::string("GLSL: ") + program.getInfoLog(), sh;
+  std::vector<uint32_t> spv;
+  glslang::GlslangToSpv(*program.getIntermediate(EShLangFragment), spv);
+  {
+    spvtools::Optimizer legal(SPV_ENV_VULKAN_1_1);
+    legal.RegisterLegalizationPasses();
+    spvtools::OptimizerOptions unchecked;
+    unchecked.set_run_validator(false);
+    std::vector<uint32_t> built;
+    if (legal.Run(spv.data(), spv.size(), &built, unchecked)) spv.swap(built);
+  }
+  auto ir = tint::spirv::reader::ReadIR(spv);
+  if (ir != tint::Success) return sh.why = "SPIR-V: " + ir.Failure().reason, sh;
+  tint::wgsl::writer::Options o;
+  o.allow_non_uniform_derivatives = true;
+  auto built = tint::wgsl::writer::ProgramFromIR(ir.Get(), o);
+  if (built != tint::Success)
+    return sh.why = "WGSL: " + built.Failure().reason, sh;
+  const tint::Program& p = built.Get();
+  for (const auto* g : p.AST().GlobalVariables()) {
+    const auto* v = p.Sem().Get<tint::sem::GlobalVariable>(g);
+    if (!v || v->AddressSpace() != tint::core::AddressSpace::kUniform ||
+        !v->Attributes().binding_point ||
+        v->Attributes().binding_point->binding != 144)
+      continue;
+    const auto* st = v->Type()->UnwrapRef()->As<tint::core::type::Struct>();
+    if (!st) continue;
+    sh.uboBytes = (st->Size() + 15u) & ~15u;
+    for (const auto* m : st->Members()) {
+      AviutlGlslUniform u;
+      u.name = m->Name().Name();
+      u.offset = m->Offset();
+      u.bytes = m->Size();
+      const auto* ty = m->Type();
+      const auto classifyScalar = [](const tint::core::type::Type* t) -> uint8_t {
+        if (t->Is<tint::core::type::I32>()) return 1;
+        if (t->Is<tint::core::type::U32>()) return 2;
+        return 0;
+      };
+      if (const auto* mat = ty->As<tint::core::type::Matrix>()) {
+        u.kind = classifyScalar(mat->Type());
+        u.cols = (uint8_t)mat->Columns();
+        u.rows = (uint8_t)mat->Rows();
+        u.colStride = mat->ColumnStride();
+      } else if (const auto* vec = ty->As<tint::core::type::Vector>()) {
+        u.kind = classifyScalar(vec->Type());
+        u.cols = 1;
+        u.rows = (uint8_t)vec->Width();
+        u.colStride = vec->Size();
+      } else if (const auto* arr = ty->As<tint::core::type::Array>()) {
+        const tint::core::type::Type* elem = arr->ElemType();
+        // Tint wraps std140 strided matrix columns (e.g. mat2) and array
+        // elements in a single-member struct `tint_padded_array_element`.
+        if (const auto* wrap = elem->As<tint::core::type::Struct>();
+            wrap && wrap->Members().Length() == 1) {
+          elem = wrap->Members()[0]->Type();
+        }
+        u.cols = (uint8_t)std::min<uint32_t>(
+            64u, arr->ConstantCount().value_or(1u));
+        u.colStride = arr->ImplicitStride();
+        if (const auto* ev = elem->As<tint::core::type::Vector>()) {
+          u.kind = classifyScalar(ev->Type());
+          u.rows = (uint8_t)ev->Width();
+        } else {
+          u.kind = classifyScalar(elem);
+          u.rows = 1;
+        }
+      } else {
+        u.kind = classifyScalar(ty);
+        u.cols = 1;
+        u.rows = 1;
+        u.colStride = 4;
+      }
+      sh.uniforms.push_back(std::move(u));
+    }
+  }
+  auto wgsl = tint::wgsl::writer::Generate(p, o);
+  if (wgsl != tint::Success)
+    return sh.why = "WGSL: " + wgsl.Failure().reason, sh;
+
+  const std::string& code = wgsl->wgsl;
+  tint::Source::File file("glshaderkit.wgsl", code);
+  tint::Program wp = tint::wgsl::reader::Parse(&file);
+  if (!wp.IsValid())
+    return sh.why = "WGSL: " + wp.Diagnostics().Str(), sh;
+  const LineIndex idx(code);
+
+  // Pair each split combined sampler2D (e.g. texture0_image + texture0_sampler)
+  // onto DawnPass's (2*unit, 2*unit+1) layout, with the UBO at 2*textureCount.
+  struct TexEntry {
+    int origBinding;
+    const tint::ast::Variable* var;
+    std::string baseName;
+  };
+  std::vector<TexEntry> texVars, smpVars;
+  auto stripSuffix = [](std::string s, const char* suf) {
+    const size_t n = std::strlen(suf);
+    if (s.size() > n && s.compare(s.size() - n, n, suf) == 0)
+      s.resize(s.size() - n);
+    return s;
+  };
+  for (const auto* g : wp.AST().GlobalVariables()) {
+    const auto* v = wp.Sem().Get<tint::sem::GlobalVariable>(g);
+    if (!v || !v->Attributes().binding_point) continue;
+    if (v->AddressSpace() == tint::core::AddressSpace::kUniform) continue;
+    const int b = (int)v->Attributes().binding_point->binding;
+    const std::string vname = g->name->symbol.Name();
+    if (v->Type()->UnwrapRef()->Is<tint::core::type::Sampler>())
+      smpVars.push_back({b, g, stripSuffix(vname, "_sampler")});
+    else
+      texVars.push_back({b, g, stripSuffix(vname, "_image")});
+  }
+  auto byOrig = [](const TexEntry& a, const TexEntry& b) {
+    return a.origBinding < b.origBinding;
+  };
+  std::sort(texVars.begin(), texVars.end(), byOrig);
+  std::sort(smpVars.begin(), smpVars.end(), byOrig);
+  sh.textureCount = (int)texVars.size();
+  if (sh.textureCount > 16)
+    return sh.why = "too many textures in GLShaderKit shader", sh;
+
+  std::map<const tint::ast::Variable*, int> assignedBinding;
+  std::map<std::string, int> unitByBase;
+  for (int i = 0; i < (int)texVars.size(); ++i) {
+    assignedBinding[texVars[i].var] = 2 * i;
+    unitByBase[texVars[i].baseName] = i;
+  }
+  for (int i = 0; i < (int)smpVars.size(); ++i) {
+    const auto it = unitByBase.find(smpVars[i].baseName);
+    const int unit = it != unitByBase.end() ? it->second : i;
+    assignedBinding[smpVars[i].var] = 2 * unit + 1;
+  }
+
+  std::vector<Edit> edits;
+  for (const auto* g : wp.AST().GlobalVariables()) {
+    const auto* v = wp.Sem().Get<tint::sem::GlobalVariable>(g);
+    if (!v || !v->Attributes().binding_point) continue;
+    const bool isUniform =
+        v->AddressSpace() == tint::core::AddressSpace::kUniform;
+    int newBinding = 2 * sh.textureCount;
+    if (!isUniform) {
+      const auto it = assignedBinding.find(g);
+      if (it == assignedBinding.end()) continue;
+      newBinding = it->second;
+    }
+    for (const auto* attr : g->attributes) {
+      if (attr->Is<tint::ast::GroupAttribute>()) {
+        auto [ab, ae] = attr_span(code, idx, attr);
+        edits.push_back({ab, ae, "@group(0) "});
+      } else if (attr->Is<tint::ast::BindingAttribute>()) {
+        auto [ab, ae] = attr_span(code, idx, attr);
+        edits.push_back(
+            {ab, ae, "@binding(" + std::to_string(newBinding) + ") "});
+      }
+    }
+  }
+  for (const auto* fn : wp.AST().Functions()) {
+    if (fn->PipelineStage() == tint::ast::PipelineStage::kFragment) {
+      auto [fb, fe] = idx.span(fn->name->source.range);
+      edits.push_back({fb, fe, "main"});
+      break;
+    }
+  }
+  sh.wgsl = apply_edits(code, std::move(edits));
+  return sh;
+}
+
+}  // namespace
+
+const AviutlGlslShader& aviutl_glsl_shader(const std::string& path,
+                                           bool forceReload) {
+  static std::mutex lock;
+  static std::map<std::string, AviutlGlslShader> built;
+  std::lock_guard<std::mutex> hold(lock);
+  if (!forceReload) {
+    if (auto it = built.find(path); it != built.end()) return it->second;
+  }
+  const std::string raw = aviutl_read_file(path);
+  if (raw.empty()) {
+    AviutlGlslShader err;
+    err.why = "cannot read shader file: " + path;
+    return built[path] = std::move(err);
+  }
+  return built[path] = aviutl_glsl_make(raw);
 }
 
 }  // namespace motolii

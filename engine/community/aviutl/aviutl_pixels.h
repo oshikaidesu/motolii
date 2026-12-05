@@ -56,6 +56,8 @@ int aviutl_getpixel(lua_State* L);
 // the pixels in the userdata. It does nothing if the userdata holds fewer than
 // w x h pixels or if w or h is 0 or above 8192.
 int aviutl_putpixeldata(lua_State* L);
+// Internal Dawn/GLSL 460 bridge invoked by compat/GLShaderKit.lua.
+int aviutl_glshaderkit_draw(lua_State* L);
 
 }  // namespace motolii
 
