@@ -29,6 +29,15 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
+/// Strips a leading `[Category]` prefix (e.g. `[Animation]ImageLoop` -> `ImageLoop`)
+/// so narrow shelf tiles show the actual effect name instead of truncated brackets.
+final _bracketCategory = RegExp(r'^\[([^\]]+)\]\s*(.+)$');
+
+String displayEffectName(String raw) {
+  final m = _bracketCategory.firstMatch(raw.trim());
+  return m != null ? m.group(2)!.trim() : raw;
+}
+
 /// The shelf's effects as entries, and what the engine said about each of them by id: a layer effect by its name, a file effect by its file.
 class EffectEntries {
   const EffectEntries(this.every, this.seen);
@@ -177,7 +186,8 @@ EffectEntries effectEntries({
   final lined = <(String, ShelfItem)>[
     for (final i in itemsOf(ws, 'thing')) (i.name, i),
     ...(effects.byName[screens] ??= ([
-      for (final i in screens) (shelfNamed(i.id) ?? i.name, i),
+      for (final i in screens)
+        (shelfNamed(i.id) ?? displayEffectName(i.name), i),
     ]..sort((a, b) => a.$1.toLowerCase().compareTo(b.$1.toLowerCase())))),
     // A saved preset by its name (Save Look). Applying it gives the selected layer its values, effects and keyframes.
     for (final (_, f) in presetsOf(ws))

@@ -103,6 +103,7 @@ EffectListing effectListing({
   bool found(String q, EffectEntry e) =>
       q.isEmpty ||
       e.name.toLowerCase().contains(q.toLowerCase()) ||
+      (seen[e.id]?.name ?? '').toLowerCase().contains(q.toLowerCase()) ||
       (seen[e.id]?.about ?? '').toLowerCase().contains(q.toLowerCase()) ||
       ShelfTags.hit(q, e.name, tagsOf(e.id));
   final hits = [
