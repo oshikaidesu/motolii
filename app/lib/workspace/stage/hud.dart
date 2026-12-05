@@ -22,29 +22,32 @@ class Hud extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text('${(scale * 100).round()}%', style: TextStyles.value(Grey.g95)),
-        Container(
-          width: 1,
-          height: Shape.z(10),
-          margin: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-          color: WindowTokens.line,
-        ),
         ValueListenableBuilder<Offset?>(
           valueListenable: cursor,
-          builder: (_, p, _) => Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (l, n) in [('X ', p?.dx), ('Y ', p?.dy)]) ...[
-                Text(l, style: TextStyles.micro(Grey.g56)),
-                SizedBox(
-                  width: Shape.z(34),
-                  child: Text(
-                    n == null ? '—' : '${n.round()}',
-                    style: TextStyles.value(n == null ? Grey.g56 : Grey.g91),
-                  ),
+          builder: (_, p, _) {
+            if (p == null) return const SizedBox.shrink();
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 1,
+                  height: Shape.z(10),
+                  margin: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+                  color: WindowTokens.line,
                 ),
+                for (final (l, n) in [('X ', p.dx), ('Y ', p.dy)]) ...[
+                  Text(l, style: TextStyles.micro(Grey.g56)),
+                  SizedBox(
+                    width: Shape.z(34),
+                    child: Text(
+                      '${n.round()}',
+                      style: TextStyles.value(Grey.g91),
+                    ),
+                  ),
+                ],
               ],
-            ],
-          ),
+            );
+          },
         ),
       ],
     ),

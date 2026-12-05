@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/card_words.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
 import 'package:motolii/inspector/controls/parameter_grid.dart'
@@ -24,6 +25,7 @@ import 'package:motolii/inspector/paths/paths_picker.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/inspector/text/text_body.dart';
+import 'package:motolii/workspace/stage/hud.dart';
 import 'package:motolii/workspace/window/settings/settings_popover.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart'
     show PanelTreeView;
@@ -625,6 +627,105 @@ struct Text {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pump();
         expect(closed, isTrue);
+      },
+    );
+
+    testWidgets(
+      'CardWords consolidates Copy/Paste/Reset into overflow menu and invokes callbacks',
+      (tester) async {
+        final called = <String>[];
+        final doc = InspectorValues(Kind.shape)
+          ..actions = CardActions(
+            onCardReset: (ids) => called.add('reset:${ids.join(",")}'),
+            onCardCopy: (ids) => called.add('copy:${ids.join(",")}'),
+            onCardPaste: () => called.add('paste'),
+          );
+        addTearDown(doc.dispose);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(600, 400)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: DefaultTextStyle(
+                style: const TextStyle(),
+                child: Overlay(
+                  initialEntries: [
+                    OverlayEntry(
+                      builder: (_) => Center(
+                        child: InspectorScope(
+                          doc: doc,
+                          tick: 0,
+                          child: const CardWords('Transform', ['v_x', 'v_y']),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // No inline Copy/Paste/Reset text clutter on the card header at rest.
+        expect(find.text('Copy'), findsNothing);
+        expect(find.text('Paste'), findsNothing);
+        expect(find.text('Reset'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('card-more:Transform')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('card-more:Transform')));
+        await tester.pumpAndSettle();
+        expect(find.text('Reset to Defaults'), findsOneWidget);
+        expect(find.text('Copy'), findsOneWidget);
+        expect(find.text('Paste'), findsOneWidget);
+
+        await tester.tap(find.text('Reset to Defaults'));
+        await tester.pumpAndSettle();
+        expect(called, ['reset:v_x,v_y']);
+      },
+    );
+
+    testWidgets(
+      'InspectorHeader omits duplicate kind word and avoids FittedBox squish',
+      (tester) async {
+        final doc = InspectorValues(Kind.text)
+          ..layer = const InspectedLayer(kind: Kind.text, title: 'Text');
+        addTearDown(doc.dispose);
+
+        await tester.pumpWidget(
+          _surface(
+            InspectorScope(
+              doc: doc,
+              tick: 0,
+              child: const SizedBox(width: 300, child: InspectorHeader()),
+            ),
+          ),
+        );
+
+        expect(find.text('Text'), findsOneWidget);
+        expect(find.byType(FittedBox), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Hud hides X/Y coordinates when cursor is idle and shows on hover',
+      (tester) async {
+        final cursor = ValueNotifier<Offset?>(null);
+        addTearDown(cursor.dispose);
+
+        await tester.pumpWidget(_surface(Hud(scale: 0.7, cursor: cursor)));
+        expect(find.text('70%'), findsOneWidget);
+        expect(find.text('X '), findsNothing);
+        expect(find.text('—'), findsNothing);
+
+        cursor.value = const Offset(128.4, 256.2);
+        await tester.pump();
+        expect(find.text('X '), findsOneWidget);
+        expect(find.text('128'), findsOneWidget);
+        expect(find.text('256'), findsOneWidget);
       },
     );
   });

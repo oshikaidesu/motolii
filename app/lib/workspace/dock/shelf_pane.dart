@@ -356,7 +356,7 @@ class _ShelfPaneState extends State<ShelfPane> {
                       'Fonts' => '${_fonts.offered ?? '…'} fonts',
                       'Effects' => switch (EffectTiles.progress.value) {
                         (final done, final all) => '$done of $all',
-                        null => '${readyEffectCount(ws)} ready',
+                        null => '',
                       },
                       'Colors' =>
                         '${usedColors(ws).values.toSet().length} used here',

@@ -9,6 +9,7 @@ import 'package:motolii/widgets/controls.dart' show IconPress;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart';
 import 'package:motolii/widgets/paint_helpers.dart' show paintInk;
+import 'package:motolii/widgets/tip.dart' show Tip;
 
 /// The Inspector's header: the layer's kind icon, name and kind, and the Animate all switch.
 class InspectorHeader extends StatelessWidget {
@@ -37,6 +38,8 @@ class InspectorHeader extends StatelessWidget {
             Kind.none => ('', null),
           };
     final title = multi ? '${doc.layer.pickedCount} layers' : doc.name;
+    final showWord =
+        word.isNotEmpty && word.toLowerCase() != title.toLowerCase();
     return Container(
       height: Shape.z(34),
       padding: EdgeInsets.symmetric(horizontal: InspectorSkin.inset),
@@ -63,74 +66,74 @@ class InspectorHeader extends StatelessWidget {
                       ),
               ),
               SizedBox(width: Shape.s(8)),
-              Flexible(
-                child: FittedBox(
-                  // Scale the name down rather than cut it off.
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    style: TextStyles.title(Grey.g100).copyWith(
-                      fontSize: TextStyles.px(13),
-                      fontWeight: FontWeight.w700,
-                      height: 1,
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Tip(
+                        title,
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyles.title(Grey.g100).copyWith(
+                            fontSize: TextStyles.px(13),
+                            fontWeight: FontWeight.w700,
+                            height: 1,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    if (!compact && showWord) ...[
+                      SizedBox(width: Shape.s(6)),
+                      Text(
+                        word,
+                        maxLines: 1,
+                        style: TextStyles.label(Grey.g56),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (!compact && word.isNotEmpty) ...[
-                SizedBox(width: Shape.s(6)),
-                Text(word, maxLines: 1, style: TextStyles.label(Grey.g56)),
-              ],
-              const Spacer(),
-              if (doc.animateAll) ...[
-                Container(
-                  width: Shape.z(6),
-                  height: Shape.z(6),
-                  decoration: BoxDecoration(
-                    color: InspectorSkin.alert,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                SizedBox(width: Shape.s(5)),
-              ],
-              if (!compact) ...[
-                Text(
-                  'Animate all',
-                  style: doc.animateAll
-                      ? TextStyles.label(InspectorSkin.alert)
-                            .copyWith(fontWeight: FontWeight.w600)
-                      : TextStyles.label(Grey.g63),
-                ),
-                SizedBox(width: Shape.s(4)),
-                Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: Shape.s(4),
-                    vertical: Shape.s(1),
-                  ),
-                  decoration: BoxDecoration(
-                    color: InspectorSkin.well,
-                    borderRadius: Shape.round(3),
-                    border: Border.all(color: Grey.g26),
-                  ),
-                  child: Text(
-                    hostIsMacOS ? '⇧A' : 'Shift+A',
-                    style: TextStyles.micro(
-                      doc.animateAll ? InspectorSkin.alert : Grey.g56,
+              SizedBox(width: Shape.s(8)),
+              Tip(
+                'Animate all',
+                keys: hostIsMacOS ? '⇧A' : 'Shift+A',
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (doc.animateAll) ...[
+                      Container(
+                        width: Shape.z(6),
+                        height: Shape.z(6),
+                        decoration: BoxDecoration(
+                          color: InspectorSkin.alert,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      SizedBox(width: Shape.s(5)),
+                    ],
+                    if (!compact) ...[
+                      Text(
+                        'Animate all',
+                        style: doc.animateAll
+                            ? TextStyles.label(InspectorSkin.alert)
+                                  .copyWith(fontWeight: FontWeight.w600)
+                            : TextStyles.label(Grey.g63),
+                      ),
+                      SizedBox(width: Shape.s(6)),
+                    ],
+                    Forms.worn.onOff(
+                      context,
+                      SwitchSpec(
+                        on: doc.animateAll,
+                        onChanged: (v) {
+                          doc.animateAll = v;
+                          doc.poke();
+                        },
+                      ),
                     ),
-                  ),
-                ),
-                SizedBox(width: Shape.s(6)),
-              ],
-              Forms.worn.onOff(
-                context,
-                SwitchSpec(
-                  on: doc.animateAll,
-                  onChanged: (v) {
-                    doc.animateAll = v;
-                    doc.poke();
-                  },
+                  ],
                 ),
               ),
             ],

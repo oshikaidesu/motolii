@@ -71,15 +71,6 @@ class TimelineHeader extends StatelessWidget {
           final row = Row(
             mainAxisSize: narrow ? MainAxisSize.min : MainAxisSize.max,
             children: [
-              if (mid) ...[
-                Chip(
-                  label:
-                      ws.document?.replaceFirst(RegExp(r'\.motolii$'), '') ??
-                      'Main',
-                  look: _readout(mono: false),
-                ),
-                SizedBox(width: Shape.s(12)),
-              ], // End of the project name chip.
               _RoundButton(
                 TimelineGlyphs.toStart,
                 key: const ValueKey('ws-tl-start'),
@@ -214,25 +205,30 @@ class TimelineHeader extends StatelessWidget {
               SizedBox(width: Shape.s(12)),
               if (mid && layer != null)
                 Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        layerKindChip(layer.kind, tone: layer.tone),
-                        SizedBox(width: Shape.s(6)),
-                        Text(
-                          picked > 0
-                              ? '${layer.name}  ·  $picked key${picked == 1 ? '' : 's'}'
-                              : '${layer.name}  ·  ${layer.keys.length} key${layer.keys.length == 1 ? '' : 's'}',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      layerKindChip(layer.kind, tone: layer.tone),
+                      SizedBox(width: Shape.s(6)),
+                      Flexible(
+                        child: Text(
+                          layer.name,
                           style: TextStyles.label(Grey.g76),
                           maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        SizedBox(width: Shape.s(6)),
-                        TimelineSpeedControl(ws: ws, layer: layer),
-                      ],
-                    ),
+                      ),
+                      SizedBox(width: Shape.s(5)),
+                      Text(
+                        picked > 0
+                            ? '· $picked key${picked == 1 ? '' : 's'}'
+                            : '· ${layer.keys.length} key${layer.keys.length == 1 ? '' : 's'}',
+                        style: TextStyles.label(Grey.g56),
+                        maxLines: 1,
+                      ),
+                      SizedBox(width: Shape.s(6)),
+                      TimelineSpeedControl(ws: ws, layer: layer),
+                    ],
                   ),
                 ),
               if (!narrow) const Spacer() else SizedBox(width: Shape.s(8)),
