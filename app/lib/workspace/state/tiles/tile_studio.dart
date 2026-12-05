@@ -161,9 +161,34 @@ class TileStudio extends TileStage {
           alone: alone,
         );
       }
-      final sweeps = _sweeps(f, on, profile);
+      // If Layer 2 discovered that this effect needs a transparent cutout
+      // (`scene == 'shape'`) and we are still on the default opaque photo,
+      // shoot the 16-frame PV tile on the cutout so it shows its real effect.
+      final empScene = EmpiricalWeightsStore.readProfile(
+        TileReview.resolveEffectPath(dir, f),
+      )?.scene;
+      var shootOn = on;
+      var usedCutoutForShoot = false;
+      if (!whole &&
+          alone == 0 &&
+          !moving &&
+          empScene == 'shape' &&
+          cutout > 0 &&
+          on != cutout) {
+        m.say(thing, 'fx', 'none');
+        lay(false, road: true, only: cutout);
+        if (m.say(cutout, 'fx', f)) {
+          shootOn = cutout;
+          usedCutoutForShoot = true;
+        } else {
+          lay(moving, road: passes, only: alone);
+          m.say(thing, 'fx', f);
+        }
+      }
+      final sweeps = _sweeps(f, shootOn, profile);
       if (!moving &&
           alone == 0 &&
+          !usedCutoutForShoot &&
           !runs &&
           sweeps.isEmpty &&
           enough &&
@@ -184,7 +209,7 @@ class TileStudio extends TileStage {
                   .clamp(0.0, 1.0);
           for (final MapEntry(key: knob, value: stops) in sweeps.entries) {
             m.set(
-              on,
+              shootOn,
               knob,
               easeAlong(stops, t * t * (3 - 2 * t)),
             ); // Smoothstep, so it eases at its ends instead of hitting them.
@@ -192,7 +217,11 @@ class TileStudio extends TileStage {
         },
       );
       if (whole) m.say(0, 'script', 'none');
-      if (onIt) m.say(thing, 'fx', 'none');
+      if (usedCutoutForShoot) {
+        m.say(cutout, 'fx', 'none');
+      } else if (onIt) {
+        m.say(thing, 'fx', 'none');
+      }
       if (made.length < tileMoments.length) continue;
       // Also unchanged when hardly different from nothing, black, or the grid alone. A square that a sound, a video or what it lacks would fill is marked so.
       same =
@@ -244,13 +273,14 @@ class TileStudio extends TileStage {
   Map<String, List<double>> _sweeps(String f, int on, TileProfile p) {
     final show = p.show,
         said = p.said,
-        // Re-read weights so freshly probed Layer-2 empirical weights immediately guide tile sweep selection.
+        // Re-read weights and best/held so freshly probed Layer-2 empirical
+        // recipes immediately drive the 16-frame PV tile sweep and gates.
         weights = TileReview.weighed(
           dir,
           f,
         ),
         time = p.time,
-        chosen = p.chosen,
+        chosen = p.chosen ?? TileReview.best(dir, f),
         runs = p.runs,
         lists = p.lists;
     final filed = <String, double>{};
@@ -413,6 +443,7 @@ class TileStudio extends TileStage {
             own: own,
             maxProbes: maxProbes,
             force: force,
+            scene: 'shape',
           );
           m.say(cutout, 'fx', 'none');
         }
@@ -437,6 +468,7 @@ class TileStudio extends TileStage {
             maxProbes: maxProbes,
             force: force,
             warmupFrames: true,
+            scene: 'motion',
           );
           m.say(motionLayer, 'fx', 'none');
         }
@@ -465,6 +497,7 @@ class TileStudio extends TileStage {
     int maxProbes = 10,
     bool force = false,
     bool warmupFrames = false,
+    String scene = '',
   }) {
     final resolved = TileReview.resolveEffectPath(dir, file);
     if (!force && EmpiricalWeightsStore.read(resolved) != null) return null;
@@ -701,7 +734,15 @@ class TileStudio extends TileStage {
       }
       m.set(on, full, from);
       if (best != null && asymmetricScale && hitCount == 2) {
-        return ProbeEffect(score: sumScore * 0.5, signature: best.signature);
+        return ProbeEffect(
+          score: sumScore * 0.5,
+          signature: best.signature,
+          macroNonRigid: best.macroNonRigid,
+          nonRigid: best.nonRigid,
+          dOri: best.dOri,
+          dColor: best.dColor,
+          dHfSigned: best.dHfSigned,
+        );
       }
       return best;
     }
@@ -711,9 +752,37 @@ class TileStudio extends TileStage {
     if (baseImg == null) return null;
 
     final rawScores = <String, double>{};
+    final effectsByRaw = <String, ProbeEffect>{};
+    final sweepRanges = <String, (double from, double to)>{};
     final signatures = <String, Float64List>{};
     final toggleKeys = <String>{};
     final seedKeys = <String>{};
+
+    void recordRange(String full, String raw) {
+      if (sweepRanges.containsKey(raw)) return;
+      final range = m.range(on, full);
+      final from = m.value(on, full, 0);
+      if (range == null || from == null) return;
+      final sh = m.shown(full);
+      final (lo, hi) = sh != null && sh.high > sh.low
+          ? (sh.low, sh.high)
+          : range;
+      if ((hi - lo).abs() < 1e-6) return;
+      final isAngle = sh?.look == 'angle' || (lo <= -360 && hi >= 360);
+      final double to;
+      if (isAngle) {
+        to = (from + 180.0).clamp(lo, hi);
+      } else if (lo >= 0 &&
+          from > lo &&
+          hi > from &&
+          (hi - from) > 3 * (from - lo)) {
+        to = math.min(hi, from + (from - lo) * 0.75);
+      } else {
+        final far = (hi - from).abs() >= (from - lo).abs() ? hi : lo;
+        to = from + (far - from) * 0.72;
+      }
+      sweepRanges[raw] = (from, to);
+    }
 
     // Trajectory 1: probe around the default operating point (single-step on
     // large >16-knob plugins to keep stratified 18-knob probing fast).
@@ -730,7 +799,14 @@ class TileStudio extends TileStage {
       );
       if (eff != null) {
         rawScores[raw] = eff.score;
+        effectsByRaw[raw] = eff;
         signatures[raw] = eff.signature;
+        if (!isColor &&
+            !toggleKeys.contains(raw) &&
+            !seedKeys.contains(raw) &&
+            m.words(on, full).isEmpty) {
+          recordRange(full, raw);
+        }
         if (!toggleKeys.contains(raw) &&
             !seedKeys.contains(raw) &&
             eff.score > 0.025) {
@@ -742,6 +818,8 @@ class TileStudio extends TileStage {
     // Trajectory 2 (Mini Morris): when Pass 1 hits a gated wall (many dormant
     // knobs), find an activating gate (a default-OFF toggle or default-0 master
     // knob) and re-probe up to 6 dormant candidates from that active point.
+    final unlockedGateRaw = <String, double>{};
+    final gatedChildren = <String>{};
     final dormant = [
       for (final c in toProbe)
         if (!toggleKeys.contains(c.$2) &&
@@ -751,7 +829,14 @@ class TileStudio extends TileStage {
     ];
     if (dormant.length >= 2 &&
         (activePass1 < 2 || dormant.length * 3 >= toProbe.length)) {
-      (String full, double orig, double activeVal, double gateScore)? gate;
+      (
+        String full,
+        String raw,
+        double orig,
+        double activeVal,
+        double gateScore,
+      )?
+      gate;
 
       // Priority 1: any default-OFF toggle (including ones just outside top-N
       // that share a prefix with dormant knobs, e.g. binary_glitch_enable).
@@ -781,7 +866,14 @@ class TileStudio extends TileStage {
         }
       }
       toggleCandidates.sort((a, b) => (b.$3 ? 1 : 0).compareTo(a.$3 ? 1 : 0));
-      for (final (full, raw, _) in toggleCandidates.take(3)) {
+      // When nothing at all responded in Pass 1 (activePass1 == 0), only unlock
+      // a toggle that structurally belongs to the dormant knob group (shared
+      // prefix, e.g. `binary_glitch_enable` -> `binary_*`) so unrelated preview
+      // switches (e.g. `visualize_parts`) do not mask a cutout/motion scene.
+      final filteredToggles = activePass1 == 0
+          ? toggleCandidates.where((t) => t.$3).toList()
+          : toggleCandidates;
+      for (final (full, raw, _) in filteredToggles.take(3)) {
         double score;
         if (rawScores.containsKey(raw)) {
           score = rawScores[raw]!;
@@ -790,11 +882,12 @@ class TileStudio extends TileStage {
           score = eff?.score ?? 0.0;
           if (eff != null) {
             rawScores[raw] = eff.score;
+            effectsByRaw[raw] = eff;
             signatures[raw] = eff.signature;
           }
         }
-        if (score > 0.04 && (gate == null || score > gate.$4)) {
-          gate = (full, 0.0, 1.0, score);
+        if (score > 0.04 && (gate == null || score > gate.$5)) {
+          gate = (full, raw, 0.0, 1.0, score);
         }
       }
 
@@ -815,15 +908,15 @@ class TileStudio extends TileStage {
               : range;
           if (lo >= 0 && (from - lo).abs() < 1e-5 && hi > lo) {
             final active = lo + (hi - lo) * 0.55;
-            if (gate == null || sc > gate.$4) {
-              gate = (c.$1, from, active, sc);
+            if (gate == null || sc > gate.$5) {
+              gate = (c.$1, c.$2, from, active, sc);
             }
           }
         }
       }
 
       if (gate != null) {
-        m.set(on, gate.$1, gate.$3);
+        m.set(on, gate.$1, gate.$4);
         final activeBase = captureFrame(basePath);
         if (existsFile(basePath)) deleteFile(basePath);
         if (activeBase != null) {
@@ -841,11 +934,19 @@ class TileStudio extends TileStage {
             if (eff != null && eff.score > 0.015) {
               // Gated child knobs get 0.72 factor so always-on heroes keep lead.
               rawScores[raw] = eff.score * 0.72;
+              effectsByRaw[raw] = eff;
               signatures[raw] = eff.signature;
+              gatedChildren.add(raw);
+              if (!isColor && m.words(on, full).isEmpty) {
+                recordRange(full, raw);
+              }
             }
           }
+          if (gatedChildren.isNotEmpty) {
+            unlockedGateRaw[gate.$2] = gate.$4;
+          }
         }
-        m.set(on, gate.$1, gate.$2);
+        m.set(on, gate.$1, gate.$3);
       }
     }
 
@@ -861,7 +962,46 @@ class TileStudio extends TileStage {
       signatures: signatures,
     );
     if (calibrated.isEmpty) return null;
-    EmpiricalWeightsStore.save(resolved, calibrated);
+
+    // Pick the top continuous showcase knob for PV tile sweeping & hover scrub.
+    (String, double, double)? bestKnob;
+    final rankedNumeric = [
+      for (final MapEntry(:key, :value) in calibrated.entries)
+        if (value > 0 && sweepRanges.containsKey(key)) (key, value),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    if (rankedNumeric.isNotEmpty) {
+      final topRaw = rankedNumeric.first.$1;
+      final r = sweepRanges[topRaw]!;
+      bestKnob = (topRaw, r.$1, r.$2);
+    }
+
+    // Only persist the Mini Morris gate when the chosen PV hero actually relies
+    // on it (so always-on heroes do not needlessly flip unrelated toggles).
+    final heldKnobs = (bestKnob != null && gatedChildren.contains(bestKnob.$1))
+        ? unlockedGateRaw
+        : const <String, double>{};
+
+    // Infer 0..2 automatic visual-behavior tags from the top active probes.
+    final topEffects = [
+      for (final MapEntry(:key)
+          in (rawScores.entries.toList()
+                ..sort((a, b) => b.value.compareTo(a.value)))
+              .take(4))
+        if (!toggleKeys.contains(key) && effectsByRaw[key] != null)
+          effectsByRaw[key]!,
+    ];
+    final visualTags = inferVisualTags(topEffects, scene: scene);
+
+    EmpiricalWeightsStore.saveProfile(
+      resolved,
+      EmpiricalEffectProfile(
+        weights: calibrated,
+        bestKnob: bestKnob,
+        heldKnobs: heldKnobs,
+        scene: scene,
+        visualTags: visualTags,
+      ),
+    );
     return calibrated;
   }
 }

@@ -145,6 +145,13 @@ EffectEntries effectEntries({
         onApply: apply,
         onMenu: menu,
         onHover: screened ? (h) => ws.tryOn(h ? id : null) : null, // Shows what it does on the selected layer meanwhile (WorkspaceController.tryOn).
+        onMove: screened
+            ? (at) => ws.tryOnScrub(
+                id,
+                (at.dx / (c.mem.fxTileSize > 0 ? c.mem.fxTileSize : look.cell))
+                    .clamp(0.0, 1.0),
+              )
+            : null,
         naming: tagging == id
             ? ShelfNameField(
                 effects.tags.ownOf('Effects', id).join(' '),

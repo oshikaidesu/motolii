@@ -4,6 +4,8 @@ import 'dart:convert' show jsonDecode;
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 
+import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
+import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/host_cards.dart' show hostCards;
@@ -15,10 +17,13 @@ import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:motolii/workspace/shelf/effect_code.dart' show EffectCode;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
     show aboutEffect;
+import 'package:motolii/workspace/state/inspector/inspector_reads.dart'
+    show shownFactOf;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show codeOfCard, codeSource, isVismPackPath, readVismPack, vismPackDir;
+import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 const _shelfRoots = {
@@ -502,6 +507,44 @@ CardHint? cardHintOf(
       actions: [(label: 'Open Code', run: () => EffectCode.show(ws, title))],
     );
   }
+
+  // 4. Empirically discovered gate switch (Layer-2 Mini Morris) that is
+  // currently off, causing the effect's primary showcase knobs to stay dormant.
+  if (thing > 0) {
+    for (final MapEntry(key: rawGate, value: gateVal) in TileReview.heldRaw(
+      motoliiDir,
+      code.word,
+    ).entries) {
+      if (gateVal <= 0.5) continue;
+      final paramName = _matchParamName(names, rawGate);
+      if (paramName == null) continue;
+      final cur = layerValue(ws, thing, paramName, 0) ?? 0;
+      if (cur < 0.5) {
+        final label = shownFactOf(ws, paramName)?.label ?? rawGate;
+        return (
+          message: 'Main effect is currently gated off ($label)',
+          actions: [
+            (
+              label: 'Enable $label',
+              run: () {
+                final m = ws.inside;
+                if (m == null) return;
+                ws.after(
+                  m.later(
+                    'put',
+                    layer: thing,
+                    name: paramName,
+                    number: gateVal,
+                  ),
+                  (_, _) => ws.reread(),
+                );
+              },
+            ),
+          ],
+        );
+      }
+    }
+  }
   return null;
 }
 
@@ -553,4 +596,19 @@ String cardIoSummaryOf(
   final outputs = analysis.outputs;
   if (inputs.isEmpty || outputs.isEmpty) return '';
   return '${inputs.join(' + ')} → ${outputs.join(', ')}';
+}
+
+/// Returns the cached shelf tile PNG path for a file-backed effect card, or
+/// null when unavailable (host cards or unrendered tiles).
+String? cardPreviewPathOf(
+  WorkspaceController ws,
+  int thing,
+  String title,
+  List<String> names,
+) {
+  if (thing <= 0 || hostCards.containsKey(title)) return null;
+  final file = codeOfCard(ws, thing, title, names)?.word;
+  if (file == null || file.isEmpty) return null;
+  final pic = ws.inside?.tileImage(file) ?? '';
+  return pic.isNotEmpty && existsFile(pic) ? pic : null;
 }

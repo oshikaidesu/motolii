@@ -23,6 +23,7 @@ class Section extends StatelessWidget {
     required this.trailing,
     required this.tone,
     this.surface,
+    this.leading,
   });
 
   /// The heading text. It also names the card's fold flag in the document.
@@ -39,6 +40,10 @@ class Section extends StatelessWidget {
 
   /// Optional VST-style custom faceplate styling declared by a `.ui.js` card.
   final PanelStyle? surface;
+
+  /// Optional leading visual (e.g. an 18x18 hover-playing effect thumbnail)
+  /// shown in place of the generic layer badge dot.
+  final Widget Function(bool hover)? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +72,7 @@ class Section extends StatelessWidget {
           // The mark is centred in its box and the gap after it equals the card's inset, so it has equal space on both sides.
           DisclosureTriangle(open: open, hot: h),
           SizedBox(width: InspectorSkin.inset),
-          layerBadge(badgeTone),
+          leading != null ? leading!(h) : layerBadge(badgeTone),
           SizedBox(width: Shape.s(6)),
           Expanded(
             child: Text(

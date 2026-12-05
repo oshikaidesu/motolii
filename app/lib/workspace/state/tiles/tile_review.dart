@@ -98,37 +98,68 @@ abstract final class TileReview {
     return out;
   }
 
-  /// What the tile moves to show [file] best, as chosen by someone who tried each parameter on the sample (`_best` of the same entry):
+  /// What the tile moves to show [file] best, as chosen by someone who tried each parameter on the sample (`_best` of the same entry)
+  /// or empirically discovered by Layer 2 ([EmpiricalEffectProfile.bestKnob]):
   /// a parameter by the engine's name with the values it goes from and to, or ('_time', 0, 0) to let it run. Null when none was chosen.
-  static (String, double, double)? best(String dir, String file) =>
-      switch (entry(dir, file)['_best']) {
-        '_time' => ('_time', 0, 0),
-        [final String k, final num from, final num to] => (
-          'js_${_stem(file)}_$k',
-          from.toDouble(),
-          to.toDouble(),
-        ),
-        _ => null,
-      };
+  static (String, double, double)? best(String dir, String file) {
+    final stem = _stem(file);
+    switch (entry(dir, file)['_best']) {
+      case '_time':
+        return ('_time', 0, 0);
+      case [final String k, final num from, final num to]:
+        return ('js_${stem}_$k', from.toDouble(), to.toDouble());
+      default:
+        final emp = EmpiricalWeightsStore.readProfile(
+          resolveEffectPath(dir, file),
+        );
+        if (emp?.bestKnob case (final k, final from, final to)) {
+          return ('js_${stem}_$k', from, to);
+        }
+        return null;
+    }
+  }
 
-  /// The parameters the tile holds fixed while it moves the chosen one, set by hand (`_set` of the same entry), by the engine's names.
-  /// For example a curve's line stays shown while the photo goes round it (Mathy_Su's 線透明度). Empty when none.
-  static Map<String, double> held(String dir, String file) =>
-      switch (entry(dir, file)['_set']) {
-        final Map<String, dynamic> set => {
-          for (final MapEntry(:key, :value) in set.entries)
-            if (value is num) 'js_${_stem(file)}_$key': value.toDouble(),
-        },
-        _ => const {},
+  /// The parameters the tile holds fixed while it moves the chosen one, set by hand (`_set` of the same entry)
+  /// or discovered as a required gate by Layer-2 Mini Morris probing, by the engine's names.
+  static Map<String, double> held(String dir, String file) {
+    final stem = _stem(file);
+    if (entry(dir, file)['_set'] case final Map<String, dynamic> set) {
+      return {
+        for (final MapEntry(:key, :value) in set.entries)
+          if (value is num) 'js_${stem}_$key': value.toDouble(),
       };
+    }
+    final emp = EmpiricalWeightsStore.readProfile(resolveEffectPath(dir, file));
+    if (emp == null || emp.heldKnobs.isEmpty) return const {};
+    return {
+      for (final MapEntry(:key, :value) in emp.heldKnobs.entries)
+        'js_${stem}_$key': value,
+    };
+  }
 
-  /// What the sample lacks for [file] to show, as the reviewer put it (`_needs`: text, picture, sound, motion, chain, path, shape, behind).
-  /// '' when nothing is lacking or the file was not reviewed. `_stops` beside it records the call an AviUtl2 script stopped on (aviutl_fx.h's "not yet").
-  static String needs(String dir, String file) =>
-      switch (entry(dir, file)['_needs']) {
-        final String w => w,
-        _ => '',
-      };
+  /// Raw (unprefixed) gate knobs discovered by Layer 2 for [file] (e.g. `{'binary_glitch_enable': 1.0}`).
+  static Map<String, double> heldRaw(String dir, String file) =>
+      EmpiricalWeightsStore.readProfile(resolveEffectPath(dir, file))
+          ?.heldKnobs ??
+      const {};
+
+  /// Auto-classified visual-behavior tags (`blur`, `glitch`, `warp`, `color`,
+  /// `edge`, `motion`) cached by Layer 2 for [file].
+  static List<String> visualTags(String dir, String file) =>
+      EmpiricalWeightsStore.readProfile(resolveEffectPath(dir, file))
+          ?.visualTags ??
+      const [];
+
+  /// What the sample lacks for [file] to show, as the reviewer put it (`_needs`: text, picture, sound, motion, chain, path, shape, behind),
+  /// or auto-detected by Layer 2 (`shape` / `motion`).
+  static String needs(String dir, String file) {
+    if (entry(dir, file)['_needs'] case final String w when w.isNotEmpty) {
+      return w;
+    }
+    return EmpiricalWeightsStore.readProfile(resolveEffectPath(dir, file))
+            ?.scene ??
+        '';
+  }
 
   /// What the engine said when [file] stopped as the reviewer applied it (`_said`: the "stops:" message in engine/community/aviutl/aviutl_fx.h,
   /// such as a .mod2 it needs, a call not supported yet, or one AviUtl2 does not have). '' when none. A tile that shows nothing says why under the shelf.

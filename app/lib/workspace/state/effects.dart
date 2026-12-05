@@ -2,11 +2,21 @@
 // and the presets and motions the shelf previews, applies and removes.
 import 'dart:async';
 
+import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
+import 'package:motolii/bridge/motolii_moment.dart';
+import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/unique_name.dart' show firstFree;
+import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+
+class _TryOnScrub {
+  String? file;
+  (String knob, double from, double to)? sweep;
+  int lastMs = 0;
+}
 
 extension WorkspaceEffects on WorkspaceController {
   // Forwarders to the statics on WorkspaceController, so the extension can use the same names.
@@ -137,17 +147,25 @@ extension WorkspaceEffects on WorkspaceController {
   }
 
   static final _tryTimers = Expando<Timer>('tryOnDebounce');
+  static final _tryScrubs = Expando<_TryOnScrub>('tryOnScrub');
+
+  _TryOnScrub get _scrub => _tryScrubs[this] ??= _TryOnScrub();
 
   /// Cancels any pending hover-preview debounce timer (called on detach/dispose).
   void cancelTryOn() {
     _tryTimers[this]?.cancel();
     _tryTimers[this] = null;
+    _scrub
+      ..file = null
+      ..sweep = null;
   }
 
   void _cancelTry() => cancelTryOn();
 
   /// Previews effect [file] on the selected layer without changing the document.
   /// Debounced so sweeping across the shelf does not trigger shader compiles per tile.
+  /// Also opens any Layer-2 discovered gate toggles ([TileReview.held]) and
+  /// arms live horizontal scrubbing of the effect's primary PV knob via [tryOnScrub].
   void tryOn(String? file) {
     _cancelTry();
     final m = inside, t = selected;
@@ -167,7 +185,73 @@ extension WorkspaceEffects on WorkspaceController {
       trying = true;
       after(m.later('drag_start', layer: t));
       after(m.later('drag_update', name: 'effect', word: file));
+      // Hold any empirically discovered gate switches active so gated effects
+      // (e.g. JPEGCrush binary glitch) visibly preview on hover.
+      for (final MapEntry(key: gateKnob, value: gateVal) in TileReview.held(
+        motoliiDir,
+        file,
+      ).entries) {
+        after(m.later('drag_update', name: gateKnob, number: gateVal));
+      }
+      _scrub
+        ..file = file
+        ..sweep = _resolvePreviewSweep(m, t, file)
+        ..lastMs = 0;
     });
+  }
+
+  /// Live-scrubs the currently hover-previewed effect's primary PV showcase knob
+  /// as the pointer glides horizontally across its shelf tile (`normX` in `0..1`).
+  /// All edits stay inside the engine's in-memory drag hold and revert cleanly
+  /// when the pointer leaves the tile (`tryOn(null)`).
+  void tryOnScrub(String file, double normX) {
+    final m = inside;
+    final st = _scrub;
+    if (!trying || m == null || st.file != file) return;
+    final sweep = st.sweep ??= _resolvePreviewSweep(m, selected ?? 0, file);
+    if (sweep == null) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - st.lastMs < 32) return;
+    st.lastMs = nowMs;
+    final t = normX.clamp(0.0, 1.0);
+    final value = sweep.$2 + (sweep.$3 - sweep.$2) * t;
+    after(m.later('drag_update', name: sweep.$1, number: value));
+  }
+
+  static (String, double, double)? _resolvePreviewSweep(
+    Motolii m,
+    int layer,
+    String file,
+  ) {
+    final best = TileReview.best(motoliiDir, file);
+    if (best != null && best.$1 != '_time') return best;
+    if (layer <= 0) return null;
+    final weights = TileReview.weighed(motoliiDir, file);
+    if (weights.isEmpty) return null;
+    final ranked = [
+      for (final MapEntry(:key, :value) in weights.entries)
+        if (key != '_time' && value >= 4.0) (key, value),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    for (final (knob, _) in ranked) {
+      final range = m.range(layer, knob);
+      if (range == null) continue;
+      final sh = m.shown(knob);
+      if (sh?.look == 'onoff' || sh?.look == 'thing' || sh?.look == 'words') {
+        continue;
+      }
+      final (lo, hi) = sh != null && sh.high > sh.low
+          ? (sh.low, sh.high)
+          : range;
+      if ((hi - lo).abs() < 1e-6) continue;
+      final def = m.value(layer, knob, 0) ?? lo;
+      final isAngle = sh?.look == 'angle' || (lo <= -360 && hi >= 360);
+      final to = isAngle
+          ? (def + 180.0).clamp(lo, hi)
+          : def +
+                (((hi - def).abs() >= (def - lo).abs() ? hi : lo) - def) * 0.72;
+      return (knob, def, to);
+    }
+    return null;
   }
 
   /// The motion of the selected layer: its script file, or '' for none.

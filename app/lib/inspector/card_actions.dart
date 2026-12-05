@@ -70,6 +70,7 @@ class CardActions {
     this.cardOpenGuide,
     this.cardHint,
     this.cardIoSummary,
+    this.cardPreview,
     this.onCardEye,
     this.onCardSave,
     this.onCardInfo,
@@ -136,6 +137,11 @@ class CardActions {
 
   /// Concise auto-extracted I/O summary of a code card (e.g. `copies → x, y, size`).
   final String Function(String title, List<String> names)? cardIoSummary;
+
+  /// Optional mini PV preview builder placed in a card's heading (receives
+  /// header `hover` so shelf thumbnails play smoothly on hover).
+  final Widget Function(bool hover)? Function(String title, List<String> names)?
+  cardPreview;
 
   /// Turns an effect off or on again, keeping its values (the eye on the card head).
   final void Function(String title)? onCardEye;

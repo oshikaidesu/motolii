@@ -14,6 +14,7 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/values_card.dart';
+import 'package:motolii/skin/tokens.dart' show Shape;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart';
@@ -21,6 +22,7 @@ import 'package:motolii/workspace/inspector_feed/keyframe_marks.dart';
 import 'package:motolii/workspace/inspector_feed/relation_stack.dart';
 import 'package:motolii/workspace/inspector_feed/values.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
+import 'package:motolii/workspace/shelf/tile_moving.dart' show TileMoving;
 import 'package:motolii/workspace/shelf/shelf_add.dart'
     show
         shelfBucketForCode,
@@ -33,7 +35,7 @@ import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show cardCustomUiOf;
 import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
-    show cardGuideOf, cardHintOf, cardIoSummaryOf;
+    show cardGuideOf, cardHintOf, cardIoSummaryOf, cardPreviewPathOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values.dart';
@@ -363,6 +365,18 @@ class _InspectorPanelState extends State<InspectorPane> {
         cardHint: (title, names) => cardHintOf(ws, l?.id ?? 0, title, names),
         cardIoSummary: (title, names) =>
             cardIoSummaryOf(ws, l?.id ?? 0, title, names),
+        cardPreview: (title, names) {
+          final pic = cardPreviewPathOf(ws, l?.id ?? 0, title, names);
+          if (pic == null) return null;
+          return (hover) => ClipRRect(
+            borderRadius: Shape.round(3),
+            child: SizedBox(
+              width: Shape.z(18),
+              height: Shape.z(18),
+              child: TileMoving(pic, playing: hover),
+            ),
+          );
+        },
         onCardEye: l == null ? null : (title) => toggleEffect(ws, l.id, title),
         onCardDuplicate: l == null
             ? null

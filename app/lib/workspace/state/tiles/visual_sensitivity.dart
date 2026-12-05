@@ -168,13 +168,29 @@ int _paeth(int a, int b, int c) {
 }
 
 /// Result of a single Layer-2 rigid-invariant visual probe: scalar PV
-/// sensitivity plus a compact 16-D normalized visual-change signature used for
-/// Design-Galleries dispersion (MMR) so redundant knobs do not crowd the top.
+/// sensitivity, compact 16-D visual-change signature (for Design-Galleries MMR
+/// dispersion), and component metrics (for automatic visual-behavior tagging).
 class ProbeEffect {
-  const ProbeEffect({required this.score, required this.signature});
+  const ProbeEffect({
+    required this.score,
+    required this.signature,
+    this.macroNonRigid = 0.0,
+    this.nonRigid = 0.0,
+    this.dOri = 0.0,
+    this.dColor = 0.0,
+    this.dHfSigned = 0.0,
+  });
 
   final double score;
   final Float64List signature;
+  final double macroNonRigid;
+  final double nonRigid;
+  final double dOri;
+  final double dColor;
+
+  /// Signed normalized high-frequency texture change (`> 0` adds grain/glitch/
+  /// sharpening; `< 0` smooths/blurs).
+  final double dHfSigned;
 }
 
 /// Computes the rigid-invariant PV visual sensitivity between [base] and
@@ -317,9 +333,10 @@ ProbeEffect measurePvSensitivity(
     sig[8 + q] = dq * 2.0;
   }
   sig[12] = (pStats.meanChroma - bStats.meanChroma) * 3.0;
-  sig[13] =
+  final dHfSigned =
       (pStats.hfEnergy - bStats.hfEnergy) /
       math.max(0.03, bStats.hfEnergy + pStats.hfEnergy);
+  sig[13] = dHfSigned;
   sig[14] = (pStats.meanR - bStats.meanR) - (pStats.meanB - bStats.meanB);
   sig[15] =
       math.log((pStats.sx / pStats.sy).clamp(0.2, 5.0)) -
@@ -335,7 +352,70 @@ ProbeEffect measurePvSensitivity(
       sig[i] *= inv;
     }
   }
-  return ProbeEffect(score: score, signature: sig);
+  return ProbeEffect(
+    score: score,
+    signature: sig,
+    macroNonRigid: macroNonRigid,
+    nonRigid: nonRigid,
+    dOri: dOri,
+    dColor: dColor,
+    dHfSigned: dHfSigned,
+  );
+}
+
+/// Derives up to 2 concise visual-behavior tags (`blur`, `glitch`, `warp`,
+/// `color`, `edge`, `motion`) purely from measured Layer-2 probe statistics
+/// (zero word dictionary) so newly imported effects with opaque filenames are
+/// immediately discoverable via shelf filter chips and search.
+List<String> inferVisualTags(
+  Iterable<ProbeEffect> topEffects, {
+  String scene = '',
+}) {
+  final list = [
+    for (final e in topEffects)
+      if (e.score > 0.04) e,
+  ];
+  final scored = <(String tag, double strength)>[];
+  if (scene == 'shape') scored.add(('edge', 0.90));
+  if (scene == 'motion') scored.add(('motion', 0.90));
+
+  if (list.isNotEmpty) {
+    var maxMacro = 0.0;
+    var maxNonRigid = 0.0;
+    var maxOri = 0.0;
+    var maxColor = 0.0;
+    var minHf = 0.0;
+    var maxHf = 0.0;
+    for (final e in list) {
+      if (e.macroNonRigid > maxMacro) maxMacro = e.macroNonRigid;
+      if (e.nonRigid > maxNonRigid) maxNonRigid = e.nonRigid;
+      if (e.dOri > maxOri) maxOri = e.dOri;
+      if (e.dColor > maxColor) maxColor = e.dColor;
+      if (e.dHfSigned < minHf) minHf = e.dHfSigned;
+      if (e.dHfSigned > maxHf) maxHf = e.dHfSigned;
+    }
+
+    if (minHf < -0.25 && maxMacro < 0.20) {
+      scored.add(('blur', -minHf * 1.4));
+    }
+    if (maxHf > 0.22 && maxNonRigid > 0.14) {
+      scored.add(('glitch', maxHf + maxNonRigid));
+    }
+    if (maxOri > 0.24 && maxMacro > 0.10) {
+      scored.add(('warp', maxOri + maxMacro * 1.5));
+    }
+    if (maxColor > 0.34 && maxMacro < 0.14) {
+      scored.add(('color', maxColor * 1.2));
+    }
+  }
+
+  scored.sort((a, b) => b.$2.compareTo(a.$2));
+  final out = <String>[];
+  for (final (tag, _) in scored) {
+    if (!out.contains(tag)) out.add(tag);
+    if (out.length >= 2) break;
+  }
+  return out;
 }
 
 class _ImgStats {

@@ -99,6 +99,7 @@ class _ValuesCardState extends State<ValuesCard> {
       title: card.name,
       tone: card.tone,
       surface: customEval?.result.surface,
+      leading: doc.actions.cardPreview?.call(card.name, paramIds),
       trailing:
           temp == null &&
               editCode == null &&

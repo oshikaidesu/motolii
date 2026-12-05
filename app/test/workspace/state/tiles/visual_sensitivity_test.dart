@@ -334,5 +334,100 @@ void main() {
         expect(EmpiricalWeightsStore.read(script.path), isNull);
       },
     );
+
+    test('saveProfile / readProfile round-trips PV recipe, gate, scene, and visual tags', () {
+      final tmp = Directory.systemTemp.createTempSync('motolii_emp_prof_');
+      addTearDown(() {
+        EmpiricalWeightsStore.cacheDirOverride = null;
+        EmpiricalWeightsStore.invalidate();
+        try {
+          tmp.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      EmpiricalWeightsStore.cacheDirOverride = tmp.path;
+      EmpiricalWeightsStore.invalidate();
+
+      final script = File('${tmp.path}/glitch_demo.anm2')
+        ..writeAsStringSync('--track@count:Count,0,100,10');
+      final saved = EmpiricalWeightsStore.saveProfile(
+        script.path,
+        const EmpiricalEffectProfile(
+          weights: {'count': 8.8, 'enable': 3.5},
+          bestKnob: ('count', 10.0, 75.0),
+          heldKnobs: {'enable': 1.0},
+          scene: 'shape',
+          visualTags: ['glitch', 'edge'],
+        ),
+      );
+      expect(saved, isTrue);
+      EmpiricalWeightsStore.invalidate();
+
+      final loaded = EmpiricalWeightsStore.readProfile(script.path);
+      expect(loaded, isNotNull);
+      expect(loaded!.weights['count'], 8.8);
+      expect(loaded.bestKnob, ('count', 10.0, 75.0));
+      expect(loaded.heldKnobs, {'enable': 1.0});
+      expect(loaded.scene, 'shape');
+      expect(loaded.visualTags, ['glitch', 'edge']);
+    });
+
+    test('inferVisualTags classifies blur, glitch, warp, color, edge, and motion cleanly', () {
+      final zero = Float64List(16);
+      expect(
+        inferVisualTags([
+          ProbeEffect(
+            score: 0.7,
+            signature: zero,
+            dHfSigned: -0.45,
+            macroNonRigid: 0.08,
+          ),
+        ]),
+        ['blur'],
+      );
+      expect(
+        inferVisualTags([
+          ProbeEffect(
+            score: 0.9,
+            signature: zero,
+            dHfSigned: 0.40,
+            nonRigid: 0.30,
+            macroNonRigid: 0.20,
+          ),
+        ]),
+        ['glitch'],
+      );
+      expect(
+        inferVisualTags([
+          ProbeEffect(
+            score: 0.85,
+            signature: zero,
+            dOri: 0.45,
+            macroNonRigid: 0.25,
+          ),
+        ]),
+        ['warp'],
+      );
+      expect(
+        inferVisualTags([
+          ProbeEffect(
+            score: 0.65,
+            signature: zero,
+            dColor: 0.55,
+            macroNonRigid: 0.05,
+          ),
+        ]),
+        ['color'],
+      );
+      final shapeAndWarp = inferVisualTags([
+        ProbeEffect(
+          score: 0.85,
+          signature: zero,
+          dOri: 0.45,
+          macroNonRigid: 0.25,
+        ),
+      ], scene: 'shape');
+      expect(shapeAndWarp, containsAll(['edge', 'warp']));
+      expect(shapeAndWarp.length, lessThanOrEqualTo(2));
+    });
   });
 }

@@ -27,6 +27,7 @@ import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/dock/effects/effect_places.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/shelf/effect_decks.dart';
+import 'package:motolii/workspace/shelf/effect_tiles_review.dart';
 import 'package:motolii/workspace/shelf/shelf_add.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
@@ -87,6 +88,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
     }
     final effectTags = {
       ...widget.effects.tags.of('Effects', id, seen[id]?.tags ?? const {}),
+      if (seen[id]?.from == 'screen') ...TileReview.visualTags('', id),
       if (seen[id]?.from == 'screen' && hasCustomCardUi(c.ws, id)) ...const [
         'vism',
         'custom-ui',
