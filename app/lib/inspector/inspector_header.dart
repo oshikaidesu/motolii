@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/inspector_scope.dart';
@@ -5,7 +7,6 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart';
@@ -100,7 +101,9 @@ class InspectorHeader extends StatelessWidget {
               SizedBox(width: Shape.s(8)),
               Tip(
                 'Animate all',
-                keys: hostIsMacOS ? '⇧A' : 'Shift+A',
+                keys: defaultTargetPlatform == TargetPlatform.macOS
+                    ? '⇧A'
+                    : 'Shift+A',
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

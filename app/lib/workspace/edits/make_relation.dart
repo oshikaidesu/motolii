@@ -45,7 +45,7 @@ void makeRelation(WorkspaceController ws, String kind, {List<int>? of}) {
     return makeGroupMove(
       ws,
       who,
-      (ws.frame / WorkspaceController.fps * 10).round() / 10,
+      (ws.frame / ws.composition.frameRate * 10).round() / 10,
     ); // A group is a move: it comes in at the playhead from where the group says.
   }
   queueRelation(ws, kind, relationLabel(kind), who, ordered);

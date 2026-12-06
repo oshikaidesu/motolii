@@ -1,5 +1,5 @@
-// Unit tests for Motolii's minimal core: in-memory CoreDocument model, live
-// drag overlays, and Reactive DAG differential updates.
+// Unit tests for Motolii's minimal core: unified CoreDocument APIs, live
+// drag overlays, in-place property mutations, and Reactive DAG updates.
 #include "core/dag.h"
 #include "core/document.h"
 
@@ -12,45 +12,83 @@
 namespace motolii::core {
 namespace {
 
-TEST(CoreDocument, LayerPropertiesKeyframesParentCycleAndTranslate) {
+Property num_prop(double v) {
+  Property p;
+  p.hasNumeric = true;
+  p.number = v;
+  return p;
+}
+
+Property word_prop(const std::string& w) {
+  Property p;
+  p.hasWord = true;
+  p.isWord = true;
+  p.word = w;
+  return p;
+}
+
+void add_synced_layer(CoreDocument& doc, int id, const std::string& kind,
+                      const std::string& name = "",
+                      LayerSpace space = LayerSpace::World25D,
+                      const std::vector<EffectStep>& effects = {},
+                      const PropertyMap& props = {}) {
+  doc.sync_layer(id, kind, name, 0, space, space != LayerSpace::Screen2D, 0.0,
+                 -1.0, true, effects, props);
+  std::vector<int> ord = doc.layer_order();
+  if (std::find(ord.begin(), ord.end(), id) == ord.end()) {
+    ord.push_back(id);
+    doc.set_layer_order(ord);
+  }
+}
+
+void set_num(CoreDocument& doc, int id, const std::string& key, double v) {
+  doc.mutate_layer_property(id, key, [&](PropertyMap& props,
+                                         const std::string& k) {
+    props[k] = num_prop(v);
+    return true;
+  });
+}
+
+void set_w(CoreDocument& doc, int id, const std::string& key,
+           const std::string& w) {
+  doc.mutate_layer_property(id, key, [&](PropertyMap& props,
+                                         const std::string& k) {
+    props[k] = word_prop(w);
+    return true;
+  });
+}
+
+TEST(CoreDocument, UnifiedSyncInPlaceMutationAndEasings) {
   CoreDocument doc;
-  const int a = doc.add_layer("shape", "Hero", LayerSpace::World25D);
-  const int b = doc.add_layer("text", "Title", LayerSpace::Screen2D);
-  ASSERT_TRUE(doc.layer(a)->postProcess);
-  ASSERT_FALSE(doc.layer(b)->postProcess);
+  add_synced_layer(doc, 1, "shape", "Hero", LayerSpace::World25D);
+  add_synced_layer(doc, 2, "text", "Title", LayerSpace::Screen2D);
+  ASSERT_TRUE(doc.layer(1)->postProcess);
+  ASSERT_FALSE(doc.layer(2)->postProcess);
 
-  // Switch 2D layer into camera post-processing explicitly.
-  EXPECT_TRUE(doc.set_post_process(b, true));
-  EXPECT_TRUE(doc.layer(b)->postProcess);
+  // Differential sync updates layer metadata while preserving untouched props.
+  set_w(doc, 1, "fill", "ef4444");
+  EXPECT_EQ(doc.eval_word(1, "fill"), "ef4444");
+  const uint64_t fillVerBefore = doc.committed_layer(1)->properties.at("fill").version;
+  set_num(doc, 1, "x", 12.5);
+  EXPECT_EQ(doc.committed_layer(1)->properties.at("fill").version, fillVerBefore);
+  EXPECT_DOUBLE_EQ(doc.eval_number(1, "x", 0.0), 12.5);
 
-  // Parent hierarchy and cycle protection.
-  EXPECT_TRUE(doc.set_parent(b, a));
-  EXPECT_EQ(doc.layer(b)->parent, a);
-  EXPECT_FALSE(doc.set_parent(a, b));
-  EXPECT_FALSE(doc.set_parent(a, a));
-  EXPECT_EQ(doc.layer(a)->parent, 0);
+  // Re-writing the exact same value is a version no-op.
+  const uint64_t revBefore = doc.revision();
+  set_num(doc, 1, "x", 12.5);
+  EXPECT_EQ(doc.revision(), revBefore);
 
-  // Word properties, keyframes, and effect steps.
-  EXPECT_TRUE(doc.set_word(a, "fill", "ef4444"));
-  EXPECT_EQ(doc.eval_word(a, "fill"), "ef4444");
-  EXPECT_TRUE(doc.set_keyframe(a, "scale_x", 0.0, 0.0));
-  EXPECT_TRUE(doc.set_keyframe(a, "scale_x", 2.0, 100.0));
-  EXPECT_DOUBLE_EQ(doc.eval_number(a, "scale_x", 1.0), 50.0);
-  const std::string fxId = doc.add_effect(a, "shelves/effects/stylize/sl_ascii_boxes.wgsl");
-  EXPECT_FALSE(fxId.empty());
-  ASSERT_EQ(doc.layer(a)->effects.size(), 1u);
-  EXPECT_EQ(doc.layer(a)->effects[0].id, fxId);
-  EXPECT_TRUE(doc.set_word(a, fxId + ":effect_output", "luma_mask"));
-  EXPECT_EQ(doc.eval_word(a, fxId + ":effect_output"), "luma_mask");
-  EXPECT_TRUE(doc.remove_effect(a, fxId));
-  EXPECT_TRUE(doc.layer(a)->effects.empty());
+  // Easing table CRUD.
+  doc.set_easing("Snap", "u < 0.5 ? a : b");
+  ASSERT_NE(doc.find_easing("Snap"), nullptr);
+  EXPECT_EQ(*doc.find_easing("Snap"), "u < 0.5 ? a : b");
+  doc.remove_easing("Snap");
+  EXPECT_EQ(doc.find_easing("Snap"), nullptr);
 
-  // Multi-layer translate shifts both layers in document units.
-  EXPECT_TRUE(doc.translate_layers({a, b}, 12.5, -4.0));
-  EXPECT_DOUBLE_EQ(doc.eval_number(a, "x", 0.0), 12.5);
-  EXPECT_DOUBLE_EQ(doc.eval_number(a, "y", 0.0), -4.0);
-  EXPECT_DOUBLE_EQ(doc.eval_number(b, "x", 0.0), 12.5);
-  EXPECT_DOUBLE_EQ(doc.eval_number(b, "y", 0.0), -4.0);
+  // Erasing a layer removes it from committed state and layer order.
+  EXPECT_TRUE(doc.erase_layer_entry(2));
+  EXPECT_FALSE(doc.has_layer(2));
+  EXPECT_EQ(doc.layer_order().size(), 1u);
 }
 
 TEST(CoreDag, DraggingOneLayerOfHundredSkipsAllOtherLayersAndOwnEffects) {
@@ -58,11 +96,14 @@ TEST(CoreDag, DraggingOneLayerOfHundredSkipsAllOtherLayersAndOwnEffects) {
   constexpr int kLayers = 100;
   std::vector<int> ids;
   ids.reserve(kLayers);
-  for (int i = 0; i < kLayers; ++i) {
-    const int id = doc.add_layer("shape");
-    doc.add_effect(id, "shelves/effects/stylize/sl_ascii_boxes.wgsl");
-    ids.push_back(id);
+  for (int i = 1; i <= kLayers; ++i) {
+    doc.sync_layer(i, "shape", "", 0, LayerSpace::World25D, true, 0.0, -1.0,
+                   true, {{"fx_1", "shelves/effects/stylize/sl_ascii_boxes.wgsl",
+                           true, 1}},
+                   {});
+    ids.push_back(i);
   }
+  doc.set_layer_order(ids);
 
   DagGraph dag;
   int transformRuns = 0, sourceRuns = 0, fxRuns = 0, boardRuns = 0;
@@ -79,9 +120,9 @@ TEST(CoreDag, DraggingOneLayerOfHundredSkipsAllOtherLayersAndOwnEffects) {
   EXPECT_EQ(fxRuns, kLayers);
   EXPECT_EQ(boardRuns, kLayers);
 
-  // Drag layer 42's X coordinate: 0 sources, 0 effects, only 1 transform + 1 board.
+  // Mutate layer 42's X in place: 0 sources, 0 effects, only 1 transform + 1 board.
   transformRuns = sourceRuns = fxRuns = boardRuns = 0;
-  doc.set_number(ids[42], "x", 240.0);
+  set_num(doc, ids[42], "x", 240.0);
   boards = sync_document_dag(dag, doc, 0.0, ids[42], hooks);
   for (uint32_t b : boards) dag.eval(b);
   EXPECT_EQ(sourceRuns, 0);
@@ -92,10 +133,12 @@ TEST(CoreDag, DraggingOneLayerOfHundredSkipsAllOtherLayersAndOwnEffects) {
 
 TEST(CoreDag, EditingThirdEffectStepSkipsSourceAndFirstTwoSteps) {
   CoreDocument doc;
-  const int l = doc.add_layer("shape");
-  const std::string f0 = doc.add_effect(l, "fx_a.wgsl");
-  const std::string f1 = doc.add_effect(l, "fx_b.wgsl");
-  const std::string f2 = doc.add_effect(l, "fx_c.wgsl");
+  const std::vector<EffectStep> fx = {
+      {"fx_0", "fx_a.wgsl", true, 1},
+      {"fx_1", "fx_b.wgsl", true, 1},
+      {"fx_2", "fx_c.wgsl", true, 1},
+  };
+  add_synced_layer(doc, 1, "shape", "Hero", LayerSpace::World25D, fx);
 
   DagGraph dag;
   std::vector<std::string> ran;
@@ -103,25 +146,28 @@ TEST(CoreDag, EditingThirdEffectStepSkipsSourceAndFirstTwoSteps) {
   hooks.onSource = [&](int) { ran.push_back("source"); };
   hooks.onEffect = [&](int, const std::string& eid) { ran.push_back(eid); };
 
-  auto boards = sync_document_dag(dag, doc, 0.0, l, hooks);
+  auto boards = sync_document_dag(dag, doc, 0.0, 1, hooks);
   for (uint32_t b : boards) dag.eval(b);
   ASSERT_EQ(ran.size(), 4u);
 
   ran.clear();
-  doc.set_number(l, f2 + ":amount", 0.75);
-  boards = sync_document_dag(dag, doc, 0.0, l, hooks);
+  set_num(doc, 1, "fx_2:amount", 0.75);
+  boards = sync_document_dag(dag, doc, 0.0, 1, hooks);
   for (uint32_t b : boards) dag.eval(b);
   ASSERT_EQ(ran.size(), 1u);
-  EXPECT_EQ(ran[0], f2);
+  EXPECT_EQ(ran[0], "fx_2");
 }
 
-TEST(CoreDag, ExternalMaskOrdersProducerBeforeConsumerAndGuardsCycles) {
+TEST(CoreDag, ExternalMaskOrdersProducerBeforeConsumerAndUsesEvalCallback) {
   CoreDocument doc;
-  const int consumer = doc.add_layer("shape", "Top");
-  const int maskSrc = doc.add_layer("shape", "Mask");
-  const std::string cFx = doc.add_effect(consumer, "invert.wgsl");
-  doc.set_word(consumer, cFx + ":effect_mask", "layer");
-  doc.set_number(consumer, cFx + ":effect_mask_layer", maskSrc);
+  const int consumer = 1;
+  const int maskSrc = 2;
+  PropertyMap cProps;
+  cProps["fx_1:effect_mask"] = word_prop("layer");
+  cProps["fx_1:effect_mask_layer"] = num_prop(0.0);  // Overridden via callback
+  add_synced_layer(doc, consumer, "shape", "Top", LayerSpace::World25D,
+                   {{"fx_1", "invert.wgsl", true, 1}}, cProps);
+  add_synced_layer(doc, maskSrc, "shape", "Mask", LayerSpace::World25D);
 
   DagGraph dag;
   std::vector<std::string> order;
@@ -130,35 +176,42 @@ TEST(CoreDag, ExternalMaskOrdersProducerBeforeConsumerAndGuardsCycles) {
   hooks.onEffect = [&](int lid, const std::string&) {
     order.push_back("fx:" + std::to_string(lid));
   };
+  // Custom EvalNumberFn overrides linear eval_number (simulating eased/expression track).
+  EvalNumberFn evalNum = [&](int lid, const std::string& prop, double t,
+                             double fallback) {
+    if (lid == consumer && prop == "fx_1:effect_mask_layer")
+      return (double)maskSrc;
+    return doc.eval_number(lid, prop, t, fallback);
+  };
 
-  auto boards = sync_document_dag(dag, doc, 0.0, consumer, hooks);
-  // Evaluate consumer first; DAG must still compute maskSrc before consumer's FX.
+  auto boards = sync_document_dag(dag, doc, 0.5, consumer, hooks, evalNum);
   dag.eval(boards[0]);
-  const auto maskPos = std::find(order.begin(), order.end(),
-                                 "src:" + std::to_string(maskSrc));
-  const auto fxPos = std::find(order.begin(), order.end(),
-                               "fx:" + std::to_string(consumer));
+  const auto maskPos = std::find(order.begin(), order.end(), "src:2");
+  const auto fxPos = std::find(order.begin(), order.end(), "fx:1");
   ASSERT_NE(maskPos, order.end());
   ASSERT_NE(fxPos, order.end());
   EXPECT_LT(maskPos, fxPos);
   EXPECT_FALSE(dag.saw_cycle());
 
-  // Mutual mask cycle must terminate cleanly and report `saw_cycle()`.
-  const std::string mFx = doc.add_effect(maskSrc, "blur.wgsl");
-  doc.set_word(maskSrc, mFx + ":effect_mask", "layer");
-  doc.set_number(maskSrc, mFx + ":effect_mask_layer", consumer);
-  boards = sync_document_dag(dag, doc, 0.0, consumer, hooks);
+  // Mutual mask cycle terminates cleanly and sets `saw_cycle()`.
+  PropertyMap mProps;
+  mProps["fx_2:effect_mask"] = word_prop("layer");
+  mProps["fx_2:effect_mask_layer"] = num_prop(consumer);
+  doc.sync_layer(maskSrc, "shape", "Mask", 0, LayerSpace::World25D, true, 0.0,
+                 -1.0, true, {{"fx_2", "blur.wgsl", true, 1}}, mProps);
+  boards = sync_document_dag(dag, doc, 0.5, consumer, hooks, evalNum);
   for (uint32_t b : boards) dag.eval(b);
   EXPECT_TRUE(dag.saw_cycle());
 }
 
 TEST(CoreDocument, LiveOverlayIsolatesCommittedStateAndDrivesDagIncrementally) {
   CoreDocument doc;
-  const int a = doc.add_layer("shape", "Hero", LayerSpace::World25D);
-  const int b = doc.add_layer("shape", "Other", LayerSpace::World25D);
-  doc.set_number(a, "x", 10.0);
-  doc.set_word(a, "fill", "ff0000");
-  doc.add_effect(a, "fx_blur.wgsl");
+  PropertyMap aProps;
+  aProps["x"] = num_prop(10.0);
+  aProps["fill"] = word_prop("ff0000");
+  add_synced_layer(doc, 1, "shape", "Hero", LayerSpace::World25D,
+                   {{"fx_1", "fx_blur.wgsl", true, 1}}, aProps);
+  add_synced_layer(doc, 2, "shape", "Other", LayerSpace::World25D);
 
   DagGraph dag;
   int transformRuns = 0, sourceRuns = 0, fxRuns = 0;
@@ -167,57 +220,51 @@ TEST(CoreDocument, LiveOverlayIsolatesCommittedStateAndDrivesDagIncrementally) {
   hooks.onSource = [&](int) { ++sourceRuns; };
   hooks.onEffect = [&](int, const std::string&) { ++fxRuns; };
 
-  auto boards = sync_document_dag(dag, doc, 0.0, a, hooks);
+  auto boards = sync_document_dag(dag, doc, 0.0, 1, hooks);
   for (uint32_t bid : boards) dag.eval(bid);
   EXPECT_EQ(transformRuns, 2);
   EXPECT_EQ(sourceRuns, 2);
   EXPECT_EQ(fxRuns, 1);
 
-  // Apply non-destructive live overlay changing only `x` on layer `a`.
-  const Layer* committedBefore = doc.committed_layer(a);
+  const Layer* committedBefore = doc.committed_layer(1);
   ASSERT_NE(committedBefore, nullptr);
   PropertyMap overlayProps = committedBefore->properties;
   overlayProps["x"].number = 42.0;
 
   transformRuns = sourceRuns = fxRuns = 0;
   ASSERT_TRUE(doc.set_live_overlay(
-      a, committedBefore->kind, committedBefore->name, committedBefore->parent,
+      1, committedBefore->kind, committedBefore->name, committedBefore->parent,
       committedBefore->space, committedBefore->postProcess,
       committedBefore->start, committedBefore->duration,
       committedBefore->visible, committedBefore->effects, overlayProps));
-  EXPECT_TRUE(doc.has_live_overlay(a));
+  EXPECT_TRUE(doc.has_live_overlay(1));
   EXPECT_TRUE(doc.has_any_live_overlay());
-  EXPECT_FALSE(doc.has_live_overlay(b));
+  EXPECT_FALSE(doc.has_live_overlay(2));
 
-  // Readers see live overlay; committed layer stays completely untouched.
-  EXPECT_DOUBLE_EQ(doc.eval_number(a, "x", 0.0), 42.0);
-  EXPECT_DOUBLE_EQ(doc.committed_layer(a)->properties.at("x").number, 10.0);
+  EXPECT_DOUBLE_EQ(doc.eval_number(1, "x", 0.0), 42.0);
+  EXPECT_DOUBLE_EQ(doc.committed_layer(1)->properties.at("x").number, 10.0);
 
-  // DAG sees ONLY layer `a`'s Transform change (0 Source, 0 FX, 0 Other layer).
-  boards = sync_document_dag(dag, doc, 0.0, a, hooks);
+  boards = sync_document_dag(dag, doc, 0.0, 1, hooks);
   for (uint32_t bid : boards) dag.eval(bid);
   EXPECT_EQ(transformRuns, 1);
   EXPECT_EQ(sourceRuns, 0);
   EXPECT_EQ(fxRuns, 0);
 
-  // Clearing live overlay restores committed value with bumped version so DAG
-  // recomputes ONLY Transform while skipping Source and Effects.
   transformRuns = sourceRuns = fxRuns = 0;
-  ASSERT_TRUE(doc.clear_live_overlay(a));
-  EXPECT_FALSE(doc.has_live_overlay(a));
+  ASSERT_TRUE(doc.clear_live_overlay(1));
+  EXPECT_FALSE(doc.has_live_overlay(1));
   EXPECT_FALSE(doc.has_any_live_overlay());
-  EXPECT_DOUBLE_EQ(doc.eval_number(a, "x", 0.0), 10.0);
+  EXPECT_DOUBLE_EQ(doc.eval_number(1, "x", 0.0), 10.0);
 
-  boards = sync_document_dag(dag, doc, 0.0, a, hooks);
+  boards = sync_document_dag(dag, doc, 0.0, 1, hooks);
   for (uint32_t bid : boards) dag.eval(bid);
   EXPECT_EQ(transformRuns, 1);
   EXPECT_EQ(sourceRuns, 0);
   EXPECT_EQ(fxRuns, 0);
 
-  // Second clear is a clean no-op and idle sync does zero work.
-  EXPECT_FALSE(doc.clear_live_overlay(a));
+  EXPECT_FALSE(doc.clear_live_overlay(1));
   transformRuns = sourceRuns = fxRuns = 0;
-  boards = sync_document_dag(dag, doc, 0.0, a, hooks);
+  boards = sync_document_dag(dag, doc, 0.0, 1, hooks);
   for (uint32_t bid : boards) dag.eval(bid);
   EXPECT_EQ(transformRuns, 0);
   EXPECT_EQ(sourceRuns, 0);

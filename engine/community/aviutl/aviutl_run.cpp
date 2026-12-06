@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <cctype>
 #include <lua.hpp>
@@ -108,9 +109,8 @@ AviutlRun::~AviutlRun() {
     angleIsf.clear();
     screen_stack_off(*s, isfStack);
   }
-  auto dropBuf = [&](AviutlBuf& b) {
-    if (b.t) wgpuTextureRelease(b.t), b.t = nullptr;
-  };
+  const DawnHost* dawn = (s && s->dawn) ? s->dawn.get() : nullptr;
+  auto dropBuf = [&](AviutlBuf& b) { release_wgpu_texture(dawn, b.t); };
   for (auto& [k, b] : bufs) dropBuf(b);
   for (auto& [k, b] : loaded) dropBuf(b);
   for (auto& [k, b] : spare) dropBuf(b);
@@ -121,8 +121,8 @@ AviutlRun::~AviutlRun() {
   place.reset();
   poly.reset();
   blur.reset();
-  if (none) wgpuTextureRelease(none), none = nullptr;
-  if (random) wgpuTextureRelease(random), random = nullptr;
+  release_wgpu_texture(dawn, none);
+  release_wgpu_texture(dawn, random);
   if (L) {
     if (chunk != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, chunk);
     if (obj != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, obj);
@@ -217,7 +217,7 @@ std::shared_ptr<AviutlRun> aviutl_open(
         "os = { clock = _os.clock, time = _os.time, date = _os.date, difftime = "
         "_os.difftime }\n"
         "debug = { getinfo = _dbg.getinfo }\n"
-        "io, dofile, loadfile = nil, nil, nil\n"
+        "io, dofile, loadfile, newproxy = nil, nil, nil, nil\n"
         "package.loaded.os, package.loaded.io, package.loaded.debug = "
         "os, nil, debug\n"
         "local ffi = require('ffi'); ffi.C = nil\nlocal ticks = "
@@ -231,8 +231,16 @@ std::shared_ptr<AviutlRun> aviutl_open(
         "'')) == 'kernel32' then return clock end error('needs Windows: ' .. "
         "tostring(name) .. '.dll, a Windows library', 2) end\n"
         "package.loadlib, package.cpath = nil, ''\n";
+    // Opt-in zero-FFI mode for untrusted scripts (applied after aviutl_globals.lua
+    // binds its internal rand bit-cast helper).
+    const char* strictEnv = std::getenv("MOTOLII_AVIUTL_STRICT_SANDBOX");
+    const bool strictSandbox = strictEnv && std::strcmp(strictEnv, "1") == 0;
     if (luaL_dostring(L, sandbox.c_str()) ||
-        luaL_dofile(L, aviutl_globals_path().generic_string().c_str())) {
+        luaL_dofile(L, aviutl_globals_path().generic_string().c_str()) ||
+        (strictSandbox &&
+         luaL_dostring(L,
+                       "ffi = nil; package.loaded.ffi = nil; "
+                       "package.preload.ffi = nil\n"))) {
       r->trouble = lua_tostring(L, -1);
       lua_pop(L, 1);
     }
@@ -400,7 +408,7 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
   r.pixelFrom = "object", r.pixelType = "col", r.pixelRead = false;
   for (auto at = r.loaded.begin(); at != r.loaded.end();)
     if (at->first.rfind("text|", 0) == 0 && !r.worded.count(at->first)) {
-      if (at->second.t) wgpuTextureRelease(at->second.t);
+      release_wgpu_texture(s.dawn.get(), at->second.t);
       at = r.loaded.erase(at);
     } else
       ++at;

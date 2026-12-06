@@ -90,41 +90,38 @@ uint64_t doc_dag_fx_version(const Doc& d, int layer);
 // and changeset_is_eval_only fast paths) with zero full SQLite table scans.
 int doc_create_layer(Doc& d);
 int doc_duplicate_layer(Doc& d, int src_layer);
-bool doc_erase_layer(Doc& d, int layer, bool later = false);
+bool doc_erase_layer(Doc& d, int layer);
 
 // Runs multiple `doc_write_*` mutations inside one atomic undo step while
 // keeping CoreDocument synchronized past commit (zero redundant SQLite scans).
 bool doc_write_batch(Doc& d, const std::function<bool()>& fn);
-bool doc_write_word(Doc& d, int layer, const char* name, const char* word,
-                    bool later = false);
-bool doc_write_number(Doc& d, int layer, const char* name, double value,
-                      bool later = false);
+bool doc_write_word(Doc& d, int layer, const char* name, const char* word);
+bool doc_write_number(Doc& d, int layer, const char* name, double value);
+// Trailing bool retained only for legacy call sites outside document/edit/.
 bool doc_write_key(Doc& d, int layer, const char* name, double at, double value,
                    const char* explicit_easing = nullptr,
-                   bool replace_stayed = false, bool later = true);
+                   bool replace_stayed = false, bool = false);
 bool doc_write_keys_batch(Doc& d, int layer, const char* name, int n,
                           const double* at, const double* value,
                           const char* easing = nullptr,
                           bool replace_stayed = false);
 bool doc_write_key_value(Doc& d, int layer, const char* name, double at,
-                         double value, bool later = false);
+                         double value);
 bool doc_write_key_easing(Doc& d, int layer, const char* name, double at,
-                          const char* easing, bool later = false);
+                          const char* easing);
 bool doc_transform_prop(Doc& d, int layer, const char* name, double scale,
-                        double offset, bool insert_if_missing = false,
-                        bool later = false);
-bool doc_erase_prop(Doc& d, int layer, const char* name, bool later = false);
+                        double offset, bool insert_if_missing = false);
+bool doc_erase_prop(Doc& d, int layer, const char* name);
 bool doc_copy_prop(Doc& d, int layer, const char* src_name,
-                   const char* dst_name, bool later = false);
+                   const char* dst_name);
 bool doc_erase_key(Doc& d, int layer, const char* name, double at,
-                   bool later = false);
+                   bool = false);
 
-bool doc_write_easing(Doc& d, const char* name, const char* expression,
-                      bool later = false);
-bool doc_erase_easing(Doc& d, const char* name, bool later = false);
+bool doc_write_easing(Doc& d, const char* name, const char* expression);
+bool doc_erase_easing(Doc& d, const char* name);
 
 bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
-                           double offset, bool later = false);
+                           double offset);
 bool doc_ripple_markers(Doc& d, double in, double out);
 
 }  // namespace motolii

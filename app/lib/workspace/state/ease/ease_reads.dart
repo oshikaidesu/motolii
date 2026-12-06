@@ -12,7 +12,7 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 Map<String, double> easeKeysAt(WorkspaceController ws, int layer, int from) => {
   for (final name in layerMoving(ws, layer))
     for (final s in layerKeyTimes(ws, layer, name))
-      if ((s * WorkspaceController.fps).round() == from) name: s,
+      if ((s * ws.composition.frameRate).round() == from) name: s,
 };
 
 /// The easings of the document that the eight built-in tiles do not cover (Elastic, Cyclic, Random, Steps,

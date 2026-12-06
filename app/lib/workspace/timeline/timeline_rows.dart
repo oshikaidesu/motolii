@@ -2,7 +2,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
-import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
@@ -482,7 +481,7 @@ class TimelineRows extends ChangeNotifier {
               outline: l.form?.outline ?? false,
               tone: l.tone,
               mix: switch (l.members) {
-                final ms? => [for (final s in ms) layerLabelColor(s)],
+                final ms? => [for (final s in ms) ws.labelColorOf(s)],
                 null => null,
               },
               whole: _slip.wholeOf(ws, l),

@@ -25,6 +25,7 @@
 #include <set>
 
 #include "base/file_read.h"
+#include "stage/render/render_layers.h"
 
 namespace motolii {
 
@@ -37,6 +38,24 @@ struct StageIblPrefilter {
   explicit StageIblPrefilter(filament::Engine& engine)
       : ctx(engine), eqToCube(ctx), specFilter(ctx), irrFilter(ctx) {}
 };
+
+void StageIblPrefilterDeleter::operator()(StageIblPrefilter* p) const {
+  delete p;
+}
+
+void Stage::release_caches() {
+  fxCacheDrop.reset(*this);
+  fxCache = nullptr;
+  edgeDrop.reset(*this);
+  pointsDrop.reset(*this);
+  solidsDrop.reset(*this);
+  skia.reset();
+  iblPrefilter.reset();
+}
+
+Stage::~Stage() {
+  if (owned.active) close_stage(*this);
+}
 
 using filament::Box;
 using filament::BufferObject;
@@ -94,6 +113,7 @@ Stage open_stage(int w, int h) {
     s.dawn.reset();
     return s;
   }
+  s.owned.active = true;
   // An image that does nothing to its colours gets them through exactly.
   // Filament may then use its one-dimensional lookup table instead of a coarse
   // block of values. With the block a white of 255 comes out as 249.
@@ -186,21 +206,14 @@ Stage open_stage(int w, int h) {
 }
 
 void close_stage(Stage& s) {
+  s.owned.active = false;
   if (!s.engine) {
+    s.release_caches();
     s.angle.reset();
     s.dawn.reset();
     return;
   }
-  if (s.fxCacheDrop) s.fxCacheDrop(s), s.fxCacheDrop = nullptr;
-  s.fxCache = nullptr;
-  if (s.edgeDrop) s.edgeDrop(s), s.edgeDrop = nullptr;
-  if (s.pointsDrop) s.pointsDrop(s), s.pointsDrop = nullptr;
-  if (s.solidsDrop) s.solidsDrop(s), s.solidsDrop = nullptr;
-  s.skia.reset();
-  if (s.iblPrefilter) {
-    delete s.iblPrefilter;
-    s.iblPrefilter = nullptr;
-  }
+  s.release_caches();
   if (!s.filmEntity.isNull()) {
     s.engine->destroyCameraComponent(s.filmEntity);
     utils::EntityManager::get().destroy(s.filmEntity);
@@ -227,7 +240,7 @@ void close_stage(Stage& s) {
   s.rooms.clear();
   s.materials.clear();
   s.white = nullptr;
-  if (s.fsr_mid_wgpu) wgpuTextureRelease(s.fsr_mid_wgpu), s.fsr_mid_wgpu = nullptr;
+  release_wgpu_texture(s.dawn.get(), s.fsr_mid_wgpu);
   s.fsr_mid_w = s.fsr_mid_h = 0;
   for (int k = 0; k < 2; ++k) s.place_fsr[k].reset();
   for (auto& sc : s.edge_screens) sc.reset();
@@ -251,12 +264,33 @@ void close_stage(Stage& s) {
   s.renderer = nullptr;
   s.engine = nullptr;
   Engine::destroy(&e);
-  if (s.whiteWgpu) wgpuTextureRelease(s.whiteWgpu), s.whiteWgpu = nullptr;
-  if (s.behindWgpu) wgpuTextureRelease(s.behindWgpu), s.behindWgpu = nullptr;
-  if (s.behindDepthWgpu)
-    wgpuTextureRelease(s.behindDepthWgpu), s.behindDepthWgpu = nullptr;
+  release_wgpu_texture(s.dawn.get(), s.whiteWgpu);
+  release_wgpu_texture(s.dawn.get(), s.behindWgpu);
+  release_wgpu_texture(s.dawn.get(), s.behindDepthWgpu);
   s.angle.reset();
   s.dawn.reset();
+}
+
+void stage_render_causal_rollup(Stage& s, int startFrame, int targetFrame,
+                                double fps, bool renderStageViz) {
+  if (s.rollingUp || fps <= 0.0 || startFrame >= targetFrame) return;
+  s.rollingUp = true;
+  const double savedNow = s.now;
+  for (int f = startFrame; f < targetFrame; ++f) {
+    ++s.frameCount;
+    time_is(s, (double)f / fps);
+    for (const auto& one : s.aim) one();
+    stage_run_pre_passes(s);
+    if (renderStageViz && s.view && s.vizOver) {
+      filament_render_offscreen(s, s.view);
+      if (s.over) s.over();
+      filament_sync_submit(s);
+      s.vizOver();
+    }
+    for (const auto& one : s.after) one();
+  }
+  time_is(s, savedNow);
+  s.rollingUp = false;
 }
 
 void apply_scissor(Stage& s, MaterialInstance* look, const double* box,
@@ -432,7 +466,7 @@ bool hdr_room(Stage& s, const char* hdrPath, float intensity, HdrRoom* out,
           [](void* buf, size_t, void*) { free(buf); }));
   equirect->generateMipmaps(*s.engine);
 
-  if (!s.iblPrefilter) s.iblPrefilter = new StageIblPrefilter(*s.engine);
+  if (!s.iblPrefilter) s.iblPrefilter.reset(new StageIblPrefilter(*s.engine));
 
   Texture* skyCube = s.iblPrefilter->eqToCube(equirect);
   Texture* reflections = s.iblPrefilter->specFilter(skyCube);

@@ -71,7 +71,7 @@ Layer? activeDepthCamera(WorkspaceController ws) {
   final cam = activeDepthCamera(ws);
   if (!isConnected(ws) || cam == null) return null;
   final t = cam.id,
-      at = ws.frame / WorkspaceController.fps,
+      at = ws.frame / ws.composition.frameRate,
       p = documentPoint(ws) ?? 1.0;
 
   final lockId = (layerValue(ws, t, 'target', at) ?? 0).round();
@@ -127,7 +127,7 @@ typedef DepthSlab = ({
 /// Returns world-space XZ slabs for all spatial (non-2D, non-camera, non-audio) layers at the current playhead time.
 List<DepthSlab> depthSlabsOf(WorkspaceController ws, DepthLens lens) {
   if (!isConnected(ws)) return const [];
-  final at = ws.frame / WorkspaceController.fps, p = documentPoint(ws) ?? 1.0;
+  final at = ws.frame / ws.composition.frameRate, p = documentPoint(ws) ?? 1.0;
   final (fx, fz) = lens.forward;
   final out = <DepthSlab>[];
   for (final l in ws.layers) {

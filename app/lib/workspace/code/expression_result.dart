@@ -104,7 +104,7 @@ class _ExpressionResultState extends State<ExpressionResult> {
     final askedFile = widget.file;
     final askedStamp = _fileStamp;
     final askedDocReads = docReads;
-    final ms = (frame / WorkspaceController.fps * 1000).round();
+    final ms = (frame / ws.composition.frameRate * 1000).round();
     expressionAt(ws, askedFile, ms).catchError((Object _) => '').then((said) {
       _asking = false;
       if (!mounted) return;
@@ -177,7 +177,7 @@ class _ExpressionResultState extends State<ExpressionResult> {
     final timeSec = (rawTime is num && rawTime.isFinite)
         ? rawTime.toDouble()
         : 0.0;
-    final at = ws.timecode((timeSec * WorkspaceController.fps).round());
+    final at = ws.timecode((timeSec * ws.composition.frameRate).round());
     return Padding(
       padding: EdgeInsets.only(top: Shape.s(4)),
       child: Text(

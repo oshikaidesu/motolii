@@ -146,4 +146,172 @@ Get-ChildItem -Path (Join-Path $RepoRoot "engine/community/aviutl/compat") -Filt
   Copy-Item -Force $_.FullName (Join-Path $AviutlDst "compat")
 }
 
+# 3. Pure PowerShell PE32+ import-table DLL completeness audit (zero external dumpbin dependency)
+function Get-PeImportedDlls {
+  param([Parameter(Mandatory = $true)][string]$Path)
+  $fs = [System.IO.File]::OpenRead($Path)
+  $br = New-Object System.IO.BinaryReader($fs)
+  try {
+    if ($br.ReadUInt16() -ne 0x5A4D) { throw "Not a valid MZ/PE binary: $Path" }
+    $fs.Position = 0x3C
+    $peOffset = $br.ReadUInt32()
+    $fs.Position = $peOffset
+    if ($br.ReadUInt32() -ne 0x00004550) { throw "Missing PE signature: $Path" }
+    $null = $br.ReadUInt16() # Machine
+    $numSections = $br.ReadUInt16()
+    $fs.Position = $peOffset + 20
+    $optSize = $br.ReadUInt16()
+    $optOffset = $peOffset + 24
+    $fs.Position = $optOffset
+    $magic = $br.ReadUInt16()
+    if ($magic -eq 0x020B) {
+      $numRvaOffset = $optOffset + 108
+      $importDirOffset = $optOffset + 120
+    } elseif ($magic -eq 0x010B) {
+      $numRvaOffset = $optOffset + 92
+      $importDirOffset = $optOffset + 104
+    } else {
+      throw ("Unsupported PE optional header magic 0x{0:X4}: {1}" -f $magic, $Path)
+    }
+    $fs.Position = $numRvaOffset
+    if ($br.ReadUInt32() -lt 2) { return @() }
+    $fs.Position = $importDirOffset
+    $importRva = $br.ReadUInt32()
+    if ($importRva -eq 0) { return @() }
+
+    $sections = @()
+    $secOffset = $optOffset + $optSize
+    for ($i = 0; $i -lt $numSections; $i++) {
+      $fs.Position = $secOffset + ($i * 40) + 8
+      $sections += [pscustomobject]@{
+        VirtualSize      = $br.ReadUInt32()
+        VirtualAddress   = $br.ReadUInt32()
+        SizeOfRawData    = $br.ReadUInt32()
+        PointerToRawData = $br.ReadUInt32()
+      }
+    }
+    $rvaToOff = {
+      param([uint32]$Rva)
+      foreach ($s in $sections) {
+        if ($s.SizeOfRawData -gt 0 -and $Rva -ge $s.VirtualAddress -and ($Rva - $s.VirtualAddress) -lt $s.SizeOfRawData) {
+          return [int64]$s.PointerToRawData + ([int64]$Rva - [int64]$s.VirtualAddress)
+        }
+      }
+      return -1
+    }
+
+    $impOff = & $rvaToOff $importRva
+    if ($impOff -lt 0) { return @() }
+    $dlls = New-Object System.Collections.Generic.List[string]
+    for ($idx = 0; ; $idx++) {
+      $fs.Position = $impOff + ($idx * 20)
+      $origThunk = $br.ReadUInt32()
+      $timeStamp = $br.ReadUInt32()
+      $fwdChain = $br.ReadUInt32()
+      $nameRva = $br.ReadUInt32()
+      $firstThunk = $br.ReadUInt32()
+      if ($origThunk -eq 0 -and $timeStamp -eq 0 -and $fwdChain -eq 0 -and $nameRva -eq 0 -and $firstThunk -eq 0) { break }
+      if ($nameRva -eq 0) { continue }
+      $nameOff = & $rvaToOff $nameRva
+      if ($nameOff -lt 0) { continue }
+      $fs.Position = $nameOff
+      $bytes = New-Object System.Collections.Generic.List[byte]
+      while ($fs.Position -lt $fs.Length) {
+        $b = $br.ReadByte()
+        if ($b -eq 0) { break }
+        $bytes.Add($b)
+      }
+      $dlls.Add([System.Text.Encoding]::ASCII.GetString($bytes.ToArray()))
+    }
+    return $dlls.ToArray()
+  } finally {
+    $br.Dispose()
+    $fs.Dispose()
+  }
+}
+
+$SystemDllExact = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+foreach ($sysDll in @(
+  "kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "shell32.dll",
+  "ole32.dll", "oleaut32.dll", "ws2_32.dll", "bcrypt.dll", "crypt32.dll",
+  "dxgi.dll", "d3d11.dll", "d3d12.dll", "dcomp.dll", "dwmapi.dll",
+  "uxtheme.dll", "shlwapi.dll", "comdlg32.dll", "imm32.dll", "winmm.dll",
+  "ntdll.dll", "rpcrt4.dll", "secur32.dll", "version.dll", "psapi.dll",
+  "dbghelp.dll", "ucrtbase.dll", "opengl32.dll", "setupapi.dll", "cfgmgr32.dll",
+  "iphlpapi.dll", "netapi32.dll", "userenv.dll", "wintrust.dll", "evr.dll",
+  "propsys.dll"
+)) {
+  $null = $SystemDllExact.Add($sysDll)
+}
+
+function Test-IsWindowsSystemDll {
+  param([string]$DllName)
+  $lower = $DllName.ToLowerInvariant()
+  return ($SystemDllExact.Contains($lower) -or
+    $lower -like "api-ms-win-*" -or
+    $lower -like "ext-ms-win-*" -or
+    $lower -like "mf*.dll")
+}
+
+Write-Host "==> Auditing PE32+ DLL imports for libmotolii.dll and motolii_ae_worker.exe"
+$BundledDlls = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+Get-ChildItem -Path $DstDir -Filter "*.dll" -File | ForEach-Object {
+  $null = $BundledDlls.Add($_.Name)
+}
+$AuditTargets = @((Join-Path $DstDir "libmotolii.dll"))
+$BundledAeWorker = Join-Path $DstEngineOut "motolii_ae_worker.exe"
+if (Test-Path $BundledAeWorker) { $AuditTargets += $BundledAeWorker }
+
+$MissingDlls = New-Object System.Collections.Generic.List[string]
+foreach ($target in $AuditTargets) {
+  $binName = Split-Path $target -Leaf
+  foreach ($imp in (Get-PeImportedDlls -Path $target)) {
+    if (Test-IsWindowsSystemDll $imp) { continue }
+    if (-not $BundledDlls.Contains($imp)) {
+      $MissingDlls.Add("  $binName -> $imp")
+    }
+  }
+}
+if ($MissingDlls.Count -gt 0) {
+  throw ("Missing non-system imported DLLs in ${DstDir}:`n" + ($MissingDlls -join "`n"))
+}
+Write-Host ("OK: audited {0} PE binaries, 0 missing non-system DLLs." -f $AuditTargets.Count)
+
+# 4. Optional Authenticode signing when PFX or certificate thumbprint is configured
+if ($env:MOTOLII_WIN_PFX -or $env:MOTOLII_WIN_CERT_THUMBPRINT) {
+  $SignToolCmd = Get-Command "signtool.exe" -ErrorAction SilentlyContinue
+  $SignTool = if ($SignToolCmd) { $SignToolCmd.Source } else { $null }
+  if (-not $SignTool) {
+    $SignTool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+      Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+  }
+  if (-not $SignTool) {
+    throw "signtool.exe not found on PATH or in Windows 10 SDK"
+  }
+  $SignTargets = @(@(
+    (Join-Path $DstDir "motolii.exe"),
+    (Join-Path $DstDir "libmotolii.dll"),
+    $BundledAeWorker
+  ) | Where-Object { Test-Path $_ })
+
+  Write-Host ("==> Authenticode signing {0} binaries via {1}" -f $SignTargets.Count, $SignTool)
+  foreach ($bin in $SignTargets) {
+    $signArgs = @("sign", "/fd", "SHA256", "/tr", "http://timestamp.digicert.com", "/td", "SHA256")
+    if ($env:MOTOLII_WIN_PFX) {
+      $signArgs += @("/f", $env:MOTOLII_WIN_PFX)
+      if ($env:MOTOLII_WIN_PFX_PASSWORD) {
+        $signArgs += @("/p", $env:MOTOLII_WIN_PFX_PASSWORD)
+      }
+    } else {
+      $signArgs += @("/sha1", $env:MOTOLII_WIN_CERT_THUMBPRINT)
+    }
+    $signArgs += $bin
+    & $SignTool @signArgs
+    if ($LASTEXITCODE -ne 0) {
+      throw "signtool.exe failed for $bin (exit code $LASTEXITCODE)"
+    }
+  }
+  Write-Host "OK: Authenticode signing completed."
+}
+
 Write-Host "==> Done: $DstDir"

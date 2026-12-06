@@ -28,6 +28,7 @@ import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/workspace/dock/dock_controllers.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
@@ -1405,7 +1406,10 @@ process.stdout.write(JSON.stringify(tree));
     (tester) async {
       final ws1 = WorkspaceController();
       final ws2 = WorkspaceController();
-      addTearDown(ws1.dispose);
+      var ws1Disposed = false;
+      addTearDown(() {
+        if (!ws1Disposed) ws1.dispose();
+      });
       addTearDown(ws2.dispose);
       ws1.view['dock.Fonts.search'] = 'serif';
       ws2.view['dock.Fonts.search'] = 'mono';
@@ -1415,10 +1419,8 @@ process.stdout.write(JSON.stringify(tree));
         ..seedForTest(const [FontFile('Georgia', path: '/f/Georgia.ttf')]);
       final fonts2 = FontsController(reads2, ShelfTags())
         ..seedForTest(const [FontFile('Menlo', path: '/f/Menlo.ttf')]);
-      ws1.view['dock.reads'] = reads1;
-      ws1.view['dock.Fonts.controller'] = fonts1;
-      ws2.view['dock.reads'] = reads2;
-      ws2.view['dock.Fonts.controller'] = fonts2;
+      DockControllers.seedForTest(ws1, reads: reads1, fonts: fonts1);
+      DockControllers.seedForTest(ws2, reads: reads2, fonts: fonts2);
 
       var activeWs = ws1;
       late StateSetter switchWs;
@@ -1447,12 +1449,15 @@ process.stdout.write(JSON.stringify(tree));
       await tester.pumpAndSettle();
       expect(find.text('serif'), findsOneWidget);
 
-      // Switch to ws2: old FontsController & reads1 dispose in safe order, search syncs to 'mono',
-      // and bumping reads2 updates FontsShelf without touching disposed reads1.
+      // Switch to ws2: search syncs to 'mono', fonts1 stays owned by ws1 until
+      // ws1.dispose(), and bumping reads2 updates FontsShelf cleanly.
       switchWs(() => activeWs = ws2);
       await tester.pumpAndSettle();
-      expect(fonts1.isDisposed, isTrue);
+      expect(fonts1.isDisposed, isFalse);
       expect(find.text('mono'), findsOneWidget);
+      ws1.dispose();
+      ws1Disposed = true;
+      expect(fonts1.isDisposed, isTrue);
       reads2.value++;
       await tester.pump();
       expect(tester.takeException(), isNull);

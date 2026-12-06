@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 import 'package:flutter_svg/flutter_svg.dart';
 
-import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
 import 'package:motolii/widgets/media.dart' show Draw;
 
@@ -121,27 +121,19 @@ class _PanelCurveEditorState extends State<PanelCurveEditor> {
         resolvePanelColor(st?.accent ?? '') ??
         theme.accent ??
         Accent.fill;
-    final bgCol =
-        resolvePanelColor(st?.bg ?? '') ??
-        theme.controlBg ??
-        InspectorSkin.well;
     final borderCol =
         resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g26;
-    final rad = st?.radius ?? theme.radius ?? 6.0;
-    final bw = st?.borderWidth ?? theme.borderWidth ?? 1.0;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.label.isNotEmpty) ...[
-          Text(widget.label, style: TextStyles.micro(theme.muted ?? Grey.g56)),
-          SizedBox(height: Shape.s(3)),
-        ],
-        LayoutBuilder(
-          builder: (context, box) {
-            final size = Size(box.maxWidth, h);
-            final paint = CustomPaint(
+    return PanelFieldLabel(
+      label: widget.label,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final size = Size(box.maxWidth, h);
+          final surface = PanelFramedSurface(
+            height: h,
+            framed: widget.framed,
+            style: st,
+            child: CustomPaint(
               size: size,
               painter: Draw(
                 (c, s) => _paintCurve(
@@ -155,77 +147,60 @@ class _PanelCurveEditorState extends State<PanelCurveEditor> {
                 ),
                 (_pts, _dragIndex, accentCol, borderCol, widget.grid),
               ),
-            );
-            final surface = widget.framed
-                ? Container(
-                    height: h,
-                    decoration: BoxDecoration(
-                      color: bgCol,
-                      borderRadius: BorderRadius.circular(rad),
-                      border: bw > 0
-                          ? Border.all(color: borderCol, width: bw)
-                          : null,
-                      boxShadow: st?.shadow == null
-                          ? null
-                          : [st!.shadow!.toBoxShadow()],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(math.max(0, rad - 1)),
-                      child: paint,
-                    ),
-                  )
-                : SizedBox(height: h, child: paint);
-            return GestureDetector(
-              key: widget.curveKey,
-              supportedDevices: pressingDevices,
-              behavior: HitTestBehavior.opaque,
-              onPanStart: (d) {
-                final idx = _nearest(d.localPosition, size);
-                if (idx < 0) return;
-                _dragIndex = idx;
-                _livePoints = List<CurvePoint>.of(widget.points);
-                setState(() {});
-                final p = _livePoints![idx];
-                widget.onChanged(
-                  idx,
-                  p.x,
-                  p.y,
-                  _asMaps(_livePoints!),
-                  'down',
-                  live: true,
-                );
-              },
-              onPanUpdate: (d) {
-                final pts = _livePoints;
-                if (_dragIndex < 0 || pts == null || _dragIndex >= pts.length) {
-                  return;
-                }
-                final nx = (d.localPosition.dx / math.max(1.0, size.width))
-                    .clamp(0.0, 1.0);
-                final ny =
-                    (1.0 - (d.localPosition.dy / math.max(1.0, size.height)))
-                        .clamp(0.0, 1.0);
-                final old = pts[_dragIndex];
-                final next = List<CurvePoint>.of(pts);
-                next[_dragIndex] = (x: nx, y: ny, label: old.label);
-                _livePoints = next;
-                setState(() {});
-                widget.onChanged(
-                  _dragIndex,
-                  nx,
-                  ny,
-                  _asMaps(next),
-                  'drag',
-                  live: true,
-                );
-              },
-              onPanEnd: (_) => _finishPan(),
-              onPanCancel: _finishPan,
-              child: surface,
-            );
-          },
-        ),
-      ],
+            ),
+          );
+          return GestureDetector(
+            key: widget.curveKey,
+            supportedDevices: pressingDevices,
+            behavior: HitTestBehavior.opaque,
+            onPanStart: (d) {
+              final idx = _nearest(d.localPosition, size);
+              if (idx < 0) return;
+              _dragIndex = idx;
+              _livePoints = List<CurvePoint>.of(widget.points);
+              setState(() {});
+              final p = _livePoints![idx];
+              widget.onChanged(
+                idx,
+                p.x,
+                p.y,
+                _asMaps(_livePoints!),
+                'down',
+                live: true,
+              );
+            },
+            onPanUpdate: (d) {
+              final pts = _livePoints;
+              if (_dragIndex < 0 || pts == null || _dragIndex >= pts.length) {
+                return;
+              }
+              final nx = (d.localPosition.dx / math.max(1.0, size.width)).clamp(
+                0.0,
+                1.0,
+              );
+              final ny =
+                  (1.0 - (d.localPosition.dy / math.max(1.0, size.height)))
+                      .clamp(0.0, 1.0);
+              final old = pts[_dragIndex];
+              final next = List<CurvePoint>.of(pts);
+              next[_dragIndex] = (x: nx, y: ny, label: old.label);
+              _livePoints = next;
+              setState(() {});
+              widget.onChanged(
+                _dragIndex,
+                nx,
+                ny,
+                _asMaps(next),
+                'drag',
+                live: true,
+              );
+            },
+            onPanEnd: (_) => _finishPan(),
+            onPanCancel: _finishPan,
+            child: surface,
+          );
+        },
+      ),
     );
   }
 }
@@ -642,29 +617,20 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
     final h = Shape.z(
       (widget.height.isFinite ? widget.height : 140.0).clamp(64.0, 360.0),
     );
-    final bgCol =
-        resolvePanelColor(st?.bg ?? '') ??
-        theme.controlBg ??
-        InspectorSkin.well;
-    final borderCol =
-        resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g26;
-    final rad = st?.radius ?? theme.radius ?? 8.0;
-    final bw = st?.borderWidth ?? theme.borderWidth ?? 1.0;
     final imgProvider = resolvePanelImageProvider(widget.src, widget.baseFile);
     final activeDrag = _activeDragIndex();
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.label.isNotEmpty) ...[
-          Text(widget.label, style: TextStyles.micro(theme.muted ?? Grey.g56)),
-          SizedBox(height: Shape.s(3)),
-        ],
-        LayoutBuilder(
-          builder: (context, box) {
-            final size = Size(box.maxWidth, h);
-            final stack = Stack(
+    return PanelFieldLabel(
+      label: widget.label,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final size = Size(box.maxWidth, h);
+          final surface = PanelFramedSurface(
+            height: h,
+            framed: widget.framed,
+            style: st,
+            defaultRadius: 8.0,
+            child: Stack(
               fit: StackFit.expand,
               children: [
                 if (imgProvider != null)
@@ -692,70 +658,53 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
                   ),
                 ),
               ],
-            );
-            final surface = widget.framed
-                ? Container(
-                    height: h,
-                    decoration: BoxDecoration(
-                      color: bgCol,
-                      borderRadius: BorderRadius.circular(rad),
-                      border: bw > 0
-                          ? Border.all(color: borderCol, width: bw)
-                          : null,
-                      boxShadow: st?.shadow == null
-                          ? null
-                          : [st!.shadow!.toBoxShadow()],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(math.max(0, rad - 1)),
-                      child: stack,
-                    ),
-                  )
-                : SizedBox(height: h, child: stack);
+            ),
+          );
 
-            return GestureDetector(
-              key: widget.pickerKey,
-              supportedDevices: pressingDevices,
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (d) {
-                final idx = _hitPin(d.localPosition, size);
-                if (idx < 0 || idx >= widget.pins.length) return;
-                final p = widget.pins[idx];
-                widget.onPin(p.id, p.x, p.y, 'down');
-              },
-              onPanStart: (d) {
-                final idx = _hitPin(d.localPosition, size);
-                if (idx < 0 || idx >= widget.pins.length) return;
-                final p = widget.pins[idx];
-                setState(() {
-                  _dragPinId = p.id;
-                  _dragIndex = idx;
-                  _dx = p.x;
-                  _dy = p.y;
-                });
-                widget.onPin(p.id, p.x, p.y, 'down', live: true);
-              },
-              onPanUpdate: (d) {
-                final idx = _activeDragIndex();
-                if (idx < 0) return;
-                final nx = (d.localPosition.dx / math.max(1.0, size.width))
-                    .clamp(0.0, 1.0);
-                final ny = (d.localPosition.dy / math.max(1.0, size.height))
-                    .clamp(0.0, 1.0);
-                setState(() {
-                  _dragIndex = idx;
-                  _dx = nx;
-                  _dy = ny;
-                });
-                widget.onPin(widget.pins[idx].id, nx, ny, 'drag', live: true);
-              },
-              onPanEnd: (_) => _finishPan(),
-              onPanCancel: _finishPan,
-              child: surface,
-            );
-          },
-        ),
-      ],
+          return GestureDetector(
+            key: widget.pickerKey,
+            supportedDevices: pressingDevices,
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) {
+              final idx = _hitPin(d.localPosition, size);
+              if (idx < 0 || idx >= widget.pins.length) return;
+              final p = widget.pins[idx];
+              widget.onPin(p.id, p.x, p.y, 'down');
+            },
+            onPanStart: (d) {
+              final idx = _hitPin(d.localPosition, size);
+              if (idx < 0 || idx >= widget.pins.length) return;
+              final p = widget.pins[idx];
+              setState(() {
+                _dragPinId = p.id;
+                _dragIndex = idx;
+                _dx = p.x;
+                _dy = p.y;
+              });
+              widget.onPin(p.id, p.x, p.y, 'down', live: true);
+            },
+            onPanUpdate: (d) {
+              final idx = _activeDragIndex();
+              if (idx < 0) return;
+              final nx = (d.localPosition.dx / math.max(1.0, size.width)).clamp(
+                0.0,
+                1.0,
+              );
+              final ny = (d.localPosition.dy / math.max(1.0, size.height))
+                  .clamp(0.0, 1.0);
+              setState(() {
+                _dragIndex = idx;
+                _dx = nx;
+                _dy = ny;
+              });
+              widget.onPin(widget.pins[idx].id, nx, ny, 'drag', live: true);
+            },
+            onPanEnd: (_) => _finishPan(),
+            onPanCancel: _finishPan,
+            child: surface,
+          );
+        },
+      ),
     );
   }
 }

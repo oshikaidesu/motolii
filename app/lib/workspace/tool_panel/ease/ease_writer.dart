@@ -24,20 +24,19 @@ List<(int, String, double)> easeStretches(WorkspaceController ws) => [
     if (ws.layers.where((l) => l.id == k.layer).firstOrNull case final l?)
       for (final at in keysAt(
         ws,
-        _spanOfKey(l, k.frame, property: k.property),
+        _spanOfKey(l, k.frame, ws.composition.frameRate, property: k.property),
       ).entries)
         if (k.property == null || at.key == k.property)
           (l.id, at.key, at.value),
 ];
 
 // The span a picked keyframe belongs to, using the property's own lane keys when scoped to a lane.
-EaseSpan _spanOfKey(Layer l, int frame, {String? property}) {
+EaseSpan _spanOfKey(Layer l, int frame, int fps, {String? property}) {
   final lane = property == null
       ? null
       : l.lanes.where((a) => a.name == property).firstOrNull;
   final keys = lane != null
-      ? ([for (final s in lane.at) (s * WorkspaceController.fps).round()]
-          ..sort())
+      ? ([for (final s in lane.at) (s * fps).round()]..sort())
       : ([...l.keys]..sort());
   final next = keys.where((f) => f > frame).firstOrNull,
       prev = keys.where((f) => f < frame).lastOrNull;

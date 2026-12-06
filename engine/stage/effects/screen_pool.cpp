@@ -55,11 +55,7 @@ void destroy_layer_slot(Stage& s, PooledLayerSlot& slot) {
 }
 
 void destroy_target(Stage& s, PooledTarget& t) {
-  if (t.wgpu) {
-    wgpuTextureRelease(t.wgpu);
-    t.wgpu = nullptr;
-    if (s.dawn) s.dawn->bump_texture_gen();
-  }
+  release_wgpu_texture(s.dawn.get(), t.wgpu);
   t = PooledTarget{};
 }
 
@@ -145,11 +141,11 @@ void screen_cache_off(Stage& s) {
   cache->fxComposite.reset();
   cache->backdropProject.reset();
   cache->workerScreens.clear();
-  if (cache->probeOutTex) wgpuTextureRelease(cache->probeOutTex);
-  if (cache->probeClearTex) wgpuTextureRelease(cache->probeClearTex);
-  for (auto& [k, snd] : cache->sounds)
-    if (snd.tex) wgpuTextureRelease(snd.tex);
-  if (cache->audioLink.tex) wgpuTextureRelease(cache->audioLink.tex);
+  const DawnHost* dawn = s.dawn.get();
+  release_wgpu_texture(dawn, cache->probeOutTex);
+  release_wgpu_texture(dawn, cache->probeClearTex);
+  for (auto& [k, snd] : cache->sounds) release_wgpu_texture(dawn, snd.tex);
+  release_wgpu_texture(dawn, cache->audioLink.tex);
   for (PooledTarget& t : cache->targets) destroy_target(s, t);
   if (s.engine) {
     for (utils::Entity e : cache->maskPool) {
@@ -165,7 +161,7 @@ void screen_cache_off(Stage& s) {
     for (PooledLayerSlot& slot : cache->layerSlots) destroy_layer_slot(s, slot);
     for (auto& [k, d] : cache->depths) {
       stage_destroy_texture(s, d.first);
-      if (d.second) wgpuTextureRelease(d.second);
+      release_wgpu_texture(dawn, d.second);
     }
   }
   if (s.dawn) s.dawn->bump_texture_gen();
@@ -213,10 +209,7 @@ void screen_frame_begin(Stage& s) {
           });
       if (!referenced) {
         stage_destroy_texture(s, it->second.first);
-        if (it->second.second) {
-          wgpuTextureRelease(it->second.second);
-          if (s.dawn) s.dawn->bump_texture_gen();
-        }
+        release_wgpu_texture(s.dawn.get(), it->second.second);
         it = cache.depths.erase(it);
       } else {
         ++it;
@@ -456,10 +449,7 @@ WGPUTexture screen_pool_sound(Stage& s, const std::string& key, bool fft,
     return entry.tex;
   std::vector<float> v = read ? read() : std::vector<float>();
   if (v.empty()) v.assign((size_t)std::max(wide, 1), fft ? 0.f : 0.5f);
-  if (entry.tex && entry.w != v.size()) {
-    wgpuTextureRelease(entry.tex), entry.tex = nullptr;
-    s.dawn->bump_texture_gen();
-  }
+  if (entry.tex && entry.w != v.size()) s.dawn->release_texture(entry.tex);
   if (!entry.tex) {
     entry.w = (uint32_t)v.size();
     entry.tex = s.dawn->create_texture(

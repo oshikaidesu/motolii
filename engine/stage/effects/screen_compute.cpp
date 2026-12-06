@@ -263,17 +263,15 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
 void screen_compute_drop_instance(Stage& s,
                                   std::shared_ptr<ComputeInstance>& inst) {
   if (!inst) return;
-  const bool hadOut = inst->outWgpu != nullptr;
   if (inst->bindGroup) wgpuBindGroupRelease(inst->bindGroup), inst->bindGroup = nullptr;
   if (inst->uniformBuf) wgpuBufferRelease(inst->uniformBuf), inst->uniformBuf = nullptr;
   if (inst->stateBuf) wgpuBufferRelease(inst->stateBuf), inst->stateBuf = nullptr;
   if (inst->outView) wgpuTextureViewRelease(inst->outView), inst->outView = nullptr;
-  if (inst->outWgpu) wgpuTextureRelease(inst->outWgpu), inst->outWgpu = nullptr;
+  release_wgpu_texture(s.dawn.get(), inst->outWgpu);
   if (inst->inSampler) wgpuSamplerRelease(inst->inSampler), inst->inSampler = nullptr;
   if (inst->inView) wgpuTextureViewRelease(inst->inView), inst->inView = nullptr;
   inst->lastFromWgpu = nullptr;
   inst->lastTexGen = 0;
-  if (hadOut && s.dawn) s.dawn->bump_texture_gen();
   inst.reset();
 }
 

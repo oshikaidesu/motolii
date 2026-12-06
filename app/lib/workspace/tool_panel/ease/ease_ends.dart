@@ -31,7 +31,7 @@ mixin EaseEnds on State<EaseTool> {
       }
       final at = [
             for (final s in layerKeyTimes(ws, t, name))
-              (s * WorkspaceController.fps).round(),
+              (s * ws.composition.frameRate).round(),
           ],
           vs = layerKeyValues(ws, t, name);
       final i = at.indexOf(span.from),
@@ -153,24 +153,19 @@ mixin EaseEnds on State<EaseTool> {
         }
         return;
       }
+      final fps = ws.composition.frameRate;
       settleEaseEnd(
         ws,
         (m) {
           for (final (name, at, vs, k) in pull) {
             if (easeJump && outside >= 0 && !at.contains(outside)) {
-              keyEasePropertyOn(
-                m,
-                t,
-                name,
-                '${outside / WorkspaceController.fps}',
-                vs[k],
-              );
+              keyEasePropertyOn(m, t, name, '${outside / fps}', vs[k]);
             }
             keyEasePropertyOn(
               m,
               t,
               name,
-              '${key / WorkspaceController.fps}',
+              '${key / fps}',
               _toward(span, ws, name, vs[k], by),
             );
           }
@@ -187,23 +182,18 @@ mixin EaseEnds on State<EaseTool> {
       return;
     }
     if (pull.isEmpty) return;
+    final fps = ws.composition.frameRate;
     liveEaseEnd(ws, (m) {
       for (final (name, at, vs, k) in pull) {
         if (easeJump && outside >= 0 && !at.contains(outside)) {
           // With Jump on, add a key one frame outside the end that keeps the value from before the move.
-          keyEasePropertyOn(
-            m,
-            t,
-            name,
-            '${outside / WorkspaceController.fps}',
-            vs[k],
-          );
+          keyEasePropertyOn(m, t, name, '${outside / fps}', vs[k]);
         }
         keyEasePropertyOn(
           m,
           t,
           name,
-          '${key / WorkspaceController.fps}',
+          '${key / fps}',
           _toward(span, ws, name, vs[k], by),
         );
       }

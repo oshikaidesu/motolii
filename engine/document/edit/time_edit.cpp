@@ -29,7 +29,7 @@ namespace {
 // a single keyframe at time 0 and no easing is a constant and stays. Returns
 // false if the change fails.
 bool doc_keys_by(Doc& d, int layer, double by) {
-  return doc_retime_layer_keys(d, layer, 0.0, 1.0, by, true);
+  return doc_retime_layer_keys(d, layer, 0.0, 1.0, by);
 }
 
 // Moves layer `made`, a new copy of `layer`, to sit directly above `layer`, as

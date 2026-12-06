@@ -72,14 +72,14 @@ void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
     }
   }
   if (needSync) filament_sync_submit(s);
-  for (const Pending& item : pending) {
+  for (Pending& item : pending) {
     if (item.inAccess && item.lent && item.shared) {
       WGPUSharedTextureMemoryEndAccessState ended =
           WGPU_SHARED_TEXTURE_MEMORY_END_ACCESS_STATE_INIT;
       wgpuSharedTextureMemoryEndAccess(item.lent, item.shared, &ended);
       wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
     }
-    if (item.shared) wgpuTextureRelease(item.shared);
+    release_wgpu_texture(s.dawn.get(), item.shared);
     if (item.lent) wgpuSharedTextureMemoryRelease(item.lent);
 #ifdef __APPLE__
     if (item.ioSurface) CFRelease(item.ioSurface);

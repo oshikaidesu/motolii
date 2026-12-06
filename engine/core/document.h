@@ -113,9 +113,6 @@ class CoreDocument {
   uint64_t revision() const { return revision_; }
   uint64_t structure_version() const { return structureVersion_; }
 
-  int add_layer(const std::string& kind, const std::string& name = "",
-                LayerSpace space = LayerSpace::World25D);
-  bool remove_layer(int layerId);
   bool has_layer(int layerId) const;
   // Returns the live overlay layer if present, else the committed layer.
   const Layer* layer(int layerId) const;
@@ -143,42 +140,19 @@ class CoreDocument {
   const std::string* find_easing(std::string_view name) const;
   void set_easing(const std::string& name, const std::string& expression);
   void remove_easing(const std::string& name);
-  void clear_easings();
   bool sync_easings(
       const std::unordered_map<std::string, std::string>& easings);
 
-  bool set_parent(int layerId, int parentId);
-  bool set_space(int layerId, LayerSpace space);
-  bool set_post_process(int layerId, bool enabled);
-  bool set_timing(int layerId, double start, double duration);
-  bool set_visible(int layerId, bool visible);
-
-  bool set_number(int layerId, const std::string& name, double value);
-  bool set_word(int layerId, const std::string& name, const std::string& value);
-  bool set_keyframe(int layerId, const std::string& name, double time,
-                    double value, const std::string& easing = "");
-  bool remove_keyframe(int layerId, const std::string& name, double time);
-
-  // Direct property mutations that bump property/layer/document versions for
-  // reactive DAG invalidation.
-  void ensure_layer_exists(int layerId, const std::string& kind = "shape");
-  bool upsert_numeric_key(int layerId, const std::string& name, double time,
-                          double value,
-                          const std::string* explicitEasing = nullptr);
-  bool set_property_word(int layerId, const std::string& name,
-                         const std::string& value);
-  bool erase_property(int layerId, const std::string& name);
-  bool erase_keyframe_at(int layerId, const std::string& name, double time);
-
-  std::string add_effect(int layerId, const std::string& file,
-                         const std::string& explicitId = "");
-  bool remove_effect(int layerId, const std::string& effectId);
-  bool set_effect_enabled(int layerId, const std::string& effectId,
-                          bool enabled);
-
-  // Translates multiple layers atomically in document units.
-  bool translate_layers(const std::vector<int>& layerIds, double dx, double dy,
-                        double dz = 0.0, double time = 0.0);
+  // Direct in-place committed property mutations (zero whole-layer PropertyMap
+  // deep copies) with per-property/layer/document version bumping.
+  bool mutate_layer_property(
+      int layerId, const std::string& key,
+      const std::function<bool(PropertyMap&, const std::string&)>& mutate,
+      const std::function<void(Layer&, uint64_t& versionClock,
+                               bool& structChanged)>& onMeta = nullptr);
+  std::vector<std::string> mutate_layer_properties(
+      int layerId,
+      const std::function<std::vector<std::string>(PropertyMap&)>& mutate);
 
   // Differential sync helpers: preserves versions of unchanged properties and
   // effects so the DAG skips them. Supports layer 0 (stage/composition props).
@@ -196,7 +170,6 @@ class CoreDocument {
                      double fallback = 0.0) const;
   std::string eval_word(int layerId, const std::string& name,
                         const std::string& fallback = "") const;
-  uint64_t property_version(int layerId, const std::string& name) const;
   bool property_is_animated(int layerId, const std::string& name) const;
 
  private:
@@ -214,8 +187,6 @@ class CoreDocument {
   std::map<int, Layer> layers_;
   std::map<int, Layer> overlays_;
   std::unordered_map<std::string, std::string> easings_;
-  int nextLayerId_ = 1;
-  int nextEffectId_ = 1;
   uint64_t revision_ = 1;
   uint64_t structureVersion_ = 1;
   uint64_t versionClock_ = 1;

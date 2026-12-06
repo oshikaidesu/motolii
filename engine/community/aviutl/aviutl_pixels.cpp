@@ -38,8 +38,8 @@ AviutlBuf aviutl_bytes(AviutlRun& r, uint32_t w, uint32_t h) {
       "aviutl_bytes");
   return b;
 }
-void aviutl_let_go(AviutlRun&, const AviutlBuf& b) {
-  if (b.t) wgpuTextureRelease(b.t);
+void aviutl_let_go(AviutlRun& r, const AviutlBuf& b) {
+  OwnedTexture drop(r.s ? r.s->dawn.get() : nullptr, b.t);
 }
 void aviutl_swap(std::vector<uint8_t>& p) {
   for (size_t i = 0; i + 3 < p.size(); i += 4) std::swap(p[i], p[i + 2]);

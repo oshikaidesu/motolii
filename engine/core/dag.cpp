@@ -353,7 +353,8 @@ bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
 std::vector<uint32_t> sync_document_dag(DagGraph& graph,
                                         const CoreDocument& doc, double time,
                                         int selectedLayer,
-                                        const LayerDagHooks& hooks) {
+                                        const LayerDagHooks& hooks,
+                                        const EvalNumberFn& evalNumber) {
   graph.set_layer_hooks(hooks);
 
   // Quantize time to microsecond bucket for animated properties.
@@ -525,13 +526,16 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
         maskMode = doc.eval_word(lid, "effect_mask", "auto");
         maskLayerKey = "effect_mask_layer";
       }
+      const auto evalEdgeNum = [&](const std::string& propName) {
+        return evalNumber ? evalNumber(lid, propName, time, 0.0)
+                          : doc.eval_number(lid, propName, time, 0.0);
+      };
       int maskRef = 0;
       if (maskMode == "below") {
         maskRef = layer_below_in_order(doc, lid);
       } else if (maskMode == "layer") {
         if (doc.property_is_animated(lid, maskLayerKey)) anyAnimEdgeRef = true;
-        maskRef =
-            (int)std::lround(doc.eval_number(lid, maskLayerKey, time, 0.0));
+        maskRef = (int)std::lround(evalEdgeNum(maskLayerKey));
       }
       if (maskRef > 0 && maskRef != lid) {
         const auto mIt = finalImageNodes.find(maskRef);
@@ -544,7 +548,7 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
         if (pname.find("picture_ref") == std::string::npos) continue;
         if (prop.keyframes.size() > 1 || !prop.expression.empty())
           anyAnimEdgeRef = true;
-        const int ref = (int)std::lround(doc.eval_number(lid, pname, time, 0.0));
+        const int ref = (int)std::lround(evalEdgeNum(pname));
         if (ref > 0 && ref != lid) {
           const auto mIt = finalImageNodes.find(ref);
           if (mIt != finalImageNodes.end()) fInputs.push_back(mIt->second);

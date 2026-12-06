@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/skin/layer_colors.dart' show bindActiveLabelColors;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
 import 'package:motolii/workspace/state/activity_log.dart';
@@ -36,12 +37,32 @@ class WorkspaceController extends ChangeNotifier {
     PanelRequests.bindActiveProvider(
       () => _instances.isNotEmpty ? _instances.last.requests : null,
     );
+    bindActiveLabelColors(
+      () => _instances.isNotEmpty
+          ? _instances.last.project.labelColors
+          : const {},
+    );
   }
 
   bool _disposed = false;
+  final _ownedServices = <Type, (Object, void Function())>{};
 
   /// True after [dispose] has run; async tasks check this before mutating controller state.
   bool get isDisposed => _disposed;
+
+  /// Returns the workspace-owned [T], creating it once and disposing registered services in LIFO order on [dispose].
+  T ownService<T extends Object>(
+    T Function() create,
+    void Function(T) onDispose,
+  ) {
+    final existing = _ownedServices[T];
+    if (existing != null) return existing.$1 as T;
+    final service = create();
+    if (!_disposed) {
+      _ownedServices[T] = (service, () => onDispose(service));
+    }
+    return service;
+  }
 
   /// One counter per aspect, so a listener of one aspect never hears the others.
   late final on = {
@@ -101,6 +122,8 @@ class WorkspaceController extends ChangeNotifier {
   void recordActivity(String entry) => activity.record(entry);
 
   List<Layer> get layers => project.layers;
+  Map<int, int> get labelColors => project.labelColors;
+  Color labelColorOf(int id) => project.labelColorOf(id);
   Motolii? get inside => project.inside;
   VoidCallback? get refit => project.refit;
   set refit(VoidCallback? reopen) => project.refit = reopen;
@@ -228,6 +251,11 @@ class WorkspaceController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _instances.remove(this);
+    // Dispose workspace-owned services in reverse registration order before tearing down core notifiers.
+    for (final entry in _ownedServices.values.toList().reversed) {
+      entry.$2();
+    }
+    _ownedServices.clear();
     cancelTryOn();
     live.cancel();
     live.dispose();

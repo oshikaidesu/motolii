@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -224,7 +223,7 @@ void main() {
   // What a reader that has just opened [d] reads, and the label colours it chose.
   (List<Layer>, Map<int, int>) fresh(Map<String, Map<String, dynamic>> d) {
     final ws = opened(_Engine()..hand(d));
-    return (List.of(ws.layers), Map.of(chosenLabelColors));
+    return (List.of(ws.layers), Map.of(ws.labelColors));
   }
 
   bool sameLayers(List<Layer> a, List<Layer> b) =>
@@ -247,7 +246,7 @@ void main() {
           came.addAll(m.layersTaken);
           final listCame = m.layerListTaken;
           ws.project.reread();
-          final labels = Map.of(chosenLabelColors);
+          final labels = Map.of(ws.labelColors);
           final (now, nowLabels) = fresh(d);
           final why = 'seed $seed step $step: $did';
           expect(sameLayers(ws.layers, now), isTrue, reason: why);

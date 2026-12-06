@@ -287,7 +287,9 @@ extension _McpEditTools on MotoliiMcpBridge {
         );
       }
       if (mode == 'still') {
-        final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+        final fps = ws.composition.frameRate > 0
+            ? ws.composition.frameRate
+            : 60;
         final wasSec = ws.frame / fps;
         final rawAt = args['at'];
         final sec = rawAt is num ? rawAt.toDouble() : null;

@@ -1017,10 +1017,12 @@ bool import_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot,
   if (!s.dawn || !s.engine) return false;
   if (kind == "iosurface") {
     if (!id) return false;
-    if (slot.valid() && slot.ext_id == id) return true;
+    if (slot.valid() && slot.ext_id == id)
+      return slot.image->begin_dawn(true) != nullptr;
   } else if (kind == "dxgi") {
     if (name.empty()) return false;
-    if (slot.valid() && slot.ext_name == name) return true;
+    if (slot.valid() && slot.ext_name == name)
+      return slot.image->begin_dawn(true) != nullptr;
   } else {
     return false;
   }
@@ -1063,6 +1065,27 @@ void write_gpu_surface_json(rapidjson::Writer<rapidjson::StringBuffer>& wr,
 bool has_external_surface(const SharedImage* img) {
   return img && (img->external_id() != 0 || !img->external_name().empty());
 }
+
+// Releases Dawn SharedTextureMemory access across external worker IPC and
+// guarantees balanced begin_dawn(true) re-acquisition on every exit path.
+struct ExternalGpuHandoff {
+  std::vector<SharedImage*> images;
+
+  void release_for_ipc(SharedImage* img) {
+    if (!img) return;
+    for (SharedImage* existing : images)
+      if (existing == img) return;
+    img->end_dawn();
+    images.push_back(img);
+  }
+
+  void reacquire_all() {
+    for (SharedImage* img : images) img->begin_dawn(true);
+    images.clear();
+  }
+
+  ~ExternalGpuHandoff() { reacquire_all(); }
+};
 
 std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
                                  double duration_sec, int frame, double fps,
@@ -1216,16 +1239,10 @@ WorkerFxRun::~WorkerFxRun() {
       if (!stage->inFilamentFrame) stage->engine->flushAndWait();
     }
   }
-  const auto drop_wgpu = [&](WGPUTexture& t) {
-    if (!t) return;
-    if (stage && stage->dawn)
-      stage->dawn->release_texture(t);
-    else
-      wgpuTextureRelease(t), t = nullptr;
-  };
-  drop_wgpu(read_wgpu);
-  drop_wgpu(out_wgpu);
-  drop_wgpu(out_depth_wgpu);
+  const DawnHost* dawn = stage ? stage->dawn.get() : nullptr;
+  release_wgpu_texture(dawn, read_wgpu);
+  release_wgpu_texture(dawn, out_wgpu);
+  release_wgpu_texture(dawn, out_depth_wgpu);
 }
 
 bool worker_fx_is(const std::string& file) {
@@ -1351,14 +1368,9 @@ uint64_t feedback_rev_for(const Stage& s, const WorkerFxRun& r) {
 }  // namespace
 
 void worker_fx_clear_feedback_cache(WorkerFxRun& r) {
-  for (auto& [frame, entry] : r.feedback_cache) {
-    if (entry.wgpu) {
-      if (r.stage && r.stage->dawn)
-        r.stage->dawn->release_texture(entry.wgpu);
-      else
-        wgpuTextureRelease(entry.wgpu), entry.wgpu = nullptr;
-    }
-  }
+  const DawnHost* dawn = r.stage ? r.stage->dawn.get() : nullptr;
+  for (auto& [frame, entry] : r.feedback_cache)
+    release_wgpu_texture(dawn, entry.wgpu);
   r.feedback_cache.clear();
   r.feedback_cache_bytes = 0;
   r.last_feedback_frame = -1;
@@ -1617,9 +1629,9 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     ++r.feedback_cache_misses;
   }
 
-  const SharedImage* gpu_in_ptr = nullptr;
-  const SharedImage* gpu_depth_in_ptr = nullptr;
-  const SharedImage* gpu_prev_ptr = nullptr;
+  SharedImage* gpu_in_ptr = nullptr;
+  SharedImage* gpu_depth_in_ptr = nullptr;
+  SharedImage* gpu_prev_ptr = nullptr;
   WorkerFxRun::SharedSlot* gpu_out_slot = nullptr;
   bool feedback_reset = false;
   if (r.desc.needs_feedback) {
@@ -1760,8 +1772,21 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       r.spec.multiplex ? r.file : "", gpu_prev_ptr, feedback_reset,
       (r.desc.needs_audio && audio_in && audio_in->valid) ? audio_in : nullptr,
       r.desc.needs_scene ? &s.sceneBodies : nullptr);
+  ExternalGpuHandoff gpu_handoff;
+  if (has_external_surface(gpu_in_ptr)) gpu_handoff.release_for_ipc(gpu_in_ptr);
+  if (has_external_surface(gpu_depth_in_ptr))
+    gpu_handoff.release_for_ipc(gpu_depth_in_ptr);
+  if (has_external_surface(gpu_prev_ptr))
+    gpu_handoff.release_for_ipc(gpu_prev_ptr);
+  if (gpu_out_slot && has_external_surface(gpu_out_slot->image.get()))
+    gpu_handoff.release_for_ipc(gpu_out_slot->image.get());
+  if (r.gpu_ext.valid() && has_external_surface(r.gpu_ext.image.get()))
+    gpu_handoff.release_for_ipc(r.gpu_ext.image.get());
+
   std::string resp;
-  if (!worker_rpc(r, req, resp, timeout_ms)) {
+  const bool rpc_ok = worker_rpc(r, req, resp, timeout_ms);
+  gpu_handoff.reacquire_all();
+  if (!rpc_ok) {
     r.stuck = cur_sig;
     if (!r.reported) {
       std::fprintf(stderr, "worker fx %s timed out\n", r.file.c_str());
@@ -1823,7 +1848,8 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   }
   // 2. Host-allocated zero-copy GPU surface filled by the worker.
   if (!color_tex && gpu_out_slot && d.HasMember("usedGpuOut") &&
-      d["usedGpuOut"].IsBool() && d["usedGpuOut"].GetBool()) {
+      d["usedGpuOut"].IsBool() && d["usedGpuOut"].GetBool() &&
+      gpu_out_slot->image->begin_dawn(true) != nullptr) {
     const bool is_premul =
         !(d.HasMember("premultiplied") && d["premultiplied"].IsBool() &&
           !d["premultiplied"].GetBool());

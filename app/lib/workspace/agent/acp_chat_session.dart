@@ -453,40 +453,19 @@ class AcpChatSession extends ChangeNotifier {
 
   /// Opens a terminal running the agent's CLI command so the user can authenticate interactively,
   /// then retries the ACP session once the terminal exits.
-  Future<void> signInWithTerminalFallback() async {
-    if (_disposed || signingIn || line.isEmpty) return;
-    final signGen = ++_signInGen;
-    signingIn = true;
-    notifyListeners();
-    try {
-      final status = await signInInTerminal(
-        line,
-        env,
-        SignInWay({'id': 'cli-login', 'name': 'Terminal', 'type': 'terminal'}),
-        folder,
-        () => signingIn && !_disposed && signGen == _signInGen,
-      );
-      if (_disposed || signGen != _signInGen) return;
-      if (status == 0) {
-        await retry();
-        if (_disposed || signGen != _signInGen) return;
-        final again = _again;
-        if (!needsSignIn && again != null) {
-          _again = null;
-          unawaited(again());
-        }
-      } else {
-        signInWhy = status == null
-            ? 'The terminal window was closed or could not be opened.'
-            : 'Terminal sign-in exited with status $status. Try again or retry after signing in.';
-      }
-    } finally {
-      if (!_disposed && signGen == _signInGen) {
-        signingIn = false;
-        notifyListeners();
-      }
-    }
-  }
+  Future<void> signInWithTerminalFallback() => line.isEmpty
+      ? Future.value()
+      : _runSignIn(
+          terminalWay: SignInWay({
+            'id': 'cli-login',
+            'name': 'Terminal',
+            'type': 'terminal',
+          }),
+          closedMessage:
+              'The terminal window was closed or could not be opened.',
+          exitMessage: (status) =>
+              'Terminal sign-in exited with status $status. Try again or retry after signing in.',
+        );
 
   static bool _looksLikeAuthFailure(String text) {
     final s = text.toLowerCase();
@@ -541,109 +520,81 @@ class AcpChatSession extends ChangeNotifier {
   }
 
   /// Signs in by [way], then opens the session (or carries on with the open one).
-  Future<void> signIn(SignInWay way, {Map<String, String>? envValues}) async {
-    if (_disposed || signingIn) return;
-    final signGen = ++_signInGen;
+  Future<void> signIn(SignInWay way, {Map<String, String>? envValues}) {
     if (way.envVars.isNotEmpty && envValues != null && envValues.isNotEmpty) {
-      signingIn = true;
-      notifyListeners();
-      try {
-        await retry(extraEnv: envValues);
-        if (_disposed || signGen != _signInGen) return;
-        final again = _again;
-        if (!needsSignIn && again != null) {
-          _again = null;
-          unawaited(again());
-        }
-      } finally {
-        if (!_disposed && signGen == _signInGen) {
-          signingIn = false;
-          notifyListeners();
-        }
-      }
-      return;
+      return _runSignIn(extraEnv: envValues);
     }
     final client = _client;
     if (client == null) {
-      if (way.terminal) {
-        signingIn = true;
-        notifyListeners();
-        try {
-          final status = await signInInTerminal(
-            line,
-            env,
-            way,
-            folder,
-            () => signingIn && !_disposed && signGen == _signInGen,
-          );
-          if (_disposed || signGen != _signInGen) return;
-          if (status == 0) {
-            await retry();
-            if (_disposed || signGen != _signInGen) return;
-            final again = _again;
-            if (!needsSignIn && again != null) {
-              _again = null;
-              unawaited(again());
-            }
-          } else {
-            signInWhy = status == null
-                ? 'The sign-in window was closed or did not open.'
-                : 'Sign-in ended without signing in (exit status $status).';
-          }
-        } finally {
-          if (!_disposed && signGen == _signInGen) {
-            signingIn = false;
-            notifyListeners();
-          }
-        }
-      }
-      return;
+      return way.terminal ? _runSignIn(terminalWay: way) : Future.value();
     }
+    return _runSignIn(
+      client: client,
+      terminalWay: way.terminal ? way : null,
+      authMethodId: way.terminal ? null : way.id,
+      retrySession: false,
+    );
+  }
+
+  /// Shared sign-in lifecycle: guards `_signInGen`/`signingIn`, runs terminal or ACP auth,
+  /// retries or opens the session, and replays any deferred prompt.
+  Future<void> _runSignIn({
+    ClientConnection? client,
+    SignInWay? terminalWay,
+    String? authMethodId,
+    Map<String, String>? extraEnv,
+    bool retrySession = true,
+    String closedMessage = 'The sign-in window was closed or did not open.',
+    String Function(int status)? exitMessage,
+  }) async {
+    if (_disposed || signingIn) return;
+    final signGen = ++_signInGen;
+    bool stale() =>
+        _disposed ||
+        signGen != _signInGen ||
+        (client != null && !identical(_client, client));
+
     signingIn = true;
     notifyListeners();
     try {
-      if (way.terminal) {
+      if (terminalWay != null) {
         final status = await signInInTerminal(
           line,
           env,
-          way,
+          terminalWay,
           folder,
           () => signingIn && !_disposed && signGen == _signInGen,
         );
-        if (_disposed || signGen != _signInGen || !identical(_client, client)) {
-          return;
-        }
+        if (stale()) return;
         if (status != 0) {
           signInWhy = status == null
-              ? 'The sign-in window was closed or did not open.'
-              : 'Sign-in ended without signing in (exit status $status).';
+              ? closedMessage
+              : (exitMessage?.call(status) ??
+                    'Sign-in ended without signing in (exit status $status).');
           return;
         }
-      } else {
-        await client.client.authenticate(AuthenticateRequest(methodId: way.id));
-        if (_disposed || signGen != _signInGen || !identical(_client, client)) {
-          return;
-        }
+      } else if (authMethodId != null && client != null) {
+        await client.client.authenticate(
+          AuthenticateRequest(methodId: authMethodId),
+        );
+        if (stale()) return;
       }
-      if (_session == null) {
+      if (retrySession) {
+        await retry(extraEnv: extraEnv ?? const {});
+      } else if (_session == null) {
         await _open();
       } else {
         needsSignIn = false;
       }
-      if (_disposed || signGen != _signInGen || !identical(_client, client)) {
-        return;
-      }
+      if (stale()) return;
       final again = _again;
       if (!needsSignIn && again != null) {
         _again = null;
         unawaited(again());
       }
     } catch (e) {
-      if (_disposed || signGen != _signInGen || !identical(_client, client)) {
-        return;
-      }
-      final msg = e is RpcError ? e.message : '$e';
-      signInWhy = _cleanAuthReason(msg);
+      if (stale()) return;
+      signInWhy = _cleanAuthReason(e is RpcError ? e.message : '$e');
     } finally {
       if (!_disposed && signGen == _signInGen) {
         signingIn = false;

@@ -48,11 +48,11 @@ String stageBackground(WorkspaceController ws) =>
 List<String> sceneOutlineLines(WorkspaceController ws, {int maxLayers = 40}) {
   final m = ws.inside;
   if (m == null || ws.layers.isEmpty) return const [];
-  final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+  final fps = ws.composition.frameRate > 0 ? ws.composition.frameRate : 60;
   final at = ws.frame / fps;
   final sel = ws.many.isNotEmpty ? ws.many : {?ws.selected};
   final pt = m.point;
-  final comp = WorkspaceController.comp;
+  final comp = ws.composition.size;
 
   // Build parent lookup and prioritize selected subtrees + ancestors first.
   final parentOf = <int, int>{

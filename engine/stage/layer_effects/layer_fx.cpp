@@ -752,10 +752,7 @@ void thing_fx_off(Stage& s, ThingFx& e) {
   screen_stack_off(s, e.st);
   if (e.sheet) take_off(s, e.sheet), delete e.sheet;
   if (e.solid) take_off(s, e.solid), delete e.solid;
-  if (e.coverWgpu) {
-    wgpuTextureRelease(e.coverWgpu), e.coverWgpu = nullptr;
-    if (s.dawn) s.dawn->bump_texture_gen();
-  }
+  release_wgpu_texture(s.dawn.get(), e.coverWgpu);
   points_fx_free(e.points);
   if (e.grading) {
     if (e.view) e.view->setColorGrading(nullptr);

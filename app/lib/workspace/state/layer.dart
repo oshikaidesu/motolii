@@ -42,6 +42,7 @@ class Layer {
     this.outF,
     this.keys, {
     this.parent,
+    this.label,
     this.lined = false,
     this.hidden = false,
     this.muted = false,
@@ -67,6 +68,9 @@ class Layer {
 
   /// The id of the parent layer, if any.
   final int? parent;
+
+  /// Chosen label colour index (0..15) for this layer, or null for the default palette slot.
+  final int? label;
 
   /// Whether this is a sketch whose drawn lines are parameters of it. When opened, each line gets a row.
   final bool lined;
@@ -104,6 +108,7 @@ class Layer {
       outF == o.outF &&
       listEquals(keys, o.keys) &&
       parent == o.parent &&
+      label == o.label &&
       lined == o.lined &&
       hidden == o.hidden &&
       muted == o.muted &&
@@ -126,7 +131,7 @@ class Layer {
       ].every((same) => same);
 
   /// The layer's label colour.
-  Color get tone => layerLabelColor(id);
+  Color get tone => layerLabelColor(id, colorIndex: label);
 
   /// The layers this one is inside: its parent, that layer's parent and so on, nearest first.
   /// [byId] maps the id of every layer to the layer.

@@ -138,7 +138,7 @@ class EaseGraphPanel extends StatelessWidget {
 String _spanTitle(WorkspaceController ws, EaseSpan s) {
   final props = keysAt(ws, s).keys.toList();
   final propText = _formatEaseProps(props);
-  final fps = WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
   final fromSec = (s.from / fps).toStringAsFixed(2);
   final toSec = (s.to / fps).toStringAsFixed(2);
   final head = propText.isEmpty ? s.layer.name : '${s.layer.name} · $propText';

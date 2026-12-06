@@ -2,7 +2,6 @@
 
 import 'package:motolii/workspace/tool_panel/ease/ease_graph_painter.dart';
 import 'package:motolii/workspace/easing/ease.dart';
-import 'package:motolii/skin/layer_colors.dart';
 
 import 'dart:math' as math;
 
@@ -352,7 +351,7 @@ List<(double, Color)> _ghosts(WorkspaceController ws, EaseSpan? span) {
   }
   final lag =
       (layerValue(ws, t, 'js_lag', 0) ?? 0) *
-      WorkspaceController.fps /
+      ws.composition.frameRate /
       (span.to - span.from);
   final members = [
     for (final s in layerWord(ws, t, 'members').split(' '))
@@ -361,6 +360,6 @@ List<(double, Color)> _ghosts(WorkspaceController ws, EaseSpan? span) {
   if (lag <= 0 || members.length < 2) return const [];
   return [
     for (final (i, id) in members.indexed)
-      if (i > 0) (lag * i, layerLabelColor(int.tryParse(id) ?? 0)),
+      if (i > 0) (lag * i, ws.labelColorOf(int.tryParse(id) ?? 0)),
   ];
 }

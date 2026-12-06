@@ -90,6 +90,66 @@ class DawnHost {
   explicit DawnHost(std::unique_ptr<Impl> impl);
 };
 
+// Releases `tex` through `host` (bumping texture_gen) when available, or
+// directly during late teardown after `host` has already been cleared.
+inline void release_wgpu_texture(const DawnHost* host,
+                                 WGPUTexture& tex) noexcept {
+  if (!tex) return;
+  if (host) {
+    host->release_texture(tex);
+  } else {
+    wgpuTextureRelease(tex);
+    tex = nullptr;
+  }
+}
+
+// Move-only RAII wrapper for a WGPUTexture that bumps DawnHost::texture_gen()
+// on destruction so bind-group caches never suffer pointer-ABA collisions.
+struct OwnedTexture {
+  OwnedTexture() = default;
+  OwnedTexture(const DawnHost* host, WGPUTexture tex) noexcept
+      : tex_(tex), host_(host) {}
+  OwnedTexture(const OwnedTexture&) = delete;
+  OwnedTexture& operator=(const OwnedTexture&) = delete;
+  OwnedTexture(OwnedTexture&& other) noexcept
+      : tex_(other.tex_), host_(other.host_) {
+    other.tex_ = nullptr;
+    other.host_ = nullptr;
+  }
+  OwnedTexture& operator=(OwnedTexture&& other) noexcept {
+    if (this != &other) {
+      reset();
+      tex_ = other.tex_;
+      host_ = other.host_;
+      other.tex_ = nullptr;
+      other.host_ = nullptr;
+    }
+    return *this;
+  }
+  ~OwnedTexture() { reset(); }
+
+  void reset(WGPUTexture next = nullptr,
+             const DawnHost* host = nullptr) noexcept {
+    if (tex_ && tex_ != next) release_wgpu_texture(host_, tex_);
+    tex_ = next;
+    if (host || !next) host_ = host;
+  }
+
+  WGPUTexture release() noexcept {
+    WGPUTexture out = tex_;
+    tex_ = nullptr;
+    host_ = nullptr;
+    return out;
+  }
+
+  WGPUTexture get() const noexcept { return tex_; }
+  explicit operator bool() const noexcept { return tex_ != nullptr; }
+
+ private:
+  WGPUTexture tex_ = nullptr;
+  const DawnHost* host_ = nullptr;
+};
+
 }  // namespace motolii
 
 #endif  // MOTOLII_GPU_DAWN_HOST_H_

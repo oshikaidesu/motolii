@@ -145,7 +145,7 @@ bool doc_raise(Doc& d, int layer, int places) {
   doc_act(d);
   bool ok = true;
   for (size_t i = 0; i < lie.size() && ok; ++i)
-    ok = doc_write_number(d, lie[i], "order", (double)(i + 1), true);
+    ok = doc_write_number(d, lie[i], "order", (double)(i + 1));
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }

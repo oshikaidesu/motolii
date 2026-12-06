@@ -321,10 +321,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
     k.needed = false;
     k.heavy_streak = 0;
     if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
-    if (s.dawn)
-      s.dawn->release_texture(k.shown);
-    else if (k.shown)
-      wgpuTextureRelease(k.shown), k.shown = nullptr;
+    release_wgpu_texture(s.dawn.get(), k.shown);
     stage_cache_tell(k);
     return;
   }
@@ -356,10 +353,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   k.needed = false;
   k.heavy_streak = 0;
   if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
-  if (s.dawn)
-    s.dawn->release_texture(k.shown);
-  else if (k.shown)
-    wgpuTextureRelease(k.shown), k.shown = nullptr;
+  release_wgpu_texture(s.dawn.get(), k.shown);
   // Scan existing cache files for this key in one directory pass.
   char prefixBuf[32];
   std::snprintf(prefixBuf, sizeof prefixBuf, "stage_%016llx_",

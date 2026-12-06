@@ -34,7 +34,7 @@ extension _McpSceneTools on MotoliiMcpBridge {
     if (liveNow == null) {
       return MotoliiMcpBridge._text('No open Motolii project.', isError: true);
     }
-    final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+    final fps = ws.composition.frameRate > 0 ? ws.composition.frameRate : 60;
     final (workFrom, workTo) = ws.work;
     scene['stackOrder'] = 'layers[0] is FRONT-MOST (top of timeline / foreground); last layer is BACK-MOST (bottom of timeline / behind hero).';
     scene['situation'] = {

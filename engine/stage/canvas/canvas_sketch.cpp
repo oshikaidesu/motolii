@@ -80,12 +80,12 @@ Canvas2D* make_sketch_surface(Stage& s, int w, int h, float high, bool shown,
   like.dimension = WGPUTextureDimension_2D;
   like.mipLevelCount = mipLevels;
   like.sampleCount = 1;
-  WGPUTexture built = wgpuDeviceCreateTexture(s.dawn_device(), &like);
+  OwnedTexture built(s.dawn.get(),
+                     wgpuDeviceCreateTexture(s.dawn_device(), &like));
   if (!built) return nullptr;
-  sketch_clear_graphite(s, built);
+  sketch_clear_graphite(s, built.get());
 
   Canvas2D* d = new Canvas2D;
-  d->target = built;
   d->fx = fx;
   d->canvasWide = (float)w;
   d->canvasHigh = (float)h;
@@ -101,14 +101,14 @@ Canvas2D* make_sketch_surface(Stage& s, int w, int h, float high, bool shown,
                    .format(Texture::InternalFormat::RGBA8)
                    .usage(Texture::Usage::SAMPLEABLE |
                           Texture::Usage::GEN_MIPMAPPABLE)
-                   .import((intptr_t)built)
+                   .import((intptr_t)built.get())
                    .build(*s.engine);
   if (!d->texture) {
-    wgpuTextureRelease(built);
     delete d;
     return nullptr;
   }
-  stage_register_wgpu(s, d->texture, built);
+  d->target = built.release();
+  stage_register_wgpu(s, d->texture, d->target);
   canvas_refresh_mips(s, d);
 
   d->sheet = new Mesh;

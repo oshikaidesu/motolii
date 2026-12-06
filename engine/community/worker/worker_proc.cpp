@@ -32,6 +32,76 @@ void collect_path_variants(const std::string& raw,
   if (!ec && !canon.empty()) out.insert(canon.generic_string());
 }
 
+#if defined(__APPLE__) || defined(__linux__)
+bool is_safe_runtime_prefix(const std::filesystem::path& raw) {
+  if (raw.empty() || !raw.is_absolute()) return false;
+  auto check_one = [](const std::filesystem::path& p) {
+    if (p.empty() || p == p.root_path()) return false;
+    const std::string s = p.generic_string();
+    if (s == "/" || s == "/usr" || s == "/Users" || s == "/home" ||
+        s == "/opt" || s == "/var" || s == "/tmp" || s == "/private" ||
+        s == "/private/var" || s == "/private/tmp" || s == "/etc" ||
+        s == "/private/etc") {
+      return false;
+    }
+    const std::string par = p.parent_path().generic_string();
+    return par != "/Users" && par != "/home";
+  };
+  const auto norm = raw.lexically_normal();
+  if (!check_one(norm)) return false;
+  std::error_code ec;
+  const auto canon = std::filesystem::weakly_canonical(norm, ec);
+  if (!ec && !canon.empty() && !check_one(canon)) return false;
+  if (const char* home = std::getenv("HOME"); home && *home) {
+    const auto home_norm = std::filesystem::path(home).lexically_normal();
+    if (norm == home_norm || (!ec && !canon.empty() && canon == home_norm))
+      return false;
+    std::error_code hec;
+    const auto home_canon = std::filesystem::weakly_canonical(home_norm, hec);
+    if (!hec && !home_canon.empty() &&
+        (norm == home_canon || (!ec && !canon.empty() && canon == home_canon)))
+      return false;
+  }
+  return true;
+}
+
+// Exposes a custom runtime prefix (<prefix>/bin -> <prefix> and <prefix>/lib)
+// read-only so asdf/pyenv/conda/uv/mise/nvm runtimes can load their stdlib/libs.
+void collect_runtime_paths(const std::string& exe,
+                           std::set<std::string>& read_paths,
+                           std::set<std::string>* dylib_dirs) {
+  if (exe.empty()) return;
+  std::set<std::filesystem::path> exe_variants;
+  exe_variants.insert(std::filesystem::path(exe));
+  std::error_code ec;
+  const auto exe_real = std::filesystem::weakly_canonical(exe, ec);
+  if (!ec && !exe_real.empty()) exe_variants.insert(exe_real);
+
+  for (const auto& variant : exe_variants) {
+    const auto parent = variant.parent_path();
+    if (parent.empty()) continue;
+    collect_path_variants(parent.generic_string(), read_paths);
+    if (dylib_dirs) collect_path_variants(parent.generic_string(), *dylib_dirs);
+    if (parent.filename() == "bin") {
+      const auto prefix = parent.parent_path();
+      if (is_safe_runtime_prefix(prefix)) {
+        collect_path_variants(prefix.generic_string(), read_paths);
+        const auto lib_dir = prefix / "lib";
+        std::error_code lec;
+        const bool has_lib = std::filesystem::is_directory(lib_dir, lec);
+        if (has_lib)
+          collect_path_variants(lib_dir.generic_string(), read_paths);
+        if (dylib_dirs) {
+          collect_path_variants(prefix.generic_string(), *dylib_dirs);
+          if (has_lib)
+            collect_path_variants(lib_dir.generic_string(), *dylib_dirs);
+        }
+      }
+    }
+  }
+}
+#endif
+
 #ifdef __APPLE__
 bool sbpl_escape(const std::string& raw, std::string& out) {
   out.clear();
@@ -101,18 +171,6 @@ std::string build_seatbelt_profile(const std::string& exe,
       "/opt/homebrew",
       "/usr/local",
   };
-  {
-    std::error_code ec;
-    const auto exe_real = std::filesystem::weakly_canonical(exe, ec);
-    const auto parent =
-        (!ec && !exe_real.empty()) ? exe_real.parent_path()
-                                   : std::filesystem::path(exe).parent_path();
-    if (!parent.empty())
-      collect_path_variants(parent.generic_string(), dylib_dirs);
-  }
-  for (const auto& p : policy.allow_dylib) collect_path_variants(p, dylib_dirs);
-  emit_path_rules(sb, "allow file-map-executable", dylib_dirs, false);
-
   std::set<std::string> read_paths = {
       "/System",
       "/usr",
@@ -124,6 +182,10 @@ std::string build_seatbelt_profile(const std::string& exe,
       "/private/var/db",
       "/dev",
   };
+  collect_runtime_paths(exe, read_paths, &dylib_dirs);
+  for (const auto& p : policy.allow_dylib) collect_path_variants(p, dylib_dirs);
+  emit_path_rules(sb, "allow file-map-executable", dylib_dirs, false);
+
   for (const auto& p : policy.allow_read) collect_path_variants(p, read_paths);
   for (const auto& p : policy.allow_write) collect_path_variants(p, read_paths);
   emit_path_rules(sb, "allow file-read*", read_paths, false);
@@ -329,15 +391,7 @@ std::vector<std::string> wrap_linux_bwrap(const std::string& bwrap,
     collect_path_variants(p, write_paths);
 
   std::set<std::string> read_paths;
-  {
-    std::error_code ec;
-    const auto exe_real = std::filesystem::weakly_canonical(argv[0], ec);
-    const auto parent =
-        (!ec && !exe_real.empty()) ? exe_real.parent_path()
-                                   : std::filesystem::path(argv[0]).parent_path();
-    if (!parent.empty())
-      collect_path_variants(parent.generic_string(), read_paths);
-  }
+  collect_runtime_paths(argv[0], read_paths, nullptr);
   if (!policy.cwd.empty()) collect_path_variants(policy.cwd, read_paths);
   for (const auto& p : policy.allow_read) collect_path_variants(p, read_paths);
   for (const auto& p : policy.allow_exec) collect_path_variants(p, read_paths);

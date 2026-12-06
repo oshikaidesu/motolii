@@ -387,8 +387,7 @@ class _PanesState extends State<Panes> {
             final child = parent.childAt(i);
             final w = saved[i].$2;
             if (w != null && w.isFinite && w > 0 && child.size == null) {
-              // ignore: invalid_use_of_internal_member
-              child.updateWeight(w / sum);
+              _setAreaWeight(child, w / sum);
               restored = true;
             }
           }
@@ -602,6 +601,12 @@ TabbedViewThemeData _tabs() {
 /// A pane's name is its id in a written layout.
 class _Ids with LayoutParserMixin {
   const _Ids();
+}
+
+// multi_split_view 2.4 / docking 1.16 expose no public in-place weight setter without rebuilding and discarding keepAlive panes.
+void _setAreaWeight(DockingArea area, double weight) {
+  // ignore: invalid_use_of_internal_member
+  area.updateWeight(weight);
 }
 
 /// Builds a written layout's panes back from their names.

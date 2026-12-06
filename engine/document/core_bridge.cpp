@@ -100,29 +100,32 @@ void ingest_row_into_props(sqlite3_stmt* st, core::PropertyMap& props) {
   }
 }
 
-void finalize_layer_props(core::PropertyMap& props) {
-  for (auto& [name, prop] : props) {
-    prop.loop.clear();
-    if (prop.hasNumeric) {
-      if (prop.keyframes.size() == 1 && prop.keyframes[0].time == 0.0 &&
-          !prop.hasExplicitEasing) {
-        prop.number = prop.keyframes[0].value;
-        prop.keyframes.clear();
-      } else if (!prop.keyframes.empty()) {
-        std::sort(prop.keyframes.begin(), prop.keyframes.end(),
-                  [](const core::Keyframe& a, const core::Keyframe& b) {
-                    return a.time < b.time;
-                  });
-        prop.number = prop.keyframes.front().value;
-        if (prop.keyframes.size() > 1) {
-          if (const auto lit = props.find(name + "_loop");
-              lit != props.end() && lit->second.hasWord)
-            prop.loop = lit->second.word;
-        }
+void finalize_single_prop(const core::PropertyMap& props,
+                          const std::string& name, core::Property& prop) {
+  prop.loop.clear();
+  if (prop.hasNumeric) {
+    if (prop.keyframes.size() == 1 && prop.keyframes[0].time == 0.0 &&
+        !prop.hasExplicitEasing) {
+      prop.number = prop.keyframes[0].value;
+      prop.keyframes.clear();
+    } else if (!prop.keyframes.empty()) {
+      std::sort(prop.keyframes.begin(), prop.keyframes.end(),
+                [](const core::Keyframe& a, const core::Keyframe& b) {
+                  return a.time < b.time;
+                });
+      prop.number = prop.keyframes.front().value;
+      if (prop.keyframes.size() > 1) {
+        if (const auto lit = props.find(name + "_loop");
+            lit != props.end() && lit->second.hasWord)
+          prop.loop = lit->second.word;
       }
     }
-    prop.isWord = prop.hasWord;
   }
+  prop.isWord = prop.hasWord;
+}
+
+void finalize_layer_props(core::PropertyMap& props) {
+  for (auto& [name, prop] : props) finalize_single_prop(props, name, prop);
 }
 
 double layer_order_value(int lid, const core::PropertyMap& props) {
@@ -167,51 +170,32 @@ std::vector<int> collect_held_layers(const DocHeld& h) {
   return out;
 }
 
-void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
-                           bool countSync, bool asOverlay = false) {
-  if (lid == 0) {
-    if (asOverlay)
-      d.core.set_live_overlay(0, "stage", "", 0, core::LayerSpace::World25D,
-                              true, 0.0, -1.0, true, {}, props);
-    else
-      d.core.sync_layer(0, "stage", "", 0, core::LayerSpace::World25D, true,
-                        0.0, -1.0, true, {}, props);
-    return;
-  }
+std::string prop_word_or(const core::PropertyMap& props, std::string_view k,
+                         const std::string& def = "") {
+  const auto it = props.find(k);
+  return (it != props.end() && it->second.hasWord) ? it->second.word : def;
+}
 
-  const auto getWord = [&](std::string_view k,
-                           const std::string& def = "") -> std::string {
-    const auto it = props.find(k);
-    return (it != props.end() && it->second.hasWord) ? it->second.word : def;
-  };
-  const auto getNum = [&](std::string_view k, double def = 0.0) -> double {
-    const auto it = props.find(k);
-    if (it == props.end() || !it->second.hasNumeric) return def;
-    return it->second.keyframes.empty() ? it->second.number
-                                        : it->second.keyframes.front().value;
-  };
+double prop_num_or(const core::PropertyMap& props, std::string_view k,
+                   double def = 0.0) {
+  const auto it = props.find(k);
+  if (it == props.end() || !it->second.hasNumeric) return def;
+  return it->second.keyframes.empty() ? it->second.number
+                                      : it->second.keyframes.front().value;
+}
 
-  const std::string kind = getWord("kind", "shape");
-  const std::string name = getWord("name", "");
-  const int parent = (int)std::lround(getNum("parent", 0.0));
-  const core::LayerSpace space = parse_space(getWord("space"), kind);
-  const double defPost = space == core::LayerSpace::Screen2D ? 0.0 : 1.0;
-  const bool postProcess = getNum("post_process", defPost) > 0.5;
-  const double start = getNum("start", 0.0);
-  const double duration = getNum("duration", -1.0);
-  const bool visible = getNum("visible", 1.0) > 0.5;
-
+std::vector<core::EffectStep> parse_effects_from_props(
+    const core::PropertyMap& props) {
   std::set<std::string> offSet;
-  const std::string offWord = getWord("fx_off");
+  const std::string offWord = prop_word_or(props, "fx_off");
   for (size_t pos = 0; pos < offWord.size();) {
     size_t sep = offWord.find(';', pos);
     if (sep == std::string::npos) sep = offWord.size();
     if (sep > pos) offSet.insert(offWord.substr(pos, sep - pos));
     pos = sep + 1;
   }
-
   std::vector<core::EffectStep> effects;
-  const std::string fxWord = getWord("fx");
+  const std::string fxWord = prop_word_or(props, "fx");
   size_t fxIdx = 0;
   for (size_t fxPos = 0; fxPos < fxWord.size();) {
     size_t sep = fxWord.find_first_of(";\n", fxPos);
@@ -232,6 +216,96 @@ void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
     effects.push_back({eid, path, enabled, 1});
     ++fxIdx;
   }
+  return effects;
+}
+
+bool is_meta_prop(std::string_view k) {
+  return k == "kind" || k == "name" || k == "parent" || k == "space" ||
+         k == "post_process" || k == "start" || k == "duration" ||
+         k == "visible" || k == "fx" || k == "fx_off";
+}
+
+void sync_layer_meta_for_prop(core::Layer& l, const std::string& key,
+                              uint64_t& clock, bool& structChanged) {
+  if (key.size() > 5 && key.compare(key.size() - 5, 5, "_loop") == 0) {
+    const std::string baseKey = key.substr(0, key.size() - 5);
+    if (auto bit = l.properties.find(baseKey);
+        bit != l.properties.end() && bit->second.keyframes.size() > 1) {
+      const std::string nextLoop = prop_word_or(l.properties, key);
+      if (bit->second.loop != nextLoop) {
+        bit->second.loop = nextLoop;
+        bit->second.version = ++clock;
+      }
+    }
+    return;
+  }
+  if (l.id <= 0 || !is_meta_prop(key)) return;
+  const std::string kind = prop_word_or(l.properties, "kind", "shape");
+  const int parent = (int)std::lround(prop_num_or(l.properties, "parent", 0.0));
+  const core::LayerSpace space =
+      parse_space(prop_word_or(l.properties, "space"), kind);
+  const double defPost = space == core::LayerSpace::Screen2D ? 0.0 : 1.0;
+  const bool visible = prop_num_or(l.properties, "visible", 1.0) > 0.5;
+  if (l.parent != parent || l.visible != visible) structChanged = true;
+  l.kind = kind.empty() ? "shape" : kind;
+  l.name = prop_word_or(l.properties, "name", "");
+  l.parent = parent;
+  l.space = space;
+  l.postProcess = prop_num_or(l.properties, "post_process", defPost) > 0.5;
+  l.start = prop_num_or(l.properties, "start", 0.0);
+  l.duration = prop_num_or(l.properties, "duration", -1.0);
+  l.visible = visible;
+  if (key == "fx" || key == "fx_off") {
+    std::vector<core::EffectStep> nextEffects =
+        parse_effects_from_props(l.properties);
+    bool fxChanged = (nextEffects.size() != l.effects.size());
+    for (size_t i = 0; i < nextEffects.size(); ++i) {
+      const core::EffectStep* oldFx = nullptr;
+      for (const core::EffectStep& old : l.effects) {
+        if (old.id == nextEffects[i].id) {
+          oldFx = &old;
+          break;
+        }
+      }
+      if (oldFx && oldFx->file == nextEffects[i].file &&
+          oldFx->enabled == nextEffects[i].enabled) {
+        nextEffects[i].version = oldFx->version;
+        if (i >= l.effects.size() || l.effects[i].id != nextEffects[i].id)
+          fxChanged = true;
+      } else {
+        nextEffects[i].version = ++clock;
+        fxChanged = true;
+      }
+    }
+    if (fxChanged) {
+      l.effects = std::move(nextEffects);
+      structChanged = true;
+    }
+  }
+}
+
+void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
+                           bool countSync, bool asOverlay = false) {
+  if (lid == 0) {
+    if (asOverlay)
+      d.core.set_live_overlay(0, "stage", "", 0, core::LayerSpace::World25D,
+                              true, 0.0, -1.0, true, {}, props);
+    else
+      d.core.sync_layer(0, "stage", "", 0, core::LayerSpace::World25D, true,
+                        0.0, -1.0, true, {}, props);
+    return;
+  }
+
+  const std::string kind = prop_word_or(props, "kind", "shape");
+  const std::string name = prop_word_or(props, "name", "");
+  const int parent = (int)std::lround(prop_num_or(props, "parent", 0.0));
+  const core::LayerSpace space = parse_space(prop_word_or(props, "space"), kind);
+  const double defPost = space == core::LayerSpace::Screen2D ? 0.0 : 1.0;
+  const bool postProcess = prop_num_or(props, "post_process", defPost) > 0.5;
+  const double start = prop_num_or(props, "start", 0.0);
+  const double duration = prop_num_or(props, "duration", -1.0);
+  const bool visible = prop_num_or(props, "visible", 1.0) > 0.5;
+  const std::vector<core::EffectStep> effects = parse_effects_from_props(props);
 
   if (asOverlay)
     d.core.set_live_overlay(lid, kind, name, parent, space, postProcess, start,
@@ -445,11 +519,6 @@ const core::Property* find_layer_prop(const core::CoreDocument& core, int layer,
   return it == l->properties.end() ? nullptr : &it->second;
 }
 
-core::PropertyMap copy_committed_props(Doc& d, int layer) {
-  const core::Layer* l = d.core.committed_layer(layer);
-  return l ? l->properties : core::PropertyMap{};
-}
-
 void apply_key_upsert(core::Property& p, double at, double value,
                       const char* explicit_easing, bool replace_stayed) {
   if (replace_stayed) p = core::Property{};
@@ -484,7 +553,7 @@ void apply_key_upsert(core::Property& p, double at, double value,
 }
 
 template <typename Fn>
-bool doc_mutate_core(Doc& d, bool later, Fn&& mutate_and_flush) {
+bool doc_mutate_core(Doc& d, Fn&& mutate_and_flush) {
   if (!d.file) return false;
   const bool was_outermost = (d.act.depth == 0);
 
@@ -520,23 +589,50 @@ bool doc_mutate_core(Doc& d, bool later, Fn&& mutate_and_flush) {
   } else if (!committed) {
     doc_core_invalidate(d);
   }
-  (void)later;
   return committed;
 }
 
-// Mutates one property in CoreDocument and automatically flushes its exact
-// resulting state to SQLite. `mutate` returns true when `props` changed.
+// Mutates one property directly in place on CoreDocument (zero whole-layer
+// PropertyMap copies) and flushes only that property to SQLite.
 template <typename MutateFn>
-bool doc_mutate_prop(Doc& d, int layer, const char* name, bool later,
-                     MutateFn&& mutate) {
+bool doc_mutate_prop(Doc& d, int layer, const char* name, MutateFn&& mutate) {
   if (!name || !*name) return false;
   const std::string key(name);
-  const bool orderAffected =
-      layer > 0 && (key == "order" || key == "kind");
-  return doc_mutate_core(d, later, [&] {
-    core::PropertyMap props = copy_committed_props(d, layer);
-    if (!mutate(props, key)) return true;
-    commit_layer_props(d, layer, props, orderAffected);
+  const bool orderAffected = layer > 0 && (key == "order" || key == "kind");
+  const bool needsMeta =
+      layer > 0 &&
+      (is_meta_prop(key) ||
+       (key.size() > 5 && key.compare(key.size() - 5, 5, "_loop") == 0));
+  return doc_mutate_core(d, [&] {
+    const bool mutated = d.core.mutate_layer_property(
+        layer, key,
+        [&](core::PropertyMap& props, const std::string& k) {
+          if (!mutate(props, k)) return false;
+          if (auto it = props.find(k); it != props.end())
+            finalize_single_prop(props, k, it->second);
+          return true;
+        },
+        needsMeta ? std::function<void(core::Layer&, uint64_t&, bool&)>(
+                        [&](core::Layer& l, uint64_t& clock,
+                            bool& structChanged) {
+                          sync_layer_meta_for_prop(l, key, clock,
+                                                   structChanged);
+                        })
+                  : nullptr);
+    if (!mutated) return true;
+    if (layer == 0 && key == "background") {
+      const core::Property* bg = find_layer_prop(d.core, 0, "background");
+      const std::string stageBg =
+          (bg && bg->hasWord) ? bg->word : std::string("000000");
+      if (d.core.settings().background != stageBg) {
+        d.core.settings().background = stageBg;
+        ++d.core.settings().version;
+      }
+    } else if (layer > 0) {
+      if (!is_held_active(d.held) && d.core.has_live_overlay(layer))
+        d.core.clear_live_overlay(layer);
+      if (orderAffected) d.core.set_layer_order(compute_layer_order(d.core));
+    }
     return flush_property_to_sqlite(d.file, layer, key,
                                     find_layer_prop(d.core, layer, key));
   });
@@ -688,8 +784,7 @@ void doc_core_sync(Doc& d, double now, int selectedLayer) {
     for (int lid : d.dag_state.synced_held_layers)
       if (std::find(touched.begin(), touched.end(), lid) == touched.end())
         touched.push_back(lid);
-    const double fps =
-        std::max(1.0, d.core.eval_number(0, "frame_rate", 0.0, 60.0));
+    const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0.0, 60.0));
     for (int lid : touched) {
       const core::Layer* committed = d.core.committed_layer(lid);
       if (!committed) continue;
@@ -725,8 +820,12 @@ void doc_core_sync(Doc& d, double now, int selectedLayer) {
     ++d.dag_state.total_fx_recomputes;
   };
 
+  const core::EvalNumberFn evalNum = [&d](int lid, const std::string& propName,
+                                          double at, double fallback) {
+    return doc_number(d, lid, propName.c_str(), at, fallback);
+  };
   const std::vector<uint32_t> boards =
-      core::sync_document_dag(d.dag, d.core, now, selectedLayer, hooks);
+      core::sync_document_dag(d.dag, d.core, now, selectedLayer, hooks, evalNum);
 
   const auto& cache = d.dag.sync_cache();
   if (cache.lastSyncChangedAny) {
@@ -750,7 +849,7 @@ uint64_t doc_dag_fx_version(const Doc& d, int layer) {
 
 int doc_create_layer(Doc& d) {
   int made = 0;
-  const bool ok = doc_mutate_core(d, false, [&] {
+  const bool ok = doc_mutate_core(d, [&] {
     if (sqlite3_exec(d.file, "INSERT INTO layer DEFAULT VALUES", nullptr,
                      nullptr, nullptr) != SQLITE_OK)
       return false;
@@ -762,7 +861,7 @@ int doc_create_layer(Doc& d) {
 
 int doc_duplicate_layer(Doc& d, int src_layer) {
   int made = 0;
-  const bool ok = doc_mutate_core(d, false, [&] {
+  const bool ok = doc_mutate_core(d, [&] {
     if (sqlite3_exec(d.file, "INSERT INTO layer DEFAULT VALUES", nullptr,
                      nullptr, nullptr) != SQLITE_OK)
       return false;
@@ -777,8 +876,8 @@ int doc_duplicate_layer(Doc& d, int src_layer) {
   return ok ? made : 0;
 }
 
-bool doc_erase_layer(Doc& d, int layer, bool later) {
-  return doc_mutate_core(d, later, [&] {
+bool doc_erase_layer(Doc& d, int layer) {
+  return doc_mutate_core(d, [&] {
     d.core.erase_layer_entry(layer);
     if (layer == 0 && d.core.settings().background != "000000") {
       d.core.settings().background = "000000";
@@ -789,14 +888,13 @@ bool doc_erase_layer(Doc& d, int layer, bool later) {
 }
 
 bool doc_write_batch(Doc& d, const std::function<bool()>& fn) {
-  return doc_mutate_core(d, false, fn);
+  return doc_mutate_core(d, fn);
 }
 
-bool doc_write_word(Doc& d, int layer, const char* name, const char* word,
-                    bool later) {
+bool doc_write_word(Doc& d, int layer, const char* name, const char* word) {
   const char* w = word ? word : "";
   return doc_mutate_prop(
-      d, layer, name, later,
+      d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         core::Property& p = props[key];
         p.hasWord = true;
@@ -817,10 +915,9 @@ bool doc_write_word(Doc& d, int layer, const char* name, const char* word,
       });
 }
 
-bool doc_write_number(Doc& d, int layer, const char* name, double value,
-                      bool later) {
+bool doc_write_number(Doc& d, int layer, const char* name, double value) {
   return doc_mutate_prop(
-      d, layer, name, later,
+      d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         set_static_number(props[key], value);
         return true;
@@ -828,10 +925,9 @@ bool doc_write_number(Doc& d, int layer, const char* name, double value,
 }
 
 bool doc_write_key(Doc& d, int layer, const char* name, double at, double value,
-                   const char* explicit_easing, bool replace_stayed,
-                   bool later) {
+                   const char* explicit_easing, bool replace_stayed, bool) {
   return doc_mutate_prop(
-      d, layer, name, later,
+      d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         apply_key_upsert(props[key], at, value, explicit_easing,
                          replace_stayed);
@@ -845,7 +941,7 @@ bool doc_write_keys_batch(Doc& d, int layer, const char* name, int n,
   if (!name || !*name) return false;
   if (n <= 0) return true;
   return doc_mutate_prop(
-      d, layer, name, true,
+      d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         core::Property& p = props[key];
         for (int i = 0; i < n; ++i)
@@ -856,9 +952,9 @@ bool doc_write_keys_batch(Doc& d, int layer, const char* name, int n,
 }
 
 bool doc_write_key_value(Doc& d, int layer, const char* name, double at,
-                         double value, bool later) {
+                         double value) {
   return doc_mutate_prop(
-      d, layer, name, later,
+      d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         auto it = props.find(key);
         if (it == props.end() || !it->second.hasNumeric) return false;
@@ -879,9 +975,9 @@ bool doc_write_key_value(Doc& d, int layer, const char* name, double at,
 }
 
 bool doc_write_key_easing(Doc& d, int layer, const char* name, double at,
-                          const char* easing, bool later) {
+                          const char* easing) {
   return doc_mutate_prop(
-      d, layer, name, later,
+      d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         auto it = props.find(key);
         if (it == props.end() || !it->second.hasNumeric) return false;
@@ -910,9 +1006,9 @@ bool doc_write_key_easing(Doc& d, int layer, const char* name, double at,
 }
 
 bool doc_transform_prop(Doc& d, int layer, const char* name, double scale,
-                        double offset, bool insert_if_missing, bool later) {
+                        double offset, bool insert_if_missing) {
   return doc_mutate_prop(
-      d, layer, name, later,
+      d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         auto it = props.find(key);
         if (it != props.end() && it->second.hasNumeric) {
@@ -932,20 +1028,20 @@ bool doc_transform_prop(Doc& d, int layer, const char* name, double scale,
       });
 }
 
-bool doc_erase_prop(Doc& d, int layer, const char* name, bool later) {
+bool doc_erase_prop(Doc& d, int layer, const char* name) {
   return doc_mutate_prop(
-      d, layer, name, later,
+      d, layer, name,
       [](core::PropertyMap& props, const std::string& key) {
         return props.erase(key) > 0;
       });
 }
 
 bool doc_copy_prop(Doc& d, int layer, const char* src_name,
-                   const char* dst_name, bool later) {
+                   const char* dst_name) {
   if (!src_name || !*src_name || !dst_name || !*dst_name) return false;
   const std::string srcKey(src_name);
   return doc_mutate_prop(
-      d, layer, dst_name, later,
+      d, layer, dst_name,
       [&](core::PropertyMap& props, const std::string& dstKey) {
         const auto it = props.find(srcKey);
         if (it == props.end()) return false;
@@ -954,9 +1050,9 @@ bool doc_copy_prop(Doc& d, int layer, const char* src_name,
       });
 }
 
-bool doc_erase_key(Doc& d, int layer, const char* name, double at, bool later) {
+bool doc_erase_key(Doc& d, int layer, const char* name, double at, bool) {
   return doc_mutate_prop(
-      d, layer, name, later,
+      d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         auto it = props.find(key);
         if (it == props.end() || !it->second.hasNumeric) return false;
@@ -985,39 +1081,43 @@ bool doc_erase_key(Doc& d, int layer, const char* name, double at, bool later) {
       });
 }
 
-bool doc_write_easing(Doc& d, const char* name, const char* expression,
-                      bool later) {
+bool doc_write_easing(Doc& d, const char* name, const char* expression) {
   if (!name || !*name) return false;
   const std::string key(name), expr(expression ? expression : "");
-  return doc_mutate_core(d, later, [&] {
+  return doc_mutate_core(d, [&] {
     d.core.set_easing(key, expr);
     return flush_easing_to_sqlite(d.file, key, d.core.find_easing(key));
   });
 }
 
-bool doc_erase_easing(Doc& d, const char* name, bool later) {
+bool doc_erase_easing(Doc& d, const char* name) {
   if (!name || !*name) return false;
   const std::string key(name);
-  return doc_mutate_core(d, later, [&] {
+  return doc_mutate_core(d, [&] {
     d.core.remove_easing(key);
     return flush_easing_to_sqlite(d.file, key, nullptr);
   });
 }
 
 bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
-                           double offset, bool later) {
+                           double offset) {
   if (scale == 1.0 && offset == 0.0) return true;
-  return doc_mutate_core(d, later, [&] {
-    core::PropertyMap props = copy_committed_props(d, layer);
-    std::vector<std::string> touched;
-    for (auto& [pname, p] : props) {
-      if (!p.is_keyed()) continue;
-      for (core::Keyframe& kf : p.keyframes)
-        kf.time = pivot + (kf.time - pivot) * scale + offset;
-      touched.push_back(pname);
-    }
+  return doc_mutate_core(d, [&] {
+    const std::vector<std::string> touched = d.core.mutate_layer_properties(
+        layer, [&](core::PropertyMap& props) {
+          std::vector<std::string> out;
+          for (auto& [pname, p] : props) {
+            if (!p.is_keyed()) continue;
+            for (core::Keyframe& kf : p.keyframes)
+              kf.time = pivot + (kf.time - pivot) * scale + offset;
+            finalize_single_prop(props, pname, p);
+            out.push_back(pname);
+          }
+          return out;
+        });
     if (touched.empty()) return true;
-    commit_layer_props(d, layer, props, false);
+    if (layer > 0 && !is_held_active(d.held) && d.core.has_live_overlay(layer))
+      d.core.clear_live_overlay(layer);
     for (const std::string& pname : touched) {
       if (!flush_property_to_sqlite(d.file, layer, pname,
                                     find_layer_prop(d.core, layer, pname)))
@@ -1032,7 +1132,7 @@ bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
 // and reloads layer 0 into d.core.
 bool doc_ripple_markers(Doc& d, double in, double out) {
   const double gap = out - in;
-  return doc_mutate_core(d, false, [&] {
+  return doc_mutate_core(d, [&] {
     auto run2 = [&](const char* sql, double a, double b) {
       StmtGuard st;
       if (sqlite3_prepare_v2(d.file, sql, -1, &st.st, nullptr) != SQLITE_OK)

@@ -49,12 +49,7 @@ void edge_off(Stage& s, Canvas2D* d) {
   s.once.erase(d);
   for (int k = 0; k < 3; k++) {
     if (d->edge[k]) stage_destroy_texture(s, d->edge[k]);
-    if (s.dawn) {
-      s.dawn->release_texture(d->edgeWgpu[k]);
-    } else if (d->edgeWgpu[k]) {
-      wgpuTextureRelease(d->edgeWgpu[k]);
-      d->edgeWgpu[k] = nullptr;
-    }
+    release_wgpu_texture(s.dawn.get(), d->edgeWgpu[k]);
   }
 }
 
@@ -62,12 +57,7 @@ void edge_cache_off(Stage& s) {
   for (auto& sc : s.edge_screens) sc.reset();
   if (s.edge_scratch.outTex) stage_destroy_texture(s, s.edge_scratch.outTex);
   for (int k = 0; k < 3; ++k) {
-    if (s.dawn) {
-      s.dawn->release_texture(s.edge_scratch.wgpu[k]);
-    } else if (s.edge_scratch.wgpu[k]) {
-      wgpuTextureRelease(s.edge_scratch.wgpu[k]);
-      s.edge_scratch.wgpu[k] = nullptr;
-    }
+    release_wgpu_texture(s.dawn.get(), s.edge_scratch.wgpu[k]);
   }
   s.edge_scratch.w = s.edge_scratch.h = 0;
 }

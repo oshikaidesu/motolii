@@ -192,7 +192,7 @@ void applyKeyframeMark(
   if (m == null) return;
   final t = id ?? 0;
   if (ws.playing) ws.playing = false;
-  final at = ws.frame / WorkspaceController.fps;
+  final at = ws.frame / ws.composition.frameRate;
   final targets = ws.many.contains(t) ? ws.many.toList() : [t];
   // Only values each layer has are keyed. A flat layer has no scale_z, and asking for a key on it was refused,
   // which rolled back the whole undo step including the number just released.

@@ -33,6 +33,7 @@ import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/colors_shelf.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/workspace/dock/dock_controllers.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/dock/looks/look_commands.dart';
@@ -472,8 +473,7 @@ Future<void> _pumpContinuitySheet(
       ..sel['Fonts'] = 'Noto Sans JP'
       ..fxTileSize = tileSize;
     ws.view['dock.Fonts'] = mem;
-    ws.view['dock.Fonts.controller'] = ctrl;
-    ws.view['dock.reads'] = reads;
+    DockControllers.seedForTest(ws, reads: reads, fonts: ctrl);
     return (ws: ws, ctrl: ctrl, reads: reads);
   }
 

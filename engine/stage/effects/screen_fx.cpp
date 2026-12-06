@@ -113,10 +113,8 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
                        (uint32_t)std::max(2L, std::lround(w * fx.historyShare)),
                    hh =
                        (uint32_t)std::max(2L, std::lround(h * fx.historyShare));
-    if (fx.history && (fx.hw != hw || fx.hh != hh)) {
-      wgpuTextureRelease(fx.history), fx.history = nullptr;
-      s.dawn->bump_texture_gen();
-    }
+    if (fx.history && (fx.hw != hw || fx.hh != hh))
+      s.dawn->release_texture(fx.history);
     if (!fx.history) {
       fx.hw = hw, fx.hh = hh;
       fx.history = s.dawn->create_texture(
@@ -400,16 +398,9 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     screen_compute_drop_instance(s, fx->computeInst);
     fx->computeProg.reset();
     screen_targets(s, *fx, true);
-    if (fx->history) {
-      wgpuTextureRelease(fx->history), fx->history = nullptr;
-      if (s.dawn) s.dawn->bump_texture_gen();
-    }
-    for (WGPUTexture t : fx->imagesBuilt) {
-      if (t) {
-        wgpuTextureRelease(t);
-        if (s.dawn) s.dawn->bump_texture_gen();
-      }
-    }
+    release_wgpu_texture(s.dawn.get(), fx->history);
+    for (WGPUTexture& t : fx->imagesBuilt)
+      release_wgpu_texture(s.dawn.get(), t);
     fx->imagesBuilt.clear();
     delete fx;
   }
@@ -432,10 +423,7 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     if (st.depth) s.engine->destroy(st.depth), st.depth = nullptr;
   }
   stage_destroy_texture(s, st.clear);
-  if (st.clearWgpu) {
-    wgpuTextureRelease(st.clearWgpu), st.clearWgpu = nullptr;
-    if (s.dawn) s.dawn->bump_texture_gen();
-  }
+  release_wgpu_texture(s.dawn.get(), st.clearWgpu);
   if (st.outSlot) {
     screen_pool_release_layer(s, st.outSlot);
     st.outSlot = nullptr;

@@ -8,6 +8,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedSlider;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
 import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/number_format.dart';
@@ -95,28 +96,20 @@ class _PanelWaveformState extends State<PanelWaveform> {
         Accent.fill;
     final peakCol =
         resolvePanelColor(widget.peakColor) ?? InspectorSkin.tonePlace;
-    final bgCol =
-        resolvePanelColor(st?.bg ?? '') ??
-        theme.controlBg ??
-        InspectorSkin.well;
     final borderCol =
         resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g26;
-    final rad = st?.radius ?? theme.radius ?? 6.0;
-    final bw = st?.borderWidth ?? theme.borderWidth ?? 1.0;
     final thr = _dragThresh ?? widget.threshold;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.label.isNotEmpty) ...[
-          Text(widget.label, style: TextStyles.micro(theme.muted ?? Grey.g56)),
-          SizedBox(height: Shape.s(3)),
-        ],
-        LayoutBuilder(
-          builder: (context, box) {
-            final size = Size(box.maxWidth, h);
-            final paint = CustomPaint(
+    return PanelFieldLabel(
+      label: widget.label,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final size = Size(box.maxWidth, h);
+          final surface = PanelFramedSurface(
+            height: h,
+            framed: widget.framed,
+            style: st,
+            child: CustomPaint(
               size: size,
               painter: Draw(
                 (c, s) => _paintWaveform(
@@ -141,53 +134,34 @@ class _PanelWaveformState extends State<PanelWaveform> {
                   peakCol,
                 ),
               ),
-            );
-            final surface = widget.framed
-                ? Container(
-                    height: h,
-                    decoration: BoxDecoration(
-                      color: bgCol,
-                      borderRadius: BorderRadius.circular(rad),
-                      border: bw > 0
-                          ? Border.all(color: borderCol, width: bw)
-                          : null,
-                      boxShadow: st?.shadow == null
-                          ? null
-                          : [st!.shadow!.toBoxShadow()],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(math.max(0, rad - 1)),
-                      child: paint,
-                    ),
-                  )
-                : SizedBox(height: h, child: paint);
-            if (widget.onInteract == null) return surface;
-            return GestureDetector(
-              key: widget.surfaceKey,
-              supportedDevices: pressingDevices,
-              behavior: HitTestBehavior.opaque,
-              onTapUp: (d) {
-                final (x, y, t) = _resolve(d.localPosition, size);
-                widget.onInteract!(x, y, t, 'down');
-              },
-              onPanStart: (d) {
-                _panning = true;
-                final (x, y, t) = _resolve(d.localPosition, size);
-                if (widget.threshold != null) setState(() => _dragThresh = t);
-                widget.onInteract!(x, y, t, 'down', live: true);
-              },
-              onPanUpdate: (d) {
-                final (x, y, t) = _resolve(d.localPosition, size);
-                if (widget.threshold != null) setState(() => _dragThresh = t);
-                widget.onInteract!(x, y, t, 'drag', live: true);
-              },
-              onPanEnd: (_) => _finishPan(),
-              onPanCancel: _finishPan,
-              child: surface,
-            );
-          },
-        ),
-      ],
+            ),
+          );
+          if (widget.onInteract == null) return surface;
+          return GestureDetector(
+            key: widget.surfaceKey,
+            supportedDevices: pressingDevices,
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) {
+              final (x, y, t) = _resolve(d.localPosition, size);
+              widget.onInteract!(x, y, t, 'down');
+            },
+            onPanStart: (d) {
+              _panning = true;
+              final (x, y, t) = _resolve(d.localPosition, size);
+              if (widget.threshold != null) setState(() => _dragThresh = t);
+              widget.onInteract!(x, y, t, 'down', live: true);
+            },
+            onPanUpdate: (d) {
+              final (x, y, t) = _resolve(d.localPosition, size);
+              if (widget.threshold != null) setState(() => _dragThresh = t);
+              widget.onInteract!(x, y, t, 'drag', live: true);
+            },
+            onPanEnd: (_) => _finishPan(),
+            onPanCancel: _finishPan,
+            child: surface,
+          );
+        },
+      ),
     );
   }
 }
@@ -827,44 +801,33 @@ class PanelVuMeter extends StatelessWidget {
     final peakLvl = peak != null && peak!.isFinite
         ? peak!.clamp(0.0, 1.0)
         : null;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (label.isNotEmpty) ...[
-          Text(label, style: TextStyles.micro(theme.muted ?? Grey.g56)),
-          SizedBox(height: Shape.s(3)),
-        ],
-        Container(
-          height: h,
-          padding: const EdgeInsets.all(2.5),
-          decoration: BoxDecoration(
-            color: resolvePanelColor(st?.bg ?? '') ?? DarkGrey.g07,
-            borderRadius: BorderRadius.circular(st?.radius ?? 4.0),
-            border: Border.all(
-              color:
-                  resolvePanelColor(st?.border ?? '') ??
-                  theme.border ??
-                  Grey.g26,
-              width: st?.borderWidth ?? 1.0,
+    return PanelFieldLabel(
+      label: label,
+      child: PanelFramedSurface(
+        height: h,
+        style: st,
+        useThemeFrame: false,
+        defaultRadius: 4.0,
+        backgroundColor: resolvePanelColor(st?.bg ?? '') ?? DarkGrey.g07,
+        borderColor:
+            resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g26,
+        padding: const EdgeInsets.all(2.5),
+        clipFramed: false,
+        child: CustomPaint(
+          painter: Draw(
+            (c, s) => _paintVu(
+              c,
+              s,
+              left: leftLvl,
+              right: rightLvl,
+              peak: peakLvl,
+              segments: segs,
+              horizontal: horizontal,
             ),
-          ),
-          child: CustomPaint(
-            painter: Draw(
-              (c, s) => _paintVu(
-                c,
-                s,
-                left: leftLvl,
-                right: rightLvl,
-                peak: peakLvl,
-                segments: segs,
-                horizontal: horizontal,
-              ),
-              (leftLvl, rightLvl, peakLvl, segs, horizontal),
-            ),
+            (leftLvl, rightLvl, peakLvl, segs, horizontal),
           ),
         ),
-      ],
+      ),
     );
   }
 }

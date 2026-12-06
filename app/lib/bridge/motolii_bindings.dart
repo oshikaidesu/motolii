@@ -891,6 +891,17 @@ class MotoliiBindings {
   late final _motolii_frames = _motolii_framesPtr
       .asFunction<int Function(ffi.Pointer<Motolii>)>();
 
+  void motolii_free(ffi.Pointer<ffi.Void> p) {
+    return _motolii_free(p);
+  }
+
+  late final _motolii_freePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'motolii_free',
+      );
+  late final _motolii_free = _motolii_freePtr
+      .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
   ffi.Pointer<ffi.Void> motolii_front(ffi.Pointer<Motolii> m) {
     return _motolii_front(m);
   }
@@ -1799,6 +1810,17 @@ class MotoliiBindings {
         )
       >();
 
+  ffi.Pointer<pkg_ffi.Utf8> motolii_schema_json() {
+    return _motolii_schema_json();
+  }
+
+  late final _motolii_schema_jsonPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<pkg_ffi.Utf8> Function()>>(
+        'motolii_schema_json',
+      );
+  late final _motolii_schema_json = _motolii_schema_jsonPtr
+      .asFunction<ffi.Pointer<pkg_ffi.Utf8> Function()>();
+
   double motolii_seconds(ffi.Pointer<Motolii> m) {
     return _motolii_seconds(m);
   }
@@ -2077,6 +2099,33 @@ class MotoliiBindings {
           int,
           ffi.Pointer<ffi.Double>,
           int,
+        )
+      >();
+
+  void motolii_sys_load(
+    ffi.Pointer<ffi.Double> cpu_pct,
+    ffi.Pointer<ffi.Double> peak_core_pct,
+    ffi.Pointer<ffi.Double> ram_pct,
+  ) {
+    return _motolii_sys_load(cpu_pct, peak_core_pct, ram_pct);
+  }
+
+  late final _motolii_sys_loadPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Double>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('motolii_sys_load');
+  late final _motolii_sys_load = _motolii_sys_loadPtr
+      .asFunction<
+        void Function(
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Double>,
+          ffi.Pointer<ffi.Double>,
         )
       >();
 

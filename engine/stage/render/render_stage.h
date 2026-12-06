@@ -33,7 +33,9 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gpu/angle_host.h"
@@ -123,12 +125,111 @@ filament::backend::BufferDescriptor copied(const void* from, size_t bytes);
 
 // The state of one Filament engine and the stage it draws: scene, views,
 // cameras, helper images, and the entities put on it.
+struct Stage;
+struct StageFxCache;
+struct StageIblPrefilter;
+
+struct StageIblPrefilterDeleter {
+  void operator()(StageIblPrefilter* p) const;
+};
+
+// Move-nulling pointer slot preserving pointer syntax for subsystem caches.
+template <typename T>
+struct StageOpaquePtr {
+  T* ptr = nullptr;
+  StageOpaquePtr() = default;
+  StageOpaquePtr(T* p) : ptr(p) {}
+  StageOpaquePtr(StageOpaquePtr&& o) noexcept
+      : ptr(std::exchange(o.ptr, nullptr)) {}
+  StageOpaquePtr& operator=(StageOpaquePtr&& o) noexcept {
+    ptr = std::exchange(o.ptr, nullptr);
+    return *this;
+  }
+  StageOpaquePtr(const StageOpaquePtr&) = delete;
+  StageOpaquePtr& operator=(const StageOpaquePtr&) = delete;
+  StageOpaquePtr& operator=(T* p) {
+    ptr = p;
+    return *this;
+  }
+  operator T*() const { return ptr; }
+  explicit operator bool() const { return ptr != nullptr; }
+  template <typename U, std::enable_if_t<std::is_void_v<T> &&
+                                             !std::is_void_v<U>,
+                                         int> = 0>
+  explicit operator U*() const {
+    return static_cast<U*>(ptr);
+  }
+  template <typename U = T, std::enable_if_t<!std::is_void_v<U>, int> = 0>
+  U* operator->() const {
+    return ptr;
+  }
+  template <typename U = T, std::enable_if_t<!std::is_void_v<U>, int> = 0>
+  U& operator*() const {
+    return *ptr;
+  }
+};
+
+// Move-nulling teardown hook; clears fn before invoking to prevent double-drop.
+struct StageDropHook {
+  using Fn = void (*)(Stage&);
+  Fn fn = nullptr;
+  StageDropHook() = default;
+  StageDropHook(Fn f) : fn(f) {}
+  StageDropHook(StageDropHook&& o) noexcept
+      : fn(std::exchange(o.fn, nullptr)) {}
+  StageDropHook& operator=(StageDropHook&& o) noexcept {
+    fn = std::exchange(o.fn, nullptr);
+    return *this;
+  }
+  StageDropHook(const StageDropHook&) = delete;
+  StageDropHook& operator=(const StageDropHook&) = delete;
+  StageDropHook& operator=(Fn f) {
+    fn = f;
+    return *this;
+  }
+  StageDropHook& operator=(std::nullptr_t) {
+    fn = nullptr;
+    return *this;
+  }
+  explicit operator bool() const { return fn != nullptr; }
+  void operator()(Stage& s) const {
+    if (fn) fn(s);
+  }
+  void reset(Stage& s) {
+    if (Fn f = std::exchange(fn, nullptr)) f(s);
+  }
+};
+
+// Move-nulling ownership flag so ~Stage() auto-closes live stages safely.
+struct StageOwnedFlag {
+  bool active = false;
+  StageOwnedFlag() = default;
+  StageOwnedFlag(StageOwnedFlag&& o) noexcept
+      : active(std::exchange(o.active, false)) {}
+  StageOwnedFlag& operator=(StageOwnedFlag&& o) noexcept {
+    active = std::exchange(o.active, false);
+    return *this;
+  }
+  StageOwnedFlag(const StageOwnedFlag&) = delete;
+  StageOwnedFlag& operator=(const StageOwnedFlag&) = delete;
+};
+
 struct Stage {
-  int w, h;
+  Stage() = default;
+  Stage(int wide, int high) : w(wide), h(high) {}
+  Stage(Stage&&) noexcept = default;
+  Stage& operator=(Stage&&) = delete;
+  Stage(const Stage&) = delete;
+  Stage& operator=(const Stage&) = delete;
+  ~Stage();
+
+  void release_caches();
+
+  int w = 0, h = 0;
   std::shared_ptr<DawnHost> dawn;
   std::shared_ptr<AngleHost> angle;
   std::shared_ptr<SkiaGraphiteHost> skia;
-  filament::Engine* engine;
+  filament::Engine* engine = nullptr;
   WGPUDevice dawn_device() const { return dawn ? dawn->device() : nullptr; }
   WGPUInstance dawn_instance() const {
     return dawn ? dawn->instance() : nullptr;
@@ -142,9 +243,9 @@ struct Stage {
     if (!skia && dawn) skia = SkiaGraphiteHost::create(*dawn);
     return skia.get();
   }
-  filament::Renderer* renderer;
-  filament::Scene* scene;
-  filament::View* view;
+  filament::Renderer* renderer = nullptr;
+  filament::Scene* scene = nullptr;
+  filament::View* view = nullptr;
   // Post-processing-free overlay pass (`layerMask == 0x04`) composited over
   // `view` for foreground 2D layers with `post_process == 0`.
   filament::View* view_overlay = nullptr;
@@ -152,18 +253,18 @@ struct Stage {
   // Owned ColorGrading currently attached to `view` (destroyed when replaced).
   filament::ColorGrading* view_grading = nullptr;
   bool hasOverlay = false;
-  filament::SwapChain* swap;
-  filament::Camera* camera;
+  filament::SwapChain* swap = nullptr;
+  filament::Camera* camera = nullptr;
   // The project's camera (Camera View). Separate from `camera` (the working
   // orbital camera). 2D layers follow it; mattes are taken through it.
-  filament::Camera* film;
+  filament::Camera* film = nullptr;
   // Owns `film`; also the parent for 2D layers in the scene graph.
   utils::Entity filmEntity;
   // The free camera, once it has been requested.
   filament::Camera* god = nullptr;
   utils::Entity godEntity;
   // Scene without glass (layer 2), drawn into `behind` for glass refraction.
-  filament::View* view_behind;
+  filament::View* view_behind = nullptr;
   // Depth of `behind` (see doc_layers_read).
   filament::Texture* behindDepth = nullptr;
   filament::Texture* behind = nullptr;
@@ -273,15 +374,15 @@ struct Stage {
     filament::Texture* outTex = nullptr;
   } edge_scratch;
   // glTF asset/material/texture loaders (gltf_model.h).
-  void* solids = nullptr;
-  void* solidMaterials = nullptr;
-  void* solidTextures = nullptr;
-  void* solidKtx2 = nullptr;
-  void (*solidsDrop)(Stage&) = nullptr;
+  StageOpaquePtr<void> solids;
+  StageOpaquePtr<void> solidMaterials;
+  StageOpaquePtr<void> solidTextures;
+  StageOpaquePtr<void> solidKtx2;
+  StageDropHook solidsDrop;
   // Drops per-Engine points compute programs cached in layer_points.cpp.
-  void (*pointsDrop)(Stage&) = nullptr;
-  // Cached per-Engine IBL prefilter context + filters (destroyed in close_stage).
-  struct StageIblPrefilter* iblPrefilter = nullptr;
+  StageDropHook pointsDrop;
+  // Cached per-Engine IBL prefilter context + filters (RAII-owned).
+  std::unique_ptr<StageIblPrefilter, StageIblPrefilterDeleter> iblPrefilter;
   // Tracks erase/clear mutations so `renderablesByMesh` stays in sync across
   // all callers without requiring every erase site to update the map manually.
   struct RenderableList {
@@ -411,9 +512,9 @@ struct Stage {
   std::function<void()> causalRollup;
   // Stage-wide shared compiled shaders, fused pointwise chains, and transient
   // render-target pool (stage/effects/screen_pool.h).
-  struct StageFxCache* fxCache = nullptr;
-  void (*fxCacheDrop)(Stage&) = nullptr;
-  void (*edgeDrop)(Stage&) = nullptr;
+  StageOpaquePtr<StageFxCache> fxCache;
+  StageDropHook fxCacheDrop;
+  StageDropHook edgeDrop;
   // Continuously rasterized vector layers (stage/canvas/canvas_vector.h),
   // updated on Dawn before Filament renders each scene/view.
   std::vector<Canvas2D*> continuousVectors;
@@ -428,6 +529,7 @@ struct Stage {
   // depthOfField so per-frame helpers do not overwrite the .json choice.
   bool viewerShadowOverride = false;
   bool viewerDofOverride = false;
+  StageOwnedFlag owned;
 };
 
 // Updates `toneKeep` across all stage-scene unlit materials when the stage
@@ -440,6 +542,11 @@ Stage open_stage(int w, int h);
 // Destroys the per-Stage Filament resources (renderer, scene, views, cameras,
 // textures) so the shared engine can outlive the stage.
 void close_stage(Stage& s);
+
+// Rolls causal feedback effects forward across frames `[startFrame, targetFrame)`
+// at `fps`, restoring `s.now` when done.
+void stage_render_causal_rollup(Stage& s, int startFrame, int targetFrame,
+                                double fps, bool renderStageViz);
 
 // Switches viewports between the preview panel (on=true) and the stage
 // (on=false). Matte cameras are left as they are.

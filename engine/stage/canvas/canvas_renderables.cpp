@@ -139,7 +139,7 @@ Canvas2D* place_canvas(
     if (loose) tvg::Paint::rel(loose);
     delete d->canvas;
     delete d->film;
-    if (built) wgpuTextureRelease(built);
+    release_wgpu_texture(s.dawn.get(), built);
     delete d;
     return nullptr;
   }

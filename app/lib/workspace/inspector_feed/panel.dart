@@ -5,6 +5,7 @@ import 'dart:developer' show Timeline;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
+import 'package:motolii/inspector/card_meta_row.dart' show CardMetaInfo;
 import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
@@ -59,6 +60,9 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
 import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
     show hasTextStyleExpression, textStyleExpressionPut;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
+import 'package:motolii/storage/shelf/shelf_meta.dart'
+    show ShelfMeta, shelfMetaByName;
+import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
@@ -491,6 +495,13 @@ class _InspectorPanelState extends State<InspectorPane> {
           cardHint: (title, names) => cardHintOf(ws, l?.id ?? 0, title, names),
           cardIoSummary: (title, names) =>
               cardIoSummaryOf(ws, l?.id ?? 0, title, names),
+          cardMeta: (title) => _cardMetaOf(shelfMetaByName(title)),
+          cardTagsListenable: ShelfTags.shared,
+          cardOwnTags: (title) => ShelfTags.shared.ownOf('Effects', title),
+          onSetCardTags: (title, tags) =>
+              ShelfTags.shared.setOwn('Effects', title, tags),
+          completeCardTags: (query) =>
+              ShelfTags.shared.completing('Effects', query),
           cardPreview: (title, names) {
             final pic = cardPreviewPathOf(ws, l?.id ?? 0, title, names);
             if (pic == null) return null;
@@ -766,3 +777,12 @@ Kind _kindOf(Layer? l) => switch (l?.kind) {
   LayerKind.group => Kind.group,
   _ => Kind.shape,
 };
+
+CardMetaInfo? _cardMetaOf(ShelfMeta? m) => m == null
+    ? null
+    : CardMetaInfo(
+        author: m.author,
+        license: m.license,
+        source: m.source,
+        origin: m.origin,
+      );

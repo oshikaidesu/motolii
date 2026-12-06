@@ -20,7 +20,7 @@ bool doc_key(Doc& d, int layer, const char* name, double at, double is) {
   if (!doc_knows(d, layer, name, &is, nullptr, true)) return false;
   // The value that stayed is deleted, since the keyframe now holds its place.
   const bool stayed = !doc_keys(d, layer, name, -1.0) && at != 0.0;
-  return doc_write_key(d, layer, name, at, is, nullptr, stayed, true);
+  return doc_write_key(d, layer, name, at, is, nullptr, stayed);
 }
 bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
                   const double* is, const char* easing) {

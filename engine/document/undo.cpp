@@ -22,7 +22,6 @@
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/effects/screen_fx.h"
-#include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -472,24 +471,8 @@ Doc* doc_open(Stage& s, const char* path) {
       min_start = target_frame - max_steps;
     }
 
-    st.rollingUp = true;
-    const double saved_now = st.now;
-    for (int f = min_start; f < target_frame; ++f) {
-      ++st.frameCount;
-      const double ft = (double)f / fps;
-      time_is(st, ft);
-      for (const auto& one : st.aim) one();
-      stage_run_pre_passes(st);
-      if (need_stage_viz && st.view && st.vizOver) {
-        filament_render_offscreen(st, st.view);
-        if (st.over) st.over();
-        filament_sync_submit(st);
-        st.vizOver();
-      }
-      for (const auto& one : st.after) one();
-    }
-    time_is(st, saved_now);
-    st.rollingUp = false;
+    stage_render_causal_rollup(st, min_start, target_frame, fps,
+                               need_stage_viz);
   };
   // Build the stage from the project. A failure is printed but the project
   // opens.

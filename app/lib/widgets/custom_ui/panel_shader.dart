@@ -7,7 +7,8 @@ import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/disk.dart' show putBounded;
+import 'package:motolii/widgets/bounded_map.dart' show putBounded;
+import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
 import 'package:motolii/widgets/media.dart' show Draw;
 
@@ -210,10 +211,6 @@ class _PanelShaderViewState extends State<PanelShaderView> {
     final h = Shape.z(
       (widget.height.isFinite ? widget.height : 100.0).clamp(32.0, 360.0),
     );
-    final rad = st?.radius ?? theme.radius ?? 8.0;
-    final borderCol =
-        resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g26;
-    final bw = st?.borderWidth ?? theme.borderWidth ?? 1.0;
 
     final colA =
         resolvePanelColor(widget.spec.color) ?? theme.accent ?? Accent.fill;
@@ -224,112 +221,88 @@ class _PanelShaderViewState extends State<PanelShaderView> {
     final mx = _mx ?? widget.spec.mouseX;
     final my = _my ?? widget.spec.mouseY;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.label.isNotEmpty) ...[
-          Text(
-            widget.label,
-            style: TextStyles.micro(
-              resolvePanelColor(st?.muted ?? '') ?? theme.muted ?? Grey.g56,
+    return PanelFieldLabel(
+      label: widget.label,
+      color: resolvePanelColor(st?.muted ?? '') ?? theme.muted ?? Grey.g56,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final size = Size(box.maxWidth, h);
+          final painter = Draw(
+            (c, s) {
+              final sh = _shader;
+              if (sh != null) {
+                sh
+                  ..setFloat(0, s.width)
+                  ..setFloat(1, s.height)
+                  ..setFloat(2, widget.spec.time)
+                  ..setFloat(3, widget.spec.modeIndex)
+                  ..setFloat(4, widget.spec.paramA)
+                  ..setFloat(5, widget.spec.paramB)
+                  ..setFloat(6, mx)
+                  ..setFloat(7, my)
+                  ..setFloat(8, colA.r)
+                  ..setFloat(9, colA.g)
+                  ..setFloat(10, colA.b)
+                  ..setFloat(11, colB.r)
+                  ..setFloat(12, colB.g)
+                  ..setFloat(13, colB.b)
+                  ..setFloat(14, colC.r)
+                  ..setFloat(15, colC.g)
+                  ..setFloat(16, colC.b);
+                c.drawRect(Offset.zero & s, Paint()..shader = sh);
+              } else {
+                _paintShaderFallback(c, s, widget.spec, colA, colB, colC);
+              }
+            },
+            (
+              _shader,
+              widget.spec.preset,
+              widget.spec.time,
+              widget.spec.paramA,
+              widget.spec.paramB,
+              mx,
+              my,
+              colA,
+              colB,
+              colC,
             ),
-          ),
-          SizedBox(height: Shape.s(3)),
-        ],
-        LayoutBuilder(
-          builder: (context, box) {
-            final size = Size(box.maxWidth, h);
-            final painter = Draw(
-              (c, s) {
-                final sh = _shader;
-                if (sh != null) {
-                  sh
-                    ..setFloat(0, s.width)
-                    ..setFloat(1, s.height)
-                    ..setFloat(2, widget.spec.time)
-                    ..setFloat(3, widget.spec.modeIndex)
-                    ..setFloat(4, widget.spec.paramA)
-                    ..setFloat(5, widget.spec.paramB)
-                    ..setFloat(6, mx)
-                    ..setFloat(7, my)
-                    ..setFloat(8, colA.r)
-                    ..setFloat(9, colA.g)
-                    ..setFloat(10, colA.b)
-                    ..setFloat(11, colB.r)
-                    ..setFloat(12, colB.g)
-                    ..setFloat(13, colB.b)
-                    ..setFloat(14, colC.r)
-                    ..setFloat(15, colC.g)
-                    ..setFloat(16, colC.b);
-                  c.drawRect(Offset.zero & s, Paint()..shader = sh);
-                } else {
-                  _paintShaderFallback(c, s, widget.spec, colA, colB, colC);
-                }
-              },
-              (
-                _shader,
-                widget.spec.preset,
-                widget.spec.time,
-                widget.spec.paramA,
-                widget.spec.paramB,
-                mx,
-                my,
-                colA,
-                colB,
-                colC,
-              ),
-            );
-            final child = CustomPaint(size: size, painter: painter);
-            final surface = widget.framed
-                ? Container(
-                    height: h,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(rad),
-                      border: bw > 0
-                          ? Border.all(color: borderCol, width: bw)
-                          : null,
-                      boxShadow: st?.shadow == null
-                          ? null
-                          : [st!.shadow!.toBoxShadow()],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(math.max(0, rad - 1)),
-                      child: child,
-                    ),
-                  )
-                : SizedBox(
-                    height: h,
-                    child: ClipRect(child: child),
-                  );
-            if (!widget.interactive || widget.onPointer == null) return surface;
-            return GestureDetector(
-              key: widget.surfaceKey,
-              supportedDevices: pressingDevices,
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (d) {
-                final (x, y) = _norm(d.localPosition, size);
-                setState(() {});
-                widget.onPointer!(x, y, 'down');
-              },
-              onPanStart: (d) {
-                _panning = true;
-                final (x, y) = _norm(d.localPosition, size);
-                setState(() {});
-                widget.onPointer!(x, y, 'down', live: true);
-              },
-              onPanUpdate: (d) {
-                final (x, y) = _norm(d.localPosition, size);
-                setState(() {});
-                widget.onPointer!(x, y, 'drag', live: true);
-              },
-              onPanEnd: (_) => _finishPan(),
-              onPanCancel: _finishPan,
-              child: surface,
-            );
-          },
-        ),
-      ],
+          );
+          final surface = PanelFramedSurface(
+            height: h,
+            framed: widget.framed,
+            style: st,
+            defaultRadius: 8.0,
+            hasBackground: false,
+            clipUnframedRect: true,
+            child: CustomPaint(size: size, painter: painter),
+          );
+          if (!widget.interactive || widget.onPointer == null) return surface;
+          return GestureDetector(
+            key: widget.surfaceKey,
+            supportedDevices: pressingDevices,
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) {
+              final (x, y) = _norm(d.localPosition, size);
+              setState(() {});
+              widget.onPointer!(x, y, 'down');
+            },
+            onPanStart: (d) {
+              _panning = true;
+              final (x, y) = _norm(d.localPosition, size);
+              setState(() {});
+              widget.onPointer!(x, y, 'down', live: true);
+            },
+            onPanUpdate: (d) {
+              final (x, y) = _norm(d.localPosition, size);
+              setState(() {});
+              widget.onPointer!(x, y, 'drag', live: true);
+            },
+            onPanEnd: (_) => _finishPan(),
+            onPanCancel: _finishPan,
+            child: surface,
+          );
+        },
+      ),
     );
   }
 }

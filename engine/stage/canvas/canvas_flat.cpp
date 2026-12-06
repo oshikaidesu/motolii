@@ -558,8 +558,7 @@ void canvas_off(Stage& s, Canvas2D* d) {
     stage_destroy_texture(s, d->texture);
     filament_sync_submit(s);
   }
-  if (d->target) wgpuTextureRelease((WGPUTexture)d->target);
-  d->target = nullptr;
+  release_wgpu_texture(s.dawn.get(), d->target);
   delete d;
 }
 

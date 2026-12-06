@@ -1316,11 +1316,29 @@ ScreenTextures make_layer_fx_textures(Doc& d, int layer, ThingFx& e) {
 };
 }
 
+struct LayerPass {
+  int layer = 0;
+  std::function<void()> run;
+};
+
+struct PendingLayerPasses {
+  const Doc* doc = nullptr;
+  std::vector<LayerPass> passes;
+};
+
+PendingLayerPasses& pending_layer_passes() {
+  thread_local PendingLayerPasses pending;
+  return pending;
+}
+
 }  // namespace
 
 void doc_layers_fx(Doc& d) {
   Stage& s = *d.stage;
   s.before.clear(), s.aim.clear(), s.after.clear(), d.effects.beforeOf.clear();
+  PendingLayerPasses& pending = pending_layer_passes();
+  pending.doc = &d;
+  pending.passes.clear();
   const auto order = sort_layer_fx_order(d);
   std::shared_ptr<FrameAimCache> aimCache;
   if (!order.empty()) {
@@ -1351,6 +1369,7 @@ void doc_layers_fx(Doc& d) {
       }
     });
   }
+  pending.passes.reserve(order.size());
   for (const auto& [deep, layer] : order) {
     ThingFx& e = d.effects.layerFx.at(layer);
     thing_effects(s, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
@@ -1377,20 +1396,29 @@ void doc_layers_fx(Doc& d) {
     });
     d.effects.beforeOf.push_back(layer);
     const ScreenTextures textures = make_layer_fx_textures(d, layer, e);
-    s.before.push_back([&d, layer = layer, &e = e, numbers, textures] {
-      if (!e.solidFile.empty())
-        return doc_layer_solid(d, layer, e, numbers, textures);
-      thing_effects_draw(*d.stage, e.st, e.view, numbers, textures, &e);
-      if (e.shell) doc_layer_shell(d, layer, e, true);
-    });
+    pending.passes.push_back(
+        {layer, [&d, layer = layer, &e = e, numbers, textures] {
+           if (!e.solidFile.empty())
+             return doc_layer_solid(d, layer, e, numbers, textures);
+           thing_effects_draw(*d.stage, e.st, e.view, numbers, textures, &e);
+           if (e.shell) doc_layer_shell(d, layer, e, true);
+         }});
     if (e.shell)
       s.after.push_back(
           [&d, layer = layer, &e = e] { doc_layer_shell(d, layer, e, false); });
   }
 }
+
 void doc_layers_read(Doc& d,
                      const std::vector<std::pair<int, DocShownLayer*>>& laid) {
   Stage& s = *d.stage;
+  std::vector<LayerPass> passes;
+  if (PendingLayerPasses& pending = pending_layer_passes();
+      pending.doc == &d) {
+    passes = std::move(pending.passes);
+    pending.passes.clear();
+    pending.doc = nullptr;
+  }
   // Glass, blend-mode layers, and effects reading what lies behind (e.g.
   // transitions defaulting `endImage` to the live backdrop) capture the scene
   // behind them in stack order.
@@ -1417,69 +1445,74 @@ void doc_layers_read(Doc& d,
     doc_sheet_reads(d, r->first, 0.f, white_point(s));
     stage_destroy_rt(s, r->second.into);
     stage_destroy_texture(s, r->second.seen);
-    if (r->second.seenWgpu)
-      wgpuTextureRelease(r->second.seenWgpu), r->second.seenWgpu = nullptr;
+    if (s.dawn) s.dawn->release_texture(r->second.seenWgpu);
     if (r->second.deep) s.engine->destroy(r->second.deep);
     r = d.effects.reads.erase(r);
   }
+  // Fast path when no layer reads a backdrop: emit topologically sorted passes once.
   if (std::none_of(laid.begin(), laid.end(),
-                   [&](const auto& l) { return reads(l.first); }))
+                   [&](const auto& l) { return reads(l.first); })) {
+    s.before.reserve(s.before.size() + passes.size());
+    for (LayerPass& pass : passes) s.before.push_back(std::move(pass.run));
     return;
-  std::vector<std::function<void()>> fx = std::move(s.before);
-  s.before.clear();
-  const size_t fxCount = std::min(fx.size(), d.effects.beforeOf.size());
-  std::vector<uint8_t> emitted(fxCount, 0);
-  std::unordered_map<int, size_t> fxIdx;
-  fxIdx.reserve(fxCount);
-  for (size_t k = 0; k < fxCount; ++k) fxIdx[d.effects.beforeOf[k]] = k;
+  }
+
+  std::vector<uint8_t> emitted(passes.size(), 0);
+  std::unordered_map<int, size_t> passIdx;
+  passIdx.reserve(passes.size());
+  for (size_t k = 0; k < passes.size(); ++k) passIdx[passes[k].layer] = k;
+
   const auto& finalImgs = d.dag.sync_cache().finalImgByLayer;
-  // Emit required producer FX passes before each consumer in `beforeOf` DAG order.
-  std::function<void(int, std::set<int>&, std::vector<size_t>&)> collect_deps =
-      [&](int lid, std::set<int>& visitedLayers, std::vector<size_t>& needed) {
-        if (!visitedLayers.insert(lid).second) return;
-        if (const auto it = finalImgs.find(lid); it != finalImgs.end()) {
-          std::vector<uint32_t> stack = {it->second};
-          std::set<uint32_t> seenNodes;
-          while (!stack.empty()) {
-            const uint32_t nid = stack.back();
-            stack.pop_back();
-            if (!seenNodes.insert(nid).second) continue;
-            const core::DagNode* node = d.dag.node(nid);
-            if (!node) continue;
-            if (node->layerId > 0 && node->layerId != lid)
-              collect_deps(node->layerId, visitedLayers, needed);
-            for (uint32_t inId : node->inputs) stack.push_back(inId);
-          }
+  std::vector<size_t> needed;
+  std::vector<int> layerStack;
+  std::set<int> visitedLayers;
+  const auto emit_fx_for = [&](int rootLayer) {
+    if (!passIdx.count(rootLayer) && !d.on_stage.cuts.count(rootLayer)) return;
+    needed.clear();
+    visitedLayers.clear();
+    layerStack.clear();
+    layerStack.push_back(rootLayer);
+    while (!layerStack.empty()) {
+      const int lid = layerStack.back();
+      layerStack.pop_back();
+      if (!visitedLayers.insert(lid).second) continue;
+      if (const auto kIt = passIdx.find(lid);
+          kIt != passIdx.end() && !emitted[kIt->second])
+        needed.push_back(kIt->second);
+      if (const auto it = finalImgs.find(lid); it != finalImgs.end()) {
+        std::vector<uint32_t> nodeStack = {it->second};
+        std::set<uint32_t> seenNodes;
+        while (!nodeStack.empty()) {
+          const uint32_t nid = nodeStack.back();
+          nodeStack.pop_back();
+          if (!seenNodes.insert(nid).second) continue;
+          const core::DagNode* node = d.dag.node(nid);
+          if (!node) continue;
+          if (node->layerId > 0 && node->layerId != lid)
+            layerStack.push_back(node->layerId);
+          for (uint32_t inId : node->inputs) nodeStack.push_back(inId);
         }
-        if (const auto cutIt = d.on_stage.cuts.find(lid);
-            cutIt != d.on_stage.cuts.end() && cutIt->second.from > 0) {
-          collect_deps(cutIt->second.from, visitedLayers, needed);
-        }
-        if (const auto eIt = d.effects.layerFx.find(lid);
-            eIt != d.effects.layerFx.end() && eIt->second.view &&
-            eIt->second.view->getScene()) {
-          filament::Scene* const ownScene = eIt->second.view->getScene();
-          for (const auto& [cid, cfx] : d.effects.layerFx)
-            if (cid != lid && cfx.in == ownScene)
-              collect_deps(cid, visitedLayers, needed);
-        }
-        if (const auto kIt = fxIdx.find(lid);
-            kIt != fxIdx.end() && !emitted[kIt->second]) {
-          needed.push_back(kIt->second);
-        }
-      };
-  const auto emit_fx_for = [&](int lid) {
-    std::set<int> visitedLayers;
-    std::vector<size_t> needed;
-    collect_deps(lid, visitedLayers, needed);
+      }
+      if (const auto cutIt = d.on_stage.cuts.find(lid);
+          cutIt != d.on_stage.cuts.end() && cutIt->second.from > 0)
+        layerStack.push_back(cutIt->second.from);
+      if (const auto eIt = d.effects.layerFx.find(lid);
+          eIt != d.effects.layerFx.end() && eIt->second.view &&
+          eIt->second.view->getScene()) {
+        filament::Scene* const ownScene = eIt->second.view->getScene();
+        for (const auto& [cid, cfx] : d.effects.layerFx)
+          if (cid != lid && cfx.in == ownScene) layerStack.push_back(cid);
+      }
+    }
     std::sort(needed.begin(), needed.end());
     for (size_t k : needed) {
       if (!emitted[k]) {
         emitted[k] = 1;
-        s.before.push_back(std::move(fx[k]));
+        s.before.push_back(std::move(passes[k].run));
       }
     }
   };
+
   std::vector<utils::Entity> parts;
   std::vector<size_t> from(laid.size());
   for (size_t i = 0; i < laid.size(); ++i) {
@@ -1502,7 +1535,7 @@ void doc_layers_read(Doc& d,
       if (!r.seen || r.w != rw || r.h != rh) {
         stage_destroy_rt(s, r.into);
         stage_destroy_texture(s, r.seen);
-        if (r.seenWgpu) wgpuTextureRelease(r.seenWgpu), r.seenWgpu = nullptr;
+        if (s.dawn) s.dawn->release_texture(r.seenWgpu);
         if (r.deep) s.engine->destroy(r.deep), r.deep = nullptr;
         r.w = rw, r.h = rh;
         r.seenWgpu = s.dawn->create_texture(
@@ -1552,11 +1585,8 @@ void doc_layers_read(Doc& d,
     emit_fx_for(layer);
   }
   // Never drop FX passes for layers absent from `laid` (e.g. matte/off-stack).
-  for (size_t k = 0; k < fxCount; ++k) {
-    if (!emitted[k]) s.before.push_back(std::move(fx[k]));
-  }
-  for (size_t k = fxCount; k < fx.size(); ++k) {
-    s.before.push_back(std::move(fx[k]));
+  for (size_t k = 0; k < passes.size(); ++k) {
+    if (!emitted[k]) s.before.push_back(std::move(passes[k].run));
   }
 }
 

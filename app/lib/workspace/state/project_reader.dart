@@ -86,6 +86,31 @@ class ProjectReader {
   }
 
   final layers = <Layer>[];
+  final _labelColors = <int, int>{};
+
+  /// Chosen label colour index (0..15) per layer id for this project instance.
+  Map<int, int> get labelColors => Map.unmodifiable(_labelColors);
+
+  /// Resolves layer [id]'s label colour from this project's own label map.
+  Color labelColorOf(int id) => layerLabelColor(id, chosen: _labelColors);
+
+  bool _setLabelColor(int id, int? colorIndex) {
+    if (_labelColors[id] == colorIndex) return false;
+    if (colorIndex == null) {
+      _labelColors.remove(id);
+    } else {
+      _labelColors[id] = colorIndex;
+    }
+    return true;
+  }
+
+  bool _replaceLabelColors(Map<int, int> colors) {
+    if (mapEquals(colors, _labelColors)) return false;
+    _labelColors
+      ..clear()
+      ..addAll(colors);
+    return true;
+  }
 
   Motolii? _inside;
 
@@ -104,7 +129,7 @@ class ProjectReader {
     _holding = const {};
     _listed = null;
     lastChange = null;
-    resetChosenLabelColors();
+    _labelColors.clear();
     if (!_gone) kept.value = const [];
   }
 
@@ -152,6 +177,7 @@ class ProjectReader {
     _gone = true;
     _inside?.listener = null;
     _inside = null;
+    _labelColors.clear();
     seen.dispose();
     kept.dispose();
   }
@@ -263,7 +289,7 @@ class ProjectReader {
       layers[i] = l;
       _byId[t] = l;
       final label = _labelOf(m, t);
-      if (setChosenLabelColor(t, label)) {
+      if (_setLabelColor(t, label)) {
         _labels++;
       }
     }
@@ -274,7 +300,7 @@ class ProjectReader {
   bool _rereadAll(Motolii m, bool timesKept) {
     final was = List.of(layers);
     final labels = <int, int>{for (final t in m.layers) t: ?_labelOf(m, t)};
-    if (replaceChosenLabelColors(labels)) {
+    if (_replaceLabelColors(labels)) {
       _labels++;
     }
     final holding = {for (final t in m.layers) m.parentOf(t)};
@@ -337,6 +363,7 @@ class ProjectReader {
       _outF(from, lasts),
       keys,
       parent: _parentOf(m, t),
+      label: _labelOf(m, t),
       lined:
           (_isImageKind(kind) || kind == 'solid') &&
           m.values(t).any((n) => n.startsWith('js_line_')),

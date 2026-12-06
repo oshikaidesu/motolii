@@ -3,7 +3,7 @@
 # - Copies libmotolii.dylib, GStreamer plugins, LGPL ffmpeg/ffprobe, and all transitive non-system dylibs
 # - Rewrites every install name & dependency load path to @loader_path/... into Contents/Frameworks
 # - Bundles filament_webgpu materials/skyboxes, runtime JS shims, and shelves/ into Contents/Resources
-# - Audits all Mach-O binaries for zero external Homebrew/local/user leaks and ad-hoc signs the bundle
+# - Audits Mach-O load paths & GStreamer plugins, signs inside-out, and optionally notarizes
 # Usage: packaging/macos/bundle_app.sh [source.app] [dest.app]
 set -euo pipefail
 
@@ -318,12 +318,152 @@ if missing_relocated:
 print(f"OK: audited {audited} Mach-O binaries, 0 leaked external paths.")
 PY
 
-# 5. Ad-hoc sign all relocated binaries (including inside Contents/Resources) and the outer app bundle
-echo "==> Ad-hoc signing $DST_APP"
-for sign_dir in "$FRAMEWORKS" "$RESOURCES/gstreamer-1.0" "$FFMPEG_BIN_DST"; do
-  if [ -d "$sign_dir" ]; then
-    find "$sign_dir" -maxdepth 1 -type f \( -name '*.dylib' -o -perm -111 \) -exec codesign --force --sign - {} +
+# 5. Inside-out code signing (replaces deprecated --deep): sign nested Mach-O binaries and frameworks bottom-up, then the outer app
+IDENTITY="${MOTOLII_CODESIGN_IDENTITY:--}"
+ENTITLEMENTS="$REPO_ROOT/app/macos/Runner/Release.entitlements"
+echo "==> Inside-out signing $DST_APP (identity: $IDENTITY)"
+python3 - "$DST_APP" "$IDENTITY" "$ENTITLEMENTS" <<'PY'
+import plistlib
+import subprocess
+import sys
+from pathlib import Path
+
+dst_app = Path(sys.argv[1])
+identity = sys.argv[2]
+entitlements = Path(sys.argv[3])
+
+macho_magics = {
+    b"\xfe\xed\xfa\xce",
+    b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+    b"\xbe\xba\xfe\xca",
+    b"\xca\xfe\xba\xbf",
+}
+
+def is_macho(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        with path.open("rb") as fh:
+            return fh.read(4) in macho_magics
+    except OSError:
+        return False
+
+def sign(target: Path, extra: list[str] | None = None) -> None:
+    cmd = ["codesign", "--force", "--sign", identity]
+    if identity != "-":
+        cmd += ["--options", "runtime", "--timestamp"]
+    if extra:
+        cmd += extra
+    cmd.append(str(target))
+    subprocess.run(cmd, check=True)
+
+contents = dst_app / "Contents"
+main_exec_name = dst_app.stem
+info_plist = contents / "Info.plist"
+if info_plist.is_file():
+    with info_plist.open("rb") as fh:
+        main_exec_name = plistlib.load(fh).get("CFBundleExecutable", main_exec_name)
+main_exec = (contents / "MacOS" / main_exec_name).resolve()
+
+nested_bundles = sorted(
+    [p for p in contents.rglob("*") if p.is_dir() and not p.is_symlink()
+     and p.suffix in {".framework", ".xpc", ".app", ".appex"}],
+    key=lambda p: len(p.parts),
+    reverse=True,
+)
+bundle_main_execs: set[Path] = {main_exec}
+for bundle in nested_bundles:
+    if bundle.suffix == ".framework":
+        cand = bundle / "Versions/Current" / bundle.stem
+        if cand.exists():
+            bundle_main_execs.add(cand.resolve())
+        cand_flat = bundle / bundle.stem
+        if cand_flat.exists():
+            bundle_main_execs.add(cand_flat.resolve())
+    else:
+        plist = bundle / "Contents/Info.plist"
+        if plist.is_file():
+            with plist.open("rb") as fh:
+                bexec = plistlib.load(fh).get("CFBundleExecutable")
+            if bexec and (bundle / "Contents/MacOS" / bexec).exists():
+                bundle_main_execs.add((bundle / "Contents/MacOS" / bexec).resolve())
+
+machos = sorted(
+    [p for p in contents.rglob("*") if is_macho(p) and p.resolve() not in bundle_main_execs],
+    key=lambda p: len(p.parts),
+    reverse=True,
+)
+for binary in machos:
+    sign(binary)
+for bundle in nested_bundles:
+    sign(bundle)
+
+# Preserve hardened-runtime entitlements (allow-jit for LuaJIT, disable-library-validation for plugins).
+app_extra = ["--entitlements", str(entitlements)] if entitlements.is_file() else []
+sign(dst_app, app_extra)
+print(f"OK: inside-out signed {len(machos)} Mach-O binaries, {len(nested_bundles)} nested bundles, and {dst_app.name}.")
+PY
+
+codesign --verify --deep --strict "$DST_APP"
+echo "OK: codesign --verify --deep --strict passed."
+
+# 6. Optional notarization and stapling when a Developer ID identity and notarytool profile are provided
+if [ -n "${MOTOLII_NOTARY_PROFILE:-}" ]; then
+  if [ "$IDENTITY" = "-" ]; then
+    echo "warning: skipping notarization because MOTOLII_CODESIGN_IDENTITY is ad-hoc (-)" >&2
+  else
+    echo "==> Notarizing $DST_APP with profile $MOTOLII_NOTARY_PROFILE"
+    NOTARY_TMP_DIR="$(mktemp -d /tmp/motolii-notary.XXXXXX)"
+    NOTARY_ZIP="$NOTARY_TMP_DIR/$(basename "$DST_APP").zip"
+    trap 'rm -rf "$NOTARY_TMP_DIR"' EXIT
+    ditto -c -k --keepParent "$DST_APP" "$NOTARY_ZIP"
+    xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$MOTOLII_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$DST_APP"
+    rm -rf "$NOTARY_TMP_DIR"
+    trap - EXIT
+    echo "OK: notarized and stapled $DST_APP."
   fi
-done
-codesign --force --deep --sign - "$DST_APP"
+fi
+
+# 7. Standalone GStreamer plugin smoke audit (zero Homebrew fallback)
+GST_PLUGIN_DST="$RESOURCES/gstreamer-1.0"
+if [ "${MOTOLII_SKIP_GST_AUDIT:-0}" != "1" ] && [ -d "$GST_PLUGIN_DST" ]; then
+  GST_INSPECT="$(command -v gst-inspect-1.0 || true)"
+  if [ -n "$GST_INSPECT" ]; then
+    echo "==> Auditing bundled GStreamer plugins in $GST_PLUGIN_DST"
+    FRAMEWORKS_ABS="$(cd "$FRAMEWORKS" && pwd)"
+    GST_PLUGIN_DST_ABS="$(cd "$GST_PLUGIN_DST" && pwd)"
+    GST_AUDIT_TMP="$(mktemp -d /tmp/motolii-gst-audit.XXXXXX)"
+    TMP_REG="$GST_AUDIT_TMP/registry.bin"
+    trap 'rm -rf "$GST_AUDIT_TMP"' EXIT
+    MISSING_ELEMENTS=()
+    for elem in filesrc decodebin audioconvert audioresample audiocheblimit \
+                audioecho audiodynamic freeverb volume osxaudiosink wavescope appsink; do
+      # DYLD_LIBRARY_PATH + GST_REGISTRY_FORK=no keeps host gst-inspect-1.0 on the bundle's libgstreamer/GLib (avoids duplicate GType registration).
+      OUT="$(env -i PATH=/usr/bin:/bin \
+        DYLD_LIBRARY_PATH="$FRAMEWORKS_ABS" \
+        GST_REGISTRY_FORK=no \
+        GST_PLUGIN_PATH_1_0="$GST_PLUGIN_DST_ABS" \
+        GST_PLUGIN_SYSTEM_PATH_1_0="$GST_PLUGIN_DST_ABS" \
+        GST_REGISTRY_1_0="$TMP_REG" \
+        "$GST_INSPECT" "$elem" 2>/dev/null || true)"
+      if ! printf '%s\n' "$OUT" | grep -Fq "$GST_PLUGIN_DST_ABS/"; then
+        MISSING_ELEMENTS+=("$elem")
+      fi
+    done
+    rm -rf "$GST_AUDIT_TMP"
+    trap - EXIT
+    if [ "${#MISSING_ELEMENTS[@]}" -gt 0 ]; then
+      echo "error: bundled GStreamer plugins failed smoke audit for elements: ${MISSING_ELEMENTS[*]}" >&2
+      exit 1
+    fi
+    echo "OK: all 12 critical GStreamer elements loaded strictly from $GST_PLUGIN_DST_ABS."
+  else
+    echo "note: gst-inspect-1.0 not found on build host; skipping standalone GStreamer smoke audit"
+  fi
+fi
+
 echo "==> Done: $DST_APP ($(du -sh "$DST_APP" | awk '{print $1}'))"

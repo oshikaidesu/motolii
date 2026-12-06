@@ -542,7 +542,7 @@ class MotoliiMcpBridge {
         ({double at, String path, String data, String mimeType})?
       >.filled(timestamps.length, null);
     }
-    final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+    final fps = ws.composition.frameRate > 0 ? ws.composition.frameRate : 60;
     final origFrame = ws.frame;
     final origSec = origFrame / fps;
     final dir = '${ownFolder()}/programs/agent/_mcp';

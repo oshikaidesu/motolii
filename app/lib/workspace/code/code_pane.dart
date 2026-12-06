@@ -24,6 +24,7 @@ import 'package:motolii/storage/open_in_host.dart'
     show externalEditorName, openInEditor;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
+import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
 import 'package:motolii/storage/text_file.dart' show readText;
 import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/controls.dart' show Pressable;
@@ -922,6 +923,7 @@ class _CellState extends State<_Cell> {
     final validIds = {for (final e in resolved.entries) e.id};
     _subKeys.removeWhere((k, _) => !validIds.contains(k));
     final head = _head(isPack: resolved.isPack, entries: resolved.entries);
+    final sm = shelfMetaOfFile(EffectCode.source(widget.code.word));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -935,7 +937,19 @@ class _CellState extends State<_Cell> {
           head,
         CardMetaRow(
           widget.title,
-          meta: shelfMetaOfFile(EffectCode.source(widget.code.word)),
+          meta: sm == null
+              ? null
+              : CardMetaInfo(
+                  author: sm.author,
+                  license: sm.license,
+                  source: sm.source,
+                  origin: sm.origin,
+                ),
+          tagsListenable: ShelfTags.shared,
+          ownTags: (name) => ShelfTags.shared.ownOf('Effects', name),
+          onSetTags: (name, tags) =>
+              ShelfTags.shared.setOwn('Effects', name, tags),
+          completeTags: (q) => ShelfTags.shared.completing('Effects', q),
           license: true,
           padding: EdgeInsets.fromLTRB(
             WindowTokens.inset + Shape.s(18),

@@ -161,7 +161,7 @@ void flush_retired(Stage& s, VectorScene& v, bool force) {
   auto it = v.retired.begin();
   while (it != v.retired.end()) {
     if (force || s.frameCount >= it->releaseAtFrame) {
-      if (it->wgpu) wgpuTextureRelease(it->wgpu);
+      release_wgpu_texture(s.dawn.get(), it->wgpu);
       it = v.retired.erase(it);
     } else {
       ++it;
@@ -213,7 +213,8 @@ bool ensure_backing_texture(Stage& s, Canvas2D* d, VectorScene& v,
   desc.dimension = WGPUTextureDimension_2D;
   desc.mipLevelCount = mips;
   desc.sampleCount = 1;
-  WGPUTexture nextWgpu = wgpuDeviceCreateTexture(s.dawn_device(), &desc);
+  OwnedTexture nextWgpu(s.dawn.get(),
+                        wgpuDeviceCreateTexture(s.dawn_device(), &desc));
   if (!nextWgpu) return false;
 
   Texture::Usage usage = Texture::Usage::SAMPLEABLE;
@@ -225,18 +226,16 @@ bool ensure_backing_texture(Stage& s, Canvas2D* d, VectorScene& v,
                          .sampler(Texture::Sampler::SAMPLER_2D)
                          .format(Texture::InternalFormat::RGBA8)
                          .usage(usage)
-                         .import((intptr_t)nextWgpu)
+                         .import((intptr_t)nextWgpu.get())
                          .build(*s.engine);
-  if (!nextTex) {
-    wgpuTextureRelease(nextWgpu);
-    return false;
-  }
-  stage_register_wgpu(s, nextTex, nextWgpu);
+  if (!nextTex) return false;
+  WGPUTexture ownedWgpu = nextWgpu.release();
+  stage_register_wgpu(s, nextTex, ownedWgpu);
 
   Texture* oldTex = d->texture;
   WGPUTexture oldWgpu = d->target;
   d->texture = nextTex;
-  d->target = nextWgpu;
+  d->target = ownedWgpu;
   v.allocW = wantW;
   v.allocH = wantH;
   v.allocMips = mips;

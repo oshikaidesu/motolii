@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
+import 'package:motolii/inspector/card_meta_row.dart' show CardMetaInfo;
 import 'package:motolii/skin/panel_style.dart' show PanelStyle;
 
 /// One layer entry offered as an Audio or Layer signal source in the Macros card.
@@ -69,6 +70,11 @@ class CardActions {
     this.cardOpenGuide,
     this.cardHint,
     this.cardIoSummary,
+    this.cardMeta,
+    this.cardTagsListenable,
+    this.cardOwnTags,
+    this.onSetCardTags,
+    this.completeCardTags,
     this.cardPreview,
     this.onCardEye,
     this.onCardSave,
@@ -146,6 +152,21 @@ class CardActions {
 
   /// Concise auto-extracted I/O summary of a code card (e.g. `copies → x, y, size`).
   final String Function(String title, List<String> names)? cardIoSummary;
+
+  /// Attribution metadata for a card (from shelf `meta.yaml`), or null when absent.
+  final CardMetaInfo? Function(String title)? cardMeta;
+
+  /// Notifies when user tags change so card metadata rows refresh.
+  final Listenable? cardTagsListenable;
+
+  /// Returns the user's own tags for a card.
+  final Set<String> Function(String title)? cardOwnTags;
+
+  /// Persists the user's own tags for a card.
+  final void Function(String title, Iterable<String> tags)? onSetCardTags;
+
+  /// Returns tag completions for a typed prefix.
+  final List<String> Function(String query)? completeCardTags;
 
   /// Optional mini PV preview builder placed in a card's heading (receives
   /// header `hover` so shelf thumbnails play smoothly on hover).

@@ -17,7 +17,6 @@ import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaByName;
 import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
@@ -276,7 +275,11 @@ class _ValuesCardState extends State<ValuesCard> {
           ),
         CardMetaRow(
           card.name,
-          meta: shelfMetaByName(card.name),
+          meta: doc.actions.cardMeta?.call(card.name),
+          tagsListenable: doc.actions.cardTagsListenable,
+          ownTags: doc.actions.cardOwnTags,
+          onSetTags: doc.actions.onSetCardTags,
+          completeTags: doc.actions.completeCardTags,
           padding: EdgeInsets.fromLTRB(
             InspectorSkin.inset,
             0,

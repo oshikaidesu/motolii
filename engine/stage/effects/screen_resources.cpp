@@ -267,19 +267,13 @@ void screen_targets(Stage& s, ScreenFx& fx, bool drop, uint32_t pw,
       t.w = w, t.h = h;
       if (drop) {
         for (int k = 0; k < 2; ++k)
-          if (t.wgpu[k]) {
-            wgpuTextureRelease(t.wgpu[k]), t.wgpu[k] = nullptr;
-            if (s.dawn) s.dawn->bump_texture_gen();
-          }
+          release_wgpu_texture(s.dawn.get(), t.wgpu[k]);
       }
       continue;
     }
     for (int k = 0; k < 2; ++k) {
       if (drop || (t.wgpu[k] && (t.w != w || t.h != h))) {
-        if (t.wgpu[k]) {
-          wgpuTextureRelease(t.wgpu[k]), t.wgpu[k] = nullptr;
-          if (s.dawn) s.dawn->bump_texture_gen();
-        }
+        release_wgpu_texture(s.dawn.get(), t.wgpu[k]);
         if (drop) continue;
       }
       if (t.wgpu[k] || !s.dawn) continue;

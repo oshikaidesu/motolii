@@ -2,45 +2,27 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/theme.dart';
 
-final _chosenLabelColors = <int, int>{};
+// Read-only active-workspace provider for legacy callers without a WorkspaceController in scope.
+Map<int, int> Function()? _activeLabelColors;
 
-/// The colours the user chose on the Note card, by layer id. Each value is an index into Ableton Live's 16 colours.
-/// Read together with the document.
-Map<int, int> get chosenLabelColors => Map.unmodifiable(_chosenLabelColors);
-
-/// Updates one layer's chosen label colour (or clears it when [colorIndex] is null).
-/// Returns true if the stored mapping changed.
-bool setChosenLabelColor(int id, int? colorIndex) {
-  if (_chosenLabelColors[id] == colorIndex) return false;
-  if (colorIndex == null) {
-    _chosenLabelColors.remove(id);
-  } else {
-    _chosenLabelColors[id] = colorIndex;
-  }
-  return true;
+/// Binds a read-only provider for the active workspace's chosen label colours.
+void bindActiveLabelColors(Map<int, int> Function()? provider) {
+  _activeLabelColors = provider;
 }
 
-/// Replaces all chosen label colours with [colors]. Returns true if the mapping changed.
-bool replaceChosenLabelColors(Map<int, int> colors) {
-  if (colors.length == _chosenLabelColors.length &&
-      colors.entries.every((e) => _chosenLabelColors[e.key] == e.value)) {
-    return false;
-  }
-  _chosenLabelColors
-    ..clear()
-    ..addAll(colors);
-  return true;
-}
+/// The active workspace's chosen label colours, by layer id. Each value is an index into Ableton Live's 16 colours.
+Map<int, int> get chosenLabelColors =>
+    Map.unmodifiable(_activeLabelColors?.call() ?? const {});
 
-/// Clears all chosen label colours when a project detaches.
-void resetChosenLabelColors() => _chosenLabelColors.clear();
-
-/// A layer's label colour
-/// Without a chosen colour it is one of sixteen, five apart from the previous layer so that neighbours differ.
-/// It is the same every time the document is opened. The layer's row, its dot on the Relations map, its frame in the
-/// preview and its name in lists all use it. A skin can override each colour (Label1 to Label16).
-Color layerLabelColor(int id) =>
-    labelColor(_chosenLabelColors[id] ?? (id * 5) % _live.length);
+/// A layer's label colour.
+/// Pass [colorIndex] or [chosen] when workspace state is available; otherwise falls back to the active workspace
+/// and then a deterministic palette index spaced five apart so neighbours differ.
+Color layerLabelColor(int id, {int? colorIndex, Map<int, int>? chosen}) =>
+    labelColor(
+      colorIndex ??
+          (chosen != null ? chosen[id] : _activeLabelColors?.call()[id]) ??
+          (id * 5) % _live.length,
+    );
 
 /// The label colour [k], from 0 to 15. Marks use these colours too.
 Color labelColor(int k) => ColorTheme.of('Label${k + 1}', Color(_live[k]));

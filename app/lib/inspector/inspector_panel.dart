@@ -14,13 +14,13 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/disk.dart' show putBounded;
+import 'package:motolii/widgets/bounded_map.dart' show putBounded;
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/more_menu.dart';
 import 'package:motolii/widgets/text_gestures.dart';
 
 // Every card follows one rule. The engine declares the cards (card_table.h, sent by motolii_cards and
-// written as a WGSL uniform struct by workspace/inspector_feed/cards.dart), and [ValuesCard] draws each one the way it draws an effect.
+// written as a WGSL uniform struct by the feed adapter), and [ValuesCard] draws each one the way it draws an effect.
 // No card is named in this file.
 
 // Returns all card names absorbed by active host cards (computed once in O(N) instead of O(N^2)).

@@ -132,12 +132,18 @@ class DagGraph {
   bool sawCycle_ = false;
 };
 
+// Optional evaluator for animated cross-layer edge references (`effect_mask_layer`
+// and `picture_ref`), so eased/looped/expression tracks match value_at.cpp.
+using EvalNumberFn = std::function<double(int layerId, const std::string& name,
+                                          double time, double fallback)>;
+
 // Synchronizes `graph` with `doc` at `time`, returning the ordered list of
 // board node IDs to evaluate for this frame.
 std::vector<uint32_t> sync_document_dag(DagGraph& graph,
                                         const CoreDocument& doc, double time,
                                         int selectedLayer,
-                                        const LayerDagHooks& hooks = {});
+                                        const LayerDagHooks& hooks = {},
+                                        const EvalNumberFn& evalNumber = {});
 
 }  // namespace motolii::core
 

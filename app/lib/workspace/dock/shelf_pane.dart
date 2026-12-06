@@ -19,6 +19,7 @@ import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
 import 'package:motolii/workspace/dock/create/create_catalog.dart';
 import 'package:motolii/workspace/dock/create/create_shelf.dart';
+import 'package:motolii/workspace/dock/dock_controllers.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/dock/effects/effects_shelf.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
@@ -52,103 +53,14 @@ class _ShelfPaneState extends State<ShelfPane> {
               .putIfAbsent('dock.${widget.name}', ShelfMemory.new)
           as ShelfMemory;
 
-  static const _refsKey = 'dock._refs';
-  // Acquisition-ordered keys held by this pane so release disposes child controllers before `dock.reads`.
-  final _held = <String>{};
-
-  Map<String, _KeptRef> _refsFor(WorkspaceController ws) =>
-      ws.view.putIfAbsent(_refsKey, () => <String, _KeptRef>{})
-          as Map<String, _KeptRef>;
-
-  /// What a shelf keeps between builds besides its memory: made by [make] the first time it is asked for, then kept
-  /// in the window's view under [name] until the last pane using it disposes.
-  T _kept<T extends Object>(
-    String name,
-    T Function() make, {
-    void Function(T)? onDispose,
-  }) {
-    final ws = WorkspaceScope.read(context);
-    final key = 'dock.$name';
-    final value = ws.view.putIfAbsent(key, make) as T;
-    if (onDispose != null && _held.add(key)) {
-      final map = _refsFor(ws);
-      final ref = map.putIfAbsent(key, () => _KeptRef(() => onDispose(value)));
-      ref.count++;
-    }
-    return value;
-  }
-
-  void _releaseKept(WorkspaceController? ws) {
-    if (ws == null || _held.isEmpty) {
-      _held.clear();
-      return;
-    }
-    final map = ws.view[_refsKey] as Map<String, _KeptRef>?;
-    // Dispose child controllers in reverse order first, and `dock.reads` last to avoid UAF on shared notifiers.
-    final ordered = [
-      for (final key in _held.toList().reversed)
-        if (key != 'dock.reads') key,
-      if (_held.contains('dock.reads')) 'dock.reads',
-    ];
-    for (final key in ordered) {
-      final ref = map?[key];
-      if (ref == null) continue;
-      ref.count--;
-      if (ref.count <= 0) {
-        map!.remove(key);
-        ws.view.remove(key);
-        ref.dispose();
-      }
-    }
-    if (map != null && map.isEmpty) {
-      ws.view.remove(_refsKey);
-    }
-    _held.clear();
-  }
-
-  /// Goes up each time a shelf has read something from the disk off the UI thread, so the shelves look again.
-  ValueNotifier<int> get _reads => _kept(
-    'reads',
-    () => ValueNotifier<int>(0),
-    onDispose: (n) => n.dispose(),
-  );
-
-  /// The tags of the shelves' items and the words searches are completed from, shared by the window's shelves.
-  ShelfTags get _tags => _kept('tags', () => ShelfTags.shared);
-
-  // What each shelf keeps between builds. What a controller is given is fetched before it is made, because making
-  // one must not add to the view while the view is looking its key up.
-  MediaController get _media {
-    final ws = WorkspaceScope.read(context), reads = _reads, tags = _tags;
-    return _kept(
-      'Media.controller',
-      () => MediaController(ws, reads, tags),
-      onDispose: (c) => c.dispose(),
-    );
-  }
-
-  ColorsController get _colors => _kept(
-    'Colors.controller',
-    ColorsController.new,
-    onDispose: (c) => c.dispose(),
-  );
-  EffectsController get _effects {
-    final tags = _tags;
-    return _kept(
-      'Effects.controller',
-      () => EffectsController(tags),
-      onDispose: (c) => c.dispose(),
-    );
-  }
-
-  FontsController get _fonts {
-    final reads = _reads, tags = _tags;
-    return _kept(
-      'Fonts.controller',
-      () => FontsController(reads, tags),
-      onDispose: (c) => c.dispose(),
-    );
-  }
+  DockControllers get _dock =>
+      DockControllers.of(_ws ?? WorkspaceScope.read(context));
+  ValueNotifier<int> get _reads => _dock.reads;
+  ShelfTags get _tags => _dock.tags;
+  MediaController get _media => _dock.media;
+  ColorsController get _colors => _dock.colors;
+  EffectsController get _effects => _dock.effects;
+  FontsController get _fonts => _dock.fonts;
 
   bool _syncingSearch = false;
   late final TextEditingController _search =
@@ -243,7 +155,6 @@ class _ShelfPaneState extends State<ShelfPane> {
     final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view});
     if (ws != _ws) {
       final hadPrev = _ws != null;
-      _releaseKept(_ws);
       for (final a in const [WorkspaceAspect.layers, WorkspaceAspect.picked]) {
         _ws?.on[a]!.removeListener(_later);
         ws.on[a]!.addListener(_later);
@@ -270,7 +181,6 @@ class _ShelfPaneState extends State<ShelfPane> {
     for (final a in const [WorkspaceAspect.layers, WorkspaceAspect.picked]) {
       _ws?.on[a]!.removeListener(_later);
     }
-    _releaseKept(_ws);
     _search.dispose();
     super.dispose();
   }
@@ -591,12 +501,6 @@ Widget _headerFact(String text) => Text(
   overflow: TextOverflow.ellipsis,
   style: TextStyles.label(Grey.g56),
 );
-
-class _KeptRef {
-  _KeptRef(this.dispose);
-  int count = 0;
-  final VoidCallback dispose;
-}
 
 Widget _highlightedTag(String tag, String needle) {
   final base = TextStyles.micro(Grey.g91);

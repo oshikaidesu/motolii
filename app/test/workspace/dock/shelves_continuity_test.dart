@@ -28,6 +28,7 @@ import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/colors_shelf.dart';
 import 'package:motolii/workspace/dock/common/shelf_reveal.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/workspace/dock/dock_controllers.dart';
 import 'package:motolii/workspace/dock/fonts/font_dot.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/font_tile.dart';
@@ -614,8 +615,7 @@ void main() {
               '/fonts/Menlo.ttc': {'mono'},
             },
           );
-        ws.view['dock.Fonts.controller'] = ctrl;
-        ws.view['dock.reads'] = reads;
+        DockControllers.seedForTest(ws, reads: reads, fonts: ctrl);
         final mem = ShelfMemory()..sel['Fonts'] = 'Avenir Next';
         ws.view['dock.Fonts'] = mem;
         addTearDown(ws.dispose);

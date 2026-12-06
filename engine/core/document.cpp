@@ -8,8 +8,6 @@ namespace motolii::core {
 
 namespace {
 
-constexpr double kKeyTimeEpsilon = 1e-6;
-
 bool is_dag_edge_prop(const std::string& name) {
   return name.find("effect_mask") != std::string::npos ||
          name.find("picture_ref") != std::string::npos;
@@ -47,21 +45,6 @@ void CoreDocument::touch_document() { ++revision_; }
 void CoreDocument::touch_structure() {
   ++structureVersion_;
   ++revision_;
-}
-
-int CoreDocument::add_layer(const std::string& kind, const std::string& name,
-                            LayerSpace space) {
-  Layer l;
-  l.id = nextLayerId_++;
-  l.kind = kind.empty() ? "shape" : kind;
-  l.name = name.empty() ? (l.kind + " " + std::to_string(l.id)) : name;
-  l.space = space;
-  l.postProcess = (space != LayerSpace::Screen2D);
-  l.version = ++versionClock_;
-  order_.push_back(l.id);
-  layers_.emplace(l.id, std::move(l));
-  touch_structure();
-  return order_.back();
 }
 
 bool CoreDocument::apply_layer_diff(
@@ -158,7 +141,6 @@ bool CoreDocument::sync_layer(
     double duration, bool visible, const std::vector<EffectStep>& effects,
     const PropertyMap& properties) {
   if (explicitId < 0) return false;
-  if (explicitId > 0 && explicitId >= nextLayerId_) nextLayerId_ = explicitId + 1;
   auto it = layers_.find(explicitId);
   if (it == layers_.end()) {
     Layer l;
@@ -402,13 +384,6 @@ void CoreDocument::remove_easing(const std::string& name) {
   if (easings_.erase(name) > 0) touch_document();
 }
 
-void CoreDocument::clear_easings() {
-  if (!easings_.empty()) {
-    easings_.clear();
-    touch_document();
-  }
-}
-
 bool CoreDocument::sync_easings(
     const std::unordered_map<std::string, std::string>& easings) {
   if (easings_ == easings) return false;
@@ -417,173 +392,86 @@ bool CoreDocument::sync_easings(
   return true;
 }
 
-void CoreDocument::ensure_layer_exists(int layerId, const std::string& kind) {
-  if (layerId < 0 || has_layer(layerId)) return;
-  Layer l;
-  l.id = layerId;
-  l.kind = layerId == 0 ? "stage" : (kind.empty() ? "shape" : kind);
+bool CoreDocument::mutate_layer_property(
+    int layerId, const std::string& key,
+    const std::function<bool(PropertyMap&, const std::string&)>& mutate,
+    const std::function<void(Layer&, uint64_t&, bool&)>& onMeta) {
+  if (layerId < 0 || key.empty() || !mutate) return false;
+  auto it = layers_.find(layerId);
+  if (it == layers_.end()) {
+    PropertyMap tmp;
+    if (!mutate(tmp, key) || tmp.empty()) return false;
+    Layer l;
+    l.id = layerId;
+    l.kind = layerId == 0 ? "stage" : "shape";
+    l.version = ++versionClock_;
+    l.properties = std::move(tmp);
+    for (auto& [k, p] : l.properties) p.version = ++versionClock_;
+    bool structChanged = (layerId > 0);
+    if (onMeta) onMeta(l, versionClock_, structChanged);
+    layers_.emplace(layerId, std::move(l));
+    if (structChanged)
+      touch_structure();
+    else
+      touch_document();
+    return true;
+  }
+
+  Layer& l = it->second;
+  const auto beforeIt = l.properties.find(key);
+  const bool hadProp = (beforeIt != l.properties.end());
+  Property prevProp;
+  if (hadProp) prevProp = beforeIt->second;
+
+  if (!mutate(l.properties, key)) return false;
+
+  if (l.properties.empty()) {
+    erase_layer_entry(layerId);
+    return true;
+  }
+
+  const auto afterIt = l.properties.find(key);
+  const bool hasProp = (afterIt != l.properties.end());
+  const bool propChanged =
+      (hadProp != hasProp) ||
+      (hasProp && !properties_equal(afterIt->second, prevProp));
+  if (!propChanged) {
+    if (hasProp) afterIt->second.version = prevProp.version;
+    return true;
+  }
+
+  if (hasProp) afterIt->second.version = ++versionClock_;
   l.version = ++versionClock_;
-  layers_.emplace(layerId, std::move(l));
-  if (layerId > 0) {
-    if (layerId >= nextLayerId_) nextLayerId_ = layerId + 1;
-    if (std::find(order_.begin(), order_.end(), layerId) == order_.end())
-      order_.push_back(layerId);
-    touch_structure();
-  } else {
-    touch_document();
-  }
-}
-
-bool CoreDocument::upsert_numeric_key(int layerId, const std::string& name,
-                                      double time, double value,
-                                      const std::string* explicitEasing) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end() || name.empty() || !std::isfinite(time) ||
-      !std::isfinite(value))
-    return false;
-  Property& p = it->second.properties[name];
-  if (explicitEasing == nullptr && time == 0.0 && p.keyframes.empty() &&
-      !p.hasExplicitEasing) {
-    if (p.hasNumeric && !p.isWord && p.number == value) return true;
-    p.hasNumeric = true;
-    if (!p.hasWord) p.isWord = false;
-    p.number = value;
-  } else {
-    if (p.hasNumeric && p.keyframes.empty() &&
-        std::fabs(time) > kKeyTimeEpsilon) {
-      p.keyframes.push_back(Keyframe{0.0, p.number, ""});
-    }
-    const std::string easingStr = explicitEasing ? *explicitEasing : "";
-    bool replaced = false;
-    for (Keyframe& k : p.keyframes) {
-      if (std::fabs(k.time - time) <= kKeyTimeEpsilon) {
-        k.time = time;
-        k.value = value;
-        if (explicitEasing) k.easing = easingStr;
-        replaced = true;
-        break;
-      }
-    }
-    if (!replaced) {
-      p.keyframes.push_back(Keyframe{time, value, easingStr});
-      std::sort(p.keyframes.begin(), p.keyframes.end(),
-                [](const Keyframe& a, const Keyframe& b) {
-                  return a.time < b.time;
-                });
-    }
-    p.hasNumeric = true;
-    if (!p.hasWord) p.isWord = false;
-    if (explicitEasing != nullptr) p.hasExplicitEasing = true;
-    p.number = p.keyframes.front().value;
-  }
-  p.version = ++versionClock_;
-  it->second.version = ++versionClock_;
-  if (layerId > 0 && is_dag_edge_prop(name))
+  bool structChanged = (layerId > 0 && is_dag_edge_prop(key));
+  if (onMeta) onMeta(l, versionClock_, structChanged);
+  if (structChanged)
     touch_structure();
   else
     touch_document();
   return true;
 }
 
-bool CoreDocument::set_property_word(int layerId, const std::string& name,
-                                     const std::string& value) {
+std::vector<std::string> CoreDocument::mutate_layer_properties(
+    int layerId,
+    const std::function<std::vector<std::string>(PropertyMap&)>& mutate) {
+  if (layerId < 0 || !mutate) return {};
   auto it = layers_.find(layerId);
-  if (it == layers_.end() || name.empty()) return false;
-  Property& p = it->second.properties[name];
-  if (p.hasWord && p.isWord && p.word == value) return true;
-  p.hasWord = true;
-  p.isWord = true;
-  p.word = value;
-  if (name == "kind" && layerId > 0 && !value.empty()) it->second.kind = value;
-  if (name == "name") it->second.name = value;
-  p.version = ++versionClock_;
-  it->second.version = ++versionClock_;
-  if (layerId > 0 && is_dag_edge_prop(name))
-    touch_structure();
-  else
-    touch_document();
-  return true;
-}
-
-bool CoreDocument::erase_property(int layerId, const std::string& name) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  auto pit = it->second.properties.find(name);
-  if (pit == it->second.properties.end()) return false;
-  it->second.properties.erase(pit);
-  it->second.version = ++versionClock_;
-  if (layerId > 0 && is_dag_edge_prop(name))
-    touch_structure();
-  else
-    touch_document();
-  return true;
-}
-
-bool CoreDocument::erase_keyframe_at(int layerId, const std::string& name,
-                                     double time) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  auto pit = it->second.properties.find(name);
-  if (pit == it->second.properties.end() || !pit->second.hasNumeric)
-    return false;
-  Property& p = pit->second;
-  if (p.keyframes.empty()) {
-    if (std::fabs(time) > kKeyTimeEpsilon) return false;
-    p.hasNumeric = false;
-    p.number = 0.0;
-    p.hasExplicitEasing = false;
-    p.loop.clear();
-    if (!p.hasWord) {
-      it->second.properties.erase(pit);
-    } else {
-      p.version = ++versionClock_;
-    }
-  } else {
-    const size_t before = p.keyframes.size();
-    p.keyframes.erase(
-        std::remove_if(p.keyframes.begin(), p.keyframes.end(),
-                       [&](const Keyframe& k) {
-                         return std::fabs(k.time - time) <= kKeyTimeEpsilon;
-                       }),
-        p.keyframes.end());
-    if (p.keyframes.size() == before) return false;
-    if (p.keyframes.empty()) {
-      p.hasNumeric = false;
-      p.number = 0.0;
-      p.hasExplicitEasing = false;
-      p.loop.clear();
-      if (!p.hasWord) {
-        it->second.properties.erase(pit);
-      } else {
-        p.version = ++versionClock_;
-      }
-    } else {
-      p.number = p.keyframes.front().value;
-      p.version = ++versionClock_;
-    }
+  if (it == layers_.end()) return {};
+  Layer& l = it->second;
+  std::vector<std::string> touched = mutate(l.properties);
+  if (touched.empty()) return {};
+  bool structChanged = false;
+  for (const std::string& k : touched) {
+    if (auto pit = l.properties.find(k); pit != l.properties.end())
+      pit->second.version = ++versionClock_;
+    if (layerId > 0 && is_dag_edge_prop(k)) structChanged = true;
   }
-  it->second.version = ++versionClock_;
-  if (layerId > 0 && is_dag_edge_prop(name))
+  l.version = ++versionClock_;
+  if (structChanged)
     touch_structure();
   else
     touch_document();
-  return true;
-}
-
-bool CoreDocument::remove_layer(int layerId) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  overlays_.erase(layerId);
-  layers_.erase(it);
-  order_.erase(std::remove(order_.begin(), order_.end(), layerId), order_.end());
-  for (auto& [id, l] : layers_) {
-    if (l.parent == layerId) {
-      l.parent = 0;
-      l.version = ++versionClock_;
-    }
-  }
-  touch_structure();
-  return true;
+  return touched;
 }
 
 bool CoreDocument::has_layer(int layerId) const {
@@ -600,266 +488,6 @@ const Layer* CoreDocument::layer(int layerId) const {
 const Layer* CoreDocument::committed_layer(int layerId) const {
   const auto it = layers_.find(layerId);
   return it == layers_.end() ? nullptr : &it->second;
-}
-
-bool CoreDocument::set_parent(int layerId, int parentId) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end() || parentId == layerId) return false;
-  if (parentId > 0 && !has_layer(parentId)) return false;
-  // Prevent parenting cycles.
-  for (int up = parentId, hops = 0; up > 0 && hops < 64; ++hops) {
-    if (up == layerId) return false;
-    const Layer* p = committed_layer(up);
-    up = p ? p->parent : 0;
-  }
-  if (it->second.parent == parentId) return true;
-  it->second.parent = parentId;
-  it->second.version = ++versionClock_;
-  touch_structure();
-  return true;
-}
-
-bool CoreDocument::set_space(int layerId, LayerSpace space) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  if (it->second.space == space) return true;
-  it->second.space = space;
-  it->second.postProcess = (space != LayerSpace::Screen2D);
-  it->second.version = ++versionClock_;
-  touch_document();
-  return true;
-}
-
-bool CoreDocument::set_post_process(int layerId, bool enabled) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  if (it->second.postProcess == enabled) return true;
-  it->second.postProcess = enabled;
-  it->second.version = ++versionClock_;
-  touch_document();
-  return true;
-}
-
-bool CoreDocument::set_timing(int layerId, double start, double duration) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  if (it->second.start == start && it->second.duration == duration) return true;
-  it->second.start = start;
-  it->second.duration = duration;
-  it->second.version = ++versionClock_;
-  touch_document();
-  return true;
-}
-
-bool CoreDocument::set_visible(int layerId, bool visible) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  if (it->second.visible == visible) return true;
-  it->second.visible = visible;
-  it->second.version = ++versionClock_;
-  touch_structure();
-  return true;
-}
-
-bool CoreDocument::set_number(int layerId, const std::string& name,
-                              double value) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end() || name.empty() || !std::isfinite(value))
-    return false;
-  if (const auto pit = it->second.properties.find(name);
-      pit != it->second.properties.end() && !pit->second.isWord &&
-      pit->second.hasNumeric && pit->second.keyframes.empty() &&
-      pit->second.number == value)
-    return true;
-  Property& p = it->second.properties[name];
-  p.isWord = false;
-  p.hasWord = false;
-  p.word.clear();
-  p.hasNumeric = true;
-  p.hasExplicitEasing = false;
-  p.loop.clear();
-  p.number = value;
-  p.keyframes.clear();
-  p.version = ++versionClock_;
-  it->second.version = ++versionClock_;
-  if (is_dag_edge_prop(name))
-    touch_structure();
-  else
-    touch_document();
-  return true;
-}
-
-bool CoreDocument::set_word(int layerId, const std::string& name,
-                            const std::string& value) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end() || name.empty()) return false;
-  if (const auto pit = it->second.properties.find(name);
-      pit != it->second.properties.end() && pit->second.isWord &&
-      pit->second.hasWord && pit->second.word == value)
-    return true;
-  Property& p = it->second.properties[name];
-  p.isWord = true;
-  p.hasWord = true;
-  p.word = value;
-  p.version = ++versionClock_;
-  it->second.version = ++versionClock_;
-  if (is_dag_edge_prop(name))
-    touch_structure();
-  else
-    touch_document();
-  return true;
-}
-
-bool CoreDocument::set_keyframe(int layerId, const std::string& name,
-                                double time, double value,
-                                const std::string& easing) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end() || name.empty() || !std::isfinite(time) ||
-      !std::isfinite(value))
-    return false;
-  Property& p = it->second.properties[name];
-  p.isWord = false;
-  p.hasNumeric = true;
-  if (!easing.empty()) p.hasExplicitEasing = true;
-  bool replaced = false;
-  for (Keyframe& k : p.keyframes) {
-    if (std::fabs(k.time - time) <= kKeyTimeEpsilon) {
-      k.time = time;
-      k.value = value;
-      if (!easing.empty()) k.easing = easing;
-      replaced = true;
-      break;
-    }
-  }
-  if (!replaced) {
-    p.keyframes.push_back(Keyframe{time, value, easing});
-    std::sort(p.keyframes.begin(), p.keyframes.end(),
-              [](const Keyframe& a, const Keyframe& b) {
-                return a.time < b.time;
-              });
-  }
-  p.number = value;
-  p.version = ++versionClock_;
-  it->second.version = ++versionClock_;
-  if (is_dag_edge_prop(name))
-    touch_structure();
-  else
-    touch_document();
-  return true;
-}
-
-bool CoreDocument::remove_keyframe(int layerId, const std::string& name,
-                                   double time) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  auto pIt = it->second.properties.find(name);
-  if (pIt == it->second.properties.end()) return false;
-  auto& mutableKeys = pIt->second.keyframes;
-  const auto found = std::find_if(
-      mutableKeys.begin(), mutableKeys.end(), [&](const Keyframe& k) {
-        return std::fabs(k.time - time) <= kKeyTimeEpsilon;
-      });
-  if (found == mutableKeys.end()) return false;
-  mutableKeys.erase(
-      std::remove_if(mutableKeys.begin(), mutableKeys.end(),
-                     [&](const Keyframe& k) {
-                       return std::fabs(k.time - time) <= kKeyTimeEpsilon;
-                     }),
-      mutableKeys.end());
-  pIt->second.version = ++versionClock_;
-  it->second.version = ++versionClock_;
-  if (is_dag_edge_prop(name))
-    touch_structure();
-  else
-    touch_document();
-  return true;
-}
-
-std::string CoreDocument::add_effect(int layerId, const std::string& file,
-                                     const std::string& explicitId) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end() || file.empty()) return {};
-  EffectStep step;
-  step.id = explicitId.empty() ? ("fx_" + std::to_string(nextEffectId_++))
-                               : explicitId;
-  step.file = file;
-  step.enabled = true;
-  step.version = ++versionClock_;
-  const std::string outId = step.id;
-  it->second.effects.push_back(std::move(step));
-  it->second.version = ++versionClock_;
-  touch_structure();
-  return outId;
-}
-
-bool CoreDocument::remove_effect(int layerId, const std::string& effectId) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  auto& mutableFx = it->second.effects;
-  const size_t before = mutableFx.size();
-  mutableFx.erase(
-      std::remove_if(mutableFx.begin(), mutableFx.end(),
-                     [&](const EffectStep& s) { return s.id == effectId; }),
-      mutableFx.end());
-  if (mutableFx.size() == before) return false;
-  it->second.version = ++versionClock_;
-  touch_structure();
-  return true;
-}
-
-bool CoreDocument::set_effect_enabled(int layerId, const std::string& effectId,
-                                      bool enabled) {
-  auto it = layers_.find(layerId);
-  if (it == layers_.end()) return false;
-  for (EffectStep& m : it->second.effects) {
-    if (m.id == effectId) {
-      if (m.enabled == enabled) return true;
-      m.enabled = enabled;
-      m.version = ++versionClock_;
-      it->second.version = ++versionClock_;
-      touch_structure();
-      return true;
-    }
-  }
-  return false;
-}
-
-bool CoreDocument::translate_layers(const std::vector<int>& layerIds, double dx,
-                                    double dy, double dz, double time) {
-  if (layerIds.empty()) return false;
-  bool any = false;
-  for (int id : layerIds) {
-    if (has_layer(id)) {
-      any = true;
-      break;
-    }
-  }
-  if (!any) return false;
-  auto shiftAxis = [&](int id, const char* axis, double delta) {
-    if (delta == 0.0 || !std::isfinite(delta)) return;
-    auto lit = layers_.find(id);
-    if (lit == layers_.end()) return;
-    auto pit = lit->second.properties.find(axis);
-    if (pit != lit->second.properties.end() && !pit->second.isWord &&
-        !pit->second.keyframes.empty()) {
-      Property& p = pit->second;
-      for (Keyframe& kf : p.keyframes) kf.value += delta;
-      p.number += delta;
-      p.version = ++versionClock_;
-      lit->second.version = ++versionClock_;
-      touch_document();
-      return;
-    }
-    const double cur = eval_number(id, axis, time, 0.0);
-    set_number(id, axis, cur + delta);
-  };
-  for (int id : layerIds) {
-    if (!has_layer(id)) continue;
-    shiftAxis(id, "x", dx);
-    shiftAxis(id, "y", dy);
-    shiftAxis(id, "z", dz);
-  }
-  return true;
 }
 
 double CoreDocument::eval_number(int layerId, const std::string& name,
@@ -894,14 +522,6 @@ std::string CoreDocument::eval_word(int layerId, const std::string& name,
   if (it == l->properties.end() || (!it->second.hasWord && !it->second.isWord))
     return fallback;
   return it->second.word;
-}
-
-uint64_t CoreDocument::property_version(int layerId,
-                                        const std::string& name) const {
-  const Layer* l = layer(layerId);
-  if (!l) return 0;
-  const auto it = l->properties.find(name);
-  return it == l->properties.end() ? 0 : it->second.version;
 }
 
 bool CoreDocument::property_is_animated(int layerId,
