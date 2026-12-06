@@ -131,7 +131,7 @@ class Layer {
       ].every((same) => same);
 
   /// The layer's label colour.
-  Color get tone => layerLabelColor(id, colorIndex: label);
+  Color get tone => layerLabelColor(id, colorIndex: label, chosen: const {});
 
   /// The layers this one is inside: its parent, that layer's parent and so on, nearest first.
   /// [byId] maps the id of every layer to the layer.

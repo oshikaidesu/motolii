@@ -306,7 +306,7 @@ class _InspectorPanelState extends State<InspectorPane> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final ws = WorkspaceScope.read(context);
+    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view});
     if (ws != _ws) {
       for (final a in _hears) {
         _ws?.on[a]!.removeListener(_changed);
@@ -343,7 +343,7 @@ class _InspectorPanelState extends State<InspectorPane> {
 
   @override
   Widget build(BuildContext context) {
-    final ws = WorkspaceScope.read(context),
+    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view}),
         l = _layerOf(ws),
         k = _kindOf(l),
         own = widget.only == null;

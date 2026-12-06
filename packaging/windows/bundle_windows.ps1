@@ -48,7 +48,7 @@ if ($env:GSTREAMER_1_0_ROOT_MSVC_X86_64) {
       "gstaudiofx.dll", "gstfreeverb.dll", "gstvolume.dll", "gstaudioparsers.dll",
       "gstaudiovisualizers.dll", "gstmatroska.dll", "gstogg.dll", "gstvorbis.dll",
       "gstopus.dll", "gstpng.dll", "gstjpeg.dll", "gstvideoparsersbad.dll",
-      "gstspectrum.dll", "gstlevel.dll"
+      "gstspectrum.dll", "gstlevel.dll", "gstmidi.dll"
     )
     foreach ($plugin in $Plugins) {
       $src = Join-Path $GstPluginSrc $plugin
@@ -239,7 +239,12 @@ foreach ($sysDll in @(
   "ntdll.dll", "rpcrt4.dll", "secur32.dll", "version.dll", "psapi.dll",
   "dbghelp.dll", "ucrtbase.dll", "opengl32.dll", "setupapi.dll", "cfgmgr32.dll",
   "iphlpapi.dll", "netapi32.dll", "userenv.dll", "wintrust.dll", "evr.dll",
-  "propsys.dll"
+  "propsys.dll", "bcryptprimitives.dll", "dwrite.dll", "kernelbase.dll",
+  "shcore.dll", "d2d1.dll", "d3dcompiler_47.dll", "comctl32.dll",
+  "powrprof.dll", "avrt.dll", "msvcrt.dll", "dsound.dll", "mmdevapi.dll",
+  "ksuser.dll", "dnsapi.dll", "ncrypt.dll", "mswsock.dll", "msimg32.dll",
+  "oleacc.dll", "uiautomationcore.dll", "d3d9.dll", "dxva2.dll",
+  "winhttp.dll", "normaliz.dll", "mpr.dll", "wtsapi32.dll", "gdiplus.dll"
 )) {
   $null = $SystemDllExact.Add($sysDll)
 }
@@ -253,29 +258,77 @@ function Test-IsWindowsSystemDll {
     $lower -like "mf*.dll")
 }
 
-Write-Host "==> Auditing PE32+ DLL imports for libmotolii.dll and motolii_ae_worker.exe"
-$BundledDlls = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+Write-Host "==> Auditing transitive PE32+ DLL imports across bundled executables and plugins"
+$DstDirFull = [System.IO.Path]::GetFullPath($DstDir)
+$BundledDllPaths = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 Get-ChildItem -Path $DstDir -Filter "*.dll" -File | ForEach-Object {
-  $null = $BundledDlls.Add($_.Name)
+  $BundledDllPaths[$_.Name] = [System.IO.Path]::GetFullPath($_.FullName)
 }
-$AuditTargets = @((Join-Path $DstDir "libmotolii.dll"))
+
+$AuditQueue = [System.Collections.Generic.Queue[string]]::new()
+$AuditVisited = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$EnqueueAuditTarget = {
+  param([string]$Path)
+  if (Test-Path -LiteralPath $Path -PathType Leaf) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    if ($AuditVisited.Add($full)) {
+      $AuditQueue.Enqueue($full)
+    }
+  }
+}
+
 $BundledAeWorker = Join-Path $DstEngineOut "motolii_ae_worker.exe"
-if (Test-Path $BundledAeWorker) { $AuditTargets += $BundledAeWorker }
+foreach ($seed in @(
+  (Join-Path $DstDir "libmotolii.dll"),
+  (Join-Path $DstDir "motolii.exe"),
+  $BundledAeWorker,
+  (Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin/ffmpeg.exe"),
+  (Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin/ffprobe.exe")
+)) {
+  & $EnqueueAuditTarget $seed
+}
+$GstPluginDstDir = Join-Path $DstDir "gstreamer-1.0"
+if (Test-Path $GstPluginDstDir) {
+  Get-ChildItem -Path $GstPluginDstDir -Filter "*.dll" -File | ForEach-Object {
+    & $EnqueueAuditTarget $_.FullName
+  }
+}
 
 $MissingDlls = New-Object System.Collections.Generic.List[string]
-foreach ($target in $AuditTargets) {
-  $binName = Split-Path $target -Leaf
-  foreach ($imp in (Get-PeImportedDlls -Path $target)) {
+$MissingSeen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$AuditedCount = 0
+while ($AuditQueue.Count -gt 0) {
+  $current = $AuditQueue.Dequeue()
+  $AuditedCount++
+  $currentDir = Split-Path $current -Parent
+  $relName = if ($current.StartsWith($DstDirFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+    $current.Substring($DstDirFull.Length).TrimStart('\', '/')
+  } else {
+    Split-Path $current -Leaf
+  }
+  foreach ($imp in (Get-PeImportedDlls -Path $current)) {
     if (Test-IsWindowsSystemDll $imp) { continue }
-    if (-not $BundledDlls.Contains($imp)) {
-      $MissingDlls.Add("  $binName -> $imp")
+    $resolved = $null
+    $sameDirCand = Join-Path $currentDir $imp
+    if (Test-Path -LiteralPath $sameDirCand -PathType Leaf) {
+      $resolved = [System.IO.Path]::GetFullPath($sameDirCand)
+    } elseif ($BundledDllPaths.ContainsKey($imp)) {
+      $resolved = $BundledDllPaths[$imp]
+    }
+    if (-not $resolved) {
+      $entry = "  $relName -> $imp"
+      if ($MissingSeen.Add($entry)) {
+        $MissingDlls.Add($entry)
+      }
+    } elseif ($AuditVisited.Add($resolved)) {
+      $AuditQueue.Enqueue($resolved)
     }
   }
 }
 if ($MissingDlls.Count -gt 0) {
   throw ("Missing non-system imported DLLs in ${DstDir}:`n" + ($MissingDlls -join "`n"))
 }
-Write-Host ("OK: audited {0} PE binaries, 0 missing non-system DLLs." -f $AuditTargets.Count)
+Write-Host ("OK: transitively audited {0} PE binaries, 0 missing non-system DLLs." -f $AuditedCount)
 
 # 4. Optional Authenticode signing when PFX or certificate thumbprint is configured
 if ($env:MOTOLII_WIN_PFX -or $env:MOTOLII_WIN_CERT_THUMBPRINT) {

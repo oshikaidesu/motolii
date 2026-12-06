@@ -983,7 +983,7 @@ bool allocate_shared_slot(Stage& s, WorkerFxRun::SharedSlot& slot, uint32_t w,
                           uint32_t h, bool as_rt) {
   if (!s.dawn || !s.engine || w == 0 || h == 0) return false;
   if (slot.valid() && slot.image->width() == w && slot.image->height() == h &&
-      slot.as_render_target == as_rt)
+      slot.as_render_target == as_rt && slot.image->begin_dawn(true) != nullptr)
     return true;
   destroy_shared_slot(&s, slot);
   auto img = SharedImage::create(*s.dawn, w, h, SharedImageFormat::BGRA8);

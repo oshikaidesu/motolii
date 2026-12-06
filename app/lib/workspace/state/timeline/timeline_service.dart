@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:motolii/bridge/motolii.dart' show Motolii, mediaSecondsOf;
 import 'package:motolii/bridge/motolii_document.dart';
+import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/window_settings.dart';
@@ -160,6 +161,12 @@ int moveMarker(WorkspaceController ws, double from, double to, String name) {
 int setWorkArea(WorkspaceController ws, double from, double to) =>
     ws.inside?.later('work', number: from, word: '$to') ?? 0;
 
+int _frameRateOf(Motolii m, int? fps) {
+  if (fps != null && fps > 0) return fps;
+  final docFps = (m.value(0, 'frame_rate', 0) ?? 0).round();
+  return docFps > 0 ? docFps : WorkspaceController.fps;
+}
+
 /// Appends the companion writes of an Option+drag group bulk trim inside an open
 /// [LiveEdit.commitCarryBatch] transaction: updates `element_length` on affected
 /// groups so extended children play instead of freezing, and applies head/tail
@@ -174,12 +181,13 @@ void appendGroupBulkTrimWrites(
   required Set<int> groupIds,
   Map<int, ({int inF, int outF})> origPeerSpans = const {},
   Map<int, ({int inF, int outF})> nextPeerSpans = const {},
+  int? fps,
 }) {
-  final fps = WorkspaceController.fps;
+  final frameRate = _frameRateOf(m, fps);
   m.setLater(
     leadId,
     'element_length',
-    math.max(1e-3, (leadSpan.outF - leadSpan.inF) / fps),
+    math.max(1e-3, (leadSpan.outF - leadSpan.inF) / frameRate),
   );
   void applyTrim(
     int id,
@@ -188,12 +196,14 @@ void appendGroupBulkTrimWrites(
   ) {
     final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
     if (deltaF == 0) return;
-    LiveEdit.queueAtomicDrag(m, id, {isHead ? 'head' : 'tail': deltaF / fps});
+    LiveEdit.queueAtomicDrag(m, id, {
+      isHead ? 'head' : 'tail': deltaF / frameRate,
+    });
     if (groupIds.contains(id)) {
       m.setLater(
         id,
         'element_length',
-        math.max(1e-3, (next.outF - next.inF) / fps),
+        math.max(1e-3, (next.outF - next.inF) / frameRate),
       );
     }
   }
@@ -216,15 +226,16 @@ void appendMultiBarTrimWrites(
   required bool isHead,
   required Map<int, ({int inF, int outF})> origPeerSpans,
   required Map<int, ({int inF, int outF})> nextPeerSpans,
+  int? fps,
 }) {
-  final fps = WorkspaceController.fps;
+  final frameRate = _frameRateOf(m, fps);
   for (final MapEntry(key: peerId, value: next) in nextPeerSpans.entries) {
     final orig = origPeerSpans[peerId];
     if (orig == null) continue;
     final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
     if (deltaF == 0) continue;
     LiveEdit.queueAtomicDrag(m, peerId, {
-      isHead ? 'head' : 'tail': deltaF / fps,
+      isHead ? 'head' : 'tail': deltaF / frameRate,
     });
   }
 }

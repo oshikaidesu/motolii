@@ -274,8 +274,27 @@ void close_stage(Stage& s) {
 void stage_render_causal_rollup(Stage& s, int startFrame, int targetFrame,
                                 double fps, bool renderStageViz) {
   if (s.rollingUp || fps <= 0.0 || startFrame >= targetFrame) return;
-  s.rollingUp = true;
   const double savedNow = s.now;
+  const bool hadDesk = s.desk.w > 0 && s.view && s.camera &&
+                       s.view->getViewport().width == s.desk.w &&
+                       s.view->getViewport().height == s.desk.h;
+  // Restore time, desk viewport, and re-entrancy guard even on early exit.
+  struct RollupGuard {
+    Stage& s;
+    double savedNow;
+    bool restoreDesk = false;
+    ~RollupGuard() {
+      time_is(s, savedNow);
+      if (restoreDesk) desk_lay(s, true);
+      s.rollingUp = false;
+    }
+  };
+  s.rollingUp = true;
+  RollupGuard guard{s, savedNow, false};
+  if (hadDesk) {
+    desk_lay(s, false);
+    guard.restoreDesk = true;
+  }
   for (int f = startFrame; f < targetFrame; ++f) {
     ++s.frameCount;
     time_is(s, (double)f / fps);
@@ -289,8 +308,6 @@ void stage_render_causal_rollup(Stage& s, int startFrame, int targetFrame,
     }
     for (const auto& one : s.after) one();
   }
-  time_is(s, savedNow);
-  s.rollingUp = false;
 }
 
 void apply_scissor(Stage& s, MaterialInstance* look, const double* box,

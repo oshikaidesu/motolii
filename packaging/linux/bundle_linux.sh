@@ -72,6 +72,12 @@ if [ -d "$FFMPEG_LIB_SRC" ]; then
     cp -a "$ff_so" "$DST_DIR/lib/"
   done
 fi
+ONNX_LIB_SRC="$REPO_ROOT/engine/third_party/onnxruntime/lib"
+if [ -d "$ONNX_LIB_SRC" ]; then
+  for onnx_so in "$ONNX_LIB_SRC"/*.so*; do
+    cp -a "$onnx_so" "$DST_DIR/lib/"
+  done
+fi
 
 for rel_file in \
   engine/third_party/js/p5/p5.min.js \
@@ -143,7 +149,7 @@ if [ -n "$GST_PLUGINS_SRC" ] && [ -d "$GST_PLUGINS_SRC" ]; then
     libgstautodetect.so libgstpulseaudio.so libgstalsa.so libgstpipewire.so \
     libgstmatroska.so libgstogg.so libgstvorbis.so libgstopus.so \
     libgstpng.so libgstjpeg.so libgstvideoparsersbad.so \
-    libgstspectrum.so libgstlevel.so; do
+    libgstspectrum.so libgstlevel.so libgstmidi.so; do
     if [ -f "$GST_PLUGINS_SRC/$plugin" ]; then
       cp -fL "$GST_PLUGINS_SRC/$plugin" "$GST_PLUGIN_DST/$plugin"
       chmod 755 "$GST_PLUGIN_DST/$plugin"
@@ -168,6 +174,13 @@ if command -v patchelf >/dev/null 2>&1; then
   for gst_so in "$GST_PLUGIN_DST"/*.so; do
     patchelf --set-rpath '$ORIGIN:$ORIGIN/..:$ORIGIN/../lib' "$gst_so"
   done
+  # DT_RUNPATH is non-transitive on Linux; set $ORIGIN on bundled libs so direct ./motolii launch resolves siblings.
+  for lib_so in "$DST_DIR/lib"/*.so*; do
+    [ -L "$lib_so" ] && continue
+    [ -f "$lib_so" ] || continue
+    chmod u+w "$lib_so"
+    patchelf --set-rpath '$ORIGIN' "$lib_so"
+  done
 else
   echo "note: patchelf not found; motolii.sh will supply LD_LIBRARY_PATH at launch"
 fi
@@ -180,6 +193,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 export GST_PLUGIN_PATH_1_0="$DIR/gstreamer-1.0"
 export GST_PLUGIN_SYSTEM_PATH_1_0="$DIR/gstreamer-1.0"
+export GST_REGISTRY_FORK=no
 export LD_LIBRARY_PATH="$DIR:$DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$DIR/motolii" "$@"
 SH

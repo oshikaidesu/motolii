@@ -35,32 +35,44 @@ void collect_path_variants(const std::string& raw,
 #if defined(__APPLE__) || defined(__linux__)
 bool is_safe_runtime_prefix(const std::filesystem::path& raw) {
   if (raw.empty() || !raw.is_absolute()) return false;
+  auto strip_trailing_slash = [](std::filesystem::path p) {
+    p = p.lexically_normal();
+    std::string s = p.generic_string();
+    while (s.size() > 1 && s.back() == '/') s.pop_back();
+    return std::filesystem::path(s);
+  };
   auto check_one = [](const std::filesystem::path& p) {
     if (p.empty() || p == p.root_path()) return false;
     const std::string s = p.generic_string();
     if (s == "/" || s == "/usr" || s == "/Users" || s == "/home" ||
-        s == "/opt" || s == "/var" || s == "/tmp" || s == "/private" ||
-        s == "/private/var" || s == "/private/tmp" || s == "/etc" ||
-        s == "/private/etc") {
+        s == "/root" || s == "/opt" || s == "/var" || s == "/tmp" ||
+        s == "/private" || s == "/private/var" || s == "/private/tmp" ||
+        s == "/etc" || s == "/private/etc") {
       return false;
     }
     const std::string par = p.parent_path().generic_string();
     return par != "/Users" && par != "/home";
   };
-  const auto norm = raw.lexically_normal();
+  const auto norm = strip_trailing_slash(raw);
   if (!check_one(norm)) return false;
   std::error_code ec;
-  const auto canon = std::filesystem::weakly_canonical(norm, ec);
-  if (!ec && !canon.empty() && !check_one(canon)) return false;
+  const auto canon_raw = std::filesystem::weakly_canonical(norm, ec);
+  const auto canon = (!ec && !canon_raw.empty())
+                         ? strip_trailing_slash(canon_raw)
+                         : std::filesystem::path();
+  if (!canon.empty() && !check_one(canon)) return false;
   if (const char* home = std::getenv("HOME"); home && *home) {
-    const auto home_norm = std::filesystem::path(home).lexically_normal();
-    if (norm == home_norm || (!ec && !canon.empty() && canon == home_norm))
+    const auto home_norm = strip_trailing_slash(std::filesystem::path(home));
+    if (norm == home_norm || (!canon.empty() && canon == home_norm))
       return false;
     std::error_code hec;
-    const auto home_canon = std::filesystem::weakly_canonical(home_norm, hec);
-    if (!hec && !home_canon.empty() &&
-        (norm == home_canon || (!ec && !canon.empty() && canon == home_canon)))
-      return false;
+    const auto home_canon_raw =
+        std::filesystem::weakly_canonical(home_norm, hec);
+    if (!hec && !home_canon_raw.empty()) {
+      const auto home_canon = strip_trailing_slash(home_canon_raw);
+      if (norm == home_canon || (!canon.empty() && canon == home_canon))
+        return false;
+    }
   }
   return true;
 }
@@ -80,8 +92,11 @@ void collect_runtime_paths(const std::string& exe,
   for (const auto& variant : exe_variants) {
     const auto parent = variant.parent_path();
     if (parent.empty()) continue;
-    collect_path_variants(parent.generic_string(), read_paths);
-    if (dylib_dirs) collect_path_variants(parent.generic_string(), *dylib_dirs);
+    if (is_safe_runtime_prefix(parent)) {
+      collect_path_variants(parent.generic_string(), read_paths);
+      if (dylib_dirs)
+        collect_path_variants(parent.generic_string(), *dylib_dirs);
+    }
     if (parent.filename() == "bin") {
       const auto prefix = parent.parent_path();
       if (is_safe_runtime_prefix(prefix)) {

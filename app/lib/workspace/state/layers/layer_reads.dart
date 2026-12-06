@@ -101,9 +101,10 @@ LayerBoundsBox? layerBoundsOf(
       !b[3].isFinite) {
     return null;
   }
-  final comp = WorkspaceController.comp;
-  final cw = compW ?? comp.width;
-  final ch = compH ?? comp.height;
+  final (mw, mh) = m.size;
+  final cw = compW ?? (mw > 0 ? mw.toDouble() : WorkspaceController.comp.width);
+  final ch =
+      compH ?? (mh > 0 ? mh.toDouble() : WorkspaceController.comp.height);
   final wStage = b[2] / scale;
   final hStage = b[3] / scale;
   final cxStage = (b[0] - cw / 2) / scale;

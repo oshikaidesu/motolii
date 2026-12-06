@@ -57,13 +57,16 @@ for gst_cand in /opt/homebrew/lib/gstreamer-1.0 /usr/local/lib/gstreamer-1.0; do
 done
 if [ -n "$GST_PLUGINS_SRC" ]; then
   mkdir -p "$RESOURCES/gstreamer-1.0"
-  # Copy essential media plugins only (keeps bundle compact while supporting mp4/mov/wav/png)
+  # Copy essential media plugins only (keeps bundle compact while supporting mp4/mov/mkv/ogg/wav/png/jpeg/midi)
   for plugin in libgstcoreelements.dylib libgstplayback.dylib libgsttypefindfunctions.dylib \
                 libgstisomp4.dylib libgstlibav.dylib libgstaudioconvert.dylib \
                 libgstaudioresample.dylib libgstvideoconvertscale.dylib libgstapp.dylib \
                 libgstwavparse.dylib libgstapplemedia.dylib libgstaudiofx.dylib \
                 libgstfreeverb.dylib libgstosxaudio.dylib libgstautodetect.dylib \
-                libgstvolume.dylib libgstaudioparsers.dylib libgstaudiovisualizers.dylib; do
+                libgstvolume.dylib libgstaudioparsers.dylib libgstaudiovisualizers.dylib \
+                libgstpng.dylib libgstjpeg.dylib libgstlevel.dylib libgstmatroska.dylib \
+                libgstogg.dylib libgstvorbis.dylib libgstopus.dylib \
+                libgstvideoparsersbad.dylib libgstspectrum.dylib libgstmidi.dylib; do
     if [ -f "$GST_PLUGINS_SRC/$plugin" ]; then
       cp -f "$GST_PLUGINS_SRC/$plugin" "$RESOURCES/gstreamer-1.0/$plugin"
       chmod 755 "$RESOURCES/gstreamer-1.0/$plugin"
@@ -410,25 +413,7 @@ PY
 codesign --verify --deep --strict "$DST_APP"
 echo "OK: codesign --verify --deep --strict passed."
 
-# 6. Optional notarization and stapling when a Developer ID identity and notarytool profile are provided
-if [ -n "${MOTOLII_NOTARY_PROFILE:-}" ]; then
-  if [ "$IDENTITY" = "-" ]; then
-    echo "warning: skipping notarization because MOTOLII_CODESIGN_IDENTITY is ad-hoc (-)" >&2
-  else
-    echo "==> Notarizing $DST_APP with profile $MOTOLII_NOTARY_PROFILE"
-    NOTARY_TMP_DIR="$(mktemp -d /tmp/motolii-notary.XXXXXX)"
-    NOTARY_ZIP="$NOTARY_TMP_DIR/$(basename "$DST_APP").zip"
-    trap 'rm -rf "$NOTARY_TMP_DIR"' EXIT
-    ditto -c -k --keepParent "$DST_APP" "$NOTARY_ZIP"
-    xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$MOTOLII_NOTARY_PROFILE" --wait
-    xcrun stapler staple "$DST_APP"
-    rm -rf "$NOTARY_TMP_DIR"
-    trap - EXIT
-    echo "OK: notarized and stapled $DST_APP."
-  fi
-fi
-
-# 7. Standalone GStreamer plugin smoke audit (zero Homebrew fallback)
+# 6. Standalone GStreamer plugin smoke audit (zero Homebrew fallback; run before slow notarization upload)
 GST_PLUGIN_DST="$RESOURCES/gstreamer-1.0"
 if [ "${MOTOLII_SKIP_GST_AUDIT:-0}" != "1" ] && [ -d "$GST_PLUGIN_DST" ]; then
   GST_INSPECT="$(command -v gst-inspect-1.0 || true)"
@@ -439,9 +424,13 @@ if [ "${MOTOLII_SKIP_GST_AUDIT:-0}" != "1" ] && [ -d "$GST_PLUGIN_DST" ]; then
     GST_AUDIT_TMP="$(mktemp -d /tmp/motolii-gst-audit.XXXXXX)"
     TMP_REG="$GST_AUDIT_TMP/registry.bin"
     trap 'rm -rf "$GST_AUDIT_TMP"' EXIT
+    AUDIT_ELEMENTS=(
+      filesrc decodebin audioconvert audioresample audiocheblimit
+      audioecho audiodynamic freeverb volume osxaudiosink wavescope appsink
+      pngenc pngdec jpegdec level
+    )
     MISSING_ELEMENTS=()
-    for elem in filesrc decodebin audioconvert audioresample audiocheblimit \
-                audioecho audiodynamic freeverb volume osxaudiosink wavescope appsink; do
+    for elem in "${AUDIT_ELEMENTS[@]}"; do
       # DYLD_LIBRARY_PATH + GST_REGISTRY_FORK=no keeps host gst-inspect-1.0 on the bundle's libgstreamer/GLib (avoids duplicate GType registration).
       OUT="$(env -i PATH=/usr/bin:/bin \
         DYLD_LIBRARY_PATH="$FRAMEWORKS_ABS" \
@@ -460,9 +449,27 @@ if [ "${MOTOLII_SKIP_GST_AUDIT:-0}" != "1" ] && [ -d "$GST_PLUGIN_DST" ]; then
       echo "error: bundled GStreamer plugins failed smoke audit for elements: ${MISSING_ELEMENTS[*]}" >&2
       exit 1
     fi
-    echo "OK: all 12 critical GStreamer elements loaded strictly from $GST_PLUGIN_DST_ABS."
+    echo "OK: all ${#AUDIT_ELEMENTS[@]} critical GStreamer elements loaded strictly from $GST_PLUGIN_DST_ABS."
   else
     echo "note: gst-inspect-1.0 not found on build host; skipping standalone GStreamer smoke audit"
+  fi
+fi
+
+# 7. Optional notarization and stapling when a Developer ID identity and notarytool profile are provided
+if [ -n "${MOTOLII_NOTARY_PROFILE:-}" ]; then
+  if [ "$IDENTITY" = "-" ]; then
+    echo "warning: skipping notarization because MOTOLII_CODESIGN_IDENTITY is ad-hoc (-)" >&2
+  else
+    echo "==> Notarizing $DST_APP with profile $MOTOLII_NOTARY_PROFILE"
+    NOTARY_TMP_DIR="$(mktemp -d /tmp/motolii-notary.XXXXXX)"
+    NOTARY_ZIP="$NOTARY_TMP_DIR/$(basename "$DST_APP").zip"
+    trap 'rm -rf "$NOTARY_TMP_DIR"' EXIT
+    ditto -c -k --keepParent "$DST_APP" "$NOTARY_ZIP"
+    xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$MOTOLII_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$DST_APP"
+    rm -rf "$NOTARY_TMP_DIR"
+    trap - EXIT
+    echo "OK: notarized and stapled $DST_APP."
   fi
 fi
 

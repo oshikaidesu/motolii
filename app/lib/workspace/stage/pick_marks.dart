@@ -35,7 +35,7 @@ class _PickMarksState extends State<PickMarks> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final ws = WorkspaceScope.read(context);
+    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view});
     if (!identical(ws, _ws)) {
       _ws = ws;
       _listenable = Listenable.merge([

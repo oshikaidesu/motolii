@@ -241,13 +241,15 @@ void sync_layer_meta_for_prop(core::Layer& l, const std::string& key,
   }
   if (l.id <= 0 || !is_meta_prop(key)) return;
   const std::string kind = prop_word_or(l.properties, "kind", "shape");
+  const std::string normKind = kind.empty() ? "shape" : kind;
   const int parent = (int)std::lround(prop_num_or(l.properties, "parent", 0.0));
   const core::LayerSpace space =
       parse_space(prop_word_or(l.properties, "space"), kind);
   const double defPost = space == core::LayerSpace::Screen2D ? 0.0 : 1.0;
   const bool visible = prop_num_or(l.properties, "visible", 1.0) > 0.5;
-  if (l.parent != parent || l.visible != visible) structChanged = true;
-  l.kind = kind.empty() ? "shape" : kind;
+  if (l.parent != parent || l.visible != visible || l.kind != normKind)
+    structChanged = true;
+  l.kind = normKind;
   l.name = prop_word_or(l.properties, "name", "");
   l.parent = parent;
   l.space = space;

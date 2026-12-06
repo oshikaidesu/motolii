@@ -20,6 +20,12 @@ typedef SlideEntry = ({
   List<({String name, double at, double value, String easing})> props,
 });
 
+int _frameRateOf(Motolii m, int? fps) {
+  if (fps != null && fps > 0) return fps;
+  final docFps = (m.value(0, 'frame_rate', 0) ?? 0).round();
+  return docFps > 0 ? docFps : WorkspaceController.fps;
+}
+
 /// Snapshots which properties each selected keyframe carries, their exact stored
 /// timestamps, values and easings. Called once at drag start.
 /// Each key's own `property` scopes it to that lane; [property] acts as a fallback override.
@@ -30,7 +36,7 @@ List<SlideEntry> cacheSlide(
   int? fps,
 }) {
   final out = <SlideEntry>[];
-  final frameRate = fps ?? WorkspaceController.fps;
+  final frameRate = _frameRateOf(m, fps);
   final halfFrame = 0.5 / frameRate;
   for (final k in keys) {
     final t = k.layer;
@@ -93,9 +99,10 @@ Iterable<int> _slideKeysPacked(
 Iterable<int> commitCachedKeyMoves(
   Motolii m,
   List<SlideEntry> cache,
-  int Function(int layer, int origFrame, String? property) targetFrameOf,
-) {
-  final fps = WorkspaceController.fps;
+  int Function(int layer, int origFrame, String? property) targetFrameOf, {
+  int? fps,
+}) {
+  final frameRate = _frameRateOf(m, fps);
   final fromTimes = <double>[];
   final toTimes = <double>[];
   final moved = <SlideEntry>[];
@@ -103,20 +110,25 @@ Iterable<int> commitCachedKeyMoves(
     final target = targetFrameOf(e.layer, e.frame, e.property);
     if (target == e.frame) continue;
     moved.add(e);
-    fromTimes.add(math.max(0, e.frame) / fps);
-    toTimes.add(math.max(0, target) / fps);
+    fromTimes.add(math.max(0, e.frame) / frameRate);
+    toTimes.add(math.max(0, target) / frameRate);
   }
   if (moved.isEmpty) return const [];
   return _slideKeysPacked(m, moved, fromTimes, toTimes, useExactFrom: true);
 }
 
 /// The writes that slide [keys] by [by] frames, for [WorkspaceController.live] to apply at each step of a drag.
-LiveWrites slideWritesOf(Iterable<SelectedKeyframe> keys, int by) =>
-    (m) => slideWrites(m, keys, by);
+LiveWrites slideWritesOf(Iterable<SelectedKeyframe> keys, int by, {int? fps}) =>
+    (m) => slideWrites(m, keys, by, fps: fps);
 
 /// Writes the move of [slideWritesOf] and returns the layers it changed.
 /// Uses the engine's slide_keys batch call: one FFI crossing for all entries.
-Iterable<int> slideWrites(Motolii m, Iterable<SelectedKeyframe> keys, int by) {
+Iterable<int> slideWrites(
+  Motolii m,
+  Iterable<SelectedKeyframe> keys,
+  int by, {
+  int? fps,
+}) {
   if (by == 0 || keys.isEmpty) return const [];
   final list = keys.toList();
   final minFrame = list.map((k) => k.frame).reduce(math.min);
@@ -124,12 +136,12 @@ Iterable<int> slideWrites(Motolii m, Iterable<SelectedKeyframe> keys, int by) {
   if (clampedBy == 0) return const [];
   final buf = StringBuffer();
   final layers = <int>{};
-  final fps = WorkspaceController.fps;
-  final halfFrame = 0.5 / fps;
+  final frameRate = _frameRateOf(m, fps);
+  final halfFrame = 0.5 / frameRate;
   for (final k in list) {
     final t = k.layer;
-    final at = k.frame / fps;
-    final to = math.max(0, k.frame + clampedBy) / fps;
+    final at = k.frame / frameRate;
+    final to = math.max(0, k.frame + clampedBy) / frameRate;
     final names = k.property != null ? [k.property!] : m.moving(t);
     for (final n in names) {
       double? exactAt;
@@ -159,15 +171,16 @@ Iterable<int> slideWrites(Motolii m, Iterable<SelectedKeyframe> keys, int by) {
 Iterable<int> duplicateCachedKeyMoves(
   Motolii m,
   List<SlideEntry> cache,
-  int Function(int layer, int frame, String? property) targetFrameOf,
-) {
+  int Function(int layer, int frame, String? property) targetFrameOf, {
+  int? fps,
+}) {
   final buf = StringBuffer();
   final layers = <int>{};
-  final fps = WorkspaceController.fps;
+  final frameRate = _frameRateOf(m, fps);
   for (final e in cache) {
     final targetFrame = targetFrameOf(e.layer, e.frame, e.property);
     if (targetFrame == e.frame) continue;
-    final to = math.max(0, targetFrame) / fps;
+    final to = math.max(0, targetFrame) / frameRate;
     for (final p in e.props) {
       buf.write('${e.layer}\t${p.name}\t$to\t${p.value}');
       if (p.easing.isNotEmpty) buf.write('\t${p.easing}');

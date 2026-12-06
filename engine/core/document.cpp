@@ -9,7 +9,8 @@ namespace motolii::core {
 namespace {
 
 bool is_dag_edge_prop(const std::string& name) {
-  return name.find("effect_mask") != std::string::npos ||
+  return name == "shape" || name == "kind" ||
+         name.find("effect_mask") != std::string::npos ||
          name.find("picture_ref") != std::string::npos;
 }
 
@@ -54,10 +55,11 @@ bool CoreDocument::apply_layer_diff(
     const std::vector<EffectStep>& effects, const PropertyMap& properties,
     bool& structChanged) {
   bool anyChanged = false;
-  structChanged =
-      explicitId > 0 && (prev.parent != parent || prev.visible != visible);
   const std::string normKind =
       explicitId == 0 ? "stage" : (kind.empty() ? "shape" : kind);
+  structChanged = explicitId > 0 &&
+                  (prev.parent != parent || prev.visible != visible ||
+                   prev.kind != normKind);
   const bool metaChanged =
       prev.parent != parent || prev.kind != normKind || prev.name != name ||
       prev.space != space || prev.postProcess != postProcess ||
@@ -236,6 +238,7 @@ bool CoreDocument::clear_live_overlay(int layerId) {
   Layer& base = baseIt->second;
   bool structChanged =
       layerId > 0 && (base.parent != ov.parent || base.visible != ov.visible ||
+                      base.kind != ov.kind ||
                       base.effects.size() != ov.effects.size());
   bool anyChanged =
       base.parent != ov.parent || base.kind != ov.kind ||

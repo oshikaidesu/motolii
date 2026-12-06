@@ -65,38 +65,75 @@ const std::string& aviutl_wgsl(const char* name) {
              doc_engine((std::string("community/aviutl/") + name).c_str()));
 }
 
-// Custom package.loaders[2] that decodes CP932 (Shift-JIS) .lua modules to
-// UTF-8 via aviutl_read_file so AviUtl1 shared libraries never garble Japanese
-// identifiers or string literals.
+// Custom package.loaders[2] that resolves modules strictly within its immutable
+// C++ upvalue search directories (ignoring Lua-mutable package.path) and
+// decodes CP932 .lua files to UTF-8 via aviutl_read_file.
 int aviutl_lua_loader(lua_State* L) {
-  const char* rawName = luaL_checkstring(L, 1);
-  std::string mod(rawName);
-  for (char& c : mod)
+  size_t rawLen = 0;
+  const char* rawName = luaL_checklstring(L, 1, &rawLen);
+  const std::string_view raw(rawName, rawLen);
+  if (raw.empty() || raw.find('\0') != std::string_view::npos ||
+      raw.find("..") != std::string_view::npos ||
+      raw.find('/') != std::string_view::npos ||
+      raw.find('\\') != std::string_view::npos ||
+      raw.find(':') != std::string_view::npos || raw.front() == '.' ||
+      raw.back() == '.') {
+    const std::string msg =
+        "\n\tinvalid module name '" + std::string(rawName) + "'";
+    lua_pushlstring(L, msg.data(), msg.size());
+    return 1;
+  }
+  std::string rel(raw);
+  for (char& c : rel)
     if (c == '.') c = '/';
-  lua_getglobal(L, "package");
-  lua_getfield(L, -1, "path");
-  const std::string ppath = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
-  lua_pop(L, 2);
+  const int dirsIdx = lua_upvalueindex(1);
+  if (!lua_istable(L, dirsIdx)) {
+    lua_pushliteral(L, "\n\tno search directories configured");
+    return 1;
+  }
   std::string tried;
-  for (size_t i = 0; i < ppath.size();) {
-    const size_t sep = ppath.find(';', i);
-    std::string tmpl = ppath.substr(i, sep == std::string::npos ? sep : sep - i);
-    i = sep == std::string::npos ? ppath.size() : sep + 1;
-    if (tmpl.empty()) continue;
-    for (size_t q = 0; (q = tmpl.find('?', q)) != std::string::npos;) {
-      tmpl.replace(q, 1, mod);
-      q += mod.size();
+  const size_t nDirs = lua_objlen(L, dirsIdx);
+  for (size_t i = 1; i <= nDirs; ++i) {
+    lua_rawgeti(L, dirsIdx, static_cast<int>(i));
+    const char* dirStr = lua_isstring(L, -1) ? lua_tostring(L, -1) : nullptr;
+    std::filesystem::path dirPath =
+        dirStr ? std::filesystem::path(dirStr) : std::filesystem::path();
+    lua_pop(L, 1);
+    if (dirPath.empty()) continue;
+    std::error_code bec;
+    const auto baseCanon = std::filesystem::weakly_canonical(dirPath, bec);
+    if (bec || baseCanon.empty()) continue;
+    std::string basePrefix = baseCanon.generic_string();
+    while (basePrefix.size() > 1 && basePrefix.back() == '/')
+      basePrefix.pop_back();
+    if (basePrefix != "/") basePrefix.push_back('/');
+    const std::array<std::filesystem::path, 2> candidates = {
+        dirPath / (rel + ".lua"),
+        dirPath / rel / "init.lua",
+    };
+    for (const auto& cand : candidates) {
+      std::error_code ec;
+      const auto candCanon = std::filesystem::weakly_canonical(cand, ec);
+      if (!ec && !candCanon.empty()) {
+        const std::string candStr = candCanon.generic_string();
+        const bool inside =
+            candStr.size() > basePrefix.size() &&
+            candStr.compare(0, basePrefix.size(), basePrefix) == 0;
+        const bool isLua =
+            candStr.size() >= 4 &&
+            candStr.compare(candStr.size() - 4, 4, ".lua") == 0;
+        if (inside && isLua && std::filesystem::is_regular_file(candCanon, ec) &&
+            !ec) {
+          std::string src = aviutl_read_file(candStr);
+          if (src.rfind("\xEF\xBB\xBF", 0) == 0) src.erase(0, 3);
+          const std::string chunkName = "@" + candStr;
+          if (luaL_loadbuffer(L, src.data(), src.size(), chunkName.c_str()) != 0)
+            return lua_error(L);
+          return 1;
+        }
+      }
+      tried += "\n\tno file '" + cand.generic_string() + "'";
     }
-    std::error_code ec;
-    if (std::filesystem::is_regular_file(tmpl, ec)) {
-      std::string src = aviutl_read_file(tmpl);
-      if (src.rfind("\xEF\xBB\xBF", 0) == 0) src.erase(0, 3);
-      const std::string chunkName = "@" + tmpl;
-      if (luaL_loadbuffer(L, src.data(), src.size(), chunkName.c_str()) != 0)
-        return lua_error(L);
-      return 1;
-    }
-    tried += "\n\tno file '" + tmpl + "'";
   }
   lua_pushlstring(L, tried.data(), tried.size());
   return 1;
@@ -187,8 +224,12 @@ std::shared_ptr<AviutlRun> aviutl_open(
   // folders, then Motolii's built-in AviUtl1 compatibility shims (last so any
   // script-local or user-provided library always wins).
   std::string& path = r->path;
+  std::vector<std::filesystem::path> searchDirs;
   auto addSearchDir = [&](const std::filesystem::path& dir) {
     if (dir.empty()) return;
+    if (std::find(searchDirs.begin(), searchDirs.end(), dir) ==
+        searchDirs.end())
+      searchDirs.push_back(dir);
     path += (path.empty() ? "" : ";") + dir.generic_string() + "/?.lua;" +
             dir.generic_string() + "/?/init.lua";
   };
@@ -250,10 +291,39 @@ std::shared_ptr<AviutlRun> aviutl_open(
       lua_setfield(L, -2, "path");
       lua_getfield(L, -1, "loaders");
       if (lua_istable(L, -1)) {
-        lua_pushcfunction(L, aviutl_lua_loader);
+        lua_newtable(L);
+        int idx = 1;
+        for (const auto& dir : searchDirs) {
+          const std::string ds = dir.generic_string();
+          lua_pushlstring(L, ds.data(), ds.size());
+          lua_rawseti(L, -2, idx++);
+        }
+        lua_pushvalue(L, -1);
+        lua_setfield(L, LUA_REGISTRYINDEX, "motolii.lua_dirs");
+        lua_pushcclosure(L, aviutl_lua_loader, 1);
         lua_rawseti(L, -2, 2);
       }
       lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+  } else if (L) {
+    lua_getfield(L, LUA_REGISTRYINDEX, "motolii.lua_dirs");
+    if (lua_istable(L, -1)) {
+      int n = static_cast<int>(lua_objlen(L, -1));
+      for (const auto& dir : searchDirs) {
+        const std::string ds = dir.generic_string();
+        bool exists = false;
+        for (int i = 1; i <= n; ++i) {
+          lua_rawgeti(L, -1, i);
+          if (lua_isstring(L, -1) && ds == lua_tostring(L, -1)) exists = true;
+          lua_pop(L, 1);
+          if (exists) break;
+        }
+        if (!exists) {
+          lua_pushlstring(L, ds.data(), ds.size());
+          lua_rawseti(L, -2, ++n);
+        }
+      }
     }
     lua_pop(L, 1);
   }
@@ -648,43 +718,6 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
   // Output stays premultiplied sRGB so downstream ToLinear does not unpremultiply twice.
   aviutl_lay(r, r.bufs["framebuffer"], toW, w, h, 0, 0, 1, 1, 0, 1, 0, 0, -1, 1,
              0, 0);
-}
-
-// Custom package.loaders[2] that decodes CP932 (Shift-JIS) .lua modules to
-// UTF-8 via aviutl_read_file so AviUtl1 shared libraries never garble Japanese
-// identifiers or string literals.
-int aviutl_lua_loader(lua_State* L) {
-  const char* rawName = luaL_checkstring(L, 1);
-  std::string mod(rawName);
-  for (char& c : mod)
-    if (c == '.') c = '/';
-  lua_getglobal(L, "package");
-  lua_getfield(L, -1, "path");
-  const std::string ppath = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
-  lua_pop(L, 2);
-  std::string tried;
-  for (size_t i = 0; i < ppath.size();) {
-    const size_t sep = ppath.find(';', i);
-    std::string tmpl = ppath.substr(i, sep == std::string::npos ? sep : sep - i);
-    i = sep == std::string::npos ? ppath.size() : sep + 1;
-    if (tmpl.empty()) continue;
-    for (size_t q = 0; (q = tmpl.find('?', q)) != std::string::npos;) {
-      tmpl.replace(q, 1, mod);
-      q += mod.size();
-    }
-    std::error_code ec;
-    if (std::filesystem::is_regular_file(tmpl, ec)) {
-      std::string src = aviutl_read_file(tmpl);
-      if (src.rfind("\xEF\xBB\xBF", 0) == 0) src.erase(0, 3);
-      const std::string chunkName = "@" + tmpl;
-      if (luaL_loadbuffer(L, src.data(), src.size(), chunkName.c_str()) != 0)
-        return lua_error(L);
-      return 1;
-    }
-    tried += "\n\tno file '" + tmpl + "'";
-  }
-  lua_pushlstring(L, tried.data(), tried.size());
-  return 1;
 }
 
 }  // namespace motolii

@@ -228,7 +228,9 @@ PackExportResult exportMotoliiPack({
       );
     }
     destFile.parent.createSync(recursive: true);
-    final tmpZip = File('${destFile.path}.$pid.part');
+    final tmpZip = File(
+      '${destFile.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.${identityHashCode(stage)}.part',
+    );
     try {
       _zipDirectory(stage.path, tmpZip.path);
       tmpZip.renameSync(destFile.path);

@@ -32,6 +32,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     wchar_t self[MAX_PATH];
     ::GetModuleFileNameW(nullptr, self, MAX_PATH);
     std::filesystem::path exe_dir = std::filesystem::path(self).parent_path();
+    const auto bundled_gst_plugins = exe_dir / L"gstreamer-1.0";
+    const bool has_bundled_gst = std::filesystem::is_directory(bundled_gst_plugins);
     // Standalone release bundle keeps engine DLLs beside Motolii.exe or under engine\out.
     if (std::filesystem::exists(exe_dir / L"engine" / L"out")) {
       path = (exe_dir / L"engine" / L"out").wstring() + L";" + exe_dir.wstring() + L";" + path;
@@ -42,17 +44,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
           break;
         }
     }
-    if (const wchar_t* gst = _wgetenv(L"GSTREAMER_1_0_ROOT_MSVC_X86_64"))
-      path = (std::filesystem::path(gst) / L"bin").wstring() + L";" + path;
+    if (!has_bundled_gst) {
+      if (const wchar_t* gst = _wgetenv(L"GSTREAMER_1_0_ROOT_MSVC_X86_64"))
+        path = (std::filesystem::path(gst) / L"bin").wstring() + L";" + path;
+    }
     _wputenv_s(L"PATH", path.c_str());
 
-    // Standalone release bundle ships GStreamer plugins beside motolii.exe.
-    const auto bundled_gst_plugins = exe_dir / L"gstreamer-1.0";
-    if (std::filesystem::is_directory(bundled_gst_plugins)) {
-      if (!_wgetenv(L"GST_PLUGIN_PATH_1_0"))
-        _wputenv_s(L"GST_PLUGIN_PATH_1_0", bundled_gst_plugins.c_str());
-      if (!_wgetenv(L"GST_PLUGIN_SYSTEM_PATH_1_0"))
-        _wputenv_s(L"GST_PLUGIN_SYSTEM_PATH_1_0", bundled_gst_plugins.c_str());
+    // Pin bundled GStreamer plugins and disable out-of-process scanner to prevent host DLL collisions.
+    if (has_bundled_gst) {
+      _wputenv_s(L"GST_PLUGIN_PATH_1_0", bundled_gst_plugins.c_str());
+      _wputenv_s(L"GST_PLUGIN_SYSTEM_PATH_1_0", bundled_gst_plugins.c_str());
+      _wputenv_s(L"GST_REGISTRY_FORK", L"no");
     }
   }
 

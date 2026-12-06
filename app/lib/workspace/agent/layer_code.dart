@@ -88,7 +88,7 @@ LayerCode? layerCode(WorkspaceController ws) {
 /// never on 60fps playhead ticks.
 ({List<String> parts, int bpm})? situationPrefix(WorkspaceController ws) {
   if (!projectOpen(ws)) return null;
-  final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+  final fps = ws.composition.frameRate > 0 ? ws.composition.frameRate : 60;
   final parts = <String>[];
   if (isCodeWorkspace(ws)) parts.add('CODE');
   if (ws.isolatedGroup case final g?) {
@@ -122,7 +122,7 @@ String formatSituation(
   WorkspaceController ws,
 ) {
   if (prefix == null) return 'No project open';
-  final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+  final fps = ws.composition.frameRate > 0 ? ws.composition.frameRate : 60;
   final sec = ws.frame / fps;
   return [
     ...prefix.parts,
@@ -470,10 +470,10 @@ List<String> _describeSituation(
   List<(String, String)> files, {
   bool compact = false,
 }) {
-  final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
+  final fps = ws.composition.frameRate > 0 ? ws.composition.frameRate : 60;
   final sec = ws.frame / fps;
-  final totalSec = WorkspaceController.duration / fps;
-  final comp = WorkspaceController.comp;
+  final totalSec = ws.composition.duration / fps;
+  final comp = ws.composition.size;
   final pt = documentPoint(ws) ?? 1.0;
   final stageW = pt > 0 ? comp.width / pt : comp.width;
   final stageH = pt > 0 ? comp.height / pt : comp.height;
@@ -606,8 +606,8 @@ List<ContextChip> contextChipsFor(
     return chips.take(2).toList();
   }
   final selCode = sel != null ? layerCode(ws) : null;
-  final fps = WorkspaceController.fps > 0 ? WorkspaceController.fps : 60;
-  final totalSec = WorkspaceController.duration / fps;
+  final fps = ws.composition.frameRate > 0 ? ws.composition.frameRate : 60;
+  final totalSec = ws.composition.duration / fps;
   final inCode = isCodeWorkspace(ws);
 
   if (inCode) {
