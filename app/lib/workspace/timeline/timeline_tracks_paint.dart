@@ -135,7 +135,16 @@ class TimelineTracksPainter extends CustomPainter {
   }) : view = viewport.view,
        vscroll = viewport.verticalScroll,
        restAt = drag.snappedAt,
-       super(repaint: Listenable.merge([viewport, drag, ?rowsState, ?slip]));
+       hoveredTrim = drag.hoveredTrim,
+       super(
+         repaint: Listenable.merge([
+           viewport,
+           drag,
+           drag.hoveredTrimNotifier,
+           ?rowsState,
+           ?slip,
+         ]),
+       );
   final List<TimelineRow> rows;
   final TimelineViewport viewport;
   final TrackDrag drag;
@@ -148,6 +157,9 @@ class TimelineTracksPainter extends CustomPainter {
 
   /// What the drag snapped to: its frame and kind, or null.
   final SnapTarget? restAt;
+
+  /// Hovered bar trim edge snapshot for [shouldRepaint].
+  final ({int id, bool isHead})? hoveredTrim;
 
   @override
   void paint(Canvas c, Size s) {
@@ -269,6 +281,13 @@ class TimelineTracksPainter extends CustomPainter {
         }
       }
     }
+    if (drag.activeTrimHud case final hud?) {
+      final rowIndex = rows.indexWhere((r) => r.lane == null && r.id == hud.id);
+      if (rowIndex >= 0) {
+        final top = rowIndex * TimelineMetrics.row - vscroll;
+        _drawTrimHud(c, s, view.x(hud.frame), top, hud);
+      }
+    }
   }
 
   void _row(Canvas c, Size s, TimelineRow r, double cy, {double lift = 0}) {
@@ -348,36 +367,6 @@ class TimelineTracksPainter extends CustomPainter {
     }
     c.save();
     c.clipRRect(rr);
-    // The trim handles at both ends are wide and have a light notch; turn alert on media bounds or accent on Option bulk-trim.
-    final limit = drag.limitEdge;
-    final bulk = drag.bulkTrimEdge;
-    final headLimit = limit != null && limit.id == r.id && limit.isHead;
-    final tailLimit = limit != null && limit.id == r.id && !limit.isHead;
-    final headBulk = bulk != null && bulk.id == r.id && bulk.isHead;
-    final tailBulk = bulk != null && bulk.id == r.id && !bulk.isHead;
-    c.drawRect(
-      Rect.fromLTWH(x0, bar.top, 5, bar.height),
-      p
-        ..color = headLimit
-            ? WindowTokens.alert
-            : (headBulk ? WindowTokens.accent : grip),
-    );
-    c.drawRect(
-      Rect.fromLTWH(x1 - 5, bar.top, 5, bar.height),
-      p
-        ..color = tailLimit
-            ? WindowTokens.alert
-            : (tailBulk ? WindowTokens.accent : grip),
-    );
-    final notch = ink.withAlpha(r.selected ? 200 : 120);
-    c.drawRect(
-      Rect.fromLTWH(x0 + 2, bar.top + 4, 1.5, bar.height - 8),
-      p..color = notch,
-    );
-    c.drawRect(
-      Rect.fromLTWH(x1 - 3.5, bar.top + 4, 1.5, bar.height - 8),
-      p..color = notch,
-    );
     if (r.frames case final f? when f.length == 1) {
       // A single image is repeated along the bar at its own aspect ratio
       final im = f.single,
@@ -415,24 +404,66 @@ class TimelineTracksPainter extends CustomPainter {
     if (r.wave case final w? when r.frames == null || r.frames!.isEmpty) {
       _wave(c, bar, ink, fill, inF, w);
     }
-    // Crisp trim edge grips on selected bars so head/tail trim handles are immediately legible.
-    if (r.selected && !r.dim && !r.locked && bar.width >= 24) {
-      final gripPaint = Paint()..color = ink.withValues(alpha: 0.72);
-      final gh = math.min(10.0, bar.height * 0.45);
-      final gy = bar.center.dy - gh / 2;
+    // Single unified trim grip per bar edge (drawn above thumbnails/waveforms so it stays legible
+    // and aligns visually with the 10px hit reach); widens to 6px and highlights on hover or active trim.
+    final limit = drag.limitEdge;
+    final bulk = drag.bulkTrimEdge;
+    final hover = drag.hoveredTrim;
+    final activeTrim = drag.activeTrimHud;
+    final headLimit = limit != null && limit.id == r.id && limit.isHead;
+    final tailLimit = limit != null && limit.id == r.id && !limit.isHead;
+    final headBulk = bulk != null && bulk.id == r.id && bulk.isHead;
+    final tailBulk = bulk != null && bulk.id == r.id && !bulk.isHead;
+    final headHot =
+        !r.locked &&
+        ((hover != null && hover.id == r.id && hover.isHead) ||
+            (activeTrim != null && activeTrim.id == r.id && activeTrim.isHead));
+    final tailHot =
+        !r.locked &&
+        ((hover != null && hover.id == r.id && !hover.isHead) ||
+            (activeTrim != null &&
+                activeTrim.id == r.id &&
+                !activeTrim.isHead));
+    final headW = headHot || headLimit || headBulk ? 6.0 : 5.0;
+    final tailW = tailHot || tailLimit || tailBulk ? 6.0 : 5.0;
+    final hotFill = Color.lerp(fill, WindowTokens.accent, 0.55)!;
+    c.drawRect(
+      Rect.fromLTWH(x0, bar.top, headW, bar.height),
+      p
+        ..color = headLimit
+            ? WindowTokens.alert
+            : (headBulk ? WindowTokens.accent : (headHot ? hotFill : grip)),
+    );
+    c.drawRect(
+      Rect.fromLTWH(x1 - tailW, bar.top, tailW, bar.height),
+      p
+        ..color = tailLimit
+            ? WindowTokens.alert
+            : (tailBulk ? WindowTokens.accent : (tailHot ? hotFill : grip)),
+    );
+    final gh = math.min(10.0, bar.height - 6.0);
+    final gy = bar.center.dy - gh / 2;
+    if (gh > 2) {
+      final headNotchW = headHot ? 2.0 : 1.5;
+      final tailNotchW = tailHot ? 2.0 : 1.5;
       c.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(bar.left + 3, gy, 2, gh),
+          Rect.fromLTWH(x0 + (headW - headNotchW) / 2, gy, headNotchW, gh),
           const Radius.circular(1),
         ),
-        gripPaint,
+        p..color = headHot ? Grey.g100 : ink.withAlpha(r.selected ? 215 : 130),
       );
       c.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(bar.right - 5, gy, 2, gh),
+          Rect.fromLTWH(
+            x1 - tailW + (tailW - tailNotchW) / 2,
+            gy,
+            tailNotchW,
+            gh,
+          ),
           const Radius.circular(1),
         ),
-        gripPaint,
+        p..color = tailHot ? Grey.g100 : ink.withAlpha(r.selected ? 215 : 130),
       );
     }
     if (r.clipped) {
@@ -850,12 +881,74 @@ class TimelineTracksPainter extends CustomPainter {
     }
   }
 
+  /// Draws a compact live time HUD pill beside the actively trimmed edge (e.g. `In 01.20s (+0.40s)`).
+  void _drawTrimHud(
+    Canvas c,
+    Size s,
+    double edgeX,
+    double rowTop,
+    ({int id, bool isHead, int frame, int delta}) hud,
+  ) {
+    final safeFps = math.max(1, fps);
+    final sec = hud.frame / safeFps;
+    final dSec = hud.delta / safeFps;
+    final edgeTag = hud.isHead ? 'In' : 'Out';
+    final sign = dSec > 0 ? '+' : '';
+    final timeStr = '${sec.toStringAsFixed(2).padLeft(5, '0')}s';
+    final deltaStr = ' ($sign${dSec.toStringAsFixed(2)}s)';
+    final tp = TextPainter(
+      text: TextSpan(
+        children: [
+          TextSpan(
+            text: '$edgeTag ',
+            style: TextStyles.micro(Grey.g63).copyWith(fontSize: 9.5),
+          ),
+          TextSpan(
+            text: timeStr,
+            style: TextStyles.value(Grey.g95).copyWith(fontSize: 9.5),
+          ),
+          TextSpan(
+            text: deltaStr,
+            style: TextStyles.value(Grey.g63).copyWith(fontSize: 9.5),
+          ),
+        ],
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    const padX = 6.0;
+    const padY = 2.5;
+    final pillW = tp.width + padX * 2;
+    final pillH = tp.height + padY * 2;
+    final left = (edgeX - pillW / 2)
+        .clamp(4.0, math.max(4.0, s.width - pillW - 4.0))
+        .toDouble();
+    final preferTop = rowTop - pillH - 4.0;
+    final top = preferTop >= 2.0
+        ? preferTop
+        : math.min(s.height - pillH - 2.0, rowTop + TimelineMetrics.row + 4.0);
+    final rr = RRect.fromRectAndRadius(
+      Rect.fromLTWH(left, top, pillW, pillH),
+      const Radius.circular(4),
+    );
+    c.drawRRect(rr, Paint()..color = WindowTokens.card);
+    c.drawRRect(
+      rr,
+      Paint()
+        ..color = WindowTokens.line
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+    tp.paint(c, Offset(left + padX, top + padY));
+  }
+
   @override
   bool shouldRepaint(TimelineTracksPainter o) =>
       o.view != view ||
       o.fps != fps ||
       o.vscroll != vscroll ||
       o.restAt != restAt ||
+      o.hoveredTrim != hoveredTrim ||
       o.tempo?.first != tempo?.first ||
       o.tempo?.every != tempo?.every ||
       !listEquals(o.rows, rows);

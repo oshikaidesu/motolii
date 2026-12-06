@@ -151,13 +151,11 @@ class _FolderContentsState extends State<FolderContents> {
                   )
                 : ShelfGrid(
                     shelfLooks['Media']!.withCell(c.mem.fxTileSize),
-                    cols: c.mem.mediaList
-                        ? null
-                        : (c.mem.fxTileSize >= 150 ? 1 : null),
                     list: c.mem.mediaList,
                     count: shown.length,
                     tile: (i) {
                       final node = shown[i];
+                      final isFav = media.favoriteFolders.contains(node.id);
                       return FileTile(
                         node,
                         c,
@@ -169,12 +167,20 @@ class _FolderContentsState extends State<FolderContents> {
                             : null,
                         onMenu: node.disk
                             ? (at) => _showMenu(at, [
-                                if (node.folder)
+                                if (node.folder) ...[
                                   ContextMenuItem(
                                     'Open',
                                     () => openFolder(c, media, node.id),
-                                  )
-                                else if (media.kindOf(node.id).isNotEmpty)
+                                  ),
+                                  ContextMenuItem(
+                                    isFav
+                                        ? 'Remove from Favorites'
+                                        : 'Pin to Favorites',
+                                    () => isFav
+                                        ? media.removeFavoriteFolder(node.id)
+                                        : media.addFavoriteFolder(node.id),
+                                  ),
+                                ] else if (media.kindOf(node.id).isNotEmpty)
                                   ContextMenuItem(
                                     'Place',
                                     () =>

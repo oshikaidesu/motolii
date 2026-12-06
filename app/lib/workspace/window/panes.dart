@@ -12,6 +12,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/workspace/state/pane.dart';
 import 'package:motolii/workspace/state/shipped_layout.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -366,7 +367,7 @@ class _PanesState extends State<Panes> {
         final ink = selected
             ? Grey.g95
             : (status == TabStatus.highlighted ? Grey.g91 : Grey.g56);
-        return Semantics(
+        final mark = Semantics(
           label: name,
           button: true,
           child: Padding(
@@ -380,6 +381,7 @@ class _PanesState extends State<Panes> {
             ),
           ),
         );
+        return hasName ? mark : Tip(name, child: mark);
       },
       widget: LayoutBuilder(
         builder: (context, box) {

@@ -94,7 +94,7 @@ extension WorkspaceMenuItems on WorkspaceState {
     menus: [
       PlatformMenuItemGroup(
         members: [
-          item('New Document', 'file.new'),
+          item('New Project', 'file.new'),
           item('Projects…', 'file.home'),
           PlatformMenu(
             label: 'Open',

@@ -90,5 +90,11 @@ const shelfLooks = <String, ShelfLook>{
   'Media': _tile,
   'Create': _tile,
   'Looks': _tile,
-  'Fonts': ShelfLook(ShelfForm.words, cell: 200, height: 96, row: 46),
+  'Fonts': ShelfLook(
+    ShelfForm.words,
+    cell: 200,
+    height: 96,
+    row: 46,
+    eased: false,
+  ),
 };

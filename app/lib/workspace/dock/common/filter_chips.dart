@@ -27,6 +27,61 @@ import 'package:motolii/workspace/state/workspace_scope.dart';
 const _maxInlineChips = 10;
 const _browserTriggerMin = 9;
 
+const _visualPriorityTags = <String>{
+  'blur',
+  'glow',
+  'color',
+  'glitch',
+  'warp',
+  'edge',
+  'motion',
+  'stylize',
+  '3d',
+  'distort',
+  'light',
+  'retro',
+  'film',
+  'pixel',
+  'grain',
+  'noise',
+  'halftone',
+  'crt',
+  'vhs',
+  'shadow',
+  'outline',
+  'mask',
+  'gradient',
+  'chromatic',
+  'bloom',
+  'vignette',
+  'mosaic',
+  'dither',
+};
+
+const _metaNoiseTags = <String>{
+  'time',
+  'generator',
+  'pass',
+  'multipass',
+  'persistent',
+  'buffer',
+  'feedback-pass',
+  'isf',
+  'glsl',
+  'wgsl',
+  'sksl',
+  'shader',
+};
+
+/// Orders expressive visual `#tags` ahead of implementation meta tags (`#time`, `#generator`, `#pass`).
+int filterChipDisplayPriority(String chip) {
+  if (!chip.startsWith('#') || chip.length <= 1) return 1;
+  final bare = chip.substring(1).toLowerCase();
+  if (_visualPriorityTags.contains(bare)) return 0;
+  if (_metaNoiseTags.contains(bare)) return 2;
+  return 1;
+}
+
 /// A row of filter chips with counts; the active one is the accent.
 /// When more than 8 tags/kinds exist (up to 1,000+), pins the active filter with a one-click clear
 /// and exposes a searchable, virtualized Tag Browser popover with Popular/A–Z sort, scope tabs,
@@ -295,6 +350,9 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
       copy.sort((a, b) {
         if (a.$1 == 'All') return -1;
         if (b.$1 == 'All') return 1;
+        final pCmp = filterChipDisplayPriority(a.$1)
+            .compareTo(filterChipDisplayPriority(b.$1));
+        if (pCmp != 0) return pCmp;
         final cCmp = (b.$2 ?? 0).compareTo(a.$2 ?? 0);
         if (cCmp != 0) return cCmp;
         return _bare(a.$1).toLowerCase().compareTo(_bare(b.$1).toLowerCase());

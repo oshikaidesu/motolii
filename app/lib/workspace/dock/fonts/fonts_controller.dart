@@ -4,10 +4,12 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
 import 'package:motolii/storage/font_recent.dart';
+import 'package:motolii/storage/fonts/composite_presets_file.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/workspace/dock/fonts/composite_presets.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
 import 'package:motolii/workspace/state/media/fonts_service.dart';
@@ -33,6 +35,111 @@ class FontsController {
   final ShelfTags tags;
 
   final _fileTagsCache = <String, Set<String>>{};
+
+  /// Pending Base + per-class font overrides configured while no text layer is selected,
+  /// applied when `+ Text` or double-click Place creates a text layer.
+  String? pendingBaseFont;
+  final _pendingClassFonts = <String, String>{};
+  Map<String, String> get pendingClassFonts =>
+      Map.unmodifiable(_pendingClassFonts);
+  void setPendingClassFont(String cls, String path) =>
+      _pendingClassFonts[cls] = path;
+  void clearPendingClassFont(String cls) => _pendingClassFonts.remove(cls);
+  void clearPendingClassFonts() {
+    pendingBaseFont = null;
+    _pendingClassFonts.clear();
+  }
+
+  void applyPendingPreset(String base, Map<String, String> classes) {
+    pendingBaseFont = base.isNotEmpty ? base : null;
+    _pendingClassFonts
+      ..clear()
+      ..addAll({
+        for (final e in classes.entries)
+          if (e.value.isNotEmpty && e.value != base) e.key: e.value,
+      });
+  }
+
+  List<CompositeFontPreset>? _customPresets;
+  List<CompositeFontPreset>? _builtInPresetsCache;
+  List<FontFile>? _builtInSource;
+
+  /// User-saved composite font presets, newest first.
+  List<CompositeFontPreset> get customPresets => _customPresets ??= [
+    for (final p in compositePresetsKept())
+      CompositeFontPreset(
+        id: p.id,
+        name: p.name,
+        base: p.base,
+        classes: p.classes,
+      ),
+  ];
+
+  /// Reloads custom presets from disk (used by tests after redirecting storage).
+  void reloadCustomPresets() {
+    _customPresets = null;
+  }
+
+  /// Built-in composite presets resolved once per loaded font list.
+  List<CompositeFontPreset> builtInPresets(
+    List<FontFile> fonts,
+    WorkspaceController ws,
+  ) {
+    if (identical(_builtInSource, fonts) && _builtInPresetsCache != null) {
+      return _builtInPresetsCache!;
+    }
+    _builtInSource = fonts;
+    return _builtInPresetsCache = resolveBuiltInCompositePresets(
+      fonts,
+      tagsOf: (f) => tagsOf(f, ws),
+    );
+  }
+
+  /// Saves (or updates by name) a user composite font preset and persists to disk.
+  CompositeFontPreset saveCustomPreset({
+    required String name,
+    required String base,
+    required Map<String, String> classes,
+  }) {
+    final trimmed = name.trim();
+    final cleanedClasses = <String, String>{
+      for (final e in classes.entries)
+        if (e.value.isNotEmpty && e.value != base) e.key: e.value,
+    };
+    final list = [...customPresets];
+    final existing = list.indexWhere(
+      (p) => p.name.toLowerCase() == trimmed.toLowerCase(),
+    );
+    final preset = CompositeFontPreset(
+      id: existing >= 0
+          ? list[existing].id
+          : 'user:${DateTime.now().microsecondsSinceEpoch}',
+      name: trimmed,
+      base: base,
+      classes: Map.unmodifiable(cleanedClasses),
+    );
+    if (existing >= 0) {
+      list.removeAt(existing);
+    }
+    list.insert(0, preset);
+    _customPresets = list;
+    _persistCustomPresets(list);
+    return preset;
+  }
+
+  /// Deletes a user-saved composite font preset by [id] and persists to disk.
+  void deleteCustomPreset(String id) {
+    final list = [...customPresets]..removeWhere((p) => p.id == id);
+    _customPresets = list;
+    _persistCustomPresets(list);
+  }
+
+  void _persistCustomPresets(List<CompositeFontPreset> list) {
+    compositePresetsKeep([
+      for (final p in list)
+        (id: p.id, name: p.name, base: p.base, classes: p.classes),
+    ]);
+  }
 
   /// The tags of a font: the user's own if it has them, else the ones read from the font file by the engine.
   Set<String> tagsOf(FontFile f, WorkspaceController ws) => tags.of(
@@ -80,10 +187,31 @@ class FontsController {
   /// Sample text for fonts that cannot show Latin letters, keyed by file. Filled by [read].
   var samples = const <String, String>{};
 
+  /// Seeds font entries and tags directly for engine-free widget and golden tests.
+  @visibleForTesting
+  void seedForTest(
+    List<FontFile> fonts, {
+    Map<String, Set<String>> tags = const {},
+    int unofferedCount = 0,
+  }) {
+    _disk = List<FontFile>.of(fonts);
+    _reading = Future<void>.value();
+    unoffered = unofferedCount;
+    samples = {
+      for (final f in fonts)
+        if (f.path != null && f.sample != null) f.path!: f.sample!,
+    };
+    _fileTagsCache
+      ..clear()
+      ..addAll(tags);
+    if (!_disposed) reads.value++;
+  }
+
   /// Reads the font files once, on the root zone so a test can wait for it. The files are read by [readFontFiles].
   Future<void> read(WorkspaceController ws) =>
       _reading ??= Zone.root.run<Future<void>>(() async {
         final r = await readFontFiles(ws, fontSampleLine);
+        _fileTagsCache.addAll(r.tags);
         _disk = [
           for (final f in r.fonts)
             FontFile(
@@ -226,18 +354,16 @@ class FontsController {
   Set<String> _traitsOf(FontFile f, WorkspaceController ws) {
     final t = <String>{...tagsOf(f, ws)};
     final fam = f.family.toLowerCase();
-    for (final s in _scriptKeys) {
-      if (t.contains(s) || fam.contains(s)) t.add('script:$s');
+    final script = f.script?.toLowerCase() ?? '';
+    if (script.isNotEmpty) {
+      if (script.contains('han')) {
+        t.add('script:chinese');
+      } else {
+        t.add('script:$script');
+      }
     }
-    if (fam.contains('hiragino') ||
-        fam.contains('mincho') ||
-        fam.contains('gothic') ||
-        fam.contains('kaisei') ||
-        fam.contains('shippori') ||
-        fam.contains('meiryo') ||
-        fam.contains('kaku') ||
-        fam.contains('maru')) {
-      t.add('script:japanese');
+    for (final s in _scriptKeys) {
+      if (t.contains(s)) t.add('script:$s');
     }
     for (final MapEntry(:key, value: words) in _styleGroups.entries) {
       if (words.any((w) => t.contains(w) || fam.contains(w))) {
@@ -302,4 +428,88 @@ class FontsController {
     scored.sort((a, b) => b.$2.compareTo(a.$2));
     return [for (final (f, _) in scored.take(limit)) f];
   }
+}
+
+const _priorityFontTags = <String>[
+  'japanese',
+  'sans',
+  'serif',
+  'mono',
+  'script',
+  'bold',
+  'light',
+  'italic',
+  'condensed',
+  'expanded',
+  'rounded',
+  'display',
+  'korean',
+  'chinese',
+  'arabic',
+  'thai',
+  'hebrew',
+  'devanagari',
+];
+
+const _demotedFontTags = <String>{
+  'russian',
+  'cyrillic',
+  'greek',
+  'ukrainian',
+  'bulgarian',
+  'serbian',
+  'macedonian',
+  'vietnamese',
+  'polish',
+  'turkish',
+  'czech',
+  'romanian',
+  'hungarian',
+  'croatian',
+  'slovak',
+  'slovenian',
+  'lithuanian',
+  'latvian',
+  'estonian',
+  'icelandic',
+  'maltese',
+  'welsh',
+  'irish',
+};
+
+/// Up to [limit] clean display tags for a font row subtitle, excluding secondary pan-European tags.
+Iterable<String> displayFontMetaTags(Set<String> tags, {int limit = 2}) {
+  if (tags.isEmpty) return const [];
+  final kept = <String, int>{
+    for (final t in tags)
+      if (!_demotedFontTags.contains(t.toLowerCase())) t: 1,
+  };
+  if (kept.isEmpty) return tags.take(limit);
+  return sortFontFilterTags(kept).map((e) => e.key).take(limit);
+}
+
+/// Orders font filter tags so practical script and typographic style tags lead
+/// and pan-European secondary language tags never crowd the front of FilterChips.
+List<MapEntry<String, int>> sortFontFilterTags(Map<String, int> vocab) {
+  int tierOf(String tag) {
+    final lower = tag.toLowerCase();
+    if (_priorityFontTags.contains(lower)) return 0;
+    if (_demotedFontTags.contains(lower)) return 2;
+    return 1;
+  }
+
+  final entries = vocab.entries.toList();
+  entries.sort((a, b) {
+    final ta = tierOf(a.key), tb = tierOf(b.key);
+    if (ta != tb) return ta.compareTo(tb);
+    if (ta == 0) {
+      return _priorityFontTags
+          .indexOf(a.key.toLowerCase())
+          .compareTo(_priorityFontTags.indexOf(b.key.toLowerCase()));
+    }
+    final byCount = b.value.compareTo(a.value);
+    if (byCount != 0) return byCount;
+    return a.key.compareTo(b.key);
+  });
+  return entries;
 }

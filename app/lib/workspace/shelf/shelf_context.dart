@@ -12,6 +12,23 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 /// What the dock remembers per shelf while the user switches between shelves (selection, chip, folds).
 /// It lives in the dock's state, never in [WorkspaceController].
 class ShelfMemory {
+  ShelfMemory({int? fxOrderSeed}) : fxOrderSeed = _resolveSeed(fxOrderSeed);
+
+  static int _sessionSeedCounter = 0;
+
+  static int _defaultSessionSeed() {
+    final mixed =
+        DateTime.now().microsecondsSinceEpoch ^
+        ((++_sessionSeedCounter) * 2654435761);
+    final positive = mixed & 2147483647;
+    return positive == 0 ? 1 : positive;
+  }
+
+  static int _resolveSeed(int? seed) {
+    if (seed == null) return _defaultSessionSeed();
+    return seed == 0 ? 1 : seed;
+  }
+
   final sel = <String, String>{
     'Media': 'coda_intro',
     'Effects': 'Glow',
@@ -25,6 +42,9 @@ class ShelfMemory {
 
   /// The ids the user has starred, stored in ~/.motolii/effect_stars.json like the Ease tool panel's stars.
   final starred = starsRead();
+
+  /// Monotonic counter bumped whenever [starred] mutates so shelves can memoize cheaply.
+  int starredVersion = 0;
 
   /// Why the last request to the engine for an entry failed, by the entry's id.
   final trouble = <String, String>{};
@@ -62,8 +82,8 @@ class ShelfMemory {
   /// Effects: the tile cell size the user chose with the slider. 76 is the default (shelfLooks).
   double fxTileSize = 76;
 
-  /// Effects: varied discovery order seed (default non-zero so A* effects do not always dominate the top).
-  int fxOrderSeed = 1;
+  /// Effects: varied discovery order seed (session-varying non-zero default; pass explicit seed in tests).
+  int fxOrderSeed;
 
   /// Effects: when true, sort alphabetically A–Z instead of varied discovery order.
   bool fxAlpha = false;
@@ -118,10 +138,12 @@ class ShelfContext {
   bool starred(String id) => _stars.contains(id);
   void star(String id) => set(() {
     _stars.contains(id) ? _stars.remove(id) : _stars.add(id);
+    mem.starredVersion++;
     starsKeep(_stars);
   });
   void unstar(Iterable<String> ids) => set(() {
     _stars.removeAll(ids);
+    mem.starredVersion++;
     starsKeep(_stars);
   });
   void toggle(Set<String> s, String id) =>

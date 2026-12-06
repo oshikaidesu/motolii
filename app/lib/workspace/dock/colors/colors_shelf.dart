@@ -1,5 +1,4 @@
 // The Colors shelf (pop palettes, a swatch field, saved gradients).
-import 'package:motolii/storage/host_platform.dart' show isRooted;
 import 'package:motolii/workspace/dock/colors/color_saved_bar.dart';
 
 import 'package:flutter/widgets.dart';
@@ -65,7 +64,10 @@ class _ColorsShelfState extends State<ColorsShelf> {
   /// The layer a color goes to and the name of the property. The layer is null for the next layer drawn.
   (int?, String) _target(ColorCommands commands) {
     final t = commands.colored, aim = c.ws.aim ?? 'fill';
-    return (t ?? (aim == 'fill' || aim == 'stroke' ? null : 0), aim);
+    return (
+      t ?? (ColorCommands.acceptsColorProp('stage', aim) ? 0 : null),
+      aim,
+    );
   }
 
   @override
@@ -89,11 +91,24 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final stops = stopsIn(word),
         gradient = stops.length > 1,
         isStroke = name == 'stroke' || name.endsWith(':stroke'),
-        allowsGradient = name == 'fill' || isStroke,
+        allowsGradient = commands.allowsGradient,
         none = isStroke ? word.isEmpty : word == 'none';
-    final targetKey = '$t:$name';
-    if (targetKey != colors.stopTarget || !gradient) {
+    final targetKey = '$t:${c.ws.selected}:$name';
+    if (targetKey != colors.stopTarget) {
+      final switched = colors.stopTarget.isNotEmpty;
       colors.stopTarget = targetKey;
+      colors.stopPicked = false;
+      c.mem.trouble.remove('fill');
+      if (switched && colors.pickedBox.value != null) {
+        final prevBox = colors.pickedBox.value;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (colors.stopTarget == targetKey &&
+              colors.pickedBox.value == prevBox) {
+            colors.pickedBox.value = null;
+          }
+        });
+      }
+    } else if (!gradient) {
       colors.stopPicked = false;
     }
     if (colors.stop >= stops.length) colors.stop = 0;
@@ -193,10 +208,17 @@ class _ColorsShelfState extends State<ColorsShelf> {
         ];
       }
     }
-    final photo = _pickedPhoto(c);
+    final fallbackLayer = t == null && c.ws.selected != null
+        ? (c.ws.layer?.name ?? 'Selected layer')
+        : null;
+    final propLabel = name == 'fill'
+        ? 'fill'
+        : isStroke
+        ? 'stroke'
+        : name.replaceAll('_', ' ');
     void to(HSVColor v) {
       // The square or the hue moved: update the color, or the selected stop's color.
-      colors.pickedBox = null;
+      colors.pickedBox.value = null;
       colors.wheelColor.value = v;
       if (!gradient) return commands.fill(hexOf(v.toColor()));
       final next = [...stops];
@@ -279,6 +301,17 @@ class _ColorsShelfState extends State<ColorsShelf> {
               ),
             ],
           ),
+          if (fallbackLayer != null)
+            Padding(
+              padding: EdgeInsets.only(top: Shape.s(2)),
+              child: Text(
+                '$fallbackLayer has no $propLabel — editing new layers',
+                key: const ValueKey('colour-fallback-hint'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyles.micro(Grey.g56),
+              ),
+            ),
           if (c.mem.trouble['fill'] case final why?)
             Padding(
               padding: EdgeInsets.only(top: Shape.s(4)),
@@ -294,6 +327,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
             children: [
               kind('Solid', !gradient && !none, () {
                 colors.stopPicked = false;
+                colors.pickedBox.value = null;
                 commands.fill(
                   hexOf(
                     gradient
@@ -306,6 +340,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
                 SizedBox(width: Shape.s(4)),
                 kind('Gradient', gradient, () {
                   colors.stopPicked = false;
+                  colors.pickedBox.value = null;
                   commands.fill(
                     wordOfStops([
                       (colors.wheelColor.value.toColor(), 0),
@@ -322,9 +357,12 @@ class _ColorsShelfState extends State<ColorsShelf> {
                 Chip(
                   key: const ValueKey('colour-stop-remove'),
                   label: 'Remove stop',
-                  onTap: () => commands.fill(
-                    wordOfStops([...stops]..removeAt(colors.stop)),
-                  ),
+                  onTap: () {
+                    colors.pickedBox.value = null;
+                    commands.fill(
+                      wordOfStops([...stops]..removeAt(colors.stop)),
+                    );
+                  },
                 ),
             ],
           ),
@@ -352,10 +390,14 @@ class _ColorsShelfState extends State<ColorsShelf> {
                     GradientStops(
                       colors,
                       liveStops,
-                      (next) => commands.fill(wordOfStops(next)),
+                      (next) {
+                        colors.pickedBox.value = null;
+                        commands.fill(wordOfStops(next));
+                      },
                       (i) => c.set(() {
                         colors.stop = i;
                         colors.stopPicked = true;
+                        colors.pickedBox.value = null;
                         colors.wheelFrom = '';
                       }),
                       onDrag: (down) => down
@@ -433,15 +475,50 @@ class _ColorsShelfState extends State<ColorsShelf> {
             colors: colors,
             commands: commands,
             used: used,
-            photo: photo,
+            onPaletteAdded: (p) {
+              if (c.chip == 'In Video' || c.chip == 'Gradients') {
+                c.pickChip('All');
+              }
+              colors.paletteShown.value = colors.palettePressed = p.id;
+              if (_scroll.hasClients) {
+                _scroll.animateTo(
+                  0,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                );
+              }
+            },
           ),
         ],
       ),
     );
+    final savedPaletteBoxes = <BentoBox>[
+      for (final p in pals)
+        if (p.saved)
+          for (final (i, col) in p.colors.indexed)
+            BentoBox(
+              p.id,
+              i,
+              (p.shares?[i] ?? 1 / p.colors.length) * p.colors.length,
+              colour: col,
+            ),
+    ];
+    final starterPaletteBoxes = <BentoBox>[
+      for (final p in pals)
+        if (!p.saved)
+          for (final (i, col) in p.colors.indexed)
+            BentoBox(
+              p.id,
+              i,
+              (p.shares?[i] ?? 1 / p.colors.length) * p.colors.length,
+              colour: col,
+            ),
+    ];
     final savedBoxes = <BentoBox>[
       if (q.isEmpty)
         for (final (i, col) in colors.saved.colors.indexed)
           BentoBox('mine', i, 1, colour: col),
+      ...savedPaletteBoxes,
       for (final (i, g) in grads)
         if (g.saved) BentoBox('grads', i, 1, grad: g),
     ];
@@ -457,14 +534,8 @@ class _ColorsShelfState extends State<ColorsShelf> {
           ),
     ];
     final paletteBoxes = <BentoBox>[
-      for (final p in pals)
-        for (final (i, col) in p.colors.indexed)
-          BentoBox(
-            p.id,
-            i,
-            (p.shares?[i] ?? 1 / p.colors.length) * p.colors.length,
-            colour: col,
-          ),
+      ...savedPaletteBoxes,
+      ...starterPaletteBoxes,
     ];
     final gradBoxes = <BentoBox>[
       for (final (i, g) in grads)
@@ -475,7 +546,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final allBoxes = <BentoBox>[
       ...savedBoxes,
       ...usedBoxes,
-      ...paletteBoxes,
+      ...starterPaletteBoxes,
       ...gradBoxes,
     ];
     final activeFilter =
@@ -608,17 +679,6 @@ String _colorMoods(List<Color> swatch) {
   if (pastel >= n / 2) tags.add('candy');
   if (vivid >= n / 2) tags.add('colorful');
   return tags.join(' ');
-}
-
-/// The photo picked on the Media shelf, if it is an image file on disk that Flutter can read.
-/// It reads Media's own selection, because each shelf keeps its selection apart (the pane's memory in shelf_pane.dart).
-String? _pickedPhoto(ShelfContext c) {
-  final id = (c.ws.view['dock.Media'] as ShelfMemory?)?.sel['Media'];
-  return id != null &&
-          isRooted(id) &&
-          RegExp(r'\.(png|jpe?g|webp)$', caseSensitive: false).hasMatch(id)
-      ? id
-      : null;
 }
 
 void _drawEyedropper(Canvas c, Size s, Color col) {

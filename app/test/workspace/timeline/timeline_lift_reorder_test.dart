@@ -225,8 +225,6 @@ void main() {
           picked: const {},
           selected: true,
           hasAudio: true,
-          fadeInF: 20,
-          fadeOutF: 30,
           wave: _sampleWave(220, seed: 2),
         ),
         TimelineRow(

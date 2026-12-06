@@ -1,39 +1,382 @@
 // The Effects shelf: every effect the engine can apply, as tiles sorted by what each is for.
-// - Layer effects go on the selected layer; the footer button adds or removes one.
+// - Layer effects go on the selected layer; the footer Remove action removes an applied effect.
 // - Whole-screen effects apply to the selected layer as the camera sees it, or to the stage, in order.
 // - Presets saved from a layer's values can be applied to another layer.
-import 'package:motolii/workspace/dock/effects/effect_entries.dart';
-import 'package:motolii/workspace/dock/effects/effect_commands.dart';
-import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
-import 'package:motolii/workspace/dock/effects/effect_map_pane.dart';
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
-import 'package:motolii/workspace/shelf/tile_moving.dart';
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
-    show hasCustomCardUi;
-import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/shelf/shelf_tags_file.dart' show ownTagsVersion;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
+import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/resizable_band.dart';
+import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
+import 'package:motolii/workspace/dock/effects/effect_commands.dart';
+import 'package:motolii/workspace/dock/effects/effect_entries.dart';
+import 'package:motolii/workspace/dock/effects/effect_map_pane.dart';
 import 'package:motolii/workspace/dock/effects/effect_places.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
-import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/shelf/shelf_add.dart';
-import 'package:motolii/workspace/state/media/shelf_items.dart'
-    show shelfRename;
-import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/shelf/tile_hover.dart';
+import 'package:motolii/workspace/shelf/tile_moving.dart';
+import 'package:motolii/workspace/state/effects.dart';
+import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/media/shelf_items.dart'
+    show shelfRename;
+import 'package:motolii/workspace/state/media/shelf_reads.dart'
+    show ShelfItem, itemsOf, presetsOf;
+import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
+import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
+
+/// Descriptor for one card in the expandable `Similar` footer strip.
+class SimilarEffectItem {
+  const SimilarEffectItem({
+    required this.id,
+    required this.name,
+    required this.label,
+    required this.picture,
+    required this.onPick,
+    required this.onApply,
+    this.onHover,
+    this.placeholder,
+  });
+
+  final String id;
+  final String name;
+  final String label;
+  final String picture;
+  final VoidCallback onPick;
+  final VoidCallback onApply;
+  final ValueChanged<bool>? onHover;
+  final Widget? placeholder;
+}
+
+/// Compact 2–3 row subtraction footer for the selected effect with zero box-in-box nesting
+/// and an optional hairline-separated horizontal `Related` strip.
+class EffectsFooter extends StatelessWidget {
+  const EffectsFooter({
+    super.key,
+    required this.name,
+    this.requirement = '',
+    this.summary = '',
+    this.tags = const [],
+    this.activeChip = 'All',
+    this.isApplied = false,
+    this.onRemove,
+    required this.onMore,
+    required this.onPickTag,
+    this.similar = const [],
+    this.similarExpanded = false,
+    this.onToggleSimilar,
+    this.onFilterRelated,
+  });
+
+  final String name;
+  final String requirement;
+  final String summary;
+  final List<String> tags;
+  final String activeChip;
+  final bool isApplied;
+  final VoidCallback? onRemove;
+  final ValueChanged<Offset> onMore;
+  final ValueChanged<String> onPickTag;
+  final List<SimilarEffectItem> similar;
+  final bool similarExpanded;
+  final VoidCallback? onToggleSimilar;
+  final VoidCallback? onFilterRelated;
+
+  @override
+  Widget build(BuildContext context) {
+    final detailLine = requirement.isNotEmpty ? requirement : summary;
+    final hasSimilar = similar.isNotEmpty;
+    final showRow3 = tags.isNotEmpty || hasSimilar;
+
+    return Container(
+      key: const ValueKey('ws-fx-footer'),
+      decoration: BoxDecoration(
+        color: WindowTokens.card,
+        border: Border(top: BorderSide(color: WindowTokens.line)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        WindowTokens.inset,
+        Shape.s(6),
+        WindowTokens.inset,
+        Shape.s(6),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Row 1: Effect name + quiet Remove (only when applied) + More menu.
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.name(Grey.g95, 12, FontWeight.w600),
+                ),
+              ),
+              if (isApplied && onRemove != null) ...[
+                SizedBox(width: Shape.s(6)),
+                Pressable(
+                  key: const ValueKey('ws-fx-remove'),
+                  onTap: onRemove,
+                  builder: (_, h) => Container(
+                    height: Shape.z(18),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: h ? WindowTokens.raised : null,
+                      borderRadius: Shape.round(WindowTokens.chipRadius),
+                    ),
+                    child: Text(
+                      'Remove',
+                      style: TextStyles.micro(h ? WindowTokens.alert : Grey.g63)
+                          .copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ),
+              ],
+              Builder(
+                builder: (b) => IconPress(
+                  dockMark(AppGlyphs.more),
+                  key: const ValueKey('ws-fx-more'),
+                  tip: 'More',
+                  onTap: () => onMore(
+                    (b.findRenderObject() as RenderBox).localToGlobal(
+                      Offset.zero,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          // Row 2: Requirement (priority) or sanitized 1-line summary; omitted when empty.
+          if (detailLine.isNotEmpty) ...[
+            SizedBox(height: Shape.s(2)),
+            Text(
+              detailLine,
+              key: const ValueKey('ws-fx-summary'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  TextStyles.micro(requirement.isNotEmpty ? Grey.g76 : Grey.g63)
+                      .copyWith(
+                        fontWeight: requirement.isNotEmpty
+                            ? FontWeight.w500
+                            : FontWeight.w400,
+                      ),
+            ),
+          ],
+          // Row 3: Up to 4 curated visual tags on one line + monochrome Similar disclosure.
+          if (showRow3) ...[
+            SizedBox(height: Shape.s(5)),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: tags.isEmpty
+                      ? const SizedBox.shrink()
+                      : SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (var i = 0; i < tags.length; i++) ...[
+                                if (i > 0) SizedBox(width: Shape.s(4)),
+                                _FooterTagChip(
+                                  tag: tags[i],
+                                  active: activeChip == '#${tags[i]}',
+                                  onTap: () => onPickTag('#${tags[i]}'),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                ),
+                if (hasSimilar && onToggleSimilar != null) ...[
+                  SizedBox(width: Shape.s(8)),
+                  Pressable(
+                    key: const ValueKey('ws-fx-similar-toggle'),
+                    onTap: onToggleSimilar,
+                    builder: (_, h) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Similar',
+                          style: TextStyles.micro(
+                            h || similarExpanded ? Grey.g95 : Grey.g63,
+                          ).copyWith(fontWeight: FontWeight.w500),
+                        ),
+                        SizedBox(width: Shape.s(2)),
+                        DisclosureTriangle(
+                          open: similarExpanded,
+                          hot: h || similarExpanded,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+          // Expandable Related drawer beneath a single 1px hairline.
+          if (similarExpanded && hasSimilar) ...[
+            Padding(
+              padding: EdgeInsets.only(top: Shape.s(6), bottom: Shape.s(5)),
+              child: Container(height: 1, color: WindowTokens.line),
+            ),
+            Row(
+              children: [
+                Text(
+                  'Related (${similar.length})',
+                  key: const ValueKey('ws-fx-similar-header'),
+                  style: TextStyles.micro(Grey.g63)
+                      .copyWith(fontWeight: FontWeight.w500),
+                ),
+                const Spacer(),
+                if (onFilterRelated != null)
+                  Pressable(
+                    key: const ValueKey('ws-fx-similar-filter'),
+                    onTap: onFilterRelated,
+                    builder: (_, h) => Text(
+                      'Filter ↗',
+                      style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
+                          .copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+              ],
+            ),
+            SizedBox(height: Shape.s(5)),
+            SizedBox(
+              height: Shape.z(68),
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: similar.length,
+                separatorBuilder: (_, _) => SizedBox(width: Shape.s(6)),
+                itemBuilder: (_, i) => _SimilarEffectCard(similar[i]),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FooterTagChip extends StatelessWidget {
+  const _FooterTagChip({
+    required this.tag,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String tag;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    key: ValueKey('ws-fx-tag-$tag'),
+    onTap: onTap,
+    builder: (_, h) => AnimatedContainer(
+      duration: Motion.dur,
+      curve: Motion.ease,
+      padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+      height: Shape.z(16),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: active
+            ? WindowTokens.accent
+            : (h ? WindowTokens.raised : WindowTokens.well),
+        borderRadius: Shape.round(WindowTokens.chipRadius),
+      ),
+      child: Text(
+        '#$tag',
+        maxLines: 1,
+        style: TextStyles.micro(active ? WindowTokens.onAccent : Grey.g76)
+            .copyWith(fontWeight: active ? FontWeight.w700 : FontWeight.w500),
+      ),
+    ),
+  );
+}
+
+class _SimilarEffectCard extends StatelessWidget {
+  const _SimilarEffectCard(this.item);
+  final SimilarEffectItem item;
+
+  @override
+  Widget build(BuildContext context) => DockHover(
+    picks: true,
+    onTap: item.onPick,
+    onDoubleTap: item.onApply,
+    onHover: item.onHover,
+    builder: (_, h) => SizedBox(
+      key: ValueKey('ws-fx-similar-${item.id}'),
+      width: Shape.z(96),
+      height: Shape.z(68),
+      child: ClipRRect(
+        borderRadius: Shape.round(WindowTokens.chipRadius),
+        child: Container(
+          decoration: BoxDecoration(
+            color: h ? WindowTokens.raised : WindowTokens.well,
+          ),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: Shape.round(WindowTokens.chipRadius),
+            border: Border.all(color: h ? Grey.g44 : WindowTokens.line),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: item.picture.isNotEmpty
+                    // Animate only the single hovered card to keep footer overhead minimal.
+                    ? TileMoving(item.picture, playing: h, boost: h)
+                    : item.placeholder ??
+                          Container(
+                            color: WindowTokens.body,
+                            alignment: Alignment.center,
+                            child: Text(
+                              item.name.isNotEmpty
+                                  ? item.name[0].toUpperCase()
+                                  : 'FX',
+                              style: TextStyles.micro(Grey.g56),
+                            ),
+                          ),
+              ),
+              Container(
+                height: Shape.z(16),
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
+                alignment: Alignment.centerLeft,
+                color: h ? WindowTokens.raised : WindowTokens.card,
+                child: Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
+                      .copyWith(fontSize: TextStyles.px(9.5), height: 1.15),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 /// The Effects shelf: the list of places to look in, the tiles or the map of what is there, and the footer for the
 /// picked effect.
@@ -55,9 +398,24 @@ class _EffectsShelfState extends State<EffectsShelf> {
   ShelfContext get c => widget.c;
   String? _renaming; // The file the user added whose name is being edited in its tile (shelf_add.dart).
   String? _tagging; // The effect whose own tags are being edited in its tile, as words with spaces between.
-  String? _footerTagsId;
-  bool _footerTagsExpanded = false;
   bool _similarExpanded = false;
+
+  // Memoized catalog passes so picking a tile or toggling `Similar ▸` never rebuilds 1,405 items.
+  WorkspaceController? _entriesWs;
+  List<ShelfItem>? _entriesScreens;
+  List<ShelfItem>? _entriesThings;
+  Object? _entriesKey;
+  EffectEntries? _cachedEntries;
+  EffectCommands? _cachedCommands;
+
+  Object? _listingKey;
+  EffectListing? _cachedListing;
+  EffectSimilarityIndex? _similarityIndex;
+
+  String? _similarForId;
+  EffectSimilarityIndex? _similarForIndex;
+  Map<String, Offset>? _similarForMap;
+  List<EffectEntry> _cachedSimilar = const [];
 
   void _tagged(String id, String? to) {
     setState(() => _tagging = null);
@@ -79,317 +437,205 @@ class _EffectsShelfState extends State<EffectsShelf> {
     if (why.isNotEmpty) c.ws.notice = 'Not renamed: $why';
   }
 
-  Widget? _footerTags(
-    String id,
-    Map<String, ShelfItem> seen,
-    String activeChip,
-    ShelfContext c,
-  ) {
-    if (_footerTagsId != id) {
-      _footerTagsId = id;
-      _footerTagsExpanded = false;
+  (EffectEntries, EffectCommands) _entriesFor(WorkspaceController ws) {
+    final screens = itemsOf(ws, 'screen');
+    final things = itemsOf(ws, 'thing');
+    final screenFxSig = ws.screenFx.join('\x00');
+    final layerFxSig = ws.fxOf(ws.selected).join('\x00');
+    final key = (
+      ws.reads,
+      ws.selected,
+      screens.length,
+      things.length,
+      presetsOf(ws).length,
+      screenFxSig,
+      layerFxSig,
+      c.mem.fxTileSize,
+      c.query,
+      c.chip,
+      _tagging,
+      _renaming,
+      EffectTiles.progress.value,
+    );
+    if (_cachedEntries != null &&
+        _cachedCommands != null &&
+        identical(_entriesWs, ws) &&
+        identical(_entriesScreens, screens) &&
+        identical(_entriesThings, things) &&
+        _entriesKey == key) {
+      return (_cachedEntries!, _cachedCommands!);
     }
-    final effectTags = {
-      ...widget.effects.tags.of('Effects', id, seen[id]?.tags ?? const {}),
-      if (seen[id]?.from == 'screen') ...TileReview.visualTags('', id),
-      if (seen[id]?.from == 'screen' && hasCustomCardUi(c.ws, id)) ...const [
-        'vism',
-        'custom-ui',
-      ],
-    };
-    if (effectTags.isEmpty) return null;
-    final all = <String>[
-      if (seen[id]?.label case final kind? when kind.isNotEmpty) kind,
-      for (final t in effectTags) '#$t',
-    ];
-    const maxShown = 8;
-    final capped = !_footerTagsExpanded && all.length > maxShown;
-    final visible = capped ? all.take(maxShown) : all;
-    return Wrap(
-      spacing: Shape.s(4),
-      runSpacing: Shape.s(3),
-      children: [
-        for (final label in visible) _tagChip(label, activeChip == label, c),
-        if (capped)
-          Pressable(
-            onTap: () => setState(() => _footerTagsExpanded = true),
-            builder: (_, h) => Container(
-              padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
-              height: Shape.z(16),
-              decoration: BoxDecoration(
-                color: h ? WindowTokens.raised : WindowTokens.well,
-                borderRadius: Shape.round(WindowTokens.chipRadius),
-              ),
-              child: Center(
-                child: Text(
-                  '+${all.length - maxShown}',
-                  style: TextStyles.micro(Grey.g63),
-                ),
-              ),
-            ),
-          ),
-      ],
+    final commands = EffectCommands(c, widget.effects);
+    final entries = effectEntries(
+      c: c,
+      effects: widget.effects,
+      commands: commands,
+      tagging: _tagging,
+      renaming: _renaming,
+      tagged: _tagged,
+      renamed: _renamed,
     );
+    _entriesWs = ws;
+    _entriesScreens = screens;
+    _entriesThings = things;
+    _entriesKey = key;
+    _cachedCommands = commands;
+    _cachedEntries = entries;
+    return (entries, commands);
   }
 
-  Widget _tagChip(String label, bool on, ShelfContext c) {
-    final isTag = label.startsWith('#') && label.length > 1;
-    final body = isTag ? label.substring(1) : label;
-    return Pressable(
-      onTap: () => c.pickChip(on ? 'All' : label),
-      builder: (context, h) => AnimatedContainer(
-        duration: Motion.dur,
-        curve: Motion.ease,
-        padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
-        height: Shape.z(16),
-        decoration: BoxDecoration(
-          color: on
-              ? WindowTokens.accent
-              : (h ? WindowTokens.raised : WindowTokens.well),
-          borderRadius: Shape.round(WindowTokens.chipRadius),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isTag)
-              Text(
-                '#',
-                style: TextStyles.micro(
-                  on
-                      ? WindowTokens.onAccent.withValues(alpha: 0.78)
-                      : WindowTokens.seiji,
-                ).copyWith(fontWeight: FontWeight.w700),
-              ),
-            Text(
-              body,
-              style: TextStyles.micro(on ? WindowTokens.onAccent : Grey.g76)
-                  .copyWith(fontWeight: on ? FontWeight.w700 : FontWeight.w500),
-            ),
-          ],
-        ),
-      ),
+  EffectListing _listingFor(EffectEntries entries) {
+    final decks = effectDecks();
+    final recent = effectRecent();
+    final decksSig = (
+      decks.length,
+      Object.hashAll([
+        for (final d in decks)
+          Object.hash(d.name, d.words, d.things.length, d.without.length),
+      ]),
     );
+    final recentSig = (recent.length, recent.isEmpty ? '' : recent.first);
+    final key = (
+      identityHashCode(entries),
+      c.query,
+      c.mem.fxPlace,
+      c.chip,
+      c.mem.fxAlpha,
+      c.mem.fxOrderSeed,
+      c.mem.mapped.contains('Effects'),
+      c.mem.starredVersion,
+      ownTagsVersion,
+      c.ws.reads,
+      decksSig,
+      recentSig,
+    );
+    if (_cachedListing != null && _listingKey == key) {
+      return _cachedListing!;
+    }
+    final listing = effectListing(
+      c: c,
+      tags: widget.effects.tags,
+      every: entries.every,
+      seen: entries.seen,
+    );
+    _listingKey = key;
+    _cachedListing = listing;
+    _similarityIndex = EffectSimilarityIndex(
+      listing.all,
+      tagsOf: (id) => listing.tagsById[id] ?? const <String>{},
+    );
+    _similarForId = null;
+    return listing;
   }
 
-  List<EffectEntry> _similarEffectsOf(
+  List<EffectEntry> _similarFor(EffectEntry sel) {
+    final index = _similarityIndex;
+    if (index == null) return const [];
+    final places = widget.effects.map.places.value;
+    if (_similarForId == sel.id &&
+        identical(_similarForIndex, index) &&
+        identical(_similarForMap, places)) {
+      return _cachedSimilar;
+    }
+    _similarForId = sel.id;
+    _similarForIndex = index;
+    _similarForMap = places;
+    return _cachedSimilar = index.similarTo(sel, mapPlaces: places, limit: 12);
+  }
+
+  String? _relatedFilterTarget(
     EffectEntry sel,
-    List<EffectEntry> pool,
-    Map<String, ShelfItem> seen,
+    EffectListing listing,
+    List<EffectEntry> similar,
   ) {
-    final map = widget.effects.map;
-    final byId = {for (final e in pool) e.id: e};
-    final out = <EffectEntry>[];
-    final added = <String>{sel.id, 'empty:effect'};
-    if (map.places.value.containsKey(sel.id)) {
-      for (final id in map.alike(sel.id, byId.keys, 10)) {
-        if (added.add(id)) {
-          if (byId[id] case final e?) out.add(e);
-        }
-        if (out.length >= 8) return out;
+    final curated = pickCuratedFooterTags(listing.tagsById[sel.id] ?? const {});
+    for (final t in curated) {
+      final chip = '#$t';
+      if (listing.tagChips.any((entry) => entry.key == chip)) return chip;
+    }
+    if (sel.label.isNotEmpty && listing.kinds.containsKey(sel.label)) {
+      return sel.label;
+    }
+    final counts = <String, int>{};
+    for (final s in similar) {
+      for (final t in listing.tagsById[s.id] ?? const <String>{}) {
+        counts[t] = (counts[t] ?? 0) + 1;
       }
     }
-    Set<String> tagsOf(String id) => {
-      ...widget.effects.tags.of('Effects', id, seen[id]?.tags ?? const {}),
-      if (seen[id]?.from == 'screen') ...TileReview.visualTags('', id),
-    };
-    final wantTags = tagsOf(sel.id);
-    final scored = <(EffectEntry, double)>[];
-    for (final e in pool) {
-      if (added.contains(e.id)) continue;
-      final t = tagsOf(e.id);
-      var s = wantTags.intersection(t).length * 3.0;
-      if (sel.label.isNotEmpty && e.label == sel.label) s += 2.0;
-      if (s > 0) scored.add((e, s));
+    if (counts.isNotEmpty) {
+      final sorted = counts.entries.toList()
+        ..sort((a, b) {
+          final p = effectTagPriority(a.key)
+              .compareTo(effectTagPriority(b.key));
+          if (p != 0) return p;
+          return b.value.compareTo(a.value);
+        });
+      final chip = '#${sorted.first.key}';
+      if (listing.tagChips.any((entry) => entry.key == chip)) return chip;
     }
-    scored.sort((a, b) => b.$2.compareTo(a.$2));
-    for (final (e, _) in scored) {
-      if (out.length >= 8) break;
-      out.add(e);
-    }
-    return out;
+    return null;
   }
 
-  Widget _effectFooter(
+  Widget _buildFooter(
     EffectEntry sel,
-    List<EffectEntry> pool,
+    EffectListing listing,
     Map<String, ShelfItem> seen,
-    String activeChip,
-    ShelfContext c,
     EffectCommands commands,
     String Function(String) pic,
     void Function(EffectEntry, Offset) menuOn,
   ) {
-    final tags = _footerTags(sel.id, seen, activeChip, c);
-    // Compute similar effects lazily only while expanded so browsing 1,405 effects stays instant.
-    final similar = _similarExpanded
-        ? _similarEffectsOf(sel, pool, seen)
-        : const <EffectEntry>[];
-    final about = (seen[sel.id]?.about ?? '').trim();
-    final remove = commands.off(sel);
-    return Container(
-      decoration: BoxDecoration(
-        color: WindowTokens.card,
-        border: Border(top: BorderSide(color: WindowTokens.line)),
-      ),
-      padding: EdgeInsets.fromLTRB(
-        WindowTokens.inset,
-        Shape.s(7),
-        WindowTokens.inset,
-        Shape.s(7),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        sel.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.name(Grey.g95)
-                            .copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    if (sel.label.isNotEmpty) ...[
-                      SizedBox(width: Shape.s(6)),
-                      Text(sel.label, style: TextStyles.micro(Grey.g56)),
-                    ],
-                  ],
-                ),
-              ),
-              if (sel.on && remove != null)
-                Padding(
-                  padding: EdgeInsets.only(right: Shape.s(4)),
-                  child: Pressable(
-                    key: const ValueKey('ws-fx-remove'),
-                    onTap: remove,
-                    builder: (_, h) => Text(
-                      'Remove',
-                      style: TextStyles.micro(h ? WindowTokens.alert : Grey.g63)
-                          .copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              Builder(
-                builder: (b) => IconPress(
-                  dockMark(AppGlyphs.more),
-                  key: const ValueKey('ws-fx-more'),
-                  tip: 'More',
-                  onTap: () => menuOn(
-                    sel,
-                    (b.findRenderObject() as RenderBox).localToGlobal(
-                      Offset.zero,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+    final item = seen[sel.id];
+    final req = effectRequirementOf(id: sel.id, said: sel.said, item: item);
+    final summary = req.isEmpty
+        ? cleanEffectSummary(item?.about ?? '', name: sel.name)
+        : '';
+    final curatedTags = pickCuratedFooterTags(
+      listing.tagsById[sel.id] ?? const <String>{},
+      max: 4,
+    );
+    final similarEntries = _similarFor(sel);
+    final filterTarget = similarEntries.isEmpty
+        ? null
+        : _relatedFilterTarget(sel, listing, similarEntries);
+    final remove =
+        commands.off(sel) ??
+        (sel.on && item?.from == 'thing' ? sel.apply : null);
+    final ws = c.ws;
+
+    return EffectsFooter(
+      name: sel.name,
+      requirement: req,
+      summary: summary,
+      tags: curatedTags,
+      activeChip: listing.chip,
+      isApplied: sel.on,
+      onRemove: remove,
+      onMore: (at) => menuOn(sel, at),
+      onPickTag: (label) => c.pickChip(listing.chip == label ? 'All' : label),
+      similar: [
+        for (final e in similarEntries)
+          SimilarEffectItem(
+            id: e.id,
+            name: e.name,
+            label: e.label,
+            picture: pic(e.id),
+            onPick: () => c.pick(e.id),
+            onApply: e.apply,
+            onHover: seen[e.id]?.from == 'screen'
+                ? (h) => ws.tryOn(h ? e.id : null)
+                : null,
           ),
-          if (about.isNotEmpty) ...[
-            SizedBox(height: Shape.s(3)),
-            Text(
-              about,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyles.micro(Grey.g63),
-            ),
-          ],
-          SizedBox(height: Shape.s(5)),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(child: tags ?? const SizedBox.shrink()),
-              SizedBox(width: Shape.s(6)),
-              Pressable(
-                key: const ValueKey('ws-fx-similar-toggle'),
-                onTap: () =>
-                    setState(() => _similarExpanded = !_similarExpanded),
-                builder: (_, h) => Text(
-                  _similarExpanded ? 'Similar ▾' : 'Similar ▸',
-                  style: TextStyles.micro(h ? Grey.g95 : WindowTokens.seiji)
-                      .copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          if (_similarExpanded && similar.isNotEmpty) ...[
-            SizedBox(height: Shape.s(6)),
-            SizedBox(
-              height: Shape.z(52),
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: similar.length,
-                separatorBuilder: (_, _) => SizedBox(width: Shape.s(5)),
-                itemBuilder: (_, i) {
-                  final e = similar[i];
-                  final p = pic(e.id);
-                  return GestureDetector(
-                    onDoubleTap: e.apply,
-                    child: Pressable(
-                      key: ValueKey('ws-fx-similar-${e.id}'),
-                      tip: '${e.name} · double-click to apply',
-                      onTap: () => c.pick(e.id),
-                      builder: (_, h) => Container(
-                        width: Shape.z(72),
-                        decoration: BoxDecoration(
-                          color: h ? WindowTokens.raised : WindowTokens.well,
-                          borderRadius: Shape.round(WindowTokens.radius),
-                          border: Border.all(
-                            color: h
-                                ? WindowTokens.accentInk
-                                : WindowTokens.line,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.vertical(
-                                  top: Radius.circular(
-                                    Shape.z(WindowTokens.radius - 1),
-                                  ),
-                                ),
-                                child: p.isNotEmpty
-                                    ? TileMoving(p, playing: true)
-                                    : Container(
-                                        color: WindowTokens.card,
-                                        alignment: Alignment.center,
-                                        child: Text(
-                                          e.label.isNotEmpty ? e.label : 'FX',
-                                          style: TextStyles.micro(Grey.g56),
-                                        ),
-                                      ),
-                              ),
-                            ),
-                            Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: Shape.s(4),
-                                vertical: Shape.s(2),
-                              ),
-                              child: Text(
-                                e.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyles.micro(Grey.g91),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ],
-      ),
+      ],
+      similarExpanded: _similarExpanded && similarEntries.isNotEmpty,
+      onToggleSimilar: similarEntries.isEmpty
+          ? null
+          : () => setState(() => _similarExpanded = !_similarExpanded),
+      onFilterRelated: filterTarget == null
+          ? null
+          : () => c.set(() {
+              c.mem.fxPlace = 'All';
+              c.mem.chip[c.shelf] = filterTarget;
+            }),
     );
   }
 
@@ -403,25 +649,11 @@ class _EffectsShelfState extends State<EffectsShelf> {
   Widget build(BuildContext context) {
     final ws = c.ws;
     if (!projectOpen(ws)) return EmptyShelf(c.query);
-    final commands = EffectCommands(c, widget.effects);
     final look = shelfLooks['Effects']!.withCell(c.mem.fxTileSize);
-    final entries = effectEntries(
-      c: c,
-      effects: widget.effects,
-      commands: commands,
-      tagging: _tagging,
-      renaming: _renaming,
-      tagged: _tagged,
-      renamed: _renamed,
-    );
+    final (entries, commands) = _entriesFor(ws);
     final every = entries.every, seen = entries.seen;
     String pic(String id) => seen[id]?.picture ?? '';
-    final listing = effectListing(
-      c: c,
-      tags: widget.effects.tags,
-      every: every,
-      seen: seen,
-    );
+    final listing = _listingFor(entries);
     final all = listing.all,
         byId = listing.byId,
         recent = listing.recent,
@@ -468,8 +700,6 @@ class _EffectsShelfState extends State<EffectsShelf> {
 
     Widget tile(EffectEntry e, bool small) =>
         e.tile(small, (at) => menuOn(e, at));
-    // A strip for an effect the deck holds, under the deck's row, like a card in a Hearthstone deck list: its image and name.
-    // A click selects it, a double-click applies it, a drop applies it where released, and a right-click opens its menu, as on its tile.
     Widget strip(EffectEntry e) => ShelfTile(
       ShelfItem(e.id, e.name, picture: pic(e.id)),
       look,
@@ -515,9 +745,8 @@ class _EffectsShelfState extends State<EffectsShelf> {
         }
       },
     );
-    final sel = c.foot(
-      [...all, ...lost].where((e) => e.id == c.sel).firstOrNull,
-    );
+    // Reflect selection immediately with 0ms latency (never wait on double-tap timeout).
+    final sel = byId[c.sel] ?? lost.where((e) => e.id == c.sel).firstOrNull;
     final tiles = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -532,7 +761,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
           ],
           active: chip,
           onPick: c.pickChip,
-        ), // Tags first, as Shadertoy's filters head its results; the kinds follow, since there are over a hundred.
+        ),
         Expanded(
           child: CallbackShortcuts(
             // B runs the target action on the selected effect, like the menu's single row, as in Lightroom's Library grid.
@@ -624,7 +853,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
             ),
           ),
           if (sel != null && !c.mem.mapped.contains('Effects'))
-            _effectFooter(sel, all, seen, chip, c, commands, pic, menuOn),
+            _buildFooter(sel, listing, seen, commands, pic, menuOn),
         ],
       ),
     );

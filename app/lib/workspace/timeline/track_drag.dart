@@ -12,14 +12,10 @@ import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, commitCachedKeyMoves, duplicateCachedKeyMoves;
-import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerValue;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/pending_commit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/state/media/audio_fade.dart'
-    show readAudioFade;
 import 'package:motolii/workspace/timeline/frame_snap.dart';
 import 'package:motolii/workspace/state/snap_target.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
@@ -69,24 +65,7 @@ class TrackDrag extends ChangeNotifier {
     _pointerDragging = false;
   }
 
-  // Audio fade-in / fade-out corner drag on a video/sound bar.
-  ({
-    int id,
-    bool isIn,
-    int inF,
-    int outF,
-    int fadeInF,
-    int fadeOutF,
-    double peak,
-    bool moved,
-  })?
-  _fade;
   int? _slipWasFrame;
-
-  /// Live fade preview while dragging an audio fade corner, or null.
-  ({int id, int fadeInF, int fadeOutF})? get fadePreview => _fade == null
-      ? null
-      : (id: _fade!.id, fadeInF: _fade!.fadeInF, fadeOutF: _fade!.fadeOutF);
 
   // Snap targets collected once at drag start.
   List<SnapTarget> _targets = const [];
@@ -99,6 +78,33 @@ class TrackDrag extends ChangeNotifier {
   /// Separate notifier for hover cursor changes (never repaints the tracks canvas).
   final cursorNotifier = ValueNotifier<MouseCursor>(MouseCursor.defer);
   MouseCursor get cursor => cursorNotifier.value;
+
+  /// Hovered bar trim edge `(id, isHead)` for crisp edge grip highlighting, or null.
+  final hoveredTrimNotifier = ValueNotifier<({int id, bool isHead})?>(null);
+  ({int id, bool isHead})? get hoveredTrim => hoveredTrimNotifier.value;
+
+  /// Active head/tail trim edge readout for the live time HUD pill, or null when idle.
+  ({int id, bool isHead, int frame, int delta})? get activeTrimHud {
+    final b = _span.block;
+    if (!_span.active || b == null) return null;
+    if (_span.kind == SpanDragKind.head) {
+      return (
+        id: b.leadId,
+        isHead: true,
+        frame: b.leadIn + _span.delta,
+        delta: _span.delta,
+      );
+    }
+    if (_span.kind == SpanDragKind.tail) {
+      return (
+        id: b.leadId,
+        isHead: false,
+        frame: b.leadOut + _span.delta,
+        delta: _span.delta,
+      );
+    }
+    return null;
+  }
 
   /// Separate notifier for the lasso selection box (never repaints the tracks canvas during bar drags).
   final selectionBoxNotifier = ValueNotifier<(Offset, Offset)?>(null);
@@ -158,10 +164,25 @@ class TrackDrag extends ChangeNotifier {
 
   void _clearPendingTaps() => _pendingTap = null;
 
-  /// Hover: update cursor only (no tracks repaint).
+  /// Hover: update cursor and hovered trim edge highlight.
   void hover(Offset p) {
-    final c = cursorAt(p);
+    final hit = hitAt(p);
+    final c = cursorForTrackHit(hit);
     if (c != cursorNotifier.value) cursorNotifier.value = c;
+    final trim = hit is BarTrimHit
+        ? (id: hit.layer.id, isHead: hit.isHead)
+        : null;
+    if (trim != hoveredTrimNotifier.value) hoveredTrimNotifier.value = trim;
+  }
+
+  /// Clears hover cursor and trim edge highlight when the pointer leaves the tracks area.
+  void clearHover() {
+    if (cursorNotifier.value != MouseCursor.defer) {
+      cursorNotifier.value = MouseCursor.defer;
+    }
+    if (hoveredTrimNotifier.value != null) {
+      hoveredTrimNotifier.value = null;
+    }
   }
 
   static const _edgeMargin = 40.0;
@@ -174,10 +195,9 @@ class TrackDrag extends ChangeNotifier {
   /// True while a primary pointer is held on the tracks (before or during drag).
   bool get isPointerActive => _activePointer != null;
 
-  /// Whether any track drag (bar, keyframe slide/stretch, fade, or selection box) is active.
+  /// Whether any track drag (bar, keyframe slide/stretch, or selection box) is active.
   bool get isDragging =>
-      (!_commit.isPending && (_span.active || _fade != null)) ||
-      selectionBox != null;
+      (!_commit.isPending && _span.active) || selectionBox != null;
 
   /// Furthest right frame of the active drag (used so edge auto-scroll never hits a wall while extending right).
   int? get liveMaxFrame => _span.liveMaxFrame;
@@ -249,7 +269,7 @@ class TrackDrag extends ChangeNotifier {
     if (wasDragging) up(keep: false);
   }
 
-  /// Drag start: bar, keyframe, fade, or selection box.
+  /// Drag start: bar, keyframe, or selection box.
   void down(Offset p) => _beginDragAt(p, hitAt(p));
 
   void _beginDragAt(Offset p, TrackHit hit) {
@@ -258,7 +278,6 @@ class TrackDrag extends ChangeNotifier {
     _commit.reset();
     if (wasPending) {
       _slideStretches = const [];
-      _fade = null;
       _span.clear();
     }
     _dragPointer = p;
@@ -347,30 +366,6 @@ class TrackDrag extends ChangeNotifier {
     _dragPointer = p;
     if (selectionBox case (final from, _)?) {
       selectionBoxNotifier.value = (from, p);
-      return;
-    }
-    if (_fade case final fd?) {
-      final f = _viewport.view.frameAt(p.dx).round();
-      final span = math.max(1, fd.outF - fd.inF);
-      final nextIn = fd.isIn
-          ? (f - fd.inF).clamp(0, span - fd.fadeOutF)
-          : fd.fadeInF;
-      final nextOut = fd.isIn
-          ? fd.fadeOutF
-          : (fd.outF - f).clamp(0, span - fd.fadeInF);
-      if (nextIn != fd.fadeInF || nextOut != fd.fadeOutF) {
-        _fade = (
-          id: fd.id,
-          isIn: fd.isIn,
-          inF: fd.inF,
-          outF: fd.outF,
-          fadeInF: nextIn,
-          fadeOutF: nextOut,
-          peak: fd.peak,
-          moved: true,
-        );
-        notifyListeners();
-      }
       return;
     }
     if (!_span.active) return;
@@ -479,35 +474,6 @@ class TrackDrag extends ChangeNotifier {
         selectionBoxNotifier.value = null;
       }
       onDragStateChanged?.call();
-      return;
-    }
-    if (_fade case final fd?) {
-      final ws = workspace!;
-      if (keep && fd.moved && timeline_service.isConnected(ws)) {
-        final token = _commit.start();
-        onDragStateChanged?.call();
-        ws.after(
-          timeline_service.applyAudioFade(
-            ws,
-            fd.id,
-            inF: fd.inF,
-            outF: fd.outF,
-            fadeInF: fd.fadeInF,
-            fadeOutF: fd.fadeOutF,
-            peak: fd.peak,
-          ),
-          (_, _) {
-            if (!_commit.finish(token)) return;
-            _fade = null;
-            ws.reread();
-            notifyListeners();
-          },
-        );
-      } else {
-        _fade = null;
-        onDragStateChanged?.call();
-        notifyListeners();
-      }
       return;
     }
     final ws = workspace!;
@@ -729,10 +695,7 @@ class TrackDrag extends ChangeNotifier {
 
     if (wasAlt && timeline_service.isConnected(ws)) {
       final hit = latchedHit ?? hitAt(p);
-      if (hit
-          case BarBodyHit(:final layer) ||
-              BarFadeHit(:final layer) ||
-              BarTrimHit(:final layer)) {
+      if (hit case BarBodyHit(:final layer) || BarTrimHit(:final layer)) {
         timeline_service.toggleWorkClamp(ws, target: layer);
         return;
       }
@@ -882,9 +845,7 @@ class TrackDrag extends ChangeNotifier {
           return;
         }
         selectTimelineKeyframe(ws, key, add: k.add, span: k.span);
-      case BarFadeHit(:final layer) ||
-          BarTrimHit(:final layer) ||
-          BarBodyHit(:final layer):
+      case BarTrimHit(:final layer) || BarBodyHit(:final layer):
         _selectBarOnDown(ws, layer.id, k);
       case EmptyTrackHit(:final layer, :final locked):
         if (layer != null && locked) {
@@ -991,35 +952,6 @@ class TrackDrag extends ChangeNotifier {
 
       case LaneBlankHit():
         return false;
-
-      case BarFadeHit(:final layer, :final isIn):
-        final vol =
-            layerValue(
-              ws,
-              layer.id,
-              'volume',
-              layer.inF / WorkspaceController.fps,
-            ) ??
-            1.0;
-        final fade = readAudioFade(
-          layer,
-          fps: WorkspaceController.fps,
-          fallbackPeak: vol,
-        );
-        ws.select(layer.id);
-        if (ws.playing) ws.playing = false;
-        _fade = (
-          id: layer.id,
-          isIn: isIn,
-          inF: layer.inF,
-          outF: layer.outF,
-          fadeInF: fade.fadeInF,
-          fadeOutF: fade.fadeOutF,
-          peak: fade.peak,
-          moved: false,
-        );
-        notifyListeners();
-        return true;
 
       case BarKeyHit(:final layer, :final frame):
         return _beginKeySlide(ws, layerId: layer.id, frame: frame);
@@ -1158,6 +1090,7 @@ class TrackDrag extends ChangeNotifier {
   @override
   void dispose() {
     cursorNotifier.dispose();
+    hoveredTrimNotifier.dispose();
     selectionBoxNotifier.dispose();
     super.dispose();
   }

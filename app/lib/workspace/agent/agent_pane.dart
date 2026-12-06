@@ -18,6 +18,7 @@ import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter/services.dart' show Clipboard;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_svg/flutter_svg.dart' show SvgPicture, SvgTheme;
 import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/skin/tokens.dart';
@@ -28,6 +29,8 @@ import 'package:motolii/storage/agent/agent_files.dart'
         imageMimeForPath,
         pruneBundledAgentSkills,
         tryFileUriToPath;
+import 'package:motolii/storage/agent/agent_registry_file.dart'
+    show cachedAgentIconSvg, clearFailedAgentIconCache, fetchAgentIconSvg;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/folder_files.dart';
 import 'package:motolii/storage/open_in_host.dart' show pickFile;
@@ -46,7 +49,9 @@ import 'package:motolii/storage/agent/reference_intake.dart'
 import 'package:motolii/storage/script_files.dart' show textOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
 import 'package:motolii/widgets/forms/forms.dart';
@@ -79,6 +84,13 @@ part 'agent_pane_chrome.dart';
 part 'agent_pane_messages.dart';
 part 'agent_starters.dart';
 
+typedef _AgentSessionIdentity = ({String id, String iconUrl, bool isCustom});
+
+/// Associates registry identity (id, iconUrl, custom flag) with each session without coupling AcpChatSession.
+final _sessionIdentities = Expando<_AgentSessionIdentity>(
+  'agent.sessionIdentity',
+);
+
 /// Multi-session conversations outlive the pane when docked tabs rebuild.
 final _sessions = ValueNotifier<List<AcpChatSession>>([]);
 final _activeIndex = ValueNotifier<int>(0);
@@ -98,6 +110,9 @@ class AgentPane extends StatefulWidget {
     this.previewSwatches = const {},
     this.previewModes = const {},
     this.previewSituation,
+    this.previewAgents,
+    this.previewChoosing = false,
+    this.previewOwnFolder,
   });
 
   /// Optional injected session for isolated widget/golden previews (null in production).
@@ -106,6 +121,9 @@ class AgentPane extends StatefulWidget {
   final Map<String, List<int>> previewSwatches;
   final Map<String, ReferenceMode> previewModes;
   final String? previewSituation;
+  final List<AgentEntry>? previewAgents;
+  final bool previewChoosing;
+  final String? previewOwnFolder;
 
   /// View-state key carrying external prompt requests `(prompt, seq)` into the Agent pane.
   static const askKey = 'agent.ask';
@@ -122,9 +140,8 @@ class AgentPane extends StatefulWidget {
 }
 
 class _AgentPaneState extends State<AgentPane> {
-  late final _agents = widget.previewSession != null
-      ? Future<List<AgentEntry>>.value(const [])
-      : agentRegistry(ownFolder());
+  late Future<List<AgentEntry>> _agents;
+  List<AgentEntry> _loadedAgents = const [];
   final _paneKey = GlobalKey();
   final _find = TextEditingController(), _say = TextEditingController();
   final _listScroll = ScrollController(), _chatScroll = ScrollController();
@@ -141,6 +158,36 @@ class _AgentPaneState extends State<AgentPane> {
   AcpChatSession? _lastMcpSession;
   int? _handledAskSeq;
 
+  bool get _isPreview =>
+      widget.previewSession != null || widget.previewAgents != null;
+
+  String get _iconFolder =>
+      widget.previewOwnFolder ??
+      (widget.previewSession != null
+          ? widget.previewSession!.folder
+          : ownFolder());
+
+  Future<List<AgentEntry>> _loadAgents() {
+    if (widget.previewAgents case final preset?) {
+      _loadedAgents = preset;
+      return Future<List<AgentEntry>>.value(preset);
+    }
+    if (widget.previewSession != null) {
+      return Future<List<AgentEntry>>.value(const []);
+    }
+    return agentRegistry(ownFolder()).then((items) {
+      if (mounted) _loadedAgents = items;
+      return items;
+    });
+  }
+
+  void _reloadAgents() {
+    clearFailedAgentIconCache();
+    setState(() {
+      _agents = _loadAgents();
+    });
+  }
+
   void _syncMcpFor(AcpChatSession? session) {
     if (session == null) return;
     _lastMcpSession = session;
@@ -153,12 +200,14 @@ class _AgentPaneState extends State<AgentPane> {
   @override
   void initState() {
     super.initState();
+    _choosing = widget.previewChoosing;
+    _agents = _loadAgents();
     if (widget.previewAttachments.isNotEmpty) {
       _attachments.addAll(widget.previewAttachments);
       _attachmentSwatches.addAll(widget.previewSwatches);
       _attachmentModes.addAll(widget.previewModes);
     }
-    if (widget.previewSession == null) {
+    if (!_isPreview) {
       setDropInterceptor(_handleDroppedPayload);
       MotoliiMcpBridge.instance.onVisualEvent = _handleMcpVisualEvent;
     }
@@ -182,7 +231,7 @@ class _AgentPaneState extends State<AgentPane> {
 
   @override
   void dispose() {
-    if (widget.previewSession == null) {
+    if (!_isPreview) {
       clearDropInterceptor(_handleDroppedPayload);
       if (MotoliiMcpBridge.instance.onVisualEvent == _handleMcpVisualEvent) {
         MotoliiMcpBridge.instance.onVisualEvent = null;
@@ -340,6 +389,11 @@ class _AgentPaneState extends State<AgentPane> {
             }
           }
           ..start();
+    _sessionIdentities[session] = (
+      id: a.id,
+      iconUrl: a.iconUrl,
+      isCustom: a.method == 'custom',
+    );
     _syncMcpFor(session);
     final list = [..._sessions.value];
     if (_addingThread || list.isEmpty) {
@@ -633,7 +687,7 @@ class _AgentPaneState extends State<AgentPane> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.previewSession == null) {
+    if (!_isPreview) {
       final ws = WorkspaceScope.of(context, {WorkspaceAspect.view});
       MotoliiMcpBridge.instance.attach(ws);
       _checkExternalAsk(ws);
@@ -654,30 +708,12 @@ class _AgentPaneState extends State<AgentPane> {
                 key: _paneKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  PanelHeader(
-                    talk?.agentName ?? 'Agent',
-                    trailing: [
-                      if (talk != null && !_choosing && preview == null)
-                        _link('+ New', () {
-                          setState(() {
-                            _addingThread = true;
-                            _choosing = true;
-                          });
-                        }),
-                      if (talk != null && preview == null)
-                        _link(_choosing ? 'Back' : 'Agents', () {
-                          setState(() {
-                            _addingThread = false;
-                            _choosing = !_choosing;
-                          });
-                        }),
-                    ],
-                  ),
+                  _header(talk, listing),
                   if (sessions.length > 1 && !listing) _sessionBar(sessions),
                   if (listing) ...[
                     if (talk == null) _intro(choose: true),
                     ShelfSearchField(controller: _find, hint: 'Search agents'),
-                    Expanded(child: _list()),
+                    Expanded(child: _list(talk)),
                   ] else ...[
                     if (talk.needsSignIn)
                       signInCard(

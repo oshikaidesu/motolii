@@ -15,7 +15,6 @@ import 'package:motolii/storage/host_platform.dart'
 import 'package:motolii/storage/picture_files.dart'
     show featuresKept, keepFeatures, lastChangedMicros;
 import 'package:motolii/storage/text_file.dart' show readTextNow;
-import 'package:motolii/workspace/state/document/document_service.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/media/pictures_service.dart';
@@ -27,14 +26,58 @@ typedef FontsRead = ({
   List<({String path, String family, String? script, String? sample})> fonts,
   int unoffered,
   Map<String, String> samples,
+  Map<String, Set<String>> tags,
 });
+
+/// Orders script probes so distinctive non-Latin scripts (Japanese/Korean before Han,
+/// then Arabic/Hebrew/Thai/Indic/etc.) win over Latin [sampleLine], while Cyrillic and
+/// Greek follow Latin so pan-European Latin fonts (Helvetica, Times) stay Latin.
+List<({String? script, String text})> buildFontScriptProbes(
+  List<(String script, String text)> scripts,
+  String sampleLine,
+) {
+  const cjkPriority = {'Japanese', 'Korean'};
+  const panEuropean = {'Cyrillic', 'Greek'};
+  final firstTier = <({String? script, String text})>[];
+  final distinctive = <({String? script, String text})>[];
+  final afterLatin = <({String? script, String text})>[];
+  for (final (script, text) in scripts) {
+    if (text.isEmpty || script == 'Latin') continue;
+    if (cjkPriority.contains(script)) {
+      firstTier.add((script: script, text: text));
+    } else if (panEuropean.contains(script)) {
+      afterLatin.add((script: script, text: text));
+    } else {
+      distinctive.add((script: script, text: text));
+    }
+  }
+  return [
+    ...firstTier,
+    ...distinctive,
+    (script: null, text: sampleLine),
+    ...afterLatin,
+  ];
+}
+
+/// Resolves a relative document font path via the attached engine, or returns [path].
+String wholeFontPath(WorkspaceController ws, String path) {
+  final m = ws.inside;
+  if (m == null || path.isEmpty) return path;
+  return m.whole(path);
+}
+
+Future<({List<int> first, Map<String, Set<String>> tags})> _scanFontsInIsolate(
+  String lib,
+  List<String> files,
+  List<String> probeTexts,
+) => scanFontsInIsolate(lib, files, probeTexts);
 
 /// Reads the font files the engine can set text in: the fonts of this machine, the bundled fallback font, the user's own and
 /// the document's folder. A font is named after its file. A collection (.ttc) is one row and only its first face is used,
 /// because ThorVG sets no other (see thorvg_ttc.patch).
-/// A font that can set [sampleLine] is offered with that line. A font with other letters is offered with a sample in its
-/// own script, as fonts.google.com does (samples.json, from Google Fonts' gflanguages), so the user never sees
-/// missing-glyph boxes. The bundled fonts and the user's own are offered as well.
+/// Distinctive non-Latin scripts are probed before [sampleLine] (from Google Fonts' gflanguages samples.json),
+/// and pan-European scripts (Cyrillic/Greek) after [sampleLine] so Latin fonts are not misclassified.
+/// Font tags are fetched in the same background isolate to avoid synchronous FFI on the UI thread.
 Future<FontsRead> readFontFiles(
   WorkspaceController ws,
   String sampleLine,
@@ -80,12 +123,27 @@ Future<FontsRead> readFontFiles(
           >[],
       unoffered: 0,
       samples: const <String, String>{},
+      tags: const <String, Set<String>>{},
     );
   }
-  final first = await m.settingFirst(files, [
-    sampleLine,
-    for (final (_, w) in scripts) w,
-  ]);
+  final probes = buildFontScriptProbes(scripts, sampleLine);
+  final probeTexts = [for (final p in probes) p.text];
+  final List<int> first;
+  final Map<String, Set<String>> tags;
+  if (m.libPath.isNotEmpty) {
+    final scanned = await _scanFontsInIsolate(m.libPath, files, probeTexts);
+    first = scanned.first;
+    tags = scanned.tags;
+    if (!m.isClosed) {
+      m.fontKinds.addAll(tags);
+    }
+  } else {
+    first = await m.settingFirst(files, probeTexts);
+    tags = {
+      for (final (i, f) in files.indexed)
+        if (i < first.length && first[i] >= 0) f: m.fontTags(f),
+    };
+  }
   String familyOf(String f) {
     final base = f.split(RegExp(r'[/\\]')).last;
     final dot = base.lastIndexOf('.');
@@ -94,16 +152,14 @@ Future<FontsRead> readFontFiles(
 
   final fonts = [
     for (final (i, f) in files.indexed)
-      if (i < first.length && first[i] >= 0)
+      if (i < first.length && first[i] >= 0 && first[i] < probes.length)
         (
           path: f,
           family: familyOf(f),
-          script: first[i] == 0 || first[i] - 1 >= scripts.length
+          script: probes[first[i]].script,
+          sample: probes[first[i]].script == null
               ? null
-              : scripts[first[i] - 1].$1,
-          sample: first[i] == 0 || first[i] - 1 >= scripts.length
-              ? null
-              : scripts[first[i] - 1].$2,
+              : probes[first[i]].text,
         ),
   ]..sort((a, b) => a.family.toLowerCase().compareTo(b.family.toLowerCase()));
   return (
@@ -113,6 +169,7 @@ Future<FontsRead> readFontFiles(
       for (final f in fonts)
         if (f.sample != null) f.path: f.sample!,
     },
+    tags: tags,
   );
 }
 
@@ -135,9 +192,6 @@ bool selectedIsText(WorkspaceController ws) {
   final t = ws.selected;
   return t != null && isTextLayer(ws, t);
 }
-
-bool canSetRoleFont(WorkspaceController ws) =>
-    documentOpen(ws) && !selectedIsText(ws);
 
 void setFontOnSelection(
   WorkspaceController ws,
@@ -170,18 +224,17 @@ void setFontOnSelection(
       );
     }
     if (charClass != null && charClass.isNotEmpty) {
+      var next = styleClass(
+        m.word(t, 'text_styles'),
+        charClass,
+        'font-family',
+        "'$path'",
+      );
+      if (charClass == 'latin') {
+        next = styleClass(next, 'upper', 'font-family', null);
+      }
       return ws.after(
-        m.later(
-          'say',
-          layer: t,
-          name: 'text_styles',
-          word: styleClass(
-            m.word(t, 'text_styles'),
-            charClass,
-            'font-family',
-            "'$path'",
-          ),
-        ),
+        m.later('say', layer: t, name: 'text_styles', word: next),
         told,
       );
     }
@@ -190,20 +243,86 @@ void setFontOnSelection(
   addTextIn(ws, path, told);
 }
 
+void clearFontClassOnSelection(
+  WorkspaceController ws,
+  String charClass, {
+  required void Function(bool done, String why) told,
+}) {
+  final m = ws.inside;
+  final t = ws.selected;
+  if (m == null || t == null || m.word(t, 'kind') != 'text') return;
+  var next = styleClass(
+    m.word(t, 'text_styles'),
+    charClass,
+    'font-family',
+    null,
+  );
+  if (charClass == 'latin') {
+    next = styleClass(next, 'upper', 'font-family', null);
+  }
+  ws.after(m.later('say', layer: t, name: 'text_styles', word: next), told);
+}
+
+void clearAllFontClassesOnSelection(
+  WorkspaceController ws,
+  Iterable<String> classes, {
+  required void Function(bool done, String why) told,
+}) {
+  final m = ws.inside;
+  final t = ws.selected;
+  if (m == null || t == null || m.word(t, 'kind') != 'text') return;
+  var next = m.word(t, 'text_styles');
+  for (final cls in {...classes, 'upper'}) {
+    next = styleClass(next, cls, 'font-family', null);
+  }
+  ws.after(m.later('say', layer: t, name: 'text_styles', word: next), told);
+}
+
+/// Applies a composite font preset (Base font + all per-class font overrides) in a single undo step.
+void applyCompositePresetOnSelection(
+  WorkspaceController ws, {
+  required String basePath,
+  required Map<String, String> classFonts,
+  required Iterable<String> allClasses,
+  required void Function(bool done, String why) told,
+}) {
+  final m = ws.inside;
+  final t = ws.selected;
+  if (m == null || t == null || m.word(t, 'kind') != 'text') return;
+  var next = m.word(t, 'text_styles');
+  for (final cls in {...allClasses, 'upper'}) {
+    final target = cls == 'upper' ? null : classFonts[cls];
+    final effective = target != null && target.isNotEmpty && target != basePath
+        ? "'$target'"
+        : null;
+    next = styleClass(next, cls, 'font-family', effective);
+  }
+  m.later('together', number: 1);
+  if (basePath.isNotEmpty) {
+    ws.after(m.later('say', layer: t, name: 'file', word: basePath));
+  }
+  ws.after(m.later('say', layer: t, name: 'text_styles', word: next));
+  ws.after(m.later('together'), told);
+}
+
 void addTextIn(
   WorkspaceController ws,
   String font,
-  void Function(bool done, String why) told,
-) {
+  void Function(bool done, String why) told, {
+  String textStyles = '',
+}) {
   final m = ws.inside;
   if (m == null) return;
   // The new text layer and its colors form one undo step.
   m.later('together', number: 1);
-  ws.after(
-    m.later('add', name: 'text', word: font),
-    null,
-    (made) => ws.select(made),
-  );
+  ws.after(m.later('add', name: 'text', word: font), null, (made) {
+    ws.select(made);
+    if (textStyles.isNotEmpty) {
+      ws.after(
+        m.later('say', layer: made, name: 'text_styles', word: textStyles),
+      );
+    }
+  });
   applyChosenInks(ws, 'text', '');
   ws.after(m.later('together'), told);
 }

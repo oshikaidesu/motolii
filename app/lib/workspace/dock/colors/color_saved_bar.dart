@@ -14,6 +14,7 @@ import 'package:motolii/widgets/dice_painter.dart';
 import 'package:motolii/widgets/media.dart' show MiniSlider, glyph;
 import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
+import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/photo_palette.dart';
 import 'package:motolii/workspace/dock/colors/saved_colors.dart';
@@ -80,7 +81,7 @@ class ColorSamples extends StatelessWidget {
                 tip:
                     '#${(col.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}',
                 onTap: () {
-                  commands.colors.pickedBox = null;
+                  commands.colors.pickedBox.value = null;
                   commands.takeColor(col, solid: true);
                 },
                 builder: (context, h) => Container(
@@ -107,19 +108,20 @@ class ColorSavedBar extends StatelessWidget {
     required this.colors,
     required this.commands,
     required this.used,
-    required this.photo,
+    this.onPaletteAdded,
+    this.pickPhoto,
   });
   final ShelfContext c;
   final ColorsController colors;
   final ColorCommands commands;
 
-  /// The colors the project uses, and the photo picked on the Media shelf, if there is one.
+  /// The colors the project uses.
   final List<Color> used;
-  final String? photo;
+  final ValueChanged<ColorPalette>? onPaletteAdded;
+  final Future<String?> Function()? pickPhoto;
 
   @override
   Widget build(BuildContext context) {
-    final photo = this.photo;
     return Row(
       children: [
         Expanded(
@@ -165,19 +167,17 @@ class ColorSavedBar extends StatelessWidget {
         ),
         SizedBox(width: Shape.s(4)),
         Tip(
-          photo != null
-              ? 'Extract palette from selected Media photo'
-              : 'Choose an image file to extract a palette',
+          'Choose an image file to extract a palette',
           child: Chip(
             key: const ValueKey('colour-photo'),
             label: 'Photo',
             onTap: () async {
-              final src =
-                  photo ??
-                  await pickFile(
-                    prompt: 'Choose an image for palette',
-                    extensions: const ['png', 'jpg', 'jpeg', 'webp'],
-                  );
+              final src = await (pickPhoto != null
+                  ? pickPhoto!()
+                  : pickFile(
+                      prompt: 'Choose an image for palette',
+                      extensions: const ['png', 'jpg', 'jpeg', 'webp'],
+                    ));
               if (src == null || !existsFile(src)) return;
               final p = await paletteFromPhoto(src, colors.saved);
               if (p != null) {
@@ -185,6 +185,8 @@ class ColorSavedBar extends StatelessWidget {
                   colors.saved.palettes.insert(0, p);
                   colors.saved.keep();
                 });
+                colors.paletteShown.value = colors.palettePressed = p.id;
+                onPaletteAdded?.call(p);
                 c.ws.notice = 'Palette added: ${p.name}';
               } else {
                 c.ws.notice = 'Could not extract colors from that image';

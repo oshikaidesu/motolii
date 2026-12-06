@@ -61,12 +61,6 @@ final class LaneBlankHit extends TrackHit {
   final double frame;
 }
 
-final class BarFadeHit extends TrackHit {
-  const BarFadeHit({required this.layer, required this.isIn});
-  final Layer layer;
-  final bool isIn;
-}
-
 final class BarKeyHit extends TrackHit {
   const BarKeyHit({required this.layer, required this.frame});
   final Layer layer;
@@ -249,9 +243,7 @@ TrackHit hitTestTrack({
 
 /// Cursor corresponding to [hit], guaranteed to match left-click and drag targets.
 MouseCursor cursorForTrackHit(TrackHit hit) => switch (hit) {
-  StretchHandleHit() ||
-  BarFadeHit() ||
-  BarTrimHit() => SystemMouseCursors.resizeLeftRight,
+  StretchHandleHit() || BarTrimHit() => SystemMouseCursors.resizeLeftRight,
   LaneKeyHit() || LaneStretchHit() || BarKeyHit() => SystemMouseCursors.click,
   BarBodyHit() || BarSlipHit() => SystemMouseCursors.grab,
   LaneBlankHit() => SystemMouseCursors.precise,

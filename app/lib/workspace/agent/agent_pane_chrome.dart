@@ -345,16 +345,136 @@ extension _AgentPaneChrome on _AgentPaneState {
     );
   }
 
-  Widget _link(String label, VoidCallback onTap) => Pressable(
+  Widget Function(Color) _headerGlyph(AppGlyphs g) =>
+      (ink) => Glyph(g, size: Shape.z(11), color: ink);
+
+  _AgentSessionIdentity _sessionIdentity(AcpChatSession talk) {
+    if (_sessionIdentities[talk] case final cached?) return cached;
+    final lowerName = talk.agentName.trim().toLowerCase();
+    for (final a in _loadedAgents) {
+      if (a.name == talk.agentName || a.id.toLowerCase() == lowerName) {
+        return (id: a.id, iconUrl: a.iconUrl, isCustom: a.method == 'custom');
+      }
+    }
+    return (id: lowerName, iconUrl: '', isCustom: false);
+  }
+
+  bool _isActiveAgent(AcpChatSession? talk, AgentEntry a) {
+    if (talk == null) return false;
+    if (_sessionIdentities[talk] case final meta?) return meta.id == a.id;
+    return talk.agentName == a.name ||
+        talk.agentName.trim().toLowerCase() == a.id.toLowerCase();
+  }
+
+  Widget _sessionIcon(
+    AcpChatSession talk, {
+    required double size,
+    double? fallbackSize,
+    required Color color,
+  }) {
+    final meta = _sessionIdentity(talk);
+    return AgentIcon(
+      agentId: meta.id,
+      iconUrl: meta.iconUrl,
+      ownFolder: _iconFolder,
+      isCustom: meta.isCustom,
+      size: size,
+      slotSize: size,
+      fallbackSize: fallbackSize ?? Shape.z(13),
+      color: color,
+    );
+  }
+
+  Widget _header(AcpChatSession? talk, bool listing) {
+    if (listing && talk != null) {
+      return PanelHeader(
+        _addingThread ? 'New Thread' : 'Switch Agent',
+        leading: IconPress(
+          _headerGlyph(AppGlyphs.back),
+          key: const ValueKey('agent-picker-back'),
+          tip: 'Back to ${talk.agentName}',
+          onTap: () => _refresh(() {
+            _addingThread = false;
+            _choosing = false;
+          }),
+        ),
+        trailing: [
+          IconPress(
+            _headerGlyph(AppGlyphs.reload),
+            key: const ValueKey('agent-refresh'),
+            tip: 'Refresh agents',
+            onTap: _reloadAgents,
+          ),
+        ],
+      );
+    }
+    if (listing) {
+      return PanelHeader(
+        'Agent',
+        trailing: [
+          IconPress(
+            _headerGlyph(AppGlyphs.reload),
+            key: const ValueKey('agent-refresh'),
+            tip: 'Refresh agents',
+            onTap: _reloadAgents,
+          ),
+        ],
+      );
+    }
+    return PanelHeader(
+      talk!.agentName,
+      leading: _sessionIcon(talk, size: Shape.z(14), color: Grey.g91),
+      trailing: [
+        IconPress(
+          _headerGlyph(AppGlyphs.plus),
+          key: const ValueKey('agent-new-thread'),
+          tip: 'New thread',
+          onTap: () => _refresh(() {
+            _addingThread = true;
+            _choosing = true;
+          }),
+        ),
+        SizedBox(width: Shape.s(2)),
+        _switchTrigger(
+          onTap: () => _refresh(() {
+            _addingThread = false;
+            _choosing = true;
+          }),
+        ),
+      ],
+    );
+  }
+
+  Widget _switchTrigger({required VoidCallback onTap}) => Pressable(
+    key: const ValueKey('agent-switch-trigger'),
+    tip: 'Switch agent',
     onTap: onTap,
-    builder: (context, h) => Padding(
-      padding: EdgeInsets.only(left: Shape.s(10)),
-      child: Text(label, style: TextStyles.label(h ? Grey.g95 : Grey.g63)),
-    ),
+    builder: (_, hot) {
+      final ink = hot ? Grey.g95 : Grey.g63;
+      return AnimatedContainer(
+        duration: Motion.dur,
+        curve: Motion.ease,
+        height: Shape.z(20),
+        padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+        decoration: BoxDecoration(
+          color: hot ? WindowTokens.card : DarkGrey.transparent,
+          borderRadius: Shape.round(WindowTokens.chipRadius),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Switch', style: TextStyles.micro(ink)),
+            SizedBox(width: Shape.s(3)),
+            AgentChevron(expanded: true, color: ink, size: 9),
+          ],
+        ),
+      );
+    },
   );
 
-  Widget _list() => FutureBuilder(
+  Widget _list(AcpChatSession? talk) => FutureBuilder<List<AgentEntry>>(
     future: _agents,
+    initialData: widget.previewAgents,
     builder: (context, list) {
       if (!list.hasData) return _note('Loading agents…');
       final word = _find.text.trim().toLowerCase();
@@ -374,19 +494,22 @@ extension _AgentPaneChrome on _AgentPaneState {
         return _note('No agent list: offline, and never read before');
       }
       if (shown.isEmpty) return _note('No matching agents');
-      final ready = [
+      final installed = [
         for (final a in shown)
           if (a.installed) a,
       ];
-      final rest = [
+      final registry = [
         for (final a in shown)
           if (!a.installed) a,
       ];
       final rows = <Object>[
-        if (ready.isNotEmpty) ...[('Installed', ready.length), ...ready],
-        if (rest.isNotEmpty) ...[
-          (ready.isNotEmpty ? 'Available' : 'Agents', rest.length),
-          ...rest,
+        if (installed.isNotEmpty) ...[
+          ('Installed', installed.length, false),
+          ...installed,
+        ],
+        if (registry.isNotEmpty) ...[
+          ('Registry', registry.length, installed.isNotEmpty),
+          ...registry,
         ],
       ];
       return RawScrollbar(
@@ -403,88 +526,80 @@ extension _AgentPaneChrome on _AgentPaneState {
           itemCount: rows.length,
           itemBuilder: (_, i) {
             final row = rows[i];
-            if (row is (String, int)) {
-              return Padding(
-                padding: EdgeInsets.only(top: i > 0 ? Shape.s(12) : 0),
-                child: _section(row.$1, row.$2),
-              );
+            if (row is (String, int, bool)) {
+              return _section(row.$1, row.$2, divider: row.$3);
             }
-            return _agentRow(row as AgentEntry);
+            final entry = row as AgentEntry;
+            return _agentRow(entry, active: _isActiveAgent(talk, entry));
           },
         ),
       );
     },
   );
 
-  Widget _section(String title, int count) => Padding(
-    padding: EdgeInsets.only(bottom: Shape.s(5)),
-    child: Row(
-      children: [
-        Text(
-          title,
-          style: TextStyles.label(Grey.g63)
+  Widget _section(String title, int count, {bool divider = false}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (divider)
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: Shape.s(6)),
+          child: Container(height: 1, color: WindowTokens.line),
+        ),
+      Padding(
+        padding: EdgeInsets.fromLTRB(
+          Shape.s(8),
+          divider ? Shape.s(2) : Shape.s(4),
+          Shape.s(8),
+          Shape.s(4),
+        ),
+        child: Text(
+          '$title · $count',
+          style: TextStyles.micro(Grey.g63)
               .copyWith(fontWeight: FontWeight.w600),
         ),
-        SizedBox(width: Shape.s(5)),
-        Text('$count', style: TextStyles.micro(Grey.g44)),
-      ],
-    ),
+      ),
+    ],
   );
 
-  Widget _agentRow(AgentEntry a) {
-    final initial = a.name.trim().isEmpty
-        ? 'A'
-        : a.name.trim().characters.first.toUpperCase();
-    return Padding(
-      padding: EdgeInsets.only(bottom: Shape.s(4)),
-      child: Pressable(
-        onTap: () => _choose(a),
-        builder: (context, h) => AnimatedContainer(
+  Widget _agentRow(AgentEntry a, {required bool active}) => Padding(
+    padding: EdgeInsets.symmetric(vertical: Shape.s(1)),
+    child: Pressable(
+      key: ValueKey('agent-row-${a.id}'),
+      onTap: () => _choose(a),
+      builder: (_, hot) {
+        final bg = active || hot ? WindowTokens.card : DarkGrey.transparent;
+        final iconInk = active || hot
+            ? Grey.g95
+            : (a.installed ? Grey.g91 : Grey.g76);
+        return AnimatedContainer(
           duration: Motion.dur,
           curve: Motion.ease,
+          constraints: BoxConstraints(minHeight: Shape.z(36)),
           padding: EdgeInsets.symmetric(
-            horizontal: Shape.s(9),
-            vertical: Shape.s(7),
+            horizontal: Shape.s(8),
+            vertical: Shape.s(5),
           ),
           decoration: BoxDecoration(
-            color: a.installed
-                ? (h ? WindowTokens.raised : WindowTokens.card)
-                : (h ? WindowTokens.card : WindowTokens.body),
-            borderRadius: Shape.round(WindowTokens.radius + 2),
-            border: Border.all(
-              color: a.installed
-                  ? (h ? WindowTokens.line : WindowTokens.hairline)
-                  : (h ? WindowTokens.hairline : WindowTokens.body),
-            ),
+            color: bg,
+            borderRadius: Shape.round(WindowTokens.radius),
           ),
           child: Row(
             children: [
-              Container(
-                width: Shape.z(24),
-                height: Shape.z(24),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: a.installed
-                      ? WindowTokens.accent.withValues(alpha: 0.16)
-                      : WindowTokens.well,
-                  borderRadius: Shape.round(WindowTokens.radius),
-                  border: Border.all(
-                    color: a.installed
-                        ? WindowTokens.accent.withValues(alpha: 0.35)
-                        : WindowTokens.hairline,
-                  ),
-                ),
-                child: Text(
-                  initial,
-                  style: TextStyles.label(
-                    a.installed ? WindowTokens.accentInk : Grey.g63,
-                  ).copyWith(fontWeight: FontWeight.w700),
-                ),
+              AgentIcon(
+                agentId: a.id,
+                iconUrl: a.iconUrl,
+                ownFolder: _iconFolder,
+                isCustom: a.method == 'custom',
+                size: Shape.z(16),
+                slotSize: Shape.z(20),
+                fallbackSize: Shape.z(13),
+                color: iconInk,
               ),
-              SizedBox(width: Shape.s(9)),
+              SizedBox(width: Shape.s(8)),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       a.name,
@@ -492,9 +607,9 @@ extension _AgentPaneChrome on _AgentPaneState {
                       overflow: TextOverflow.ellipsis,
                       style:
                           TextStyles.name(
-                            h || a.installed ? Grey.g95 : Grey.g91,
+                            active || hot || a.installed ? Grey.g95 : Grey.g91,
                           ).copyWith(
-                            fontWeight: a.installed
+                            fontWeight: active || a.installed
                                 ? FontWeight.w600
                                 : FontWeight.w500,
                           ),
@@ -505,27 +620,38 @@ extension _AgentPaneChrome on _AgentPaneState {
                         a.description,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyles.micro(Grey.g56),
+                        style: TextStyles.micro(
+                          active || hot ? Grey.g63 : Grey.g56,
+                        ),
                       ),
                     ],
                   ],
                 ),
               ),
-              SizedBox(width: Shape.s(8)),
-              if (a.installed)
-                Text('›', style: TextStyles.name(h ? Grey.g95 : Grey.g56, 15))
-              else if (h)
+              if (active) ...[
+                SizedBox(width: Shape.s(8)),
+                Glyph(
+                  AppGlyphs.check,
+                  size: Shape.z(11),
+                  color: WindowTokens.accentInk,
+                ),
+              ] else if (a.installed && hot) ...[
+                SizedBox(width: Shape.s(8)),
+                AgentChevron(expanded: false, color: Grey.g63, size: 10),
+              ] else if (!a.installed && hot) ...[
+                SizedBox(width: Shape.s(8)),
                 Text(
                   'Connect',
-                  style: TextStyles.micro(Grey.g76)
-                      .copyWith(fontWeight: FontWeight.w600),
+                  style: TextStyles.micro(Grey.g63)
+                      .copyWith(fontWeight: FontWeight.w500),
                 ),
+              ],
             ],
           ),
-        ),
-      ),
-    );
-  }
+        );
+      },
+    ),
+  );
 
   Widget _note(String s) => Padding(
     padding: EdgeInsets.all(WindowTokens.inset),
@@ -587,4 +713,102 @@ extension _AgentPaneChrome on _AgentPaneState {
       ],
     ),
   );
+}
+
+/// Official monochrome ACP agent SVG icon drawn directly without a badge box,
+/// falling back to a quiet monochrome glyph while loading or unavailable.
+class AgentIcon extends StatefulWidget {
+  const AgentIcon({
+    super.key,
+    required this.agentId,
+    required this.ownFolder,
+    this.iconUrl = '',
+    this.isCustom = false,
+    this.size,
+    this.slotSize,
+    this.fallbackSize,
+    this.color,
+    this.fallbackColor,
+  });
+
+  final String agentId;
+  final String iconUrl;
+  final String ownFolder;
+  final bool isCustom;
+  final double? size;
+  final double? slotSize;
+  final double? fallbackSize;
+  final Color? color;
+  final Color? fallbackColor;
+
+  @override
+  State<AgentIcon> createState() => _AgentIconState();
+}
+
+class _AgentIconState extends State<AgentIcon> {
+  String? _svg;
+  int _loadGen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncOrFetch();
+  }
+
+  @override
+  void didUpdateWidget(AgentIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.agentId != widget.agentId ||
+        oldWidget.iconUrl != widget.iconUrl ||
+        oldWidget.ownFolder != widget.ownFolder) {
+      _syncOrFetch();
+    }
+  }
+
+  void _syncOrFetch() {
+    final gen = ++_loadGen;
+    final cached = cachedAgentIconSvg(widget.agentId, widget.ownFolder);
+    _svg = cached;
+    if (cached != null || widget.iconUrl.trim().isEmpty) return;
+    unawaited(
+      fetchAgentIconSvg(widget.agentId, widget.iconUrl, widget.ownFolder).then((
+        fetched,
+      ) {
+        if (!mounted || gen != _loadGen || fetched == null) return;
+        setState(() => _svg = fetched);
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final iconSize = widget.size ?? Shape.z(16);
+    final slot = widget.slotSize ?? Shape.z(20);
+    final fbSize = widget.fallbackSize ?? Shape.z(13);
+    final ink = widget.color ?? Grey.g91;
+    final fallback = Glyph(
+      widget.isCustom ? AppGlyphs.code : AppGlyphs.sparkle,
+      size: fbSize,
+      color: widget.fallbackColor ?? Grey.g44,
+    );
+    final svg = _svg;
+    return SizedBox(
+      width: slot,
+      height: slot,
+      child: Center(
+        child: svg != null
+            ? SvgPicture.string(
+                svg,
+                width: iconSize,
+                height: iconSize,
+                fit: BoxFit.contain,
+                theme: SvgTheme(currentColor: ink),
+                colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
+                placeholderBuilder: (_) => fallback,
+                errorBuilder: (_, _, _) => fallback,
+              )
+            : fallback,
+      ),
+    );
+  }
 }

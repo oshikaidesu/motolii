@@ -136,7 +136,9 @@ EffectEntries effectEntries({
           : i.same && TileReview.stopped(id).isNotEmpty
           ? 'Stops here: ${TileReview.stopped(id)}'
           : i.same && TileReview.lacks(id).isNotEmpty
-          ? 'Needs: ${TileReview.lacks(id)}'
+          ? 'Needs ${TileReview.lacks(id)}'
+          : i.same && TileReview.needs('', id).isNotEmpty
+          ? effectNeedsMessage(TileReview.needs('', id))
           : i.about.isEmpty
           ? (picked ? 'Applies to selected layer' : 'Applies to layers below')
           : i.about,

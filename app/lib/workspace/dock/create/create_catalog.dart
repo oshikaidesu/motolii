@@ -37,12 +37,15 @@ String createFact(WorkspaceController ws) {
   return '${layerOfTile.length + shadingOfTile.length + extraSolids + extraMaterials + vectorShapes + generators + expressions} ready';
 }
 
+/// Cross-platform check for procedural 3D solid scripts under `solids/`.
+bool isSolidFile(String f) => f.replaceAll('\\', '/').contains('/solids/');
+
 String _shelfTitle(String file, String ext) {
   final first = linesOf(file).firstOrNull;
   if (first != null && first.startsWith('// ') && first.contains(':')) {
     return first.substring(3, first.indexOf(':')).trim();
   }
-  final base = file.split('/').last;
+  final base = file.split(RegExp(r'[/\\]')).last;
   final stem = base.substring(0, base.length - ext.length);
   return stem.replaceAll('_', ' ');
 }
@@ -76,7 +79,7 @@ String _shelfAbout(String file, String fallback) {
   for (final dir in ['${key.$1}/solids', '${key.$2}/solids']) {
     for (final f in filesUnder(dir, recursive: false)) {
       if (!f.endsWith('.js')) continue;
-      final base = f.split('/').last;
+      final base = f.split(RegExp(r'[/\\]')).last;
       if (builtInFiles.contains(base) || !seen.add(base)) continue;
       extra.add(
         CreateTile(
@@ -109,7 +112,7 @@ String _shelfAbout(String file, String fallback) {
   for (final dir in ['${key.$1}/materials', '${key.$2}/materials']) {
     for (final f in filesUnder(dir, recursive: false)) {
       if (!f.endsWith('.mat')) continue;
-      final base = f.split('/').last;
+      final base = f.split(RegExp(r'[/\\]')).last;
       if (!seen.add(base)) continue;
       extra.add(
         CreateTile(

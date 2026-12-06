@@ -27,6 +27,9 @@ extension WorkspaceMenus on WorkspaceState {
 
     return {
       'file.new': () {
+        if (ws.noticeProgress != null) return;
+        ws.playing = false;
+        keepPoster();
         if (home) setState(() => home = false);
         open(fresh());
         sizeBoxRequested.value = true; // Ask for its shape and resolution first, as Alight Motion's new-project box does.

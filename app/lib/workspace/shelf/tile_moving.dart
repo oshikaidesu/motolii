@@ -1,29 +1,22 @@
-// A tile's moving image: played forward and back on a shared 12 fps clock while
-// playing, otherwise its still.
+// A tile's moving image: played forward and back on a shared VSync-aligned clock
+// while playing (24 fps for 32-frame caches, 12 fps for 16-frame caches), otherwise its still.
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/disk.dart';
 import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
 
-/// One VSync-aligned 36 fps clock split into 3 phase buckets so each tile plays
-/// at smooth 12 fps while only 1/3 of visible tiles repaint on any single frame.
+/// Shared VSync ticker exposing raw elapsed time so tiles compute drift-free
+/// frame steps directly from `elapsed` without interval accumulation jitter.
 class _Beat {
-  static const _interval = Duration(microseconds: 27778);
-  static final beat = ValueNotifier<int>(0);
+  static final elapsed = ValueNotifier<Duration>(Duration.zero);
   static int _users = 0;
   static Ticker? _ticker;
-  static Duration _lastStep = Duration.zero;
 
   static void join() {
     if (_users++ == 0) {
-      _lastStep = Duration.zero;
-      _ticker = Ticker((elapsed) {
-        if (elapsed - _lastStep >= _interval) {
-          _lastStep = elapsed;
-          beat.value++;
-        }
-      })..start();
+      elapsed.value = Duration.zero;
+      _ticker = Ticker((d) => elapsed.value = d)..start();
     }
   }
 
@@ -37,14 +30,14 @@ class _Beat {
   }
 }
 
-/// Cached still + frame ImageProviders for a tile so 12 fps ticks never allocate
+/// Cached still + frame ImageProviders for a tile so playback ticks never allocate
 /// new File/FileImage/ResizeImage instances.
 class _TileProviders {
-  _TileProviders(this.file, this.animated)
+  _TileProviders(this.file, this.frameCount)
     : still = imageFile(file, cacheWidth: EffectTiles.readWide),
-      frames = animated
+      frames = frameCount > 1
           ? List<ImageProvider>.generate(
-              EffectTiles.moments.length,
+              frameCount,
               (k) => imageFile(
                 EffectTiles.frame(file, k),
                 cacheWidth: EffectTiles.readWide,
@@ -54,14 +47,15 @@ class _TileProviders {
           : const [];
 
   final String file;
-  final bool animated;
+  final int frameCount;
+  bool get animated => frameCount > 1;
   final ImageProvider still;
   final List<ImageProvider> frames;
 }
 
-/// A tile's image. An animated one plays forward and back on the shared clock
-/// while [playing], otherwise its still is shown. [boost] runs at full 12 fps
-/// (e.g. hovered/selected); non-boosted tiles run staggered at 6 fps to halve repaint load.
+/// A tile's image. An animated one plays forward and back on the shared VSync clock
+/// while [playing], otherwise its still is shown. Phase offsets spread repaints across
+/// 3 VSync buckets so 1/3 of visible tiles update per tick.
 class TileMoving extends StatefulWidget {
   const TileMoving(
     this.file, {
@@ -73,20 +67,43 @@ class TileMoving extends StatefulWidget {
   final bool playing;
   final bool boost;
 
+  static const _legacyFrameCount = 16;
   static final _stamps = <String, DateTime?>{};
-  static final _animated = <String, bool>{};
+  static final _frameCounts = <String, int>{};
   static final _providers = <String, _TileProviders>{};
   static const _maxProviderCache = 384;
+
+  /// Chooses 24 fps for 24+ frame caches and 12 fps for legacy 16-frame caches (~1.33s loop).
+  static int targetFpsFor(int frameCount) => frameCount >= 24 ? 24 : 12;
+
+  /// Deterministic 3-bucket phase offset in microseconds to spread tile repaints across VSyncs.
+  static int phaseOffsetUsFor(String file, int targetFps) =>
+      (file.hashCode.abs() % 3) * (1000000 ~/ (targetFps * 3));
+
+  /// Drift-free VSync step computed directly from ticker [elapsed] and [phaseOffsetUs].
+  static int stepForElapsed(
+    Duration elapsed, {
+    required int targetFps,
+    required int phaseOffsetUs,
+  }) => ((elapsed.inMicroseconds + phaseOffsetUs) * targetFps) ~/ 1000000;
+
+  /// Maps a monotonic [step] onto a ping-pong frame index in `0 .. frameCount - 1`.
+  static int pingPongFrame(int step, int frameCount) {
+    if (frameCount <= 1) return 0;
+    final cycle = (frameCount - 1) * 2;
+    final pos = step % cycle;
+    return pos < frameCount ? pos : cycle - pos;
+  }
 
   /// Drops cached file metadata and providers when a tile is re-rendered on disk.
   static void invalidate([String? file]) {
     if (file == null) {
       _stamps.clear();
-      _animated.clear();
+      _frameCounts.clear();
       _providers.clear();
     } else {
       _stamps.remove(file);
-      _animated.remove(file);
+      _frameCounts.remove(file);
       _providers.remove(file);
     }
   }
@@ -96,12 +113,19 @@ class TileMoving extends StatefulWidget {
     return _stamps.putIfAbsent(file, () => modifiedOf(file));
   }
 
-  static bool _hasFrames(String file) {
+  static int _frameCountOf(String file) {
     EffectTiles.onInvalidate ??= TileMoving.invalidate;
-    return _animated.putIfAbsent(
-      file,
-      () => existsFile(EffectTiles.frame(file, EffectTiles.moments.length - 1)),
-    );
+    return _frameCounts.putIfAbsent(file, () {
+      final full = EffectTiles.moments.length;
+      if (full > 1 && existsFile(EffectTiles.frame(file, full - 1))) {
+        return full;
+      }
+      if (full != _legacyFrameCount &&
+          existsFile(EffectTiles.frame(file, _legacyFrameCount - 1))) {
+        return _legacyFrameCount;
+      }
+      return 0;
+    });
   }
 
   static _TileProviders _providersOf(String file) {
@@ -110,7 +134,7 @@ class TileMoving extends StatefulWidget {
       _providers[file] = hit;
       return hit;
     }
-    final created = _TileProviders(file, _hasFrames(file));
+    final created = _TileProviders(file, _frameCountOf(file));
     _providers[file] = created;
     if (_providers.length > _maxProviderCache) {
       _providers.remove(_providers.keys.first);
@@ -123,11 +147,8 @@ class TileMoving extends StatefulWidget {
 }
 
 class TileMovingState extends State<TileMoving> {
-  static final _way = [
-    for (var k = 0; k < EffectTiles.moments.length; k++) k,
-    for (var k = EffectTiles.moments.length - 2; k > 0; k--) k,
-  ];
-  int? _step;
+  int? _frameIndex;
+  int? _lastBeatStep;
   DateTime? _stamp;
   late _TileProviders _bundle;
   bool _clocked = false;
@@ -136,7 +157,8 @@ class TileMovingState extends State<TileMoving> {
   bool _scrolling = false;
   bool _visible = true;
   int _visChecks = 0;
-  int _phase = 0;
+  int _targetFps = 24;
+  int _phaseOffsetUs = 0;
   ScrollPosition? _scrollPos;
   RenderBox? _scrollBox;
   Size _windowSize = Size.zero;
@@ -165,30 +187,47 @@ class TileMovingState extends State<TileMoving> {
   void _follow() {
     _stamp = TileMoving._stampOf(widget.file);
     _bundle = TileMoving._providersOf(widget.file);
-    _phase = widget.file.hashCode.abs() % 3;
+    _targetFps = TileMoving.targetFpsFor(_bundle.frameCount);
+    _phaseOffsetUs = TileMoving.phaseOffsetUsFor(widget.file, _targetFps);
     final go = widget.playing && _awake && _bundle.animated;
     if (go == _clocked) return;
     _clocked = go;
     if (go) {
+      _lastBeatStep = null;
       _Beat.join();
-      _Beat.beat.addListener(_next);
+      _Beat.elapsed.addListener(_next);
     } else {
-      _Beat.beat.removeListener(_next);
+      _Beat.elapsed.removeListener(_next);
       _Beat.leave();
-      _step = null;
+      _frameIndex = null;
+      _lastBeatStep = null;
     }
   }
 
   void _next() {
     if (!mounted || _scrolling) return;
-    if ((_Beat.beat.value % 3) != _phase) return;
+    final nextStep = TileMoving.stepForElapsed(
+      _Beat.elapsed.value,
+      targetFps: _targetFps,
+      phaseOffsetUs: _phaseOffsetUs,
+    );
+    if (nextStep == _lastBeatStep) return;
+    _lastBeatStep = nextStep;
     // Re-check viewport visibility periodically rather than walking RenderObjects every tick.
     if (_visChecks == 0 || (_visChecks % 10) == 0) {
       _visible = _inSight();
     }
     _visChecks++;
     if (!_visible) return;
-    setState(() => _step = ((_step ?? EffectTiles.still) + 1) % _way.length);
+    final startOffset = _bundle.frameCount >= EffectTiles.moments.length
+        ? EffectTiles.still
+        : (_bundle.frameCount * 5) ~/ 8;
+    setState(
+      () => _frameIndex = TileMoving.pingPongFrame(
+        startOffset + nextStep,
+        _bundle.frameCount,
+      ),
+    );
   }
 
   /// Whether any part of this tile is visible within its scroll viewport and window.
@@ -227,7 +266,8 @@ class TileMovingState extends State<TileMoving> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.file != widget.file) {
       _everPainted = false;
-      _step = null;
+      _frameIndex = null;
+      _lastBeatStep = null;
       _visChecks = 0;
     }
     _follow();
@@ -239,7 +279,7 @@ class TileMovingState extends State<TileMoving> {
     _scrollPos = null;
     _scrollBox = null;
     if (_clocked) {
-      _Beat.beat.removeListener(_next);
+      _Beat.elapsed.removeListener(_next);
       _Beat.leave();
     }
     super.dispose();
@@ -247,9 +287,11 @@ class TileMovingState extends State<TileMoving> {
 
   @override
   Widget build(BuildContext context) {
-    final provider = _step == null || !_bundle.animated
+    final idx = _frameIndex;
+    final provider =
+        idx == null || !_bundle.animated || idx >= _bundle.frames.length
         ? _bundle.still
-        : _bundle.frames[_way[_step!]];
+        : _bundle.frames[idx];
     return RepaintBoundary(
       child: Image(
         key: ValueKey(_stamp),

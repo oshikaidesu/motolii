@@ -267,9 +267,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         trackMenu.currentState?.show(p, keyframeContextMenu(context, ws));
       case LaneBlankHit():
         trackMenu.currentState?.show(p, keyframeContextMenu(context, ws));
-      case BarFadeHit(:final layer) ||
-          BarTrimHit(:final layer) ||
-          BarBodyHit(:final layer):
+      case BarTrimHit(:final layer) || BarBodyHit(:final layer):
         trackMenu.currentState?.show(p, layerContextMenu(context, ws, layer));
       case EmptyTrackHit(:final layer, :final locked):
         if (layer != null && locked) {

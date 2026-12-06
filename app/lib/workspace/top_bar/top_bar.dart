@@ -30,9 +30,13 @@ import 'package:motolii/workspace/commands/undo_step_name.dart'
 import 'package:motolii/workspace/top_bar/size_chip.dart';
 import 'package:motolii/workspace/top_bar/workspace_switch.dart';
 import 'package:motolii/workspace/top_bar/zoom_readout.dart';
+import 'package:motolii/workspace/workspace.dart' show WorkspaceState;
 
 class TopBar extends StatelessWidget {
-  const TopBar({super.key});
+  const TopBar({super.key, this.settingsOpen});
+
+  /// Optional override for the Settings button's active state (tests/goldens).
+  final bool? settingsOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -48,21 +52,27 @@ class TopBar extends StatelessWidget {
       child: Row(
         children: [
           const _Wordmark(),
-          SizedBox(width: Shape.s(6)),
+          SizedBox(width: Shape.s(8)),
+          Container(
+            width: 1,
+            height: Shape.z(14),
+            color: WindowTokens.hairline,
+          ),
+          SizedBox(width: Shape.s(8)),
           IconPress(
             (c) => Glyph(AppGlyphs.plus, size: Shape.z(12), color: c),
             key: const ValueKey('ws-new-project'),
             tip: 'New Project',
             keys: keysOf(context, 'file.new'),
-            size: Shape.z(24),
-            rest: DarkGrey.transparent,
-            ink: Grey.g63,
+            size: Shape.z(22),
+            rest: WindowTokens.well,
+            ink: Grey.g76,
             onTap: () => Actions.maybeInvoke(
               context,
               const CommandIntent('file.new', false),
             ),
           ),
-          SizedBox(width: Shape.s(8)),
+          SizedBox(width: Shape.s(6)),
           const _UndoRedo(),
           SizedBox(width: Shape.s(12)),
           Flexible(
@@ -113,7 +123,7 @@ class TopBar extends StatelessWidget {
           SizedBox(width: Shape.s(10)),
           const ZoomReadout(),
           const _ShadeSwitch(),
-          const _SettingsButton(),
+          _SettingsButton(openOverride: settingsOpen),
           const TopBarFeedbackControls(),
           if (kDebugMode) const _ReloadButton(),
           SizedBox(width: Shape.s(10)),
@@ -250,12 +260,12 @@ class _ReloadButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconPress(
-    (c) => glyph(12, (cv, s) => _drawReload(cv, s, c), c),
+    (c) => glyph(Shape.z(12), (cv, s) => _drawReload(cv, s, c), c),
     key: const ValueKey('ws-hot-reload'),
     tip: 'Hot Reload (Shift: Hot Restart)',
     onTap: () => _reload(context),
     size: Shape.z(24),
-    rest: Grey.g00.withValues(alpha: 0),
+    rest: DarkGrey.transparent,
     ink: Grey.g63,
   );
 }
@@ -290,7 +300,7 @@ class _ShadeSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconPress(
-    (c) => glyph(12, (cv, s) => _drawShade(cv, s, c), c),
+    (c) => glyph(Shape.z(12), (cv, s) => _drawShade(cv, s, c), c),
     key: const ValueKey('ws-shade'),
     tip: 'Light or Dark',
     onTap: flip,
@@ -300,14 +310,58 @@ class _ShadeSwitch extends StatelessWidget {
   );
 }
 
-class _SettingsButton extends StatelessWidget {
-  const _SettingsButton();
+class _SettingsButton extends StatefulWidget {
+  const _SettingsButton({this.openOverride});
+  final bool? openOverride;
+
+  @override
+  State<_SettingsButton> createState() => _SettingsButtonState();
+}
+
+class _SettingsButtonState extends State<_SettingsButton> {
+  bool _open = false;
+
+  bool _readOpen() =>
+      widget.openOverride ??
+      (context.findAncestorStateOfType<WorkspaceState>()?.settings ?? false);
+
+  void _sync() {
+    if (!mounted) return;
+    final next = _readOpen();
+    if (next != _open) setState(() => _open = next);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_sync);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _open = _readOpen();
+  }
+
+  @override
+  void didUpdateWidget(_SettingsButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _open = _readOpen();
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_sync);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => IconPress(
     (c) => Glyph(AppGlyphs.gear, size: Shape.z(14), color: c),
     key: const ValueKey('ws-settings'),
     tip: 'Settings',
     keys: keysOf(context, 'file.settings'),
+    lit: _open,
     onTap: () => Actions.maybeInvoke(
       context,
       const CommandIntent('file.settings', false),

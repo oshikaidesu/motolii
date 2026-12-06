@@ -125,6 +125,30 @@ std::filesystem::path stage_cache_file(const StageCache& k, int frameIndex) {
   return cache_dir() / name;
 }
 
+// Returns true when the scene consists solely of plain video/audio playback
+// without shaders, layer effects, backdrop reads, or heavy compositing.
+// Avoids rewinding live video decoders to frame 0 after 5s idle.
+bool is_plain_media_scene(const Doc& d, const Stage& s) {
+  if (s.over || s.vizOver || s.behindRead || s.backdropRead) return false;
+  if (!d.effects.layerFx.empty() || !d.effects.reads.empty()) return false;
+  if (!s.continuousVectors.empty()) return false;
+  for (const auto& m : s.mattes)
+    if (m.scene) return false;
+  int videoCount = 0;
+  for (const auto& [id, shown] : d.on_stage.shown) {
+    if (shown.drawn || shown.solid || shown.shape || shown.sketch ||
+        shown.grains || shown.splatFx || shown.pointsFx ||
+        !shown.deep.empty() || shown.clipped) {
+      return false;
+    }
+    if (shown.video) {
+      ++videoCount;
+      if (videoCount > 1) return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
@@ -208,8 +232,9 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
 bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
                      double budget_ms) {
   // The frames in view are the camera's, which are not drawn from the editing
-  // viewpoint. Empty projects need no disk cache.
-  if (d.working_camera.asked || (d.on_stage.shown.empty() && !s.over))
+  // viewpoint. Empty or plain single-video/audio scenes need no disk cache.
+  if (d.working_camera.asked || (d.on_stage.shown.empty() && !s.over) ||
+      is_plain_media_scene(d, s))
     return false;
   double from = 0.0, to = 0.0;
   doc_work(d, &from, &to);
@@ -351,29 +376,34 @@ bool stage_cache_show(StageCache& k, Stage& s, Live* l, double now, int rate) {
     return p;
   };
   std::vector<uint8_t>* pixels = nullptr;
+  // Never block the render thread on disk I/O: consume a completed read-ahead
+  // (or allow a brief 2ms wait when already reading this exact frame), else
+  // prime async read-ahead and fall back to live rendering.
   if (k.next.valid()) {
-    std::vector<uint8_t>* got = k.next.get();
-    if (k.ahead == at && k.ahead_key == k.key && k.ahead_w == s.w &&
-        k.ahead_h == s.h && got && got->size() == size)
-      pixels = got;
-    else
-      delete got;
-    k.ahead = -1;
+    const auto wait = k.ahead == at ? std::chrono::milliseconds(2)
+                                    : std::chrono::milliseconds(0);
+    if (k.next.wait_for(wait) == std::future_status::ready) {
+      std::vector<uint8_t>* got = k.next.get();
+      if (k.ahead == at && k.ahead_key == k.key && k.ahead_w == s.w &&
+          k.ahead_h == s.h && got && got->size() == size)
+        pixels = got;
+      else
+        delete got;
+      k.ahead = -1;
+    } else {
+      // Leave the in-flight std::async future untouched so assigning to k.next
+      // never blocks on its destructor.
+      return false;
+    }
   }
-  // Not read ahead, because playback began here or skipped to here.
-  if (!pixels) pixels = read(stage_cache_file(k, at));
-  if (at + 1 < (int)k.state.size() && k.state[at + 1] == 2) {
+  if (!k.next.valid() && at + 1 < (int)k.state.size() && k.state[at + 1] == 2) {
     k.ahead = at + 1;
     k.ahead_key = k.key;
     k.ahead_w = s.w;
     k.ahead_h = s.h;
     k.next = std::async(std::launch::async, read, stage_cache_file(k, at + 1));
   }
-  if (!pixels) {
-    k.state[at] = 0;
-    stage_cache_tell(k);
-    return false;
-  }
+  if (!pixels) return false;
   if (!k.shown && s.dawn) {
     k.shown = s.dawn->create_texture(
         (uint32_t)s.w, (uint32_t)s.h, WGPUTextureFormat_RGBA8Unorm,

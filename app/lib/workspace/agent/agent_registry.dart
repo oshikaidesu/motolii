@@ -23,8 +23,9 @@ class AgentEntry {
     this.description = '',
     this.method = '',
     this.installed = false,
+    this.iconUrl = '',
   });
-  final String id, name, description, method;
+  final String id, name, description, method, iconUrl;
 
   /// True when a native binary for this agent is already present locally.
   final bool installed;
@@ -47,24 +48,21 @@ class AgentEntry {
   }
 }
 
-/// Every agent this machine can start: user-defined custom agents in
-/// `<ownFolder>/agents/custom.json` first, followed by the ACP registry.
-Future<List<AgentEntry>> agentRegistry(String ownFolder) async {
-  final custom = _customAgents(ownFolder);
-  final seenIds = {for (final a in custom) a.id};
-  final text = await registryText(_registry, '$ownFolder/agents/registry.json');
-  if (text == null) return custom;
+/// Parses an ACP `registry.json` string into [AgentEntry] values, skipping any IDs in [excludeIds].
+List<AgentEntry> parseAgentRegistryJson(
+  String text, {
+  Set<String> excludeIds = const {},
+}) {
   try {
     final decoded = jsonDecode(text);
-    if (decoded is! Map || decoded['agents'] is! List) return custom;
+    if (decoded is! Map || decoded['agents'] is! List) return const [];
     final agents = decoded['agents'] as List;
     return [
-      ...custom,
       for (final a in agents)
         if (a is Map && a['distribution'] is Map)
           if (_command(a['distribution'] as Map)
               case (final line, final env, final method)
-              when !seenIds.contains('${a['id']}'))
+              when !excludeIds.contains('${a['id']}'))
             AgentEntry(
               '${a['id']}',
               '${a['name'] ?? a['id']}',
@@ -73,14 +71,26 @@ Future<List<AgentEntry>> agentRegistry(String ownFolder) async {
               description: '${a['description'] ?? ''}'.trim(),
               method: method,
               installed: method == 'binary' && hostHasProgram(line.first),
+              iconUrl: a['icon'] is String ? (a['icon'] as String).trim() : '',
             ),
     ];
   } catch (_) {
-    return custom;
+    return const [];
   }
 }
 
-List<AgentEntry> _customAgents(String ownFolder) {
+/// Every agent this machine can start: user-defined custom agents in
+/// `<ownFolder>/agents/custom.json` first, followed by the ACP registry.
+Future<List<AgentEntry>> agentRegistry(String ownFolder) async {
+  final custom = customAgents(ownFolder);
+  final seenIds = {for (final a in custom) a.id};
+  final text = await registryText(_registry, '$ownFolder/agents/registry.json');
+  if (text == null) return custom;
+  return [...custom, ...parseAgentRegistryJson(text, excludeIds: seenIds)];
+}
+
+/// User-defined custom ACP agents from `<ownFolder>/agents/custom.json`.
+List<AgentEntry> customAgents(String ownFolder) {
   final out = <AgentEntry>[];
   for (final raw in readCustomAgentsFile(ownFolder)) {
     final cmd = '${raw['command'] ?? ''}'.trim();
@@ -101,6 +111,7 @@ List<AgentEntry> _customAgents(String ownFolder) {
         description: '${raw['description'] ?? 'Custom ACP agent'}'.trim(),
         method: 'custom',
         installed: true,
+        iconUrl: raw['icon'] is String ? (raw['icon'] as String).trim() : '',
       ),
     );
   }

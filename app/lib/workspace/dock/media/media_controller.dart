@@ -3,7 +3,7 @@ import 'dart:convert' show jsonEncode;
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/disk.dart' show existsFolder;
 import 'package:motolii/storage/folder_entries.dart' show entriesKept;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
@@ -137,9 +137,6 @@ class MediaController {
   /// The files selected together with Cmd and click, as Finder adds to a selection. They are placed together.
   final picked = <String>{};
 
-  /// The part of each film or sound that is placed, by file: the fractions of its length where it begins and ends.
-  final filmRanges = <String, (double, double)>{};
-
   /// How many seconds a still image lasts when it is placed. 0 lasts to the end of the project.
   var stillSeconds = 2.0;
 
@@ -154,7 +151,8 @@ class MediaController {
 
   /// Persistent user-pinned favorite folders (populated via Finder D&D onto Media).
   static List<String>? _favFolders;
-  static String get _favFile => '$homeFolder/.motolii/favorite_folders.json';
+  static String get _favFile =>
+      '$userHomeFolder/.motolii/favorite_folders.json';
 
   List<String> get favoriteFolders {
     if (_favFolders == null) {

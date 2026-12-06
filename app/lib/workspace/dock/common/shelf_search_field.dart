@@ -13,19 +13,29 @@ import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show dockSearchAsked, dockSearchAwaited;
 
-/// The search field at the top of a shelf, with a hint while empty and a clear button once it has text.
+/// The search field at the top of a shelf, with a hint while empty, an optional
+/// `#` tag-search trigger for tag-capable shelves, and a clear button once it has text.
 class ShelfSearchField extends StatefulWidget {
   const ShelfSearchField({
     super.key,
     required this.controller,
     required this.hint,
     this.listenGlobalSearch = false,
+    this.showTagTrigger,
+    this.onTagTap,
   });
   final TextEditingController controller;
   final String hint;
 
   /// When true, responds to global [dockSearchAsked] requests while visible.
   final bool listenGlobalSearch;
+
+  /// Shows a quiet `#` trigger at the trailing edge. Defaults to true when [hint] mentions `#`.
+  final bool? showTagTrigger;
+
+  /// Optional custom handler for the `#` trigger; defaults to inserting/toggling `#` in [controller].
+  final VoidCallback? onTagTap;
+
   @override
   State<ShelfSearchField> createState() => _ShelfSearchFieldState();
 }
@@ -119,9 +129,46 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
     super.dispose();
   }
 
+  bool get _hasTagTrigger => widget.showTagTrigger ?? widget.hint.contains('#');
+
+  String get _displayHint {
+    final h = widget.hint;
+    if (h.contains('#') &&
+        h.toLowerCase().contains('effect') &&
+        h.length > 22) {
+      return 'Search effects, #tags';
+    }
+    return h;
+  }
+
+  void _triggerTagSearch() {
+    if (widget.onTagTap != null) {
+      widget.onTagTap!();
+      return;
+    }
+    final c = widget.controller;
+    _focus.requestFocus();
+    final cur = c.text;
+    // Clicking `#` again while a bare trailing `#` is active toggles it off cleanly.
+    if (cur == '#' || cur.endsWith(' #')) {
+      final trimmed = cur == '#' ? '' : cur.substring(0, cur.length - 2);
+      c.value = TextEditingValue(
+        text: trimmed,
+        selection: TextSelection.collapsed(offset: trimmed.length),
+      );
+      return;
+    }
+    final next = cur.isEmpty ? '#' : (cur.endsWith(' ') ? '$cur#' : '$cur #');
+    c.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
+    final tagActive = c.text.contains('#');
     final well = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _focus.requestFocus,
@@ -159,7 +206,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
                     if (!field.hasText)
                       IgnorePointer(
                         child: Text(
-                          widget.hint,
+                          _displayHint,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyles.name(Grey.g56),
@@ -170,8 +217,33 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
                 ),
               ),
             ),
-            if (c.text.isNotEmpty)
+            if (_hasTagTrigger)
               Pressable(
+                key: const ValueKey('ws-search-tag-trigger'),
+                tip: 'Filter by #tag',
+                onTap: _triggerTagSearch,
+                builder: (_, h) => Container(
+                  width: Shape.z(18),
+                  height: Shape.z(18),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: h ? WindowTokens.raised : null,
+                    borderRadius: Shape.round(WindowTokens.chipRadius),
+                  ),
+                  child: Text(
+                    '#',
+                    style: TextStyles.micro(
+                      tagActive
+                          ? WindowTokens.accentInk
+                          : (h ? Grey.g95 : Grey.g56),
+                    ).copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            if (c.text.isNotEmpty) ...[
+              if (_hasTagTrigger) SizedBox(width: Shape.s(2)),
+              Pressable(
+                key: const ValueKey('ws-search-clear'),
                 onTap: c.clear,
                 builder: (context, h) => Glyph(
                   AppGlyphs.close,
@@ -179,6 +251,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
                   color: h ? Grey.g95 : Grey.g63,
                 ),
               ),
+            ],
           ],
         ),
       ),

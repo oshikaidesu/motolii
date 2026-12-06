@@ -14,22 +14,20 @@ import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
 import 'package:motolii/workspace/state/tiles/recipe_motions.dart';
 
-/// Ref-counted VSync clock (~8 fps) that stops completely when no animated recipe tile is visible.
+/// Ref-counted VSync-aligned 24 fps clock that stops completely when no animated recipe tile is visible.
 abstract final class _MotionClock {
-  static const _interval = Duration(milliseconds: 125);
+  static const _fps = 24;
+  static const subStepsPerMoment = 3;
   static final tick = ValueNotifier<int>(0);
   static int _users = 0;
   static Ticker? _ticker;
-  static Duration _last = Duration.zero;
 
   static void join() {
     if (_users++ == 0) {
-      _last = Duration.zero;
+      tick.value = 0;
       _ticker = Ticker((elapsed) {
-        if (elapsed - _last >= _interval) {
-          _last = elapsed;
-          tick.value++;
-        }
+        final step = (elapsed.inMicroseconds * _fps) ~/ 1000000;
+        if (step != tick.value) tick.value = step;
       })..start();
     }
   }
@@ -115,7 +113,11 @@ class _LiveMotionState extends State<_LiveMotion> {
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
     valueListenable: _MotionClock.tick,
     builder: (context, k, _) => CustomPaint(
-      painter: _MotionPainter(widget.motion, k % recipeMoments, k),
+      painter: _MotionPainter(
+        widget.motion,
+        (k / _MotionClock.subStepsPerMoment) % recipeMoments,
+        k,
+      ),
     ),
   );
 }
@@ -123,20 +125,23 @@ class _LiveMotionState extends State<_LiveMotion> {
 class _MotionPainter extends CustomPainter {
   _MotionPainter(this.motion, this.at, this.tick);
   final RecipeMotion motion;
-  final int at, tick;
+  final double at;
+  final int tick;
 
   @override
   void paint(Canvas canvas, Size s) {
     // View from slightly above, turning slowly, so depth reads as depth.
     final look = Matrix4.identity()
       ..rotateX(-0.35)
-      ..rotateY(tick * 0.01);
+      ..rotateY(tick * (0.01 / _MotionClock.subStepsPerMoment));
     final points = <(Offset, double, int)>[];
     var lo = const Offset(double.infinity, double.infinity),
         hi = const Offset(-double.infinity, -double.infinity);
     for (final part in motion) {
       for (final c in part.copies) {
-        for (var i = 0; i < c.length ~/ 4; i++) {
+        final count = c.length ~/ 4;
+        if (count == 0) continue;
+        for (var i = 0; i < count; i++) {
           // The bounding box covers every time step, so the picture stays fitted while the points move.
           final v = look.transform3(
             Vector3(c[4 * i], c[4 * i + 1], c[4 * i + 2]),
@@ -144,8 +149,16 @@ class _MotionPainter extends CustomPainter {
           final o = Offset(v.x, -v.y);
           lo = Offset(math.min(lo.dx, o.dx), math.min(lo.dy, o.dy));
           hi = Offset(math.max(hi.dx, o.dx), math.max(hi.dy, o.dy));
-          if (i == at) points.add((o, c[4 * i + 3], part.colour));
         }
+        final i0 = at.floor() % count;
+        final i1 = (i0 + 1) % count;
+        final frac = at - at.floor();
+        final x = c[4 * i0] + (c[4 * i1] - c[4 * i0]) * frac;
+        final y = c[4 * i0 + 1] + (c[4 * i1 + 1] - c[4 * i0 + 1]) * frac;
+        final z = c[4 * i0 + 2] + (c[4 * i1 + 2] - c[4 * i0 + 2]) * frac;
+        final sz = c[4 * i0 + 3] + (c[4 * i1 + 3] - c[4 * i0 + 3]) * frac;
+        final v = look.transform3(Vector3(x, y, z));
+        points.add((Offset(v.x, -v.y), sz, part.colour));
       }
     }
     if (points.isEmpty) return;

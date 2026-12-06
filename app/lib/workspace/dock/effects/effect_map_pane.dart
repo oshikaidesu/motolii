@@ -100,21 +100,29 @@ class EffectMapPane extends StatelessWidget {
         actionLabel: (id) => (byId[id]?.on ?? false) ? 'Remove' : 'Add',
         peek: (id) {
           final p = pic(id);
-          if (p.isNotEmpty) return TileMoving(p, playing: true);
+          if (p.isNotEmpty) return TileMoving(p, playing: true, boost: true);
           return EffectTiles.isLoading(ws, id)
               ? const TileLoading()
               : const SizedBox.shrink();
         },
-        // Animate effect thumbnails live on the map once zoomed in close enough to compare motion.
-        detailBuilder: (id, _, _, animate) {
-          final p = pic(id);
-          if (p.isEmpty) {
-            if (EffectTiles.isLoading(ws, id)) return const TileLoading();
-            final entry = byId[id];
-            return entry != null ? tile(entry) : const SizedBox.shrink();
-          }
-          return TileMoving(p, playing: animate);
-        },
+        // Animate hovered and picked tiles at boosted fps at any zoom; neighbors animate when zoomed in.
+        tileBuilder:
+            (
+              id,
+              _, {
+              required picked,
+              required hovered,
+              required animate,
+              required boost,
+            }) {
+              final p = pic(id);
+              if (p.isEmpty) {
+                if (EffectTiles.isLoading(ws, id)) return const TileLoading();
+                final entry = byId[id];
+                return entry != null ? tile(entry) : const SizedBox.shrink();
+              }
+              return TileMoving(p, playing: animate, boost: boost);
+            },
         names: {for (final e in every) e.id: e.name},
         groups: {for (final e in every) e.id: e.label},
       );

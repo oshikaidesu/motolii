@@ -1,4 +1,9 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/widgets.dart';
+
+import 'package:motolii/inspector/audio/detach_audio_state.dart'
+    show isDetachingAudio, runDetachAudio;
 
 import 'package:motolii/widgets/context_menu.dart' show ContextMenuItem;
 import 'package:motolii/workspace/commands/keymap.dart'
@@ -130,6 +135,16 @@ List<ContextMenuItem> layerContextMenu(
       keys: keys('time.trim_end'),
       why: 'The playhead is already at the end',
     ),
+    if (l.kind != LayerKind.audio && wordOf(ws, l.id, 'kind') == 'video') ...[
+      const ContextMenuItem.rule(),
+      ContextMenuItem(
+        isDetachingAudio(l.id) ? 'Detaching Audio…' : 'Detach Audio',
+        isDetachingAudio(l.id)
+            ? null
+            : () => unawaited(runDetachAudio(ws, l.id)),
+        why: 'Audio extraction is already running',
+      ),
+    ],
     const ContextMenuItem.rule(),
     ContextMenuItem(l.hidden ? 'Show' : 'Hide', () {
       final targets = ws.many.isNotEmpty

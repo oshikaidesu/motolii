@@ -11,6 +11,7 @@ import 'package:motolii/widgets/dice_painter.dart';
 import 'package:motolii/widgets/media.dart' show MiniSlider;
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/colors_shelf.dart';
@@ -259,20 +260,23 @@ class _ShelfPaneState extends State<ShelfPane> {
           trailing: [
             if (name == 'Media') ...[
               if (!_mem.mediaList) ...[
-                SizedBox(
-                  width: Shape.z(44),
-                  child: MiniSlider(
-                    key: const ValueKey('ws-media-tile-size'),
-                    values: [_mem.fxTileSize],
-                    min: 50,
-                    max: 180,
-                    width: Shape.z(44),
-                    onChanged: (v) {
-                      final stepped = (v.first / 10).roundToDouble() * 10;
-                      if (stepped != _mem.fxTileSize) {
-                        setState(() => _mem.fxTileSize = stepped);
-                      }
-                    },
+                Tip(
+                  'Zoom thumbnails',
+                  child: SizedBox(
+                    width: Shape.z(56),
+                    child: MiniSlider(
+                      key: const ValueKey('ws-media-tile-size'),
+                      values: [_mem.fxTileSize],
+                      min: 50,
+                      max: 180,
+                      width: Shape.z(56),
+                      onChanged: (v) {
+                        final stepped = (v.first / 10).roundToDouble() * 10;
+                        if (stepped != _mem.fxTileSize) {
+                          setState(() => _mem.fxTileSize = stepped);
+                        }
+                      },
+                    ),
                   ),
                 ),
                 SizedBox(width: Shape.s(4)),
@@ -379,26 +383,31 @@ class _ShelfPaneState extends State<ShelfPane> {
                   ),
                 ),
               ],
-              if (name == 'Effects' || name == 'Create' || name == 'Looks') ...[
+              if ((name == 'Effects' && !_mem.mapped.contains(name)) ||
+                  name == 'Create' ||
+                  name == 'Looks') ...[
                 SizedBox(width: Shape.s(6)),
-                SizedBox(
-                  width: Shape.z(48),
-                  child: MiniSlider(
-                    key: ValueKey(
-                      name == 'Effects'
-                          ? 'ws-fx-tile-size'
-                          : 'ws-${name.toLowerCase()}-tile-size',
+                Tip(
+                  'Zoom thumbnails',
+                  child: SizedBox(
+                    width: Shape.z(56),
+                    child: MiniSlider(
+                      key: ValueKey(
+                        name == 'Effects'
+                            ? 'ws-fx-tile-size'
+                            : 'ws-${name.toLowerCase()}-tile-size',
+                      ),
+                      values: [_mem.fxTileSize],
+                      min: 50,
+                      max: 180,
+                      width: Shape.z(56),
+                      onChanged: (v) {
+                        final stepped = (v.first / 10).roundToDouble() * 10;
+                        if (stepped != _mem.fxTileSize) {
+                          setState(() => _mem.fxTileSize = stepped);
+                        }
+                      },
                     ),
-                    values: [_mem.fxTileSize],
-                    min: 50,
-                    max: 180,
-                    width: Shape.z(48),
-                    onChanged: (v) {
-                      final stepped = (v.first / 10).roundToDouble() * 10;
-                      if (stepped != _mem.fxTileSize) {
-                        setState(() => _mem.fxTileSize = stepped);
-                      }
-                    },
                   ),
                 ),
               ],

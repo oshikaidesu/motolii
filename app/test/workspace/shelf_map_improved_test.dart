@@ -211,7 +211,7 @@ void main() {
     fxMap.places.value = positions;
 
     final repaintKey = GlobalKey();
-    var animatedCount = 0;
+    final animatedIds = <String>{};
     await tester.pumpWidget(
       WidgetsApp(
         color: Grey.g07,
@@ -232,7 +232,7 @@ void main() {
               onApply: (_) {},
               actionLabel: (_) => 'Add',
               detailBuilder: (id, _, _, animate) {
-                if (animate) animatedCount++;
+                if (animate) animatedIds.add(id);
                 return tiles.firstWhere((e) => e.$1 == id).$2;
               },
             ),
@@ -242,8 +242,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Portrait street-level view opens at ~96% (>= 80% threshold), so visible tiles animate.
-    expect(animatedCount, greaterThan(0));
+    // Portrait view keeps picked tile live at any zoom, and similarity strip keeps >= 12 items (never collapsed to 3).
+    expect(animatedIds, contains('glitch_0'));
+    final alikeFinder = find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key as ValueKey<String>).value.startsWith(
+            'ws-alike-effects_portrait-',
+          ),
+    );
+    expect(alikeFinder.evaluate().length, greaterThanOrEqualTo(12));
+
     final outPath = Platform.environment['MOTOLII_MAP_PORTRAIT_PNG'];
     if (outPath != null && outPath.isNotEmpty) {
       await tester.runAsync(() async {
@@ -260,27 +269,21 @@ void main() {
       });
     }
 
-    // Zooming out to Fit (< 80%) stops live tile animations; zooming back in past 80% resumes them.
-    animatedCount = 0;
+    // Zooming out to Fit stops ambient neighbor animations while keeping the picked tile live.
+    animatedIds.clear();
     await tester.tap(
       find.byKey(const ValueKey('ws-map-effects_portrait-zoom-fit')),
     );
     await tester.pumpAndSettle();
-    expect(animatedCount, 0);
+    expect(animatedIds, {'glitch_0'});
 
-    await tester.tap(
-      find.byKey(const ValueKey('ws-map-effects_portrait-zoom-in')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('ws-map-effects_portrait-zoom-in')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('ws-map-effects_portrait-zoom-in')),
-    );
-    await tester.pumpAndSettle();
-    expect(animatedCount, greaterThan(0));
+    for (var step = 0; step < 4; step++) {
+      await tester.tap(
+        find.byKey(const ValueKey('ws-map-effects_portrait-zoom-in')),
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(animatedIds.length, greaterThan(1));
   });
 }
 

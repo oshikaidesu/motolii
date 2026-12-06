@@ -111,8 +111,8 @@ inline const DocShown doc_shown[] = {
     {"frame_rate", "", "fps", "Frame rate", 0, 240, nullptr, true},
     // A value of 1 is shown as 100%
     {"volume", "share", "%", "Volume", 0, 2, nullptr},
-    {"beats", "", "dB", "Beats", 0, 30, nullptr},
-    {"audio_fx", "words", "", "Audio FX", 0, 0, nullptr},
+    {"audio_fx", "words", "", "Audio FX", 0, 0, "Audio FX"},
+    {"beats", "", "dB", "Beat Threshold", 0, 30, "Beat Detection"},
     {"data_file", "file", "", "Data File", 0, 0, nullptr},
     {"data_row", "count", "", "Row", 0, 100, nullptr, true},
     {"macro_1", "share", "%", "Macro 1", 0, 1, nullptr},

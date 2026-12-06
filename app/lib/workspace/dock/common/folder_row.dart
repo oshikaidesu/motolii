@@ -43,7 +43,7 @@ Widget folderRow({
       ).copyWith(fontWeight: bold || here ? FontWeight.w600 : FontWeight.w400);
       final slot = SizedBox(
         width: Shape.z(14),
-        height: Shape.z(22),
+        height: double.infinity,
         child: open == null
             ? null
             : Center(
@@ -71,16 +71,13 @@ Widget folderRow({
           color: here
               ? WindowTokens.raised
               : (h ? WindowTokens.card : WindowTokens.body),
-          border: here
-              ? Border(left: BorderSide(color: WindowTokens.accent, width: 2))
-              : null,
         ),
         child: Row(
           children: [
             onToggle == null
                 ? slot
                 : Pressable(
-                    cursor: MouseCursor.defer,
+                    cursor: SystemMouseCursors.click,
                     onTap: onToggle,
                     builder: (_, _) => slot,
                   ),
@@ -90,7 +87,7 @@ Widget folderRow({
               Glyph(
                 glyph,
                 size: Shape.z(12),
-                color: here ? WindowTokens.accentInk : glyphInk ?? Grey.g63,
+                color: here ? Grey.g91 : glyphInk ?? Grey.g63,
               ),
             SizedBox(width: Shape.s(6)),
             Expanded(

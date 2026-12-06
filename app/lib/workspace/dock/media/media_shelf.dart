@@ -44,10 +44,14 @@ class _MediaShelfState extends State<MediaShelf> {
     if (!mounted || payload.paths.isEmpty) return false;
     final box = _shelfKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.attached || !box.hasSize) return false;
-    final origin = box.localToGlobal(Offset.zero);
-    final rect = origin & box.size;
+    final visible = TickerMode.valuesOf(context).enabled;
+    final rect = MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
     final x = payload.x, y = payload.y;
-    final inMedia = x != null && y != null && rect.contains(Offset(x, y));
+    final inMedia =
+        visible && x != null && y != null && rect.contains(Offset(x, y));
 
     // Any folder dropped onto Media (or anywhere on the window if all paths are folders)
     // is pinned to Favorites and opened immediately.
@@ -68,6 +72,7 @@ class _MediaShelfState extends State<MediaShelf> {
     }
     widget.c.mem.open.add('Favorites');
     openFolder(widget.c, widget.media, folders.first);
+    widget.c.ws.front('Media');
     widget.c.ws.notice = folders.length == 1
         ? 'Pinned folder: ${basename(folders.first)}'
         : 'Pinned ${folders.length} folders to Favorites';
@@ -208,7 +213,7 @@ class _TreeState extends State<_Tree> {
                 key: ValueKey('browser:folder:${n.id}'),
                 here: c.mem.folder == n.id,
                 glyph: n.g,
-                glyphInk: e.depth == 0 ? WindowTokens.accentInk : Grey.g63,
+                glyphInk: Grey.g63,
                 rest: e.depth == 0 ? Grey.g95 : null,
                 bold: e.depth == 0,
                 depth: e.depth,

@@ -56,30 +56,34 @@ class FolderCrumbs extends StatelessWidget {
             SizedBox(width: Shape.s(4)),
           ],
           Expanded(
-            child: Row(
-              children: [
-                for (final (i, n) in path.indexed) ...[
-                  if (i > 0)
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
-                      child: Glyph(
-                        AppGlyphs.chevron,
-                        size: Shape.z(6),
-                        color: Grey.g56,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (i, n) in path.indexed) ...[
+                    if (i > 0)
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+                        child: Glyph(
+                          AppGlyphs.chevron,
+                          size: Shape.z(6),
+                          color: Grey.g56,
+                        ),
                       ),
-                    ),
-                  Flexible(
-                    child: Pressable(
+                    Pressable(
                       key: ValueKey('browser:crumb:${n.id}'),
-                      cursor: MouseCursor.defer,
+                      cursor: SystemMouseCursors.click,
                       onTap: () => openFolder(c, media, n.id),
-                      builder: (_, _) => Text(
+                      builder: (_, h) => Text(
                         n.name,
                         maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style:
                             TextStyles.micro(
-                              n == path.last ? Grey.g95 : Grey.g63,
+                              n == path.last
+                                  ? Grey.g95
+                                  : (h ? Grey.g91 : Grey.g63),
                             ).copyWith(
                               fontWeight: n == path.last
                                   ? FontWeight.w700
@@ -87,9 +91,9 @@ class FolderCrumbs extends StatelessWidget {
                             ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ],

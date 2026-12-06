@@ -140,9 +140,18 @@ void heard(const std::map<const void*, Stage::Sound>& told,
         !settling && gst_element_query_position(h.bin, GST_FORMAT_TIME, &is);
     const double drift = where ? std::fabs((double)is / GST_SECOND - at) : 0.0;
     if (!h.on || (!settling && (!where || drift > 0.25))) {
-      // Wait briefly on start so playbin is prerolled before the initial seek.
-      if (!h.on)
-        gst_element_get_state(h.bin, nullptr, nullptr, 150 * GST_MSECOND);
+      if (!h.on) {
+        // Poll preroll without blocking the render thread; retry on the next beat
+        // until playbin reaches PAUSED so the initial seek lands cleanly.
+        GstState curState = GST_STATE_VOID_PENDING;
+        GstState pendingState = GST_STATE_VOID_PENDING;
+        const GstStateChangeReturn st =
+            gst_element_get_state(h.bin, &curState, &pendingState, 0);
+        if (st == GST_STATE_CHANGE_FAILURE) continue;
+        if (st == GST_STATE_CHANGE_ASYNC || curState < GST_STATE_PAUSED) {
+          continue;
+        }
+      }
       const double rate =
           a.speed < 0.0 ? -std::max(1e-3, std::fabs(a.speed))
                         : std::max(1e-3, std::fabs(a.speed));

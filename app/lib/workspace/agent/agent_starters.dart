@@ -186,9 +186,9 @@ class AgentStarterPrompts extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'TRY ASKING',
-            style: TextStyles.micro(Grey.g56)
-                .copyWith(fontWeight: FontWeight.w700, letterSpacing: .4),
+            'Try asking',
+            style: TextStyles.micro(Grey.g63)
+                .copyWith(fontWeight: FontWeight.w600),
           ),
           SizedBox(height: Shape.s(6)),
           for (final s in items)

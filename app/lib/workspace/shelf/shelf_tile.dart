@@ -386,6 +386,7 @@ class _ShelfGridState extends State<ShelfGrid> {
                   WindowTokens.inset,
                 ));
       final wide = box.maxWidth - round.horizontal;
+      final effectiveMin = look.cell >= 130 ? 1 : look.min;
       final across = list
           ? 1
           : widget.cols ??
@@ -393,7 +394,7 @@ class _ShelfGridState extends State<ShelfGrid> {
                   wide,
                   look.sized ? Shape.z(look.cell) : look.cell,
                   gap: gap,
-                  min: look.min,
+                  min: effectiveMin,
                 );
       final view = CustomScrollView(
         controller: shrinkWrap ? null : _scroll,

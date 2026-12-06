@@ -46,10 +46,16 @@ class EmpiricalEffectProfile {
 }
 
 abstract final class EmpiricalWeightsStore {
+  /// Session cache ceiling sized to hold the full Effects catalog without eviction thrash.
+  static const maxCacheEntries = 4096;
+
   static final _mem = <String, (int, EmpiricalEffectProfile?)>{};
 
   /// Test-only directory override so unit tests never touch the user cache.
   static String? cacheDirOverride;
+
+  /// Current number of cached entries (exposed for tests).
+  static int get cachedEntryCount => _mem.length;
 
   static String get _cacheDir =>
       cacheDirOverride ?? '$userCacheFolder/param_weights';
@@ -70,12 +76,16 @@ abstract final class EmpiricalWeightsStore {
       readProfile(filePath)?.weights;
 
   /// Reads the full cached [EmpiricalEffectProfile] for [filePath], or null if
-  /// absent/stale.
+  /// absent/stale. Memoizes per-session without repeated `statSync` calls until
+  /// [invalidate] is invoked.
   static EmpiricalEffectProfile? readProfile(String filePath) {
+    if (_mem.containsKey(filePath)) return _mem[filePath]!.$2;
+
     final mtime = _mtimeOf(filePath);
-    if (mtime == null) return null;
-    final cached = _mem[filePath];
-    if (cached != null && cached.$1 == mtime) return cached.$2;
+    if (mtime == null) {
+      _remember(filePath, 0, null);
+      return null;
+    }
 
     final raw = readJsonFile(_entryPath(filePath));
     EmpiricalEffectProfile? profile;
@@ -115,8 +125,7 @@ abstract final class EmpiricalWeightsStore {
         );
       }
     }
-    if (_mem.length >= 256) _mem.remove(_mem.keys.first);
-    _mem[filePath] = (mtime, profile);
+    _remember(filePath, mtime, profile);
     return profile;
   }
 
@@ -152,8 +161,19 @@ abstract final class EmpiricalWeightsStore {
       if (cleanProfile.visualTags.isNotEmpty) 'tags': cleanProfile.visualTags,
     });
     keepText(_entryPath(filePath), payload);
-    _mem[filePath] = (mtime, cleanProfile);
+    _remember(filePath, mtime, cleanProfile);
     return true;
+  }
+
+  static void _remember(
+    String filePath,
+    int mtime,
+    EmpiricalEffectProfile? profile,
+  ) {
+    if (!_mem.containsKey(filePath) && _mem.length >= maxCacheEntries) {
+      _mem.remove(_mem.keys.first);
+    }
+    _mem[filePath] = (mtime, profile);
   }
 
   static String _entryPath(String filePath) {

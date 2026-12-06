@@ -15,6 +15,8 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/more_menu.dart';
 import 'package:motolii/widgets/text_gestures.dart';
+import 'package:motolii/workspace/commands/panel_requests.dart'
+    show dockSearchAsked, dockSearchAwaited;
 
 // Every card follows one rule. The engine declares the cards (card_table.h, sent by motolii_cards and
 // written as a WGSL uniform struct by workspace/inspector_feed/cards.dart), and [ValuesCard] draws each one the way it draws an effect.
@@ -262,16 +264,22 @@ class _InspectorPanelState extends State<InspectorPanel> {
     final panel = Focus(
       focusNode: _node,
       child: TapRegion(
-        onTapInside: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
-          // If the tap landed on a text-editing widget, let it keep focus.
-          final target = FocusManager.instance.primaryFocus;
-          if (target != null &&
-              target.context?.findAncestorStateOfType<EditableTextState>() !=
-                  null) {
-            return;
-          }
-          if (mounted && !_node.hasFocus) _node.requestFocus();
-        }),
+        onTapInside: (_) {
+          // Do not fight focus handoff when a button inside the Inspector (e.g. + Add Effect) opens shelf search.
+          if (dockSearchAwaited) return;
+          final searchSeq = dockSearchAsked.value;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (dockSearchAwaited || dockSearchAsked.value != searchSeq) return;
+            // If the tap landed on a text-editing widget, let it keep focus.
+            final target = FocusManager.instance.primaryFocus;
+            if (target != null &&
+                target.context?.findAncestorStateOfType<EditableTextState>() !=
+                    null) {
+              return;
+            }
+            if (mounted && !_node.hasFocus) _node.requestFocus();
+          });
+        },
         child: Container(
           width: widget.width,
           height: widget.height,

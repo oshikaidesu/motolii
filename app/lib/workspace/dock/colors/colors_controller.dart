@@ -36,17 +36,14 @@ class ColorsController {
   /// The palette of the box pressed last.
   String? palettePressed;
 
-  /// The exact Bento swatch (`$group-$i`) clicked last so only that tile shows the active ring.
-  String? pickedBox;
+  /// The exact Bento swatch (`$group-$i` or `grad-$i`) clicked last so only that tile shows the active ring.
+  final pickedBox = ValueNotifier<String?>(null);
 
   /// Runs out a moment after the box size slider stops; the size is saved then, not on every frame of the drag.
   Timer? tileKept;
 
   /// The dice's last throw, which sets the boxes' shapes.
   int dice = 0;
-
-  /// The group of the box under the pointer.
-  final hovered = ValueNotifier<String?>(null);
 
   /// The right-click menu of the boxes.
   final boxMenu = GlobalKey<ContextMenuState>();
@@ -72,6 +69,6 @@ class ColorsController {
     tileKept = null;
     wheelColor.dispose();
     paletteShown.dispose();
-    hovered.dispose();
+    pickedBox.dispose();
   }
 }

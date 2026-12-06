@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:motolii/storage/font_bytes.dart';
 
@@ -82,11 +82,23 @@ Future<void> loadFontFile(String path) async {
   }
 }
 
+/// Drops a queued (not yet started) font file when its tile scrolls off-screen.
+void cancelQueuedFontFile(String path) {
+  if (path.isEmpty) return;
+  final idx = _queue.indexOf(path);
+  if (idx >= 0) {
+    _queue.removeAt(idx);
+    _loading.remove(path);
+  }
+}
+
 /// Returns the font family for [path] once loaded, or null while loading / if unreadable so the
 /// caller's existing fontFamily and fallbacks remain active without falling back to Ahem tofu.
-String? fontFileFamily(String path) {
+/// When [deferLoad] is true (e.g. during fast scrolling), avoids queuing new disk reads.
+String? fontFileFamily(String path, {bool deferLoad = false}) {
   if (path.isEmpty || _failed.contains(path)) return null;
   if (_ready.contains(path)) return path;
+  if (deferLoad) return null;
   if (_loading.add(path)) {
     _queue.add(path);
     Zone.root.run(_pumpFontQueue);
@@ -100,6 +112,23 @@ String? fontFileFamily(String path) {
     }
   }
   return null;
+}
+
+@visibleForTesting
+int get queuedFontFileCountForTest => _queue.length;
+
+@visibleForTesting
+bool isFontQueuedForTest(String path) => _queue.contains(path);
+
+@visibleForTesting
+void resetFontFileQueueForTest() {
+  _notifyTimer?.cancel();
+  _notifyTimer = null;
+  _queue.clear();
+  _loading.clear();
+  _failed.clear();
+  _ready.clear();
+  _inFlight = 0;
 }
 
 /// One variable-font axis: its four-letter tag (wght, wdth, slnt, GRAD, ...), the name the font gives it, and its

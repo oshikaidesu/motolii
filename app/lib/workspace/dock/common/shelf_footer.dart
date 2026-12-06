@@ -87,7 +87,14 @@ class ShelfFooter extends StatelessWidget {
           child: Row(
             children: [
               if (preview case final p?) ...[
-                SizedBox(width: Shape.z(60), height: Shape.z(34), child: p),
+                ClipRRect(
+                  borderRadius: Shape.round(WindowTokens.chipRadius),
+                  child: SizedBox(
+                    width: Shape.z(72),
+                    height: Shape.z(40),
+                    child: p,
+                  ),
+                ),
                 SizedBox(width: Shape.s(8)),
               ],
               Expanded(

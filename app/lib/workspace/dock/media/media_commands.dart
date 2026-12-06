@@ -70,9 +70,6 @@ class MediaCommands {
     final kind = media.kindOf(n.id);
     final still =
             const {'image', 'picture'}.contains(kind) && media.stillSeconds > 0,
-        cut = const ['video', 'film', 'sound'].contains(kind)
-            ? media.filmRanges[n.id]
-            : null,
         fit = _fitted(n.id); // The engine works out what the file is without waiting, and the layer is selected once made.
     // SVGs go straight to the engine's native vector/SkSVGDOM+Stylo pipeline.
     final verb =
@@ -85,7 +82,6 @@ class MediaCommands {
       verb: verb,
       fit: fit,
       stillSeconds: still ? media.stillSeconds : null,
-      cut: cut,
       settled: (done, why) {
         media.placing.remove(n.id);
         c.set(

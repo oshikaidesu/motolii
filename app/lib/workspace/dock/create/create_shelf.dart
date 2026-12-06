@@ -449,7 +449,7 @@ Widget _makeArt(
       ),
     );
   }
-  if (m.file case final f? when f.contains('/solids/')) {
+  if (m.file case final f? when isSolidFile(f)) {
     return Positioned.fill(
       child: ValueListenableBuilder(
         valueListenable: CreateTiles.drawn,
@@ -477,8 +477,7 @@ Widget _makeArt(
       ),
     );
   }
-  if (m.file case final f?
-      when !f.endsWith('.mat') && !f.contains('/solids/')) {
+  if (m.file case final f? when !f.endsWith('.mat') && !isSolidFile(f)) {
     // An expression/relation/CSS: drawn by the engine like an effect's tile and played whenever visible on screen (copies_tiles.dart).
     return Positioned.fill(
       child: ValueListenableBuilder(

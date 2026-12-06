@@ -119,6 +119,8 @@ abstract final class EffectTiles {
       'create',
       'expressions',
       'relations',
+      'solids',
+      'materials',
     ])
       '$motoliiShelves/$f',
   ];
@@ -141,6 +143,8 @@ abstract final class EffectTiles {
         '$own/effects',
       ); // There is somewhere to put files, as the README says.
       makeFolder('$own/ae_plugins');
+      makeFolder('$own/solids');
+      makeFolder('$own/materials');
     } catch (_) {
       active = false;
       return null;

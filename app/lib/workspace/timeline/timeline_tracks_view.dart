@@ -133,6 +133,7 @@ mixin TimelineTracksView<T extends StatefulWidget>
                             ? SystemMouseCursors.grabbing
                             : cursor,
                         onHover: (e) => drag.hover(e.localPosition),
+                        onExit: (_) => drag.clearHover(),
                         child: child,
                       ),
                     ),

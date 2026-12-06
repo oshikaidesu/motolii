@@ -4,7 +4,7 @@
 // links, close-zoom live animation, and a responsive fixed-height XO preview dock (never covers the map).
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kPrimaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
@@ -35,6 +35,7 @@ class ShelfMapView extends StatefulWidget {
     this.onHover,
     this.peek,
     this.detailBuilder,
+    this.tileBuilder,
     this.actionLabel,
     this.names = const {},
     this.groups = const {},
@@ -50,6 +51,15 @@ class ShelfMapView extends StatefulWidget {
   final Widget Function(String id)? peek;
   final Widget Function(String id, Color tint, bool picked, bool animate)?
   detailBuilder;
+  final Widget Function(
+    String id,
+    Color tint, {
+    required bool picked,
+    required bool hovered,
+    required bool animate,
+    required bool boost,
+  })?
+  tileBuilder;
   final String Function(String id)? actionLabel;
   final Map<String, String> names;
   final Map<String, String> groups;
@@ -102,14 +112,25 @@ class _MapLayout {
 
 class _ShelfMapViewState extends State<ShelfMapView>
     with SingleTickerProviderStateMixin {
+  /// Fixed similarity list size (horizontally scrollable, never collapsed to 3 in narrow docks).
+  static const _similarCount = 14;
+  static const _tapSlop = 6.0;
+
   final _keys = FocusNode(debugLabel: 'ws-map');
   final _view = TransformationController();
   final _over = ValueNotifier<String?>(null);
+  final _interacting = ValueNotifier<bool>(false);
+  final _similarScroll = ScrollController();
   final _forcesMenu = MenuController();
   String? _lastAlikeTapId;
   DateTime? _lastAlikeTapAt;
   String? _lastMapTapId;
   DateTime? _lastMapTapAt;
+  Offset? _mapDownPos;
+  int? _mapDownPointer;
+
+  List<String> _lastSimilarList = const [];
+  double _lastSimilarStep = 0;
 
   late final AnimationController _cameraAnim =
       AnimationController(
@@ -156,7 +177,41 @@ class _ShelfMapViewState extends State<ShelfMapView>
   @override
   void didUpdateWidget(ShelfMapView old) {
     super.didUpdateWidget(old);
-    if (widget.picked != old.picked) _saw(widget.picked);
+    if (widget.picked != old.picked) {
+      _saw(widget.picked);
+      _scheduleScrollSimilarToPicked();
+    }
+  }
+
+  void _scheduleScrollSimilarToPicked() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_similarScroll.hasClients) return;
+      final picked = widget.picked;
+      if (picked == null || _lastSimilarStep <= 0) return;
+      final idx = _lastSimilarList.indexOf(picked);
+      if (idx < 0) return;
+      final pos = _similarScroll.position;
+      final itemStart = idx * _lastSimilarStep;
+      final itemEnd = itemStart + _lastSimilarStep;
+      final cur = pos.pixels;
+      final viewW = pos.viewportDimension;
+      double? target;
+      if (itemStart < cur) {
+        target = itemStart;
+      } else if (itemEnd > cur + viewW) {
+        target = itemEnd - viewW;
+      }
+      if (target != null) {
+        final clamped = target.clamp(0.0, pos.maxScrollExtent);
+        if ((clamped - cur).abs() > 1.0) {
+          _similarScroll.animateTo(
+            clamped,
+            duration: Motion.spatialFastDur,
+            curve: Curves.easeOutCubic,
+          );
+        }
+      }
+    });
   }
 
   void _saw(String? id) {
@@ -176,11 +231,14 @@ class _ShelfMapViewState extends State<ShelfMapView>
 
   @override
   void dispose() {
+    if (_over.value != null) widget.onHover?.call(null);
     _over.removeListener(_notifyHover);
     _cameraAnim.dispose();
     _keys.dispose();
     _view.dispose();
     _over.dispose();
+    _interacting.dispose();
+    _similarScroll.dispose();
     super.dispose();
   }
 
@@ -595,11 +653,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
           final shownIds = tiles.keys.toSet();
           final sw = Shape.z(32) * widget.aspect.clamp(1.0, 1.8);
           final gap = Shape.s(4);
-          final availSim = math.max(80.0, box.maxWidth - Shape.z(210));
-          final k = math.max(
-            3,
-            math.min(8, ((availSim - 3 * Shape.z(20)) / (sw + gap)).floor()),
-          );
+          final k = _similarCount;
           final picked = widget.picked;
           if (picked != null &&
               at.containsKey(picked) &&
@@ -676,6 +730,30 @@ class _ShelfMapViewState extends State<ShelfMapView>
     },
   );
 
+  void _handleMapTap(Offset localPos, _MapLayout layout, Set<String> shownIds) {
+    final hit = _hitTest(localPos, layout, shownIds);
+    if (hit == null) return;
+    final now = DateTime.now();
+    final isDouble =
+        _lastMapTapId == hit &&
+        _lastMapTapAt != null &&
+        now.difference(_lastMapTapAt!) <= kDoubleTapTimeout;
+    _from = hit;
+    if (isDouble) {
+      _lastMapTapId = null;
+      _lastMapTapAt = null;
+      if (widget.onApply != null) {
+        widget.onApply!(hit);
+      } else {
+        widget.press?.call(hit);
+      }
+    } else {
+      _lastMapTapId = hit;
+      _lastMapTapAt = now;
+      widget.press?.call(hit);
+    }
+  }
+
   Widget _map(
     Map<String, Offset> at,
     Map<String, Widget> tiles,
@@ -703,31 +781,30 @@ class _ShelfMapViewState extends State<ShelfMapView>
               if (_over.value != hit) _over.value = hit;
             },
             onExit: (_) => _over.value = null,
-            // Handle double-tap manually inside onTapUp so single clicks fire with 0ms latency
-            // instead of waiting kDoubleTapTimeout (300ms) in Flutter's gesture arena.
-            child: GestureDetector(
+            // Raw Listener bypasses InteractiveViewer's ScaleGestureRecognizer arena so
+            // short pointer taps (< 6px) resolve immediately with 0ms latency and zero dead clicks.
+            child: Listener(
               behavior: HitTestBehavior.translucent,
-              onTapUp: (d) {
-                final hit = _hitTest(d.localPosition, layout, shownIds);
-                if (hit == null) return;
-                final now = DateTime.now();
-                final isDouble =
-                    _lastMapTapId == hit &&
-                    _lastMapTapAt != null &&
-                    now.difference(_lastMapTapAt!) <= kDoubleTapTimeout;
-                _from = hit;
-                if (isDouble) {
-                  _lastMapTapId = null;
-                  _lastMapTapAt = null;
-                  if (widget.onApply != null) {
-                    widget.onApply!(hit);
-                  } else {
-                    widget.press?.call(hit);
+              onPointerDown: (e) {
+                if ((e.buttons & kPrimaryButton) != 0) {
+                  _mapDownPos = e.localPosition;
+                  _mapDownPointer = e.pointer;
+                }
+              },
+              onPointerUp: (e) {
+                if (e.pointer == _mapDownPointer && _mapDownPos != null) {
+                  final dist = (e.localPosition - _mapDownPos!).distance;
+                  _mapDownPos = null;
+                  _mapDownPointer = null;
+                  if (dist < _tapSlop) {
+                    _handleMapTap(e.localPosition, layout, shownIds);
                   }
-                } else {
-                  _lastMapTapId = hit;
-                  _lastMapTapAt = now;
-                  widget.press?.call(hit);
+                }
+              },
+              onPointerCancel: (e) {
+                if (e.pointer == _mapDownPointer) {
+                  _mapDownPos = null;
+                  _mapDownPointer = null;
                 }
               },
               child: InteractiveViewer(
@@ -737,6 +814,8 @@ class _ShelfMapViewState extends State<ShelfMapView>
                 boundaryMargin: margin,
                 minScale: math.min(layout.fitScale * 0.85, 0.75),
                 maxScale: 4.5,
+                onInteractionStart: (_) => _interacting.value = true,
+                onInteractionEnd: (_) => _interacting.value = false,
                 child: SizedBox.fromSize(
                   size: layout.worldSize,
                   child: Stack(
@@ -812,39 +891,89 @@ class _ShelfMapViewState extends State<ShelfMapView>
   }
 
   /// Renders ONLY real thumbnails / live vector fonts currently visible inside the viewport.
-  /// Cleanly hands off to satellite overview only when > 180 items are on screen simultaneously.
+  /// Cleanly hands off to satellite overview when > 180 items are on screen simultaneously,
+  /// while keeping the picked and hovered tiles live (`animate: true, boost: true`) at any zoom.
   Widget _culledDetailLayer(
     _MapLayout layout,
     Map<String, Widget> tiles,
     Set<String> shownIds,
     Map<String, Color> palette,
-  ) => ValueListenableBuilder<Matrix4>(
-    valueListenable: _view,
-    builder: (context, mat, _) {
+  ) => ListenableBuilder(
+    listenable: Listenable.merge([_view, _interacting]),
+    builder: (context, _) {
+      final mat = _view.value;
       final scale = mat.storage[0].clamp(0.05, 16.0);
       final screenW = layout.tileW * scale;
       final screenH = layout.tileH * scale;
-      if (screenW < 24.0 && screenH < 16.0) {
-        return const SizedBox.shrink();
-      }
       final inv = Matrix4.tryInvert(mat);
       if (inv == null) return const SizedBox.shrink();
-      final vis = MatrixUtils.transformRect(
+      final screenRect = MatrixUtils.transformRect(
         inv,
         Offset.zero & layout.room,
-      ).inflate(math.max(layout.tileW, layout.tileH));
+      );
+      final vis = screenRect.inflate(
+        math.max(layout.tileW, layout.tileH) * 0.5,
+      );
 
+      final allowFullDetail = screenW >= 24.0 || screenH >= 16.0;
       final visible = <(String, Rect)>[];
-      for (final id in shownIds) {
-        final r = layout.rectOf(id);
-        if (r == null || !r.overlaps(vis)) continue;
-        visible.add((id, r));
-        if (visible.length > 180) return const SizedBox.shrink();
+      var onScreenCount = 0;
+      var overflowed = !allowFullDetail;
+      if (allowFullDetail) {
+        for (final id in shownIds) {
+          final r = layout.rectOf(id);
+          if (r == null || !r.overlaps(vis)) continue;
+          visible.add((id, r));
+          if (r.overlaps(screenRect)) onScreenCount++;
+          if (visible.length > 180) {
+            overflowed = true;
+            break;
+          }
+        }
       }
+
+      if (overflowed) {
+        // Satellite overview: mount only picked/hovered focal tiles so live preview works at any zoom.
+        return ValueListenableBuilder<String?>(
+          valueListenable: _over,
+          builder: (_, over, _) {
+            final focal = <String>[
+              if (widget.picked case final p? when shownIds.contains(p)) p,
+              if (over case final h?
+                  when h != widget.picked && shownIds.contains(h))
+                h,
+            ];
+            if (focal.isEmpty) return const SizedBox.shrink();
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (final id in focal)
+                  if (layout.rectOf(id) case final rect?
+                      when rect.overlaps(vis))
+                    Positioned.fromRect(
+                      key: ValueKey('ws-map-$_name-$id'),
+                      rect: rect,
+                      child: _detailTile(
+                        id,
+                        tiles[id]!,
+                        palette[id] ?? WindowTokens.accent,
+                        scale: scale,
+                        showName: false,
+                        ambientAnimate: false,
+                      ),
+                    ),
+              ],
+            );
+          },
+        );
+      }
+
       if (visible.isEmpty) return const SizedBox.shrink();
 
-      final showNames = visible.length <= 48 && screenW >= 78.0;
-      final allowAnimate = visible.length <= 64 && screenW >= 36.0;
+      final showNames = onScreenCount <= 48 && screenW >= 78.0;
+      // Pause ambient neighbor animation during pan/zoom gestures to preserve 60fps interaction.
+      final ambientAnimate =
+          !_interacting.value && onScreenCount <= 36 && screenW >= 28.0;
 
       return Stack(
         clipBehavior: Clip.none,
@@ -859,7 +988,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
                 palette[id] ?? WindowTokens.accent,
                 scale: scale,
                 showName: showNames,
-                animate: allowAnimate,
+                ambientAnimate: ambientAnimate,
               ),
             ),
         ],
@@ -867,108 +996,151 @@ class _ShelfMapViewState extends State<ShelfMapView>
     },
   );
 
+  Widget _buildTileContent(
+    String id,
+    Widget fallbackTile,
+    Color tint, {
+    required bool picked,
+    required bool hovered,
+    required bool animate,
+    required bool boost,
+  }) {
+    final rich = widget.tileBuilder;
+    if (rich != null) {
+      return rich(
+        id,
+        tint,
+        picked: picked,
+        hovered: hovered,
+        animate: animate,
+        boost: boost,
+      );
+    }
+    final detail = widget.detailBuilder;
+    if (detail != null) return detail(id, tint, picked, animate);
+    return fallbackTile;
+  }
+
   Widget _detailTile(
     String id,
     Widget fallbackTile,
     Color tint, {
     required double scale,
     required bool showName,
-    required bool animate,
+    required bool ambientAnimate,
   }) {
     final isPicked = widget.picked == id;
-    final detail = widget.detailBuilder;
-    // Animate visible detail tiles on the map so motion effects are immediately readable.
-    final content = detail == null
-        ? fallbackTile
-        : detail(id, tint, isPicked, animate);
     return MouseRegion(
       onEnter: (_) => _over.value = id,
       onExit: (_) => _over.value == id ? _over.value = null : null,
-      child: Listener(
-        onPointerDown: (_) => _from = id,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: Shape.round((4.0 / scale).clamp(1.5, 6.0)),
-            border: Border.all(
-              color: isPicked
-                  ? WindowTokens.accent
-                  : tint.withValues(alpha: 0.42),
-              width: (isPicked ? 2.2 : 0.9) / scale,
+      child: ValueListenableBuilder<String?>(
+        valueListenable: _over,
+        builder: (_, over, _) {
+          final isHovered = over == id;
+          // Hovered and picked tiles always animate live at boosted frame rate regardless of zoom.
+          final boost = isPicked || isHovered;
+          final animate = boost || ambientAnimate;
+          final content = _buildTileContent(
+            id,
+            fallbackTile,
+            tint,
+            picked: isPicked,
+            hovered: isHovered,
+            animate: animate,
+            boost: boost,
+          );
+          final borderColor = isPicked
+              ? WindowTokens.accent
+              : isHovered
+              ? Grey.g95.withValues(alpha: 0.85)
+              : tint.withValues(alpha: 0.42);
+          final borderWidth = isPicked
+              ? 2.2
+              : isHovered
+              ? 1.6
+              : 0.9;
+          return DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: Shape.round((4.0 / scale).clamp(1.5, 6.0)),
+              border: Border.all(
+                color: borderColor,
+                width: borderWidth / scale,
+              ),
             ),
-          ),
-          child: ClipRRect(
-            borderRadius: Shape.round((4.0 / scale).clamp(1.5, 6.0)),
-            child: widget.aspect >= 2.2
-                // Wide text/font cards stack specimen above family name so text never overlaps text.
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: content),
-                      if (showName)
-                        Container(
-                          color: WindowTokens.body.withValues(alpha: 0.75),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: (4.0 / scale).clamp(1.5, 5.0),
-                            vertical: (1.5 / scale).clamp(0.8, 2.5),
-                          ),
-                          child: Text(
-                            widget.names[id] ?? id.split('/').last,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyles.micro(Grey.g76).copyWith(
-                              fontSize: (8.5 / scale).clamp(3.0, 9.5),
-                              height: 1.05,
-                            ),
-                          ),
-                        ),
-                    ],
-                  )
-                : Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      content,
-                      if (showName)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: Container(
-                            padding: EdgeInsets.fromLTRB(
-                              (4.0 / scale).clamp(1.5, 5.0),
-                              (5.0 / scale).clamp(2.0, 6.0),
-                              (4.0 / scale).clamp(1.5, 5.0),
-                              (2.5 / scale).clamp(1.0, 3.5),
-                            ),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Grey.g00.withValues(alpha: 0.0),
-                                  Grey.g00.withValues(alpha: 0.8),
-                                ],
-                              ),
+            child: ClipRRect(
+              borderRadius: Shape.round((4.0 / scale).clamp(1.5, 6.0)),
+              child: widget.aspect >= 2.2
+                  // Wide text/font cards stack specimen above family name so text never overlaps text.
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: content),
+                        if (showName)
+                          Container(
+                            color: WindowTokens.body.withValues(alpha: 0.75),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: (4.0 / scale).clamp(1.5, 5.0),
+                              vertical: (1.5 / scale).clamp(0.8, 2.5),
                             ),
                             child: Text(
                               widget.names[id] ?? id.split('/').last,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyles.micro(Grey.g95).copyWith(
-                                fontSize: (9.5 / scale).clamp(3.0, 10.5),
+                              textAlign: TextAlign.center,
+                              style: TextStyles.micro(Grey.g76).copyWith(
+                                fontSize: (8.5 / scale).clamp(3.0, 9.5),
                                 height: 1.05,
-                                fontWeight: isPicked
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-          ),
-        ),
+                      ],
+                    )
+                  : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        content,
+                        if (showName)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              padding: EdgeInsets.fromLTRB(
+                                (4.0 / scale).clamp(1.5, 5.0),
+                                (5.0 / scale).clamp(2.0, 6.0),
+                                (4.0 / scale).clamp(1.5, 5.0),
+                                (2.5 / scale).clamp(1.0, 3.5),
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Grey.g00.withValues(alpha: 0.0),
+                                    Grey.g00.withValues(alpha: 0.8),
+                                  ],
+                                ),
+                              ),
+                              child: Text(
+                                widget.names[id] ?? id.split('/').last,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyles.micro(Grey.g95).copyWith(
+                                  fontSize: (9.5 / scale).clamp(3.0, 10.5),
+                                  height: 1.05,
+                                  fontWeight: isPicked || isHovered
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1199,13 +1371,19 @@ class _ShelfMapViewState extends State<ShelfMapView>
     required bool portrait,
   }) {
     final i = list.indexOf(widget.picked ?? '');
-    Widget arrow(String key, int by) => Transform.flip(
-      flipX: by < 0,
-      child: IconPress(
-        dockMark(AppGlyphs.chevron),
-        key: ValueKey('ws-map-$_name-$key'),
-        tip: by < 0 ? 'Previous' : 'Next',
-        onTap: () => _step(list, by),
+    final canPrev = i > 0;
+    final canNext = i >= 0 && i < list.length - 1;
+    Widget arrow(String key, int by, bool enabled) => Opacity(
+      opacity: enabled ? 1.0 : 0.32,
+      child: Transform.flip(
+        flipX: by < 0,
+        child: IconPress(
+          dockMark(AppGlyphs.chevron),
+          key: ValueKey('ws-map-$_name-$key'),
+          tip: by < 0 ? 'Previous' : 'Next',
+          ink: enabled ? null : Grey.g38,
+          onTap: enabled ? () => _step(list, by) : null,
+        ),
       ),
     );
     final previewH = portrait ? Shape.z(36) : Shape.z(44);
@@ -1307,12 +1485,15 @@ class _ShelfMapViewState extends State<ShelfMapView>
 
     final simTileH = portrait ? Shape.z(24) : Shape.z(36);
     final simTileW = (simTileH * widget.aspect).clamp(Shape.z(26), sw);
+    _lastSimilarList = list;
+    _lastSimilarStep = simTileW + gap;
     final similarRow = list.length > 1
         ? Row(
             children: [
-              arrow('prev', -1),
+              arrow('prev', -1, canPrev),
               Flexible(
                 child: SingleChildScrollView(
+                  controller: _similarScroll,
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1361,14 +1542,15 @@ class _ShelfMapViewState extends State<ShelfMapView>
                                   ),
                                   child: ClipRRect(
                                     borderRadius: Shape.round(2),
-                                    child:
-                                        widget.detailBuilder?.call(
-                                          id,
-                                          palette[id] ?? WindowTokens.accent,
-                                          widget.picked == id,
-                                          false,
-                                        ) ??
-                                        tiles[id],
+                                    child: _buildTileContent(
+                                      id,
+                                      tiles[id]!,
+                                      palette[id] ?? WindowTokens.accent,
+                                      picked: widget.picked == id,
+                                      hovered: false,
+                                      animate: false,
+                                      boost: false,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1379,7 +1561,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
                   ),
                 ),
               ),
-              arrow('next', 1),
+              arrow('next', 1, canNext),
               IconPress(
                 dockMark(AppGlyphs.reload),
                 key: ValueKey('ws-map-$_name-refresh'),

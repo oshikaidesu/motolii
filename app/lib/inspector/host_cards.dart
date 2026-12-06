@@ -87,6 +87,6 @@ final hostCards =
         drawn: AudioBody.drawn,
         absorbs: const {},
         body: (card) => AudioBody(card),
-        fold: (card) => AudioFold(card),
+        fold: null,
       ),
     };

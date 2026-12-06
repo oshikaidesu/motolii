@@ -14,14 +14,19 @@ import 'package:motolii/workspace/state/tiles/tile_knob.dart';
 import 'package:motolii/workspace/state/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/tiles/tile_queue.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart'
-    show defaultTextFont;
+    show WorkspaceController, defaultTextFont;
+
+/// Attaches a custom `.mat` shader or procedural `solids/*.js` [file] to [layer]
+/// (`-1` targets the layer just created in an active undo group).
+int addEffectFile(WorkspaceController ws, int layer, String file) =>
+    ws.inside?.later('fx_file', layer: layer, word: file) ?? 0;
 
 typedef _CreateJob = ({String kind, String name, String file, String home});
 
 /// Disk-cached engine thumbnails for Create shelf tiles (3D, Light, Shapes,
 /// Text, Recipes, and Elements).
 abstract final class CreateTiles {
-  static const _version = 'create_v5';
+  static const _version = 'create_v6';
   static final _tiles = TileQueue<_CreateJob>(
     _drawBatch,
     moving: true,
@@ -533,21 +538,40 @@ abstract final class CreateTiles {
       waitTicketAnswer(m, m.later('element', word: file, number: 0.0)) > 0 &&
       captureTileStill(m, 0.5, home);
 
+  static const _studioSolidPalette =
+      <({String fill, double rough, double metal})>[
+        (fill: '8bb8e8', rough: 0.24, metal: 0.28),
+        (fill: 'd9a97c', rough: 0.28, metal: 0.34),
+        (fill: '9ec4b0', rough: 0.26, metal: 0.22),
+        (fill: 'c6b4d9', rough: 0.22, metal: 0.30),
+      ];
+
+  static int _stableHash(String s) {
+    var h = 2166136261;
+    for (final c in s.codeUnits) {
+      h = ((h ^ c) * 16777619) % 2147483647;
+    }
+    return h;
+  }
+
   /// Dynamically renders any procedural `solids/*.js` (shipped or user-added).
   static bool _drawSolid(Motolii m, String file, String home) {
     if (!existsFile(file)) return false;
     final t0 = tileMoments.first, t1 = tileMoments.last;
+    final base = file.split(RegExp(r'[/\\]')).last;
+    final look =
+        _studioSolidPalette[_stableHash(base) % _studioSolidPalette.length];
     _addBackdrop(m, '222836 11141c');
     final s = m.add('solid', 'cube');
     m
       ..say(s, 'shading', 'lit')
-      ..say(s, 'fill', '7ab8ff')
-      ..set(s, 'roughness', 0.24)
-      ..set(s, 'metallic', 0.28)
+      ..say(s, 'fill', look.fill)
+      ..set(s, 'roughness', look.rough)
+      ..set(s, 'metallic', look.metal)
       ..set(s, 'rotate_x', -24)
       ..key(s, 'rotate_y', t0, -35)
       ..key(s, 'rotate_y', t1, 95);
-    _setUniformScale(m, s, 1.32);
+    _setUniformScale(m, s, 1.08);
     final ok = waitTicketAnswer(m, m.later('fx_file', layer: s, word: file));
     if (ok < 0) return false;
     final key = m.add('light', 'sun');

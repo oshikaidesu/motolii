@@ -43,8 +43,6 @@ class TimelineRow {
     this.locked = false,
     this.clipped = false,
     this.hasAudio = false,
-    this.fadeInF = 0,
-    this.fadeOutF = 0,
     this.wave,
     this.frames,
     this.form,
@@ -65,7 +63,6 @@ class TimelineRow {
 
   final int id;
   final bool hasAudio;
-  final int fadeInF, fadeOutF;
 
   final (int, int)? whole; // The whole length of a video as it lies, cut or not: the pale slip-edit bar of After Effects.
   final List<Stretch> stretches; // The easing of each stretch between keyframes, drawn between them.
@@ -110,8 +107,6 @@ class TimelineRow {
       other.inF == inF &&
       other.outF == outF &&
       other.hasAudio == hasAudio &&
-      other.fadeInF == fadeInF &&
-      other.fadeOutF == fadeOutF &&
       listEquals(other.keys, keys) &&
       setEquals(other.picked, picked) &&
       other.selected == selected &&

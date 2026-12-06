@@ -115,6 +115,10 @@ class ColorCommands {
       c.ws.reread();
       return;
     }
+    if (t == null && !acceptsColorProp('stage', prop)) {
+      c.set(() => c.mem.trouble.remove('fill'));
+      return;
+    }
     // A stroke colored while width is 0 gets width 6 automatically.
     final isStroke = prop == 'stroke' || prop.endsWith(':stroke');
     final widthProp = !isStroke
@@ -128,10 +132,14 @@ class ColorCommands {
         word.isNotEmpty &&
         word != 'none' &&
         (valueOf(c.ws, t, widthProp, 0) ?? 0) <= 0;
+    final isGrad = stopsIn(word).length > 1;
     final peers = t != null && c.ws.many.length > 1 && c.ws.many.contains(t)
         ? [
             for (final other in c.ws.many)
-              if (other != t) other,
+              if (other != t &&
+                  !soundLayer(c.ws, other) &&
+                  _peerAccepts(other, prop, isGrad: isGrad))
+                other,
           ]
         : const <int>[];
     if (_dragged) {
@@ -166,38 +174,83 @@ class ColorCommands {
     );
   }
 
-  /// Layer kinds that have no fill/stroke property (selecting one targets drawing ink for new layers instead).
-  static const _noFillKinds = <String>{
+  // Mirrors engine/document/kinds.h so unsupported layer/property writes never reach the engine.
+  static const _fillKinds = <String>{'text', 'solid', 'shape', 'light'};
+  static const _sheetKinds = <String>{'text', 'shape', 'image'};
+  static const _backgroundKinds = <String>{'stage', 'environment'};
+  static const _visibleKinds = <String>{
     'video',
     'image',
-    'audio',
-    'camera',
-    'light',
-    'environment',
-    'group',
-    'behaviour',
+    'text',
+    'solid',
+    'shape',
   };
+  static const _gradientBlendKinds = <String>{
+    'text',
+    'shape',
+    'stage',
+    'environment',
+  };
+
+  /// Whether a layer of [kind] accepts colour property [prop] in `engine/document/kinds.h`.
+  static bool acceptsColorProp(String kind, String prop) {
+    if (kind.isEmpty) return false;
+    if (prop == 'fill') return _fillKinds.contains(kind);
+    if (prop == 'stroke' ||
+        prop.endsWith(':stroke') ||
+        prop == 'copy_fill' ||
+        prop == 'bevel_color' ||
+        prop == 'side_color' ||
+        prop == 'back_color') {
+      return _sheetKinds.contains(kind);
+    }
+    if (prop == 'background') return _backgroundKinds.contains(kind);
+    if (prop == 'effect_background' || prop.endsWith(':effect_background')) {
+      return _visibleKinds.contains(kind);
+    }
+    return true;
+  }
+
+  /// Whether a layer of [kind] accepts `gradient_blend` in `engine/document/kinds.h`.
+  static bool acceptsGradientBlend(String kind) =>
+      _gradientBlendKinds.contains(kind);
+
+  bool _peerAccepts(int layer, String prop, {required bool isGrad}) {
+    final kind = wordOf(c.ws, layer, 'kind');
+    if (!acceptsColorProp(kind, prop)) return false;
+    if (isGrad && _usesGradientBlend(prop) && !acceptsGradientBlend(kind)) {
+      return false;
+    }
+    return true;
+  }
 
   /// The selected layer when it accepts the aimed color property, or null to color new layers cleanly.
   int? get colored {
     final t = c.ws.selected;
     if (t == null || soundLayer(c.ws, t)) return null;
     final aim = c.ws.aim ?? 'fill';
-    if (aim == 'fill' || aim == 'stroke') {
-      final kind = wordOf(c.ws, t, 'kind');
-      if (_noFillKinds.contains(kind)) return null;
-    }
+    final kind = wordOf(c.ws, t, 'kind');
+    if (!acceptsColorProp(kind, aim)) return null;
     return t;
+  }
+
+  /// Whether the active colour target supports multi-stop gradients and `gradient_blend`.
+  bool get allowsGradient {
+    final aim = c.ws.aim ?? 'fill';
+    if (!_usesGradientBlend(aim)) return false;
+    final t = colored;
+    if (t == null) {
+      return aim == 'fill' || aim == 'stroke' || aim == 'background';
+    }
+    return acceptsGradientBlend(wordOf(c.ws, t, 'kind'));
   }
 
   /// Current value of the target property.
   String get paintNow {
     final t = colored, aim = c.ws.aim ?? 'fill';
     if (t != null) return wordOf(c.ws, t, aim);
-    if (aim == 'fill' || aim == 'stroke') {
-      return aim == 'stroke' ? c.ws.edge : c.ws.ink;
-    }
-    return wordOf(c.ws, 0, aim);
+    if (acceptsColorProp('stage', aim)) return wordOf(c.ws, 0, aim);
+    return aim == 'stroke' ? c.ws.edge : c.ws.ink;
   }
 
   /// Applies a color to the target. When [solid] is true (preset/recent click),
@@ -210,15 +263,16 @@ class ColorCommands {
     if ((solid && !colors.stopPicked) || stops.length < 2) {
       colors.stopPicked = false;
       colors.wheelColor.value = HSVColor.fromColor(col);
-      colors.wheelFrom = '';
+      colors.wheelFrom = hex;
       return fill(hex);
     }
     final idx = colors.stop.clamp(0, stops.length - 1);
     final next = [...stops];
     next[idx] = (col, stops[idx].$2);
+    final nextWord = wordOfStops(next);
     colors.wheelColor.value = HSVColor.fromColor(col);
-    colors.wheelFrom = '';
-    fill(wordOfStops(next));
+    colors.wheelFrom = nextWord;
+    fill(nextWord);
   }
 
   /// The Mac's eyedropper (NSColorSampler).
@@ -228,6 +282,7 @@ class ColorCommands {
     final parsed = hex == null ? null : int.tryParse(hex, radix: 16);
     if (parsed == null) return;
     final col = colorOfRgb(parsed);
+    colors.pickedBox.value = null;
     colors.wheelColor.value = HSVColor.fromColor(col);
     takeColor(col);
   }
@@ -238,27 +293,59 @@ class ColorCommands {
       name == 'background' ||
       name.endsWith(':stroke');
 
-  int? _blendLayer(String name) => !_usesGradientBlend(name)
-      ? null
-      : name == 'background'
-      ? colored ?? 0
-      : colored;
+  int? _blendLayer(String name) {
+    if (!_usesGradientBlend(name)) return null;
+    final t = colored;
+    if (t == null) return name == 'background' ? 0 : null;
+    return acceptsGradientBlend(wordOf(c.ws, t, 'kind')) ? t : null;
+  }
+
+  List<int> _blendPeers(int t) =>
+      t > 0 && c.ws.many.length > 1 && c.ws.many.contains(t)
+      ? [
+          for (final other in c.ws.many)
+            if (other != t &&
+                !soundLayer(c.ws, other) &&
+                acceptsGradientBlend(wordOf(c.ws, other, 'kind')))
+              other,
+        ]
+      : const <int>[];
 
   /// Puts a gradient on the target. One undo step.
-  void putGradient(List<Color> cs, String blend, [List<double>? at]) {
+  void putGradient(
+    List<Color> cs,
+    String blend, [
+    List<double>? at,
+    String? boxId,
+  ]) {
+    if (cs.isEmpty) return;
     colors.stopPicked = false;
+    if (!allowsGradient) {
+      // Non-gradient targets (solid, light, image stroke) apply the leading colour cleanly.
+      colors.pickedBox.value = null;
+      takeColor(cs.first, solid: true);
+      return;
+    }
     final t = _blendLayer(c.ws.aim ?? 'fill');
     final word = at != null && at.length == cs.length
         ? wordOfStops([for (var i = 0; i < cs.length; i++) (cs[i], at[i])])
         : [for (final k in cs) hexOfColor(k).substring(1).toLowerCase()]
               .join(' ');
+    colors.stop = 0;
+    colors.wheelColor.value = HSVColor.fromColor(cs.first.withValues(alpha: 1));
+    colors.wheelFrom = word;
+    colors.pickedBox.value = boxId;
     if (t == null) {
       c.ws.inkBlend = blend;
       return fill(word);
     }
+    final peers = _blendPeers(t);
     groupBegin(c.ws);
     fill(word);
     sayWord(c.ws, t, 'gradient_blend', blend);
+    for (final o in peers) {
+      sayWord(c.ws, o, 'gradient_blend', blend);
+    }
     c.ws.after(groupEnd(c.ws));
   }
 
@@ -328,8 +415,20 @@ class ColorCommands {
   /// Sets the gradient blend mode.
   void setBlend(String name, String blend) {
     final t = _blendLayer(name);
-    t != null
-        ? c.ws.after(sayWord(c.ws, t, 'gradient_blend', blend))
-        : c.set(() => c.ws.inkBlend = blend);
+    if (t != null) {
+      final peers = _blendPeers(t);
+      if (peers.isEmpty) {
+        c.ws.after(sayWord(c.ws, t, 'gradient_blend', blend));
+      } else {
+        groupBegin(c.ws);
+        sayWord(c.ws, t, 'gradient_blend', blend);
+        for (final o in peers) {
+          sayWord(c.ws, o, 'gradient_blend', blend);
+        }
+        c.ws.after(groupEnd(c.ws));
+      }
+    } else if (colored == null) {
+      c.set(() => c.ws.inkBlend = blend);
+    }
   }
 }

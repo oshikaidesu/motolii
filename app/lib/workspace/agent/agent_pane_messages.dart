@@ -249,13 +249,11 @@ extension _AgentPaneMessages on _AgentPaneState {
           if (showSpeaker) ...[
             Row(
               children: [
-                Container(
-                  width: Shape.z(5),
-                  height: Shape.z(5),
-                  decoration: BoxDecoration(
-                    color: Accent.fill,
-                    shape: BoxShape.circle,
-                  ),
+                _sessionIcon(
+                  talk,
+                  size: Shape.z(12),
+                  fallbackSize: Shape.z(11),
+                  color: Grey.g63,
                 ),
                 SizedBox(width: Shape.s(5)),
                 Text(

@@ -211,6 +211,8 @@ class _TimelinePaneState extends State<TimelinePane>
 
   int _startFrame = -1;
   bool _clockCaughtUp = false;
+  bool _sawNonEndFrame = false;
+  double _startClockSec = 0.0;
   double _slowFrame = 0.0;
   Duration? _slowLastTick;
 
@@ -219,6 +221,8 @@ class _TimelinePaneState extends State<TimelinePane>
     if (ws == null) return;
     _startFrame = ws.frame;
     _clockCaughtUp = false;
+    _sawNonEndFrame = false;
+    _startClockSec = timeline_service.clockSeconds(ws);
     _slowFrame = ws.frame.toDouble();
     _slowLastTick = null;
   }
@@ -230,6 +234,8 @@ class _TimelinePaneState extends State<TimelinePane>
       _lastFrame = -1;
       _startFrame = ws.frame;
       _clockCaughtUp = false;
+      _sawNonEndFrame = false;
+      _startClockSec = timeline_service.clockSeconds(ws);
       _slowFrame = ws.frame.toDouble();
       _slowLastTick = null;
     } else if (!ws.playing && _ticker.isActive) {
@@ -289,33 +295,47 @@ class _TimelinePaneState extends State<TimelinePane>
       0,
       WorkspaceController.duration,
     );
+    final (wFrom, wTo) = ws.work;
+    final wIn = (wFrom * WorkspaceController.fps).round().clamp(
+      0,
+      WorkspaceController.duration,
+    );
+    final wOut = (wTo * WorkspaceController.fps).round().clamp(
+      0,
+      WorkspaceController.duration,
+    );
+    final hasWork = wOut > wIn;
+    final endFrame = hasWork && _startFrame <= wOut
+        ? wOut
+        : WorkspaceController.duration;
+    final rewindingFromEnd = _startFrame >= endFrame;
     // Ignore stale pre-rewind snapshot frames right after play starts so a
-    // rewind from the end never gets immediately stopped on tick 1.
+    // rewind from the end or slow first video seek never triggers false instant stop.
     if (!_clockCaughtUp) {
-      if ((candidate - _startFrame).abs() <= 4 || e.inMilliseconds > 150) {
+      if (rewindingFromEnd) {
+        if (candidate < endFrame || (nowSec - _startClockSec).abs() > 1e-4) {
+          _clockCaughtUp = true;
+        } else if (e.inMilliseconds < 600) {
+          return;
+        } else {
+          _clockCaughtUp = true;
+        }
+      } else if ((candidate - _startFrame).abs() <= 4 ||
+          (nowSec - _startClockSec).abs() > 1e-4 ||
+          e.inMilliseconds > 300) {
         _clockCaughtUp = true;
       } else {
         return;
       }
     }
+    if (candidate < endFrame) _sawNonEndFrame = true;
     _lastFrame = candidate;
     ws.frame = _lastFrame;
     _follow(_lastFrame);
     if (!timeline_service.isLooping(ws)) {
-      final (wFrom, wTo) = ws.work;
-      final wIn = (wFrom * WorkspaceController.fps).round().clamp(
-        0,
-        WorkspaceController.duration,
-      );
-      final wOut = (wTo * WorkspaceController.fps).round().clamp(
-        0,
-        WorkspaceController.duration,
-      );
-      final hasWork = wOut > wIn;
-      final endFrame = hasWork && _startFrame <= wOut
-          ? wOut
-          : WorkspaceController.duration;
-      if (_lastFrame >= endFrame) {
+      final clockMoved = (nowSec - _startClockSec).abs() > 1e-4;
+      if (_lastFrame >= endFrame &&
+          (_sawNonEndFrame || (clockMoved && !rewindingFromEnd))) {
         ws.playing = false;
       }
     }
@@ -566,16 +586,30 @@ class _TimelinePaneState extends State<TimelinePane>
     }
   }
 
-  FrameSnap? _snapTo(List<SnapTarget> targets) =>
-      HardwareKeyboard.instance.isMetaPressed ||
-          HardwareKeyboard.instance.isControlPressed ||
-          (WindowFile.get('SnapTimeline') ?? 'true') != 'true'
-      ? null
-      : FrameSnap(
-          targets: targets,
-          beats: workspace!.beats,
-          pixelsPerFrame: viewport.view.pixelsPerFrame,
-        );
+  FrameSnap? _snapTo(List<SnapTarget> targets) {
+    if (HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isControlPressed ||
+        (WindowFile.get('SnapTimeline') ?? 'true') != 'true') {
+      return null;
+    }
+    final ppf = viewport.view.pixelsPerFrame;
+    // When zoomed far out, restrict snapping to playhead and clip edges to avoid jitter.
+    final zoomedOut = ppf < 0.5;
+    final activeTargets = zoomedOut
+        ? [
+            for (final t in targets)
+              if (t.kind == SnapKind.playhead ||
+                  t.kind == SnapKind.layerIn ||
+                  t.kind == SnapKind.layerOut)
+                t,
+          ]
+        : targets;
+    return FrameSnap(
+      targets: activeTargets,
+      beats: zoomedOut ? null : workspace!.beats,
+      pixelsPerFrame: ppf,
+    );
+  }
 
   @override
   void overviewScrollTo(double scroll) {

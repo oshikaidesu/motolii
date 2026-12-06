@@ -255,7 +255,6 @@ class _StageViewState extends State<StageView>
       if (busy) return true;
       final k = HardwareKeyboard.instance;
       if (e is KeyDownEvent &&
-          _hoverLocal != null &&
           !ModalCard.isAnyOpen &&
           !isEditableTextFocused() &&
           primaryFocus?.context?.findAncestorWidgetOfExactType<CodeField>() ==
@@ -265,21 +264,26 @@ class _StageViewState extends State<StageView>
           !k.isControlPressed &&
           !k.isShiftPressed) {
         final ws = WorkspaceScope.read(context);
-        // While playing, Space stops playback immediately on KeyDown so cursor jitter or missed KeyUp never blocks pause.
+        // While playing, Space stops playback immediately on KeyDown anywhere in the
+        // workspace (outside text input and modals) so focus or hover never blocks pause.
         if (ws.playing) {
           ws.playing = false;
+          if (_spaceHeld || _spacePanning || _spaceDragged) {
+            setState(() {
+              _spaceHeld = false;
+              _spacePanning = false;
+              _spaceDragged = false;
+            });
+          }
+          return true;
+        }
+        if (_hoverLocal != null) {
           setState(() {
-            _spaceHeld = false;
-            _spacePanning = false;
+            _spaceHeld = true;
             _spaceDragged = false;
           });
           return true;
         }
-        setState(() {
-          _spaceHeld = true;
-          _spaceDragged = false;
-        });
-        return true;
       }
     }
     if (e is! KeyDownEvent) return false;
@@ -393,6 +397,15 @@ class _StageViewState extends State<StageView>
       if (_editingPath != widget.selected) _editingPath = null;
       if (widget.tool.make != 'pen') _draw.endPenPath();
     }
+  }
+
+  @override
+  void deactivate() {
+    _spaceHeld = false;
+    _spacePanning = false;
+    _spaceDragged = false;
+    _midPanning = false;
+    super.deactivate();
   }
 
   @override
@@ -852,13 +865,19 @@ class _StageViewState extends State<StageView>
                         },
                         onExit: (_) {
                           widget.cursor.value = null;
+                          final clearSpace = _spaceHeld && !_spacePanning;
                           if (_hover != null ||
                               _hoverLocal != null ||
-                              _hoverCursor != MouseCursor.defer) {
+                              _hoverCursor != MouseCursor.defer ||
+                              clearSpace) {
                             setState(() {
                               _hover = null;
                               _hoverLocal = null;
                               _hoverCursor = MouseCursor.defer;
+                              if (clearSpace) {
+                                _spaceHeld = false;
+                                _spaceDragged = false;
+                              }
                             });
                           }
                         },

@@ -1,10 +1,45 @@
 // What the shelves hold, read once (docs/app/BRIDGE.md S): create scripts, effects and motions with their labels and images,
 // font kinds, easing kinds, and how a property is displayed.
 import 'dart:ffi';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
 import 'package:motolii/bridge/motolii.dart';
+import 'package:motolii/bridge/motolii_bindings.dart' as c;
+
+/// Probes script support and reads CoreText/DirectWrite font tags for [files]
+/// in a background isolate so UI opening never runs synchronous FFI I/O.
+Future<({List<int> first, Map<String, Set<String>> tags})> scanFontsInIsolate(
+  String lib,
+  List<String> files,
+  List<String> probeTexts,
+) => Isolate.run(() {
+  final bindings = c.MotoliiBindings(DynamicLibrary.open(lib));
+  final askSets = bindings.motolii_sets;
+  final askTags = bindings.motolii_font_tags;
+  final said = [for (final w in probeTexts) w.toNativeUtf8()];
+  final first = <int>[];
+  final tags = <String, Set<String>>{};
+  try {
+    for (final f in files) {
+      final file = f.toNativeUtf8();
+      try {
+        final hit = said.indexWhere((w) => askSets(file, w) != 0);
+        first.add(hit);
+        if (hit >= 0) {
+          final raw = askTags(file).toDartString();
+          tags[f] = raw.split(' ').where((w) => w.isNotEmpty).toSet();
+        }
+      } finally {
+        malloc.free(file);
+      }
+    }
+    return (first: first, tags: tags);
+  } finally {
+    said.forEach(malloc.free);
+  }
+});
 
 extension MotoliiShelves on Motolii {
   /// Each create script's name and what it makes, in one call.

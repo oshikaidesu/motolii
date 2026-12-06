@@ -44,7 +44,9 @@ List<FileNode> mediaRoots(ShelfContext c, MediaController media) {
 /// The folders from the root down to [id], root first.
 List<FileNode> folderPathOf(ShelfContext c, MediaController media, String id) {
   final roots = mediaRoots(c, media);
-  if (!isRooted(id)) return [roots.first];
+  if (!isRooted(id)) {
+    return [roots.firstWhere((r) => r.id == id, orElse: () => roots.first)];
+  }
   final out = <FileNode>[];
   for (var at = id; ; at = dirname(at)) {
     if (at == _home || at == dirname(at)) {

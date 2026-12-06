@@ -1,6 +1,5 @@
-// One font on the Fonts shelf, set in its own face.
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
-
+// One font on the Fonts shelf, set in its own face with engine-authoritative specimens and scroll-deferred loading.
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
@@ -12,90 +11,69 @@ import 'package:motolii/workspace/dock/fonts/font_commands.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
-import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 import 'package:motolii/workspace/shelf/tile_colors.dart';
-import 'package:motolii/workspace/state/layer.dart' show LayerKind;
-import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
+import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 
-/// The text style that sets text in the font [f], from its file: the file name is often not the family name
-/// (Songti.ttc is "Songti SC"), and the regular face of a family is not always the face the stage sets, so the file
-/// shows the row in the face the stage will use. The family name serves until the file is read.
-TextStyle fontFaceStyle(FontFile f, double size, Color c) => TextStyle(
-  fontFamily: f.path == null ? f.family : fontFileFamily(f.path!),
-  fontFamilyFallback: [f.family, '.AppleSystemUIFont'],
+/// The text style that sets text in the font [f], from its file.
+/// When [deferLoad] is true (during fast scrolling), avoids queuing new disk reads.
+TextStyle fontFaceStyle(
+  FontFile f,
+  double size,
+  Color c, {
+  bool deferLoad = false,
+}) => TextStyle(
+  fontFamily: f.path == null
+      ? f.family
+      : (fontFileFamily(f.path!, deferLoad: deferLoad) ?? f.family),
+  fontFamilyFallback: [
+    f.family,
+    TextStyles.sans,
+    'Noto Sans JP',
+    '.AppleSystemUIFont',
+  ],
   fontSize: size,
   color: TextStyles.ink(c),
-  height: 1.1,
+  height: 1.15,
   decoration: TextDecoration.none,
 );
 
-/// Native script sample text so CJK / non-Latin fonts show their own language instead of English.
-String nativeFontSample(FontFile f, Set<String> tags, {required bool list}) {
-  final fam = f.family.toLowerCase();
-  bool hasAny(Iterable<String> keys) =>
-      keys.any((k) => tags.contains(k) || fam.contains(k));
-  if (hasAny(const [
-    'japanese',
-    'hiragino',
-    'mincho',
-    'gothic',
-    'meiryo',
-    'yugothic',
-    'yumincho',
-    'kaisei',
-    'shippori',
-    'kaku',
-    'maru',
-    'jp',
-  ])) {
-    return list ? 'あいうえお 漢字とかな Aa 123' : 'あア永 Aa';
+/// Short specimen derived from a script's full sample line for compact cards and map cells.
+String _shortSample(String sample) {
+  final trimmed = sample.trim();
+  if (trimmed.isEmpty) return trimmed;
+  final words = trimmed.split(RegExp(r'\s+'));
+  if (words.length >= 2) {
+    final pair = '${words[0]} ${words[1]}';
+    return pair.runes.length <= 14 ? pair : words[0];
   }
-  if (hasAny(const [
-    'korean',
-    'hangul',
-    'apple sd gothic',
-    'nanum',
-    'malgun',
-  ])) {
-    return list ? '가나다라마바사 한글 Aa 123' : '가나 Aa';
-  }
-  if (hasAny(const [
-    'chinese',
-    'pingfang',
-    'songti',
-    'heiti',
-    'kaiti',
-    'sc',
-    'tc',
-    'han',
-  ])) {
-    return list ? '永和九年 漢字排版 Aa 123' : '永字 Aa';
-  }
-  if (tags.contains('arabic')) return list ? 'أبجد هوز حطي كلمن' : 'أبجد';
-  if (tags.contains('thai')) return list ? 'กขคฆง ภาษาไทย 123' : 'ภาษาไทย';
-  if (tags.contains('russian') || tags.contains('cyrillic')) {
-    return list ? 'Съешь ещё этих мягких' : 'АбВг';
-  }
-  if (tags.contains('greek')) return list ? 'ΑΒΓΔΕΖ αβγδεζ 123' : 'ΑβΓδ';
-  if (tags.contains('hebrew')) return list ? 'דג סקרן שט בים' : 'אבגד';
-  return f.sample ?? (list ? fontSampleLine : 'Motion');
+  final runes = trimmed.runes.take(6).toList();
+  return String.fromCharCodes(runes);
 }
 
-/// Short 2-character badge glyph for a font footer preview.
-String nativeFontBadge(FontFile f, Set<String> tags) {
-  final fam = f.family.toLowerCase();
-  if (tags.contains('japanese') ||
-      fam.contains('hiragino') ||
-      fam.contains('mincho') ||
-      fam.contains('gothic') ||
-      fam.contains('kaisei')) {
-    return 'あア';
+/// Native script sample text based strictly on engine-detected [FontFile.script] and [FontFile.sample].
+String nativeFontSample(FontFile f, Set<String> tags, {required bool list}) {
+  if (f.script == 'Japanese') {
+    return list ? 'あア永 表現 Aa 12' : 'あア永';
   }
-  if (tags.contains('korean')) return '가나';
-  if (tags.contains('chinese')) return '永字';
-  return 'Aa';
+  final sample = f.sample;
+  if (sample != null && sample.isNotEmpty) {
+    return list ? sample : _shortSample(sample);
+  }
+  return list ? fontSampleLine : 'Motion';
 }
+
+/// Dedicated character-class specimen shown on every row while editing a composite font slot.
+String? slotFontSample(String? charClass, {required bool list}) =>
+    switch (charClass) {
+      'kanji' => list ? '表現設計 永' : '表現設計',
+      'hiragana' => list ? 'あいうえお とかな' : 'あいうえお',
+      'katakana' => list ? 'モーション カタカナ' : 'モーション',
+      'latin' || 'upper' => list ? 'Aa Bb Motolii' : 'Aa Bb',
+      'digit' => list ? '0123456789 24:00' : '012345',
+      _ => null,
+    };
 
 /// One font as a tile of the Fonts shelf: a row (narrow) or a card (wide), its sample set in its own face.
 Widget fontTile(
@@ -103,29 +81,26 @@ Widget fontTile(
   ShelfContext c,
   FontsController controller, {
   required bool list,
+  required FontCommands commands,
+  required bool onText,
+  required bool picked,
+  String? activeClass,
+  String liveText = '',
+  bool previewLayerText = false,
+  List<String> slotMarks = const [],
   String? usedBy,
   Widget? naming,
   ValueChanged<Offset>? onMenu,
 }) {
-  final commands = FontCommands(c, controller);
-  final sel = c.sel == f.family, star = c.starred(f.family);
+  final star = c.starred(f.family);
   final tagSet = controller.tagsOf(f, c.ws);
-  final tags = f.script ?? tagSet.take(2).join(' ');
-  final activeLayer = c.ws.layer;
-  final onText = activeLayer != null && activeLayer.kind == LayerKind.text;
-  final liveText = onText
-      ? layerWord(
-          c.ws,
-          activeLayer.id,
-          'text',
-        ).replaceAll(RegExp(r'\s+'), ' ').trim()
-      : '';
-  final listSample = liveText.isNotEmpty
-      ? liveText
-      : nativeFontSample(f, tagSet, list: true);
-  final cardSample = liveText.isNotEmpty
-      ? liveText
-      : nativeFontSample(f, tagSet, list: false);
+  final meta = f.script ?? displayFontMetaTags(tagSet).join(' ');
+  final sampleText =
+      slotFontSample(activeClass, list: list) ??
+      (previewLayerText && liveText.isNotEmpty
+          ? liveText
+          : nativeFontSample(f, tagSet, list: list));
+
   return RepaintBoundary(
     child: ShelfTile(
       ShelfItem(
@@ -136,43 +111,51 @@ Widget fontTile(
       ),
       shelfLooks['Fonts']!,
       list: list,
-      picked: sel,
+      picked: picked,
       picks: false,
       naming: naming,
       onMenu: onMenu,
-      // Single-click applies immediately on a text layer; when no text layer is selected,
-      // double-click or drag-to-stage places a new text layer in this font.
-      onApply: onText ? null : () => commands.setFont(f),
+      // Single-click applies on a text layer (or assigns a pending composite slot);
+      // otherwise selects for footer preview and double-click places a new text layer.
+      onApply: onText || f.path == null ? null : () => commands.addIn(f.path!),
       onTap: () {
         c.pick(f.family);
-        if (onText) {
+        if (onText || (activeClass != null && activeClass.isNotEmpty)) {
           commands.setFont(f);
-        } else {
-          commands.toRole(f);
         }
       },
       art: (_) => _FontSample(
         font: f,
-        text: list ? listSample : cardSample,
-        size: list ? 17 : 28,
-        color: dockInk(sel, Grey.g95),
-        list: list,
+        text: sampleText,
+        size: list ? 16 : 26,
+        color: dockInk(picked, Grey.g95),
       ),
-      says: '${f.family}  ·  $tags',
+      says: meta.isEmpty ? f.family : '${f.family}  ·  $meta',
       marks: [
-        if (usedBy case final u?) ...[
+        for (final slotLabel in slotMarks) ...[
+          SizedBox(width: Shape.s(4)),
+          Chip(
+            label: slotLabel,
+            look: ChipLook.tag(
+              picked ? WindowTokens.onAccent : WindowTokens.accentInk,
+            ),
+          ),
+        ],
+        if (usedBy != null && slotMarks.isEmpty) ...[
           SizedBox(width: Shape.s(6)),
           Chip(
-            label: u,
-            look: ChipLook.tag(sel ? null : WindowTokens.toneText),
+            label: usedBy,
+            look: ChipLook.tag(
+              picked ? WindowTokens.onAccent : WindowTokens.toneText,
+            ),
           ),
         ],
       ],
       after: (h) => [
-        if (star || h || sel)
+        if (star || h || picked)
           StarButton(
             on: star,
-            ink: sel ? WindowTokens.onAccent : null,
+            ink: picked ? WindowTokens.onAccent : null,
             onTap: () => c.star(f.family),
           )
         else
@@ -185,21 +168,19 @@ Widget fontTile(
   );
 }
 
-/// Renders one font sample and only listens to [fontFilesReady] until its own file settles,
-/// preventing font-load completions from rebuilding the entire FontsShelf during scrolling.
+/// Renders one font sample in a single layout pass, deferring disk loads during fast scroll
+/// and cancelling queued loads when scrolled off-screen.
 class _FontSample extends StatefulWidget {
   const _FontSample({
     required this.font,
     required this.text,
     required this.size,
     required this.color,
-    required this.list,
   });
   final FontFile font;
   final String text;
   final double size;
   final Color color;
-  final bool list;
 
   @override
   State<_FontSample> createState() => _FontSampleState();
@@ -207,6 +188,7 @@ class _FontSample extends StatefulWidget {
 
 class _FontSampleState extends State<_FontSample> {
   bool _listening = false;
+  ValueListenable<bool>? _scrolling;
 
   void _syncListener() {
     final path = widget.font.path ?? '';
@@ -220,10 +202,31 @@ class _FontSampleState extends State<_FontSample> {
     }
   }
 
+  void _watchScrollEnd(BuildContext context) {
+    final next = Scrollable.maybeOf(context)?.position.isScrollingNotifier;
+    if (identical(_scrolling, next)) return;
+    _scrolling?.removeListener(_onScrollChanged);
+    _scrolling = next;
+    _scrolling?.addListener(_onScrollChanged);
+  }
+
+  void _clearScrollWatch() {
+    _scrolling?.removeListener(_onScrollChanged);
+    _scrolling = null;
+  }
+
+  void _onScrollChanged() {
+    if (_scrolling?.value == false && mounted) {
+      _clearScrollWatch();
+      setState(() {});
+    }
+  }
+
   void _onReady() {
     final path = widget.font.path ?? '';
     if (!isFontSettled(path)) return;
     _syncListener();
+    _clearScrollWatch();
     if (mounted) setState(() {});
   }
 
@@ -236,34 +239,50 @@ class _FontSampleState extends State<_FontSample> {
   @override
   void didUpdateWidget(_FontSample old) {
     super.didUpdateWidget(old);
-    if (old.font.path != widget.font.path) _syncListener();
+    if (old.font.path != widget.font.path) {
+      final oldPath = old.font.path ?? '';
+      if (oldPath.isNotEmpty) cancelQueuedFontFile(oldPath);
+      _clearScrollWatch();
+      _syncListener();
+    }
   }
 
   @override
   void dispose() {
     if (_listening) fontFilesReady.removeListener(_onReady);
+    _clearScrollWatch();
+    final path = widget.font.path ?? '';
+    if (path.isNotEmpty) cancelQueuedFontFile(path);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final style = fontFaceStyle(widget.font, widget.size, widget.color);
+    final path = widget.font.path ?? '';
+    final defer =
+        path.isNotEmpty &&
+        !isFontSettled(path) &&
+        Scrollable.recommendDeferredLoadingForContext(context);
+    if (defer) {
+      _watchScrollEnd(context);
+    } else {
+      _clearScrollWatch();
+    }
+    final style = fontFaceStyle(
+      widget.font,
+      widget.size,
+      widget.color,
+      deferLoad: defer,
+    );
     _syncListener();
-    final loading =
-        widget.font.path != null && isFontLoading(widget.font.path!);
-    final sample = widget.list
-        ? FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(widget.text, maxLines: 1, style: style),
-          )
-        : Text(
-            widget.text,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.fade,
-            style: style,
-          );
+    final loading = path.isNotEmpty && isFontLoading(path);
+    final sample = Text(
+      widget.text,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.fade,
+      style: style,
+    );
     return loading ? Opacity(opacity: 0.45, child: sample) : sample;
   }
 }

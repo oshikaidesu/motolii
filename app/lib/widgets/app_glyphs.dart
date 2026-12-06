@@ -71,8 +71,8 @@ enum AppGlyphs implements GlyphKind {
         Rect.fromLTWH(l * w, t * w, rw * w, rh * w);
     RRect rr(double l, double t, double rw, double rh, [double rad = .1]) =>
         RRect.fromRectAndRadius(r(l, t, rw, rh), Radius.circular(rad * w));
-    Path poly(List<Offset> pts) =>
-        Path()..addPolygon(pts.map((o) => p(o.dx, o.dy)).toList(), true);
+    Path poly(List<Offset> pts, {bool close = true}) =>
+        Path()..addPolygon(pts.map((o) => p(o.dx, o.dy)).toList(), close);
     Path ngon(
       int n,
       double rad, {
@@ -182,12 +182,16 @@ enum AppGlyphs implements GlyphKind {
       // Two strokes, a short one up-left and a long one up-right, like the macOS check mark.
       case AppGlyphs.check:
         cv.drawPath(
-          poly(const [Offset(.22, .52), Offset(.44, .72), Offset(.78, .32)]),
+          poly(const [
+            Offset(.22, .52),
+            Offset(.44, .72),
+            Offset(.78, .32),
+          ], close: false),
           st,
         );
       case AppGlyphs.chevron:
         cv.drawPath(
-          poly(const [Offset(.34, .22), Offset(.72, .5), Offset(.34, .78)]),
+          poly(const [Offset(.30, .22), Offset(.70, .5), Offset(.30, .78)]),
           fl,
         );
       case AppGlyphs.stage:
@@ -223,21 +227,39 @@ enum AppGlyphs implements GlyphKind {
           );
         }
       case AppGlyphs.gear:
-        // Classic 8-tooth gear wheel with hollow center for Settings.
-        cv.drawCircle(p(.5, .5), w * .28, st);
-        cv.drawCircle(p(.5, .5), w * .11, st);
-        for (var i = 0; i < 8; i++) {
-          final a = i * math.pi / 4;
-          cv.drawLine(
-            p(.5 + math.cos(a) * .3, .5 + math.sin(a) * .3),
-            p(.5 + math.cos(a) * .45, .5 + math.sin(a) * .45),
-            Paint()
-              ..color = st.color
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = math.max(1.8, w * .15)
-              ..strokeCap = StrokeCap.round,
-          );
+        // Solid 8-tooth trapezoidal cog with an open center bore so 11–14px reads cleanly as a gear.
+        const teeth = 8;
+        const rOut = .46, rRoot = .33, rHole = .17;
+        const tipHalf = .14, baseHalf = .21;
+        const step = 2 * math.pi / teeth;
+        final gear = Path()..fillType = PathFillType.evenOdd;
+        for (var i = 0; i < teeth; i++) {
+          final a = i * step;
+          final x0 = (.5 + math.cos(a - baseHalf) * rRoot) * w;
+          final y0 = (.5 + math.sin(a - baseHalf) * rRoot) * w;
+          if (i == 0) {
+            gear.moveTo(x0, y0);
+          } else {
+            gear.lineTo(x0, y0);
+          }
+          gear
+            ..lineTo(
+              (.5 + math.cos(a - tipHalf) * rOut) * w,
+              (.5 + math.sin(a - tipHalf) * rOut) * w,
+            )
+            ..lineTo(
+              (.5 + math.cos(a + tipHalf) * rOut) * w,
+              (.5 + math.sin(a + tipHalf) * rOut) * w,
+            )
+            ..lineTo(
+              (.5 + math.cos(a + baseHalf) * rRoot) * w,
+              (.5 + math.sin(a + baseHalf) * rRoot) * w,
+            );
         }
+        gear
+          ..close()
+          ..addOval(Rect.fromCircle(center: p(.5, .5), radius: w * rHole));
+        cv.drawPath(gear, fl);
       case AppGlyphs.back:
         cv.drawLine(p(.22, .5), p(.8, .5), st);
         cv.drawPath(

@@ -17,6 +17,7 @@ import 'package:motolii/widgets/grid_columns.dart' show BentoItem, bentoPack;
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
+import 'package:motolii/workspace/dock/colors/gradient_stops.dart' show stopsIn;
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 
 /// One box of the color bento: a color or a gradient.
@@ -329,7 +330,6 @@ class _ColorBox extends StatelessWidget {
               () => c.set(() {
                 colors.saved.palettes.remove(pal);
                 colors.paletteShown.value = colors.palettePressed = null;
-                colors.hovered.value = null;
                 colors.saved.keep();
               }),
             ),
@@ -346,27 +346,30 @@ class _ColorBox extends StatelessWidget {
         canRequestFocus: false,
         onHoverChange: (on) {
           colors.paletteShown.value = on ? b.group : colors.palettePressed;
-          colors.hovered.value = on ? b.group : null;
         },
-        child: Pressable(
-          onTap: () {
-            colors.paletteShown.value = colors.palettePressed = b.group;
-            colors.pickedBox = '${b.group}-${b.i}';
-            commands.takeColor(col, solid: true);
-          },
-          builder: (context, hovered) {
+        child: ValueListenableBuilder<String?>(
+          valueListenable: colors.pickedBox,
+          builder: (context, picked, _) {
+            final boxId = '${b.group}-${b.i}';
             final isPicked =
-                colors.pickedBox == '${b.group}-${b.i}' &&
+                picked == boxId &&
                 colors.wheelFrom == hexOfColor(col).substring(1).toLowerCase();
-            return Container(
-              decoration: BoxDecoration(
-                color: col,
-                borderRadius: Shape.round(5),
-                border: isPicked
-                    ? Border.all(color: Grey.g95, width: 2)
-                    : (hovered
-                          ? Border.all(color: Grey.g76, width: 1.5)
-                          : null),
+            return Pressable(
+              onTap: () {
+                colors.paletteShown.value = colors.palettePressed = b.group;
+                commands.takeColor(col, solid: true);
+                colors.pickedBox.value = boxId;
+              },
+              builder: (context, hovered) => Container(
+                decoration: BoxDecoration(
+                  color: col,
+                  borderRadius: Shape.round(5),
+                  border: isPicked
+                      ? Border.all(color: Grey.g95, width: 2)
+                      : (hovered
+                            ? Border.all(color: Grey.g76, width: 1.5)
+                            : null),
+                ),
               ),
             );
           },
@@ -374,6 +377,20 @@ class _ColorBox extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Normalized comparison so evenly-spaced and explicit `@pos` gradient strings match identically.
+bool _gradientMatches(String wheelFrom, ShelfGradient g) {
+  final cur = stopsIn(wheelFrom);
+  if (cur.length != g.colors.length || cur.length < 2) return false;
+  for (var i = 0; i < cur.length; i++) {
+    final wantAt = g.at != null && g.at!.length == g.colors.length
+        ? g.at![i]
+        : i / (g.colors.length - 1);
+    if (cur[i].$1.toARGB32() != g.colors[i].toARGB32()) return false;
+    if ((cur[i].$2 - wantAt).abs() > 0.002) return false;
+  }
+  return true;
 }
 
 /// A gradient as a small tile. Its name shows only on hover, like a swatch's,
@@ -387,9 +404,6 @@ class _GradientTile extends StatelessWidget {
   final ColorCommands commands;
   @override
   Widget build(BuildContext context) {
-    final word = [
-      for (final k in g.colors) hexOfColor(k).substring(1).toLowerCase(),
-    ].join(' ');
     final (look, at) = _previewOf(g.colors, g.blend, g.at);
     return Semantics(
       label: g.name,
@@ -415,17 +429,24 @@ class _GradientTile extends StatelessWidget {
                   ],
                 );
               },
-        child: Pressable(
-          onTap: () => commands.putGradient(g.colors, g.blend, g.at),
-          builder: (context, h) => Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: look, stops: at),
-              borderRadius: Shape.round(5),
-              border: colors.wheelFrom == word
-                  ? Border.all(color: Grey.g95, width: 2)
-                  : (h ? Border.all(color: Grey.g76) : null),
-            ),
-          ),
+        child: ValueListenableBuilder<String?>(
+          valueListenable: colors.pickedBox,
+          builder: (context, picked, _) {
+            final isPicked =
+                picked == id && _gradientMatches(colors.wheelFrom, g);
+            return Pressable(
+              onTap: () => commands.putGradient(g.colors, g.blend, g.at, id),
+              builder: (context, h) => Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: look, stops: at),
+                  borderRadius: Shape.round(5),
+                  border: isPicked
+                      ? Border.all(color: Grey.g95, width: 2)
+                      : (h ? Border.all(color: Grey.g76, width: 1.5) : null),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

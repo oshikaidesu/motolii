@@ -26,8 +26,8 @@ import 'package:motolii/workspace/inspector_feed/values.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart' show TileMoving;
 import 'package:motolii/workspace/shelf/shelf_add.dart' show shelfTaken;
-import 'package:motolii/workspace/state/media/media_service.dart'
-    show detachAudioFromLayer;
+import 'package:motolii/inspector/audio/detach_audio_state.dart'
+    show runDetachAudio;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket, shelfPromoteTemporary;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
@@ -476,7 +476,7 @@ class _InspectorPanelState extends State<InspectorPane> {
                 l.kind == LayerKind.audio ||
                 layerWord(ws, l.id, 'kind') != 'video'
             ? null
-            : () => unawaited(detachAudioFromLayer(ws, l.id)),
+            : () => unawaited(runDetachAudio(ws, l.id)),
       ),
       snapshot: InspectorSnapshot(
         numbers: WorkspaceController.timed(

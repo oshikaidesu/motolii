@@ -61,7 +61,7 @@ void main() {
         ),
       );
 
-      expect(find.text('TRY ASKING'), findsOneWidget);
+      expect(find.text('Try asking'), findsOneWidget);
       for (final s in agentStarterPrompts) {
         expect(find.byKey(ValueKey('agent-starter-${s.id}')), findsOneWidget);
         expect(find.text(s.title), findsOneWidget);

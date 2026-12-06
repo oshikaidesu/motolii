@@ -25,32 +25,36 @@ class PanelHeader extends StatelessWidget {
   final Color? color;
   final EdgeInsetsGeometry? padding;
   @override
-  Widget build(BuildContext context) => Container(
-    height: height ?? WindowTokens.header,
-    padding: padding ?? EdgeInsets.symmetric(horizontal: WindowTokens.inset),
-    decoration: BoxDecoration(
-      color: color ?? WindowTokens.body,
-      border: Border(bottom: BorderSide(color: WindowTokens.line)),
-    ),
-    child:
-        child ??
-        Row(
-          children: [
-            if (leading case final l?) ...[l, SizedBox(width: Shape.s(6))],
-            if (title.isNotEmpty)
-              Flexible(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.name(Grey.g95).bold,
-                ),
-              ),
-            if (leading is! Expanded) const Spacer(),
-            ...trailing,
-          ],
-        ),
-  );
+  Widget build(BuildContext context) {
+    final titleText = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyles.name(Grey.g95).bold,
+    );
+    return Container(
+      height: height ?? WindowTokens.header,
+      padding: padding ?? EdgeInsets.symmetric(horizontal: WindowTokens.inset),
+      decoration: BoxDecoration(
+        color: color ?? WindowTokens.body,
+        border: Border(bottom: BorderSide(color: WindowTokens.line)),
+      ),
+      child:
+          child ??
+          Row(
+            children: [
+              if (leading case final l?) ...[l, SizedBox(width: Shape.s(6))],
+              if (title.isNotEmpty)
+                leading is Expanded
+                    ? Flexible(child: titleText)
+                    : Expanded(child: titleText)
+              else if (leading is! Expanded)
+                const Spacer(),
+              ...trailing,
+            ],
+          ),
+    );
+  }
 }
 
 /// A panel: a square tile of [WindowTokens.body] that clips what it holds.

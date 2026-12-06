@@ -8,8 +8,6 @@ import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/pending_commit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/state/media/audio_fade.dart'
-    show layerHasAudio, readAudioFade;
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
@@ -437,10 +435,10 @@ class TimelineRows extends ChangeNotifier {
         else if (ws.layers[order[i].layer] case final l)
           () {
             final wave = _media.waveOf(ws, l);
-            final audio = layerHasAudio(l) || wave != null;
-            final fade = audio
-                ? readAudioFade(l, fps: WorkspaceController.fps)
-                : (fadeInF: 0, fadeOutF: 0, peak: 1.0);
+            final audio =
+                l.kind == LayerKind.audio ||
+                (l.media != null && !l.media!.still) ||
+                wave != null;
             final isGroup = l.kind == LayerKind.group;
             return TimelineRow(
               id: l.id,
@@ -460,8 +458,6 @@ class TimelineRows extends ChangeNotifier {
               locked: flags.isEffectivelyLocked(l.id),
               clipped: l.clipped,
               hasAudio: audio,
-              fadeInF: fade.fadeInF,
-              fadeOutF: fade.fadeOutF,
               wave: wave,
               frames: _media.framesOf(ws, l),
               form: l.form?.shape,

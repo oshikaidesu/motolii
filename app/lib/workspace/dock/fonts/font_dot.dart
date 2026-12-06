@@ -78,8 +78,6 @@ class _FontDotState extends State<FontDot> {
           c.pick(f.family);
           if (onText) {
             commands.setFont(f);
-          } else {
-            commands.toRole(f);
           }
         },
         builder: (context, h) => Container(
