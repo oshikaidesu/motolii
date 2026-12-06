@@ -11,6 +11,7 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/storage/script_files.dart' show writtenAt;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/grid_columns.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
@@ -50,6 +51,13 @@ class CreateShelf extends StatefulWidget {
 
 class _CreateShelfState extends State<CreateShelf> {
   final _menu = GlobalKey<ContextMenuState>();
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   void _showMenu(Offset at, List<ContextMenuItem> items) {
     final box = _menu.currentContext?.findRenderObject() as RenderBox?;
@@ -141,74 +149,144 @@ class _CreateShelfState extends State<CreateShelf> {
           Expanded(
             child: groups.isEmpty
                 ? EmptyShelf(c.query)
-                : ShelfMasonry(
-                    weights: [
-                      for (final (_, items) in groups) 1 + items.length / 3,
-                    ],
-                    children: [
-                      for (final (g, items) in groups)
-                        Padding(
-                          padding: EdgeInsets.only(bottom: WindowTokens.gutter),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              ShelfSection(
-                                g,
-                                count: items.length,
-                                hue: items.first.hue,
-                                folded:
-                                    c.query.isEmpty &&
-                                    c.mem.createFolded.contains(g),
-                                onTap: () => c.set(
-                                  () => c.mem.createFolded.contains(g)
-                                      ? c.mem.createFolded.remove(g)
-                                      : c.mem.createFolded.add(g),
+                : LayoutBuilder(
+                    builder: (context, box) {
+                      final look = shelfLooks['Create']!;
+                      Widget tileFor(CreateTile m) =>
+                          m.file != null && (m.pasted || shelfAdded(m.file!))
+                          ? _OwnTile(
+                              m,
+                              c,
+                              rFiles,
+                              onShowMenu: _showMenu,
+                              key: ValueKey('ws-own-${m.file}'),
+                            )
+                          : _makeTile(
+                              m,
+                              c,
+                              rFiles,
+                              onMenu: (at) {
+                                final src = createTileFile(m, c.ws, rFiles);
+                                if (src == null) return;
+                                _showMenu(at, [
+                                  ContextMenuItem(
+                                    revealLabel,
+                                    () => revealFile(src),
+                                  ),
+                                ]);
+                              },
+                            );
+                      // Single-column LeftDock: true SliverGrid.builder virtualization so off-screen
+                      // sections mount zero tiles, zero TileMoving listeners, and zero disk requests.
+                      if (gridColumns(box.maxWidth, 300, max: 4) == 1) {
+                        const gap = 3.0;
+                        final pad = EdgeInsets.fromLTRB(
+                          Shape.s(4),
+                          look.top,
+                          Shape.s(4),
+                          WindowTokens.gutter,
+                        );
+                        final wide = box.maxWidth - pad.horizontal;
+                        final across = gridColumns(
+                          wide,
+                          look.sized ? Shape.z(look.cell) : look.cell,
+                          gap: gap,
+                          min: look.min,
+                        );
+                        final extent =
+                            gridCellWidth(wide, across, gap: gap) /
+                                look.aspect +
+                            Shape.z(ShelfTile.bar);
+                        return RawScrollbar(
+                          controller: _scroll,
+                          child: CustomScrollView(
+                            controller: _scroll,
+                            primary: false,
+                            slivers: [
+                              for (final (g, items) in groups) ...[
+                                SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      bottom: WindowTokens.gutter,
+                                    ),
+                                    child: ShelfSection(
+                                      g,
+                                      count: items.length,
+                                      hue: items.first.hue,
+                                      folded:
+                                          c.query.isEmpty &&
+                                          c.mem.createFolded.contains(g),
+                                      onTap: () => c.set(
+                                        () => c.mem.createFolded.contains(g)
+                                            ? c.mem.createFolded.remove(g)
+                                            : c.mem.createFolded.add(g),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              if (!(c.query.isEmpty &&
-                                  c.mem.createFolded.contains(g))) ...[
-                                const SizedBox(height: WindowTokens.gutter),
-                                ShelfGrid(
-                                  shelfLooks['Create']!,
-                                  shrinkWrap: true,
-                                  count: items.length,
-                                  tile: (i) {
-                                    final m = items[i];
-                                    return m.file != null &&
-                                            (m.pasted || shelfAdded(m.file!))
-                                        ? _OwnTile(
-                                            m,
-                                            c,
-                                            rFiles,
-                                            onShowMenu: _showMenu,
-                                            key: ValueKey('ws-own-${m.file}'),
-                                          )
-                                        : _makeTile(
-                                            m,
-                                            c,
-                                            rFiles,
-                                            onMenu: (at) {
-                                              final src = createTileFile(
-                                                m,
-                                                c.ws,
-                                                rFiles,
-                                              );
-                                              if (src == null) return;
-                                              _showMenu(at, [
-                                                ContextMenuItem(
-                                                  revealLabel,
-                                                  () => revealFile(src),
-                                                ),
-                                              ]);
-                                            },
-                                          );
-                                  },
-                                ),
+                                if (!(c.query.isEmpty &&
+                                    c.mem.createFolded.contains(g)))
+                                  SliverPadding(
+                                    padding: pad,
+                                    sliver: SliverGrid.builder(
+                                      gridDelegate:
+                                          SliverGridDelegateWithFixedCrossAxisCount(
+                                            crossAxisCount: across,
+                                            crossAxisSpacing: gap,
+                                            mainAxisSpacing: gap,
+                                            mainAxisExtent: extent,
+                                          ),
+                                      itemCount: items.length,
+                                      itemBuilder: (_, i) => tileFor(items[i]),
+                                    ),
+                                  ),
                               ],
                             ],
                           ),
-                        ),
-                    ],
+                        );
+                      }
+                      return ShelfMasonry(
+                        weights: [
+                          for (final (_, items) in groups) 1 + items.length / 3,
+                        ],
+                        children: [
+                          for (final (g, items) in groups)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: WindowTokens.gutter,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ShelfSection(
+                                    g,
+                                    count: items.length,
+                                    hue: items.first.hue,
+                                    folded:
+                                        c.query.isEmpty &&
+                                        c.mem.createFolded.contains(g),
+                                    onTap: () => c.set(
+                                      () => c.mem.createFolded.contains(g)
+                                          ? c.mem.createFolded.remove(g)
+                                          : c.mem.createFolded.add(g),
+                                    ),
+                                  ),
+                                  if (!(c.query.isEmpty &&
+                                      c.mem.createFolded.contains(g))) ...[
+                                    const SizedBox(height: WindowTokens.gutter),
+                                    ShelfGrid(
+                                      look,
+                                      shrinkWrap: true,
+                                      count: items.length,
+                                      tile: (i) => tileFor(items[i]),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
           ),
           if (sel != null)
@@ -341,7 +419,7 @@ Widget _makeArt(
                 child: mark(),
               ),
             ),
-            final p => TileMoving(p, playing: true),
+            final p => TileMoving(p, playing: true, boost: sel),
           };
         },
       ),
@@ -421,7 +499,7 @@ Widget _makeArt(
               child: mark(),
             ),
             '' => mark(),
-            final p => TileMoving(p, playing: true),
+            final p => TileMoving(p, playing: true, boost: sel),
           },
         ),
       );

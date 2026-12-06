@@ -80,10 +80,11 @@ class ShelfTile extends StatelessWidget {
   );
 
   // Play all animated tiles while visible on screen so motion effects and
-  // expressions show their movement immediately (TileMoving skips off-screen
-  // tiles and pauses while fast-scrolling).
-  Widget? _image(bool h) =>
-      item.picture.isEmpty ? null : TileMoving(item.picture, playing: true);
+  // expressions show their movement immediately (hovered/picked tiles boost to
+  // 12 fps; background tiles run staggered at 6 fps and pause while scrolling).
+  Widget? _image(bool h) => item.picture.isEmpty
+      ? null
+      : TileMoving(item.picture, playing: true, boost: h || picked);
 
   Widget _box({
     double? height,

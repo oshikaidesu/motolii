@@ -326,6 +326,27 @@ class _FeedbackHostState extends State<FeedbackHost> {
                   ),
                 ),
               ],
+              if (widget.isHome && !_ctrl.markMode)
+                Positioned(
+                  bottom: Shape.s(14),
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(8),
+                        vertical: Shape.s(4),
+                      ),
+                      decoration: BoxDecoration(
+                        color: WindowTokens.card.withValues(alpha: 0.94),
+                        borderRadius: Shape.round(999),
+                        border: Border.all(color: WindowTokens.line),
+                        boxShadow: WindowTokens.lift,
+                      ),
+                      child: const TopBarFeedbackControls(),
+                    ),
+                  ),
+                ),
               if (_ctrl.markMode)
                 Positioned.fill(
                   child: _MarkCanvasOverlay(
@@ -380,22 +401,49 @@ class TopBarFeedbackControls extends StatelessWidget {
                   : DarkGrey.transparent,
               ink: Grey.g63,
             ),
-            IconPress(
-              (c) => glyph(
-                13,
-                (cv, s) => _drawMarkGlyph(
-                  cv,
-                  s,
-                  ctrl.markMode ? WindowTokens.alert : c,
-                ),
-                (c, ctrl.markMode),
-              ),
+            SizedBox(width: Shape.s(4)),
+            Pressable(
               key: const ValueKey('ws-feedback-mark'),
-              tip: 'Mark UI Feedback (⌘⇧. · F8)',
+              tip: '赤ペンでUIフィードバックを描く (⌘⇧. · F8)',
               onTap: scope.openMarkMode,
-              size: Shape.z(24),
-              rest: ctrl.markMode ? WindowTokens.well : DarkGrey.transparent,
-              ink: Grey.g63,
+              builder: (_, hot) => Container(
+                height: Shape.z(22),
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+                decoration: BoxDecoration(
+                  color: ctrl.markMode
+                      ? WindowTokens.alert
+                      : (hot
+                            ? WindowTokens.alert.withValues(alpha: 0.22)
+                            : WindowTokens.alert.withValues(alpha: 0.12)),
+                  borderRadius: Shape.round(999),
+                  border: Border.all(
+                    color: ctrl.markMode
+                        ? WindowTokens.alert
+                        : WindowTokens.alert.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    glyph(
+                      12,
+                      (cv, s) => _drawMarkGlyph(
+                        cv,
+                        s,
+                        ctrl.markMode ? DarkGrey.g100 : WindowTokens.alert,
+                      ),
+                      (ctrl.markMode, hot),
+                    ),
+                    SizedBox(width: Shape.s(4)),
+                    Text(
+                      '赤ペン',
+                      style: TextStyles.micro(
+                        ctrl.markMode ? DarkGrey.g100 : Grey.g95,
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         );

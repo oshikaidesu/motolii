@@ -13,6 +13,10 @@ import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
 import 'package:motolii/workspace/dock/create/code_file.dart';
 import 'package:motolii/workspace/dock/create/create_tile.dart';
 import 'package:motolii/workspace/dock/create/expressions.dart';
+import 'package:motolii/workspace/state/tiles/copies_tiles.dart'
+    show CopiesTiles;
+import 'package:motolii/workspace/state/tiles/create_tiles.dart'
+    show CreateTiles;
 import 'package:motolii/workspace/state/tiles/effect_tiles.dart'
     show EffectTiles;
 import 'package:motolii/workspace/state/engine_access.dart';
@@ -138,6 +142,8 @@ void forgetRecipeFiles() {
   _solidGroupCache = null;
   _materialGroupKey = null;
   _materialGroupCache = null;
+  CreateTiles.forgetCache();
+  CopiesTiles.forgetCache();
   forgetExpressionRecipes();
   forgetCodeFiles();
 }

@@ -38,8 +38,8 @@ void shrinkTilePictures(List<String> pngPaths) {
   }
 }
 
-/// Shrinks rendered frame PNGs, copies the still frame to [home], encodes JPEG loop frames,
-/// and deletes the temporary PNGs.
+/// Scales rendered frame PNGs and encodes JPEG loop frames in a single ffmpeg pass,
+/// shrinks only the single still PNG to [home], and deletes temporary PNGs.
 void encodeTileFrames(
   String base,
   List<String> pictures,
@@ -47,17 +47,20 @@ void encodeTileFrames(
   int stillIndex = tileStill,
 }) {
   if (pictures.isEmpty) return;
-  shrinkTilePictures(pictures);
-  copyFile(pictures[stillIndex.clamp(0, pictures.length - 1)], home);
+  final stillPath = pictures[stillIndex.clamp(0, pictures.length - 1)];
   ffmpeg([
     '-i',
     '${base}_%d.png',
+    '-vf',
+    'scale=192:192:force_original_aspect_ratio=decrease',
     '-q:v',
     '6',
     '-start_number',
     '0',
     '${base}_%d.jpg',
   ]);
+  shrinkTilePictures([stillPath]);
+  copyFile(stillPath, home);
   for (final p in pictures) {
     deleteFile(p);
   }

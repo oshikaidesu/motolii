@@ -62,13 +62,14 @@ class HomeWindow extends StatefulWidget {
 class _HomeWindowState extends State<HomeWindow> {
   static var byName = false;
   static var listView = false;
+  static final _factCache = <String, (ProjectFacts?, String?)>{};
+  static final String _sharedPictures = makeThumbnailFolder();
   List<HomeProject> _docs = const [];
   List<HomeProject> _samples = const [];
   String _find = '';
   final _picked = <String>{};
   String? _lead;
   bool _settings = false;
-  late final String _pictures = makeThumbnailFolder();
   final _findText = TextEditingController();
   final _gridScroll = ScrollController();
 
@@ -104,11 +105,11 @@ class _HomeWindowState extends State<HomeWindow> {
   void dispose() {
     _gridScroll.dispose();
     _findText.dispose();
-    try {
-      removeThumbnailFolder(_pictures);
-    } catch (_) {}
     super.dispose();
   }
+
+  static String _cacheKey(HomeProject p) =>
+      '${p.path}|${p.changed.microsecondsSinceEpoch}|${p.bytes}';
 
   var _reads = 0;
   void _read() {
@@ -121,20 +122,40 @@ class _HomeWindowState extends State<HomeWindow> {
     for (final f in sampleProjectsIn('${shelvesFolder()}/samples')) {
       samples.add(HomeProject(f.path, f.modified, f.size));
     }
+    // Hydrate any cached project/sample facts & thumbnails synchronously (0ms on Home reopen),
+    // and queue uncached samples FIRST so the sidebar SAMPLES list is never blocked behind 100+ docs.
+    final jobs = <(HomeProject, String, String)>[];
+    void queueIfNeeded(HomeProject p, String png) {
+      final k = _cacheKey(p);
+      if (_factCache[k] case (final cachedFacts, final cachedPng)) {
+        if (cachedPng == null || existsFile(cachedPng)) {
+          p
+            ..facts = cachedFacts
+            ..picture = cachedPng;
+          return;
+        }
+      }
+      jobs.add((p, png, k));
+    }
+
+    for (final (i, s) in samples.indexed) {
+      queueIfNeeded(s, '$_sharedPictures/$read-s$i.png');
+    }
+    for (final (i, d) in docs.indexed) {
+      queueIfNeeded(d, '$_sharedPictures/$read-$i.png');
+    }
     setState(() {
       _docs = docs;
       _samples = samples;
     });
-    final jobs = <(HomeProject, String)>[
-      for (final (i, d) in docs.indexed) (d, '$_pictures/$read-$i.png'),
-      for (final (i, s) in samples.indexed) (s, '$_pictures/$read-s$i.png'),
-    ];
-    unawaited(_loadFactsProgressively(read, jobs));
+    if (jobs.isNotEmpty) {
+      unawaited(_loadFactsProgressively(read, jobs));
+    }
   }
 
   Future<void> _loadFactsProgressively(
     int read,
-    List<(HomeProject, String)> jobs,
+    List<(HomeProject, String, String)> jobs,
   ) async {
     const chunkSize = 18;
     for (var start = 0; start < jobs.length; start += chunkSize) {
@@ -142,16 +163,18 @@ class _HomeWindowState extends State<HomeWindow> {
       final end = math.min(start + chunkSize, jobs.length);
       final slice = jobs.sublist(start, end);
       final results = await savedProjectFactsBatch(widget.lib, [
-        for (final (proj, png) in slice) (doc: proj.path, png: png),
+        for (final (proj, png, _) in slice) (doc: proj.path, png: png),
       ]);
       if (!mounted || read != _reads) return;
       setState(() {
         for (var i = 0; i < slice.length && i < results.length; i++) {
-          final (proj, png) = slice[i];
+          final (proj, png, key) = slice[i];
           final facts = results[i];
+          final pic = facts != null && existsFile(png) ? png : null;
+          _factCache[key] = (facts, pic);
           proj
             ..facts = facts
-            ..picture = facts != null && existsFile(png) ? png : null;
+            ..picture = pic;
         }
       });
     }

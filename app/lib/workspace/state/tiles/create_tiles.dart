@@ -95,20 +95,31 @@ abstract final class CreateTiles {
 
   static bool hasBuiltIn(String name) => builtInNames.contains(name);
 
-  static String homeBuiltIn(String name) =>
-      tileHome('create', '$_version|builtin|$name');
+  static final _homeCache = <String, String>{};
 
-  static String homeRecipe(String name, {String? file}) {
-    final stamp = (file != null && existsFile(file))
-        ? writtenAt(file).microsecondsSinceEpoch
-        : 0;
-    return tileHome('create', '$_version|recipe|$name|$stamp');
-  }
+  /// Clears memoized cache paths when shelf files change on disk.
+  static void forgetCache() => _homeCache.clear();
 
-  static String homeElement(String name, String file) {
-    final stamp = existsFile(file) ? writtenAt(file).microsecondsSinceEpoch : 0;
-    return tileHome('create', '$_version|element|$name|$file|$stamp');
-  }
+  static String homeBuiltIn(String name) => _homeCache.putIfAbsent(
+    'b|$name',
+    () => tileHome('create', '$_version|builtin|$name'),
+  );
+
+  static String homeRecipe(String name, {String? file}) =>
+      _homeCache.putIfAbsent('r|$name|${file ?? ''}', () {
+        final stamp = (file != null && existsFile(file))
+            ? writtenAt(file).microsecondsSinceEpoch
+            : 0;
+        return tileHome('create', '$_version|recipe|$name|$stamp');
+      });
+
+  static String homeElement(String name, String file) =>
+      _homeCache.putIfAbsent('e|$name|$file', () {
+        final stamp = existsFile(file)
+            ? writtenAt(file).microsecondsSinceEpoch
+            : 0;
+        return tileHome('create', '$_version|element|$name|$file|$stamp');
+      });
 
   static String ofBuiltIn(String name) {
     final h = homeBuiltIn(name);

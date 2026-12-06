@@ -18,16 +18,25 @@ import 'package:motolii/workspace/state/workspace_controller.dart'
 
 /// Tiles for the Expression / Relation entries on the Create shelf.
 abstract final class CopiesTiles {
-  static final _tiles = TileQueue<(String, String)>(draw, moving: true);
+  static final _tiles = TileQueue<(String, String)>(
+    draw,
+    moving: true,
+    batch: 8,
+  );
 
   /// Notifies after a batch is drawn, so the tiles redraw.
   static final drawn = _tiles.drawn;
 
+  static final _homeCache = <String, String>{};
+
+  /// Clears memoized cache paths when expression files change on disk.
+  static void forgetCache() => _homeCache.clear();
+
   /// The cache path of [file]'s tile, named by its path and modification time.
-  static String home(String file) {
+  static String home(String file) => _homeCache.putIfAbsent(file, () {
     final at = existsFile(file) ? writtenAt(file).microsecondsSinceEpoch : 0;
     return tileHome('copies4', '$file|$at|v4');
-  }
+  });
 
   /// Returns [file]'s tile, or '' when it is not drawn yet or the engine rejects the file. It is requested once.
   static String of(String file) {
@@ -57,7 +66,7 @@ abstract final class CopiesTiles {
               : (u) =>
                     m.set(target, sweep.$1, easeAlong([sweep.$2, sweep.$3], u)),
         );
-      });
+      }, shared: true);
 
   static const _palette = ['ff5a5f', 'ffd166', '4ecdc4', '5b8cff', 'c084fc'];
   static const _copyFill = 'ff5a5f ffd166 4ecdc4 5b8cff c084fc';

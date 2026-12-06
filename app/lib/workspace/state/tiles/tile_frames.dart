@@ -4,9 +4,10 @@
 /// The index of the still among the pictures: well into the motion.
 const tileStill = 10;
 
-/// How wide a tile's pictures are read. A picture drawn again under its own name is evicted at this width, or Flutter's
-/// image cache shows the old one.
-const tileReadWide = 256;
+/// How wide a tile's pictures are read (matches the 192px shrunk thumbnails on disk
+/// so decoding never wastes CPU/RAM upscaling). A picture drawn again under its own
+/// name is evicted at this width, or Flutter's image cache shows the old one.
+const tileReadWide = 192;
 
 /// The times its pictures are drawn at.
 final tileMoments = [for (var k = 0; k < 16; k++) 0.1 + k / 12];

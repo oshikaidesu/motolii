@@ -39,15 +39,17 @@ abstract final class MaterialTiles {
         ),
       };
 
+  static final _homeCache = <String, String>{};
+
   /// The cache path of the tile for [wears].
-  static String home(String wears) {
+  static String home(String wears) => _homeCache.putIfAbsent(wears, () {
     final f =
         '$motoliiDir/out/filament_webgpu/${_filamat[wears] ?? wears}.filamat';
     return tileHome(
       'material',
       'material4|$wears|${_shows[wears]}|${existsFile(f) ? writtenAt(f).microsecondsSinceEpoch : 0}',
     );
-  }
+  });
 
   /// The tile for [wears], or '' if it is not drawn yet or the engine failed to draw it. Requests it once.
   static String of(String wears) {
@@ -59,49 +61,52 @@ abstract final class MaterialTiles {
 
   /// Draws each material's animated tile at its home path and returns the paths drawn.
   static List<String> draw(String dir, List<(String, String)> materials) =>
-      drawTiles(dir, 'motolii_materials', materials, (j) => j.$2, (
-        m,
-        job,
-        home,
-        _,
-      ) {
-        final t0 = tileMoments.first, t1 = tileMoments.last;
-        final wears = job.$1;
-        final back = m.add('shape', 'rect');
-        m
-          ..say(back, 'fill', 'ff3366 3366ff')
-          ..key(back, 'gradient_angle', t0, 45)
-          ..key(back, 'gradient_angle', t1, 165)
-          ..set(back, 'scale_x', 4)
-          ..set(back, 'scale_y', 4)
-          ..set(back, 'z', -1);
-        final ball = m.add('solid', 'ball');
-        m
-          ..say(ball, 'shading', wears)
-          ..set(ball, 'scale_x', 1.4)
-          ..set(ball, 'scale_y', 1.4)
-          ..set(ball, 'scale_z', 1.4)
-          ..key(ball, 'rotate_y', t0, -35)
-          ..key(ball, 'rotate_y', t1, 55);
-        final key = m.add('light', 'sun');
-        m
-          ..set(key, 'rotate_x', -28)
-          ..key(key, 'rotate_y', t0, -50)
-          ..key(key, 'rotate_y', t1, 70)
-          ..set(key, 'intensity', 2.0);
-        if (_shows[wears] case (final fill, final numbers, final sun)) {
-          m.say(ball, 'fill', fill);
-          for (final e in numbers.entries) {
-            m.set(ball, e.key, e.value);
+      drawTiles(
+        dir,
+        'motolii_materials',
+        materials,
+        (j) => j.$2,
+        (m, job, home, _) {
+          final t0 = tileMoments.first, t1 = tileMoments.last;
+          final wears = job.$1;
+          final back = m.add('shape', 'rect');
+          m
+            ..say(back, 'fill', 'ff3366 3366ff')
+            ..key(back, 'gradient_angle', t0, 45)
+            ..key(back, 'gradient_angle', t1, 165)
+            ..set(back, 'scale_x', 4)
+            ..set(back, 'scale_y', 4)
+            ..set(back, 'z', -1);
+          final ball = m.add('solid', 'ball');
+          m
+            ..say(ball, 'shading', wears)
+            ..set(ball, 'scale_x', 1.4)
+            ..set(ball, 'scale_y', 1.4)
+            ..set(ball, 'scale_z', 1.4)
+            ..key(ball, 'rotate_y', t0, -35)
+            ..key(ball, 'rotate_y', t1, 55);
+          final key = m.add('light', 'sun');
+          m
+            ..set(key, 'rotate_x', -28)
+            ..key(key, 'rotate_y', t0, -50)
+            ..key(key, 'rotate_y', t1, 70)
+            ..set(key, 'intensity', 2.0);
+          if (_shows[wears] case (final fill, final numbers, final sun)) {
+            m.say(ball, 'fill', fill);
+            for (final e in numbers.entries) {
+              m.set(ball, e.key, e.value);
+            }
+            if (sun != null) {
+              final rim = m.add('light', 'sun');
+              m
+                ..key(rim, 'rotate_y', t0, sun.$1 - 35)
+                ..key(rim, 'rotate_y', t1, sun.$1 + 35)
+                ..set(rim, 'intensity', sun.$2);
+            }
           }
-          if (sun != null) {
-            final rim = m.add('light', 'sun');
-            m
-              ..key(rim, 'rotate_y', t0, sun.$1 - 35)
-              ..key(rim, 'rotate_y', t1, sun.$1 + 35)
-              ..set(rim, 'intensity', sun.$2);
-          }
-        }
-        return captureTileFrames(m, home);
-      });
+          return captureTileFrames(m, home);
+        },
+        size: 384,
+        shared: true,
+      );
 }

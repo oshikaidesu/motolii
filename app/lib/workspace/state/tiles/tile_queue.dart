@@ -35,7 +35,10 @@ class TileQueue<T> {
   final bool moving;
   final int batch;
   final ValueNotifier<(int, int)?>? progress;
-  final _asked = <String>{}, _queue = <(String, T)>[];
+  final _asked = <String>{},
+      _ready = <String>{},
+      _none = <String>{},
+      _queue = <(String, T)>[];
   var _drawing = false;
   var _scheduled = false;
 
@@ -46,13 +49,20 @@ class TileQueue<T> {
   void Function(List<String> homes)? onDrawn;
 
   /// Returns the tile at [home], or '' when it is not drawn yet or the engine could not draw it.
-  /// [job] is queued once.
+  /// [job] is queued once. Uses in-memory readiness sets so repeated UI builds do zero disk stat() calls.
   String of(String home, T job) {
-    if (existsFile(home)) return home;
-    if (!existsFile('$home.none')) {
-      ask(home, job);
-      start();
+    if (_ready.contains(home)) return home;
+    if (_none.contains(home) || _asked.contains(home)) return '';
+    if (existsFile(home)) {
+      _ready.add(home);
+      return home;
     }
+    if (existsFile('$home.none')) {
+      _none.add(home);
+      return '';
+    }
+    ask(home, job);
+    start();
     return '';
   }
 
@@ -68,12 +78,17 @@ class TileQueue<T> {
 
   /// True when [home] has been queued for rendering and neither its image nor `.none` marker exists yet.
   bool isPending(String home) =>
-      _asked.contains(home) && !existsFile(home) && !existsFile('$home.none');
+      _asked.contains(home) && !_ready.contains(home) && !_none.contains(home);
 
   /// True when a custom request [key] is currently queued or rendering.
   bool isPendingKey(String key) => _asked.contains(key);
 
-  void forget(String key) => _asked.remove(key);
+  void forget(String key) {
+    _asked.remove(key);
+    _ready.remove(key);
+    _none.remove(key);
+  }
+
   void drop(bool Function(T job) where) =>
       _queue.removeWhere((e) => where(e.$2));
   void start() {
@@ -146,10 +161,17 @@ class TileQueue<T> {
           continue;
         }
         final drawnSet = homes.toSet();
+        for (final h in homes) {
+          _ready.add(h);
+          _none.remove(h);
+        }
         for (final (key, _) in batchItems) {
-          if (!drawnSet.contains(key) &&
-              !existsFile(key) &&
-              !existsFile('$key.none')) {
+          if (drawnSet.contains(key)) continue;
+          if (existsFile(key)) {
+            _ready.add(key);
+          } else if (existsFile('$key.none')) {
+            _none.add(key);
+          } else {
             _asked.remove(key);
           }
         }
