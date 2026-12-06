@@ -5,7 +5,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/folder_navigation.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
@@ -42,7 +42,19 @@ class FolderCrumbs extends StatelessWidget {
               style: TextStyles.micro(Grey.g76),
             ),
           )
-        else
+        else ...[
+          if (path.length > 1) ...[
+            IconPress(
+              (col) => Glyph(AppGlyphs.back, size: Shape.z(11), color: col),
+              key: const ValueKey('browser:back'),
+              tip: 'Up to ${path[path.length - 2].name}',
+              onTap: () => openFolder(c, media, path[path.length - 2].id),
+              size: Shape.z(20),
+              rest: DarkGrey.transparent,
+              ink: Grey.g76,
+            ),
+            SizedBox(width: Shape.s(4)),
+          ],
           Expanded(
             child: Row(
               children: [
@@ -80,6 +92,7 @@ class FolderCrumbs extends StatelessWidget {
               ],
             ),
           ),
+        ],
       ],
     ),
   );

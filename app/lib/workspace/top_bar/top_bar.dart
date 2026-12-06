@@ -48,7 +48,21 @@ class TopBar extends StatelessWidget {
       child: Row(
         children: [
           const _Wordmark(),
-          SizedBox(width: Shape.s(14)),
+          SizedBox(width: Shape.s(6)),
+          IconPress(
+            (c) => Glyph(AppGlyphs.plus, size: Shape.z(12), color: c),
+            key: const ValueKey('ws-new-project'),
+            tip: 'New Project',
+            keys: keysOf(context, 'file.new'),
+            size: Shape.z(24),
+            rest: DarkGrey.transparent,
+            ink: Grey.g63,
+            onTap: () => Actions.maybeInvoke(
+              context,
+              const CommandIntent('file.new', false),
+            ),
+          ),
+          SizedBox(width: Shape.s(8)),
           const _UndoRedo(),
           SizedBox(width: Shape.s(12)),
           Flexible(
@@ -290,7 +304,7 @@ class _SettingsButton extends StatelessWidget {
   const _SettingsButton();
   @override
   Widget build(BuildContext context) => IconPress(
-    (c) => Glyph(AppGlyphs.tools, size: Shape.z(13), color: c),
+    (c) => Glyph(AppGlyphs.gear, size: Shape.z(14), color: c),
     key: const ValueKey('ws-settings'),
     tip: 'Settings',
     keys: keysOf(context, 'file.settings'),

@@ -82,7 +82,7 @@ class HomeSidebar extends StatelessWidget {
               ),
               const Spacer(),
               IconPress(
-                (c) => Glyph(AppGlyphs.tools, size: Shape.z(13), color: c),
+                (c) => Glyph(AppGlyphs.gear, size: Shape.z(14), color: c),
                 key: const ValueKey('home-settings'),
                 tip: 'Settings',
                 onTap: onSettings,

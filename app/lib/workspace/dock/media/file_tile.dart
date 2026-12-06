@@ -44,11 +44,23 @@ class FileArt extends StatefulWidget {
 class _FileArtState extends State<FileArt> {
   Future<String?>? _thumbFuture;
   Future<String?>? _svgFuture;
+  String? _lastThumbPath;
+  bool _everPainted = false;
 
-  void _refreshFutures() {
+  void _refreshFutures({bool reset = false}) {
     final n = widget.n;
+    if (reset) {
+      _lastThumbPath = null;
+      _everPainted = false;
+    }
     if (n.disk && n.g == AppGlyphs.video) {
-      _thumbFuture = widget.media.thumbnailAt(n.id, widget.step, 8);
+      final fut = widget.media.thumbnailAt(n.id, widget.step, 8);
+      _thumbFuture = fut;
+      fut.then((path) {
+        if (mounted && identical(_thumbFuture, fut) && path != null) {
+          _lastThumbPath = path;
+        }
+      });
       _svgFuture = null;
     } else if (n.disk &&
         n.g == AppGlyphs.image &&
@@ -64,18 +76,19 @@ class _FileArtState extends State<FileArt> {
   @override
   void initState() {
     super.initState();
-    _refreshFutures();
+    _refreshFutures(reset: true);
   }
 
   @override
   void didUpdateWidget(FileArt oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.n.id != widget.n.id ||
+    final fileChanged =
+        oldWidget.n.id != widget.n.id ||
         oldWidget.n.g != widget.n.g ||
         oldWidget.n.disk != widget.n.disk ||
-        oldWidget.step != widget.step ||
-        !identical(oldWidget.media, widget.media)) {
-      _refreshFutures();
+        !identical(oldWidget.media, widget.media);
+    if (fileChanged || oldWidget.step != widget.step) {
+      _refreshFutures(reset: fileChanged);
     }
   }
 
@@ -93,26 +106,34 @@ class _FileArtState extends State<FileArt> {
         return FutureBuilder<String?>(
           future: _thumbFuture,
           builder: (context, made) {
-            if (made.connectionState != ConnectionState.done) {
-              return const TileLoading(glyph: AppGlyphs.video, glyphSize: 26);
+            final path = made.data ?? _lastThumbPath;
+            if (path == null) {
+              if (made.connectionState != ConnectionState.done) {
+                return const TileLoading(glyph: AppGlyphs.video, glyphSize: 26);
+              }
+              return flat;
             }
-            return made.data == null
-                ? flat
-                : ColoredBox(
-                    color: WindowTokens.well,
-                    child: Image(
-                      image: imageFile(made.data!),
-                      fit: BoxFit.contain,
-                      gaplessPlayback: true,
-                      frameBuilder: (_, child, frame, wasSync) =>
-                          wasSync || frame != null
-                          ? child
-                          : const TileLoading(
-                              glyph: AppGlyphs.video,
-                              glyphSize: 26,
-                            ),
-                    ),
-                  );
+            return ColoredBox(
+              color: WindowTokens.well,
+              child: Image(
+                image: imageFile(path, cacheWidth: 240),
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.low,
+                frameBuilder: (_, child, frame, wasSync) {
+                  if (wasSync || frame != null) {
+                    _everPainted = true;
+                    return child;
+                  }
+                  return _everPainted
+                      ? child
+                      : const TileLoading(
+                          glyph: AppGlyphs.video,
+                          glyphSize: 26,
+                        );
+                },
+              ),
+            );
           },
         );
       }
@@ -224,27 +245,91 @@ class FileTile extends StatefulWidget {
   State<FileTile> createState() => _FileTileState();
 }
 
-/// Holds the state of a video tile. Moving the pointer across the tile scrubs through eight thumbnails, and the button in
-/// its corner plays them in a loop. The tile itself is a ShelfTile. A small tag with the file's kind shows only while the
-/// pointer is over the tile or the file is selected.
+/// Muted auto-playing video preview (cycles the opening frames continuously
+/// for Media footer previews without needing a manual play click).
+class AutoPlayFileArt extends StatefulWidget {
+  const AutoPlayFileArt(this.n, this.media, {super.key});
+  final FileNode n;
+  final MediaController media;
+
+  @override
+  State<AutoPlayFileArt> createState() => _AutoPlayFileArtState();
+}
+
+class _AutoPlayFileArtState extends State<AutoPlayFileArt> {
+  int _step = 0;
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  void _start() {
+    _clock?.cancel();
+    if (widget.n.disk && widget.n.g == AppGlyphs.video) {
+      _clock = Timer.periodic(const Duration(milliseconds: 300), (_) {
+        if (mounted) setState(() => _step = (_step + 1) % 8);
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(AutoPlayFileArt old) {
+    super.didUpdateWidget(old);
+    if (old.n.id != widget.n.id) {
+      _step = 0;
+      _start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FileArt(widget.n, widget.media, step: _step);
+}
+
+/// Holds the state of a video tile. Visible video tiles auto-play muted opening frames
+/// continuously; moving the pointer across the tile scrubs directly across frames.
 class _FileTileState extends State<FileTile> {
   int _step = 0;
-  bool _playing = false;
+  bool _scrubbing = false;
   Timer? _clock;
 
   FileNode get n => widget.n;
   bool get _film => n.disk && n.g == AppGlyphs.video;
 
-  void _play() {
-    setState(() => _playing = !_playing);
-    _clock?.cancel();
-    if (_playing) {
-      _clock = Timer.periodic(
-        const Duration(milliseconds: 280),
-        (_) => mounted ? setState(() => _step = (_step + 1) % 8) : null,
-      );
+  @override
+  void initState() {
+    super.initState();
+    _syncAutoPlay();
+  }
+
+  @override
+  void didUpdateWidget(FileTile old) {
+    super.didUpdateWidget(old);
+    if (old.n.id != widget.n.id || old.n.g != widget.n.g) {
+      _step = 0;
+      _syncAutoPlay();
     }
-    if (!_playing) setState(() => _step = 0);
+  }
+
+  void _syncAutoPlay() {
+    _clock?.cancel();
+    _clock = null;
+    if (!_film) return;
+    // Cycle muted preview frames cleanly; pauses while pointer scrubs or shelf scrolls.
+    _clock = Timer.periodic(const Duration(milliseconds: 360), (_) {
+      if (!mounted || _scrubbing) return;
+      if (Scrollable.recommendDeferredLoadingForContext(context)) return;
+      setState(() => _step = (_step + 1) % 8);
+    });
   }
 
   @override
@@ -286,61 +371,43 @@ class _FileTileState extends State<FileTile> {
       bold: sel || n.folder,
       ink: list ? null : (n.folder ? Grey.g91 : Grey.g76),
       says: meta,
-      onTap: () => openNode(n, c, media, widget.shown),
+      onTap: () {
+        openNode(n, c, media, widget.shown);
+        // When selecting a bottom tile opens FileFooter and shrinks the grid viewport,
+        // scroll the clicked tile smoothly above the footer so it is never hidden.
+        if (!n.folder) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            Scrollable.ensureVisible(
+              context,
+              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+            );
+          });
+        }
+      },
       onMenu: widget.onMenu,
       onApply: can && !n.folder
           ? () => MediaCommands(c, media).placeFile(n)
           : null, // Double-click or drag to the canvas places the file.
-      onMove: _film && !_playing
+      onMove: _film
           ? (at) {
+              _scrubbing = true;
               final w = (context.size?.width ?? 1) * 1.0,
                   k = (at.dx / math.max(1, w) * 8).floor().clamp(0, 7);
               if (k != _step) setState(() => _step = k);
             }
           : null,
-      onHover: (h) => h || !_film || _playing || _step == 0
-          ? null
-          : setState(() => _step = 0),
+      onHover: (h) {
+        if (!_film) return;
+        if (!h) _scrubbing = false;
+      },
       art: (_) => FileArt(n, media, step: _step),
       over: (h) => [
-        if (_film)
-          Positioned(
-            left: 4,
-            top: 4,
-            child: Pressable(
-              onTap: _play,
-              builder: (_, _) => Container(
-                width: Shape.z(16),
-                height: Shape.z(16),
-                decoration: BoxDecoration(
-                  color: WindowTokens.scrim,
-                  borderRadius: Shape.round(8),
-                ),
-                child: Center(
-                  child: Text(
-                    _playing ? '■' : '▶',
-                    style: TextStyle(
-                      fontSize: Shape.z(8),
-                      height: 1,
-                      color: DarkGrey.g100,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          )
-        else if (t != null && (h || sel))
+        if (t != null && (h || sel))
           Positioned(
             left: 3,
-            top: 3,
-            child: Chip(
-              label: _badge(t),
-              look: ChipLook.tag(t.hue, edge: true),
-            ),
-          ),
-        if (_film && (h || sel) && t != null)
-          Positioned(
-            right: 3,
             top: 3,
             child: Chip(
               label: _badge(t),

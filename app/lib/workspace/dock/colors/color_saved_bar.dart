@@ -8,6 +8,7 @@ import 'package:motolii/skin/hex_color.dart' show colorOfRgb;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
+import 'package:motolii/storage/open_in_host.dart' show pickFile;
 import 'package:motolii/widgets/controls.dart' show Chip, IconPress, Pressable;
 import 'package:motolii/widgets/dice_painter.dart';
 import 'package:motolii/widgets/media.dart' show MiniSlider, glyph;
@@ -78,7 +79,10 @@ class ColorSamples extends StatelessWidget {
                 ),
                 tip:
                     '#${(col.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}',
-                onTap: () => commands.takeColor(col, solid: true),
+                onTap: () {
+                  commands.colors.pickedBox = null;
+                  commands.takeColor(col, solid: true);
+                },
                 builder: (context, h) => Container(
                   decoration: BoxDecoration(
                     color: col,
@@ -161,22 +165,31 @@ class ColorSavedBar extends StatelessWidget {
         ),
         SizedBox(width: Shape.s(4)),
         Tip(
-          'Extract palette from selected Media photo',
+          photo != null
+              ? 'Extract palette from selected Media photo'
+              : 'Choose an image file to extract a palette',
           child: Chip(
             key: const ValueKey('colour-photo'),
             label: 'Photo',
-            onTap: photo == null
-                ? null
-                : () async {
-                    // Takes the palette from the photo selected in Media.
-                    final p = await paletteFromPhoto(photo, colors.saved);
-                    if (p != null) {
-                      c.set(() {
-                        colors.saved.palettes.insert(0, p);
-                        colors.saved.keep();
-                      });
-                    }
-                  },
+            onTap: () async {
+              final src =
+                  photo ??
+                  await pickFile(
+                    prompt: 'Choose an image for palette',
+                    extensions: const ['png', 'jpg', 'jpeg', 'webp'],
+                  );
+              if (src == null || !existsFile(src)) return;
+              final p = await paletteFromPhoto(src, colors.saved);
+              if (p != null) {
+                c.set(() {
+                  colors.saved.palettes.insert(0, p);
+                  colors.saved.keep();
+                });
+                c.ws.notice = 'Palette added: ${p.name}';
+              } else {
+                c.ws.notice = 'Could not extract colors from that image';
+              }
+            },
           ),
         ),
         if (!c.mem.colorGrid) ...[

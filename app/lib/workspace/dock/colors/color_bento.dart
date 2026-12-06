@@ -259,9 +259,8 @@ class Bento extends StatelessWidget {
   );
 }
 
-/// A color's box. Listens selectively to [colors.hovered] so moving the pointer only rebuilds
-/// the previous and next hovered palette group (never all 2,500 boxes at once).
-class _ColorBox extends StatefulWidget {
+/// A color's box. Hover highlights only this swatch; selection highlights only [colors.pickedBox].
+class _ColorBox extends StatelessWidget {
   const _ColorBox(this.b, this.c, this.colors, this.commands);
   final BentoBox b;
   final ShelfContext c;
@@ -269,45 +268,7 @@ class _ColorBox extends StatefulWidget {
   final ColorCommands commands;
 
   @override
-  State<_ColorBox> createState() => _ColorBoxState();
-}
-
-class _ColorBoxState extends State<_ColorBox> {
-  late bool _groupHovered = widget.colors.hovered.value == widget.b.group;
-
-  void _syncHover() {
-    final next = widget.colors.hovered.value == widget.b.group;
-    if (next != _groupHovered && mounted) {
-      setState(() => _groupHovered = next);
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    widget.colors.hovered.addListener(_syncHover);
-  }
-
-  @override
-  void didUpdateWidget(_ColorBox old) {
-    super.didUpdateWidget(old);
-    if (old.colors != widget.colors) {
-      old.colors.hovered.removeListener(_syncHover);
-      widget.colors.hovered.addListener(_syncHover);
-    }
-    _groupHovered = widget.colors.hovered.value == widget.b.group;
-  }
-
-  @override
-  void dispose() {
-    widget.colors.hovered.removeListener(_syncHover);
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final b = widget.b, c = widget.c, colors = widget.colors;
-    final commands = widget.commands;
     final col = b.colour!,
         own = b.group == 'mine',
         pal = colors.saved.allPalettes
@@ -390,33 +351,24 @@ class _ColorBoxState extends State<_ColorBox> {
         child: Pressable(
           onTap: () {
             colors.paletteShown.value = colors.palettePressed = b.group;
+            colors.pickedBox = '${b.group}-${b.i}';
             commands.takeColor(col, solid: true);
           },
-          builder: (context, _) {
-            final box = Container(
+          builder: (context, hovered) {
+            final isPicked =
+                colors.pickedBox == '${b.group}-${b.i}' &&
+                colors.wheelFrom == hexOfColor(col).substring(1).toLowerCase();
+            return Container(
               decoration: BoxDecoration(
                 color: col,
-                borderRadius: Shape.round(_groupHovered ? 3 : 5),
-                border:
-                    colors.wheelFrom ==
-                        hexOfColor(col).substring(1).toLowerCase()
+                borderRadius: Shape.round(5),
+                border: isPicked
                     ? Border.all(color: Grey.g95, width: 2)
-                    : null,
+                    : (hovered
+                          ? Border.all(color: Grey.g76, width: 1.5)
+                          : null),
               ),
             );
-            return !_groupHovered
-                ? box
-                : Container(
-                    key: const ValueKey('colour-rim'),
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      borderRadius: Shape.round(5),
-                      gradient: const SweepGradient(
-                        colors: WindowTokens.spectrum,
-                      ),
-                    ),
-                    child: box,
-                  );
           },
         ),
       ),

@@ -5,7 +5,6 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/media.dart' show MiniSlider;
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/file_tile.dart';
@@ -91,7 +90,9 @@ class FileFooter extends StatelessWidget {
                         (info.data ?? '×').isNotEmpty &&
                         !(info.data ?? '×').contains('×'))
             ? _Listen(n, media)
-            : FileArt(n, media),
+            : (n.disk && n.g == AppGlyphs.video
+                  ? AutoPlayFileArt(n, media)
+                  : FileArt(n, media)),
         title: n.name,
         meta:
             c.mem.trouble[n.id] ??
@@ -141,12 +142,6 @@ class FileFooter extends StatelessWidget {
             ? null
             : switch (fileKind) {
                 'image' || 'picture' => _StillSeconds(c, media),
-                'video' || 'film' || 'sound' when open => _FilmRange(
-                  c,
-                  media,
-                  n.id,
-                  mediaLengthOf(c.ws, n.id),
-                ),
                 _ => null,
               },
         onAction: () => aimsMedia
@@ -204,58 +199,6 @@ class _StillSeconds extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Chooses which part of a video is used before it is placed, like the band under a video in Alight Motion.
-/// The label shows the range in minutes and seconds. It is remembered for that file while the shelf is open.
-class _FilmRange extends StatelessWidget {
-  const _FilmRange(this.c, this.media, this.file, this.seconds);
-  final ShelfContext c;
-  final MediaController media;
-  final String file;
-  final Future<double> seconds;
-  @override
-  Widget build(BuildContext context) => FutureBuilder<double>(
-    future: seconds,
-    builder: (context, got) {
-      final len = got.data ?? 0;
-      if (len <= 0) return const SizedBox.shrink(); // Without a known length the whole video is used.
-      final (a, b) = media.filmRanges[file] ?? (0.0, 1.0);
-      final w = Shape.z(84);
-      String t(double f) =>
-          '${(f * len ~/ 60)}:${(f * len % 60).toStringAsFixed(1).padLeft(4, '0')}';
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('use', style: TextStyles.label(Grey.g56)),
-          SizedBox(width: Shape.s(4)),
-          MiniSlider(
-            // The whole video is a dim track, and the part used is bright between the two handles.
-            key: const ValueKey('media-film-range'),
-            values: [a, b],
-            width: w,
-            step: .001,
-            gap: .01,
-            height: 10,
-            groove: 4,
-            fill: WindowTokens.accent,
-            thumb: const Size(3, 10),
-            thumbRadius: 1,
-            inset: 0,
-            cursor: MouseCursor.defer,
-            onChanged: (v) =>
-                c.set(() => media.filmRanges[file] = (v[0], v[1])),
-          ),
-          SizedBox(width: Shape.s(4)),
-          Text(
-            '${t(a)}–${t(b)}',
-            key: const ValueKey('media-film-said'),
-            style: TextStyles.label(Grey.g91),
-          ),
-        ],
-      );
-    },
-  );
 }
 
 const _stillSteps = [

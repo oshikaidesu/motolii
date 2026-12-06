@@ -12,6 +12,7 @@ final _home = homeFolder ?? '/';
 /// The locations in the tree: the project's own files and the folders they are in, then the disk.
 List<FileNode> mediaRoots(ShelfContext c, MediaController media) {
   final files = media.filesUsed.keys.toList()..sort();
+  final favs = media.favoriteFolders;
   return [
     FileNode(
       'Project',
@@ -27,6 +28,15 @@ List<FileNode> mediaRoots(ShelfContext c, MediaController media) {
           if (media.glyphOf(f) case final g?) FileNode(f, basename(f), g),
       ],
     ),
+    if (favs.isNotEmpty)
+      FileNode(
+        'Favorites',
+        'Favorites',
+        AppGlyphs.star,
+        fixedKids: [
+          for (final d in favs) FileNode(d, basename(d), AppGlyphs.folder),
+        ],
+      ),
     FileNode(_home, 'Home', AppGlyphs.folder),
   ];
 }

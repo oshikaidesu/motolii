@@ -122,13 +122,11 @@ class _PanesState extends State<Panes> {
 
   /// Dynamically assigns each [DockingItem.name] from its enclosing strip width:
   /// - Room for every tab's label -> all tabs show icon + name.
-  /// - Tighter strip -> selected tab keeps its name, inactive tabs compact to icon-only.
-  /// - Very narrow -> all tabs compact to icon-only.
+  /// - Tighter strip -> all tabs consistently compact to icon-only (no single-tab inconsistency).
   void _syncTabLabels() {
     var changed = false;
     double fullWidth(String label, bool closable) =>
         Shape.z(closable ? 48 : 34) + label.length * Shape.z(6.4);
-    final iconWidth = Shape.z(28);
 
     void walk(DockingArea? area) {
       if (area == null) return;
@@ -149,25 +147,14 @@ class _PanesState extends State<Panes> {
             break;
           }
         }
-        final selIdx = area.selectedIndex.clamp(0, count - 1);
         final totalFull = [
           for (var i = 0; i < count; i++)
             fullWidth('${area.childAt(i).id}', area.childAt(i).closable),
         ].fold<double>(0, (a, b) => a + b);
         final showAll = count <= 1 || (width != null && width >= totalFull + 8);
-        final selItem = area.childAt(selIdx);
-        final showSelected =
-            !showAll &&
-            width != null &&
-            width >=
-                fullWidth('${selItem.id}', selItem.closable) +
-                    (count - 1) * iconWidth +
-                    8;
         for (var i = 0; i < count; i++) {
           final item = area.childAt(i);
-          final want = (showAll || (showSelected && i == selIdx))
-              ? '${item.id}'
-              : null;
+          final want = showAll ? '${item.id}' : null;
           if (item.name != want) {
             item.name = want;
             changed = true;

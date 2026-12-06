@@ -151,7 +151,8 @@ class _CreateShelfState extends State<CreateShelf> {
                 ? EmptyShelf(c.query)
                 : LayoutBuilder(
                     builder: (context, box) {
-                      final look = shelfLooks['Create']!;
+                      final baseLook = shelfLooks['Create']!;
+                      final look = baseLook.withCell(c.mem.fxTileSize);
                       Widget tileFor(CreateTile m) =>
                           m.file != null && (m.pasted || shelfAdded(m.file!))
                           ? _OwnTile(
@@ -191,7 +192,7 @@ class _CreateShelfState extends State<CreateShelf> {
                           wide,
                           look.sized ? Shape.z(look.cell) : look.cell,
                           gap: gap,
-                          min: look.min,
+                          min: c.mem.fxTileSize >= 120 ? 1 : look.min,
                         );
                         final extent =
                             gridCellWidth(wide, across, gap: gap) /
@@ -444,6 +445,34 @@ Widget _makeArt(
               : (CodeTiles.isPending(m.file!)
                     ? TileLoading(child: mark())
                     : mark());
+        },
+      ),
+    );
+  }
+  if (m.file case final f? when f.contains('/solids/')) {
+    return Positioned.fill(
+      child: ValueListenableBuilder(
+        valueListenable: CreateTiles.drawn,
+        builder: (_, _, _) => switch (CreateTiles.ofSolid(m.name, f)) {
+          '' when CreateTiles.isPendingSolid(m.name, f) => TileLoading(
+            child: mark(),
+          ),
+          '' => mark(),
+          final p => TileMoving(p, playing: sel, boost: sel),
+        },
+      ),
+    );
+  }
+  if (m.file case final f? when f.endsWith('.mat')) {
+    return Positioned.fill(
+      child: ValueListenableBuilder(
+        valueListenable: CreateTiles.drawn,
+        builder: (_, _, _) => switch (CreateTiles.ofCustomMaterial(m.name, f)) {
+          '' when CreateTiles.isPendingCustomMaterial(m.name, f) => TileLoading(
+            child: mark(),
+          ),
+          '' => mark(),
+          final p => TileMoving(p, playing: sel, boost: sel),
         },
       ),
     );

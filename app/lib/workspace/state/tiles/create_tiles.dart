@@ -121,6 +121,22 @@ abstract final class CreateTiles {
         return tileHome('create', '$_version|element|$name|$file|$stamp');
       });
 
+  static String homeSolid(String name, String file) =>
+      _homeCache.putIfAbsent('s|$name|$file', () {
+        final stamp = existsFile(file)
+            ? writtenAt(file).microsecondsSinceEpoch
+            : 0;
+        return tileHome('create', '$_version|solid|$name|$file|$stamp');
+      });
+
+  static String homeCustomMaterial(String name, String file) =>
+      _homeCache.putIfAbsent('m|$name|$file', () {
+        final stamp = existsFile(file)
+            ? writtenAt(file).microsecondsSinceEpoch
+            : 0;
+        return tileHome('create', '$_version|mat|$name|$file|$stamp');
+      });
+
   static String ofBuiltIn(String name) {
     final h = homeBuiltIn(name);
     return _tiles.of(h, (kind: 'builtin', name: name, file: '', home: h));
@@ -141,6 +157,16 @@ abstract final class CreateTiles {
     return _tiles.of(h, (kind: 'element', name: name, file: file, home: h));
   }
 
+  static String ofSolid(String name, String file) {
+    final h = homeSolid(name, file);
+    return _tiles.of(h, (kind: 'solid', name: name, file: file, home: h));
+  }
+
+  static String ofCustomMaterial(String name, String file) {
+    final h = homeCustomMaterial(name, file);
+    return _tiles.of(h, (kind: 'mat', name: name, file: file, home: h));
+  }
+
   static bool isPendingBuiltIn(String name) =>
       _tiles.isPending(homeBuiltIn(name));
 
@@ -149,6 +175,12 @@ abstract final class CreateTiles {
 
   static bool isPendingElement(String name, String file) =>
       _tiles.isPending(homeElement(name, file));
+
+  static bool isPendingSolid(String name, String file) =>
+      _tiles.isPending(homeSolid(name, file));
+
+  static bool isPendingCustomMaterial(String name, String file) =>
+      _tiles.isPending(homeCustomMaterial(name, file));
 
   static List<String> _drawBatch(String dir, List<_CreateJob> jobs) =>
       // 1080 square matches CopiesTiles so pixel-calibrated Cavalry distributions
@@ -168,6 +200,8 @@ abstract final class CreateTiles {
             'builtin' => _drawBuiltIn(m, job.name, home),
             'recipe' => _drawRecipe(m, job.name, job.file, home, folder, dir),
             'element' => _drawElement(m, job.file, home),
+            'solid' => _drawSolid(m, job.file, home),
+            'mat' => _drawCustomMaterial(m, job.file, home),
             _ => false,
           };
         },
@@ -498,4 +532,51 @@ abstract final class CreateTiles {
       existsFile(file) &&
       waitTicketAnswer(m, m.later('element', word: file, number: 0.0)) > 0 &&
       captureTileStill(m, 0.5, home);
+
+  /// Dynamically renders any procedural `solids/*.js` (shipped or user-added).
+  static bool _drawSolid(Motolii m, String file, String home) {
+    if (!existsFile(file)) return false;
+    final t0 = tileMoments.first, t1 = tileMoments.last;
+    _addBackdrop(m, '222836 11141c');
+    final s = m.add('solid', 'cube');
+    m
+      ..say(s, 'shading', 'lit')
+      ..say(s, 'fill', '7ab8ff')
+      ..set(s, 'roughness', 0.24)
+      ..set(s, 'metallic', 0.28)
+      ..set(s, 'rotate_x', -24)
+      ..key(s, 'rotate_y', t0, -35)
+      ..key(s, 'rotate_y', t1, 95);
+    _setUniformScale(m, s, 1.32);
+    final ok = waitTicketAnswer(m, m.later('fx_file', layer: s, word: file));
+    if (ok < 0) return false;
+    final key = m.add('light', 'sun');
+    m
+      ..set(key, 'rotate_x', -38)
+      ..key(key, 'rotate_y', t0, 10)
+      ..key(key, 'rotate_y', t1, 100)
+      ..set(key, 'intensity', 2.4);
+    return captureTileFrames(m, home);
+  }
+
+  /// Dynamically renders any custom `.mat` shader (shipped or user-added).
+  static bool _drawCustomMaterial(Motolii m, String file, String home) {
+    if (!existsFile(file)) return false;
+    final t0 = tileMoments.first, t1 = tileMoments.last;
+    _addBackdrop(m, 'ff3366 3366ff');
+    final ball = m.add('solid', 'ball');
+    m
+      ..key(ball, 'rotate_y', t0, -35)
+      ..key(ball, 'rotate_y', t1, 55);
+    _setUniformScale(m, ball, 1.4);
+    final ok = waitTicketAnswer(m, m.later('fx_file', layer: ball, word: file));
+    if (ok < 0) return false;
+    final key = m.add('light', 'sun');
+    m
+      ..set(key, 'rotate_x', -28)
+      ..key(key, 'rotate_y', t0, -50)
+      ..key(key, 'rotate_y', t1, 70)
+      ..set(key, 'intensity', 2.2);
+    return captureTileFrames(m, home);
+  }
 }

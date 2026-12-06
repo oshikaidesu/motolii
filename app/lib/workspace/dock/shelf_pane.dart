@@ -257,6 +257,25 @@ class _ShelfPaneState extends State<ShelfPane> {
           name,
           trailing: [
             if (name == 'Media') ...[
+              if (!_mem.mediaList) ...[
+                SizedBox(
+                  width: Shape.z(44),
+                  child: MiniSlider(
+                    key: const ValueKey('ws-media-tile-size'),
+                    values: [_mem.fxTileSize],
+                    min: 50,
+                    max: 180,
+                    width: Shape.z(44),
+                    onChanged: (v) {
+                      final stepped = (v.first / 10).roundToDouble() * 10;
+                      if (stepped != _mem.fxTileSize) {
+                        setState(() => _mem.fxTileSize = stepped);
+                      }
+                    },
+                  ),
+                ),
+                SizedBox(width: Shape.s(4)),
+              ],
               IconPress(
                 dockMark(AppGlyphs.grid),
                 tip: 'Grid view',
@@ -317,7 +336,7 @@ class _ShelfPaneState extends State<ShelfPane> {
                 ),
               ],
               // Lit while tiles are being drawn. A click draws the selected tile again, or all of them when none is selected.
-              if (name == 'Effects') ...[
+              if (name == 'Effects')
                 ListenableBuilder(
                   listenable: EffectTiles.progress,
                   builder: (context, _) => IconPress(
@@ -328,14 +347,19 @@ class _ShelfPaneState extends State<ShelfPane> {
                     onTap: effectTilesAgain(ws, file: c.sel),
                   ),
                 ),
+              if (name == 'Effects' || name == 'Create' || name == 'Looks') ...[
                 SizedBox(width: Shape.s(6)),
                 SizedBox(
                   width: Shape.z(48),
                   child: MiniSlider(
-                    key: const ValueKey('ws-fx-tile-size'),
+                    key: ValueKey(
+                      name == 'Effects'
+                          ? 'ws-fx-tile-size'
+                          : 'ws-${name.toLowerCase()}-tile-size',
+                    ),
                     values: [_mem.fxTileSize],
                     min: 50,
-                    max: 140,
+                    max: 180,
                     width: Shape.z(48),
                     onChanged: (v) {
                       final stepped = (v.first / 10).roundToDouble() * 10;

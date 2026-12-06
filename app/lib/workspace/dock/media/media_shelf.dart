@@ -1,13 +1,15 @@
 // The Media shelf, in the style of AEViewer 2: one browser for the project's files and media.
 // A folder tree (locations, then folders only) sits beside or above the open folder's contents, shown as thumbnails or a list.
 // Wide: tree | contents. Narrow: the tree band (its height set by dragging) over the contents.
+import 'package:motolii/storage/disk.dart' show existsFolder;
 import 'package:motolii/storage/host_platform.dart' show isRooted;
+import 'package:motolii/storage/pasteboard_files.dart'
+    show DroppedPayload, addDropInterceptor, removeDropInterceptor;
 import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/workspace/dock/common/folder_row.dart';
 import 'package:motolii/workspace/dock/common/resizable_band.dart';
@@ -24,7 +26,7 @@ const defaultTreeHeight = 132.0;
 const _wide = 440.0;
 
 /// The Media shelf: the folder tree and the contents of the open folder.
-class MediaShelf extends StatelessWidget {
+class MediaShelf extends StatefulWidget {
   const MediaShelf(this.c, this.media, {super.key});
   final ShelfContext c;
 
@@ -32,47 +34,104 @@ class MediaShelf extends StatelessWidget {
   final MediaController media;
 
   @override
+  State<MediaShelf> createState() => _MediaShelfState();
+}
+
+class _MediaShelfState extends State<MediaShelf> {
+  final _shelfKey = GlobalKey();
+
+  bool _handleDrop(DroppedPayload payload) {
+    if (!mounted || payload.paths.isEmpty) return false;
+    final box = _shelfKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return false;
+    final origin = box.localToGlobal(Offset.zero);
+    final rect = origin & box.size;
+    final x = payload.x, y = payload.y;
+    final inMedia = x != null && y != null && rect.contains(Offset(x, y));
+
+    // Any folder dropped onto Media (or anywhere on the window if all paths are folders)
+    // is pinned to Favorites and opened immediately.
+    final folders = <String>[];
+    for (final p in payload.paths) {
+      if (existsFolder(p)) {
+        folders.add(p);
+      } else if (inMedia) {
+        final parent = dirname(p);
+        if (existsFolder(parent)) folders.add(parent);
+      }
+    }
+    if (folders.isEmpty) return false;
+    if (!inMedia && folders.length != payload.paths.length) return false;
+
+    for (final f in folders) {
+      widget.media.addFavoriteFolder(f);
+    }
+    widget.c.mem.open.add('Favorites');
+    openFolder(widget.c, widget.media, folders.first);
+    widget.c.ws.notice = folders.length == 1
+        ? 'Pinned folder: ${basename(folders.first)}'
+        : 'Pinned ${folders.length} folders to Favorites';
+    return true;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    addDropInterceptor(_handleDrop);
+  }
+
+  @override
+  void dispose() {
+    removeDropInterceptor(_handleDrop);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
-    valueListenable: media.reads,
+    valueListenable: widget.media.reads,
     builder: (context, _, _) => _shelf(context),
   );
 
   Widget _shelf(BuildContext context) {
+    final c = widget.c, media = widget.media;
     final at = c.mem.folder;
-    if (at != 'Project' && !isRooted(at)) {
+    if (at != 'Project' && at != 'Favorites' && !isRooted(at)) {
       c.mem.folder = mediaRoots(c, media).first.id;
     }
-    return LayoutBuilder(
-      builder: (context, box) {
-        final wide = switch (c.mem.treeSide) {
-          1 => true,
-          2 => false,
-          _ => box.maxWidth >= _wide,
-        };
-        // Keep one Flex widget across wide/narrow transitions so FolderContents and _Tree preserve scroll state.
-        return Flex(
-          direction: wide ? Axis.horizontal : Axis.vertical,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (wide) ...[
-              SizedBox(width: Shape.z(160), child: _Tree(c, media)),
-              ColoredBox(
-                color: WindowTokens.ground,
-                child: SizedBox(width: WindowTokens.gutter),
-              ),
-            ] else
-              ResizableBand(
-                height: c.mem.treeHeight,
-                max: box.maxHeight - 160,
-                reset: defaultTreeHeight,
-                gripKey: const ValueKey('browser:tree-grip'),
-                onHeight: (h) => c.set(() => c.mem.treeHeight = h),
-                child: _Tree(c, media),
-              ),
-            Expanded(child: FolderContents(c, media)),
-          ],
-        );
-      },
+    return KeyedSubtree(
+      key: _shelfKey,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final wide = switch (c.mem.treeSide) {
+            1 => true,
+            2 => false,
+            _ => box.maxWidth >= _wide,
+          };
+          // Keep one Flex widget across wide/narrow transitions so FolderContents and _Tree preserve scroll state.
+          return Flex(
+            direction: wide ? Axis.horizontal : Axis.vertical,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (wide) ...[
+                SizedBox(width: Shape.z(160), child: _Tree(c, media)),
+                ColoredBox(
+                  color: WindowTokens.ground,
+                  child: SizedBox(width: WindowTokens.gutter),
+                ),
+              ] else
+                ResizableBand(
+                  height: c.mem.treeHeight,
+                  max: box.maxHeight - 160,
+                  reset: defaultTreeHeight,
+                  gripKey: const ValueKey('browser:tree-grip'),
+                  onHeight: (h) => c.set(() => c.mem.treeHeight = h),
+                  child: _Tree(c, media),
+                ),
+              Expanded(child: FolderContents(c, media)),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -144,10 +203,11 @@ class _TreeState extends State<_Tree> {
             itemCount: entries.length,
             itemBuilder: (_, i) {
               final e = entries[i], n = e.node;
+              final isFav = media.favoriteFolders.contains(n.id);
               return folderRow(
                 key: ValueKey('browser:folder:${n.id}'),
                 here: c.mem.folder == n.id,
-                glyph: AppGlyphs.folder,
+                glyph: n.g,
                 glyphInk: e.depth == 0 ? WindowTokens.accentInk : Grey.g63,
                 rest: e.depth == 0 ? Grey.g95 : null,
                 bold: e.depth == 0,
@@ -161,6 +221,12 @@ class _TreeState extends State<_Tree> {
                         ContextMenuItem(
                           'Open',
                           () => openFolder(c, media, n.id),
+                        ),
+                        ContextMenuItem(
+                          isFav ? 'Remove from Favorites' : 'Pin to Favorites',
+                          () => isFav
+                              ? media.removeFavoriteFolder(n.id)
+                              : media.addFavoriteFolder(n.id),
                         ),
                         const ContextMenuItem.rule(),
                         ContextMenuItem(revealLabel, () => revealFile(n.id)),

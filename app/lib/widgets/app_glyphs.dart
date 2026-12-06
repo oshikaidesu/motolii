@@ -51,6 +51,8 @@ enum AppGlyphs implements GlyphKind {
   blend,
   align,
   tools,
+  gear,
+  back,
   reload,
   person,
   guideBook,
@@ -220,6 +222,31 @@ enum AppGlyphs implements GlyphKind {
             fl,
           );
         }
+      case AppGlyphs.gear:
+        // Classic 8-tooth gear wheel with hollow center for Settings.
+        cv.drawCircle(p(.5, .5), w * .28, st);
+        cv.drawCircle(p(.5, .5), w * .11, st);
+        for (var i = 0; i < 8; i++) {
+          final a = i * math.pi / 4;
+          cv.drawLine(
+            p(.5 + math.cos(a) * .3, .5 + math.sin(a) * .3),
+            p(.5 + math.cos(a) * .45, .5 + math.sin(a) * .45),
+            Paint()
+              ..color = st.color
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = math.max(1.8, w * .15)
+              ..strokeCap = StrokeCap.round,
+          );
+        }
+      case AppGlyphs.back:
+        cv.drawLine(p(.22, .5), p(.8, .5), st);
+        cv.drawPath(
+          Path()
+            ..moveTo(w * .48, w * .24)
+            ..lineTo(w * .22, w * .5)
+            ..lineTo(w * .48, w * .76),
+          st,
+        );
       case AppGlyphs.grid:
         for (var i = 0; i < 2; i++) {
           for (var j = 0; j < 2; j++) {

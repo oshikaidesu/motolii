@@ -19,6 +19,7 @@ typedef DroppedPayload = ({
 typedef DropInterceptor = bool Function(DroppedPayload payload);
 
 DropInterceptor? _dropInterceptor;
+final _dropInterceptors = <DropInterceptor>[];
 
 /// Registers (or clears) a focused drop interceptor such as the Agent pane.
 void setDropInterceptor(DropInterceptor? handler) {
@@ -29,6 +30,17 @@ void setDropInterceptor(DropInterceptor? handler) {
 /// an older disposing pane from clobbering a newly mounted pane's registration.
 void clearDropInterceptor(DropInterceptor handler) {
   if (_dropInterceptor == handler) _dropInterceptor = null;
+}
+
+/// Adds a drop interceptor (e.g. Media shelf favorite folder drops) checked
+/// alongside any focused pane interceptor before falling through to stage drops.
+void addDropInterceptor(DropInterceptor handler) {
+  if (!_dropInterceptors.contains(handler)) _dropInterceptors.add(handler);
+}
+
+/// Removes a previously added drop interceptor.
+void removeDropInterceptor(DropInterceptor handler) {
+  _dropInterceptors.remove(handler);
 }
 
 /// File paths currently on the clipboard. An image on the clipboard is
@@ -88,6 +100,9 @@ void onDroppedPayload(void Function(DroppedPayload payload)? onPayload) {
       y: args['y'] is num ? (args['y'] as num).toDouble() : null,
     );
     if (_dropInterceptor?.call(payload) ?? false) return;
+    for (final fn in List<DropInterceptor>.of(_dropInterceptors)) {
+      if (fn(payload)) return;
+    }
     onPayload(payload);
   });
 }

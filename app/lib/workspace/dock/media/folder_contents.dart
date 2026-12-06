@@ -150,7 +150,10 @@ class _FolderContentsState extends State<FolderContents> {
                         : null,
                   )
                 : ShelfGrid(
-                    shelfLooks['Media']!,
+                    shelfLooks['Media']!.withCell(c.mem.fxTileSize),
+                    cols: c.mem.mediaList
+                        ? null
+                        : (c.mem.fxTileSize >= 150 ? 1 : null),
                     list: c.mem.mediaList,
                     count: shown.length,
                     tile: (i) {

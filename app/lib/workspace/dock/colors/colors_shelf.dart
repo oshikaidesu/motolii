@@ -196,6 +196,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final photo = _pickedPhoto(c);
     void to(HSVColor v) {
       // The square or the hue moved: update the color, or the selected stop's color.
+      colors.pickedBox = null;
       colors.wheelColor.value = v;
       if (!gradient) return commands.fill(hexOf(v.toColor()));
       final next = [...stops];

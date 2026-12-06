@@ -1,7 +1,13 @@
 // What the Media shelf keeps while the window is open: the folders it has read, what the project uses, and what is picked.
+import 'dart:convert' show jsonEncode;
+
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
+import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/disk.dart' show existsFolder;
 import 'package:motolii/storage/folder_entries.dart' show entriesKept;
+import 'package:motolii/storage/shelf/shelf_disk.dart'
+    show keepText, readJsonList;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
@@ -145,6 +151,43 @@ class MediaController {
   /// be moved and an expression can drive them. The file tile shows which it is
   /// and switches it (file_tile.dart); MediaCommands.placeFile reads it.
   final svgAsPicture = <String>{};
+
+  /// Persistent user-pinned favorite folders (populated via Finder D&D onto Media).
+  static List<String>? _favFolders;
+  static String get _favFile => '$homeFolder/.motolii/favorite_folders.json';
+
+  List<String> get favoriteFolders {
+    if (_favFolders == null) {
+      final raw = readJsonList(_favFile);
+      _favFolders = [
+        for (final e in raw)
+          if (e is String && e.isNotEmpty && existsFolder(e)) e,
+      ];
+    }
+    return _favFolders!;
+  }
+
+  bool addFavoriteFolder(String path) {
+    final clean = path.endsWith('/') && path.length > 1
+        ? path.substring(0, path.length - 1)
+        : path;
+    if (!existsFolder(clean)) return false;
+    final list = favoriteFolders;
+    if (!list.contains(clean)) {
+      list.insert(0, clean);
+      keepText(_favFile, jsonEncode(list));
+    }
+    reads.value++;
+    return true;
+  }
+
+  void removeFavoriteFolder(String path) {
+    final list = favoriteFolders;
+    if (list.remove(path)) {
+      keepText(_favFile, jsonEncode(list));
+      reads.value++;
+    }
+  }
 
   /// Whether [file] is an SVG, so it can come in as path shapes or a picture.
   static bool isSvg(String file) => file.toLowerCase().endsWith('.svg');

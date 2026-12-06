@@ -46,14 +46,16 @@ Widget folderRow({
         height: Shape.z(22),
         child: open == null
             ? null
-            : AnimatedRotation(
-                turns: open ? .25 : 0,
-                duration: Motion.spatialFastDur,
-                curve: Motion.spatialCurve,
-                child: Glyph(
-                  AppGlyphs.chevron,
-                  size: Shape.z(7),
-                  color: here ? Grey.g91 : Grey.g63,
+            : Center(
+                child: AnimatedRotation(
+                  turns: open ? .25 : 0,
+                  duration: Motion.spatialFastDur,
+                  curve: Motion.spatialCurve,
+                  child: Glyph(
+                    AppGlyphs.chevron,
+                    size: Shape.z(7),
+                    color: here ? Grey.g91 : Grey.g63,
+                  ),
                 ),
               ),
       );

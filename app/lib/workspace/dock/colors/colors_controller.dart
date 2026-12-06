@@ -36,6 +36,9 @@ class ColorsController {
   /// The palette of the box pressed last.
   String? palettePressed;
 
+  /// The exact Bento swatch (`$group-$i`) clicked last so only that tile shows the active ring.
+  String? pickedBox;
+
   /// Runs out a moment after the box size slider stops; the size is saved then, not on every frame of the drag.
   Timer? tileKept;
 

@@ -63,7 +63,8 @@ class _LooksShelfState extends State<LooksShelf> {
     });
     final ws = c.ws;
     if (!projectOpen(ws)) return EmptyShelf(c.query);
-    final look = shelfLooks['Looks']!;
+    final baseLook = shelfLooks['Looks']!;
+    final look = baseLook.withCell(c.mem.fxTileSize);
     final looks = presetsOf(ws);
     final elements = elementsOf(ws);
     final picked = ws.layer;
@@ -183,7 +184,7 @@ class _LooksShelfState extends State<LooksShelf> {
                         wide,
                         look.sized ? Shape.z(look.cell) : look.cell,
                         gap: gap,
-                        min: look.min,
+                        min: c.mem.fxTileSize >= 120 ? 1 : look.min,
                       );
                       final extent =
                           gridCellWidth(wide, across, gap: gap) / look.aspect +
