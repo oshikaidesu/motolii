@@ -75,18 +75,16 @@ void stroke_at(Stage& s, Canvas2D* d, float primaryW,
   vector_sync_strokes(s, d, primaryW, rimW);
 }
 
-void slots_at(Stage& s, Canvas2D* d, const std::string& slots) {
+void slots_at(Stage&, Canvas2D* d, const std::string& slots) {
   if (!d->lottie || slots == d->slots) return;
   d->slots = slots;
-  cache_drop(s, d);
-  {
-    if (d->slotsId) d->lottie->del(d->slotsId), d->slotsId = 0;
-    if (!slots.empty() && (d->slotsId = d->lottie->gen(slots.c_str())))
-      d->lottie->apply(d->slotsId);
-    // Draw the current frame again.
-    d->targetAt = -1;
-    if (d->vector) vector_mark_dirty(d);
-  }
+  if (d->slotsId) d->lottie->del(d->slotsId), d->slotsId = 0;
+  if (!slots.empty() && (d->slotsId = d->lottie->gen(slots.c_str())))
+    d->lottie->apply(d->slotsId);
+  // Draw the current frame again.
+  d->shownAt = -1;
+  d->targetAt = -1;
+  if (d->vector) vector_mark_dirty(d);
 }
 
 void lit_at(Stage&, Canvas2D* d, const std::vector<float>& lit,

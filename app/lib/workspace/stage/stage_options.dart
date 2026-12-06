@@ -22,7 +22,11 @@ import 'package:motolii/workspace/stage/stroke_smooth.dart'
     show strokeSmoothLabels;
 import 'package:motolii/workspace/stage/toggle.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show documentNow, isConnected;
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -57,29 +61,29 @@ paintOf(WorkspaceController ws) {
       align: 0,
     );
   }
-  final at = stageNow(ws),
-      w = stageValue(ws, t, 'stroke_width', at),
-      r = stageValue(ws, t, 'round', at),
-      text = stageWord(ws, t, 'kind') == 'text';
+  final at = documentNow(ws) ?? 0,
+      w = layerValue(ws, t, 'stroke_width', at),
+      r = layerValue(ws, t, 'round', at),
+      text = layerWord(ws, t, 'kind') == 'text';
   return (
-    fill: _colorOf(stageWord(ws, t, 'fill')),
-    stroke: _colorOf(stageWord(ws, t, 'stroke')),
-    width: stageWord(ws, t, 'stroke').isEmpty
+    fill: _colorOf(layerWord(ws, t, 'fill')),
+    stroke: _colorOf(layerWord(ws, t, 'stroke')),
+    width: layerWord(ws, t, 'stroke').isEmpty
         ? 'None'
         : '${(w ?? 0).round()} px',
     // A share of half the shorter side.
     round: '${((r ?? 0) * 200).round()}%',
     font: text
-        ? stageWord(
+        ? layerWord(
             ws,
             t,
             'file',
           ).split('/').last.replaceFirst(RegExp(r'\.ttf$'), '')
         : '—',
     size: text
-        ? '${((stageValue(ws, t, 'size', at) ?? 1) * stagePointsPerUnit(ws)).round()} px'
+        ? '${((layerValue(ws, t, 'size', at) ?? 1) * stagePointsPerUnit(ws)).round()} px'
         : '—',
-    align: ((stageValue(ws, t, 'align', at) ?? 0) * 2).round().clamp(0, 2),
+    align: ((layerValue(ws, t, 'align', at) ?? 0) * 2).round().clamp(0, 2),
   );
 }
 
@@ -137,7 +141,7 @@ class OptionsStrip extends StatelessWidget {
           key: const ValueKey('ws-camera-add-chip'),
           label: '+ Camera',
           look: ChipLook.action,
-          onTap: !stageConnected(ws) ? null : () => ensureCameraLayer(ws),
+          onTap: !isConnected(ws) ? null : () => ensureCameraLayer(ws),
         ),
       ];
     }
@@ -262,8 +266,8 @@ class OptionsStrip extends StatelessWidget {
             // Aligns the selected text's lines and anchor in one undo step, respecting Animate all via doc_put.
             final t = ws.selected;
             if (t == null ||
-                !stageConnected(ws) ||
-                stageWord(ws, t, 'kind') != 'text') {
+                !isConnected(ws) ||
+                layerWord(ws, t, 'kind') != 'text') {
               return;
             }
             ws.live.put(t, {'align': i / 2, 'anchor_x': i - 1.0});
@@ -414,7 +418,7 @@ class _ReadoutState extends State<_Readout> {
             // A behaviour layer has no image of its own, so there is nothing to say. A camera layer, while its bar covers
             // the current frame, also has no size: only its name is shown
             if (box == null &&
-                stageWord(ws, l.id, 'kind') != 'behaviour' &&
+                layerWord(ws, l.id, 'kind') != 'behaviour' &&
                 !(l.kind == LayerKind.camera &&
                     (scene.layer(l.id)?.live(scene.frame) ?? false)))
               Padding(

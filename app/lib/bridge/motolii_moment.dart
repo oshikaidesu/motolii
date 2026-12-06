@@ -92,13 +92,20 @@ extension MotoliiMoment on Motolii {
     if (times.isNotEmpty && vals.length == times.length) {
       if (at <= times.first) return vals.first;
       if (at >= times.last) return vals.last;
+      final easings = partOf(layer, 'keyEasings', name) as List<dynamic>?;
       for (var i = 0; i + 1 < times.length; i++) {
         final t0 = times[i], t1 = times[i + 1];
         if (at >= t0 && at <= t1) {
           final span = t1 - t0;
           if (span <= 1e-9) return vals[i];
           final u = (at - t0) / span;
-          return vals[i] + (vals[i + 1] - vals[i]) * u;
+          final easing = easings != null && i < easings.length
+              ? easings[i]
+              : null;
+          final e = easing is String && easing.isNotEmpty && easing != 'Linear'
+              ? easingAt(easing, u)
+              : u;
+          return vals[i] + (vals[i + 1] - vals[i]) * e;
         }
       }
     }

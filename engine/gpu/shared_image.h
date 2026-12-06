@@ -7,7 +7,6 @@
 #include <webgpu/webgpu.h>
 
 #include <cstdint>
-#include <list>
 #include <memory>
 #include <string>
 
@@ -110,26 +109,6 @@ class SharedImage {
   struct Impl;
   std::unique_ptr<Impl> impl_;
   explicit SharedImage(std::unique_ptr<Impl> impl);
-};
-
-// Stage-wide pool of transient SharedImages keyed by (width, height, format).
-// Replaces separate Filament/worker/ANGLE texture pools with one unified pool.
-class SharedImagePool {
- public:
-  SharedImage* acquire(const DawnHost& dawn, uint32_t width, uint32_t height,
-                       SharedImageFormat format, uint64_t frame_id);
-  void release(SharedImage* img, uint64_t frame_id);
-  void evict_unused(uint64_t current_frame, uint64_t max_idle_frames = 180);
-  void clear();
-  size_t size() const { return entries_.size(); }
-
- private:
-  struct Entry {
-    std::unique_ptr<SharedImage> image;
-    bool in_use = false;
-    uint64_t last_used_frame = 0;
-  };
-  std::list<Entry> entries_;
 };
 
 }  // namespace motolii

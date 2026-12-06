@@ -11,7 +11,8 @@ import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
-import 'package:motolii/workspace/state/stage/stage_service.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
@@ -74,7 +75,7 @@ class StagePointer {
     _justSelected = false;
     final w = ws();
     if (tool().make != null ||
-        !stageConnected(w) ||
+        !isConnected(w) ||
         w.viewOf('stage.pickTarget', false)) {
       return;
     }
@@ -140,7 +141,7 @@ class StagePointer {
     camera.flushDolly();
     if (tool().make == 'camera') {
       final w = ws();
-      if (stageConnected(w) &&
+      if (isConnected(w) &&
           camera.gizmoDragStart(v, local, wholeFrame: false)) {
         return;
       }
@@ -154,7 +155,7 @@ class StagePointer {
       draw.drawDragStart(local);
       return;
     }
-    final w = ws(), connected = stageConnected(w);
+    final w = ws(), connected = isConnected(w);
     if (!_justSelected && drag.handleDragStart(v, local)) return;
     if (connected && camera.gizmoDragStart(v, local, wholeFrame: false)) return;
     // Guides come after the handles, which lie over everything else.

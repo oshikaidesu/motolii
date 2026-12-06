@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/text_util.h"
 #include "community/aviutl/aviutl.h"
 #include "community/aviutl/aviutl_fx.h"
 #include "community/aviutl/aviutl_mod2_proto.h"
@@ -42,19 +43,14 @@ namespace motolii {
 
 namespace {
 
-std::string lower_ascii(std::string s) {
-  for (char& c : s) c = (char)std::tolower((unsigned char)c);
-  return s;
-}
-
 // Finds <name>.mod2 beside the script, in subdirectories (depth <= 2), or in
 // aviutl_shared(script_dir), with case-insensitive fallback on macOS/Linux.
 std::string find_mod2_file(const std::string& script_file,
                            const std::string& raw_name) {
   std::string stem = raw_name;
-  if (lower_ascii(stem).ends_with(".mod2")) stem.resize(stem.size() - 5);
+  if (ascii_lower(stem).ends_with(".mod2")) stem.resize(stem.size() - 5);
   const std::string exact = stem + ".mod2";
-  const std::string want_lc = lower_ascii(exact);
+  const std::string want_lc = ascii_lower(exact);
 
   std::error_code ec;
   const std::filesystem::path script_dir =
@@ -72,7 +68,7 @@ std::string find_mod2_file(const std::string& script_file,
       return std::filesystem::weakly_canonical(direct, ec).generic_string();
     for (const auto& ent : std::filesystem::directory_iterator(dir, ec)) {
       if (ent.is_regular_file(ec) &&
-          lower_ascii(ent.path().filename().generic_string()) == want_lc)
+          ascii_lower(ent.path().filename().generic_string()) == want_lc)
         return std::filesystem::weakly_canonical(ent.path(), ec)
             .generic_string();
     }

@@ -29,7 +29,6 @@
 #include "entry/snapshot.h"
 #include "rendering/FrameScheduler.hpp"
 #include "shelf/shelf_folders.h"
-#include "stage/canvas/canvas_cache.h"
 #include "stage/live.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
@@ -295,15 +294,14 @@ const char* motolii_spent(Motolii* m) {
             "ms, draws %ld %.0f ms (waiting for the GPU %.0f ms); beats "
             "drawn on %ld, the GPU not done at %ld, nothing new at %ld, "
             "two changes in one %ld, unseen %ld; films put %.0f ms (most "
-            "%.1f); films' frames kept %ld, from disk %ld, drawn %ld",
+            "%.1f)",
             m->timing.many[0], 1e3 * m->timing.spent[0], m->timing.many[1],
             1e3 * m->timing.spent[1], m->timing.many[2],
             1e3 * m->timing.spent[2], m->timing.many[3],
             1e3 * m->timing.spent[3], liveWaitedMs, m->timing.beats_rendered,
             m->timing.beats_gpu_busy, m->timing.beats_still,
             m->timing.beats_two, m->timing.beats_unseen, m->timing.videos_ms,
-            m->timing.videos_most, films_cached.load(), films_disk.load(),
-            films_rendered.load());
+            m->timing.videos_most);
         std::vector<std::pair<double, std::string>> calls;
         for (const auto& [name, cost] : m->timing.by_call) {
           char one[160];

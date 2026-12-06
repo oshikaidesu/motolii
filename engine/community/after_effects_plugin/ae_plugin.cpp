@@ -15,19 +15,13 @@
 
 #include "base/cache_folder.h"
 #include "base/hash.h"
+#include "base/text_util.h"
 #include "community/after_effects_plugin/ae_worker_proc.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
 
 namespace {
-
-std::string lower_ext(const std::string& path) {
-  std::string ext =
-      std::filesystem::path(fx_entry_path(path)).extension().generic_string();
-  for (char& c : ext) c = (char)std::tolower((unsigned char)c);
-  return ext;
-}
 
 std::string sanitize_id(const std::string& raw, uint32_t index) {
   std::string out;
@@ -230,7 +224,7 @@ long long plugin_stamp(const std::string& path) {
 }  // namespace
 
 bool ae_plugin_is(const std::string& path) {
-  const std::string ext = lower_ext(path);
+  const std::string ext = lower_ext(fx_entry_path(path));
   return ext == ".plugin" || ext == ".aex";
 }
 

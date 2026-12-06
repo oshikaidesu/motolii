@@ -542,7 +542,6 @@ void canvas_off(Stage& s, Canvas2D* d) {
   delete d->sheet;
   d->sheet = nullptr;
   d->look = nullptr, d->edgeLook = nullptr;
-  cache_drop(s, d);
   const bool hadCanvas = d->canvas != nullptr;
   delete d->canvas;
   delete d->source;

@@ -948,6 +948,7 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
 
   d->vector = v;
   d->fx = fx;
+  d->sheetHigh = high;
   d->canvasWide = v->logicalW;
   d->canvasHigh = v->logicalH;
   d->ownHalf = {0.5f * high * (v->logicalW / std::max(v->logicalH, 1e-6f)),

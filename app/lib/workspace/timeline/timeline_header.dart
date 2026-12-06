@@ -17,6 +17,8 @@ import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/widgets/text_gestures.dart';
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/workspace/state/beats.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -461,7 +463,7 @@ class _TempoState extends State<_Tempo> {
   @override
   Widget build(BuildContext context) {
     final ws = widget.ws, bpm = ws.bpm;
-    if (!timeline_service.isConnected(ws)) return const SizedBox.shrink();
+    if (!isConnected(ws)) return const SizedBox.shrink();
     if (!_typing) {
       return Pressable(
         key: const ValueKey('ws-tl-bpm'),

@@ -2,20 +2,17 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 
 /// The Inspector's skin: rounded cards, filled badges, and one lime fill for "selected".
 class InspectorSkin {
   const InspectorSkin._();
-  static Color get accent =>
-      Accent.fill; // The skin's single accent for the window.
-  static Color get onAccent => Accent.on;
-  static Color get keyDot => Accent.key;
-
-  /// The accent as a line or text on a background, darkened enough to read on white. Fills use [accent].
-  static Color get accentInk => Accent.ink;
-  static Color get alert => ColorTheme.of('Alert', const Color(0xFFE5484D));
-  static Color get card => Grey.g13;
-  static Color get well => Grey.g10;
+  static Color get accent => WindowTokens.accent;
+  static Color get onAccent => WindowTokens.onAccent;
+  static Color get keyDot => WindowTokens.keyDot;
+  static Color get alert => WindowTokens.alert;
+  static Color get card => WindowTokens.card;
+  static Color get well => WindowTokens.well;
 
   /// The spacing rule: card content is inset [inset] at the sides and [insetY] top and bottom.
   /// A card's title sits [titleGap] above its content, and cards are [gap] apart and from the panel edge.
@@ -23,7 +20,7 @@ class InspectorSkin {
   /// Containers (cards, the canvas) are square and tile edge to edge.
   /// Things the user touches or reads (fields, chips, badges, switches) are round.
   /// Colour is flat and opaque, never a tint laid over grey.
-  static double get inset => Shape.s(8.0);
+  static double get inset => WindowTokens.inset;
   static double get insetY => Shape.s(6.0);
   static double get titleGap => Shape.s(4.0);
   static double get gap => Shape.s(2.0);
@@ -57,10 +54,10 @@ class InspectorSkin {
       ColorTheme.of('ToneLayout', const Color(0xFF7C9CBF));
 
   /// Parameter weight tint steps: 青磁 (seiji), 撫子 (nadeshiko), 浅黄 (usuki), each >= 6:1 against [well].
-  static const weightSteps = [
-    Color(0xFF69B0AC),
-    Color(0xFFDC9FB4),
-    Color(0xFFFAD689),
+  static List<Color> get weightSteps => [
+    WindowTokens.seiji,
+    WindowTokens.nadeshiko,
+    WindowTokens.usuki,
   ];
 
   /// Transform preview handle defaults and layer highlight.

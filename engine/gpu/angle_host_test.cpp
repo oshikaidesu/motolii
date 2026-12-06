@@ -204,19 +204,18 @@ void main() {
   EXPECT_EQ(px[3], 255);
 }
 
-TEST(AngleHost, HdrRgba16fSharedImageAndPoolWorkZeroCopy) {
+TEST(AngleHost, HdrRgba16fSharedImageWorksZeroCopy) {
   std::string err;
   auto dawn = DawnHost::create(&err);
   ASSERT_NE(dawn, nullptr) << err;
   auto angle = AngleHost::create(&err);
   ASSERT_NE(angle, nullptr) << err;
 
-  SharedImagePool pool;
-  SharedImage* hdr = pool.acquire(*dawn, 16, 16, SharedImageFormat::RGBA16F, 1);
-  ASSERT_NE(hdr, nullptr);
+  auto hdr = SharedImage::create(*dawn, 16, 16, SharedImageFormat::RGBA16F, &err);
+  ASSERT_NE(hdr, nullptr) << err;
   EXPECT_EQ(hdr->wgpu_format(), WGPUTextureFormat_RGBA16Float);
-  SharedImage* out = pool.acquire(*dawn, 16, 16, SharedImageFormat::BGRA8, 1);
-  ASSERT_NE(out, nullptr);
+  auto out = SharedImage::create(*dawn, 16, 16, SharedImageFormat::BGRA8, &err);
+  ASSERT_NE(out, nullptr) << err;
 
   // Write HDR value > 1.0 (R=2.0) in ANGLE, then divide by 4 in Dawn -> R=0.5.
   const char* glsl_hdr = R"(#version 300 es
@@ -243,7 +242,7 @@ void main() {
                                out->wgpu_format(), 1, 0, DawnBlend::Replace,
                                &err);
   ASSERT_NE(pass, nullptr) << err;
-  SharedImage* ins[1] = {hdr};
+  SharedImage* ins[1] = {hdr.get()};
   ASSERT_TRUE(pass->draw_shared(*dawn, ins, 1, *out));
 
   std::vector<uint8_t> rgba(16 * 16 * 4, 0);
@@ -255,16 +254,6 @@ void main() {
   EXPECT_NEAR(px[0], 128, 6);  // 2.0 * 0.25 = 0.50
   EXPECT_NEAR(px[1], 102, 6);  // 0.40
   EXPECT_NEAR(px[2], 204, 6);  // 0.80
-
-  // Verify pool reuse and eviction.
-  pool.release(hdr, 1);
-  SharedImage* hdr2 = pool.acquire(*dawn, 16, 16, SharedImageFormat::RGBA16F, 2);
-  EXPECT_EQ(hdr2, hdr);
-  pool.release(hdr2, 2);
-  pool.release(out, 2);
-  EXPECT_EQ(pool.size(), 2u);
-  pool.evict_unused(300, 180);
-  EXPECT_EQ(pool.size(), 0u);
 }
 
 TEST(AngleHost, Bench1080pZeroStallAngleToDawn) {

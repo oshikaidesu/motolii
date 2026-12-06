@@ -22,6 +22,7 @@
 #include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
+#include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/path_operations.h"
 
 namespace motolii {
@@ -286,14 +287,15 @@ double doc_falloff_at(Doc& d, int by, math::double3 at, double t) {
   const auto found = d.on_stage.shown.find(f);
   const Canvas2D* b =
       found == d.on_stage.shown.end() ? nullptr : found->second.drawn;
-  if (!b || !b->cut || !b->outline) return 1.0;
+  const tvg::PathCommand* cmds = nullptr;
+  const tvg::Point* pts = nullptr;
+  uint32_t cmdsCnt = 0, ptsCnt = 0;
+  float bCutW = 0.f;
+  if (!canvas_outline_path(b, &cmds, &cmdsCnt, &pts, &ptsCnt, &bCutW))
+    return 1.0;
   const math::mat4 place = doc_place(d, f, t, 0, 0, false);
   // The point in the falloff layer's own space.
   const math::double4 on = inverse(place) * math::double4{at, 1.0};
-  const tvg::PathCommand* cmds;
-  const tvg::Point* pts;
-  uint32_t cmdsCnt = 0, ptsCnt = 0;
-  b->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
   // The softness is measured on the stage, so it does not grow with the shape.
   // Skip expensive bezier distance search when softness is 0.
   const double soft = doc_number(d, by, "falloff_soft", t, 0);
@@ -302,7 +304,7 @@ double doc_falloff_at(Doc& d, int by, math::double3 at, double t) {
   // origin at the top left.
   const bool inside = sk_inside(
       cmds, cmdsCnt, pts, ptsCnt,
-      (float)(on.x / b->sheetHigh * b->plainHigh + 0.5 * b->cutW),
+      (float)(on.x / b->sheetHigh * b->plainHigh + 0.5 * bCutW),
       (float)(0.5 * b->plainHigh - on.y / b->sheetHigh * b->plainHigh),
       soft > 0.0 ? &far : nullptr);
   double w = inside ? 1.0 : 0.0;

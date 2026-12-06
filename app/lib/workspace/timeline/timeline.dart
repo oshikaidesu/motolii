@@ -19,6 +19,8 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/window_settings.dart';
 import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show documentNow;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -222,7 +224,7 @@ class _TimelinePaneState extends State<TimelinePane>
     _startFrame = ws.frame;
     _clockCaughtUp = false;
     _sawNonEndFrame = false;
-    _startClockSec = timeline_service.clockSeconds(ws);
+    _startClockSec = documentNow(ws) ?? 0.0;
     _slowFrame = ws.frame.toDouble();
     _slowLastTick = null;
   }
@@ -235,7 +237,7 @@ class _TimelinePaneState extends State<TimelinePane>
       _startFrame = ws.frame;
       _clockCaughtUp = false;
       _sawNonEndFrame = false;
-      _startClockSec = timeline_service.clockSeconds(ws);
+      _startClockSec = documentNow(ws) ?? 0.0;
       _slowFrame = ws.frame.toDouble();
       _slowLastTick = null;
     } else if (!ws.playing && _ticker.isActive) {
@@ -290,7 +292,7 @@ class _TimelinePaneState extends State<TimelinePane>
       return;
     }
     // The engine keeps the clock. The playhead shows the time of the last frame it drew.
-    final nowSec = timeline_service.clockSeconds(ws);
+    final nowSec = documentNow(ws) ?? 0.0;
     final candidate = (nowSec * WorkspaceController.fps).round().clamp(
       0,
       WorkspaceController.duration,

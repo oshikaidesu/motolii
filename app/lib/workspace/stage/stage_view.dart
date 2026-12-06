@@ -50,7 +50,11 @@ import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/ruler_painter.dart';
 import 'package:motolii/workspace/stage/view_painter.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show documentNow, isConnected;
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -162,14 +166,14 @@ class _StageViewState extends State<StageView>
   /// The selected image's crop, as the share cut from each side, while it is being cropped; empty otherwise.
   List<double> _cropOf() {
     final ws = WorkspaceScope.read(context), t = widget.selected;
-    if (!stageConnected(ws) ||
+    if (!isConnected(ws) ||
         t == null ||
         _cropping != widget.selected ||
         !_croppable(widget.selected)) {
       return const [];
     }
-    final at = stageNow(ws);
-    return [for (final n in cropSides) stageValue(ws, t, n, at) ?? 0];
+    final at = documentNow(ws) ?? 0;
+    return [for (final n in cropSides) layerValue(ws, t, n, at) ?? 0];
   }
 
   /// Any placed, visible layer can be cropped — a photo, a video, text, a solid or a shape — as in Google Slides.
@@ -201,7 +205,7 @@ class _StageViewState extends State<StageView>
   bool _hasEditablePath(int? id) {
     if (id == null) return false;
     final ws = WorkspaceScope.read(context);
-    return stageConnected(ws) && stagePathPoints(ws, id).isNotEmpty;
+    return isConnected(ws) && stagePathPoints(ws, id).isNotEmpty;
   }
 
   bool _enter(KeyEvent e) {
@@ -503,7 +507,7 @@ class _StageViewState extends State<StageView>
     final d = v.toComposition(local),
         slop = (5.0 / v.scale).clamp(0.0, 24.0),
         ws = WorkspaceScope.read(context);
-    final engineHits = stageConnected(ws)
+    final engineHits = isConnected(ws)
         ? stageHitsAt(ws, d.dx, d.dy, slop: slop)
         : null;
     final raw = engineHits != null
@@ -512,7 +516,7 @@ class _StageViewState extends State<StageView>
               if (!widget.scene.isLocked(id)) id,
           ]
         : ArtGeometry.hits(widget.scene, d, slop: slop);
-    if (!widget.tool.group || !stageConnected(ws)) return raw;
+    if (!widget.tool.group || !isConnected(ws)) return raw;
     final out = <int>[];
     for (final id in raw) {
       final top = stageOutermost(ws, id);
@@ -975,7 +979,7 @@ class _StageViewState extends State<StageView>
                                 }
                                 if (widget.tool.make == 'camera') {
                                   final ws = WorkspaceScope.read(context);
-                                  if (stageConnected(ws) && !ws.hasCamera) {
+                                  if (isConnected(ws) && !ws.hasCamera) {
                                     ensureCameraLayer(ws, keepTool: true);
                                     return;
                                   }
@@ -1135,7 +1139,7 @@ class _StageViewState extends State<StageView>
                               if (!quiet &&
                                   editingPath &&
                                   widget.selected != null &&
-                                  stageConnected(WorkspaceScope.read(context))) // Show path points/handles only in Path Edit mode or Pen tool.
+                                  isConnected(WorkspaceScope.read(context))) // Show path points/handles only in Path Edit mode or Pen tool.
                                 IgnorePointer(
                                   child: CustomPaint(
                                     size: Size.infinite,

@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 
 import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/picks.dart' show clickKeys;
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, commitCachedKeyMoves, duplicateCachedKeyMoves;
@@ -394,7 +396,7 @@ class TrackDrag extends ChangeNotifier {
       }
       return;
     }
-    if (!timeline_service.isConnected(ws)) return;
+    if (!isConnected(ws)) return;
     final snapper = _snapTo(_targets);
     if (!_span.updateBar(
       frameAt,
@@ -442,7 +444,7 @@ class TrackDrag extends ChangeNotifier {
   }
 
   void _pushKeyOverlay(WorkspaceController ws) {
-    if (!timeline_service.isConnected(ws) || _slideKeys.isEmpty) return;
+    if (!isConnected(ws) || _slideKeys.isEmpty) return;
     final fps = WorkspaceController.fps;
     final buf = StringBuffer();
     for (final k in _slideKeys) {
@@ -482,7 +484,7 @@ class TrackDrag extends ChangeNotifier {
       final cache = _slideCache;
       final oldKeys = _slideKeys;
       final oldStretches = _slideStretches;
-      final commit = keep && _span.moved && timeline_service.isConnected(ws);
+      final commit = keep && _span.moved && isConnected(ws);
       final targetMap = commit
           ? {
               for (final e in cache)
@@ -581,7 +583,7 @@ class TrackDrag extends ChangeNotifier {
     final block = _span.block;
     final moved = _span.moved;
 
-    if (block == null || !timeline_service.isConnected(ws)) {
+    if (block == null || !isConnected(ws)) {
       _span.clear();
       onDragStateChanged?.call();
       notifyListeners();
@@ -693,7 +695,7 @@ class TrackDrag extends ChangeNotifier {
     _downAlt = false;
     _clearPendingTaps();
 
-    if (wasAlt && timeline_service.isConnected(ws)) {
+    if (wasAlt && isConnected(ws)) {
       final hit = latchedHit ?? hitAt(p);
       if (hit case BarBodyHit(:final layer) || BarTrimHit(:final layer)) {
         timeline_service.toggleWorkClamp(ws, target: layer);
@@ -715,7 +717,7 @@ class TrackDrag extends ChangeNotifier {
       return;
     }
     if (pending?.clear == true) {
-      if (timeline_service.isConnected(ws)) {
+      if (isConnected(ws)) {
         final hit = latchedHit ?? hitAt(p);
         if (hit is LaneBlankHit) {
           if (_checkLaneDoubleClick(ws, hit.layer.id, hit.property, p)) {
@@ -730,7 +732,7 @@ class TrackDrag extends ChangeNotifier {
       return;
     }
 
-    if (!timeline_service.isConnected(ws)) return;
+    if (!isConnected(ws)) return;
     switch (latchedHit ?? hitAt(p)) {
       case LaneStretchHit(:final layer, :final property) ||
           LaneBlankHit(:final layer, :final property):
@@ -891,7 +893,7 @@ class TrackDrag extends ChangeNotifier {
 
   bool _grabHit(Offset p, TrackHit hit) {
     final ws = workspace!, v = _viewport.view;
-    if (!timeline_service.isConnected(ws)) return false;
+    if (!isConnected(ws)) return false;
 
     switch (hit) {
       case StretchHandleHit(:final isLeft, :final lo, :final hi):

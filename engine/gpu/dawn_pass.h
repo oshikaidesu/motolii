@@ -1,7 +1,7 @@
 #ifndef MOTOLII_GPU_DAWN_PASS_H_
 #define MOTOLII_GPU_DAWN_PASS_H_
-// Pure Google Dawn render pass (fullscreen & mesh WGSL) and 3D Color+Depth
-// intersection compositor. Operates directly on WGPUTextures without Filament.
+// Pure Google Dawn render pass (fullscreen & mesh WGSL). Operates directly on
+// WGPUTextures without Filament.
 
 #include <webgpu/webgpu.h>
 
@@ -61,15 +61,6 @@ struct DawnDrawOptions {
   uint32_t mesh_count = 0;
 };
 
-// Shared Color (+ optional linear/NDC Depth) texture pair on the Dawn GPU bus.
-struct DawnSurface {
-  WGPUTexture color = nullptr;
-  WGPUTexture depth = nullptr;
-  uint32_t width = 0;
-  uint32_t height = 0;
-  WGPUTextureFormat color_format = WGPUTextureFormat_RGBA8Unorm;
-};
-
 // Compiles and executes a native WGSL fragment shader directly on DawnHost.
 // Binding layout:
 //   @group(0) @binding(2*i)     : texture_2d<f32> (or 2d_array / depth_2d)
@@ -119,31 +110,6 @@ class DawnPass {
   struct Impl;
   std::unique_ptr<Impl> impl_;
   explicit DawnPass(std::unique_ptr<Impl> impl);
-};
-
-// Composites two Color+Depth surfaces on Dawn with per-pixel depth ordering so
-// independent 3D renderers (Filament, Three.js dawn.node, WGSL raymarchers)
-// intersect cleanly in shared 3D space.
-class DawnDepthCompositor {
- public:
-  ~DawnDepthCompositor();
-  DawnDepthCompositor(const DawnDepthCompositor&) = delete;
-  DawnDepthCompositor& operator=(const DawnDepthCompositor&) = delete;
-
-  static std::unique_ptr<DawnDepthCompositor> create(
-      const DawnHost& host,
-      WGPUTextureFormat color_format = WGPUTextureFormat_RGBA8Unorm,
-      WGPUTextureFormat depth_format = WGPUTextureFormat_R32Float,
-      std::string* error = nullptr);
-
-  bool composite(const DawnHost& host, const DawnSurface& base,
-                 const DawnSurface& over, const DawnSurface& out,
-                 bool reverse_z = false) const;
-
- private:
-  struct Impl;
-  std::unique_ptr<Impl> impl_;
-  explicit DawnDepthCompositor(std::unique_ptr<Impl> impl);
 };
 
 }  // namespace motolii

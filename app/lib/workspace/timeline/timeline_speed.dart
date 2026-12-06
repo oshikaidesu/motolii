@@ -16,6 +16,8 @@ import 'package:naked_ui/naked_ui.dart'
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
@@ -63,17 +65,17 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
       widget.layer.kind != LayerKind.camera &&
       widget.layer.kind != LayerKind.group;
 
-  double _currentSpeed() => timeline_service.isConnected(widget.ws)
+  double _currentSpeed() => isConnected(widget.ws)
       ? timeline_service.layerSpeed(widget.ws, widget.layer.id)
       : (widget.layer.media?.speed ?? 1.0);
 
-  String _currentHold() => timeline_service.isConnected(widget.ws)
+  String _currentHold() => isConnected(widget.ws)
       ? timeline_service.layerSpeedHold(widget.ws, widget.layer.id)
       : 'start';
 
   void _applySpeed(double speed) {
     final ws = widget.ws;
-    if (!timeline_service.isConnected(ws)) return;
+    if (!isConnected(ws)) return;
     final clean = speed.abs() < 0.05 ? (speed < 0 ? -0.1 : 0.1) : speed;
     final hold = _currentHold();
     ws.after(
@@ -90,7 +92,7 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
 
   void _setHold(String hold) {
     final ws = widget.ws;
-    if (!timeline_service.isConnected(ws)) return;
+    if (!isConnected(ws)) return;
     ws.after(timeline_service.setSpeedHold(ws, widget.layer.id, hold), (_, _) {
       ws.reread();
       if (mounted) setState(() {});
@@ -99,7 +101,7 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_canStretch || !timeline_service.isConnected(widget.ws)) {
+    if (!_canStretch || !isConnected(widget.ws)) {
       return const SizedBox.shrink();
     }
     final speed = _draft ?? _currentSpeed();

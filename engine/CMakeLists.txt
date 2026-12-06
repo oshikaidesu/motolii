@@ -205,9 +205,10 @@ target_include_directories(motolii_flags INTERFACE
 # ---- Modules: one target a folder, lowest first. A module lists the modules it includes headers from; CMake refuses
 # a cycle between them. To add a file, add it to its module below.
 
-# Small parts every module may use (JSON).
-add_library(motolii_base INTERFACE)
-target_link_libraries(motolii_base INTERFACE motolii_flags)
+# Small parts every module may use (JSON, subprocess, hashing, text/alpha utils).
+add_library(motolii_base STATIC
+  base/subprocess.cpp)
+target_link_libraries(motolii_base PUBLIC motolii_flags)
 
 # Minimal single-source document and reactive differential DAG core.
 add_library(motolii_core STATIC
@@ -332,7 +333,7 @@ add_library(motolii_gpu STATIC
 # WebGPUPlatform subclass in dawn_host.cpp.
 set_source_files_properties(gpu/dawn_host.cpp PROPERTIES
   COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>")
-target_link_libraries(motolii_gpu PUBLIC motolii_flags filament_libraries skia_libraries)
+target_link_libraries(motolii_gpu PUBLIC motolii_flags motolii_base filament_libraries skia_libraries)
 if(APPLE AND EXISTS ${THIRD_PARTY}/angle/libEGL.dylib AND EXISTS ${THIRD_PARTY}/angle/libGLESv2.dylib)
   # Load ANGLE with RTLD_LOCAL via angle_loader.h so ANGLE's libGLESv2.dylib
   # never shadows macOS OpenGL.framework symbols (e.g. glGetString in GStreamer).
@@ -420,8 +421,7 @@ endif()
 # motolii_ae_worker process via aexlo (potistudio, MIT; deps/aexlo.sh).
 add_library(motolii_community_after_effects_plugin STATIC
   community/after_effects_plugin/ae_plugin.cpp
-  community/after_effects_plugin/ae_plugin_fx.cpp
-  community/after_effects_plugin/ae_worker_proc.cpp)
+  community/after_effects_plugin/ae_plugin_fx.cpp)
 target_link_libraries(motolii_community_after_effects_plugin PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_shelf motolii_stage_render motolii_stage_effects)
 
 # Video, sound and MIDI, on GStreamer.
@@ -537,7 +537,7 @@ add_library(motolii_stage_layer_effects STATIC
   stage/layer_effects/layer_fx.cpp
   stage/layer_effects/layer_fx_place.cpp
   stage/layer_effects/layer_points.cpp)
-target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_community_quickjs motolii_gpu motolii_community_three motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_after_effects_plugin motolii_community_vision motolii_community_worker motolii_stage_canvas)
+target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_community_three motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_after_effects_plugin motolii_community_vision motolii_community_worker motolii_stage_canvas)
 
 # The project (SQLite): its values, edits, evaluation at a time.
 add_library(motolii_document STATIC

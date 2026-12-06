@@ -22,6 +22,8 @@ import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/toggle.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
 import 'package:motolii/storage/snapshot_files.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
@@ -101,7 +103,7 @@ class _StageState extends State<_Stage> {
   /// While Show Snapshot is held the still is shown over the stage, to compare an earlier look with the current one.
   /// Nothing is undone.
   void _take() {
-    if (!stageConnected(_ws)) return;
+    if (!isConnected(_ws)) return;
     // A new name each time, because Flutter's image cache identifies a file by its name.
     final png = newSnapshotPath();
     if (!stageTakeStill(_ws, png)) {

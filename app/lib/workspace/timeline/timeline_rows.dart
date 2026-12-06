@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
 import 'package:motolii/skin/layer_colors.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
@@ -441,7 +443,7 @@ class TimelineRows extends ChangeNotifier {
                 l.kind == LayerKind.audio ||
                 (l.media != null && !l.media!.still) ||
                 wave != null;
-            final vol = audio && timeline_service.isConnected(ws)
+            final vol = audio && isConnected(ws)
                 ? layerValue(
                     ws,
                     l.id,
@@ -659,7 +661,7 @@ class TimelineRows extends ChangeNotifier {
     if (commitLayer != null &&
         dragRow != null &&
         ws != null &&
-        timeline_service.isConnected(ws) &&
+        isConnected(ws) &&
         by != 0) {
       final movingIds = <int>{commitLayer.id, ..._draggingDescendants};
       final boundary = _targetBoundaryRow(dragRow, by);

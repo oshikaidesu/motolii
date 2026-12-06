@@ -1,4 +1,6 @@
 // Each row's switches as the project stores them: hidden, solo and locked.
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/engine_access.dart' show projectSession;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
@@ -48,7 +50,7 @@ class RowFlags {
   /// Whether an audio layer is muted (volume near 0).
   bool isAudioMuted(int id) {
     if (_byId[id]?.muted == true) return true;
-    if (!timeline_service.isConnected(workspace)) return false;
+    if (!isConnected(workspace)) return false;
     final vol = layerValue(
       workspace,
       id,
@@ -61,7 +63,7 @@ class RowFlags {
   /// Toggles mute on an audio layer by switching `volume` between 0 and its last audible level,
   /// leaving `visible` untouched so extracted sound tracks keep their audio kind.
   void toggleAudioMute(int id) {
-    if (!timeline_service.isConnected(workspace)) return;
+    if (!isConnected(workspace)) return;
     final at = workspace.frame / WorkspaceController.fps;
     final cur = layerValue(workspace, id, 'volume', at) ?? 1.0;
     final saved = _sessionVolumeMap();

@@ -347,17 +347,6 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
   if (built && lottie && lottieSrcW > 0.f && lottieSrcH > 0.f) {
     vector_attach_lottie(s, built, lottieSrcW, lottieSrcH, high, ground, fx);
   }
-  // Frames cached on disk are identified by the file's path, size and
-  // modification time. See cache_file.
-  if (built && built->frames > 1.f && !built->vector) {
-    std::error_code e;
-    built->keyBase =
-        std::filesystem::absolute(file, e).generic_string() + "|" +
-        std::to_string(std::filesystem::file_size(file, e)) + "|" +
-        std::to_string((long long)std::filesystem::last_write_time(file, e)
-                           .time_since_epoch()
-                           .count());
-  }
   return built;
 }
 

@@ -19,6 +19,7 @@
 #include "media/midi_notes.h"
 #include "media/midi_roll.h"
 #include "media/sound_level.h"
+#include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/path_operations.h"
 
 namespace motolii {
@@ -450,11 +451,11 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
       const auto found = d.on_stage.shown.find(on);
       const Canvas2D* b =
           found == d.on_stage.shown.end() ? nullptr : found->second.drawn;
-      if (b && b->cut && b->outline) {
-        const tvg::PathCommand* cmds;
-        const tvg::Point* pts;
-        uint32_t cmdsCnt = 0, ptsCnt = 0;
-        b->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+      const tvg::PathCommand* cmds = nullptr;
+      const tvg::Point* pts = nullptr;
+      uint32_t cmdsCnt = 0, ptsCnt = 0;
+      float bCutW = 0.f;
+      if (canvas_outline_path(b, &cmds, &cmdsCnt, &pts, &ptsCnt, &bCutW)) {
         const double from = doc_literal(d, layer, "copy_on_offset", said, 0);
         DocPlaceCache::Along& kept = d.place_cache.along[layer];
         // Key by outlineRev + copy count + offset so static paths reuse
@@ -484,7 +485,7 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
           const math::double4 world =
               thereOn *
               math::double4{
-                  (e[0] - 0.5 * b->cutW) / b->plainHigh * b->sheetHigh,
+                  (e[0] - 0.5 * bCutW) / b->plainHigh * b->sheetHigh,
                   (0.5 * b->plainHigh - e[1]) / b->plainHigh * b->sheetHigh,
                   0.0, 1.0};
           const math::double3 way =

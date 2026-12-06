@@ -1,11 +1,13 @@
 #ifndef MOTOLII_COMMUNITY_WORKER_WORKER_PROC_H_
 #define MOTOLII_COMMUNITY_WORKER_WORKER_PROC_H_
-// Cross-platform (POSIX + Windows) persistent subprocess with timed newline
-// JSON pipe I/O and hard-kill teardown for external expression workers.
+// Sandboxed worker subprocess adapter over motolii::Subprocess with timed
+// newline JSON pipe I/O.
 
 #include <map>
 #include <string>
 #include <vector>
+
+#include "base/subprocess.h"
 
 namespace motolii {
 
@@ -32,35 +34,23 @@ class WorkerProc {
   // pipes, optionally under an OS-level sandbox and sanitized environment.
   bool start(const std::vector<std::string>& argv,
              const WorkerLaunchPolicy* policy = nullptr);
-  bool alive() const;
-  int pid() const {
-#ifdef _WIN32
-    return proc_ ? win_pid_ : -1;
-#else
-    return pid_;
-#endif
-  }
+  bool alive() const { return proc_.alive(); }
+  int pid() const { return proc_.pid(); }
 
   // Sends `line` + '\n' within `timeout_ms`.
-  bool write_line(const std::string& line, int timeout_ms);
+  bool write_line(const std::string& line, int timeout_ms) {
+    return proc_.write_line(line, timeout_ms);
+  }
   // Reads one '\n'-terminated line (without trailing '\r'/'\n') within
   // `timeout_ms`.
-  bool read_line(std::string& out, int timeout_ms);
+  bool read_line(std::string& out, int timeout_ms) {
+    return proc_.read_line(out, timeout_ms);
+  }
 
-  void stop();
+  void stop() { proc_.stop(); }
 
  private:
-  std::string read_buf_;
-#ifdef _WIN32
-  void* proc_ = nullptr;
-  void* to_child_ = nullptr;
-  void* from_child_ = nullptr;
-  int win_pid_ = -1;
-#else
-  int pid_ = -1;
-  int to_child_ = -1;
-  int from_child_ = -1;
-#endif
+  Subprocess proc_;
 };
 
 }  // namespace motolii

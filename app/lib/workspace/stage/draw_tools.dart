@@ -18,7 +18,10 @@ import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart';
 import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
@@ -237,7 +240,7 @@ class DrawTools extends ChangeNotifier {
     final from = _drawFrom, ws = _stage.workspace, kind = _stage.tool.make;
     _drawFrom = null;
     notifyListeners();
-    if (from == null || !stageConnected(ws) || kind == null) return;
+    if (from == null || !isConnected(ws) || kind == null) return;
     final end =
         HardwareKeyboard.instance.isShiftPressed &&
             (kind == 'rect' || kind == 'circle')
@@ -332,7 +335,7 @@ class DrawTools extends ChangeNotifier {
     _penWay = null;
     _penStartShift = false;
     notifyListeners();
-    if (!stageConnected(ws)) return;
+    if (!isConnected(ws)) return;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     if (way != null && scribbled(way, down, up)) {
       return _fit(v, shift ? [down, snapAngle45(down, up)] : way);
@@ -361,7 +364,7 @@ class DrawTools extends ChangeNotifier {
           ? null
           : (done, _) {
               if (!done || made <= 0) return;
-              if (stageWord(ws, made, 'path').trimRight().endsWith('Z')) {
+              if (layerWord(ws, made, 'path').trimRight().endsWith('Z')) {
                 endPenPath();
                 ws.setView('stage.tool', 0);
                 notifyListeners();
@@ -467,7 +470,7 @@ class DrawTools extends ChangeNotifier {
     _brushStart = null;
     _brushStraight = false;
     notifyListeners();
-    if (way == null || way.length < 2 || !stageConnected(ws)) return;
+    if (way == null || way.length < 2 || !isConnected(ws)) return;
     final smooth = _stage.tool.smooth;
     final stabilized = straight
         ? [

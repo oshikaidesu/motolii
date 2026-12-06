@@ -31,6 +31,7 @@
 #include "base/file_read.h"
 #include "base/json.h"
 #include "base/pixel_alpha.h"
+#include "base/text_util.h"
 #include "community/isf/isf.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_pool.h"
@@ -65,11 +66,6 @@ std::mutex& runtime_override_mu() {
 std::map<std::string, std::string>& runtime_overrides() {
   static std::map<std::string, std::string> m;
   return m;
-}
-
-std::string lower_ascii(std::string s) {
-  for (char& c : s) c = (char)std::tolower((unsigned char)c);
-  return s;
 }
 
 std::string worker_source_path(const std::string& entry) {
@@ -117,7 +113,7 @@ const std::vector<WorkerSpec>& load_runners() {
             sp.env_var = item["env"].GetString();
           if (item.HasMember("extensions") && item["extensions"].IsArray()) {
             for (const auto& e : item["extensions"].GetArray())
-              if (e.IsString()) sp.extensions.push_back(lower_ascii(e.GetString()));
+              if (e.IsString()) sp.extensions.push_back(ascii_lower(e.GetString()));
           }
           if (item.HasMember("commands") && item["commands"].IsArray()) {
             for (const auto& c : item["commands"].GetArray())
@@ -142,7 +138,7 @@ const std::vector<WorkerSpec>& load_runners() {
 
 bool find_spec_for(const std::string& file, WorkerSpec& out) {
   const std::string path = worker_source_path(file);
-  const std::string lower = lower_ascii(path);
+  const std::string lower = ascii_lower(path);
   const auto& specs = load_runners();
   for (const auto& sp : specs) {
     for (const auto& ext : sp.extensions) {

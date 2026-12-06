@@ -262,14 +262,7 @@ Texture* doc_layer_picture_texture(Doc& d, int refLayer) {
   const auto shIt = d.on_stage.shown.find(refLayer);
   if (shIt == d.on_stage.shown.end()) return nullptr;
   const DocShownLayer& sh = shIt->second;
-  if (sh.drawn) {
-    if (sh.drawn->shownAt >= 0) {
-      if (const auto c = sh.drawn->cached.find(sh.drawn->shownAt);
-          c != sh.drawn->cached.end() && c->second)
-        return c->second;
-    }
-    if (sh.drawn->texture) return sh.drawn->texture;
-  }
+  if (sh.drawn && sh.drawn->texture) return sh.drawn->texture;
   if (sh.video) {
     if (const auto p = sh.video->seen.find(sh.video->shown);
         p != sh.video->seen.end() && p->second.light)
@@ -815,14 +808,8 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e) {
             const double uw = (2.0 * hx) / across;
             const double vh = (2.0 * hy) / tall;
             if (uw > 1e-6 && vh > 1e-6) {
-              Texture* tex = c.texture;
-              if (c.shownAt >= 0) {
-                if (const auto k = c.cached.find(c.shownAt);
-                    k != c.cached.end() && k->second)
-                  tex = k->second;
-              }
               e.flatBypass = true;
-              e.flatTex = tex;
+              e.flatTex = c.texture;
               e.flatRect[0] = (float)u0;
               e.flatRect[1] = (float)v0;
               e.flatRect[2] = (float)(1.0 / uw);

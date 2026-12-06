@@ -93,6 +93,44 @@ FontFallbackCache& font_fallback_cache() {
   static FontFallbackCache cache;
   return cache;
 }
+
+struct TextBounds {
+  float x0 = 0.f, y0 = 0.f, wide = 0.f, tall = 0.f;
+};
+
+bool measure_text_bounds(const std::vector<std::array<float, 5>>& lined,
+                         const float* points, int32_t pointCount,
+                         TextBounds& out) {
+  if (lined.empty()) return false;
+  float x0 = lined[0][3], x1 = x0;
+  float y0 = lined[0][0] - lined[0][1];
+  float y1 = lined.back()[0] + lined.back()[2];
+  for (const auto& l : lined)
+    x0 = std::min(x0, l[3]), x1 = std::max(x1, l[3] + l[4]);
+  for (int32_t i = 0; i < pointCount; ++i) {
+    const float px = points[2 * i], py = points[2 * i + 1];
+    x0 = std::min(x0, px), x1 = std::max(x1, px);
+    y0 = std::min(y0, py), y1 = std::max(y1, py);
+  }
+  out = {x0, y0, x1 - x0, y1 - y0};
+  return out.wide > 0.f && out.tall > 0.f;
+}
+
+void copy_text_path(const uint8_t* verbs, int32_t verbCount,
+                    const float* points, int32_t pointCount, float dx, float dy,
+                    std::vector<tvg::PathCommand>& cmds,
+                    std::vector<tvg::Point>& pts) {
+  static constexpr tvg::PathCommand kKinds[] = {
+      tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
+      tvg::PathCommand::CubicTo, tvg::PathCommand::Close};
+  cmds.clear();
+  cmds.reserve((size_t)verbCount);
+  for (int32_t i = 0; i < verbCount; ++i) cmds.push_back(kKinds[verbs[i] & 3]);
+  pts.clear();
+  pts.reserve((size_t)pointCount);
+  for (int32_t i = 0; i < pointCount; ++i)
+    pts.push_back({points[2 * i] + dx, points[2 * i + 1] + dy});
+}
 }  // namespace
 
 std::string type_lacks(const std::string& fontFile, const std::string& words) {
@@ -222,166 +260,127 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
             hanging ? 1 : 0, features.c_str());
       };
   // Plain single-color/stroked text uses libtess2 triangle meshes (same path as
-  // flat_mesh shapes) so glyphs stay resolution-independent without bitmap blur.
+  // flat_mesh shapes) so glyphs stay resolution-independent without bitmap blur
+  // and keep cut-mesh path/edge continuity (`paths_test.cpp`).
   // Animated words (`fx.wordsMove`) bypass static cut meshes so `vector_text`
   // can update glyph paths in place via `retype` without full `doc_match`.
   const bool tryMesh = !fx.wordsMove && !fx.thick && !fx.bevel && !fx.split &&
                        fx.media.empty() && fx.ramp.size() < 2 &&
                        fx.edgeRamp.size() < 2 && fx.rims.empty() &&
                        fx.edgeAlign == 0 && ranges.empty();
+  std::unique_ptr<Set> layout;
   if (tryMesh) {
-    auto t = std::make_unique<Set>(set(words, fine));
-    if (!t->t) return nullptr;
-    if (t->get<8>(motolii_text_colors).empty()) {
-      const auto lined = t->get<5>(motolii_text_lines);
+    layout = std::make_unique<Set>(set(words, fine));
+    if (!layout->t) return nullptr;
+    if (layout->get<8>(motolii_text_colors).empty()) {
+      const auto lined = layout->get<5>(motolii_text_lines);
       const uint8_t* verbs = nullptr;
       const float* points = nullptr;
       int32_t verbCount = 0, pointCount = 0;
-      motolii_text_path(t->t, &verbs, &verbCount, &points, &pointCount);
-      if (!lined.empty() && verbCount > 0 && pointCount > 0) {
-        float x0 = lined[0][3], x1 = x0;
-        float y0 = lined[0][0] - lined[0][1];
-        float y1 = lined.back()[0] + lined.back()[2];
-        for (const auto& l : lined)
-          x0 = std::min(x0, l[3]), x1 = std::max(x1, l[3] + l[4]);
-        for (int32_t i = 0; i < pointCount; ++i) {
-          const float px = points[2 * i], py = points[2 * i + 1];
-          x0 = std::min(x0, px), x1 = std::max(x1, px);
-          y0 = std::min(y0, py), y1 = std::max(y1, py);
+      motolii_text_path(layout->t, &verbs, &verbCount, &points, &pointCount);
+      TextBounds tb;
+      if (verbCount > 0 && pointCount > 0 &&
+          measure_text_bounds(lined, points, pointCount, tb)) {
+        float ascent = 0.f, descent = 0.f;
+        motolii_text_font(layout->t, &ascent, &descent);
+        const float tallBy =
+            ascent + descent > 0.f ? tb.tall / (ascent + descent) : 1.f;
+        const float stroke = std::max(0.f, edge.w * tb.tall);
+        const float dx = -tb.x0 + 0.5f * stroke, dy = -tb.y0 + 0.5f * stroke;
+        const float w = tb.wide + stroke, h = tb.tall + stroke;
+
+        Canvas2D* d = new Canvas2D;
+        d->fx = fx;
+        d->tallBy = tallBy;
+        d->sheetHigh = high * tallBy;
+        d->cutW = w;
+        d->plainHigh = h;
+        d->plainSide = std::min(w, h);
+        d->hollow = fx.hollow;
+        d->edgeWide = stroke;
+        d->strokeScale = tb.tall;
+        d->livePrimaryStroke = edge.w;
+        d->em = fine * kPixelsPerPoint / h;
+        const float base = lined[0][0] + dy;
+        d->line = {(base - ascent) / h, (base + descent) / h};
+        d->fine = -std::max(fine * kPixelsPerPoint / 48.f, 0.5f);
+        copy_text_path(verbs, verbCount, points, pointCount, dx, dy, d->plain,
+                       d->plainAt);
+
+        d->outline = tvg::Shape::gen();
+        tvg_finalize_path(d->outline, d->plain.data(),
+                          (uint32_t)d->plain.size(), d->plainAt.data(),
+                          (uint32_t)d->plainAt.size(), d->fine);
+        d->sheet = new Mesh;
+        const std::vector<uint32_t> ends = shape_cut(d, 0.f, 1.f, true);
+        d->cut = true;
+        d->wideBy = w / h;
+        d->ownHalf = {0.5f * d->sheetHigh * d->wideBy, 0.5f * d->sheetHigh};
+        d->wash = float4{
+            filament::Color::toLinear<filament::ACCURATE>(
+                filament::sRGBColor{colour}),
+            1.f};
+        d->inLight = fx.lit;
+        const std::vector<filament::MaterialInstance*> looks = add_parts(
+            s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
+            std::vector<mat4f>((size_t)std::max(1, fx.copies), place), ends,
+            1, fx.lit, 1, 4, fx.together);
+        if (looks.empty()) {
+          delete d->sheet;
+          d->sheet = nullptr;
+          delete d;
+          return nullptr;
         }
-        const float wide = x1 - x0, tall = y1 - y0;
-        if (wide > 0.f && tall > 0.f) {
-          float ascent = 0.f, descent = 0.f;
-          motolii_text_font(t->t, &ascent, &descent);
-          const float tallBy =
-              ascent + descent > 0.f ? tall / (ascent + descent) : 1.f;
-          const float stroke = std::max(0.f, edge.w * tall);
-          const float dx = -x0 + 0.5f * stroke, dy = -y0 + 0.5f * stroke;
-          const float w = wide + stroke, h = tall + stroke;
-
-          Canvas2D* d = new Canvas2D;
-          d->fx = fx;
-          d->tallBy = tallBy;
-          d->sheetHigh = high * tallBy;
-          d->cutW = w;
-          d->plainHigh = h;
-          d->plainSide = std::min(w, h);
-          d->hollow = fx.hollow;
-          d->edgeWide = stroke;
-          d->strokeScale = tall;
-          d->livePrimaryStroke = edge.w;
-          d->em = fine * kPixelsPerPoint / h;
-          const float base = lined[0][0] + dy;
-          d->line = {(base - ascent) / h, (base + descent) / h};
-          d->fine = -std::max(fine * kPixelsPerPoint / 48.f, 0.5f);
-
-          static constexpr tvg::PathCommand kinds[] = {
-              tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
-              tvg::PathCommand::CubicTo, tvg::PathCommand::Close};
-          d->plain.reserve((size_t)verbCount);
-          for (int32_t i = 0; i < verbCount; ++i)
-            d->plain.push_back(kinds[verbs[i] & 3]);
-          d->plainAt.reserve((size_t)pointCount);
-          for (int32_t i = 0; i < pointCount; ++i)
-            d->plainAt.push_back({points[2 * i] + dx, points[2 * i + 1] + dy});
-
-          d->outline = tvg::Shape::gen();
-          tvg_finalize_path(d->outline, d->plain.data(),
-                            (uint32_t)d->plain.size(), d->plainAt.data(),
-                            (uint32_t)d->plainAt.size(), d->fine);
-          d->sheet = new Mesh;
-          const std::vector<uint32_t> ends = shape_cut(d, 0.f, 1.f, true);
-          d->cut = true;
-          d->wideBy = w / h;
-          d->ownHalf = {0.5f * d->sheetHigh * d->wideBy, 0.5f * d->sheetHigh};
-          d->wash = float4{
-              filament::Color::toLinear<filament::ACCURATE>(
-                  filament::sRGBColor{colour}),
-              1.f};
-          d->inLight = fx.lit;
-          const std::vector<filament::MaterialInstance*> looks = add_parts(
-              s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
-              std::vector<mat4f>((size_t)std::max(1, fx.copies), place), ends,
-              1, fx.lit, 1, 4, fx.together);
-          if (looks.empty()) {
-            delete d->sheet;
-            d->sheet = nullptr;
-            delete d;
-            return nullptr;
-          }
-          d->look = looks[0];
-          d->edgeLook = looks.size() > 1 ? looks[1] : nullptr;
-          for (filament::MaterialInstance* look : looks)
-            look->setParameter("picture", white_point(s),
-                               filament::TextureSampler());
-          d->look->setParameter("wash", d->wash);
-          if (d->edgeLook)
-            d->edgeLook->setParameter(
-                "wash", float4{filament::Color::toLinear<filament::ACCURATE>(
-                                   filament::sRGBColor{edge.xyz}),
-                               1.f});
-          return d;
-        }
+        d->look = looks[0];
+        d->edgeLook = looks.size() > 1 ? looks[1] : nullptr;
+        for (filament::MaterialInstance* look : looks)
+          look->setParameter("picture", white_point(s),
+                             filament::TextureSampler());
+        d->look->setParameter("wash", d->wash);
+        if (d->edgeLook)
+          d->edgeLook->setParameter(
+              "wash", float4{filament::Color::toLinear<filament::ACCURATE>(
+                                 filament::sRGBColor{edge.xyz}),
+                             1.f});
+        return d;
       }
     }
   }
   // Continuous Skia Graphite rasterization for all decorated, multi-color,
   // rimmed, split, and bevelled text (layout still by Blitz + Parley).
   if (s.dawn_device() && s.ensure_skia()) {
-    float sized = fine;
-    auto t = std::make_unique<Set>(set(words, sized));
-    if (!t->t) return nullptr;
+    const float sized = fine;
+    if (!layout) layout = std::make_unique<Set>(set(words, sized));
+    if (!layout->t) return nullptr;
     const uint8_t* verbs = nullptr;
     const float* points = nullptr;
     int32_t verbCount = 0, pointCount = 0;
-    motolii_text_path(t->t, &verbs, &verbCount, &points, &pointCount);
-    auto lined = t->get<5>(motolii_text_lines);
-    float x = 0.f, y = 0.f, wide = 0.f, tall = 0.f;
-    const auto measure_raw = [&] {
-      if (lined.empty()) return false;
-      float x0 = lined[0][3], x1 = x0;
-      float y0 = lined[0][0] - lined[0][1];
-      float y1 = lined.back()[0] + lined.back()[2];
-      for (const auto& l : lined)
-        x0 = std::min(x0, l[3]), x1 = std::max(x1, l[3] + l[4]);
-      for (int32_t i = 0; i < pointCount; ++i) {
-        const float px = points[2 * i], py = points[2 * i + 1];
-        x0 = std::min(x0, px), x1 = std::max(x1, px);
-        y0 = std::min(y0, py), y1 = std::max(y1, py);
-      }
-      x = x0, y = y0, wide = x1 - x0, tall = y1 - y0;
-      return wide > 0.f && tall > 0.f;
-    };
-    if (measure_raw()) {
+    motolii_text_path(layout->t, &verbs, &verbCount, &points, &pointCount);
+    const auto lined = layout->get<5>(motolii_text_lines);
+    TextBounds tb;
+    if (measure_text_bounds(lined, points, pointCount, tb)) {
       VectorTextSpec spec;
       float ascent = 0.f, descent = 0.f;
-      motolii_text_font(t->t, &ascent, &descent);
-      if (ascent + descent > 0.f) spec.tallBy = tall / (ascent + descent);
-      spec.tall = tall;
-      spec.stroke = std::max(0.f, edge.w * tall);
+      motolii_text_font(layout->t, &ascent, &descent);
+      if (ascent + descent > 0.f) spec.tallBy = tb.tall / (ascent + descent);
+      spec.tall = tb.tall;
+      spec.stroke = std::max(0.f, edge.w * tb.tall);
       float outline = fx.edgeAlign > 0   ? 2.f * spec.stroke
                       : fx.edgeAlign < 0 ? 0.f
                                          : spec.stroke;
       for (const Canvas2DFx::Rim& rim : fx.rims)
-        if (rim.align >= 0) outline += 2.f * std::max(0.f, rim.color.w) * tall;
-      spec.dx = -x + 0.5f * outline;
-      spec.dy = -y + 0.5f * outline;
-      spec.w = std::max(2.f, wide + outline);
-      spec.h = std::max(2.f, tall + outline);
-      static constexpr tvg::PathCommand kinds[] = {
-          tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
-          tvg::PathCommand::CubicTo, tvg::PathCommand::Close};
-      spec.cmds.reserve((size_t)verbCount);
-      for (int32_t i = 0; i < verbCount; ++i)
-        spec.cmds.push_back(kinds[verbs[i] & 3]);
-      spec.pts.reserve((size_t)pointCount);
-      for (int32_t i = 0; i < pointCount; ++i)
-        spec.pts.push_back({points[2 * i] + spec.dx, points[2 * i + 1] + spec.dy});
+        if (rim.align >= 0) outline += 2.f * std::max(0.f, rim.color.w) * tb.tall;
+      spec.dx = -tb.x0 + 0.5f * outline;
+      spec.dy = -tb.y0 + 0.5f * outline;
+      spec.w = std::max(2.f, tb.wide + outline);
+      spec.h = std::max(2.f, tb.tall + outline);
+      copy_text_path(verbs, verbCount, points, pointCount, spec.dx, spec.dy,
+                     spec.cmds, spec.pts);
       spec.em = sized * kPixelsPerPoint / spec.h;
       spec.fine = -spec.h / 64.f;
       const float base = lined[0][0] + spec.dy;
       spec.line = {(base - ascent) / spec.h, (base + descent) / spec.h};
-      spec.colored = t->get<8>(motolii_text_colors);
+      spec.colored = layout->get<8>(motolii_text_colors);
 
       if (!fx.split && fx.wrapWidth <= 0.f && fx.rims.empty() &&
           ranges.empty()) {
@@ -414,16 +413,8 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
           const float shiftX =
               rpc > 0 ? (halfOutline + alignRatio * (innerWide - iw) - minX)
                       : 0.f;
-          static constexpr tvg::PathCommand kKinds[] = {
-              tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
-              tvg::PathCommand::CubicTo, tvg::PathCommand::Close};
-          d->plain.clear();
-          d->plain.reserve((size_t)rvc);
-          for (int32_t i = 0; i < rvc; ++i) d->plain.push_back(kKinds[rv[i] & 3]);
-          d->plainAt.clear();
-          d->plainAt.reserve((size_t)rpc);
-          for (int32_t i = 0; i < rpc; ++i)
-            d->plainAt.push_back({rp[2 * i] + shiftX, rp[2 * i + 1] + d->textAt});
+          copy_text_path(rv, rvc, rp, rpc, shiftX, d->textAt, d->plain,
+                         d->plainAt);
           d->shape->reset();
           if (!d->plain.empty() && !d->plainAt.empty())
             d->shape->appendPath(d->plain.data(), (uint32_t)d->plain.size(),
@@ -463,7 +454,7 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
       }
       if (fx.split && !fx.splitLines &&
           lineStr.find('\n') == std::string::npos && fx.wrapWidth <= 0.f) {
-        const auto each = t->get<5>(motolii_text_letters);
+        const auto each = layout->get<5>(motolii_text_letters);
         std::vector<float2> inks;
         float reach = 0.f;
         size_t i = 0;
@@ -507,7 +498,8 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
       }
       std::vector<float> ends;
       for (auto rim = fx.rims.rbegin(); rim != fx.rims.rend(); ++rim)
-        ends.push_back((ends.empty() ? 0.f : ends.back()) + rim->color.w * tall);
+        ends.push_back((ends.empty() ? 0.f : ends.back()) +
+                       rim->color.w * tb.tall);
       if (spec.stroke > 0.f)
         ends.push_back((ends.empty() ? 0.f : ends.back()) + spec.stroke);
       for (size_t k = 0; k < ends.size() && k < 3; ++k) spec.bands[k] = ends[k];

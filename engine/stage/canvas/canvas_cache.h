@@ -1,7 +1,7 @@
 #ifndef MOTOLII_STAGE_CANVAS_CANVAS_CACHE_H_
 #define MOTOLII_STAGE_CANVAS_CANVAS_CACHE_H_
 
-// Per-layer ThorVG canvas state and the GPU/disk frame cache.
+// Per-layer canvas state, shared disk-cache I/O, and path outline helpers.
 
 #include <filament/MaterialInstance.h>
 #include <filament/RenderTarget.h>
@@ -24,7 +24,6 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -143,26 +142,12 @@ struct Canvas2DFx {
 struct Canvas2D {
   // Driver thread only.
   tvg::WgCanvas* canvas = nullptr;
-  // The texture the canvas draws into. A cached frame is copied from it.
+  // The texture the canvas draws into.
   WGPUTexture target = nullptr;
-  // Per-layer GPU frame cache. cache_drop discards when the layer changes.
-  // `cached`: keyed by frame, main thread. `keeping`: driver→main handoff.
-  std::map<int, filament::Texture*> cached;
-  // The WebGPU texture behind each cached frame. They are released when the
-  // frames are discarded, after Filament has finished with them.
-  std::vector<WGPUTexture> cachedTextures;
-  // Guards `keeping`.
-  std::mutex keepingLock;
-  std::vector<std::pair<int, WGPUTexture>> keeping;
   // The frame currently shown, or -1.
   int shownAt = -1;
   // The frame that `target` holds. Driver thread only.
   int targetAt = -1;
-  // Frames that are being written to disk only, while the user is idle. See
-  // frames_ahead. Main thread.
-  std::set<int> ahead;
-  // Disk cache key base. Empty = no disk caching.
-  std::string keyBase;
   // Lottie slot overrides as last set. See lottie_slots.h.
   std::string slots;
   // For a MIDI roll: how lit each note is, as last set. See midi_roll.cpp.
@@ -171,9 +156,6 @@ struct Canvas2D {
   std::vector<tvg::Matrix> moves;
   // ThorVG's id of the applied slots. Driver thread only.
   uint32_t slotsId = 0;
-  // Incremented each time the cached frames are discarded. A copy made before
-  // that is not cached.
-  std::atomic<int> keepAge{0};
   // The animation. Driver thread only.
   tvg::Animation* film = nullptr;
   // Redraws each frame (e.g. CSS-animated SVG, see image_canvas). Driver
@@ -455,19 +437,29 @@ void cache_write(std::filesystem::path file, std::vector<uint8_t> pixels);
 bool cache_read(const std::filesystem::path& file, std::vector<uint8_t>& pixels,
                 size_t size);
 
-// Discards the frames cached for `d`, because what it draws has changed.
-void cache_drop(Stage& s, Canvas2D* d);
+// Reads the CPU path outline of `d` (either a triangulated `cut` mesh or a
+// continuous `vector` shape/text) and optionally its path-space width.
+inline bool canvas_outline_path(const Canvas2D* d,
+                                const tvg::PathCommand** cmds,
+                                uint32_t* cmdsCnt, const tvg::Point** pts,
+                                uint32_t* ptsCnt, float* cutW = nullptr) {
+  if (!d || d->plainHigh <= 0.f || d->sheetHigh <= 0.f) return false;
+  const tvg::Shape* src = (d->cut && d->outline)    ? d->outline
+                          : (d->vector && d->shape) ? d->shape
+                                                    : nullptr;
+  if (!src) return false;
+  *cmds = nullptr;
+  *pts = nullptr;
+  *cmdsCnt = 0;
+  *ptsCnt = 0;
+  if (src->path(cmds, cmdsCnt, pts, ptsCnt) != tvg::Result::Success)
+    return false;
+  if (cutW) *cutW = d->cut ? d->cutW : d->canvasWide;
+  return true;
+}
 
-// Counts how each frame was shown: from the GPU cache, from disk, or freshly
-// rendered. For diagnostics.
-extern std::atomic<long> films_cached, films_disk, films_rendered;
-// Shows the animation at `seconds`. Time is rounded to file frames so a frame
-// already drawn is reused from the GPU or disk cache.
+// Advances the layer's animation or 2D sketch to `seconds`.
 void canvas_at(Stage& s, Canvas2D* d, float seconds);
-
-// Pre-caches up to `many` frames ahead while the user is idle. Returns 0 when
-// nothing more can be done now.
-int frames_ahead(Stage& s, Canvas2D* d, int many);
 
 }  // namespace motolii
 

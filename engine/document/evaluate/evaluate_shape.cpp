@@ -50,16 +50,17 @@ Canvas2D::Other other_path(Doc& d, int layer, DocShownLayer& t, double now,
                            int with, bool all) {
   Canvas2D::Other o;
   const auto found = d.on_stage.shown.find(with);
-  if (with == layer || found == d.on_stage.shown.end() ||
-      !found->second.drawn || !found->second.drawn->cut)
-    return o;
+  if (with == layer || found == d.on_stage.shown.end()) return o;
   const Canvas2D* a = t.drawn;
   const Canvas2D* b = found->second.drawn;
-  const math::mat4 back = inverse(doc_place(d, layer, now));
-  const tvg::PathCommand* cmds;
-  const tvg::Point* pts;
+  const tvg::PathCommand* cmds = nullptr;
+  const tvg::Point* pts = nullptr;
   uint32_t cmdsCnt = 0, ptsCnt = 0;
-  b->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+  float bCutW = 0.f;
+  if (!canvas_outline_path(b, &cmds, &cmdsCnt, &pts, &ptsCnt, &bCutW) ||
+      !cmdsCnt || !ptsCnt)
+    return o;
+  const math::mat4 back = inverse(doc_place(d, layer, now));
   const int many = all ? doc_members(d, with) : 1;
   // A plate can be cut by a whole grid of copies.
   for (int copy = 0; copy < many; ++copy) {
@@ -71,7 +72,7 @@ Canvas2D::Other other_path(Doc& d, int layer, DocShownLayer& t, double now,
       const math::double4 on =
           to *
           math::double4{
-              (pts[k].x - 0.5 * b->cutW) / b->plainHigh * b->sheetHigh,
+              (pts[k].x - 0.5 * bCutW) / b->plainHigh * b->sheetHigh,
               (0.5 * b->plainHigh - pts[k].y) / b->plainHigh * b->sheetHigh,
               0.0, 1.0};
       o.at.push_back(

@@ -6,6 +6,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
@@ -33,7 +35,7 @@ class SlipEdit extends ChangeNotifier {
   /// It is null when the layer is not a video or the file's length has not been read yet.
   (int, int)? wholeOf(WorkspaceController ws, Layer l) {
     final media = l.media;
-    if (!timeline_service.isConnected(ws) || media == null || media.still) {
+    if (!isConnected(ws) || media == null || media.still) {
       return null;
     }
     final seconds = _media.secondsOf(ws, media.file);

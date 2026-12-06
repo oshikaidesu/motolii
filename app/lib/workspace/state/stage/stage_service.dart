@@ -7,26 +7,9 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerBounds, layerKeyTimes, layerValue, layerWord;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 // ---- reads ---------------------------------------------------------------------------------------------------------------
-
-/// Whether the engine is connected.
-bool stageConnected(WorkspaceController ws) => ws.inside != null;
-
-/// A layer's string property. Empty if none or not connected.
-String stageWord(WorkspaceController ws, int layer, String name) =>
-    layerWord(ws, layer, name);
-
-/// A layer's numeric value at [at], or null.
-double? stageValue(WorkspaceController ws, int layer, String name, double at) =>
-    layerValue(ws, layer, name, at);
-
-/// The times of a property's keyframes, or empty when none or not connected.
-List<double> stageKeyTimes(WorkspaceController ws, int layer, String name) =>
-    layerKeyTimes(ws, layer, name);
 
 /// Layer duration in seconds. Negative = infinite.
 double stageLasts(WorkspaceController ws, int layer) =>
@@ -34,9 +17,6 @@ double stageLasts(WorkspaceController ws, int layer) =>
 
 /// Project length in seconds.
 double stageSeconds(WorkspaceController ws) => ws.inside?.seconds ?? 0;
-
-/// Time of the last drawn frame, in seconds.
-double stageNow(WorkspaceController ws) => ws.inside?.now ?? 0;
 
 /// Canvas points per stage unit at z = 0.
 double stagePointsPerUnit(WorkspaceController ws) => ws.inside?.point ?? 1;
@@ -55,10 +35,6 @@ int stageOutermost(WorkspaceController ws, int layer) =>
 /// Guides: axis + distance in canvas points.
 List<(String, double)> stageGuides(WorkspaceController ws) =>
     ws.inside?.guides ?? const [];
-
-/// Layer box: [cx, cy, w, h, rotation, ax, ay, depth].
-List<double>? stageBounds(WorkspaceController ws, int layer) =>
-    layerBounds(ws, layer);
 
 /// Synchronous camera-projected exact hit test at composition coordinates ([x], [y]).
 /// Returns layers front-to-back (empty on vacuum), or null when disconnected/busy.

@@ -31,6 +31,9 @@
 #include <system_error>
 #include <vector>
 
+#include "base/cache_folder.h"
+#include "base/hash.h"
+
 namespace motolii {
 
 namespace {
@@ -178,36 +181,6 @@ WGPUSampler create_standard_sampler_raw(WGPUDevice dev, int mode,
   return wgpuDeviceCreateSampler(dev, &sd);
 }
 
-// Per-platform Dawn blob cache directory matching `base/cache_folder.h` so
-// `motolii_gpu` stays independent of `base/`.
-std::filesystem::path dawn_blob_cache_dir() {
-#if defined(_WIN32)
-  const char* base = std::getenv("LOCALAPPDATA");
-  if (!base || !*base) base = std::getenv("APPDATA");
-  const std::filesystem::path root =
-      (base && *base) ? std::filesystem::path(base)
-                      : std::filesystem::temp_directory_path();
-  return root / "Motolii" / "Cache" / "dawn_blob";
-#elif defined(__APPLE__)
-  const char* home = std::getenv("HOME");
-  return std::filesystem::path(home && *home ? home : "/tmp") /
-         "Library/Caches/Motolii/dawn_blob";
-#else
-  if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg && *xdg)
-    return std::filesystem::path(xdg) / "motolii/dawn_blob";
-  if (const char* home = std::getenv("HOME"); home && *home)
-    return std::filesystem::path(home) / ".cache/motolii/dawn_blob";
-  return std::filesystem::temp_directory_path() / "motolii/dawn_blob";
-#endif
-}
-
-uint64_t fnv1a64_bytes(const void* bytes, size_t size, uint64_t seed) {
-  const auto* p = static_cast<const unsigned char*>(bytes);
-  uint64_t h = seed;
-  for (size_t i = 0; i < size; ++i) h = (h ^ p[i]) * 1099511628211ull;
-  return h;
-}
-
 // Persistent disk blob cache for Dawn's compiled Metal/SPIR-V pipeline blobs.
 class DiskBlobCache {
  public:
@@ -321,10 +294,9 @@ class DiskBlobCache {
 
  private:
   std::filesystem::path blob_path(std::span<const std::byte> key) const {
-    const uint64_t h1 =
-        fnv1a64_bytes(key.data(), key.size(), 1469598103934665603ull);
-    const uint64_t h2 = fnv1a64_bytes(key.data(), key.size(),
-                                      0x9E3779B97F4A7C15ull ^ key.size());
+    const uint64_t h1 = fnv1a64(key.data(), key.size());
+    const uint64_t h2 =
+        fnv1a64(key.data(), key.size(), 0x9E3779B97F4A7C15ull ^ key.size());
     char name[48];
     std::snprintf(name, sizeof(name), "%016llx%016llx.blob",
                   (unsigned long long)h1, (unsigned long long)h2);
@@ -536,7 +508,7 @@ std::shared_ptr<DawnHost> DawnHost::create(std::string* error) {
                supported.maxStorageTexturesPerShaderStage);
   required.maxImmediateSize = supported.maxImmediateSize;
 
-  impl->blob_cache = std::make_unique<DiskBlobCache>(dawn_blob_cache_dir());
+  impl->blob_cache = std::make_unique<DiskBlobCache>(cache_folder("dawn_blob"));
   wgpu::DawnCacheDeviceDescriptor cache_desc{};
   cache_desc.isolationKey = "motolii_v1";
   cache_desc.SetDawnLoadCacheDataCallback(

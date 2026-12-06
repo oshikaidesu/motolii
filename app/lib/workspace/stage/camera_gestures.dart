@@ -11,13 +11,17 @@ import 'package:motolii/widgets/gestures.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// Creates and selects a camera layer immediately when none exists yet.
 /// When [keepTool] is true (e.g. triggered from the Camera tool), stays on the Camera tool.
 void ensureCameraLayer(WorkspaceController ws, {bool keepTool = false}) {
-  if (!stageConnected(ws) || ws.hasCamera) return;
+  if (!isConnected(ws) || ws.hasCamera) return;
   stageBeginUndoStep(ws);
   var made = 0;
   ws.after(
@@ -45,9 +49,9 @@ Offset? cameraFrameRollKnob(List<Offset> frame) {
 
 /// The layer ID camera [cam] is currently locked onto, or null when free.
 int? cameraTargetOf(WorkspaceController ws, int cam) {
-  if (!stageConnected(ws)) return null;
+  if (!isConnected(ws)) return null;
   final at = ws.frame / WorkspaceController.fps;
-  final id = (stageValue(ws, cam, 'target', at) ?? 0).round();
+  final id = (layerValue(ws, cam, 'target', at) ?? 0).round();
   return id > 0 ? id : null;
 }
 
@@ -62,7 +66,7 @@ void _putCameraValues(
 /// Locks camera [cam] onto [targetId] (Z-target), resetting frame offset so the subject sits centered.
 /// Keys `target` and offsets at the playhead when animating or already keyed, enabling smooth A->B transitions.
 void cameraLockTarget(WorkspaceController ws, int cam, int targetId) {
-  if (!stageConnected(ws) || cam == targetId) return;
+  if (!isConnected(ws) || cam == targetId) return;
   _putCameraValues(ws, cam, {
     'target': targetId.toDouble(),
     'x': 0,
@@ -73,16 +77,16 @@ void cameraLockTarget(WorkspaceController ws, int cam, int targetId) {
 
 /// Releases Z-target on [cam] without jumping by baking the target's current position into the camera frame.
 void cameraReleaseTarget(WorkspaceController ws, int cam) {
-  if (!stageConnected(ws)) return;
+  if (!isConnected(ws)) return;
   final targetId = cameraTargetOf(ws, cam);
   if (targetId == null) return;
   final at = ws.frame / WorkspaceController.fps;
-  final tx = stageValue(ws, targetId, 'x', at) ?? 0;
-  final ty = stageValue(ws, targetId, 'y', at) ?? 0;
-  final tz = stageValue(ws, targetId, 'z', at) ?? 0;
-  final cx = stageValue(ws, cam, 'x', at) ?? 0;
-  final cy = stageValue(ws, cam, 'y', at) ?? 0;
-  final cz = stageValue(ws, cam, 'z', at) ?? 0;
+  final tx = layerValue(ws, targetId, 'x', at) ?? 0;
+  final ty = layerValue(ws, targetId, 'y', at) ?? 0;
+  final tz = layerValue(ws, targetId, 'z', at) ?? 0;
+  final cx = layerValue(ws, cam, 'x', at) ?? 0;
+  final cy = layerValue(ws, cam, 'y', at) ?? 0;
+  final cz = layerValue(ws, cam, 'z', at) ?? 0;
   _putCameraValues(ws, cam, {
     'x': tx + cx,
     'y': ty + cy,
@@ -93,14 +97,14 @@ void cameraReleaseTarget(WorkspaceController ws, int cam) {
 
 /// Resets 3D look-in tilt/pan back to flat 0°/0° (pure Boxcam view).
 void cameraResetTilt(WorkspaceController ws, int cam) {
-  if (!stageConnected(ws)) return;
+  if (!isConnected(ws)) return;
   _putCameraValues(ws, cam, {'rotate_x': 0, 'rotate_y': 0});
 }
 
 /// Aligns camera [cam]'s look-in angle (`rotate_y`, `rotate_x`) to face the current
 /// 3D View angle squarely, keeping frame size and position/Z-target intact.
 void cameraAlignToView(WorkspaceController ws, int cam) {
-  if (!stageConnected(ws) || !ws.freeEye) return;
+  if (!isConnected(ws) || !ws.freeEye) return;
   final yaw = ws.eye[0];
   final pitch = ws.eye[1].clamp(-89.0, 89.0);
   _putCameraValues(ws, cam, {'rotate_y': yaw, 'rotate_x': pitch});
@@ -187,7 +191,7 @@ class CameraGestures extends ChangeNotifier {
       _dollyWs = ws;
       _dollyToken = ws.live.carryToken;
       _dollyAt =
-          stageValue(ws, cam, 'distance', ws.frame / WorkspaceController.fps) ??
+          layerValue(ws, cam, 'distance', ws.frame / WorkspaceController.fps) ??
           1;
     }
     final nextDist = _dollyAt! * math.exp(by * .002);
@@ -200,7 +204,7 @@ class CameraGestures extends ChangeNotifier {
       _dollyAt = null;
       _dollyWs = null;
       _dollyToken = null;
-      if (stageConnected(ws)) {
+      if (isConnected(ws)) {
         ws.live.letGo(keep: true, token: token);
       }
     });
@@ -217,7 +221,7 @@ class CameraGestures extends ChangeNotifier {
       _dollyAt = null;
       _dollyWs = null;
       _dollyToken = null;
-      if (ws != null && stageConnected(ws)) {
+      if (ws != null && isConnected(ws)) {
         ws.live.letGo(keep: keep, token: token);
       }
     }
@@ -249,8 +253,8 @@ class CameraGestures extends ChangeNotifier {
       return;
     }
     _orbitFrom = (
-      x: stageValue(ws, cam, 'rotate_x', at) ?? 0,
-      y: stageValue(ws, cam, 'rotate_y', at) ?? 0,
+      x: layerValue(ws, cam, 'rotate_x', at) ?? 0,
+      y: layerValue(ws, cam, 'rotate_y', at) ?? 0,
     );
     _drag.held = (from: local, moved: false, by: 'orbit');
   }
@@ -277,14 +281,14 @@ class CameraGestures extends ChangeNotifier {
         by = 'gizmo roll';
         final delta = local - look;
         _rollFrom = (
-          rotate: stageValue(ws, id, 'rotate', at) ?? 0,
+          rotate: layerValue(ws, id, 'rotate', at) ?? 0,
           angle: math.atan2(delta.dy, delta.dx),
           middle: look,
         );
       } else if (selected && frame.any((p) => on(p, 14)) && look != null) {
         by = 'gizmo frame';
         _frameFrom = (
-          distance: stageValue(ws, id, 'distance', at) ?? 1,
+          distance: layerValue(ws, id, 'distance', at) ?? 1,
           reach: math.max((local - look).distance, 1.0),
           middle: look,
         );
@@ -346,7 +350,7 @@ class CameraGestures extends ChangeNotifier {
   /// Returns false, having done nothing, when the drag in progress is not an orbit or a gizmo's.
   bool dragUpdate(Offset local) {
     final h = _drag.held, ws = _stage.workspace;
-    if (h == null || !stageConnected(ws)) return false;
+    if (h == null || !isConnected(ws)) return false;
     if (h.by == 'gizmo roll' && _rollFrom != null) {
       final r = _rollFrom!;
       final now = local - r.middle;

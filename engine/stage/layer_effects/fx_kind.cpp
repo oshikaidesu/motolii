@@ -1,10 +1,10 @@
 // Single source of truth for classifying effect and script entries.
 #include "stage/layer_effects/fx_kind.h"
 
-#include <cctype>
 #include <filesystem>
 #include <system_error>
 
+#include "base/text_util.h"
 #include "community/after_effects_plugin/ae_plugin.h"
 #include "community/aviutl/aviutl.h"
 #include "community/isf/isf.h"
@@ -16,14 +16,6 @@
 #include "stage/layer_effects/layer_fx.h"
 
 namespace motolii {
-
-namespace {
-std::string lower_ext(const std::string& path) {
-  std::string ext = std::filesystem::path(path).extension().generic_string();
-  for (char& c : ext) c = (char)std::tolower((unsigned char)c);
-  return ext;
-}
-}  // namespace
 
 FxKind fx_kind(const std::string& entry) {
   if (entry.empty() || entry == "none") return FxKind::None;

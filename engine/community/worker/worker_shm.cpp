@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <system_error>
 
+#include "base/text_util.h"
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -44,18 +46,6 @@ std::string next_shm_path(const std::string& custom_dir) {
                  std::to_string(id) + ".bin"))
       .generic_string();
 }
-
-#ifdef _WIN32
-std::wstring utf8_to_wide(const std::string& s) {
-  if (s.empty()) return {};
-  const int need = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(),
-                                       nullptr, 0);
-  if (need <= 0) return {};
-  std::wstring out((size_t)need, L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), out.data(), need);
-  return out;
-}
-#endif
 
 }  // namespace
 

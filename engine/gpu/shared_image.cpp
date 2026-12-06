@@ -2,6 +2,7 @@
 // ANGLE, dawn.node, ThorVG/Skia, and Filament with MTLSharedEvent GPU fences.
 #include "gpu/shared_image.h"
 
+#include "base/text_util.h"
 #include "gpu/angle_host.h"
 
 #include <functional>
@@ -79,16 +80,6 @@ WGPUTextureFormat to_wgpu_format(SharedImageFormat fmt) {
 }
 
 #if defined(_WIN32)
-std::wstring utf8_to_wide(const std::string& s) {
-  if (s.empty()) return {};
-  const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(),
-                                    nullptr, 0);
-  if (n <= 0) return {};
-  std::wstring out((size_t)n, L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), out.data(), n);
-  return out;
-}
-
 DXGI_FORMAT to_dxgi_format(SharedImageFormat fmt) {
   return fmt == SharedImageFormat::RGBA16F ? DXGI_FORMAT_R16G16B16A16_FLOAT
                                            : DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -712,48 +703,5 @@ void SharedImage::end_angle(AngleHost& angle, bool wrote) {
   (void)wrote;
 #endif
 }
-
-SharedImage* SharedImagePool::acquire(const DawnHost& dawn, uint32_t width,
-                                      uint32_t height, SharedImageFormat format,
-                                      uint64_t frame_id) {
-  if (!width || !height) return nullptr;
-  for (Entry& e : entries_) {
-    if (!e.in_use && e.image && e.image->width() == width &&
-        e.image->height() == height && e.image->format() == format) {
-      e.in_use = true;
-      e.last_used_frame = frame_id;
-      return e.image.get();
-    }
-  }
-  auto img = SharedImage::create(dawn, width, height, format);
-  if (!img) return nullptr;
-  entries_.push_back({std::move(img), true, frame_id});
-  return entries_.back().image.get();
-}
-
-void SharedImagePool::release(SharedImage* img, uint64_t frame_id) {
-  if (!img) return;
-  for (Entry& e : entries_) {
-    if (e.image.get() == img) {
-      e.in_use = false;
-      e.last_used_frame = frame_id;
-      return;
-    }
-  }
-}
-
-void SharedImagePool::evict_unused(uint64_t current_frame,
-                                   uint64_t max_idle_frames) {
-  if (current_frame <= max_idle_frames) return;
-  const uint64_t cutoff = current_frame - max_idle_frames;
-  for (auto it = entries_.begin(); it != entries_.end();) {
-    if (!it->in_use && it->last_used_frame < cutoff)
-      it = entries_.erase(it);
-    else
-      ++it;
-  }
-}
-
-void SharedImagePool::clear() { entries_.clear(); }
 
 }  // namespace motolii

@@ -154,7 +154,6 @@ void midi_roll_lit(Doc& d, int layer, DocShownLayer& t, double since) {
 // Set the strength of each sketch line as it is now. When a strength
 // changed, the cached drawing is dropped so it is drawn again.
 void sketch_lines_set(Doc& d, int layer, DocShownLayer& t, double now) {
-  Stage& s = *d.stage;
   if (t.drawn && t.drawn->sketchLines) {
     bool moved = false;
     for (auto& [line, strong] : *t.drawn->sketchLines) {
@@ -162,8 +161,7 @@ void sketch_lines_set(Doc& d, int layer, DocShownLayer& t, double now) {
           d, layer, ("js_line_" + std::to_string(line)).c_str(), now, 1);
       moved = moved || is != strong, strong = is;
     }
-    if (moved)
-      cache_drop(s, t.drawn), t.drawn->shownAt = t.drawn->sketchAt = -1;
+    if (moved) t.drawn->shownAt = t.drawn->sketchAt = -1;
   }
 }
 

@@ -3,7 +3,11 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/engine_access.dart' show projectSession;
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -20,23 +24,23 @@ class StageTrail {
   (Object?, List<Offset>?) _trail = (null, null);
   List<Offset>? of(WorkspaceController ws, int? selected) {
     final t = selected;
-    if (!stageConnected(ws) ||
+    if (!isConnected(ws) ||
         t == null ||
         const {
           'behaviour',
           'camera',
           'light',
-        }.contains(stageWord(ws, t, 'kind')) ||
-        (stageWord(ws, t, 'kind') == 'text' &&
-            stageWord(ws, t, 'split').isNotEmpty &&
-            stageWord(ws, t, 'fx').isNotEmpty)) {
+        }.contains(layerWord(ws, t, 'kind')) ||
+        (layerWord(ws, t, 'kind') == 'text' &&
+            layerWord(ws, t, 'split').isNotEmpty &&
+            layerWord(ws, t, 'fx').isNotEmpty)) {
       return null;
     }
     final session = projectSession(ws);
     final key = (session, ws.rev, t);
     if (_trail.$1 != key) {
       _trail = (key, null);
-      final start = stageValue(ws, t, 'start', 0) ?? 0,
+      final start = layerValue(ws, t, 'start', 0) ?? 0,
           lasts = stageLasts(ws, t),
           end = lasts > 0 ? start + lasts : stageSeconds(ws);
       if (end > start) {

@@ -3,22 +3,15 @@ import 'dart:math' as math;
 
 import 'package:motolii/bridge/motolii.dart' show Motolii, mediaSecondsOf;
 import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/window_settings.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, cacheSlide, slideWrites;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerKeyTimes, layerValue;
+    show layerValue;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-
-/// Whether the window is connected to the engine's document.
-bool isConnected(WorkspaceController ws) => ws.inside != null;
-
-/// The engine's clock in seconds.
-double clockSeconds(WorkspaceController ws) => ws.inside?.now ?? 0.0;
 
 bool isLooping(WorkspaceController ws) => ws.inside?.looping ?? true;
 
@@ -56,7 +49,7 @@ bool isWorkClamped(WorkspaceController ws) {
 /// Clamps the work area to [target] (or selected layers) and enables looping;
 /// calling again on the same range (or with nothing selected while clamped) resets to the full composition.
 bool toggleWorkClamp(WorkspaceController ws, {Layer? target}) {
-  if (!isConnected(ws)) return false;
+  if (ws.inside == null) return false;
   final fps = WorkspaceController.fps;
   final total = WorkspaceController.duration / fps;
   final eps = 0.5 / fps;
@@ -86,9 +79,6 @@ bool toggleWorkClamp(WorkspaceController ws, {Layer? target}) {
   if (ws.frame < inF || ws.frame > outF) ws.frame = inF;
   return true;
 }
-
-List<double> keyframeTimes(WorkspaceController ws, int layer, String name) =>
-    layerKeyTimes(ws, layer, name);
 
 /// Returns the ticket of the change.
 int addKeyframe(

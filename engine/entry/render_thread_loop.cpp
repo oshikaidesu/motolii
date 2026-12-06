@@ -49,7 +49,6 @@
 #include "preview/playback_cache.h"
 #include "rendering/FrameScheduler.hpp"
 #include "shelf/shelf_folders.h"
-#include "stage/canvas/canvas_cache.h"
 #include "stage/live.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
@@ -288,29 +287,21 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (hadDocWrite || m->playback.playing || m->render_thread.changed)
         m->render_thread.stirred = t;
       m->render_thread.ahead = false;
-      // Cache a few frames of each video ahead while idle (no live GPU frame in flight).
+      // Settle relations and, after 1.5 s idle, write work-area frames to disk.
       if (m->live && live_idle(m->live) && todo.empty() && !m->playback.playing &&
           !m->render_thread.changed &&
           t - m->render_thread.stirred > std::chrono::milliseconds(300)) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         doc_settle(*m->d);
-        int begun = 0;
-        for (auto& [layer, shown] : m->d->on_stage.shown)
-          if (shown.drawn) begun += frames_ahead(*m->s, shown.drawn, 2);
-        if (begun) m->s->engine->flush();
-        m->render_thread.ahead = begun > 0;
-        // After 1.5 s idle, write work-area frames to disk continuously.
         if (t - m->render_thread.stirred > std::chrono::milliseconds(1500) &&
             !std::getenv("MOTOLII_KEEP_NONE")) {
           const double cacheRate =
               std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
           stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
                             (int)std::lround(cacheRate));
-          m->render_thread.ahead =
-              stage_cache_one(m->playback.cache, *m->d, *m->s,
-                              (int)std::lround(cacheRate),
-                              m->resolution.budget) ||
-              m->render_thread.ahead;
+          m->render_thread.ahead = stage_cache_one(
+              m->playback.cache, *m->d, *m->s, (int)std::lround(cacheRate),
+              m->resolution.budget);
         }
       }
       lap(4);

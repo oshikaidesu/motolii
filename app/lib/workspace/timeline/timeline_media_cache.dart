@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart'
     show ChangeNotifier, VoidCallback, WidgetsBinding;
 
 import 'package:motolii/storage/media_cache_files.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
@@ -85,7 +87,7 @@ class TimelineMediaCache extends ChangeNotifier {
 
   /// Frames of the audio beats of every layer that has them, requested from the engine once per read of the project.
   List<int> beatsOf(WorkspaceController ws) {
-    if (!timeline_service.isConnected(ws)) return const [];
+    if (!isConnected(ws)) return const [];
     if (_beats case (final r, final b) when r == ws.reads) return b;
     if (_beatsAsked == ws.reads) return _beats?.$2 ?? const [];
     final asks = <Future<List<double>>>[];
@@ -117,7 +119,7 @@ class TimelineMediaCache extends ChangeNotifier {
   /// A few frames to draw along a video layer's bar, or the thumbnail of an image layer; null if there are none.
   List<ui.Image>? framesOf(WorkspaceController ws, Layer l) {
     final media = l.media;
-    if (!timeline_service.isConnected(ws) || media == null) return null;
+    if (!isConnected(ws) || media == null) return null;
     if (media.still) return _stillOf(media.file, l.id);
     final (:file, :begin, :speed, still: _) = media;
     final key = (file, begin, speed, l.inF, l.outF);
@@ -201,7 +203,7 @@ class TimelineMediaCache extends ChangeNotifier {
 
   /// The loudness of a video layer's sound over its bar, or null while it is unknown or the layer has no sound.
   List<double>? waveOf(WorkspaceController ws, Layer l) {
-    if (!timeline_service.isConnected(ws)) return null;
+    if (!isConnected(ws)) return null;
     final t = l.id;
     final media = l.media;
     if (media == null || media.still) return null;
