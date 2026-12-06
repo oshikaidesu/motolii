@@ -1,5 +1,4 @@
-// Portable audio DSP filter compiler targeting GStreamer playbin audio-filter
-// and ffmpeg filter_complex audio chains.
+// Portable audio DSP filter compiler targeting GStreamer audio-filter bins.
 #include "media/audio_fx.h"
 
 #include <algorithm>
@@ -154,7 +153,6 @@ std::string audio_fx_gst(const std::string& spec) {
   const std::string raw = expand_preset(spec);
   if (raw.empty()) return "";
   if (raw.rfind("gst:", 0) == 0) return trim(raw.substr(4));
-  if (raw.rfind("af:", 0) == 0) return "";
 
   std::vector<std::string> elems;
   for (const AudioFxOp& op : parse_ops(raw)) {
@@ -201,72 +199,6 @@ std::string audio_fx_gst(const std::string& spec) {
   if (elems.empty()) return "";
   std::string out = "audioconvert";
   for (const auto& e : elems) out += " ! " + e + " ! audioconvert";
-  return out;
-}
-
-std::string audio_fx_ffmpeg(const std::string& spec) {
-  const std::string raw = expand_preset(spec);
-  if (raw.empty()) return "";
-  if (raw.rfind("af:", 0) == 0) {
-    // Reject shell metacharacters since ffmpeg filter_complex runs in double quotes.
-    std::string pass = trim(raw.substr(3));
-    if (pass.find_first_of("\"`$\n\r\\") != std::string::npos) return "";
-    return pass;
-  }
-  if (raw.rfind("gst:", 0) == 0) return "";
-
-  std::vector<std::string> filters;
-  for (const AudioFxOp& op : parse_ops(raw)) {
-    switch (op.kind) {
-      case AudioFxOp::Lowpass:
-        filters.push_back("lowpass=f=" + fmt(op.a));
-        break;
-      case AudioFxOp::Highpass:
-        filters.push_back("highpass=f=" + fmt(op.a));
-        break;
-      case AudioFxOp::Bandpass:
-        filters.push_back("highpass=f=" + fmt(op.a) + ",lowpass=f=" + fmt(op.b));
-        break;
-      case AudioFxOp::Echo:
-        filters.push_back("aecho=0.8:0.88:" + fmt(op.a) + ":" + fmt(op.b));
-        break;
-      case AudioFxOp::Reverb: {
-        const double d1 = 25.0 + 45.0 * op.a;
-        const double d2 = 55.0 + 95.0 * op.a;
-        const double d3 = 90.0 + 160.0 * op.a;
-        const double g1 = std::clamp(0.55 * op.a * (1.0 - 0.3 * op.b), 0.05, 0.9);
-        const double g2 = std::clamp(g1 * 0.7, 0.05, 0.85);
-        const double g3 = std::clamp(g1 * 0.45, 0.05, 0.8);
-        filters.push_back("aecho=0.8:0.88:" + fmt(d1) + "|" + fmt(d2) + "|" +
-                          fmt(d3) + ":" + fmt(g1) + "|" + fmt(g2) + "|" +
-                          fmt(g3));
-        break;
-      }
-      case AudioFxOp::Eq:
-        if (std::fabs(op.a) > 0.01)
-          filters.push_back("equalizer=f=100:t=q:w=1:g=" + fmt(op.a));
-        if (std::fabs(op.b) > 0.01)
-          filters.push_back("equalizer=f=1100:t=q:w=1:g=" + fmt(op.b));
-        if (std::fabs(op.c) > 0.01)
-          filters.push_back("equalizer=f=6000:t=q:w=1:g=" + fmt(op.c));
-        break;
-      case AudioFxOp::Comp:
-        filters.push_back("acompressor=threshold=" + fmt(op.a) +
-                          ":ratio=" + fmt(op.b));
-        break;
-      case AudioFxOp::Pan:
-        filters.push_back("stereotools=balance_out=" + fmt(op.a));
-        break;
-      case AudioFxOp::Gain:
-        filters.push_back("volume=" + fmt(op.a));
-        break;
-    }
-  }
-  std::string out;
-  for (size_t i = 0; i < filters.size(); ++i) {
-    if (i > 0) out += ",";
-    out += filters[i];
-  }
   return out;
 }
 

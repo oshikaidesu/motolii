@@ -80,6 +80,18 @@ WGPUTextureFormat to_wgpu_format(SharedImageFormat fmt) {
 }
 
 #if defined(_WIN32)
+struct DxgiFencePoint {
+  HANDLE handle = nullptr;  // Owned duplicated NT handle
+  uint64_t value = 0;
+};
+
+void clear_dxgi_fences(std::vector<DxgiFencePoint>& list) {
+  for (auto& fp : list) {
+    if (fp.handle) CloseHandle(fp.handle);
+  }
+  list.clear();
+}
+
 DXGI_FORMAT to_dxgi_format(SharedImageFormat fmt) {
   return fmt == SharedImageFormat::RGBA16F ? DXGI_FORMAT_R16G16B16A16_FLOAT
                                            : DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -104,6 +116,13 @@ struct SharedImage::Impl {
   ID3D12Resource* d3d_resource = nullptr;
   HANDLE dxgi_handle = nullptr;
   std::string dxgi_name;
+  ID3D12Fence* dxgi_fence = nullptr;
+  HANDLE dxgi_fence_handle = nullptr;
+  std::string dxgi_fence_name;
+  uint64_t dxgi_fence_value = 0;
+  bool use_keyed_mutex = false;
+  std::vector<DxgiFencePoint> pending_for_dawn;
+  std::vector<DxgiFencePoint> pending_for_external;
 #endif
 
   WGPUSharedTextureMemory dawn_mem = nullptr;
@@ -173,16 +192,23 @@ struct SharedImage::Impl {
 #endif
 
 #if defined(_WIN32)
-  // Takes ownership of `resource` (when non-null) and `handle` even when Dawn
-  // import fails, so failure paths cannot leak the OS pair.
+  // Takes ownership of `resource`, `handle`, `fence`, and `fence_handle` even
+  // when Dawn import fails, so failure paths cannot leak OS handles.
   static std::unique_ptr<Impl> wrap_dxgi(const DawnHost& dawn,
                                          ID3D12Resource* resource,
                                          HANDLE handle, std::string name,
-                                         uint32_t w, uint32_t h,
-                                         SharedImageFormat fmt,
+                                         ID3D12Fence* fence,
+                                         HANDLE fence_handle,
+                                         std::string fence_name, uint32_t w,
+                                         uint32_t h, SharedImageFormat fmt,
                                          SharedImageOrigin orig,
+                                         bool use_keyed_mutex,
                                          std::string* error) {
     if (!dawn.device() || !handle) {
+      if (fence_handle) CloseHandle(fence_handle);
+      if (fence) fence->Release();
+      if (handle) CloseHandle(handle);
+      if (resource) resource->Release();
       if (error) *error = "invalid arguments to SharedImage";
       return nullptr;
     }
@@ -195,12 +221,15 @@ struct SharedImage::Impl {
     s->d3d_resource = resource;
     s->dxgi_handle = handle;
     s->dxgi_name = std::move(name);
+    s->dxgi_fence = fence;
+    s->dxgi_fence_handle = fence_handle;
+    s->dxgi_fence_name = std::move(fence_name);
+    s->use_keyed_mutex = use_keyed_mutex;
 
-    WGPUSharedTextureMemoryDXGISharedHandleDescriptor dxgi_desc{};
-    dxgi_desc.chain.sType =
-        WGPUSType_SharedTextureMemoryDXGISharedHandleDescriptor;
+    WGPUSharedTextureMemoryDXGISharedHandleDescriptor dxgi_desc =
+        WGPU_SHARED_TEXTURE_MEMORY_DXGI_SHARED_HANDLE_DESCRIPTOR_INIT;
     dxgi_desc.handle = handle;
-    dxgi_desc.useKeyedMutex = false;
+    dxgi_desc.useKeyedMutex = use_keyed_mutex ? WGPU_TRUE : WGPU_FALSE;
     WGPUSharedTextureMemoryDescriptor mem_desc{};
     mem_desc.nextInChain = &dxgi_desc.chain;
     s->dawn_mem = wgpuDeviceImportSharedTextureMemory(dawn.device(), &mem_desc);
@@ -211,20 +240,23 @@ struct SharedImage::Impl {
     }
 
     WGPUSharedTextureMemoryProperties props{};
-    if (wgpuSharedTextureMemoryGetProperties(s->dawn_mem, &props) ==
+    if (wgpuSharedTextureMemoryGetProperties(s->dawn_mem, &props) !=
         WGPUStatus_Success) {
-      if (props.size.width && props.size.height) {
-        s->width = props.size.width;
-        s->height = props.size.height;
-      }
-      if (props.format == WGPUTextureFormat_RGBA16Float) {
-        s->format = SharedImageFormat::RGBA16F;
-      } else if (props.format == WGPUTextureFormat_BGRA8Unorm) {
-        s->format = SharedImageFormat::BGRA8;
-      } else if (props.format != WGPUTextureFormat_Undefined) {
-        if (error) *error = "unsupported DXGI SharedTextureMemory format";
-        return nullptr;
-      }
+      if (error)
+        *error = "wgpuSharedTextureMemoryGetProperties(DXGI) failed";
+      return nullptr;
+    }
+    if (props.size.width && props.size.height) {
+      s->width = props.size.width;
+      s->height = props.size.height;
+    }
+    if (props.format == WGPUTextureFormat_RGBA16Float) {
+      s->format = SharedImageFormat::RGBA16F;
+    } else if (props.format == WGPUTextureFormat_BGRA8Unorm) {
+      s->format = SharedImageFormat::BGRA8;
+    } else if (props.format != WGPUTextureFormat_Undefined) {
+      if (error) *error = "unsupported DXGI SharedTextureMemory format";
+      return nullptr;
     }
     if (!s->width || !s->height) {
       if (error) *error = "DXGI SharedTextureMemory has no texture size";
@@ -268,6 +300,10 @@ struct SharedImage::Impl {
     clear_fences(pending_for_angle);
     if (iosurface) CFRelease(iosurface);
 #elif defined(_WIN32)
+    clear_dxgi_fences(pending_for_dawn);
+    clear_dxgi_fences(pending_for_external);
+    if (dxgi_fence_handle) CloseHandle(dxgi_fence_handle);
+    if (dxgi_fence) dxgi_fence->Release();
     if (dxgi_handle) CloseHandle(dxgi_handle);
     if (d3d_resource) d3d_resource->Release();
 #endif
@@ -305,6 +341,108 @@ void SharedImage::set_cleared(bool cleared) {
 }
 bool SharedImage::last_sync_used_shared_fence() const {
   return impl_ && impl_->last_used_shared_fence;
+}
+bool SharedImage::uses_keyed_mutex() const {
+#if defined(_WIN32)
+  return impl_ && impl_->use_keyed_mutex;
+#else
+  return false;
+#endif
+}
+const std::string& SharedImage::external_fence_name() const {
+  static const std::string empty;
+#if defined(_WIN32)
+  return impl_ ? impl_->dxgi_fence_name : empty;
+#else
+  return empty;
+#endif
+}
+bool SharedImage::enqueue_external_fence(void* native_fence_handle,
+                                         uint64_t signaled_value) {
+  if (!impl_ || !native_fence_handle) return false;
+#if defined(__APPLE__)
+  CFRetain(native_fence_handle);
+  impl_->pending_for_dawn.push_back({native_fence_handle, signaled_value});
+  return true;
+#elif defined(_WIN32)
+  HANDLE dup = nullptr;
+  if (!DuplicateHandle(GetCurrentProcess(),
+                       static_cast<HANDLE>(native_fence_handle),
+                       GetCurrentProcess(), &dup, 0, FALSE,
+                       DUPLICATE_SAME_ACCESS) ||
+      !dup) {
+    return false;
+  }
+  impl_->pending_for_dawn.push_back({dup, signaled_value});
+  return true;
+#else
+  (void)signaled_value;
+  return false;
+#endif
+}
+bool SharedImage::export_dawn_fence(void** native_fence_handle_out,
+                                    uint64_t* signaled_value_out) const {
+  if (native_fence_handle_out) *native_fence_handle_out = nullptr;
+  if (signaled_value_out) *signaled_value_out = 0;
+  if (!impl_) return false;
+#if defined(__APPLE__)
+  if (impl_->pending_for_angle.empty()) return false;
+  const auto& fp = impl_->pending_for_angle.back();
+  if (!fp.mtl_event) return false;
+  if (native_fence_handle_out) {
+    CFRetain(fp.mtl_event);
+    *native_fence_handle_out = fp.mtl_event;
+  }
+  if (signaled_value_out) *signaled_value_out = fp.value;
+  return true;
+#elif defined(_WIN32)
+  if (impl_->pending_for_external.empty()) return false;
+  const auto& fp = impl_->pending_for_external.back();
+  if (!fp.handle) return false;
+  if (native_fence_handle_out) {
+    HANDLE dup = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), fp.handle, GetCurrentProcess(),
+                         &dup, 0, FALSE, DUPLICATE_SAME_ACCESS) ||
+        !dup) {
+      return false;
+    }
+    *native_fence_handle_out = dup;
+  }
+  if (signaled_value_out) *signaled_value_out = fp.value;
+  return true;
+#else
+  return false;
+#endif
+}
+bool SharedImage::wait_dawn_fence_cpu(uint32_t timeout_ms) {
+#if defined(_WIN32)
+  if (!impl_) return false;
+  if (impl_->pending_for_external.empty()) return true;
+  Microsoft::WRL::ComPtr<ID3D12Device> d3d =
+      dawn::native::d3d12::GetD3D12Device(impl_->dawn_device);
+  if (!d3d) return false;
+  for (const auto& fp : impl_->pending_for_external) {
+    if (!fp.handle) continue;
+    Microsoft::WRL::ComPtr<ID3D12Fence> fence;
+    if (FAILED(d3d->OpenSharedHandle(fp.handle, IID_PPV_ARGS(&fence))) ||
+        !fence) {
+      return false;
+    }
+    if (fence->GetCompletedValue() >= fp.value) continue;
+    HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!ev) return false;
+    const HRESULT hr = fence->SetEventOnCompletion(fp.value, ev);
+    const DWORD waited =
+        SUCCEEDED(hr) ? WaitForSingleObject(ev, timeout_ms) : WAIT_FAILED;
+    CloseHandle(ev);
+    if (waited != WAIT_OBJECT_0) return false;
+  }
+  clear_dxgi_fences(impl_->pending_for_external);
+  return true;
+#else
+  (void)timeout_ms;
+  return true;
+#endif
 }
 WGPUTexture SharedImage::dawn_texture() const {
   return impl_ ? impl_->dawn_tex : nullptr;
@@ -416,8 +554,30 @@ std::unique_ptr<SharedImage> SharedImage::create(const DawnHost& dawn,
     return nullptr;
   }
 
-  auto dxgi_impl = Impl::wrap_dxgi(dawn, made, handle, name, width, height,
-                                   format, SharedImageOrigin::TopLeft, error);
+  // Create a companion shared ID3D12Fence for cross-API/process GPU sync.
+  ID3D12Fence* fence = nullptr;
+  HANDLE fence_handle = nullptr;
+  std::string fence_name;
+  if (SUCCEEDED(d3d->CreateFence(0, D3D12_FENCE_FLAG_SHARED,
+                                 IID_PPV_ARGS(&fence))) &&
+      fence) {
+    const std::string candidate = name + "_fence";
+    const std::wstring wfence_name = utf8_to_wide(candidate);
+    if (SUCCEEDED(d3d->CreateSharedHandle(fence, nullptr, GENERIC_ALL,
+                                          wfence_name.c_str(),
+                                          &fence_handle)) &&
+        fence_handle) {
+      fence_name = candidate;
+    } else {
+      fence->Release();
+      fence = nullptr;
+    }
+  }
+
+  auto dxgi_impl = Impl::wrap_dxgi(
+      dawn, made, handle, name, fence, fence_handle, std::move(fence_name),
+      width, height, format, SharedImageOrigin::TopLeft,
+      /*use_keyed_mutex=*/false, error);
   if (!dxgi_impl) return nullptr;
   return std::unique_ptr<SharedImage>(new SharedImage(std::move(dxgi_impl)));
 #else
@@ -476,7 +636,7 @@ std::unique_ptr<SharedImage> SharedImage::import_external(
 
 std::unique_ptr<SharedImage> SharedImage::import_external(
     const DawnHost& dawn, const std::string& handle_name,
-    SharedImageOrigin origin, std::string* error) {
+    SharedImageOrigin origin, std::string* error, bool use_keyed_mutex) {
 #if defined(_WIN32)
   if (handle_name.empty()) {
     if (error) *error = "empty DXGI shared-handle name";
@@ -494,8 +654,9 @@ std::unique_ptr<SharedImage> SharedImage::import_external(
     if (error) *error = "D3D12 OpenSharedHandleByName failed";
     return nullptr;
   }
-  auto impl = Impl::wrap_dxgi(dawn, nullptr, handle, handle_name, 0, 0,
-                              SharedImageFormat::BGRA8, origin, error);
+  auto impl = Impl::wrap_dxgi(dawn, nullptr, handle, handle_name, nullptr,
+                              nullptr, "", 0, 0, SharedImageFormat::BGRA8,
+                              origin, use_keyed_mutex, error);
   if (!impl) return nullptr;
   impl->cleared = true;
   return std::unique_ptr<SharedImage>(new SharedImage(std::move(impl)));
@@ -503,6 +664,7 @@ std::unique_ptr<SharedImage> SharedImage::import_external(
   (void)dawn;
   (void)handle_name;
   (void)origin;
+  (void)use_keyed_mutex;
   if (error) *error = "named external SharedImage import is Windows-only";
   return nullptr;
 #endif
@@ -588,6 +750,25 @@ WGPUTexture SharedImage::begin_dawn(bool initialized) {
       }
     }
   }
+#elif defined(_WIN32)
+  if (!impl_->pending_for_dawn.empty()) {
+    imported_fences.reserve(impl_->pending_for_dawn.size());
+    values.reserve(impl_->pending_for_dawn.size());
+    for (const auto& fp : impl_->pending_for_dawn) {
+      if (!fp.handle) continue;
+      WGPUSharedFenceDXGISharedHandleDescriptor dxgi_fdesc =
+          WGPU_SHARED_FENCE_DXGI_SHARED_HANDLE_DESCRIPTOR_INIT;
+      dxgi_fdesc.handle = fp.handle;
+      WGPUSharedFenceDescriptor fdesc{};
+      fdesc.nextInChain = &dxgi_fdesc.chain;
+      WGPUSharedFence f =
+          wgpuDeviceImportSharedFence(impl_->dawn_device, &fdesc);
+      if (f) {
+        imported_fences.push_back(f);
+        values.push_back(fp.value);
+      }
+    }
+  }
 #endif
   if (!imported_fences.empty()) {
     desc.fenceCount = imported_fences.size();
@@ -604,6 +785,8 @@ WGPUTexture SharedImage::begin_dawn(bool initialized) {
   if (st != WGPUStatus_Success) return nullptr;
 #if defined(__APPLE__)
   clear_fences(impl_->pending_for_dawn);
+#elif defined(_WIN32)
+  clear_dxgi_fences(impl_->pending_for_dawn);
 #endif
   impl_->dawn_in_access = true;
   if (initialized) impl_->cleared = true;
@@ -631,6 +814,31 @@ void SharedImage::end_dawn() {
         CFRetain(mtl_info.sharedEvent);
         impl_->pending_for_angle.push_back(
             {mtl_info.sharedEvent, ended.signaledValues[i]});
+      }
+    }
+#elif defined(_WIN32)
+    // Clear stale exported fences so repeated end_dawn() calls do not leak handles.
+    clear_dxgi_fences(impl_->pending_for_external);
+    for (size_t i = 0; i < ended.fenceCount && i < ended.signaledValueCount;
+         ++i) {
+      if (!ended.fences[i]) continue;
+      WGPUSharedFenceDXGISharedHandleExportInfo dxgi_info =
+          WGPU_SHARED_FENCE_DXGI_SHARED_HANDLE_EXPORT_INFO_INIT;
+      WGPUSharedFenceExportInfo exp{};
+      exp.nextInChain = &dxgi_info.chain;
+      wgpuSharedFenceExportInfo(ended.fences[i], &exp);
+      if (exp.type == WGPUSharedFenceType_DXGISharedHandle &&
+          dxgi_info.handle) {
+        HANDLE dup = nullptr;
+        if (DuplicateHandle(GetCurrentProcess(),
+                            static_cast<HANDLE>(dxgi_info.handle),
+                            GetCurrentProcess(), &dup, 0, FALSE,
+                            DUPLICATE_SAME_ACCESS) &&
+            dup) {
+          impl_->pending_for_external.push_back({dup, ended.signaledValues[i]});
+          impl_->dxgi_fence_value = ended.signaledValues[i];
+          impl_->last_used_shared_fence = true;
+        }
       }
     }
 #endif

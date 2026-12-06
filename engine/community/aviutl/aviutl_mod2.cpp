@@ -6,10 +6,13 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
 #include <mutex>
+#include <set>
+#include <sstream>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -36,7 +39,9 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
-extern char** environ;
+#ifdef __APPLE__
+#include <pwd.h>
+#endif
 #endif
 
 namespace motolii {
@@ -92,6 +97,122 @@ std::string find_mod2_file(const std::string& script_file,
 }
 
 #ifndef _WIN32
+
+constexpr uint32_t kMaxMod2ReplyBytes = 256u * 1024u * 1024u;
+
+std::vector<std::string> build_clean_mod2_env() {
+  std::string tmpdir = "/tmp";
+  if (const char* env_tmp = std::getenv("TMPDIR"); env_tmp && env_tmp[0] == '/')
+    tmpdir = env_tmp;
+  return {
+      "PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+      "LANG=C.UTF-8",
+      "LC_ALL=C.UTF-8",
+      "TMPDIR=" + tmpdir,
+      "HOME=/nonexistent",
+  };
+}
+
+#ifdef __APPLE__
+bool sbpl_escape(const std::string& raw, std::string& out) {
+  out.clear();
+  out.reserve(raw.size() + 8);
+  for (unsigned char c : raw) {
+    if (c < 0x20 || c == 0x7f) return false;
+    if (c == '\\' || c == '"') out.push_back('\\');
+    out.push_back(static_cast<char>(c));
+  }
+  return !out.empty();
+}
+
+void collect_path_variants(const std::string& raw,
+                           std::set<std::string>& out) {
+  if (raw.empty()) return;
+  out.insert(raw);
+  std::error_code ec;
+  const auto canon = std::filesystem::weakly_canonical(raw, ec);
+  if (!ec && !canon.empty()) out.insert(canon.generic_string());
+}
+
+void emit_path_rules(std::ostringstream& sb, const char* op,
+                     const std::set<std::string>& paths, bool is_literal) {
+  if (paths.empty()) return;
+  sb << "(" << op;
+  const char* pred = is_literal ? "literal" : "subpath";
+  std::string esc;
+  for (const auto& p : paths) {
+    if (sbpl_escape(p, esc)) sb << " (" << pred << " \"" << esc << "\")";
+  }
+  sb << ")\n";
+}
+
+std::string resolve_user_home() {
+  if (const char* h = std::getenv("HOME"); h && h[0] == '/') return h;
+  if (struct passwd* pw = getpwuid(getuid()); pw && pw->pw_dir && pw->pw_dir[0])
+    return pw->pw_dir;
+  return {};
+}
+
+// Denies network, fork, file writes (except /dev/null), and sensitive home
+// credential stores while allowing read of arbitrary user/test .mod2 paths.
+std::string build_mod2_seatbelt_profile(const std::string& worker_exe) {
+  std::ostringstream sb;
+  sb << "(version 1)\n"
+     << "(deny default)\n"
+     << "(import \"system.sb\")\n"
+     << "(deny network*)\n"
+     << "(deny process-fork)\n";
+
+  std::set<std::string> exec_literals;
+  collect_path_variants(worker_exe, exec_literals);
+  emit_path_rules(sb, "allow process-exec", exec_literals, true);
+
+  sb << "(allow mach-lookup)\n"
+     << "(allow sysctl-read)\n"
+     << "(allow file-read-metadata)\n";
+
+  std::set<std::string> dylib_dirs = {"/System", "/usr", "/Library"};
+  {
+    std::error_code ec;
+    const auto exe_real = std::filesystem::weakly_canonical(worker_exe, ec);
+    const auto parent =
+        (!ec && !exe_real.empty())
+            ? exe_real.parent_path()
+            : std::filesystem::path(worker_exe).parent_path();
+    if (!parent.empty())
+      collect_path_variants(parent.generic_string(), dylib_dirs);
+  }
+  emit_path_rules(sb, "allow file-map-executable", dylib_dirs, false);
+
+  sb << "(allow file-read* (subpath \"/\"))\n";
+  if (const std::string home = resolve_user_home(); !home.empty()) {
+    static constexpr const char* kSensitiveRel[] = {
+        ".ssh",
+        ".aws",
+        ".gnupg",
+        ".kube",
+        ".netrc",
+        ".config",
+        ".docker",
+        ".npmrc",
+        ".pypirc",
+        ".git-credentials",
+        "Library/Keychains",
+        "Library/Cookies",
+    };
+    std::set<std::string> denied_reads;
+    for (const char* rel : kSensitiveRel)
+      collect_path_variants(
+          (std::filesystem::path(home) / rel).generic_string(), denied_reads);
+    emit_path_rules(sb, "deny file-read*", denied_reads, false);
+  }
+
+  sb << "(deny file-write*)\n"
+     << "(allow file-write* (literal \"/dev/null\") "
+        "(literal \"/dev/dtracehelper\"))\n";
+  return sb.str();
+}
+#endif
 
 struct ByteWriter {
   std::vector<uint8_t> buf;
@@ -286,6 +407,9 @@ class Mod2Host {
     }
     fcntl(p2c[1], F_SETFD, FD_CLOEXEC);
     fcntl(c2p[0], F_SETFD, FD_CLOEXEC);
+#ifdef F_SETNOSIGPIPE
+    fcntl(p2c[1], F_SETNOSIGPIPE, 1);
+#endif
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_adddup2(&fa, p2c[0], STDIN_FILENO);
@@ -296,18 +420,49 @@ class Mod2Host {
     posix_spawnattr_init(&attr);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 #endif
-    const std::string p = exe.generic_string();
-    char* const argv[] = {const_cast<char*>(p.c_str()), nullptr};
+    const std::string worker_path = exe.generic_string();
+    std::vector<std::string> arg_storage;
+#ifdef __APPLE__
+    const char* unsandboxed = std::getenv("MOTOLII_UNSANDBOXED_MOD2");
+    const bool use_sandbox =
+        !(unsandboxed && std::strcmp(unsandboxed, "1") == 0);
+    if (use_sandbox) {
+      arg_storage = {
+          "/usr/bin/sandbox-exec",
+          "-p",
+          build_mod2_seatbelt_profile(worker_path),
+          "--",
+          worker_path,
+      };
+    } else {
+      arg_storage = {worker_path};
+    }
+#else
+    arg_storage = {worker_path};
+#endif
+    std::vector<char*> argv;
+    argv.reserve(arg_storage.size() + 1);
+    for (auto& a : arg_storage) argv.push_back(a.data());
+    argv.push_back(nullptr);
+
+    std::vector<std::string> env_storage = build_clean_mod2_env();
+    std::vector<char*> envp;
+    envp.reserve(env_storage.size() + 1);
+    for (auto& e : env_storage) envp.push_back(e.data());
+    envp.push_back(nullptr);
+
     pid_t pid = -1;
 #ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    const int sp = posix_spawn(&pid, p.c_str(), &fa, &attr, argv, environ);
+    const int sp = posix_spawn(&pid, argv[0], &fa, &attr, argv.data(),
+                               envp.data());
     posix_spawnattr_destroy(&attr);
 #else
     posix_spawn_file_actions_addclose(&fa, p2c[0]);
     posix_spawn_file_actions_addclose(&fa, p2c[1]);
     posix_spawn_file_actions_addclose(&fa, c2p[0]);
     posix_spawn_file_actions_addclose(&fa, c2p[1]);
-    const int sp = posix_spawn(&pid, p.c_str(), &fa, nullptr, argv, environ);
+    const int sp = posix_spawn(&pid, argv[0], &fa, nullptr, argv.data(),
+                               envp.data());
 #endif
     posix_spawn_file_actions_destroy(&fa);
     close(p2c[0]);
@@ -390,6 +545,11 @@ class Mod2Host {
     }
     uint32_t rep_len = 0;
     if (!read_timed((uint8_t*)&rep_len, 4, timeout_ms, err)) {
+      stop_locked();
+      return false;
+    }
+    if (rep_len > kMaxMod2ReplyBytes) {
+      err = ".mod2 worker reply exceeds size limit";
       stop_locked();
       return false;
     }

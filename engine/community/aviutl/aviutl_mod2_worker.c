@@ -165,19 +165,18 @@ static void init_per_thread_tls(void) {
   pthread_setspecific(g_win_tls_key, g_main_tls);
 }
 
-// Rewrites 9-byte `mov reg64, gs:[off]`. For GS:[0x58] (ThreadLocalStoragePointer),
-// retargets the immediate offset to macOS's per-thread pthread slot so every
-// CreateThread worker gets an isolated static .tls block. Other TEB/PEB fields
-// use RIP-relative loads from FakeWinTeb allocated right after the PE image.
-static int patch_gs_teb_loads(uint8_t* base, size_t img_size, FakeWinTeb* slots) {
+// Rewrites 9-byte `mov reg64, gs:[off]` inside executable PE sections only.
+// Retargets GS:[0x58] to macOS's per-thread pthread slot and other TEB/PEB
+// fields to RIP-relative loads from FakeWinTeb placed after the PE image.
+static int patch_gs_teb_loads(uint8_t* code, size_t code_size, FakeWinTeb* slots) {
   int patched = 0;
-  for (size_t i = 0; i + 9 <= img_size; ++i) {
-    if (base[i] == 0x65 && (base[i + 1] == 0x48 || base[i + 1] == 0x4C) &&
-        base[i + 2] == 0x8B && (base[i + 3] & 0xC7) == 0x04 && base[i + 4] == 0x25) {
+  for (size_t i = 0; i + 9 <= code_size; ++i) {
+    if (code[i] == 0x65 && (code[i + 1] == 0x48 || code[i + 1] == 0x4C) &&
+        code[i + 2] == 0x8B && (code[i + 3] & 0xC7) == 0x04 && code[i + 4] == 0x25) {
       uint32_t gs_off = 0;
-      memcpy(&gs_off, base + i + 5, 4);
+      memcpy(&gs_off, code + i + 5, 4);
       if (gs_off == 0x58 && g_gs_tls_off != 0) {
-        memcpy(base + i + 5, &g_gs_tls_off, 4);
+        memcpy(code + i + 5, &g_gs_tls_off, 4);
         ++patched;
         i += 8;
         continue;
@@ -189,16 +188,17 @@ static int patch_gs_teb_loads(uint8_t* base, size_t img_size, FakeWinTeb* slots)
       else if (gs_off == 0x08) target_slot = &slots->stack_base;
       else if (gs_off == 0x10) target_slot = &slots->stack_lim;
       if (target_slot) {
-        uint8_t rex = base[i + 1];
-        uint8_t reg_bits = base[i + 3] & 0x38;
-        int64_t disp = (int64_t)(uintptr_t)target_slot - (int64_t)(uintptr_t)(base + i + 7);
+        int64_t disp = (int64_t)(uintptr_t)target_slot - (int64_t)(uintptr_t)(code + i + 7);
+        if (disp < INT32_MIN || disp > INT32_MAX) continue;
+        uint8_t rex = code[i + 1];
+        uint8_t reg_bits = code[i + 3] & 0x38;
         int32_t disp32 = (int32_t)disp;
-        base[i + 0] = rex;
-        base[i + 1] = 0x8B;
-        base[i + 2] = reg_bits | 0x05;
-        memcpy(base + i + 3, &disp32, 4);
-        base[i + 7] = 0x90;
-        base[i + 8] = 0x90;
+        code[i + 0] = rex;
+        code[i + 1] = 0x8B;
+        code[i + 2] = reg_bits | 0x05;
+        memcpy(code + i + 3, &disp32, 4);
+        code[i + 7] = 0x90;
+        code[i + 8] = 0x90;
         ++patched;
         i += 8;
       }
@@ -1585,37 +1585,175 @@ static void* lookup_stub(const char* dll, const char* fn) {
   return NULL;
 }
 
-// Dynamic trampoline pool so unimplemented imports report their exact name.
+// W^X trampoline pool so unimplemented imports log their exact name and return 0.
 #define MAX_TRAMPS 2048
 static char g_tramp_names[MAX_TRAMPS][128];
+static uint32_t g_tramp_hits[MAX_TRAMPS];
 static uint8_t* g_tramp_page = NULL;
 static int g_tramp_count = 0;
 
-static void MSABI missing_import_trap(int idx) {
-  fprintf(stderr, "[motolii_mod2_worker] missing import: %s\n", g_tramp_names[idx]);
-  fflush(stderr);
-  _exit(42);
+static uintptr_t MSABI missing_import_trap(int idx) {
+  const char* name = (idx >= 0 && idx < MAX_TRAMPS) ? g_tramp_names[idx] : "unknown";
+  uint32_t hits = (idx >= 0 && idx < MAX_TRAMPS)
+                      ? __atomic_add_fetch(&g_tramp_hits[idx], 1u, __ATOMIC_RELAXED)
+                      : 1u;
+  if (hits <= 8u) {
+    fprintf(stderr, "[motolii_mod2_worker] unimplemented Win32 API: %s%s\n",
+            name, hits == 8u ? " (suppressing further logs)" : "");
+    fflush(stderr);
+  }
+  g_last_error = 120; /* ERROR_CALL_NOT_IMPLEMENTED */
+  return 0;
+}
+
+static uintptr_t MSABI missing_import_fallback(void) {
+  return missing_import_trap(-1);
 }
 
 static void* make_missing_trampoline(const char* dll, const char* fn) {
   if (!g_tramp_page) {
-    g_tramp_page = (uint8_t*)mmap(NULL, MAX_TRAMPS * 32,
-                                  PROT_READ | PROT_WRITE | PROT_EXEC,
-                                  MAP_PRIVATE | MAP_ANON, -1, 0);
+    size_t ps = (size_t)sysconf(_SC_PAGESIZE);
+    if (ps < 4096) ps = 4096;
+    size_t sz = ((size_t)MAX_TRAMPS * 32u + ps - 1u) & ~(ps - 1u);
+    uint8_t* page = (uint8_t*)mmap(NULL, sz, PROT_READ | PROT_WRITE,
+                                   MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (page == MAP_FAILED) return (void*)&missing_import_fallback;
+    uint64_t target = (uint64_t)(uintptr_t)&missing_import_trap;
+    for (int i = 0; i < MAX_TRAMPS; ++i) {
+      uint8_t* p = page + (size_t)i * 32u;
+      p[0] = 0xB9; /* mov ecx, imm32 */
+      memcpy(p + 1, &i, 4);
+      p[5] = 0x48; p[6] = 0xB8; /* mov rax, imm64 */
+      memcpy(p + 7, &target, 8);
+      p[15] = 0xFF; p[16] = 0xE0; /* jmp rax */
+    }
+    if (mprotect(page, sz, PROT_READ | PROT_EXEC) != 0) {
+      munmap(page, sz);
+      return (void*)&missing_import_fallback;
+    }
+    g_tramp_page = page;
+  }
+  char label[128];
+  snprintf(label, sizeof(label), "%s!%s", dll, fn);
+  for (int i = 0; i < g_tramp_count; ++i) {
+    if (strcmp(g_tramp_names[i], label) == 0)
+      return (void*)(g_tramp_page + (size_t)i * 32u);
   }
   int idx = g_tramp_count < MAX_TRAMPS ? g_tramp_count++ : MAX_TRAMPS - 1;
-  snprintf(g_tramp_names[idx], sizeof(g_tramp_names[idx]), "%s!%s", dll, fn);
-  uint8_t* p = g_tramp_page + (size_t)idx * 32;
-  p[0] = 0xB9; /* mov ecx, imm32 */
-  memcpy(p + 1, &idx, 4);
-  p[5] = 0x48; p[6] = 0xB8; /* mov rax, imm64 */
-  uint64_t target = (uint64_t)(uintptr_t)&missing_import_trap;
-  memcpy(p + 7, &target, 8);
-  p[15] = 0xFF; p[16] = 0xE0; /* jmp rax */
-  return (void*)p;
+  memcpy(g_tramp_names[idx], label, sizeof(g_tramp_names[idx]));
+  return (void*)(g_tramp_page + (size_t)idx * 32u);
 }
 
 // ---- PE32+ Loader & Module Registry ----
+#define PE_MAX_IMAGE_SIZE  (256u * 1024u * 1024u)
+#define PE_MAX_SECTIONS    256u
+#define PE_MAX_TLS_SIZE    (64u * 1024u * 1024u)
+#define PE_SCN_MEM_EXECUTE 0x20000000u
+#define PE_SCN_MEM_READ    0x40000000u
+#define PE_SCN_MEM_WRITE   0x80000000u
+
+typedef struct {
+  uint32_t va;
+  uint32_t vsz;
+  uint32_t rsz;
+  uint32_t rof;
+  uint32_t chars;
+} PeSection;
+
+static uint16_t rd_le16(const uint8_t* p) { uint16_t v; memcpy(&v, p, 2); return v; }
+static uint32_t rd_le32(const uint8_t* p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static uint64_t rd_le64(const uint8_t* p) { uint64_t v; memcpy(&v, p, 8); return v; }
+
+static bool range_ok(size_t off, size_t len, size_t limit) {
+  return off <= limit && len <= limit - off;
+}
+
+static bool cstr_in_range(const uint8_t* base, size_t rva, size_t limit,
+                          size_t max_len) {
+  if (rva >= limit) return false;
+  size_t avail = limit - rva;
+  if (avail > max_len) avail = max_len;
+  return memchr(base + rva, '\0', avail) != NULL;
+}
+
+static bool rva_in_exec_section(uint32_t rva, const PeSection* secs, uint16_t nsec) {
+  for (uint16_t i = 0; i < nsec; ++i) {
+    if ((secs[i].chars & PE_SCN_MEM_EXECUTE) == 0) continue;
+    uint32_t span = secs[i].vsz > secs[i].rsz ? secs[i].vsz : secs[i].rsz;
+    if (rva >= secs[i].va && (size_t)(rva - secs[i].va) < (size_t)span)
+      return true;
+  }
+  return false;
+}
+
+static bool validate_export_dir(const uint8_t* base, size_t img_size,
+                                uint32_t exp_rva, uint32_t exp_sz) {
+  if (!exp_rva) return true;
+  if (!range_ok(exp_rva, 40, img_size)) return false;
+  if (exp_sz && !range_ok(exp_rva, exp_sz, img_size)) return false;
+  const uint8_t* exp = base + exp_rva;
+  uint32_t n_funcs   = rd_le32(exp + 20);
+  uint32_t n_names   = rd_le32(exp + 24);
+  uint32_t funcs_rva = rd_le32(exp + 28);
+  uint32_t names_rva = rd_le32(exp + 32);
+  uint32_t ords_rva  = rd_le32(exp + 36);
+  if (n_funcs > 65536u || n_names > 65536u) return false;
+  if (!range_ok(funcs_rva, (size_t)n_funcs * 4u, img_size)) return false;
+  if (!range_ok(names_rva, (size_t)n_names * 4u, img_size)) return false;
+  if (!range_ok(ords_rva, (size_t)n_names * 2u, img_size)) return false;
+  for (uint32_t i = 0; i < n_names; ++i) {
+    uint32_t name_rva = rd_le32(base + names_rva + (size_t)i * 4u);
+    if (!cstr_in_range(base, name_rva, img_size, 1024u)) return false;
+    uint16_t ord = rd_le16(base + ords_rva + (size_t)i * 2u);
+    if (ord >= n_funcs) return false;
+    uint32_t fn_rva = rd_le32(base + funcs_rva + (size_t)ord * 4u);
+    if (fn_rva >= img_size) return false;
+  }
+  return true;
+}
+
+static bool apply_wx_protections(uint8_t* base, size_t img_map_sz,
+                                 uint32_t hdr_size, const PeSection* secs,
+                                 uint16_t nsec, size_t ps) {
+  size_t num_pages = img_map_sz / ps;
+  if (num_pages == 0) return false;
+  uint8_t* page_prot = (uint8_t*)calloc(num_pages, 1);
+  if (!page_prot) return false;
+
+  // Headers are read-only; each section contributes its required OS-page flags
+  // so 4KB PE sections sharing a larger OS page (e.g. 16KB) stay consistent.
+  size_t hdr_pages = ((size_t)hdr_size + ps - 1u) / ps;
+  if (hdr_pages > num_pages) hdr_pages = num_pages;
+  for (size_t pg = 0; pg < hdr_pages; ++pg) page_prot[pg] |= PROT_READ;
+
+  for (uint16_t i = 0; i < nsec; ++i) {
+    size_t span = secs[i].vsz > secs[i].rsz ? secs[i].vsz : secs[i].rsz;
+    if (span == 0) continue;
+    size_t p0 = (size_t)secs[i].va / ps;
+    size_t p1 = ((size_t)secs[i].va + span + ps - 1u) / ps;
+    if (p1 > num_pages) p1 = num_pages;
+    uint8_t fl = PROT_READ;
+    if (secs[i].chars & PE_SCN_MEM_EXECUTE) fl |= PROT_EXEC;
+    if (secs[i].chars & PE_SCN_MEM_WRITE) fl |= PROT_WRITE;
+    for (size_t pg = p0; pg < p1; ++pg) page_prot[pg] |= fl;
+  }
+
+  size_t pg = 0;
+  while (pg < num_pages) {
+    int p = page_prot[pg] ? (int)page_prot[pg] : PROT_READ;
+    size_t end = pg + 1;
+    while (end < num_pages && (page_prot[end] ? (int)page_prot[end] : PROT_READ) == p)
+      ++end;
+    if (mprotect(base + pg * ps, (end - pg) * ps, p) != 0) {
+      free(page_prot);
+      return false;
+    }
+    pg = end;
+  }
+  free(page_prot);
+  return true;
+}
+
 typedef struct {
   char* path;
   uint8_t* base;
@@ -1630,21 +1768,35 @@ typedef struct {
 static LoadedMod g_mods[MAX_MODS];
 static uint32_t g_mod_count = 0;
 
-static void* pe_export(const uint8_t* base, uint32_t exp_rva, const char* want) {
-  if (!exp_rva) return NULL;
+static bool pe_export_rva(const uint8_t* base, size_t img_size,
+                          uint32_t exp_rva, uint32_t exp_sz,
+                          const char* want, uint32_t* out_rva) {
+  if (!exp_rva || !range_ok(exp_rva, 40, img_size)) return false;
   const uint8_t* exp = base + exp_rva;
-  uint32_t n_names   = *(const uint32_t*)(exp + 24);
-  uint32_t funcs_rva = *(const uint32_t*)(exp + 28);
-  uint32_t names_rva = *(const uint32_t*)(exp + 32);
-  uint32_t ords_rva  = *(const uint32_t*)(exp + 36);
-  const uint32_t* funcs = (const uint32_t*)(base + funcs_rva);
-  const uint32_t* names = (const uint32_t*)(base + names_rva);
-  const uint16_t* ords  = (const uint16_t*)(base + ords_rva);
+  uint32_t n_funcs   = rd_le32(exp + 20);
+  uint32_t n_names   = rd_le32(exp + 24);
+  uint32_t funcs_rva = rd_le32(exp + 28);
+  uint32_t names_rva = rd_le32(exp + 32);
+  uint32_t ords_rva  = rd_le32(exp + 36);
+  if (n_funcs > 65536u || n_names > 65536u) return false;
+  if (!range_ok(funcs_rva, (size_t)n_funcs * 4u, img_size) ||
+      !range_ok(names_rva, (size_t)n_names * 4u, img_size) ||
+      !range_ok(ords_rva, (size_t)n_names * 2u, img_size))
+    return false;
   for (uint32_t i = 0; i < n_names; ++i) {
-    const char* n = (const char*)(base + names[i]);
-    if (strcmp(n, want) == 0) return (void*)(base + funcs[ords[i]]);
+    uint32_t name_rva = rd_le32(base + names_rva + (size_t)i * 4u);
+    if (!cstr_in_range(base, name_rva, img_size, 1024u)) continue;
+    if (strcmp((const char*)(base + name_rva), want) != 0) continue;
+    uint16_t ord = rd_le16(base + ords_rva + (size_t)i * 2u);
+    if (ord >= n_funcs) return false;
+    uint32_t fn_rva = rd_le32(base + funcs_rva + (size_t)ord * 4u);
+    if (fn_rva >= img_size) return false;
+    // Skip forwarded export strings pointing inside the export directory.
+    if (exp_sz && fn_rva >= exp_rva && fn_rva < exp_rva + exp_sz) return false;
+    *out_rva = fn_rva;
+    return true;
   }
-  return NULL;
+  return false;
 }
 
 static bool load_mod2(const char* path, uint32_t* out_id, char* err, size_t err_cap) {
@@ -1663,16 +1815,21 @@ static bool load_mod2(const char* path, uint32_t* out_id, char* err, size_t err_
     snprintf(err, err_cap, "cannot open %s: %s", path, strerror(errno));
     return false;
   }
-  fseek(f, 0, SEEK_END);
-  long fsize = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  if (fsize < 0x100) {
+  if (fseek(f, 0, SEEK_END) != 0) {
+    fclose(f);
+    snprintf(err, err_cap, "failed to seek .mod2 file");
+    return false;
+  }
+  long fsize_long = ftell(f);
+  if (fsize_long < 0x100 || (unsigned long)fsize_long > PE_MAX_IMAGE_SIZE ||
+      fseek(f, 0, SEEK_SET) != 0) {
     fclose(f);
     snprintf(err, err_cap, "invalid .mod2 file size");
     return false;
   }
-  uint8_t* raw = (uint8_t*)malloc((size_t)fsize);
-  if (!raw || fread(raw, 1, (size_t)fsize, f) != (size_t)fsize) {
+  size_t fsize = (size_t)fsize_long;
+  uint8_t* raw = (uint8_t*)malloc(fsize);
+  if (!raw || fread(raw, 1, fsize, f) != fsize) {
     fclose(f);
     free(raw);
     snprintf(err, err_cap, "failed to read .mod2 file");
@@ -1680,33 +1837,117 @@ static bool load_mod2(const char* path, uint32_t* out_id, char* err, size_t err_
   }
   fclose(f);
 
-  uint32_t pe = *(uint32_t*)(raw + 0x3C);
-  if (pe + 24 > (uint32_t)fsize || memcmp(raw + pe, "PE\0\0", 4) != 0) {
+  if (rd_le16(raw) != 0x5A4Du) {
+    free(raw);
+    snprintf(err, err_cap, "invalid DOS header magic");
+    return false;
+  }
+  uint32_t pe = rd_le32(raw + 0x3C);
+  if (pe < 0x40u || (pe & 3u) != 0 || !range_ok(pe, 24u, fsize) ||
+      memcmp(raw + pe, "PE\0\0", 4) != 0) {
     free(raw);
     snprintf(err, err_cap, "not a PE image");
     return false;
   }
-  uint16_t nsec = *(uint16_t*)(raw + pe + 6);
-  uint16_t opt_sz = *(uint16_t*)(raw + pe + 20);
-  uint8_t* opt = raw + pe + 24;
-  if (*(uint16_t*)opt != 0x20b) {
+  uint16_t machine = rd_le16(raw + pe + 4);
+  uint16_t nsec    = rd_le16(raw + pe + 6);
+  uint16_t opt_sz  = rd_le16(raw + pe + 20);
+  if (machine != 0x8664u) {
+    free(raw);
+    snprintf(err, err_cap, "not an x86_64 PE image");
+    return false;
+  }
+  if (opt_sz < 112u || !range_ok((size_t)pe + 24u, opt_sz, fsize)) {
+    free(raw);
+    snprintf(err, err_cap, "invalid PE optional header size");
+    return false;
+  }
+  if (nsec == 0 || nsec > PE_MAX_SECTIONS ||
+      !range_ok((size_t)pe + 24u + (size_t)opt_sz, (size_t)nsec * 40u, fsize)) {
+    free(raw);
+    snprintf(err, err_cap, "invalid PE section table");
+    return false;
+  }
+  const uint8_t* opt = raw + pe + 24;
+  if (rd_le16(opt) != 0x20Bu) {
     free(raw);
     snprintf(err, err_cap, "not a 64-bit PE32+ image");
     return false;
   }
-  uint32_t entry_rva = *(uint32_t*)(opt + 16);
-  uint64_t pref_base = *(uint64_t*)(opt + 24);
-  uint32_t img_size = *(uint32_t*)(opt + 56);
-  uint32_t hdr_size = *(uint32_t*)(opt + 60);
-  uint32_t exp_rva = *(uint32_t*)(opt + 112);
-  uint32_t imp_rva = *(uint32_t*)(opt + 120);
-  uint32_t rel_rva = *(uint32_t*)(opt + 152);
-  uint32_t rel_sz  = *(uint32_t*)(opt + 156);
+  uint32_t entry_rva = rd_le32(opt + 16);
+  uint64_t pref_base = rd_le64(opt + 24);
+  uint32_t img_size  = rd_le32(opt + 56);
+  uint32_t hdr_size  = rd_le32(opt + 60);
+  uint32_t num_dirs  = rd_le32(opt + 108);
+  if (img_size == 0 || img_size > PE_MAX_IMAGE_SIZE ||
+      hdr_size == 0 || hdr_size > img_size || hdr_size > fsize) {
+    free(raw);
+    snprintf(err, err_cap, "invalid PE image or header size");
+    return false;
+  }
+  if (entry_rva >= img_size) {
+    free(raw);
+    snprintf(err, err_cap, "PE entry point out of bounds");
+    return false;
+  }
 
-  size_t total_map = ((size_t)img_size + 4095) & ~4095ULL;
-  size_t teb_off = total_map;
-  total_map += (sizeof(FakeWinTeb) + 4095) & ~4095ULL;
-  uint8_t* base = (uint8_t*)mmap(NULL, total_map, PROT_READ | PROT_WRITE | PROT_EXEC,
+  size_t avail_dirs = ((size_t)opt_sz - 112u) / 8u;
+  uint32_t dir_count = num_dirs < avail_dirs ? num_dirs : (uint32_t)avail_dirs;
+  uint32_t exp_rva = 0, exp_sz = 0;
+  uint32_t imp_rva = 0, imp_sz = 0;
+  uint32_t exc_rva = 0, exc_sz = 0;
+  uint32_t rel_rva = 0, rel_sz = 0;
+  uint32_t tls_rva = 0, tls_sz = 0;
+  if (dir_count > 0) { exp_rva = rd_le32(opt + 112); exp_sz = rd_le32(opt + 116); }
+  if (dir_count > 1) { imp_rva = rd_le32(opt + 120); imp_sz = rd_le32(opt + 124); }
+  if (dir_count > 3) { exc_rva = rd_le32(opt + 136); exc_sz = rd_le32(opt + 140); }
+  if (dir_count > 5) { rel_rva = rd_le32(opt + 152); rel_sz = rd_le32(opt + 156); }
+  if (dir_count > 9) { tls_rva = rd_le32(opt + 184); tls_sz = rd_le32(opt + 188); }
+
+  if ((exp_rva && (!range_ok(exp_rva, 40u, img_size) ||
+                   (exp_sz && !range_ok(exp_rva, exp_sz, img_size)))) ||
+      (imp_rva && (!range_ok(imp_rva, 20u, img_size) ||
+                   (imp_sz && !range_ok(imp_rva, imp_sz, img_size)))) ||
+      (exc_rva && exc_sz && !range_ok(exc_rva, exc_sz, img_size)) ||
+      (rel_rva && rel_sz && !range_ok(rel_rva, rel_sz, img_size)) ||
+      (tls_rva && (!range_ok(tls_rva, 40u, img_size) ||
+                   (tls_sz && !range_ok(tls_rva, tls_sz, img_size))))) {
+    free(raw);
+    snprintf(err, err_cap, "PE data directory out of bounds");
+    return false;
+  }
+
+  PeSection secs[PE_MAX_SECTIONS];
+  const uint8_t* sec_hdr = opt + opt_sz;
+  for (uint16_t i = 0; i < nsec; ++i) {
+    const uint8_t* sh = sec_hdr + (size_t)i * 40u;
+    secs[i].vsz   = rd_le32(sh + 8);
+    secs[i].va    = rd_le32(sh + 12);
+    secs[i].rsz   = rd_le32(sh + 16);
+    secs[i].rof   = rd_le32(sh + 20);
+    secs[i].chars = rd_le32(sh + 36);
+    size_t span = secs[i].vsz > secs[i].rsz ? secs[i].vsz : secs[i].rsz;
+    if ((secs[i].rsz > 0 && !range_ok(secs[i].rof, secs[i].rsz, fsize)) ||
+        !range_ok(secs[i].va, span, img_size)) {
+      free(raw);
+      snprintf(err, err_cap, "PE section %u out of bounds", (unsigned)i);
+      return false;
+    }
+  }
+  if (entry_rva && !rva_in_exec_section(entry_rva, secs, nsec)) {
+    free(raw);
+    snprintf(err, err_cap, "PE entry point outside executable section");
+    return false;
+  }
+
+  size_t ps = (size_t)sysconf(_SC_PAGESIZE);
+  if (ps < 4096) ps = 4096;
+  size_t img_map_sz = ((size_t)img_size + ps - 1u) & ~(ps - 1u);
+  size_t teb_off = img_map_sz;
+  size_t teb_map_sz = (sizeof(FakeWinTeb) + ps - 1u) & ~(ps - 1u);
+  size_t total_map = img_map_sz + teb_map_sz;
+  // Allocate RW only; W^X mprotect runs after relocations, imports, and TEB patches.
+  uint8_t* base = (uint8_t*)mmap(NULL, total_map, PROT_READ | PROT_WRITE,
                                  MAP_PRIVATE | MAP_ANON, -1, 0);
   if (base == MAP_FAILED) {
     free(raw);
@@ -1714,14 +1955,8 @@ static bool load_mod2(const char* path, uint32_t* out_id, char* err, size_t err_
     return false;
   }
   memcpy(base, raw, hdr_size);
-
-  uint8_t* sec = opt + opt_sz;
   for (uint16_t i = 0; i < nsec; ++i) {
-    uint32_t va  = *(uint32_t*)(sec + i * 40 + 12);
-    uint32_t rsz = *(uint32_t*)(sec + i * 40 + 16);
-    uint32_t rof = *(uint32_t*)(sec + i * 40 + 20);
-    if (rsz > 0 && rof + rsz <= (uint32_t)fsize && va + rsz <= img_size)
-      memcpy(base + va, raw + rof, rsz);
+    if (secs[i].rsz > 0) memcpy(base + secs[i].va, raw + secs[i].rof, secs[i].rsz);
   }
   free(raw);
 
@@ -1730,20 +1965,46 @@ static bool load_mod2(const char* path, uint32_t* out_id, char* err, size_t err_
   if (rel_rva && rel_sz && delta != 0) {
     uint32_t off = 0;
     while (off < rel_sz) {
-      uint32_t page_rva = *(uint32_t*)(base + rel_rva + off);
-      uint32_t blk_sz   = *(uint32_t*)(base + rel_rva + off + 4);
-      if (blk_sz == 0) break;
-      uint32_t count = (blk_sz - 8) / 2;
-      uint16_t* entries = (uint16_t*)(base + rel_rva + off + 8);
+      if (rel_sz - off < 8u) {
+        munmap(base, total_map);
+        snprintf(err, err_cap, "truncated PE relocation block");
+        return false;
+      }
+      uint32_t page_rva = rd_le32(base + rel_rva + off);
+      uint32_t blk_sz   = rd_le32(base + rel_rva + off + 4);
+      if (blk_sz == 0 && page_rva == 0) break;
+      if (blk_sz < 8u || blk_sz > rel_sz - off || (blk_sz & 1u) != 0) {
+        munmap(base, total_map);
+        snprintf(err, err_cap, "malformed PE relocation block");
+        return false;
+      }
+      uint32_t count = (blk_sz - 8u) / 2u;
+      const uint8_t* entries = base + rel_rva + off + 8u;
       for (uint32_t k = 0; k < count; ++k) {
-        uint16_t type = entries[k] >> 12;
-        uint16_t pos  = entries[k] & 0x0FFF;
-        if (type == 10) {
-          uint64_t* target = (uint64_t*)(base + page_rva + pos);
-          *target = (uint64_t)((int64_t)(*target) + delta);
+        uint16_t ent  = rd_le16(entries + (size_t)k * 2u);
+        uint16_t type = ent >> 12;
+        uint16_t pos  = ent & 0x0FFFu;
+        size_t target_rva = (size_t)page_rva + (size_t)pos;
+        if (type == 0) {
+          continue;
+        } else if (type == 10) {
+          if (!range_ok(target_rva, 8u, img_size)) {
+            munmap(base, total_map);
+            snprintf(err, err_cap, "PE relocation target out of bounds");
+            return false;
+          }
+          uint64_t val = rd_le64(base + target_rva);
+          val = (uint64_t)((int64_t)val + delta);
+          memcpy(base + target_rva, &val, 8);
         } else if (type == 3) {
-          uint32_t* target = (uint32_t*)(base + page_rva + pos);
-          *target = (uint32_t)((int64_t)(*target) + delta);
+          if (!range_ok(target_rva, 4u, img_size)) {
+            munmap(base, total_map);
+            snprintf(err, err_cap, "PE relocation target out of bounds");
+            return false;
+          }
+          uint32_t val = rd_le32(base + target_rva);
+          val = (uint32_t)((int64_t)val + delta);
+          memcpy(base + target_rva, &val, 4);
         }
       }
       off += blk_sz;
@@ -1752,30 +2013,112 @@ static bool load_mod2(const char* path, uint32_t* out_id, char* err, size_t err_
 
   // Import address table.
   if (imp_rva) {
-    uint8_t* id = base + imp_rva;
-    while (*(uint32_t*)(id + 12) != 0) {
-      uint32_t orig_thunk = *(uint32_t*)(id + 0);
-      const char* dll = (const char*)(base + *(uint32_t*)(id + 12));
-      uint32_t first_thunk = *(uint32_t*)(id + 16);
-      uint64_t* ilt = (uint64_t*)(base + (orig_thunk ? orig_thunk : first_thunk));
-      uint64_t* iat = (uint64_t*)(base + first_thunk);
-      for (int i = 0; ilt[i] != 0; ++i) {
+    size_t id_off = imp_rva;
+    for (;;) {
+      if (!range_ok(id_off, 20u, img_size)) {
+        munmap(base, total_map);
+        snprintf(err, err_cap, "PE import descriptor out of bounds");
+        return false;
+      }
+      uint32_t orig_thunk  = rd_le32(base + id_off + 0);
+      uint32_t name_rva    = rd_le32(base + id_off + 12);
+      uint32_t first_thunk = rd_le32(base + id_off + 16);
+      if (name_rva == 0 && orig_thunk == 0 && first_thunk == 0) break;
+      if (name_rva == 0) break;
+      if (!cstr_in_range(base, name_rva, img_size, 512u) || first_thunk == 0) {
+        munmap(base, total_map);
+        snprintf(err, err_cap, "PE import entry out of bounds");
+        return false;
+      }
+      const char* dll = (const char*)(base + name_rva);
+      size_t cur_ilt = orig_thunk ? (size_t)orig_thunk : (size_t)first_thunk;
+      size_t cur_iat = (size_t)first_thunk;
+      for (;;) {
+        if (!range_ok(cur_ilt, 8u, img_size) || !range_ok(cur_iat, 8u, img_size)) {
+          munmap(base, total_map);
+          snprintf(err, err_cap, "PE import thunk out of bounds");
+          return false;
+        }
+        uint64_t thunk = rd_le64(base + cur_ilt);
+        if (thunk == 0) break;
         char ord_buf[32];
         const char* fn = NULL;
-        if (ilt[i] & (1ULL << 63)) {
-          snprintf(ord_buf, sizeof(ord_buf), "#%llu", (unsigned long long)(ilt[i] & 0xFFFF));
+        if (thunk & (1ULL << 63)) {
+          snprintf(ord_buf, sizeof(ord_buf), "#%llu", (unsigned long long)(thunk & 0xFFFFu));
           fn = ord_buf;
         } else {
-          fn = (const char*)(base + (uint32_t)ilt[i] + 2);
+          if (thunk > img_size || !range_ok((size_t)thunk, 3u, img_size) ||
+              !cstr_in_range(base, (size_t)thunk + 2u, img_size, 1024u)) {
+            munmap(base, total_map);
+            snprintf(err, err_cap, "PE import name out of bounds");
+            return false;
+          }
+          fn = (const char*)(base + (size_t)thunk + 2u);
         }
         void* stub = lookup_stub(dll, fn);
-        iat[i] = (uint64_t)(uintptr_t)(stub ? stub : make_missing_trampoline(dll, fn));
+        uint64_t addr = (uint64_t)(uintptr_t)(stub ? stub : make_missing_trampoline(dll, fn));
+        memcpy(base + cur_iat, &addr, 8);
+        cur_ilt += 8u;
+        cur_iat += 8u;
       }
-      id += 20;
+      id_off += 20u;
     }
   }
 
-  // Setup fake Windows TEB + static TLS and rewrite GS:[TEB/TLS] instructions.
+  if (!validate_export_dir(base, img_size, exp_rva, exp_sz)) {
+    munmap(base, total_map);
+    snprintf(err, err_cap, "PE export directory out of bounds");
+    return false;
+  }
+  uint32_t get_table_rva = 0;
+  if (!pe_export_rva(base, img_size, exp_rva, exp_sz, "GetScriptModuleTable", &get_table_rva) ||
+      !rva_in_exec_section(get_table_rva, secs, nsec)) {
+    munmap(base, total_map);
+    snprintf(err, err_cap, "missing valid GetScriptModuleTable export");
+    return false;
+  }
+  uint32_t init_plugin_rva = 0;
+  bool has_init_plugin = pe_export_rva(base, img_size, exp_rva, exp_sz,
+                                       "InitializePlugin", &init_plugin_rva);
+  if (has_init_plugin && !rva_in_exec_section(init_plugin_rva, secs, nsec)) {
+    munmap(base, total_map);
+    snprintf(err, err_cap, "InitializePlugin outside executable section");
+    return false;
+  }
+
+  // Validate TLS directory before mutating image or global TLS slots.
+  uint64_t tls_start = 0, tls_end = 0, tls_idx_p = 0;
+  size_t tls_init_sz = 0, tls_total_sz = 0;
+  if (tls_rva) {
+    tls_start = rd_le64(base + tls_rva + 0);
+    tls_end   = rd_le64(base + tls_rva + 8);
+    tls_idx_p = rd_le64(base + tls_rva + 16);
+    uint32_t zero_fill = rd_le32(base + tls_rva + 32);
+    uintptr_t base_va = (uintptr_t)base;
+    uintptr_t end_va  = base_va + img_size;
+    if (tls_start != 0 || tls_end != 0) {
+      if (tls_start < base_va || tls_end < tls_start || tls_end > end_va) {
+        munmap(base, total_map);
+        snprintf(err, err_cap, "PE TLS range out of bounds");
+        return false;
+      }
+      tls_init_sz = (size_t)(tls_end - tls_start);
+    }
+    if (tls_idx_p != 0 && (tls_idx_p < base_va || tls_idx_p + 4u > end_va)) {
+      munmap(base, total_map);
+      snprintf(err, err_cap, "PE TLS index pointer out of bounds");
+      return false;
+    }
+    if (zero_fill > PE_MAX_TLS_SIZE || tls_init_sz > PE_MAX_TLS_SIZE - zero_fill) {
+      munmap(base, total_map);
+      snprintf(err, err_cap, "PE TLS size exceeds limit");
+      return false;
+    }
+    tls_total_sz = tls_init_sz + zero_fill;
+    if (tls_total_sz < 65536u) tls_total_sz = 65536u;
+  }
+
+  // Setup fake Windows TEB and rewrite GS:[TEB/TLS] instructions in code sections only.
   FakeWinTeb* teb = (FakeWinTeb*)(base + teb_off);
   memset(teb, 0, sizeof(*teb));
   uint64_t stack_var = 0;
@@ -1790,36 +2133,42 @@ static bool load_mod2(const char* path, uint32_t* out_id, char* err, size_t err_
   teb->tls_array = (uint64_t)(uintptr_t)teb->tls_ptrs;
   teb->peb_ptr   = (uint64_t)(uintptr_t)teb->peb;
   teb->tls_ptrs[0] = (uint64_t)(uintptr_t)teb->tls_data;
-  uint32_t tls_rva = *(uint32_t*)(base + pe + 24 + 184);
+
+  if (tls_rva && tls_idx_p) {
+    uint32_t slot = (g_gs_tls_off != 0 && g_main_tls != NULL) ? g_mod_count : 0u;
+    memcpy((void*)(uintptr_t)tls_idx_p, &slot, 4);
+  }
+  for (uint16_t i = 0; i < nsec; ++i) {
+    if ((secs[i].chars & PE_SCN_MEM_EXECUTE) != 0 && secs[i].rsz > 0)
+      patch_gs_teb_loads(base + secs[i].va, secs[i].rsz, teb);
+  }
+
+  if (!apply_wx_protections(base, img_map_sz, hdr_size, secs, nsec, ps)) {
+    munmap(base, total_map);
+    snprintf(err, err_cap, "mprotect failed");
+    return false;
+  }
+
   if (tls_rva) {
-    uint64_t tls_start = *(uint64_t*)(base + tls_rva + 0);
-    uint64_t tls_end   = *(uint64_t*)(base + tls_rva + 8);
-    uint64_t tls_idx_p = *(uint64_t*)(base + tls_rva + 16);
-    uint32_t zero_fill = *(uint32_t*)(base + tls_rva + 32);
-    size_t init_sz = tls_end > tls_start ? (size_t)(tls_end - tls_start) : 0;
-    size_t total_sz = init_sz + zero_fill;
-    if (total_sz < 65536) total_sz = 65536;
     if (g_gs_tls_off != 0 && g_main_tls != NULL) {
       uint32_t slot = g_mod_count;
       pthread_mutex_lock(&g_mod_tls_mtx);
-      g_mod_tls_init_sz[slot] = init_sz;
-      g_mod_tls_total_sz[slot] = total_sz;
-      if (init_sz > 0) {
-        g_mod_tls_tpl[slot] = (uint8_t*)malloc(init_sz);
-        memcpy(g_mod_tls_tpl[slot], (void*)(uintptr_t)tls_start, init_sz);
+      g_mod_tls_init_sz[slot] = tls_init_sz;
+      g_mod_tls_total_sz[slot] = tls_total_sz;
+      if (tls_init_sz > 0) {
+        g_mod_tls_tpl[slot] = (uint8_t*)malloc(tls_init_sz);
+        if (g_mod_tls_tpl[slot])
+          memcpy(g_mod_tls_tpl[slot], (const void*)(uintptr_t)tls_start, tls_init_sz);
       }
       pthread_mutex_unlock(&g_mod_tls_mtx);
-      uint8_t* main_blk = (uint8_t*)calloc(1, total_sz);
-      if (init_sz > 0) memcpy(main_blk, (void*)(uintptr_t)tls_start, init_sz);
+      uint8_t* main_blk = (uint8_t*)calloc(1, tls_total_sz);
+      if (main_blk && tls_init_sz > 0)
+        memcpy(main_blk, (const void*)(uintptr_t)tls_start, tls_init_sz);
       g_main_tls->ptrs[slot] = (uint64_t)(uintptr_t)main_blk;
-      if (tls_idx_p) *(uint32_t*)(uintptr_t)tls_idx_p = slot;
-    } else {
-      if (init_sz > 0 && init_sz <= sizeof(teb->tls_data))
-        memcpy(teb->tls_data, (void*)(uintptr_t)tls_start, init_sz);
-      if (tls_idx_p) *(uint32_t*)(uintptr_t)tls_idx_p = 0;
+    } else if (tls_init_sz > 0 && tls_init_sz <= sizeof(teb->tls_data)) {
+      memcpy(teb->tls_data, (const void*)(uintptr_t)tls_start, tls_init_sz);
     }
   }
-  patch_gs_teb_loads(base, img_size, teb);
   g_last_pe_base = base;
 
   if (entry_rva) {
@@ -1829,18 +2178,16 @@ static bool load_mod2(const char* path, uint32_t* out_id, char* err, size_t err_
       return false;
     }
   }
-  typedef bool (MSABI *InitPluginFn)(uint32_t);
-  InitPluginFn initFn = (InitPluginFn)pe_export(base, exp_rva, "InitializePlugin");
-  if (initFn && !initFn(2011500)) {
-    snprintf(err, err_cap, "InitializePlugin failed");
-    return false;
+  if (has_init_plugin) {
+    typedef bool (MSABI *InitPluginFn)(uint32_t);
+    InitPluginFn initFn = (InitPluginFn)(base + init_plugin_rva);
+    if (!initFn(2011500)) {
+      snprintf(err, err_cap, "InitializePlugin failed");
+      return false;
+    }
   }
   typedef SCRIPT_MODULE_TABLE* (MSABI *GetTableFn)(void);
-  GetTableFn getTable = (GetTableFn)pe_export(base, exp_rva, "GetScriptModuleTable");
-  if (!getTable) {
-    snprintf(err, err_cap, "missing GetScriptModuleTable export");
-    return false;
-  }
+  GetTableFn getTable = (GetTableFn)(base + get_table_rva);
   SCRIPT_MODULE_TABLE* tbl = getTable();
   if (!tbl || !tbl->functions) {
     snprintf(err, err_cap, "GetScriptModuleTable returned null");
@@ -2181,7 +2528,7 @@ static bool write_all(int fd, const void* buf, size_t n) {
 
 typedef struct { const uint8_t* p; size_t pos; size_t len; } Reader;
 static bool rd_bytes(Reader* r, void* dst, size_t n) {
-  if (r->pos + n > r->len) return false;
+  if (n > r->len - r->pos) return false;
   memcpy(dst, r->p + r->pos, n);
   r->pos += n;
   return true;
@@ -2193,8 +2540,9 @@ static bool rd_u64(Reader* r, uint64_t* v) { return rd_bytes(r, v, 8); }
 static bool rd_f64(Reader* r, double* v) { return rd_bytes(r, v, 8); }
 static bool rd_str(Reader* r, char** out) {
   uint32_t n = 0;
-  if (!rd_u32(r, &n) || r->pos + n > r->len) return false;
+  if (!rd_u32(r, &n) || (size_t)n > r->len - r->pos) return false;
   char* s = (char*)malloc((size_t)n + 1);
+  if (!s) return false;
   if (n) memcpy(s, r->p + r->pos, n);
   s[n] = '\0';
   r->pos += n;
@@ -2211,8 +2559,9 @@ static bool rd_val(Reader* r, ModVal* v) {
     case MOD2_VAL_NUMBER: return rd_f64(r, &v->d);
     case MOD2_VAL_STRING: return rd_str(r, &v->s);
     case MOD2_VAL_DATA: {
-      if (!rd_u32(r, &v->data_len) || r->pos + v->data_len > r->len) return false;
+      if (!rd_u32(r, &v->data_len) || (size_t)v->data_len > r->len - r->pos) return false;
       v->data = (uint8_t*)malloc(v->data_len ? v->data_len : 1);
+      if (!v->data) return false;
       if (v->data_len) memcpy(v->data, r->p + r->pos, v->data_len);
       r->pos += v->data_len;
       return true;
@@ -2286,7 +2635,9 @@ int main(void) {
   for (;;) {
     uint32_t frame_len = 0;
     if (!read_all(ipc_in, &frame_len, 4)) break;
+    if (frame_len > PE_MAX_IMAGE_SIZE) break;
     uint8_t* frame = (uint8_t*)malloc(frame_len ? frame_len : 1);
+    if (!frame) break;
     if (frame_len && !read_all(ipc_in, frame, frame_len)) { free(frame); break; }
 
     Reader rd = {frame, 0, frame_len};

@@ -17,6 +17,7 @@
 #include <chrono>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "stage/render/render_stage.h"
 
@@ -60,6 +61,15 @@ std::map<const void*, Stage::Sound> heard_told(Stage& s, double now = -1.0);
 // played without holding the document, which heard_told has already read.
 void heard(const std::map<const void*, Stage::Sound>& told,
            std::map<const void*, Heard>& all, double now, bool playing);
+
+// Renders all active sounds offline through the same GStreamer DSP
+// (`audio_fx_gst`) and clip/loop/reverse/volume math as live preview, mixing
+// into a stereo 16-bit PCM WAV at `out_wav_path`. Returns false when no layer
+// produces audio or writing fails.
+bool audio_render_wav(const std::vector<Stage::Sound>& sounds,
+                      double duration_seconds,
+                      const std::string& out_wav_path,
+                      int sample_rate = 48000);
 
 }  // namespace motolii
 

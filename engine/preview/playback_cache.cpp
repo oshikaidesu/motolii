@@ -247,7 +247,59 @@ void reopen_probed_frames(StageCache& k) {
   }
 }
 
+void evict_worker_loop(StageCache* k) {
+  for (;;) {
+    StageCache::EvictJob job;
+    {
+      std::unique_lock<std::mutex> hold(k->evictLock);
+      k->evictCv.wait(hold, [k] {
+        return k->evictStop.load(std::memory_order_acquire) ||
+               !k->evictQueue.empty();
+      });
+      if (k->evictStop.load(std::memory_order_acquire)) return;
+      job = std::move(k->evictQueue.front());
+      k->evictQueue.pop_front();
+    }
+    if (k->liveKey.load(std::memory_order_acquire) == job.evicted) continue;
+    std::error_code e;
+    for (const auto& f : std::filesystem::directory_iterator(job.dir, e)) {
+      if (k->evictStop.load(std::memory_order_acquire) ||
+          k->liveKey.load(std::memory_order_acquire) == job.evicted)
+        break;
+      if (f.path().filename().generic_string().rfind(job.prefix, 0) == 0)
+        std::filesystem::remove(f.path(), e);
+    }
+  }
+}
+
+void enqueue_evict(StageCache& k, std::filesystem::path dir,
+                   std::string prefix, uint64_t evicted) {
+  std::lock_guard<std::mutex> hold(k.evictLock);
+  if (k.evictStop.load(std::memory_order_acquire)) return;
+  if (k.evictQueue.size() >= StageCache::kMaxEvictQueue)
+    k.evictQueue.pop_front();
+  k.evictQueue.push_back({std::move(dir), std::move(prefix), evicted});
+  if (!k.evictWorker.joinable()) {
+    k.evictWorker = std::thread(evict_worker_loop, &k);
+  }
+  k.evictCv.notify_one();
+}
+
 }  // namespace
+
+void StageCache::stop() {
+  for (auto& job : prefetch) {
+    if (job.fut.valid()) delete job.fut.get();
+  }
+  prefetch.clear();
+  {
+    std::lock_guard<std::mutex> hold(evictLock);
+    evictStop.store(true, std::memory_order_release);
+    evictQueue.clear();
+  }
+  evictCv.notify_all();
+  if (evictWorker.joinable()) evictWorker.join();
+}
 
 void stage_cache_mark_needed(StageCache& k) {
   if (k.needed) return;
@@ -282,11 +334,11 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   drain_prefetch_all(k);
   ram_clear(k);
   k.key = nextKey;
-  if (k.live_key) k.live_key->store(k.key, std::memory_order_release);
+  k.liveKey.store(k.key, std::memory_order_release);
   std::erase(k.keys, k.key);
   k.keys.push_back(k.key);
-  // Delete the frames of the document as it was three changes ago, on a
-  // separate thread, skipping deletion if Undo/Redo reactivated that key.
+  // Delete the frames of the document as it was three changes ago on the owned
+  // worker thread, skipping deletion if Undo/Redo reactivated that key.
   if (k.keys.size() > 3) {
     const uint64_t evicted = k.keys.front();
     k.keys.pop_front();
@@ -294,16 +346,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
       char gone[32];
       std::snprintf(gone, sizeof gone, "stage_%016llx_",
                     (unsigned long long)evicted);
-      std::thread([dir = cache_dir(), prefix = std::string(gone), evicted,
-                   live = k.live_key] {
-        if (live && live->load(std::memory_order_acquire) == evicted) return;
-        std::error_code e;
-        for (const auto& f : std::filesystem::directory_iterator(dir, e)) {
-          if (live && live->load(std::memory_order_acquire) == evicted) return;
-          if (f.path().filename().generic_string().rfind(prefix, 0) == 0)
-            std::filesystem::remove(f.path(), e);
-        }
-      }).detach();
+      enqueue_evict(k, cache_dir(), std::string(gone), evicted);
     }
   }
   k.state.assign(expectedFrames, 0);

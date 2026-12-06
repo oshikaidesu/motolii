@@ -19,6 +19,7 @@
 #include "entry/on_render_thread.h"
 #include "entry/render_thread.h"
 #include "entry/window.h"
+#include "media/sound_playback.h"
 #include "preview/playback_cache.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
@@ -84,6 +85,10 @@ int motolii_export(Motolii* m, const char* mp4) {
       way.hasSounds = true;
       for (const auto& [who, tells] : m->s->sounding)
         way.sounds.push_back(tells());
+      way.render_audio = [](const std::vector<Stage::Sound>& sounds, double dur,
+                            const std::string& wav) {
+        return audio_render_wav(sounds, dur, wav);
+      };
       // Smart-render reuse: when export matches full-res opaque composition
       // cache frames (no motion blur, no alpha, matching frame rate, integer
       // start frame), reuse cached RAM/SSD frames and backfill newly rendered

@@ -30,6 +30,10 @@ void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
   struct Pending {
     WGPUTexture shared = nullptr;
     WGPUSharedTextureMemory lent = nullptr;
+    bool inAccess = false;
+#ifdef __APPLE__
+    IOSurfaceRef ioSurface = nullptr;
+#endif
   };
   std::vector<Pending> pending;
   pending.reserve(batch.size());
@@ -39,23 +43,47 @@ void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
     WGPUTexture shared = p->shared.exchange(nullptr);
     WGPUSharedTextureMemory lent = p->lent;
     p->lent = nullptr;
+    const bool inAccess = p->inAccess;
+    p->inAccess = false;
+#ifdef __APPLE__
+    IOSurfaceRef ioSurface = p->ioSurface;
+    p->ioSurface = nullptr;
+#endif
     if (shared || lent) --video_shared;
     if (p->light || p->colour) {
       if (p->light) stage_destroy_texture(s, p->light);
       if (p->colour) stage_destroy_texture(s, p->colour);
       if (lent || shared) needSync = true;
     }
-    if (shared || lent) pending.push_back({shared, lent});
+    if (inAccess) needSync = true;
+    bool hasPending = shared || lent;
+#ifdef __APPLE__
+    hasPending = hasPending || ioSurface != nullptr;
+#endif
+    if (hasPending) {
+      Pending item;
+      item.shared = shared;
+      item.lent = lent;
+      item.inAccess = inAccess;
+#ifdef __APPLE__
+      item.ioSurface = ioSurface;
+#endif
+      pending.push_back(item);
+    }
   }
   if (needSync) filament_sync_submit(s);
   for (const Pending& item : pending) {
-    if (item.lent && item.shared) {
-      WGPUSharedTextureMemoryEndAccessState ended{};
+    if (item.inAccess && item.lent && item.shared) {
+      WGPUSharedTextureMemoryEndAccessState ended =
+          WGPU_SHARED_TEXTURE_MEMORY_END_ACCESS_STATE_INIT;
       wgpuSharedTextureMemoryEndAccess(item.lent, item.shared, &ended);
       wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
     }
     if (item.shared) wgpuTextureRelease(item.shared);
     if (item.lent) wgpuSharedTextureMemoryRelease(item.lent);
+#ifdef __APPLE__
+    if (item.ioSurface) CFRelease(item.ioSurface);
+#endif
   }
 }
 
@@ -164,11 +192,63 @@ void video_own_key(Video* v, GstSample* sample) {
 
 namespace {
 
+#ifdef __APPLE__
+bool video_begin_access(Video::Planes& p) {
+  if (p.inAccess) return true;
+  WGPUTexture tex = p.shared.load(std::memory_order_acquire);
+  if (!p.lent || !tex) return false;
+  WGPUSharedTextureMemoryBeginAccessDescriptor lend =
+      WGPU_SHARED_TEXTURE_MEMORY_BEGIN_ACCESS_DESCRIPTOR_INIT;
+  lend.concurrentRead = false;
+  lend.initialized = true;
+  if (wgpuSharedTextureMemoryBeginAccess(p.lent, tex, &lend) !=
+      WGPUStatus_Success)
+    return false;
+  p.inAccess = true;
+  return true;
+}
+
+void video_end_access(Video::Planes& p) {
+  if (!p.inAccess || !p.lent) return;
+  WGPUTexture tex = p.shared.load(std::memory_order_acquire);
+  if (tex) {
+    WGPUSharedTextureMemoryEndAccessState ended =
+        WGPU_SHARED_TEXTURE_MEMORY_END_ACCESS_STATE_INIT;
+    wgpuSharedTextureMemoryEndAccess(p.lent, tex, &ended);
+    wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
+  }
+  p.inAccess = false;
+}
+
+void video_release_active_gpu(Stage& s, Video* v) {
+  const uint32_t ids[2] = {v->shown, v->prevShown};
+  bool synced = false;
+  for (uint32_t id : ids) {
+    if (!id) continue;
+    if (auto it = v->seen.find(id); it != v->seen.end() && it->second.inAccess) {
+      if (!synced) {
+        filament_sync_submit(s);
+        synced = true;
+      }
+      video_end_access(it->second);
+    }
+  }
+  if (v->shownPixbuf) CVPixelBufferRelease(v->shownPixbuf), v->shownPixbuf = nullptr;
+  if (v->prevPixbuf) CVPixelBufferRelease(v->prevPixbuf), v->prevPixbuf = nullptr;
+  v->shown = 0;
+  v->prevShown = 0;
+}
+#endif
+
 // Shows a frame that was read on the CPU. This is used when the hardware
 // decoder had no capacity left. The luma and chroma planes are copied into two
 // Filament textures, which are then bound in the same way as the shared planes
 // of a GPU frame. Returns false if the frame cannot be read.
 bool video_show_copied(Stage& s, Video* v) {
+#ifdef __APPLE__
+  if (v->shown || v->prevShown || v->shownPixbuf || v->prevPixbuf)
+    video_release_active_gpu(s, v);
+#endif
   GstVideoInfo info;
   GstVideoFrame frame;
   if (!gst_video_info_from_caps(&info, gst_sample_get_caps(v->held)))
@@ -327,27 +407,47 @@ bool video_show(Stage& s, Video* v) {
   CVPixelBufferRef held = video_surface(v->held);
   IOSurfaceRef surface = held ? CVPixelBufferGetIOSurface(held) : nullptr;
   if (!surface) return video_show_copied(s, v);
-  auto found = v->seen.find(IOSurfaceGetID(surface));
+  const uint32_t id = IOSurfaceGetID(surface);
+  auto found = v->seen.find(id);
+  if (found != v->seen.end() && found->second.ioSurface &&
+      found->second.ioSurface != surface) {
+    video_give_back(s, found->second);
+    v->seen.erase(found);
+    found = v->seen.end();
+  }
   if (found == v->seen.end()) {
-    // Keep up to 16 recently seen surfaces for 30 s so scrubbing and looping
-    // do not re-import surfaces and trigger synchronous flushAndWait stalls.
-    if (v->seen.size() > 16) {
+    // Keep up to 16 recently seen surfaces so playback reuses VideoToolbox pool
+    // entries without re-importing while capping GPU handles during rapid seeks.
+    static constexpr size_t kMaxSeen = 16;
+    if (v->seen.size() >= kMaxSeen) {
       const gint64 nowUs = g_get_monotonic_time();
       std::vector<uint32_t> expiredKeys;
       std::vector<Video::Planes*> expired;
+      uint32_t lruKey = 0;
+      Video::Planes* lruPlanes = nullptr;
+      gint64 lruUsed = 0;
       for (auto& [key, entry] : v->seen) {
-        if (entry.shared && key != v->shown &&
-            nowUs - entry.used > 30 * G_USEC_PER_SEC) {
+        if (key == v->shown || key == v->prevShown) continue;
+        if (nowUs - entry.used > 30 * G_USEC_PER_SEC) {
           expiredKeys.push_back(key);
           expired.push_back(&entry);
         }
+        if (!lruPlanes || entry.used < lruUsed) {
+          lruKey = key;
+          lruPlanes = &entry;
+          lruUsed = entry.used;
+        }
+      }
+      if (expired.empty() && lruPlanes) {
+        expiredKeys.push_back(lruKey);
+        expired.push_back(lruPlanes);
       }
       if (!expired.empty()) {
         video_give_back_batch(s, expired);
         for (uint32_t key : expiredKeys) v->seen.erase(key);
       }
     }
-    Video::Planes* planes = &v->seen[IOSurfaceGetID(surface)];
+    Video::Planes* planes = &v->seen[id];
     planes->used = g_get_monotonic_time();
     ++video_shared;
     const uint32_t w = (uint32_t)v->w, h = (uint32_t)v->h;
@@ -380,21 +480,20 @@ bool video_show(Stage& s, Video* v) {
       planes->failed.store(true, std::memory_order_release);
       return false;
     }
-    WGPUSharedTextureMemoryBeginAccessDescriptor lend{};
-    lend.initialized = true;
-    wgpuSharedTextureMemoryBeginAccess(memory, shared, &lend);
+    CFRetain(surface);
+    planes->ioSurface = surface;
     planes->lent = memory;
     planes->shared = shared;
-    found = v->seen.find(IOSurfaceGetID(surface));
+    planes->inAccess = false;
+    found = v->seen.find(id);
   }
   Video::Planes& planes = found->second;
   if (planes.failed.load(std::memory_order_acquire))
     return video_show_copied(s, v);
   WGPUTexture shared = planes.shared;
   planes.used = g_get_monotonic_time();
-  // The surface is still being shared on the driver thread.
   if (!shared) return false;
-  v->shown = found->first;
+  if (!video_begin_access(planes)) return video_show_copied(s, v);
   if (!planes.light) {
     const auto plane = [&](Texture::InternalFormat as, int w, int h) {
       Texture* t = Texture::Builder()
@@ -415,11 +514,45 @@ bool video_show(Stage& s, Video* v) {
                           std::max(1, (v->w + 1) / 2),
                           std::max(1, (v->h + 1) / 2));
   }
+  if (!planes.light || !planes.colour) {
+    if (id != v->shown && id != v->prevShown) video_end_access(planes);
+    return video_show_copied(s, v);
+  }
   const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
                               TextureSampler::MagFilter::LINEAR,
                               TextureSampler::WrapMode::CLAMP_TO_EDGE);
   v->look->setParameter("picture", planes.light, smooth);
   v->look->setParameter("colours", planes.colour, smooth);
+  // Rotate the 2-frame retention window so the retired surface ends Dawn access
+  // and returns its CVPixelBuffer to VideoToolbox only after Filament submits.
+  if (id != v->shown) {
+    if (id == v->prevShown) {
+      std::swap(v->shown, v->prevShown);
+      std::swap(v->shownPixbuf, v->prevPixbuf);
+      if (v->shownPixbuf != held) {
+        if (v->shownPixbuf) CVPixelBufferRelease(v->shownPixbuf);
+        v->shownPixbuf = CVPixelBufferRetain(held);
+      }
+    } else {
+      const uint32_t retireId = v->prevShown;
+      CVPixelBufferRef retirePixbuf = v->prevPixbuf;
+      v->prevShown = v->shown;
+      v->prevPixbuf = v->shownPixbuf;
+      v->shown = id;
+      v->shownPixbuf = CVPixelBufferRetain(held);
+      if (retireId != 0) {
+        if (auto it = v->seen.find(retireId);
+            it != v->seen.end() && it->second.inAccess) {
+          filament_sync_submit(s);
+          video_end_access(it->second);
+        }
+      }
+      if (retirePixbuf) CVPixelBufferRelease(retirePixbuf);
+    }
+  } else if (v->shownPixbuf != held) {
+    if (v->shownPixbuf) CVPixelBufferRelease(v->shownPixbuf);
+    v->shownPixbuf = CVPixelBufferRetain(held);
+  }
   // First frame: set the chroma key from now on.
   if (!v->on) {
     video_own_key(v, v->held);

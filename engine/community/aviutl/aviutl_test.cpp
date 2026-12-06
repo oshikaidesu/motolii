@@ -9,6 +9,8 @@
 #include <lua.hpp>
 
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -392,6 +394,148 @@ TEST(Aviutl, LoadsAndInvokesWindowsMod2ModulesViaWorker) {
                             "assert(type(ntsc.version) == 'function')\n"
                             "local v = ntsc.version()\n"
                             "assert(type(v) == 'string' and #v > 0, tostring(v))\n"),
+              0)
+        << lua_tostring(L, -1);
+  }
+  lua_close(L);
+}
+
+TEST(Aviutl, RejectsMalformedMod2ImagesWithoutCrashingWorker) {
+  const auto tmpDir =
+      std::filesystem::temp_directory_path() / "motolii_mod2_malformed_test";
+  std::error_code ec;
+  std::filesystem::remove_all(tmpDir, ec);
+  ASSERT_TRUE(std::filesystem::create_directories(tmpDir, ec)) << ec.message();
+  struct DirCleanup {
+    std::filesystem::path dir;
+    ~DirCleanup() {
+      std::error_code e;
+      std::filesystem::remove_all(dir, e);
+    }
+  } cleanup{tmpDir};
+
+  auto wr16 = [](std::vector<uint8_t>& b, size_t off, uint16_t v) {
+    std::memcpy(b.data() + off, &v, 2);
+  };
+  auto wr32 = [](std::vector<uint8_t>& b, size_t off, uint32_t v) {
+    std::memcpy(b.data() + off, &v, 4);
+  };
+  auto wr64 = [](std::vector<uint8_t>& b, size_t off, uint64_t v) {
+    std::memcpy(b.data() + off, &v, 8);
+  };
+
+  // Minimal structurally valid PE32+ layout with one .text section (no exports).
+  auto make_pe = [&]() {
+    std::vector<uint8_t> b(0x800, 0);
+    constexpr uint32_t kPe = 0x80;
+    constexpr uint16_t kOptSz = 240;
+    constexpr uint32_t kOpt = kPe + 24;
+    constexpr uint32_t kSec = kOpt + kOptSz;
+    wr16(b, 0, 0x5A4Du);
+    wr32(b, 0x3C, kPe);
+    std::memcpy(b.data() + kPe, "PE\0\0", 4);
+    wr16(b, kPe + 4, 0x8664u);  // AMD64
+    wr16(b, kPe + 6, 1u);       // NumberOfSections
+    wr16(b, kPe + 20, kOptSz);
+    wr16(b, kOpt + 0, 0x20Bu);  // PE32+
+    wr32(b, kOpt + 16, 0x1000u);
+    wr64(b, kOpt + 24, 0x180000000ULL);
+    wr32(b, kOpt + 56, 0x2000u);  // SizeOfImage
+    wr32(b, kOpt + 60, 0x400u);   // SizeOfHeaders
+    wr32(b, kOpt + 108, 16u);     // NumberOfRvaAndSizes
+    std::memcpy(b.data() + kSec, ".text", 5);
+    wr32(b, kSec + 8, 0x200u);        // VirtualSize
+    wr32(b, kSec + 12, 0x1000u);      // VirtualAddress
+    wr32(b, kSec + 16, 0x200u);       // SizeOfRawData
+    wr32(b, kSec + 20, 0x400u);       // PointerToRawData
+    wr32(b, kSec + 36, 0x60000020u);  // R-X
+    return b;
+  };
+
+  auto write_case = [&](const char* name, const std::vector<uint8_t>& bytes) {
+    std::ofstream out(tmpDir / (std::string(name) + ".mod2"), std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
+  };
+
+  write_case("truncated", {'M', 'Z', 0, 0, 0, 0, 0, 0});
+
+  {
+    auto b = make_pe();
+    wr16(b, 0, 0xDEADu);
+    write_case("bad_dos_magic", b);
+  }
+  {
+    auto b = make_pe();
+    wr32(b, 0x3C, 0xFFFFFFF0u);
+    write_case("oob_lfanew", b);
+  }
+  {
+    auto b = make_pe();
+    wr16(b, 0x80 + 24, 0x10Bu);  // PE32 instead of PE32+
+    write_case("not_pe32plus", b);
+  }
+  {
+    auto b = make_pe();
+    wr32(b, 0x80 + 24 + 240 + 16, 0x10000u);  // SizeOfRawData > file_size
+    write_case("oob_section_raw", b);
+  }
+  {
+    auto b = make_pe();
+    wr32(b, 0x80 + 24 + 240 + 8, 0x4000u);  // VirtualAddress + VirtualSize > SizeOfImage
+    write_case("oob_section_va", b);
+  }
+  {
+    auto b = make_pe();
+    wr32(b, 0x80 + 24 + 112, 0x90000u);  // Export RVA > SizeOfImage
+    wr32(b, 0x80 + 24 + 116, 0x40u);
+    write_case("oob_export_dir", b);
+  }
+  {
+    auto b = make_pe();
+    wr32(b, 0x80 + 24 + 152, 0x1000u);  // BaseReloc inside .text
+    wr32(b, 0x80 + 24 + 156, 12u);
+    wr32(b, 0x400 + 0, 0x50000u);  // target page_rva > SizeOfImage
+    wr32(b, 0x400 + 4, 12u);       // block size
+    wr16(b, 0x400 + 8, (10u << 12) | 0u);  // DIR64 at offset 0
+    write_case("oob_reloc_target", b);
+  }
+
+  AviutlRun r;
+  r.file = (tmpDir / "probe.anm2").generic_string();
+  lua_State* L = luaL_newstate();
+  ASSERT_NE(L, nullptr);
+  luaL_openlibs(L);
+  lua_newtable(L);
+  lua_pushlightuserdata(L, &r);
+  lua_pushcclosure(L, aviutl_module, 1);
+  lua_setfield(L, -2, "module");
+  lua_setglobal(L, "obj");
+
+  const char* cases[] = {
+      "truncated",       "bad_dos_magic",  "oob_lfanew",     "not_pe32plus",
+      "oob_section_raw", "oob_section_va", "oob_export_dir", "oob_reloc_target",
+  };
+  for (const char* name : cases) {
+    const std::string code =
+        std::string("return obj.module('") + name + "')";
+    EXPECT_NE(luaL_dostring(L, code.c_str()), 0) << "case should fail: " << name;
+    const char* err = lua_tostring(L, -1);
+    ASSERT_NE(err, nullptr) << name;
+    const std::string msg(err);
+    EXPECT_EQ(msg.find("exited unexpectedly"), std::string::npos)
+        << name << ": " << msg;
+    EXPECT_EQ(msg.find("closed pipe"), std::string::npos)
+        << name << ": " << msg;
+    lua_pop(L, 1);
+  }
+
+  // Worker must still be healthy after rejecting all malformed PE inputs.
+  const auto jpegScript =
+      doc_engine("../shelves/aviutl_scripts/しけもち__JPEGCrush/JPEGCrush.anm2");
+  if (std::filesystem::exists(jpegScript)) {
+    r.file = jpegScript.generic_string();
+    ASSERT_EQ(luaL_dostring(L, "assert(type(obj.module('JPEGCrush').jpeg_glitch) == 'function')"),
               0)
         << lua_tostring(L, -1);
   }

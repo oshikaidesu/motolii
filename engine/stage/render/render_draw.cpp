@@ -7,6 +7,8 @@
 #include <math/mat4.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <csignal>
@@ -58,48 +60,11 @@ bool film(Stage& s, const char* path, int frameCount,
   const auto quoted = [](const std::string& name) {
     return shell_quoted(name);
   };
-  std::string files, each, all;
-  int n = 0;
   std::vector<Stage::Sound> soundList;
   if (said.hasSounds) {
     soundList = said.sounds;
   } else {
     for (const auto& [who, tells] : s.sounding) soundList.push_back(tells());
-  }
-  for (const Stage::Sound& a : soundList) {
-    const double fast = std::fabs(a.speed);
-    // Freeze-frame (speed == 0) produces silence; avoid infinite atempo loop & div-by-0.
-    if (fast < 1e-4) continue;
-    // Volume automation as ffmpeg asendcmd commands, one every 1/30 s, counted
-    // from when the sound starts.
-    std::string loud;
-    for (size_t i = 0; i < a.loud.size(); ++i)
-      if (i == 0 || a.loud[i] != a.loud[i - 1])
-        loud += (loud.empty() ? "" : ";") + std::to_string(i / 30.0) +
-                " volume@v" + std::to_string(n + 1) + " volume " +
-                std::to_string(a.loud[i]);
-    // ffmpeg's atempo cannot go below 0.5 in one step, so chain several.
-    std::string halved;
-    double left = fast;
-    for (; left < 0.5; left /= 0.5) halved += "atempo=0.5,";
-    // Room for the volume commands and any audio DSP filter chain.
-    const std::string afChain =
-        a.audio_fx_ffmpeg.empty() ? "" : (a.audio_fx_ffmpeg + ",");
-    std::vector<char> how(700 + loud.size() + afChain.size());
-    std::snprintf(
-        how.data(), how.size(),
-        "[%d:a]aresample=48000,atrim=start=%g:end=%g,asetpts=PTS-STARTPTS,%s%"
-        "satempo=%g,aloop=loop=-1:size=%ld,atrim=start=%g%s%s,asetpts=PTS-"
-        "STARTPTS,%s%svolume@v%d=%g,adelay=delays=%ld:all=1[a%d];",
-        n + 1, a.from, a.to, a.speed < 0.0 ? "areverse," : "", halved.c_str(),
-        left, std::lround((a.to - a.from) / fast * 48000.0), a.into,
-        a.lasts < 0.0 ? "" : ":duration=",
-        a.lasts < 0.0 ? "" : std::to_string(a.lasts).c_str(), afChain.c_str(),
-        loud.empty() ? "" : ("asendcmd=c='" + loud + "',").c_str(), n + 1,
-        a.loud.empty() ? a.gain : a.loud[0], std::lround(a.on * 1000.0), n + 1);
-    files += " -i " + quoted(a.file);
-    each += how.data();
-    all += "[a" + std::to_string(++n) + "]";
   }
   std::string ending =
       std::filesystem::path(path).extension().generic_string();
@@ -139,14 +104,32 @@ bool film(Stage& s, const char* path, int frameCount,
           ? (" -c:a " + (opus.empty() ? std::string("vorbis -strict -2") : opus) +
              " -b:a 160k -t ")
           : " -c:a aac -b:a 160k -t ";
-  const std::string sound =
-      n && !silent
-          ? files + " -filter_complex \"" + each + all +
-                "amix=inputs=" + std::to_string(n) +
-                ":normalize=0:duration=longest,alimiter[a]\" -map 0:v "
-                "-map \"[a]\"" + audioCodec +
-                std::to_string(frameCount / (double)inputRate)
-          : "";
+  // Declared before FilmGuard so the temp WAV is deleted only after ffmpeg exits.
+  struct TempWavGuard {
+    std::string path;
+    ~TempWavGuard() {
+      if (!path.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+      }
+    }
+  } tempWav;
+  std::string sound;
+  if (!soundList.empty() && !silent && said.render_audio) {
+    static std::atomic<uint64_t> audioSeq{0};
+    const uint64_t seq = audioSeq.fetch_add(1, std::memory_order_relaxed);
+    const auto ticks =
+        std::chrono::steady_clock::now().time_since_epoch().count();
+    tempWav.path = (std::filesystem::temp_directory_path() /
+                    ("motolii_export_audio_" + std::to_string(ticks) + "_" +
+                     std::to_string(seq) + ".wav"))
+                       .generic_string();
+    const double durationSec = frameCount / (double)inputRate;
+    if (said.render_audio(soundList, durationSec, tempWav.path)) {
+      sound = " -i " + quoted(tempWav.path) + " -map 0:v -map 1:a" +
+              audioCodec + std::to_string(durationSec);
+    }
+  }
   const std::string scale = said.high > 0
                                 ? "scale=-2:" + std::to_string(said.high) +
                                       ":flags=lanczos"

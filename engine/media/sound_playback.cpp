@@ -1,14 +1,25 @@
 #include "media/sound_playback.h"
 
+#include <gst/app/gstappsink.h>
+#include <gst/app/gstappsrc.h>
 #include <gst/gst.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <limits>
 #include <map>
 #include <mutex>
+#include <new>
 #include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
 
 #include "media/audio_fx.h"
 #include "media/gstreamer_file_source.h"
@@ -55,6 +66,307 @@ double heard_loud(const Stage::Sound& a, double now) {
       std::clamp((now - a.on) * 30.0, 0.0, (double)a.loud.size() - 1.0);
   const size_t k = (size_t)i, k1 = std::min(k + 1, a.loud.size() - 1);
   return a.loud[k] + (a.loud[k1] - a.loud[k]) * (i - (double)k);
+}
+
+// Builds a ghost-padded GStreamer audio-filter bin from `spec` shared by live
+// preview (`playbin`) and offline export (`audio_render_wav`).
+GstElement* make_audio_fx_bin(const std::string& spec) {
+  const std::string desc = audio_fx_gst(spec);
+  if (desc.empty()) return nullptr;
+  // Raw `gst:` chains may omit boundary audioconvert elements; wrap when needed.
+  std::string wrapped = desc;
+  if (wrapped.rfind("audioconvert", 0) != 0)
+    wrapped = "audioconvert ! " + wrapped;
+  constexpr const char kSuffix[] = "audioconvert";
+  constexpr size_t kSuffixLen = sizeof(kSuffix) - 1;
+  if (wrapped.size() < kSuffixLen ||
+      wrapped.compare(wrapped.size() - kSuffixLen, kSuffixLen, kSuffix) != 0)
+    wrapped += " ! audioconvert";
+  GError* err = nullptr;
+  GstElement* bin =
+      gst_parse_bin_from_description(wrapped.c_str(), TRUE, &err);
+  if (err) g_error_free(err);
+  return bin;
+}
+
+constexpr double kMaxRenderSeconds = 6.0 * 3600.0;
+
+bool decode_audio_pcm(const std::string& file, int sampleRate,
+                      size_t maxFrames, std::vector<float>& outPcm) {
+  outPcm.clear();
+  std::error_code ec;
+  if (file.empty() || !std::filesystem::exists(file, ec)) return false;
+  ensure_gst_init();
+  const std::string desc =
+      "filesrc name=in ! decodebin ! audioconvert ! audioresample ! "
+      "audio/x-raw,format=F32LE,layout=interleaved,channels=2,rate=" +
+      std::to_string(sampleRate) + " ! appsink name=out sync=false drop=false";
+  GError* err = nullptr;
+  GstElement* pipe = gst_parse_launch(desc.c_str(), &err);
+  if (err) g_error_free(err);
+  if (!pipe) return false;
+  gst_read_from(pipe, file.c_str());
+  GstElement* sink = gst_bin_get_by_name(GST_BIN(pipe), "out");
+  GstBus* bus = gst_element_get_bus(pipe);
+  const bool pulling =
+      sink && gst_element_set_state(pipe, GST_STATE_PLAYING) !=
+                  GST_STATE_CHANGE_FAILURE;
+  const size_t maxFloats = maxFrames * 2;
+  auto idleSince = std::chrono::steady_clock::now();
+  while (pulling) {
+    GstSample* sample =
+        gst_app_sink_try_pull_sample(GST_APP_SINK(sink), 200 * GST_MSECOND);
+    if (!sample) {
+      if (gst_app_sink_is_eos(GST_APP_SINK(sink))) break;
+      if (bus) {
+        GstMessage* msg = gst_bus_pop_filtered(
+            bus, (GstMessageType)(GST_MESSAGE_ERROR | GST_MESSAGE_EOS));
+        if (msg) {
+          gst_message_unref(msg);
+          break;
+        }
+      }
+      if (std::chrono::steady_clock::now() - idleSince >
+          std::chrono::seconds(15))
+        break;
+      continue;
+    }
+    idleSince = std::chrono::steady_clock::now();
+    GstMapInfo map;
+    if (GstBuffer* buf = gst_sample_get_buffer(sample);
+        buf && gst_buffer_map(buf, &map, GST_MAP_READ)) {
+      const float* data = (const float*)map.data;
+      const size_t floats = (map.size / (2 * sizeof(float))) * 2;
+      const size_t room =
+          outPcm.size() < maxFloats ? maxFloats - outPcm.size() : 0;
+      const size_t take = std::min(floats, room);
+      if (take > 0) {
+        try {
+          outPcm.insert(outPcm.end(), data, data + take);
+        } catch (const std::bad_alloc&) {
+          gst_buffer_unmap(buf, &map);
+          gst_sample_unref(sample);
+          outPcm.clear();
+          break;
+        }
+      }
+      gst_buffer_unmap(buf, &map);
+      if (outPcm.size() >= maxFloats) {
+        gst_sample_unref(sample);
+        break;
+      }
+    }
+    gst_sample_unref(sample);
+  }
+  gst_element_set_state(pipe, GST_STATE_NULL);
+  if (bus) gst_object_unref(bus);
+  if (sink) gst_object_unref(sink);
+  gst_object_unref(pipe);
+  return !outPcm.empty();
+}
+
+bool apply_audio_fx_gst(const std::string& fxSpec, int sampleRate,
+                        const std::vector<float>& inPcm,
+                        std::vector<float>& outPcm) {
+  outPcm.clear();
+  if (inPcm.empty()) return false;
+  ensure_gst_init();
+  GstElement* fxBin = make_audio_fx_bin(fxSpec);
+  if (!fxBin) return false;
+
+  GstElement* pipe = gst_pipeline_new("motolii_audio_fx");
+  GstElement* src = gst_element_factory_make("appsrc", "src");
+  GstElement* conv = gst_element_factory_make("audioconvert", "conv");
+  GstElement* resample = gst_element_factory_make("audioresample", "resample");
+  GstElement* capsfilter = gst_element_factory_make("capsfilter", "outcaps");
+  GstElement* sink = gst_element_factory_make("appsink", "sink");
+  auto dropFloating = [](GstElement* e) {
+    if (!e) return;
+    gst_object_ref_sink(e);
+    gst_object_unref(e);
+  };
+  if (!pipe || !src || !conv || !resample || !capsfilter || !sink) {
+    dropFloating(pipe);
+    dropFloating(src);
+    dropFloating(fxBin);
+    dropFloating(conv);
+    dropFloating(resample);
+    dropFloating(capsfilter);
+    dropFloating(sink);
+    return false;
+  }
+
+  const std::string capsStr =
+      "audio/x-raw,format=F32LE,layout=interleaved,channels=2,rate=" +
+      std::to_string(sampleRate);
+  GstCaps* caps = gst_caps_from_string(capsStr.c_str());
+  gst_app_src_set_caps(GST_APP_SRC(src), caps);
+  g_object_set(capsfilter, "caps", caps, nullptr);
+  gst_caps_unref(caps);
+
+  g_object_set(src, "format", GST_FORMAT_TIME, "is-live", FALSE, "block", TRUE,
+               "max-bytes", (guint64)(1024 * 1024), "stream-type",
+               GST_APP_STREAM_TYPE_STREAM, nullptr);
+  g_object_set(sink, "sync", FALSE, "drop", FALSE, nullptr);
+
+  gst_bin_add_many(GST_BIN(pipe), src, fxBin, conv, resample, capsfilter, sink,
+                   nullptr);
+  if (!gst_element_link_many(src, fxBin, conv, resample, capsfilter, sink,
+                             nullptr)) {
+    gst_object_unref(pipe);
+    return false;
+  }
+
+  try {
+    outPcm.reserve(inPcm.size());
+  } catch (const std::bad_alloc&) {
+    gst_object_unref(pipe);
+    return false;
+  }
+
+  GstBus* bus = gst_element_get_bus(pipe);
+  if (gst_element_set_state(pipe, GST_STATE_PLAYING) ==
+      GST_STATE_CHANGE_FAILURE) {
+    gst_element_set_state(pipe, GST_STATE_NULL);
+    if (bus) gst_object_unref(bus);
+    gst_object_unref(pipe);
+    return false;
+  }
+
+  std::atomic<bool> stopPush{false};
+  const size_t totalFrames = inPcm.size() / 2;
+  std::thread pusher([&, src]() {
+    constexpr size_t kChunkFrames = 4096;
+    for (size_t offset = 0;
+         offset < totalFrames && !stopPush.load(std::memory_order_acquire);
+         offset += kChunkFrames) {
+      const size_t n = std::min(kChunkFrames, totalFrames - offset);
+      const size_t bytes = n * 2 * sizeof(float);
+      GstBuffer* buf = gst_buffer_new_allocate(nullptr, bytes, nullptr);
+      if (!buf) break;
+      gst_buffer_fill(buf, 0, inPcm.data() + offset * 2, bytes);
+      GST_BUFFER_PTS(buf) =
+          gst_util_uint64_scale(offset, GST_SECOND, (guint64)sampleRate);
+      GST_BUFFER_DURATION(buf) =
+          gst_util_uint64_scale(n, GST_SECOND, (guint64)sampleRate);
+      if (gst_app_src_push_buffer(GST_APP_SRC(src), buf) != GST_FLOW_OK) break;
+    }
+    if (!stopPush.load(std::memory_order_acquire))
+      gst_app_src_end_of_stream(GST_APP_SRC(src));
+  });
+
+  auto idleSince = std::chrono::steady_clock::now();
+  while (!stopPush.load(std::memory_order_acquire)) {
+    GstSample* sample =
+        gst_app_sink_try_pull_sample(GST_APP_SINK(sink), 200 * GST_MSECOND);
+    if (!sample) {
+      if (gst_app_sink_is_eos(GST_APP_SINK(sink))) break;
+      if (bus) {
+        GstMessage* msg = gst_bus_pop_filtered(
+            bus, (GstMessageType)(GST_MESSAGE_ERROR | GST_MESSAGE_EOS));
+        if (msg) {
+          gst_message_unref(msg);
+          break;
+        }
+      }
+      if (std::chrono::steady_clock::now() - idleSince >
+          std::chrono::seconds(15))
+        break;
+      continue;
+    }
+    idleSince = std::chrono::steady_clock::now();
+    GstMapInfo map;
+    if (GstBuffer* buf = gst_sample_get_buffer(sample);
+        buf && gst_buffer_map(buf, &map, GST_MAP_READ)) {
+      const float* data = (const float*)map.data;
+      const size_t floats = (map.size / (2 * sizeof(float))) * 2;
+      const size_t room =
+          outPcm.size() < inPcm.size() ? inPcm.size() - outPcm.size() : 0;
+      const size_t take = std::min(floats, room);
+      if (take > 0) outPcm.insert(outPcm.end(), data, data + take);
+      gst_buffer_unmap(buf, &map);
+    }
+    gst_sample_unref(sample);
+  }
+
+  // Stop pipeline before joining pusher so a blocked appsrc unblocks immediately.
+  stopPush.store(true, std::memory_order_release);
+  gst_element_set_state(pipe, GST_STATE_NULL);
+  if (pusher.joinable()) pusher.join();
+  if (bus) gst_object_unref(bus);
+  gst_object_unref(pipe);
+
+  if (outPcm.empty()) return false;
+  if (outPcm.size() < inPcm.size()) outPcm.resize(inPcm.size(), 0.0f);
+  return true;
+}
+
+float soft_limit(float x) {
+  if (!std::isfinite(x)) return 0.0f;
+  constexpr float kKnee = 0.95f;
+  const float ax = std::fabs(x);
+  if (ax <= kKnee) return x;
+  constexpr float kHead = 1.0f - kKnee;
+  const float y = kKnee + kHead * std::tanh((ax - kKnee) / kHead);
+  return x < 0.0f ? -y : y;
+}
+
+void put_u16_le(uint8_t* p, uint16_t v) {
+  p[0] = (uint8_t)(v & 0xFFu);
+  p[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+void put_u32_le(uint8_t* p, uint32_t v) {
+  p[0] = (uint8_t)(v & 0xFFu);
+  p[1] = (uint8_t)((v >> 8) & 0xFFu);
+  p[2] = (uint8_t)((v >> 16) & 0xFFu);
+  p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+bool write_wav_pcm16(const std::string& path, const std::vector<float>& mix,
+                     int sampleRate) {
+  const size_t totalFrames = mix.size() / 2;
+  const uint64_t dataBytes64 = (uint64_t)totalFrames * 4u;
+  if (totalFrames == 0 || dataBytes64 > 0xFFFFFF00ull) return false;
+  const uint32_t dataBytes = (uint32_t)dataBytes64;
+  uint8_t hdr[44] = {};
+  hdr[0] = 'R'; hdr[1] = 'I'; hdr[2] = 'F'; hdr[3] = 'F';
+  put_u32_le(hdr + 4, 36u + dataBytes);
+  hdr[8] = 'W'; hdr[9] = 'A'; hdr[10] = 'V'; hdr[11] = 'E';
+  hdr[12] = 'f'; hdr[13] = 'm'; hdr[14] = 't'; hdr[15] = ' ';
+  put_u32_le(hdr + 16, 16u);
+  put_u16_le(hdr + 20, 1u);
+  put_u16_le(hdr + 22, 2u);
+  put_u32_le(hdr + 24, (uint32_t)sampleRate);
+  put_u32_le(hdr + 28, (uint32_t)sampleRate * 4u);
+  put_u16_le(hdr + 32, 4u);
+  put_u16_le(hdr + 34, 16u);
+  hdr[36] = 'd'; hdr[37] = 'a'; hdr[38] = 't'; hdr[39] = 'a';
+  put_u32_le(hdr + 40, dataBytes);
+
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  if (!out) return false;
+  out.write((const char*)hdr, sizeof hdr);
+  constexpr size_t kChunkSamples = 8192;
+  uint8_t chunk[kChunkSamples * 2];
+  for (size_t offset = 0; offset < mix.size(); offset += kChunkSamples) {
+    const size_t n = std::min(kChunkSamples, mix.size() - offset);
+    for (size_t i = 0; i < n; ++i) {
+      const float s = soft_limit(mix[offset + i]);
+      const int16_t pcm =
+          (int16_t)std::clamp((int)std::lround(s * 32767.0f), -32768, 32767);
+      put_u16_le(chunk + i * 2, (uint16_t)pcm);
+    }
+    out.write((const char*)chunk, (std::streamsize)(n * 2));
+  }
+  out.flush();
+  if (!out.good()) {
+    out.close();
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -108,6 +420,7 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     // Create the player once per layer. It starts paused and plays only the
     // sound.
     if (!h.bin) {
+      if (a.file.empty()) continue;
       ensure_gst_init();
       h.bin = gst_element_factory_make("playbin", nullptr);
       if (!h.bin) continue;
@@ -115,32 +428,34 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       const auto absPath = std::filesystem::absolute(a.file, absErr);
       const std::string pathStr = absErr ? a.file : absPath.generic_string();
       gchar* uri = gst_filename_to_uri(pathStr.c_str(), nullptr);
+      if (!uri) {
+        gst_object_unref(h.bin);
+        h.bin = nullptr;
+        continue;
+      }
       // 0x2 = GST_PLAY_FLAG_AUDIO, 0x10 = GST_PLAY_FLAG_SOFT_VOLUME (needed for macOS volume).
       g_object_set(h.bin, "uri", uri, "flags", 0x2 | 0x10, nullptr);
-      if (const std::string desc = audio_fx_gst(a.audio_fx); !desc.empty()) {
-        GError* err = nullptr;
-        if (GstElement* filter =
-                gst_parse_bin_from_description(desc.c_str(), TRUE, &err)) {
-          g_object_set(h.bin, "audio-filter", filter, nullptr);
-        }
-        if (err) g_error_free(err);
+      g_free(uri);
+      if (GstElement* filter = make_audio_fx_bin(a.audio_fx)) {
+        g_object_set(h.bin, "audio-filter", filter, nullptr);
       }
       // When muted, send the sound to a fakesink that is synced to the clock.
       // It runs as fast as with the speakers but nobody hears it. The sink on
       // the Mac takes no volume from playbin, so the sink has to be replaced.
       if (mute) {
-        GstElement* none = gst_element_factory_make("fakesink", nullptr);
-        g_object_set(none, "sync", TRUE, nullptr);
-        g_object_set(h.bin, "audio-sink", none, nullptr);
+        if (GstElement* none = gst_element_factory_make("fakesink", nullptr)) {
+          g_object_set(none, "sync", TRUE, nullptr);
+          g_object_set(h.bin, "audio-sink", none, nullptr);
+        }
       }
-      g_free(uri);
       gst_element_set_state(h.bin, GST_STATE_PAUSED);
       // Set flushing after the pipeline has left the NULL state, because
       // leaving that state stops the bus from flushing. Nobody reads the bus,
       // so messages are dropped as they arrive instead of being kept.
-      GstBus* bus = gst_element_get_bus(h.bin);
-      gst_bus_set_flushing(bus, TRUE);
-      gst_object_unref(bus);
+      if (GstBus* bus = gst_element_get_bus(h.bin)) {
+        gst_bus_set_flushing(bus, TRUE);
+        gst_object_unref(bus);
+      }
       h.file = a.file, h.audio_fx = a.audio_fx, h.on = false;
     }
     double at = 0.0;
@@ -216,6 +531,86 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     }
     if (!h.on) gst_element_set_state(h.bin, GST_STATE_PLAYING), h.on = true;
   }
+}
+
+bool audio_render_wav(const std::vector<Stage::Sound>& sounds,
+                      double duration_seconds,
+                      const std::string& out_wav_path, int sample_rate) {
+  if (sounds.empty() || out_wav_path.empty() || sample_rate <= 0) return false;
+  if (!std::isfinite(duration_seconds) || duration_seconds <= 0.0 ||
+      duration_seconds > kMaxRenderSeconds)
+    return false;
+  const double rawFrames = duration_seconds * (double)sample_rate;
+  const size_t maxFrames =
+      (size_t)std::llround(kMaxRenderSeconds * (double)sample_rate);
+  if (rawFrames < 1.0 || rawFrames > (double)maxFrames) return false;
+  const size_t totalFrames = (size_t)std::llround(rawFrames);
+  if (totalFrames == 0 ||
+      totalFrames > std::numeric_limits<size_t>::max() / 2)
+    return false;
+
+  std::vector<float> mix;
+  std::vector<float> layerPcm;
+  std::vector<float> fxPcm;
+  try {
+    mix.assign(totalFrames * 2, 0.0f);
+    layerPcm.resize(totalFrames * 2);
+  } catch (const std::bad_alloc&) {
+    return false;
+  }
+
+  std::unordered_map<std::string, std::vector<float>> decodedCache;
+  int mixedLayers = 0;
+  for (const Stage::Sound& a : sounds) {
+    if (std::fabs(a.speed) < 1e-4 || a.file.empty()) continue;
+    auto it = decodedCache.find(a.file);
+    if (it == decodedCache.end()) {
+      std::vector<float> pcm;
+      decode_audio_pcm(a.file, sample_rate, maxFrames, pcm);
+      it = decodedCache.emplace(a.file, std::move(pcm)).first;
+    }
+    const std::vector<float>& srcPcm = it->second;
+    const size_t srcFrames = srcPcm.size() / 2;
+    if (srcFrames == 0) continue;
+
+    std::fill(layerPcm.begin(), layerPcm.end(), 0.0f);
+    bool layerActive = false;
+    for (size_t f = 0; f < totalFrames; ++f) {
+      double at = 0.0;
+      if (!heard_where(a, (double)f / (double)sample_rate, &at)) continue;
+      double pos = at * (double)sample_rate;
+      if (a.speed < 0.0 && pos >= (double)srcFrames &&
+          pos <= (double)srcFrames + 1e-6)
+        pos = (double)(srcFrames - 1);
+      if (pos < 0.0 || pos >= (double)srcFrames) continue;
+      const size_t i0 = (size_t)pos;
+      const size_t i1 = std::min(i0 + 1, srcFrames - 1);
+      const float frac = (float)(pos - (double)i0);
+      const float l0 = srcPcm[2 * i0], r0 = srcPcm[2 * i0 + 1];
+      const float l1 = srcPcm[2 * i1], r1 = srcPcm[2 * i1 + 1];
+      layerPcm[2 * f] = l0 + (l1 - l0) * frac;
+      layerPcm[2 * f + 1] = r0 + (r1 - r0) * frac;
+      layerActive = true;
+    }
+    if (!layerActive) continue;
+
+    const std::vector<float>* processed = &layerPcm;
+    if (!audio_fx_gst(a.audio_fx).empty() &&
+        apply_audio_fx_gst(a.audio_fx, sample_rate, layerPcm, fxPcm)) {
+      processed = &fxPcm;
+    }
+    for (size_t f = 0; f < totalFrames; ++f) {
+      const float vol =
+          (float)std::clamp(heard_loud(a, (double)f / (double)sample_rate),
+                            0.0, 10.0);
+      mix[2 * f] += (*processed)[2 * f] * vol;
+      mix[2 * f + 1] += (*processed)[2 * f + 1] * vol;
+    }
+    ++mixedLayers;
+  }
+
+  if (mixedLayers == 0) return false;
+  return write_wav_pcm16(out_wav_path, mix, sample_rate);
 }
 
 }  // namespace motolii

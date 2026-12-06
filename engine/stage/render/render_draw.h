@@ -45,6 +45,11 @@ struct FilmWay {
   bool alpha = false;
   bool hasSounds = false;
   std::vector<Stage::Sound> sounds;
+  // Offline audio renderer callback (GStreamer) returning true when a mixed
+  // stereo WAV was written to `out_wav`.
+  std::function<bool(const std::vector<Stage::Sound>&, double duration,
+                     const std::string& out_wav)>
+      render_audio;
   // Optional smart-render hooks for reusing/populating the SSD playback cache
   // (only used when blur <= 1). `tickOnly` updates export progress/cancel/queue
   // without running `time_is` when `readCached` hits.
@@ -66,9 +71,8 @@ struct FilmWay {
 // Before each frame, `pose` is called with the progress through the video from
 // 0 to 1, so that a loop can meet its start at the end. It returns true to
 // stop the export at the next frame boundary (cancel; the partial file is
-// removed). The audio is the sound of each entry of Stage::sounding: cut,
-// sped up, reversed, looped and set to its volume with ffmpeg, then mixed by
-// ffmpeg.
+// removed). Audio is rendered offline via `FilmWay::render_audio` (GStreamer)
+// and muxed with the video stream by ffmpeg.
 bool film(Stage& s, const char* path, int frameCount,
           const std::function<bool(double)>& pose, const FilmWay& said = {});
 

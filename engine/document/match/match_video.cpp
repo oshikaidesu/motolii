@@ -12,7 +12,6 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/match/rebuild.h"
-#include "media/audio_fx.h"
 #include "media/sound_playback.h"
 #include "media/video_datamosh.h"
 #include "media/video_layer.h"
@@ -26,7 +25,7 @@ using filament::math::mat4f;
 namespace {
 
 // Returns the sound of a video layer: during live playback, reads only the
-// instantaneous volume at `now` and skips full-duration export sampling/ffmpeg.
+// instantaneous volume at `now` and skips full-duration export sampling.
 Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
   double liveNow = 0.0;
   const bool liveOnly = !d.video_export.writing && heard_live_query(&liveNow);
@@ -54,7 +53,6 @@ Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
            t <= end + 1e-9 && a.loud.size() < 30 * 3600; t += 1.0 / 30.0)
         a.loud.push_back((float)doc_number(
             d, layer, "volume", d.video_export.written_from + a.on + t, 1));
-    a.audio_fx_ffmpeg = audio_fx_ffmpeg(a.audio_fx);
   }
   return a;
 }

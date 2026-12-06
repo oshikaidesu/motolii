@@ -19,6 +19,7 @@
 
 #ifdef __APPLE__
 #include <CoreVideo/CoreVideo.h>
+#include <IOSurface/IOSurface.h>
 #endif
 #include <filament/MaterialInstance.h>
 #include <filament/Texture.h>
@@ -123,12 +124,23 @@ struct Video {
     std::atomic<WGPUTexture> shared{nullptr};
     std::atomic<bool> failed{false};
     WGPUSharedTextureMemory lent = nullptr;
+    bool inAccess = false;
+#ifdef __APPLE__
+    IOSurfaceRef ioSurface = nullptr;
+#endif
     filament::Texture* light = nullptr;
     filament::Texture* colour = nullptr;
     gint64 used = 0;
   };
   // ID of the surface that is on the quad.
   uint32_t shown = 0;
+#ifdef __APPLE__
+  // Retains active and prior in-flight pixel buffers so VideoToolbox cannot
+  // recycle either IOSurface while Filament/Dawn is still sampling it.
+  CVPixelBufferRef shownPixbuf = nullptr;
+  CVPixelBufferRef prevPixbuf = nullptr;
+  uint32_t prevShown = 0;
+#endif
   // The element that receives the reader's frames: `out`, or a converter in
   // front of it when the video is read on the CPU.
   GstElement* into = nullptr;

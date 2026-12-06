@@ -21,12 +21,15 @@
 #include <webgpu/webgpu.h>
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <future>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -108,17 +111,23 @@ struct StageCache {
   // True while stage_cache_one left scene layers posed at a background frame
   // rather than the playhead; cleared by restoring playhead before live draw.
   bool dirty_scene = false;
-  // Shared live key observed by detached eviction threads so Undo/Redo
-  // reactivating an evicted key does not race with file deletion.
-  std::shared_ptr<std::atomic<uint64_t>> live_key =
-      std::make_shared<std::atomic<uint64_t>>(0);
+  // Owned background worker that deletes evicted SSD cache keys; joined in
+  // stop() so teardown never races with detached threads.
+  struct EvictJob {
+    std::filesystem::path dir;
+    std::string prefix;
+    uint64_t evicted = 0;
+  };
+  static constexpr size_t kMaxEvictQueue = 32;
+  std::atomic<uint64_t> liveKey{0};
+  std::mutex evictLock;
+  std::condition_variable evictCv;
+  std::deque<EvictJob> evictQueue;
+  std::atomic<bool> evictStop{false};
+  std::thread evictWorker;
 
-  ~StageCache() {
-    for (auto& job : prefetch) {
-      if (job.fut.valid()) delete job.fut.get();
-    }
-    prefetch.clear();
-  }
+  void stop();
+  ~StageCache() { stop(); }
 };
 
 // Recomputes the key if the document, its files, or the stage size changed, and

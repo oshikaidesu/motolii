@@ -14,7 +14,9 @@
 
 #ifndef _WIN32
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
@@ -190,6 +192,161 @@ LiveMidiStore& midi_store() {
   return *s;
 }
 
+const char* osc_bind_env() {
+  if (const char* env = std::getenv("MOTOLII_OSC_BIND"); env && *env)
+    return env;
+  if (const char* env = std::getenv("MOTOLII_LIVE_BIND"); env && *env)
+    return env;
+  return nullptr;
+}
+
+int osc_bind_port_from_env() {
+  const char* env = osc_bind_env();
+  if (!env) return 0;
+  std::string spec(env);
+  const size_t colon = spec.rfind(':');
+  if (colon == std::string::npos) return 0;
+  const int p = std::atoi(spec.c_str() + colon + 1);
+  return (p > 0 && p < 65536) ? p : 0;
+}
+
+#ifndef _WIN32
+// Defaults to loopback so unauthenticated UDP OSC is never exposed to the LAN
+// unless the user opts in via MOTOLII_OSC_BIND / MOTOLII_LIVE_BIND.
+in_addr parse_osc_bind_addr() {
+  in_addr out{};
+  out.s_addr = htonl(INADDR_LOOPBACK);
+  const char* env = osc_bind_env();
+  if (!env) return out;
+  std::string host(env);
+  if (const size_t colon = host.rfind(':'); colon != std::string::npos)
+    host.resize(colon);
+  if (host.empty() || host == "localhost") {
+    out.s_addr = htonl(INADDR_LOOPBACK);
+  } else if (host == "*") {
+    out.s_addr = htonl(INADDR_ANY);
+  } else {
+    in_addr parsed{};
+    if (::inet_pton(AF_INET, host.c_str(), &parsed) == 1) out = parsed;
+  }
+  return out;
+}
+
+void set_fd_nonblock_cloexec(int fd) {
+  if (fd < 0) return;
+  const int fl = ::fcntl(fd, F_GETFL, 0);
+  if (fl >= 0) ::fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+  const int fdfl = ::fcntl(fd, F_GETFD, 0);
+  if (fdfl >= 0) ::fcntl(fd, F_SETFD, fdfl | FD_CLOEXEC);
+}
+
+// Owns the UDP OSC receiver thread and joins it cleanly at process shutdown.
+struct OscReceiver {
+  std::mutex mu;
+  std::atomic<bool> stop{false};
+  bool destroyed = false;
+  int fd = -1;
+  int wakePipe[2] = {-1, -1};
+  std::thread worker;
+
+  bool start(int port) {
+    std::lock_guard<std::mutex> guard(mu);
+    if (destroyed) return false;
+    if (g_osc_listening.load(std::memory_order_acquire)) return true;
+    const int target = port > 0 ? port : osc_port();
+    const int sock = ::socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0) return false;
+    int reuse = 1;
+    ::setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+#ifdef SO_REUSEPORT
+    ::setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, &reuse, sizeof(reuse));
+#endif
+    set_fd_nonblock_cloexec(sock);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr = parse_osc_bind_addr();
+    addr.sin_port = htons((uint16_t)target);
+    if (::bind(sock, (const sockaddr*)&addr, sizeof(addr)) != 0) {
+      ::close(sock);
+      return false;
+    }
+    int pipes[2] = {-1, -1};
+    if (::pipe(pipes) == 0) {
+      set_fd_nonblock_cloexec(pipes[0]);
+      set_fd_nonblock_cloexec(pipes[1]);
+    }
+    // Ensure global OSC store exists before the worker thread starts writing.
+    (void)osc_mutex();
+    (void)osc_store();
+    fd = sock;
+    wakePipe[0] = pipes[0];
+    wakePipe[1] = pipes[1];
+    stop.store(false, std::memory_order_release);
+    g_osc_port.store(target, std::memory_order_relaxed);
+    g_osc_started.store(true, std::memory_order_relaxed);
+    g_osc_listening.store(true, std::memory_order_release);
+    worker = std::thread([this, sockFd = sock, wakeRead = pipes[0]]() {
+      uint8_t buf[65536];
+      struct pollfd pfds[2]{};
+      pfds[0].fd = sockFd;
+      pfds[0].events = POLLIN;
+      pfds[1].fd = wakeRead;
+      pfds[1].events = POLLIN;
+      const nfds_t nfds = wakeRead >= 0 ? 2 : 1;
+      while (!stop.load(std::memory_order_acquire)) {
+        const int rc = ::poll(pfds, nfds, 100);
+        if (rc <= 0) continue;
+        if (wakeRead >= 0 && (pfds[1].revents & (POLLIN | POLLHUP | POLLERR)))
+          break;
+        if (pfds[0].revents & POLLIN) {
+          for (;;) {
+            const ssize_t n = ::recv(sockFd, buf, sizeof(buf), MSG_DONTWAIT);
+            if (n <= 0) break;
+            osc_parse_packet(buf, (size_t)n);
+          }
+        } else if (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+          break;
+        }
+      }
+    });
+    return true;
+  }
+
+  ~OscReceiver() {
+    std::thread toJoin;
+    int closeSock = -1;
+    int closeRead = -1;
+    int closeWrite = -1;
+    {
+      std::lock_guard<std::mutex> guard(mu);
+      destroyed = true;
+      stop.store(true, std::memory_order_release);
+      if (wakePipe[1] >= 0) {
+        const uint8_t byte = 1;
+        (void)::write(wakePipe[1], &byte, 1);
+      }
+      toJoin = std::move(worker);
+      closeSock = fd;
+      fd = -1;
+      closeRead = wakePipe[0];
+      closeWrite = wakePipe[1];
+      wakePipe[0] = -1;
+      wakePipe[1] = -1;
+      g_osc_listening.store(false, std::memory_order_release);
+    }
+    if (toJoin.joinable()) toJoin.join();
+    if (closeSock >= 0) ::close(closeSock);
+    if (closeRead >= 0) ::close(closeRead);
+    if (closeWrite >= 0) ::close(closeWrite);
+  }
+};
+
+OscReceiver& osc_receiver() {
+  static OscReceiver rx;
+  return rx;
+}
+#endif
+
 }  // namespace
 
 int osc_port() {
@@ -199,6 +356,8 @@ int osc_port() {
     const int p = std::atoi(env);
     if (p > 0 && p < 65536) return p;
   }
+  if (const int bindPort = osc_bind_port_from_env(); bindPort > 0)
+    return bindPort;
   return 9000;
 }
 
@@ -207,40 +366,7 @@ bool osc_ensure_started(int port) {
   (void)port;
   return false;
 #else
-  static std::mutex startMu;
-  std::lock_guard<std::mutex> guard(startMu);
-  if (g_osc_listening.load(std::memory_order_acquire)) return true;
-  const int target = port > 0 ? port : osc_port();
-  const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
-  if (fd < 0) return false;
-  int reuse = 1;
-  ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-#ifdef SO_REUSEPORT
-  ::setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &reuse, sizeof(reuse));
-#endif
-  sockaddr_in addr{};
-  addr.sin_family = AF_INET;
-  addr.sin_addr.s_addr = htonl(INADDR_ANY);
-  addr.sin_port = htons((uint16_t)target);
-  if (::bind(fd, (const sockaddr*)&addr, sizeof(addr)) != 0) {
-    ::close(fd);
-    return false;
-  }
-  g_osc_port.store(target, std::memory_order_relaxed);
-  g_osc_started.store(true, std::memory_order_relaxed);
-  g_osc_listening.store(true, std::memory_order_release);
-  std::thread([fd]() {
-    uint8_t buf[65536];
-    for (;;) {
-      const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
-      if (n <= 0) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        continue;
-      }
-      osc_parse_packet(buf, (size_t)n);
-    }
-  }).detach();
-  return true;
+  return osc_receiver().start(port);
 #endif
 }
 

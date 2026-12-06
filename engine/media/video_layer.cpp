@@ -542,8 +542,26 @@ void video_off(Stage& s, Video* v) {
     if (v->cpuColour) stage_destroy_texture(s, v->cpuColour);
   }
   if (v->stagingPool) v->stagingPool->close();
-  // A surface may still be in the middle of being shared.
+  // Wait for GPU frames using this quad, then release Dawn/IOSurface shares
+  // before releasing CVPixelBuffers and shutting down GStreamer.
   s.engine->flushAndWait();
+  std::vector<Video::Planes*> release;
+  release.reserve(v->seen.size());
+  for (auto& [surface, planes] : v->seen) {
+    bool any = planes.shared || planes.lent || planes.light || planes.colour;
+#ifdef __APPLE__
+    any = any || planes.ioSurface != nullptr;
+#endif
+    if (any) release.push_back(&planes);
+  }
+  video_give_back_batch(s, release);
+  v->seen.clear();
+#ifdef __APPLE__
+  if (v->shownPixbuf) CVPixelBufferRelease(v->shownPixbuf), v->shownPixbuf = nullptr;
+  if (v->prevPixbuf) CVPixelBufferRelease(v->prevPixbuf), v->prevPixbuf = nullptr;
+  v->prevShown = 0;
+#endif
+  v->shown = 0;
   for (auto& e : v->recent)
     if (e.sample) gst_sample_unref(e.sample);
   v->recent.clear();
@@ -552,12 +570,6 @@ void video_off(Stage& s, Video* v) {
   if (v->held && v->held != v->on) gst_sample_unref(v->held);
   if (v->on) gst_sample_unref(v->on);
   gst_object_unref(v->reader);
-  std::vector<Video::Planes*> release;
-  release.reserve(v->seen.size());
-  for (auto& [surface, planes] : v->seen)
-    if (planes.shared || planes.lent || planes.light || planes.colour)
-      release.push_back(&planes);
-  video_give_back_batch(s, release);
   // video_give_back_batch already flushed synchronously when needed.
   s.engine->flush();
   delete v;
