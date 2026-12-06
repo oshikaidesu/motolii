@@ -1,7 +1,5 @@
 #include "document/edit/easings_put.h"
 
-#include <sqlite3.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -9,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
@@ -59,11 +58,7 @@ bool doc_unkey(Doc& d, int layer, const char* name, double at) {
   // Last keyframe: the property stays at the value the keyframe held.
   if (doc_keys(d, layer, name) == 1)
     return doc_set(d, layer, name, doc_number(d, layer, name, exact, 0));
-  return doc_change(
-      d,
-      sqlite3_mprintf(
-          "delete from keyframe where layer = %d and name = %Q and at = %!.17g",
-          layer, name, exact));
+  return doc_erase_key(d, layer, name, exact);
 }
 
 std::string doc_easings(Doc& d) {
@@ -108,10 +103,7 @@ bool doc_easing(Doc& d, int layer, const char* name, double at,
     return d.error =
                "an easing defined here is its name and up to four numbers",
            false;
-  return doc_change(d,
-                    sqlite3_mprintf("update keyframe set easing = %Q where "
-                                    "layer = %d and name = %Q and at = %!.17g",
-                                    easing, layer, name, exact));
+  return doc_write_key_easing(d, layer, name, exact, easing);
 }
 
 bool doc_define(Doc& d, const char* name, const char* expression) {
@@ -137,10 +129,7 @@ bool doc_define(Doc& d, const char* name, const char* expression) {
                   s[0], s[1], from, to);
     return d.error = why, false;
   }
-  return doc_change(
-      d, sqlite3_mprintf("insert into easing values(%Q, %Q) on conflict do "
-                         "update set expression = excluded.expression",
-                         name, expression));
+  return doc_write_easing(d, name, expression);
 }
 
 }  // namespace motolii

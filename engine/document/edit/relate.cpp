@@ -1,7 +1,5 @@
 #include "document/edit/relate.h"
 
-#include <sqlite3.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -13,6 +11,7 @@
 #include <sstream>
 
 #include "document/card_table.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/relations.h"
@@ -73,7 +72,7 @@ bool doc_free(Doc& d, int layer, int by, double now, bool stay,
   const int was = rel.under.empty() ? 0 : rel.under[i];
   const std::vector<std::pair<std::string, double>> names =
       told ? *told : doc_shown_now(d, layer, now);
-  const auto word =
+  const auto rewrite_word =
       [&](const char* name, int r,
           const std::function<std::string(size_t, const std::string&)>& each) {
         std::string all;
@@ -81,44 +80,43 @@ bool doc_free(Doc& d, int layer, int by, double now, bool stay,
         size_t k = 0;
         for (std::string one; said >> one; ++k)
           all += (all.empty() ? "" : " ") + each(k, one);
-        return sqlite3_mprintf(
-            "update keyframe set value = %Q where layer = %d and name = %Q;",
-            all.c_str(), r, name);
+        return all;
       };
-  doc_act(d);
-  char* change = word("members", by, [&](size_t k, const std::string& one) {
-    return k == i ? std::string("_") : one;
-  });
-  // Values connected to this relation go back to what they were connected to
-  // before.
+  const std::string newMembers =
+      rewrite_word("members", by, [&](size_t k, const std::string& one) {
+        return k == i ? std::string("_") : one;
+      });
+  // Snapshot connected properties and downstream relation updates before
+  // mutating `d.core` (writes clear `d.relations.relationsOf`).
+  std::vector<std::string> connectedNames;
   for (const auto& [n, _] : names)
     if ((int)doc_number(d, layer, n.c_str(), 0, 0) == by)
-      change =
-          was ? sqlite3_mprintf(
-                    "%z update keyframe set value = %d where layer = %d and "
-                    "name = %Q;",
-                    change, was, layer, n.c_str())
-              : sqlite3_mprintf(
-                    "%z delete from keyframe where layer = %d and name = %Q;",
-                    change, layer, n.c_str());
-  // A relation that started from this layer for it now starts from the one
-  // before.
+      connectedNames.push_back(n);
+  std::vector<std::pair<int, std::string>> underUpdates;
   for (const auto& [r, other] : d.relations.relationsOf)
     if (r != by) {
       const auto there =
           std::find(other.members.begin(), other.members.end(), layer);
       if (there != other.members.end() && !other.under.empty() &&
-          other.under[(size_t)(there - other.members.begin())] == by)
-        change = sqlite3_mprintf(
-            "%z %z", change,
-            word("under", r, [&](size_t k, const std::string& one) {
-              return k == (size_t)(there - other.members.begin())
-                         ? std::to_string(was)
-                         : one;
+          other.under[(size_t)(there - other.members.begin())] == by) {
+        const size_t idx = (size_t)(there - other.members.begin());
+        underUpdates.emplace_back(
+            r, rewrite_word("under", r, [&](size_t k, const std::string& one) {
+              return k == idx ? std::to_string(was) : one;
             }));
+      }
     }
-  bool ok = doc_change(d, change);
-  doc_forget(d);
+  doc_act(d);
+  bool ok = doc_write_word(d, by, "members", newMembers.c_str());
+  // Values connected to this relation go back to what they were connected to
+  // before.
+  for (const std::string& n : connectedNames)
+    ok = ok && (was ? doc_write_number(d, layer, n.c_str(), (double)was)
+                    : doc_erase_prop(d, layer, n.c_str()));
+  // A relation that started from this layer for it now starts from the one
+  // before.
+  for (const auto& [r, underWord] : underUpdates)
+    ok = ok && doc_write_word(d, r, "under", underWord.c_str());
   // If `stay` is true, move each value by the amount it would otherwise jump,
   // so the layer stays where it shows. Otherwise the layer ends as if the
   // relation's strength went to 0 for good: back at the relation under it, or
@@ -131,15 +129,7 @@ bool doc_free(Doc& d, int layer, int by, double now, bool stay,
     if (std::abs(off) < 1e-12) continue;
     // Add the offset to every keyframe of the property, and add a keyframe at
     // time 0 if it had none.
-    ok = doc_change(
-        d, sqlite3_mprintf(
-               "update keyframe set value = value + %!.17g where layer = %d "
-               "and name = %Q; insert into keyframe(layer, name, at, value) "
-               "select %d, %Q, 0.0, %!.17g where not exists (select 1 from "
-               "keyframe where layer = %d and name = %Q);",
-               off, layer, base.c_str(), layer, base.c_str(), off, layer,
-               base.c_str()));
-    doc_forget(d);
+    ok = doc_transform_prop(d, layer, base.c_str(), 1.0, off, true);
   }
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
@@ -235,7 +225,6 @@ bool doc_lead(Doc& d, int by, int leader, double now) {
   bool ok = std::find(in.begin(), in.end(), leader) == in.end() ||
             doc_free(d, leader, by, now, true);
   ok = ok && doc_set(d, by, "js_leader", leader);
-  doc_forget(d);
   // Move each layer by the amount it would otherwise jump.
   for (const auto& [t, at] : shown) {
     if (!ok) break;
@@ -245,16 +234,7 @@ bool doc_lead(Doc& d, int by, int leader, double now) {
          {std::make_pair("x", ox), std::make_pair("y", oy)})
       if (std::abs(off) > 1e-12)
         // The same shift as in doc_free.
-        ok = ok &&
-             doc_change(
-                 d,
-                 sqlite3_mprintf(
-                     "update keyframe set value = value + %!.17g where layer = "
-                     "%d and name = %Q; insert into keyframe(layer, name, at, "
-                     "value) select %d, %Q, 0.0, %!.17g where not exists "
-                     "(select 1 from keyframe where layer = %d and name = %Q);",
-                     off, t, name, t, name, off, t, name));
-    doc_forget(d);
+        ok = ok && doc_transform_prop(d, t, name, 1.0, off, true);
   }
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;

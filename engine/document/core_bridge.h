@@ -99,6 +99,45 @@ uint64_t doc_dag_fx_version(const Doc& d, int layer);
 bool doc_save_core_sqlite(Doc& d, const std::string& path,
                           std::string* error = nullptr);
 
+// Direct CoreDocument mutation + write-through SQLite persistence API.
+// Every call runs inside doc_act/doc_acted (preserving atomic transactions,
+// video_export guard, undo_step/history_step recording, rollback, and
+// changeset_is_eval_only fast paths) and keeps `d.core` and
+// `d.dag_state.sqlite_changes` coherent without full SQLite table scans.
+int doc_create_layer(Doc& d);
+int doc_duplicate_layer(Doc& d, int src_layer);
+bool doc_erase_layer(Doc& d, int layer, bool later = false);
+
+bool doc_write_word(Doc& d, int layer, const char* name, const char* word,
+                    bool later = false);
+bool doc_write_number(Doc& d, int layer, const char* name, double value,
+                      bool later = false);
+bool doc_write_key(Doc& d, int layer, const char* name, double at, double value,
+                   const char* explicit_easing = nullptr,
+                   bool replace_stayed = false, bool later = true);
+bool doc_write_keys_batch(Doc& d, int layer, const char* name, int n,
+                          const double* at, const double* value,
+                          const char* easing = nullptr,
+                          bool replace_stayed = false);
+bool doc_write_key_value(Doc& d, int layer, const char* name, double at,
+                         double value, bool later = false);
+bool doc_write_key_easing(Doc& d, int layer, const char* name, double at,
+                          const char* easing, bool later = false);
+bool doc_transform_prop(Doc& d, int layer, const char* name, double scale,
+                        double offset, bool insert_if_missing = false,
+                        bool later = false);
+bool doc_erase_prop(Doc& d, int layer, const char* name, bool later = false);
+bool doc_erase_key(Doc& d, int layer, const char* name, double at,
+                   bool later = false);
+
+bool doc_write_easing(Doc& d, const char* name, const char* expression,
+                      bool later = false);
+bool doc_erase_easing(Doc& d, const char* name, bool later = false);
+
+bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
+                           double offset, bool later = false);
+bool doc_ripple_markers(Doc& d, double in, double out);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_DOCUMENT_CORE_BRIDGE_H_

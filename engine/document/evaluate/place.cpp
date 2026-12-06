@@ -12,6 +12,7 @@
 #include "community/script_runner/script_runner.h"
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/bodies.h"
+#include "document/evaluate/evaluate.h"
 #include "document/evaluate/shown.h"
 #include "document/marks.h"
 #include "document/scripts/expressions.h"
@@ -229,6 +230,7 @@ bool doc_group_array_copy(Doc& d, int child, double said, ScriptCopy* out) {
 }
 
 std::vector<ScriptCopy> doc_copies_laid(Doc& d, int layer, int n, double said) {
+  doc_register_eval_host();
   const std::vector<DocScript*> scs = doc_placing_scs(d, layer);
   if (scs.empty() || doc_laying.count(layer)) return {};
   // Avoid colliding with the MIDI branch of `doc_laid` in `place_cache.scripted`.
@@ -246,6 +248,7 @@ std::vector<ScriptCopy> doc_copies_laid(Doc& d, int layer, int n, double said) {
 
 math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
                      bool member) {
+  doc_register_eval_host();
   // While isolating a group (view-only, never during export), place that group
   // at local identity so it sits upright and centered like entering a pre-comp.
   if (d.isolated_group > 0 && !d.video_export.writing &&

@@ -4,7 +4,6 @@
 #include <math/vec2.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
-#include <sqlite3.h>
 
 #include <array>
 #include <algorithm>
@@ -15,6 +14,7 @@
 
 #include "community/quickjs/script.h"
 #include "document/card_table.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/evaluate.h"
@@ -83,10 +83,7 @@ bool doc_value_by(Doc& d, int layer, const char* name, double add,
   const core::Property* p = doc_core_prop(d, layer, std::string_view(name));
   const bool has_rows = p && p->hasNumeric;
   if (!has_rows) return doc_set(d, layer, name, doc_usual(d, name) * times + add);
-  return doc_change(
-      d, sqlite3_mprintf("update keyframe set value = value * %!.17g + %!.17g "
-                         "where layer = %d and name = %Q",
-                         times, add, layer, name));
+  return doc_transform_prop(d, layer, name, times, add);
 }
 
 bool doc_align(Doc& d, const std::vector<int>& layers, const std::string& how) {

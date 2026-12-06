@@ -1,13 +1,12 @@
 #include "document/edit/stroke_put.h"
 
-#include <sqlite3.h>
-
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <random>
 #include <sstream>
 
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
@@ -53,11 +52,7 @@ bool doc_stroke_say(Doc& d, int layer, const std::vector<std::string>& list) {
     return doc_say(d, layer, "strokes", doc_stroke_join(list).c_str());
   return !doc_knows(d, layer, "strokes") ||
          doc_word(d, layer, "strokes").empty() ||
-         doc_change(
-             d,
-             sqlite3_mprintf(
-                 "delete from keyframe where layer = %d and name = 'strokes'",
-                 layer));
+         doc_erase_prop(d, layer, "strokes");
 }
 
 }  // namespace
@@ -84,11 +79,7 @@ bool doc_stroke_out(Doc& d, int layer, const char* id) {
   for (const char* name : {"stroke", "stroke_width", "cap", "join", "dash",
                            "dash_gap", "dash_offset", "stroke_align"}) {
     const std::string key = std::string(id) + ":" + name;
-    if (!doc_change(
-            d, sqlite3_mprintf(
-                   "delete from keyframe where layer = %d and name = %Q", layer,
-                   key.c_str())))
-      d.act.ok = false;
+    if (!doc_erase_prop(d, layer, key.c_str())) d.act.ok = false;
   }
   return doc_acted(d);
 }

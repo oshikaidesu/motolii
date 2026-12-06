@@ -1,11 +1,10 @@
 #include "document/edit/time_edit.h"
 
-#include <sqlite3.h>
-
 #include <algorithm>
 #include <cmath>
 #include <sstream>
 
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
@@ -30,19 +29,7 @@ namespace {
 // a single keyframe at time 0 and no easing is a constant and stays. Returns
 // false if the change fails.
 bool doc_keys_by(Doc& d, int layer, double by) {
-  // The first statement moves the keyframes to a far-off range and the second
-  // brings them back. Going through the far-off range keeps a moved keyframe
-  // from landing on one that has not been moved yet, which would collide on the
-  // key (layer, name, at).
-  return doc_change(
-      d,
-      sqlite3_mprintf(
-          "update keyframe set at = at + %!.17g where layer = %d and name "
-          "in (select name from keyframe where layer = %d group by name "
-          "having count(*) > 1 or max(at) <> 0 or max(easing) is not null);"
-          "update keyframe set at = at - 1e7 where layer = %d and at >= 5e6",
-          1e7 + by, layer, layer, layer),
-      true);
+  return doc_retime_layer_keys(d, layer, 0.0, 1.0, by, true);
 }
 
 // Moves layer `made`, a new copy of `layer`, to sit directly above `layer`, as
@@ -50,7 +37,6 @@ bool doc_keys_by(Doc& d, int layer, double by) {
 // addAbove). A copy is otherwise created on top of all layers. Returns false on
 // failure.
 bool doc_lay_above(Doc& d, int made, int layer) {
-  doc_forget(d);
   const std::vector<int> lie = doc_laid(d);
   const long from = std::find(lie.begin(), lie.end(), made) - lie.begin(),
              under = std::find(lie.begin(), lie.end(), layer) - lie.begin();
@@ -146,19 +132,8 @@ bool doc_extract(Doc& d) {
     if (!ok) break;
   }
   // Markers are the 'mark' and 'mark_colour' properties of layer 0. Delete
-  // those inside the work area and move later ones earlier by the gap. As in
-  // doc_keys_by, they go through a far-off range so that a moved marker never
-  // lands on one that has not been moved yet.
-  ok = ok &&
-       doc_change(
-           d, sqlite3_mprintf(
-                  "delete from keyframe where layer = 0 and name in ('mark', "
-                  "'mark_colour') and at >= %!.17g and at < %!.17g;"
-                  "update keyframe set at = at + %!.17g where layer = 0 and "
-                  "name in ('mark', 'mark_colour') and at >= %!.17g;"
-                  "update keyframe set at = at - 1e7 where layer = 0 and name "
-                  "in ('mark', 'mark_colour') and at >= 5e6",
-                  in - 1e-9, out - 1e-9, 1e7 - gap, out - 1e-9));
+  // those inside the work area and move later ones earlier by the gap.
+  ok = ok && doc_ripple_markers(d, in, out);
   if (!ok) d.act.ok = false;
   return doc_acted(d);
 }
@@ -260,7 +235,6 @@ bool doc_let_go(Doc& d, bool keep) {
   }
   // Carry a full-length stored work area along when a drag extends the project end.
   if (work_was_full) {
-    doc_forget(d);
     const double new_seconds = doc_seconds(d);
     if (new_seconds > old_seconds + 1e-3)
       doc_work_is(d, old_work_in, new_seconds);
@@ -383,21 +357,10 @@ bool doc_time_stretch(Doc& d, int layer, double speed, const std::string& hold,
                     : hold == "end" ? start + lasts
                                     : std::clamp(now, start, start + lasts);
   doc_act(d);
-  // The SQL moves the keyframes of animated properties through a far-off range,
-  // for the same reason as in doc_keys_by.
-  bool ok =
-      doc_set(d, layer, "speed", speed) &&
-      doc_set(d, layer, "start", std::max(0.0, at + (start - at) * f)) &&
-      doc_set(d, layer, "duration", lasts * f) &&
-      doc_change(d,
-                 sqlite3_mprintf(
-                     "update keyframe set at = 1e7 + %!.17g + (at - %!.17g) * "
-                     "%!.17g where layer = %d and name in (select name from "
-                     "keyframe where layer = %d group by name having count(*) "
-                     "> 1 or max(at) <> 0 or max(easing) is not null);"
-                     "update keyframe set at = at - 1e7 where layer = %d and "
-                     "at >= 5e6",
-                     at, at, f, layer, layer, layer));
+  bool ok = doc_set(d, layer, "speed", speed) &&
+            doc_set(d, layer, "start", std::max(0.0, at + (start - at) * f)) &&
+            doc_set(d, layer, "duration", lasts * f) &&
+            doc_retime_layer_keys(d, layer, at, f, 0.0);
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }
@@ -407,12 +370,9 @@ bool doc_reset(Doc& d, int layer, const std::string& names) {
   bool ok = true;
   std::istringstream said(names);
   for (std::string n; ok && said >> n;)
-    ok =
-        doc_knows(d, layer, n.c_str()) &&
-        doc_change(
-            d, sqlite3_mprintf(
-                   "delete from keyframe where layer = %d and name in (%Q, %Q)",
-                   layer, n.c_str(), (n + "_loop").c_str()));
+    ok = doc_knows(d, layer, n.c_str()) &&
+         doc_erase_prop(d, layer, n.c_str()) &&
+         doc_erase_prop(d, layer, (n + "_loop").c_str());
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }

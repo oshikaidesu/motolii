@@ -3,7 +3,6 @@
 #include <filament/Camera.h>
 #include <math/mat4.h>
 #include <math/vec4.h>
-#include <sqlite3.h>
 #include <thorvg.h>
 
 #include <algorithm>
@@ -30,6 +29,7 @@ extern "C" {
 #include "community/psd/psd_layers.h"
 #include "base/hash.h"
 #include "document/cards.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
@@ -384,22 +384,13 @@ bool set_space_raw(Doc& d, int layer, const std::string& space) {
   if (space.empty()) return true;
   if (!doc_knows(d, layer, "space", nullptr, space.c_str())) return false;
   // Write `space` without invoking doc_say's interactive 2.5D<->2D projection.
-  return doc_change(
-      d, sqlite3_mprintf(
-             "insert into keyframe(layer, name, at, value) values(%d, 'space', "
-             "0.0, %Q) on conflict do update set value = excluded.value",
-             layer, space.c_str()));
+  return doc_write_word(d, layer, "space", space.c_str());
 }
 
 bool set_parent_raw(Doc& d, int layer, double parent) {
   if (!doc_knows(d, layer, "parent", &parent)) return false;
   // Assign `parent` directly when local transforms are already in parent space.
-  return doc_change(
-      d, sqlite3_mprintf(
-             "insert into keyframe(layer, name, at, value) values(%d, "
-             "'parent', 0.0, %!.17g) on conflict do update set value = "
-             "excluded.value",
-             layer, parent));
+  return doc_write_number(d, layer, "parent", parent);
 }
 
 std::vector<std::string> utf8_codepoints(const std::string& s) {
@@ -859,20 +850,10 @@ bool doc_to_path(Doc& d, int layer) {
     doc_act(d);
     const auto scaleProp = [&](const char* name, bool keyed, double factor,
                                double scaledStatic) {
-      if (keyed) {
-        return doc_change(
-            d, sqlite3_mprintf(
-                   "update keyframe set value = value * %!.17g "
-                   "where layer = %d and name = %Q",
-                   factor, layer, name));
-      }
+      if (keyed) return doc_transform_prop(d, layer, name, factor, 0.0);
       return doc_set(d, layer, name, scaledStatic);
     };
-    bool ok = doc_change(
-                  d, sqlite3_mprintf(
-                         "update keyframe set value = 'shape' where layer = %d "
-                         "and name = 'kind'",
-                         layer)) &&
+    bool ok = doc_write_word(d, layer, "kind", "shape") &&
               doc_say(d, layer, "shape", "path") &&
               doc_say(d, layer, "path", path.c_str()) &&
               doc_set(d, layer, "wide", wideRatio) &&

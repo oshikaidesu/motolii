@@ -27,8 +27,8 @@
 #include "document/edit/arrange.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
-#include "document/evaluate/fx_list.h"
 #include "document/evaluate/value_at.h"
+#include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
 #include "shelf/shelf_folders.h"
@@ -284,16 +284,18 @@ std::string doc_folder_names(const char* folder, const char* extension) {
           it != parsed.end() && it->second.when == stamp)
         entry = &it->second;
     }
+    const DocEvalHost& eval = doc_eval_host();
+    const bool is_vism = eval.vism_pack_is && eval.vism_pack_is(path);
     if (!entry) {
       ParsedFile fresh;
       fresh.when = stamp;
       // A `.vism` bundle or `vism.json` pack resolves through `doc_vism_pack`.
-      if (vism_pack_is(path)) {
-        if (const auto pack = doc_vism_pack(path);
-            pack && !pack->steps.empty()) {
+      if (is_vism) {
+        std::string vname, vabout;
+        if (eval.vism_pack_info && eval.vism_pack_info(path, &vname, &vabout)) {
           fresh.ok = true;
-          fresh.name = pack->name;
-          fresh.about = pack->about;
+          fresh.name = std::move(vname);
+          fresh.about = std::move(vabout);
           fresh.tags = "vism bundle";
         }
       } else if (f.extension() == ".json" && !viewer_is(path)) {
@@ -380,7 +382,7 @@ std::string doc_folder_names(const char* folder, const char* extension) {
     // The last two fields are the description and the tags read from the file
     // by isf_meta or doc_wgsl_tags.
     const std::filesystem::path thumb =
-        vism_pack_is(path)
+        is_vism
             ? ((f.filename() == "vism.json" ? f.parent_path() : f) /
                "preview.png")
             : std::filesystem::path(f).replace_extension(".png");

@@ -13,10 +13,6 @@
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"
 #include "document/document.h"
-#include "document/evaluate/fx_list.h"
-#include "document/evaluate/place.h"
-#include "document/evaluate/relations.h"
-#include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/script_reads.h"
@@ -24,6 +20,38 @@
 #include "stage/render/render_stage.h"
 
 namespace motolii {
+
+namespace {
+
+std::vector<std::string> host_fx_expanded(Doc& d, int layer) {
+  const DocEvalHost& eval = doc_eval_host();
+  if (!eval.fx_list || !eval.fx_expand) return {};
+  return eval.fx_expand(eval.fx_list(d, layer, false));
+}
+
+double host_literal(Doc& d, int layer, const char* literal, double at,
+                    double otherwise) {
+  const auto fn = doc_eval_host().literal;
+  return fn ? fn(d, layer, literal, at, otherwise)
+            : doc_number(d, layer, literal, at, otherwise);
+}
+
+const std::string& host_literal_word(Doc& d, int layer, const char* literal) {
+  const auto fn = doc_eval_host().literal_word;
+  return fn ? fn(d, layer, literal) : doc_word_ref(d, layer, literal);
+}
+
+bool host_half(Doc& d, int layer, filament::math::float2* half) {
+  const auto fn = doc_eval_host().half;
+  return fn && fn(d, layer, half, nullptr);
+}
+
+double host_stage_pixel(Doc& d, int layer, double at) {
+  const auto fn = doc_eval_host().stage_pixel;
+  return fn ? fn(d, layer, at) : 2.0 / std::max(1.0, doc_comp_high(d));
+}
+
+}  // namespace
 
 bool doc_expression(Doc& d, const std::string& file) {
   const std::filesystem::path ext =
@@ -44,7 +72,7 @@ std::vector<std::string> doc_fx_drawn(Doc& d, std::vector<std::string> list) {
 std::vector<DocScript*> doc_expressions_fx(Doc& d, int layer) {
   std::vector<DocScript*> all;
   if (layer != 0)
-    for (const std::string& file : doc_fx_expand(doc_fx_list(d, layer)))
+    for (const std::string& file : host_fx_expanded(d, layer))
       if (doc_expression(d, file))
         if (DocScript* sc = doc_script_of(d, file);
             sc && (sc->run ? sc->run->ok() : !sc->css.empty()))
@@ -54,7 +82,7 @@ std::vector<DocScript*> doc_expressions_fx(Doc& d, int layer) {
 
 std::vector<DocScript*> doc_expressions_on(Doc& d, int layer) {
   std::vector<DocScript*> all;
-  if (DocScript* sc = doc_script_of(d, doc_literal_word(d, layer, "script"));
+  if (DocScript* sc = doc_script_of(d, host_literal_word(d, layer, "script"));
       sc && sc->run && sc->run->ok())
     all.push_back(sc);
   for (DocScript* sc : doc_expressions_fx(d, layer)) all.push_back(sc);
@@ -158,7 +186,7 @@ std::vector<ScriptCopy> doc_css_group_lay(Doc& d, int group, DocScript& sc,
   if (n <= 0 || px <= 0.0) return made;
   std::vector<int> kids;
   for (const int t : doc_laid(d))
-    if (t != group && (int)doc_literal(d, t, "parent", 0, 0) == group)
+    if (t != group && (int)host_literal(d, t, "parent", 0, 0) == group)
       kids.push_back(t);
   const size_t m = std::min(made.size(), kids.size());
   if (m == 0) return made;
@@ -190,10 +218,10 @@ std::vector<ScriptCopy> doc_css_group_lay(Doc& d, int group, DocScript& sc,
   for (size_t i = 0; i < m; ++i) {
     const int k = kids[i];
     filament::math::float2 half{0.5f};
-    doc_half(d, k, &half);
-    const double sz = std::fabs(doc_literal(d, k, "size", said, 1));
-    const double sx = std::fabs(doc_literal(d, k, "scale_x", said, 1));
-    const double sy = std::fabs(doc_literal(d, k, "scale_y", said, 1));
+    host_half(d, k, &half);
+    const double sz = std::fabs(host_literal(d, k, "size", said, 1));
+    const double sx = std::fabs(host_literal(d, k, "scale_x", said, 1));
+    const double sy = std::fabs(host_literal(d, k, "scale_y", said, 1));
     sizes.push_back((float)(2.0 * half.x * sz * sx / px));
     sizes.push_back((float)(2.0 * half.y * sz * sy / px));
     nameStore.push_back(doc_word(d, k, "name"));
@@ -240,7 +268,7 @@ std::vector<ScriptCopy> doc_css_lay(Doc& d, int layer, DocScript& sc, int n,
   const std::string words = doc_word(d, layer, "text");
   const bool by_words = doc_word(d, layer, "split") == "words";
   filament::math::float2 half{0.5f};
-  doc_half(d, layer, &half);
+  host_half(d, layer, &half);
   // The size the letters are drawn at, in project pixels: the page's em.
   const float font = (float)(sh->second.drawn->em * 2.0 * half.y / px);
   DocScript::Page& p = sc.pages[layer];
@@ -361,14 +389,13 @@ std::vector<ScriptCopy> doc_expressions_lay(Doc& d, int layer,
     numbers["bpm"] = bpm;
     numbers["bpm_from"] = bpm_from;
     numbers["beat"] = bpm > 0.0 ? (said - bpm_from) * bpm / 60.0 : 0.0;
-    numbers["start"] = doc_literal(d, layer, "start", 0, 0);
+    numbers["start"] = host_literal(d, layer, "start", 0, 0);
     numbers["parent"] = doc_number(d, layer, "parent", 0, 0);
     numbers["index"] = (double)stack_index;
     numbers["numLayers"] = (double)laid.size();
     // How long the layer lasts. An Out ends it earlier, hence `gone`.
-    numbers["duration"] =
-        doc_literal(d, layer, "duration", 0, -1) +
-        (doc_literal(d, layer, "duration", 0, -1) > 0.0 ? gone : 0.0);
+    const double dur = host_literal(d, layer, "duration", 0, -1);
+    numbers["duration"] = dur + (dur > 0.0 ? gone : 0.0);
     // How long the project runs, so that a flow goes round a whole number of
     // times in it.
     numbers["round"] = d.on_stage.round;
@@ -387,13 +414,13 @@ std::vector<ScriptCopy> doc_expressions_lay(Doc& d, int layer,
     // The fourth argument is the size of one project pixel in stage units at
     // the layer's depth. The last argument is the copies laid by the earlier
     // scripts, the fifth argument of each(); see script_runner.h.
-    const double px = doc_stage_pixel(d, layer, said);
+    const double px = host_stage_pixel(d, layer, said);
     // A page's pixel is a project pixel as the letters are seen. The letters
     // are laid at size 1 and the layer's size scales them afterwards, so
     // one such pixel is that many times smaller where they are laid.
     const std::vector<ScriptCopy> made =
         sc->run ? sc->run->copies(n, clock, numbers, words, px, all)
-        : doc_literal_word(d, layer, "shape") == "null"
+        : host_literal_word(d, layer, "shape") == "null"
             ? doc_css_group_lay(d, layer, *sc, n, said, clock, px)
             : doc_css_lay(
                   d, layer, *sc, n, clock,
@@ -408,9 +435,8 @@ std::vector<ScriptCopy> doc_expressions_lay(Doc& d, int layer,
 }
 
 std::string doc_expressions_said(Doc& d, int layer) {
-  std::string all = doc_literal_word(d, layer, "script");
-  for (const std::string& file : doc_fx_expand(doc_fx_list(d, layer)))
-    all += " " + file;
+  std::string all = host_literal_word(d, layer, "script");
+  for (const std::string& file : host_fx_expanded(d, layer)) all += " " + file;
   return all;
 }
 

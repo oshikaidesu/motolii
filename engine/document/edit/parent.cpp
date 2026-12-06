@@ -2,13 +2,13 @@
 
 #include <math/mat4.h>
 #include <math/vec4.h>
-#include <sqlite3.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <map>
 
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/keys_put.h"
@@ -66,32 +66,19 @@ bool doc_parent(Doc& d, int layer, double to) {
   const math::mat4 was = doc_above(d, layer, now);
   const double size = doc_number(d, layer, "size", now, 1);
   doc_act(d);
-  bool ok = doc_change(
-      d,
-      sqlite3_mprintf(
-          "insert into keyframe(layer, name, at, value) values(%d, 'parent', "
-          "0.0, %!.17g) on conflict do update set value = excluded.value",
-          layer, to));
-  // Drop cached values, so that the parent is read as just written and not as
-  // cached from the last frame, as doc_unrelate does after its change.
-  doc_forget(d);
+  bool ok = doc_write_number(d, layer, "parent", to);
   const math::mat4 into = inverse(doc_above(d, layer, now)) * was;
   for (int k = 0; ok && k < 3; ++k) {
     const std::vector<double> keys = doc_key_times(d, layer, xyz[k]);
     if (keys.empty()) ok = doc_set(d, layer, xyz[k], (into * stood[now])[k]);
     for (const double at : keys)
-      ok = ok && doc_change(d, sqlite3_mprintf(
-                                   "update keyframe set value = %!.17g where "
-                                   "layer = %d and name = %Q and at = %!.17g",
-                                   (into * stood[at])[k], layer, xyz[k], at));
+      ok = ok && doc_write_key_value(d, layer, xyz[k], at,
+                                     (into * stood[at])[k]);
   }
   const double turnBy = turnWas - turnTo;
   if (ok && turnBy != 0.0)
     ok = doc_keys(d, layer, "rotate")
-             ? doc_change(d, sqlite3_mprintf(
-                                 "update keyframe set value = value + %!.17g "
-                                 "where layer = %d and name = 'rotate'",
-                                 turnBy, layer))
+             ? doc_transform_prop(d, layer, "rotate", 1.0, turnBy)
              : doc_set(d, layer, "rotate",
                        doc_number(d, layer, "rotate", now, 0) + turnBy);
   // A layer without a size property, such as a camera, is skipped here. Its
@@ -142,10 +129,6 @@ std::vector<int> doc_under(Doc& d, int group) {
 }
 bool doc_raise(Doc& d, int layer, int places) {
   if (!doc_knows(d, layer)) return false;
-  // Drop cached values, so that the order is read as the document has it now,
-  // including a layer added in the same undo step, as doc_relate does before it
-  // reads.
-  doc_forget(d);
   std::vector<int> lie = doc_laid(d), going = doc_under(d, layer);
   going.push_back(layer);
   const long from =
@@ -159,13 +142,12 @@ bool doc_raise(Doc& d, int layer, int places) {
   const long to = std::clamp(from + (long)places, 0L, (long)lie.size());
   if (to == from) return true;
   lie.insert(lie.begin() + to, going.begin(), going.end());
-  char* all = sqlite3_mprintf("");
-  for (size_t i = 0; i < lie.size(); ++i)
-    all = sqlite3_mprintf(
-        "%zinsert into keyframe(layer, name, at, value) values(%d, 'order', "
-        "0.0, %d) on conflict do update set value = excluded.value;",
-        all, lie[i], (int)i + 1);
-  return doc_change(d, all);
+  doc_act(d);
+  bool ok = true;
+  for (size_t i = 0; i < lie.size() && ok; ++i)
+    ok = doc_write_number(d, lie[i], "order", (double)(i + 1), true);
+  if (!ok) d.act.ok = false;
+  return doc_acted(d) && ok;
 }
 
 }  // namespace motolii

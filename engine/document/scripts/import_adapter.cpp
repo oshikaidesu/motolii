@@ -27,8 +27,6 @@
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/paths.h"
-#include "document/evaluate/evaluate.h"
-#include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
 #include "document/scripts/recipes.h"
@@ -96,7 +94,7 @@ std::string doc_three_saved(Doc& d, const std::filesystem::path& file) {
   // parent.
   std::map<int, std::vector<int>> stood;
   std::vector<int> gone;
-  for (const int t : doc_layers(d))
+  for (const int t : doc_laid(d))
     if (doc_word(d, t, "script") == file.generic_string())
       stood[(int)doc_number(d, t, "parent", 0, 0)].push_back(t);
   doc_act(d);

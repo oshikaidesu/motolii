@@ -10,7 +10,9 @@
 
 #include "document/core_bridge.h"
 #include "document/document.h"
+#include "document/edit/easings_put.h"
 #include "document/edit/hold.h"
+#include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/value_at.h"
@@ -403,6 +405,67 @@ TEST(CoreBridge, QuickJsEasingEvaluatesWithoutSqliteVmAndAutoInvalidates) {
                "'StepHalf';",
                nullptr, nullptr, nullptr);
   EXPECT_NEAR(doc_went_by(d, "StepHalf", 0.25, 0.25, 1.0, 2.0, 8.0), 3.5, 1e-6);
+}
+
+TEST(CoreBridge, DirectWriteApiKeepsCoreCoherentWithZeroFullScansAndRollback) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+  const int l1 = env.AddLayer("shape", "rect");
+  doc_core_sync(d, 0.0, l1);
+  const uint64_t scansAfterPrime = d.dag_state.sql_scans;
+
+  // 1. Static number + word writes keep d.core coherent with zero full scans.
+  ASSERT_TRUE(doc_set(d, l1, "x", 3.5)) << d.error;
+  ASSERT_TRUE(doc_say(d, l1, "name", "Hero")) << d.error;
+  EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 3.5, 1e-6);
+  EXPECT_EQ(doc_word(d, l1, "name"), "Hero");
+  ASSERT_NE(d.core.layer(l1), nullptr);
+  EXPECT_EQ(d.core.layer(l1)->name, "Hero");
+  EXPECT_EQ(d.dag_state.sql_scans, scansAfterPrime);
+
+  // 2. Single keyframe, batch keyframes, custom easing, and unkey: zero scans.
+  ASSERT_TRUE(doc_key(d, l1, "x", 1.0, 10.0)) << d.error;
+  EXPECT_EQ(doc_keys(d, l1, "x"), 1);
+  EXPECT_NEAR(doc_number(d, l1, "x", 1.0, 0.0), 10.0, 1e-6);
+  EXPECT_EQ(d.dag_state.sql_scans, scansAfterPrime);
+
+  const double times[3] = {0.0, 0.5, 1.0};
+  const double vals[3] = {0.0, 5.0, 20.0};
+  ASSERT_TRUE(doc_key_many(d, l1, "y", 3, times, vals, "Linear")) << d.error;
+  EXPECT_EQ(doc_keys(d, l1, "y"), 3);
+  EXPECT_NEAR(doc_number(d, l1, "y", 0.5, 0.0), 5.0, 1e-6);
+  EXPECT_EQ(d.dag_state.sql_scans, scansAfterPrime);
+
+  ASSERT_TRUE(doc_define(d, "HalfJump", "u < 0.5 ? a : b")) << d.error;
+  EXPECT_TRUE(doc_easing_has_named(d, "HalfJump"));
+  ASSERT_TRUE(doc_easing(d, l1, "y", 0.0, "HalfJump")) << d.error;
+  EXPECT_NEAR(doc_number(d, l1, "y", 0.1, 0.0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_number(d, l1, "y", 0.4, 0.0), 5.0, 1e-6);
+  EXPECT_EQ(d.dag_state.sql_scans, scansAfterPrime);
+
+  ASSERT_TRUE(doc_unkey(d, l1, "y", 0.5)) << d.error;
+  EXPECT_EQ(doc_keys(d, l1, "y"), 2);
+  EXPECT_EQ(d.dag_state.sql_scans, scansAfterPrime);
+
+  // 3. Compound transaction reads newly written values mid-tx with zero scans,
+  // and rollback cleanly restores pre-transaction committed state.
+  doc_act(d);
+  ASSERT_TRUE(doc_write_word(d, l1, "name", "RolledBack"));
+  ASSERT_TRUE(doc_write_number(d, l1, "x", 99.0));
+  EXPECT_EQ(doc_word(d, l1, "name"), "RolledBack");
+  EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 99.0, 1e-6);
+  EXPECT_EQ(d.dag_state.sql_scans, scansAfterPrime);
+  d.act.ok = false;
+  EXPECT_FALSE(doc_acted(d));
+  EXPECT_EQ(doc_word(d, l1, "name"), "Hero");
+  EXPECT_EQ(doc_keys(d, l1, "x"), 1);
+  EXPECT_NEAR(doc_number(d, l1, "x", 1.0, 0.0), 10.0, 1e-6);
+
+  // 4. Undo & redo stay in lockstep across doc_write_* mutations.
+  ASSERT_TRUE(doc_undo_step(d, true));  // undo doc_unkey(y, 0.5)
+  EXPECT_EQ(doc_keys(d, l1, "y"), 3);
+  ASSERT_TRUE(doc_undo_step(d, false));  // redo doc_unkey(y, 0.5)
+  EXPECT_EQ(doc_keys(d, l1, "y"), 2);
 }
 
 }  // namespace

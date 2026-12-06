@@ -25,14 +25,6 @@
 #include "community/vision/speech_run.h"
 #include "community/vision/vision_run.h"
 #include "document/document.h"
-#include "document/evaluate/bodies.h"
-#include "document/evaluate/camera.h"
-#include "document/evaluate/evaluate.h"
-#include "document/evaluate/evaluate_shape.h"
-#include "document/evaluate/fx_list.h"
-#include "document/evaluate/place.h"
-#include "document/evaluate/relations.h"
-#include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/data_bind.h"
@@ -59,6 +51,32 @@ namespace math = filament::math;
 using filament::math::float2;
 
 namespace {
+
+DocEvalHost& eval_host_storage() {
+  static DocEvalHost host{};
+  return host;
+}
+
+math::mat4 host_place(Doc& d, int layer, double now, int deeper = 0,
+                      int copy = 0, bool member = false) {
+  const auto fn = doc_eval_host().place;
+  return fn ? fn(d, layer, now, deeper, copy, member) : math::mat4{};
+}
+
+double host_stage_pixel(Doc& d, int layer, double at) {
+  const auto fn = doc_eval_host().stage_pixel;
+  return fn ? fn(d, layer, at) : 2.0 / std::max(1.0, doc_comp_high(d));
+}
+
+bool host_half(Doc& d, int layer, float2* half) {
+  const auto fn = doc_eval_host().half;
+  return fn && fn(d, layer, half, nullptr);
+}
+
+std::vector<int> host_layers(Doc& d) {
+  const auto fn = doc_eval_host().layers;
+  return fn ? fn(d) : doc_laid(d);
+}
 
 constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
 
@@ -135,7 +153,9 @@ bool layer_path_at(Doc& d, int layer, double t, int copy,
   const auto found = d.on_stage.shown.find(layer);
   if (found == d.on_stage.shown.end() || !found->second.drawn) return false;
   const Canvas2D* b = found->second.drawn;
-  const PathDeform deform = doc_path_deform(d, layer, t);
+  const auto deform_fn = doc_eval_host().path_deform;
+  const PathDeform deform =
+      deform_fn ? deform_fn(d, layer, t, nullptr) : PathDeform{};
   return canvas_path_at(b, deform, copy, outCmds, outPts, pathW, pathH, sheetH);
 }
 
@@ -327,7 +347,7 @@ const ImagePixels* layer_pixels(Doc& d, int layer, double t,
 // when available, else composition-pixel dimensions from doc_half.
 bool layer_pixel_size(Doc& d, int layer, double t, float2* half, double* w,
                       double* h) {
-  if (!doc_half(d, layer, half) || half->x <= 0.f || half->y <= 0.f)
+  if (!host_half(d, layer, half) || half->x <= 0.f || half->y <= 0.f)
     return false;
   // Fast-path: a shown p5.js sketch already knows its logical canvas pixel
   // dimensions without re-entering draw() or rasterizing a frame.
@@ -347,7 +367,7 @@ bool layer_pixel_size(Doc& d, int layer, double t, float2* half, double* w,
     *w = picture->w, *h = picture->h;
     return *w > 0 && *h > 0;
   }
-  const double px = doc_stage_pixel(d, layer, t);
+  const double px = host_stage_pixel(d, layer, t);
   if (px <= 1e-9) return false;
   *w = 2.0 * (double)half->x / px;
   *h = 2.0 * (double)half->y / px;
@@ -356,7 +376,7 @@ bool layer_pixel_size(Doc& d, int layer, double t, float2* half, double* w,
 
 std::vector<int> ordered_layers(Doc& d) {
   std::vector<int> list = doc_laid(d);
-  return list.empty() ? doc_layers(d) : list;
+  return list.empty() ? host_layers(d) : list;
 }
 
 // Reads raw spectrum (dB) or waveform (-1..1) from one layer, or mixes all
@@ -414,6 +434,9 @@ bool is_digits(const std::string& s) {
 
 }  // namespace
 
+void doc_set_eval_host(const DocEvalHost& host) { eval_host_storage() = host; }
+const DocEvalHost& doc_eval_host() { return eval_host_storage(); }
+
 void doc_script_reads(Doc& d, Script& run) {
   // The script runs on this thread inside the call that holds the project, so
   // reading is safe; the lock is taken as well, as the render callback does.
@@ -443,8 +466,10 @@ void doc_script_reads(Doc& d, Script& run) {
                           name == "rotate" || name == "rotate_x" ||
                           name == "rotate_y";
       if (isPhysStat || (isPose && !d.solver.bodies.walking)) {
-        const DocBodyTelemetry tb =
-            doc_body_telemetry(d, layer, copy >= 0 ? copy : 0, at);
+        const auto bt_fn = doc_eval_host().body_telemetry;
+        const DocEvalBodyTelemetry tb =
+            bt_fn ? bt_fn(d, layer, copy >= 0 ? copy : 0, at)
+                  : DocEvalBodyTelemetry{};
         if (tb.valid) {
           if (name == "x") return tb.x;
           if (name == "y") return tb.y;
@@ -466,14 +491,20 @@ void doc_script_reads(Doc& d, Script& run) {
         }
       }
     }
-    for (const char* known : doc_relate_names) {
+    const DocEvalHost& eval = doc_eval_host();
+    for (size_t ri = 0; ri < eval.relate_name_count; ++ri) {
+      const char* known = eval.relate_names[ri];
       if (name != known) continue;
-      if (copy >= 0 && name.size() == 1 && name[0] >= 'x')
-        return (doc_place(d, layer, at, 1, copy, true) *
-                math::double4{doc_letter_middle(d, layer, copy),
-                              doc_line_middle(d, layer, copy), 0,
-                              1})[name[0] - 'x'];
-      return doc_literal(d, layer, known, at, otherwise);
+      if (copy >= 0 && name.size() == 1 && name[0] >= 'x') {
+        const double lx =
+            eval.letter_middle ? eval.letter_middle(d, layer, copy) : 0.0;
+        const double ly =
+            eval.line_middle ? eval.line_middle(d, layer, copy) : 0.0;
+        return (host_place(d, layer, at, 1, copy, true) *
+                math::double4{lx, ly, 0, 1})[name[0] - 'x'];
+      }
+      return eval.literal ? eval.literal(d, layer, known, at, otherwise)
+                          : doc_number(d, layer, known, at, otherwise);
     }
     return doc_number(d, layer, name.c_str(), at, otherwise);
   });
@@ -485,7 +516,7 @@ void doc_script_reads(Doc& d, Script& run) {
       },
       [&d](const std::string& name) {
         std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-        for (const int layer : doc_layers(d))
+        for (const int layer : host_layers(d))
           if (doc_word(d, layer, "name") == name) return layer;
         return 0;
       });
@@ -508,7 +539,7 @@ void doc_script_reads(Doc& d, Script& run) {
         // The layer's own box runs from -half to +half, y up. Its pixels run
         // from the upper left, [0, 0] the centre of the first.
         const math::double4 in =
-            inverse(doc_place(d, layer, t, 1)) * math::double4{x, y, z, 1};
+            inverse(host_place(d, layer, t, 1)) * math::double4{x, y, z, 1};
         return {(in.x / (double)half.x + 1.0) * 0.5 * w - 0.5,
                 (1.0 - in.y / (double)half.y) * 0.5 * h - 0.5};
       });
@@ -530,10 +561,12 @@ void doc_script_reads(Doc& d, Script& run) {
     if (layer <= 0) return {kNaN, kNaN, kNaN, kNaN, kNaN, kNaN, kNaN, kNaN};
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     float2 half{0.f};
-    const bool has_half = doc_half(d, layer, &half);
-    const double px = doc_stage_pixel(d, layer, t);
+    const bool has_half = host_half(d, layer, &half);
+    const double px = host_stage_pixel(d, layer, t);
     double frame[8] = {};
-    if (d.stage && d.stage->camera && doc_frame(d, layer, t, frame)) {
+    const auto frame_fn = doc_eval_host().frame;
+    if (d.stage && d.stage->camera && frame_fn &&
+        frame_fn(d, layer, t, frame)) {
       return {frame[0], frame[1], frame[2], frame[3],
               frame[4], half.x,   half.y,   px};
     }
@@ -557,18 +590,20 @@ void doc_script_reads(Doc& d, Script& run) {
     double w = 0, h = 0;
     if (!layer_pixel_size(d, layer, t, &half, &w, &h))
       return {std::nan(""), std::nan(""), std::nan("")};
-    const double px = doc_stage_pixel(d, layer, t);
+    const double px = host_stage_pixel(d, layer, t);
     const math::double4 local{((x + 0.5) / w * 2.0 - 1.0) * (double)half.x,
                               (1.0 - (y + 0.5) / h * 2.0) * (double)half.y,
                               z * px, 1.0};
-    const math::double4 world = doc_place(d, layer, t, 1) * local;
+    const math::double4 world = host_place(d, layer, t, 1) * local;
     return {world.x, world.y, world.z};
   };
   host.to_screen = [&d](double x, double y, double z,
                         double) -> std::array<double, 2> {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    if (!d.stage || !d.stage->camera) return {std::nan(""), std::nan("")};
-    const math::double2 p = doc_seen(d, math::double3{x, y, z});
+    const auto seen_fn = doc_eval_host().seen;
+    if (!d.stage || !d.stage->camera || !seen_fn)
+      return {std::nan(""), std::nan("")};
+    const math::double2 p = seen_fn(d, math::double3{x, y, z});
     return {p.x, p.y};
   };
   host.layers = [&d]() {
@@ -584,16 +619,18 @@ void doc_script_reads(Doc& d, Script& run) {
   };
   host.camera = [&d](double t) -> std::array<double, 12> {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
+    const DocEvalHost& eval = doc_eval_host();
     int cam = 0;
     for (const int id : ordered_layers(d)) {
       if (doc_word(d, id, "kind") != "camera") continue;
       const double start = doc_number(d, id, "start", 0, 0),
                    lasts = doc_number(d, id, "duration", 0, -1);
-      if (t >= start && (lasts < 0.0 || t < start + lasts) &&
-          doc_visible(d, id))
-        cam = id;
+      const bool vis = eval.visible ? eval.visible(d, id, 0.0)
+                                    : doc_number(d, id, "visible", 0.0, 1.0) > 0.5;
+      if (t >= start && (lasts < 0.0 || t < start + lasts) && vis) cam = id;
     }
-    const DocViewCamera v = doc_view_camera_of(d, cam, t);
+    const DocEvalViewCamera v = eval.view_camera ? eval.view_camera(d, cam, t)
+                                                 : DocEvalViewCamera{};
     return {v.eye.x,  v.eye.y,           v.eye.z, v.look.x,
             v.look.y, v.look.z,          v.up.x,  v.up.y,
             v.up.z,   v.fov * kRadToDeg, v.far,   (double)cam};
@@ -637,7 +674,7 @@ void doc_script_reads(Doc& d, Script& run) {
     if (layer > 0)
       targets.push_back(layer);
     else
-      for (int id : doc_layers(d)) {
+      for (int id : host_layers(d)) {
         const std::string k = doc_word(d, id, "kind");
         if (k == "video" || k == "sound") targets.push_back(id);
       }
@@ -671,7 +708,7 @@ void doc_script_reads(Doc& d, Script& run) {
     if (source.empty()) {
       file = layer_mid(current_layer);
       if (file.empty()) {
-        for (const int id : doc_layers(d)) {
+        for (const int id : host_layers(d)) {
           file = layer_mid(id);
           if (!file.empty()) break;
         }
@@ -679,7 +716,7 @@ void doc_script_reads(Doc& d, Script& run) {
     } else if (is_digits(source)) {
       file = layer_mid(std::atoi(source.c_str()));
     } else {
-      for (const int id : doc_layers(d)) {
+      for (const int id : host_layers(d)) {
         if (doc_word(d, id, "name") == source) {
           file = layer_mid(id);
           break;
@@ -770,7 +807,9 @@ void doc_script_reads(Doc& d, Script& run) {
       if (!fx_exact && !fx_partial) return false;
       DocScript* sc = doc_script_of(d, file, false);
       if (!sc) return false;
-      const std::string inst = is_fx ? doc_fx_values_id(d, entry) : "";
+      const DocEvalHost& eval = doc_eval_host();
+      const std::string inst =
+          (is_fx && eval.fx_values_id) ? eval.fx_values_id(d, entry) : "";
       for (size_t i = 0; i < sc->parameters.size(); ++i) {
         const ScriptParameter& p = sc->parameters[i];
         if (p.name == param || p.label == param || norm_key(p.name) == want_p ||
@@ -785,8 +824,9 @@ void doc_script_reads(Doc& d, Script& run) {
       return false;
     };
     double found = std::nan("");
-    for (const std::string& entry : doc_fx_entries(d, layer, false))
-      if (match_script(entry, true, &found)) return found;
+    if (const auto fx_entries_fn = doc_eval_host().fx_entries)
+      for (const std::string& entry : fx_entries_fn(d, layer, false))
+        if (match_script(entry, true, &found)) return found;
     if (const std::string sc = doc_word(d, layer, "script"); !sc.empty())
       if (match_script(sc, false, &found)) return found;
     // Direct fallback to js_<effect>_<param> or js_<param> if keyed manually.
@@ -841,8 +881,8 @@ void doc_script_reads(Doc& d, Script& run) {
     sk_along(cmds.data(), (uint32_t)cmds.size(), pts.data(),
              (uint32_t)pts.size(), n, (float)offset, raw);
     const math::mat4 place =
-        copy >= 0 ? doc_place(d, layer, t, 1, copy, true)
-                  : doc_place(d, layer, t, 1);
+        copy >= 0 ? host_place(d, layer, t, 1, copy, true)
+                  : host_place(d, layer, t, 1);
     std::vector<std::array<double, 4>> out;
     out.reserve(raw.size() / 3);
     for (size_t i = 0; i + 2 < raw.size(); i += 3) {
@@ -867,8 +907,8 @@ void doc_script_reads(Doc& d, Script& run) {
     if (!layer_path_at(d, layer, t, copy, cmds, pts, &pathW, &pathH, &sheetH))
       return {std::nan(""), 0.0};
     const math::mat4 place =
-        copy >= 0 ? doc_place(d, layer, t, 1, copy, true)
-                  : doc_place(d, layer, t, 1);
+        copy >= 0 ? host_place(d, layer, t, 1, copy, true)
+                  : host_place(d, layer, t, 1);
     const math::double4 on = inverse(place) * math::double4{x, y, 0.0, 1.0};
     float far = 0.f;
     const bool inside =

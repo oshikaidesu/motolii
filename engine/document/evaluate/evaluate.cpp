@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -23,6 +24,7 @@
 #include "document/evaluate/evaluate_layers.h"
 #include "document/evaluate/evaluate_lights.h"
 #include "document/evaluate/evaluate_scenes.h"
+#include "document/evaluate/evaluate_shape.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/moment_fx.h"
 #include "document/evaluate/place.h"
@@ -31,6 +33,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/match.h"
+#include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
@@ -264,9 +267,68 @@ void populate_scene_bodies(Evaluation& evaluation) {
   }
 }
 
+DocEvalBodyTelemetry eval_host_body_telemetry(Doc& d, int layer, int copy,
+                                              double said) {
+  const DocBodyTelemetry tb = doc_body_telemetry(d, layer, copy, said);
+  return {tb.valid,     tb.x,         tb.y,         tb.z,
+          tb.rotate,    tb.rotate_x,  tb.rotate_y,  tb.vx,
+          tb.vy,        tb.vz,        tb.omega,     tb.impact,
+          tb.contact_x, tb.contact_y};
+}
+
+DocEvalViewCamera eval_host_view_camera(Doc& d, int camera, double now) {
+  const DocViewCamera v = doc_view_camera_of(d, camera, now);
+  return {v.look, v.eye, v.up, v.far, v.fov};
+}
+
+bool eval_host_vism_pack_info(const std::string& file, std::string* name,
+                              std::string* about) {
+  const auto pack = doc_vism_pack(file);
+  if (!pack || pack->steps.empty()) return false;
+  if (name) *name = pack->name;
+  if (about) *about = pack->about;
+  return true;
+}
+
+}  // namespace
+
+void doc_register_eval_host() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    if (doc_eval_host().place) return;
+    DocEvalHost host;
+    host.place = &doc_place;
+    host.stage_pixel = &doc_stage_pixel;
+    host.literal = &doc_literal;
+    host.literal_word = &doc_literal_word;
+    host.letter_middle = &doc_letter_middle;
+    host.line_middle = &doc_line_middle;
+    host.relate_names = doc_relate_names;
+    host.relate_name_count = std::size(doc_relate_names);
+    host.half = &doc_half;
+    host.layers = &doc_layers;
+    host.frame = &doc_frame;
+    host.seen = &doc_seen;
+    host.visible = &doc_visible;
+    host.body_telemetry = &eval_host_body_telemetry;
+    host.view_camera = &eval_host_view_camera;
+    host.path_deform = &doc_path_deform;
+    host.fx_list = &doc_fx_list;
+    host.fx_entries = &doc_fx_entries;
+    host.fx_expand = &doc_fx_expand;
+    host.fx_values_id = &doc_fx_values_id;
+    host.vism_pack_is = &vism_pack_is;
+    host.vism_pack_info = &eval_host_vism_pack_info;
+    doc_set_eval_host(host);
+  });
+}
+
+namespace {
+const bool kEvalHostAutoRegistered = (doc_register_eval_host(), true);
 }  // namespace
 
 void doc_evaluate(Doc& d, double now) {
+  doc_register_eval_host();
   Stage& s = *d.stage;
   // Differential document revision for temporal GPU feedback caches:
   // constant while scrubbing the playhead, bumped whenever SQLite keyframes,

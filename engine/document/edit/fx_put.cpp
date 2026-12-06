@@ -1,7 +1,5 @@
 #include "document/edit/fx_put.h"
 
-#include <sqlite3.h>
-
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
@@ -14,6 +12,7 @@
 
 #include "community/quickjs/script.h"
 #include "document/cards.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
@@ -111,10 +110,7 @@ bool doc_fx_say(Doc& d, int layer, const std::vector<std::string>& list) {
                false;
   if (!list.empty()) return doc_say(d, layer, "fx", doc_fx_join(list).c_str());
   return !doc_knows(d, layer, "fx") || doc_word(d, layer, "fx").empty() ||
-         doc_change(d,
-                    sqlite3_mprintf(
-                        "delete from keyframe where layer = %d and name = 'fx'",
-                        layer));
+         doc_erase_prop(d, layer, "fx");
 }
 
 namespace {
@@ -210,11 +206,7 @@ bool doc_effect(Doc& d, int layer, const char* name, double at) {
     // Taking it off unsets the property, which restores the state before it was
     // put on.
     if (on)
-      ok = doc_knows(d, layer, e.value) &&
-           doc_change(d,
-                      sqlite3_mprintf(
-                          "delete from keyframe where layer = %d and name = %Q",
-                          layer, e.value));
+      ok = doc_knows(d, layer, e.value) && doc_erase_prop(d, layer, e.value);
     else if (!strncmp(e.on, "keys ", 5)) {
       double a0 = 0, v0 = 0, a1 = 0, v1 = 0;
       ok = std::sscanf(e.on + 5, "%lf %lf %lf %lf", &a0, &v0, &a1, &v1) == 4 &&
@@ -247,10 +239,8 @@ bool doc_effect(Doc& d, int layer, const char* name, double at) {
       const std::vector<int> lie = doc_laid(d);
       const auto at_ = std::find(lie.begin(), lie.end(), layer);
       if (on)
-        ok = doc_change(d,
-                        sqlite3_mprintf("delete from keyframe where layer = %d "
-                                        "and name in ('copy_on', 'stagger')",
-                                        layer));
+        ok = doc_erase_prop(d, layer, "copy_on") &&
+             doc_erase_prop(d, layer, "stagger");
       else if (at_ != lie.begin() && at_ != lie.end())
         ok = doc_set(d, layer, "copy_on", *(at_ - 1));
     }
@@ -307,11 +297,7 @@ bool doc_fx_out(Doc& d, int layer, const char* name) {
     if (const DocScript* sc = shared ? nullptr : doc_script_of(d, path))
       for (const std::string& n : sc->names) {
         const std::string key = (!use_id || id.empty()) ? n : id + ":" + n;
-        if (!doc_change(d,
-                        sqlite3_mprintf(
-                            "delete from keyframe where layer = %d and name = %Q",
-                            layer, key.c_str())))
-          d.act.ok = false;
+        if (!doc_erase_prop(d, layer, key.c_str())) d.act.ok = false;
       }
   };
   if (const auto pack = doc_vism_pack(file)) {

@@ -1,10 +1,9 @@
 #include "document/edit/keys_put.h"
 
-#include <sqlite3.h>
-
 #include <algorithm>
 #include <string_view>
 
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/layer_edit.h"
@@ -21,18 +20,7 @@ bool doc_key(Doc& d, int layer, const char* name, double at, double is) {
   if (!doc_knows(d, layer, name, &is, nullptr, true)) return false;
   // The value that stayed is deleted, since the keyframe now holds its place.
   const bool stayed = !doc_keys(d, layer, name, -1.0) && at != 0.0;
-  return doc_change(
-      d,
-      sqlite3_mprintf(
-          "%z insert into keyframe(layer, name, at, value, easing) values(%d, "
-          "%Q, %!.17g, %!.17g, %s) on conflict do update set value = "
-          "excluded.value, easing = coalesce(easing, excluded.easing)",
-          stayed ? sqlite3_mprintf(
-                       "delete from keyframe where layer = %d and name = %Q;",
-                       layer, name)
-                 : sqlite3_mprintf(""),
-          layer, name, at, is, at == 0.0 ? "'Linear'" : "null"),
-      true);
+  return doc_write_key(d, layer, name, at, is, nullptr, stayed, true);
 }
 bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
                   const double* is, const char* easing) {
@@ -45,43 +33,10 @@ bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
     if (!doc_knows(d, layer, name, &v, nullptr, true)) return false;
   }
   if (n <= 0) return true;
-  doc_act(d);
   const bool stayed =
       !doc_keys(d, layer, name, -1.0) &&
       std::any_of(at, at + n, [](double a) { return a != 0.0; });
-  if (stayed)
-    doc_change(
-        d,
-        sqlite3_mprintf("delete from keyframe where layer = %d and name = %Q",
-                        layer, name),
-        true);
-  sqlite3_stmt* put = nullptr;
-  bool ok = d.act.ok &&
-            sqlite3_prepare_v2(
-                d.file,
-                "insert into keyframe(layer, name, at, value, easing) "
-                "values(?, ?, ?, ?, ?) on conflict do update set value = "
-                "excluded.value, easing = coalesce(easing, excluded.easing)",
-                -1, &put, nullptr) == SQLITE_OK;
-  for (int i = 0; ok && i < n; ++i) {
-    sqlite3_reset(put);
-    sqlite3_bind_int(put, 1, layer),
-        sqlite3_bind_text(put, 2, name, -1, SQLITE_STATIC),
-        sqlite3_bind_double(put, 3, at[i]), sqlite3_bind_double(put, 4, is[i]);
-    if (easing)
-      sqlite3_bind_text(put, 5, easing, -1, SQLITE_STATIC);
-    else if (at[i] == 0.0)
-      sqlite3_bind_text(put, 5, "Linear", -1, SQLITE_STATIC);
-    else
-      sqlite3_bind_null(put, 5);
-    ok = sqlite3_step(put) == SQLITE_DONE;
-  }
-  if (!ok) d.error = sqlite3_errmsg(d.file), d.act.ok = false;
-  sqlite3_finalize(put);
-  // The stage is rebuilt once, when the act ends.
-  d.act.unmatched = true;
-  if (!ok) d.act.ok = false;
-  return doc_acted(d) && ok;
+  return doc_write_keys_batch(d, layer, name, n, at, is, easing, stayed);
 }
 int doc_keys(Doc& d, int layer, const char* name, double at) {
   if (!name) return 0;

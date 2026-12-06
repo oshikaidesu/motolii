@@ -16,6 +16,7 @@
 #include "community/script_runner/script_runner.h"
 #include "document/cards.h"
 #include "document/document.h"
+#include "document/evaluate/evaluate.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
@@ -43,6 +44,7 @@ fs::path RepoRoot() {
 struct MiniDoc {
   Doc* d = nullptr;
   MiniDoc() : d(new Doc) {
+    doc_register_eval_host();
     sqlite3_open(":memory:", &d->file);
     sqlite3_exec(d->file,
                  "create table keyframe(layer integer, name text, at numeric, "

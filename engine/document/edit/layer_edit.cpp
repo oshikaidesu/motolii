@@ -4,7 +4,6 @@
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <math/vec4.h>
-#include <sqlite3.h>
 
 #include <algorithm>
 #include <cctype>
@@ -20,6 +19,7 @@
 
 #include "document/card_table.h"
 #include "document/cards.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/fx_put.h"
 #include "document/edit/keys_put.h"
@@ -305,115 +305,62 @@ int doc_add(Doc& d, const char* kind, const char* file) {
   if (!strcmp(kind, "light") && !doc_among("sun point spot", file))
     return d.error = "a light is a sun, a point or a spot", 0;
   if (!strcmp(kind, "environment") && (!file || !*file)) file = "lightroom";
+  // Read stage default layer_length before opening the act so d.core is primed.
+  double defaultLen = 0.0;
+  if (doc_among("image text solid shape", kind) && strcmp(file, "null")) {
+    if (const core::Property* lp = doc_core_prop(d, 0, "layer_length");
+        lp && lp->hasNumeric) {
+      if (lp->keyframes.empty()) {
+        if (lp->number > 0.0) defaultLen = lp->number;
+      } else {
+        for (const core::Keyframe& kf : lp->keyframes)
+          if (kf.time == 0.0 && kf.value > 0.0) defaultLen = kf.value;
+      }
+    }
+  }
   // The layer comes on at the stage's present time, the playhead, as in
   // AbsentMotion's addAudio and addText: startTime is frameStart(frame).
-  if (!doc_change(
-          d,
-          sqlite3_mprintf(
-              "insert into layer default values; insert into keyframe(layer, "
-              "name, at, value) values(last_insert_rowid(), 'kind', 0.0, %Q); "
-              "insert into keyframe(layer, name, at, value) "
-              "values(last_insert_rowid(), %Q, 0.0, %Q); insert into "
-              "keyframe(layer, name, at, value) select id, 'start', 0.0, "
-              "%!.17g from layer where %d order by id desc limit 1%s",
-              kind,
-              (!strcmp(kind, "solid") && doc_among(doc_shapes, file)) ||
-                      !strcmp(kind, "shape")
-                  ? "shape"
-                  : "file",
-              file, d.stage ? d.stage->now : 0.0,
-              d.stage && d.stage->now > 0.0,
-              // A new text comes with a word to read, at a size that fits
-              // a stage, in the gray that AbsentMotion's addText fills one
-              // with: TextActions.kt withFill 0xFF7F7F7F.
-              (std::string(
-                   strcmp(kind, "text")
-                       ? ""
-                       : "; insert into keyframe(layer, name, at, value) "
-                         "select id, 'text', 0.0, 'Text' from layer order by "
-                         "id desc limit 1; insert into keyframe(layer, name, "
-                         "at, value) select id, 'size', 0.0, 0.5 from layer "
-                         "order by id desc limit 1; insert into "
-                         "keyframe(layer, name, at, value) select id, 'fill', "
-                         "0.0, '7f7f7f' from layer order by id desc limit 1") +
-               // Every visible layer starts in 2.5d: a sheet or a solid in
-               // the world, facing the viewer, so the first camera move reads
-               // as depth, not a flat sticker. The switch (kinds.h space) still
-               // offers 2d and 3d. The value lives here, the one place, so the
-               // card and the render agree.
-               (doc_among("video image text solid shape", kind)
-                    ? "; insert into keyframe(layer, name, at, value) select "
-                      "id, 'space', 0.0, '2.5d' from layer order by id desc "
-                      "limit 1"
-                    : !strcmp(kind, "environment")
-                          ? [&]() -> std::string {
-                              std::string ext =
-                                  std::filesystem::path(file)
-                                      .extension()
-                                      .generic_string();
-                              for (char& c : ext)
-                                c = (char)std::tolower((unsigned char)c);
-                              if (ext == ".hdr") {
-                                char* sql = sqlite3_mprintf(
-                                    "; insert into keyframe(layer, name, at, "
-                                    "value) select id, 'hdr_file', 0.0, %Q "
-                                    "from layer order by id desc limit 1; "
-                                    "insert into keyframe(layer, name, at, "
-                                    "value) select id, 'behind', 0.0, 'hdr' "
-                                    "from layer order by id desc limit 1",
-                                    file);
-                                std::string s(sql ? sql : "");
-                                sqlite3_free(sql);
-                                return s;
-                              }
-                              char* sql = sqlite3_mprintf(
-                                  "; insert into keyframe(layer, name, at, "
-                                  "value) select id, 'room', 0.0, %Q from "
-                                  "layer order by id desc limit 1",
-                                  file);
-                              std::string s(sql ? sql : "");
-                              sqlite3_free(sql);
-                              return s;
-                            }()
-                          : "") +
-               // The layer lasts as long as the project's layer_length
-               // setting says, if it is set: AbsentMotion's New Layer
-               // Length, see its StructureActions.kt and TextActions.kt
-               // endTimeFor. A video lasts its own length, and a group's
-               // Null as long as what it holds.
-               (doc_among("image text solid shape", kind) &&
-                        strcmp(file, "null")
-                    ? "; insert into keyframe(layer, name, at, value) select "
-                      "(select max(id) from layer), 'duration', 0.0, value "
-                      "from keyframe where layer = 0 and name = 'layer_length' "
-                      "and at = 0 and value > 0"
-                    : "") +
-               (sound ? "; insert into keyframe(layer, name, at, value) select "
-                        "max(id), 'visible', 0.0, 0 from layer"
-                      : ""))
-                  .c_str())))
-    return 0;
-  // The newest number, from SQLite's own count of layers, which a change that
-  // was not made does not move.
-  int layer = 0;
-  doc_rows(d, sqlite3_mprintf("select max(id) from layer"),
-           [&](sqlite3_stmt* row) { layer = sqlite3_column_int(row, 0); });
-  return layer;
+  doc_act(d);
+  const int layer = doc_create_layer(d);
+  bool ok = layer != 0;
+  if (ok) ok = doc_write_word(d, layer, "kind", kind);
+  const char* fileProp =
+      ((!strcmp(kind, "solid") && doc_among(doc_shapes, file)) ||
+       !strcmp(kind, "shape"))
+          ? "shape"
+          : "file";
+  if (ok) ok = doc_write_word(d, layer, fileProp, file);
+  if (ok && d.stage && d.stage->now > 0.0)
+    ok = doc_write_number(d, layer, "start", d.stage->now);
+  // A new text comes with a word to read, at a size that fits a stage, in the
+  // gray that AbsentMotion's addText fills one with: TextActions.kt 0xFF7F7F7F.
+  if (ok && !strcmp(kind, "text")) {
+    ok = doc_write_word(d, layer, "text", "Text") &&
+         doc_write_number(d, layer, "size", 0.5) &&
+         doc_write_word(d, layer, "fill", "7f7f7f");
+  }
+  // Every visible layer starts in 2.5d so the first camera move reads as depth.
+  if (ok && doc_among("video image text solid shape", kind)) {
+    ok = doc_write_word(d, layer, "space", "2.5d");
+  } else if (ok && !strcmp(kind, "environment")) {
+    std::string ext = std::filesystem::path(file).extension().generic_string();
+    for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+    if (ext == ".hdr") {
+      ok = doc_write_word(d, layer, "hdr_file", file) &&
+           doc_write_word(d, layer, "behind", "hdr");
+    } else {
+      ok = doc_write_word(d, layer, "room", file);
+    }
+  }
+  if (ok && defaultLen > 0.0)
+    ok = doc_write_number(d, layer, "duration", defaultLen);
+  if (ok && sound) ok = doc_write_number(d, layer, "visible", 0.0);
+  if (!ok) d.act.ok = false;
+  return doc_acted(d) && ok ? layer : 0;
 }
 int doc_duplicate(Doc& d, int layer) {
   if (!doc_knows(d, layer)) return d.error = "that is no layer", 0;
-  if (!doc_change(
-          d,
-          sqlite3_mprintf(
-              "insert into layer default values; insert into keyframe(layer, "
-              "name, at, value, easing) select last_insert_rowid(), name, at, "
-              "value, easing from keyframe where layer = %d;",
-              layer)))
-    return 0;
-  int made = 0;
-  doc_rows(d, sqlite3_mprintf("select max(id) from layer"),
-           [&](sqlite3_stmt* row) { made = sqlite3_column_int(row, 0); });
-  return made;
+  return doc_duplicate_layer(d, layer);
 }
 bool doc_remove(Doc& d, int layer) {
   if (doc_knows(d, layer) && doc_number(d, layer, "lock", 0, 0) > 0.5)
@@ -432,9 +379,7 @@ bool doc_remove(Doc& d, int layer) {
       bool ok = true;
       for (const int r : led)
         ok = ok && doc_release(d, r, d.stage ? d.stage->now : 0.0);
-      ok = ok &&
-           doc_change(d, sqlite3_mprintf(
-                             "delete from keyframe where layer = %d", layer));
+      ok = ok && doc_erase_layer(d, layer);
       if (!ok) d.act.ok = false;
       return doc_acted(d) && ok;
     }
@@ -451,15 +396,11 @@ bool doc_remove(Doc& d, int layer) {
     for (const int t : all)
       if (ok && t)
         ok = doc_free(d, t, layer, d.stage ? d.stage->now : 0.0, false);
-    ok = ok &&
-         doc_change(d, sqlite3_mprintf("delete from keyframe where layer = %d",
-                                       layer));
+    ok = ok && doc_erase_layer(d, layer);
     if (!ok) d.act.ok = false;
     return doc_acted(d) && ok;
   }
-  return doc_knows(d, layer) &&
-         doc_change(d, sqlite3_mprintf("delete from keyframe where layer = %d",
-                                       layer));
+  return doc_knows(d, layer) && doc_erase_layer(d, layer);
 }
 bool doc_leading = false;
 bool doc_set(Doc& d, int layer, const char* name, double is) {
@@ -471,14 +412,7 @@ bool doc_set(Doc& d, int layer, const char* name, double is) {
       doc_among(doc_relations, doc_word(d, layer, "file")) &&
       !doc_word(d, layer, "members").empty())
     return doc_lead(d, layer, (int)is, d.stage ? d.stage->now : 0.0);
-  return doc_knows(d, layer, name, &is) &&
-         doc_change(d,
-                    sqlite3_mprintf(
-                        "delete from keyframe where layer = %d and name = %Q "
-                        "and at <> 0; insert into keyframe(layer, name, at, "
-                        "value) values(%d, %Q, 0.0, %!.17g) on conflict do "
-                        "update set value = excluded.value, easing = null",
-                        layer, name, layer, name, is));
+  return doc_knows(d, layer, name, &is) && doc_write_number(d, layer, name, is);
 }
 bool doc_say(Doc& d, int layer, const char* name, const char* word) {
   // A script given by the name of a recipe resolves to its file, so a preset or
@@ -577,11 +511,7 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
            std::fabs(nrot - rot) > 1e-5);
       if (moved) {
         doc_act(d);
-        bool ok = doc_change(
-            d, sqlite3_mprintf(
-                   "insert into keyframe(layer, name, at, value) values(%d, %Q,"
-                   " 0.0, %Q) on conflict do update set value = excluded.value",
-                   layer, name, word));
+        bool ok = doc_write_word(d, layer, name, word);
         if (ok && std::fabs(nx - x) > 1e-5) ok = doc_set(d, layer, "x", nx);
         if (ok && std::fabs(ny - y) > 1e-5) ok = doc_set(d, layer, "y", ny);
         if (ok && !next2d && std::fabs(nz - z) > 1e-5)
@@ -603,19 +533,11 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
             ? doc_script_of(d, word)
             : nullptr;
     if (!sc || !sc->run || !sc->run->sketch() || !sc->run->ok())
-      return doc_change(
-          d, sqlite3_mprintf(
-                 "insert into keyframe(layer, name, at, value) values(%d, %Q, "
-                 "0.0, %Q) on conflict do update set value = excluded.value",
-                 layer, name, word));
+      return doc_write_word(d, layer, name, word);
     // A sketch given to a solid: set as many copies as the shape it draws
     // needs.
     doc_act(d);
-    doc_change(
-        d, sqlite3_mprintf(
-               "insert into keyframe(layer, name, at, value) values(%d, %Q, "
-               "0.0, %Q) on conflict do update set value = excluded.value",
-               layer, name, word));
+    doc_write_word(d, layer, name, word);
     // A scene's parts have their own shapes (adapter.h). A sketch's one mesh is
     // all it draws (sketch.h).
     if (const std::string shape = sc->run->shape(); !shape.empty())

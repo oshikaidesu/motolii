@@ -239,6 +239,8 @@ struct DocCopyMaterials {
 // is rebuilt with doc_match and evaluation stops there. Nothing in the document
 // is modified.
 void doc_evaluate(Doc& d, double now);
+// Registers the `evaluate/` implementation table with `document/scripts/`.
+void doc_register_eval_host();
 
 // Property names that decide how a layer is built, written as a quoted list for
 // use in SQL. When one of them changes, the layer is rebuilt by doc_match.

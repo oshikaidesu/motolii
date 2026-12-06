@@ -15,6 +15,7 @@
 
 #include "base/file_read.h"
 #include "document/card_table.h"
+#include "document/evaluate/evaluate.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/shown.h"
 #include "document/marks.h"
@@ -561,6 +562,7 @@ const std::vector<AbsentCopy>& doc_absent_copies(Doc& d, int layer,
 }
 
 std::string doc_text_shown(Doc& d, int layer, double now, bool* moves) {
+  doc_register_eval_host();
   std::string result = doc_word(d, layer, "text");
   if (moves) *moves = false;
   // JS scripts/expressions defining `sourceText(t, k, value)` drive dynamic text.
@@ -618,6 +620,7 @@ std::string doc_text_shown(Doc& d, int layer, double now, bool* moves) {
 
 std::string doc_text_styles_shown(Doc& d, int layer, double now, bool* moves,
                                   const std::string* precomputedWords) {
+  doc_register_eval_host();
   std::string result = doc_word(d, layer, "text_styles");
   if (moves) *moves = false;
   bool textLoaded = false;
@@ -801,6 +804,7 @@ double doc_line_middle(Doc& d, int layer, int copy) {
 }
 
 bool doc_staggered(Doc& d, int layer, double now) {
+  doc_register_eval_host();
   // One box in a sketch is placed by the sketch in the same way.
   if (const DocScript* sc =
           doc_script_of(d, doc_literal_word(d, layer, "script"));
