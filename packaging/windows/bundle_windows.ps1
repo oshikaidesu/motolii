@@ -25,36 +25,9 @@ if (Test-Path $DstDir) { Remove-Item -Recurse -Force $DstDir }
 New-Item -ItemType Directory -Path $DstDir -Force | Out-Null
 Copy-Item -Recurse -Force (Join-Path $SrcDir "*") $DstDir
 
-# 1. Copy libmotolii.dll + runtime DLLs beside motolii.exe
+# 1. Copy GStreamer runtime DLLs first so engine/out/*.dll always take precedence on name collisions
 $DstEngineOut = Join-Path $DstDir "engine/out"
 New-Item -ItemType Directory -Path $DstEngineOut -Force | Out-Null
-Get-ChildItem -Path $EngineOut -Filter "*.dll" | ForEach-Object {
-  Copy-Item -Force $_.FullName $DstDir
-}
-
-$AeWorkerExe = Join-Path $EngineOut "motolii_ae_worker.exe"
-if (Test-Path $AeWorkerExe) {
-  Copy-Item -Force $AeWorkerExe $DstEngineOut
-}
-
-# Copy MSVC runtime DLLs so users without the VC++ Redistributable can launch immediately
-$VcRedistDirs = @()
-if ($env:VCToolsRedistDir) {
-  $VcRedistDirs += Join-Path $env:VCToolsRedistDir "x64/Microsoft.VC143.CRT"
-  $VcRedistDirs += Join-Path $env:VCToolsRedistDir "x64/Microsoft.VC142.CRT"
-}
-$VcRedistDirs += "C:\Windows\System32"
-foreach ($dllName in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "concrt140.dll")) {
-  foreach ($dir in $VcRedistDirs) {
-    $cand = Join-Path $dir $dllName
-    if (Test-Path $cand) {
-      Copy-Item -Force $cand $DstDir
-      break
-    }
-  }
-}
-
-# Copy GStreamer MSVC runtime DLLs & essential media plugins when GSTREAMER_1_0_ROOT_MSVC_X86_64 is present
 if ($env:GSTREAMER_1_0_ROOT_MSVC_X86_64) {
   $GstBin = Join-Path $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 "bin"
   if (Test-Path $GstBin) {
@@ -82,6 +55,33 @@ if ($env:GSTREAMER_1_0_ROOT_MSVC_X86_64) {
       if (Test-Path $src) {
         Copy-Item -Force $src $GstPluginDst
       }
+    }
+  }
+}
+
+# Copy libmotolii.dll + engine runtime DLLs beside motolii.exe
+Get-ChildItem -Path $EngineOut -Filter "*.dll" | ForEach-Object {
+  Copy-Item -Force $_.FullName $DstDir
+}
+
+$AeWorkerExe = Join-Path $EngineOut "motolii_ae_worker.exe"
+if (Test-Path $AeWorkerExe) {
+  Copy-Item -Force $AeWorkerExe $DstEngineOut
+}
+
+# Copy MSVC runtime DLLs so users without the VC++ Redistributable can launch immediately
+$VcRedistDirs = @()
+if ($env:VCToolsRedistDir) {
+  $VcRedistDirs += Join-Path $env:VCToolsRedistDir "x64/Microsoft.VC143.CRT"
+  $VcRedistDirs += Join-Path $env:VCToolsRedistDir "x64/Microsoft.VC142.CRT"
+}
+$VcRedistDirs += "C:\Windows\System32"
+foreach ($dllName in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "concrt140.dll")) {
+  foreach ($dir in $VcRedistDirs) {
+    $cand = Join-Path $dir $dllName
+    if (Test-Path $cand) {
+      Copy-Item -Force $cand $DstDir
+      break
     }
   }
 }
@@ -134,7 +134,12 @@ foreach ($relDir in @(
 }
 $AviutlDst = Join-Path $DstDir "engine/community/aviutl"
 New-Item -ItemType Directory -Path (Join-Path $AviutlDst "compat") -Force | Out-Null
-Get-ChildItem -Path (Join-Path $RepoRoot "engine/community/aviutl") -Include "*.lua","*.wgsl" -File | ForEach-Object {
+# PowerShell -Include requires a trailing wildcard on -Path unless -Recurse is set.
+$AviutlCore = @(Get-ChildItem -Path (Join-Path $RepoRoot "engine/community/aviutl/*") -Include "*.lua","*.wgsl" -File)
+if ($AviutlCore.Count -eq 0) {
+  throw "Expected AviUtl .lua/.wgsl core assets in engine/community/aviutl/"
+}
+$AviutlCore | ForEach-Object {
   Copy-Item -Force $_.FullName $AviutlDst
 }
 Get-ChildItem -Path (Join-Path $RepoRoot "engine/community/aviutl/compat") -Filter "*.lua" -File | ForEach-Object {

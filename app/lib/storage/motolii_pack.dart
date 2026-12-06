@@ -228,8 +228,16 @@ PackExportResult exportMotoliiPack({
       );
     }
     destFile.parent.createSync(recursive: true);
-    if (destFile.existsSync()) destFile.deleteSync();
-    _zipDirectory(stage.path, destFile.path);
+    final tmpZip = File('${destFile.path}.$pid.part');
+    try {
+      _zipDirectory(stage.path, tmpZip.path);
+      tmpZip.renameSync(destFile.path);
+    } catch (_) {
+      try {
+        if (tmpZip.existsSync()) tmpZip.deleteSync();
+      } catch (_) {}
+      rethrow;
+    }
     return (
       path: slashed(destFile.path),
       name: packName,

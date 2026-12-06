@@ -253,7 +253,9 @@ int aviutl_putpixeldata(lua_State* L) {
     return aviutl_no(
         L, "obj.putpixeldata of a " + std::string(luaL_typename(L, dataIdx)));
   const uint8_t* data = (const uint8_t*)lua_touserdata(L, dataIdx);
-  const size_t held = lua_objlen(L, dataIdx) - 1;
+  const size_t rawLen = lua_objlen(L, dataIdx);
+  if (!data || rawLen <= 1) return 0;
+  const size_t held = rawLen - 1;
   uint32_t w = (uint32_t)aviutl_num(L, dataIdx + 1, 0),
            h = (uint32_t)aviutl_num(L, dataIdx + 2, 0);
   if ((!w || !h) && r.bufs.count(target)) {
@@ -325,8 +327,9 @@ int aviutl_glshaderkit_draw(lua_State* L) {
         if (lua_type(L, -3) == LUA_TUSERDATA && tw > 0 && th > 0 &&
             tw <= 8192 && th <= 8192) {
           const uint8_t* src = (const uint8_t*)lua_touserdata(L, -3);
-          const size_t held = lua_objlen(L, -3) - 1;
-          if (src && (size_t)tw * th * 4 <= held) {
+          const size_t rawLen = lua_objlen(L, -3);
+          const size_t held = rawLen > 1 ? rawLen - 1 : 0;
+          if (src && rawLen > 1 && (size_t)tw * th * 4 <= held) {
             std::vector<uint8_t> rgba(src, src + (size_t)tw * th * 4);
             if (src[held]) aviutl_swap(rgba);
             AviutlBuf tb = aviutl_bytes(r, tw, th);
@@ -415,8 +418,9 @@ int aviutl_glshaderkit_draw(lua_State* L) {
                 (int)texs.size(), outTex.t, opts);
   if (lua_type(L, 7) == LUA_TUSERDATA) {
     uint8_t* dst = (uint8_t*)lua_touserdata(L, 7);
-    const size_t held = lua_objlen(L, 7) - 1;
-    if (dst && (size_t)w * h * 4 <= held) {
+    const size_t rawLen = lua_objlen(L, 7);
+    const size_t held = rawLen > 1 ? rawLen - 1 : 0;
+    if (dst && rawLen > 1 && (size_t)w * h * 4 <= held) {
       std::vector<uint8_t> read((size_t)w * h * 4, 0);
       r.s->dawn->readback_rgba8(outTex.t, w, h, read.data());
       if (dst[held]) aviutl_swap(read);

@@ -369,6 +369,9 @@ class Mod2Host {
     uint32_t fn_count = 0;
     if (!r.u32(m.id) || !r.str(m.info) || !r.u32(fn_count))
       return err = "malformed load reply", false;
+    // Each serialized function name consumes at least a 4-byte length prefix.
+    if (fn_count > 4096u || fn_count > (r.len - r.pos) / 4u)
+      return err = "malformed function count", false;
     m.fn_names.resize(fn_count);
     for (uint32_t i = 0; i < fn_count; ++i)
       if (!r.str(m.fn_names[i])) return err = "malformed function list", false;
@@ -613,6 +616,16 @@ int mod2_call_closure(lua_State* L) {
 
   uint32_t res_count = 0;
   if (!r.u32(res_count)) return luaL_error(L, "mod2 call: malformed results");
+  constexpr uint32_t kMaxMod2Results = 256u;
+  constexpr uint32_t kMaxMod2TableEntries = 1048576u;
+  if (res_count > kMaxMod2Results || res_count > (r.len - r.pos))
+    return luaL_error(L, "mod2 call: excessive result count");
+  if (!lua_checkstack(L, (int)res_count + 8))
+    return luaL_error(L, "mod2 call: Lua stack overflow");
+  const auto valid_count = [&](uint32_t n, size_t min_elem_bytes) {
+    return n <= kMaxMod2TableEntries &&
+           n <= (r.len - r.pos) / min_elem_bytes;
+  };
   for (uint32_t i = 0; i < res_count; ++i) {
     uint8_t kind = 0;
     if (!r.u8(kind)) return luaL_error(L, "mod2 call: truncated result");
@@ -649,7 +662,8 @@ int mod2_call_closure(lua_State* L) {
       }
       case MOD2_RES_ARRAY_INT: {
         uint32_t n = 0;
-        if (!r.u32(n)) return luaL_error(L, "mod2: bad array");
+        if (!r.u32(n) || !valid_count(n, 4))
+          return luaL_error(L, "mod2: bad array");
         lua_createtable(L, (int)n, 0);
         for (uint32_t k = 0; k < n; ++k) {
           int32_t v = 0;
@@ -661,7 +675,8 @@ int mod2_call_closure(lua_State* L) {
       }
       case MOD2_RES_ARRAY_DOUBLE: {
         uint32_t n = 0;
-        if (!r.u32(n)) return luaL_error(L, "mod2: bad array");
+        if (!r.u32(n) || !valid_count(n, 8))
+          return luaL_error(L, "mod2: bad array");
         lua_createtable(L, (int)n, 0);
         for (uint32_t k = 0; k < n; ++k) {
           double v = 0;
@@ -673,7 +688,8 @@ int mod2_call_closure(lua_State* L) {
       }
       case MOD2_RES_ARRAY_STRING: {
         uint32_t n = 0;
-        if (!r.u32(n)) return luaL_error(L, "mod2: bad array");
+        if (!r.u32(n) || !valid_count(n, 4))
+          return luaL_error(L, "mod2: bad array");
         lua_createtable(L, (int)n, 0);
         for (uint32_t k = 0; k < n; ++k) {
           std::string v;
@@ -685,7 +701,8 @@ int mod2_call_closure(lua_State* L) {
       }
       case MOD2_RES_ARRAY_BOOL: {
         uint32_t n = 0;
-        if (!r.u32(n)) return luaL_error(L, "mod2: bad array");
+        if (!r.u32(n) || !valid_count(n, 1))
+          return luaL_error(L, "mod2: bad array");
         lua_createtable(L, (int)n, 0);
         for (uint32_t k = 0; k < n; ++k) {
           uint8_t v = 0;
@@ -697,7 +714,8 @@ int mod2_call_closure(lua_State* L) {
       }
       case MOD2_RES_TABLE_INT: {
         uint32_t n = 0;
-        if (!r.u32(n)) return luaL_error(L, "mod2: bad table");
+        if (!r.u32(n) || !valid_count(n, 8))
+          return luaL_error(L, "mod2: bad table");
         lua_createtable(L, 0, (int)n);
         for (uint32_t k = 0; k < n; ++k) {
           std::string key;
@@ -710,7 +728,8 @@ int mod2_call_closure(lua_State* L) {
       }
       case MOD2_RES_TABLE_DOUBLE: {
         uint32_t n = 0;
-        if (!r.u32(n)) return luaL_error(L, "mod2: bad table");
+        if (!r.u32(n) || !valid_count(n, 12))
+          return luaL_error(L, "mod2: bad table");
         lua_createtable(L, 0, (int)n);
         for (uint32_t k = 0; k < n; ++k) {
           std::string key;
@@ -723,7 +742,8 @@ int mod2_call_closure(lua_State* L) {
       }
       case MOD2_RES_TABLE_STRING: {
         uint32_t n = 0;
-        if (!r.u32(n)) return luaL_error(L, "mod2: bad table");
+        if (!r.u32(n) || !valid_count(n, 8))
+          return luaL_error(L, "mod2: bad table");
         lua_createtable(L, 0, (int)n);
         for (uint32_t k = 0; k < n; ++k) {
           std::string key, v;
@@ -735,7 +755,8 @@ int mod2_call_closure(lua_State* L) {
       }
       case MOD2_RES_TABLE_BOOL: {
         uint32_t n = 0;
-        if (!r.u32(n)) return luaL_error(L, "mod2: bad table");
+        if (!r.u32(n) || !valid_count(n, 5))
+          return luaL_error(L, "mod2: bad table");
         lua_createtable(L, 0, (int)n);
         for (uint32_t k = 0; k < n; ++k) {
           std::string key;
