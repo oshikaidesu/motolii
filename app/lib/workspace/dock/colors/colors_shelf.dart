@@ -282,7 +282,12 @@ class _ColorsShelfState extends State<ColorsShelf> {
           if (c.mem.trouble['fill'] case final why?)
             Padding(
               padding: EdgeInsets.only(top: Shape.s(4)),
-              child: Text(why, style: TextStyles.label(WindowTokens.alert)),
+              child: Text(
+                why.split(':').first,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyles.label(WindowTokens.alert),
+              ),
             ),
           SizedBox(height: Shape.s(6)),
           Row(

@@ -6,9 +6,10 @@ import 'package:motolii/storage/disk.dart';
 import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
 
-/// One VSync-aligned 12 fps clock for moving tiles, matching the 1/12s capture interval.
+/// One VSync-aligned 36 fps clock split into 3 phase buckets so each tile plays
+/// at smooth 12 fps while only 1/3 of visible tiles repaint on any single frame.
 class _Beat {
-  static const _interval = Duration(microseconds: 83333);
+  static const _interval = Duration(microseconds: 27778);
   static final beat = ValueNotifier<int>(0);
   static int _users = 0;
   static Ticker? _ticker;
@@ -135,6 +136,7 @@ class TileMovingState extends State<TileMoving> {
   bool _scrolling = false;
   bool _visible = true;
   int _visChecks = 0;
+  int _phase = 0;
   ScrollPosition? _scrollPos;
   RenderBox? _scrollBox;
   Size _windowSize = Size.zero;
@@ -163,6 +165,7 @@ class TileMovingState extends State<TileMoving> {
   void _follow() {
     _stamp = TileMoving._stampOf(widget.file);
     _bundle = TileMoving._providersOf(widget.file);
+    _phase = widget.file.hashCode.abs() % 3;
     final go = widget.playing && _awake && _bundle.animated;
     if (go == _clocked) return;
     _clocked = go;
@@ -178,6 +181,7 @@ class TileMovingState extends State<TileMoving> {
 
   void _next() {
     if (!mounted || _scrolling) return;
+    if ((_Beat.beat.value % 3) != _phase) return;
     // Re-check viewport visibility periodically rather than walking RenderObjects every tick.
     if (_visChecks == 0 || (_visChecks % 10) == 0) {
       _visible = _inSight();

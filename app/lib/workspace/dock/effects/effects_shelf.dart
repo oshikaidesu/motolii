@@ -23,7 +23,6 @@ import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/resizable_band.dart';
-import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/dock/effects/effect_places.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
@@ -210,40 +209,116 @@ class _EffectsShelfState extends State<EffectsShelf> {
     return out;
   }
 
-  Widget? _footerExtra(
+  Widget _effectFooter(
     EffectEntry sel,
     List<EffectEntry> pool,
     Map<String, ShelfItem> seen,
     String activeChip,
     ShelfContext c,
+    EffectCommands commands,
     String Function(String) pic,
+    void Function(EffectEntry, Offset) menuOn,
   ) {
     final tags = _footerTags(sel.id, seen, activeChip, c);
-    final similar = _similarEffectsOf(sel, pool, seen);
-    if (tags == null && similar.isEmpty) return null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ?tags,
-        if (similar.isNotEmpty) ...[
-          if (tags != null) SizedBox(height: Shape.s(5)),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Pressable(
-              key: const ValueKey('ws-fx-similar-toggle'),
-              onTap: () => setState(() => _similarExpanded = !_similarExpanded),
-              builder: (_, h) => Text(
-                _similarExpanded
-                    ? 'Similar effects ▾'
-                    : 'Similar effects (${similar.length}) ▸',
-                style: TextStyles.micro(h ? Grey.g95 : WindowTokens.seiji)
-                    .copyWith(fontWeight: FontWeight.w600),
+    // Compute similar effects lazily only while expanded so browsing 1,405 effects stays instant.
+    final similar = _similarExpanded
+        ? _similarEffectsOf(sel, pool, seen)
+        : const <EffectEntry>[];
+    final about = (seen[sel.id]?.about ?? '').trim();
+    final remove = commands.off(sel);
+    return Container(
+      decoration: BoxDecoration(
+        color: WindowTokens.card,
+        border: Border(top: BorderSide(color: WindowTokens.line)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        WindowTokens.inset,
+        Shape.s(7),
+        WindowTokens.inset,
+        Shape.s(7),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        sel.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.name(Grey.g95)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (sel.label.isNotEmpty) ...[
+                      SizedBox(width: Shape.s(6)),
+                      Text(sel.label, style: TextStyles.micro(Grey.g56)),
+                    ],
+                  ],
+                ),
               ),
-            ),
+              if (sel.on && remove != null)
+                Padding(
+                  padding: EdgeInsets.only(right: Shape.s(4)),
+                  child: Pressable(
+                    key: const ValueKey('ws-fx-remove'),
+                    onTap: remove,
+                    builder: (_, h) => Text(
+                      'Remove',
+                      style: TextStyles.micro(h ? WindowTokens.alert : Grey.g63)
+                          .copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              Builder(
+                builder: (b) => IconPress(
+                  dockMark(AppGlyphs.more),
+                  key: const ValueKey('ws-fx-more'),
+                  tip: 'More',
+                  onTap: () => menuOn(
+                    sel,
+                    (b.findRenderObject() as RenderBox).localToGlobal(
+                      Offset.zero,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          if (_similarExpanded) ...[
-            SizedBox(height: Shape.s(5)),
+          if (about.isNotEmpty) ...[
+            SizedBox(height: Shape.s(3)),
+            Text(
+              about,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyles.micro(Grey.g63),
+            ),
+          ],
+          SizedBox(height: Shape.s(5)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: tags ?? const SizedBox.shrink()),
+              SizedBox(width: Shape.s(6)),
+              Pressable(
+                key: const ValueKey('ws-fx-similar-toggle'),
+                onTap: () =>
+                    setState(() => _similarExpanded = !_similarExpanded),
+                builder: (_, h) => Text(
+                  _similarExpanded ? 'Similar ▾' : 'Similar ▸',
+                  style: TextStyles.micro(h ? Grey.g95 : WindowTokens.seiji)
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          if (_similarExpanded && similar.isNotEmpty) ...[
+            SizedBox(height: Shape.s(6)),
             SizedBox(
               height: Shape.z(52),
               child: ListView.separated(
@@ -257,7 +332,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
                     onDoubleTap: e.apply,
                     child: Pressable(
                       key: ValueKey('ws-fx-similar-${e.id}'),
-                      tip: '${e.name} · double-click to add',
+                      tip: '${e.name} · double-click to apply',
                       onTap: () => c.pick(e.id),
                       builder: (_, h) => Container(
                         width: Shape.z(72),
@@ -314,7 +389,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
             ),
           ],
         ],
-      ],
+      ),
     );
   }
 
@@ -328,7 +403,6 @@ class _EffectsShelfState extends State<EffectsShelf> {
   Widget build(BuildContext context) {
     final ws = c.ws;
     if (!projectOpen(ws)) return EmptyShelf(c.query);
-    final picked = ws.selected != null;
     final commands = EffectCommands(c, widget.effects);
     final look = shelfLooks['Effects']!.withCell(c.mem.fxTileSize);
     final entries = effectEntries(
@@ -550,36 +624,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
             ),
           ),
           if (sel != null && !c.mem.mapped.contains('Effects'))
-            ShelfFooter(
-              preview: pic(sel.id).isEmpty
-                  ? null
-                  : ClipRRect(
-                      borderRadius: Shape.round(WindowTokens.radius),
-                      child: TileMoving(pic(sel.id), playing: true),
-                    ),
-              title: sel.name,
-              meta: sel.label.isEmpty
-                  ? sel.said
-                  : '${sel.label} · ${sel.said} · double-click to add',
-              action: sel.on ? 'Remove' : 'Add',
-              destructive: sel.on,
-              fresh: !picked,
-              onAction: commands.off(sel) ?? sel.apply,
-              extra: _footerExtra(sel, all, seen, chip, c, pic),
-              more: Builder(
-                builder: (b) => IconPress(
-                  dockMark(AppGlyphs.more),
-                  key: const ValueKey('ws-fx-more'),
-                  tip: 'More',
-                  onTap: () => menuOn(
-                    sel,
-                    (b.findRenderObject() as RenderBox).localToGlobal(
-                      Offset.zero,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            _effectFooter(sel, all, seen, chip, c, commands, pic, menuOn),
         ],
       ),
     );

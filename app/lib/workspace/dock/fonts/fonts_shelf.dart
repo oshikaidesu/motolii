@@ -70,8 +70,10 @@ class _FontsShelfState extends State<FontsShelf> {
     FontsController controller,
     FontCommands commands,
   ) {
-    final similar = controller.similarFonts(sel, fonts, c.ws, limit: 8);
-    if (similar.isEmpty) return null;
+    // Only score all 337 fonts when the user expands Similar fonts (zero work while collapsed).
+    final similar = _similarOpen
+        ? controller.similarFonts(sel, fonts, c.ws, limit: 8)
+        : const <FontFile>[];
     final onText = c.ws.layer?.kind == LayerKind.text;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -83,15 +85,13 @@ class _FontsShelfState extends State<FontsShelf> {
             key: const ValueKey('ws-fonts-similar-toggle'),
             onTap: () => setState(() => _similarOpen = !_similarOpen),
             builder: (_, h) => Text(
-              _similarOpen
-                  ? 'Similar fonts ▾'
-                  : 'Similar fonts (${similar.length}) ▸',
+              _similarOpen ? 'Similar fonts ▾' : 'Similar fonts ▸',
               style: TextStyles.micro(h ? Grey.g95 : WindowTokens.seiji)
                   .copyWith(fontWeight: FontWeight.w600),
             ),
           ),
         ),
-        if (_similarOpen) ...[
+        if (_similarOpen && similar.isNotEmpty) ...[
           SizedBox(height: Shape.s(5)),
           SizedBox(
             height: Shape.z(44),

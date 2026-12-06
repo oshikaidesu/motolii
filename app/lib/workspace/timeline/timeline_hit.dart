@@ -6,8 +6,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/state/media/audio_fade.dart'
-    show layerHasAudio, readAudioFade;
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
@@ -212,7 +210,7 @@ TrackHit hitTestTrack({
 
   // 4. Layer bar row.
   final a = view.x(l.inF), b = view.x(l.outF);
-  final off = p.dx < a - 6 || p.dx > b + 6;
+  final off = p.dx < a - 8 || p.dx > b + 8;
   if (locked) {
     return EmptyTrackHit(layer: l, locked: true);
   }
@@ -224,32 +222,19 @@ TrackHit hitTestTrack({
     return EmptyTrackHit(layer: l);
   }
 
-  // 4a. Audio fade-in / fade-out corner handle.
-  // Require selection for uncreated (0-frame) corner fades and inset them past
-  // the trim edges so unselected bars never lose their trim handles to invisible fades.
   final cy =
       row.i * TimelineMetrics.row -
       viewport.verticalScroll +
       TimelineMetrics.row / 2;
   final barW = b - a;
-  if (layerHasAudio(l) && barW >= 28) {
-    final barTop = cy - TimelineMetrics.bar / 2;
-    if (p.dy >= barTop - 1 && p.dy <= barTop + 7) {
-      final fade = readAudioFade(l, fps: WorkspaceController.fps);
-      final isSelected = ws.selected == l.id || ws.many.contains(l.id);
-      if (fade.fadeInF > 0) {
-        final inX = view.x(l.inF + fade.fadeInF);
-        if ((p.dx - inX).abs() <= 6) return BarFadeHit(layer: l, isIn: true);
-      } else if (isSelected && barW >= 32 && (p.dx - (a + 10)).abs() <= 5) {
-        return BarFadeHit(layer: l, isIn: true);
-      }
-      if (fade.fadeOutF > 0) {
-        final outX = view.x(l.outF - fade.fadeOutF);
-        if ((p.dx - outX).abs() <= 6) return BarFadeHit(layer: l, isIn: false);
-      } else if (isSelected && barW >= 32 && (p.dx - (b - 10)).abs() <= 5) {
-        return BarFadeHit(layer: l, isIn: false);
-      }
-    }
+
+  // 4a. Head/tail trim handles take priority on bar edges (generous 10px reach; no fade handles stealing edges).
+  final trimReach = barW < 28 ? math.max(3.0, barW * 0.28) : 10.0;
+  if (p.dx >= b - trimReach && p.dx <= b + 8) {
+    return BarTrimHit(layer: l, isHead: false);
+  }
+  if (p.dx >= a - 8 && p.dx <= a + trimReach) {
+    return BarTrimHit(layer: l, isHead: true);
   }
 
   // 4b. Bar keyframe diamond.
@@ -259,10 +244,6 @@ TrackHit hitTestTrack({
     }
   }
 
-  // 4c. Head/tail trim handles or bar body (shrink trim reach on short bars so the center stays grabbable).
-  final trimReach = barW < 20 ? math.max(2.0, barW * 0.25) : 6.0;
-  if ((p.dx - b).abs() <= trimReach) return BarTrimHit(layer: l, isHead: false);
-  if ((p.dx - a).abs() <= trimReach) return BarTrimHit(layer: l, isHead: true);
   return BarBodyHit(layer: l);
 }
 

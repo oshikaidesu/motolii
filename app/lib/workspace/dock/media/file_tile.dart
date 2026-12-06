@@ -20,6 +20,8 @@ import 'package:motolii/workspace/dock/media/media_commands.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
+import 'package:motolii/workspace/state/media/media_service.dart'
+    show mediaVideoLoopFrames, mediaWaveformPeaks;
 import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 
@@ -194,6 +196,7 @@ class _FileArtState extends State<FileArt> {
           color: WindowTokens.accentInk,
         ),
       ),
+      AppGlyphs.audio when n.disk => _AudioWaveformArt(n.id),
       _ => Container(
         color: WindowTokens.well,
         alignment: Alignment.center,
@@ -245,42 +248,69 @@ class FileTile extends StatefulWidget {
   State<FileTile> createState() => _FileTileState();
 }
 
-/// Muted auto-playing video preview (cycles the opening frames continuously
-/// for Media footer previews without needing a manual play click).
+/// Muted auto-playing video preview using a cached 10 fps opening frame strip
+/// (smooth continuous motion with zero GStreamer polling spikes).
 class AutoPlayFileArt extends StatefulWidget {
-  const AutoPlayFileArt(this.n, this.media, {super.key});
+  const AutoPlayFileArt(this.n, this.media, {super.key, this.playing = true});
   final FileNode n;
   final MediaController media;
+  final bool playing;
 
   @override
   State<AutoPlayFileArt> createState() => _AutoPlayFileArtState();
 }
 
 class _AutoPlayFileArtState extends State<AutoPlayFileArt> {
-  int _step = 0;
+  List<ImageProvider> _frames = const [];
+  int _idx = 0;
   Timer? _clock;
+  String? _loadedId;
 
   @override
   void initState() {
     super.initState();
-    _start();
+    _sync();
   }
 
-  void _start() {
-    _clock?.cancel();
-    if (widget.n.disk && widget.n.g == AppGlyphs.video) {
-      _clock = Timer.periodic(const Duration(milliseconds: 300), (_) {
-        if (mounted) setState(() => _step = (_step + 1) % 8);
-      });
+  void _sync() {
+    final isVideo = widget.n.disk && widget.n.g == AppGlyphs.video;
+    if (!isVideo || !widget.playing) {
+      _clock?.cancel();
+      _clock = null;
+      return;
     }
+    if (_loadedId != widget.n.id) {
+      _loadedId = widget.n.id;
+      _frames = const [];
+      _idx = 0;
+      mediaVideoLoopFrames(widget.n.id).then((paths) {
+        if (!mounted || _loadedId != widget.n.id || paths.isEmpty) return;
+        setState(() {
+          _frames = [for (final p in paths) imageFile(p, cacheWidth: 240)];
+          _idx = 0;
+        });
+        _startClock();
+      });
+    } else if (_frames.length > 1) {
+      _startClock();
+    }
+  }
+
+  void _startClock() {
+    _clock?.cancel();
+    if (!widget.playing || _frames.length <= 1) return;
+    _clock = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!mounted || _frames.isEmpty) return;
+      if (Scrollable.recommendDeferredLoadingForContext(context)) return;
+      setState(() => _idx = (_idx + 1) % _frames.length);
+    });
   }
 
   @override
   void didUpdateWidget(AutoPlayFileArt old) {
     super.didUpdateWidget(old);
-    if (old.n.id != widget.n.id) {
-      _step = 0;
-      _start();
+    if (old.n.id != widget.n.id || old.playing != widget.playing) {
+      _sync();
     }
   }
 
@@ -291,51 +321,132 @@ class _AutoPlayFileArtState extends State<AutoPlayFileArt> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      FileArt(widget.n, widget.media, step: _step);
+  Widget build(BuildContext context) {
+    if (_frames.isNotEmpty && widget.playing) {
+      return RepaintBoundary(
+        child: ColoredBox(
+          color: WindowTokens.well,
+          child: Image(
+            image: _frames[_idx % _frames.length],
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.low,
+          ),
+        ),
+      );
+    }
+    return FileArt(widget.n, widget.media);
+  }
 }
 
-/// Holds the state of a video tile. Visible video tiles auto-play muted opening frames
-/// continuously; moving the pointer across the tile scrubs directly across frames.
+/// Renders a crisp audio waveform thumbnail for disk audio files in Media.
+class _AudioWaveformArt extends StatefulWidget {
+  const _AudioWaveformArt(this.file);
+  final String file;
+
+  @override
+  State<_AudioWaveformArt> createState() => _AudioWaveformArtState();
+}
+
+class _AudioWaveformArtState extends State<_AudioWaveformArt> {
+  Future<List<double>>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = mediaWaveformPeaks(widget.file);
+  }
+
+  @override
+  void didUpdateWidget(_AudioWaveformArt old) {
+    super.didUpdateWidget(old);
+    if (old.file != widget.file) {
+      _future = mediaWaveformPeaks(widget.file);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<double>>(
+    future: _future,
+    builder: (context, snap) {
+      final peaks = snap.data;
+      if (peaks == null || peaks.isEmpty) {
+        return Container(
+          color: WindowTokens.well,
+          alignment: Alignment.center,
+          child: dockBadge(
+            AppGlyphs.audio,
+            WindowTokens.toneAudio.withValues(alpha: 0.72),
+            size: Shape.z(22),
+          ),
+        );
+      }
+      return RepaintBoundary(
+        child: Container(
+          color: WindowTokens.well,
+          padding: EdgeInsets.symmetric(
+            horizontal: Shape.s(8),
+            vertical: Shape.s(8),
+          ),
+          child: CustomPaint(
+            painter: _WaveformBarsPainter(peaks, WindowTokens.toneAudio),
+            size: Size.infinite,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _WaveformBarsPainter extends CustomPainter {
+  const _WaveformBarsPainter(this.peaks, this.color);
+  final List<double> peaks;
+  final Color color;
+
+  @override
+  void paint(Canvas c, Size s) {
+    if (peaks.isEmpty || s.isEmpty) return;
+    final n = peaks.length;
+    final step = s.width / n;
+    final barW = math.max(1.2, step * 0.62);
+    final cy = s.height / 2;
+    final paint = Paint()..color = color.withValues(alpha: 0.85);
+    final midLine = Paint()
+      ..color = color.withValues(alpha: 0.22)
+      ..strokeWidth = 1;
+    c.drawLine(Offset(0, cy), Offset(s.width, cy), midLine);
+    for (var i = 0; i < n; i++) {
+      final h = math.max(2.0, peaks[i] * s.height * 0.88);
+      final x = i * step + (step - barW) / 2;
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, cy - h / 2, barW, h),
+          Radius.circular(barW / 2),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WaveformBarsPainter old) =>
+      !identical(old.peaks, peaks) || old.color != color;
+}
+
+/// Holds the state of a video tile. Plays smooth 10 fps muted opening motion when
+/// hovered or selected without burning CPU on idle tiles.
 class _FileTileState extends State<FileTile> {
-  int _step = 0;
-  bool _scrubbing = false;
-  Timer? _clock;
+  bool _hovered = false;
 
   FileNode get n => widget.n;
   bool get _film => n.disk && n.g == AppGlyphs.video;
 
   @override
-  void initState() {
-    super.initState();
-    _syncAutoPlay();
-  }
-
-  @override
   void didUpdateWidget(FileTile old) {
     super.didUpdateWidget(old);
     if (old.n.id != widget.n.id || old.n.g != widget.n.g) {
-      _step = 0;
-      _syncAutoPlay();
+      _hovered = false;
     }
-  }
-
-  void _syncAutoPlay() {
-    _clock?.cancel();
-    _clock = null;
-    if (!_film) return;
-    // Cycle muted preview frames cleanly; pauses while pointer scrubs or shelf scrolls.
-    _clock = Timer.periodic(const Duration(milliseconds: 360), (_) {
-      if (!mounted || _scrubbing) return;
-      if (Scrollable.recommendDeferredLoadingForContext(context)) return;
-      setState(() => _step = (_step + 1) % 8);
-    });
-  }
-
-  @override
-  void dispose() {
-    _clock?.cancel();
-    super.dispose();
   }
 
   // A vector image is named by its file extension, so a .json file is a Lottie.
@@ -391,19 +502,14 @@ class _FileTileState extends State<FileTile> {
       onApply: can && !n.folder
           ? () => MediaCommands(c, media).placeFile(n)
           : null, // Double-click or drag to the canvas places the file.
-      onMove: _film
-          ? (at) {
-              _scrubbing = true;
-              final w = (context.size?.width ?? 1) * 1.0,
-                  k = (at.dx / math.max(1, w) * 8).floor().clamp(0, 7);
-              if (k != _step) setState(() => _step = k);
+      onHover: _film
+          ? (h) {
+              if (_hovered != h) setState(() => _hovered = h);
             }
           : null,
-      onHover: (h) {
-        if (!_film) return;
-        if (!h) _scrubbing = false;
-      },
-      art: (_) => FileArt(n, media, step: _step),
+      art: (_) => _film
+          ? AutoPlayFileArt(n, media, playing: _hovered || sel)
+          : FileArt(n, media),
       over: (h) => [
         if (t != null && (h || sel))
           Positioned(

@@ -106,15 +106,15 @@ void main() {
         );
         expect(unselected, isA<BarTrimHit>());
 
-        // Selected: inset fade corner (+10px) hits BarFadeHit cleanly.
+        // Selected: top-left edge (+10px) still grabs trim cleanly (no bar-corner fade handle stealing trim).
         ws.select(audio.id);
-        final selectedFade = hitTestTrack(
+        final selectedTrim = hitTestTrack(
           p: Offset(a + 10, barTop + 3),
           ws: ws,
           viewport: viewport,
           rows: rows,
         );
-        expect(selectedFade, isA<BarFadeHit>());
+        expect(selectedTrim, isA<BarTrimHit>());
       },
     );
   });

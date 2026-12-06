@@ -51,6 +51,8 @@ class TrackDrag extends ChangeNotifier {
 
   // Pure horizontal range & keyframe drag calculator.
   final _span = TimelineSpanDrag();
+  DateTime? _lastTrimPush;
+  (double, double)? _pendingTrimSpan;
   // Holds the final preview until the engine's committed snapshot arrives and guards late callbacks.
   final _commit = PendingCommit();
 
@@ -419,14 +421,21 @@ class TrackDrag extends ChangeNotifier {
     }
     // Single source of truth: trims send exact absolute (start, duration) from drag-start
     // snapshot so Dart preview and C++ engine can never drift or collapse.
+    // Coalesce engine span pushes to ~33ms while notifying Flutter immediately so video trim drags stay fluid.
     if (_span.kind == SpanDragKind.head || _span.kind == SpanDragKind.tail) {
       final span = _span.targetLeadSpan!;
       final fps = WorkspaceController.fps;
-      timeline_service.dragBarSpan(
-        ws,
-        span.inF / fps,
-        (span.outF - span.inF) / fps,
-      );
+      final startSec = span.inF / fps;
+      final durSec = (span.outF - span.inF) / fps;
+      final now = DateTime.now();
+      if (_lastTrimPush == null ||
+          now.difference(_lastTrimPush!).inMilliseconds >= 33) {
+        _lastTrimPush = now;
+        _pendingTrimSpan = null;
+        timeline_service.dragBarSpan(ws, startSec, durSec);
+      } else {
+        _pendingTrimSpan = (startSec, durSec);
+      }
     } else {
       timeline_service.dragBarPart(
         ws,
@@ -618,7 +627,14 @@ class TrackDrag extends ChangeNotifier {
       notifyListeners();
     }
 
+    final pendingSpan = _pendingTrimSpan;
+    _pendingTrimSpan = null;
+    _lastTrimPush = null;
     if (keep && moved && ws.live.isOpen) {
+      if (pendingSpan != null &&
+          (kind == SpanDragKind.head || kind == SpanDragKind.tail)) {
+        timeline_service.dragBarSpan(ws, pendingSpan.$1, pendingSpan.$2);
+      }
       final token = _commit.start();
       _slipWasFrame = null;
       onDragStateChanged?.call();

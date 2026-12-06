@@ -356,12 +356,18 @@ extension _AgentPaneChrome on _AgentPaneState {
   Widget _list() => FutureBuilder(
     future: _agents,
     builder: (context, list) {
-      if (!list.hasData) return _note('Reading the ACP registry');
-      final word = _find.text.toLowerCase();
+      if (!list.hasData) return _note('Loading agents…');
+      final word = _find.text.trim().toLowerCase();
+      bool isLegacy(AgentEntry a) {
+        final lo = a.name.toLowerCase();
+        return lo.contains('(legacy') || lo.contains('legacy id');
+      }
+
       final shown = [
         for (final a in list.data!)
-          if (a.name.toLowerCase().contains(word) ||
-              a.description.toLowerCase().contains(word))
+          if ((word.isNotEmpty || !isLegacy(a)) &&
+              (a.name.toLowerCase().contains(word) ||
+                  a.description.toLowerCase().contains(word)))
             a,
       ];
       if (list.data!.isEmpty) {
@@ -377,9 +383,9 @@ extension _AgentPaneChrome on _AgentPaneState {
           if (!a.installed) a,
       ];
       final rows = <Object>[
-        if (ready.isNotEmpty) ...[('INSTALLED', ready.length), ...ready],
+        if (ready.isNotEmpty) ...[('Installed', ready.length), ...ready],
         if (rest.isNotEmpty) ...[
-          (ready.isNotEmpty ? 'REGISTRY' : 'ALL AGENTS', rest.length),
+          (ready.isNotEmpty ? 'Available' : 'Agents', rest.length),
           ...rest,
         ],
       ];
@@ -388,13 +394,18 @@ extension _AgentPaneChrome on _AgentPaneState {
         child: ListView.builder(
           controller: _listScroll,
           primary: false,
-          padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
+          padding: EdgeInsets.fromLTRB(
+            WindowTokens.inset,
+            Shape.s(4),
+            WindowTokens.inset,
+            Shape.s(12),
+          ),
           itemCount: rows.length,
           itemBuilder: (_, i) {
             final row = rows[i];
             if (row is (String, int)) {
               return Padding(
-                padding: EdgeInsets.only(top: i > 0 ? Shape.s(6) : 0),
+                padding: EdgeInsets.only(top: i > 0 ? Shape.s(12) : 0),
                 child: _section(row.$1, row.$2),
               );
             }
@@ -406,107 +417,155 @@ extension _AgentPaneChrome on _AgentPaneState {
   );
 
   Widget _section(String title, int count) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      WindowTokens.inset,
-      Shape.s(4),
-      WindowTokens.inset,
-      Shape.s(2),
-    ),
+    padding: EdgeInsets.only(bottom: Shape.s(5)),
     child: Row(
       children: [
         Text(
           title,
-          style: TextStyles.micro(Grey.g56)
-              .copyWith(fontWeight: FontWeight.w700, letterSpacing: .4),
+          style: TextStyles.label(Grey.g63)
+              .copyWith(fontWeight: FontWeight.w600),
         ),
-        SizedBox(width: Shape.s(4)),
+        SizedBox(width: Shape.s(5)),
         Text('$count', style: TextStyles.micro(Grey.g44)),
       ],
     ),
   );
 
-  Widget _agentRow(AgentEntry a) => Pressable(
-    onTap: () => _choose(a),
-    builder: (context, h) => Container(
-      color: h ? WindowTokens.card : null,
-      padding: EdgeInsets.symmetric(
-        horizontal: WindowTokens.inset,
-        vertical: Shape.s(5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+  Widget _agentRow(AgentEntry a) {
+    final initial = a.name.trim().isEmpty
+        ? 'A'
+        : a.name.trim().characters.first.toUpperCase();
+    return Padding(
+      padding: EdgeInsets.only(bottom: Shape.s(4)),
+      child: Pressable(
+        onTap: () => _choose(a),
+        builder: (context, h) => AnimatedContainer(
+          duration: Motion.dur,
+          curve: Motion.ease,
+          padding: EdgeInsets.symmetric(
+            horizontal: Shape.s(9),
+            vertical: Shape.s(7),
+          ),
+          decoration: BoxDecoration(
+            color: a.installed
+                ? (h ? WindowTokens.raised : WindowTokens.card)
+                : (h ? WindowTokens.card : WindowTokens.body),
+            borderRadius: Shape.round(WindowTokens.radius + 2),
+            border: Border.all(
+              color: a.installed
+                  ? (h ? WindowTokens.line : WindowTokens.hairline)
+                  : (h ? WindowTokens.hairline : WindowTokens.body),
+            ),
+          ),
+          child: Row(
             children: [
               Container(
-                width: Shape.z(6),
-                height: Shape.z(6),
+                width: Shape.z(24),
+                height: Shape.z(24),
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: a.installed ? Accent.fill : Grey.g38,
-                  shape: BoxShape.circle,
+                  color: a.installed
+                      ? WindowTokens.accent.withValues(alpha: 0.16)
+                      : WindowTokens.well,
+                  borderRadius: Shape.round(WindowTokens.radius),
+                  border: Border.all(
+                    color: a.installed
+                        ? WindowTokens.accent.withValues(alpha: 0.35)
+                        : WindowTokens.hairline,
+                  ),
                 ),
-              ),
-              SizedBox(width: Shape.s(6)),
-              Expanded(
                 child: Text(
-                  a.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.name(
-                    h ? Grey.g100 : Grey.g91,
-                  ).copyWith(fontWeight: a.installed ? FontWeight.w600 : null),
+                  initial,
+                  style: TextStyles.label(
+                    a.installed ? WindowTokens.accentInk : Grey.g63,
+                  ).copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
-              if (a.installed || a.method.isNotEmpty) ...[
-                SizedBox(width: Shape.s(6)),
-                Text(
-                  a.installed ? 'ready' : a.method,
-                  style: TextStyles.micro(a.installed ? Grey.g76 : Grey.g44)
-                      .copyWith(fontSize: TextStyles.px(10)),
+              SizedBox(width: Shape.s(9)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      a.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          TextStyles.name(
+                            h || a.installed ? Grey.g95 : Grey.g91,
+                          ).copyWith(
+                            fontWeight: a.installed
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                    ),
+                    if (a.description.isNotEmpty) ...[
+                      SizedBox(height: Shape.s(1)),
+                      Text(
+                        a.description,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.micro(Grey.g56),
+                      ),
+                    ],
+                  ],
                 ),
-              ],
+              ),
+              SizedBox(width: Shape.s(8)),
+              if (a.installed)
+                Text('›', style: TextStyles.name(h ? Grey.g95 : Grey.g56, 15))
+              else if (h)
+                Text(
+                  'Connect',
+                  style: TextStyles.micro(Grey.g76)
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
             ],
           ),
-          if (a.description.isNotEmpty) ...[
-            SizedBox(height: Shape.s(2)),
-            Padding(
-              padding: EdgeInsets.only(left: Shape.z(6) + Shape.s(6)),
-              child: Text(
-                a.description,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyles.micro(Grey.g56),
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _note(String s) => Padding(
     padding: EdgeInsets.all(WindowTokens.inset),
     child: Text(s, style: TextStyles.label()),
   );
 
-  /// Modern empty state explaining automatic stage sharing and visual reference intake.
+  /// Clean empty state introducing the connected agent workspace.
   Widget _intro({bool choose = false}) => Padding(
-    padding: EdgeInsets.all(WindowTokens.inset + Shape.s(2)),
+    padding: EdgeInsets.fromLTRB(
+      WindowTokens.inset,
+      Shape.s(12),
+      WindowTokens.inset,
+      Shape.s(8),
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Magpie(),
-        SizedBox(height: Shape.s(10)),
-        Text(
-          choose ? 'Choose an ACP Agent' : 'Visual Motion Agent',
-          style: TextStyles.name(Grey.g95, 13, FontWeight.w600),
-        ),
-        SizedBox(height: Shape.s(4)),
-        Text(
-          choose
-              ? 'Every agent in the ACP registry connects directly to your live stage, layers, and preview frames.'
-              : 'Selection, playhead, layers, and live stage previews are shared automatically.',
-          style: TextStyles.name(Grey.g63, 11, null, 1.45),
+        Row(
+          children: [
+            const Magpie(),
+            SizedBox(width: Shape.s(10)),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    choose ? 'Choose an Agent' : 'Visual Motion Agent',
+                    style: TextStyles.name(Grey.g95, 13, FontWeight.w600),
+                  ),
+                  SizedBox(height: Shape.s(2)),
+                  Text(
+                    choose
+                        ? 'Connects directly to your stage, layers, and preview.'
+                        : 'Selection, playhead, layers, and live stage previews stay in sync.',
+                    style: TextStyles.micro(Grey.g56),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
         if (!choose) ...[
           SizedBox(height: Shape.s(10)),
@@ -515,27 +574,13 @@ extension _AgentPaneChrome on _AgentPaneState {
             decoration: BoxDecoration(
               color: WindowTokens.card,
               borderRadius: Shape.round(WindowTokens.radius + 2),
-              border: Border.all(color: WindowTokens.line),
+              border: Border.all(color: WindowTokens.hairline),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'VISUAL WORKFLOW',
-                  style: TextStyles.micro(Accent.ink).copyWith(
-                    fontSize: TextStyles.px(9),
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                SizedBox(height: Shape.s(5)),
-                Text(
-                  '• Talk（既定）: まずチャットボットのように 1–2 秒で相談（シーンは変更せず安全）\n'
-                  '• Edit: 合意した案を 1 ステップで反映（base64 なしの軽量空間マップで高速動作）\n'
-                  '• Cmd+V / D&D / X(Twitter)・GitHub・Pinterest URL で参考画像や表現を自動取得',
-                  style: TextStyles.micro(Grey.g76).copyWith(height: 1.55),
-                ),
-              ],
+            child: Text(
+              '• Talk（既定）: シーンを変更せず 1–2 秒で相談\n'
+              '• Edit: 合意した案を 1 ステップで反映\n'
+              '• Cmd+V / D&D / URL で参考画像や表現を自動取得',
+              style: TextStyles.micro(Grey.g76).copyWith(height: 1.55),
             ),
           ),
         ],

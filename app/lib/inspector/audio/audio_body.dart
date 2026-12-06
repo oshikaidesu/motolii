@@ -1,5 +1,5 @@
-// The Audio card's inside: Mute toggle, Volume slider + exact numeric field, quick Audio FX
-// DSP chips backed directly by `audio_fx`, Beat sensitivity, and Detach Audio for video layers.
+// The Audio card's inside: clean Volume control (Mute + slider + readout),
+// Beat sensitivity, Detach Audio for video layers, and Audio FX tucked in Advanced fold.
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
@@ -50,8 +50,8 @@ const _audioFxPresets = <(String label, String key, String spec)>[
   ('Comp', 'comp', 'comp=0.4:4'),
 ];
 
-/// Redesigned Audio card body: immediate Mute + Volume slider, one-click Audio FX DSP chips
-/// backed directly by `audio_fx`, Beat detection threshold, and Detach Audio for video layers.
+/// Primary Audio card body: focused on Volume (Mute + slider + %) and Detach Audio.
+/// Power DSP chain (`audio_fx`) lives quietly inside [AudioFold] (`Advanced`).
 class AudioBody extends StatefulWidget {
   const AudioBody(this.card, {super.key});
   final CardDeclaration card;
@@ -64,6 +64,165 @@ class AudioBody extends StatefulWidget {
 
 class _AudioBodyState extends State<AudioBody> {
   double? _lastAudible;
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = InspectorScope.of(context).doc;
+    final byId = {for (final p in widget.card.params) p.id: p};
+    final volParam = byId['volume'] ?? _fallbackVolume;
+    final beatsParam = byId['beats'] ?? _fallbackBeats;
+    final detach = doc.actions.onDetachAudio;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Primary row: Volume (Mute toggle + slider + numeric %).
+        ListenableBuilder(
+          listenable: doc.watch(_volId),
+          builder: (context, _) {
+            final minV = volParam.min ?? 0.0;
+            final rawMax = volParam.max ?? 200.0;
+            final maxV = rawMax > minV ? rawMax : 200.0;
+            final unity = maxV > 10 ? 100.0 : 1.0;
+            final eps = maxV > 10 ? 0.5 : 0.005;
+            final vol = (doc.get(_volId) ?? unity).clamp(minV, maxV);
+            if (vol > eps) _lastAudible = vol;
+            final muted = vol <= eps;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: Shape.z(44),
+                  child: Text(
+                    volParam.label,
+                    style: TextStyles.micro(Grey.g63),
+                  ),
+                ),
+                Pressable(
+                  key: const ValueKey('ws-audio-mute'),
+                  tip: muted ? 'Unmute' : 'Mute',
+                  onTap: () =>
+                      doc.set(_volId, muted ? (_lastAudible ?? unity) : 0.0),
+                  builder: (_, h) => Container(
+                    width: Shape.z(22),
+                    height: Shape.z(22),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: muted
+                          ? WindowTokens.alert.withValues(alpha: 0.16)
+                          : (h ? WindowTokens.raised : WindowTokens.well),
+                      borderRadius: Shape.round(WindowTokens.radius),
+                    ),
+                    child: Glyph(
+                      AppGlyphs.audio,
+                      size: Shape.z(11),
+                      color: muted
+                          ? WindowTokens.alert
+                          : (h ? Grey.g95 : Grey.g76),
+                    ),
+                  ),
+                ),
+                SizedBox(width: Shape.s(8)),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (_, box) => MiniSlider(
+                      key: const ValueKey('ws-audio-volume-slider'),
+                      values: [vol],
+                      min: minV,
+                      max: maxV,
+                      width: box.maxWidth,
+                      onChanged: (v) {
+                        if (!doc.inGesture) doc.beginGesture();
+                        doc.set(_volId, v.first);
+                      },
+                      onChangeEnd: (_) => doc.endGesture(),
+                    ),
+                  ),
+                ),
+                SizedBox(width: Shape.s(6)),
+                SizedBox(
+                  width: Shape.z(56),
+                  child: RowInfo(
+                    keys: doc.keys[_volId] ?? KeyframeState.off,
+                    child: InspectorNumberField(
+                      volParam,
+                      id: _volId,
+                      caption: '',
+                      compact: true,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        SizedBox(height: Shape.s(6)),
+        // Quiet secondary row: Beat detection sensitivity (dB).
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: Shape.z(44),
+              child: Text(beatsParam.label, style: TextStyles.micro(Grey.g63)),
+            ),
+            Expanded(
+              child: RowInfo(
+                keys: doc.keys[_beatsId] ?? KeyframeState.off,
+                child: InspectorNumberField(
+                  beatsParam,
+                  id: _beatsId,
+                  caption: '',
+                  compact: true,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (detach != null) ...[
+          SizedBox(height: Shape.s(6)),
+          // Quiet full-width hairline action row matching Fill/Text card craft.
+          Pressable(
+            key: const ValueKey('ws-audio-detach'),
+            tip: 'Extract audio into its own timeline track and mute video',
+            onTap: detach,
+            builder: (_, h) => Container(
+              height: Shape.z(24),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: h ? WindowTokens.raised : WindowTokens.well,
+                borderRadius: Shape.round(WindowTokens.radius),
+                border: Border.all(
+                  color: h ? WindowTokens.line : WindowTokens.hairline,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Glyph(
+                    AppGlyphs.audio,
+                    size: Shape.z(11),
+                    color: h ? Grey.g95 : Grey.g63,
+                  ),
+                  SizedBox(width: Shape.s(5)),
+                  Text(
+                    'Detach Audio',
+                    style: TextStyles.label(h ? Grey.g95 : Grey.g76),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Advanced fold inside the Audio card: optional DSP Audio FX presets & filter chain.
+class AudioFold extends StatelessWidget {
+  const AudioFold(this.card, {super.key});
+  final CardDeclaration card;
 
   List<String> _tokens(String spec) => [
     for (final t in spec.split(RegExp(r'[\s,;]+')))
@@ -108,223 +267,63 @@ class _AudioBodyState extends State<AudioBody> {
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
-    final byId = {for (final p in widget.card.params) p.id: p};
-    final volParam = byId['volume'] ?? _fallbackVolume;
-    final beatsParam = byId['beats'] ?? _fallbackBeats;
-    final detach = doc.actions.onDetachAudio;
-
+    final fxSpec = doc.strings[_fxId] ?? '';
+    final tokens = _tokens(fxSpec);
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        // Row 1: Volume label + Mute toggle + interactive Volume slider + exact numeric readout.
-        ListenableBuilder(
-          listenable: doc.watch(_volId),
-          builder: (context, _) {
-            final minV = volParam.min ?? 0.0;
-            final rawMax = volParam.max ?? 200.0;
-            final maxV = rawMax > minV ? rawMax : 200.0;
-            final unity = maxV > 10 ? 100.0 : 1.0;
-            final eps = maxV > 10 ? 0.5 : 0.005;
-            final vol = (doc.get(_volId) ?? unity).clamp(minV, maxV);
-            if (vol > eps) _lastAudible = vol;
-            final muted = vol <= eps;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(volParam.label, style: TextStyles.micro(Grey.g63)),
-                SizedBox(height: Shape.s(4)),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Pressable(
-                      key: const ValueKey('ws-audio-mute'),
-                      tip: muted ? 'Unmute' : 'Mute',
-                      onTap: () => doc.set(
-                        _volId,
-                        muted ? (_lastAudible ?? unity) : 0.0,
-                      ),
-                      builder: (_, h) => Container(
-                        width: Shape.z(24),
-                        height: Shape.z(24),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: muted
-                              ? WindowTokens.alert.withValues(alpha: 0.16)
-                              : (h ? WindowTokens.raised : WindowTokens.well),
-                          borderRadius: Shape.round(WindowTokens.radius),
-                          border: Border.all(
-                            color: muted
-                                ? WindowTokens.alert.withValues(alpha: 0.5)
-                                : WindowTokens.line,
-                          ),
-                        ),
-                        child: Glyph(
-                          AppGlyphs.audio,
-                          size: Shape.z(12),
-                          color: muted
-                              ? WindowTokens.alert
-                              : (h ? Grey.g95 : Grey.g76),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: Shape.s(8)),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (_, box) => MiniSlider(
-                          key: const ValueKey('ws-audio-volume-slider'),
-                          values: [vol],
-                          min: minV,
-                          max: maxV,
-                          width: box.maxWidth,
-                          onChanged: (v) {
-                            if (!doc.inGesture) doc.beginGesture();
-                            doc.set(_volId, v.first);
-                          },
-                          onChangeEnd: (_) => doc.endGesture(),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: Shape.s(8)),
-                    SizedBox(
-                      width: Shape.z(64),
-                      child: RowInfo(
-                        keys: doc.keys[_volId] ?? KeyframeState.off,
-                        child: InspectorNumberField(
-                          volParam,
-                          id: _volId,
-                          caption: '',
-                          compact: true,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            );
-          },
-        ),
-        SizedBox(height: Shape.s(8)),
-        // Row 2: One-click Audio FX presets + inline DSP chain input.
-        Builder(
-          builder: (context) {
-            final fxSpec = doc.strings[_fxId] ?? '';
-            final tokens = _tokens(fxSpec);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Text('Audio FX', style: TextStyles.micro(Grey.g63)),
-                    const Spacer(),
-                    if (fxSpec.trim().isNotEmpty)
-                      Pressable(
-                        key: const ValueKey('ws-audio-fx-clear'),
-                        onTap: () => doc.str(_fxId, ''),
-                        builder: (_, h) => Text(
-                          'Clear',
-                          style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
-                        ),
-                      ),
-                  ],
-                ),
-                SizedBox(height: Shape.s(4)),
-                Wrap(
-                  spacing: Shape.s(4),
-                  runSpacing: Shape.s(4),
-                  children: [
-                    for (final (label, key, spec) in _audioFxPresets)
-                      Chip(
-                        key: ValueKey('ws-audio-fx-$key'),
-                        label: label,
-                        on: _hasOp(tokens, key),
-                        onTap: () => _toggleOp(doc, key, spec),
-                      ),
-                  ],
-                ),
-                SizedBox(height: Shape.s(5)),
-                Container(
-                  height: Shape.z(22),
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                  alignment: Alignment.centerLeft,
-                  decoration: BoxDecoration(
-                    color: WindowTokens.well,
-                    borderRadius: Shape.round(WindowTokens.radius),
-                    border: Border.all(color: WindowTokens.line),
-                  ),
-                  child: TypedField(
-                    key: ValueKey('ws-audio-fx-input:$fxSpec'),
-                    text: fxSpec,
-                    placeholder: 'lowpass=1200 reverb=0.5 …',
-                    style: TextStyles.label(Grey.g91),
-                    cursor: WindowTokens.accent,
-                    onDone: (to) {
-                      if (to != null && to.trim() != fxSpec.trim()) {
-                        doc.str(_fxId, to.trim());
-                      }
-                    },
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-        SizedBox(height: Shape.s(8)),
-        // Row 3: Beat detection sensitivity + Detach Audio action (video layers).
         Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(beatsParam.label, style: TextStyles.micro(Grey.g63)),
-            SizedBox(width: Shape.s(6)),
-            Expanded(
-              child: RowInfo(
-                keys: doc.keys[_beatsId] ?? KeyframeState.off,
-                child: InspectorNumberField(
-                  beatsParam,
-                  id: _beatsId,
-                  caption: '',
-                  compact: true,
-                ),
-              ),
-            ),
-            if (detach != null) ...[
-              SizedBox(width: Shape.s(8)),
+            Text('Audio FX', style: TextStyles.micro(Grey.g63)),
+            const Spacer(),
+            if (fxSpec.trim().isNotEmpty)
               Pressable(
-                key: const ValueKey('ws-audio-detach'),
-                tip: 'Extract audio into its own timeline track and mute video',
-                onTap: detach,
-                builder: (_, h) => Container(
-                  height: Shape.z(24),
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: h ? WindowTokens.raised : WindowTokens.well,
-                    borderRadius: Shape.round(WindowTokens.radius),
-                    border: Border.all(
-                      color: h ? WindowTokens.accentInk : WindowTokens.line,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Glyph(
-                        AppGlyphs.audio,
-                        size: Shape.z(11),
-                        color: h ? Grey.g95 : WindowTokens.toneAudio,
-                      ),
-                      SizedBox(width: Shape.s(5)),
-                      Text(
-                        'Detach Audio',
-                        style: TextStyles.label(h ? Grey.g95 : Grey.g91),
-                      ),
-                    ],
-                  ),
+                key: const ValueKey('ws-audio-fx-clear'),
+                onTap: () => doc.str(_fxId, ''),
+                builder: (_, h) => Text(
+                  'Clear',
+                  style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
                 ),
               ),
-            ],
           ],
+        ),
+        SizedBox(height: Shape.s(4)),
+        Wrap(
+          spacing: Shape.s(4),
+          runSpacing: Shape.s(4),
+          children: [
+            for (final (label, key, spec) in _audioFxPresets)
+              Chip(
+                key: ValueKey('ws-audio-fx-$key'),
+                label: label,
+                on: _hasOp(tokens, key),
+                onTap: () => _toggleOp(doc, key, spec),
+              ),
+          ],
+        ),
+        SizedBox(height: Shape.s(5)),
+        Container(
+          height: Shape.z(22),
+          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: WindowTokens.well,
+            borderRadius: Shape.round(WindowTokens.radius),
+            border: Border.all(color: WindowTokens.line),
+          ),
+          child: TypedField(
+            key: ValueKey('ws-audio-fx-input:$fxSpec'),
+            text: fxSpec,
+            placeholder: 'Filter chain (optional)',
+            style: TextStyles.label(Grey.g91),
+            cursor: WindowTokens.accent,
+            onDone: (to) {
+              if (to != null && to.trim() != fxSpec.trim()) {
+                doc.str(_fxId, to.trim());
+              }
+            },
+          ),
         ),
       ],
     );

@@ -166,11 +166,29 @@ class ColorCommands {
     );
   }
 
-  /// The selected layer, or null for a sound (nothing to color).
-  int? get colored => switch (c.ws.selected) {
-    final t? when soundLayer(c.ws, t) => null,
-    final t => t,
+  /// Layer kinds that have no fill/stroke property (selecting one targets drawing ink for new layers instead).
+  static const _noFillKinds = <String>{
+    'video',
+    'image',
+    'audio',
+    'camera',
+    'light',
+    'environment',
+    'group',
+    'behaviour',
   };
+
+  /// The selected layer when it accepts the aimed color property, or null to color new layers cleanly.
+  int? get colored {
+    final t = c.ws.selected;
+    if (t == null || soundLayer(c.ws, t)) return null;
+    final aim = c.ws.aim ?? 'fill';
+    if (aim == 'fill' || aim == 'stroke') {
+      final kind = wordOf(c.ws, t, 'kind');
+      if (_noFillKinds.contains(kind)) return null;
+    }
+    return t;
+  }
 
   /// Current value of the target property.
   String get paintNow {
