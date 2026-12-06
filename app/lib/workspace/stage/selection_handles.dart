@@ -2,7 +2,7 @@
 import 'dart:ui' show Offset;
 
 import 'package:motolii/workspace/stage/stage_tokens.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 
 /// The selected layer's handles where the stage draws them now, by name, in the stage's own coordinates.
 /// The user, or a test as in tldraw and Excalidraw, presses a handle to take hold of it.

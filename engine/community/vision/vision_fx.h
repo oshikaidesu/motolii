@@ -47,6 +47,8 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, filament::Texture* from,
                          filament::RenderTarget* to,
                          const ScreenNumbers& numbers, uint32_t w, uint32_t h);
 
+void register_vision_fx_runtime();
+
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_VISION_VISION_FX_H_

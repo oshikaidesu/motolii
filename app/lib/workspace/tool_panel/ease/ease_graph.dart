@@ -12,11 +12,10 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_handle.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
-import 'package:motolii/workspace/state/workspace_scope.dart';
 
 import 'package:motolii/widgets/two_finger_gestures.dart';
 

@@ -21,7 +21,7 @@ import 'package:motolii/storage/motolii_pack.dart'
     show createVismPanelStarter, importMotoliiPack, isMotoliiPackPath;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
-import 'package:motolii/workspace/state/pane.dart';
+import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/tool_panel/tool_panel.dart';

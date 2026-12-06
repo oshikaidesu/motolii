@@ -2,7 +2,7 @@
 import 'dart:ui' show Offset;
 
 import 'package:motolii/workspace/stage/stage_tool.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// What a gesture controller of the stage reads from the view that owns it.

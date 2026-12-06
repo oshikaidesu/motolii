@@ -3,15 +3,26 @@
 import 'dart:convert';
 
 import 'package:motolii/storage/host_platform.dart'
-    show hostIsMacOS, hostIsWindows;
+    show hostIsMacOS, hostIsWindows, userCacheFolder;
 import 'package:motolii/storage/open_in_host.dart' show openInHost;
+import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/shelf/shelves_sync.dart'
     show fetchTextUrl, syncShelvesFromUrl, updateFeedBaseUrl;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show invalidateShelfCaches;
-import 'package:motolii/workspace/state/engine_access.dart'
-    show ownFolder, shelvesFolder;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show engineFolder, ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+
+/// The path of README.md, one folder above the engine's folder.
+String helpReadmePath() => '${parentFolderOf(engineFolder())}/README.md';
+
+/// Folder where engine crash reports and diagnostic logs are stored.
+String crashLogsFolder() => userCacheFolder;
+
+/// Public issue tracker URL for beta bug reports.
+const String issueReportUrl =
+    'https://github.com/oshikaidesu/motolii/issues/new';
 
 /// Current bundled app version (matches app/pubspec.yaml).
 const currentAppVersion = '0.1.0';

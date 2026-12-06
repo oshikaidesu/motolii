@@ -14,7 +14,7 @@ import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart' show SnapGap;
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/layer.dart';
 
 /// A stroke of [w] pixels in the colour [c].

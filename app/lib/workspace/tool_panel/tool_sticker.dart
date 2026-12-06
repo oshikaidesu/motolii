@@ -8,7 +8,7 @@ import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show customPanelBodyBuilder, customPanelPane;
-import 'package:motolii/workspace/state/pane.dart';
+import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart';

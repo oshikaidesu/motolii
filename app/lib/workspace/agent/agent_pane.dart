@@ -73,12 +73,11 @@ import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
 import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'
     show applyPanelOpsAsync;
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart';
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 part 'agent_pane_chrome.dart';
 part 'agent_pane_messages.dart';

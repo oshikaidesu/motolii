@@ -70,8 +70,9 @@ struct Canvas2DFx {
     float dash = 0.f, gap = 0.f, dashFrom = 0.f;
   };
   std::vector<Rim> rims;
-  // Primary stroke alignment (-1 inside, 0 center, 1 outside) and optional
-  // gradient ramp.
+  // Primary stroke presence, alignment (-1 inside, 0 center, 1 outside), and
+  // optional gradient ramp.
+  bool hasEdge = true;
   int edgeAlign = 0;
   std::vector<filament::math::float4> edgeRamp;
   std::vector<float> edgeRampAt;
@@ -392,11 +393,14 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin = 0.f,
 bool canvas_update_plain_svg(Stage& s, Canvas2D* d, const char* svgData);
 
 // Bends the shape of `d` with the given parameters via apply_path_steps,
-// and syncs the updated path to its VectorScene. Does nothing if the parameters
-// are unchanged. When `steps` is non-empty, applies those operators in order.
+// optionally applying trace/morph/boolean path relations, and syncs the
+// updated path to its VectorScene. Null relation pointers keep existing state.
 void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
              float ridges, float smooth, float offset,
-             const std::vector<PathOpStep>& steps = {});
+             const std::vector<PathOpStep>& steps = {},
+             const Canvas2D::Other* join = nullptr,
+             const Canvas2D::Other* morph = nullptr,
+             const Canvas2D::Other* trace = nullptr);
 
 // Updates primary and extra rim stroke widths in place on the driver thread
 // (fractions of layer height) without rebuilding the texture unless the strokes

@@ -8,7 +8,7 @@
 import 'dart:convert';
 
 import 'package:motolii/storage/text_file.dart';
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 
 /// One name of the reference: a function or a value of [owner].
 class ReferenceEntry {

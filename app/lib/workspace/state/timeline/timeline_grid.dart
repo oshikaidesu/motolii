@@ -1,11 +1,12 @@
-// The document's beats. When the document has a tempo, the timeline grid follows them.
-// Modelled on Ableton Live's Tempo field and editing grid: four beats to a bar.
+// Timeline beat grid, snap target value types, and tolerant numeric parsing.
+import 'package:flutter/foundation.dart' show immutable;
+
 import 'package:motolii/skin/tokens.dart' show halfWidth;
 
-/// Parses a typed number, ignoring full-width characters and surrounding spaces. Returns null if it is not a number.
+/// Parses a typed number, ignoring full-width characters and surrounding spaces. Returns null if not a number.
 double? parseNumber(String said) => double.tryParse(halfWidth(said).trim());
 
-/// The beat grid of a document, in frames.
+/// The beat grid of a document, in frames (four beats to a bar).
 class Beats {
   const Beats(this.first, this.every);
 
@@ -22,4 +23,20 @@ class Beats {
   /// The frame of the beat nearest to [frame].
   int nearest(int frame) =>
       (first + ((frame - first) / every).round() * every).round();
+}
+
+enum SnapKind { layerIn, layerOut, keyframe, marker, playhead, workArea, beat }
+
+@immutable
+class SnapTarget {
+  const SnapTarget(this.frame, this.kind);
+  final int frame;
+  final SnapKind kind;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SnapTarget && other.frame == frame && other.kind == kind;
+
+  @override
+  int get hashCode => Object.hash(frame, kind);
 }

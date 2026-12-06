@@ -32,7 +32,8 @@ import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
     show dockStarsAt, effectDecksAt, effectRecentAt;
-import 'package:motolii/workspace/state/window_zoom.dart' show WindowZoom;
+import 'package:motolii/workspace/state/window/window_zoom.dart'
+    show WindowZoom;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/timeline/timeline.dart' show TimelinePane;

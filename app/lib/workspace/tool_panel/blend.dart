@@ -15,8 +15,7 @@ import 'package:motolii/widgets/paint_helpers.dart';
 import 'package:motolii/widgets/tip.dart' show Tip;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
-import 'package:motolii/workspace/state/layers/layer_writes.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show selectTimelineLayer;

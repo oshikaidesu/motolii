@@ -3,7 +3,7 @@
 // completely decoupled from Flutter widgets and engine FFI so dragging runs at 120 fps with zero rebuilds.
 import 'dart:math' as math;
 
-import 'package:motolii/workspace/state/snap_target.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 
 /// Which horizontal drag operation is active on the timeline.
 enum SpanDragKind { none, bar, head, tail, slip, keySlide, keyStretch }

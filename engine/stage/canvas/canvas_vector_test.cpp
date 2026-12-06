@@ -516,6 +516,67 @@ TEST(VectorContinuous, MidiRollZoom20xAndLiveNoteLit) {
   close_stage(s);
 }
 
+TEST(VectorContinuous, TwoDShapeParityArrowheadsRecolorAndHitTest) {
+  EngineCwdGuard cwd;
+  Stage s = open_stage(640, 360);
+  ASSERT_NE(s.engine, nullptr);
+  setup_camera(s);
+
+  // 1. Open path with arrowheads at both ends + live stroke recolor.
+  {
+    Canvas2DFx fx;
+    fx.hollow = true;
+    fx.heads = 3;  // both ends
+    fx.headShape = 0;
+    fx.headStart = 5;  // Alight Motion "t-line"
+    fx.headSize = 4.f;
+    Canvas2D* d = flat(s, "M-0.4 0 L0.4 0", 1.f, mat4f{}, 1.2f, float3{1.f},
+                       nullptr, float4{1.f, 0.2f, 0.2f, 0.04f}, fx);
+    ASSERT_NE(d, nullptr);
+    ASSERT_NE(d->vector, nullptr);
+    const auto redPic = render_rgba(s);
+    EXPECT_GT(count_bright_pixels(redPic, 0, 0, s.w, s.h, s.w), 800);
+
+    // Live stroke recolor to bright blue without rebuilding entity.
+    EXPECT_TRUE(flat_recolor(d, true, float3{0.1f, 0.4f, 1.f}));
+    const auto bluePic = render_rgba(s);
+    EXPECT_NE(redPic, bluePic);
+
+    // Exact hit test on horizontal stroked path: hits center, misses far above.
+    bool exact = false;
+    float dist2 = 1e30f;
+    ASSERT_TRUE(vector_hit_test(d, 0.f, 0.f, 0.f, exact, dist2));
+    EXPECT_TRUE(exact);
+    ASSERT_TRUE(vector_hit_test(d, 0.f, 0.4f, 0.f, exact, dist2));
+    EXPECT_FALSE(exact);
+    canvas_off(s, d);
+  }
+
+  // 2. Ring shape: exact hit-test misses center hole, hits ring band; live fill
+  //    and stroke recolor both succeed.
+  {
+    Canvas2DFx fx;
+    Canvas2D* d = flat(s, "ring", 1.f, mat4f{}, 1.f, float3{0.9f, 0.2f, 0.2f},
+                       nullptr, float4{1.f, 1.f, 1.f, 0.03f}, fx, 6.f, 0.5f);
+    ASSERT_NE(d, nullptr);
+    ASSERT_NE(d->vector, nullptr);
+    bool exact = false;
+    float dist2 = 1e30f;
+    ASSERT_TRUE(vector_hit_test(d, 0.f, 0.f, 0.f, exact, dist2));
+    EXPECT_FALSE(exact);  // center hole of ring
+    ASSERT_TRUE(vector_hit_test(d, 0.37f, 0.f, 0.f, exact, dist2));
+    EXPECT_TRUE(exact);   // solid ring band
+    ASSERT_TRUE(vector_hit_test(d, 0.49f, 0.49f, 0.f, exact, dist2));
+    EXPECT_FALSE(exact);  // outside corner of bounding quad
+
+    EXPECT_TRUE(flat_recolor(d, false, float3{0.2f, 0.9f, 0.3f}));
+    EXPECT_TRUE(flat_recolor(d, true, float3{0.2f, 0.3f, 1.f}));
+    canvas_off(s, d);
+  }
+
+  close_stage(s);
+}
+
 TEST(VectorContinuous, Bench1080pMixedContinuousVectors) {
   EngineCwdGuard cwd;
   const std::string font = find_roboto_font();

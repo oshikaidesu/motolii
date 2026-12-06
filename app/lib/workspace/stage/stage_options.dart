@@ -21,16 +21,15 @@ import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart'
     show strokeSmoothLabels;
 import 'package:motolii/workspace/stage/toggle.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow, isConnected;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// A document colour (six hex digits) as a Flutter [Color], or null when there is none.
 /// A gradient is read as its first stop, with the stop's position left out.

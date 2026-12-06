@@ -25,7 +25,7 @@ import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show hasCustomCardUi;
 import 'package:motolii/workspace/state/effects.dart';
-import 'package:motolii/workspace/state/layers/layer_edits.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -304,6 +304,6 @@ Widget _sameBadge(String tag) {
 /// The description of a layer effect: the document's value for it, and what the selected layer has for it now.
 String _said(WorkspaceController ws, String name) {
   final v = layerEffectValue(ws, name), t = ws.selected;
-  final now = t == null ? '' : wordOf(ws, t, v);
+  final now = t == null ? '' : layerWord(ws, t, v);
   return now.isEmpty ? '$v · none on it' : '$v · $now';
 }

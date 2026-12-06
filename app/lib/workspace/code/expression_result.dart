@@ -19,11 +19,10 @@ import 'package:motolii/widgets/number_field.dart' show NumberField;
 import 'package:motolii/workspace/state/document/expression_reference.dart'
     show expressionReference;
 import 'package:motolii/workspace/shelf/code_field.dart' show CodeMark;
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/document/expression_engine.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// What the expression of the code file [file] gives at the playhead. Nothing is shown for code that is not an After
 /// Effects expression. [write] writes new code for the cell, for a quick fix.

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/workspace/state/pending_commit.dart';
+import 'package:motolii/workspace/state/live_edit.dart';
 
 void main() {
   group('PendingCommit', () {

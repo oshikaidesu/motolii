@@ -260,3 +260,7 @@ abstract final class EffectTiles {
     return drawn;
   }
 }
+
+/// Callback that re-renders effect tiles (or one [file]) when a project is open, else null.
+void Function()? effectTilesAgain(WorkspaceController ws, {String? file}) =>
+    ws.inside != null ? () => EffectTiles.again(ws, file: file) : null;

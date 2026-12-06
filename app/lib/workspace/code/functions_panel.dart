@@ -17,7 +17,7 @@ import 'package:motolii/widgets/disclosure_triangle.dart';
 import 'package:motolii/workspace/state/document/expression_reference.dart';
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/shelf/code_field.dart';
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 

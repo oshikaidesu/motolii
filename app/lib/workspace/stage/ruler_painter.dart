@@ -8,7 +8,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 
 /// Paints the rulers along the top and the left of the stage, with the guides' markers and the pointer's position.
 class RulerPainter extends CustomPainter {

@@ -11,7 +11,7 @@ import 'package:motolii/workspace/stage/draw_tools.dart' show snapAngle45;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow, isConnected;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'

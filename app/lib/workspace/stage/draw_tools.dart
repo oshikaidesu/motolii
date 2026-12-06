@@ -17,7 +17,7 @@ import 'package:motolii/widgets/text_gestures.dart' show textToType;
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;

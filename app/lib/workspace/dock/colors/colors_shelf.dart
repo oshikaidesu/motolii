@@ -21,7 +21,7 @@ import 'package:motolii/workspace/dock/colors/hex_field.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
 /// The Colors shelf. It stays small however many colors are saved, and one press applies a color. From the top it shows:
@@ -87,7 +87,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final (t, name) = _target(commands);
     final word = t == null
         ? (name == 'stroke' ? c.ws.edge : c.ws.ink)
-        : wordOf(c.ws, t, name);
+        : layerWord(c.ws, t, name);
     final stops = stopsIn(word),
         gradient = stops.length > 1,
         isStroke = name == 'stroke' || name.endsWith(':stroke'),
@@ -213,7 +213,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
         : null;
     final selId = c.ws.selected;
     final selKind = selId != null && !soundLayer(c.ws, selId)
-        ? wordOf(c.ws, selId, 'kind')
+        ? layerWord(c.ws, selId, 'kind')
         : '';
     final canToggleFillStroke =
         selId != null &&
@@ -223,7 +223,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final strokeWidthZero =
         name == 'stroke' &&
         t != null &&
-        (valueOf(c.ws, t, 'stroke_width', 0) ?? 0) <= 0;
+        (layerValue(c.ws, t, 'stroke_width', 0) ?? 0) <= 0;
     final propLabel = name == 'fill'
         ? 'fill'
         : isStroke
@@ -276,7 +276,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
                     final cls = name == 'fill' ? commands.classPicked(t) : null;
                     final runes = at == null || t == null
                         ? const <int>[]
-                        : wordOf(c.ws, t, 'text').runes.toList();
+                        : layerWord(c.ws, t, 'text').runes.toList();
                     final start = at == null
                         ? 0
                         : at.start.clamp(0, runes.length);

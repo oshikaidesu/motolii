@@ -15,7 +15,7 @@ import 'package:motolii/workspace/edits/keyframe_edits.dart'
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraLockTarget, cameraReleaseTarget, cameraTargetOf;
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/state/layers/layer_edits.dart' show wordOf;
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -48,7 +48,7 @@ List<ContextMenuItem> layerContextMenu(
       : (ws.selected != null ? {ws.selected!} : {l.id});
   final canUngroup =
       l.kind == LayerKind.group ||
-      pickedIds.any((id) => wordOf(ws, id, 'shape') == 'null');
+      pickedIds.any((id) => layerWord(ws, id, 'shape') == 'null');
   return [
     if (canFocus || focusedHere) ...[
       ContextMenuItem(
@@ -135,7 +135,8 @@ List<ContextMenuItem> layerContextMenu(
       keys: keys('time.trim_end'),
       why: 'The playhead is already at the end',
     ),
-    if (l.kind != LayerKind.audio && wordOf(ws, l.id, 'kind') == 'video') ...[
+    if (l.kind != LayerKind.audio &&
+        layerWord(ws, l.id, 'kind') == 'video') ...[
       const ContextMenuItem.rule(),
       ContextMenuItem(
         isDetachingAudio(l.id) ? 'Detaching Audio…' : 'Detach Audio',

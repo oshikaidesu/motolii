@@ -19,8 +19,9 @@ import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/ime_guard.dart' show ImeSafeDismissAction;
 import 'package:motolii/widgets/picks.dart' show clickKeys, pickOnClick;
-import 'package:motolii/workspace/state/engine_access.dart' show shelvesFolder;
-import 'package:motolii/workspace/state/project_facts.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show shelvesFolder;
+import 'package:motolii/workspace/state/document/project_session.dart';
 import 'package:motolii/workspace/window/home_card.dart';
 import 'package:motolii/workspace/window/home_collage.dart';
 import 'package:motolii/workspace/window/home_grid.dart';

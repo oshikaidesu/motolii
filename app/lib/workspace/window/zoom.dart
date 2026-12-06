@@ -1,7 +1,7 @@
 // Draws the whole window at the window zoom (WindowZoom), so every part scales alike.
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/workspace/state/window_zoom.dart';
+import 'package:motolii/workspace/state/window/window_zoom.dart';
 
 /// [child] drawn at [WindowZoom.value].
 class WindowZoomed extends StatelessWidget {

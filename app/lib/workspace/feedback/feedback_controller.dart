@@ -16,7 +16,7 @@ import 'package:motolii/storage/feedback_store.dart';
 import 'package:motolii/workspace/feedback/trail_painter.dart';
 import 'package:motolii/workspace/feedback/ux_telemetry.dart';
 import 'package:motolii/workspace/feedback/widget_resolver.dart';
-import 'package:motolii/workspace/state/window_zoom.dart';
+import 'package:motolii/workspace/state/window/window_zoom.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 enum FeedbackTool { circle, box, arrow, pen }

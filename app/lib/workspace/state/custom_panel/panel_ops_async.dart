@@ -15,7 +15,7 @@ import 'package:motolii/storage/host_platform.dart' show tempFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, writeText;
 import 'package:motolii/widgets/custom_ui/panel_node.dart' show PanelOp;
-import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
+import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show
         PanelOpEmitter,
@@ -25,7 +25,7 @@ import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
         relationLabel,
         resolveRelationScript,
         validatePanelOpPaths;
-import 'package:motolii/workspace/state/engine_access.dart'
+import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show validateAndNormalizeOps;

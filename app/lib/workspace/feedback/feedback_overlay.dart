@@ -19,7 +19,7 @@ import 'package:motolii/workspace/feedback/feedback_controller.dart';
 import 'package:motolii/workspace/feedback/trail_painter.dart';
 import 'package:motolii/workspace/feedback/ux_telemetry.dart';
 import 'package:motolii/workspace/feedback/widget_resolver.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// Provides [FeedbackController] and [FeedbackHostState] to top-bar buttons.

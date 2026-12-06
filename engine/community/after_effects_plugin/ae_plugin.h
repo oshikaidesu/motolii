@@ -56,6 +56,8 @@ AePluginInfo ae_plugin_probe(const std::string& path);
 // Converts the plugin's declared parameters into Motolii's ScriptParameter list.
 std::vector<ScriptParameter> ae_plugin_parameters(const std::string& path);
 
+void register_ae_plugin_fx_runtime();
+
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_AFTER_EFFECTS_PLUGIN_AE_PLUGIN_H_

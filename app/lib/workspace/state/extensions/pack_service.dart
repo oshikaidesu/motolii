@@ -7,7 +7,7 @@ import 'package:motolii/storage/open_in_host.dart'
 import 'package:motolii/widgets/custom_ui/panel_node.dart' show parsePanelList;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show customPanelListRaw, customPanelPane, invalidateShelfCaches;
-import 'package:motolii/workspace/state/engine_access.dart'
+import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/tiles/effect_put.dart'
     show putEffectFile;

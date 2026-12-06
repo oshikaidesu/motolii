@@ -2,7 +2,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/hex_color.dart';
-import 'package:motolii/workspace/state/layers/layer_edits.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 export 'package:motolii/skin/hex_color.dart' show hexOfColor;
@@ -125,6 +125,6 @@ final starterGradients = <ShelfGradient>[
 Map<String, Color> usedColors(WorkspaceController ws) => {
   for (final l in ws.layers)
     l.name: ?colorOfHex(
-      wordOf(ws, l.id, 'fill').split(' ').first.split('@').first,
+      layerWord(ws, l.id, 'fill').split(' ').first.split('@').first,
     ),
 };

@@ -42,7 +42,7 @@ import 'package:motolii/workspace/state/tiles/effect_put.dart' show emptyPut;
 import 'package:motolii/workspace/shelf/shelf_add.dart' show ShelfNameField;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show reloadAgentShelves;
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show cardGuideOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
@@ -55,9 +55,8 @@ import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
         readVismPack,
         vismPackCells,
         vismPackDir;
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The Code tab: the selected layer's code, a cell for each card that has code.
 class CodePane extends StatefulWidget {

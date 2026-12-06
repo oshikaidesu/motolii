@@ -11,16 +11,14 @@ import 'package:motolii/skin/tokens.dart';
 
 import 'package:motolii/widgets/tool_strip.dart';
 import 'package:motolii/widgets/paint_helpers.dart';
-import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
-import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
+import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/state/layers/layer_edits.dart'
-    show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
-import 'package:motolii/workspace/state/layers/layer_writes.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The Align tool: six buttons that align selected layers to the canvas (single) or selection bounds (multi).
 class AlignTool extends StatelessWidget {

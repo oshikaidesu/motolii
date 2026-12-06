@@ -5,8 +5,9 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/document/command_writes.dart';
-import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
-import 'package:motolii/workspace/state/media/timeline_service.dart'
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show reorderLayer, trimOrExtendEndToPlayhead, trimOrExtendStartToPlayhead;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/workspace.dart';

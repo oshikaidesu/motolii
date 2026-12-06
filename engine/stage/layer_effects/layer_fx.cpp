@@ -6,14 +6,9 @@
 #include <utils/EntityManager.h>
 
 #include "base/hash.h"
-#include "community/after_effects_plugin/ae_plugin.h"
-#include "community/after_effects_plugin/ae_plugin_fx.h"
-#include "community/aviutl/aviutl_run.h"
-#include "community/three/solid_three.h"
-#include "community/vision/vision_fx.h"
-#include "community/worker/worker_fx.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/effects/angle_plugin.h"
+#include "stage/effects/fx_runtime.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/layer_effects/fx_kind.h"
 #include "stage/render/render_draw.h"
@@ -88,208 +83,6 @@ class GpuShaderPlugin final : public FxPlugin {
  private:
   std::string key_, id_;
   ScreenFx* fx_ = nullptr;
-};
-
-class WorkerPlugin final : public FxPlugin {
- public:
-  WorkerPlugin(std::string entry, std::string id,
-               std::shared_ptr<WorkerFxRun> run)
-      : key_(std::move(entry)), id_(std::move(id)), run_(std::move(run)) {}
-  std::string key() const override { return key_; }
-  std::string instanceId() const override { return id_; }
-  FxCaps caps() const override {
-    FxCaps c;
-    if (run_) {
-      const bool outDepth = run_->desc.outputs_depth;
-      c.readsBehind = outDepth;
-      c.readsBackdropDirect = outDepth;
-      c.wide = outDepth;
-      c.needsDepth = run_->desc.needs_depth;
-      c.needsMesh = run_->desc.needs_mesh;
-      c.opaqueGenerator = !run_->desc.needs_input;
-      c.needsFeedback = run_->desc.needs_feedback;
-      c.feedbackWindow = run_->desc.feedback_window;
-      c.cacheable = !outDepth && !run_->desc.needs_input &&
-                    !run_->desc.needs_audio && !run_->desc.needs_feedback &&
-                    !run_->desc.needs_scene;
-    }
-    return c;
-  }
-  bool hasCachedFrame(const Stage& s, int frame) const override {
-    return run_ ? worker_fx_has_cached_frame(s, *run_, frame) : false;
-  }
-  int lastFeedbackFrame(const Stage& s) const override {
-    return run_ ? worker_fx_last_feedback_frame(s, *run_) : -1;
-  }
-  void mixCacheKey(Stage& s, const ScreenNumbers& numbers,
-                   uint64_t& hash) const override {
-    if (!run_) return;
-    fnv1a64_mix(hash, &s.now, sizeof(s.now));
-    if (s.camera) {
-      const math::mat4 camModel = s.camera->getModelMatrix();
-      const math::mat4 camProj = s.camera->getProjectionMatrix();
-      fnv1a64_mix(hash, &camModel, sizeof(camModel));
-      fnv1a64_mix(hash, &camProj, sizeof(camProj));
-    }
-    fnv1a64_mix(hash, &run_->stamp, sizeof(run_->stamp));
-    fnv1a64_mix(hash, &run_->reload_gen, sizeof(run_->reload_gen));
-    const std::string wkey = run_->numbers_key();
-    for (const auto& p : run_->desc.params) {
-      const double v = numbers ? numbers(wkey, p.name, p.usual) : p.usual;
-      fnv1a64_mix(hash, &v, sizeof(v));
-    }
-  }
-  void process(const FxProcessContext& ctx) override {
-    if (!run_) return;
-    WorkerMeshInput meshIn;
-    const WorkerMeshInput* meshPtr = nullptr;
-    if (run_->desc.needs_mesh && ctx.mesh && !ctx.mesh->pos.empty()) {
-      const Mesh& m = *ctx.mesh;
-      meshIn.pos = &m.pos;
-      meshIn.nrm = &m.nrm;
-      meshIn.uv = &m.uv;
-      meshIn.idx = &m.idx;
-      for (int c = 0; c < 4; ++c)
-        for (int r = 0; r < 4; ++r)
-          meshIn.model[c * 4 + r] = (float)ctx.meshModel[c][r];
-      uint64_t mh = 14695981039346656037ull;
-      const size_t np = m.pos.size(), ni = m.idx.size();
-      fnv1a64_mix(mh, &np, sizeof(np));
-      fnv1a64_mix(mh, &ni, sizeof(ni));
-      fnv1a64_mix(mh, &m.pos.front(), sizeof(float3));
-      fnv1a64_mix(mh, &m.pos[np / 2], sizeof(float3));
-      fnv1a64_mix(mh, &m.pos.back(), sizeof(float3));
-      if (ni > 0) fnv1a64_mix(mh, &m.idx.back(), sizeof(uint32_t));
-      meshIn.version = mh ? mh : 1ull;
-      meshPtr = &meshIn;
-    }
-    WorkerAudioInput audioIn;
-    const WorkerAudioInput* audioPtr = nullptr;
-    if (run_->desc.needs_audio && ctx.stack.sounds) {
-      const std::vector<float> bands = ctx.stack.sounds(run_->file, "", true, 4);
-      float sum = 0.f;
-      for (int b = 0; b < 4; ++b) {
-        audioIn.fft[b] = (size_t)b < bands.size() ? bands[(size_t)b] : 0.f;
-        sum += audioIn.fft[b];
-      }
-      audioIn.level = sum * 0.25f;
-      audioIn.valid = true;
-      audioPtr = &audioIn;
-    }
-    worker_fx_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
-                        ctx.numbers, ctx.width, ctx.height,
-                        run_->desc.needs_depth ? ctx.inputDepth : nullptr,
-                        meshPtr, audioPtr);
-  }
-
- private:
-  std::string key_, id_;
-  std::shared_ptr<WorkerFxRun> run_;
-};
-
-class AviutlPlugin final : public FxPlugin {
- public:
-  AviutlPlugin(std::string path, std::string id, std::shared_ptr<AviutlRun> run)
-      : path_(std::move(path)), id_(std::move(id)), run_(std::move(run)) {}
-  std::string key() const override { return path_; }
-  std::string instanceId() const override { return id_; }
-  const std::shared_ptr<AviutlRun>& run() const { return run_; }
-  FxCaps caps() const override {
-    FxCaps c;
-    if (run_) {
-      c.readsBehind = run_->behind;
-      c.readsBackdropDirect = run_->behind;
-      c.wide = run_->wide;
-    }
-    return c;
-  }
-  void process(const FxProcessContext& ctx) override {
-    if (!run_) return;
-    if (!ctx.isStage) {
-      std::copy(ctx.stack.box, ctx.stack.box + 4, run_->box);
-      std::copy(ctx.stack.thingSeen, ctx.stack.thingSeen + 4, run_->seen);
-      std::copy(ctx.stack.layerRectPx, ctx.stack.layerRectPx + 4,
-                run_->layerRect);
-      run_->hasLayerRect = ctx.stack.hasLayerRectPx;
-      run_->pieces = ctx.stack.splitPieces;
-      run_->layerText = ctx.stack.layerText;
-    } else {
-      run_->hasLayerRect = false;
-      run_->pieces.clear();
-      run_->layerText.clear();
-    }
-    run_->ground = ctx.stack.ground;
-    run_->sounds = &ctx.stack.sounds;
-    const std::function<std::string(const std::string&, const std::string&,
-                                    const std::string&)>
-        scopedWords =
-            ctx.stack.words && !id_.empty()
-                ? std::function<std::string(const std::string&,
-                                            const std::string&,
-                                            const std::string&)>(
-                      [&](const std::string& f, const std::string& n,
-                          const std::string& def) {
-                        return ctx.stack.words(
-                            f == path_ ? (id_ + ":" + f) : f, n, def);
-                      })
-                : std::function<std::string(const std::string&,
-                                            const std::string&,
-                                            const std::string&)>();
-    run_->words = scopedWords ? &scopedWords
-                              : (ctx.stack.words ? &ctx.stack.words : nullptr);
-    const ScreenNumbers scoped =
-        id_.empty()
-            ? ctx.numbers
-            : ScreenNumbers([&](const std::string& f, const std::string& n,
-                                double u) {
-                return ctx.numbers(f == path_ ? (id_ + ":" + f) : f, n, u);
-              });
-    aviutl_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
-                     scoped, ctx.width, ctx.height);
-    run_->words = nullptr;
-  }
-
- private:
-  std::string path_, id_;
-  std::shared_ptr<AviutlRun> run_;
-};
-
-class VisionPlugin final : public FxPlugin {
- public:
-  VisionPlugin(std::string entry, std::string id,
-               std::shared_ptr<VisionFxRun> run)
-      : key_(std::move(entry)), id_(std::move(id)), run_(std::move(run)) {}
-  std::string key() const override { return key_; }
-  std::string instanceId() const override { return id_; }
-  FxCaps caps() const override { return {}; }
-  void process(const FxProcessContext& ctx) override {
-    if (!run_) return;
-    vision_fx_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
-                        ctx.numbers, ctx.width, ctx.height);
-  }
-
- private:
-  std::string key_, id_;
-  std::shared_ptr<VisionFxRun> run_;
-};
-
-class AeFxPlugin final : public FxPlugin {
- public:
-  AeFxPlugin(std::string entry, std::string id,
-             std::shared_ptr<AePluginRun> run)
-      : key_(std::move(entry)), id_(std::move(id)), run_(std::move(run)) {}
-  std::string key() const override { return key_; }
-  std::string instanceId() const override { return id_; }
-  FxCaps caps() const override { return {}; }
-  void process(const FxProcessContext& ctx) override {
-    if (!run_) return;
-    ae_plugin_draw_step(ctx.stage, *run_, ctx.inputColor, ctx.outputTarget,
-                        ctx.numbers, ctx.textures, ctx.width, ctx.height);
-  }
-
- private:
-  std::string key_, id_;
-  std::shared_ptr<AePluginRun> run_;
 };
 
 class AnglePlugin final : public FxPlugin {
@@ -367,45 +160,17 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
       if (p && p->key() == k) return p;
     return nullptr;
   };
-  std::vector<std::shared_ptr<AviutlRun>> aviutlRuns;
-  const auto first_aviutl_lua = [&]() -> std::shared_ptr<lua_State> {
-    if (!aviutlRuns.empty()) return aviutlRuns.front()->ownedLua;
-    for (const auto& p : prevRack)
-      if (const auto* av = dynamic_cast<const AviutlPlugin*>(p.get()))
-        return av->run()->ownedLua;
-    return {};
-  };
-
-  for (const std::string& entry : script_files(files)) {
+  const std::vector<std::string> entries = script_files(files);
+  for (const std::string& entry : entries) {
     const FxKind kind = fx_kind(entry);
     if (kind == FxKind::None) continue;
     const std::string id = fx_entry_id(entry);
     const std::string path = fx_entry_path(entry);
     std::shared_ptr<FxPlugin> slot;
-    if (kind == FxKind::Worker) {
-      slot = find_prev(entry);
+    if (const FxRuntimeProvider* rt = find_fx_runtime(kind)) {
+      slot = find_prev(rt->reuseKey(entry, path));
       if (!slot)
-        slot = std::make_shared<WorkerPlugin>(entry, id,
-                                              worker_fx_open(s, entry));
-    } else if (kind == FxKind::Vision) {
-      slot = find_prev(entry);
-      if (!slot)
-        slot = std::make_shared<VisionPlugin>(entry, id,
-                                              vision_fx_open(s, entry));
-    } else if (kind == FxKind::AePlugin) {
-      slot = find_prev(entry);
-      if (!slot)
-        slot = std::make_shared<AeFxPlugin>(entry, id,
-                                            ae_plugin_open(s, entry));
-    } else if (kind == FxKind::AviUtl) {
-      // All AviUtl2 scripts on a layer share one Lua state so globals set by
-      // one script are visible to the next.
-      slot = find_prev(path);
-      if (!slot)
-        slot = std::make_shared<AviutlPlugin>(
-            path, id, aviutl_open(s, path, first_aviutl_lua()));
-      if (const auto* av = dynamic_cast<const AviutlPlugin*>(slot.get()))
-        aviutlRuns.push_back(av->run());
+        slot = rt->createPlugin(s, entry, id, path, prevRack, st.rack);
     } else if (kind == FxKind::Isf && s.ensure_angle() != nullptr) {
       slot = find_prev(entry);
       if (!slot)
@@ -427,21 +192,8 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
     st.rack.push_back(std::move(slot));
     st.stepIds.push_back(id);
   }
-  const auto nameOf = [](const std::string& entry) {
-    const std::string path = fx_entry_path(entry);
-    const size_t hash = path.rfind('#');
-    return hash != std::string::npos
-               ? aviutl_unword(path.substr(hash + 1))
-               : std::filesystem::path(path).stem().generic_string();
-  };
-  if (!aviutlRuns.empty()) {
-    std::vector<std::string> names;
-    for (const std::string& entry : script_files(files))
-      if (entry != "none") names.push_back(nameOf(entry));
-    for (const auto& r : aviutlRuns)
-      r->chain = names,
-      r->at = (int)(std::find(names.begin(), names.end(), nameOf(r->file)) -
-                    names.begin());
+  for (const FxRuntimeProvider* rt : all_fx_runtimes()) {
+    if (rt) rt->finalizeRack(entries, st.rack);
   }
   st.allPointwiseTight =
       !st.rack.empty() && !st.hasExternalSteps() && !st.readsBehind &&

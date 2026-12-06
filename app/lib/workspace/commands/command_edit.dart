@@ -21,12 +21,13 @@ import 'package:motolii/workspace/state/media/media_service.dart'
     show placeFileLayer;
 import 'package:motolii/workspace/state/document/document_writes.dart'
     show requestUndo;
-import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageSeconds;
-import 'package:motolii/workspace/state/media/timeline_service.dart'
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show setWorkArea, toggleWorkClamp;
 import 'package:motolii/workspace/easing/ease_text.dart' show heard, said;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;

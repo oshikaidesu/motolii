@@ -13,9 +13,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/easing_preset_tile.dart';
 import 'package:motolii/widgets/paint_helpers.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The easing shapes shown in one row, one click each.
 /// They are Alight Motion's, in the order of AbsentMotion's EasingCatalog.families, with the four Beziers first.

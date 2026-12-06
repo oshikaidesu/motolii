@@ -2,17 +2,14 @@
 #include "stage/layer_effects/fx_kind.h"
 
 #include <filesystem>
+#include <limits>
 #include <system_error>
 
 #include "base/text_util.h"
-#include "community/after_effects_plugin/ae_plugin.h"
-#include "community/aviutl/aviutl.h"
 #include "community/isf/isf.h"
 #include "community/quickjs/tgpu_compile.h"
-#include "community/three/solid_three.h"
-#include "community/vision/vision_fx.h"
-#include "community/worker/worker_fx.h"
 #include "stage/effects/angle_plugin.h"
+#include "stage/effects/fx_runtime.h"
 #include "stage/layer_effects/layer_fx.h"
 
 namespace motolii {
@@ -21,13 +18,17 @@ FxKind fx_kind(const std::string& entry) {
   if (entry.empty() || entry == "none") return FxKind::None;
   const std::string path = fx_entry_path(entry);
   if (path.empty() || path == "none") return FxKind::None;
-  if (worker_fx_is(path)) return FxKind::Worker;
-  if (vision_fx_is(path)) return FxKind::Vision;
-  if (ae_plugin_is(path)) return FxKind::AePlugin;
-  if (aviutl_is(path)) return FxKind::AviUtl;
+  if (const FxRuntimeProvider* rt = find_fx_runtime(
+          path, kFxRuntimePreShaderPriority, std::numeric_limits<int>::max())) {
+    return rt->kind();
+  }
   if (tgpu_is(path)) return FxKind::TypeGpu;
   if (isf_is(path)) return FxKind::Isf;
-  if (solid_is(path)) return FxKind::Solid;
+  if (const FxRuntimeProvider* rt = find_fx_runtime(
+          path, std::numeric_limits<int>::min(),
+          kFxRuntimePreShaderPriority - 1)) {
+    return rt->kind();
+  }
   if (points_is(path)) return FxKind::Points;
   const std::string ext = lower_ext(path);
   if (ext == ".wgsl") return FxKind::Wgsl;
@@ -40,57 +41,39 @@ FxKind fx_kind(const std::string& entry) {
 
 std::string fx_disk_path(const std::string& entry) {
   const std::string path = fx_entry_path(entry);
-  switch (fx_kind(path)) {
-    case FxKind::AviUtl:
-      return aviutl_path(path);
-    case FxKind::AePlugin:
-      return path;
-    default:
-      return fx_source(path);
-  }
+  if (const FxRuntimeProvider* rt = find_fx_runtime(fx_kind(path)))
+    return rt->diskPath(path);
+  return fx_source(path);
 }
 
 bool fx_exists(const std::string& entry) {
+  const std::string path = fx_entry_path(entry);
+  if (const FxRuntimeProvider* rt = find_fx_runtime(fx_kind(path)))
+    return rt->exists(path);
   std::error_code ec;
   const std::string p = fx_disk_path(entry);
   if (p.empty()) return false;
-  if (fx_kind(entry) == FxKind::AePlugin) return std::filesystem::exists(p, ec);
   return std::filesystem::is_regular_file(p, ec);
 }
 
 std::string fx_runtime_title(const std::string& entry) {
   const std::string path = fx_entry_path(entry);
-  switch (fx_kind(path)) {
-    case FxKind::AePlugin:
-      return ae_plugin_title(path);
-    case FxKind::Vision:
-      return vision_fx_title(path);
-    case FxKind::Worker:
-      return worker_fx_title(path);
-    default:
-      return "";
-  }
+  if (const FxRuntimeProvider* rt = find_fx_runtime(fx_kind(path)))
+    return rt->title(path);
+  return "";
 }
 
 bool fx_runtime_parameters(const std::string& entry,
                            std::vector<ScriptParameter>& out) {
   const std::string path = fx_entry_path(entry);
-  switch (fx_kind(path)) {
-    case FxKind::AePlugin:
-      out = ae_plugin_parameters(path);
-      return true;
-    case FxKind::Vision:
-      out = vision_fx_parameters(path);
-      return true;
-    case FxKind::Worker:
-      out = worker_fx_parameters(path);
-      return true;
-    case FxKind::Isf:
-      out = angle_plugin_parameters(path);
-      return true;
-    default:
-      return false;
+  const FxKind kind = fx_kind(path);
+  if (kind == FxKind::Isf) {
+    out = angle_plugin_parameters(path);
+    return true;
   }
+  if (const FxRuntimeProvider* rt = find_fx_runtime(kind))
+    return rt->parameters(path, out);
+  return false;
 }
 
 std::string fx_trouble_message(const std::string& entry) {

@@ -1,6 +1,6 @@
 // Reads of the relations between layers, from the engine's document: what a relation is, who leads it, whom it moves,
 // and which relations a layer is in.
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/layer.dart' show relationKinds;
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';

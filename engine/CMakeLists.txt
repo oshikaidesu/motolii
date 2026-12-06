@@ -359,11 +359,6 @@ add_library(motolii_community_sites STATIC
 target_link_libraries(motolii_community_sites PUBLIC motolii_flags motolii_base motolii_community_subtitles)
 target_link_libraries(motolii_community_sites PUBLIC PkgConfig::GSTREAMER)   # adapter_net.cpp fetches with GLib
 
-# Adapter: three.js 3D solid geometry generation (shaders run natively via Dawn).
-add_library(motolii_community_three STATIC
-  community/three/solid_three.cpp)
-target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs)
-
 # Adapter: native ANGLE ISF/GLSL validation + Tint WGSL reflection.
 add_library(motolii_community_isf STATIC $<TARGET_OBJECTS:isf_translation>)
 target_link_libraries(motolii_community_isf PUBLIC filament_libraries motolii_base motolii_gpu motolii_community_quickjs ${SQLITE_LIBRARY})
@@ -387,6 +382,7 @@ target_link_libraries(motolii_stage_render PUBLIC filament_libraries)
 # Screen effects.
 add_library(motolii_stage_effects STATIC
   stage/effects/angle_plugin.cpp
+  stage/effects/fx_runtime.cpp
   stage/effects/screen_compute.cpp
   stage/effects/screen_fuse.cpp
   stage/effects/screen_fx.cpp
@@ -397,9 +393,16 @@ add_library(motolii_stage_effects STATIC
   stage/effects/viewer_settings.cpp)
 target_link_libraries(motolii_stage_effects PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_shelf motolii_community_isf motolii_stage_render ${THORVG}/build_dawn/src/libthorvg-1.a)
 
+# Adapter: three.js 3D solid geometry generation (shaders run natively via Dawn).
+add_library(motolii_community_three STATIC
+  community/three/solid_three.cpp
+  community/three/solid_three_runtime.cpp)
+target_link_libraries(motolii_community_three PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
+
 # Adapter: aviutl code run as it is.
 add_library(motolii_community_aviutl STATIC
   community/aviutl/aviutl_fx.cpp
+  community/aviutl/aviutl_fx_runtime.cpp
   community/aviutl/aviutl_load.cpp
   community/aviutl/aviutl_mod2.cpp
   community/aviutl/aviutl_obj.cpp
@@ -421,7 +424,8 @@ endif()
 # motolii_ae_worker process via aexlo (potistudio, MIT; deps/aexlo.sh).
 add_library(motolii_community_after_effects_plugin STATIC
   community/after_effects_plugin/ae_plugin.cpp
-  community/after_effects_plugin/ae_plugin_fx.cpp)
+  community/after_effects_plugin/ae_plugin_fx.cpp
+  community/after_effects_plugin/ae_plugin_runtime.cpp)
 target_link_libraries(motolii_community_after_effects_plugin PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_shelf motolii_stage_render motolii_stage_effects)
 
 # Video, sound and MIDI, on GStreamer.
@@ -481,7 +485,8 @@ target_link_libraries(motolii_community_jolt PRIVATE Jolt::Jolt)
 add_library(motolii_community_worker STATIC
   community/worker/worker_shm.cpp
   community/worker/worker_proc.cpp
-  community/worker/worker_fx.cpp)
+  community/worker/worker_fx.cpp
+  community/worker/worker_fx_runtime.cpp)
 target_link_libraries(motolii_community_worker PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_gpu motolii_stage_effects)
 
 # Adapter: script runner code run as it is.
@@ -521,7 +526,8 @@ add_library(motolii_community_vision STATIC
   $<IF:$<BOOL:${APPLE}>,community/vision/vision_mac.mm,community/vision/vision_stub.cpp>
   $<IF:$<BOOL:${APPLE}>,community/vision/speech_mac.mm,community/vision/speech_stub.cpp>
   community/vision/vision_onnx.cpp
-  community/vision/vision_fx.cpp)
+  community/vision/vision_fx.cpp
+  community/vision/vision_fx_runtime.cpp)
 target_link_libraries(motolii_community_vision PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_stage_effects)
 if(APPLE)
   target_link_libraries(motolii_community_vision PUBLIC "-framework Speech")
@@ -537,7 +543,7 @@ add_library(motolii_stage_layer_effects STATIC
   stage/layer_effects/layer_fx.cpp
   stage/layer_effects/layer_fx_place.cpp
   stage/layer_effects/layer_points.cpp)
-target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_community_three motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_after_effects_plugin motolii_community_vision motolii_community_worker motolii_stage_canvas)
+target_link_libraries(motolii_stage_layer_effects PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_stage_render motolii_stage_effects motolii_stage_canvas)
 
 # The project (SQLite): its values, edits, evaluation at a time.
 add_library(motolii_document STATIC
@@ -594,7 +600,7 @@ add_library(motolii_document STATIC
   document/scripts/recipes.cpp
   document/scripts/scripts.cpp
   document/undo.cpp)
-target_link_libraries(motolii_document PUBLIC motolii_flags motolii_base motolii_core motolii_community_absent_motion motolii_community_css motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_shelf motolii_community_sites motolii_community_three motolii_community_isf motolii_community_playcanvas motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_media motolii_motion motolii_community_script_runner motolii_stage_canvas motolii_stage_layer_effects)
+target_link_libraries(motolii_document PUBLIC motolii_flags motolii_base motolii_core motolii_community_absent_motion motolii_community_css motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_shelf motolii_community_sites motolii_community_three motolii_community_isf motolii_community_playcanvas motolii_stage_render motolii_stage_effects motolii_community_aviutl motolii_community_vision motolii_community_worker motolii_media motolii_motion motolii_community_script_runner motolii_stage_canvas motolii_stage_layer_effects)
 target_link_libraries(motolii_document PUBLIC motolii_community_jolt motolii_community_psd)
 target_link_libraries(motolii_document PUBLIC ${SQLITE_LIBRARY}
   ${THIRD_PARTY}/curve_fit_nd/build/libcurve_fit_nd.a)
@@ -624,6 +630,7 @@ add_library(motolii_entry OBJECT
   entry/calls_time.cpp
   entry/crash_report.cpp
   entry/export.cpp
+  entry/register_fx_runtimes.cpp
   entry/render_thread.cpp
   entry/render_thread_loop.cpp
   entry/snapshot.cpp
@@ -978,4 +985,7 @@ if(BUILD_TESTING)
     motolii_module_tests(motolii_stage_${folder} stage/${folder}/*_test.cpp)
   endforeach()
   motolii_module_tests(motolii_document document/*_test.cpp document/*/*_test.cpp)
+  if(TARGET motolii_document_test)
+    target_sources(motolii_document_test PRIVATE entry/register_fx_runtimes.cpp)
+  endif()
 endif()

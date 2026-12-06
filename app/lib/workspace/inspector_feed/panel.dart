@@ -36,7 +36,7 @@ import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show cardCustomUiOf;
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show alignPicked;
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show cardGuideOf, cardHintOf, cardIoSummaryOf, cardPreviewPathOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
@@ -56,9 +56,8 @@ import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
 import 'package:motolii/workspace/state/tiles/effect_put.dart'
     show hasTextStyleExpression, textStyleExpressionPut;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/workspace.dart';
 

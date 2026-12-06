@@ -12,7 +12,7 @@ import 'package:motolii/workspace/dock/media/file_tile.dart';
 import 'package:motolii/workspace/dock/media/media_commands.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/state/document/document_service.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/media/media_service.dart';
 
@@ -41,7 +41,7 @@ class _FileFooterState extends State<FileFooter> {
 
   void _syncInfoFuture() {
     final can = widget.media.kindOf(widget.n.id).isNotEmpty;
-    final open = documentOpen(widget.c.ws);
+    final open = projectOpen(widget.c.ws);
     final want = can && open;
     if (_infoForId == widget.n.id && _infoForOpen == want) return;
     _infoForId = widget.n.id;
@@ -78,7 +78,7 @@ class _FileFooterState extends State<FileFooter> {
     }
     final layer = media.filesUsed[n.id],
         can = media.kindOf(n.id).isNotEmpty,
-        open = documentOpen(c.ws);
+        open = projectOpen(c.ws);
     // With a shape layer selected, an image file fills the shape
     final shape = c.ws.selected,
         fileKind = media.kindOf(n.id),

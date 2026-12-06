@@ -18,9 +18,8 @@ import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show analyzeCardSource, clearCardGuidanceCache;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show clearEffectCodeCardsCache, codeTitleOf, readVismPack;
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_header.dart';
 import 'package:motolii/workspace/top_bar/load_meter.dart';
 

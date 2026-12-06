@@ -8,21 +8,21 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/unique_name.dart' show firstFree;
 import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
-import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
+import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/command_writes.dart';
 import 'package:motolii/workspace/state/effects.dart' show WorkspaceEffects;
 import 'package:motolii/workspace/state/media/create_service.dart'
     show addElement, addLayer, elementFile, hasElement;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
-import 'package:motolii/workspace/state/engine_access.dart'
+import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen, projectSession;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
-    show groupBegin, groupEnd, sayWord, setNumber, valueOf, wordOf;
+    show groupBegin, groupEnd, sayWord, setNumber;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerBounds;
+    show layerBounds, layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageLasts, stageLayers, stageParentOf, stagePointsPerUnit;
-import 'package:motolii/workspace/state/media/timeline_service.dart'
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show loudnessOf, removeMarker, reorderLayer, setLayerVisible;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
@@ -83,13 +83,13 @@ extension LayerCommands on WorkspaceState {
       sayWord(ws, -1, 'name', mask.isEmpty ? 'Group' : 'Group and Mask');
       // The group's bar spans the bars of its layers, as a precomposed layer's does.
       final from = all
-              .map((t) => valueOf(ws, t, 'start', 0) ?? 0)
+              .map((t) => layerValue(ws, t, 'start', 0) ?? 0)
               .reduce(math.min),
           ends = [
             for (final t in all)
               stageLasts(ws, t) < 0
                   ? double.infinity
-                  : (valueOf(ws, t, 'start', 0) ?? 0) + stageLasts(ws, t),
+                  : (layerValue(ws, t, 'start', 0) ?? 0) + stageLasts(ws, t),
           ];
       setNumber(ws, -1, 'start', from);
       // The group also keeps the length of its contents. Its Element card's Re-timing plays that content longer or shorter.
@@ -216,7 +216,7 @@ extension LayerCommands on WorkspaceState {
           );
         }
 
-        final existing = wordOf(ws, l.id, 'element').trim();
+        final existing = layerWord(ws, l.id, 'element').trim();
         if (existing.isNotEmpty) {
           final fileName = existing.split('/').last;
           final stem = fileName.endsWith('.motolii')
@@ -253,8 +253,12 @@ extension LayerCommands on WorkspaceState {
         final t = ws.selected;
         if (!projectOpen(ws) ||
             t == null ||
-            wordOf(ws, t, 'kind') != 'shape' ||
-            const ['path', 'null', 'solid'].contains(wordOf(ws, t, 'shape'))) {
+            layerWord(ws, t, 'kind') != 'shape' ||
+            const [
+              'path',
+              'null',
+              'solid',
+            ].contains(layerWord(ws, t, 'shape'))) {
           return;
         }
         ws.after(outlineLayer(ws, t), (_, _) => ws.reread());
@@ -263,7 +267,7 @@ extension LayerCommands on WorkspaceState {
         // Moves a video's sound to a layer of its own and mutes the video.
         final t = ws.selected;
         if (!projectOpen(ws) || t == null) return;
-        final kind = wordOf(ws, t, 'kind');
+        final kind = layerWord(ws, t, 'kind');
         if (kind != 'video' && kind != 'film') return;
         ws.after(extractSoundOf(ws, t), null, (made) => ws.select(made));
       },
@@ -275,7 +279,7 @@ extension LayerCommands on WorkspaceState {
         if (!projectOpen(ws)) return;
         final groups = [
           for (final g in pickedLayers())
-            if (wordOf(ws, g, 'shape') == 'null') g,
+            if (layerWord(ws, g, 'shape') == 'null') g,
         ];
         if (groups.isEmpty) return;
         final kids = <int>[];
@@ -302,7 +306,9 @@ extension LayerCommands on WorkspaceState {
       'thing.unlinkElement': () {
         // The element becomes a plain group and no longer follows its file.
         final g = ws.selected;
-        if (!projectOpen(ws) || g == null || wordOf(ws, g, 'element').isEmpty) {
+        if (!projectOpen(ws) ||
+            g == null ||
+            layerWord(ws, g, 'element').isEmpty) {
           return;
         }
         ws.after(sayWord(ws, g, 'element', ''), (_, _) => ws.reread());

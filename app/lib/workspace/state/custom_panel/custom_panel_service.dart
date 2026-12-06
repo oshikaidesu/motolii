@@ -24,8 +24,8 @@ import 'package:motolii/widgets/custom_ui/panel_node.dart'
         panelThemeHexMap,
         panelToneColor,
         parsePanelList;
-import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
-import 'package:motolii/workspace/state/engine_access.dart'
+import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
+import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show clearCardGuidanceCache;
@@ -33,7 +33,7 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show normalizePropWord;
-import 'package:motolii/workspace/state/pane.dart';
+import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show clearEffectCodeCardsCache, codeOfCard, codeSource;
 import 'package:motolii/workspace/state/workspace_controller.dart';

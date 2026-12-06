@@ -11,6 +11,7 @@ import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/gradient_stops.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart';
 
 class ColorCommands {
   ColorCommands(this.c, this.colors);
@@ -31,13 +32,13 @@ class ColorCommands {
 
   /// The selected letters in the text layer, or null.
   ({int start, int count})? lettersPicked(int? t) {
-    if (t == null || wordOf(c.ws, t, 'kind') != 'text') return null;
-    return pickedLetters(wordOf(c.ws, t, 'text'), wordsPicked.value);
+    if (t == null || layerWord(c.ws, t, 'kind') != 'text') return null;
+    return pickedLetters(layerWord(c.ws, t, 'text'), wordsPicked.value);
   }
 
   /// Active composite character class for the text layer (when no explicit range is selected), or null.
   String? classPicked(int? t) {
-    if (t == null || wordOf(c.ws, t, 'kind') != 'text') return null;
+    if (t == null || layerWord(c.ws, t, 'kind') != 'text') return null;
     if (lettersPicked(t) != null) return null;
     final cls = textClassPicked.value;
     return (cls != null && cls.isNotEmpty) ? cls : null;
@@ -46,7 +47,7 @@ class ColorCommands {
   /// Colors selected letters via text_styles CSS color.
   void _fillLetters(int t, ({int start, int count}) at, String word) {
     final styles = styleRange(
-      wordOf(c.ws, t, 'text_styles'),
+      layerWord(c.ws, t, 'text_styles'),
       at.start,
       at.count,
       'color',
@@ -63,7 +64,7 @@ class ColorCommands {
   /// Colors a composite character class (`@hiragana`, `@digit`, etc.) via text_styles CSS color.
   void _fillClass(int t, String cls, String word) {
     final styles = styleClass(
-      wordOf(c.ws, t, 'text_styles'),
+      layerWord(c.ws, t, 'text_styles'),
       cls,
       'color',
       '#$word',
@@ -131,7 +132,7 @@ class ColorCommands {
         t != null &&
         word.isNotEmpty &&
         word != 'none' &&
-        (valueOf(c.ws, t, widthProp, 0) ?? 0) <= 0;
+        (layerValue(c.ws, t, widthProp, 0) ?? 0) <= 0;
     final isGrad = stopsIn(word).length > 1;
     final peers = t != null && c.ws.many.length > 1 && c.ws.many.contains(t)
         ? [
@@ -161,7 +162,7 @@ class ColorCommands {
       if (isStroke &&
           word.isNotEmpty &&
           word != 'none' &&
-          (valueOf(c.ws, o, widthProp, 0) ?? 0) <= 0) {
+          (layerValue(c.ws, o, widthProp, 0) ?? 0) <= 0) {
         setNumber(c.ws, o, widthProp, 6);
       }
     }
@@ -216,7 +217,7 @@ class ColorCommands {
       _gradientBlendKinds.contains(kind);
 
   bool _peerAccepts(int layer, String prop, {required bool isGrad}) {
-    final kind = wordOf(c.ws, layer, 'kind');
+    final kind = layerWord(c.ws, layer, 'kind');
     if (!acceptsColorProp(kind, prop)) return false;
     if (isGrad && _usesGradientBlend(prop) && !acceptsGradientBlend(kind)) {
       return false;
@@ -229,7 +230,7 @@ class ColorCommands {
     final t = c.ws.selected;
     if (t == null || soundLayer(c.ws, t)) return null;
     final aim = c.ws.aim ?? 'fill';
-    final kind = wordOf(c.ws, t, 'kind');
+    final kind = layerWord(c.ws, t, 'kind');
     if (!acceptsColorProp(kind, aim)) return null;
     return t;
   }
@@ -242,14 +243,14 @@ class ColorCommands {
     if (t == null) {
       return aim == 'fill' || aim == 'stroke' || aim == 'background';
     }
-    return acceptsGradientBlend(wordOf(c.ws, t, 'kind'));
+    return acceptsGradientBlend(layerWord(c.ws, t, 'kind'));
   }
 
   /// Current value of the target property.
   String get paintNow {
     final t = colored, aim = c.ws.aim ?? 'fill';
-    if (t != null) return wordOf(c.ws, t, aim);
-    if (acceptsColorProp('stage', aim)) return wordOf(c.ws, 0, aim);
+    if (t != null) return layerWord(c.ws, t, aim);
+    if (acceptsColorProp('stage', aim)) return layerWord(c.ws, 0, aim);
     return aim == 'stroke' ? c.ws.edge : c.ws.ink;
   }
 
@@ -297,7 +298,7 @@ class ColorCommands {
     if (!_usesGradientBlend(name)) return null;
     final t = colored;
     if (t == null) return name == 'background' ? 0 : null;
-    return acceptsGradientBlend(wordOf(c.ws, t, 'kind')) ? t : null;
+    return acceptsGradientBlend(layerWord(c.ws, t, 'kind')) ? t : null;
   }
 
   List<int> _blendPeers(int t) =>
@@ -306,7 +307,7 @@ class ColorCommands {
           for (final other in c.ws.many)
             if (other != t &&
                 !soundLayer(c.ws, other) &&
-                acceptsGradientBlend(wordOf(c.ws, other, 'kind')))
+                acceptsGradientBlend(layerWord(c.ws, other, 'kind')))
               other,
         ]
       : const <int>[];
@@ -352,7 +353,7 @@ class ColorCommands {
   /// Current gradient_blend. Unset = 'rgb'.
   String get blendNow {
     final t = _blendLayer(c.ws.aim ?? 'fill'),
-        w = t != null ? wordOf(c.ws, t, 'gradient_blend') : c.ws.inkBlend;
+        w = t != null ? layerWord(c.ws, t, 'gradient_blend') : c.ws.inkBlend;
     return w.isEmpty ? 'rgb' : w;
   }
 

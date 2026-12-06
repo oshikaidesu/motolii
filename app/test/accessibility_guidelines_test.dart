@@ -23,7 +23,8 @@ import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
 import 'package:motolii/workspace/timeline/timeline.dart' show TimelinePane;
 import 'package:motolii/workspace/workspace.dart'
     show Workspace, WorkspaceState;
-import 'package:motolii/workspace/state/window_zoom.dart' show WindowZoom;
+import 'package:motolii/workspace/state/window/window_zoom.dart'
+    show WindowZoom;
 
 final _built = File('$motoliiDir/out/libmotolii.$libraryExtension')
     .existsSync();

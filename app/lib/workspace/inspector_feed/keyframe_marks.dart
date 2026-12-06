@@ -1,7 +1,7 @@
 // The keyframe marks beside a value (no keyframes, animated, keyframe at this time): reading them. Setting them is in
 // state/inspector_actions.dart.
 import 'package:motolii/inspector/inspector_state.dart';
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values.dart'
     show drawnTime;

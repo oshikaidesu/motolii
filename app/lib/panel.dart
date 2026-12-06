@@ -23,16 +23,16 @@ export 'widgets/glyphs.dart'
 export 'widgets/two_finger_gestures.dart'; // a trackpad's two fingers and the wheel
 export 'workspace/state/workspace_controller.dart'
     show WorkspaceController; // the window's state
-export 'workspace/state/workspace_aspect.dart'
-    show WorkspaceAspect; // the part of the state a widget listens to
 export 'workspace/state/layer.dart'
     show Layer; // a layer as the window lists it
 export 'workspace/state/workspace_scope.dart'
-    show WorkspaceScope; // how a widget reaches the window's state
+    show
+        WorkspaceAspect,
+        WorkspaceScope; // how a widget reaches the window's state
 export 'widgets/panel_header.dart' show PanelHeader; // a panel's header
 export 'skin/window_tokens.dart'
     show WindowTokens; // the window's sizes and colours
-export 'workspace/state/pane.dart'
+export 'workspace/state/window/pane.dart'
     show
         Pane,
         PaneStrip; // a tab: its name, its mark, its body, where it starts

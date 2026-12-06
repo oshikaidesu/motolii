@@ -17,13 +17,12 @@ import 'package:motolii/widgets/controls.dart' show Pressable, Segmented;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart';
-import 'package:motolii/workspace/state/art_scene.dart' show ArtGeometry;
+import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/document/document_writes.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/top_bar/size_chip.dart';
 
 /// The one loud action: a flat lime pill with dark ink.

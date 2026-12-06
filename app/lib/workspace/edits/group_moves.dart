@@ -7,7 +7,7 @@
 // - the easing between the two keyframes.
 // The move is read from the document and queued on the engine without waiting. The position of a layer at the other
 // end is asked of the engine (where it shows at full strength) and is never computed here.
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/layers/group_move_writes.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

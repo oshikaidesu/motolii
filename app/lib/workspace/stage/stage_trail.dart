@@ -2,10 +2,11 @@
 // Asked of the engine again only when the document or the selection changes.
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
-import 'package:motolii/workspace/state/engine_access.dart' show projectSession;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectSession;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';

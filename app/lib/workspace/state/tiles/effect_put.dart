@@ -12,7 +12,8 @@ import 'package:motolii/storage/shelf/shelf_disk.dart'
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
     show codeSource, codeTitleOf, showCodeCell;
 import 'package:motolii/workspace/state/effects.dart';
-import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

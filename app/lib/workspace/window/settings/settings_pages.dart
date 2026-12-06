@@ -20,7 +20,7 @@ import 'package:motolii/workspace/commands/keymap.dart'
     show Keymap, commandTitle, keyLabel, primaryModLabel;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show requestTimeline;
-import 'package:motolii/workspace/state/window_zoom.dart';
+import 'package:motolii/workspace/state/window/window_zoom.dart';
 import 'package:motolii/workspace/window/home_card.dart' show homeCaps;
 import 'package:motolii/workspace/window/home_sidebar.dart' show folderName;
 import 'package:motolii/workspace/window/settings/settings_popover.dart'

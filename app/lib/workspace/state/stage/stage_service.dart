@@ -103,19 +103,12 @@ Future<List<double>?> stageMotionPath(
 
 // ---- writes: each is one engine call, queued without waiting (see Motolii.later) -----------------------------------------
 
-void stageStartDrag(WorkspaceController ws, int layer) =>
-    ws.inside?.take(layer);
-
 void stageUpdateDrag(
   WorkspaceController ws,
   String by,
   double a, [
   double b = 0,
 ]) => ws.inside?.dragUpdate(by, a, b);
-
-/// [keep] false discards the drag.
-int stageEndDrag(WorkspaceController ws, {required bool keep}) =>
-    ws.inside?.later('drag_end', number: keep ? 1 : 0) ?? 0;
 
 void stageBeginUndoStep(WorkspaceController ws) =>
     ws.inside?.later('together', number: 1);
@@ -130,23 +123,6 @@ int stageSetValue(
   required String name,
   required double number,
 }) => ws.inside?.later('set', layer: layer, name: name, number: number) ?? 0;
-
-/// Writes a keyframe for [name] on [layer] at [seconds] regardless of Animate All.
-int stageKeyValue(
-  WorkspaceController ws, {
-  required int layer,
-  required String name,
-  required double seconds,
-  required double number,
-}) =>
-    ws.inside?.later(
-      'key',
-      layer: layer,
-      name: name,
-      word: '$seconds',
-      number: number,
-    ) ??
-    0;
 
 int stageSetWord(
   WorkspaceController ws, {

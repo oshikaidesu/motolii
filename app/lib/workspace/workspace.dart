@@ -20,7 +20,7 @@ import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/motolii_pack.dart' show isMotoliiPackPath;
 import 'package:motolii/storage/pasteboard_files.dart'
     show clipboardFilePaths, drainOpenedFiles, onDroppedFiles, onDroppedPayload;
-import 'package:motolii/workspace/state/pack_service.dart'
+import 'package:motolii/workspace/state/extensions/pack_service.dart'
     show importPacksIntoWorkspace;
 import 'package:motolii/storage/project_files.dart' show projectFilesIn;
 import 'package:motolii/storage/window_paths.dart';
@@ -34,22 +34,22 @@ import 'package:motolii/workspace/dock/create/create_catalog.dart'
 import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show copyLayerStyle, copyLayerThing;
-import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/media/media_service.dart'
     show placeFileLayer;
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
-import 'package:motolii/workspace/state/pane.dart';
+import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
-import 'package:motolii/workspace/state/effect_credits.dart'
+import 'package:motolii/workspace/state/extensions/effect_credits.dart'
     show writeCreditsFile;
-import 'package:motolii/workspace/state/project_session.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/document/project_session.dart';
+import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageError, stageErrorWithHint, stageTakeStill;
-import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
     show customPanelBodyBuilder;

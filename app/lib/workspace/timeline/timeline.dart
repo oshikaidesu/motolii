@@ -21,13 +21,12 @@ import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow;
-import 'package:motolii/workspace/state/media/timeline_service.dart'
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
-import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
-import 'package:motolii/workspace/state/snap_target.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/timeline/ruler_marks.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_header.dart';

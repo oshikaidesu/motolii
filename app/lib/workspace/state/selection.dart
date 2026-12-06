@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/workspace/state/composition_settings.dart';
+import 'package:motolii/workspace/state/project_reader.dart'
+    show CompositionSettings;
 import 'package:motolii/workspace/state/layer.dart';
 
 /// What is selected in the window: one layer, the layers selected together, keyframes and stretches between keyframes.

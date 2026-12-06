@@ -8,11 +8,11 @@ import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show selectedMarker;
-import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
-import 'package:motolii/workspace/state/help_readme.dart';
-import 'package:motolii/workspace/state/layers/layer_edits.dart' show wordOf;
-import 'package:motolii/workspace/state/pane.dart' show PaneStrip;
-import 'package:motolii/workspace/state/update_check.dart' show checkForUpdates;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
+import 'package:motolii/workspace/state/extensions/update_check.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
+import 'package:motolii/workspace/state/window/pane.dart' show PaneStrip;
 import 'package:motolii/workspace/workspace.dart';
 import 'package:motolii/workspace/commands/command_arrange.dart'
     show workspaceAligns, workspaceTimes;
@@ -136,15 +136,19 @@ extension WorkspaceMenuItems on WorkspaceState {
     final canOutline =
         open &&
         sel != null &&
-        wordOf(ws, sel.id, 'kind') == 'shape' &&
-        !const ['path', 'null', 'solid'].contains(wordOf(ws, sel.id, 'shape'));
+        layerWord(ws, sel.id, 'kind') == 'shape' &&
+        !const [
+          'path',
+          'null',
+          'solid',
+        ].contains(layerWord(ws, sel.id, 'shape'));
     final canUngroup =
-        hasSel && pickedIds.any((id) => wordOf(ws, id, 'shape') == 'null');
+        hasSel && pickedIds.any((id) => layerWord(ws, id, 'shape') == 'null');
     final canUnlink =
-        open && sel != null && wordOf(ws, sel.id, 'element').isNotEmpty;
+        open && sel != null && layerWord(ws, sel.id, 'element').isNotEmpty;
     final canSplit =
         open && sel != null && ws.frame > sel.inF && ws.frame < sel.outF;
-    final selKind = open && sel != null ? wordOf(ws, sel.id, 'kind') : '';
+    final selKind = open && sel != null ? layerWord(ws, sel.id, 'kind') : '';
     final canExtractSound = selKind == 'video' || selKind == 'film';
     final selHidden = sel != null && sel.hidden;
     return PlatformMenu(

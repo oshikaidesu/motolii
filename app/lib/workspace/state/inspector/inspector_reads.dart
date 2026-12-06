@@ -92,6 +92,3 @@ Set<String> shapingNamesOf(WorkspaceController ws) =>
 
 /// What identifies the open project: a new one differs from the one before, so the panel keeps its cards per project.
 Object? openProjectToken(WorkspaceController ws) => ws.inside;
-
-/// Throws when no project is open. The inspector is built only with one, so a missing project is a bug, not a state to show.
-void requireProject(WorkspaceController ws) => ws.inside!;

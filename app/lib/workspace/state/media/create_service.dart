@@ -1,6 +1,5 @@
 // What the Create shelf asks of the engine when a tile runs: a create script, a layer, an element and a pasted code file.
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/script_files.dart' show folderTwoUp;
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -15,12 +14,6 @@ bool hasElement(WorkspaceController ws, String name) =>
 /// The file of the saved element called [name], or null if there is none.
 String? elementFile(WorkspaceController ws, String name) =>
     elementsOf(ws).where((e) => e.$1 == name).firstOrNull?.$2;
-
-/// The folder that holds the engine's recipes, where the motion previews of the scripts are made.
-String recipeHome(WorkspaceController ws) {
-  final m = ws.inside;
-  return m == null ? '' : folderTwoUp(m.libPath);
-}
 
 /// Runs create script [name] at the playhead, as one undo step. Returns its ticket.
 int makeRecipe(WorkspaceController ws, String name) =>

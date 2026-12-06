@@ -39,7 +39,7 @@ import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 import 'package:motolii/workspace/state/media/create_service.dart';
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 
 /// The Create shelf: filter chips above grouped tiles, and a footer for the selected tile.
 class CreateShelf extends StatefulWidget {

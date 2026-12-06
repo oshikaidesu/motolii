@@ -142,6 +142,8 @@ struct AviutlGlslShader {
 const AviutlGlslShader& aviutl_glsl_shader(const std::string& path,
                                            bool forceReload);
 
+void register_aviutl_fx_runtime();
+
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_AVIUTL_AVIUTL_H_

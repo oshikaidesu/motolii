@@ -2,7 +2,8 @@
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show deleteFile, moveFile;
-import 'package:motolii/workspace/state/engine_access.dart' show ownFolder;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show ownFolder;
 
 /// Optional override for [ownFolder] in tests so Look file mutations never touch the real home directory.
 String? looksOwnFolderOverride;

@@ -3,8 +3,8 @@
 // split that changes one fails here. What only the engine answers (stops, marks, guides, the layers read) is not here.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/state/row_folds.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/timeline/row_folds.dart';
+import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 import '../../main_tests_only.dart';

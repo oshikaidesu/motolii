@@ -86,76 +86,6 @@ Iterable<int> _slideKeysPacked(
   return {for (final e in cache) e.layer};
 }
 
-/// Writes the cached keyframes at their new positions. [slid] is how far they
-/// have been moved so far; [by] is the new total offset from their original
-/// positions. Returns the layers that changed.
-Iterable<int> cachedSlideWrites(
-  Motolii m,
-  List<SlideEntry> cache,
-  int slid,
-  int by,
-) {
-  if (by == slid) return const [];
-  final fps = WorkspaceController.fps;
-  return _slideKeysPacked(
-    m,
-    cache,
-    [for (final e in cache) math.max(0, e.frame + slid) / fps],
-    [for (final e in cache) math.max(0, e.frame + by) / fps],
-  );
-}
-
-/// Writes a staggered slide: each keyframe's offset is spread proportionally to
-/// its position among the selected set. The first keyframe moves least, the last
-/// moves [by] frames. [slid] is a per-entry list of how far each has been moved
-/// so far (null on first call, in which case all zeros are assumed).
-Iterable<int> staggerSlideWrites(
-  Motolii m,
-  List<SlideEntry> cache,
-  List<int>? slid,
-  int by,
-) {
-  if (cache.length < 2) {
-    return cachedSlideWrites(m, cache, slid?.firstOrNull ?? 0, by);
-  }
-  final fps = WorkspaceController.fps;
-  final n = cache.length - 1;
-  return _slideKeysPacked(
-    m,
-    cache,
-    [
-      for (var i = 0; i < cache.length; i++)
-        math.max(0, cache[i].frame + (slid?[i] ?? 0)) / fps,
-    ],
-    [
-      for (var i = 0; i < cache.length; i++)
-        math.max(0, cache[i].frame + (by * i / n).round()) / fps,
-    ],
-  );
-}
-
-/// Writes a stretch (proportional scale) of cached keyframes about [anchor].
-/// [scale] is the ratio newSpan / originalSpan. [slid] is how far a uniform
-/// slide has moved the keyframes so far (0 when only stretching).
-Iterable<int> stretchSlideWrites(
-  Motolii m,
-  List<SlideEntry> cache,
-  int anchor,
-  double scale,
-  int slid,
-) {
-  final fps = WorkspaceController.fps;
-  return _slideKeysPacked(
-    m,
-    cache,
-    [for (final e in cache) math.max(0, e.frame + slid) / fps],
-    [
-      for (final e in cache)
-        math.max(0, anchor + ((e.frame - anchor) * scale).round()) / fps,
-    ],
-  );
-}
-
 /// Commits all cached keyframes in one `slide_keys` batch from their original frames to [targetFrameOf].
 /// Avoids intermediate SQLite writes during drag and prevents cumulative drift on stretch drags.
 Iterable<int> commitCachedKeyMoves(
@@ -251,19 +181,6 @@ Iterable<int> duplicateCachedKeyMoves(
 /// Queues the removal of the keyframes [keys], and of the other properties'
 /// keyframes at the same times, in one FFI call. The undo step is begun and
 /// ended by the caller (see [groupBegin] and [groupEnd]).
-/// Removes the keyframes at both ends of each stretch, for that property only.
-void unkeyStretches(WorkspaceController ws, Iterable<StretchPicked> stretches) {
-  final m = ws.inside;
-  if (m == null) return;
-  final buf = StringBuffer();
-  final fps = WorkspaceController.fps;
-  for (final s in stretches) {
-    buf.writeln('${s.layer}\t${s.name}\t${s.from / fps}');
-    buf.writeln('${s.layer}\t${s.name}\t${s.to / fps}');
-  }
-  if (buf.isNotEmpty) m.later('unkey_batch', word: buf.toString());
-}
-
 void unkeyAtKeyframes(WorkspaceController ws, Iterable<SelectedKeyframe> keys) {
   final m = ws.inside;
   if (m == null) return;

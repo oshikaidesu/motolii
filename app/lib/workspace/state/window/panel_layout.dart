@@ -2,8 +2,18 @@
 // and what each panel keeps of its own view.
 import 'package:flutter/foundation.dart' show VoidCallback;
 
+import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/text_file.dart' show readTextNow;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show shelvesFolder;
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/state/pane.dart';
+import 'package:motolii/workspace/state/window/pane.dart';
+
+/// The layout that workspace [name] ships as, trimmed, or null when it ships none.
+String? shippedLayoutOf(String name) {
+  final file = '${shelvesFolder()}/workspaces/${name.toLowerCase()}.layout';
+  return existsFile(file) ? readTextNow(file).trim() : null;
+}
 
 /// The window's panels: its tabs, the panel last brought to the front, the tool open in the tool panel, and the view
 /// state each panel keeps by name.

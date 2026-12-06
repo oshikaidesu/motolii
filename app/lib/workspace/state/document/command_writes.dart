@@ -57,17 +57,6 @@ int sequenceLayers(WorkspaceController ws) => ws.inside?.later('sequence') ?? 0;
 int duckLayer(WorkspaceController ws, int layer) =>
     ws.inside?.later('duck', layer: layer) ?? 0;
 
-/// Sets the easing of the stretch of property [name] on layer [layer] that starts at [at] seconds to Linear.
-int resetEasing(WorkspaceController ws, int layer, String name, double at) =>
-    ws.inside?.later(
-      'easing',
-      layer: layer,
-      name: name,
-      number: at,
-      word: 'Linear',
-    ) ??
-    0;
-
 /// Makes layer [layer] follow the group it is parented to, which was the last one added.
 int followLastAdded(WorkspaceController ws, int layer) =>
     ws.inside?.later('set', layer: layer, name: 'parent', word: 'last_added') ??

@@ -13,11 +13,10 @@ import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/widgets/tip.dart';
-import 'package:motolii/workspace/state/pane.dart';
-import 'package:motolii/workspace/state/shipped_layout.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/window/pane.dart';
+import 'package:motolii/workspace/state/window/panel_layout.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 class Panes extends StatefulWidget {
   const Panes({super.key, required this.panes, required this.workspaces});

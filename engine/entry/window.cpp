@@ -24,6 +24,7 @@
 #include "entry/crash_report.h"
 #include "entry/motolii_handle.h"
 #include "entry/on_render_thread.h"
+#include "entry/register_fx_runtimes.h"
 #include "entry/render_thread.h"
 #include "entry/render_thread_loop.h"
 #include "entry/snapshot.h"
@@ -47,6 +48,7 @@ Motolii* motolii_open(const char* document, int wide, int high) {
   if (!document || !*document) return nullptr;
   try {
     install_crash_handlers();
+    register_builtin_fx_runtimes();
     // The engine uses Filament's WebGPU backend, wherever it is opened from.
     setenv("BACKEND", "webgpu", 0);
     // The ffmpeg this build made (deps/ffmpeg.sh: LGPL only) is found before any

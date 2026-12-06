@@ -19,7 +19,7 @@ import 'package:motolii/workspace/state/tiles/create_tiles.dart'
     show CreateTiles;
 import 'package:motolii/workspace/state/tiles/effect_tiles.dart'
     show EffectTiles;
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/media/create_service.dart'
     show elementFile;
 import 'package:motolii/workspace/state/media/shelf_reads.dart';

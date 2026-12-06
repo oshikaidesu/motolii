@@ -6,21 +6,21 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/workspace/state/beats.dart';
-import 'package:motolii/workspace/state/composition_settings.dart';
-import 'package:motolii/workspace/state/drawing_inks.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/drawing_inks.dart';
 import 'package:motolii/workspace/state/live_edit.dart';
-import 'package:motolii/workspace/state/notices.dart';
-import 'package:motolii/workspace/state/pane.dart';
-import 'package:motolii/workspace/state/panel_layout.dart';
 import 'package:motolii/workspace/state/playhead.dart';
 import 'package:motolii/workspace/state/project_reader.dart';
-import 'package:motolii/workspace/state/snap_target.dart' show SnapTarget;
-import 'package:motolii/workspace/state/row_folds.dart';
 import 'package:motolii/workspace/state/selection.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/timeline/row_folds.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart'
+    show Beats, SnapTarget;
+import 'package:motolii/workspace/state/window/notices.dart';
+import 'package:motolii/workspace/state/window/pane.dart';
+import 'package:motolii/workspace/state/window/panel_layout.dart';
+import 'package:motolii/workspace/state/workspace_scope.dart'
+    show WorkspaceAspect;
 
 /// Whether layer [t] is a sound-only video layer.
 bool isSoundLayer(Motolii m, int t) => ProjectReader.isSound(m, t);
@@ -88,12 +88,6 @@ class WorkspaceController extends ChangeNotifier {
   set refit(VoidCallback? reopen) => project.refit = reopen;
   int get rev => project.rev;
   int get reads => project.reads;
-  void respan(int id) {
-    project.respan(id);
-    if (stretch case final s? when s.layer == id) {
-      selection.syncWithLayers();
-    }
-  }
 
   ValueNotifier<int> get seen => project.seen;
   ValueNotifier<List<(int, int)>> get kept => project.kept;
@@ -124,8 +118,7 @@ class WorkspaceController extends ChangeNotifier {
     void Function(int answer)? got,
   ]) => project.after(ticket, then, got);
 
-  /// Detaches the current engine before closing it so widgets stop reading it across async project switches.
-  void detach() {
+  void _resetSession() {
     cancelTryOn();
     playhead.playing = false;
     playhead.rate = 1.0;
@@ -137,6 +130,11 @@ class WorkspaceController extends ChangeNotifier {
     selection.reset();
     folds.reset();
     notices.reset();
+  }
+
+  /// Detaches the current engine before closing it so widgets stop reading it across async project switches.
+  void detach() {
+    _resetSession();
     project.detach();
     _tell(WorkspaceAspect.layers);
     _tell(WorkspaceAspect.structure);
@@ -146,17 +144,7 @@ class WorkspaceController extends ChangeNotifier {
 
   /// Connects the window to the engine [inside], resetting session-scoped state from any prior project.
   void join(Motolii inside, {int? stageTexture}) {
-    cancelTryOn();
-    playhead.playing = false;
-    playhead.rate = 1.0;
-    playhead.strikes = const [];
-    trying = false;
-    _recentActivity.clear();
-    layout.view.remove('stage.isolate');
-    live.reset();
-    selection.reset();
-    folds.reset();
-    notices.reset();
+    _resetSession();
     project.join(inside, stageTexture: stageTexture);
     inks.restore(inside.settings);
   }
@@ -186,8 +174,6 @@ class WorkspaceController extends ChangeNotifier {
   set titleFont(String v) => inks.titleFont = v;
   String get bodyFont => inks.bodyFont;
   set bodyFont(String v) => inks.bodyFont = v;
-  String get fontRole => inks.fontRole;
-  set fontRole(String role) => inks.fontRole = role;
   String get bodyFace => inks.bodyFace;
   String get titleFace => inks.titleFace;
 

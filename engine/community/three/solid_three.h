@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "stage/effects/fx_runtime.h"
+
 namespace motolii {
 
 // Returns true if the file is a shape script: a .js file containing
@@ -21,16 +23,6 @@ bool solid_is(const std::string& file);
 bool solid_reads(const std::string& file);
 // Returns true if the shape animates over time (it reads `k.time`).
 bool solid_moves(const std::string& file);
-// A triangle mesh produced by a shape script.
-//   pos, nrm: vertex positions and normals, three floats per vertex.
-//   uv: texture coordinates, two floats per vertex, with three.js's v pointing
-//   up. idx: triangle vertex indices, three per triangle. repeat: true if the
-//   image tiles across the mesh (geometry.userData.repeat).
-struct SolidMesh {
-  std::vector<float> pos, nrm, uv;
-  std::vector<uint32_t> idx;
-  bool repeat = false;
-};
 // Runs the shape script `file` and stores the mesh it builds in `out`.
 // `numbers` and `words` are the script's current parameter values. `wide` and
 // `high` are the layer's width and height in layer units. `cover` is the
@@ -44,6 +36,8 @@ bool solid_three(const std::string& file,
                  double high, const std::vector<uint8_t>& cover, int coverW,
                  int coverH, SolidMesh& out, std::string& why,
                  const std::vector<std::vector<float>>* contours = nullptr);
+
+void register_solid_three_fx_runtime();
 
 }  // namespace motolii
 

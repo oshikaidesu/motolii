@@ -285,3 +285,28 @@ class LiveEdit {
 extension on Set<int> {
   Iterable<int> ifEmpty(int t) => isEmpty ? [t] : this;
 }
+
+/// Monotonic token tracker for an in-flight async engine commit so late callbacks
+/// from an older drag never clear or snap back a newer drag.
+class PendingCommit {
+  bool _pending = false;
+  int _token = 0;
+
+  bool get isPending => _pending;
+
+  void reset() {
+    _pending = false;
+    _token++;
+  }
+
+  int start() {
+    _pending = true;
+    return ++_token;
+  }
+
+  bool finish(int token) {
+    if (token != _token) return false;
+    _pending = false;
+    return true;
+  }
+}

@@ -29,6 +29,7 @@
 #include "document/match.h"
 #include "document/undo.h"
 #include "stage/canvas/canvas_cache.h"
+#include "stage/canvas/canvas_extrude.h"
 #include "stage/canvas/path_operations.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
@@ -120,15 +121,65 @@ struct ScreenBox {
 ScreenBox mesh_screen_box(Doc& d, int layer, double now) {
   ScreenBox box;
   const auto it = d.on_stage.shown.find(layer);
-  if (it == d.on_stage.shown.end() || !it->second.drawn ||
-      !it->second.drawn->sheet)
-    return box;
-  const Mesh& m = *it->second.drawn->sheet;
+  if (it == d.on_stage.shown.end() || !it->second.drawn) return box;
+  const Canvas2D* drawn = it->second.drawn;
   const math::mat4 place = doc_shown_at(d, layer, now);
-  for (const math::float3& v : m.pos) {
-    const math::double3 w =
-        (place * math::double4{v.x, v.y, v.z, 1.0}).xyz;
-    box.Include(doc_seen(d, w));
+  if (drawn->cut && drawn->sheet) {
+    for (const math::float3& v : drawn->sheet->pos) {
+      const math::double3 w =
+          (place * math::double4{v.x, v.y, v.z, 1.0}).xyz;
+      box.Include(doc_seen(d, w));
+    }
+    return box;
+  }
+  const tvg::PathCommand* cmds = nullptr;
+  const tvg::Point* pts = nullptr;
+  uint32_t cmdsCnt = 0, ptsCnt = 0;
+  float pathW = 0.f;
+  if (canvas_outline_path(drawn, &cmds, &cmdsCnt, &pts, &ptsCnt, &pathW) &&
+      cmdsCnt > 0 && ptsCnt > 0) {
+    auto include_path = [&](const tvg::PathCommand* c, uint32_t nc,
+                            const tvg::Point* p, uint32_t np) {
+      std::vector<std::vector<math::float2>> rings;
+      path_to_rings(c, nc, p, rings, np);
+      for (const auto& ring : rings) {
+        for (const math::float2& pt : ring) {
+          const double lx =
+              ((double)pt.x - 0.5 * (double)pathW) / (double)drawn->plainHigh *
+              (double)drawn->sheetHigh;
+          const double ly =
+              (0.5 * (double)drawn->plainHigh - (double)pt.y) /
+              (double)drawn->plainHigh * (double)drawn->sheetHigh;
+          const math::double3 w =
+              (place * math::double4{lx, ly, 0.0, 1.0}).xyz;
+          box.Include(doc_seen(d, w));
+        }
+      }
+    };
+    if (!drawn->fx.hollow) include_path(cmds, cmdsCnt, pts, ptsCnt);
+    if (drawn->fx.hasEdge && drawn->livePrimaryStroke > 0.f &&
+        drawn->strokeScale > 0.f) {
+      std::vector<tvg::PathCommand> sCmds;
+      std::vector<tvg::Point> sPts;
+      const int cap =
+          drawn->fx.cap < 0 ? (int)tvg::StrokeCap::Square : drawn->fx.cap;
+      const int join =
+          drawn->fx.join < 0 ? (int)tvg::StrokeJoin::Miter : drawn->fx.join;
+      if (sk_stroke_outline(cmds, cmdsCnt, pts, ptsCnt,
+                            drawn->livePrimaryStroke * drawn->strokeScale, cap,
+                            join, sCmds, sPts)) {
+        include_path(sCmds.data(), (uint32_t)sCmds.size(), sPts.data(),
+                     (uint32_t)sPts.size());
+      }
+    }
+    if (box.valid) return box;
+  }
+  if (drawn->sheet) {
+    for (const math::float3& v : drawn->sheet->pos) {
+      const math::double3 w =
+          (place * math::double4{v.x, v.y, v.z, 1.0}).xyz;
+      box.Include(doc_seen(d, w));
+    }
   }
   return box;
 }
@@ -279,7 +330,9 @@ TEST(PathsContinuity, DocToPathMatchesMetricsVerticalAndStrokeLayout) {
   const ScreenBox beforeStroke = mesh_screen_box(d, tStroke, 0.0);
   ASSERT_TRUE(doc_to_path(d, tStroke)) << d.error;
   env.Sync(0.0);
-  ASSERT_NE(d.on_stage.shown[tStroke].drawn->edgeLook, nullptr);
+  ASSERT_NE(d.on_stage.shown[tStroke].drawn->vector, nullptr);
+  ASSERT_FALSE(d.on_stage.shown[tStroke].drawn->cut);
+  ASSERT_GT(d.on_stage.shown[tStroke].drawn->livePrimaryStroke, 0.f);
   const ScreenBox afterStroke = mesh_screen_box(d, tStroke, 0.0);
   EXPECT_NEAR(afterStroke.cx(), beforeStroke.cx(), 0.5);
   EXPECT_NEAR(afterStroke.cy(), beforeStroke.cy(), 0.5);
@@ -527,12 +580,13 @@ TEST(PathsContinuity, CopyOnSplitTextPlacesEveryLetterExactlyOnGuidePath) {
   ASSERT_NE(git, d.on_stage.shown.end());
   const Canvas2D* b = git->second.drawn;
   ASSERT_NE(b, nullptr);
-  ASSERT_TRUE(b->cut && b->outline != nullptr);
+  ASSERT_TRUE(b->vector != nullptr && !b->cut);
 
   const tvg::PathCommand* cmds = nullptr;
   const tvg::Point* pts = nullptr;
   uint32_t cmdsCnt = 0, ptsCnt = 0;
-  b->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+  float bCutW = 0.f;
+  ASSERT_TRUE(canvas_outline_path(b, &cmds, &cmdsCnt, &pts, &ptsCnt, &bCutW));
   std::vector<float> along;
   sk_along(cmds, cmdsCnt, pts, ptsCnt, n, 0.f, along);
   ASSERT_GE(along.size(), (size_t)n * 3);
@@ -543,7 +597,7 @@ TEST(PathsContinuity, CopyOnSplitTextPlacesEveryLetterExactlyOnGuidePath) {
     const math::double3 expectedWorld =
         (guidePlace *
          math::double4{
-             (e[0] - 0.5 * b->cutW) / b->plainHigh * b->sheetHigh,
+             (e[0] - 0.5 * bCutW) / b->plainHigh * b->sheetHigh,
              (0.5 * b->plainHigh - e[1]) / b->plainHigh * b->sheetHigh, 0.0,
              1.0})
             .xyz;

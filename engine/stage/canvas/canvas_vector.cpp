@@ -15,10 +15,12 @@
 #include <include/core/SkPath.h>
 #include <include/core/SkPathBuilder.h>
 #include <include/core/SkPathEffect.h>
+#include <include/core/SkPathUtils.h>
 #include <include/core/SkPixmap.h>
 #include <include/core/SkRRect.h>
 #include <include/core/SkSamplingOptions.h>
 #include <include/core/SkStream.h>
+#include <include/core/SkStrokeRec.h>
 #include <include/effects/SkDashPathEffect.h>
 #include <include/effects/SkGradient.h>
 #include <include/effects/SkTrimPathEffect.h>
@@ -34,12 +36,15 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "base/hash.h"
+#include "community/absent_motion/absent_motion.h"
 #include "community/css/svg.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_flat.h"
@@ -76,6 +81,10 @@ struct VectorScene {
 
   // Path-kind state (Shapes & Text).
   SkPath path;
+  // Populated only when `fx.heads != 0` so open-contour arrowheads evaluate
+  // exact trimmed endpoints via `sk_ends`.
+  std::vector<tvg::PathCommand> pathCmds;
+  std::vector<tvg::Point> pathPts;
   float3 fillRgb{1.f};
   float4 edgeRgba{0.f};  // rgb + initial width in logical units
   bool hollow = false;
@@ -438,6 +447,116 @@ void draw_stroke_aligned(SkCanvas& c, const SkPath& path, float strokeW,
   }
 }
 
+void draw_arrowheads(SkCanvas& c, const VectorScene& v, float primaryW,
+                     float3 rgb, const std::vector<float4>& ramp,
+                     const std::vector<float>& rampAt, float gradOx,
+                     float gradOy, float gradW, float gradH,
+                     VectorScene::CachedShader& shaderSlot) {
+  if (!v.fx.heads || primaryW <= 0.f || v.pathCmds.empty() || v.pathPts.empty())
+    return;
+  const float from = std::clamp(v.trim.y, 0.f, 1.f) + v.trim.z;
+  const float to = 1.f - std::clamp(v.trim.x, 0.f, 1.f) + v.trim.z;
+  std::vector<float> ends;
+  const int n = sk_ends(v.pathCmds.data(), (uint32_t)v.pathCmds.size(),
+                        v.pathPts.data(), (uint32_t)v.pathPts.size(), from, to,
+                        ends);
+  if (n <= 0) return;
+
+  SkPaint hp;
+  hp.setAntiAlias(true);
+  hp.setStyle(SkPaint::kFill_Style);
+  if (ramp.size() > 1) {
+    hp.setShader(sk_ramp_cached(shaderSlot, ramp, gradW, gradH, v.fx.radial,
+                                v.fx.rampAngle, v.fx.rampScale, v.fx.spread,
+                                rampAt, v.fx.rampBlend, gradOx, gradOy));
+  } else {
+    hp.setColor4f({std::clamp(rgb.x, 0.f, 1.f), std::clamp(rgb.y, 0.f, 1.f),
+                   std::clamp(rgb.z, 0.f, 1.f), 1.f});
+  }
+
+  static const char* const alight[] = {
+      "t-line",         "square",          "square-filled",  "diamond",
+      "diamond-filled", "arrow-hollow",    "arrow-filled",   "circle-hollow",
+      "circle-filled",  "teardrop-hollow", "teardrop-filled"};
+
+  const auto draw_one = [&](float ax, float ay, float dx, float dy, int shape) {
+    const float len = std::hypot(dx, dy);
+    const float l = v.fx.headSize * primaryW;
+    if (len < 1e-4f || l <= 0.f) return;
+    dx /= len;
+    dy /= len;
+    if (shape >= 5) {
+      std::vector<tvg::PathCommand> hc;
+      std::vector<tvg::Point> hpPts;
+      if (sk_svg(absent_line_end(ax, ay, dx, dy, 0.5f * l, primaryW, v.fx.cap,
+                                 v.fx.join, alight[std::min(shape - 5, 10)])
+                     .c_str(),
+                 hc, hpPts)) {
+        const SkPath sp = build_sk_path(hc.data(), (uint32_t)hc.size(),
+                                        hpPts.data(), (uint32_t)hpPts.size(),
+                                        false);
+        if (!sp.isEmpty()) c.drawPath(sp, hp);
+      }
+      return;
+    }
+    const auto pt = [&](float along, float across) -> SkPoint {
+      return {ax + along * l * dx - across * l * dy,
+              ay + along * l * dy + across * l * dx};
+    };
+    const auto add_quad = [&](SkPathBuilder& pb, SkPoint a, SkPoint b,
+                              SkPoint d0, SkPoint e0) {
+      pb.moveTo(a).lineTo(b).lineTo(d0).lineTo(e0).close();
+    };
+    switch (shape) {
+      case 1:
+        c.drawCircle(ax, ay, 0.4f * l, hp);
+        break;
+      case 2: {
+        SkPathBuilder pb;
+        add_quad(pb, pt(0.35f, -0.35f), pt(0.35f, 0.35f), pt(-0.35f, 0.35f),
+                 pt(-0.35f, -0.35f));
+        c.drawPath(pb.detach(), hp);
+        break;
+      }
+      case 3: {
+        const float w = 0.5f * primaryW / l;
+        SkPathBuilder pb;
+        add_quad(pb, pt(0.5f, w), pt(0.5f, -w), pt(-0.4f, -0.45f - w),
+                 pt(-0.4f, -0.45f + w));
+        add_quad(pb, pt(0.5f, -w), pt(0.5f, w), pt(-0.4f, 0.45f + w),
+                 pt(-0.4f, 0.45f - w));
+        c.drawPath(pb.detach(), hp);
+        break;
+      }
+      case 4: {
+        const float w = 0.5f * primaryW / l;
+        SkPathBuilder pb;
+        add_quad(pb, pt(w, -0.45f), pt(w, 0.45f), pt(-w, 0.45f),
+                 pt(-w, -0.45f));
+        c.drawPath(pb.detach(), hp);
+        break;
+      }
+      default: {
+        SkPathBuilder pb;
+        pb.moveTo(pt(0.5f, 0.f))
+            .lineTo(pt(-0.5f, 0.4f))
+            .lineTo(pt(-0.5f, -0.4f))
+            .close();
+        c.drawPath(pb.detach(), hp);
+        break;
+      }
+    }
+  };
+
+  for (int k = 0; k < n; ++k) {
+    const float* e = &ends[8 * (size_t)k];
+    if (v.fx.heads & 1) draw_one(e[0], e[1], e[2], e[3], v.fx.headShape);
+    if (v.fx.heads & 2)
+      draw_one(e[4], e[5], e[6], e[7],
+               v.fx.headStart >= 0 ? v.fx.headStart : v.fx.headShape);
+  }
+}
+
 void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
   if (v.ground.x >= 0.f) {
     SkPaint bg;
@@ -461,9 +580,10 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
   const SkPaint::Cap defCap =
       v.openLine ? SkPaint::kRound_Cap : SkPaint::kButt_Cap;
 
+  const float livePrimary = v.fx.hasEdge ? v.livePrimaryW : 0.f;
   const float primaryW =
-      v.openLine ? (v.livePrimaryW > 0.f ? v.livePrimaryW : v.openDefaultThick)
-                 : v.livePrimaryW;
+      v.openLine ? (livePrimary > 0.f ? livePrimary : v.openDefaultThick)
+                 : livePrimary;
   const float baseOut = primaryW <= 0.f       ? 0.f
                         : v.fx.edgeAlign > 0  ? primaryW
                         : v.fx.edgeAlign == 0 ? 0.5f * primaryW
@@ -575,9 +695,9 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
     }
   }
 
-  // 3. Primary stroke (or openLine wave/spiral stroke).
+  // 3. Primary stroke (or openLine wave/spiral stroke) and open-end arrowheads.
   if (v.openLine) {
-    const bool useEdge = v.livePrimaryW > 0.f;
+    const bool useEdge = v.fx.hasEdge && v.livePrimaryW > 0.f;
     draw_stroke_aligned(
         c, v.path, primaryW, 0, useEdge ? v.edgeRgba.xyz : v.fillRgb,
         useEdge ? v.fx.edgeRamp : v.fx.ramp,
@@ -585,6 +705,12 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
         defJoin, v.fx.dash * v.strokeScale, v.fx.gap * v.strokeScale,
         v.fx.dashFrom * v.strokeScale, v, trimFx, 0.f, 0.f, v.logicalW,
         v.logicalH, v.edgeShaderCache);
+    if (v.fx.heads) {
+      draw_arrowheads(c, v, primaryW, useEdge ? v.edgeRgba.xyz : v.fillRgb,
+                      useEdge ? v.fx.edgeRamp : v.fx.ramp,
+                      useEdge ? v.fx.edgeRampAt : v.fx.rampAt, 0.f, 0.f,
+                      v.logicalW, v.logicalH, v.edgeShaderCache);
+    }
   } else if (primaryW > 0.f) {
     draw_stroke_aligned(
         c, v.path, primaryW, v.fx.edgeAlign, v.edgeRgba.xyz, v.fx.edgeRamp,
@@ -592,6 +718,10 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
         v.fx.dash * v.strokeScale, v.fx.gap * v.strokeScale,
         v.fx.dashFrom * v.strokeScale, v, trimFx, gx, gy, gw, gh,
         v.edgeShaderCache);
+    if (v.fx.heads) {
+      draw_arrowheads(c, v, primaryW, v.edgeRgba.xyz, v.fx.edgeRamp,
+                      v.fx.edgeRampAt, gx, gy, gw, gh, v.edgeShaderCache);
+    }
   }
 
   // 4. Inside / center rims on top (widest first).
@@ -635,10 +765,12 @@ void draw_midi_roll_scene(SkCanvas& c, const VectorScene& v) {
   }
 }
 
-void compute_stroke_reach(const VectorScene& v, float& maxOut, bool& hasMiter) {
+void compute_stroke_reach(const VectorScene& v, float& maxOut, bool& hasMiter,
+                          float* strokeVisualOut = nullptr) {
+  const float livePrimary = v.fx.hasEdge ? v.livePrimaryW : 0.f;
   const float primaryW =
-      v.openLine ? (v.livePrimaryW > 0.f ? v.livePrimaryW : v.openDefaultThick)
-                 : v.livePrimaryW;
+      v.openLine ? (livePrimary > 0.f ? livePrimary : v.openDefaultThick)
+                 : livePrimary;
   const float baseOut = primaryW <= 0.f       ? 0.f
                         : v.openLine          ? 0.5f * primaryW
                         : v.fx.edgeAlign > 0  ? primaryW
@@ -666,6 +798,10 @@ void compute_stroke_reach(const VectorScene& v, float& maxOut, bool& hasMiter) {
       if (rimMiter) hasMiter = true;
     }
   }
+  if (strokeVisualOut) *strokeVisualOut = maxOut;
+  if (v.fx.heads && primaryW > 0.f) {
+    maxOut = std::max(maxOut, 0.6f * std::max(1.f, v.fx.headSize) * primaryW);
+  }
 }
 
 mat4f vec_to_model_matrix(const VectorScene& v) {
@@ -679,17 +815,24 @@ mat4f vec_to_model_matrix(const VectorScene& v) {
 
 // Updates `d->sheet` 4 corners to cover the current logical bounds + stroke
 // reach without changing the logical anchor or reallocating any texture.
+bool can_expand_sheet(const Canvas2D* d, const VectorScene& v) {
+  return v.screenSpace ||
+         (!v.fx.thick && !v.fx.bevel && !v.fx.split && d->letters.empty());
+}
+
 void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
-  if (!d || !d->sheet || d->sheet->pos.size() < 4 || !v.screenSpace) return;
+  if (!d || !d->sheet || d->sheet->pos.size() < 4 || !can_expand_sheet(d, v))
+    return;
   float minX = 0.f, minY = 0.f, maxX = v.logicalW, maxY = v.logicalH;
   SkRect tightBounds = SkRect::MakeEmpty();
+  float strokeVisualOut = 0.f;
   const bool hasPathBounds =
       v.kind == VectorScene::Kind::Path && !v.path.isEmpty();
   if (hasPathBounds) {
     tightBounds = v.path.computeTightBounds();
     float maxOut = 0.f;
     bool hasMiter = false;
-    compute_stroke_reach(v, maxOut, hasMiter);
+    compute_stroke_reach(v, maxOut, hasMiter, &strokeVisualOut);
     const float reach = maxOut > 0.f ? maxOut * (hasMiter ? 4.f : 1.f) + 2.f : 0.f;
     minX = std::min(minX, tightBounds.left() - reach);
     minY = std::min(minY, tightBounds.top() - reach);
@@ -727,6 +870,13 @@ void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
       reshape(s, d->sheet, {(uint32_t)d->sheet->idx.size()}, kMeshPos);
   }
   if (hasPathBounds) {
+    // Include outer stroke width in visual bounds so stroked shapes (whose
+    // built-in paths are inset by half the center stroke) report exact outer
+    // extents in shown.cpp / arrange.cpp.
+    const SkRect visualBounds =
+        strokeVisualOut > 0.f
+            ? tightBounds.makeOutset(strokeVisualOut, strokeVisualOut)
+            : tightBounds;
     // Normalize bentBox relative to the symmetric sheet extent max(|sheet->pos|)
     // so shown.cpp (doc_half_now / doc_hits_at) and arrange.cpp (doc_outline)
     // reconstruct exact model-space path bounds without double-expansion.
@@ -735,10 +885,10 @@ void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
         {std::fabs(v.quadMinX - cx), std::fabs(v.quadMaxX - cx), 1e-6f});
     const float symHalfH = std::max(
         {std::fabs(v.quadMinY - cy), std::fabs(v.quadMaxY - cy), 1e-6f});
-    const float4 box{0.5f + 0.5f * (tightBounds.left() - cx) / symHalfW,
-                     0.5f + 0.5f * (tightBounds.top() - cy) / symHalfH,
-                     0.5f + 0.5f * (tightBounds.right() - cx) / symHalfW,
-                     0.5f + 0.5f * (tightBounds.bottom() - cy) / symHalfH};
+    const float4 box{0.5f + 0.5f * (visualBounds.left() - cx) / symHalfW,
+                     0.5f + 0.5f * (visualBounds.top() - cy) / symHalfH,
+                     0.5f + 0.5f * (visualBounds.right() - cx) / symHalfW,
+                     0.5f + 0.5f * (visualBounds.bottom() - cy) / symHalfH};
     float4 was{};
     bool first = false;
     {
@@ -979,7 +1129,7 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
     d->sheet->uv.push_back(c * 0.5f + 0.5f);
   }
   d->sheet->idx = {0, 1, 2, 0, 2, 3};
-  if (v->screenSpace) update_sheet_bounds(s, d, *v);
+  if (can_expand_sheet(d, *v)) update_sheet_bounds(s, d, *v);
 
   if (fx.thick) {
     sheet_deep(d->sheet, 0.1f * high);
@@ -988,10 +1138,12 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
 
   // Initial local render for unshown layers or bevel SDF seed.
   if (needEagerDraw) {
+    const float qW = std::max(v->quadMaxX - v->quadMinX, 1e-6f);
+    const float qH = std::max(v->quadMaxY - v->quadMinY, 1e-6f);
     s.ensure_skia()->draw(d->target, [&](SkCanvas& c) {
       c.clear(SK_ColorTRANSPARENT);
-      c.scale((float)v->allocW / std::max(v->logicalW, 1e-6f),
-              (float)v->allocH / std::max(v->logicalH, 1e-6f));
+      c.scale((float)v->allocW / qW, (float)v->allocH / qH);
+      c.translate(-v->quadMinX, -v->quadMinY);
       if (v->kind == VectorScene::Kind::Svg && v->svgDom) {
         v->svgDom->render(&c);
       } else if (v->kind == VectorScene::Kind::MidiRoll) {
@@ -1068,7 +1220,7 @@ Canvas2D* vector_shape(Stage& s, const char* form, float wide,
   v->logicalW = logW;
   v->logicalH = logH;
 
-  const float strokeW = std::max(0.f, edge.w * logH);
+  const float strokeW = fx.hasEdge ? std::max(0.f, edge.w * logH) : 0.f;
   const float insetCap = 0.5f * std::min(logW, logH);
   const float in =
       fx.edgeAlign < 0 ? 0.f
@@ -1085,10 +1237,11 @@ Canvas2D* vector_shape(Stage& s, const char* form, float wide,
   for (const Canvas2DFx::Rim& r : fx.rims)
     v->liveRimW.push_back(std::max(0.f, r.color.w * logH));
 
+  d->wideBy = std::max(wide, 1e-3f);
   d->strokeScale = logH;
   d->openLine = v->openLine;
   d->openDefaultThick = v->openDefaultThick;
-  d->livePrimaryStroke = edge.w;
+  d->livePrimaryStroke = fx.hasEdge ? edge.w : 0.f;
   for (const Canvas2DFx::Rim& r : fx.rims)
     d->liveRimStrokes.push_back(r.color.w);
 
@@ -1097,13 +1250,16 @@ Canvas2D* vector_shape(Stage& s, const char* form, float wide,
   tvg::Initializer::init(0);
   tvg::Shape* shape = tvg::Shape::gen();
   if (!v->isNull) d->shape = shape;
-  flat_path(d, shape, form, (int)std::lround(logW), (int)std::lround(logH), in,
-            points, inner, round, 0.f);
+  flat_path(d, shape, form, logW, logH, in, points, inner, round, 0.f);
   const tvg::PathCommand* cmds = nullptr;
   const tvg::Point* pts = nullptr;
   uint32_t nc = 0, np = 0;
   if (shape->path(&cmds, &nc, &pts, &np) == tvg::Result::Success && nc > 0) {
     v->path = build_sk_path(cmds, nc, pts, np, v->evenOdd);
+    if (v->fx.heads) {
+      v->pathCmds.assign(cmds, cmds + nc);
+      v->pathPts.assign(pts, pts + np);
+    }
   }
   ++d->outlineRev;
   if (v->isNull) {
@@ -1176,6 +1332,7 @@ Canvas2D* vector_text(Stage& s, VectorTextSpec spec, const mat4f& place,
   ++d->outlineRev;
 
   d->tallBy = spec.tallBy;
+  d->wideBy = spec.w / std::max(spec.h, 1e-6f);
   d->strokeScale = spec.tall;
   d->livePrimaryStroke = edge.w;
   for (const Canvas2DFx::Rim& r : fx.rims)
@@ -1312,9 +1469,19 @@ void vector_sync_path(Stage& s, Canvas2D* d, const tvg::PathCommand* cmds,
   if (!d || !d->vector || d->vector->kind != VectorScene::Kind::Path) return;
   VectorScene& v = *d->vector;
   v.path = build_sk_path(cmds, cmdsCnt, pts, ptsCnt, v.evenOdd);
+  if (v.fx.heads) {
+    if (cmds && cmdsCnt > 0 && pts && ptsCnt > 0) {
+      v.pathCmds.assign(cmds, cmds + cmdsCnt);
+      v.pathPts.assign(pts, pts + ptsCnt);
+    } else {
+      v.pathCmds.clear();
+      v.pathPts.clear();
+    }
+  }
   ++d->outlineRev;
   ++v.contentVersion;
   v.lastRenderHash = 0;
+  if (d->edge[2]) d->stale.store(true, std::memory_order_release);
   update_sheet_bounds(s, d, v);
 }
 
@@ -1323,6 +1490,7 @@ void vector_sync_trim(Canvas2D* d, float3 trim) {
   d->vector->trim = trim;
   ++d->vector->contentVersion;
   d->vector->lastRenderHash = 0;
+  if (d->edge[2]) d->stale.store(true, std::memory_order_release);
 }
 
 void vector_sync_strokes(Stage& s, Canvas2D* d, float primaryW,
@@ -1330,14 +1498,33 @@ void vector_sync_strokes(Stage& s, Canvas2D* d, float primaryW,
   if (!d || !d->vector || d->vector->kind != VectorScene::Kind::Path) return;
   VectorScene& v = *d->vector;
   const float scale = v.strokeScale > 0.f ? v.strokeScale : v.logicalH;
-  v.livePrimaryW = std::max(0.f, primaryW * scale);
+  v.livePrimaryW = v.fx.hasEdge ? std::max(0.f, primaryW * scale) : 0.f;
   v.liveRimW.resize(v.fx.rims.size(), 0.f);
   for (size_t i = 0; i < v.fx.rims.size() && i < rimW.size(); ++i)
     v.liveRimW[i] = std::max(0.f, rimW[i] * scale);
   compute_stroke_reach(v, d->maxStrokeOut, d->hasMiterStroke);
   ++v.contentVersion;
   v.lastRenderHash = 0;
+  if (d->edge[2]) d->stale.store(true, std::memory_order_release);
   update_sheet_bounds(s, d, v);
+}
+
+bool vector_sync_color(Canvas2D* d, bool edge, float3 colour) {
+  if (!d || !d->vector || d->vector->kind != VectorScene::Kind::Path)
+    return false;
+  VectorScene& v = *d->vector;
+  if (edge) {
+    if (!v.fx.hasEdge || v.fx.edgeRamp.size() > 1) return false;
+    v.edgeRgba.xyz = colour;
+  } else {
+    if (v.hollow || !v.fx.media.empty() || v.fx.ramp.size() > 1 ||
+        !v.textColors.empty())
+      return false;
+    v.fillRgb = colour;
+  }
+  ++v.contentVersion;
+  v.lastRenderHash = 0;
+  return true;
 }
 
 void vector_sync_svg_frame(Canvas2D* d, int frame) {
@@ -1366,6 +1553,182 @@ void vector_mark_dirty(Canvas2D* d) {
   if (!d || !d->vector) return;
   ++d->vector->contentVersion;
   d->vector->lastRenderHash = 0;
+}
+
+bool vector_hit_test(const Canvas2D* d, float localX, float localY,
+                     float slopLocal, bool& exact, float& dist2Local) {
+  exact = false;
+  dist2Local = 1e30f;
+  if (!d || !d->vector || d->vector->kind != VectorScene::Kind::Path)
+    return false;
+  const VectorScene& v = *d->vector;
+  if (v.isNull || v.path.isEmpty() || v.sheetHigh <= 0.f || v.logicalH <= 0.f)
+    return true;
+  bool trimEmpty = false;
+  sk_sp<SkPathEffect> trimFx = sk_trim_effect(v.trim, trimEmpty);
+  if (trimEmpty) return true;
+
+  const float scale = v.logicalH / v.sheetHigh;
+  const float px = 0.5f * v.logicalW + localX * scale;
+  const float py = 0.5f * v.logicalH - localY * scale;
+  const float slop = std::max(0.f, slopLocal * scale);
+
+  float maxOut = 0.f;
+  bool hasMiter = false;
+  compute_stroke_reach(v, maxOut, hasMiter);
+  const float reach = maxOut * (hasMiter ? 4.f : 1.f) + slop + 2.f;
+  const SkRect bounds = v.path.getBounds().makeOutset(reach, reach);
+  if (px < bounds.fLeft || px > bounds.fRight || py < bounds.fTop ||
+      py > bounds.fBottom)
+    return true;
+
+  SkPath active = v.path;
+  if (trimFx) {
+    SkPathBuilder tb;
+    SkStrokeRec rec(SkStrokeRec::kHairline_InitStyle);
+    if (trimFx->filterPath(&tb, v.path, &rec)) active = tb.detach();
+  }
+  if (active.isEmpty()) return true;
+
+  const bool insideFill = !v.openLine && active.contains(px, py);
+  if (!v.openLine && !v.hollow && insideFill) {
+    exact = true;
+    dist2Local = 0.f;
+    return true;
+  }
+
+  const float livePrimary = v.fx.hasEdge ? v.livePrimaryW : 0.f;
+  const float primaryW =
+      v.openLine ? (livePrimary > 0.f ? livePrimary : v.openDefaultThick)
+                 : livePrimary;
+  const SkPaint::Join defJoin =
+      v.defaultJoin == 1 ? SkPaint::kRound_Join : SkPaint::kMiter_Join;
+  const SkPaint::Cap defCap =
+      v.openLine ? SkPaint::kRound_Cap : SkPaint::kButt_Cap;
+  auto hits_stroke = [&](float strokeW, int align, int cap, int join,
+                         SkPaint::Cap fbCap, SkPaint::Join fbJoin, float dash,
+                         float gap, float dashFrom) -> bool {
+    if (strokeW <= 0.f) return false;
+    if (align < 0 && !insideFill) return false;
+    if (align > 0 && insideFill) return false;
+    SkPaint sp;
+    sp.setStyle(SkPaint::kStroke_Style);
+    sp.setStrokeWidth(align == 0 ? strokeW : 2.f * strokeW);
+    sp.setStrokeCap(sk_cap(cap, fbCap));
+    sp.setStrokeJoin(sk_join(join, fbJoin));
+    sp.setStrokeMiter(4.f);
+    if (dash > 0.f) {
+      const float intervals[2] = {dash, gap > 0.f ? gap : dash};
+      if (auto dfx = SkDashPathEffect::Make({intervals, 2}, dashFrom))
+        sp.setPathEffect(std::move(dfx));
+    }
+    SkPathBuilder sb;
+    if (!skpathutils::FillPathWithPaint(active, sp, &sb)) return false;
+    return sb.detach().contains(px, py);
+  };
+
+  if (primaryW > 0.f &&
+      hits_stroke(primaryW, v.openLine ? 0 : v.fx.edgeAlign, v.fx.cap,
+                  v.fx.join, v.openLine ? defCap : SkPaint::kButt_Cap, defJoin,
+                  v.fx.dash * v.strokeScale, v.fx.gap * v.strokeScale,
+                  v.fx.dashFrom * v.strokeScale)) {
+    exact = true;
+    dist2Local = 0.f;
+    return true;
+  }
+
+  const float baseOut = primaryW <= 0.f       ? 0.f
+                        : v.openLine          ? 0.5f * primaryW
+                        : v.fx.edgeAlign > 0  ? primaryW
+                        : v.fx.edgeAlign == 0 ? 0.5f * primaryW
+                                              : 0.f;
+  const float baseIn = primaryW <= 0.f       ? 0.f
+                       : v.openLine          ? 0.f
+                       : v.fx.edgeAlign < 0  ? primaryW
+                       : v.fx.edgeAlign == 0 ? 0.5f * primaryW
+                                             : 0.f;
+  float widerOut = baseOut, widerIn = baseIn;
+  for (size_t i = 0; i < v.fx.rims.size(); ++i) {
+    const Canvas2DFx::Rim& rim = v.fx.rims[i];
+    const float rw = i < v.liveRimW.size()
+                         ? v.liveRimW[i]
+                         : std::max(0.f, rim.color.w * v.strokeScale);
+    if (rw <= 0.f) continue;
+    float drawW = rw;
+    if (rim.align > 0) {
+      widerOut += rw;
+      drawW = widerOut;
+    } else if (rim.align < 0) {
+      widerIn += rw;
+      drawW = widerIn;
+    }
+    if (hits_stroke(drawW, rim.align, rim.cap, rim.join, SkPaint::kButt_Cap,
+                    SkPaint::kMiter_Join, rim.dash * v.strokeScale,
+                    rim.gap * v.strokeScale, rim.dashFrom * v.strokeScale)) {
+      exact = true;
+      dist2Local = 0.f;
+      return true;
+    }
+  }
+
+  if (slop <= 0.f) return true;
+  float best2 = std::numeric_limits<float>::infinity();
+  const auto seg = [&](SkPoint a, SkPoint b) {
+    const float abx = b.fX - a.fX, aby = b.fY - a.fY;
+    const float apx = px - a.fX, apy = py - a.fY;
+    const float l2 = abx * abx + aby * aby;
+    const float u =
+        l2 > 0.f ? std::clamp((apx * abx + apy * aby) / l2, 0.f, 1.f) : 0.f;
+    const float dx = apx - abx * u, dy = apy - aby * u;
+    const float d2 = dx * dx + dy * dy;
+    if (d2 < best2) best2 = d2;
+  };
+  SkPathIter it = active.iter();
+  while (const std::optional<SkPathIter::Rec> r = it.next()) {
+    const SkSpan<const SkPoint> p = r->fPoints;
+    switch (r->fVerb) {
+      case SkPathVerb::kLine:
+      case SkPathVerb::kClose:
+        seg(p[0], p[1]);
+        break;
+      case SkPathVerb::kQuad:
+      case SkPathVerb::kConic:
+      case SkPathVerb::kCubic: {
+        const float w = r->fVerb == SkPathVerb::kConic ? r->conicWeight() : 1.f;
+        const auto on = [&](float t) {
+          const float u = 1.f - t;
+          if (p.size() == 4)
+            return p[0] * (u * u * u) + p[1] * (3.f * u * u * t) +
+                   p[2] * (3.f * u * t * t) + p[3] * (t * t * t);
+          if (r->fVerb == SkPathVerb::kConic) {
+            const float denom = u * u + 2.f * w * u * t + t * t;
+            const float inv = denom > 1e-12f ? 1.f / denom : 1.f;
+            return (p[0] * (u * u) + p[1] * (2.f * w * u * t) +
+                    p[2] * (t * t)) *
+                   inv;
+          }
+          return p[0] * (u * u) + p[1] * (2.f * u * t) + p[2] * (t * t);
+        };
+        SkPoint prev = p[0];
+        for (int i = 1; i <= 16; ++i) {
+          const SkPoint cur = i == 16 ? p.back() : on((float)i * (1.f / 16.f));
+          seg(prev, cur);
+          prev = cur;
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  if (std::isfinite(best2)) {
+    const float dist = std::max(0.f, std::sqrt(best2) - widerOut);
+    if (dist <= slop) {
+      const float dLocal = dist / scale;
+      dist2Local = dLocal * dLocal;
+    }
+  }
+  return true;
 }
 
 void vector_unregister(Stage& s, Canvas2D* d) {
@@ -1570,7 +1933,9 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
       }
     }
     if (maxProjW <= 0.f || maxProjH <= 0.f) continue;
-    const float aspect = v.logicalW / std::max(v.logicalH, 1e-6f);
+    const float qW = std::max(v.quadMaxX - v.quadMinX, 1e-6f);
+    const float qH = std::max(v.quadMaxY - v.quadMinY, 1e-6f);
+    const float aspect = qW / qH;
     const float desiredH = std::clamp(
         std::max(maxProjH, maxProjW / std::max(aspect, 1e-3f)), 64.f,
         (float)kMaxLocalDim);
@@ -1609,6 +1974,10 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     uint64_t h = fnv1a64(&v.contentVersion, sizeof(v.contentVersion));
     h = fnv1a64(&wantW, sizeof(wantW), h);
     h = fnv1a64(&wantH, sizeof(wantH), h);
+    h = fnv1a64(&v.quadMinX, sizeof(v.quadMinX), h);
+    h = fnv1a64(&v.quadMinY, sizeof(v.quadMinY), h);
+    h = fnv1a64(&v.quadMaxX, sizeof(v.quadMaxX), h);
+    h = fnv1a64(&v.quadMaxY, sizeof(v.quadMaxY), h);
     if (h == v.lastRenderHash && d->target && v.allocW == wantW &&
         v.allocH == wantH)
       continue;
@@ -1635,8 +2004,8 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
       }
       skia->draw(d->target, [&](SkCanvas& c) {
         c.clear(SK_ColorTRANSPARENT);
-        c.scale((float)wantW / std::max(v.logicalW, 1e-6f),
-                (float)wantH / std::max(v.logicalH, 1e-6f));
+        c.scale((float)wantW / qW, (float)wantH / qH);
+        c.translate(-v.quadMinX, -v.quadMinY);
         if (v.kind == VectorScene::Kind::Svg && v.svgDom) {
           v.svgDom->render(&c);
         } else if (v.kind == VectorScene::Kind::MidiRoll) {

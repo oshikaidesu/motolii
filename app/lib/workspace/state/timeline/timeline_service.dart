@@ -7,7 +7,7 @@ import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/window_settings.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
-    show SlideEntry, cacheSlide, slideWrites;
+    show SlideEntry, cacheSlide;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/layer.dart';
@@ -89,14 +89,6 @@ int addKeyframe(
 ) =>
     ws.inside?.later('key_here', layer: layer, name: name, number: seconds) ??
     0;
-
-/// Returns the ticket of the change.
-int removeKeyframe(
-  WorkspaceController ws,
-  int layer,
-  String name,
-  double seconds,
-) => ws.inside?.later('unkey', layer: layer, name: name, number: seconds) ?? 0;
 
 /// Sets visible to 0 (hidden) or 1.
 int setLayerVisible(WorkspaceController ws, int layer, bool visible) =>
@@ -203,10 +195,6 @@ void dragKeyOverlay(WorkspaceController ws, String spec) {
 void clearKeyOverlayInBatch(Motolii m) {
   m.later('drag_update', name: 'keys', word: '');
 }
-
-/// Ends a bar drag. [kept] = false reverts.
-int endBarDrag(WorkspaceController ws, bool kept) =>
-    ws.inside?.later('drag_end', number: kept ? 1 : 0) ?? 0;
 
 /// Commits an Option+drag group bulk trim in one undo step: keeps the held lead group trim,
 /// updates `element_length` on affected groups so extended children play instead of freezing,
@@ -417,18 +405,6 @@ int trimOrExtendEndToPlayhead(
     }
   }
   return m.later('together');
-}
-
-void grabLayer(WorkspaceController ws, int layer) => ws.inside?.take(layer);
-
-/// The writes that slide [keys] by [by] frames.
-Iterable<int> slideKeyframeWrites(
-  WorkspaceController ws,
-  Iterable<SelectedKeyframe> keys,
-  int by,
-) {
-  final m = ws.inside;
-  return m == null ? const [] : slideWrites(m, keys, by);
 }
 
 /// Snapshots which properties each selected keyframe carries. Called once at drag start.

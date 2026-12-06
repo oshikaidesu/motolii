@@ -7,7 +7,8 @@ import 'dart:math' as math;
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/project_files.dart';
 import 'package:motolii/storage/unique_name.dart' show firstFree;
-import 'package:motolii/workspace/state/project_facts.dart' show ProjectFacts;
+import 'package:motolii/workspace/state/document/project_session.dart'
+    show ProjectFacts;
 
 /// One project listed: its file, and the facts saved in it. [facts] and [picture] are null until read, or if the project saved none.
 class HomeProject {

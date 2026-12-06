@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/widgets/tip.dart';
-import 'package:motolii/workspace/state/window_zoom.dart';
+import 'package:motolii/workspace/state/window/window_zoom.dart';
 
 /// The zoom readout in the top bar.
 /// Dragging sideways changes the zoom by 1% per 3 px and saves it when the drag ends. Double-clicking resets it to [WindowZoom.usual].

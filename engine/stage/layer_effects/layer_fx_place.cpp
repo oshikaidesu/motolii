@@ -14,7 +14,7 @@
 #include <unordered_map>
 
 #include "base/hash.h"
-#include "community/three/solid_three.h"
+#include "stage/effects/fx_runtime.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/render/render_draw.h"
@@ -272,11 +272,16 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
   }
   SolidMesh built;
   std::string why;
-  if (!solid_three(e.solidFile, e.parameters, e.words, e.size.x, e.size.y,
-                   coverAlpha, coverW, coverH, built, why,
-                   e.contours.empty() ? nullptr : &e.contours))
+  const FxRuntimeProvider* solidProvider = find_fx_runtime(FxKind::Solid);
+  if (!solidProvider ||
+      !solidProvider->buildSolid(
+          e.solidFile, e.parameters, e.words, e.size.x, e.size.y, coverAlpha,
+          coverW, coverH, built, why,
+          e.contours.empty() ? nullptr : &e.contours)) {
+    if (!solidProvider) why = "solid runtime provider not registered";
     std::fprintf(stderr, "the solid %s is not built: %s\n", e.solidFile.c_str(),
                  why.substr(0, 600).c_str());
+  }
   // Nothing is built yet, for example Raster Extrude before its image is read.
   // Use a single point so that the material is ready.
   if (built.idx.empty() || built.pos.size() != built.nrm.size() ||

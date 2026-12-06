@@ -6,6 +6,9 @@ import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show loadAllShelfMeta;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
+export 'package:motolii/bridge/worker_status.dart'
+    show ExternalWorkers, WorkerStatus, WorkerStatusBackend;
+
 /// Whether a project is open in the engine.
 bool projectOpen(WorkspaceController ws) => ws.inside != null;
 

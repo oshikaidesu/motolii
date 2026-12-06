@@ -16,12 +16,12 @@ import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/widgets/text_gestures.dart';
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
-import 'package:motolii/workspace/state/beats.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
-import 'package:motolii/workspace/state/media/timeline_service.dart'
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
-import 'package:motolii/workspace/state/workspace_aspect.dart';
+import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';

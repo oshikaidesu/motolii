@@ -13,7 +13,7 @@ import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/keymap.dart'
     show commandTitle, defaultKeys;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
-import 'package:motolii/workspace/state/notices.dart';
+import 'package:motolii/workspace/state/window/notices.dart';
 import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
     show effectDecks, effectDecksAt;
 import 'package:motolii/workspace/state/workspace_controller.dart';

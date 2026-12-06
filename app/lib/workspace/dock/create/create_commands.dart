@@ -14,6 +14,7 @@ import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/state/media/create_service.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// What the Create shelf asks the engine to do when a tile is run. Every call to the engine the shelf makes is a
@@ -68,7 +69,7 @@ class CreateCommands {
       final t = c.ws.selected;
       final told = _troubled(name);
       if (t != null) {
-        if (!kindsThatWear.contains(wordOf(c.ws, t, 'kind'))) {
+        if (!kindsThatWear.contains(layerWord(c.ws, t, 'kind'))) {
           return c.set(
             () => c.mem.trouble[name] = 'A camera, a light or a null wears nothing: pick a thing that is seen',
           );
@@ -114,7 +115,8 @@ class CreateCommands {
       setNumber(c.ws, -1, e.key, e.value);
     }
     if (name == 'Floor') sayWord(c.ws, -1, 'name', name);
-    if (asked.$1 == 'light' && (valueOf(c.ws, 0, 'environment', 0) ?? 1) == 1) {
+    if (asked.$1 == 'light' &&
+        (layerValue(c.ws, 0, 'environment', 0) ?? 1) == 1) {
       //, a light added to the project takes over from the default light. The room dims, and its old value is one field in Stage settings.
       setNumber(c.ws, 0, 'environment', .3);
     }
@@ -147,7 +149,7 @@ class CreateCommands {
     c.set(() => c.mem.trouble.remove(name));
     if (file.endsWith('.mat')) {
       if (t != null) {
-        if (!kindsThatWear.contains(wordOf(c.ws, t, 'kind'))) {
+        if (!kindsThatWear.contains(layerWord(c.ws, t, 'kind'))) {
           return told(
             'A camera, a light or a null wears nothing: pick a thing that is seen',
           );
@@ -167,7 +169,7 @@ class CreateCommands {
       return;
     }
     if (isSolidFile(file)) {
-      if (t != null && wordOf(c.ws, t, 'kind') == 'solid') {
+      if (t != null && layerWord(c.ws, t, 'kind') == 'solid') {
         putEffectFile(c.ws, file, expression: false, told: told);
         return;
       }
@@ -197,7 +199,7 @@ class CreateCommands {
     }
     final first =
         t != null &&
-        !WorkspaceController.fxFiles(wordOf(c.ws, t, 'fx')).contains(file);
+        !WorkspaceController.fxFiles(layerWord(c.ws, t, 'fx')).contains(file);
     if (t != null) groupBegin(c.ws);
     putEffectFile(c.ws, file, expression: true, told: told);
     if (t == null) return;
@@ -208,7 +210,7 @@ class CreateCommands {
             .map((l) => RegExp(r'^// set copies (\d+)').firstMatch(l)?[1])
             .nonNulls
             .firstOrNull
-        case final n? when (valueOf(c.ws, t, 'copies', 0) ?? 1) <= 1) {
+        case final n? when (layerValue(c.ws, t, 'copies', 0) ?? 1) <= 1) {
       setNumber(c.ws, t, 'copies', double.parse(n));
     }
     if (first) {

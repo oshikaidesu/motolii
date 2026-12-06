@@ -115,3 +115,12 @@ int followElements(WorkspaceController ws) =>
 /// Asks the engine to read the code file [file] again, after it was changed.
 int codeChanged(WorkspaceController ws, String file) =>
     ws.inside?.later('code', word: file) ?? 0;
+
+/// A saved project's size in pixels, length in seconds, and frame rate, read without opening it.
+typedef ProjectFacts = ({int wide, int high, double seconds, double rate});
+
+/// Reads facts and thumbnails for a list of projects in a single worker isolate.
+Future<List<ProjectFacts?>> savedProjectFactsBatch(
+  String lib,
+  List<({String doc, String png})> items,
+) => docFactsBatch(lib, items);

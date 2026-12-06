@@ -53,6 +53,8 @@ Canvas2D::Other other_path(Doc& d, int layer, DocShownLayer& t, double now,
   if (with == layer || found == d.on_stage.shown.end()) return o;
   const Canvas2D* a = t.drawn;
   const Canvas2D* b = found->second.drawn;
+  if (!a || a->plainHigh <= 0.f || a->sheetHigh <= 0.f) return o;
+  const float aW = a->cut ? a->cutW : a->canvasWide;
   const tvg::PathCommand* cmds = nullptr;
   const tvg::Point* pts = nullptr;
   uint32_t cmdsCnt = 0, ptsCnt = 0;
@@ -76,7 +78,7 @@ Canvas2D::Other other_path(Doc& d, int layer, DocShownLayer& t, double now,
               (0.5 * b->plainHigh - pts[k].y) / b->plainHigh * b->sheetHigh,
               0.0, 1.0};
       o.at.push_back(
-          {(float)(on.x / a->sheetHigh * a->plainHigh + 0.5 * a->cutW),
+          {(float)(on.x / a->sheetHigh * a->plainHigh + 0.5 * aW),
            (float)(0.5 * a->plainHigh - on.y / a->sheetHigh * a->plainHigh)});
     }
   }
@@ -94,6 +96,8 @@ Canvas2D::Other trail_of(Doc& d, int layer, DocShownLayer& t, double now) {
     const double length =
         std::max(1e-3, doc_number(d, layer, "trail_length", now, 1));
     const Canvas2D* a = t.drawn;
+    if (!a || a->plainHigh <= 0.f || a->sheetHigh <= 0.f) return trace;
+    const float aW = a->cut ? a->cutW : a->canvasWide;
     // The track is sampled on a grid of 64 ticks over its length, fixed in
     // time. A tick is computed once and cached in d.place_cache.tracks, so
     // each evaluation computes only the ticks that are new. The two ends
@@ -119,7 +123,7 @@ Canvas2D::Other trail_of(Doc& d, int layer, DocShownLayer& t, double now) {
       trace.by.push_back(trace.by.empty() ? tvg::PathCommand::MoveTo
                                           : tvg::PathCommand::LineTo);
       trace.at.push_back(
-          {(float)(on.x / a->sheetHigh * a->plainHigh + 0.5 * a->cutW),
+          {(float)(on.x / a->sheetHigh * a->plainHigh + 0.5 * aW),
            (float)(0.5 * a->plainHigh - on.y / a->sheetHigh * a->plainHigh)});
     };
     put(was(now - length, -1));
@@ -156,8 +160,9 @@ void drawing_traced(Doc& d, int layer, DocShownLayer& t, double now,
     std::vector<tvg::Point> p;
     if (!on.empty() && sk_svg(kept.second.c_str(), c, p)) {
       const Canvas2D* a = t.drawn;
+      const float aW = a->cut ? a->cutW : a->canvasWide;
       for (tvg::Point& at : p)
-        at = {0.5f * a->cutW + at.x * a->plainHigh,
+        at = {0.5f * aW + at.x * a->plainHigh,
               0.5f * a->plainHigh + at.y * a->plainHigh};
       trace.by = std::move(c), trace.at = std::move(p);
     }
@@ -261,9 +266,13 @@ PathDeform doc_path_deform(Doc& d, int layer, double at, float3* trimOut) {
   return out;
 }
 
-// A shape cut into triangles is cut again when its path changed.
+// Evaluates path relations (boolean/morph/trail/drawing) and deformations for
+// both triangulated `cut` meshes and continuous `vector` shapes.
 void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
-  if (!(t.drawn && t.drawn->cut)) return;
+  const bool isCut = t.drawn && t.drawn->cut;
+  const bool isVectorShape =
+      t.drawn && !t.drawn->cut && t.drawn->vector && t.drawn->shape;
+  if (!isCut && !isVectorShape) return;
   Stage& s = *d.stage;
   const auto num = [&](const char* name, double otherwise) {
     return (float)doc_number(d, layer, name, now, otherwise);
@@ -292,6 +301,14 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
     morph.much = 1.f, morph.how = std::min(steps, 512);
   Canvas2D::Other trace = trail_of(d, layer, t, now);
   drawing_traced(d, layer, t, now, trace);
+  if (isVectorShape) {
+    float3 trim{};
+    const PathDeform deform = doc_path_deform(d, layer, now, &trim);
+    bend_at(s, t.drawn, deform.round, deform.bloat, deform.zigzag,
+            deform.ridges, deform.smooth, deform.offset, deform.steps, &join,
+            &morph, &trace);
+    return;
+  }
   float3 trim{};
   const std::vector<PathOpStep> opSteps =
       doc_path_op_steps(d, layer, now, trim);

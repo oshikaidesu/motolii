@@ -1,0 +1,36 @@
+// Registers all built-in community effect runtimes with FxRuntimeProvider.
+// Linked directly (not via a dead-stripped archive member) into libmotolii and
+// document tests so both app startup and cold unit tests see every runtime.
+
+#include <mutex>
+
+#include "community/after_effects_plugin/ae_plugin.h"
+#include "community/aviutl/aviutl.h"
+#include "community/three/solid_three.h"
+#include "community/vision/vision_fx.h"
+#include "community/worker/worker_fx.h"
+
+namespace motolii {
+
+void register_builtin_fx_runtimes();
+
+void register_builtin_fx_runtimes() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    register_worker_fx_runtime();
+    register_vision_fx_runtime();
+    register_ae_plugin_fx_runtime();
+    register_aviutl_fx_runtime();
+    register_solid_three_fx_runtime();
+  });
+}
+
+namespace {
+
+struct BuiltinFxRuntimesAutoInit {
+  BuiltinFxRuntimesAutoInit() { register_builtin_fx_runtimes(); }
+} g_builtin_fx_runtimes_auto_init;
+
+}  // namespace
+
+}  // namespace motolii

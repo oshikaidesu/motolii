@@ -92,8 +92,7 @@ ShapeNumbers shape_numbers(Doc& d, int layer, const std::string& shape,
   return {(float)wide, points, inner, round};
 }
 
-// A plain shape, cut into triangles and drawn by Filament like the other
-// layers of the scene (flat_mesh).
+// Extruded 3D vector mesh without bevel, tessellated into Filament triangles.
 void mesh_shape(LayerBuild& build, const std::string& form, bool line,
                 float high) {
   Doc& d = build.d;
@@ -113,7 +112,8 @@ void mesh_shape(LayerBuild& build, const std::string& form, bool line,
                 n.inner, n.round);
 }
 
-// A shape rendered on the CPU as a ThorVG image.
+// Continuous Skia Graphite vector shape (unified path for all 2D shapes and
+// decorated / bevelled extruded shapes).
 void canvas_shape(LayerBuild& build, const std::string& form, bool line,
                   bool wave, float high) {
   Doc& d = build.d;
@@ -132,39 +132,31 @@ void canvas_shape(LayerBuild& build, const std::string& form, bool line,
                     n.points, n.inner, n.round);
 }
 
-// A built-in shape or a path, with its fill, as a mesh when it is plain and
-// as a ThorVG image when it is not.
+// Builds a shape or path layer: 2D shapes always use continuous Skia Graphite
+// (`flat`), while unbevelled 3D extruded solid shapes use `flat_mesh`.
 void drawn_shape(LayerBuild& build) {
   const std::string &shape = build.shape, &fill = build.fill;
   Canvas2DFx& fx = build.fx;
-  // By default a line is long and thin: 25 times as long as it is thick.
-  // Its height is 0.04 units. A wave is a wavy line, ten times as long as
-  // it is high.
+  // By default a line is long and thin (25:1, height 0.04); a wave is 10:1
+  // (height 0.3).
   const bool line = shape == "line", wave = shape == "wave";
-  // No fill: only the edge is drawn, which gives a frame.
   fx.hollow = fill == "none";
-  // Filled with an image file; see flat in canvas_renderables.h.
   fx.media = build.word("fill_media");
   fx.evenOdd = build.word("fill_rule") == "evenodd";
   const float high = line ? 0.04f : wave ? 0.3f : 1.f;
-  // A plain shape with only an outline in one colour is cut into
-  // triangles and drawn by Filament like the other layers of the scene
-  // (flat_mesh). A shape with an edge, a ramp, a dash, effects, a trim or
-  // a bend is rendered on the CPU as a ThorVG image. A path shape uses
-  // its own path as its form. With no path yet it is an empty path.
   std::string form = shape;
   if (shape == "path") {
     const std::string drawn = build.word("path");
     form = drawn.empty() ? "M0 0" : drawn;
     doc_note_used(build.d.build_track, build.layer, "path_falloff");
   }
-  // Plain shapes (including Scale Z without bevel) extrude directly as true 3D
-  // vector meshes via flat_mesh so sharp spikes and slanted sides stay smooth.
-  const bool plain = (!fx.thick || !fx.bevel) && !wave && shape != "spiral" &&
-                     shape != "null" && fx.media.empty() &&
-                     fx.ramp.size() < 2 && fx.edgeRamp.size() < 2 &&
-                     fx.rims.empty() && fx.edgeAlign == 0;
-  if (plain)
+  // Only true 3D extrusions without bevel/decoration use flat_mesh; all 2D
+  // shapes render through the unified continuous vector pipeline.
+  const bool extrude3d = fx.thick && !fx.bevel && !wave && shape != "spiral" &&
+                         shape != "null" && fx.media.empty() &&
+                         fx.ramp.size() < 2 && fx.edgeRamp.size() < 2 &&
+                         fx.rims.empty() && fx.edgeAlign == 0;
+  if (extrude3d)
     mesh_shape(build, form, line, high);
   else
     canvas_shape(build, form, line, wave, high);
@@ -185,7 +177,7 @@ void match_shape(LayerBuild& build) {
                             build.lay, float4{0.f}, build.fx.over(1.f));
     return;
   }
-  // A flat shape in one colour, drawn as a ThorVG rectangle or circle.
+  build.fx.hasEdge = edgeRgb >= 0 || build.fx.edgeRamp.size() > 1;
   if (!fill.empty() && fill != "none" && fill != "behind" && rgb < 0)
     why =
         "a shape's fill is six digits, as ff3366, none, or behind (what is "

@@ -14,12 +14,12 @@ import 'package:motolii/workspace/state/document/document_reads.dart'
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, commitCachedKeyMoves, duplicateCachedKeyMoves;
-import 'package:motolii/workspace/state/media/timeline_service.dart'
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
-import 'package:motolii/workspace/state/pending_commit.dart';
+import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
-import 'package:motolii/workspace/state/snap_target.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_hit.dart';

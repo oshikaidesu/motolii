@@ -30,7 +30,7 @@ import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values.dart'
     show writeNumbers, writeWords;

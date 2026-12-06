@@ -18,7 +18,7 @@ import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentPoint;
 import 'package:motolii/workspace/state/document/expression_engine.dart';
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show downscalePngForVision;

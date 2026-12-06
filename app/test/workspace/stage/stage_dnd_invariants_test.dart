@@ -28,13 +28,14 @@ import 'package:motolii/storage/shelf/map_cache.dart' show shelfMapsAt;
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_view.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
     show dockStarsAt, effectDecksAt, effectRecentAt;
-import 'package:motolii/workspace/state/window_zoom.dart' show WindowZoom;
+import 'package:motolii/workspace/state/window/window_zoom.dart'
+    show WindowZoom;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/timeline/timeline.dart' show TimelinePane;

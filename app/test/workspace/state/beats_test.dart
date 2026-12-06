@@ -1,7 +1,7 @@
 // parseNumber and Beats: a typed number, and the beat grid the timeline snaps to. The expected values are what the code
 // gave when this was written, so a move that changes one fails here. Needs no engine.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/workspace/state/beats.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 
 import '../../main_tests_only.dart';
 

@@ -102,8 +102,9 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
 // Appends a flat shape path. form: rect, circle, polygon, star, line, wave,
 // spiral, ring, arc, arrow, chamfer, squircle, cog, or SVG 'M...' data.
 // fine > 0: subdivide curves for deformation; unbent path kept in `d`.
-void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
-               float in, float points, float inner, float round, float fine);
+void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
+               float h, float in, float points, float inner, float round,
+               float fine);
 
 // Aspect ratio of the image, or 0 on failure. Driver thread.
 float canvas_aspect(Stage& s, const char* file);

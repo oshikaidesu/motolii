@@ -26,9 +26,8 @@ import 'package:motolii/workspace/shelf/tile_moving.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show keepLook;
 import 'package:motolii/workspace/state/effects.dart';
-import 'package:motolii/workspace/state/engine_access.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
 /// Real Look/Element visual preview shared between shelf tiles and the footer.

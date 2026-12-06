@@ -18,7 +18,6 @@ import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show ensureCameraLayer;
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
 /// The Depth tool: a top view of the camera lens with the layers as slabs.

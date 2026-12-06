@@ -1,5 +1,5 @@
 // Flat shapes: the path of each named form (rect, star, wave, SVG path data...)
-// and the canvas that fills and strokes it with ThorVG.
+// and the continuous Skia Graphite vector shape entry point.
 
 #include <thorvg.h>
 
@@ -19,8 +19,9 @@ using filament::math::float3;
 using filament::math::float4;
 using filament::math::mat4f;
 
-void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, int w, int h,
-               float in, float points, float inner, float round, float fine) {
+void flat_path(Canvas2D* d, tvg::Shape* shape, const char* form, float w,
+               float h, float in, float points, float inner, float round,
+               float fine) {
   const float cx = 0.5f * (float)w, cy = 0.5f * (float)h, rx = cx - in,
               ry = cy - in;
   // Line width of a wave or spiral: the stroke width, or a fraction of the

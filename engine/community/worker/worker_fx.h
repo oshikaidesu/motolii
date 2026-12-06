@@ -210,6 +210,8 @@ int worker_fx_stop(const std::string& runner_id);
 void worker_fx_set_override(const std::string& runner_id,
                             const std::string& exe_path);
 
+void register_worker_fx_runtime();
+
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_WORKER_WORKER_FX_H_

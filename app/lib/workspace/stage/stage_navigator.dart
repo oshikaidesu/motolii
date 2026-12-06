@@ -6,7 +6,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/view_painter.dart';
-import 'package:motolii/workspace/state/art_scene.dart';
+import 'package:motolii/workspace/state/stage/art_scene.dart';
 
 /// The navigator: the whole frame in miniature, the part the viewport shows outlined. Shown only when zoomed past fit.
 class StageNavigator extends StatelessWidget {

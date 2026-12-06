@@ -51,7 +51,7 @@ import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'
     show applyPanelOpsAsync;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
     show readCodeFile;
-import 'package:motolii/workspace/state/engine_access.dart'
+import 'package:motolii/workspace/state/document/engine_access.dart'
     show engineFolder, ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show

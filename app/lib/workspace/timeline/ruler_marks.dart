@@ -9,12 +9,12 @@ import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show selectedMarker;
-import 'package:motolii/workspace/state/media/timeline_service.dart'
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
-import 'package:motolii/workspace/state/pending_commit.dart';
+import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
-import 'package:motolii/workspace/state/snap_target.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';

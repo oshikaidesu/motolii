@@ -40,9 +40,6 @@ class DrawingInks {
 
   String _titleFont = '', _bodyFont = '';
 
-  /// Which of the two fonts the Fonts shelf sets: 'title' or 'body'.
-  String fontRole = 'title';
-
   /// The font for a new title. An empty string means the default font.
   String get titleFont => _titleFont;
   set titleFont(String v) => _titleFont = _kept('title_font', _titleFont, v);

@@ -113,9 +113,6 @@ class ReferenceAnalysis {
 const _maxAnalysisCacheEntries = 64;
 final _analysisCache = <String, ReferenceAnalysis>{};
 
-/// Returns a cached [ReferenceAnalysis] synchronously if already computed.
-ReferenceAnalysis? cachedReferenceAnalysis(String path) => _analysisCache[path];
-
 /// Analyzes [path] deterministically on CPU (palette, ground/ink contrast,
 /// margins, focal zone, and density). Cached per path for instant reuse.
 Future<ReferenceAnalysis?> analyzeReferenceImage(

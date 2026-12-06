@@ -22,9 +22,8 @@ import 'package:motolii/widgets/controls.dart'
 import 'package:motolii/workspace/top_bar/saved_display.dart';
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/workspace/state/document/document_writes.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/commands/undo_step_name.dart'
     show undoStepName;
 import 'package:motolii/workspace/top_bar/size_chip.dart';

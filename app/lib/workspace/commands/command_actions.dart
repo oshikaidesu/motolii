@@ -10,12 +10,12 @@ import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraAlignToView;
-import 'package:motolii/workspace/state/engine_access.dart'
+import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen, projectSession;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
-import 'package:motolii/workspace/state/media/timeline_service.dart'
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show expandWithDescendants, setLayerSwitch, shiftLayersBy;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;

@@ -12,14 +12,14 @@ import 'package:motolii/storage/reveal_in_finder.dart' show revealFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show makeFolder;
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/workspace/state/engine_access.dart' show ownFolder;
-import 'package:motolii/workspace/state/pack_service.dart'
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show ownFolder;
+import 'package:motolii/workspace/state/extensions/pack_service.dart'
     show createNewVismPanel, exportPackFromWorkspace, importPackFromDialog;
-import 'package:motolii/workspace/state/pane.dart';
+import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/tool_panel/tool_sticker.dart';
 import 'package:motolii/widgets/grid_columns.dart';
 import 'package:motolii/widgets/panel_header.dart';
-import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
 class ToolPanel extends StatelessWidget {

@@ -99,11 +99,18 @@ void vector_sync_path(Stage& s, Canvas2D* d, const tvg::PathCommand* cmds,
 void vector_sync_trim(Canvas2D* d, filament::math::float3 trim);
 void vector_sync_strokes(Stage& s, Canvas2D* d, float primaryW,
                          const std::vector<float>& rimW);
+bool vector_sync_color(Canvas2D* d, bool edge, filament::math::float3 colour);
 void vector_sync_svg_frame(Canvas2D* d, int frame);
 void vector_sync_midi_lit(Canvas2D* d, const std::vector<float>& lit,
                           const std::vector<tvg::Matrix>& moves,
                           filament::math::float3 baseColour);
 void vector_mark_dirty(Canvas2D* d);
+
+// Exact curve-accurate hit test for Path-kind continuous vector layers in
+// layer-local coordinates (z = 0, y up). Returns false when `d` is not a
+// Path-kind vector layer (caller should fall back to quad hit testing).
+bool vector_hit_test(const Canvas2D* d, float localX, float localY,
+                     float slopLocal, bool& exact, float& dist2Local);
 
 // Unregisters `d` from `s.continuousVectors` and releases retired GPU textures.
 void vector_unregister(Stage& s, Canvas2D* d);

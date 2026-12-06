@@ -5,9 +5,8 @@
 // A stop catches a frame when it is at most 12 px away on screen. Most tests draw a frame 4 px wide, so a stop catches
 // from 12 / 4 = 3 frames away on either side.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/workspace/state/beats.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/timeline/frame_snap.dart';
-import 'package:motolii/workspace/state/snap_target.dart';
 
 import '../../main_tests_only.dart';
 

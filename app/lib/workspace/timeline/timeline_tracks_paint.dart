@@ -11,7 +11,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/timeline_painters.dart'
     show fineTickSpacing, majorTickSpacing;
-import 'package:motolii/workspace/state/beats.dart';
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_hit.dart'
@@ -20,7 +20,6 @@ import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
-import 'package:motolii/workspace/state/snap_target.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/track_drag.dart';
 

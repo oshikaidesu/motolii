@@ -14,13 +14,23 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/layer_colors.dart';
+import 'package:motolii/storage/window_settings.dart' show WindowFile;
 import 'package:motolii/workspace/state/ease/ease_curves.dart';
-import 'package:motolii/workspace/state/beats.dart';
-import 'package:motolii/workspace/state/composition_settings.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/playhead.dart';
-import 'package:motolii/workspace/state/snap_target.dart'
-    show SnapKind, SnapTarget;
+import 'package:motolii/workspace/state/timeline/timeline_grid.dart'
+    show Beats, SnapKind, SnapTarget;
+
+/// The composition's frame rate, length and size.
+/// Starts from saved Project Defaults and updates from the document when opened.
+class CompositionSettings {
+  int frameRate = int.tryParse(WindowFile.get('DefaultFrameRate') ?? '') ?? 30;
+  int duration = int.tryParse(WindowFile.get('DefaultDuration') ?? '') ?? 240;
+  Size size = Size(
+    double.tryParse(WindowFile.get('DefaultWidth') ?? '') ?? 1920,
+    double.tryParse(WindowFile.get('DefaultHeight') ?? '') ?? 1080,
+  );
+}
 
 typedef _Listed = ({
   List<(double, String)> marks,
@@ -118,15 +128,6 @@ class ProjectReader {
   int _outF(int from, double lasts) => lasts < 0
       ? math.max(from + 1, _composition.duration)
       : math.max(from + 1, from + (lasts * _frameRate).round());
-
-  /// Re-reads layer [id]'s span from the engine (e.g. during a drag).
-  void respan(int id) {
-    final m = _inside, l = layers.where((l) => l.id == id).firstOrNull;
-    if (m == null || l == null) return;
-    l.inF = ((m.value(id, 'start', 0) ?? 0) * _frameRate).round();
-    l.outF = _outF(l.inF, m.lasts(id));
-    shown();
-  }
 
   bool _gone = false;
 

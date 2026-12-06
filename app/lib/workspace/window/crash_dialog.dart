@@ -10,7 +10,7 @@ import 'package:motolii/storage/shelf/shelf_disk.dart' show deleteFile;
 import 'package:motolii/storage/text_file.dart' show readTextNow;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/modal_card.dart' show ModalCard;
-import 'package:motolii/workspace/state/help_readme.dart'
+import 'package:motolii/workspace/state/extensions/update_check.dart'
     show crashLogsFolder, issueReportUrl;
 
 String get _crashReportPath => '${crashLogsFolder()}/crash_report.txt';
