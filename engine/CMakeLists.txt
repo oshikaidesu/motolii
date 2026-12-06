@@ -86,7 +86,7 @@ set_target_properties(thorvg_path_operators PROPERTIES CXX_STANDARD 17)
 target_compile_options(thorvg_path_operators PRIVATE -fno-rtti -fno-exceptions)
 target_compile_definitions(thorvg_path_operators PRIVATE TVG_STATIC $<$<PLATFORM_ID:Windows>:NOMINMAX>)   # (its min and max, not windows.h's)
 target_include_directories(thorvg_path_operators PRIVATE ${THORVG}/build_dawn ${THORVG}/inc ${THORVG}/src/common
-  ${THORVG}/src/renderer ${THORVG}/src/renderer/gpu_engine ${THORVG}/src/renderer/gpu_engine/wg ${THORVG}/src/loaders/lottie ${DAWN_INCLUDES})
+  ${THORVG}/src/renderer ${THORVG}/src/loaders/lottie)
 
 # Skia's path operations (its Boolean).
 add_library(skia_path_operations OBJECT stage/canvas/skia_path_operations.cpp stage/canvas/skia_svg_edit.cpp)
@@ -504,7 +504,6 @@ add_library(motolii_stage_canvas STATIC
   stage/canvas/canvas_edge.cpp
   stage/canvas/canvas_extrude.cpp
   stage/canvas/canvas_flat.cpp
-  stage/canvas/canvas_ramp.cpp
   stage/canvas/canvas_renderables.cpp
   stage/canvas/canvas_shape.cpp
   stage/canvas/canvas_sketch.cpp

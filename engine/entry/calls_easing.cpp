@@ -17,9 +17,9 @@ namespace motolii {
 int easing_is(Motolii* m, int layer, const char* name, double at,
               const char* easing) {
   Doc& d = doc(m);
-  bool here = false;
-  doc_rows(d, sqlite3_mprintf("select 1 from easing where name = %Q", easing),
-           [&](sqlite3_stmt*) { here = true; });
+  doc_core_refresh_store(d);
+  const bool here =
+      easing && d.dag_state.store.easings.count(easing) > 0;
   const auto easings = doc_own_easings();
   const auto own = easings.find(easing);
   if (here || own == easings.end())
@@ -38,13 +38,10 @@ int define_is(Motolii* m, const char* easing, const char* expression) {
   doc_act(d);
   // Write the user's own easings that the expression asks for through
   // way('name').
+  doc_core_refresh_store(d);
   for (const auto& [name, own] : doc_own_easings()) {
     if (!strstr(expression, ("way('" + name).c_str())) continue;
-    bool here = false;
-    doc_rows(
-        d,
-        sqlite3_mprintf("select 1 from easing where name = %Q", name.c_str()),
-        [&](sqlite3_stmt*) { here = true; });
+    const bool here = d.dag_state.store.easings.count(name) > 0;
     if (!here && !doc_define(d, name.c_str(), own.c_str())) d.act.ok = false;
   }
   if (!doc_define(d, easing, expression)) d.act.ok = false;
@@ -115,13 +112,11 @@ const char* motolii_easing_names(Motolii* m) {
     said_word().clear();
     for (const auto& kind : interp_kinds)
       said_word() += std::string(said_word().empty() ? "" : " ") + kind.name;
+    doc_core_refresh_store(*m->d);
     std::set<std::string> here;
-    doc_rows(*m->d, sqlite3_mprintf("select name from easing order by name"),
-             [&](sqlite3_stmt* row) {
-               here.insert((const char*)sqlite3_column_text(row, 0));
-               said_word() +=
-                   std::string(" ") + (const char*)sqlite3_column_text(row, 0);
-             });
+    for (const auto& [name, _] : m->d->dag_state.store.easings)
+      here.insert(name);
+    for (const std::string& name : here) said_word() += " " + name;
     // Then the user's own easings that this project does not have yet.
     for (const auto& [name, expression] : doc_own_easings())
       if (!here.count(name)) said_word() += " " + name;

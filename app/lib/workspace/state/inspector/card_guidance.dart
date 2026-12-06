@@ -9,7 +9,8 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/host_cards.dart' show hostCards;
-import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
+import 'package:motolii/storage/disk.dart'
+    show existsFile, modifiedMicrosOf, putBounded;
 import 'package:motolii/storage/guide_translator.dart'
     show GuideTranslator, detectGuideLanguage, supportedAppLanguages;
 import 'package:motolii/storage/script_files.dart' show textOf;
@@ -95,18 +96,10 @@ typedef _ExampleSpec = ({
   Map<String, Object?>? values,
 });
 
-const _maxGuidanceCache = 256;
 final _analysisCache = <String, (String, CardSourceAnalysis)>{};
 final _readmePathCache = <String, (int, String?)>{};
 final _readmeTextCache = <String, (int, String)>{};
 final _exampleCache = <String, (int, _ExampleSpec?)>{};
-
-void _putBounded<K, V>(Map<K, V> cache, K key, V value) {
-  if (!cache.containsKey(key) && cache.length >= _maxGuidanceCache) {
-    cache.remove(cache.keys.first);
-  }
-  cache[key] = value;
-}
 
 /// Clears cached source analysis, README paths/texts, and example JSON specs.
 void clearCardGuidanceCache() {
@@ -116,15 +109,13 @@ void clearCardGuidanceCache() {
   _exampleCache.clear();
 }
 
-int _stampMs(String path) => modifiedOf(path)?.microsecondsSinceEpoch ?? -1;
-
 String _cachedTextOf(String path) {
-  final stamp = _stampMs(path);
+  final stamp = modifiedMicrosOf(path);
   if (stamp < 0) return '';
   final hit = _readmeTextCache[path];
   if (hit != null && hit.$1 == stamp) return hit.$2;
   final text = textOf(path);
-  _putBounded(_readmeTextCache, path, (stamp, text));
+  putBounded(_readmeTextCache, path, (stamp, text));
   return text;
 }
 
@@ -140,7 +131,8 @@ CardSourceAnalysis analyzeCardSource(String word) {
     if (!existsFile(src)) return CardSourceAnalysis.empty;
     files = [src];
   }
-  final stamp = [for (final f in files) '$f@${_stampMs(f)}'].join('\x00');
+  final stamp = [for (final f in files) '$f@${modifiedMicrosOf(f)}']
+      .join('\x00');
   final hit = _analysisCache[word];
   if (hit != null && hit.$1 == stamp) return hit.$2;
 
@@ -148,7 +140,7 @@ CardSourceAnalysis analyzeCardSource(String word) {
       ? textOf(files.first)
       : [for (final f in files) textOf(f)].join('\n');
   if (text.isEmpty) {
-    _putBounded(_analysisCache, word, (stamp, CardSourceAnalysis.empty));
+    putBounded(_analysisCache, word, (stamp, CardSourceAnalysis.empty));
     return CardSourceAnalysis.empty;
   }
 
@@ -177,7 +169,7 @@ CardSourceAnalysis analyzeCardSource(String word) {
         if (e.value.hasMatch(text)) e.key,
     ],
   );
-  _putBounded(_analysisCache, word, (stamp, analysis));
+  putBounded(_analysisCache, word, (stamp, analysis));
   return analysis;
 }
 
@@ -197,7 +189,7 @@ String? _packageReadmeOf(String src, {String? preferredLang}) {
   if (dir == null) return null;
   final lang = preferredLang?.trim().toLowerCase() ?? '';
   final cacheKey = '$dir\x00$lang';
-  final dirStamp = _stampMs(dir);
+  final dirStamp = modifiedMicrosOf(dir);
   final hit = _readmePathCache[cacheKey];
   if (hit != null && hit.$1 == dirStamp) return hit.$2;
 
@@ -218,7 +210,7 @@ String? _packageReadmeOf(String src, {String? preferredLang}) {
       }
     }
   }
-  _putBounded(_readmePathCache, cacheKey, (dirStamp, found));
+  putBounded(_readmePathCache, cacheKey, (dirStamp, found));
   return found;
 }
 
@@ -236,7 +228,7 @@ String? _matchParamName(List<String> names, String key) {
 }
 
 _ExampleSpec? _readExampleSpec(String exampleFile) {
-  final stamp = _stampMs(exampleFile);
+  final stamp = modifiedMicrosOf(exampleFile);
   if (stamp < 0) return null;
   final hit = _exampleCache[exampleFile];
   if (hit != null && hit.$1 == stamp) return hit.$2;
@@ -266,7 +258,7 @@ _ExampleSpec? _readExampleSpec(String exampleFile) {
   } catch (_) {
     spec = null;
   }
-  _putBounded(_exampleCache, exampleFile, (stamp, spec));
+  putBounded(_exampleCache, exampleFile, (stamp, spec));
   return spec;
 }
 

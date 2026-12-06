@@ -30,13 +30,19 @@ namespace {
 std::vector<std::pair<std::string, double>> doc_shown_now(Doc& d, int layer,
                                                           double now) {
   std::vector<std::pair<std::string, double>> names;
-  doc_rows(d,
-           sqlite3_mprintf("select name from keyframe where layer = %d and "
-                           "name glob '*_by' and value <> 0",
-                           layer),
-           [&](sqlite3_stmt* q) {
-             names.push_back({(const char*)sqlite3_column_text(q, 0), 0.0});
-           });
+  doc_core_refresh_store(d);
+  if (const auto lit = d.dag_state.store.keys.find(layer);
+      lit != d.dag_state.store.keys.end()) {
+    for (const auto& [name, k] : lit->second) {
+      if (name.size() < 3 || name.compare(name.size() - 3, 3, "_by") != 0)
+        continue;
+      const bool nonzero = std::any_of(k.value.begin(), k.value.end(),
+                                       [](double v) { return v != 0.0; });
+      if (nonzero) names.push_back({name, 0.0});
+    }
+  }
+  std::sort(names.begin(), names.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
   for (auto& [n, shown] : names)
     shown =
         doc_literal(d, layer, doc_lasting(n.substr(0, n.size() - 3)), now, 0.0);

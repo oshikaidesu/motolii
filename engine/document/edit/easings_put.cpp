@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdio>
 #include <sstream>
+#include <string_view>
+#include <vector>
 
 #include "document/document.h"
 #include "document/edit/keys_put.h"
@@ -30,17 +32,21 @@ bool doc_resolve_key_at(Doc& d, int layer, const char* name, double at,
   }
   const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
   const double tol = 0.49 / fps;
+  doc_core_refresh_store(d);
+  const auto lit = d.dag_state.store.keys.find(layer);
+  if (lit == d.dag_state.store.keys.end()) return false;
+  const auto kit = lit->second.find(std::string_view(name));
+  if (kit == lit->second.end()) return false;
   bool found = false;
-  doc_rows(
-      d,
-      sqlite3_mprintf(
-          "select at from keyframe where layer = %d and name = %Q and "
-          "abs(at - %!.17g) <= %!.17g order by abs(at - %!.17g) limit 1",
-          layer, name, at, tol, at),
-      [&](sqlite3_stmt* row) {
-        *exact = sqlite3_column_double(row, 0);
-        found = true;
-      });
+  double bestDist = tol;
+  for (const double t : kit->second.at) {
+    const double dist = std::fabs(t - at);
+    if (dist <= tol && (!found || dist < bestDist)) {
+      bestDist = dist;
+      *exact = t;
+      found = true;
+    }
+  }
   return found;
 }
 
@@ -68,11 +74,14 @@ std::string doc_easings(Doc& d) {
            (kind.numbers ? std::string(" (") + kind.names + ")" : "");
   all += "; by name:";
   for (const auto& one : named_ways) all += std::string(" ") + one.name;
-  doc_rows(d, sqlite3_mprintf("select name from easing order by name"),
-           [&](sqlite3_stmt* row) {
-             all += std::string("; defined here: ") +
-                    (const char*)sqlite3_column_text(row, 0);
-           });
+  doc_core_refresh_store(d);
+  std::vector<std::string> defined;
+  defined.reserve(d.dag_state.store.easings.size());
+  for (const auto& [name, _] : d.dag_state.store.easings)
+    defined.push_back(name);
+  std::sort(defined.begin(), defined.end());
+  for (const std::string& name : defined)
+    all += std::string("; defined here: ") + name;
   return all;
 }
 

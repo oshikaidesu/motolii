@@ -1,5 +1,5 @@
 // Cutting a flat shape's path into triangles: the fill with libtess2 and the
-// edge with ThorVG's stroker, for the range of the path that is shown.
+// edge with Skia's stroker (sk_stroke_outline) + libtess2.
 #include <tesselator.h>
 
 #include <algorithm>
@@ -195,16 +195,17 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
     }
     return {d->fillEnd, (uint32_t)m.idx.size()};
   }
-  std::vector<float> xy;
-  std::vector<uint32_t> idx;
-  // Default join is Miter to match UI enum order ("miter round bevel").
-  tvg_edge(cmds, cmdsCnt, pts, ptsCnt, d->edgeWide,
-           d->fx.cap < 0 ? (int)tvg::StrokeCap::Square : d->fx.cap,
-           d->fx.join < 0 ? (int)tvg::StrokeJoin::Miter : d->fx.join,
-           d->fx.dash * h, d->fx.dashFrom * h, trimFrom, trimTo, xy, idx);
-  const uint32_t base = (uint32_t)m.pos.size();
-  for (size_t i = 0; i < xy.size(); i += 2) point(xy[i], xy[i + 1]);
-  for (uint32_t i : idx) m.idx.push_back(base + i);
+  std::vector<tvg::PathCommand> edgeBy;
+  std::vector<tvg::Point> edgeAt;
+  if (sk_stroke_outline(cmds, cmdsCnt, pts, ptsCnt, d->edgeWide, strokeCap,
+                        strokeJoin, edgeBy, edgeAt, d->fx.dash * h,
+                        d->fx.gap * h, d->fx.dashFrom * h, trimFrom, trimTo)) {
+    std::vector<std::vector<float2>> rings;
+    path_to_rings(edgeBy.data(), (uint32_t)edgeBy.size(), edgeAt.data(), rings,
+                  (uint32_t)edgeAt.size());
+    tess_fill_rings(rings, TESS_WINDING_NONZERO, (uint32_t)m.pos.size(), point,
+                    m.idx);
+  }
   // Arrowheads on open outlines: at the end, at the start, or both, wherever
   // the trim leaves them. Each is a shape in the edge's color pointing the way
   // the line goes.
@@ -329,7 +330,7 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
              d->fx.headStart >= 0 ? d->fx.headStart : d->fx.headShape);
     }
   }
-  if (idx.empty())
+  if (m.idx.size() == edgeIStart)
     none();
   else if (d->fx.thick)
     // Dashed/trimmed strokes fall back to a tiny Z offset to avoid cap overlap.

@@ -27,7 +27,6 @@
 
 #include "base/file_read.h"
 #include "base/json.h"
-#include "community/css/svg.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_flat.h"
@@ -94,8 +93,7 @@ Canvas2D* place_canvas(
     // extending outside the default 1x1 box expand their sheet instead of clipping.
     if (!d->plain.empty()) {
       const float plainHigh = d->plainHigh, side = d->plainSide;
-      // Measure the unbent plain outline directly from `d->plainAt` without an
-      // extra identity tvg_bend pass.
+      // Measure the unbent plain outline directly from `d->plainAt`.
       float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
       for (const tvg::Point& pt : d->plainAt) {
         if (!std::isfinite(pt.x) || !std::isfinite(pt.y)) continue;
@@ -113,13 +111,14 @@ Canvas2D* place_canvas(
           apply_path_steps(probe, d->plain, d->plainAt, fx.pathSteps, side,
                            plainHigh, d->fine);
         } else {
-          tvg_bend(probe, d->plain.data(), (uint32_t)d->plain.size(),
-                   d->plainAt.data(), (uint32_t)d->plainAt.size(),
-                   std::clamp(fx.round, 0.f, 0.5f) * side,
-                   100.f * std::clamp(fx.bloat, -4.f, 4.f),
-                   std::clamp(fx.zigzag, -4.f, 4.f) * plainHigh,
-                   (int)std::clamp(fx.ridges, 0.f, 100.f), fx.smooth > 0.5f,
-                   std::clamp(fx.offset, -4.f, 4.f) * plainHigh, d->fine);
+          std::vector<PathOpStep> legacy;
+          if (fx.round > 0.f) legacy.push_back({0, fx.round, 0.f, 0.f});
+          if (fx.bloat != 0.f) legacy.push_back({1, fx.bloat, 0.f, 0.f});
+          if (fx.zigzag != 0.f)
+            legacy.push_back({2, fx.zigzag, fx.ridges, fx.smooth});
+          if (fx.offset != 0.f) legacy.push_back({3, fx.offset, 0.f, 0.f});
+          apply_path_steps(probe, d->plain, d->plainAt, legacy, side, plainHigh,
+                           d->fine);
         }
         float bx = 0.f, by = 0.f, bw = 0.f, bh = 0.f;
         if (probe->bounds(&bx, &by, &bw, &bh) == tvg::Result::Success) {
@@ -211,9 +210,6 @@ Canvas2D* place_canvas(
     d->canvas->update();
     d->canvas->draw(true);
     d->canvas->sync();
-    // The outline's own bounds, for the grabbed box. The shape is still plain
-    // here (round apart); bend_at measures again once a path operator is on.
-    canvas_measure_bent(s, d);
   };
   build_on_dawn();
   // Setup failed: release whatever was created.
@@ -291,52 +287,14 @@ Canvas2D* image_canvas(Stage& s, const char* file, const mat4f& place,
   const std::string ext =
       std::filesystem::path(file).extension().generic_string();
   const bool lottie = ext == ".json" || ext == ".lot";
-  std::string text;
-  if (ext == ".svg") text = read_text(file);
-  // Route SVG layers explicitly to official Skia SkSVGDOM + Graphite continuous
-  // rasterization.
   if (ext == ".svg") {
-    if (Canvas2D* built =
-            vector_svg(s, file, text, place, high, ground, shown, lay, fx))
-      return built;
+    const std::string text = read_text(file);
+    return vector_svg(s, file, text, place, high, ground, shown, lay, fx);
   }
   float lottieSrcW = 0.f, lottieSrcH = 0.f;
   Canvas2D* built = place_canvas(
       s,
       [&](Canvas2D* d, int* w, int* h) -> tvg::Paint* {
-        // An SVG moved by CSS @keyframes, which ThorVG does not run: Blitz
-        // plays its CSS and writes the SVG again for each frame
-        // (community/css/svg.h). It lasts ten minutes at 60 frames a second,
-        // as a sketch does.
-        if (text.find("@keyframes") != std::string::npos) {
-          std::shared_ptr<MotoliiSvg> svg(motolii_svg_new(text.c_str()),
-                                          motolii_svg_free);
-          tvg::Picture* first = tvg::Picture::gen();
-          float fw = 0.f, fh = 0.f;
-          const bool read = svg && first->load(file) == tvg::Result::Success &&
-                            first->size(&fw, &fh) == tvg::Result::Success &&
-                            fw > 0.f && fh > 0.f;
-          tvg::Paint::rel(first);
-          if (read) {
-            const float fit = (float)std::max(s.w, s.h) / std::max(fw, fh);
-            *w = 2 * (int)std::lround(0.5f * fw * fit);
-            *h = 2 * (int)std::lround(0.5f * fh * fit);
-            tvg::Scene* scene = tvg::Scene::gen();
-            d->redraw = [svg, scene, w = (float)*w, h = (float)*h](int at) {
-              scene->remove();
-              const char* now = motolii_svg_at(svg.get(), at / 60.0);
-              tvg::Picture* one = tvg::Picture::gen();
-              if (now && one->load(now, (uint32_t)std::strlen(now), "svg",
-                                   nullptr, true) == tvg::Result::Success)
-                one->size(w, h), scene->add(one);
-              else
-                tvg::Paint::rel(one);
-            };
-            d->redraw(0);
-            d->frames = 36000.f, d->seconds = 600.f;
-            return scene;
-          }
-        }
         tvg::LottieAnimation* own =
             lottie ? tvg::LottieAnimation::gen() : nullptr;
         d->film = own ? own : tvg::Animation::gen();

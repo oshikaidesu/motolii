@@ -70,10 +70,19 @@ struct DocValueCache {
   std::unordered_map<int, std::array<MacroSource, 8>> macro_sources;
 };
 
-// SQL condition for whether a value is keyed. See doc_key.
-#define DOC_KEYED                                                         \
-  "(select count(*) > 1 or max(at) <> 0 or max(easing) is not null from " \
-  "keyframe where layer = %d and name = %Q)"
+// Single source of truth for whether a property track is keyframed (>1 key,
+// any key at t != 0, or an explicit easing).
+inline bool doc_is_keyed_track(const DocKeys& k) {
+  return k.at.size() > 1 || (!k.at.empty() && k.at.back() != 0.0) ||
+         k.has_explicit_easing;
+}
+
+// Returns the easing word for keyframe index `idx`, defaulting to "Linear".
+inline std::string doc_key_easing_word(const DocKeys& k, size_t idx) {
+  if (idx < k.own.size() && !k.own[idx].empty()) return k.own[idx];
+  if (idx < k.interp.size()) return interp_words(k.interp[idx]);
+  return "Linear";
+}
 
 // Runs the query `ask` on the project database and calls `each` once per result
 // row. Takes ownership of `ask`, which must come from sqlite3_mprintf, and

@@ -736,80 +736,138 @@ float half_to_float(uint16_t h) {
   std::memcpy(&out, &f, sizeof(out));
   return out;
 }
-}  // namespace
-
-bool DawnHost::readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
-                              uint8_t* out_rgba, bool flip_y) const {
-  if (!impl_ || !impl_->device || !impl_->queue || !texture || !w || !h ||
-      !out_rgba)
-    return false;
+template <typename Fn>
+bool readback_mapped(WGPUInstance instance, WGPUDevice device, WGPUQueue queue,
+                     WGPUTexture texture, uint32_t w, uint32_t h, Fn&& fn) {
+  if (!instance || !device || !queue || !texture || !w || !h) return false;
   const WGPUTextureFormat fmt = wgpuTextureGetFormat(texture);
-  const bool f16 = (fmt == WGPUTextureFormat_RGBA16Float);
-  const uint32_t bpp = f16 ? 8u : 4u;
+  const uint32_t bpp = fmt == WGPUTextureFormat_RGBA32Float   ? 16u
+                       : fmt == WGPUTextureFormat_RGBA16Float ? 8u
+                                                              : 4u;
   const uint32_t bpr = (w * bpp + 255u) & ~255u;
   const uint64_t total = (uint64_t)bpr * h;
 
-  wgpu::BufferDescriptor bd{};
+  WGPUBufferDescriptor bd{};
   bd.size = total;
-  bd.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
-  wgpu::Buffer staging = impl_->device.CreateBuffer(&bd);
+  bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+  WGPUBuffer staging = wgpuDeviceCreateBuffer(device, &bd);
   if (!staging) return false;
 
-  WGPUCommandEncoder enc =
-      wgpuDeviceCreateCommandEncoder(impl_->device.Get(), nullptr);
+  WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(device, nullptr);
   WGPUTexelCopyTextureInfo src{};
   src.texture = texture;
   WGPUTexelCopyBufferInfo dst{};
-  dst.buffer = staging.Get();
+  dst.buffer = staging;
   dst.layout.bytesPerRow = bpr;
   dst.layout.rowsPerImage = h;
   const WGPUExtent3D ext{w, h, 1};
   wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &ext);
   WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
-  wgpuQueueSubmit(impl_->queue.Get(), 1, &cmd);
+  wgpuQueueSubmit(queue, 1, &cmd);
   wgpuCommandBufferRelease(cmd);
   wgpuCommandEncoderRelease(enc);
 
   bool mapped = false;
-  wgpu::Future f = staging.MapAsync(
-      wgpu::MapMode::Read, 0, total, wgpu::CallbackMode::WaitAnyOnly,
-      [&](wgpu::MapAsyncStatus s, wgpu::StringView) {
-        mapped = (s == wgpu::MapAsyncStatus::Success);
-      });
-  impl_->instance.WaitAny(f, 5'000'000'000ull);
-  if (!mapped) return false;
-
-  const auto* ptr =
-      static_cast<const uint8_t*>(staging.GetConstMappedRange(0, total));
-  if (!ptr) {
-    staging.Unmap();
+  WGPUBufferMapCallbackInfo cb{};
+  cb.mode = WGPUCallbackMode_WaitAnyOnly;
+  cb.userdata1 = &mapped;
+  cb.callback = [](WGPUMapAsyncStatus s, WGPUStringView, void* u1, void*) {
+    *static_cast<bool*>(u1) = (s == WGPUMapAsyncStatus_Success);
+  };
+  WGPUFutureWaitInfo wait_info{};
+  wait_info.future =
+      wgpuBufferMapAsync(staging, WGPUMapMode_Read, 0, total, cb);
+  wgpuInstanceWaitAny(instance, 1, &wait_info, 5'000'000'000ull);
+  if (!mapped) {
+    wgpuBufferRelease(staging);
     return false;
   }
-  const bool bgra = (fmt == WGPUTextureFormat_BGRA8Unorm ||
-                     fmt == WGPUTextureFormat_BGRA8UnormSrgb);
-  for (uint32_t y = 0; y < h; ++y) {
-    const uint32_t src_y = flip_y ? (h - 1u - y) : y;
-    const uint8_t* row = ptr + (size_t)src_y * bpr;
-    uint8_t* out_row = out_rgba + (size_t)y * w * 4;
-    if (f16) {
-      const auto* hrow = reinterpret_cast<const uint16_t*>(row);
-      for (uint32_t i = 0; i < w * 4; ++i) {
-        const float v = std::clamp(half_to_float(hrow[i]), 0.f, 1.f);
-        out_row[i] = (uint8_t)std::lround(v * 255.f);
-      }
-    } else if (!bgra) {
-      std::memcpy(out_row, row, (size_t)w * 4);
-    } else {
-      for (uint32_t x = 0; x < w; ++x) {
-        out_row[x * 4 + 0] = row[x * 4 + 2];
-        out_row[x * 4 + 1] = row[x * 4 + 1];
-        out_row[x * 4 + 2] = row[x * 4 + 0];
-        out_row[x * 4 + 3] = row[x * 4 + 3];
-      }
-    }
-  }
-  staging.Unmap();
-  return true;
+
+  const auto* ptr =
+      static_cast<const uint8_t*>(wgpuBufferGetConstMappedRange(staging, 0, total));
+  if (ptr) fn(ptr, bpr, fmt);
+  wgpuBufferUnmap(staging);
+  wgpuBufferRelease(staging);
+  return ptr != nullptr;
+}
+}  // namespace
+
+bool DawnHost::readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
+                              uint8_t* out_rgba, bool flip_y) const {
+  if (!impl_ || !out_rgba) return false;
+  return readback_mapped(
+      impl_->instance.Get(), impl_->device.Get(), impl_->queue.Get(), texture,
+      w, h, [&](const uint8_t* ptr, uint32_t bpr, WGPUTextureFormat fmt) {
+        const bool f32 = (fmt == WGPUTextureFormat_RGBA32Float);
+        const bool f16 = (fmt == WGPUTextureFormat_RGBA16Float);
+        const bool bgra = (fmt == WGPUTextureFormat_BGRA8Unorm ||
+                           fmt == WGPUTextureFormat_BGRA8UnormSrgb);
+        for (uint32_t y = 0; y < h; ++y) {
+          const uint32_t src_y = flip_y ? (h - 1u - y) : y;
+          const uint8_t* row = ptr + (size_t)src_y * bpr;
+          uint8_t* out_row = out_rgba + (size_t)y * w * 4;
+          if (f32) {
+            const auto* frow = reinterpret_cast<const float*>(row);
+            for (uint32_t i = 0; i < w * 4; ++i) {
+              const float v = std::isfinite(frow[i])
+                                  ? std::clamp(frow[i], 0.f, 1.f)
+                                  : 0.f;
+              out_row[i] = (uint8_t)std::lround(v * 255.f);
+            }
+          } else if (f16) {
+            const auto* hrow = reinterpret_cast<const uint16_t*>(row);
+            for (uint32_t i = 0; i < w * 4; ++i) {
+              const float v = std::clamp(half_to_float(hrow[i]), 0.f, 1.f);
+              out_row[i] = (uint8_t)std::lround(v * 255.f);
+            }
+          } else if (!bgra) {
+            std::memcpy(out_row, row, (size_t)w * 4);
+          } else {
+            for (uint32_t x = 0; x < w; ++x) {
+              out_row[x * 4 + 0] = row[x * 4 + 2];
+              out_row[x * 4 + 1] = row[x * 4 + 1];
+              out_row[x * 4 + 2] = row[x * 4 + 0];
+              out_row[x * 4 + 3] = row[x * 4 + 3];
+            }
+          }
+        }
+      });
+}
+
+bool DawnHost::readback_rgba32f(WGPUTexture texture, uint32_t w, uint32_t h,
+                                float* out_rgba, bool flip_y) const {
+  if (!impl_ || !out_rgba) return false;
+  return readback_mapped(
+      impl_->instance.Get(), impl_->device.Get(), impl_->queue.Get(), texture,
+      w, h, [&](const uint8_t* ptr, uint32_t bpr, WGPUTextureFormat fmt) {
+        const bool f32 = (fmt == WGPUTextureFormat_RGBA32Float);
+        const bool f16 = (fmt == WGPUTextureFormat_RGBA16Float);
+        const bool bgra = (fmt == WGPUTextureFormat_BGRA8Unorm ||
+                           fmt == WGPUTextureFormat_BGRA8UnormSrgb);
+        constexpr float kInv255 = 1.f / 255.f;
+        for (uint32_t y = 0; y < h; ++y) {
+          const uint32_t src_y = flip_y ? (h - 1u - y) : y;
+          const uint8_t* row = ptr + (size_t)src_y * bpr;
+          float* out_row = out_rgba + (size_t)y * w * 4;
+          if (f32) {
+            std::memcpy(out_row, row, (size_t)w * 16);
+          } else if (f16) {
+            const auto* hrow = reinterpret_cast<const uint16_t*>(row);
+            for (uint32_t i = 0; i < w * 4; ++i)
+              out_row[i] = half_to_float(hrow[i]);
+          } else if (!bgra) {
+            for (uint32_t i = 0; i < w * 4; ++i)
+              out_row[i] = (float)row[i] * kInv255;
+          } else {
+            for (uint32_t x = 0; x < w; ++x) {
+              out_row[x * 4 + 0] = (float)row[x * 4 + 2] * kInv255;
+              out_row[x * 4 + 1] = (float)row[x * 4 + 1] * kInv255;
+              out_row[x * 4 + 2] = (float)row[x * 4 + 0] * kInv255;
+              out_row[x * 4 + 3] = (float)row[x * 4 + 3] * kInv255;
+            }
+          }
+        }
+      });
 }
 
 }  // namespace motolii

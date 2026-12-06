@@ -394,11 +394,11 @@ class ProjectReader {
     int t,
   ) {
     if (m.word(t, 'kind') != 'shape') return null;
-    Color? colour(String hex) => hex.length == 6 ? colorOfHex(hex) : null;
     final outline = m.word(t, 'fill') == 'none';
+    final raw = m.word(t, outline ? 'stroke' : 'fill');
     return (
       shape: m.word(t, 'shape'),
-      colour: colour(m.word(t, outline ? 'stroke' : 'fill')),
+      colour: colorOfHex(raw.split(' ').first.split('@').first),
       outline: outline,
     );
   }

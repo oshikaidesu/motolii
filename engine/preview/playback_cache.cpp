@@ -22,6 +22,7 @@
 #include <future>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -65,35 +66,63 @@ void stage_cache_tell(StageCache& k) {
   k.told.fetch_add(1, std::memory_order_release);
 }
 
+// Layer-0 UI metadata that never changes rendered composition pixels.
+bool is_non_visual_stage_meta(std::string_view name) {
+  return name == "mark" || name == "guide_x" || name == "guide_y" ||
+         name == "work_in" || name == "work_out" || name == "mark_colour";
+}
+
 // Hashes everything that affects rendered composition pixels: full logical
-// size, all keyframes, external file mtimes/sizes, and easing expressions.
+// size, visual keyframes/words from DocMemStore, external file mtimes/sizes,
+// and easing expressions.
 uint64_t stage_cache_key(Doc& d, int w, int h) {
+  doc_core_refresh_store(d);
+  const DocMemStore& store = d.dag_state.store;
   uint64_t hash = kFnv1aOffset;
-  const auto add = [&](const std::string& s) {
+  const auto add = [&](std::string_view s) {
     hash = fnv1a64(s, hash);
     hash = fnv1a64_mix(hash, 0xff);
   };
+  const auto add_num = [&](double v) {
+    char buf[40];
+    std::snprintf(buf, sizeof buf, "%.17g", v);
+    add(buf);
+  };
   add(std::to_string(w) + "x" + std::to_string(h));
-  doc_rows(
-      d,
-      sqlite3_mprintf("select layer, name, at, value, coalesce(easing, '') "
-                      "from keyframe order by layer, name, at"),
-      [&](sqlite3_stmt* row) {
-        for (int i = 0; i < 5; ++i)
-          add(sqlite3_column_text(row, i)
-                  ? (const char*)sqlite3_column_text(row, i)
-                  : "");
-        const char* name = (const char*)sqlite3_column_text(row, 1);
-        if (sqlite3_column_text(row, 3) &&
-            (!strcmp(name, "file") || !strcmp(name, "fx") ||
-             !strcmp(name, "script")))
+
+  std::vector<int> layers;
+  layers.reserve(store.words.size() + store.keys.size());
+  for (const auto& [lid, _] : store.words) layers.push_back(lid);
+  for (const auto& [lid, _] : store.keys) layers.push_back(lid);
+  std::sort(layers.begin(), layers.end());
+  layers.erase(std::unique(layers.begin(), layers.end()), layers.end());
+
+  for (const int lid : layers) {
+    const std::string lidStr = std::to_string(lid);
+    if (const auto wit = store.words.find(lid); wit != store.words.end()) {
+      std::vector<const std::string*> wnames;
+      wnames.reserve(wit->second.size());
+      for (const auto& [name, _] : wit->second) {
+        if (lid == 0 && is_non_visual_stage_meta(name)) continue;
+        wnames.push_back(&name);
+      }
+      std::sort(wnames.begin(), wnames.end(),
+                [](const std::string* a, const std::string* b) {
+                  return *a < *b;
+                });
+      for (const std::string* np : wnames) {
+        const std::string& name = *np;
+        const std::string& val = wit->second.find(name)->second;
+        add("W");
+        add(lidStr);
+        add(name);
+        add(val);
+        if (name == "file" || name == "fx" || name == "script") {
           for (const std::string& one :
-               !strcmp(name, "file")
-                   ? std::vector<std::string>{(const char*)sqlite3_column_text(
-                         row, 3)}
-                   : script_files((const char*)sqlite3_column_text(row, 3))) {
+               name == "file" ? std::vector<std::string>{val}
+                              : script_files(val)) {
             const std::string path =
-                !strcmp(name, "file") ? one : fx_entry_path(one);
+                name == "file" ? one : fx_entry_path(one);
             std::error_code ec;
             const auto mtime = std::filesystem::last_write_time(path, ec);
             const auto fsize = std::filesystem::file_size(path, ec);
@@ -102,15 +131,45 @@ uint64_t stage_cache_key(Doc& d, int w, int h) {
                   "." + std::to_string(fsize));
             }
           }
-      });
-  doc_rows(
-      d,
-      sqlite3_mprintf(
-          "select name, coalesce(expression, '') from easing order by name"),
-      [&](sqlite3_stmt* row) {
-        add((const char*)sqlite3_column_text(row, 0));
-        add((const char*)sqlite3_column_text(row, 1));
-      });
+        }
+      }
+    }
+    if (const auto kit = store.keys.find(lid); kit != store.keys.end()) {
+      std::vector<const std::string*> knames;
+      knames.reserve(kit->second.size());
+      for (const auto& [name, _] : kit->second) {
+        if (lid == 0 && is_non_visual_stage_meta(name)) continue;
+        knames.push_back(&name);
+      }
+      std::sort(knames.begin(), knames.end(),
+                [](const std::string* a, const std::string* b) {
+                  return *a < *b;
+                });
+      for (const std::string* np : knames) {
+        const std::string& name = *np;
+        const DocKeys& k = kit->second.find(name)->second;
+        add("K");
+        add(lidStr);
+        add(name);
+        for (size_t i = 0; i < k.at.size(); ++i) {
+          add_num(k.at[i]);
+          add_num(k.value[i]);
+          add(doc_key_easing_word(k, i));
+        }
+      }
+    }
+  }
+
+  std::vector<const std::string*> enames;
+  enames.reserve(store.easings.size());
+  for (const auto& [name, _] : store.easings) enames.push_back(&name);
+  std::sort(enames.begin(), enames.end(),
+            [](const std::string* a, const std::string* b) { return *a < *b; });
+  for (const std::string* np : enames) {
+    add("E");
+    add(*np);
+    add(store.easings.find(*np)->second);
+  }
   return hash;
 }
 
@@ -125,7 +184,7 @@ std::filesystem::path stage_cache_file(const StageCache& k, int frameIndex) {
 // 3D play natively at 60fps; skip background disk caching to avoid rewinding
 // live video decoders.
 bool is_plain_media_scene(const Doc& d, const Stage& s) {
-  if (s.over || s.vizOver || s.behindRead || s.backdropRead) return false;
+  if (s.vizOver || s.behindRead || s.backdropRead) return false;
   if (!d.effects.layerFx.empty() || !d.effects.reads.empty()) return false;
   if (!s.continuousVectors.empty()) return false;
   for (const auto& m : s.mattes)
@@ -228,10 +287,11 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   if (k.revision == revision && k.seen == files_changed() && k.w == s.w &&
       k.h == s.h)
     return;
+  const bool sameSize = (k.w == s.w && k.h == s.h);
   k.revision = revision, k.seen = files_changed(), k.w = s.w, k.h = s.h;
-  drain_prefetch_all(k);
-  ram_clear(k);
-  if (d.on_stage.shown.empty() && !s.over) {
+  if (d.on_stage.shown.empty() && !s.vizOver) {
+    drain_prefetch_all(k);
+    ram_clear(k);
     k.state.clear();
     k.needed = false;
     k.heavy_streak = 0;
@@ -240,7 +300,15 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
     stage_cache_tell(k);
     return;
   }
-  k.key = stage_cache_key(d, s.w, s.h);
+  const uint64_t nextKey = stage_cache_key(d, s.w, s.h);
+  const size_t expectedFrames =
+      (size_t)std::max(1.0, std::ceil(doc_seconds(d) * rate)) + 1;
+  // Non-visual edits (guides, markers, work area) leave nextKey unchanged,
+  // preserving both RAM and SSD playback caches intact.
+  if (sameSize && nextKey == k.key && k.state.size() == expectedFrames) return;
+  drain_prefetch_all(k);
+  ram_clear(k);
+  k.key = nextKey;
   if (k.live_key) k.live_key->store(k.key, std::memory_order_release);
   std::erase(k.keys, k.key);
   k.keys.push_back(k.key);
@@ -265,8 +333,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
       }).detach();
     }
   }
-  k.state.assign((size_t)std::max(1.0, std::ceil(doc_seconds(d) * rate)) + 1,
-                 0);
+  k.state.assign(expectedFrames, 0);
   k.needed = false;
   k.heavy_streak = 0;
   if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
@@ -299,7 +366,7 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   // Never pollute full-composition SSD cache with working camera, isolated
   // group focus, transparent preview, empty scenes, or plain single video.
   if (d.working_camera.asked || d.isolated_group > 0 || s.transparentStage ||
-      (d.on_stage.shown.empty() && !s.over) || is_plain_media_scene(d, s))
+      (d.on_stage.shown.empty() && !s.vizOver) || is_plain_media_scene(d, s))
     return false;
   double from = 0.0, to = 0.0;
   doc_work(d, &from, &to);
@@ -382,7 +449,7 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   RenderTarget* wasOut = s.out;
   SharedImage* wasOutShared = s.outShared;
   Texture* const wasInto = s.drawTarget;
-  const bool hasOver = (s.over != nullptr || s.vizOver != nullptr);
+  const bool hasOver = (s.vizOver != nullptr);
   s.out = k.target;
   s.outShared = nullptr;
   if (!hasOver) {

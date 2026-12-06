@@ -565,10 +565,15 @@ String resolveRelationScript(List<(String, String)> relations, String raw) {
   return wanted;
 }
 
+/// Canonical display label for a relation layer: uses explicit [name] when set,
+/// otherwise maps `Group.js` to `'Move in'` or capitalizes the script stem.
 String relationLabel(String name, String scriptPath) {
   if (name.trim().isNotEmpty) return name.trim();
+  if (scriptPath.endsWith('Group.js')) return 'Move in';
   final base = scriptPath.split('/').last;
-  return base.endsWith('.js') ? base.substring(0, base.length - 3) : base;
+  final stem = base.endsWith('.js') ? base.substring(0, base.length - 3) : base;
+  if (stem.isEmpty) return 'Relation';
+  return stem[0].toUpperCase() + stem.substring(1);
 }
 
 /// Non-document panel ops executed on UI/workspace state rather than engine transactions.
@@ -660,7 +665,7 @@ final class PanelOpEmitter {
   final _pendingFx = <int, String>{};
 
   void sendSay(int layer, String name, String rawWord) {
-    final word = normalizePanelColorWord(name, rawWord);
+    final word = normalizePropWord(name, rawWord);
     if (name == 'fx') _pendingFx[layer] = word;
     onTicket(
       m.later('say', layer: layer, name: name, word: word),
@@ -1170,7 +1175,7 @@ void applyCustomPanelLiveAction(
       ws.live.hold(target, scrub: true, peers: peers);
       for (final o in docOps) {
         if (o.op == 'say' || (o.op == 'set' && o.value == null)) {
-          ws.live.updateWord(o.name, normalizePanelColorWord(o.name, o.word));
+          ws.live.updateWord(o.name, normalizePropWord(o.name, o.word));
         } else {
           ws.live.update(o.name, o.value!);
         }
@@ -1178,7 +1183,7 @@ void applyCustomPanelLiveAction(
     } else if (ws.live.isCarry && ws.live.carriedLayer == target) {
       for (final o in docOps) {
         if (o.op == 'say' || (o.op == 'set' && o.value == null)) {
-          ws.live.updateWord(o.name, normalizePanelColorWord(o.name, o.word));
+          ws.live.updateWord(o.name, normalizePropWord(o.name, o.word));
         } else {
           ws.live.updateLater(o.name, o.value!);
         }
@@ -1294,7 +1299,7 @@ void applyCustomPanelOps(
                 layer: o.layer,
                 name: o.name,
                 number: o.value ?? 0,
-                word: normalizePanelColorWord(o.name, o.word),
+                word: normalizePropWord(o.name, o.word),
               );
             }
           }

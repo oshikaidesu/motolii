@@ -121,7 +121,6 @@ struct ScreenFx {
   // Field index whose value <= `bypassBelow` makes this effect a no-op.
   int bypassField = -1;
   float bypassBelow = 0.f;
-  bool sharedInterop = false;
   std::string wgsl, uniformStruct, uniformVar, sampleExpr;
   std::vector<float> paramBuf;
   uint64_t paramValsFrame = 0;
@@ -130,7 +129,6 @@ struct ScreenFx {
   int paramBufPass = -1;
   struct SharedScreen* shared = nullptr;
   DawnPass* gpuPass = nullptr;
-  std::unique_ptr<DawnPass> ownedPass;
   // General-purpose WebGPU compute pass (`@compute` + `texture_storage_2d`).
   bool isCompute = false;
   bool hasStepEntry = false;
@@ -198,7 +196,6 @@ struct ScreenFx {
   struct Sound {
     bool is = false, fft = false, audioLink = false;
     int wide = 0;
-    WGPUTexture texture = nullptr;
     std::string cacheKey;
   };
   std::vector<Sound> sounds;
@@ -362,7 +359,6 @@ struct ScreenStack {
       if (p && !p->caps().gpuShader && !p->caps().cacheable) return false;
     return true;
   }
-  void* device[3] = {nullptr, nullptr, nullptr};
   filament::Texture* seen = nullptr;
   // Audio input values at the current time. Empty/null = silent.
   std::function<std::vector<float>(const std::string& file,
@@ -409,9 +405,6 @@ bool screen_moved(const ScreenStack& st);
 // Returns the built effect for `file`, building on first access. Failed files
 // are remembered (null interop) so they are not retried.
 ScreenFx* screen_built(Stage& s, ScreenStack& st, const std::string& file);
-// Sets the stack to `files` (space-separated). No-op if unchanged.
-void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
-                    ScreenNumbers numbers, ScreenTextures textures = nullptr);
 
 // Builds input textures for the current frame (images once, audio each frame).
 void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx);

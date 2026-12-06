@@ -5,6 +5,8 @@ import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
+export 'package:motolii/skin/hex_color.dart' show hexOfColor;
+
 /// A color palette: the starters, the user's saved ones, or one taken from a photo.
 class ColorPalette {
   const ColorPalette(
@@ -119,19 +121,10 @@ final starterGradients = <ShelfGradient>[
   ShelfGradient('Deep sea', colorsOfRgb(const [0x15170D, 0x2B9EB3, 0x7DD5B1])),
 ];
 
-/// The color [c] as #RRGGBB.
-String hexOfColor(Color c) {
-  String h(double v) =>
-      (v * 255).round().toRadixString(16).padLeft(2, '0').toUpperCase();
-  return '#${h(c.r)}${h(c.g)}${h(c.b)}';
-}
-
 /// The colors that layers are filled with, keyed by layer name. A gradient counts as its first color.
-Map<String, Color> usedColors(WorkspaceController ws) {
-  return {
-    for (final l in ws.layers)
-      if (wordOf(ws, l.id, 'fill').split(' ').first.split('@').first
-          case final f when f.length == 6)
-        if (int.tryParse(f, radix: 16) case final v?) l.name: colorOfRgb(v),
-  };
-}
+Map<String, Color> usedColors(WorkspaceController ws) => {
+  for (final l in ws.layers)
+    l.name: ?colorOfHex(
+      wordOf(ws, l.id, 'fill').split(' ').first.split('@').first,
+    ),
+};

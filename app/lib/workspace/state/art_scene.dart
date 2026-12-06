@@ -267,7 +267,12 @@ abstract final class ArtGeometry {
     final fuzzy = <int>[];
     for (final l in s.layers) {
       if (s.isLocked(l.id)) continue;
-      if (l.kind == LayerKind.audio || l.kind == LayerKind.environment) {
+      if (l.kind == LayerKind.audio ||
+          l.kind == LayerKind.environment ||
+          l.kind == LayerKind.group ||
+          l.kind == LayerKind.camera ||
+          l.kind == LayerKind.particles ||
+          (l.kind == LayerKind.shape && l.shape == 'null')) {
         continue;
       }
       final b = s.box(l.id);
@@ -292,40 +297,10 @@ bool _containsLayer(ArtLayer l, ArtBox b, Rect? seen, Offset p, double pad) {
   final q = _rot(p - b.c, -b.rot);
   final hx = b.size.width / 2, hy = b.size.height / 2;
   if (q.dx.abs() > hx + pad || q.dy.abs() > hy + pad) return false;
-  if (l.kind != LayerKind.shape) return true;
-  switch (l.shape) {
-    case 'circle' || 'ellipse':
-      final rx = math.max(hx, 0.5) + pad, ry = math.max(hy, 0.5) + pad;
-      final nx = q.dx / rx, ny = q.dy / ry;
-      return nx * nx + ny * ny <= 1.0;
-    case 'diamond':
-      final rx = math.max(hx, 0.5) + pad, ry = math.max(hy, 0.5) + pad;
-      return q.dx.abs() / rx + q.dy.abs() / ry <= 1.0;
-    case 'triangle':
-      final a = Offset(0, -hy), c = Offset(-hx, hy), d = Offset(hx, hy);
-      return _pointInTriangle(q, a, d, c) ||
-          (pad > 0 &&
-              (_distToSegment(q, a, d) <= pad ||
-                  _distToSegment(q, d, c) <= pad ||
-                  _distToSegment(q, c, a) <= pad));
-    default:
-      return true;
+  if (l.kind == LayerKind.shape && l.shape == 'circle') {
+    final rx = math.max(hx, 0.5) + pad, ry = math.max(hy, 0.5) + pad;
+    final nx = q.dx / rx, ny = q.dy / ry;
+    return nx * nx + ny * ny <= 1.0;
   }
-}
-
-bool _pointInTriangle(Offset p, Offset a, Offset b, Offset c) {
-  double cross(Offset o, Offset u, Offset v) =>
-      (u.dx - o.dx) * (v.dy - o.dy) - (u.dy - o.dy) * (v.dx - o.dx);
-  final d1 = cross(p, a, b), d2 = cross(p, b, c), d3 = cross(p, c, a);
-  final neg = (d1 < 0) || (d2 < 0) || (d3 < 0);
-  final pos = (d1 > 0) || (d2 > 0) || (d3 > 0);
-  return !(neg && pos);
-}
-
-double _distToSegment(Offset p, Offset a, Offset b) {
-  final ab = b - a;
-  final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
-  if (len2 <= 1e-9) return (p - a).distance;
-  final t = (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / len2).clamp(0.0, 1.0);
-  return (p - (a + ab * t)).distance;
+  return true;
 }

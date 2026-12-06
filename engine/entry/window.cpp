@@ -220,8 +220,9 @@ int desk_is(Motolii* m, int w, int h, double x, double y, double scale,
     s.desk.w = 0, s.desk.h = 0;
     return 0;
   }
+  (void)point;
   s.desk.w = (uint32_t)w, s.desk.h = (uint32_t)h, s.desk.x = x, s.desk.y = y,
-  s.desk.scale = scale, s.desk.point = point;
+  s.desk.scale = scale;
   m->render_thread.changed = true;
   return 1;
 }

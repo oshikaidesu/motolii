@@ -5,7 +5,8 @@ import 'package:motolii/bridge/engine_paths.dart'
     show motoliiOwn, motoliiShelves;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
+import 'package:motolii/storage/disk.dart'
+    show existsFile, modifiedMicrosOf, putBounded;
 import 'package:motolii/storage/folder_entries.dart' show folderThere;
 import 'package:motolii/storage/script_files.dart' show linesOf, textOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
@@ -55,16 +56,8 @@ String vismPackDir(String path) {
 
 typedef _FileMeta = ({String firstLine, List<String> head, bool isThree});
 
-const _maxCodeCardsCache = 256;
 final _vismPackCache = <String, ((int, int), VismPackInfo?)>{};
 final _fileMetaCache = <String, (int, _FileMeta)>{};
-
-void _putBounded<K, V>(Map<K, V> cache, K key, V value) {
-  if (!cache.containsKey(key) && cache.length >= _maxCodeCardsCache) {
-    cache.remove(cache.keys.first);
-  }
-  cache[key] = value;
-}
 
 /// Clears mtime-backed caches for Vism packs and card code file headers.
 void clearEffectCodeCardsCache() {
@@ -72,10 +65,8 @@ void clearEffectCodeCardsCache() {
   _fileMetaCache.clear();
 }
 
-int _mtimeUs(String path) => modifiedOf(path)?.microsecondsSinceEpoch ?? -1;
-
 _FileMeta _fileMetaOf(String file) {
-  final stamp = _mtimeUs(file);
+  final stamp = modifiedMicrosOf(file);
   if (stamp < 0) return const (firstLine: '', head: [], isThree: false);
   final hit = _fileMetaCache[file];
   if (hit != null && hit.$1 == stamp) return hit.$2;
@@ -98,7 +89,7 @@ _FileMeta _fileMetaOf(String file) {
       head: head,
       isThree: text.contains('fragmentShader'),
     );
-    _putBounded(_fileMetaCache, file, (stamp, meta));
+    putBounded(_fileMetaCache, file, (stamp, meta));
     return meta;
   } catch (_) {
     return const (firstLine: '', head: [], isThree: false);
@@ -112,12 +103,12 @@ VismPackInfo? readVismPack(String path) {
   final isManifest = src == 'vism.json' || src.endsWith('/vism.json');
   final dir = vismPackDir(src);
   final manifest = isManifest ? src : '$dir/vism.json';
-  final stamp = (_mtimeUs(dir), _mtimeUs(manifest));
+  final stamp = (modifiedMicrosOf(dir), modifiedMicrosOf(manifest));
   final cached = _vismPackCache[dir];
   if (cached != null && cached.$1 == stamp) return cached.$2;
   final hasManifest = stamp.$2 >= 0;
   if (!hasManifest && !folderThere(dir)) {
-    _putBounded(_vismPackCache, dir, (stamp, null));
+    putBounded(_vismPackCache, dir, (stamp, null));
     return null;
   }
   final folder = dir.split('/').last;
@@ -202,7 +193,7 @@ VismPackInfo? readVismPack(String path) {
     readmeFile: readmeFile,
     exampleFile: exampleFile,
   );
-  _putBounded(_vismPackCache, dir, (stamp, info));
+  putBounded(_vismPackCache, dir, (stamp, info));
   return info;
 }
 

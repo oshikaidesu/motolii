@@ -482,6 +482,7 @@ Doc* doc_open(Stage& s, const char* path) {
       stage_run_pre_passes(st);
       if (need_stage_viz && st.view && st.vizOver) {
         filament_render_offscreen(st, st.view);
+        if (st.over) st.over();
         filament_sync_submit(st);
         st.vizOver();
       }
@@ -818,19 +819,17 @@ bool doc_jump_history(Doc& d, int target_n) {
 }
 
 std::string doc_easing_of(Doc& d, int layer, const char* name, double at) {
-  std::string said;
-  doc_rows(
-      d,
-      sqlite3_mprintf("select coalesce(easing, 'Linear') from keyframe where "
-                      "layer = %d and name = %Q and at = %!.17g and " DOC_KEYED,
-                      layer, name, at, layer, name),
-      [&](sqlite3_stmt* row) {
-        const char* txt = (const char*)sqlite3_column_text(row, 0);
-        if (txt) said = txt;
-      });
-  Interp kind;
-  return !said.empty() && interp_said(said, &kind) == 0 ? interp_words(kind)
-                                                        : said;
+  if (!name) return "";
+  doc_core_refresh_store(d);
+  const auto lit = d.dag_state.store.keys.find(layer);
+  if (lit == d.dag_state.store.keys.end()) return "";
+  const auto kit = lit->second.find(std::string_view(name));
+  if (kit == lit->second.end() || !doc_is_keyed_track(kit->second)) return "";
+  const DocKeys& k = kit->second;
+  for (size_t i = 0; i < k.at.size(); ++i) {
+    if (k.at[i] == at) return doc_key_easing_word(k, i);
+  }
+  return "";
 }
 
 }  // namespace motolii

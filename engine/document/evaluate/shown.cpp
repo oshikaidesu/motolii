@@ -49,10 +49,9 @@ bool doc_half_now(Doc& d, int layer, float2* half, float* deep) {
   for (const float3& p : m->pos) most = max(most, abs(p));
   // The sheet quad is padded to hold a bent or effect-grown outline, so on its
   // own it makes the grabbed box too large. When the outline's own bounds were
-  // measured (canvas_measure_bent), tighten the box to them, and let it reach
-  // past the sheet when a path operator bends past the texture's edge. The
-  // bounds are left, top, right, bottom as 0..1 over the texture; the quad maps
-  // 0..1 to -half..+half each way, with the texture's top at +y.
+  // measured, tighten the box to them, and let it reach past the sheet when a
+  // path operator bends past the texture's edge. The bounds are left, top,
+  // right, bottom as 0..1 over the symmetric sheet extent, with top at +y.
   if (math::float4 b; t.drawn && t.drawn->read_bent(b)) {
     most.x *= std::max(std::fabs(2.f * b.x - 1.f), std::fabs(2.f * b.z - 1.f));
     most.y *= std::max(std::fabs(1.f - 2.f * b.y), std::fabs(1.f - 2.f * b.w));
@@ -137,46 +136,6 @@ std::string doc_gizmo(Doc& d, int layer, double now) {
                 : std::to_string(at.x) + " " + std::to_string(at.y) + " ";
   }
   return said;
-}
-
-void doc_desk_cameras(Doc& d, double now, int pickedLayer, Stage& s) {
-  s.desk.cameras.clear();
-  if (!d.working_camera.on) return;
-  for (const int layer : doc_layers(d)) {
-    if (doc_word(d, layer, "kind") != "camera") continue;
-    const DocViewCamera e = doc_view_camera_of(d, layer, now);
-    const double high = 6.0 * e.far * std::tan(0.5 * e.fov),
-                 wide = high * double(s.w) / double(s.h);
-    const math::double3 x = (e.round * math::double4{wide, 0, 0, 0}).xyz,
-                        y = (e.round * math::double4{0, high, 0, 0}).xyz;
-    const math::double3 pts[5] = {e.look - x + y, e.look + x + y,
-                                  e.look + x - y, e.look - x - y, e.look};
-    Stage::CameraGizmo g;
-    g.picked = (layer == pickedLayer);
-    g.hasFrame = true;
-    for (int i = 0; i < 4; ++i) {
-      const math::double4 c = s.camera->getProjectionMatrix() *
-                              s.camera->getViewMatrix() *
-                              math::double4{pts[i], 1.0};
-      if (c.w <= 0.0) {
-        g.hasFrame = false;
-        break;
-      }
-      const math::double2 at = doc_seen(d, pts[i]);
-      g.corners[i][0] = at.x;
-      g.corners[i][1] = at.y;
-    }
-    const math::double4 cl = s.camera->getProjectionMatrix() *
-                             s.camera->getViewMatrix() *
-                             math::double4{pts[4], 1.0};
-    if (cl.w > 0.0) {
-      const math::double2 at = doc_seen(d, pts[4]);
-      g.look[0] = at.x;
-      g.look[1] = at.y;
-      g.hasLook = true;
-    }
-    if (g.hasFrame || g.hasLook) s.desk.cameras.push_back(g);
-  }
 }
 
 double doc_point(Doc& d, int layer, double now) {

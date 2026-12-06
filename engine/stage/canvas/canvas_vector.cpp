@@ -682,21 +682,63 @@ mat4f vec_to_model_matrix(const VectorScene& v) {
 void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
   if (!d || !d->sheet || d->sheet->pos.size() < 4 || !v.screenSpace) return;
   float minX = 0.f, minY = 0.f, maxX = v.logicalW, maxY = v.logicalH;
-  if (v.kind == VectorScene::Kind::Path && !v.path.isEmpty()) {
-    const SkRect b = v.path.computeTightBounds();
+  SkRect tightBounds = SkRect::MakeEmpty();
+  const bool hasPathBounds =
+      v.kind == VectorScene::Kind::Path && !v.path.isEmpty();
+  if (hasPathBounds) {
+    tightBounds = v.path.computeTightBounds();
     float maxOut = 0.f;
     bool hasMiter = false;
     compute_stroke_reach(v, maxOut, hasMiter);
     const float reach = maxOut > 0.f ? maxOut * (hasMiter ? 4.f : 1.f) + 2.f : 0.f;
-    minX = std::min(minX, b.left() - reach);
-    minY = std::min(minY, b.top() - reach);
-    maxX = std::max(maxX, b.right() + reach);
-    maxY = std::max(maxY, b.bottom() + reach);
-    // Keep bentBox accurate for selection gizmo (in logical 0..1 space).
-    const float4 box{b.left() / std::max(v.logicalW, 1e-6f),
-                     b.top() / std::max(v.logicalH, 1e-6f),
-                     b.right() / std::max(v.logicalW, 1e-6f),
-                     b.bottom() / std::max(v.logicalH, 1e-6f)};
+    minX = std::min(minX, tightBounds.left() - reach);
+    minY = std::min(minY, tightBounds.top() - reach);
+    maxX = std::max(maxX, tightBounds.right() + reach);
+    maxY = std::max(maxY, tightBounds.bottom() + reach);
+  }
+  // Expand with a 20% margin when bounds overflow so small animated path
+  // changes stay inside the quad and avoid per-frame reshape() rebuilds.
+  const bool outOfBounds =
+      minX < v.quadMinX - 1e-3f || minY < v.quadMinY - 1e-3f ||
+      maxX > v.quadMaxX + 1e-3f || maxY > v.quadMaxY + 1e-3f;
+  const float curW = v.quadMaxX - v.quadMinX;
+  const float curH = v.quadMaxY - v.quadMinY;
+  const float needW = maxX - minX;
+  const float needH = maxY - minY;
+  const bool muchSmaller =
+      (curW > needW * 2.2f + 1.f) || (curH > needH * 2.2f + 1.f);
+  if (outOfBounds || muchSmaller) {
+    const float padX = (minX < 0.f || maxX > v.logicalW) ? 0.2f * needW : 0.f;
+    const float padY = (minY < 0.f || maxY > v.logicalH) ? 0.2f * needH : 0.f;
+    v.quadMinX = minX < 0.f ? minX - padX : minX;
+    v.quadMinY = minY < 0.f ? minY - padY : minY;
+    v.quadMaxX = maxX > v.logicalW ? maxX + padX : maxX;
+    v.quadMaxY = maxY > v.logicalH ? maxY + padY : maxY;
+    const mat4f m = vec_to_model_matrix(v);
+    const float2 corners[4] = {{v.quadMinX, v.quadMaxY},
+                               {v.quadMaxX, v.quadMaxY},
+                               {v.quadMaxX, v.quadMinY},
+                               {v.quadMinX, v.quadMinY}};
+    for (int i = 0; i < 4; ++i) {
+      const float4 p = m * float4{corners[i].x, corners[i].y, 0.f, 1.f};
+      d->sheet->pos[(size_t)i] = p.xyz;
+    }
+    if (d->sheet->vb)
+      reshape(s, d->sheet, {(uint32_t)d->sheet->idx.size()}, kMeshPos);
+  }
+  if (hasPathBounds) {
+    // Normalize bentBox relative to the symmetric sheet extent max(|sheet->pos|)
+    // so shown.cpp (doc_half_now / doc_hits_at) and arrange.cpp (doc_outline)
+    // reconstruct exact model-space path bounds without double-expansion.
+    const float cx = 0.5f * v.logicalW, cy = 0.5f * v.logicalH;
+    const float symHalfW = std::max(
+        {std::fabs(v.quadMinX - cx), std::fabs(v.quadMaxX - cx), 1e-6f});
+    const float symHalfH = std::max(
+        {std::fabs(v.quadMinY - cy), std::fabs(v.quadMaxY - cy), 1e-6f});
+    const float4 box{0.5f + 0.5f * (tightBounds.left() - cx) / symHalfW,
+                     0.5f + 0.5f * (tightBounds.top() - cy) / symHalfH,
+                     0.5f + 0.5f * (tightBounds.right() - cx) / symHalfW,
+                     0.5f + 0.5f * (tightBounds.bottom() - cy) / symHalfH};
     float4 was{};
     bool first = false;
     {
@@ -712,35 +754,6 @@ void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
     if ((first || moved > 1e-4f) && s.bent)
       s.bent->changes.fetch_add(1, std::memory_order_release);
   }
-  // Expand with a 20% margin when bounds overflow so small animated path
-  // changes stay inside the quad and avoid per-frame reshape() rebuilds.
-  const bool outOfBounds =
-      minX < v.quadMinX - 1e-3f || minY < v.quadMinY - 1e-3f ||
-      maxX > v.quadMaxX + 1e-3f || maxY > v.quadMaxY + 1e-3f;
-  const float curW = v.quadMaxX - v.quadMinX;
-  const float curH = v.quadMaxY - v.quadMinY;
-  const float needW = maxX - minX;
-  const float needH = maxY - minY;
-  const bool muchSmaller =
-      (curW > needW * 2.2f + 1.f) || (curH > needH * 2.2f + 1.f);
-  if (!outOfBounds && !muchSmaller) return;
-  const float padX = (minX < 0.f || maxX > v.logicalW) ? 0.2f * needW : 0.f;
-  const float padY = (minY < 0.f || maxY > v.logicalH) ? 0.2f * needH : 0.f;
-  v.quadMinX = minX < 0.f ? minX - padX : minX;
-  v.quadMinY = minY < 0.f ? minY - padY : minY;
-  v.quadMaxX = maxX > v.logicalW ? maxX + padX : maxX;
-  v.quadMaxY = maxY > v.logicalH ? maxY + padY : maxY;
-  const mat4f m = vec_to_model_matrix(v);
-  const float2 corners[4] = {{v.quadMinX, v.quadMaxY},
-                             {v.quadMaxX, v.quadMaxY},
-                             {v.quadMaxX, v.quadMinY},
-                             {v.quadMinX, v.quadMinY}};
-  for (int i = 0; i < 4; ++i) {
-    const float4 p = m * float4{corners[i].x, corners[i].y, 0.f, 1.f};
-    d->sheet->pos[(size_t)i] = p.xyz;
-  }
-  if (d->sheet->vb)
-    reshape(s, d->sheet, {(uint32_t)d->sheet->idx.size()}, kMeshPos);
 }
 
 void flush_retired(Stage& s, VectorScene& v, bool force) {

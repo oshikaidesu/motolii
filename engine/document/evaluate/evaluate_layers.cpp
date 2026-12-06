@@ -297,7 +297,7 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
           (float)(std::max(0.0, doc_number(d, layer, "stroke_width", now, 0)) /
                   denom);
       std::vector<float> rimW;
-      if (!t.drawn->rimSlots.empty()) {
+      if (!t.drawn->fx.rims.empty()) {
         for (const std::string& entry : doc_stroke_list(d, layer)) {
           const std::string id = fx_entry_id(entry);
           if (id.empty()) continue;

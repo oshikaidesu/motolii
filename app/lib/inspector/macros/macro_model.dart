@@ -58,6 +58,8 @@ class MacroSource {
     double inMax = 1.0,
   }) : this(kind: MacroSourceKind.osc, path: address, a: inMin, b: inMax);
 
+  // UI preset defaults to -180..180 for `rotate`; omitted ranges in serialized
+  // `macro_sources` default to 0..1 to match C++ `doc_macro_source`.
   const MacroSource.layer({
     int layerId = 0,
     String prop = 'rotate',
@@ -253,11 +255,11 @@ String? _lastMapRaw;
 List<MacroBinding> _lastMapList = const [];
 Map<String, MacroBinding> _lastMapByProp = const {};
 
-/// Parses `macro_map` ("slot prop min max" per line).
+/// Parses `macro_map` ("slot prop min max" per line, last entry wins per prop
+/// to match C++ `doc_macro_target`).
 List<MacroBinding> parseMacroMap(String raw) {
   if (raw.isEmpty) return const [];
   if (raw == _lastMapRaw) return _lastMapList;
-  final out = <MacroBinding>[];
   final byProp = <String, MacroBinding>{};
   for (final line in raw.split('\n')) {
     final parts = line.trim().split(RegExp(r'\s+'));
@@ -269,15 +271,11 @@ List<MacroBinding> parseMacroMap(String raw) {
     if (slot == null || slot < 1 || slot > macroSlotCount) continue;
     if (prop.isEmpty || prop.startsWith('macro_')) continue;
     if (min == null || max == null) continue;
-    if (!byProp.containsKey(prop)) {
-      final b = (slot: slot, prop: prop, min: min, max: max);
-      byProp[prop] = b;
-      out.add(b);
-    }
+    byProp[prop] = (slot: slot, prop: prop, min: min, max: max);
   }
   _lastMapRaw = raw;
   _lastMapByProp = Map<String, MacroBinding>.unmodifiable(byProp);
-  return _lastMapList = List<MacroBinding>.unmodifiable(out);
+  return _lastMapList = List<MacroBinding>.unmodifiable(byProp.values);
 }
 
 /// Serializes macro bindings back into `macro_map` format.

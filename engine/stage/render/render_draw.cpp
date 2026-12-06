@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "base/pixel_alpha.h"
 #include "base/posix.h"
 #include "base/video_encoder.h"
 #include "stage/render/render_layers.h"
@@ -301,15 +302,7 @@ bool film(Stage& s, const char* path, int frameCount,
           buf = std::move(readyBufs.front());
           readyBufs.pop_front();
         }
-        if (alpha) {
-          for (size_t j = 0; j < buf.size(); j += 4) {
-            if (const int a = buf[j + 3]; a > 0 && a < 255) {
-              for (int c = 0; c < 3; ++c)
-                buf[j + c] =
-                    (uint8_t)std::min(255, (buf[j + c] * 255 + a / 2) / a);
-            }
-          }
-        }
+        if (alpha) unpremultiply_rgba8(buf.data(), buf.size());
         const bool ok =
             std::fwrite(buf.data(), 1, buf.size(), pipe) == buf.size();
         {

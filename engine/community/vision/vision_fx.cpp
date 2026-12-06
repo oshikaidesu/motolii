@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "base/hash.h"
+#include "base/pixel_alpha.h"
 #include "community/isf/isf.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_pool.h"
@@ -74,32 +75,6 @@ long long file_stamp(const std::string& path) {
   return ec ? -1ll : (long long)st.time_since_epoch().count();
 }
 
-void unpremultiply(std::vector<uint8_t>& px) {
-  for (size_t i = 0; i + 3 < px.size(); i += 4) {
-    const uint8_t a = px[i + 3];
-    if (a == 0)
-      px[i] = px[i + 1] = px[i + 2] = 0;
-    else if (a < 255) {
-      px[i + 0] = (uint8_t)std::min(255, ((int)px[i + 0] * 255 + a / 2) / a);
-      px[i + 1] = (uint8_t)std::min(255, ((int)px[i + 1] * 255 + a / 2) / a);
-      px[i + 2] = (uint8_t)std::min(255, ((int)px[i + 2] * 255 + a / 2) / a);
-    }
-  }
-}
-
-void premultiply(std::vector<uint8_t>& px) {
-  for (size_t i = 0; i + 3 < px.size(); i += 4) {
-    const uint8_t a = px[i + 3];
-    if (a == 0)
-      px[i] = px[i + 1] = px[i + 2] = 0;
-    else if (a < 255) {
-      px[i + 0] = (uint8_t)(((int)px[i + 0] * a + 127) / 255);
-      px[i + 1] = (uint8_t)(((int)px[i + 1] * a + 127) / 255);
-      px[i + 2] = (uint8_t)(((int)px[i + 2] * a + 127) / 255);
-    }
-  }
-}
-
 }  // namespace
 
 VisionFxRun::~VisionFxRun() {
@@ -152,7 +127,7 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
     copy->draw(*s.dawn, &fromWgpu, 1, r.read_wgpu);
   std::vector<uint8_t> inPixels((size_t)w * h * 4, 0);
   s.dawn->readback_rgba8(r.read_wgpu, w, h, inPixels.data());
-  unpremultiply(inPixels);
+  unpremultiply_rgba8(inPixels.data(), inPixels.size());
 
   const std::string key = r.numbers_key();
   const float threshold =
@@ -223,7 +198,7 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
       }
       vision_mask_compose(inPixels.data(), (int)w, (int)h, fullMask, channels,
                           threshold, feather, invert, outputMode, r.cachedOut);
-      premultiply(r.cachedOut);
+      premultiply_rgba8(r.cachedOut.data(), r.cachedOut.size());
       r.lastHash = hKey;
     }
   }

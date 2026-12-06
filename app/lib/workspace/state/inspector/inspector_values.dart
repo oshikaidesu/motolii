@@ -7,6 +7,7 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfRgbFloats;
 import 'package:motolii/workspace/inspector_feed/cards.dart'
     show isEndImageParam;
 import 'package:motolii/workspace/state/document/document_reads.dart'
@@ -361,8 +362,11 @@ Map<String, String> _cardColors(
     for (final (_, names) in layerCardsOf(ws, t))
       for (final n in names)
         if (colourBaseOf(ws, n, names) case final base?)
-          'v_$base':
-              '#${[for (final c in 'xyz'.split('')) ((m.value(t, '${base}_$c', at) ?? 0).clamp(0, 1) * 255).round().toRadixString(16).padLeft(2, '0')].join().toUpperCase()}',
+          'v_$base': hexOfRgbFloats(
+            m.value(t, '${base}_x', at) ?? 0,
+            m.value(t, '${base}_y', at) ?? 0,
+            m.value(t, '${base}_z', at) ?? 0,
+          ),
     for (final (_, names) in layerCardsOf(ws, t))
       for (final n in names)
         if (m.words(t, n).isEmpty && m.range(t, n) == null)
@@ -381,10 +385,8 @@ Map<String, String> _cardColors(
                     .map((w) => w.split('@').first)
                     .where((c) => c.isNotEmpty)
                     .map(
-                      (c) =>
-                          int.tryParse(c, radix: 16) != null &&
-                              (c.length == 6 || c.length == 8)
-                          ? '#${c.toUpperCase()}'
+                      (c) => colorOfHex(c) != null
+                          ? '#${(c.startsWith('#') ? c.substring(1) : c).toUpperCase()}'
                           : c.replaceRange(0, 1, c[0].toUpperCase()),
                     )
                     .join(' '),

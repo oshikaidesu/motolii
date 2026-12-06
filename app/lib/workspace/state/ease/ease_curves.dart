@@ -7,11 +7,26 @@ import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/easing/ease_stacks.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 
-// Each card's curve, computed once so that only the card being dragged is recomputed.
+// Each card's curve, computed once per easing-table snapshot so redefined custom
+// easings never stay stale and only the card being dragged is recomputed.
 final _worked = <String, List<double>>{};
+final _curves = <String, List<double>>{};
+Motolii? _cachedEngine;
+Object? _cachedCurvesRef;
+
+void _syncEaseCache(Motolii m) {
+  final ref = m.documentSnapshot['easingCurves'];
+  if (!identical(m, _cachedEngine) || !identical(ref, _cachedCurvesRef)) {
+    _cachedEngine = m;
+    _cachedCurvesRef = ref;
+    _worked.clear();
+    _curves.clear();
+  }
+}
 
 /// The easing for one card, given its text form.
 Ease easeCard(String word, Motolii? m) {
+  if (m != null) _syncEaseCache(m);
   if (easeIsLaid(word)) {
     return easeLaid([for (final c in easeCards(word)) easeCard(c, m)]);
   }
@@ -31,7 +46,7 @@ Ease easeCard(String word, Motolii? m) {
   if (!easeOther(e) || m == null) return e;
   if (easeIsPoints(word) &&
       !_worked.containsKey(word) &&
-      m.easingExact(word, 1) < .5) {
+      m.easingAt(word, 1) < .5) {
     // Not defined yet, so it does not end at 1. It is drawn once it is defined.
     return e;
   }
@@ -42,16 +57,15 @@ Ease easeCard(String word, Motolii? m) {
     e.p2,
     e.name,
     _worked[word] ??= [
-      for (var i = 0; i <= easeSteps; i++) m.easingExact(word, i / easeSteps),
+      for (var i = 0; i <= easeSteps; i++) m.easingAt(word, i / easeSteps),
     ],
   );
 }
 
-final _curves = <String, List<double>>{};
-
 /// The easing sampled at evenly spaced steps, for the timeline to draw at any size.
 /// It is computed once per text form. Many samples are needed because 17 points cannot hold eight waves.
 List<double> easeCurve(String way, Motolii m) {
+  _syncEaseCache(m);
   if (_curves.length > 512) _curves.clear();
   return _curves[way] ??= () {
     final e = easeCard(way, m);

@@ -32,6 +32,7 @@ class Ease {
                 p2.dx.clamp(0.0, 1.0),
                 p2.dy,
               ).transform(x.clamp(0.0, 1.0)),
+      // Jumps to 1 at u == 1.0 for graph step drawing (matching doc_keys_at switching at the right keyframe).
       EaseKind.hold => x < 1 ? 0 : 1,
     };
   }

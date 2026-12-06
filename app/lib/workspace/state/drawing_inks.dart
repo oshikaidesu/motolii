@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart' show HSVColor;
 
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/skin/hex_color.dart' show hexOfColor;
 import 'package:motolii/storage/host_platform.dart' show hostIsWindows;
 
 /// The inks and the fonts a new layer is given. They are saved with the document but are not undo steps.
@@ -88,9 +89,7 @@ class DrawingInks {
         'say',
         layer: -1,
         name: 'fill',
-        word: [c.r, c.g, c.b]
-            .map((v) => (v * 255).round().toRadixString(16).padLeft(2, '0'))
-            .join(),
+        word: hexOfColor(c, hash: false, upper: false),
       );
     }
     if (ink.contains(' ') && inkBlend.isNotEmpty && !line) {

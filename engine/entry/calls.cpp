@@ -298,17 +298,13 @@ const char* motolii_words(Motolii* m, int layer, const char* name) {
 // All distinct keyframe times of the layer's keyframed properties, ascending.
 // Served directly from the in-memory DocMemStore.
 int motolii_layer_key_times(Motolii* m, int layer, double* at, int room) {
-  // DOC_KEYED rule: >1 keyframe, a keyframe not at t=0, or an easing.
   return by_look(m, [=] {
     doc_core_refresh_store(*m->d);
     const auto lit = m->d->dag_state.store.keys.find(layer);
     if (lit == m->d->dag_state.store.keys.end()) return 0;
     std::vector<double> times;
     for (const auto& [_, k] : lit->second) {
-      const bool keyed = k.at.size() > 1 ||
-                         (!k.at.empty() && k.at.back() != 0.0) ||
-                         k.has_explicit_easing;
-      if (!keyed) continue;
+      if (!doc_is_keyed_track(k)) continue;
       times.insert(times.end(), k.at.begin(), k.at.end());
     }
     std::sort(times.begin(), times.end());
@@ -372,12 +368,8 @@ const char* motolii_layer_stretches(Motolii* m, int layer) {
     for (const auto& [name, k] : lit->second) {
       if (k.at.size() < 2) continue;
       for (size_t i = 0; i + 1 < k.at.size(); ++i) {
-        std::string easing =
-            (i < k.own.size() && !k.own[i].empty())
-                ? k.own[i]
-                : (i < k.interp.size() ? interp_words(k.interp[i])
-                                       : std::string("Linear"));
-        segs.push_back({k.at[i], k.at[i + 1], &name, std::move(easing)});
+        segs.push_back(
+            {k.at[i], k.at[i + 1], &name, doc_key_easing_word(k, i)});
       }
     }
     std::sort(segs.begin(), segs.end(), [](const Stretch& a, const Stretch& b) {

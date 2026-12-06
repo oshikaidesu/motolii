@@ -70,7 +70,7 @@ void evaluate_box(Doc& d, DocShownLayer& t, bool open, bool solid) {
 // Effects default of 2 is hardly visible on a title.
 void evaluate_bevel(Doc& d, int layer, DocShownLayer& t, double now) {
   Stage& s = *d.stage;
-  if (t.drawn && t.drawn->edge[0]) {
+  if (t.drawn && t.drawn->edge[2]) {
     Canvas2D& drawn = *t.drawn;
     const float told = (float)(doc_number(d, layer, "bevel_depth", now, 12) /
                                t.units),

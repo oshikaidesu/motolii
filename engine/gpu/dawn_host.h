@@ -66,10 +66,16 @@ class DawnHost {
                              const char* label = nullptr,
                              uint32_t depth_or_layers = 1) const;
 
-  // Reads a 2D RGBA8/BGRA8/RGBA16F texture back to CPU RGBA8 (tests, export,
-  // pixel queries). When `flip_y` is true, rows are copied bottom-to-top.
+  // Reads a 2D RGBA8/BGRA8/RGBA16F/RGBA32F texture back to CPU RGBA8 (tests,
+  // export, pixel queries). When `flip_y` is true, rows are copied bottom-to-top.
   bool readback_rgba8(WGPUTexture texture, uint32_t w, uint32_t h,
                       uint8_t* out_rgba, bool flip_y = false) const;
+
+  // Reads a 2D RGBA32F/RGBA16F/RGBA8/BGRA8 texture back to CPU float RGBA
+  // (e.g. 32-bit float AE plugins). When `flip_y` is true, rows are copied
+  // bottom-to-top.
+  bool readback_rgba32f(WGPUTexture texture, uint32_t w, uint32_t h,
+                        float* out_rgba, bool flip_y = false) const;
 
  private:
   struct Impl;

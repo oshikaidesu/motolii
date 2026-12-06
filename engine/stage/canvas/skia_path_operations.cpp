@@ -28,18 +28,19 @@
 #include <utility>
 #include <vector>
 
-#include "include/core/SkCanvas.h"
 #include "include/core/SkContourMeasure.h"
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
 #include "include/core/SkPathBuilder.h"
+#include "include/core/SkPathEffect.h"
+#include "include/core/SkPathUtils.h"
 #include "include/core/SkRegion.h"
 #include "include/core/SkString.h"
 #include "include/core/SkStrokeRec.h"
-#include "include/core/SkSurface.h"
+#include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkDiscretePathEffect.h"
-#include "include/effects/SkGradient.h"
+#include "include/effects/SkTrimPathEffect.h"
 #include "include/pathops/SkPathOps.h"
 #include "include/utils/SkParsePath.h"
 #include "stage/canvas/path_operations.h"
@@ -294,23 +295,6 @@ bool sk_morph_eval(const PreparedMorph& prep, float t,
     if (c.closed) cmds.push_back(tvg::PathCommand::Close);
   }
   return !cmds.empty();
-}
-
-// Morphs path A (ac, ap) into path B (bc, bp)
-// the progress from 0 for A to 1 for B. Each outline is sampled at 256 evenly
-// spaced points with Skia's contour measure. Two closed outlines are made to
-// run in the same direction, and B starts at the point nearest to the start of
-// A. The points are then interpolated pairwise. An outline that exists in only
-// one path is shown until t reaches 0.5. Returns false if the result is empty.
-bool sk_morph(const tvg::PathCommand* ac, uint32_t acn, const tvg::Point* ap,
-              uint32_t apn, const tvg::PathCommand* bc, uint32_t bcn,
-              const tvg::Point* bp, uint32_t bpn, float t,
-              std::vector<tvg::PathCommand>& cmds,
-              std::vector<tvg::Point>& pts) {
-  cmds.clear(), pts.clear();
-  if (!std::isfinite(t)) return false;
-  return sk_morph_eval(sk_morph_prepare(ac, acn, ap, apn, bc, bcn, bp, bpn), t,
-                       cmds, pts);
 }
 
 // Finds the two ends of each open outline after trimming. `from` and `to` are
@@ -666,54 +650,49 @@ void sk_inside_batch(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   }
 }
 
-// Converts a filled path to its stroke outline at center alignment (align 0),
-// clips it to the fill interior (align -1, inside) or the fill exterior
-// (align 1, outside). `cap` and `join` are ThorVG's StrokeCap/StrokeJoin
-// values (-1 uses butt/miter). Returns false if the result is empty.
-bool sk_stroke_align(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                     const tvg::Point* pts, uint32_t ptsCnt, float width,
-                     int cap, int join, int align,
-                     std::vector<tvg::PathCommand>& outCmds,
-                     std::vector<tvg::Point>& outPts) {
-  outCmds.clear(), outPts.clear();
-  if (!std::isfinite(width) || width <= 0.f || align == 0) return false;
-  const SkPath fill = sk_of(cmds, cmdsCnt, pts, ptsCnt);
-  SkPaint paint;
-  paint.setStyle(SkPaint::kStroke_Style);
-  paint.setStrokeWidth(width);
-  if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)std::clamp(cap, 0, 2));
-  if (join >= 0) paint.setStrokeJoin((SkPaint::Join)std::clamp(join, 0, 2));
-  SkStrokeRec rec(paint);
-  SkPathBuilder strokedBuilder;
-  if (!rec.applyToPath(&strokedBuilder, fill)) return false;
-  const SkPath stroked = strokedBuilder.detach();
-  if (stroked.isEmpty()) return false;
-  const std::optional<SkPath> simpleFill = Simplify(fill);
-  const SkPathOp op = align == -1 ? kIntersect_SkPathOp : kDifference_SkPathOp;
-  std::optional<SkPath> result =
-      Op(stroked, simpleFill ? *simpleFill : fill, op);
-  if (!result || result->isEmpty()) return false;
-  if (result->getFillType() != SkPathFillType::kWinding)
-    result = AsWinding(*result);
-  return result && !result->isEmpty() && tvg_of(*result, outCmds, outPts);
-}
-
 bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                        const tvg::Point* pts, uint32_t ptsCnt, float width,
                        int cap, int join,
                        std::vector<tvg::PathCommand>& outCmds,
-                       std::vector<tvg::Point>& outPts) {
+                       std::vector<tvg::Point>& outPts, float dash, float gap,
+                       float dashFrom, float trimFrom, float trimTo) {
   outCmds.clear(), outPts.clear();
-  if (!std::isfinite(width) || width <= 0.f) return false;
+  if (!std::isfinite(width) || width <= 0.f || !std::isfinite(dash) ||
+      !std::isfinite(gap) || !std::isfinite(dashFrom) ||
+      !std::isfinite(trimFrom) || !std::isfinite(trimTo))
+    return false;
+  if (trimTo - trimFrom <= 1e-6f) return false;
   const SkPath fill = sk_of(cmds, cmdsCnt, pts, ptsCnt);
+  if (fill.isEmpty()) return false;
   SkPaint paint;
   paint.setStyle(SkPaint::kStroke_Style);
   paint.setStrokeWidth(width);
   if (cap >= 0) paint.setStrokeCap((SkPaint::Cap)std::clamp(cap, 0, 2));
   if (join >= 0) paint.setStrokeJoin((SkPaint::Join)std::clamp(join, 0, 2));
-  SkStrokeRec rec(paint);
+  sk_sp<SkPathEffect> fx;
+  if (trimTo - trimFrom < 1.f - 1e-6f) {
+    auto wrap = [](float v) {
+      v = std::fmod(v, 1.f);
+      return v < 0.f ? v + 1.f : v;
+    };
+    const float a = wrap(trimFrom), b = wrap(trimTo);
+    if (std::fabs(b - a) > 1e-6f) {
+      fx = a < b ? SkTrimPathEffect::Make(a, b, SkTrimPathEffect::Mode::kNormal)
+                 : SkTrimPathEffect::Make(b, a,
+                                          SkTrimPathEffect::Mode::kInverted);
+    }
+  }
+  if (dash > 0.f) {
+    const float intervals[2] = {dash, gap > 0.f ? gap : dash};
+    sk_sp<SkPathEffect> dashFx =
+        SkDashPathEffect::Make({intervals, 2}, dashFrom);
+    if (dashFx)
+      fx = fx ? SkPathEffect::MakeCompose(dashFx, fx) : std::move(dashFx);
+  }
+  if (fx) paint.setPathEffect(std::move(fx));
   SkPathBuilder strokedBuilder;
-  if (!rec.applyToPath(&strokedBuilder, fill)) return false;
+  if (!skpathutils::FillPathWithPaint(fill, paint, &strokedBuilder))
+    return false;
   const SkPath stroked = strokedBuilder.detach();
   if (stroked.isEmpty()) return false;
   std::optional<SkPath> result = Simplify(stroked);
@@ -721,48 +700,6 @@ bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   if (result->getFillType() != SkPathFillType::kWinding)
     result = AsWinding(*result);
   return result && !result->isEmpty() && tvg_of(*result, outCmds, outPts);
-}
-
-bool sk_sweep_gradient(int w, int h, float bx, float by, float bw, float bh,
-                       const double* g, size_t many, uint8_t* outRgba) {
-  if (!g || !outRgba || w <= 0 || h <= 0 || bw == 0.f || bh == 0.f || many < 12)
-    return false;
-  const double det = g[1] * g[4] - g[2] * g[3];
-  if (det == 0.0) return false;
-  std::vector<SkColor4f> colors;
-  std::vector<float> pos;
-  for (size_t i = 7; i + 5 <= many; i += 5) {
-    pos.push_back((float)g[i]);
-    colors.push_back({(float)(g[i + 1] / 255.0), (float)(g[i + 2] / 255.0),
-                      (float)(g[i + 3] / 255.0), (float)(g[i + 4] / 255.0)});
-  }
-  if (colors.empty()) return false;
-  // Map gradient local coordinates -> canvas -> w x h pixel surface.
-  const SkMatrix gradToCanvas =
-      SkMatrix::MakeAll((float)g[1], (float)g[3], (float)g[5], (float)g[2],
-                        (float)g[4], (float)g[6], 0.f, 0.f, 1.f);
-  SkMatrix canvasToPx;
-  canvasToPx.setScaleTranslate((float)w / bw, (float)h / bh, -bx * (float)w / bw,
-                               -by * (float)h / bh);
-  const SkMatrix localMatrix = SkMatrix::Concat(canvasToPx, gradToCanvas);
-  const SkGradient::Colors gradColors(colors, pos, SkTileMode::kClamp);
-  const SkGradient::Interpolation interp{
-      SkGradient::Interpolation::InPremul::kNo,
-      SkGradient::Interpolation::ColorSpace::kSRGB,
-      SkGradient::Interpolation::HueMethod::kShorter};
-  sk_sp<SkShader> shader = SkShaders::SweepGradient(
-      {0.f, 0.f}, 0.f, 360.f, SkGradient(gradColors, interp), &localMatrix);
-  if (!shader) return false;
-  const SkImageInfo info =
-      SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType);
-  sk_sp<SkSurface> surface =
-      SkSurfaces::WrapPixels(info, outRgba, (size_t)w * 4);
-  if (!surface) return false;
-  SkPaint paint;
-  paint.setShader(std::move(shader));
-  paint.setBlendMode(SkBlendMode::kSrc);
-  surface->getCanvas()->drawPaint(paint);
-  return true;
 }
 
 }  // namespace motolii

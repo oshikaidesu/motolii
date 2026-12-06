@@ -51,7 +51,6 @@ class ViewPainter extends CustomPainter {
     this.gaps = const [],
     this.hideGizmos = false,
     this.keepCameraGizmos = false,
-    this.marked = false,
     this.trail,
     this.parent,
     this.grip,
@@ -83,9 +82,6 @@ class ViewPainter extends CustomPainter {
 
   /// The selected image's crop, drawn as a bar on each side.
   final List<double> crop;
-
-  /// Whether the engine already marks the selected and hovered layers, so they are not drawn here.
-  final bool marked;
 
   /// Which part to paint: below the preview, above it, or all.
   final ViewPart part;
@@ -203,7 +199,7 @@ class ViewPainter extends CustomPainter {
     }
     if (gaps.isNotEmpty) _drawGaps(c);
     if (hideGizmos) {
-      if (keepCameraGizmos && !marked) {
+      if (keepCameraGizmos) {
         for (final id in scene.gizmos.keys) {
           if (scene.layer(id)?.kind == LayerKind.camera) _gizmo(c, id);
         }
@@ -222,10 +218,8 @@ class ViewPainter extends CustomPainter {
     if (ArtGeometry.boxOf(scene, parent) case final b?) {
       c.drawPath(_boxPath(b), linePaint(Grey.g63, 1));
     }
-    if (!marked) {
-      for (final id in scene.gizmos.keys) {
-        _gizmo(c, id);
-      }
+    for (final id in scene.gizmos.keys) {
+      _gizmo(c, id);
     }
     if (cameraMode && scene.gizmos.isEmpty) {
       final frame = [
@@ -258,24 +252,6 @@ class ViewPainter extends CustomPainter {
       );
     }
     if (cameraMode && scene.gizmos.isEmpty) {
-      return c.restore();
-    }
-    if (marked) {
-      // The engine marks the frame, corners, sides, rotate knob and anchor. Only the layer's own handles are drawn here.
-      if ((ArtGeometry.boxOf(scene, sel), scene.layer(sel)) case (
-        final b?,
-        final l?,
-      )) {
-        _own(
-          c,
-          selectionHandles(
-            v.toScreen,
-            b,
-            knob: l.kind != LayerKind.camera,
-            crop: crop,
-          ),
-        );
-      }
       return c.restore();
     }
     // The hovered layer's outline uses its label colour, like its row in the layer list.
@@ -730,8 +706,8 @@ class ViewPainter extends CustomPainter {
     if (part == ViewPart.over &&
         hideGizmos &&
         o.hideGizmos &&
-        (!keepCameraGizmos || marked) &&
-        (!o.keepCameraGizmos || o.marked)) {
+        !keepCameraGizmos &&
+        !o.keepCameraGizmos) {
       return o.grid != grid ||
           o.safe != safe ||
           o.met != met ||
@@ -751,7 +727,6 @@ class ViewPainter extends CustomPainter {
         !listEquals(o.gaps, gaps) ||
         o.hideGizmos != hideGizmos ||
         o.keepCameraGizmos != keepCameraGizmos ||
-        o.marked != marked ||
         !identical(o.trail, trail) ||
         o.parent != parent ||
         o.grip != grip ||

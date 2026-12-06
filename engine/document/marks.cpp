@@ -45,15 +45,8 @@ double doc_seconds(Doc& d) {
 }
 void doc_work(Doc& d, double* from, double* to) {
   const double all = doc_seconds(d);
-  double in = 0.0, out = all;
-  doc_rows(d,
-           sqlite3_mprintf("select name, value from keyframe where layer = 0 "
-                           "and name in ('work_in', 'work_out')"),
-           [&](sqlite3_stmt* row) {
-             (strcmp((const char*)sqlite3_column_text(row, 0), "work_in")
-                  ? out
-                  : in) = sqlite3_column_double(row, 1);
-           });
+  const double in = doc_number(d, 0, "work_in", 0, 0.0);
+  const double out = doc_number(d, 0, "work_out", 0, all);
   *from = std::clamp(in, 0.0, std::max(0.0, all - 1e-3));
   *to = std::clamp(out, *from + 1e-3, all);
 }
@@ -119,33 +112,39 @@ bool doc_guide(Doc& d, const char* axis, double at, bool on) {
 }
 std::string doc_guides(Doc& d) {
   std::string all;
-  doc_rows(
-      d,
-      sqlite3_mprintf("select substr(name, 7), at from keyframe where layer = "
-                      "0 and name in ('guide_x', 'guide_y') order by name, at"),
-      [&](sqlite3_stmt* row) {
-        char line[60];
-        // Printed with all its digits, because a guide is found again by where
-        // it is.
-        std::snprintf(line, sizeof line, "%s %.17g\n",
-                      (const char*)sqlite3_column_text(row, 0),
-                      sqlite3_column_double(row, 1));
-        all += line;
-      });
+  doc_core_refresh_store(d);
+  const auto lit = d.dag_state.store.keys.find(0);
+  if (lit == d.dag_state.store.keys.end()) return all;
+  static constexpr struct {
+    const char* prop;
+    const char* axis;
+  } kAxes[] = {{"guide_x", "x"}, {"guide_y", "y"}};
+  for (const auto& a : kAxes) {
+    const auto kit = lit->second.find(a.prop);
+    if (kit == lit->second.end()) continue;
+    for (const double at : kit->second.at) {
+      char line[60];
+      // Printed with all its digits, because a guide is found again by where
+      // it is.
+      std::snprintf(line, sizeof line, "%s %.17g\n", a.axis, at);
+      all += line;
+    }
+  }
   return all;
 }
 std::string doc_mark_colours(Doc& d) {
   std::string all;
-  doc_rows(d,
-           sqlite3_mprintf("select at, value from keyframe where layer = 0 and "
-                           "name = 'mark_colour' order by at"),
-           [&](sqlite3_stmt* row) {
-             char line[60];
-             std::snprintf(line, sizeof line, "%.17g %d\n",
-                           sqlite3_column_double(row, 0),
-                           sqlite3_column_int(row, 1));
-             all += line;
-           });
+  doc_core_refresh_store(d);
+  const auto lit = d.dag_state.store.keys.find(0);
+  if (lit == d.dag_state.store.keys.end()) return all;
+  const auto kit = lit->second.find("mark_colour");
+  if (kit == lit->second.end()) return all;
+  const DocKeys& k = kit->second;
+  for (size_t i = 0; i < k.at.size(); ++i) {
+    char line[60];
+    std::snprintf(line, sizeof line, "%.17g %d\n", k.at[i], (int)k.value[i]);
+    all += line;
+  }
   return all;
 }
 bool doc_setting(Doc& d, const char* name, const char* word) {

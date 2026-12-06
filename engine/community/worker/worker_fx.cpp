@@ -30,6 +30,7 @@
 
 #include "base/file_read.h"
 #include "base/json.h"
+#include "base/pixel_alpha.h"
 #include "community/isf/isf.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_pool.h"
@@ -792,32 +793,6 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
     }
   }
   return true;
-}
-
-void unpremultiply_rgba8(uint8_t* p, size_t n) {
-  for (size_t i = 0; i + 3 < n; i += 4) {
-    const uint8_t a = p[i + 3];
-    if (a == 0) {
-      p[i] = p[i + 1] = p[i + 2] = 0;
-    } else if (a < 255) {
-      p[i] = (uint8_t)std::min(255, ((int)p[i] * 255 + a / 2) / a);
-      p[i + 1] = (uint8_t)std::min(255, ((int)p[i + 1] * 255 + a / 2) / a);
-      p[i + 2] = (uint8_t)std::min(255, ((int)p[i + 2] * 255 + a / 2) / a);
-    }
-  }
-}
-
-void premultiply_rgba8(uint8_t* p, size_t n) {
-  for (size_t i = 0; i + 3 < n; i += 4) {
-    const uint8_t a = p[i + 3];
-    if (a == 0) {
-      p[i] = p[i + 1] = p[i + 2] = 0;
-    } else if (a < 255) {
-      p[i] = (uint8_t)(((int)p[i] * a + 127) / 255);
-      p[i + 1] = (uint8_t)(((int)p[i + 1] * a + 127) / 255);
-      p[i + 2] = (uint8_t)(((int)p[i + 2] * a + 127) / 255);
-    }
-  }
 }
 
 bool read_texture_to_shm(Stage& s, WorkerFxRun& r, Texture* src, uint32_t w,

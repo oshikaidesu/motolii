@@ -709,7 +709,6 @@ class _StageViewState extends State<StageView>
                   gaps: _drag.gaps,
                   hideGizmos: quiet,
                   keepCameraGizmos: playing && !scrubbing,
-                  marked: false,
                   trail: trail,
                   parent: _parentOf(),
                   grip: _drag.heldGrip,
@@ -1188,7 +1187,7 @@ class _StageViewState extends State<StageView>
                                   scene: scene,
                                   v: v,
                                   lasso: _draw.lasso,
-                                  marked: true,
+                                  skipPrimary: !editingThisPath,
                                 ),
                               if (!quiet && editingThisPath)
                                 _modePill(

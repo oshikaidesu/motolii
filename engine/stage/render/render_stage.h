@@ -258,10 +258,6 @@ struct Stage {
       rooms;
   // Materials made once per stage engine.
   std::map<std::string, filament::Material*> materials;
-  // screen_place's copy shader. One per stage, pure DawnPass.
-  std::unique_ptr<DawnPass> place_copy;
-  // screen_tone's shaders: index 0 = sRGB→linear, 1 = linear→sRGB.
-  std::unique_ptr<DawnPass> place_tone[2];
   // screen_upscale's AMD FSR 1.0 shaders (0 = EASU, 1 = RCAS) and mid target.
   std::unique_ptr<DawnPass> place_fsr[2];
   WGPUTexture fsr_mid_wgpu = nullptr;
@@ -345,24 +341,14 @@ struct Stage {
     double box[4] = {0, 0, 0, 0};
   };
   std::vector<Scissor> scissors;
-  // Preview panel state: viewport (w/h/x/y/scale) and selection/hover marks.
-  // point: panel pixels per screen point. 0×0 = no panel.
-  struct CameraGizmo {
-    double corners[4][2] = {};
-    double look[2] = {};
-    bool hasFrame = false;
-    bool hasLook = false;
-    bool picked = false;
-  };
+  // Preview panel state: viewport (w/h/x/y/scale). 0×0 = no panel.
   struct {
     uint32_t w = 0, h = 0;
-    double x = 0, y = 0, scale = 1, point = 2;
+    double x = 0, y = 0, scale = 1;
     filament::math::mat4 was, wasCulled;
-    bool picked = false, hovered = false, rotateHandle = true;
-    double pick[8] = {}, hover[8] = {};
-    std::vector<CameraGizmo> cameras;
   } desk;
-  // Legacy Filament-side post-process pass (screen_fx.h).
+  // Optional Filament depth pre-pass inside beginFrame/endFrame, set only when
+  // a stage effect requires depth (nullptr otherwise).
   std::function<void()> over;
   // Viz Compositor post-process pass (Dawn/ANGLE over SharedImages), executed
   // outside Filament's beginFrame/endFrame after zero-stall submit sync.

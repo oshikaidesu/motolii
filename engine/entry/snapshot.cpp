@@ -90,17 +90,6 @@ std::vector<std::string> snapshot_names(Motolii* m, int layer) {
   return {all.begin(), all.end()};
 }
 
-bool is_keyed_track(const DocKeys& k) {
-  return k.at.size() > 1 || (!k.at.empty() && k.at.back() != 0.0) ||
-         k.has_explicit_easing;
-}
-
-std::string key_easing_word(const DocKeys& k, size_t idx) {
-  if (idx < k.own.size() && !k.own[idx].empty()) return k.own[idx];
-  if (idx < k.interp.size()) return interp_words(k.interp[idx]);
-  return "Linear";
-}
-
 // Writes one layer's part of the document snapshot as a JSON object, of the
 // values named `names`. With `numbers_only`, only what a number set anew or a
 // keyframe moved can change: how long it lasts, its resting values and its
@@ -139,11 +128,11 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
       };
       std::vector<Stretch> segs;
       for (const auto& [name, k] : *layerKeys) {
-        if (!is_keyed_track(k)) continue;
+        if (!doc_is_keyed_track(k)) continue;
         distinctTimes.insert(distinctTimes.end(), k.at.begin(), k.at.end());
         for (size_t i = 0; i + 1 < k.at.size(); ++i)
           segs.push_back(
-              {k.at[i], k.at[i + 1], &name, key_easing_word(k, i)});
+              {k.at[i], k.at[i + 1], &name, doc_key_easing_word(k, i)});
       }
       std::sort(segs.begin(), segs.end(),
                 [](const Stretch& a, const Stretch& b) {
@@ -194,7 +183,8 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
           held.layer == layer && t != held.tried.end()) {
         const auto kit =
             layerKeys ? layerKeys->find(std::string_view(n)) : decltype(layerKeys->end()){};
-        if (!layerKeys || kit == layerKeys->end() || !is_keyed_track(kit->second))
+        if (!layerKeys || kit == layerKeys->end() ||
+            !doc_is_keyed_track(kit->second))
           v = t->second;
       }
       doc_macro_over(d, layer, n.c_str(), 0, &v), w.Key(n.c_str()),
@@ -230,7 +220,7 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
   if (layerKeys && !layerKeys->empty()) {
     for (const std::string& n : names) {
       if (const auto kit = layerKeys->find(std::string_view(n));
-          kit != layerKeys->end() && is_keyed_track(kit->second)) {
+          kit != layerKeys->end() && doc_is_keyed_track(kit->second)) {
         keyed.emplace_back(&n, &kit->second);
       }
     }
@@ -263,7 +253,7 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     // The easing of the segment that starts at each keyframe, as text.
     per_key("keyEasings",
             [&](const std::string&, const DocKeys& k, size_t i) {
-              const std::string easing = key_easing_word(k, i);
+              const std::string easing = doc_key_easing_word(k, i);
               w.String(easing.c_str(), (rapidjson::SizeType)easing.size());
             });
   }

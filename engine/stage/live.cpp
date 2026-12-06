@@ -66,9 +66,9 @@ void desk_marks(Stage& s, Live* l, int i) {
       p.setColor(SkColorSetARGB(140, 0x19, 0x19, 0x19));
       canvas.drawPath(off.detach(), p);
     }
-    // Crisp 1px composition boundary aligned directly to the GPU stage rect.
+    // Crisp 1pt composition boundary aligned directly to the GPU stage rect.
     {
-      const float pt = std::max(1.f, (float)k.point);
+      constexpr float pt = 2.f;
       SkPaint border;
       border.setAntiAlias(false);
       border.setStyle(SkPaint::kStroke_Style);
@@ -162,7 +162,7 @@ void live_close(Stage& s, Live* l) {
 
 void live_draw(Stage& s, Live* l) {
   Live* desk = l->desk && s.desk.w ? l->desk : nullptr;
-  const bool hasOver = (s.over != nullptr || s.vizOver != nullptr);
+  const bool hasOver = (s.vizOver != nullptr);
   const bool placed = desk && hasOver;
   s.out = desk && !placed ? desk->target[desk->next] : l->target[l->next];
   s.outShared = desk && !placed ? desk->sharedImg[desk->next].get()
@@ -171,7 +171,7 @@ void live_draw(Stage& s, Live* l) {
   Texture* const wasInto = s.drawTarget;
   if (!hasOver)
     s.drawTarget = desk && !placed ? desk->seen[desk->next] : l->seen[l->next];
-  if (placed && s.vizOver) {
+  if (placed) {
     const int j = desk->next;
     const int atTopLeft[4] = {(int)std::lround(s.desk.x),
                               (int)std::lround(s.desk.y),
@@ -200,8 +200,8 @@ void live_draw(Stage& s, Live* l) {
     return;
   }
   if (desk) {
-    // Ensure Filament submitted the frame before ThorVG draws directly on Dawn.
-    if (!s.vizOver && !placed) filament_sync_submit(s);
+    // Ensure Filament submitted the frame before Skia Graphite draws directly on Dawn.
+    if (!hasOver) filament_sync_submit(s);
     desk_marks(s, desk, desk->next);
   }
   int deskSlot = -1;
@@ -240,7 +240,7 @@ void live_draw(Stage& s, Live* l) {
   }
   auto& slot = l->flight[(l->flightHead + l->flightCount) % Live::MAX_FLIGHT];
   if (s.dawn) {
-    if (!desk && !s.vizOver) filament_sync_submit(s);
+    if (!desk && !hasOver) filament_sync_submit(s);
     slot = {nullptr, queue_dawn_done(s), mainSlot, deskSlot, 0};
   } else {
     slot = {s.engine->createFence(), nullptr, mainSlot, deskSlot, 0};

@@ -89,22 +89,25 @@ void level_drawing(LayerBuild& build, std::string& shown) {
 }
 
 // A MIDI file is drawn as a piano roll at the tempo its speed gives
-// (midi_roll.cpp): sets `shown` to the roll and `rollHigh` to its height.
-void piano_roll(LayerBuild& build, std::string& shown, float& rollHigh) {
+// (midi_roll.cpp): sets `shown` to the roll, `rollHigh` to its height, and
+// writes the roll's pixel box into `rollW`/`rollH`.
+bool piano_roll(LayerBuild& build, const std::string& ext, std::string& shown,
+                float& rollHigh, double& rollW, double& rollH) {
   Doc& d = build.d;
   const int layer = build.layer;
   const std::string& file = build.file;
   std::string& why = build.why;
-  if (std::filesystem::path(file).extension() == ".mid") {
-    const double speed = build.number("speed", 1);
-    shown = midi_roll_file(
-        file, speed == 1.0 ? 0.0 : midi_bpm(file.c_str()) * speed, why);
-    // One point of the roll is one point of the document, as the 1920 x
-    // 1080 screen of ALMaMPlayer shows it.
-    double w = 0, h = 0;
-    if (!shown.empty() && midi_roll_box(shown, w, h))
-      rollHigh = (float)(h / doc_point(d, layer, 0));
+  if (ext != ".mid") return false;
+  const double speed = build.number("speed", 1);
+  shown = midi_roll_file(
+      file, speed == 1.0 ? 0.0 : midi_bpm(file.c_str()) * speed, why);
+  // One point of the roll is one point of the document, as the 1920 x
+  // 1080 screen of ALMaMPlayer shows it.
+  if (!shown.empty() && midi_roll_box(shown, rollW, rollH)) {
+    rollHigh = (float)(rollH / doc_point(d, layer, 0));
+    return true;
   }
+  return false;
 }
 
 // A p5.js sketch that paints in 2D. What it paints is drawn by ThorVG
@@ -233,17 +236,20 @@ void match_image(LayerBuild& build) {
   const Canvas2DFx& fx = build.fx;
   std::string shown = file;
   level_drawing(build, shown);
-  float rollHigh = 1.f;
-  piano_roll(build, shown, rollHigh);
-  const std::string ext =
+  std::string ext =
       std::filesystem::path(file).extension().generic_string();
+  std::transform(ext.begin(), ext.end(), ext.begin(),
+                 [](unsigned char c) { return (char)std::tolower(c); });
+  float rollHigh = 1.f;
+  double rollW = 0.0, rollH = 0.0;
+  const bool hasRollBox =
+      piano_roll(build, ext, shown, rollHigh, rollW, rollH);
   const double cl = build.number("crop_left", 0),
                ct = build.number("crop_top", 0),
                cr = build.number("crop_right", 0),
                cb = build.number("crop_bottom", 0);
   const bool cropped = cl + ct + cr + cb > 0.0;
-  const bool is_photo =
-      doc_among(".jpg .jpeg .png .webp .bmp .JPG .JPEG .PNG", ext);
+  const bool is_photo = doc_among(".jpg .jpeg .png .webp .bmp", ext);
   const double photo_round = is_photo ? build.number("round", 0) : 0.0;
   const float aspect =
       is_photo && (edge.w > 0.f || photo_round > 0.0 || cropped)
@@ -254,20 +260,17 @@ void match_image(LayerBuild& build) {
   made.cropPath = fxOk && aspect > 0.f && cropped;
   if (ext == ".js")
     sketch_picture(build);
-  else if (ext == ".mid" && fxOk && !shown.empty()) {
-    double rollW = 0.0, rollH = 0.0;
-    if (midi_roll_box(shown, rollW, rollH)) {
-      const std::vector<MidiRollNote> raw = midi_roll_notes(shown);
-      std::vector<VectorMidiNote> notes;
-      notes.reserve(raw.size());
-      for (const MidiRollNote& n : raw)
-        notes.push_back({(float)n.x, (float)n.y, (float)n.wide, (float)n.high,
-                         (float)n.inset});
-      if ((made.drawn = vector_midi_roll(s, (float)rollW, (float)rollH,
-                                         std::move(notes), mat4f{}, rollHigh,
-                                         lay, fx)))
-        s.playing.erase(made.drawn);
-    }
+  else if (ext == ".mid" && fxOk && hasRollBox) {
+    const std::vector<MidiRollNote> raw = midi_roll_notes(shown);
+    std::vector<VectorMidiNote> notes;
+    notes.reserve(raw.size());
+    for (const MidiRollNote& n : raw)
+      notes.push_back({(float)n.x, (float)n.y, (float)n.wide, (float)n.high,
+                       (float)n.inset});
+    if ((made.drawn = vector_midi_roll(s, (float)rollW, (float)rollH,
+                                       std::move(notes), mat4f{}, rollHigh, lay,
+                                       fx)))
+      s.playing.erase(made.drawn);
   } else if (fxOk && aspect > 0.f)
     edged_photo(build, aspect, cropped, cl, ct, cr, cb);
   else if (fxOk && !shown.empty()) {

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 #include <utility>
 
 #include "community/quickjs/script.h"
@@ -79,13 +80,15 @@ bool doc_seen_box(Doc& d, int layer, double now, double* box) {
 
 bool doc_value_by(Doc& d, int layer, const char* name, double add,
                   double times) {
-  int rows = 0;
-  doc_rows(d,
-           sqlite3_mprintf(
-               "select count(*) from keyframe where layer = %d and name = %Q",
-               layer, name),
-           [&](sqlite3_stmt* q) { rows = sqlite3_column_int(q, 0); });
-  if (!rows) return doc_set(d, layer, name, doc_usual(d, name) * times + add);
+  doc_core_refresh_store(d);
+  bool has_rows = false;
+  if (const auto lit = d.dag_state.store.keys.find(layer);
+      lit != d.dag_state.store.keys.end()) {
+    if (const auto kit = lit->second.find(std::string_view(name));
+        kit != lit->second.end() && !kit->second.at.empty())
+      has_rows = true;
+  }
+  if (!has_rows) return doc_set(d, layer, name, doc_usual(d, name) * times + add);
   return doc_change(
       d, sqlite3_mprintf("update keyframe set value = value * %!.17g + %!.17g "
                          "where layer = %d and name = %Q",

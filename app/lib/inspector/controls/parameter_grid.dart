@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/skin/hex_color.dart' show colorOfHex;
+import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfRgbFloats;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
@@ -78,11 +78,9 @@ class ParameterGrid extends StatelessWidget {
   );
 }
 
-/// Parses `#RRGGBB` into an opaque colour, or returns null if [s] is not in that form.
+/// Parses `#RRGGBB` or `#RRGGBBAA` into a [Color], or returns null if [s] is not in that form.
 Color? hexControls(String? s) =>
-    s != null && RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(s)
-    ? colorOfHex(s)
-    : null;
+    s != null && s.startsWith('#') ? colorOfHex(s) : null;
 
 /// Parses space-separated hex color tokens (stripping optional `@stop` suffixes
 /// and normalizing a leading `#`), dropping invalid tokens.
@@ -117,8 +115,11 @@ String paramColor(FieldDeclaration d) {
     for (final s in d.attrs['default'] ?? const <String>[])
       double.tryParse(s) ?? 1,
   ];
-  int ch(int i) => ((c.elementAtOrNull(i) ?? 1) * 255).round().clamp(0, 255);
-  return '#${[ch(0), ch(1), ch(2)].map((e) => e.toRadixString(16).padLeft(2, '0')).join().toUpperCase()}';
+  return hexOfRgbFloats(
+    c.elementAtOrNull(0) ?? 1,
+    c.elementAtOrNull(1) ?? 1,
+    c.elementAtOrNull(2) ?? 1,
+  );
 }
 
 /// A small colour chip: one colour from [hex], or a gradient through [ramp].

@@ -12,6 +12,7 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/disk.dart' show putBounded;
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/more_menu.dart';
 import 'package:motolii/widgets/text_gestures.dart';
@@ -139,14 +140,6 @@ class _InspectorPanelState extends State<InspectorPanel> {
   static final _savedScroll = <Object, double>{};
   static final _savedFilter = <Object, String>{};
 
-  static void _putBounded<T>(Map<Object, T> map, Object key, T value) {
-    map.remove(key);
-    map[key] = value;
-    while (map.length > _maxSavedEntries) {
-      map.remove(map.keys.first);
-    }
-  }
-
   final _node = FocusNode(debugLabel: 'inspector');
   final _scroll = ScrollController();
   InspectorValues? _doc;
@@ -172,7 +165,13 @@ class _InspectorPanelState extends State<InspectorPanel> {
   void _rememberScroll() {
     final k = _stateKey;
     if (k != null && _scroll.hasClients) {
-      _putBounded(_savedScroll, k, _scroll.offset);
+      putBounded(
+        _savedScroll,
+        k,
+        _scroll.offset,
+        maxEntries: _maxSavedEntries,
+        refreshOrder: true,
+      );
     }
   }
 
@@ -208,7 +207,13 @@ class _InspectorPanelState extends State<InspectorPanel> {
       if (value.isEmpty) {
         _savedFilter.remove(k);
       } else {
-        _putBounded(_savedFilter, k, value);
+        putBounded(
+          _savedFilter,
+          k,
+          value,
+          maxEntries: _maxSavedEntries,
+          refreshOrder: true,
+        );
       }
     }
     setState(() => _filter = value);

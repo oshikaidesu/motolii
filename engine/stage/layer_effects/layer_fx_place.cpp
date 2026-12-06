@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <unordered_map>
 
+#include "base/hash.h"
 #include "community/three/solid_three.h"
 #include "stage/effects/screen_pool.h"
 #include "stage/layer_effects/layer_fx.h"
@@ -187,11 +188,10 @@ long long solid_file_mtime(const std::string& path) {
 
 inline void solid_hash_mix(uint64_t& h1, uint64_t& h2, const void* data,
                            size_t n) {
+  fnv1a64_mix(h1, data, n);
   const auto* p = static_cast<const uint8_t*>(data);
-  for (size_t i = 0; i < n; ++i) {
-    h1 = (h1 ^ p[i]) * 1099511628211ull;
+  for (size_t i = 0; i < n; ++i)
     h2 = (h2 ^ (uint64_t)(p[i] + 0x9eu)) * 14029467366897019727ull;
-  }
 }
 
 std::array<char, 16> solid_cache_key(const ThingFx& e, long long mtime,

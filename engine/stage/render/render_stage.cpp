@@ -216,8 +216,7 @@ void close_stage(Stage& s) {
   s.white = nullptr;
   if (s.fsr_mid_wgpu) wgpuTextureRelease(s.fsr_mid_wgpu), s.fsr_mid_wgpu = nullptr;
   s.fsr_mid_w = s.fsr_mid_h = 0;
-  s.place_copy.reset();
-  for (int k = 0; k < 2; ++k) s.place_tone[k].reset(), s.place_fsr[k].reset();
+  for (int k = 0; k < 2; ++k) s.place_fsr[k].reset();
   for (auto& sc : s.edge_screens) sc.reset();
   s.wgpuTextures.clear();
   s.god = nullptr;

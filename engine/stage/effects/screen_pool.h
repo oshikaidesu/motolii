@@ -72,8 +72,6 @@ struct PooledTarget {
   bool inUse = false;
   uint64_t lastUsedFrame = 0;
   WGPUTexture wgpu = nullptr;
-  filament::Texture* tex = nullptr;
-  filament::RenderTarget* rt = nullptr;
 };
 
 // Stage-shared 1D sound texture (deduplicates identical FFT/wave uploads per
@@ -131,10 +129,10 @@ struct StageFxCache {
   size_t maskUsed = 0;
   // Stage-shared worker DawnPasses (premul, zmerge, depth_pack, direct WGSL).
   std::map<std::string, std::unique_ptr<DawnPass>> workerScreens;
-  // Pure Dawn passes for SharedImage->SharedImage tone conversion & copy
-  // ([hdr 0..1][toSrgb 0..1]) without Filament interop.
-  std::unique_ptr<DawnPass> dawnTone[2][2];
-  std::unique_ptr<DawnPass> dawnCopy[2];
+  // Stage-shared copy (adaptive box filter) and linear<->sRGB tone passes
+  // (`placeTone[0]` = sRGB->linear, `placeTone[1]` = linear->sRGB).
+  std::unique_ptr<DawnPass> placeCopy;
+  std::unique_ptr<DawnPass> placeTone[2];
   // Reusable 4x4 transparent-black probe textures for empirical fillsAlpha detection.
   WGPUTexture probeClearTex = nullptr;
   WGPUTexture probeOutTex = nullptr;
@@ -150,8 +148,10 @@ void screen_frame_begin(Stage& s);
 // Returns the Stage-wide compiled shader for `file`, compiling once on first
 // use and hot-reloading automatically when the file's mtime changes.
 SharedScreen& screen_shared(Stage& s, const std::string& file);
-// Returns the Stage-wide copy pass (`s.place_copy`), creating once on first use.
+// Returns the Stage-wide copy pass (adaptive box filter), creating once on first use.
 DawnPass* screen_shared_copy(Stage& s);
+// Returns the Stage-wide linear<->sRGB tone pass, creating once on first use.
+DawnPass* screen_shared_tone(Stage& s, bool toSrgb);
 
 // Borrows a shared DEPTH24 texture of size `w` x `h`. Owned by StageFxCache.
 filament::Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h);

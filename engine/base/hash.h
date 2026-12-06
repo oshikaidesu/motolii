@@ -40,6 +40,11 @@ inline uint64_t fnv1a64_mix(uint64_t h, uint8_t b) {
   return (h ^ b) * kFnv1aPrime;
 }
 
+// Mixes [bytes, bytes+size) into `h` in place.
+inline void fnv1a64_mix(uint64_t& h, const void* bytes, size_t size) {
+  h = fnv1a64(bytes, size, h);
+}
+
 }  // namespace motolii
 
 #endif  // MOTOLII_BASE_HASH_H_

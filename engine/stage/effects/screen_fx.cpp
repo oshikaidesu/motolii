@@ -57,29 +57,8 @@ void screen_place(Stage& s, Texture* from, RenderTarget* to, uint32_t,
 void screen_tone_wgpu(Stage& s, WGPUTexture fromW, WGPUTexture toW,
                       bool toSrgb) {
   if (!s.dawn || !fromW || !toW) return;
-  std::unique_ptr<DawnPass>& one = s.place_tone[toSrgb ? 1 : 0];
-  if (!one) {
-    screen_cache(s);
-    const std::string code =
-        std::string(
-            "@group(0) @binding(0) var source: texture_2d<f32>;\n@group(0) "
-            "@binding(1) var near: sampler;\n") +
-        (toSrgb
-             ? "fn tone(c: vec3f) -> vec3f { return select(1.055 * pow(c, "
-               "vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308)); "
-               "}\n"
-             : "fn tone(c: vec3f) -> vec3f { return select(pow((c + 0.055) / "
-               "1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }\n") +
-        "@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: "
-        "vec2f) -> @location(0) vec4f {\n"
-        "  let p = textureSampleLevel(source, near, uv, 0.0);\n  if (p.a <= "
-        "0.0) { return vec4f(0.0); }\n"
-        "  return vec4f(tone(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * "
-        "p.a, p.a);\n}\n";
-    one = DawnPass::create(*s.dawn, toSrgb ? "to sRGB" : "to linear",
-                           code.c_str(), 1, 0);
-  }
-  if (one) one->draw(*s.dawn, &fromW, 1, toW);
+  if (DawnPass* pass = screen_shared_tone(s, toSrgb))
+    pass->draw(*s.dawn, &fromW, 1, toW);
 }
 
 void screen_tone(Stage& s, Texture* from, RenderTarget* to, uint32_t,
@@ -282,7 +261,6 @@ void screen_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
 
 namespace {
 void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
-  fx.ownedPass.reset();
   screen_targets(s, fx, true);
   fx.parameters = sh.proto.parameters;
   fx.fields = sh.proto.fields;
@@ -340,7 +318,6 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   fx.sampleExpr = sh.proto.sampleExpr;
   fx.shared = &sh;
   fx.gpuPass = sh.pass.get();
-  fx.sharedInterop = true;
   fx.isCompute = sh.proto.isCompute;
   fx.hasStepEntry = sh.proto.hasStepEntry;
   fx.computeStateCount = sh.proto.computeStateCount;
@@ -402,150 +379,10 @@ ScreenFx* screen_built(Stage& s, ScreenStack& st, const std::string& entry) {
   return built;
 }
 
-void screen_effects(Stage& s, ScreenStack& st, const std::string& files,
-                    ScreenNumbers numbers, ScreenTextures textures) {
-  if (st.files == files) return;
-  st.files = files;
-  // Release what was there: the stage draws to the screen again.
-  s.over = nullptr;
-  s.vizOver = nullptr;
-  s.drawTarget = nullptr;
-  s.view->setRenderTarget(nullptr);
-  st.fx.clear();
-  for (const std::string& file : script_files(files)) {
-    // Filament's own settings files are laid on the view, not drawn; see
-    // viewer_settings.h.
-    if (file == "none" || std::filesystem::path(file).extension() == ".json")
-      continue;
-    ScreenFx* built = screen_built(s, st, file);
-    if (built->gpuPass || (built->isCompute && built->computeProg))
-      st.fx.push_back(built);
-  }
-  if (st.fx.empty()) return;
-  const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
-  if (!st.shotSlot || st.shotSlot->w != w || st.shotSlot->h != h) {
-    if (st.shotSlot) screen_pool_release_layer(s, st.shotSlot);
-    st.shotSlot = screen_pool_acquire_layer(s, w, h, true, true);
-  }
-  if (!st.shotSlot) return;
-  st.shot = st.shotSlot->tex;
-  st.depth = screen_pool_depth(s, w, h);
-  st.target = st.shotSlot->depthTarget ? st.shotSlot->depthTarget
-                                       : st.shotSlot->colorTarget;
-  for (int k = 0; k < 2 && st.fx.size() > 1; ++k) {
-    if (!st.betweenSlot[k] || st.betweenSlot[k]->w != w ||
-        st.betweenSlot[k]->h != h) {
-      if (st.betweenSlot[k]) screen_pool_release_layer(s, st.betweenSlot[k]);
-      st.betweenSlot[k] = screen_pool_acquire_layer(s, w, h, false, true);
-    }
-    if (st.betweenSlot[k]) {
-      st.between[k] = st.betweenSlot[k]->tex;
-      st.betweenTarget[k] = st.betweenSlot[k]->colorTarget;
-    }
-  }
-  s.view->setRenderTarget(st.target);
-  s.drawTarget = st.shot;
-  // Optional Filament depth pre-pass runs inside Filament's frame.
-  s.over = [&s, &st] {
-    const bool needsDepth =
-        std::any_of(st.fx.begin(), st.fx.end(),
-                    [](const ScreenFx* fx) { return fx && fx->depthMask != 0; });
-    if (!needsDepth || !st.depth) return;
-    if (!st.depthView) {
-      st.depthColor = Texture::Builder()
-                          .width((uint32_t)s.w)
-                          .height((uint32_t)s.h)
-                          .levels(1)
-                          .usage(Texture::Usage::COLOR_ATTACHMENT)
-                          .format(Texture::InternalFormat::RGBA8)
-                          .build(*s.engine);
-      st.depthTarget =
-          RenderTarget::Builder()
-              .texture(RenderTarget::AttachmentPoint::COLOR, st.depthColor)
-              .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
-              .build(*s.engine);
-      st.depthView = s.engine->createView();
-      st.depthView->setScene(s.scene);
-      st.depthView->setPostProcessingEnabled(false);
-      st.depthView->setShadowingEnabled(false);
-      st.depthView->setVisibleLayers(0xFF, 0xFF);
-      st.depthView->setRenderTarget(st.depthTarget);
-    }
-    st.depthView->setCamera(&s.view->getCamera());
-    st.depthView->setViewport(s.view->getViewport());
-    s.renderer->render(st.depthView);
-  };
-  // Viz Compositor phase: executes WGSL stage chain outside beginFrame/endFrame.
-  s.vizOver = [&s, &st, numbers, textures] {
-    screen_frame_begin(s);
-    for (ScreenFx* fx : st.fx) screen_fresh(s, *fx);
-    const uint32_t sw = (uint32_t)s.w, sh = (uint32_t)s.h;
-    if (!st.outSlot || st.outSlot->w != sw || st.outSlot->h != sh) {
-      if (st.outSlot) screen_pool_release_layer(s, st.outSlot);
-      st.outSlot = screen_pool_acquire_layer(s, sw, sh, false, false);
-    }
-    RenderTarget* finalRt = s.out ? s.out : (st.outSlot ? st.outSlot->colorTarget : nullptr);
-    SharedImage* finalImg = s.outShared ? s.outShared : (st.outSlot ? st.outSlot->shared.get() : nullptr);
-    if (!finalRt || !finalImg) return;
-    std::vector<std::pair<size_t, size_t>> runs;
-    for (size_t i = 0; i < st.fx.size();) {
-      if (st.fx[i]->pointwise && st.fx[i]->sampler == 0) {
-        size_t j = i + 1;
-        while (j < st.fx.size() && st.fx[j]->pointwise &&
-               st.fx[j]->sampler == 0)
-          ++j;
-        if (j - i >= 2) {
-          runs.emplace_back(i, j);
-          i = j;
-          continue;
-        }
-      }
-      runs.emplace_back(i, i + 1);
-      ++i;
-    }
-    Texture* cur = st.shot;
-    for (size_t r = 0; r < runs.size(); ++r) {
-      const auto [fromIdx, toIdx] = runs[r];
-      const bool last = r + 1 == runs.size();
-      const int runSlot = cur == st.between[0] ? 1 : 0;
-      RenderTarget* dest = last ? finalRt : st.betweenTarget[runSlot];
-      Texture* destTex = last ? nullptr : st.between[runSlot];
-      const size_t n = toIdx - fromIdx;
-      if (n >= 2 &&
-          screen_draw_fused(s, st, st.fx.data() + fromIdx, n, false, false, cur,
-                            dest, numbers, sw, sh)) {
-        cur = destTex;
-        continue;
-      }
-      for (size_t k = fromIdx; k < toIdx; ++k) {
-        const bool lastOfAll = last && k + 1 == toIdx;
-        const int stepSlot = cur == st.between[0] ? 1 : 0;
-        RenderTarget* stepTo = lastOfAll ? finalRt : st.betweenTarget[stepSlot];
-        Texture* stepTex = lastOfAll ? nullptr : st.between[stepSlot];
-        ScreenFx& one = *st.fx[k];
-        one.othersNow.clear();
-        for (const std::string& nm : one.others) {
-          if (nm == "depth")
-            one.othersNow.push_back(st.depth);
-          else
-            one.othersNow.push_back(textures ? textures(one.numbers_key(), nm)
-                                             : nullptr);
-        }
-        screen_draw(s, st, one, cur, stepTo, numbers);
-        cur = stepTex;
-      }
-    }
-    finalImg->set_origin(SharedImageOrigin::TopLeft);
-    finalImg->set_cleared(true);
-    s.vizOut = finalImg;
-  };
-}
-
 void screen_stack_off(Stage& s, ScreenStack& st) {
   if (!s.engine) return;
   for (auto& [key, fx] : st.built) {
     if (!fx) continue;
-    fx->ownedPass.reset();
     fx->gpuPass = nullptr;
     screen_compute_drop_instance(s, fx->computeInst);
     fx->computeProg.reset();
@@ -561,7 +398,6 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
       }
     }
     fx->imagesBuilt.clear();
-    for (ScreenFx::Sound& snd : fx->sounds) snd.texture = nullptr;
     delete fx;
   }
   st.built.clear();

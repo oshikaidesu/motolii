@@ -57,8 +57,10 @@ void screen_upscale(Stage& s, Texture* from, RenderTarget* to, uint32_t w,
     return screen_place(s, from, to, w, h, nullptr);
 
   if (!s.fsr_mid_wgpu || s.fsr_mid_w != w || s.fsr_mid_h != h) {
-    if (s.fsr_mid_wgpu)
+    if (s.fsr_mid_wgpu) {
       wgpuTextureRelease(s.fsr_mid_wgpu), s.fsr_mid_wgpu = nullptr;
+      s.dawn->bump_texture_gen();
+    }
     s.fsr_mid_wgpu = s.dawn->create_texture(
         w, h, WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,

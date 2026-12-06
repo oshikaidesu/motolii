@@ -298,38 +298,18 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
           apply_path_steps(d->outline, std::move(pathBy), std::move(pathAt),
                            steps, d->plainSide, high, d->fine);
     } else {
-      if (normBend[10] > 0.f) {
-        std::vector<tvg::PathCommand> c;
-        std::vector<tvg::Point> p;
-        if (sk_smooth(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                      (uint32_t)pathAt.size(), normBend[10], c, p))
-          pathBy = std::move(c), pathAt = std::move(p);
-      }
-      if (normBend[8] >= 2.f) {
-        std::vector<tvg::PathCommand> c;
-        std::vector<tvg::Point> p;
-        if (sk_resample(pathBy.data(), (uint32_t)pathBy.size(), pathAt.data(),
-                        (uint32_t)pathAt.size(),
-                        std::min((int)normBend[8], 2048), c, p))
-          pathBy = std::move(c), pathAt = std::move(p);
-      }
-      tvg_bend(d->outline, pathBy.data(), (uint32_t)pathBy.size(),
-               pathAt.data(), (uint32_t)pathAt.size(),
-               std::clamp(normBend[0], 0.f, 0.5f) * d->plainSide,
-               100.f * std::clamp(normBend[1], -4.f, 4.f), normBend[2] * high,
-               (int)std::clamp(normBend[3], 0.f, 100.f), normBend[4] > 0.5f,
-               normBend[5] * high, d->fine);
-      if (normBend[6] > 0.f) {
-        const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
-        std::vector<tvg::PathCommand> c;
-        std::vector<tvg::Point> p;
-        if (sk_rough(cmds, cmdsCnt, pts, ptsCnt,
-                     std::max(normBend[7], 0.005f) * high,
-                     std::min(normBend[6], 0.5f) * high,
-                     (uint32_t)std::max(0, (int)std::floor(normBend[11])), c,
-                     p))
-          outline_put(d->outline, c, p);
-      }
+      std::vector<PathOpStep> legacy;
+      if (normBend[10] > 0.f) legacy.push_back({7, normBend[10], 0.f, 0.f});
+      if (normBend[8] >= 2.f) legacy.push_back({5, normBend[8], 0.f, 0.f});
+      if (normBend[0] > 0.f) legacy.push_back({0, normBend[0], 0.f, 0.f});
+      if (normBend[1] != 0.f) legacy.push_back({1, normBend[1], 0.f, 0.f});
+      if (normBend[2] != 0.f)
+        legacy.push_back({2, normBend[2], normBend[3], normBend[4]});
+      if (normBend[5] != 0.f) legacy.push_back({3, normBend[5], 0.f, 0.f});
+      if (normBend[6] > 0.f)
+        legacy.push_back({4, normBend[6], normBend[7], normBend[11]});
+      apply_path_steps(d->outline, std::move(pathBy), std::move(pathAt), legacy,
+                       d->plainSide, high, d->fine);
     }
     if (morph.much > 0.f) {
       // Morph toward the other path by morph.much

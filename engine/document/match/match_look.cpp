@@ -181,12 +181,7 @@ void look_copies_together(LayerBuild& build,
   const DocScript* sc = doc_script_of(d, script);
   // True when a behaviour gives each copy its own value. Each copy then has
   // its own look and cannot be drawn in one pass.
-  bool connected = false;
-  doc_rows(d,
-           sqlite3_mprintf("select 1 from keyframe where layer = %d and "
-                           "name glob '*_by' and value <> 0 limit 1",
-                           layer),
-           [&](sqlite3_stmt*) { connected = true; });
+  const bool connected = doc_connects(d, layer);
   // Copies that fade individually, such as those of the repeat effect or
   // the far ones of a scatter field, each need their own alpha.
   const bool faded =

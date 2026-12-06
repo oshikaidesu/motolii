@@ -51,9 +51,6 @@ filament::math::double2 doc_seen(Doc& d, filament::math::double3 p);
 // written "x x". Returns an empty text when there is no working camera or the
 // layer is not a camera.
 std::string doc_gizmo(Doc& d, int layer, double now);
-// Populates the Stage desk's camera gizmo list for Edit View (working camera
-// active). Each camera layer gets its projected Boxcam frame & look point.
-void doc_desk_cameras(Doc& d, double now, int pickedLayer, Stage& s);
 // Returns how many points of the preview one unit of the stage is, at the depth
 // where the layer stands.
 double doc_point(Doc& d, int layer, double now);

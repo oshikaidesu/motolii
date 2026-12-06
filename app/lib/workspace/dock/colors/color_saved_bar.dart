@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:motolii/skin/hex_color.dart' show colorOfRgb;
+import 'package:motolii/skin/hex_color.dart' show colorOfRgb, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
@@ -78,8 +78,7 @@ class ColorSamples extends StatelessWidget {
                 key: ValueKey(
                   'colour-recent-${col.toARGB32().toRadixString(16)}',
                 ),
-                tip:
-                    '#${(col.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}',
+                tip: hexOfColor(col, includeAlpha: true),
                 onTap: () {
                   commands.colors.pickedBox.value = null;
                   commands.takeColor(col, solid: true);

@@ -1,9 +1,7 @@
 #include "community/after_effects_plugin/ae_plugin_fx.h"
 
-#include <backend/PixelBufferDescriptor.h>
 #include <filament/Engine.h>
 #include <filament/RenderTarget.h>
-#include <filament/Renderer.h>
 #include <filament/Texture.h>
 
 #include <algorithm>
@@ -12,17 +10,34 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <sstream>
+#include <unordered_map>
 
+#include "base/pixel_alpha.h"
 #include "shelf/shelf_folders.h"
+#include "stage/effects/screen_pool.h"
+#include "stage/render/render_layers.h"
 
 namespace motolii {
 
 using filament::RenderTarget;
 using filament::Texture;
-namespace backend = filament::backend;
 
 namespace {
+
+struct AeDawnTex {
+  WGPUTexture read_wgpu = nullptr;
+  WGPUTexture out_wgpu = nullptr;
+};
+
+std::mutex g_ae_dawn_mu;
+std::unordered_map<const AePluginRun*, AeDawnTex> g_ae_dawn_tex;
+
+AeDawnTex& ae_dawn_state(const AePluginRun& r) {
+  std::lock_guard<std::mutex> lk(g_ae_dawn_mu);
+  return g_ae_dawn_tex[&r];
+}
 
 constexpr int kRenderTimeoutMs = 5000;
 
@@ -89,94 +104,38 @@ bool use_float_pipeline(const AePluginRun& r, Texture* from) {
          fmt == Texture::InternalFormat::RGBA32F;
 }
 
-void unpremultiply_rgba8(std::vector<uint8_t>& p) {
-  for (size_t i = 0; i + 3 < p.size(); i += 4) {
-    const uint8_t a = p[i + 3];
-    if (a == 0) {
-      p[i] = p[i + 1] = p[i + 2] = 0;
-    } else if (a < 255) {
-      p[i] = (uint8_t)std::min(255, ((int)p[i] * 255 + a / 2) / a);
-      p[i + 1] = (uint8_t)std::min(255, ((int)p[i + 1] * 255 + a / 2) / a);
-      p[i + 2] = (uint8_t)std::min(255, ((int)p[i + 2] * 255 + a / 2) / a);
-    }
-  }
-}
-
-void premultiply_rgba8(std::vector<uint8_t>& p) {
-  for (size_t i = 0; i + 3 < p.size(); i += 4) {
-    const uint8_t a = p[i + 3];
-    if (a == 0) {
-      p[i] = p[i + 1] = p[i + 2] = 0;
-    } else if (a < 255) {
-      p[i] = (uint8_t)(((int)p[i] * a + 127) / 255);
-      p[i + 1] = (uint8_t)(((int)p[i + 1] * a + 127) / 255);
-      p[i + 2] = (uint8_t)(((int)p[i + 2] * a + 127) / 255);
-    }
-  }
-}
-
-void unpremultiply_rgba32f(std::vector<uint8_t>& bytes) {
-  auto* f = reinterpret_cast<float*>(bytes.data());
-  const size_t n = bytes.size() / sizeof(float);
-  for (size_t i = 0; i + 3 < n; i += 4) {
-    const float a = std::isfinite(f[i + 3]) ? std::clamp(f[i + 3], 0.f, 1.f) : 0.f;
-    f[i + 3] = a;
-    if (a <= 1e-6f) {
-      f[i] = f[i + 1] = f[i + 2] = 0.f;
-    } else if (a < 1.f) {
-      const float inv = 1.f / a;
-      for (int c = 0; c < 3; ++c)
-        f[i + c] = std::isfinite(f[i + c]) ? f[i + c] * inv : 0.f;
-    }
-  }
-}
-
-void premultiply_rgba32f(std::vector<uint8_t>& bytes) {
-  auto* f = reinterpret_cast<float*>(bytes.data());
-  const size_t n = bytes.size() / sizeof(float);
-  for (size_t i = 0; i + 3 < n; i += 4) {
-    const float a = std::isfinite(f[i + 3]) ? std::clamp(f[i + 3], 0.f, 1.f) : 0.f;
-    f[i + 3] = a;
-    for (int c = 0; c < 3; ++c)
-      f[i + c] = std::isfinite(f[i + c]) ? f[i + c] * a : 0.f;
-  }
-}
-
 bool read_texture_straight(Stage& s, AePluginRun& r, Texture* src, uint32_t w,
                            uint32_t h, bool f32, std::vector<uint8_t>& out) {
-  if (!src || !w || !h) return false;
-  if (!r.read_tex || r.read_w != w || r.read_h != h || r.read_f32 != f32) {
-    if (r.read_rt) s.engine->destroy(r.read_rt), r.read_rt = nullptr;
-    if (r.read_tex) s.engine->destroy(r.read_tex), r.read_tex = nullptr;
-    r.read_tex =
-        Texture::Builder()
-            .width(w)
-            .height(h)
-            .levels(1)
-            .format(f32 ? Texture::InternalFormat::RGBA16F
-                        : Texture::InternalFormat::RGBA8)
-            .usage(Texture::Usage::COLOR_ATTACHMENT |
-                   Texture::Usage::SAMPLEABLE | Texture::Usage::BLIT_SRC)
-            .build(*s.engine);
-    r.read_rt = RenderTarget::Builder()
-                    .texture(RenderTarget::AttachmentPoint::COLOR, r.read_tex)
-                    .build(*s.engine);
+  if (!src || !s.dawn || !w || !h) return false;
+  WGPUTexture srcW = stage_wgpu_of(s, src);
+  DawnPass* copy = screen_shared_copy(s);
+  if (!srcW || !copy) return false;
+  AeDawnTex& dt = ae_dawn_state(r);
+  if (!dt.read_wgpu || r.read_w != w || r.read_h != h || r.read_f32 != f32) {
+    if (dt.read_wgpu) {
+      wgpuTextureRelease(dt.read_wgpu), dt.read_wgpu = nullptr;
+      s.dawn->bump_texture_gen();
+    }
+    dt.read_wgpu = s.dawn->create_texture(
+        w, h,
+        f32 ? WGPUTextureFormat_RGBA32Float : WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
+        "ae_read");
+    if (!dt.read_wgpu) return false;
     r.read_w = w, r.read_h = h, r.read_f32 = f32;
   }
-  screen_place(s, src, r.read_rt, w, h, nullptr);
+  copy->draw(*s.dawn, &srcW, 1, dt.read_wgpu);
   const size_t bpp = f32 ? 16u : 4u;
   out.assign((size_t)w * h * bpp, 0);
-  s.renderer->readPixels(
-      r.read_rt, 0, 0, w, h,
-      backend::PixelBufferDescriptor::make(
-          out.data(), out.size(), backend::PixelDataFormat::RGBA,
-          f32 ? backend::PixelDataType::FLOAT : backend::PixelDataType::UBYTE,
-          [](void const*, size_t) {}));
-  s.engine->flushAndWait();
+  const bool ok =
+      f32 ? s.dawn->readback_rgba32f(dt.read_wgpu, w, h,
+                                     reinterpret_cast<float*>(out.data()))
+          : s.dawn->readback_rgba8(dt.read_wgpu, w, h, out.data());
+  if (!ok) return false;
   if (f32)
-    unpremultiply_rgba32f(out);
+    unpremultiply_rgba32f(out.data(), out.size());
   else
-    unpremultiply_rgba8(out);
+    unpremultiply_rgba8(out.data(), out.size());
   return true;
 }
 
@@ -355,33 +314,43 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
 
 void upload_and_draw(Stage& s, AePluginRun& r, RenderTarget* to, uint32_t w,
                      uint32_t h, uint32_t ow, uint32_t oh, bool f32,
-                     std::vector<uint8_t>* out_pixels) {
+                     std::vector<uint8_t>& out_pixels) {
+  if (!s.dawn) return;
   if (f32)
-    premultiply_rgba32f(*out_pixels);
+    premultiply_rgba32f(out_pixels.data(), out_pixels.size());
   else
-    premultiply_rgba8(*out_pixels);
-  if (!r.out_tex || r.out_w != ow || r.out_h != oh || r.out_f32 != f32) {
-    if (r.out_tex) s.engine->destroy(r.out_tex), r.out_tex = nullptr;
-    r.out_tex =
-        Texture::Builder()
-            .width(ow)
-            .height(oh)
-            .levels(1)
-            .format(f32 ? Texture::InternalFormat::RGBA16F
-                        : Texture::InternalFormat::RGBA8)
-            .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE)
-            .build(*s.engine);
+    premultiply_rgba8(out_pixels.data(), out_pixels.size());
+  AeDawnTex& dt = ae_dawn_state(r);
+  if (!r.out_tex || !dt.out_wgpu || r.out_w != ow || r.out_h != oh ||
+      r.out_f32 != f32) {
+    if (r.out_tex) {
+      stage_destroy_texture(s, r.out_tex);
+      if (s.engine && !s.inFilamentFrame) filament_sync_submit(s);
+    }
+    if (dt.out_wgpu) {
+      wgpuTextureRelease(dt.out_wgpu), dt.out_wgpu = nullptr;
+      s.dawn->bump_texture_gen();
+    }
+    dt.out_wgpu = s.dawn->create_texture(
+        ow, oh,
+        f32 ? WGPUTextureFormat_RGBA32Float : WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst, "ae_out");
+    if (!dt.out_wgpu) return;
+    r.out_tex = stage_import_texture(
+        s, dt.out_wgpu,
+        f32 ? Texture::InternalFormat::RGBA32F : Texture::InternalFormat::RGBA8,
+        Texture::Usage::SAMPLEABLE);
     r.out_w = ow, r.out_h = oh, r.out_f32 = f32;
   }
-  r.out_tex->setImage(
-      *s.engine, 0,
-      backend::PixelBufferDescriptor(
-          out_pixels->data(), out_pixels->size(), backend::PixelDataFormat::RGBA,
-          f32 ? backend::PixelDataType::FLOAT : backend::PixelDataType::UBYTE,
-          [](void*, size_t, void* user) {
-            delete static_cast<std::vector<uint8_t>*>(user);
-          },
-          out_pixels));
+  const uint32_t bpp = f32 ? 16u : 4u;
+  WGPUTexelCopyTextureInfo dst{};
+  dst.texture = dt.out_wgpu;
+  WGPUTexelCopyBufferLayout layout{};
+  layout.bytesPerRow = ow * bpp;
+  layout.rowsPerImage = oh;
+  const WGPUExtent3D ext{ow, oh, 1};
+  wgpuQueueWriteTexture(s.dawn_queue(), &dst, out_pixels.data(),
+                        out_pixels.size(), &layout, &ext);
   if (ow < w || oh < h)
     screen_upscale(s, r.out_tex, to, w, h);
   else
@@ -392,11 +361,26 @@ void upload_and_draw(Stage& s, AePluginRun& r, RenderTarget* to, uint32_t w,
 
 AePluginRun::~AePluginRun() {
   proc.stop();
-  if (stage && stage->engine) {
-    if (read_rt) stage->engine->destroy(read_rt);
-    if (read_tex) stage->engine->destroy(read_tex);
-    if (out_tex) stage->engine->destroy(out_tex);
+  AeDawnTex dt{};
+  {
+    std::lock_guard<std::mutex> lk(g_ae_dawn_mu);
+    if (auto it = g_ae_dawn_tex.find(this); it != g_ae_dawn_tex.end()) {
+      dt = it->second;
+      g_ae_dawn_tex.erase(it);
+    }
   }
+  if (stage && stage->engine) {
+    if (read_rt) stage_destroy_rt(*stage, read_rt);
+    if (read_tex) stage_destroy_texture(*stage, read_tex);
+    if (out_tex) {
+      stage_destroy_texture(*stage, out_tex);
+      if (!stage->inFilamentFrame) filament_sync_submit(*stage);
+    }
+  }
+  bool released = false;
+  if (dt.read_wgpu) wgpuTextureRelease(dt.read_wgpu), released = true;
+  if (dt.out_wgpu) wgpuTextureRelease(dt.out_wgpu), released = true;
+  if (released && stage && stage->dawn) stage->dawn->bump_texture_gen();
 }
 
 std::shared_ptr<AePluginRun> ae_plugin_open(Stage& s,
@@ -502,11 +486,9 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
     return fail("invalid output dimensions");
 
   const size_t bpp = f32 ? 16u : 4u;
-  auto* out_pixels = new std::vector<uint8_t>((size_t)ow * oh * bpp, 0);
-  if (!r.proc.read_all(out_pixels->data(), out_pixels->size(), timeoutMs)) {
-    delete out_pixels;
+  std::vector<uint8_t> out_pixels((size_t)ow * oh * bpp, 0);
+  if (!r.proc.read_all(out_pixels.data(), out_pixels.size(), timeoutMs))
     return fail("reading output pixels failed");
-  }
   upload_and_draw(s, r, to, w, h, ow, oh, f32, out_pixels);
 
   if (!half && s.desk.w > 0 && s.aePreviewMode == 0 && !r.use_half_preview) {

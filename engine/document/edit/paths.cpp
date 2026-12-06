@@ -757,13 +757,17 @@ std::string doc_shape_svg(Doc& d, int layer, bool scaleByHigh, bool textAsRect,
   const auto num = [&](const char* name, double usual) {
     return (float)doc_number(d, layer, name, d.stage->now, usual);
   };
-  tvg_bend(shape, made.plain.data(), (uint32_t)made.plain.size(),
-           made.plainAt.data(), (uint32_t)made.plainAt.size(),
-           line ? 0.f : std::clamp(num("round", 0), 0.f, 0.5f) * made.plainSide,
-           100.f * std::clamp(num("bloat", 0), -4.f, 4.f),
-           num("zigzag", 0) * (float)h,
-           (int)std::clamp(num("zigzag_ridges", 5), 0.f, 1000.f),
-           num("zigzag_smooth", 0) > 0.5f, num("offset", 0) * (float)h, 0.f);
+  std::vector<PathOpStep> steps;
+  if (!line && num("round", 0) > 0.f)
+    steps.push_back({0, num("round", 0), 0.f, 0.f});
+  if (const float b = num("bloat", 0); b != 0.f)
+    steps.push_back({1, b, 0.f, 0.f});
+  if (const float z = num("zigzag", 0); z != 0.f)
+    steps.push_back({2, z, num("zigzag_ridges", 5), num("zigzag_smooth", 0)});
+  if (const float o = num("offset", 0); o != 0.f)
+    steps.push_back({3, o, 0.f, 0.f});
+  apply_path_steps(shape, made.plain, made.plainAt, steps, made.plainSide,
+                   (float)h, 0.f);
   const tvg::PathCommand* cmds;
   const tvg::Point* pts;
   uint32_t cmdsCnt = 0, ptsCnt = 0;

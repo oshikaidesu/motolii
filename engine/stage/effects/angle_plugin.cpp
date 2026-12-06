@@ -6,12 +6,11 @@
 #include <cmath>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <mutex>
-#include <sstream>
 #include <system_error>
 #include <unordered_map>
 
+#include "base/file_read.h"
 #include "base/math_expr.h"
 #include "base/posix.h"
 #include "community/isf/isf.h"
@@ -39,14 +38,6 @@ void set_trouble(const std::string& disk, const std::string& err) {
     g_angle_trouble.erase(disk);
   else
     g_angle_trouble[disk] = err;
-}
-
-std::string read_text(const std::string& path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) return {};
-  std::ostringstream ss;
-  ss << in.rdbuf();
-  return ss.str();
 }
 
 AngleUniformValue u_f(const std::string& n, float v) {

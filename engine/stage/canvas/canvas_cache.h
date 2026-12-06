@@ -110,7 +110,7 @@ struct Canvas2DFx {
   // spaced.
   std::vector<float> rampAt;
   // How colors are mixed between stops: 0 sRGB, 1 OKLab, 2 around the hue, 3
-  // not at all. See ramp_of.
+  // not at all.
   int rampBlend = 0;
   // A flat shape filled with nothing, so only its edge is visible.
   bool hollow = false;
@@ -193,15 +193,10 @@ struct Canvas2D {
   // The frame last requested from `sketch`, which the canvas will hold. Main
   // thread.
   int sketchAt = -1;
-  // The ThorVG scene the sketch's paints are added to. Driver thread only.
-  tvg::Scene* sketchScene = nullptr;
   // Coordinate scale from sketch pixels into `target` texture pixels (Skia Graphite).
   float sketchScale = 1.f;
-  // ThorVG's name and path of the font the sketch's text is set in, plus a
-  // lazily resolved fallback font for CJK / non-ASCII glyphs.
-  std::string sketchFont;
+  // Font file used by the sketch's text commands.
   std::string sketchFontFile;
-  std::string sketchFallbackFont;
   // Sketch images by id (__bitmaps in p5_stand.h). Requested on main, read on
   // driver.
   std::map<int, std::shared_ptr<std::vector<uint8_t>>> sketchPics;
@@ -233,26 +228,8 @@ struct Canvas2D {
   float seconds = 0.f, frames = 0.f;
   // How far into the animation it is when the stage time is 0.
   float starts = 0.f;
-  // A flat shape's own path. Driver thread only.
+  // A flat shape's own path (CPU outline used for path operators).
   tvg::Shape* shape = nullptr;
-  // Text outline over colour sheet, trimmed with `shape`. Driver thread.
-  tvg::Shape* letterEdge = nullptr;
-  // Derived stroke shapes (inside/outside primary edge, extra rims) that mirror
-  // `shape`'s path on bend_at and trim on trim_at. Driver thread only.
-  std::vector<tvg::Shape*> strokeFollowers;
-  // Derived clip-mask shapes (inside/outside stroke masks, image-fill mask)
-  // that mirror `shape`'s path on bend_at without being trimmed. Driver thread.
-  std::vector<tvg::Shape*> maskFollowers;
-  // Live-updatable rim stroke handles in fx.rims order (driver thread only).
-  struct RimSlot {
-    tvg::Shape* shape = nullptr;
-    int align = 0;  // -1 inside, 0 center, 1 outside
-  };
-  std::vector<RimSlot> rimSlots;
-  // Separate primary stroke shape (inside/outside aligned); null when stroked
-  // directly on `shape`. Driver thread only.
-  tvg::Shape* primaryEdge = nullptr;
-  bool primaryOnShape = false;
   bool openLine = false;
   float openDefaultThick = 0.f;
   // Pixel scale for stroke widths (canvas height for shapes, tall for text).
@@ -432,9 +409,9 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin = 0.f,
 // canvas, mesh, or material) and reapplies active bend/cut operators.
 bool canvas_update_plain_svg(Stage& s, Canvas2D* d, const char* svgData);
 
-// Bends the shape of `d` with the given parameters, with the units of tvg_bend,
-// and draws it again for the next frame. Does nothing if the parameters are
-// unchanged. When `steps` is non-empty, applies those operators in order.
+// Bends the shape of `d` with the given parameters via apply_path_steps,
+// and syncs the updated path to its VectorScene. Does nothing if the parameters
+// are unchanged. When `steps` is non-empty, applies those operators in order.
 void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
              float ridges, float smooth, float offset,
              const std::vector<PathOpStep>& steps = {});

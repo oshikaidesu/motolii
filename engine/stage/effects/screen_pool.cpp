@@ -55,8 +55,6 @@ void destroy_layer_slot(Stage& s, PooledLayerSlot& slot) {
 }
 
 void destroy_target(Stage& s, PooledTarget& t) {
-  if (t.rt) stage_destroy_rt(s, t.rt);
-  if (t.tex) stage_destroy_texture(s, t.tex);
   if (t.wgpu) {
     wgpuTextureRelease(t.wgpu);
     t.wgpu = nullptr;
@@ -171,9 +169,9 @@ void screen_cache_off(Stage& s) {
     }
   }
   if (s.dawn) s.dawn->bump_texture_gen();
-  s.place_copy.reset();
+  cache->placeCopy.reset();
   for (int k = 0; k < 2; ++k) {
-    s.place_tone[k].reset();
+    cache->placeTone[k].reset();
     s.place_fsr[k].reset();
   }
   delete cache;
@@ -252,8 +250,9 @@ SharedScreen& screen_shared(Stage& s, const std::string& file) {
 }
 
 DawnPass* screen_shared_copy(Stage& s) {
-  if (!s.place_copy && s.dawn) {
-    screen_cache(s);
+  if (!s.dawn) return nullptr;
+  StageFxCache& cache = screen_cache(s);
+  if (!cache.placeCopy) {
     // Adaptive box-filter downsample when minifying (e.g. 2560x1440 -> 39% desk)
     // so mipmap-less stage targets never alias or produce moire; 1:1 stays 1 tap.
     static const char* const same = R"(
@@ -281,9 +280,44 @@ DawnPass* screen_shared_copy(Stage& s) {
   return sum * (inv * inv);
 }
 )";
-    s.place_copy = DawnPass::create(*s.dawn, "place", same, 1, 0);
+    cache.placeCopy = DawnPass::create(*s.dawn, "place", same, 1, 0);
   }
-  return s.place_copy.get();
+  return cache.placeCopy.get();
+}
+
+DawnPass* screen_shared_tone(Stage& s, bool toSrgb) {
+  if (!s.dawn) return nullptr;
+  StageFxCache& cache = screen_cache(s);
+  std::unique_ptr<DawnPass>& pass = cache.placeTone[toSrgb ? 1 : 0];
+  if (!pass) {
+    static const char* const kToSrgbWgsl = R"(
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+fn tone(c: vec3f) -> vec3f {
+  return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+}
+@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let p = textureSampleLevel(source, near, uv, 0.0);
+  if (p.a <= 0.0) { return vec4f(0.0); }
+  return vec4f(tone(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * p.a, p.a);
+}
+)";
+    static const char* const kToLinearWgsl = R"(
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+fn tone(c: vec3f) -> vec3f {
+  return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
+}
+@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let p = textureSampleLevel(source, near, uv, 0.0);
+  if (p.a <= 0.0) { return vec4f(0.0); }
+  return vec4f(tone(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * p.a, p.a);
+}
+)";
+    pass = DawnPass::create(*s.dawn, toSrgb ? "to sRGB" : "to linear",
+                            toSrgb ? kToSrgbWgsl : kToLinearWgsl, 1, 0);
+  }
+  return pass.get();
 }
 
 Texture* screen_pool_depth(Stage& s, uint32_t w, uint32_t h) {
@@ -365,39 +399,7 @@ SharedImage* screen_pool_find_shared(Stage& s, Texture* tex) {
 bool screen_tone_shared(Stage& s, SharedImage& src, SharedImage& dst,
                         bool toSrgb, SharedImageOrigin out_origin) {
   if (!s.dawn) return false;
-  StageFxCache& cache = screen_cache(s);
-  const int hi = dst.format() == SharedImageFormat::RGBA16F ? 1 : 0;
-  const int ti = toSrgb ? 1 : 0;
-  auto& pass = cache.dawnTone[hi][ti];
-  if (!pass) {
-    static const char* const kToSrgbWgsl = R"(
-@group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var near: sampler;
-fn tone(c: vec3f) -> vec3f {
-  return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
-}
-@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  let p = textureSampleLevel(source, near, uv, 0.0);
-  if (p.a <= 0.0) { return vec4f(0.0); }
-  return vec4f(tone(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * p.a, p.a);
-}
-)";
-    static const char* const kToLinearWgsl = R"(
-@group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var near: sampler;
-fn tone(c: vec3f) -> vec3f {
-  return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
-}
-@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  let p = textureSampleLevel(source, near, uv, 0.0);
-  if (p.a <= 0.0) { return vec4f(0.0); }
-  return vec4f(tone(clamp(p.rgb / p.a, vec3f(0.0), vec3f(1.0))) * p.a, p.a);
-}
-)";
-    pass = DawnPass::create(*s.dawn, toSrgb ? "dawn_to_srgb" : "dawn_to_linear",
-                            toSrgb ? kToSrgbWgsl : kToLinearWgsl,
-                            dst.wgpu_format(), 1, 0, DawnBlend::Replace);
-  }
+  DawnPass* pass = screen_shared_tone(s, toSrgb);
   if (!pass) return false;
   SharedImage* in[1] = {&src};
   return pass->draw_shared(*s.dawn, in, 1, dst, nullptr, 0, true, out_origin);
@@ -407,20 +409,7 @@ bool screen_copy_shared(Stage& s, SharedImage& src, SharedImage& dst,
                         SharedImageOrigin out_origin,
                         const int viewport[4]) {
   if (!s.dawn) return false;
-  StageFxCache& cache = screen_cache(s);
-  const int hi = dst.format() == SharedImageFormat::RGBA16F ? 1 : 0;
-  auto& pass = cache.dawnCopy[hi];
-  if (!pass) {
-    static const char* const kCopyWgsl = R"(
-@group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var near: sampler;
-@fragment fn main(@builtin(position) frag: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-  return textureSampleLevel(source, near, uv, 0.0);
-}
-)";
-    pass = DawnPass::create(*s.dawn, "dawn_copy_shared", kCopyWgsl,
-                            dst.wgpu_format(), 1, 0, DawnBlend::Replace);
-  }
+  DawnPass* pass = screen_shared_copy(s);
   if (!pass) return false;
   SharedImage* in[1] = {&src};
   return pass->draw_shared(*s.dawn, in, 1, dst, nullptr, 0, true, out_origin,

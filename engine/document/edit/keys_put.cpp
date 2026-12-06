@@ -3,6 +3,7 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <string_view>
 
 #include "document/document.h"
 #include "document/edit/arrange.h"
@@ -83,16 +84,18 @@ bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
   return doc_acted(d) && ok;
 }
 int doc_keys(Doc& d, int layer, const char* name, double at) {
+  if (!name) return 0;
+  doc_core_refresh_store(d);
+  const auto lit = d.dag_state.store.keys.find(layer);
+  if (lit == d.dag_state.store.keys.end()) return 0;
+  const auto kit = lit->second.find(std::string_view(name));
+  if (kit == lit->second.end()) return 0;
+  const DocKeys& k = kit->second;
+  if (at < 0.0) return doc_is_keyed_track(k) ? (int)k.at.size() : 0;
   int n = 0;
-  doc_rows(d,
-           at < 0.0
-               ? sqlite3_mprintf("select count(*) from keyframe where layer = "
-                                 "%d and name = %Q and " DOC_KEYED,
-                                 layer, name, layer, name)
-               : sqlite3_mprintf("select count(*) from keyframe where layer = "
-                                 "%d and name = %Q and at = %!.17g",
-                                 layer, name, at),
-           [&](sqlite3_stmt* row) { n = sqlite3_column_int(row, 0); });
+  for (const double t : k.at) {
+    if (t == at) ++n;
+  }
   return n;
 }
 bool doc_put(Doc& d, int layer, const char* name, double at, double is) {

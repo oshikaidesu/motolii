@@ -5,6 +5,7 @@
 #include <filament/Viewport.h>
 #include <utils/EntityManager.h>
 
+#include "base/hash.h"
 #include "community/after_effects_plugin/ae_plugin.h"
 #include "community/after_effects_plugin/ae_plugin_fx.h"
 #include "community/aviutl/aviutl_run.h"
@@ -36,11 +37,6 @@ namespace backend = filament::backend;
 namespace math = filament::math;
 
 namespace {
-
-inline void fnv_mix(uint64_t& h, const void* data, size_t n) {
-  const auto* p = static_cast<const uint8_t*>(data);
-  for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
-}
 
 class GpuShaderPlugin final : public FxPlugin {
  public:
@@ -128,19 +124,19 @@ class WorkerPlugin final : public FxPlugin {
   void mixCacheKey(Stage& s, const ScreenNumbers& numbers,
                    uint64_t& hash) const override {
     if (!run_) return;
-    fnv_mix(hash, &s.now, sizeof(s.now));
+    fnv1a64_mix(hash, &s.now, sizeof(s.now));
     if (s.camera) {
       const math::mat4 camModel = s.camera->getModelMatrix();
       const math::mat4 camProj = s.camera->getProjectionMatrix();
-      fnv_mix(hash, &camModel, sizeof(camModel));
-      fnv_mix(hash, &camProj, sizeof(camProj));
+      fnv1a64_mix(hash, &camModel, sizeof(camModel));
+      fnv1a64_mix(hash, &camProj, sizeof(camProj));
     }
-    fnv_mix(hash, &run_->stamp, sizeof(run_->stamp));
-    fnv_mix(hash, &run_->reload_gen, sizeof(run_->reload_gen));
+    fnv1a64_mix(hash, &run_->stamp, sizeof(run_->stamp));
+    fnv1a64_mix(hash, &run_->reload_gen, sizeof(run_->reload_gen));
     const std::string wkey = run_->numbers_key();
     for (const auto& p : run_->desc.params) {
       const double v = numbers ? numbers(wkey, p.name, p.usual) : p.usual;
-      fnv_mix(hash, &v, sizeof(v));
+      fnv1a64_mix(hash, &v, sizeof(v));
     }
   }
   void process(const FxProcessContext& ctx) override {
@@ -158,12 +154,12 @@ class WorkerPlugin final : public FxPlugin {
           meshIn.model[c * 4 + r] = (float)ctx.meshModel[c][r];
       uint64_t mh = 14695981039346656037ull;
       const size_t np = m.pos.size(), ni = m.idx.size();
-      fnv_mix(mh, &np, sizeof(np));
-      fnv_mix(mh, &ni, sizeof(ni));
-      fnv_mix(mh, &m.pos.front(), sizeof(float3));
-      fnv_mix(mh, &m.pos[np / 2], sizeof(float3));
-      fnv_mix(mh, &m.pos.back(), sizeof(float3));
-      if (ni > 0) fnv_mix(mh, &m.idx.back(), sizeof(uint32_t));
+      fnv1a64_mix(mh, &np, sizeof(np));
+      fnv1a64_mix(mh, &ni, sizeof(ni));
+      fnv1a64_mix(mh, &m.pos.front(), sizeof(float3));
+      fnv1a64_mix(mh, &m.pos[np / 2], sizeof(float3));
+      fnv1a64_mix(mh, &m.pos.back(), sizeof(float3));
+      if (ni > 0) fnv1a64_mix(mh, &m.idx.back(), sizeof(uint32_t));
       meshIn.version = mh ? mh : 1ull;
       meshPtr = &meshIn;
     }
@@ -322,8 +318,8 @@ class AnglePlugin final : public FxPlugin {
   void mixCacheKey(Stage& s, const ScreenNumbers& numbers,
                    uint64_t& hash) const override {
     if (!run_) return;
-    fnv_mix(hash, &s.now, sizeof(s.now));
-    fnv_mix(hash, &run_->fs_stamp, sizeof(run_->fs_stamp));
+    fnv1a64_mix(hash, &s.now, sizeof(s.now));
+    fnv1a64_mix(hash, &run_->fs_stamp, sizeof(run_->fs_stamp));
     const std::string nkey = run_->numbers_key();
     for (const auto& inp : run_->prep.inputs) {
       if (inp.type == "image" || inp.type == "audio" || inp.type == "audioFFT")
@@ -335,12 +331,12 @@ class AnglePlugin final : public FxPlugin {
           const double v =
               numbers ? numbers(nkey, inp.name + "." + comp[i], inp.def_val[i])
                       : inp.def_val[i];
-          fnv_mix(hash, &v, sizeof(v));
+          fnv1a64_mix(hash, &v, sizeof(v));
         }
       } else {
         const double v = numbers ? numbers(nkey, inp.name, inp.def_val[0])
                                  : inp.def_val[0];
-        fnv_mix(hash, &v, sizeof(v));
+        fnv1a64_mix(hash, &v, sizeof(v));
       }
     }
   }
@@ -577,15 +573,15 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       st.between[0]->getHeight() == h;
   if (canCache) {
     fullKey = owner->cacheBaseKey;
-    fnv_mix(fullKey, &w, sizeof(w));
-    fnv_mix(fullKey, &h, sizeof(h));
+    fnv1a64_mix(fullKey, &w, sizeof(w));
+    fnv1a64_mix(fullKey, &h, sizeof(h));
     for (const auto& plugin : st.rack)
       if (plugin) plugin->mixCacheKey(s, numbers, fullKey);
     for (ScreenFx* fx : st.fx) {
       const auto stampTicks = fx->stamp.time_since_epoch().count();
-      fnv_mix(fullKey, &stampTicks, sizeof(stampTicks));
-      fnv_mix(fullKey, &fx->gpuPass, sizeof(fx->gpuPass));
-      fnv_mix(fullKey, &fx->fillsAlpha, sizeof(fx->fillsAlpha));
+      fnv1a64_mix(fullKey, &stampTicks, sizeof(stampTicks));
+      fnv1a64_mix(fullKey, &fx->gpuPass, sizeof(fx->gpuPass));
+      fnv1a64_mix(fullKey, &fx->fillsAlpha, sizeof(fx->fillsAlpha));
       if (fx->bytes > 0) {
         std::copy(fx->source ? st.own : st.frame,
                   (fx->source ? st.own : st.frame) + 4, fx->frame);
@@ -597,7 +593,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         fx->paramBufH = h;
         fx->paramBufPass = 0;
         if (fx->usesTime || !fx->hasTimeFields) {
-          fnv_mix(fullKey, fx->paramBuf.data(), fx->bytes);
+          fnv1a64_mix(fullKey, fx->paramBuf.data(), fx->bytes);
         } else {
           const size_t nFloats = fx->bytes / 4;
           for (size_t fi = 0; fi < nFloats; ++fi) {
@@ -605,23 +601,23 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                 fi < 64
                     ? ((fx->timeSkipBits >> fi) & 1ull) != 0
                     : (fi < fx->timeSkipMask.size() && fx->timeSkipMask[fi] != 0);
-            if (!skip) fnv_mix(fullKey, &fx->paramBuf[fi], sizeof(float));
+            if (!skip) fnv1a64_mix(fullKey, &fx->paramBuf[fi], sizeof(float));
           }
         }
       }
     }
-    fnv_mix(fullKey, &st.isAdjustmentLayer, sizeof(st.isAdjustmentLayer));
+    fnv1a64_mix(fullKey, &st.isAdjustmentLayer, sizeof(st.isAdjustmentLayer));
     for (const StepComposite& c : st.stepComposites) {
-      fnv_mix(fullKey, &c.maskMode, sizeof(c.maskMode));
-      fnv_mix(fullKey, &c.maskAuto, sizeof(c.maskAuto));
-      fnv_mix(fullKey, &c.maskInvert, sizeof(c.maskInvert));
-      fnv_mix(fullKey, &c.outputMode, sizeof(c.outputMode));
-      fnv_mix(fullKey, &c.outputInvert, sizeof(c.outputInvert));
-      fnv_mix(fullKey, c.bgColor, sizeof(c.bgColor));
-      fnv_mix(fullKey, &c.bgOpacity, sizeof(c.bgOpacity));
-      fnv_mix(fullKey, &c.blendMode, sizeof(c.blendMode));
-      fnv_mix(fullKey, &c.opacity, sizeof(c.opacity));
-      fnv_mix(fullKey, &c.externalMask, sizeof(c.externalMask));
+      fnv1a64_mix(fullKey, &c.maskMode, sizeof(c.maskMode));
+      fnv1a64_mix(fullKey, &c.maskAuto, sizeof(c.maskAuto));
+      fnv1a64_mix(fullKey, &c.maskInvert, sizeof(c.maskInvert));
+      fnv1a64_mix(fullKey, &c.outputMode, sizeof(c.outputMode));
+      fnv1a64_mix(fullKey, &c.outputInvert, sizeof(c.outputInvert));
+      fnv1a64_mix(fullKey, c.bgColor, sizeof(c.bgColor));
+      fnv1a64_mix(fullKey, &c.bgOpacity, sizeof(c.bgOpacity));
+      fnv1a64_mix(fullKey, &c.blendMode, sizeof(c.blendMode));
+      fnv1a64_mix(fullKey, &c.opacity, sizeof(c.opacity));
+      fnv1a64_mix(fullKey, &c.externalMask, sizeof(c.externalMask));
     }
     if (owner->cacheValid && st.seen == st.between[0] && owner->cacheW == w &&
         owner->cacheH == h && owner->cacheLastKey == fullKey) {
@@ -1001,16 +997,6 @@ ThingFx& thing_fx_built(Stage& s, ThingFx& e, const std::string& lay,
 
 void thing_fx_off(Stage& s, ThingFx& e) {
   thing_fx_into(s, e, s.scene);
-  if (s.engine && (e.st.device[0] || e.st.device[1] || e.st.device[2])) {
-    filament_sync_submit(s);
-    for (int i = 0; i < 3; ++i) {
-      if (e.st.device[i]) {
-        wgpuTextureRelease((WGPUTexture)e.st.device[i]);
-        e.st.device[i] = nullptr;
-        if (s.dawn) s.dawn->bump_texture_gen();
-      }
-    }
-  }
   screen_stack_off(s, e.st);
   if (e.sheet) take_off(s, e.sheet), delete e.sheet;
   if (e.solid) take_off(s, e.solid), delete e.solid;
@@ -1032,106 +1018,219 @@ void thing_fx_off(Stage& s, ThingFx& e) {
   stage_set_tone_keep(s, s.toneKeep, /*force=*/true);
 }
 
+namespace {
+
+void stage_render_depth_prepass(Stage& s, ScreenStack& st) {
+  if (!st.needsDepth() || !st.depth) return;
+  const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
+  if (st.depthView &&
+      (!st.depthColor || st.depthColor->getWidth() != w ||
+       st.depthColor->getHeight() != h)) {
+    s.engine->destroy(st.depthView), st.depthView = nullptr;
+    if (st.depthTarget)
+      s.engine->destroy(st.depthTarget), st.depthTarget = nullptr;
+    if (st.depthColor)
+      s.engine->destroy(st.depthColor), st.depthColor = nullptr;
+  }
+  if (!st.depthView) {
+    st.depthColor = Texture::Builder()
+                        .width(w)
+                        .height(h)
+                        .levels(1)
+                        .usage(Texture::Usage::COLOR_ATTACHMENT)
+                        .format(Texture::InternalFormat::RGBA8)
+                        .build(*s.engine);
+    st.depthTarget =
+        RenderTarget::Builder()
+            .texture(RenderTarget::AttachmentPoint::COLOR, st.depthColor)
+            .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
+            .build(*s.engine);
+    st.depthView = s.engine->createView();
+    st.depthView->setScene(s.scene);
+    st.depthView->setPostProcessingEnabled(false);
+    st.depthView->setShadowingEnabled(false);
+    st.depthView->setVisibleLayers(0xFF, 0xFF);
+    st.depthView->setRenderTarget(st.depthTarget);
+  }
+  st.depthView->setCamera(&s.view->getCamera());
+  st.depthView->setViewport(s.view->getViewport());
+  s.renderer->render(st.depthView);
+}
+
+bool stage_ensure_shot_slot(Stage& s, ScreenStack& st, uint32_t w, uint32_t h,
+                            bool wantHdr) {
+  if (!st.shotSlot || st.shotSlot->w != w || st.shotSlot->h != h ||
+      st.shotSlot->hdr != wantHdr) {
+    if (st.shotSlot) {
+      screen_pool_release_layer(s, st.shotSlot);
+      st.shotSlot = nullptr;
+      st.shot = nullptr;
+      st.target = nullptr;
+    }
+    st.shotSlot = screen_pool_acquire_layer(s, w, h, true, wantHdr);
+  }
+  if (!st.shotSlot) return false;
+  st.shot = st.shotSlot->tex;
+  st.depth = screen_pool_depth(s, w, h);
+  st.target = st.shotSlot->depthTarget ? st.shotSlot->depthTarget
+                                       : st.shotSlot->colorTarget;
+  s.view->setRenderTarget(st.target);
+  s.drawTarget = st.shot;
+  return true;
+}
+
+}  // namespace
+
 void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
                    ScreenNumbers numbers, ScreenTextures textures) {
-  bool hasRack = false;
-  for (const std::string& entry : script_files(files)) {
-    const FxKind k = fx_kind(entry);
-    if (fx_is_external_step(k) || k == FxKind::Isf) {
-      hasRack = true;
-      break;
-    }
-  }
-  if (!hasRack) {
-    screen_effects(s, st, files, std::move(numbers), std::move(textures));
+  const uint32_t initW = (uint32_t)s.w, initH = (uint32_t)s.h;
+  if (st.files == files) {
+    if (!st.rack.empty())
+      stage_ensure_shot_slot(s, st, initW, initH, !st.hasExternalSteps());
     return;
   }
-  if (st.files == files) return;
   s.over = nullptr;
   s.vizOver = nullptr;
   s.drawTarget = nullptr;
   s.view->setRenderTarget(nullptr);
   thing_effects(s, st, files);
   if (st.rack.empty()) return;
-  if (!st.shot) {
-    st.shotSlot =
-        screen_pool_acquire_layer(s, (uint32_t)s.w, (uint32_t)s.h, true, false);
-    if (!st.shotSlot) return;
-    st.shot = st.shotSlot->tex;
-    st.depth = screen_pool_depth(s, (uint32_t)s.w, (uint32_t)s.h);
-    st.target = st.shotSlot->depthTarget ? st.shotSlot->depthTarget
-                                         : st.shotSlot->colorTarget;
+  if (!stage_ensure_shot_slot(s, st, initW, initH, !st.hasExternalSteps()))
+    return;
+  // Optional Filament depth pre-pass runs inside Filament's frame ONLY when
+  // a stage effect actually requires depth.
+  if (st.needsDepth()) {
+    s.over = [&s, &st] { stage_render_depth_prepass(s, st); };
   }
-  s.view->setRenderTarget(st.target);
-  s.drawTarget = st.shot;
-  // Optional Filament depth pre-pass runs inside Filament's frame.
-  s.over = [&s, &st] {
-    if (!st.needsDepth() || !st.depth) return;
-    const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
-    if (!st.depthView) {
-      st.depthColor = Texture::Builder()
-                          .width(w)
-                          .height(h)
-                          .levels(1)
-                          .usage(Texture::Usage::COLOR_ATTACHMENT)
-                          .format(Texture::InternalFormat::RGBA8)
-                          .build(*s.engine);
-      st.depthTarget =
-          RenderTarget::Builder()
-              .texture(RenderTarget::AttachmentPoint::COLOR, st.depthColor)
-              .texture(RenderTarget::AttachmentPoint::DEPTH, st.depth)
-              .build(*s.engine);
-      st.depthView = s.engine->createView();
-      st.depthView->setScene(s.scene);
-      st.depthView->setPostProcessingEnabled(false);
-      st.depthView->setShadowingEnabled(false);
-      st.depthView->setVisibleLayers(0xFF, 0xFF);
-      st.depthView->setRenderTarget(st.depthTarget);
-    }
-    st.depthView->setCamera(&s.view->getCamera());
-    st.depthView->setViewport(s.view->getViewport());
-    s.renderer->render(st.depthView);
-  };
   // Viz Compositor phase: executes outside Filament's beginFrame/endFrame after
   // zero-stall CPU submit sync, passing SharedImages directly via SharedFence.
   s.vizOver = [&s, &st, numbers, textures] {
     screen_frame_begin(s);
     for (const auto& plugin : st.rack)
       if (plugin) plugin->refresh(s);
+    if (st.needsDepth() && !s.over)
+      s.over = [&s, &st] { stage_render_depth_prepass(s, st); };
+    else if (!st.needsDepth() && s.over)
+      s.over = nullptr;
     const uint32_t w = (uint32_t)s.w, h = (uint32_t)s.h;
-    if (!st.outSlot || st.outSlot->w != w || st.outSlot->h != h) {
+    const bool wantHdr = !st.hasExternalSteps();
+    if (!st.outSlot || st.outSlot->w != w || st.outSlot->h != h ||
+        st.outSlot->hdr != wantHdr) {
       if (st.outSlot) screen_pool_release_layer(s, st.outSlot);
-      st.outSlot = screen_pool_acquire_layer(s, w, h, false, false);
+      st.outSlot = screen_pool_acquire_layer(s, w, h, false, wantHdr);
       st.between[0] = st.outSlot ? st.outSlot->tex : nullptr;
       st.betweenTarget[0] = st.outSlot ? st.outSlot->colorTarget : nullptr;
     }
     PooledLayerSlot* scratch =
-        st.rack.size() > 1 ? screen_pool_acquire_layer(s, w, h, false, false)
+        st.rack.size() > 1 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
                            : nullptr;
+    struct StageRun {
+      size_t from = 0, to = 0;
+      std::vector<ScreenFx*> fusedNodes;
+    };
+    std::vector<StageRun> runs;
+    runs.reserve(st.rack.size());
+    for (size_t i = 0; i < st.rack.size();) {
+      FxPlugin* p = st.rack[i].get();
+      if (!p) {
+        ++i;
+        continue;
+      }
+      if (ScreenFx* fx = p->gpuFx(); fx && fx->pointwise && fx->sampler == 0) {
+        std::vector<ScreenFx*> nodes;
+        size_t j = i;
+        while (j < st.rack.size()) {
+          FxPlugin* pj = st.rack[j].get();
+          ScreenFx* nextFx = pj ? pj->gpuFx() : nullptr;
+          if (!nextFx || !nextFx->pointwise || nextFx->sampler != 0) break;
+          nodes.push_back(nextFx);
+          ++j;
+        }
+        if (nodes.size() >= 2) {
+          runs.push_back({i, j, std::move(nodes)});
+          i = j;
+          continue;
+        }
+      }
+      runs.push_back({i, i + 1, {}});
+      ++i;
+    }
+
     Texture* cur = st.shot;
     SharedImage* curShared =
         st.shotSlot ? st.shotSlot->shared.get() : nullptr;
-    for (size_t idx = 0; idx < st.rack.size(); ++idx) {
-      FxPlugin* plugin = st.rack[idx].get();
-      if (!plugin) continue;
-      const bool last = idx + 1 == st.rack.size();
-      const bool directToOut =
-          last && !s.rollingUp && s.outShared && !s.vizLastly &&
-          !plugin->caps().wantsBottomLeft;
-      PooledLayerSlot* dstSlot =
-          ((st.rack.size() - idx) % 2 == 1 || !scratch) ? st.outSlot : scratch;
-      RenderTarget* destRt =
-          directToOut ? s.out : (dstSlot ? dstSlot->colorTarget : s.out);
-      SharedImage* destShared =
-          directToOut ? s.outShared
-                      : (dstSlot ? dstSlot->shared.get() : s.outShared);
-      plugin->process(FxProcessContext{
-          s, st, cur, st.depth, destRt, w, h, numbers, textures, nullptr,
-          math::mat4{}, true, curShared, destShared});
-      cur = directToOut ? nullptr : (dstSlot ? dstSlot->tex : nullptr);
-      curShared = destShared;
+    const auto nextSlot = [&]() -> PooledLayerSlot* {
+      if (st.outSlot && cur != st.outSlot->tex) return st.outSlot;
+      if (scratch && cur != scratch->tex) return scratch;
+      return st.outSlot;
+    };
+    const auto ensureTopLeft = [&]() {
+      if (curShared && curShared->origin() == SharedImageOrigin::BottomLeft) {
+        if (PooledLayerSlot* flipSlot = nextSlot();
+            flipSlot && flipSlot->shared &&
+            screen_copy_shared(s, *curShared, *flipSlot->shared,
+                               SharedImageOrigin::TopLeft)) {
+          cur = flipSlot->tex;
+          curShared = flipSlot->shared.get();
+        }
+      }
+    };
+
+    for (size_t r = 0; r < runs.size(); ++r) {
+      const StageRun& run = runs[r];
+      const bool lastRun = (r + 1 == runs.size());
+      if (run.fusedNodes.size() >= 2) {
+        ensureTopLeft();
+        const bool directToOut = lastRun && !s.rollingUp && s.out &&
+                                 s.outShared && !s.vizLastly;
+        PooledLayerSlot* dstSlot = directToOut ? nullptr : nextSlot();
+        RenderTarget* destRt =
+            directToOut ? s.out : (dstSlot ? dstSlot->colorTarget : nullptr);
+        SharedImage* destShared =
+            directToOut ? s.outShared
+                        : (dstSlot ? dstSlot->shared.get() : nullptr);
+        if (destRt &&
+            screen_draw_fused(s, st, run.fusedNodes.data(),
+                              run.fusedNodes.size(), false, false, cur, destRt,
+                              numbers, w, h)) {
+          if (destShared) {
+            destShared->set_origin(SharedImageOrigin::TopLeft);
+            destShared->set_cleared(true);
+          }
+          cur = directToOut ? nullptr : (dstSlot ? dstSlot->tex : nullptr);
+          curShared = destShared;
+          continue;
+        }
+      }
+      for (size_t idx = run.from; idx < run.to; ++idx) {
+        FxPlugin* plugin = st.rack[idx].get();
+        if (!plugin) continue;
+        const FxCaps caps = plugin->caps();
+        if (!caps.wantsBottomLeft) ensureTopLeft();
+        const bool lastStep = lastRun && (idx + 1 == run.to);
+        const bool directToOut = lastStep && !s.rollingUp && s.out &&
+                                 s.outShared && !s.vizLastly &&
+                                 !caps.wantsBottomLeft;
+        PooledLayerSlot* dstSlot = directToOut ? nullptr : nextSlot();
+        RenderTarget* destRt =
+            directToOut ? s.out : (dstSlot ? dstSlot->colorTarget : nullptr);
+        SharedImage* destShared =
+            directToOut ? s.outShared
+                        : (dstSlot ? dstSlot->shared.get() : nullptr);
+        if (!destRt && !destShared) continue;
+        plugin->process(FxProcessContext{
+            s, st, cur, st.depth, destRt, w, h, numbers, textures, nullptr,
+            math::mat4{}, true, curShared, destShared});
+        if (caps.gpuShader && destShared) {
+          destShared->set_origin(SharedImageOrigin::TopLeft);
+          destShared->set_cleared(true);
+        }
+        cur = directToOut ? nullptr : (dstSlot ? dstSlot->tex : nullptr);
+        curShared = destShared;
+      }
     }
-    if (curShared && s.outShared && !s.vizLastly && curShared != s.outShared) {
+    if (curShared && s.outShared && !s.rollingUp && !s.vizLastly &&
+        curShared != s.outShared) {
       screen_copy_shared(s, *curShared, *s.outShared,
                          SharedImageOrigin::TopLeft);
       s.vizOut = s.outShared;

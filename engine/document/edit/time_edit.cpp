@@ -103,11 +103,14 @@ bool doc_extract(Doc& d) {
   std::vector<int> layers;
   // Collect every layer that has a time of its own, that is every kind except
   // 'behaviour'.
-  doc_rows(
-      d,
-      sqlite3_mprintf("select layer from keyframe where layer <> 0 and name = "
-                      "'kind' and value <> 'behaviour' order by layer"),
-      [&](sqlite3_stmt* row) { layers.push_back(sqlite3_column_int(row, 0)); });
+  doc_core_refresh_store(d);
+  for (const auto& [lid, wmap] : d.dag_state.store.words) {
+    if (lid == 0) continue;
+    if (const auto kit = wmap.find("kind");
+        kit != wmap.end() && kit->second != "behaviour")
+      layers.push_back(lid);
+  }
+  std::sort(layers.begin(), layers.end());
   doc_act(d);
   bool ok = true;
   for (const int t : layers) {
@@ -198,11 +201,14 @@ bool doc_let_go(Doc& d, bool keep) {
   // Everything the drag changed becomes one undo step. Batch inside together
   // so doc_acted inspects the full changeset once and takes the fast eval path.
   const double old_seconds = doc_seconds(d);
+  doc_core_refresh_store(d);
   bool had_work_out = false;
-  doc_rows(d,
-           sqlite3_mprintf("select 1 from keyframe where layer = 0 and "
-                           "name = 'work_out' limit 1"),
-           [&](sqlite3_stmt*) { had_work_out = true; });
+  if (const auto lit = d.dag_state.store.keys.find(0);
+      lit != d.dag_state.store.keys.end()) {
+    if (const auto wit = lit->second.find("work_out");
+        wit != lit->second.end() && !wit->second.at.empty())
+      had_work_out = true;
+  }
   double old_work_in = 0.0, old_work_out = old_seconds;
   if (had_work_out) doc_work(d, &old_work_in, &old_work_out);
   const bool work_was_full =

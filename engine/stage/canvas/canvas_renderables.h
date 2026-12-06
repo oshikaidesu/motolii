@@ -60,15 +60,6 @@ inline void canvas_redraw_now(Canvas2D* d) {
   d->canvas->sync();
 }
 
-// Measures the bent outline of `d->shape` and stores it, normalised to the
-// sheet's texture, in d->bentBox (see Canvas2D). Does nothing without a shape
-// or a texture size. Bumps s.bentChanges when the box moved, so the window's
-// box is snapshotted again, and sets s.bentOverflow when the bend reaches past
-// the texture, so the sheet is grown once. Driver thread only, because it reads
-// a ThorVG shape. Called by place_canvas after a build and by bend_at after a
-// bend, so the grabbed box follows a path operator live without a full rebuild.
-void canvas_measure_bent(Stage& s, Canvas2D* d);
-
 // Builds a Canvas2D from a ThorVG paint → Filament texture → flat sheet.
 // Returns nullptr on failure or non-WebGPU backend.
 // ground.x < 0 = transparent. shown = false builds without adding to scene.
@@ -85,43 +76,6 @@ Canvas2D* image_canvas(
     filament::math::float3 ground = filament::math::float3{-1.f},
     bool shown = true, const char* lay = nullptr, const Canvas2DFx& fx = {},
     const char* marker = "");
-
-// Color-ramp blend modes: 0 sRGB, 1 OKLab (CSS Color 4), 2 HSV shorter hue
-// (CSS Color 4), 3 constant (held until next stop). Modes 1–3 insert extra
-// stops that ThorVG mixes linearly.
-
-// Returns a ThorVG gradient (caller passes to a paint, which takes ownership).
-// angle: degrees, 0 = top-to-bottom. scale: multiple of extent. blend: see
-// above.
-tvg::Fill* ramp_of(const std::vector<filament::math::float4>& given, float w,
-                   float h, bool radial = false, float angle = 0.f,
-                   float scale = 1.f, int spread = 0,
-                   const std::vector<float>& givenAt = {}, int blend = 0,
-                   float ox = 0.f, float oy = 0.f);
-
-// Applies a solid or gradient stroke paint onto `shape`.
-void stroke_paint(tvg::Shape* shape, filament::math::float3 rgb,
-                  const std::vector<filament::math::float4>& ramp,
-                  const std::vector<float>& rampAt, float w, float h,
-                  const Canvas2DFx& fx, float ox = 0.f, float oy = 0.f);
-
-// Duplicates `base` as a stroke-only shape aligned inside (-1), center (0) or
-// outside (1) using ThorVG alpha / inverse-alpha masking. When `owner` is
-// given, registers the stroke (and its clip mask, if any) so bend_at / trim_at
-// keep them synced to `owner->shape`.
-tvg::Shape* stroke_layer(tvg::Shape* base, float strokeW, int align,
-                         filament::math::float3 rgb,
-                         const std::vector<filament::math::float4>& ramp,
-                         const std::vector<float>& rampAt, int cap, int join,
-                         float dash, float gap, float dashFrom, float w,
-                         float h, const Canvas2DFx& fx,
-                         Canvas2D* owner = nullptr);
-
-// Wraps `top` with `fx.rims` (outside rims behind, center/inside rims in
-// front).
-tvg::Paint* stroke_with_rims(tvg::Paint* top, tvg::Shape* base, float baseOut,
-                             float baseIn, float rimScale, float w, float h,
-                             const Canvas2DFx& fx, Canvas2D* owner = nullptr);
 
 // Characters of `words` missing from the font (cmap via skrifa). Cached.
 std::string type_lacks(const std::string& fontFile, const std::string& words);

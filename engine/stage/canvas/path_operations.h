@@ -59,14 +59,6 @@ bool sk_morph_eval(const PreparedMorph& prep, float t,
                    std::vector<tvg::PathCommand>& cmds,
                    std::vector<tvg::Point>& pts);
 
-// Morphs path A into path B by `t`, from 0 for A to 1 for B. Returns false if
-// the result is empty.
-bool sk_morph(const tvg::PathCommand* ac, uint32_t acn, const tvg::Point* ap,
-              uint32_t apn, const tvg::PathCommand* bc, uint32_t bcn,
-              const tvg::Point* bp, uint32_t bpn, float t,
-              std::vector<tvg::PathCommand>& cmds,
-              std::vector<tvg::Point>& pts);
-
 // Roughens a path: it is cut into pieces about `apart` long and each end is
 // moved by up to `far`. `seed` makes the result repeatable. Returns false if
 // the result is empty.
@@ -122,23 +114,15 @@ void sk_inside_batch(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                      const tvg::Point* pts, uint32_t ptsCnt,
                      const std::vector<float>& xy, std::vector<uint8_t>& out);
 
-// Converts a filled path to its stroke outline at center alignment (align 0),
-// clips it to the fill interior (align -1, inside) or the fill exterior
-// (align 1, outside). `cap` and `join` are ThorVG's StrokeCap/StrokeJoin
-// values (-1 uses butt/miter). Returns false if the result is empty.
-bool sk_stroke_align(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-                     const tvg::Point* pts, uint32_t ptsCnt, float width,
-                     int cap, int join, int align,
-                     std::vector<tvg::PathCommand>& outCmds,
-                     std::vector<tvg::Point>& outPts);
-
 // Builds a simplified, winding-normalized filled outline of the stroked path
-// (center-aligned) for watertight non-overlapping 3D extrusion with fill.
+// (center-aligned), with optional dash/gap/offset and trim [trimFrom, trimTo].
 bool sk_stroke_outline(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                        const tvg::Point* pts, uint32_t ptsCnt, float width,
                        int cap, int join,
                        std::vector<tvg::PathCommand>& outCmds,
-                       std::vector<tvg::Point>& outPts);
+                       std::vector<tvg::Point>& outPts, float dash = 0.f,
+                       float gap = 0.f, float dashFrom = 0.f,
+                       float trimFrom = 0.f, float trimTo = 1.f);
 
 // Smooths a path's outline by sampling and iteratively relaxing vertices
 // (Chaikin/Laplacian blend controlled by `amount` in 0..1). Returns false if
@@ -245,33 +229,6 @@ struct PathDeform {
     return true;
   }
 };
-
-// Applies After Effects' path operators with ThorVG and replaces the contents
-// of `shape` with the result. `round` rounds the corners, as a fraction of the
-// shorter side. `bloat` pinches in or bloats out, from -1 to 1. `zigzag` has a
-// height, as a fraction of the layer height, and `ridges` per side, smooth or
-// sharp. `offset` moves the outline out or in, as a fraction of the height.
-// `fine` is the longest piece allowed; a negative value cuts only curves.
-void tvg_bend(tvg::Shape* shape, const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-              const tvg::Point* pts, uint32_t ptsCnt, float round, float bloat,
-              float zigzag, int ridges, bool smooth, float offset, float fine);
-
-// Converts the outline of a path into triangles with the stroker of ThorVG's
-// WebGPU engine. `width` is the stroke width, `cap` and `join` are ThorVG's
-// StrokeCap and StrokeJoin values, `dash` the length of each dash and gap (0
-// for none) starting at `dashFrom`, and `from` and `to` select the part of the
-// length to stroke. Writes vertex positions to `xy` as x, y pairs and triangle
-// indices to `idx`.
-void tvg_edge(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-              const tvg::Point* pts, uint32_t ptsCnt, float width, int cap,
-              int join, float dash, float dashFrom, float from, float to,
-              std::vector<float>& xy, std::vector<uint32_t>& idx);
-
-// Rasterizes a CSS/Canvas conic gradient (`g[1..6]` affine matrix, `g[7..]`
-// five-number stops: offset, r, g, b, a in 0..255) into a `w x h` RGBA8888
-// buffer covering canvas bounds `(bx, by, bw, bh)` via Skia SweepGradient.
-bool sk_sweep_gradient(int w, int h, float bx, float by, float bw, float bh,
-                       const double* g, size_t many, uint8_t* outRgba);
 
 }  // namespace motolii
 

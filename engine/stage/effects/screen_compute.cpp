@@ -90,17 +90,6 @@ static WGPUTextureFormat wgpu_storage_format(int fmt) {
   }
 }
 
-static Texture::InternalFormat filament_storage_format(int fmt) {
-  switch (fmt) {
-    case 1:
-      return Texture::InternalFormat::RGBA16F;
-    case 2:
-      return Texture::InternalFormat::RGBA32F;
-    default:
-      return Texture::InternalFormat::RGBA8;
-  }
-}
-
 std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
                                                        const ScreenFx& fx,
                                                        const std::string& wgsl,

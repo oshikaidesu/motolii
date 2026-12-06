@@ -4,11 +4,10 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/skin/hex_color.dart' show colorOfHex;
+import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/single_pointer.dart';
-import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 
 /// Parses a gradient's fill word, such as "ff3366@0.35 ...", into colors and their positions.
@@ -31,15 +30,10 @@ List<(Color, double)> stopsIn(String word) {
 }
 
 /// The inverse of [stopsIn]: writes the stops back as a fill word.
-String wordOfStops(List<(Color, double)> stops) {
-  String hex8(Color c) =>
-      hexOfColor(c).substring(1).toLowerCase() +
-      (c.a < 1 ? (c.a * 255).round().toRadixString(16).padLeft(2, '0') : '');
-  return [
-    for (final (col, at) in [...stops]..sort((a, b) => a.$2.compareTo(b.$2)))
-      '${hex8(col)}@${at.toStringAsFixed(3)}',
-  ].join(' ');
-}
+String wordOfStops(List<(Color, double)> stops) => [
+  for (final (col, at) in [...stops]..sort((a, b) => a.$2.compareTo(b.$2)))
+    '${hexOfColor(col, hash: false, upper: false, includeAlpha: true)}@${at.toStringAsFixed(3)}',
+].join(' ');
 
 /// The gradient editor: a bar with its stops beneath
 /// - Pressing the bar adds a stop there, in the color the bar has at that point.

@@ -26,6 +26,42 @@
 
 namespace motolii {
 
+namespace {
+
+// Parses leading-comment directives shared by compute and fragment shaders.
+bool parse_common_directive(ScreenFx& fx, const std::string& line) {
+  bool matched = false;
+  if (line.find("--alpha") != std::string::npos) fx.alpha = true, matched = true;
+  if (line.find("--spill") != std::string::npos) fx.spill = true, matched = true;
+  if (const size_t sp = line.find("--sampler:"); sp != std::string::npos) {
+    std::string mode = line.substr(sp + 10);
+    while (!mode.empty() && std::isspace((unsigned char)mode.back()))
+      mode.pop_back();
+    fx.sampler = mode == "nearest"  ? 1
+                 : mode == "repeat" ? 2
+                 : mode == "mirror" ? 3
+                                    : 0;
+    matched = true;
+  }
+  if (const size_t pad = line.find("--pad:"); pad != std::string::npos) {
+    fx.padSpec = line.substr(pad + 6);
+    while (!fx.padSpec.empty() &&
+           std::isspace((unsigned char)fx.padSpec.back()))
+      fx.padSpec.pop_back();
+    matched = true;
+  }
+  if (const size_t bp = line.find("--bypass:"); bp != std::string::npos) {
+    fx.bypassParam = line.substr(bp + 9);
+    while (!fx.bypassParam.empty() &&
+           std::isspace((unsigned char)fx.bypassParam.back()))
+      fx.bypassParam.pop_back();
+    matched = true;
+  }
+  return matched;
+}
+
+}  // namespace
+
 std::filesystem::file_time_type screen_stamp(const std::string& file) {
   std::error_code wrong;
   return std::filesystem::last_write_time(fx_source(file), wrong);
@@ -69,29 +105,7 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
               (uint32_t)std::max(1, std::atoi(line.c_str() + colon + 1));
         }
       }
-      if (line.find("--alpha") != std::string::npos) fx.alpha = true;
-      if (line.find("--spill") != std::string::npos) fx.spill = true;
-      if (const size_t sp = line.find("--sampler:"); sp != std::string::npos) {
-        std::string mode = line.substr(sp + 10);
-        while (!mode.empty() && std::isspace((unsigned char)mode.back()))
-          mode.pop_back();
-        fx.sampler = mode == "nearest"  ? 1
-                     : mode == "repeat" ? 2
-                     : mode == "mirror" ? 3
-                                        : 0;
-      }
-      if (const size_t pad = line.find("--pad:"); pad != std::string::npos) {
-        fx.padSpec = line.substr(pad + 6);
-        while (!fx.padSpec.empty() &&
-               std::isspace((unsigned char)fx.padSpec.back()))
-          fx.padSpec.pop_back();
-      }
-      if (const size_t bp = line.find("--bypass:"); bp != std::string::npos) {
-        fx.bypassParam = line.substr(bp + 9);
-        while (!fx.bypassParam.empty() &&
-               std::isspace((unsigned char)fx.bypassParam.back()))
-          fx.bypassParam.pop_back();
-      }
+      parse_common_directive(fx, line);
     }
     std::istringstream header(raw_code);
     declared = script_header_parameters(header);
@@ -130,38 +144,7 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
             std::clamp(std::atof(line.c_str() + c + 1), 0.05, 1.0);
       continue;
     }
-    if (line.find("--spill") != std::string::npos) {
-      fx.spill = true;
-      continue;
-    }
-    if (line.find("--alpha") != std::string::npos) {
-      fx.alpha = true;
-      continue;
-    }
-    if (const size_t sp = line.find("--sampler:"); sp != std::string::npos) {
-      std::string mode = line.substr(sp + 10);
-      while (!mode.empty() && std::isspace((unsigned char)mode.back()))
-        mode.pop_back();
-      fx.sampler = mode == "nearest"  ? 1
-                   : mode == "repeat" ? 2
-                   : mode == "mirror" ? 3
-                                      : 0;
-      continue;
-    }
-    if (const size_t pad = line.find("--pad:"); pad != std::string::npos) {
-      fx.padSpec = line.substr(pad + 6);
-      while (!fx.padSpec.empty() &&
-             std::isspace((unsigned char)fx.padSpec.back()))
-        fx.padSpec.pop_back();
-      continue;
-    }
-    if (const size_t bp = line.find("--bypass:"); bp != std::string::npos) {
-      fx.bypassParam = line.substr(bp + 9);
-      while (!fx.bypassParam.empty() &&
-             std::isspace((unsigned char)fx.bypassParam.back()))
-        fx.bypassParam.pop_back();
-      continue;
-    }
+    if (parse_common_directive(fx, line)) continue;
     const size_t p = line.find("--pass@"), colon = line.find(':', p);
     if (p == std::string::npos || colon == std::string::npos) continue;
     const std::string name = line.substr(p + 7, colon - p - 7);
@@ -216,7 +199,6 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
             isFft,
             isLink,
             wide,
-            nullptr,
             isLink ? std::string()
                    : (k.name + "|" + (isFft ? "f|" : "w|") +
                       std::to_string(wide))};

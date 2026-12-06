@@ -5,7 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/skin/hex_color.dart' show colorOfHex;
+import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
@@ -60,8 +60,8 @@ Color panelToneColor(String tone) => switch (tone) {
   _ => Accent.fill,
 };
 
-/// Parses a `#RGB` or `#RRGGBB` user-supplied hex color string, or null when invalid.
-Color? parseHexColor(String hex) => colorOfHex(hex.trim());
+/// Parses a `#RGB`, `#RRGGBB`, or `#RRGGBBAA` user-supplied hex color string, or null when invalid.
+Color? parseHexColor(String hex) => colorOfHex(hex.trim(), allowShort: true);
 
 /// Maps a semantic tone keyword (`accent`, `layout`, `blend`, `place`, `time`, `layer`,
 /// `muted`, `border`, `text`, `surface`) or `#RRGGBB` hex string to a [Color].
@@ -83,8 +83,7 @@ Color? resolveCanvasColor(String token) {
   };
 }
 
-String _hexRgb(Color c) =>
-    '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+String _hexRgb(Color c) => hexOfColor(c, upper: false);
 
 /// Current Motolii skin tokens as `#rrggbb` strings for `ctx.theme` and SVG `var(--token)`.
 Map<String, String> panelThemeHexMap() => {

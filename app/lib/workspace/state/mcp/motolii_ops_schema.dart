@@ -386,15 +386,18 @@ String normalizePropWord(String canonicalName, String rawWord) {
       out.add(n);
       continue;
     }
-    final hex3 = RegExp(r'^#?([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$')
+    final hex3 = RegExp(r'^#?([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])(@.*)?$')
         .firstMatch(tok);
     if (hex3 != null) {
-      out.add('${hex3[1]}${hex3[1]}${hex3[2]}${hex3[2]}${hex3[3]}${hex3[3]}');
+      out.add(
+        '${hex3[1]}${hex3[1]}${hex3[2]}${hex3[2]}${hex3[3]}${hex3[3]}${hex3[4] ?? ''}',
+      );
       continue;
     }
-    final hex6 = RegExp(r'^#([0-9a-fA-F]{6})(@.*)?$').firstMatch(tok);
-    if (hex6 != null) {
-      out.add('${hex6[1]}${hex6[2] ?? ''}');
+    final hex = RegExp(r'^#([0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?)(@.*)?$')
+        .firstMatch(tok);
+    if (hex != null) {
+      out.add('${hex[1]}${hex[2] ?? ''}');
       continue;
     }
     out.add(tok);

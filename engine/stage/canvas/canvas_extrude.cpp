@@ -559,13 +559,13 @@ void bend_probe_shape(tvg::Shape* probe, const Canvas2D* d,
     apply_path_steps(probe, d->plain, d->plainAt, deform.steps, side, high,
                      d->fine);
   } else {
-    tvg_bend(probe, d->plain.data(), (uint32_t)d->plain.size(),
-             d->plainAt.data(), (uint32_t)d->plainAt.size(),
-             std::clamp(deform.round, 0.f, 0.5f) * side,
-             100.f * std::clamp(deform.bloat, -4.f, 4.f),
-             std::clamp(deform.zigzag, -4.f, 4.f) * high,
-             (int)std::clamp(deform.ridges, 0.f, 100.f), deform.smooth > 0.5f,
-             std::clamp(deform.offset, -4.f, 4.f) * high, d->fine);
+    std::vector<PathOpStep> legacy;
+    if (deform.round > 0.f) legacy.push_back({0, deform.round, 0.f, 0.f});
+    if (deform.bloat != 0.f) legacy.push_back({1, deform.bloat, 0.f, 0.f});
+    if (deform.zigzag != 0.f)
+      legacy.push_back({2, deform.zigzag, deform.ridges, deform.smooth});
+    if (deform.offset != 0.f) legacy.push_back({3, deform.offset, 0.f, 0.f});
+    apply_path_steps(probe, d->plain, d->plainAt, legacy, side, high, d->fine);
   }
 }
 }  // namespace

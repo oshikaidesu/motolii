@@ -16,14 +16,14 @@ class PickMarks extends StatefulWidget {
     required this.scene,
     required this.v,
     required this.lasso,
-    this.marked = false,
+    this.skipPrimary = false,
   });
   final ArtScene scene;
   final StageViewport v;
   final List<Offset>? lasso;
 
-  /// True when the engine desk texture already draws the primary selected layer's frame.
-  final bool marked;
+  /// True when [ViewPainter] already draws the primary selected layer's frame.
+  final bool skipPrimary;
 
   @override
   State<PickMarks> createState() => _PickMarksState();
@@ -53,7 +53,7 @@ class _PickMarksState extends State<PickMarks> {
     return ListenableBuilder(
       listenable: _listenable!,
       builder: (context, _) {
-        final primary = widget.marked ? ws.selected : null;
+        final primary = widget.skipPrimary ? ws.selected : null;
         final boxes = <({List<Offset> corners, bool outline})>[
           if (ws.many.length > 1)
             for (final id in ws.many)

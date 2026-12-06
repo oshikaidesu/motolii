@@ -1,15 +1,7 @@
-// thorvg_path_operators.cpp: Path operators and stroke tessellation for 2D
-// shapes.
-// tvg_bend applies the After Effects path operators (round corners, pucker &
-// bloat, zig zag, offset paths) using the modifiers of ThorVG's Lottie reader.
-// They run in that order, with the offset last, which is how ThorVG chains
-// them.
-// tvg_edge turns the outline of a shape into triangles the way ThorVG's WebGPU
-// engine strokes it.
-// This file is separate from the rest of the canvas code because ThorVG's
-// internal headers declare many names that would clash with ours. Only the two
-// functions declared in path_operations.h are visible to the rest of the
-// engine.
+// thorvg_path_operators.cpp: After Effects path operators (round corners,
+// pucker & bloat, zig zag, offset paths) using ThorVG's Lottie modifiers.
+// Kept separate from other canvas sources because ThorVG's internal headers
+// declare names that clash with ours.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -17,9 +9,7 @@
 #include <vector>
 
 #include "stage/canvas/path_operations.h"
-#include "tvgGpuCommon.h"
 #include "tvgLottieModifier.h"
-#include "tvgWgTessellator.h"
 
 namespace motolii {
 
@@ -186,101 +176,6 @@ void tvg_finalize_path(tvg::Shape* shape, const tvg::PathCommand* cmds,
   if (numbers(cut.pts.data, cut.pts.count))
     shape->appendPath(cut.cmds.data, cut.cmds.count, cut.pts.data,
                       cut.pts.count);
-}
-
-// Replaces the contents of `shape` with the given path after applying the
-// operators.
-// `round` is the corner radius, `bloat` the pucker & bloat amount, `zigzag` the
-// zig zag size with `ridges` ridges per segment (`smooth` selects smooth rather
-// than corner points), and `offset` the offset distance. An operator whose
-// amount is 0 is skipped. A negative `fine` cuts only curves and keeps lines
-// whole; see curves(). If any input is not finite, the shape is left empty.
-void tvg_bend(tvg::Shape* shape, const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-              const tvg::Point* pts, uint32_t ptsCnt, float round, float bloat,
-              float zigzag, int ridges, bool smooth, float offset, float fine) {
-  shape->reset();
-  if (!numbers(pts, ptsCnt) ||
-      !std::isfinite(round + bloat + zigzag + offset + fine))
-    return;
-  LottieModifier* chain = nullptr;
-  // Chains modifiers the way ThorVG's builder does. The modifier added last
-  // runs first, so the offset, which is added first, runs last.
-  const auto on = [&](LottieModifier* m) { m->next = chain, chain = m; };
-  if (offset != 0.f) on(new LottieOffsetModifier(offset));
-  if (zigzag != 0.f)
-    on(new LottieZigZagModifier(
-        zigzag, ridges,
-        smooth ? LottieZigZagModifier::Smooth : LottieZigZagModifier::Corner));
-  if (bloat != 0.f) on(new LottiePuckerBloatModifier(bloat));
-  if (round > 0.f) on(new LottieRoundnessModifier(round));
-  RenderPath in, out, cut;
-  curves(in, cmds, cmdsCnt, pts, ptsCnt, round > 0.f || bloat != 0.f, 0.f);
-  const bool any = chain;
-  if (chain) chain->path(in, out, nullptr);
-  delete chain;
-  const RenderPath& bent = any ? out : in;
-  if (!numbers(bent.pts.data, bent.pts.count)) return;
-  // Cut after bending, so the operators see whole lines. The path is cut into
-  // at most 20000 pieces. A long zig zag cut finely once produced more
-  // triangles than the GPU staging buffer could hold.
-  float along = 0.f;
-  for (uint32_t i = 1; i < bent.pts.count; ++i)
-    along += length(bent.pts[i] - bent.pts[i - 1]);
-  if (fine != 0.f)
-    curves(cut, bent.cmds.data, bent.cmds.count, bent.pts.data, bent.pts.count,
-           false,
-           std::copysign(std::max(std::fabs(fine), along / 20000.f), fine));
-  const RenderPath& to = fine != 0.f ? cut : bent;
-  shape->appendPath(to.cmds.data, to.cmds.count, to.pts.data, to.pts.count);
-}
-
-// Converts the outline of a path into triangles, using the trim, dash and
-// stroker code of ThorVG's WebGPU engine. No tessellator cuts the result.
-// `width` is the stroke width in points. `cap` and `join` are ThorVG's
-// StrokeCap and StrokeJoin values. `dash` is the length of each dash and of
-// each gap; 0 means no dashing, and `dashFrom` is where the pattern starts.
-// `from` and `to` select the part of the path's length to stroke, as After
-// Effects trim paths does; as in ThorVG's trim, values past 1 wrap around.
-// Writes vertex positions to `xy` as x, y pairs and triangle indices to `idx`.
-// Both are empty if an input is not finite or the trim leaves nothing.
-void tvg_edge(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
-              const tvg::Point* pts, uint32_t ptsCnt, float width, int cap,
-              int join, float dash, float dashFrom, float from, float to,
-              std::vector<float>& xy, std::vector<uint32_t>& idx) {
-  xy.clear(), idx.clear();
-  if (!numbers(pts, ptsCnt) ||
-      !std::isfinite(width + dash + dashFrom + from + to))
-    return;
-  RenderShape rs;
-  for (uint32_t i = 0; i < cmdsCnt; ++i) rs.path.cmds.push(cmds[i]);
-  for (uint32_t i = 0; i < ptsCnt; ++i) rs.path.pts.push(pts[i]);
-  rs.stroke = new RenderStroke;
-  rs.stroke->width = width, rs.stroke->cap = (StrokeCap)cap,
-  rs.stroke->join = (StrokeJoin)join;
-  rs.stroke->trim.begin = from, rs.stroke->trim.end = to;
-  if (dash > 0.f) {
-    rs.stroke->dash.pattern = tvg::malloc<float>(2 * sizeof(float));
-    rs.stroke->dash.pattern[0] = rs.stroke->dash.pattern[1] = dash;
-    rs.stroke->dash.count = 2, rs.stroke->dash.offset = dashFrom,
-    rs.stroke->dash.length = 2.f * dash;
-  }
-  RenderPath stroked;
-  const RenderPath* along = &rs.path;
-  if (gpuStrokeDash(rs, stroked, nullptr))
-    along = &stroked;
-  else if (rs.trimpath()) {
-    if (!rs.stroke->trim.trim(rs.path, stroked)) return;
-    along = &stroked;
-  }
-  WgMesh mesh;
-  WgStroker stroker(&mesh, width, (StrokeCap)cap, (StrokeJoin)join);
-  stroker.run(*along);
-  xy.reserve((size_t)mesh.vbuffer.count * 2);
-  idx.reserve((size_t)mesh.ibuffer.count);
-  for (uint32_t i = 0; i < mesh.vbuffer.count; ++i)
-    xy.push_back(mesh.vbuffer[i].x), xy.push_back(mesh.vbuffer[i].y);
-  for (uint32_t i = 0; i < mesh.ibuffer.count; ++i)
-    idx.push_back(mesh.ibuffer[i]);
 }
 
 }  // namespace motolii

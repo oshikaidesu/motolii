@@ -1,17 +1,19 @@
 #include "stage/canvas/canvas_sketch.h"
-#include "stage/canvas/canvas_sketch_graphite.h"
 
+#include <filament/Engine.h>
+#include <filament/MaterialInstance.h>
+#include <filament/Texture.h>
+#include <filament/TextureSampler.h>
 #include <math/mat4.h>
+#include <math/vec2.h>
 #include <math/vec3.h>
-#include <thorvg.h>
+#include <math/vec4.h>
+#include <webgpu/webgpu.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <filesystem>
-#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -20,240 +22,24 @@
 #include <vector>
 
 #include "community/script_runner/script_runner.h"
-#include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
+#include "stage/canvas/canvas_edge.h"
+#include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
-#include "stage/canvas/path_operations.h"
+#include "stage/canvas/canvas_sketch_graphite.h"
+#include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
 
+using filament::Texture;
+using filament::TextureSampler;
+using filament::math::float2;
 using filament::math::float3;
+using filament::math::float4;
 using filament::math::mat4f;
 
 namespace {
-
-// Creates a ThorVG gradient from the `many` numbers at `g`, which p5_stand.h
-// writes for a canvas gradient. g[0] is 1 for a linear gradient and anything
-// else for a radial one. g[1..6] hold the geometry. The color stops follow from
-// g[7] on, five numbers per stop: offset, red, green, blue and alpha. The
-// caller takes ownership of the result.
-tvg::Fill* sketch_ramp(const double* g, size_t many) {
-  std::vector<tvg::Fill::ColorStop> stops;
-  for (size_t i = 7; i + 5 <= many; i += 5)
-    stops.push_back({(float)g[i], (uint8_t)std::lround(g[i + 1]),
-                     (uint8_t)std::lround(g[i + 2]),
-                     (uint8_t)std::lround(g[i + 3]),
-                     (uint8_t)std::lround(g[i + 4])});
-  tvg::Fill* out;
-  if (g[0] == 1.0) {
-    auto* l = tvg::LinearGradient::gen();
-    l->linear((float)g[1], (float)g[2], (float)g[4], (float)g[5]);
-    out = l;
-  } else {
-    auto* r = tvg::RadialGradient::gen();
-    r->radial((float)g[4], (float)g[5], (float)g[6], (float)g[1], (float)g[2],
-              (float)g[3]);
-    out = r;
-  }
-  out->colorStops(stops.data(), (uint32_t)stops.size());
-  return out;
-}
-
-struct ClipEntry {
-  int fillRule;
-  std::vector<double> path;
-};
-
-// Creates a ThorVG shape from the path commands in [q, end): 0 move, 1 line,
-// 2 cubic curve and 3 close.
-tvg::Shape* sketch_path(const double* q, const double* end) {
-  tvg::Shape* one = tvg::Shape::gen();
-  while (q < end) switch ((int)*q) {
-      case 0:
-        one->moveTo((float)q[1], (float)q[2]), q += 3;
-        break;
-      case 1:
-        one->lineTo((float)q[1], (float)q[2]), q += 3;
-        break;
-      case 2:
-        one->cubicTo((float)q[1], (float)q[2], (float)q[3], (float)q[4],
-                     (float)q[5], (float)q[6]),
-            q += 7;
-        break;
-      default:
-        one->close(), q += 1;
-    }
-  return one;
-}
-
-// Creates the white clipping shape for one canvas clip path.
-tvg::Shape* sketch_clip_shape(const ClipEntry& clip) {
-  tvg::Shape* out =
-      sketch_path(clip.path.data(), clip.path.data() + clip.path.size());
-  out->fillRule(clip.fillRule ? tvg::FillRule::EvenOdd
-                              : tvg::FillRule::NonZero);
-  out->fill(255, 255, 255);
-  return out;
-}
-
-// Applies nested canvas clips to `out`. A ThorVG paint holds one clip, so each
-// further one clips a scene wrapped around what it already clips.
-tvg::Paint* sketch_clipped(tvg::Paint* out,
-                           const std::vector<ClipEntry>& clips) {
-  for (const ClipEntry& clip : clips) {
-    tvg::Shape* shape = sketch_clip_shape(clip);
-    if (!out->clip()) {
-      out->clip(shape);
-      continue;
-    }
-    tvg::Scene* wrap = tvg::Scene::gen();
-    wrap->add(out), wrap->clip(shape), out = wrap;
-  }
-  return out;
-}
-
-// True when the commands use destination-out or destination-in, which must be
-// able to mask everything drawn before them in the same canvas repaint.
-bool sketch_masked(const std::vector<double>& o) {
-  for (size_t i = 1; i + 12 <= o.size();
-       i += 12 + (size_t)o[i + 9] + (size_t)o[i + 10])
-    if (o[i + 5] == 17.0 || o[i + 5] == 18.0) return true;
-  return false;
-}
-
-// Creates a ThorVG text paint for a text command. `p` is the command header and
-// `q` the first number after it: the six numbers of the transform matrix, then
-// the code points in [q + 6, end). The result is aligned according to the
-// textAlign and textBaseline values in the header.
-tvg::Paint* sketch_words(Canvas2D* d, const double* p, const double* q,
-                         const double* end) {
-  if (!d || d->sketchFont.empty()) return nullptr;
-  // The text encoded as UTF-8.
-  std::string words;
-  for (const double* c = q + 6; c < end; ++c) {
-    const uint32_t u = (uint32_t)*c;
-    if (u < 0x80)
-      words += (char)u;
-    else if (u < 0x800)
-      words += (char)(0xC0 | u >> 6), words += (char)(0x80 | (u & 63));
-    else if (u < 0x10000)
-      words += (char)(0xE0 | u >> 12), words += (char)(0x80 | (u >> 6 & 63)),
-          words += (char)(0x80 | (u & 63));
-    else
-      words += (char)(0xF0 | u >> 18), words += (char)(0x80 | (u >> 12 & 63)),
-          words += (char)(0x80 | (u >> 6 & 63)),
-          words += (char)(0x80 | (u & 63));
-  }
-  tvg::Text* t = tvg::Text::gen();
-  const char* fontName = d->sketchFont.c_str();
-  bool nonAscii = false;
-  for (unsigned char ch : words)
-    if (ch >= 0x80) {
-      nonAscii = true;
-      break;
-    }
-  if (nonAscii && !d->sketchFontFile.empty()) {
-    if (d->sketchFallbackFont.empty()) {
-      auto try_load = [&](const std::string& path) -> bool {
-        if (path.empty() || !std::filesystem::is_regular_file(path))
-          return false;
-        if (tvg::Text::load(path.c_str()) != tvg::Result::Success) return false;
-        d->sketchFallbackFont =
-            std::filesystem::path(path).stem().generic_string();
-        return true;
-      };
-      // ThorVG loads standalone TTF/OTF files; ask type_fallback with allowTtc=false.
-      bool loaded = try_load(type_fallback(d->sketchFontFile, words, false));
-      if (!loaded) d->sketchFallbackFont = "-";
-    }
-    if (d->sketchFallbackFont != "-")
-      fontName = d->sketchFallbackFont.c_str();
-  }
-  t->font(fontName);
-  t->size((float)p[6]);
-  t->text(words.c_str());
-  t->fill((uint8_t)std::lround(p[1]), (uint8_t)std::lround(p[2]),
-          (uint8_t)std::lround(p[3]));
-  t->opacity((uint8_t)std::lround(p[4]));
-  tvg::TextMetrics m{};
-  t->metrics(m);
-  float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
-  t->bounds(&x, &y, &w, &h);
-  const float across = p[7] == 1.0 ? -0.5f * w : p[7] == 2.0 ? -w : 0.f;
-  // ThorVG places text with its top at the origin, so the baseline modes shift
-  // it by the font metrics.
-  const float down = p[8] == 1.0   ? 0.f
-                     : p[8] == 2.0 ? -0.5f * (m.ascent - m.descent)
-                     : p[8] == 3.0 ? -(m.ascent - m.descent)
-                                   : -m.ascent;
-  t->transform(tvg::Matrix{
-      (float)q[0], (float)q[2], (float)(q[4] + q[0] * across + q[2] * down),
-      (float)q[1], (float)q[3], (float)(q[5] + q[1] * across + q[3] * down),
-      0.f, 0.f, 1.f});
-  return t;
-}
-
-// Creates a ThorVG picture for a bitmap command (kind 4 in p5_stand.h). The
-// numbers at `q` are the transform matrix in q[0..5], the bitmap id in q[6],
-// the bitmap size in q[7..8], the source rectangle x, y, width, height in
-// q[9..12], and q[13], which is nonzero to disable smoothing. The pixels are
-// shared with Canvas2D::sketchPics, and a reference is added to `held` so that
-// they stay alive until ThorVG has drawn. Returns null if the bitmap is unknown
-// or has the wrong size.
-tvg::Paint* sketch_bitmap(
-    Canvas2D* d, const double* p, const double* q,
-    std::vector<std::shared_ptr<std::vector<uint8_t>>>& held) {
-  if (!d) return nullptr;
-  std::lock_guard<std::mutex> hold(d->sketchPicsLock);
-  const auto pic = d->sketchPics.find((int)q[6]);
-  const uint32_t w = (uint32_t)q[7], h = (uint32_t)q[8];
-  if (pic == d->sketchPics.end() || pic->second->size() != 4ull * w * h)
-    return nullptr;
-  held.push_back(pic->second);
-  tvg::Picture* one = tvg::Picture::gen();
-  if (q[13] != 0.0) one->filter(tvg::FilterMethod::Nearest);
-  one->load((const uint32_t*)pic->second->data(), w, h,
-            tvg::ColorSpace::ABGR8888S, false);
-  const tvg::Matrix at{(float)q[0], (float)q[2], (float)q[4],
-                       (float)q[1], (float)q[3], (float)q[5],
-                       0.f,         0.f,         1.f};
-  one->transform(at), one->opacity((uint8_t)std::lround(p[4]));
-  if (q[9] > 0.0 || q[10] > 0.0 || q[11] < q[7] || q[12] < q[8]) {
-    tvg::Shape* part = tvg::Shape::gen();
-    part->appendRect((float)q[9], (float)q[10], (float)q[11], (float)q[12]),
-        part->fill(255, 255, 255), part->transform(at), one->clip(part);
-  }
-  return one;
-}
-
-// Creates a conic gradient, which ThorVG does not support. As the canvas
-// specification defines it, each point takes its color from its angle around a
-// center, measured from a start ray. The gradient is rendered into a bitmap the
-// size of the shape's bounds, at most 1024 by 1024, and the shape clips the
-// bitmap. Colors come from a table of 1024 entries computed once from the color
-// stops instead of from the stops for each pixel. `g` has the layout described
-// at sketch_ramp, with the 2 by 2 matrix in g[1..4] and the center in g[5..6].
-// The bitmap is added to `held`. Returns the shape itself if the matrix cannot
-// be inverted.
-tvg::Paint* sketch_conic(
-    tvg::Shape* shape, const double* g, size_t many,
-    std::vector<std::shared_ptr<std::vector<uint8_t>>>& held) {
-  float bx = 0.f, by = 0.f, bw = 0.f, bh = 0.f;
-  shape->bounds(&bx, &by, &bw, &bh);
-  const int W = std::clamp((int)std::ceil(bw), 1, 1024),
-            H = std::clamp((int)std::ceil(bh), 1, 1024);
-  auto pic = std::make_shared<std::vector<uint8_t>>(4ull * W * H);
-  if (!sk_sweep_gradient(W, H, bx, by, bw, bh, g, many, pic->data()))
-    return shape;
-  held.push_back(pic);
-  tvg::Picture* out = tvg::Picture::gen();
-  out->load((const uint32_t*)pic->data(), W, H, tvg::ColorSpace::ABGR8888S,
-            false);
-  out->transform(tvg::Matrix{bw / W, 0.f, bx, 0.f, bh / H, by, 0.f, 0.f, 1.f});
-  out->clip(shape);
-  return out;
-}
 
 // Fetches from the script the bitmaps that the commands in `o` draw and that
 // are not cached yet. At most 64 bitmaps are cached, and the oldest is dropped
@@ -272,199 +58,112 @@ void sketch_bitmaps(Canvas2D* d, Script* run, const std::vector<double>& o) {
   }
 }
 
-// Builds ThorVG paints from `o` and delivers completed scenes to `flush`.
-// When `batch` is true, large frames are split to stay within Metal command
-// buffer limits (unless destination-out/in masks require a single scene).
-void sketch_replay(
-    Canvas2D* d, const std::vector<double>& o, bool batch,
-    const std::function<void(
-        tvg::Scene*, bool,
-        std::vector<std::shared_ptr<std::vector<uint8_t>>>&)>& flush) {
-  if (o.empty()) return;
-  bool wipe = o[0] != 0.0;
-  // Bitmap pixels that ThorVG reads in place, so they must stay alive until it
-  // has drawn.
-  std::vector<std::shared_ptr<std::vector<uint8_t>>> pics;
-  std::vector<ClipEntry> activeClips;
-  std::vector<tvg::Scene*> isolation;
-  tvg::Scene* layer = tvg::Scene::gen();
-  const bool cutting = !batch || sketch_masked(o);
-  const auto close_isolation = [&](double alpha, double blend) {
-    if (isolation.empty()) return;
-    tvg::Scene* outside = isolation.back();
-    isolation.pop_back();
-    if (alpha < 255.0)
-      layer->opacity((uint8_t)std::clamp((int)std::lround(alpha), 0, 255));
-    if (blend == 17.0 || blend == 18.0) {
-      outside->mask(layer, blend == 17.0 ? tvg::MaskMethod::InvAlpha
-                                         : tvg::MaskMethod::Alpha);
-      tvg::Scene* next = tvg::Scene::gen();
-      next->add(outside), layer = next;
-    } else {
-      if (blend != 0.0) layer->blend((tvg::BlendMethod)(int)blend);
-      outside->add(layer), layer = outside;
-    }
-  };
-  const auto out_now = [&] {
-    while (!isolation.empty()) close_isolation(255.0, 0.0);
-    flush(layer, wipe, pics);
-    wipe = false;
-    pics.clear();
-    layer = nullptr;
-  };
-  int held = 0;
-  for (size_t i = 1; i + 12 <= o.size();) {
-    const double* p = &o[i];
-    const size_t n = (size_t)p[9], more = (size_t)p[10];
-    const double *q = p + 12, *end = q + n;
-    if (p[0] == 5.0) {
-      activeClips.push_back({(int)p[6], std::vector<double>(q, end)});
-    } else if (p[0] == 6.0) {
-      if (!activeClips.empty()) activeClips.pop_back();
-    } else if (p[0] == 7.0) {
-      tvg::Scene* outside = tvg::Scene::gen();
-      outside->add(layer);
-      isolation.push_back(outside);
-      layer = tvg::Scene::gen();
-    } else if (p[0] == 8.0) {
-      close_isolation(p[4], p[5]);
-    } else {
-      tvg::Paint* out = nullptr;
-      if (p[0] == 3.0)
-        out = sketch_words(d, p, q, end);
-      else if (p[0] == 4.0)
-        out = sketch_bitmap(d, p, q, pics);
-      else if (p[0] == 1.0 || p[0] == 2.0) {
-        tvg::Shape* one = sketch_path(q, end);
-        const uint8_t r = (uint8_t)std::lround(p[1]),
-                      g = (uint8_t)std::lround(p[2]),
-                      b = (uint8_t)std::lround(p[3]),
-                      a = (uint8_t)std::lround(p[4]);
-        const bool conic = more && end[0] == 3.0;
-        const bool dashed = more >= 3 && end[0] == 4.0;
-        if (p[0] == 1.0) {
-          if (more && !conic && !dashed)
-            one->fill(sketch_ramp(end, more));
-          else
-            one->fill(r, g, b, a);
-        } else {
-          one->strokeWidth((float)p[6]),
-              one->strokeCap((tvg::StrokeCap)(int)p[7]),
-              one->strokeJoin((tvg::StrokeJoin)(int)p[8]);
-          if (dashed) {
-            const size_t cnt = std::min((size_t)end[2], more - 3);
-            std::vector<float> segs(cnt);
-            for (size_t k = 0; k < cnt; ++k) segs[k] = (float)end[3 + k];
-            if (!segs.empty())
-              one->strokeDash(segs.data(), (uint32_t)segs.size(),
-                              (float)end[1]);
-            one->strokeFill(r, g, b, a);
-          } else if (more && !conic)
-            one->strokeFill(sketch_ramp(end, more));
-          else
-            one->strokeFill(r, g, b, a);
-        }
-        out = conic && p[0] == 1.0 ? sketch_conic(one, end, more, pics) : one;
-      }
-      if (out && !activeClips.empty()) out = sketch_clipped(out, activeClips);
-      if (out && (p[5] == 17.0 || p[5] == 18.0)) {
-        layer->mask(out, p[5] == 17.0 ? tvg::MaskMethod::InvAlpha
-                                      : tvg::MaskMethod::Alpha);
-        tvg::Scene* next = tvg::Scene::gen();
-        next->add(layer), layer = next;
-      } else {
-        if (out && p[5] != 0.0) {
-          // WgCompositor::renderImage ignores the blend method of a picture
-          // that has a clip, and WgSolidBatch takes none, but both honor the
-          // blend method of a scene. So a picture with a blend method is
-          // wrapped in a scene.
-          if (out->type() == tvg::Type::Picture) {
-            tvg::Scene* alone = tvg::Scene::gen();
-            alone->add(out), out = alone;
-          }
-          out->blend((tvg::BlendMethod)(int)p[5]);
-        }
-        if (out) layer->add(out);
-      }
-    }
-    i += 12 + n + more;
-    if (!cutting && (++held == 4000 || pics.size() >= 256)) {
-      out_now();
-      layer = tvg::Scene::gen(), held = 0;
-    }
+// Allocates a Dawn WGPUTexture + Filament sheet for a 2D sketch rendered via
+// Skia Graphite without creating an unused ThorVG WgCanvas.
+Canvas2D* make_sketch_surface(Stage& s, int w, int h, float high, bool shown,
+                              const char* lay, const Canvas2DFx& fx,
+                              float& scaleOut) {
+  scaleOut = 1.f;
+  if (!s.dawn_device() || !s.ensure_skia() || w <= 0 || h <= 0) return nullptr;
+  if (const float most = (float)std::max(w, h); most > 4096.f) {
+    scaleOut = 4096.f / most;
+    w = std::max(2, (int)std::floor((float)w * scaleOut));
+    h = std::max(2, (int)std::floor((float)h * scaleOut));
   }
-  out_now();
+  const uint8_t mipLevels = canvas_mip_levels((uint32_t)w, (uint32_t)h);
+  WGPUTextureDescriptor like{};
+  like.size = {(uint32_t)w, (uint32_t)h, 1};
+  like.format = WGPUTextureFormat_BGRA8Unorm;
+  like.usage = WGPUTextureUsage_RenderAttachment |
+               WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc |
+               WGPUTextureUsage_CopyDst;
+  like.dimension = WGPUTextureDimension_2D;
+  like.mipLevelCount = mipLevels;
+  like.sampleCount = 1;
+  WGPUTexture built = wgpuDeviceCreateTexture(s.dawn_device(), &like);
+  if (!built) return nullptr;
+  sketch_clear_graphite(s, built);
+
+  Canvas2D* d = new Canvas2D;
+  d->target = built;
+  d->fx = fx;
+  d->canvasWide = (float)w;
+  d->canvasHigh = (float)h;
+  d->ownHalf = {0.5f * high * (float)w / (float)h, 0.5f * high};
+  d->frames = 36000.f;
+  d->seconds = 600.f;
+
+  d->texture = Texture::Builder()
+                   .width((uint32_t)w)
+                   .height((uint32_t)h)
+                   .levels(mipLevels)
+                   .sampler(Texture::Sampler::SAMPLER_2D)
+                   .format(Texture::InternalFormat::RGBA8)
+                   .usage(Texture::Usage::SAMPLEABLE |
+                          Texture::Usage::GEN_MIPMAPPABLE)
+                   .import((intptr_t)built)
+                   .build(*s.engine);
+  if (!d->texture) {
+    wgpuTextureRelease(built);
+    delete d;
+    return nullptr;
+  }
+  stage_register_wgpu(s, d->texture, built);
+  canvas_refresh_mips(s, d);
+
+  d->sheet = new Mesh;
+  for (float2 c :
+       {float2{-1, -1}, float2{1, -1}, float2{1, 1}, float2{-1, 1}}) {
+    d->sheet->pos.push_back(
+        {0.5f * high * (float)w / (float)h * c.x, 0.5f * high * c.y, 0.f});
+    d->sheet->nrm.push_back({0, 0, 1});
+    d->sheet->uv.push_back(c * 0.5f + 0.5f);
+  }
+  d->sheet->idx = {0, 1, 2, 0, 2, 3};
+  if (fx.thick) {
+    sheet_deep(d->sheet, 0.1f * high);
+    d->boxed = float3{d->sheet->pos[1].x, d->sheet->pos[2].y, 0.1f * high};
+  }
+  if (!shown) return d;
+
+  s.playing[d] = [&s, d](double now) {
+    canvas_at(s, d, std::fmod((float)now + d->starts, d->seconds));
+  };
+  d->inLight = fx.lit;
+  d->look = add(s, d->sheet, flat_laid(lay, fx.lit, fx.wear).c_str(),
+                std::vector<mat4f>((size_t)std::max(1, fx.copies), mat4f{}), 1,
+                fx.lit, 1, 4, fx.together);
+  if (!d->look) {
+    canvas_off(s, d);
+    return nullptr;
+  }
+  d->look->setParameter("picture", d->texture, canvas_sampler());
+  if (fx.thick) {
+    d->look->setParameter("deep", float4{d->boxed, 0.f});
+    d->look->setParameter("deepTurn", float4{1.f, 0.f, 0.f, 1.f});
+  }
+  if (fx.bevel) {
+    edge_make(s, d, (uint32_t)w, (uint32_t)h);
+    d->look->setParameter(
+        "edge", d->edge[2],
+        TextureSampler(TextureSampler::MinFilter::LINEAR,
+                       TextureSampler::MagFilter::LINEAR));
+  }
+  return d;
 }
 
 }  // namespace
 
 void sketch_draw(Stage& s, Canvas2D* d, const std::vector<double>& o) {
   if (o.empty()) return;
-  if (sketch_draw_graphite(s, d, o)) {
-    d->stale = true;
-    return;
-  }
-  d->sketchScene->remove();
-  sketch_replay(
-      d, o, true,
-      [&](tvg::Scene* layer, bool wipe,
-          std::vector<std::shared_ptr<std::vector<uint8_t>>>&) {
-        d->sketchScene->add(layer);
-        d->canvas->update();
-        d->canvas->draw(wipe), d->stale = true;
-        d->canvas->sync();
-        d->sketchScene->remove();
-      });
+  if (sketch_draw_graphite(s, d, o)) d->stale = true;
 }
 
 std::shared_ptr<const ImagePixels> sketch_rasterize(
     Canvas2D* d, Script* run, const std::vector<double>& o, int maxSide) {
   if (!run || o.empty()) return nullptr;
-  const int fw = run->width(), fh = run->height();
-  if (fw <= 0 || fh <= 0) return nullptr;
-  const int limit = std::max(1, maxSide);
-  const float fit = std::min(1.f, (float)limit / (float)std::max(fw, fh));
-  const int bw = std::max(1, (int)std::lround((float)fw * fit));
-  const int bh = std::max(1, (int)std::lround((float)fh * fit));
-  const float density = std::max(0.01f, run->density());
-  const float scale = ((float)bw / (float)fw) / density;
-  static std::once_flag tvgOnce;
-  std::call_once(tvgOnce, [] { tvg::Initializer::init(0); });
-  std::vector<uint32_t> pix((size_t)bw * (size_t)bh, 0);
-  tvg::SwCanvas* cv = tvg::SwCanvas::gen();
-  if (cv->target(pix.data(), (uint32_t)bw, (uint32_t)bw, (uint32_t)bh,
-                 tvg::ColorSpace::ABGR8888S) != tvg::Result::Success) {
-    delete cv;
-    return nullptr;
-  }
-  tvg::Scene* root = tvg::Scene::gen();
-  root->scale(scale);
-  if (cv->add(root) != tvg::Result::Success) {
-    tvg::Paint::rel(root);
-    delete cv;
-    return nullptr;
-  }
-  bool ok = false;
-  sketch_replay(
-      d, o, false,
-      [&](tvg::Scene* layer, bool,
-          std::vector<std::shared_ptr<std::vector<uint8_t>>>&) {
-        root->add(layer);
-        cv->update();
-        ok = cv->draw(true) == tvg::Result::Success &&
-             cv->sync() == tvg::Result::Success;
-        root->remove();
-      });
-  delete cv;
-  if (!ok) return nullptr;
-  auto img = std::make_shared<ImagePixels>();
-  img->w = fw;
-  img->h = fh;
-  img->bufW = bw;
-  img->bufH = bh;
-  img->rgba.resize(pix.size() * 4);
-  std::memcpy(img->rgba.data(), pix.data(), img->rgba.size());
-  return img;
+  return sketch_rasterize_skia(d, run->width(), run->height(), run->density(),
+                               o, maxSide);
 }
 
 Canvas2D* sketch_canvas(Stage& s, std::shared_ptr<Script> run,
@@ -472,81 +171,57 @@ Canvas2D* sketch_canvas(Stage& s, std::shared_ptr<Script> run,
                         const char* lay, const Canvas2DFx& fx) {
   const int fw = run->width(), fh = run->height();
   if (fw <= 0 || fh <= 0) return nullptr;
-  return place_canvas(
-      s,
-      [&](Canvas2D* d, int* w, int* h) -> tvg::Paint* {
-        // Render at the resolution of the stage, as picture() does for an SVG.
-        const float fit = (float)std::max(s.w, s.h) / (float)std::max(fw, fh);
-        *w = 2 * (int)std::lround(0.5f * (float)fw * fit),
-        *h = 2 * (int)std::lround(0.5f * (float)fh * fit);
-        // Any font will do for a sketch, so use the one that Filament also
-        // loads.
-        d->sketchFontFile = fontFile;
-        if (tvg::Text::load(fontFile.c_str()) == tvg::Result::Success)
-          d->sketchFont =
-              std::filesystem::path(fontFile).stem().generic_string();
-        d->sketchScene = tvg::Scene::gen();
-        // Paint coordinates are in the sketch canvas's own pixels, and
-        // pixelDensity(2) gives it twice as many pixels as its width says.
-        d->sketchScale = fit / run->density();
-        d->sketchScene->scale(d->sketchScale);
-        d->sketchLines = std::make_shared<std::map<int, double>>();
-        for (const int line : run->lines()) (*d->sketchLines)[line] = 1.0;
-        d->sketchRun = run;
-        d->sketchLive = run->asks();
-        // Fetches the paint commands for a frame and scales the alpha of each
-        // by the current value of the parameter attached to its source line, as
-        // evaluated by doc_evaluate.
-        d->sketch = [run, d, lines = d->sketchLines](int at, int had) {
-          std::vector<double> o = d->sketchLive
-                                      ? run->paints_live(at, d->sketchNow)
-                                      : run->paints(at, had);
-          for (size_t i = 1; i + 12 <= o.size();) {
-            double* p = &o[i];
-            const size_t n = (size_t)p[9], more = (size_t)p[10];
-            if (p[0] <= 4.0)
-              if (const auto k = lines->find((int)p[11]);
-                  k != lines->end() && k->second < 1.0) {
-                p[4] *= k->second;
-                for (size_t stop = 7; stop + 5 <= more; stop += 5)
-                  p[12 + n + stop + 4] *= k->second;
-              }
-            i += 12 + n + more;
-          }
-          sketch_bitmaps(d, run.get(), o);
-          return o;
-        };
-        d->frames = 36000.f, d->seconds = 600.f;
-        return d->sketchScene;
-      },
-      mat4f{}, high, float3{-1.f}, true, lay, fx);
+  const float fit = (float)std::max(s.w, s.h) / (float)std::max(fw, fh);
+  const int w = std::max(2, 2 * (int)std::lround(0.5f * (float)fw * fit));
+  const int h = std::max(2, 2 * (int)std::lround(0.5f * (float)fh * fit));
+  float capScale = 1.f;
+  Canvas2D* d = make_sketch_surface(s, w, h, high, true, lay, fx, capScale);
+  if (!d) return nullptr;
+  d->sketchFontFile = fontFile;
+  // Paint coordinates are in the sketch canvas's own pixels, and
+  // pixelDensity(2) gives it twice as many pixels as its width says.
+  d->sketchScale = (fit / run->density()) * capScale;
+  d->sketchLines = std::make_shared<std::map<int, double>>();
+  for (const int line : run->lines()) (*d->sketchLines)[line] = 1.0;
+  d->sketchRun = run;
+  d->sketchLive = run->asks();
+  // Fetches the paint commands for a frame and scales the alpha of each by the
+  // current value of the parameter attached to its source line.
+  d->sketch = [run, d, lines = d->sketchLines](int at, int had) {
+    std::vector<double> o = d->sketchLive ? run->paints_live(at, d->sketchNow)
+                                          : run->paints(at, had);
+    for (size_t i = 1; i + 12 <= o.size();) {
+      double* p = &o[i];
+      const size_t n = (size_t)p[9], more = (size_t)p[10];
+      if (p[0] <= 4.0)
+        if (const auto k = lines->find((int)p[11]);
+            k != lines->end() && k->second < 1.0) {
+          p[4] *= k->second;
+          for (size_t stop = 7; stop + 5 <= more; stop += 5)
+            p[12 + n + stop + 4] *= k->second;
+        }
+      i += 12 + n + more;
+    }
+    sketch_bitmaps(d, run.get(), o);
+    return o;
+  };
+  return d;
 }
 
 Canvas2D* sketch_texture(Stage& s, Script* run, const std::string& fontFile,
                          int pic, int wide, int high) {
-  Canvas2D* built = place_canvas(
-      s,
-      [&](Canvas2D* d, int* w, int* h) -> tvg::Paint* {
-        *w = wide, *h = high;
-        // Any font will do for a sketch, so use the one that Filament also
-        // loads.
-        d->sketchFontFile = fontFile;
-        if (tvg::Text::load(fontFile.c_str()) == tvg::Result::Success)
-          d->sketchFont =
-              std::filesystem::path(fontFile).stem().generic_string();
-        d->sketchScene = tvg::Scene::gen();
-        d->sketchScale = 1.f;
-        d->sketch = [run, d, pic](int at, int had) {
-          std::vector<double> o = run->paints(at, had, pic);
-          sketch_bitmaps(d, run, o);
-          return o;
-        };
-        d->frames = 36000.f, d->seconds = 600.f;
-        return d->sketchScene;
-      },
-      mat4f{}, 1.f, float3{-1.f}, false, nullptr);
-  if (built) s.playing.erase(built);
-  return built;
+  float capScale = 1.f;
+  Canvas2D* d =
+      make_sketch_surface(s, wide, high, 1.f, false, nullptr, {}, capScale);
+  if (!d) return nullptr;
+  d->sketchFontFile = fontFile;
+  d->sketchScale = capScale;
+  d->sketch = [run, d, pic](int at, int had) {
+    std::vector<double> o = run->paints(at, had, pic);
+    sketch_bitmaps(d, run, o);
+    return o;
+  };
+  return d;
 }
 
 }  // namespace motolii
