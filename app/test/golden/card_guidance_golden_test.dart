@@ -295,6 +295,13 @@ void main() {
                             onDownloadModel: null,
                             onRewriteWithAgent: () {},
                           ),
+                          cardGuideView: (cardName, guide, {onOpenInCode}) =>
+                              CodeGuideView(
+                                cardName: cardName,
+                                guide: guide,
+                                compact: true,
+                                onOpenInCode: onOpenInCode,
+                              ),
                         ),
                       ),
                     ),

@@ -1,26 +1,18 @@
-// Unit tests for Motolii's minimal core: single-source CoreDocument
-// transactions/SQLite persistence and 6-line Reactive DAG differential updates.
+// Unit tests for Motolii's minimal core: in-memory CoreDocument model, live
+// drag overlays, and Reactive DAG differential updates.
 #include "core/dag.h"
 #include "core/document.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <atomic>
-#include <filesystem>
 #include <string>
 #include <vector>
-
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace motolii::core {
 namespace {
 
-TEST(CoreDocument, TransactionCommitRollbackUndoRedoAreExact) {
+TEST(CoreDocument, LayerPropertiesKeyframesParentCycleAndTranslate) {
   CoreDocument doc;
   const int a = doc.add_layer("shape", "Hero", LayerSpace::World25D);
   const int b = doc.add_layer("text", "Title", LayerSpace::Screen2D);
@@ -31,75 +23,34 @@ TEST(CoreDocument, TransactionCommitRollbackUndoRedoAreExact) {
   EXPECT_TRUE(doc.set_post_process(b, true));
   EXPECT_TRUE(doc.layer(b)->postProcess);
 
-  // Hover-preview style transaction rolled back leaves zero trace and bumps versions.
-  const uint64_t verBefore = doc.layer(a)->version;
-  doc.begin_transaction();
-  const std::string previewFx = doc.add_effect(a, "shelves/effects/glitch/Broken LCD.fs");
-  EXPECT_FALSE(previewFx.empty());
-  EXPECT_EQ(doc.layer(a)->effects.size(), 1u);
-  EXPECT_TRUE(doc.rollback_transaction());
-  EXPECT_TRUE(doc.layer(a)->effects.empty());
-  EXPECT_GT(doc.layer(a)->version, verBefore);
+  // Parent hierarchy and cycle protection.
+  EXPECT_TRUE(doc.set_parent(b, a));
+  EXPECT_EQ(doc.layer(b)->parent, a);
+  EXPECT_FALSE(doc.set_parent(a, b));
+  EXPECT_FALSE(doc.set_parent(a, a));
+  EXPECT_EQ(doc.layer(a)->parent, 0);
 
-  // Atomic multi-layer drag translates both layers in one undo step.
+  // Word properties, keyframes, and effect steps.
+  EXPECT_TRUE(doc.set_word(a, "fill", "ef4444"));
+  EXPECT_EQ(doc.eval_word(a, "fill"), "ef4444");
+  EXPECT_TRUE(doc.set_keyframe(a, "scale_x", 0.0, 0.0));
+  EXPECT_TRUE(doc.set_keyframe(a, "scale_x", 2.0, 100.0));
+  EXPECT_DOUBLE_EQ(doc.eval_number(a, "scale_x", 1.0), 50.0);
+  const std::string fxId = doc.add_effect(a, "shelves/effects/stylize/sl_ascii_boxes.wgsl");
+  EXPECT_FALSE(fxId.empty());
+  ASSERT_EQ(doc.layer(a)->effects.size(), 1u);
+  EXPECT_EQ(doc.layer(a)->effects[0].id, fxId);
+  EXPECT_TRUE(doc.set_word(a, fxId + ":effect_output", "luma_mask"));
+  EXPECT_EQ(doc.eval_word(a, fxId + ":effect_output"), "luma_mask");
+  EXPECT_TRUE(doc.remove_effect(a, fxId));
+  EXPECT_TRUE(doc.layer(a)->effects.empty());
+
+  // Multi-layer translate shifts both layers in document units.
   EXPECT_TRUE(doc.translate_layers({a, b}, 12.5, -4.0));
   EXPECT_DOUBLE_EQ(doc.eval_number(a, "x", 0.0), 12.5);
   EXPECT_DOUBLE_EQ(doc.eval_number(a, "y", 0.0), -4.0);
   EXPECT_DOUBLE_EQ(doc.eval_number(b, "x", 0.0), 12.5);
   EXPECT_DOUBLE_EQ(doc.eval_number(b, "y", 0.0), -4.0);
-
-  EXPECT_TRUE(doc.undo());
-  EXPECT_DOUBLE_EQ(doc.eval_number(a, "x", 0.0), 0.0);
-  EXPECT_DOUBLE_EQ(doc.eval_number(b, "x", 0.0), 0.0);
-  EXPECT_TRUE(doc.redo());
-  EXPECT_DOUBLE_EQ(doc.eval_number(a, "x", 0.0), 12.5);
-  EXPECT_DOUBLE_EQ(doc.eval_number(b, "y", 0.0), -4.0);
-}
-
-TEST(CoreDocument, CleanSqliteRoundTripPreservesStateWithoutLegacyShims) {
-  CoreDocument doc;
-  doc.settings().width = 1280;
-  doc.settings().height = 720;
-  doc.settings().background = "101820";
-  const int l1 = doc.add_layer("shape", "Card", LayerSpace::World25D);
-  const int l2 = doc.add_layer("text", "Caption", LayerSpace::Screen2D);
-  doc.set_parent(l2, l1);
-  doc.set_post_process(l2, true);
-  doc.set_word(l1, "fill", "ef4444");
-  doc.set_keyframe(l1, "x", 0.0, 0.0);
-  doc.set_keyframe(l1, "x", 2.0, 100.0);
-  const std::string fxId = doc.add_effect(l1, "shelves/effects/stylize/sl_ascii_boxes.wgsl");
-  doc.set_word(l1, fxId + ":effect_output", "luma_mask");
-
-  static std::atomic<int> seq{0};
-  const int pid =
-#ifdef _WIN32
-      _getpid();
-#else
-      static_cast<int>(getpid());
-#endif
-  const auto path = std::filesystem::temp_directory_path() /
-                    ("motolii_core_test_" + std::to_string(pid) + "_" +
-                     std::to_string(seq.fetch_add(1)) + ".motolii");
-  std::string err;
-  ASSERT_TRUE(doc.save_sqlite(path.generic_string(), &err)) << err;
-
-  CoreDocument loaded;
-  ASSERT_TRUE(loaded.load_sqlite(path.generic_string(), &err)) << err;
-  std::filesystem::remove(path);
-
-  EXPECT_EQ(loaded.settings().width, 1280);
-  EXPECT_EQ(loaded.settings().height, 720);
-  EXPECT_EQ(loaded.settings().background, "101820");
-  ASSERT_EQ(loaded.layer_order().size(), 2u);
-  EXPECT_EQ(loaded.layer(l2)->parent, l1);
-  EXPECT_EQ(loaded.layer(l2)->space, LayerSpace::Screen2D);
-  EXPECT_TRUE(loaded.layer(l2)->postProcess);
-  EXPECT_EQ(loaded.eval_word(l1, "fill"), "ef4444");
-  EXPECT_DOUBLE_EQ(loaded.eval_number(l1, "x", 1.0), 50.0);
-  ASSERT_EQ(loaded.layer(l1)->effects.size(), 1u);
-  EXPECT_EQ(loaded.layer(l1)->effects[0].id, fxId);
-  EXPECT_EQ(loaded.eval_word(l1, fxId + ":effect_output"), "luma_mask");
 }
 
 TEST(CoreDag, DraggingOneLayerOfHundredSkipsAllOtherLayersAndOwnEffects) {
@@ -248,24 +199,6 @@ TEST(CoreDocument, LiveOverlayIsolatesCommittedStateAndDrivesDagIncrementally) {
   EXPECT_EQ(transformRuns, 1);
   EXPECT_EQ(sourceRuns, 0);
   EXPECT_EQ(fxRuns, 0);
-
-  // SQLite persistence always serializes committed state, never live overlays.
-  static std::atomic<int> seq{0};
-  const int pid =
-#ifdef _WIN32
-      _getpid();
-#else
-      static_cast<int>(getpid());
-#endif
-  const auto path = std::filesystem::temp_directory_path() /
-                    ("motolii_overlay_test_" + std::to_string(pid) + "_" +
-                     std::to_string(seq.fetch_add(1)) + ".motolii");
-  std::string err;
-  ASSERT_TRUE(doc.save_sqlite(path.generic_string(), &err)) << err;
-  CoreDocument loaded;
-  ASSERT_TRUE(loaded.load_sqlite(path.generic_string(), &err)) << err;
-  std::filesystem::remove(path);
-  EXPECT_DOUBLE_EQ(loaded.eval_number(a, "x", 0.0), 10.0);
 
   // Clearing live overlay restores committed value with bumped version so DAG
   // recomputes ONLY Transform while skipping Source and Effects.

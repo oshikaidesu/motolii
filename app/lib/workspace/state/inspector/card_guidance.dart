@@ -21,7 +21,7 @@ import 'package:motolii/workspace/state/inspector/inspector_reads.dart'
     show shownFactOf;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show
         codeOfCard,
         codeSource,
@@ -29,7 +29,7 @@ import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
         readVismPack,
         showCodeCell,
         vismPackDir;
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 const _shelfRoots = {

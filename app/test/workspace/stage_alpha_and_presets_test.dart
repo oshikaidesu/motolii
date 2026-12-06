@@ -15,6 +15,8 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/storage/panel_presets_file.dart'
     show readPanelPresets, writePanelPresets;
+import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
+    show buildCardCustomContent;
 import 'package:motolii/workspace/stage/stage.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -122,8 +124,8 @@ void main() {
             numbers: {'v_js_vism_amount': 0.25},
           ),
           actions: CardActions(
-            cardCustomUi: (title, names) => title == cardName
-                ? (
+            cardCustomContent: (context, card) => card.name == cardName
+                ? buildCardCustomContent(context, card, (
                     uiFile: '$cardName.ui.js',
                     render: (_) => jsonEncode({
                       'ok': true,
@@ -133,7 +135,7 @@ void main() {
                     liveSignal: null,
                     contextExtra: null,
                     applyOps: null,
-                  )
+                  ))
                 : null,
           ),
           edits: InspectorEdits(

@@ -16,7 +16,7 @@ import 'package:motolii/storage/shelf/shelf_meta.dart'
 import 'package:motolii/workspace/code/code_guide_view.dart';
 import 'package:motolii/workspace/code/code_pane.dart'
     show CodeCellFileStrip, CodeSubCell;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart';
 
 void main() {
   group('.vism bundle folder resolution', () {
@@ -266,6 +266,12 @@ Only Guide:
               onTranslate: null,
               onDownloadModel: null,
               onRewriteWithAgent: () {},
+            ),
+            cardGuideView: (cardName, guide, {onOpenInCode}) => CodeGuideView(
+              cardName: cardName,
+              guide: guide,
+              compact: true,
+              onOpenInCode: onOpenInCode,
             ),
             cardOpenGuide: (_, _) =>
                 () => openedGuide = true,

@@ -1,4 +1,5 @@
 // Layer 1 (Pure UI): scrollable Inspector card stack driven by InspectorScope (fed by inspector_feed/panel.dart).
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/widgets/number_field.dart' show NumberField;
 
@@ -17,8 +18,6 @@ import 'package:motolii/storage/disk.dart' show putBounded;
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/more_menu.dart';
 import 'package:motolii/widgets/text_gestures.dart';
-import 'package:motolii/workspace/commands/panel_requests.dart'
-    show dockSearchAsked, dockSearchAwaited;
 
 // Every card follows one rule. The engine declares the cards (card_table.h, sent by motolii_cards and
 // written as a WGSL uniform struct by workspace/inspector_feed/cards.dart), and [ValuesCard] draws each one the way it draws an effect.
@@ -177,11 +176,19 @@ class InspectorPanel extends StatefulWidget {
     required this.width,
     required this.height,
     this.memory,
+    this.searchFocusRequest,
+    this.isSearchFocusAwaited,
   });
   final double width, height;
 
   /// Optional external scroll/filter memory scoped to the enclosing pane or workspace.
   final InspectorPanelMemory? memory;
+
+  /// Optional notifier bumped when an action inside the panel hands focus to an external search box.
+  final ValueListenable<int>? searchFocusRequest;
+
+  /// Optional predicate returning true while an external search box is awaiting focus handoff.
+  final bool Function()? isSearchFocusAwaited;
 
   @override
   State<InspectorPanel> createState() => _InspectorPanelState();
@@ -304,10 +311,13 @@ class _InspectorPanelState extends State<InspectorPanel> {
       child: TapRegion(
         onTapInside: (_) {
           // Do not fight focus handoff when a button inside the Inspector (e.g. + Add Effect) opens shelf search.
-          if (dockSearchAwaited) return;
-          final searchSeq = dockSearchAsked.value;
+          if (widget.isSearchFocusAwaited?.call() ?? false) return;
+          final searchSeq = widget.searchFocusRequest?.value;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (dockSearchAwaited || dockSearchAsked.value != searchSeq) return;
+            if ((widget.isSearchFocusAwaited?.call() ?? false) ||
+                widget.searchFocusRequest?.value != searchSeq) {
+              return;
+            }
             // If the tap landed on a text-editing widget, let it keep focus.
             final target = FocusManager.instance.primaryFocus;
             if (target != null &&

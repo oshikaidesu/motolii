@@ -9,7 +9,7 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/unique_name.dart' show firstFree;
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 class _TryOnScrub {

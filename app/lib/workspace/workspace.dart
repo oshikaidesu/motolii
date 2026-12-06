@@ -30,7 +30,7 @@ import 'package:motolii/workspace/commands/menu_items.dart';
 import 'package:motolii/workspace/commands/menu_shown.dart';
 import 'package:motolii/workspace/dock/create/create_catalog.dart'
     show forgetRecipeFiles;
-import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show copyLayerStyle, copyLayerThing;
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -39,7 +39,7 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/media/media_service.dart'
     show placeFileLayer;
-import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
+import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
@@ -50,7 +50,7 @@ import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageError, stageErrorWithHint, stageTakeStill;
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show customPanelBodyBuilder;
 import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart'
     show JsPanelTool;

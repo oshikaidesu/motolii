@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
-import 'package:motolii/workspace/state/tiles/recipe_motions.dart';
+import 'package:motolii/workspace/state/extensions/tiles/recipe_motions.dart';
 
 /// Ref-counted VSync-aligned 24 fps clock that stops completely when no animated recipe tile is visible.
 abstract final class _MotionClock {

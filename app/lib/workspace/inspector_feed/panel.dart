@@ -19,21 +19,23 @@ import 'package:motolii/skin/tokens.dart' show Shape;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/widgets/text_gestures.dart'
     show textClassPicked, wordsPicked;
-import 'package:motolii/workspace/commands/panel_requests.dart';
+import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
+import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
+    show buildCardCustomContent;
+import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
+    show LayerDetachingListenable, runDetachAudio;
 import 'package:motolii/workspace/inspector_feed/keyframe_marks.dart';
 import 'package:motolii/workspace/inspector_feed/relation_stack.dart';
 import 'package:motolii/workspace/inspector_feed/values.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart' show TileMoving;
 import 'package:motolii/workspace/shelf/shelf_add.dart' show shelfTaken;
-import 'package:motolii/inspector/audio/detach_audio_state.dart'
-    show runDetachAudio;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket, shelfPromoteTemporary;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraReleaseTarget;
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show cardCustomUiOf;
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show alignPicked;
@@ -47,14 +49,14 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd, soundLayer;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show
         codeOfCard,
         codeSource,
         codeTitleOf,
         isAgentCodeFile,
         isTemporaryCodeFile;
-import 'package:motolii/workspace/state/tiles/effect_put.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
     show hasTextStyleExpression, textStyleExpressionPut;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -259,7 +261,7 @@ class _InspectorPanelState extends State<InspectorPane> {
 
   // (the panel itself, made once a size: a new one each build would build its whole tree again, whatever changed)
   (Size, InspectorPanel)? _panel;
-  InspectorPanel _panelOf(BoxConstraints box) {
+  InspectorPanel _panelOf(BoxConstraints box, WorkspaceController ws) {
     final size = Size(box.maxWidth, box.maxHeight);
     if (_panel?.$1 != size) {
       _panel = (
@@ -268,6 +270,8 @@ class _InspectorPanelState extends State<InspectorPane> {
           width: box.maxWidth,
           height: box.maxHeight,
           memory: _panelMemory,
+          searchFocusRequest: ws.requests.dockSearchAsked,
+          isSearchFocusAwaited: () => ws.requests.dockSearchAwaited,
         ),
       );
     }
@@ -307,6 +311,7 @@ class _InspectorPanelState extends State<InspectorPane> {
       _ws?.moment.removeListener(_changed);
       _ws?.seen.removeListener(_seenNow);
       _ws = ws;
+      _panel = null;
       _resetProjectCaches(openProjectToken(ws));
       ws.moment.addListener(
         _changed,
@@ -414,7 +419,7 @@ class _InspectorPanelState extends State<InspectorPane> {
             : () {
                 // Opens Effects shelf for both layers and Stage (layer 0).
                 ws.front('Effects');
-                askDockSearch();
+                ws.requests.askDockSearch();
               },
         onCardRemove: l == null
             ? null
@@ -462,6 +467,12 @@ class _InspectorPanelState extends State<InspectorPane> {
                 );
               },
         cardGuide: guideFor,
+        cardGuideView: (cardName, guide, {onOpenInCode}) => CodeGuideView(
+          cardName: cardName,
+          guide: guide,
+          compact: true,
+          onOpenInCode: onOpenInCode,
+        ),
         cardOpenGuide: (title, names) => guideFor(title, names) == null
             ? null
             : () => EffectCode.show(ws, title, tab: 'guide'),
@@ -528,9 +539,16 @@ class _InspectorPanelState extends State<InspectorPane> {
                           layerWord(ws, other.id, 'kind') == 'video',
                     ),
               ],
-        cardCustomUi: l == null
+        cardCustomContent: l == null
             ? null
-            : (title, names) => cardCustomUiOf(ws, l.id, title, names),
+            : (context, card) {
+                final ui = cardCustomUiOf(ws, l.id, card.name, [
+                  for (final p in card.params) p.id,
+                ]);
+                return ui == null
+                    ? null
+                    : buildCardCustomContent(context, card, ui);
+              },
         pickingTarget:
             l?.kind == LayerKind.camera && ws.viewOf('stage.pickTarget', false),
         onPickTarget: l?.kind != LayerKind.camera
@@ -572,6 +590,13 @@ class _InspectorPanelState extends State<InspectorPane> {
                 layerWord(ws, l.id, 'kind') != 'video'
             ? null
             : () => unawaited(runDetachAudio(ws, l.id)),
+        detachingAudio:
+            !own ||
+                l == null ||
+                l.kind == LayerKind.audio ||
+                layerWord(ws, l.id, 'kind') != 'video'
+            ? null
+            : LayerDetachingListenable(l.id),
         onUnlock: !own || l == null || !isLocked
             ? null
             : () {
@@ -648,7 +673,7 @@ class _InspectorPanelState extends State<InspectorPane> {
               const RelationStack(),
               Expanded(
                 child: LayoutBuilder(
-                  builder: (context, box) => host(_panelOf(box)),
+                  builder: (context, box) => host(_panelOf(box, ws)),
                 ),
               ), // (the same panel while the pane keeps its size: built again only by what it reads, InspectorScope)
             ],

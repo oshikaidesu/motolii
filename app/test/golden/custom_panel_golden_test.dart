@@ -20,6 +20,8 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
 import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
+    show buildCardCustomContent;
 
 import '../main_tests_only.dart';
 
@@ -314,8 +316,9 @@ void main() {
                     },
                   ),
                   actions: CardActions(
-                    cardCustomUi: (title, names) => title == 'Diagonal Blur'
-                        ? (
+                    cardCustomContent: (context, card) =>
+                        card.name == 'Diagonal Blur'
+                        ? buildCardCustomContent(context, card, (
                             uiFile: 'Diagonal Blur.ui.js',
                             render: (_) => jsonEncode({
                               'ok': true,
@@ -459,7 +462,7 @@ void main() {
                             liveSignal: null,
                             contextExtra: null,
                             applyOps: null,
-                          )
+                          ))
                         : null,
                   ),
                   edits: InspectorEdits(

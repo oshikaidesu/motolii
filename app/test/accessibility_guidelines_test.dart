@@ -15,10 +15,10 @@ import 'package:motolii/storage/ease_kept.dart' show easeKeptAt;
 import 'package:motolii/storage/font_recent.dart' show fontRecentAt;
 import 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
 import 'package:motolii/storage/shelf/map_cache.dart' show shelfMapsAt;
-import 'package:motolii/workspace/state/tiles/recipe_motions.dart'
+import 'package:motolii/workspace/state/extensions/tiles/recipe_motions.dart'
     show RecipeMotions;
 import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
-import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart'
     show dockStarsAt, effectDecksAt, effectRecentAt;
 import 'package:motolii/workspace/timeline/timeline.dart' show TimelinePane;
 import 'package:motolii/workspace/workspace.dart'

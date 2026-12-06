@@ -14,7 +14,6 @@ import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
 import 'package:motolii/inspector/controls/parameter_grid.dart'
     show parseColorTokens, parseFillColors;
 import 'package:motolii/inspector/controls/parameter_tile.dart';
-import 'package:motolii/inspector/custom_card_body.dart';
 import 'package:motolii/inspector/empty_state.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_header.dart';
@@ -25,6 +24,7 @@ import 'package:motolii/inspector/paths/paths_picker.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/inspector/text/text_body.dart';
+import 'package:motolii/workspace/inspector_feed/custom_card_body.dart';
 import 'package:motolii/workspace/stage/hud.dart';
 import 'package:motolii/workspace/window/settings/settings_popover.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart'

@@ -8,7 +8,8 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
+import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
+    show CardCustomUi;
 import 'package:motolii/storage/agent/agent_files.dart'
     show resolveAgentWorkspacePath;
 import 'package:motolii/storage/host_platform.dart'
@@ -33,10 +34,10 @@ import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerBoundsOf;
 import 'package:motolii/workspace/state/layers/relation_reads.dart'
     show relationLabel;
-import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
+import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
     show normalizePropWord;
 import 'package:motolii/workspace/state/window/pane.dart';
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show clearEffectCodeCardsCache, codeOfCard, codeSource;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:flutter/widgets.dart' show SizedBox, Widget;

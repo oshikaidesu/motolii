@@ -5,9 +5,9 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/shelf/shelf_meta.dart' show ShelfMeta;
+import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
-import 'package:motolii/workspace/dock/common/shelf_tags.dart';
 
 class CardMetaRow extends StatefulWidget {
   const CardMetaRow(

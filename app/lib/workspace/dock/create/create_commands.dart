@@ -6,9 +6,9 @@ import 'package:motolii/workspace/dock/create/create_catalog.dart'
     show isSolidFile;
 import 'package:motolii/workspace/dock/create/create_tile.dart';
 import 'package:motolii/workspace/edits/make_relation.dart';
-import 'package:motolii/workspace/state/tiles/create_tiles.dart'
+import 'package:motolii/workspace/state/extensions/tiles/create_tiles.dart'
     show addEffectFile;
-import 'package:motolii/workspace/state/tiles/effect_put.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
     show emptyPut, putEffectFile;
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/state/media/create_service.dart';

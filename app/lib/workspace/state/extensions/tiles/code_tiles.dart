@@ -4,9 +4,9 @@
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
-import 'package:motolii/workspace/state/tiles/tile_frames.dart';
-import 'package:motolii/workspace/state/tiles/tile_media.dart';
-import 'package:motolii/workspace/state/tiles/tile_queue.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_media.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_queue.dart';
 
 abstract final class CodeTiles {
   static const _render = 384, _from = 0.8;

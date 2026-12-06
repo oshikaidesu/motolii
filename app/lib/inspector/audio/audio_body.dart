@@ -6,8 +6,6 @@ import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryButton;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/audio/detach_audio_state.dart'
-    show detachingAudioLayers;
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart'
@@ -28,8 +26,6 @@ import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/widgets/number_format.dart';
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
-import 'package:motolii/workspace/state/workspace_scope.dart'
-    show WorkspaceScope;
 
 const _volId = '${InspectorKey.valuePrefix}volume';
 const _fxId = '${InspectorKey.valuePrefix}audio_fx';
@@ -307,19 +303,16 @@ class _AudioBodyState extends State<AudioBody> {
         // Row 2: Detach Audio button (video layers only), matching FillBody._AddStrokeButton.
         if (detach != null) ...[
           SizedBox(height: Shape.s(6)),
-          ValueListenableBuilder<Set<int>>(
-            valueListenable: detachingAudioLayers,
-            builder: (context, busy, _) {
-              final sel = WorkspaceScope.maybeRead(context)?.selected;
-              final detaching = sel != null
-                  ? busy.contains(sel)
-                  : busy.isNotEmpty;
-              return _DetachAudioButton(
+          if (doc.actions.detachingAudio case final detachingListenable?)
+            ValueListenableBuilder<bool>(
+              valueListenable: detachingListenable,
+              builder: (_, detaching, _) => _DetachAudioButton(
                 detaching: detaching,
                 onTap: detaching ? null : detach,
-              );
-            },
-          ),
+              ),
+            )
+          else
+            _DetachAudioButton(detaching: false, onTap: detach),
         ],
         // Collapsible Audio FX fold with collapsed active-FX summary.
         if (hasFxParam || (doc.strings[_fxId] ?? '').isNotEmpty)

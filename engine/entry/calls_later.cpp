@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <cstdio>
 #include <exception>
 #include <mutex>
@@ -37,7 +38,12 @@ later_dispatch_table() {
     std::unordered_map<std::string_view, LaterEntry> map;
     map.reserve(layers.size() + animation.size() + fx_paths.size());
     for (const auto entries : {layers, animation, fx_paths}) {
-      for (const auto& entry : entries) map.emplace(entry.cmd, entry);
+      for (const auto& entry : entries) {
+        const auto [it, inserted] = map.emplace(entry.cmd, entry);
+        (void)it;
+        assert(inserted && "duplicate motolii_later command name");
+        (void)inserted;
+      }
     }
     return map;
   }();

@@ -6,7 +6,7 @@ import 'package:motolii/storage/shelf/shelf_disk.dart'
     show deleteFile, removeFolder;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfSidecarDelete, shelfSidecarText, shelfSidecarWrite;
-import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 
 /// One code file on the shelf: its path, what it was written for, and the hash that tells it from the others of those.
 class CodeFile {

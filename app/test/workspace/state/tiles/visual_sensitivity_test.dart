@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart' show ZLibEncoder;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
-import 'package:motolii/workspace/state/tiles/visual_sensitivity.dart';
+import 'package:motolii/workspace/state/extensions/tiles/visual_sensitivity.dart';
 
 /// Builds a rich 64x64 synthetic RGBA scene with a textured colored square
 /// object centered at (cx, cy) with half-size [half] and rotation [angle].

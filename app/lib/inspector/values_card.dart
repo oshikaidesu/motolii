@@ -10,7 +10,6 @@ import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart'
     show Parameter;
-import 'package:motolii/inspector/custom_card_body.dart';
 import 'package:motolii/inspector/effect_drag_ghost.dart';
 import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
@@ -25,7 +24,6 @@ import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
-import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 
 /// Draws every card of the panel the same way: one field per Parameter of its declaration, keyed `v_` plus the param name.
 class ValuesCard extends StatefulWidget {
@@ -51,26 +49,23 @@ class _ValuesCardState extends State<ValuesCard> {
     final temp = doc.actions.cardTemporary?.call(card.name, paramIds);
     final editCode = doc.actions.cardEdit?.call(card.name, paramIds);
     final guide = doc.actions.cardGuide?.call(card.name, paramIds);
+    final guideView = doc.actions.cardGuideView;
+    final canInlineGuide = guide != null && guideView != null;
     final openGuide = doc.actions.cardOpenGuide?.call(card.name, paramIds);
     final hint = doc.actions.cardHint?.call(card.name, paramIds);
     final ioSummary =
         doc.actions.cardIoSummary?.call(card.name, paramIds) ?? '';
     if (temp == null && _savingTemp) _savingTemp = false;
-    if (guide == null && _guideOpen) _guideOpen = false;
+    if (!canInlineGuide && _guideOpen) _guideOpen = false;
     // A card the window draws itself shows its picture first; its values the picture does not hold stay blocks.
     final host = hostCards[card.name];
-    final customUi = host != null
+    final customContent = host != null
         ? null
-        : doc.actions.cardCustomUi?.call(card.name, [
-            for (final p in card.params) p.id,
-          ]);
-    final customEval = customUi == null
-        ? null
-        : evaluateCardCustomUi(doc, card, customUi);
+        : doc.actions.cardCustomContent?.call(context, card);
     final hostDrawn = host?.drawn ?? const <String>{};
     // Custom card `hide` tucks params into a collapsible `Parameters` fold instead of
     // removing them completely, so keyframes and Macro plugs stay reachable.
-    final customHidden = customEval?.hiddenFullIds ?? const <String>{};
+    final customHidden = customContent?.hiddenParamIds ?? const <String>{};
     final hiddenParams = [
       for (final p in card.params)
         if (customHidden.contains(p.id) && !hostDrawn.contains(p.id)) p,
@@ -98,13 +93,13 @@ class _ValuesCardState extends State<ValuesCard> {
     final sect = Section(
       title: card.name,
       tone: card.tone,
-      surface: customEval?.result.surface,
+      surface: customContent?.surface,
       leading: doc.actions.cardPreview?.call(card.name, paramIds),
       bypassed: bypassed,
       trailing:
           temp == null &&
               editCode == null &&
-              guide == null &&
+              !canInlineGuide &&
               openGuide == null &&
               (at < 0 || doc.actions.onCardMove == null) &&
               doc.actions.onCardReset == null &&
@@ -113,13 +108,13 @@ class _ValuesCardState extends State<ValuesCard> {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (guide != null || openGuide != null)
+                if (canInlineGuide || openGuide != null)
                   Pressable(
                     key: ValueKey('card-guide:${card.name}'),
-                    tip: guide != null
+                    tip: canInlineGuide
                         ? (_guideOpen ? 'Hide Guide' : 'Show Guide')
                         : 'Open Guide in Code',
-                    onTap: guide != null
+                    onTap: canInlineGuide
                         ? () => setState(() => _guideOpen = !_guideOpen)
                         : openGuide!,
                     builder: (_, h) => Padding(
@@ -242,12 +237,9 @@ class _ValuesCardState extends State<ValuesCard> {
                         ),
                       if (doc.actions.onCardPaste case final paste?)
                         ('paste', 'Paste Effect Values', paste),
-                      if (customEval != null && doc.actions.onCardSave == null)
-                        (
-                          'vism_preset',
-                          'Save as Preset',
-                          () => saveVismCardPreset(doc, card, customEval.names),
-                        ),
+                      if (customContent?.onSavePreset case final saveCustom?
+                          when doc.actions.onCardSave == null)
+                        ('vism_preset', 'Save as Preset', saveCustom),
                       if (doc.actions.onCardSave case final save?)
                         (
                           'save',
@@ -307,7 +299,7 @@ class _ValuesCardState extends State<ValuesCard> {
               style: TextStyles.micro(Grey.g56),
             ),
           ),
-        if (_guideOpen && guide != null)
+        if (_guideOpen && canInlineGuide)
           Container(
             key: ValueKey('card-guide-panel:${card.name}'),
             margin: EdgeInsets.fromLTRB(
@@ -319,10 +311,9 @@ class _ValuesCardState extends State<ValuesCard> {
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: Grey.g20)),
             ),
-            child: CodeGuideView(
-              cardName: card.name,
-              guide: guide,
-              compact: true,
+            child: guideView(
+              card.name,
+              guide,
               onOpenInCode: openGuide == null
                   ? null
                   : () {
@@ -335,24 +326,18 @@ class _ValuesCardState extends State<ValuesCard> {
           _CardHintBar(
             key: ValueKey('card-hint:${card.name}'),
             hint: hint,
-            hasControls: heroes.isNotEmpty || host != null || customUi != null,
+            hasControls:
+                heroes.isNotEmpty || host != null || customContent != null,
           ),
         ?host?.body(card),
-        if (customUi != null && customEval != null)
-          CustomCardBody(
-            doc: doc,
-            card: card,
-            ui: customUi,
-            result: customEval.result,
-            ctxJson: customEval.ctxJson,
-            names: customEval.names,
-          ),
+        if (customContent != null) customContent.body,
         if (heroes.isNotEmpty) ParameterGrid(heroes),
         if (hint != null && hint.actions.isNotEmpty)
           _CardHintBar(
             key: ValueKey('card-hint:${card.name}'),
             hint: hint,
-            hasControls: heroes.isNotEmpty || host != null || customUi != null,
+            hasControls:
+                heroes.isNotEmpty || host != null || customContent != null,
           ),
         if (hiddenParams.isNotEmpty)
           InspectorFold(

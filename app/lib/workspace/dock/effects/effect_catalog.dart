@@ -5,10 +5,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
-import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show hasCustomCardUi;
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'

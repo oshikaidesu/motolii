@@ -44,7 +44,7 @@ bool doc_rows(Doc& d, char* ask,
   return ok;
 }
 
-void doc_clear_derived_caches(Doc& d) {
+void doc_clear_derived_caches(Doc& d, bool include_place_layout) {
   d.place_cache.scripted.clear();
   d.place_cache.tracks.clear();
   d.value_cache.macro_maps.clear();
@@ -53,14 +53,16 @@ void doc_clear_derived_caches(Doc& d) {
   d.relations.connects.clear();
   d.relations.relationsOf.clear();
   d.look.jsonHoldersValid = false;
+  if (include_place_layout) {
+    d.place_cache.halves.clear();
+    d.place_cache.talls.clear();
+    d.place_cache.placing.clear();
+  }
 }
 
 void doc_forget(Doc& d) {
   doc_core_invalidate(d);
-  doc_clear_derived_caches(d);
-  d.place_cache.halves.clear();
-  d.place_cache.talls.clear();
-  d.place_cache.placing.clear();
+  doc_clear_derived_caches(d, /*include_place_layout=*/true);
 }
 
 void doc_forget_keys(Doc& d, int layer) {

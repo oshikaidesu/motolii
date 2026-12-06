@@ -2,7 +2,7 @@ import 'dart:async' show unawaited;
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/audio/detach_audio_state.dart'
+import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
     show isDetachingAudio, runDetachAudio;
 
 import 'package:motolii/widgets/context_menu.dart' show ContextMenuItem;

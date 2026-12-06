@@ -17,7 +17,8 @@ import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
-import 'package:motolii/workspace/state/tiles/tile_queue.dart' show TileQueue;
+import 'package:motolii/workspace/state/extensions/tiles/tile_queue.dart'
+    show TileQueue;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The moving parts of a recipe.

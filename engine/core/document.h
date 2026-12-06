@@ -1,13 +1,13 @@
 #ifndef MOTOLII_CORE_DOCUMENT_H_
 #define MOTOLII_CORE_DOCUMENT_H_
-// In-memory project model (single runtime source of truth for reads,
-// evaluation, DAG, and edits); SQLite persists projects and session history.
+// CoreDocument: fast in-memory composition model, live drag overlays, and
+// DAG version tracking. SQLite (Doc::file + sqlite3session in document/undo.cpp)
+// owns crash-safe autosave persistence, atomic transactions, and undo/redo.
 
 #include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -99,11 +99,10 @@ struct CompositionSettings {
   uint64_t version = 1;
 };
 
-// In-memory project model and single runtime source of truth for reads,
-// evaluation, DAG, and edits. In live Doc sessions, core_bridge mutates this
-// first and flushes to SQLite (`Doc::file`) for file persistence and
-// cross-session undo/history (`undo_step`/`history_step`); standalone
-// CoreDocument also offers built-in transactions, undo/redo, and save/load.
+// Fast in-memory composition model, non-destructive live drag overlays, and
+// per-property/effect version tracking for the DAG. Persistence, atomic
+// transactions, and cross-session undo/redo live in SQLite (`Doc::file` +
+// `sqlite3session` in `document/undo.cpp`).
 class CoreDocument {
  public:
   CoreDocument();
@@ -126,8 +125,8 @@ class CoreDocument {
   const std::vector<int>& layer_order() const { return order_; }
 
   // Non-destructive live drag/preview overlays: `layer()` and `eval_*()` read
-  // overlays transparently, while `committed_layer()`, `layers()`,
-  // `sync_layer()`, and `save_sqlite()` strictly operate on committed state.
+  // overlays transparently, while `committed_layer()`, `layers()`, and
+  // `sync_layer()` strictly operate on committed state.
   bool set_live_overlay(int explicitId, const std::string& kind,
                         const std::string& name, int parent, LayerSpace space,
                         bool postProcess, double start, double duration,
@@ -160,8 +159,8 @@ class CoreDocument {
                     double value, const std::string& easing = "");
   bool remove_keyframe(int layerId, const std::string& name, double time);
 
-  // Direct single-source property mutations (no undo stack push; bumps
-  // property/layer/document versions for reactive DAG invalidation).
+  // Direct property mutations that bump property/layer/document versions for
+  // reactive DAG invalidation.
   void ensure_layer_exists(int layerId, const std::string& kind = "shape");
   bool upsert_numeric_key(int layerId, const std::string& name, double time,
                           double value,
@@ -200,44 +199,15 @@ class CoreDocument {
   uint64_t property_version(int layerId, const std::string& name) const;
   bool property_is_animated(int layerId, const std::string& name) const;
 
-  // Standalone transaction API for headless/unit CoreDocument workflows.
-  // Nested transactions flatten into the outermost transaction.
-  void begin_transaction();
-  bool commit_transaction();
-  bool rollback_transaction();
-  bool in_transaction() const { return txDepth_ > 0; }
-
-  bool can_undo() const { return !undoStack_.empty(); }
-  bool can_redo() const { return !redoStack_.empty(); }
-  bool undo();
-  bool redo();
-
-  // Clean SQLite persistence (no legacy schema shims or custom SQLite functions).
-  bool save_sqlite(const std::string& path, std::string* error = nullptr) const;
-  bool load_sqlite(const std::string& path, std::string* error = nullptr);
-
  private:
-  struct Snapshot {
-    CompositionSettings settings;
-    std::vector<int> order;
-    std::map<int, Layer> layers;
-    std::unordered_map<std::string, std::string> easings;
-    int nextLayerId = 1;
-    int nextEffectId = 1;
-  };
-
   bool apply_layer_diff(Layer& dst, const Layer& prev, int explicitId,
                         const std::string& kind, const std::string& name,
                         int parent, LayerSpace space, bool postProcess,
                         double start, double duration, bool visible,
                         const std::vector<EffectStep>& effects,
                         const PropertyMap& properties, bool& structChanged);
-  Snapshot capture() const;
-  void restore_with_bumped_versions(const Snapshot& target);
   void touch_document();
   void touch_structure();
-  void before_mutation();
-  void after_auto_mutation();
 
   CompositionSettings settings_;
   std::vector<int> order_;
@@ -249,12 +219,6 @@ class CoreDocument {
   uint64_t revision_ = 1;
   uint64_t structureVersion_ = 1;
   uint64_t versionClock_ = 1;
-
-  int txDepth_ = 0;
-  bool txMutated_ = false;
-  std::optional<Snapshot> txBefore_;
-  std::vector<Snapshot> undoStack_;
-  std::vector<Snapshot> redoStack_;
 };
 
 }  // namespace motolii::core

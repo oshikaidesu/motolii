@@ -4,8 +4,8 @@
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/storage/text_file.dart' show readTextNow;
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
-import 'package:motolii/workspace/state/tiles/tile_showcase.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_showcase.dart';
 
 class TileProfile {
   TileProfile._({

@@ -89,6 +89,8 @@ struct FxPlugin {
   }
   virtual int lastFeedbackFrame(const Stage& /*s*/) const { return -1; }
   // Runs one frame of this plugin from `ctx.inputColor` into `ctx.outputTarget`.
+  // External plugins writing `ctx.outputShared` directly must emit `TopLeft`
+  // pixels and call `set_cleared(true)` so Dawn reads them without zero-clearing.
   virtual void process(const FxProcessContext& ctx) = 0;
 };
 

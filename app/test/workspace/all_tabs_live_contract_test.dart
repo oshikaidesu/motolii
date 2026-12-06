@@ -16,10 +16,7 @@ import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
-import 'package:motolii/inspector/custom_card_body.dart'
-    show CardParamNames, CustomCardBody, buildCardCustomUiContext;
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
@@ -27,12 +24,14 @@ import 'package:motolii/inspector/inspector_sync.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, parseCardUiRenderResponse, parsePanelRenderResponse;
+import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
+    show CardCustomUi, CardParamNames, CustomCardBody, buildCardCustomUiContext;
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart';
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
     show writeNumbers, writeWords;
 import 'package:motolii/workspace/state/workspace_controller.dart';

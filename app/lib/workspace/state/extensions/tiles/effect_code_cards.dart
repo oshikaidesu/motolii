@@ -15,7 +15,7 @@ import 'package:motolii/workspace/state/document/expression_engine.dart'
     show supportedIn;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfCopyImages;
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 // Any text-editable code/config backing an effect, material, expression, Vision preset, audio FX, or Vism bundle/pack.

@@ -456,10 +456,7 @@ bool doc_mutate_core(Doc& d, bool later, Fn&& mutate_and_flush) {
   }
   if (ok) {
     d.act.unmatched = true;
-    doc_clear_derived_caches(d);
-    d.place_cache.halves.clear();
-    d.place_cache.talls.clear();
-    d.place_cache.placing.clear();
+    doc_clear_derived_caches(d, /*include_place_layout=*/true);
     d.dag_state.sqlite_changes = sqlite3_total_changes(d.file);
     d.dag_state.derived_cache_revision = d.core.revision();
   } else {
@@ -699,11 +696,6 @@ void doc_core_sync(Doc& d, double now, int selectedLayer) {
 
 uint64_t doc_dag_fx_version(const Doc& d, int layer) {
   return d.dag.final_image_version(layer);
-}
-
-bool doc_save_core_sqlite(Doc& d, const std::string& path, std::string* error) {
-  doc_core_sync(d, d.stage ? d.stage->now : 0.0, d.held.layer);
-  return d.core.save_sqlite(path, error);
 }
 
 int doc_create_layer(Doc& d) {

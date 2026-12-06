@@ -15,14 +15,14 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';
-import 'package:motolii/workspace/state/tiles/param_weight_analyzer.dart';
-import 'package:motolii/workspace/state/tiles/tile_frames.dart';
-import 'package:motolii/workspace/state/tiles/tile_knob.dart';
-import 'package:motolii/workspace/state/tiles/tile_media.dart';
-import 'package:motolii/workspace/state/tiles/tile_profile.dart';
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
-import 'package:motolii/workspace/state/tiles/tile_stage.dart';
-import 'package:motolii/workspace/state/tiles/visual_sensitivity.dart';
+import 'package:motolii/workspace/state/extensions/tiles/param_weight_analyzer.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_knob.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_media.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_profile.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_stage.dart';
+import 'package:motolii/workspace/state/extensions/tiles/visual_sensitivity.dart';
 
 class TileStudio extends TileStage {
   TileStudio._(super.dir, super.folder, super.m);

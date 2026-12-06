@@ -5,7 +5,7 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerBoundsOf;
-import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
+import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
     show motoliiPropSpecs;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

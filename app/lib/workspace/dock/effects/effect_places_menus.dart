@@ -3,7 +3,7 @@
 import 'package:flutter/services.dart';
 
 import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 
 class EffectPlacesMenus {

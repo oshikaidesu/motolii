@@ -10,7 +10,7 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
 import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
-import 'package:motolii/workspace/state/tiles/tile_frames.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 
 /// The cache path of a tile: [kind] and a hash of [key] under the tiles' cache folder.
 String tileHome(String kind, String key) {

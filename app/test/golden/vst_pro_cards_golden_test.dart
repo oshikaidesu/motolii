@@ -22,6 +22,8 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
+    show buildCardCustomContent;
 
 const _params = '''
 struct Params {
@@ -114,15 +116,15 @@ Widget _cardCol({
             numbers: {'v_js_pro_amount': 0.72, 'v_js_pro_drive': 0.45},
           ),
           actions: CardActions(
-            cardCustomUi: (title, names) => title == cardTitle
-                ? (
+            cardCustomContent: (context, card) => card.name == cardTitle
+                ? buildCardCustomContent(context, card, (
                     uiFile: '$cardTitle.ui.js',
                     render: (_) => jsonEncode({'ok': true, 'ui': payload}),
                     action: (_, _) => '{"ok":true,"result":{}}',
                     liveSignal: null,
                     contextExtra: null,
                     applyOps: null,
-                  )
+                  ))
                 : null,
           ),
           edits: InspectorEdits(

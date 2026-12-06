@@ -19,7 +19,7 @@ import 'package:motolii/storage/text_file.dart' show readTextNow;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show codeHasSlashTitle, codeHeadTitleOf, codeRenamed;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

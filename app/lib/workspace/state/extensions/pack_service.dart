@@ -5,11 +5,11 @@ import 'package:motolii/storage/motolii_pack.dart';
 import 'package:motolii/storage/open_in_host.dart'
     show openInEditor, pickFile, saveFile;
 import 'package:motolii/widgets/custom_ui/panel_node.dart' show parsePanelList;
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show customPanelListRaw, customPanelPane, invalidateShelfCaches;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder, shelvesFolder;
-import 'package:motolii/workspace/state/tiles/effect_put.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
     show putEffectFile;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

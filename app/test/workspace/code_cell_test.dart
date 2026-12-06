@@ -8,7 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/shelf/code_field.dart';
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show codeNameRefused, codeRenamed;
 
 import '../main_tests_only.dart';

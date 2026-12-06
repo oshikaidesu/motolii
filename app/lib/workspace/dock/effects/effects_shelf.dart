@@ -36,8 +36,8 @@ import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfRename;
 import 'package:motolii/workspace/state/media/shelf_reads.dart'
     show ShelfItem, itemsOf, presetsOf;
-import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
-import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// Descriptor for one card in the expandable `Similar` footer strip.

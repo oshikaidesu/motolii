@@ -9,12 +9,12 @@ import 'package:motolii/inspector/text/text_ranges.dart' show isRegexRule;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, readTextIfThere, writeText;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show codeSource, codeTitleOf, showCodeCell;
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 // Left as it is, this effect changes nothing.

@@ -16,7 +16,7 @@ import 'package:motolii/storage/reveal_in_finder.dart'
 import 'package:motolii/storage/shelf/shelf_disk.dart' show pruneTileCache;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show isAgentCodeFile, isTemporaryCodeFile;
 
 void main() {

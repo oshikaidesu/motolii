@@ -12,7 +12,8 @@ import 'package:motolii/workspace/shelf/code_field.dart';
 import 'package:motolii/workspace/shelf/shelf_add.dart';
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfAdd, shelfIsExpression;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart' as cards;
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
+    as cards;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/workspace_controller.dart';

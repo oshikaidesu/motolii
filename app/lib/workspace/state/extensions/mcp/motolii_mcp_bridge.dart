@@ -26,20 +26,20 @@ import 'package:motolii/storage/shelf/shelf_tags_file.dart'
     show ownTagsOf, updateOwnTags;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show PanelOp, parsePanelList;
-import 'package:motolii/workspace/state/mcp/reference_analysis.dart'
+import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/inspector_feed/cards.dart' show valueCards;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show codeOfCard;
-import 'package:motolii/workspace/state/mcp/agent_context.dart'
+import 'package:motolii/workspace/state/extensions/mcp/agent_context.dart'
     show cardValueLines;
-import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
+import 'package:motolii/workspace/state/extensions/mcp/shelf_curation.dart'
     show
         AgentEffectEntry,
         browseFontsForAgent,
         composeFontSheetPng,
         rankSimilarEffects;
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show
         customPanelCtxJson,
         customPanelListRaw,
@@ -47,13 +47,13 @@ import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
         layerPxRect,
         layerStageRect,
         openVismPanelInDock;
-import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/panel_ops_async.dart'
     show applyPanelOpsAsync;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
     show readCodeFile;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show engineFolder, ownFolder, shelvesFolder;
-import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
+import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
     show
         motoliiMcpInstructions,
         motoliiOpsReference,

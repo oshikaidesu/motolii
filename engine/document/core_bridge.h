@@ -47,8 +47,9 @@ void doc_core_invalidate(Doc& d);
 inline void doc_core_invalidate_store(Doc& d) { doc_core_invalidate(d); }
 
 // Clears all derived document caches (macros, relations, scripted place cache,
-// look JSON holders) when document revision advances.
-void doc_clear_derived_caches(Doc& d);
+// look JSON holders) when document revision advances. Set `include_place_layout`
+// to also drop per-frame place layout caches (`halves`, `talls`, `placing`).
+void doc_clear_derived_caches(Doc& d, bool include_place_layout = false);
 
 // Synchronizes `d.core` and `d.dag` with SQLite + active drag overlay state
 // and evaluates the DAG for frame `now` with zero SQLite queries when clean.
@@ -81,10 +82,6 @@ inline std::string doc_core_easing_word(const core::Property& p, size_t idx) {
 
 // Returns the DAG version of `layer`'s final image/effect node (0 if absent).
 uint64_t doc_dag_fx_version(const Doc& d, int layer);
-
-// Exports the synchronized clean CoreDocument to a 5-table SQLite file.
-bool doc_save_core_sqlite(Doc& d, const std::string& path,
-                          std::string* error = nullptr);
 
 // Single-mutation CoreDocument edit API with automatic SQLite persistence flush.
 // Every call mutates `d.core` first inside doc_act/doc_acted, then flushes the

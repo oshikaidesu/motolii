@@ -6,9 +6,9 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show deleteFile;
-import 'package:motolii/workspace/state/tiles/tile_frames.dart';
-import 'package:motolii/workspace/state/tiles/tile_media.dart';
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_media.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 
 /// For a layer [on] whose script does not move on its own across [tileMoments],
 /// probes its `js_*` parameters with [tellingKnob] and returns the most visibly

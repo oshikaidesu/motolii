@@ -3,13 +3,12 @@
 // and timeline trim hover ergonomics.
 import 'dart:async' show Completer;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/audio/audio_body.dart' show audioFxSummary;
-import 'package:motolii/inspector/audio/detach_audio_state.dart'
-    show detachingAudioLayers, isDetachingAudio, runDetachAudio;
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
@@ -19,6 +18,12 @@ import 'package:motolii/inspector/inspector_host.dart';
 import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
+import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
+    show
+        LayerDetachingListenable,
+        detachingAudioLayers,
+        isDetachingAudio,
+        runDetachAudio;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
@@ -68,6 +73,7 @@ Future<void> _pumpAudioInspector(
   String audioFx = '',
   Map<String, bool> flags = const {},
   VoidCallback? onDetachAudio,
+  ValueListenable<bool>? detachingAudio,
   void Function(Map<String, double> changed)? onValues,
   void Function(Map<String, String> changed)? onWords,
 }) async {
@@ -96,7 +102,10 @@ Future<void> _pumpAudioInspector(
             flags: flags,
             keyMarks: const {'v_volume': KeyframeState.off},
           ),
-          actions: CardActions(onDetachAudio: onDetachAudio),
+          actions: CardActions(
+            onDetachAudio: onDetachAudio,
+            detachingAudio: detachingAudio,
+          ),
           edits: InspectorEdits(
             onValues: (m, {required live}) => onValues?.call(m),
             onDrop: () {},
@@ -250,6 +259,7 @@ void main() {
       tester,
       kindWord: 'video',
       onDetachAudio: () => tapCount++,
+      detachingAudio: const LayerDetachingListenable(7),
     );
     expect(find.text('Detaching Audio…'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('ws-audio-detach')));

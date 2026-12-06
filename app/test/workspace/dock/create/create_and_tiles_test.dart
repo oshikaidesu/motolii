@@ -15,8 +15,8 @@ import 'package:motolii/workspace/dock/create/create_commands.dart';
 import 'package:motolii/workspace/dock/create/create_tile.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart';
-import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
-import 'package:motolii/workspace/state/tiles/tile_frames.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 typedef _Call = ({

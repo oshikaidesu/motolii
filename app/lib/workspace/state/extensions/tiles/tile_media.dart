@@ -7,7 +7,7 @@ import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
-import 'package:motolii/workspace/state/tiles/tile_frames.dart'
+import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart'
     show tileMoments, tileStill;
 
 /// Shrinks tile PNG(s) in place to at most 192 px on the longer edge (sips on macOS, ffmpeg elsewhere).

@@ -3,7 +3,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/shelf/tile_hover.dart';
-import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart'
     show starsKeep, starsRead;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show nearShelfItems;

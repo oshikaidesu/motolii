@@ -1,27 +1,25 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
-import 'package:motolii/widgets/custom_ui/panel_node.dart' show PanelOp;
+
+import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
+import 'package:motolii/skin/panel_style.dart' show PanelStyle;
 
 /// One layer entry offered as an Audio or Layer signal source in the Macros card.
 typedef MacroLayerChoice = ({int id, String name, bool hasAudio});
 
-/// Live playback signals forwarded to custom Inspector card UIs
-/// (`ctx.time`, `ctx.fps`, `ctx.audio`, `ctx.waveform`, `ctx.strikes`).
-typedef CardLiveSignal = ({
-  double time,
-  double fps,
-  List<double> audio,
-  List<double> waveform,
-  List<double> strikes,
+/// Evaluated custom body and chrome metadata supplied by the host for one card.
+typedef CardCustomContent = ({
+  Widget body,
+  Set<String> hiddenParamIds,
+  PanelStyle? surface,
+  VoidCallback? onSavePreset,
 });
 
-/// Evaluator hooks for an effect card's custom JS UI (`<effect>.ui.js` or co-located `renderCard`).
-typedef CardCustomUi = ({
-  String uiFile,
-  String Function(String ctxJson) render,
-  String Function(String actionJson, String ctxJson) action,
-  CardLiveSignal Function()? liveSignal,
-  Map<String, Object?> Function()? contextExtra,
-  void Function(List<PanelOp> ops, String? notice)? applyOps,
+/// Builds the inline guide widget rendered inside a card when `?` is toggled.
+typedef CardGuideBuilder = Widget Function(
+  String cardName,
+  CardGuide guide, {
+  VoidCallback? onOpenInCode,
 });
 
 /// Temporary (agent/session) code backing a card that can be promoted to a shelf.
@@ -67,6 +65,7 @@ class CardActions {
     this.cardEdit,
     this.cardTemporary,
     this.cardGuide,
+    this.cardGuideView,
     this.cardOpenGuide,
     this.cardHint,
     this.cardIoSummary,
@@ -84,7 +83,7 @@ class CardActions {
     this.onTextStyleExpr,
     this.propScale,
     this.layerChoices,
-    this.cardCustomUi,
+    this.cardCustomContent,
     this.pickingTarget = false,
     this.onPickTarget,
     this.onReleaseTarget,
@@ -95,6 +94,7 @@ class CardActions {
     this.onSelectLayer,
     this.onAlign,
     this.onDetachAudio,
+    this.detachingAudio,
     this.onUnlock,
     this.onShow,
   });
@@ -135,6 +135,9 @@ class CardActions {
   /// Inline Markdown guide rendered above a card's sliders when `?` is toggled. Null when no guide exists.
   final CardGuide? Function(String title, List<String> names)? cardGuide;
 
+  /// Builds the inline guide widget when a card's `?` button is toggled.
+  final CardGuideBuilder? cardGuideView;
+
   /// Opens this card's Guide (`README.md` / `meta.yaml` guide) in the Code tab (`Open in Code ↗`). Null when unavailable.
   final VoidCallback? Function(String title, List<String> names)? cardOpenGuide;
 
@@ -167,6 +170,9 @@ class CardActions {
   /// Extracts the audio stream of a video layer onto its own audio layer and mutes the video.
   final VoidCallback? onDetachAudio;
 
+  /// Live indicator of whether audio extraction is currently running for this layer.
+  final ValueListenable<bool>? detachingAudio;
+
   /// Pastes the copied card values (Paste on the card head).
   final VoidCallback? onCardPaste;
 
@@ -192,8 +198,9 @@ class CardActions {
   /// Layers available in the current composition for Audio / Layer signal sources.
   final List<MacroLayerChoice> Function()? layerChoices;
 
-  /// Custom QuickJS Inspector card UI for an effect (sidecar `.ui.js` or co-located `renderCard`), or null.
-  final CardCustomUi? Function(String title, List<String> names)? cardCustomUi;
+  /// Host-provided custom card body, hidden parameter IDs, and optional faceplate styling, or null for the default grid.
+  final CardCustomContent? Function(BuildContext context, CardDeclaration card)?
+  cardCustomContent;
 
   /// True while the Stage is armed to pick a Z-target layer on the next click.
   final bool pickingTarget;

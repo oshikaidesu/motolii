@@ -104,6 +104,7 @@ class ProjectReader {
     _holding = const {};
     _listed = null;
     lastChange = null;
+    resetChosenLabelColors();
     if (!_gone) kept.value = const [];
   }
 
@@ -262,11 +263,8 @@ class ProjectReader {
       layers[i] = l;
       _byId[t] = l;
       final label = _labelOf(m, t);
-      if (label != chosenLabelColors[t]) {
+      if (setChosenLabelColor(t, label)) {
         _labels++;
-        label == null
-            ? chosenLabelColors.remove(t)
-            : chosenLabelColors[t] = label;
       }
     }
     return same;
@@ -276,11 +274,8 @@ class ProjectReader {
   bool _rereadAll(Motolii m, bool timesKept) {
     final was = List.of(layers);
     final labels = <int, int>{for (final t in m.layers) t: ?_labelOf(m, t)};
-    if (!mapEquals(labels, chosenLabelColors)) {
+    if (replaceChosenLabelColors(labels)) {
       _labels++;
-      chosenLabelColors
-        ..clear()
-        ..addAll(labels);
     }
     final holding = {for (final t in m.layers) m.parentOf(t)};
     final canReuse = timesKept && setEquals(holding, _holding);

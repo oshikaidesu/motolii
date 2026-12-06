@@ -68,7 +68,7 @@ final PanelRequests _fallbackRequests = PanelRequests();
 PanelRequests get _activeRequests =>
     PanelRequests._activeProvider?.call() ?? _fallbackRequests;
 
-// Thin compatibility forwarders for callers outside workspace/ (e.g. inspector_panel, tests).
+// Thin compatibility forwarders for legacy callers and tests.
 ValueNotifier<(String, int)> get timelineRequest =>
     _activeRequests.timelineRequest;
 void requestTimeline(String what) => _activeRequests.requestTimeline(what);

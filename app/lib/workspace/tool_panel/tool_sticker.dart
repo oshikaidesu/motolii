@@ -6,7 +6,7 @@ import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show customPanelBodyBuilder, customPanelPane;
 import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';

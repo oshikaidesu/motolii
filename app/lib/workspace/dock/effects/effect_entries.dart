@@ -4,7 +4,7 @@
 import 'package:motolii/workspace/dock/effects/effect_commands.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
-import 'package:motolii/workspace/state/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -14,15 +14,16 @@ import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/workspace/dock/common/star_button.dart';
 import 'package:motolii/workspace/dock/effects/effect_drawings.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
-import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
-import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/shelf/empty_effect.dart';
-import 'package:motolii/workspace/state/tiles/effect_put.dart' show emptyPut;
+import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
+    show emptyPut;
 import 'package:motolii/workspace/shelf/shelf_add.dart';
 import 'package:motolii/workspace/state/media/shelf_items.dart' show shelfNamed;
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show hasCustomCardUi;
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';

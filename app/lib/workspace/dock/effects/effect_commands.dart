@@ -8,7 +8,7 @@ import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
-import 'package:motolii/workspace/state/tiles/effect_decks_store.dart';
+import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart';
 import 'package:motolii/workspace/state/media/shelf_items.dart' show shelfAdded;
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/state/effects.dart';

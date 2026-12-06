@@ -38,16 +38,17 @@ import 'package:motolii/workspace/code/functions_panel.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
 import 'package:motolii/workspace/shelf/effect_code.dart';
-import 'package:motolii/workspace/state/tiles/effect_put.dart' show emptyPut;
+import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
+    show emptyPut;
 import 'package:motolii/workspace/shelf/shelf_add.dart' show ShelfNameField;
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show reloadAgentShelves;
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show cardGuideOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
     show effectTitles, effectsOff, moveEffect, removeCard, toggleEffect;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show
         codeNameRefused,
         codeWritten,

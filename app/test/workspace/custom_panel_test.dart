@@ -21,6 +21,8 @@ import 'package:motolii/storage/motolii_pack.dart'
     show createVismPanelStarter, importMotoliiPack, isMotoliiPackPath;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
+import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
+    show buildCardCustomContent;
 import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -235,8 +237,8 @@ struct Params {
               },
             ),
             actions: CardActions(
-              cardCustomUi: (title, names) => title == 'Diagonal Blur'
-                  ? (
+              cardCustomContent: (context, card) => card.name == 'Diagonal Blur'
+                  ? buildCardCustomContent(context, card, (
                       uiFile: 'Diagonal Blur.ui.js',
                       render: (_) => jsonEncode({
                         'ok': true,
@@ -278,7 +280,7 @@ struct Params {
                       liveSignal: null,
                       contextExtra: null,
                       applyOps: null,
-                    )
+                    ))
                   : null,
             ),
             edits: InspectorEdits(
@@ -488,8 +490,8 @@ struct Params {
               numbers: {'v_js_rise_start': 60, 'v_js_rise_end': 1800},
             ),
             actions: CardActions(
-              cardCustomUi: (title, _) => title == 'Sound'
-                  ? (
+              cardCustomContent: (context, card) => card.name == 'Sound'
+                  ? buildCardCustomContent(context, card, (
                       uiFile: '/nonexistent/rise_to_sound.ui.js',
                       render: (ctxJson) {
                         final ctx = (jsonDecode(ctxJson) as Map)
@@ -548,7 +550,7 @@ struct Params {
                       ),
                       contextExtra: null,
                       applyOps: null,
-                    )
+                    ))
                   : null,
             ),
             edits: InspectorEdits(

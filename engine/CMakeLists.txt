@@ -214,7 +214,7 @@ target_link_libraries(motolii_base PUBLIC motolii_flags)
 add_library(motolii_core STATIC
   core/document.cpp
   core/dag.cpp)
-target_link_libraries(motolii_core PUBLIC motolii_flags motolii_base ${SQLITE_LIBRARY})
+target_link_libraries(motolii_core PUBLIC motolii_flags motolii_base)
 
 # Adapter: absent motion code run as it is.
 # Only part of AbsentMotion is compiled: what its scene.cpp would call to draw a whole scene is never reached, and

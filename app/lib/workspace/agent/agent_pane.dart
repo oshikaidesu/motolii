@@ -63,18 +63,18 @@ import 'package:motolii/workspace/agent/agent_composer.dart';
 import 'package:motolii/workspace/agent/agent_sign_in.dart' show signInCard;
 import 'package:motolii/workspace/agent/layer_code.dart';
 import 'package:motolii/workspace/agent/magpie.dart';
-import 'package:motolii/workspace/state/mcp/reference_analysis.dart'
+import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
-import 'package:motolii/workspace/state/tiles/effect_put.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
     show putEffectFile;
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show openVismPanelInDock, reloadAgentShelves;
-import 'package:motolii/workspace/state/mcp/agent_scene_snapshot.dart'
+import 'package:motolii/workspace/state/extensions/mcp/agent_scene_snapshot.dart'
     show writeAgentSceneSnapshot;
-import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/panel_ops_async.dart'
     show applyPanelOpsAsync;
-import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart';
+import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;

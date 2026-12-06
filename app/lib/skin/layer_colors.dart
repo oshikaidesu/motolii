@@ -2,16 +2,45 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/theme.dart';
 
+final _chosenLabelColors = <int, int>{};
+
 /// The colours the user chose on the Note card, by layer id. Each value is an index into Ableton Live's 16 colours.
 /// Read together with the document.
-final chosenLabelColors = <int, int>{};
+Map<int, int> get chosenLabelColors => Map.unmodifiable(_chosenLabelColors);
+
+/// Updates one layer's chosen label colour (or clears it when [colorIndex] is null).
+/// Returns true if the stored mapping changed.
+bool setChosenLabelColor(int id, int? colorIndex) {
+  if (_chosenLabelColors[id] == colorIndex) return false;
+  if (colorIndex == null) {
+    _chosenLabelColors.remove(id);
+  } else {
+    _chosenLabelColors[id] = colorIndex;
+  }
+  return true;
+}
+
+/// Replaces all chosen label colours with [colors]. Returns true if the mapping changed.
+bool replaceChosenLabelColors(Map<int, int> colors) {
+  if (colors.length == _chosenLabelColors.length &&
+      colors.entries.every((e) => _chosenLabelColors[e.key] == e.value)) {
+    return false;
+  }
+  _chosenLabelColors
+    ..clear()
+    ..addAll(colors);
+  return true;
+}
+
+/// Clears all chosen label colours when a project detaches.
+void resetChosenLabelColors() => _chosenLabelColors.clear();
 
 /// A layer's label colour
 /// Without a chosen colour it is one of sixteen, five apart from the previous layer so that neighbours differ.
 /// It is the same every time the document is opened. The layer's row, its dot on the Relations map, its frame in the
 /// preview and its name in lists all use it. A skin can override each colour (Label1 to Label16).
 Color layerLabelColor(int id) =>
-    labelColor(chosenLabelColors[id] ?? (id * 5) % _live.length);
+    labelColor(_chosenLabelColors[id] ?? (id * 5) % _live.length);
 
 /// The label colour [k], from 0 to 15. Marks use these colours too.
 Color labelColor(int k) => ColorTheme.of('Label${k + 1}', Color(_live[k]));

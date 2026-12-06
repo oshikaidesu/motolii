@@ -2,7 +2,7 @@
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, writeText;
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show customPanelCtxJson;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

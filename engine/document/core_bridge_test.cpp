@@ -1,10 +1,8 @@
 // Integration tests proving CoreDocument & Reactive DAG drive live Doc evaluation.
 #include <gtest/gtest.h>
 #include <sqlite3.h>
-#include <unistd.h>
 
 #include <algorithm>
-#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -160,7 +158,7 @@ TEST(CoreBridge, CyclicExternalMaskIsGuardedWithoutHanging) {
   EXPECT_TRUE(d.dag_state.saw_cycle);
 }
 
-TEST(CoreBridge, UndoRedoAndCleanCoreSqliteExportStayInLockstep) {
+TEST(CoreBridge, UndoRedoStaysInLockstepWithCoreDocument) {
   BridgeDoc env;
   Doc& d = *env.d;
 
@@ -185,21 +183,6 @@ TEST(CoreBridge, UndoRedoAndCleanCoreSqliteExportStayInLockstep) {
   ASSERT_TRUE(doc_undo_step(d, false));
   doc_core_sync(d, 0.0, 0);
   EXPECT_NEAR(d.core.eval_number(l1, "x", 0.0), 1.25, 1e-6);
-
-  // Clean 5-table CoreDocument SQLite export & reload round-trip.
-  const std::string cleanPath =
-      "/tmp/motolii_core_clean_" + std::to_string((long)getpid()) + ".sqlite";
-  std::remove(cleanPath.c_str());
-  std::string err;
-  ASSERT_TRUE(doc_save_core_sqlite(d, cleanPath, &err)) << err;
-
-  core::CoreDocument reloaded;
-  ASSERT_TRUE(reloaded.load_sqlite(cleanPath, &err)) << err;
-  ASSERT_NE(reloaded.layer(l1), nullptr);
-  EXPECT_EQ(reloaded.layer(l1)->space, core::LayerSpace::Screen2D);
-  EXPECT_TRUE(reloaded.layer(l1)->postProcess);
-  EXPECT_NEAR(reloaded.eval_number(l1, "x", 0.0), 1.25, 1e-6);
-  std::remove(cleanPath.c_str());
 }
 
 TEST(CoreBridge, StageOverlayGradingOpensAndClosesWithoutDoubleFree) {

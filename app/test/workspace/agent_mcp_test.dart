@@ -18,7 +18,6 @@ import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_declaration.dart';
-import 'package:motolii/inspector/custom_card_body.dart' show CardParamNames;
 import 'package:motolii/storage/agent/agent_files.dart';
 import 'package:motolii/storage/agent/agent_mcp_transport.dart';
 import 'package:motolii/storage/shelf/shelf_tags_file.dart'
@@ -28,6 +27,8 @@ import 'package:motolii/storage/agent/reference_intake.dart'
     show extractImageUrlFromHtml, extractReferenceUrls, isReferenceImageUrl;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
+import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
+    show CardParamNames;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 import 'package:motolii/workspace/agent/agent_pane.dart'
     show AgentStarterPrompts;
@@ -42,21 +43,21 @@ import 'package:motolii/workspace/agent/layer_code.dart'
         buildMotoliiGuide,
         composerHintFor,
         isCodeWorkspace;
-import 'package:motolii/workspace/state/mcp/reference_analysis.dart'
+import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
     show analyzeReferenceRgba;
 import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
-import 'package:motolii/workspace/state/mcp/shelf_curation.dart'
+import 'package:motolii/workspace/state/extensions/mcp/shelf_curation.dart'
     show AgentEffectEntry, AgentFontEntry, rankFonts, rankSimilarEffects;
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show normalizePanelColorWord;
-import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
+import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
-import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
+import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
     show
         motoliiMcpInstructions,
         motoliiPropsReferenceByKind,
         validateAndNormalizeOps;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show isVismPackPath, readVismPack, vismPackCells;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

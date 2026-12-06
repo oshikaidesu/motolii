@@ -8,7 +8,7 @@ import 'package:motolii/storage/open_in_host.dart' show openInHost;
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/shelf/shelves_sync.dart'
     show fetchTextUrl, syncShelvesFromUrl, updateFeedBaseUrl;
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show invalidateShelfCaches;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show engineFolder, ownFolder, shelvesFolder;

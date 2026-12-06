@@ -6,9 +6,9 @@ import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/script_files.dart' show writtenAt;
-import 'package:motolii/workspace/state/tiles/tile_frames.dart';
-import 'package:motolii/workspace/state/tiles/tile_media.dart';
-import 'package:motolii/workspace/state/tiles/tile_queue.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_media.dart';
+import 'package:motolii/workspace/state/extensions/tiles/tile_queue.dart';
 
 abstract final class MaterialTiles {
   static final _tiles = TileQueue<(String, String)>(draw, moving: true);

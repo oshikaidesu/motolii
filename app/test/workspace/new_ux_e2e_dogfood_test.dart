@@ -28,9 +28,9 @@ import 'package:motolii/storage/shelf/map_cache.dart' show shelfMapsAt;
 import 'package:motolii/workspace/stage/selection_handles.dart'
     show StageHandles;
 import 'package:motolii/workspace/stage/stage_view.dart';
-import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart'
+import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
-import 'package:motolii/workspace/state/tiles/effect_decks_store.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart'
     show dockStarsAt, effectDecksAt, effectRecentAt;
 import 'package:motolii/workspace/state/window/window_zoom.dart'
     show WindowZoom;

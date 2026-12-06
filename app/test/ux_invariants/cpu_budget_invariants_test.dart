@@ -16,7 +16,7 @@ import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/workspace/dock/shelf_pane.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show analyzeCardSource, clearCardGuidanceCache;
-import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
+import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show clearEffectCodeCardsCache, codeTitleOf, readVismPack;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';

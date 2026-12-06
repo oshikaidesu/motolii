@@ -5,8 +5,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/inspector/audio/detach_audio_state.dart'
-    show detachingAudioLayers;
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
@@ -17,6 +15,8 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
+    show LayerDetachingListenable, detachingAudioLayers;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -109,6 +109,7 @@ Future<void> _renderThemeGolden(
     String audioFx = '',
     bool fxOpen = false,
     bool withDetach = true,
+    int? detachingLayerId,
     KeyframeState keyState = KeyframeState.off,
   }) {
     final doc = InspectorValues(Kind.shape, cards: [card])
@@ -117,7 +118,12 @@ Future<void> _renderThemeGolden(
       ..strings['v_audio_fx'] = audioFx
       ..keys['v_volume'] = keyState
       ..flags['v.Audio.fold.Audio FX'] = fxOpen
-      ..actions = CardActions(onDetachAudio: withDetach ? () {} : null);
+      ..actions = CardActions(
+        onDetachAudio: withDetach ? () {} : null,
+        detachingAudio: withDetach && detachingLayerId != null
+            ? LayerDetachingListenable(detachingLayerId)
+            : null,
+      );
     addTearDown(doc.dispose);
     return doc;
   }
@@ -129,15 +135,21 @@ Future<void> _renderThemeGolden(
     volume: 100,
     audioFx: 'lowpass=1200 reverb=0.65:0.4',
     withDetach: true,
+    detachingLayerId: 1,
     keyState: KeyframeState.at,
   );
   final mutedDoc = makeDoc(volume: 0, withDetach: false);
-  final detachingDoc = makeDoc(volume: 135, withDetach: true);
+  final detachingDoc = makeDoc(
+    volume: 135,
+    withDetach: true,
+    detachingLayerId: 99,
+  );
   final fxOpenDoc = makeDoc(
     volume: 85,
     audioFx: 'lowpass=2400 reverb=0.70:0.4',
     fxOpen: true,
     withDetach: true,
+    detachingLayerId: 1,
   );
 
   tester.view.physicalSize = const Size(680, 560);

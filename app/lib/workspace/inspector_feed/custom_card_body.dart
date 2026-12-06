@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
+import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -17,6 +18,49 @@ import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
 import 'package:motolii/widgets/custom_ui/script_watch.dart';
+
+/// Live playback signals forwarded to custom Inspector card UIs
+/// (`ctx.time`, `ctx.fps`, `ctx.audio`, `ctx.waveform`, `ctx.strikes`).
+typedef CardLiveSignal = ({
+  double time,
+  double fps,
+  List<double> audio,
+  List<double> waveform,
+  List<double> strikes,
+});
+
+/// Evaluator hooks for an effect card's custom JS UI (`<effect>.ui.js` or co-located `renderCard`).
+typedef CardCustomUi = ({
+  String uiFile,
+  String Function(String ctxJson) render,
+  String Function(String actionJson, String ctxJson) action,
+  CardLiveSignal Function()? liveSignal,
+  Map<String, Object?> Function()? contextExtra,
+  void Function(List<PanelOp> ops, String? notice)? applyOps,
+});
+
+/// Evaluates [ui] for [card] using the enclosing [InspectorScope] and packages it as [CardCustomContent].
+CardCustomContent buildCardCustomContent(
+  BuildContext context,
+  CardDeclaration card,
+  CardCustomUi ui,
+) {
+  final doc = InspectorScope.of(context).doc;
+  final eval = evaluateCardCustomUi(doc, card, ui);
+  return (
+    body: CustomCardBody(
+      doc: doc,
+      card: card,
+      ui: ui,
+      result: eval.result,
+      ctxJson: eval.ctxJson,
+      names: eval.names,
+    ),
+    hiddenParamIds: eval.hiddenFullIds,
+    surface: eval.result.surface,
+    onSavePreset: () => saveVismCardPreset(doc, card, eval.names),
+  );
+}
 
 /// Maps short parameter names (`width`, `angle`) to the card's actual prefixed
 /// parameter IDs (`js_diagonal_blur_width` or `a1b2c3:js_diagonal_blur_width`).
@@ -188,7 +232,7 @@ String saveVismCardPreset(
   return label;
 }
 
-/// Renders the custom JS UI body inside a [ValuesCard] and routes interactions
+/// Renders the custom JS UI body inside a `ValuesCard` and routes interactions
 /// directly back to the card's document parameters (single source of truth).
 /// Keeps ephemeral UI [state] for multi-handle drags and hot-reloads `.ui.js` on save.
 class CustomCardBody extends StatefulWidget {
