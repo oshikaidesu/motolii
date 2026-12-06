@@ -1,14 +1,17 @@
 // The Shelves' own tags and latched items on disk (~/.motolii/tags.json and latched.json). Panels import this
 // instead of dart:io.
 import 'dart:convert';
+import 'dart:developer' show log;
 import 'dart:io';
 
 import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
-import 'package:motolii/storage/json_file.dart' show fileJson, fileKeep;
+import 'package:motolii/storage/json_file.dart'
+    show backupCorruptFile, fileJson, fileJsonChecked, fileKeep;
 
 File _tags = File('$userHomeFolder/.motolii/tags.json');
 File _latched = File('$userHomeFolder/.motolii/latched.json');
 int _ownTagsVersion = 0;
+bool _ownTagsCorrupt = false;
 final _ownTagsListeners = <void Function()>[];
 
 /// Registers a callback invoked whenever user tags change on disk or path.
@@ -59,44 +62,64 @@ int get ownTagsVersion => _ownTagsVersion;
 /// Sets where the user's own tags are kept. A test points it at a file of its own before it opens a window.
 void ownTagsAt(String path) {
   _tags = File(path);
+  _ownTagsCorrupt = false;
   _notifyOwnTagsChanged();
 }
 
 /// The user's own tags as JSON, or null when there is no file or it is not JSON.
 Object? ownTagsJson() => fileJson(_tags);
 
-/// Writes [text] as the user's own tags.
+/// Writes [text] as the user's own tags unless the existing file was found corrupt.
 void keepOwnTags(String text) {
-  fileKeep(_tags, text);
-  _notifyOwnTagsChanged();
+  if (_ownTagsCorrupt) {
+    backupCorruptFile(_tags);
+    log(
+      'keepOwnTags: refusing to overwrite corrupt ${_tags.path}',
+      name: 'motolii',
+    );
+    return;
+  }
+  if (fileKeep(_tags, text)) {
+    _notifyOwnTagsChanged();
+  }
+}
+
+({Map<String, Set<String>> tags, bool corrupt}) _readOwnTagsChecked() {
+  final out = <String, Set<String>>{};
+  final res = fileJsonChecked(_tags);
+  if (res.missing) {
+    _ownTagsCorrupt = false;
+    return (tags: out, corrupt: false);
+  }
+  if (res.corrupt || res.value is! Map) {
+    if (!res.corrupt) {
+      backupCorruptFile(_tags, error: 'Expected JSON object');
+    }
+    _ownTagsCorrupt = true;
+    return (tags: out, corrupt: true);
+  }
+  _ownTagsCorrupt = false;
+  final raw = res.value as Map;
+  for (final e in raw.entries) {
+    if (e.value is List) {
+      final k = '${e.key}';
+      final bar = k.indexOf('|');
+      final normKey = bar > 0
+          ? '${k.substring(0, bar)}|${canonicalShelfTagId(k.substring(0, bar), k.substring(bar + 1))}'
+          : k;
+      final tags = {for (final t in e.value as List) '$t'.trim().toLowerCase()}
+        ..remove('');
+      if (tags.isNotEmpty) {
+        (out[normKey] ??= <String>{}).addAll(tags);
+      }
+    }
+  }
+  return (tags: out, corrupt: false);
 }
 
 /// Parses `~/.motolii/tags.json` into a normalized `{"Shelf|id": {"tag"}}` map,
 /// merging legacy file-path Effects keys into their canonical display-name key.
-Map<String, Set<String>> readOwnTagsMap() {
-  final out = <String, Set<String>>{};
-  try {
-    final raw = ownTagsJson();
-    if (raw is Map) {
-      for (final e in raw.entries) {
-        if (e.value is List) {
-          final k = '${e.key}';
-          final bar = k.indexOf('|');
-          final normKey = bar > 0
-              ? '${k.substring(0, bar)}|${canonicalShelfTagId(k.substring(0, bar), k.substring(bar + 1))}'
-              : k;
-          final tags = {
-            for (final t in e.value as List) '$t'.trim().toLowerCase(),
-          }..remove('');
-          if (tags.isNotEmpty) {
-            (out[normKey] ??= <String>{}).addAll(tags);
-          }
-        }
-      }
-    }
-  } catch (_) {}
-  return out;
-}
+Map<String, Set<String>> readOwnTagsMap() => _readOwnTagsChecked().tags;
 
 /// Reads user tags for one shelf item (e.g. `shelf: 'Effects'` or `'Fonts'`).
 Set<String> ownTagsOf(String shelf, String id) => {
@@ -111,7 +134,16 @@ List<String> updateOwnTags(
   Iterable<String> add = const [],
   Iterable<String> remove = const [],
 }) {
-  final all = readOwnTagsMap();
+  final loaded = _readOwnTagsChecked();
+  if (loaded.corrupt) {
+    backupCorruptFile(_tags);
+    log(
+      'updateOwnTags: refusing to overwrite corrupt ${_tags.path}',
+      name: 'motolii',
+    );
+    return const [];
+  }
+  final all = loaded.tags;
   final key = '$shelf|${canonicalShelfTagId(shelf, id)}';
   final cur = {...?all[key]};
   String norm(String s) =>

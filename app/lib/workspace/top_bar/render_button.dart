@@ -63,13 +63,13 @@ class _RenderState extends State<RenderButton> {
     super.dispose();
   }
 
-  // Free space of the folder's disk, read when the dialog opens.
+  // Free space of the folder's disk, read asynchronously when the dialog opens.
   String _free = '';
 
   /// Free space on the folder's disk, as the Mac's df reports it (the Available column, in 1024-byte blocks).
-  static String _room(String? folder) {
+  static Future<String> _room(String? folder) async {
     try {
-      final kb = freeKilobytesOn(folder ?? '.');
+      final kb = await freeKilobytesOnAsync(folder ?? '.');
       return '${(kb / (1024 * 1024)).toStringAsFixed(1)} GB free';
     } catch (_) {
       return '';
@@ -80,7 +80,13 @@ class _RenderState extends State<RenderButton> {
     if (!mounted || _open.isShowing) return;
     final ws = WorkspaceScope.read(context),
         doc = ws.document ?? 'film.motolii';
-    _free = _room(ws.documentFolder);
+    _free = '';
+    final folder = ws.documentFolder;
+    _room(folder).then((label) {
+      if (mounted && _open.isShowing && label != _free) {
+        setState(() => _free = label);
+      }
+    });
     final ext = ws.viewOf<String>('render.ext', '.mp4');
     _name.text = '${doc.replaceFirst(RegExp(r'\.motolii$'), '')}$ext';
     _open.show();

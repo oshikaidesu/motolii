@@ -101,10 +101,11 @@ class _ColorsShelfState extends State<ColorsShelf> {
       c.mem.trouble.remove('fill');
       if (switched && colors.pickedBox.value != null) {
         final prevBox = colors.pickedBox.value;
+        final ctrl = colors;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (colors.stopTarget == targetKey &&
-              colors.pickedBox.value == prevBox) {
-            colors.pickedBox.value = null;
+          if (!mounted || ctrl != widget.colors || ctrl.isDisposed) return;
+          if (ctrl.stopTarget == targetKey && ctrl.pickedBox.value == prevBox) {
+            ctrl.pickedBox.value = null;
           }
         });
       }
@@ -126,9 +127,11 @@ class _ColorsShelfState extends State<ColorsShelf> {
         nextHsv = HSVColor.fromColor(col);
       }
       if (nextHsv case final hsv?) {
+        final ctrl = colors;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!colors.wheelHeld && colors.wheelFrom == word) {
-            colors.wheelColor.value = hsv;
+          if (!mounted || ctrl != widget.colors || ctrl.isDisposed) return;
+          if (!ctrl.wheelHeld && ctrl.wheelFrom == word) {
+            ctrl.wheelColor.value = hsv;
           }
         });
       }

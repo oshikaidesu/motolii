@@ -28,7 +28,7 @@ Future<PackExportResult?> exportPackFromWorkspace(
       await saveFile(prompt: 'Export Vism Pack', defaultName: suggested);
   if (dest == null || dest.isEmpty || ws.isDisposed) return null;
   try {
-    final res = exportMotoliiPack(
+    final res = await exportMotoliiPackAsync(
       sourceFile: sourceFile,
       kind: kind,
       outPath: dest,
@@ -67,20 +67,22 @@ void createNewVismPanel(WorkspaceController ws, {bool launchEditor = true}) {
 }
 
 /// Imports one or more `.motoliipack` files into the user's shelf folder and hot-reloads the engine & shelves.
-List<PackImportResult> importPacksIntoWorkspace(
+Future<List<PackImportResult>> importPacksIntoWorkspace(
   WorkspaceController ws,
   List<String> packPaths, {
   String? targetOwnFolder,
-}) {
+}) async {
   final own = targetOwnFolder ?? ownFolder();
   final results = <PackImportResult>[];
   for (final p in packPaths) {
+    if (ws.isDisposed) return results;
     try {
-      results.add(importMotoliiPack(p, ownFolder: own));
+      results.add(await importMotoliiPackAsync(p, ownFolder: own));
     } catch (e) {
-      ws.notice = 'Not imported: $e';
+      if (!ws.isDisposed) ws.notice = 'Not imported: $e';
     }
   }
+  if (ws.isDisposed) return results;
   if (results.isNotEmpty) {
     invalidateShelfCaches(ws.inside);
     ws.reread();
@@ -142,5 +144,5 @@ Future<void> importPackFromDialog(WorkspaceController ws) async {
     extensions: const ['vism', 'motoliipack', 'zip'],
   );
   if (picked == null || picked.isEmpty || ws.isDisposed) return;
-  importPacksIntoWorkspace(ws, [picked]);
+  await importPacksIntoWorkspace(ws, [picked]);
 }

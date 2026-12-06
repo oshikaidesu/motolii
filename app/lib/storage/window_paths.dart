@@ -3,18 +3,20 @@
 import 'dart:io';
 
 import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
+import 'package:motolii/storage/json_file.dart' show ensurePrivateDir;
 
 /// A new untitled project in a new temporary folder, for a window opened without a project.
 String untitledProjectPath() =>
     '${Directory.systemTemp.createTempSync('motolii').path}/Untitled.motolii';
 
-/// Where the project picture of this run is written.
-String posterPath() => '${Directory.systemTemp.path}/motolii_poster_$pid.png';
+/// Where the project picture of this run is written (inside a private per-user cache folder).
+String posterPath() =>
+    '${ensurePrivateDir('$userCacheFolder/posters').path}/poster_$pid.png';
 
 /// The file where a copied layer or preset ([what]: `thing`, `style` or `card`) is kept between windows (the engine's own
 /// format: document/edit/presets.h). Its folder is made if it is not there.
 String clipboardFile(String what) {
-  final dir = Directory(userCacheFolder)..createSync(recursive: true);
+  final dir = ensurePrivateDir(userCacheFolder);
   return '${dir.path}/clipboard_$what.motolii';
 }
 

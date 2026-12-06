@@ -81,4 +81,27 @@ void main() {
     expect(WindowFile.get('Skin'), isNull);
     expect(WindowFile.get('Zoom'), '1.10');
   });
+
+  test(
+    'backs up corrupt window.xml and refuses to silently wipe it on set',
+    () {
+      const corrupt = '<Motolii><Window><Zoom Value="1.5" TRUNCATED';
+      WindowFile.fileForTest!.writeAsStringSync(corrupt);
+
+      expect(WindowFile.get('Zoom'), isNull);
+      final backup = File('${WindowFile.fileForTest!.path}.corrupt');
+      expect(backup.existsSync(), isTrue);
+      expect(backup.readAsStringSync(), corrupt);
+
+      // Calling set() while disk file is corrupt must not overwrite window.xml.
+      WindowFile.set('Skin', 'dark');
+      expect(WindowFile.fileForTest!.readAsStringSync(), corrupt);
+
+      // Once the user deletes the corrupt file, set() writes cleanly again.
+      WindowFile.fileForTest!.deleteSync();
+      WindowFile.set('Skin', 'dark');
+      WindowFile.resetCacheForTest();
+      expect(WindowFile.get('Skin'), 'dark');
+    },
+  );
 }

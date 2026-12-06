@@ -13,6 +13,7 @@
 #include <math/mat4.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -526,17 +527,37 @@ bool start_and_handshake(WorkerProc& proc, const WorkerSpec& spec,
   return true;
 }
 
+int64_t steady_now_ns() {
+  return std::chrono::steady_clock::now().time_since_epoch().count();
+}
+
 // Per-(runner, canonical script directory) persistent sandboxed daemon so
-// multiple layers in the same folder share one V8/Dawn device (saving ~140 MB
-// RAM & ~150 ms startup per extra layer) without weakening sandbox boundaries.
+// multiple layers in the same folder share one V8/Dawn device without weakening
+// sandbox boundaries. All proc access is serialized by io_mu.
 struct WorkerDaemon {
   std::string key;
   std::string shm_dir;
   WorkerProc proc;
   std::mutex io_mu;
   std::atomic<int> refs{0};
-  std::chrono::steady_clock::time_point last_used =
-      std::chrono::steady_clock::now();
+  std::atomic<int64_t> last_used_ns{steady_now_ns()};
+  std::atomic<bool> cached_alive{false};
+  std::atomic<int> cached_pid{-1};
+
+  bool is_alive() const {
+    return cached_alive.load(std::memory_order_acquire);
+  }
+  int pid() const { return cached_pid.load(std::memory_order_acquire); }
+  void sync_proc_state_locked() {
+    const bool a = proc.alive();
+    cached_alive.store(a, std::memory_order_release);
+    cached_pid.store(a ? proc.pid() : -1, std::memory_order_release);
+  }
+  void stop_locked() {
+    proc.stop();
+    cached_alive.store(false, std::memory_order_release);
+    cached_pid.store(-1, std::memory_order_release);
+  }
 
   ~WorkerDaemon() {
     proc.stop();
@@ -571,44 +592,58 @@ struct WorkerDaemonPool {
   std::map<std::string, std::shared_ptr<WorkerDaemon>> daemons;
 
   ~WorkerDaemonPool() {
-    std::lock_guard<std::mutex> lk(mu);
-    daemons.clear();
+    std::map<std::string, std::shared_ptr<WorkerDaemon>> doomed;
+    {
+      std::lock_guard<std::mutex> lk(mu);
+      doomed.swap(daemons);
+    }
   }
 
   std::shared_ptr<WorkerDaemon> acquire(const WorkerSpec& spec,
                                         const std::string& script_path,
                                         std::string& error) {
     const std::string key = daemon_scope_key(spec, script_path);
-    std::lock_guard<std::mutex> lk(mu);
-    if (auto it = daemons.find(key); it != daemons.end()) {
-      if (it->second && it->second->proc.alive()) {
-        it->second->last_used = std::chrono::steady_clock::now();
-        return it->second;
-      }
-      daemons.erase(it);
-    }
-    // Evict oldest idle daemon when pool exceeds cap.
-    constexpr size_t kMaxDaemons = 8;
-    while (daemons.size() >= kMaxDaemons) {
-      auto oldest = daemons.end();
-      for (auto it = daemons.begin(); it != daemons.end(); ++it) {
-        if (it->second->refs.load() == 0 &&
-            (oldest == daemons.end() ||
-             it->second->last_used < oldest->second->last_used)) {
-          oldest = it;
+    std::vector<std::shared_ptr<WorkerDaemon>> evicted;
+    std::shared_ptr<WorkerDaemon> result;
+    {
+      std::lock_guard<std::mutex> lk(mu);
+      if (auto it = daemons.find(key); it != daemons.end()) {
+        if (it->second && it->second->is_alive()) {
+          it->second->last_used_ns.store(steady_now_ns(),
+                                         std::memory_order_relaxed);
+          return it->second;
         }
+        evicted.push_back(std::move(it->second));
+        daemons.erase(it);
       }
-      if (oldest == daemons.end()) break;
-      daemons.erase(oldest);
+      // Evict oldest idle daemon when pool exceeds cap.
+      constexpr size_t kMaxDaemons = 8;
+      while (daemons.size() >= kMaxDaemons) {
+        auto oldest = daemons.end();
+        for (auto it = daemons.begin(); it != daemons.end(); ++it) {
+          if (it->second->refs.load() == 0 &&
+              (oldest == daemons.end() ||
+               it->second->last_used_ns.load(std::memory_order_relaxed) <
+                   oldest->second->last_used_ns.load(
+                       std::memory_order_relaxed))) {
+            oldest = it;
+          }
+        }
+        if (oldest == daemons.end()) break;
+        evicted.push_back(std::move(oldest->second));
+        daemons.erase(oldest);
+      }
+      auto d = std::make_shared<WorkerDaemon>();
+      d->key = key;
+      d->shm_dir = worker_shm_make_dir();
+      if (start_and_handshake(d->proc, spec, script_path, d->shm_dir, error)) {
+        d->sync_proc_state_locked();
+        d->last_used_ns.store(steady_now_ns(), std::memory_order_relaxed);
+        daemons[key] = d;
+        result = std::move(d);
+      }
     }
-    auto d = std::make_shared<WorkerDaemon>();
-    d->key = key;
-    d->shm_dir = worker_shm_make_dir();
-    if (!start_and_handshake(d->proc, spec, script_path, d->shm_dir, error))
-      return nullptr;
-    d->last_used = std::chrono::steady_clock::now();
-    daemons[key] = d;
-    return d;
+    return result;
   }
 };
 
@@ -617,15 +652,32 @@ WorkerDaemonPool& daemon_pool() {
   return pool;
 }
 
+void evict_and_stop_daemon(const std::shared_ptr<WorkerDaemon>& d) {
+  if (!d) return;
+  {
+    auto& pool = daemon_pool();
+    std::lock_guard<std::mutex> lk(pool.mu);
+    if (auto it = pool.daemons.find(d->key);
+        it != pool.daemons.end() && it->second == d) {
+      pool.daemons.erase(it);
+    }
+  }
+  std::lock_guard<std::mutex> io_lk(d->io_mu);
+  d->stop_locked();
+}
+
 bool daemon_rpc(const std::shared_ptr<WorkerDaemon>& d, const std::string& req,
                 std::string& resp, int timeout_ms) {
   if (!d) return false;
   std::lock_guard<std::mutex> lk(d->io_mu);
-  if (!d->proc.alive()) return false;
-  d->last_used = std::chrono::steady_clock::now();
+  if (!d->proc.alive()) {
+    d->sync_proc_state_locked();
+    return false;
+  }
+  d->last_used_ns.store(steady_now_ns(), std::memory_order_relaxed);
   if (!d->proc.write_line(req, timeout_ms) ||
       !d->proc.read_line(resp, timeout_ms)) {
-    d->proc.stop();
+    d->stop_locked();
     return false;
   }
   return true;
@@ -649,6 +701,21 @@ bool worker_rpc(WorkerFxRun& r, const std::string& req, std::string& resp,
   return true;
 }
 
+// Stops and detaches the worker after protocol corruption so subsequent frames
+// cannot read stale queued replies out of sync.
+void discard_worker(WorkerFxRun& r) {
+  if (r.spec.multiplex) {
+    if (auto d = std::static_pointer_cast<WorkerDaemon>(r.daemon)) {
+      evict_and_stop_daemon(d);
+      d->refs.fetch_sub(1);
+      r.daemon.reset();
+    }
+    r.daemon_ready = false;
+  } else {
+    r.proc.stop();
+  }
+}
+
 std::string next_multiplex_id() {
   static std::atomic<uint64_t> seq{0};
   return "inst_" + std::to_string(++seq);
@@ -657,14 +724,23 @@ std::string next_multiplex_id() {
 bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
   const int fc = files_changed().load();
   const long long st = file_mtime_ns(r.file);
+  const std::string fallback =
+      std::filesystem::path(r.file).stem().generic_string();
+  auto op_req = [&](const char* op) {
+    return r.spec.multiplex ? json_simple_op(op, r.multiplex_inst_id, r.file)
+                            : json_simple_op(op, "");
+  };
 
-  if (r.spec.multiplex) {
-    auto cur_d = std::static_pointer_cast<WorkerDaemon>(r.daemon);
-    const bool daemon_alive = cur_d && cur_d->proc.alive();
-    const bool need_reload =
-        daemon_alive && r.daemon_ready && (r.seen != fc) && (st != r.stamp);
+  auto cur_d = r.spec.multiplex
+                   ? std::static_pointer_cast<WorkerDaemon>(r.daemon)
+                   : nullptr;
+  const bool alive =
+      r.spec.multiplex ? (cur_d && cur_d->is_alive() && r.daemon_ready)
+                       : r.proc.alive();
+  const bool need_reload = alive && (r.seen != fc) && (st != r.stamp);
 
-    if (!daemon_alive || !r.daemon_ready) {
+  if (!alive) {
+    if (r.spec.multiplex) {
       if (cur_d) {
         cur_d->refs.fetch_sub(1);
         r.daemon.reset();
@@ -676,94 +752,47 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
       r.daemon = next_d;
       if (r.multiplex_inst_id.empty())
         r.multiplex_inst_id = next_multiplex_id();
+      r.shm.close();
+      r.mesh_shm.close();
+      r.last_mesh_version = 0;
       r.shm.set_directory(next_d->shm_dir);
       r.mesh_shm.set_directory(next_d->shm_dir);
-      r.last_worker_pid = next_d->proc.pid();
-
-      std::string line;
-      if (!daemon_rpc(next_d,
-                      json_simple_op("describe", r.multiplex_inst_id, r.file),
-                      line, kStartTimeoutMs)) {
-        error = "worker describe timed out";
+      r.last_worker_pid = next_d->pid();
+    } else {
+      if (r.shm_dir.empty()) {
+        r.shm_dir = worker_shm_make_dir();
+        r.shm.set_directory(r.shm_dir);
+        r.mesh_shm.set_directory(r.shm_dir);
+      }
+      if (!start_and_handshake(r.proc, r.spec, r.file, r.shm_dir, error))
         return false;
-      }
-      const std::string fallback =
-          std::filesystem::path(r.file).stem().generic_string();
-      r.desc = parse_describe_json(line, fallback);
-      if (!r.desc.ok) {
-        error = r.desc.error;
-        return false;
-      }
-      r.daemon_ready = true;
-      r.seen = fc;
-      r.stamp = st;
-      r.stuck.reset();
-      r.cached_sig.clear();
-      r.cached_color_tex = nullptr;
-      r.gpu_out_ready[0] = r.gpu_out_ready[1] = false;
-      r.last_feedback_time = -1.0;
-      worker_fx_clear_feedback_cache(r);
-      return true;
+      r.last_worker_pid = r.proc.pid();
     }
 
-    if (need_reload) {
-      r.seen = fc;
-      r.stamp = st;
-      r.stuck.reset();
-      ++r.reload_gen;
-      r.cached_sig.clear();
-      r.cached_color_tex = nullptr;
-      worker_fx_clear_feedback_cache(r);
-      std::string line;
-      if (daemon_rpc(cur_d,
-                     json_simple_op("reload", r.multiplex_inst_id, r.file),
-                     line, kStartTimeoutMs)) {
-        const std::string fallback =
-            std::filesystem::path(r.file).stem().generic_string();
-        WorkerDescribe next = parse_describe_json(line, fallback);
-        if (next.ok) r.desc = std::move(next);
-      } else {
-        r.daemon_ready = false;
-        return ensure_worker_ready(r, error);
-      }
-    }
-    return true;
-  }
-
-  const bool need_reload = r.proc.alive() && (r.seen != fc) && (st != r.stamp);
-
-  if (!r.proc.alive()) {
-    if (r.shm_dir.empty()) {
-      r.shm_dir = worker_shm_make_dir();
-      r.shm.set_directory(r.shm_dir);
-      r.mesh_shm.set_directory(r.shm_dir);
-    }
-    if (!start_and_handshake(r.proc, r.spec, r.file, r.shm_dir, error))
-      return false;
-    r.last_worker_pid = r.proc.pid();
-    if (!r.proc.write_line("{\"op\":\"describe\"}", kStartTimeoutMs)) {
-      error = "failed to send describe";
-      r.proc.stop();
-      return false;
-    }
     std::string line;
-    if (!r.proc.read_line(line, kStartTimeoutMs)) {
+    if (!worker_rpc(r, op_req("describe"), line, kStartTimeoutMs)) {
       error = "worker describe timed out";
-      r.proc.stop();
       return false;
     }
-    const std::string fallback =
-        std::filesystem::path(r.file).stem().generic_string();
+    rapidjson::Document probe;
+    const bool bad_json =
+        probe.Parse(line.c_str()).HasParseError() || !probe.IsObject();
     r.desc = parse_describe_json(line, fallback);
     if (!r.desc.ok) {
+      if (bad_json)
+        discard_worker(r);
+      else if (!r.spec.multiplex)
+        r.proc.stop();
       error = r.desc.error;
       return false;
     }
+    if (r.spec.multiplex) r.daemon_ready = true;
     r.seen = fc;
     r.stamp = st;
     r.stuck.reset();
     r.cached_sig.clear();
     r.cached_color_tex = nullptr;
+    worker_fx_clear_feedback_cache(r);
     return true;
   }
 
@@ -775,18 +804,17 @@ bool ensure_worker_ready(WorkerFxRun& r, std::string& error) {
     r.cached_sig.clear();
     r.cached_color_tex = nullptr;
     worker_fx_clear_feedback_cache(r);
-    if (r.proc.write_line("{\"op\":\"reload\"}", kStartTimeoutMs)) {
-      std::string line;
-      if (r.proc.read_line(line, kStartTimeoutMs)) {
-        const std::string fallback =
-            std::filesystem::path(r.file).stem().generic_string();
-        WorkerDescribe next = parse_describe_json(line, fallback);
-        if (next.ok) r.desc = std::move(next);
-      } else {
-        r.proc.stop();
-        return ensure_worker_ready(r, error);
-      }
+    std::string line;
+    if (!worker_rpc(r, op_req("reload"), line, kStartTimeoutMs)) {
+      return ensure_worker_ready(r, error);
     }
+    rapidjson::Document probe;
+    if (probe.Parse(line.c_str()).HasParseError() || !probe.IsObject()) {
+      discard_worker(r);
+      return ensure_worker_ready(r, error);
+    }
+    WorkerDescribe next = parse_describe_json(line, fallback);
+    if (next.ok) r.desc = std::move(next);
   }
   return true;
 }
@@ -1164,7 +1192,7 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
 
 WorkerFxRun::~WorkerFxRun() {
   if (auto d = std::static_pointer_cast<WorkerDaemon>(daemon)) {
-    if (!multiplex_inst_id.empty() && d->proc.alive()) {
+    if (!multiplex_inst_id.empty() && d->is_alive()) {
       std::string ignored;
       daemon_rpc(d, json_simple_op("release", multiplex_inst_id), ignored, 500);
     }
@@ -1231,12 +1259,18 @@ WorkerDescribe worker_fx_describe(const std::string& file) {
       std::string line;
       if (daemon_rpc(d, json_simple_op("describe", probe_id, path), line,
                      kStartTimeoutMs)) {
-        desc = parse_describe_json(line, fallback);
+        rapidjson::Document probe;
+        if (probe.Parse(line.c_str()).HasParseError() || !probe.IsObject()) {
+          evict_and_stop_daemon(d);
+          desc.error = "invalid describe JSON";
+        } else {
+          desc = parse_describe_json(line, fallback);
+          std::string ignored;
+          daemon_rpc(d, json_simple_op("release", probe_id), ignored, 500);
+        }
       } else {
         desc.error = "describe timed out";
       }
-      std::string ignored;
-      daemon_rpc(d, json_simple_op("release", probe_id), ignored, 500);
     } else {
       desc.error = err;
     }
@@ -1376,9 +1410,13 @@ bool worker_fx_render_buffer(WorkerFxRun& r, const uint8_t* in_rgba,
     return false;
   }
   rapidjson::Document d;
-  if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject() ||
-      !d.HasMember("ok") || !d["ok"].IsBool() || !d["ok"].GetBool()) {
-    error = (d.IsObject() && d.HasMember("error") && d["error"].IsString())
+  if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject()) {
+    discard_worker(r);
+    error = "worker render protocol error: " + resp;
+    return false;
+  }
+  if (!d.HasMember("ok") || !d["ok"].IsBool() || !d["ok"].GetBool()) {
+    error = (d.HasMember("error") && d["error"].IsString())
                 ? d["error"].GetString()
                 : "worker render error: " + resp;
     return false;
@@ -1577,6 +1615,10 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
   WorkerFxRun::SharedSlot* gpu_out_slot = nullptr;
   bool feedback_reset = false;
   if (r.desc.needs_feedback) {
+    if (r.last_feedback_w != 0 &&
+        (r.last_feedback_w != rw || r.last_feedback_h != rh)) {
+      worker_fx_clear_feedback_cache(r);
+    }
     // Frame-locked projects require exact `cur_frame == last_feedback_frame + 1`;
     // continuous/unspecified-rate stages accept any forward time step.
     const bool step_ok =
@@ -1594,10 +1636,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     const bool resized =
         (!slot.valid() || slot.image->width() != rw || slot.image->height() != rh);
     if (allocate_shared_slot(s, slot, rw, rh, false)) {
-      if (resized) {
-        r.gpu_out_ready[r.gpu_out_idx] = false;
-        if (r.desc.needs_feedback) worker_fx_clear_feedback_cache(r);
-      }
+      if (resized) r.gpu_out_ready[r.gpu_out_idx] = false;
       gpu_out_slot = &slot;
       if (r.desc.needs_feedback) {
         const int prev_idx = 1 - r.gpu_out_idx;
@@ -1723,14 +1762,22 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
     return passthrough();
   }
   rapidjson::Document d;
-  if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject() ||
-      !d.HasMember("ok") || !d["ok"].IsBool() || !d["ok"].GetBool()) {
+  if (d.Parse(resp.c_str()).HasParseError() || !d.IsObject()) {
+    discard_worker(r);
     r.stuck = cur_sig;
     if (!r.reported) {
-      const char* msg =
-          (d.IsObject() && d.HasMember("error") && d["error"].IsString())
-              ? d["error"].GetString()
-              : resp.c_str();
+      std::fprintf(stderr, "worker fx %s protocol error: %s\n", r.file.c_str(),
+                   resp.c_str());
+      r.reported = true;
+    }
+    return passthrough();
+  }
+  if (!d.HasMember("ok") || !d["ok"].IsBool() || !d["ok"].GetBool()) {
+    r.stuck = cur_sig;
+    if (!r.reported) {
+      const char* msg = (d.HasMember("error") && d["error"].IsString())
+                            ? d["error"].GetString()
+                            : resp.c_str();
       std::fprintf(stderr, "worker fx %s error: %s\n", r.file.c_str(), msg);
       r.reported = true;
     }
@@ -1955,12 +2002,25 @@ bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
   if (!find_spec_for(path, spec))
     return error = "no runner for file: " + path, false;
 
+  rapidjson::Document payload_doc;
+  const std::string raw_payload = payload_json.empty() ? "{}" : payload_json;
+  if (payload_doc.Parse(raw_payload.c_str()).HasParseError()) {
+    error = "invalid analyze payload JSON";
+    return false;
+  }
+  rapidjson::StringBuffer req_sb;
+  rapidjson::Writer<rapidjson::StringBuffer> req_wr(req_sb);
+  req_wr.StartObject();
+  req_wr.Key("op"), req_wr.String("analyze");
+  req_wr.Key("payload");
+  payload_doc.Accept(req_wr);
+  req_wr.EndObject();
+  const std::string req = req_sb.GetString();
+
   WorkerProc proc;
   // Analyze runs under the strict sandbox with zero writable paths.
   if (!start_and_handshake(proc, spec, path, "", error)) return false;
 
-  const std::string payload = payload_json.empty() ? "{}" : payload_json;
-  const std::string req = "{\"op\":\"analyze\",\"payload\":" + payload + "}";
   if (!proc.write_line(req, timeout_ms)) {
     error = "failed writing analyze request";
     proc.stop();
@@ -1996,21 +2056,42 @@ bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
 
 std::string worker_fx_status_json() {
   const auto& specs = load_runners();
-  // Snapshot active pooled daemon counts & PIDs grouped by runner id.
-  std::map<std::string, std::vector<int>> pids_by_id;
+  // Snapshot active pooled daemon counts & PIDs grouped by runner id without
+  // holding pool.mu across io_mu or racing with daemon_rpc on WorkerProc.
+  std::vector<std::pair<std::string, std::shared_ptr<WorkerDaemon>>> snapshot;
   {
     auto& pool = daemon_pool();
     std::lock_guard<std::mutex> lk(pool.mu);
-    for (auto it = pool.daemons.begin(); it != pool.daemons.end();) {
-      if (!it->second || !it->second->proc.alive()) {
-        it = pool.daemons.erase(it);
-        continue;
+    snapshot.reserve(pool.daemons.size());
+    for (const auto& [key, d] : pool.daemons) snapshot.emplace_back(key, d);
+  }
+  std::map<std::string, std::vector<int>> pids_by_id;
+  std::vector<std::pair<std::string, std::shared_ptr<WorkerDaemon>>> dead;
+  for (const auto& [key, d] : snapshot) {
+    if (!d) {
+      dead.emplace_back(key, d);
+      continue;
+    }
+    if (std::unique_lock<std::mutex> dlk(d->io_mu, std::try_to_lock);
+        dlk.owns_lock()) {
+      d->sync_proc_state_locked();
+    }
+    if (!d->is_alive()) {
+      dead.emplace_back(key, d);
+      continue;
+    }
+    const size_t sep = key.find('|');
+    const std::string rid = sep == std::string::npos ? key : key.substr(0, sep);
+    pids_by_id[rid].push_back(d->pid());
+  }
+  if (!dead.empty()) {
+    auto& pool = daemon_pool();
+    std::lock_guard<std::mutex> lk(pool.mu);
+    for (const auto& [key, d] : dead) {
+      if (auto it = pool.daemons.find(key);
+          it != pool.daemons.end() && it->second == d) {
+        pool.daemons.erase(it);
       }
-      const size_t sep = it->first.find('|');
-      const std::string rid =
-          sep == std::string::npos ? it->first : it->first.substr(0, sep);
-      pids_by_id[rid].push_back(it->second->proc.pid());
-      ++it;
     }
   }
   std::map<std::string, std::string> overrides_copy;
@@ -2053,22 +2134,27 @@ std::string worker_fx_status_json() {
 }
 
 int worker_fx_stop(const std::string& runner_id) {
-  auto& pool = daemon_pool();
-  std::lock_guard<std::mutex> lk(pool.mu);
-  int stopped = 0;
-  for (auto it = pool.daemons.begin(); it != pool.daemons.end();) {
-    const size_t sep = it->first.find('|');
-    const std::string rid =
-        sep == std::string::npos ? it->first : it->first.substr(0, sep);
-    if (runner_id.empty() || rid == runner_id) {
-      if (it->second) it->second->proc.stop();
-      it = pool.daemons.erase(it);
-      ++stopped;
-    } else {
-      ++it;
+  std::vector<std::shared_ptr<WorkerDaemon>> to_stop;
+  {
+    auto& pool = daemon_pool();
+    std::lock_guard<std::mutex> lk(pool.mu);
+    for (auto it = pool.daemons.begin(); it != pool.daemons.end();) {
+      const size_t sep = it->first.find('|');
+      const std::string rid =
+          sep == std::string::npos ? it->first : it->first.substr(0, sep);
+      if (runner_id.empty() || rid == runner_id) {
+        if (it->second) to_stop.push_back(std::move(it->second));
+        it = pool.daemons.erase(it);
+      } else {
+        ++it;
+      }
     }
   }
-  return stopped;
+  for (const auto& d : to_stop) {
+    std::lock_guard<std::mutex> io_lk(d->io_mu);
+    d->stop_locked();
+  }
+  return (int)to_stop.size();
 }
 
 void worker_fx_set_override(const std::string& runner_id,

@@ -69,8 +69,10 @@ Subtitles::Frame Subtitles::at(long long ms, double scale) const {
   // and keep the file's own as the storage size (vf_subtitles.c in FFmpeg).
   if (std::isfinite(scale) && scale > 0.0 && scale != own->scale) {
     own->scale = scale;
-    const int fw = std::clamp((int)std::lround(width() * scale), 1, 16384);
-    const int fh = std::clamp((int)std::lround(height() * scale), 1, 16384);
+    const int fw =
+        (int)std::lround(std::clamp((double)width() * scale, 1.0, 16384.0));
+    const int fh =
+        (int)std::lround(std::clamp((double)height() * scale, 1.0, 16384.0));
     ass_set_frame_size(own->renderer, fw, fh);
   }
   ASS_Image* first = ass_render_frame(own->renderer, own->track, ms, nullptr);

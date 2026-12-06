@@ -2,13 +2,14 @@
 // 詳細: docs/design/motoliipack.md
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:motolii/storage/host_platform.dart' show hostIsWindows, slashed;
 import 'package:motolii/storage/json_file.dart' show fileKeep;
 import 'package:motolii/storage/panel_presets_file.dart'
-    show mergePanelPresets, readPanelPresets;
+    show invalidatePanelPresetsCache, mergePanelPresets, readPanelPresets;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:path/path.dart' as p;
 
@@ -268,6 +269,40 @@ PackImportResult importMotoliiPack(
       stage.deleteSync(recursive: true);
     } catch (_) {}
   }
+}
+
+/// Offloads [exportMotoliiPack] (ZIP compression & file copying) to a worker isolate.
+Future<PackExportResult> exportMotoliiPackAsync({
+  required String sourceFile,
+  required String kind,
+  required String outPath,
+  String? name,
+  String? author,
+  String? license,
+  String? source,
+}) => Isolate.run(
+  () => exportMotoliiPack(
+    sourceFile: sourceFile,
+    kind: kind,
+    outPath: outPath,
+    name: name,
+    author: author,
+    license: license,
+    source: source,
+  ),
+);
+
+/// Offloads [importMotoliiPack] (ZIP extraction & file copying) to a worker isolate.
+Future<PackImportResult> importMotoliiPackAsync(
+  String packPath, {
+  required String ownFolder,
+}) async {
+  final res = await Isolate.run(
+    () => importMotoliiPack(packPath, ownFolder: ownFolder),
+  );
+  // Worker isolate may have merged panel presets on disk; drop main-isolate cache.
+  invalidatePanelPresetsCache(res.name);
+  return res;
 }
 
 bool _isInsideStageRoot(String realPath, String stageRoot) {

@@ -11,7 +11,6 @@ import 'package:naked_ui/naked_ui.dart'
     show NakedCheckbox, NakedDisclosure, NakedToggleGroup, NakedToggleOption;
 
 import 'package:motolii/skin/inspector_tokens.dart';
-import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
@@ -69,13 +68,38 @@ class PanelTreeView extends StatelessWidget {
     _ => TextAlign.left,
   };
 
-  Widget _buildNode(BuildContext context, PanelNode n) {
-    final allowSkins = ColorTheme.customCardSkins.value;
-    final theme = allowSkins
-        ? PanelThemeScope.of(context)
-        : const PanelThemeData();
-    final st = allowSkins ? n.style : null;
+  BoxFit _parseBoxFit(String fit) => switch (fit) {
+    'fill' => BoxFit.fill,
+    'cover' => BoxFit.cover,
+    _ => BoxFit.contain,
+  };
 
+  void Function(double x, double y, String phase, {bool live}) _pointerAction(
+    String id,
+  ) =>
+      (x, y, phase, {bool live = false}) => onAction(id, {
+        'x': x,
+        'y': y,
+        'phase': phase,
+        'shift': HardwareKeyboard.instance.isShiftPressed,
+      }, live: live);
+
+  Widget _buildNode(BuildContext context, PanelNode n) {
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(n.style);
+    return _buildLayoutNode(context, n, theme, st) ??
+        _buildDisplayNode(n, theme, st) ??
+        _buildControlNode(n, theme, st) ??
+        _buildSurfaceNode(n, st) ??
+        Text('Unknown node: ${n.type}', style: TextStyles.micro(Grey.g44));
+  }
+
+  Widget? _buildLayoutNode(
+    BuildContext context,
+    PanelNode n,
+    PanelThemeData theme,
+    PanelStyle? st,
+  ) {
     switch (n.type) {
       case 'column':
         final gap = st?.gap ?? Shape.s(6);
@@ -178,27 +202,50 @@ class PanelTreeView extends StatelessWidget {
         return box;
 
       case 'stack':
-        return Stack(
+        final explicitH = n.height ?? st?.height;
+        if (n.children.isEmpty) {
+          return explicitH != null
+              ? SizedBox(height: explicitH)
+              : const SizedBox.shrink();
+        }
+        // Keep a non-positioned anchor child when no explicit height is declared so unbounded parents never crash.
+        Widget positionedOverlay(PanelNode c) => c.align == 'fill'
+            ? Positioned.fill(child: _buildNode(context, c))
+            : Positioned.fill(
+                child: Align(
+                  alignment: _parseAlign(c.align),
+                  child: Padding(
+                    padding: EdgeInsets.all(c.inset ?? 6.0),
+                    child: _buildNode(context, c),
+                  ),
+                ),
+              );
+        Widget anchorChild(PanelNode c) {
+          final built = _buildNode(context, c);
+          if (c.align.isEmpty || c.align == 'fill') return built;
+          return Align(
+            alignment: _parseAlign(c.align),
+            child: Padding(
+              padding: EdgeInsets.all(c.inset ?? 6.0),
+              child: built,
+            ),
+          );
+        }
+
+        final stack = Stack(
           clipBehavior: Clip.none,
           alignment: _parseAlign(n.align),
           children: [
             for (final (i, c) in n.children.indexed)
-              if (i == 0 && c.align.isEmpty)
-                _buildNode(context, c)
-              else if (c.align == 'fill')
-                Positioned.fill(child: _buildNode(context, c))
+              if (i == 0 && (explicitH == null || c.align.isEmpty))
+                anchorChild(c)
               else
-                Positioned.fill(
-                  child: Align(
-                    alignment: _parseAlign(c.align),
-                    child: Padding(
-                      padding: EdgeInsets.all(c.inset ?? 6.0),
-                      child: _buildNode(context, c),
-                    ),
-                  ),
-                ),
+                positionedOverlay(c),
           ],
         );
+        return explicitH != null
+            ? SizedBox(height: explicitH, child: stack)
+            : stack;
 
       case 'section':
         return _PanelSection(
@@ -228,6 +275,13 @@ class PanelTreeView extends StatelessWidget {
       case 'spacer':
         return SizedBox(height: Shape.s(n.size ?? 6));
 
+      default:
+        return null;
+    }
+  }
+
+  Widget? _buildDisplayNode(PanelNode n, PanelThemeData theme, PanelStyle? st) {
+    switch (n.type) {
       case 'text':
         final ink =
             resolvePanelColor(st?.fg ?? '') ??
@@ -371,6 +425,13 @@ class PanelTreeView extends StatelessWidget {
           ),
         );
 
+      default:
+        return null;
+    }
+  }
+
+  Widget? _buildControlNode(PanelNode n, PanelThemeData theme, PanelStyle? st) {
+    switch (n.type) {
       case 'button':
         final accentCol =
             resolvePanelColor(st?.accent ?? '') ?? theme.accent ?? Accent.fill;
@@ -527,12 +588,17 @@ class PanelTreeView extends StatelessWidget {
         );
 
       case 'knob':
+        final rawMin = n.min ?? 0.0;
+        final rawMax = n.max ?? 1.0;
+        final (kMin, kMax) = rawMin <= rawMax
+            ? (rawMin, rawMax)
+            : (rawMax, rawMin);
         return PanelKnob(
           knobKey: n.id.isEmpty ? null : ValueKey('panel:knob:${n.id}'),
           label: n.label,
           value: n.numValue ?? 0.0,
-          min: n.min ?? 0.0,
-          max: n.max ?? 1.0,
+          min: kMin,
+          max: kMax,
           def: n.def,
           step: n.step,
           dec: n.dec,
@@ -809,19 +875,31 @@ class PanelTreeView extends StatelessWidget {
         );
 
       case 'xy':
+        final rawMin = n.min ?? -1.0;
+        final rawMax = n.max ?? 1.0;
+        final (xyMin, xyMax) = rawMin <= rawMax
+            ? (rawMin, rawMax)
+            : (rawMax, rawMin);
         return _XyPad(
           padKey: n.id.isEmpty ? null : ValueKey('panel:xy:${n.id}'),
           label: n.label,
           x: n.x,
           y: n.y,
-          min: n.min ?? -1.0,
-          max: n.max ?? 1.0,
+          min: xyMin,
+          max: xyMax,
           snap9: n.snap9,
           style: st,
           onPick: (nx, ny, {bool live = false}) =>
               onAction(n.id, {'x': nx, 'y': ny}, live: live),
         );
 
+      default:
+        return null;
+    }
+  }
+
+  Widget? _buildSurfaceNode(PanelNode n, PanelStyle? st) {
+    switch (n.type) {
       case 'canvas':
         return _InteractiveSurface(
           surfaceKey: n.id.isEmpty ? null : ValueKey('panel:canvas:${n.id}'),
@@ -830,12 +908,7 @@ class PanelTreeView extends StatelessWidget {
           interactive: n.id.isNotEmpty,
           framed: n.framed ?? st?.framed ?? true,
           style: st,
-          onPointer: (x, y, phase, {bool live = false}) => onAction(n.id, {
-            'x': x,
-            'y': y,
-            'phase': phase,
-            'shift': HardwareKeyboard.instance.isShiftPressed,
-          }, live: live),
+          onPointer: _pointerAction(n.id),
           builder: (size) => CustomPaint(
             size: size,
             painter: Draw((c, s) => _drawCanvasOps(c, s, n.draw), n.draw),
@@ -844,11 +917,7 @@ class PanelTreeView extends StatelessWidget {
 
       case 'svg':
         final resolved = resolveSvgThemeVars(n.svg);
-        final fit = switch (n.fit) {
-          'fill' => BoxFit.fill,
-          'cover' => BoxFit.cover,
-          _ => BoxFit.contain,
-        };
+        final fit = _parseBoxFit(n.fit);
         return _InteractiveSurface(
           surfaceKey: n.id.isEmpty ? null : ValueKey('panel:svg:${n.id}'),
           label: n.label,
@@ -856,12 +925,7 @@ class PanelTreeView extends StatelessWidget {
           interactive: n.id.isNotEmpty,
           framed: n.framed ?? st?.framed ?? true,
           style: st,
-          onPointer: (x, y, phase, {bool live = false}) => onAction(n.id, {
-            'x': x,
-            'y': y,
-            'phase': phase,
-            'shift': HardwareKeyboard.instance.isShiftPressed,
-          }, live: live),
+          onPointer: _pointerAction(n.id),
           builder: (size) => resolved.contains('<svg')
               ? SvgPicture.string(
                   resolved,
@@ -874,11 +938,7 @@ class PanelTreeView extends StatelessWidget {
 
       case 'image':
         final image = resolvePanelImageProvider(n.src, baseFile);
-        final fit = switch (n.fit) {
-          'fill' => BoxFit.fill,
-          'cover' => BoxFit.cover,
-          _ => BoxFit.contain,
-        };
+        final fit = _parseBoxFit(n.fit);
         return _InteractiveSurface(
           surfaceKey: n.id.isEmpty ? null : ValueKey('panel:img:${n.id}'),
           label: n.label,
@@ -886,12 +946,7 @@ class PanelTreeView extends StatelessWidget {
           interactive: n.id.isNotEmpty,
           framed: n.framed ?? st?.framed ?? false,
           style: st,
-          onPointer: (x, y, phase, {bool live = false}) => onAction(n.id, {
-            'x': x,
-            'y': y,
-            'phase': phase,
-            'shift': HardwareKeyboard.instance.isShiftPressed,
-          }, live: live),
+          onPointer: _pointerAction(n.id),
           builder: (size) => image != null
               ? Image(
                   image: image,
@@ -913,14 +968,7 @@ class PanelTreeView extends StatelessWidget {
           label: n.label,
           framed: n.framed ?? st?.framed ?? true,
           style: st,
-          onPointer: n.id.isEmpty
-              ? null
-              : (x, y, phase, {bool live = false}) => onAction(n.id, {
-                  'x': x,
-                  'y': y,
-                  'phase': phase,
-                  'shift': HardwareKeyboard.instance.isShiftPressed,
-                }, live: live),
+          onPointer: n.id.isEmpty ? null : _pointerAction(n.id),
         );
 
       case 'waveform':
@@ -966,12 +1014,17 @@ class PanelTreeView extends StatelessWidget {
         );
 
       case 'fader':
+        final rawMin = n.min ?? 0.0;
+        final rawMax = n.max ?? 1.0;
+        final (fMin, fMax) = rawMin <= rawMax
+            ? (rawMin, rawMax)
+            : (rawMax, rawMin);
         return PanelFader(
           faderKey: n.id.isEmpty ? null : ValueKey('panel:fader:${n.id}'),
           label: n.label,
           value: n.numValue ?? 0.0,
-          min: n.min ?? 0.0,
-          max: n.max ?? 1.0,
+          min: fMin,
+          max: fMax,
           def: n.def,
           step: n.step,
           dec: n.dec,
@@ -1053,10 +1106,7 @@ class PanelTreeView extends StatelessWidget {
         );
 
       default:
-        return Text(
-          'Unknown node: ${n.type}',
-          style: TextStyles.micro(Grey.g44),
-        );
+        return null;
     }
   }
 }
@@ -1099,8 +1149,11 @@ class _PanelNumberFieldState extends State<_PanelNumberField> {
 
   @override
   Widget build(BuildContext context) {
-    final min = widget.min;
-    final max = widget.max;
+    final rawMin = widget.min;
+    final rawMax = widget.max;
+    final (min, max) = (rawMin != null && rawMax != null && rawMin > rawMax)
+        ? (rawMax, rawMin)
+        : (rawMin, rawMax);
     return NumberField(
       key: widget.fieldKey,
       value: () => _live ?? widget.value,
@@ -1148,8 +1201,8 @@ class _PanelSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = style;
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(style);
     final dec =
         st?.toDecoration(
           fallbackBg: theme.controlBg ?? WindowTokens.card,
@@ -1227,17 +1280,24 @@ class _XyPadState extends State<_XyPad> {
   double? _dragX;
   double? _dragY;
 
+  (double, double) get _bounds {
+    final rawMin = widget.min.isFinite ? widget.min : -1.0;
+    final rawMax = widget.max.isFinite ? widget.max : 1.0;
+    return rawMin <= rawMax ? (rawMin, rawMax) : (rawMax, rawMin);
+  }
+
   (double, double) _toValue(Offset local, Size size) {
+    final (lo, hi) = _bounds;
     const pad = 10.0;
     final innerW = math.max(1.0, size.width - pad * 2);
     final innerH = math.max(1.0, size.height - pad * 2);
     final u = ((local.dx - pad) / innerW).clamp(0.0, 1.0);
     final v = ((local.dy - pad) / innerH).clamp(0.0, 1.0);
-    var nx = widget.min + (widget.max - widget.min) * u;
-    var ny = widget.min + (widget.max - widget.min) * v;
+    var nx = lo + (hi - lo) * u;
+    var ny = lo + (hi - lo) * v;
     if (widget.snap9) {
-      final mid = (widget.min + widget.max) * 0.5;
-      final stops = [widget.min, mid, widget.max];
+      final mid = (lo + hi) * 0.5;
+      final stops = [lo, mid, hi];
       double nearest(double val) {
         var best = stops.first;
         for (final s in stops) {
@@ -1265,13 +1325,14 @@ class _XyPadState extends State<_XyPad> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
-    final curX = _dragX ?? widget.x;
-    final curY = _dragY ?? widget.y;
-    final span = math.max(1e-6, widget.max - widget.min);
-    final u = ((curX - widget.min) / span).clamp(0.0, 1.0);
-    final v = ((curY - widget.min) / span).clamp(0.0, 1.0);
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
+    final (lo, hi) = _bounds;
+    final curX = _dragX ?? (widget.x.isFinite ? widget.x : lo);
+    final curY = _dragY ?? (widget.y.isFinite ? widget.y : lo);
+    final span = math.max(1e-6, hi - lo);
+    final u = ((curX - lo) / span).clamp(0.0, 1.0);
+    final v = ((curY - lo) / span).clamp(0.0, 1.0);
     final accentCol =
         resolvePanelColor(st?.accent ?? '') ?? theme.accent ?? Accent.fill;
     final bgCol =
@@ -1460,8 +1521,8 @@ class _InteractiveSurfaceState extends State<_InteractiveSurface> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
     final h = Shape.z(widget.height);
     final rad = st?.radius ?? 6.0;
     final bg = resolvePanelColor(st?.bg ?? '');
@@ -1646,12 +1707,16 @@ void _drawCanvasOps(Canvas c, Size s, List<CanvasDrawOp> ops) {
             ),
             textDirection: TextDirection.ltr,
           )..layout();
-          final dx = switch (o.align) {
-            'center' => o.x * w - tp.width * 0.5,
-            'right' => o.x * w - tp.width,
-            _ => o.x * w,
-          };
-          tp.paint(c, Offset(dx, o.y * h - tp.height * 0.5));
+          try {
+            final dx = switch (o.align) {
+              'center' => o.x * w - tp.width * 0.5,
+              'right' => o.x * w - tp.width,
+              _ => o.x * w,
+            };
+            tp.paint(c, Offset(dx, o.y * h - tp.height * 0.5));
+          } finally {
+            tp.dispose();
+          }
         }
     }
   }

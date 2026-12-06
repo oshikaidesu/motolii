@@ -3,12 +3,25 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/painting.dart' show ImageProvider, MemoryImage;
+import 'package:flutter/widgets.dart' show BuildContext;
 
+import 'package:motolii/skin/panel_style.dart';
+import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/storage/disk.dart' show putBounded;
 import 'package:motolii/storage/script_files.dart'
     show maxRelativeFileBytes, readRelativeBytes, relativeImageProvider;
 
 export 'package:motolii/skin/panel_style.dart';
+
+/// Active custom-UI theme, stripped to neutral defaults when `ColorTheme.customCardSkins` is off.
+PanelThemeData effectivePanelTheme(BuildContext context) =>
+    ColorTheme.customCardSkins.value
+    ? PanelThemeScope.of(context)
+    : const PanelThemeData();
+
+/// Node style override, suppressed when `ColorTheme.customCardSkins` is off.
+PanelStyle? effectivePanelStyle(PanelStyle? style) =>
+    ColorTheme.customCardSkins.value ? style : null;
 
 const int _maxDataImageCacheEntries = 64;
 // Base64 expands bytes by 4/3; reject oversized data URIs before decoding.

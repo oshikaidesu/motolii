@@ -64,7 +64,12 @@ class ColorsController {
     if (recent.length > 9) recent.removeRange(9, recent.length);
   }
 
+  bool _disposed = false;
+  bool get isDisposed => _disposed;
+
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     tileKept?.cancel();
     tileKept = null;
     wheelColor.dispose();

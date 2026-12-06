@@ -1,11 +1,13 @@
 // Window settings that persist between runs (the zoom and the skin), stored in ~/.motolii/window.xml like this:
 //   <Motolii><Window><Zoom Value="1.17"/><Skin Value="labs"/></Window></Motolii>
 
+import 'dart:developer' show log;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
-import 'package:motolii/storage/json_file.dart' show fileKeep;
+import 'package:motolii/storage/json_file.dart'
+    show backupCorruptFile, fileKeep;
 
 /// Reads and writes the window settings file, backed by an in-memory cache to avoid per-frame disk I/O.
 abstract final class WindowFile {
@@ -18,6 +20,7 @@ abstract final class WindowFile {
   static Map<String, String>? _cache;
   static String? _cachedPath;
   static DateTime? _cachedModified;
+  static bool _cachedCorrupt = false;
 
   static File get _file =>
       fileForTest ?? File('$userHomeFolder/.motolii/window.xml');
@@ -27,6 +30,7 @@ abstract final class WindowFile {
     _cache = null;
     _cachedPath = null;
     _cachedModified = null;
+    _cachedCorrupt = false;
   }
 
   static String _escapeXml(String s) => s
@@ -52,29 +56,53 @@ abstract final class WindowFile {
   static Map<String, String> _all({bool checkDisk = false}) {
     final file = _file;
     final path = file.path;
+    FileStat? stat;
     DateTime? modified;
     if (checkDisk) {
       try {
-        modified = file.statSync().modified;
+        stat = file.statSync();
+        modified = stat.type == FileSystemEntityType.notFound
+            ? null
+            : stat.modified;
       } catch (_) {}
     }
     if (_cache != null &&
         _cachedPath == path &&
-        (!checkDisk || _cachedModified == modified)) {
+        (!checkDisk ||
+            (_cachedModified != null && _cachedModified == modified))) {
       return _cache!;
     }
     _cachedPath = path;
     try {
-      modified ??= file.statSync().modified;
+      stat ??= file.statSync();
+      if (stat.type == FileSystemEntityType.notFound) {
+        _cachedModified = null;
+        _cachedCorrupt = false;
+        return _cache = {};
+      }
+      modified ??= stat.modified;
+      final raw = file.readAsStringSync();
+      if (!raw.contains('<Window>') || !raw.contains('</Window>')) {
+        throw const FormatException('Malformed window.xml');
+      }
       _cachedModified = modified;
+      _cachedCorrupt = false;
       return _cache = {
         for (final m in RegExp(
           r'<(\w+)\s+Value="([^"]*)"\s*/>',
-        ).allMatches(file.readAsStringSync()))
+        ).allMatches(raw))
           m.group(1)!: _unescapeXml(m.group(2)!),
       };
-    } catch (_) {
-      _cachedModified = null;
+    } catch (e, stack) {
+      log(
+        'WindowFile: failed to load $path: $e',
+        name: 'motolii',
+        error: e,
+        stackTrace: stack,
+      );
+      backupCorruptFile(file, error: e);
+      _cachedModified = modified;
+      _cachedCorrupt = true;
       return _cache = {};
     }
   }
@@ -104,6 +132,16 @@ abstract final class WindowFile {
     final all = _all(checkDisk: true);
     value == null ? all.remove(name) : all[name] = value;
     final file = _file;
+    if (_cachedCorrupt) {
+      // Refuse to silently wipe existing settings when the file on disk failed to parse.
+      backupCorruptFile(file);
+      log(
+        'WindowFile.set: refusing to overwrite corrupt ${file.path}',
+        name: 'motolii',
+      );
+      revision.value++;
+      return;
+    }
     fileKeep(
       file,
       '<?xml version="1.0" encoding="UTF-8"?>\n<Motolii>\n\t<Window>\n${[for (final e in all.entries) '\t\t<${e.key} Value="${_escapeXml(e.value)}"/>'].join('\n')}\n\t</Window>\n</Motolii>\n',

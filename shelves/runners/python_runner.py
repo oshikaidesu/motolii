@@ -33,6 +33,7 @@ class _IOSurfaceBridge:
     def __init__(self):
         self._ready = False
         self._cache = {}
+        self._in_use = {}
         if sys.platform != "darwin":
             return
         try:
@@ -80,13 +81,16 @@ class _IOSurfaceBridge:
         sid = int(surf_id)
         ref = self._cache.get(sid)
         if ref:
+            self._cache[sid] = self._cache.pop(sid)
             return ref
         ref = self._ios.IOSurfaceLookup(ctypes.c_uint32(sid))
         if not ref:
             return None
-        if len(self._cache) >= 8:
-            old_id, old_ref = next(iter(self._cache.items()))
-            del self._cache[old_id]
+        while len(self._cache) >= 8:
+            victim = next((k for k in self._cache if self._in_use.get(k, 0) == 0), None)
+            if victim is None:
+                break
+            old_ref = self._cache.pop(victim)
             self._cf.CFRelease(old_ref)
         self._cache[sid] = ref
         return ref
@@ -99,21 +103,26 @@ class _IOSurfaceBridge:
                 except Exception:
                     pass
         self._cache.clear()
+        self._in_use.clear()
 
     @contextlib.contextmanager
     def lock(self, desc, readonly=False):
         if not desc or desc.get("kind") != "iosurface":
             raise RuntimeError("GPU surface lock requires a macOS IOSurface descriptor")
-        ref = self.lookup(desc.get("id"))
+        sid = int(desc.get("id") or 0)
+        ref = self.lookup(sid)
         if not ref:
             raise RuntimeError(f"IOSurfaceLookup failed for id={desc.get('id')}")
+        self._in_use[sid] = self._in_use.get(sid, 0) + 1
         opts = 1 if readonly else 0  # kIOSurfaceLockReadOnly = 1
-        rc = self._ios.IOSurfaceLock(ref, opts, None)
-        if rc != 0:
-            raise RuntimeError(f"IOSurfaceLock failed: {rc}")
+        locked = False
         raw_mv = None
         mv = None
         try:
+            rc = self._ios.IOSurfaceLock(ref, opts, None)
+            if rc != 0:
+                raise RuntimeError(f"IOSurfaceLock failed: {rc}")
+            locked = True
             base = self._ios.IOSurfaceGetBaseAddress(ref)
             alloc = int(self._ios.IOSurfaceGetAllocSize(ref))
             bpr = int(self._ios.IOSurfaceGetBytesPerRow(ref))
@@ -136,7 +145,13 @@ class _IOSurfaceBridge:
                 mv.release()
             if raw_mv is not None:
                 raw_mv.release()
-            self._ios.IOSurfaceUnlock(ref, opts, None)
+            if locked:
+                self._ios.IOSurfaceUnlock(ref, opts, None)
+            rem = self._in_use.get(sid, 1) - 1
+            if rem <= 0:
+                self._in_use.pop(sid, None)
+            else:
+                self._in_use[sid] = rem
 
 
 class _D3D11SampleDesc(ctypes.Structure):
@@ -194,6 +209,7 @@ class _DXGISurfaceBridge:
     def __init__(self):
         self._ready = False
         self._cache = {}
+        self._in_use = {}
         self._device = None
         self._device1 = None
         self._context = None
@@ -286,6 +302,7 @@ class _DXGISurfaceBridge:
             _com_release(entry.get("staging"))
             _com_release(entry.get("shared"))
         self._cache.clear()
+        self._in_use.clear()
         for obj in (self._event, self._context, self._device1, self._device):
             _com_release(obj)
         self._event = None
@@ -353,9 +370,11 @@ class _DXGISurfaceBridge:
             _com_release(shared)
             raise RuntimeError(f"D3D11 staging texture creation failed: {_hr(hr)}")
 
-        if len(self._cache) >= 8:
-            _, oldest = next(iter(self._cache.items()))
-            self._cache.pop(next(iter(self._cache)))
+        while len(self._cache) >= 8:
+            victim = next((k for k in self._cache if self._in_use.get(k, 0) == 0), None)
+            if victim is None:
+                break
+            oldest = self._cache.pop(victim)
             self._release_entry(oldest)
         entry = {
             "shared": shared,
@@ -371,27 +390,31 @@ class _DXGISurfaceBridge:
     def lock(self, desc, readonly=False):
         if not desc or desc.get("kind") != "dxgi":
             raise RuntimeError("GPU surface lock requires a DXGI descriptor")
-        entry = self.lookup(desc.get("name"))
+        name = desc.get("name")
+        entry = self.lookup(name)
         if not entry:
-            raise RuntimeError(f"OpenSharedResourceByName failed for {desc.get('name')}")
-
-        if readonly:
-            self._copy_resource(self._context, entry["staging"], entry["shared"])
-            self._wait_gpu()
-            map_type = 1  # D3D11_MAP_READ
-        else:
-            map_type = 2  # D3D11_MAP_WRITE
-
-        mapped = _D3D11MappedSubresource()
-        hr = self._map(
-            self._context, entry["staging"], 0, map_type, 0, ctypes.byref(mapped),
-        )
-        if hr < 0 or not mapped.pData:
-            raise RuntimeError(f"D3D11 staging texture map failed: {_hr(hr)}")
-
+            raise RuntimeError(f"OpenSharedResourceByName failed for {name}")
+        key = str(name)
+        self._in_use[key] = self._in_use.get(key, 0) + 1
+        mapped_ok = False
         raw_mv = None
         mv = None
         try:
+            if readonly:
+                self._copy_resource(self._context, entry["staging"], entry["shared"])
+                self._wait_gpu()
+                map_type = 1  # D3D11_MAP_READ
+            else:
+                map_type = 2  # D3D11_MAP_WRITE
+
+            mapped = _D3D11MappedSubresource()
+            hr = self._map(
+                self._context, entry["staging"], 0, map_type, 0, ctypes.byref(mapped),
+            )
+            if hr < 0 or not mapped.pData:
+                raise RuntimeError(f"D3D11 staging texture map failed: {_hr(hr)}")
+            mapped_ok = True
+
             width = entry["width"]
             height = entry["height"]
             bpr = int(mapped.RowPitch)
@@ -412,10 +435,16 @@ class _DXGISurfaceBridge:
                 mv.release()
             if raw_mv is not None:
                 raw_mv.release()
-            self._unmap(self._context, entry["staging"], 0)
-            if not readonly:
-                self._copy_resource(self._context, entry["shared"], entry["staging"])
-                self._wait_gpu()
+            if mapped_ok:
+                self._unmap(self._context, entry["staging"], 0)
+                if not readonly:
+                    self._copy_resource(self._context, entry["shared"], entry["staging"])
+                    self._wait_gpu()
+            rem = self._in_use.get(key, 1) - 1
+            if rem <= 0:
+                self._in_use.pop(key, None)
+            else:
+                self._in_use[key] = rem
 
 
 def _make_surface_bridge():
@@ -440,9 +469,12 @@ _HEADER_TRACK = re.compile(
 )
 
 
+_proto_out = sys.stdout
+
+
 def _send(obj):
-    sys.stdout.write(json.dumps(obj, separators=(",", ":")) + "\n")
-    sys.stdout.flush()
+    _proto_out.write(json.dumps(obj, separators=(",", ":")) + "\n")
+    _proto_out.flush()
 
 
 def _parse_headers(path):
@@ -717,170 +749,189 @@ def _copy_returned_image(ret, out_mv, np_out, w, h):
 
 
 def main():
-    if len(sys.argv) < 2:
-        _send({"ok": False, "error": "missing script path"})
-        return 1
-    script_path = sys.argv[1]
-    shm = _ShmMap()
-    surface = _make_surface_bridge()
-    mod = None
-
-    def ensure_mod():
-        nonlocal mod
-        if mod is None:
-            mod = _load_module(script_path)
-        return mod
-
-    # Readiness banner so the host knows the runner process is up.
-    _send(
-        {
-            "ok": True,
-            "ready": True,
-            "runner": "python",
-            "numpy": _np is not None,
-            "iosurface": sys.platform == "darwin" and surface._ready,
-            "dxgi": sys.platform == "win32" and surface._ready,
-        }
-    )
+    global _proto_out
+    # Isolate JSON-lines replies on a dup'd fd so user print() or native library
+    # writes to fd 1 route to stderr and cannot corrupt the IPC stream.
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+    proto_fd = os.dup(1)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    _proto_out = os.fdopen(proto_fd, "w", buffering=1, encoding="utf-8")
 
     try:
-        for raw_line in sys.stdin:
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                req = json.loads(line)
-            except Exception as exc:
-                _send({"ok": False, "error": f"invalid json: {exc}"})
-                continue
+        if len(sys.argv) < 2:
+            _send({"ok": False, "error": "missing script path"})
+            return 1
+        script_path = sys.argv[1]
+        shm = _ShmMap()
+        surface = _make_surface_bridge()
+        mod = None
 
-            op = req.get("op", "")
-            try:
-                if op == "describe":
-                    m = ensure_mod()
-                    _send(_describe_module(script_path, m))
-                elif op == "reload":
-                    mod = _load_module(script_path)
-                    _send(_describe_module(script_path, mod))
-                elif op == "render":
-                    m = ensure_mod()
-                    fn = getattr(m, "render", None)
-                    if not callable(fn):
-                        _send({"ok": False, "error": "script defines no render(ctx)"})
-                        continue
-                    w = int(req["width"])
-                    h = int(req["height"])
-                    shm_path = req.get("shmPath") or ""
-                    shm_size = int(req.get("shmSize", 0))
-                    in_off = int(req.get("inOffset", 0))
-                    out_off = int(req.get("outOffset", 0))
-                    depth_in_off = int(req.get("depthInOffset", -1))
-                    depth_out_off = int(req.get("depthOutOffset", -1))
-                    px_bytes = w * h * 4
-                    depth_bytes = w * h * 4
+        def ensure_mod():
+            nonlocal mod
+            if mod is None:
+                mod = _load_module(script_path)
+            return mod
 
-                    ctx = RenderContext(surface=surface)
-                    ctx.width = w
-                    ctx.height = h
-                    ctx.time = float(req.get("time", 0.0))
-                    ctx.duration = float(req.get("duration", 0.0))
-                    ctx.frame = int(req.get("frame", 0))
-                    ctx.fps = float(req.get("fps", 60.0))
-                    ctx.params = req.get("params") or {}
-                    ctx.audio = req.get("audio") or {}
-                    ctx.camera = req.get("camera") or {}
-                    ctx.scene = req.get("scene") or {"bodies": []}
-                    ctx.layers = req.get("layers") or ctx.scene.get("bodies") or []
-                    ctx.has_input = bool(req.get("hasInput", False))
-                    ctx.gpu_in = req.get("gpuIn")
-                    ctx.gpu_prev = req.get("gpuPrev")
-                    ctx.gpu_out = req.get("gpuOut")
-                    ctx.feedback_reset = bool(req.get("feedbackReset", False))
+        # Readiness banner so the host knows the runner process is up.
+        _send(
+            {
+                "ok": True,
+                "ready": True,
+                "runner": "python",
+                "numpy": _np is not None,
+                "iosurface": sys.platform == "darwin" and surface._ready,
+                "dxgi": sys.platform == "win32" and surface._ready,
+            }
+        )
 
-                    in_mv = out_mv = d_in_mv = d_out_mv = None
-                    if shm_path and shm_size > 0:
-                        mm = shm.ensure(shm_path, shm_size)
-                        if in_off + px_bytes <= shm_size:
-                            in_mv = memoryview(mm)[in_off : in_off + px_bytes]
-                        if out_off + px_bytes <= shm_size:
-                            out_mv = memoryview(mm)[out_off : out_off + px_bytes]
-                        if depth_in_off >= 0 and depth_in_off + depth_bytes <= shm_size:
-                            d_in_mv = memoryview(mm)[
-                                depth_in_off : depth_in_off + depth_bytes
-                            ].cast("f")
-                        if depth_out_off >= 0 and depth_out_off + depth_bytes <= shm_size:
-                            d_out_mv = memoryview(mm)[
-                                depth_out_off : depth_out_off + depth_bytes
-                            ].cast("f")
-                        ctx.input = in_mv
-                        ctx.output = out_mv
-                        ctx.depth_in = d_in_mv
-                        ctx.depth_out = d_out_mv
-                        if _np is not None:
-                            if in_mv is not None:
-                                ctx.np_in = _np.frombuffer(in_mv, dtype=_np.uint8).reshape(
-                                    (h, w, 4)
-                                )
-                            if out_mv is not None:
-                                ctx.np_out = _np.frombuffer(out_mv, dtype=_np.uint8).reshape(
-                                    (h, w, 4)
-                                )
+        try:
+            for raw_line in sys.stdin:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    req = json.loads(line)
+                except Exception as exc:
+                    _send({"ok": False, "error": f"invalid json: {exc}"})
+                    continue
+
+                op = req.get("op", "")
+                try:
+                    if op == "describe":
+                        m = ensure_mod()
+                        _send(_describe_module(script_path, m))
+                    elif op == "reload":
+                        mod = _load_module(script_path)
+                        _send(_describe_module(script_path, mod))
+                    elif op == "render":
+                        m = ensure_mod()
+                        fn = getattr(m, "render", None)
+                        if not callable(fn):
+                            _send({"ok": False, "error": "script defines no render(ctx)"})
+                            continue
+                        w = int(req["width"])
+                        h = int(req["height"])
+                        shm_path = req.get("shmPath") or ""
+                        shm_size = int(req.get("shmSize", 0))
+                        in_off = int(req.get("inOffset", 0))
+                        out_off = int(req.get("outOffset", 0))
+                        depth_in_off = int(req.get("depthInOffset", -1))
+                        depth_out_off = int(req.get("depthOutOffset", -1))
+                        px_bytes = w * h * 4
+                        depth_bytes = w * h * 4
+
+                        ctx = RenderContext(surface=surface)
+                        ctx.width = w
+                        ctx.height = h
+                        ctx.time = float(req.get("time", 0.0))
+                        ctx.duration = float(req.get("duration", 0.0))
+                        ctx.frame = int(req.get("frame", 0))
+                        ctx.fps = float(req.get("fps", 60.0))
+                        ctx.params = req.get("params") or {}
+                        ctx.audio = req.get("audio") or {}
+                        ctx.camera = req.get("camera") or {}
+                        ctx.scene = req.get("scene") or {"bodies": []}
+                        ctx.layers = req.get("layers") or ctx.scene.get("bodies") or []
+                        ctx.has_input = bool(req.get("hasInput", False))
+                        ctx.gpu_in = req.get("gpuIn")
+                        ctx.gpu_prev = req.get("gpuPrev")
+                        ctx.gpu_out = req.get("gpuOut")
+                        ctx.feedback_reset = bool(req.get("feedbackReset", False))
+
+                        in_mv = out_mv = d_in_mv = d_out_mv = None
+                        if shm_path and shm_size > 0:
+                            mm = shm.ensure(shm_path, shm_size)
+                            if in_off + px_bytes <= shm_size:
+                                in_mv = memoryview(mm)[in_off : in_off + px_bytes]
+                            if out_off + px_bytes <= shm_size:
+                                out_mv = memoryview(mm)[out_off : out_off + px_bytes]
+                            if depth_in_off >= 0 and depth_in_off + depth_bytes <= shm_size:
+                                d_in_mv = memoryview(mm)[
+                                    depth_in_off : depth_in_off + depth_bytes
+                                ].cast("f")
+                            if depth_out_off >= 0 and depth_out_off + depth_bytes <= shm_size:
+                                d_out_mv = memoryview(mm)[
+                                    depth_out_off : depth_out_off + depth_bytes
+                                ].cast("f")
+                            ctx.input = in_mv
+                            ctx.output = out_mv
+                            ctx.depth_in = d_in_mv
+                            ctx.depth_out = d_out_mv
+                            if _np is not None:
+                                if in_mv is not None:
+                                    ctx.np_in = _np.frombuffer(in_mv, dtype=_np.uint8).reshape(
+                                        (h, w, 4)
+                                    )
+                                if out_mv is not None:
+                                    ctx.np_out = _np.frombuffer(out_mv, dtype=_np.uint8).reshape(
+                                        (h, w, 4)
+                                    )
+                                if d_in_mv is not None:
+                                    ctx.depth_in = _np.frombuffer(
+                                        d_in_mv, dtype=_np.float32
+                                    ).reshape((h, w))
+                                if d_out_mv is not None:
+                                    ctx.depth_out = _np.frombuffer(
+                                        d_out_mv, dtype=_np.float32
+                                    ).reshape((h, w))
+
+                        try:
+                            ret = fn(ctx)
+                            if not ctx.used_gpu_out and ctx.external_gpu_out is None and out_mv is not None:
+                                _copy_returned_image(ret, out_mv, ctx.np_out, w, h)
+                        finally:
+                            ctx.np_in = None
+                            ctx.np_out = None
+                            ctx.depth_in = None
+                            ctx.depth_out = None
+                            ctx.input = None
+                            ctx.output = None
                             if d_in_mv is not None:
-                                ctx.depth_in = _np.frombuffer(
-                                    d_in_mv, dtype=_np.float32
-                                ).reshape((h, w))
+                                d_in_mv.release()
                             if d_out_mv is not None:
-                                ctx.depth_out = _np.frombuffer(
-                                    d_out_mv, dtype=_np.float32
-                                ).reshape((h, w))
+                                d_out_mv.release()
+                            if in_mv is not None:
+                                in_mv.release()
+                            if out_mv is not None:
+                                out_mv.release()
 
-                    try:
-                        ret = fn(ctx)
-                        if not ctx.used_gpu_out and ctx.external_gpu_out is None and out_mv is not None:
-                            _copy_returned_image(ret, out_mv, ctx.np_out, w, h)
-                    finally:
-                        ctx.np_in = None
-                        ctx.np_out = None
-                        ctx.depth_in = None
-                        ctx.depth_out = None
-                        ctx.input = None
-                        ctx.output = None
-                        if d_in_mv is not None:
-                            d_in_mv.release()
-                        if d_out_mv is not None:
-                            d_out_mv.release()
-                        if in_mv is not None:
-                            in_mv.release()
-                        if out_mv is not None:
-                            out_mv.release()
-
-                    reply = {"ok": True, "hasDepth": bool(ctx.wrote_depth)}
-                    if ctx.external_gpu_out is not None:
-                        reply["gpuOut"] = ctx.external_gpu_out
-                    elif ctx.used_gpu_out:
-                        reply["usedGpuOut"] = True
-                        reply["premultiplied"] = bool(ctx.gpu_out_premultiplied)
-                    _send(reply)
-                elif op == "analyze":
-                    m = ensure_mod()
-                    fn = getattr(m, "analyze", None)
-                    if not callable(fn):
-                        _send({"ok": False, "error": "script defines no analyze(ctx)"})
-                        continue
-                    sig = inspect.signature(fn)
-                    res = fn(req.get("payload") or {}) if len(sig.parameters) >= 1 else fn()
-                    _send({"ok": True, "result": res})
-                elif op == "quit":
-                    _send({"ok": True})
-                    break
-                else:
-                    _send({"ok": False, "error": f"unknown op: {op}"})
-            except Exception as exc:
-                tb = traceback.format_exc(limit=4)
-                _send({"ok": False, "error": f"{exc}\n{tb}"})
+                        reply = {"ok": True, "hasDepth": bool(ctx.wrote_depth)}
+                        if ctx.external_gpu_out is not None:
+                            reply["gpuOut"] = ctx.external_gpu_out
+                        elif ctx.used_gpu_out:
+                            reply["usedGpuOut"] = True
+                            reply["premultiplied"] = bool(ctx.gpu_out_premultiplied)
+                        _send(reply)
+                    elif op == "analyze":
+                        m = ensure_mod()
+                        fn = getattr(m, "analyze", None)
+                        if not callable(fn):
+                            _send({"ok": False, "error": "script defines no analyze(ctx)"})
+                            continue
+                        sig = inspect.signature(fn)
+                        res = fn(req.get("payload") or {}) if len(sig.parameters) >= 1 else fn()
+                        _send({"ok": True, "result": res})
+                    elif op == "quit":
+                        _send({"ok": True})
+                        break
+                    else:
+                        _send({"ok": False, "error": f"unknown op: {op}"})
+                except Exception as exc:
+                    tb = traceback.format_exc(limit=4)
+                    _send({"ok": False, "error": f"{exc}\n{tb}"})
+        finally:
+            surface.close()
+            shm.close()
     finally:
-        surface.close()
-        shm.close()
+        try:
+            _proto_out.flush()
+            _proto_out.close()
+        except Exception:
+            pass
     return 0
 
 

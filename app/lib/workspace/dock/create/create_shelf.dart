@@ -38,6 +38,7 @@ import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/workspace/state/media/create_service.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 
@@ -130,9 +131,10 @@ class _CreateShelfState extends State<CreateShelf> {
             (g, [for (final id in near) ...items.where((m) => m.id == id)]),
       ].where((e) => e.$2.isNotEmpty).toList();
     }
-    final sel = c.foot(
-      makes.expand((e) => e.$2).where((m) => m.id == c.sel).firstOrNull,
-    );
+    final pickedTile = makes
+        .expand((e) => e.$2)
+        .where((m) => m.id == c.sel)
+        .firstOrNull;
     return ContextMenu(
       key: _menu,
       child: Column(
@@ -154,11 +156,9 @@ class _CreateShelfState extends State<CreateShelf> {
                     builder: (context, box) {
                       final baseLook = shelfLooks['Create']!;
                       final look = baseLook.withCell(c.mem.fxTileSize);
-                      Widget tileFor(CreateTile m) => ShelfScrollReveal(
-                        selected: c.sel == m.id,
-                        footerOpen: sel != null,
-                        identity: m.id,
-                        child:
+                      Widget tileFor(CreateTile m) {
+                        final selected = c.sel == m.id;
+                        final content =
                             m.file != null && (m.pasted || shelfAdded(m.file!))
                             ? _OwnTile(
                                 m,
@@ -181,8 +181,29 @@ class _CreateShelfState extends State<CreateShelf> {
                                     ),
                                   ]);
                                 },
-                              ),
-                      );
+                              );
+                        if (!selected) {
+                          return ShelfScrollReveal(
+                            selected: false,
+                            footerOpen: false,
+                            identity: m.id,
+                            child: content,
+                          );
+                        }
+                        return ListenableBuilder(
+                          listenable: DockHover.secondMayCome,
+                          builder: (_, _) => ShelfScrollReveal(
+                            selected: true,
+                            footerOpen:
+                                pickedTile != null &&
+                                (c.mem.footOpen ||
+                                    !DockHover.secondMayCome.value),
+                            identity: m.id,
+                            child: content,
+                          ),
+                        );
+                      }
+
                       // Single-column LeftDock: true SliverGrid.builder virtualization so off-screen
                       // sections mount zero tiles, zero TileMoving listeners, and zero disk requests.
                       if (gridColumns(box.maxWidth, 300, max: 4) == 1) {
@@ -296,40 +317,46 @@ class _CreateShelfState extends State<CreateShelf> {
                     },
                   ),
           ),
-          if (sel != null)
-            ShelfFooter(
-              preview: SizedBox(
-                width: Shape.z(34),
-                height: Shape.z(34),
-                child: ClipRRect(
-                  borderRadius: Shape.round(4),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(color: Grey.g13),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [_makeArt(sel, c, true, rFiles)],
+          ListenableBuilder(
+            listenable: DockHover.secondMayCome,
+            builder: (_, _) {
+              final sel = c.foot(pickedTile);
+              if (sel == null) return const SizedBox.shrink();
+              return ShelfFooter(
+                preview: SizedBox(
+                  width: Shape.z(34),
+                  height: Shape.z(34),
+                  child: ClipRRect(
+                    borderRadius: Shape.round(4),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: Grey.g13),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [_makeArt(sel, c, true, rFiles)],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              title: '${sel.name} layer',
-              meta:
-                  c.mem.trouble[sel.name] ??
-                  'At ${c.ws.timecode()} · ${sel.what}',
-              action:
-                  sel.onPicked ||
-                      (shadingOfTile.containsKey(sel.name) &&
-                          c.ws.selected != null)
-                  ? 'Put on'
-                  : 'Create',
-              // A tile creates a new layer. Copies are laid out on the picked layer, a material is put on it, and so is an empty
-              // expression (or a new layer when none is picked).
-              fresh:
-                  !sel.onPicked &&
-                  !(shadingOfTile.containsKey(sel.name) &&
-                      c.ws.selected != null),
-              onAction: () => CreateCommands(c).make(sel),
-            ),
+                title: '${sel.name} layer',
+                meta:
+                    c.mem.trouble[sel.name] ??
+                    'At ${c.ws.timecode()} · ${sel.what}',
+                action:
+                    sel.onPicked ||
+                        (shadingOfTile.containsKey(sel.name) &&
+                            c.ws.selected != null)
+                    ? 'Put on'
+                    : 'Create',
+                // A tile creates a new layer. Copies are laid out on the picked layer, a material is put on it, and so is an empty
+                // expression (or a new layer when none is picked).
+                fresh:
+                    !sel.onPicked &&
+                    !(shadingOfTile.containsKey(sel.name) &&
+                        c.ws.selected != null),
+                onAction: () => CreateCommands(c).make(sel),
+              );
+            },
+          ),
         ],
       ),
     );

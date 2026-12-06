@@ -56,6 +56,7 @@ EffectEntries effectEntries({
   required void Function(String id, String? to) tagged,
   required void Function(String file, String was, String? to) renamed,
 }) {
+  effects.beginEntries();
   final ws = c.ws;
   final on = ws.fxOf(ws.selected),
       screen = ws.screenFx,
@@ -189,10 +190,10 @@ EffectEntries effectEntries({
   final screens = itemsOf(ws, 'screen');
   final lined = <(String, ShelfItem)>[
     for (final i in itemsOf(ws, 'thing')) (i.name, i),
-    ...(effects.byName[screens] ??= ([
-      for (final i in screens)
-        (shelfNamed(i.id) ?? displayEffectName(i.name), i),
-    ]..sort((a, b) => a.$1.toLowerCase().compareTo(b.$1.toLowerCase())))),
+    ...effects.sortedScreens(
+      screens,
+      (i) => shelfNamed(i.id) ?? displayEffectName(i.name),
+    ),
     // A saved preset by its name (Save Look). Applying it gives the selected layer its values, effects and keyframes.
     for (final (_, f) in presetsOf(ws))
       if (itemOf(ws, f) case final i?) (i.name, i),

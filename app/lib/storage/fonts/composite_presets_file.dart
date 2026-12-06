@@ -2,7 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/json_file.dart' show fileKeep, fileList;
 
 typedef StoredCompositePreset = ({
@@ -12,7 +12,7 @@ typedef StoredCompositePreset = ({
   Map<String, String> classes,
 });
 
-File _presetsFile = File('$homeFolder/.motolii/composite_presets.json');
+File _presetsFile = File('$userHomeFolder/.motolii/composite_presets.json');
 
 /// Sets where custom composite font presets are stored. Tests redirect this to a temp file.
 void compositePresetsAt(File f) => _presetsFile = f;

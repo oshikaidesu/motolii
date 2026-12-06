@@ -18,8 +18,13 @@ class WorkerShm {
   WorkerShm& operator=(const WorkerShm&) = delete;
 
   // Restricts backing files created by ensure() to `dir` (e.g. a per-worker
-  // isolated directory inside temp). Must be set before ensure().
-  void set_directory(const std::string& dir) { dir_ = dir; }
+  // isolated directory inside temp). Closes any mapping in a previous dir.
+  void set_directory(const std::string& dir) {
+    if (dir != dir_) {
+      close();
+      dir_ = dir;
+    }
+  }
 
   // Ensures at least `bytes` are mapped. Reuses the existing mapping when
   // already large enough, otherwise creates/remaps cleanly.

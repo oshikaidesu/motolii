@@ -37,7 +37,7 @@ class EffectCommands {
       put();
     }
 
-    effects.carried[go] = id;
+    effects.registerCarried(go, id);
     return go;
   }
 

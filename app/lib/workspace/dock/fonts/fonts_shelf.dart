@@ -56,10 +56,18 @@ class _FontsShelfState extends State<FontsShelf> {
   int _revealVersion = 0;
   bool _previewLayerText = false;
 
-  late final Listenable _listenable = Listenable.merge([
-    widget.controller.reads,
-    textClassPicked,
-  ]);
+  late Listenable _listenable = _makeListenable();
+
+  Listenable _makeListenable() =>
+      Listenable.merge([widget.controller.reads, textClassPicked]);
+
+  @override
+  void didUpdateWidget(FontsShelf oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      _listenable = _makeListenable();
+    }
+  }
 
   void _tagged(String family, String? to) {
     setState(() => _tagging = null);

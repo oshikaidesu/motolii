@@ -83,9 +83,11 @@ class _PanelWaveformState extends State<PanelWaveform> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
-    final h = Shape.z(widget.height);
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
+    final h = Shape.z(
+      (widget.height.isFinite ? widget.height : 72.0).clamp(28.0, 240.0),
+    );
     final accentCol =
         resolvePanelColor(widget.color) ??
         resolvePanelColor(st?.accent ?? '') ??
@@ -367,9 +369,10 @@ class _PanelSequencerState extends State<PanelSequencer> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
-    final n = math.max(1, widget.steps.length);
+    if (widget.steps.isEmpty) return const SizedBox.shrink();
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
+    final n = widget.steps.length;
     final cols = widget.cols.clamp(1, 16);
     final rows = (n / cols).ceil();
     final cellH = (st?.height ?? 24.0).clamp(16.0, 44.0);
@@ -406,20 +409,20 @@ class _PanelSequencerState extends State<PanelSequencer> {
               behavior: HitTestBehavior.opaque,
               onTapUp: (d) {
                 final idx = _hitIndex(d.localPosition, size, cols, rows);
-                if (idx >= n) return;
+                if (idx >= widget.steps.length) return;
                 final nextVal = widget.steps[idx] > 0.05 ? 0.0 : 1.0;
                 _emit(idx, nextVal);
               },
               onPanStart: (d) {
                 final idx = _hitIndex(d.localPosition, size, cols, rows);
-                if (idx >= n) return;
+                if (idx >= widget.steps.length) return;
                 _paintValue = widget.steps[idx] > 0.05 ? 0.0 : 1.0;
                 _lastHit = idx;
                 _emit(idx, _paintValue, live: true);
               },
               onPanUpdate: (d) {
                 final idx = _hitIndex(d.localPosition, size, cols, rows);
-                if (idx >= n || idx == _lastHit) return;
+                if (idx >= widget.steps.length || idx == _lastHit) return;
                 _lastHit = idx;
                 _emit(idx, _paintValue, live: true);
               },
@@ -550,23 +553,36 @@ class PanelFader extends StatefulWidget {
 class _PanelFaderState extends State<PanelFader> {
   double? _dragVal;
 
+  (double, double) get _bounds {
+    final rawMin = widget.min.isFinite ? widget.min : 0.0;
+    final rawMax = widget.max.isFinite ? widget.max : 1.0;
+    return rawMin <= rawMax ? (rawMin, rawMax) : (rawMax, rawMin);
+  }
+
   double _quantize(double v) {
-    final clamped = v.clamp(widget.min, widget.max).toDouble();
+    final (lo, hi) = _bounds;
+    final safe = v.isFinite ? v : lo;
+    final clamped = safe.clamp(lo, hi).toDouble();
     final step = widget.step;
-    if (step == null || step <= 0) return clamped;
-    return (((clamped - widget.min) / step).round() * step + widget.min)
-        .clamp(widget.min, widget.max)
+    if (step == null || !step.isFinite || step <= 0) return clamped;
+    return (((clamped - lo) / step).round() * step + lo)
+        .clamp(lo, hi)
         .toDouble();
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
-    final h = widget.height.clamp(56.0, 200.0);
-    final span = math.max(1e-6, widget.max - widget.min);
-    final shown = _dragVal ?? widget.value;
-    final t = ((shown - widget.min) / span).clamp(0.0, 1.0);
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
+    final h = (widget.height.isFinite ? widget.height : 96.0).clamp(
+      56.0,
+      200.0,
+    );
+    final (lo, hi) = _bounds;
+    final span = math.max(1e-6, hi - lo);
+    final rawVal = widget.value.isFinite ? widget.value : lo;
+    final shown = _dragVal ?? rawVal;
+    final t = ((shown - lo) / span).clamp(0.0, 1.0);
     final dec =
         widget.dec ??
         ((widget.step ?? 0.01) < 1 ? ((widget.step ?? 0.01) < 0.1 ? 2 : 1) : 0);
@@ -579,9 +595,11 @@ class _PanelFaderState extends State<PanelFader> {
         resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g38;
     final useMono = (st?.mono ?? false) || theme.mono;
 
-    final resolvedStep = widget.step != null && widget.step! > 0
+    final resolvedStep =
+        widget.step != null && widget.step!.isFinite && widget.step! > 0
         ? widget.step!
         : span / h;
+    final sliderMax = hi > lo ? hi : lo + 1e-6;
 
     void commitFader(double v) {
       setState(() => _dragVal = null);
@@ -598,9 +616,9 @@ class _PanelFaderState extends State<PanelFader> {
               : () => commitFader(_quantize(widget.def!)),
           child: NakedSlider(
             key: widget.faderKey,
-            values: [shown.clamp(widget.min, widget.max).toDouble()],
-            min: widget.min,
-            max: widget.max,
+            values: [shown.clamp(lo, sliderMax).toDouble()],
+            min: lo,
+            max: sliderMax,
             step: resolvedStep,
             orientation: Axis.vertical,
             mouseCursor: SystemMouseCursors.resizeUpDown,
@@ -794,13 +812,21 @@ class PanelVuMeter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = style;
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(style);
     final segs = segments.clamp(6, 32);
     final stereo = rightValue != null;
+    final baseH = height.isFinite ? height : 14.0;
     final h = horizontal
-        ? (stereo ? height * 1.7 : height)
-        : height.clamp(48.0, 180.0);
+        ? (stereo ? baseH * 1.7 : baseH).clamp(6.0, 120.0)
+        : baseH.clamp(48.0, 180.0);
+    final leftLvl = (value.isFinite ? value : 0.0).clamp(0.0, 1.0);
+    final rightLvl = rightValue != null && rightValue!.isFinite
+        ? rightValue!.clamp(0.0, 1.0)
+        : null;
+    final peakLvl = peak != null && peak!.isFinite
+        ? peak!.clamp(0.0, 1.0)
+        : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -828,13 +854,13 @@ class PanelVuMeter extends StatelessWidget {
               (c, s) => _paintVu(
                 c,
                 s,
-                left: value.clamp(0.0, 1.0),
-                right: rightValue?.clamp(0.0, 1.0),
-                peak: peak?.clamp(0.0, 1.0),
+                left: leftLvl,
+                right: rightLvl,
+                peak: peakLvl,
                 segments: segs,
                 horizontal: horizontal,
               ),
-              (value, rightValue, peak, segs, horizontal),
+              (leftLvl, rightLvl, peakLvl, segs, horizontal),
             ),
           ),
         ),

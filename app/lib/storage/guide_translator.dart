@@ -3,6 +3,7 @@
 import 'dart:async' show TimeoutException;
 import 'dart:convert' show ByteConversionSinkBase, jsonDecode, jsonEncode, utf8;
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'dart:ui' show PlatformDispatcher;
 
@@ -130,6 +131,23 @@ List<int> _boundedGunzip(List<int> compressed, {required int maxBytes}) {
   inSink.add(compressed);
   inSink.close();
   return outSink.takeBytes();
+}
+
+void _writeDownloadedModelFile(String dest, List<int> rawBytes, bool isGz) {
+  final bytes = isGz
+      ? _boundedGunzip(rawBytes, maxBytes: 256 * 1024 * 1024)
+      : rawBytes;
+  final tmp = File('$dest.$pid.part');
+  try {
+    tmp.writeAsBytesSync(bytes, flush: true);
+    tmp.renameSync(dest);
+  } finally {
+    if (tmp.existsSync()) {
+      try {
+        tmp.deleteSync();
+      } catch (_) {}
+    }
+  }
 }
 
 /// App-wide language options shared by Settings and offline guide translation.
@@ -454,21 +472,11 @@ class GuideTranslator {
             !_safeModelFilenamePattern.hasMatch(outName)) {
           return 'Unsafe model filename for $role: "$rawName"';
         }
-        final bytes = isGz
-            ? _boundedGunzip(res.bytes!, maxBytes: 256 * 1024 * 1024)
-            : res.bytes!;
         final dest = '${outDir.path}/$outName';
-        final tmp = File('$dest.part');
-        try {
-          tmp.writeAsBytesSync(bytes, flush: true);
-          tmp.renameSync(dest);
-        } finally {
-          if (tmp.existsSync()) {
-            try {
-              tmp.deleteSync();
-            } catch (_) {}
-          }
-        }
+        final rawBytes = res.bytes!;
+        await Isolate.run(
+          () => _writeDownloadedModelFile(dest, rawBytes, isGz),
+        );
         saved[role] = dest;
       }
       final modelPath = saved['model'];

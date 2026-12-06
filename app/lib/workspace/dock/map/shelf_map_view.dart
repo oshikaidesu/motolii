@@ -1,7 +1,5 @@
-// The map view (XO Space × Obsidian Graph View Open World):
-// True open-world canvas sized for real readable 16:9 thumbnails / live font cards with guaranteed
-// zero AABB overlap, viewport culling for 500-10,000 items, clickable region fly-to, Obsidian neighbor
-// links, close-zoom live animation, and a responsive fixed-height XO preview dock (never covers the map).
+// Open-world 2D similarity map view with viewport culling, clickable biome fly-to,
+// O(1) spatial-grid hit testing, targeted per-tile hover updates, and a fixed-height preview dock.
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kPrimaryButton;
@@ -13,16 +11,18 @@ import 'package:naked_ui/naked_ui.dart'
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show MiniSlider;
 import 'package:motolii/widgets/tile_loading.dart';
 import 'package:motolii/widgets/tip.dart' show Tip;
+import 'package:motolii/workspace/dock/map/map_layout.dart';
+import 'package:motolii/workspace/dock/map/map_painter.dart';
+import 'package:motolii/workspace/dock/map/map_preview_dock.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 
-/// Organic open-world 2D space of [ShelfMap] items with spatial stability (hovering/clicking never
-/// moves tiles or resets camera), guaranteed zero AABB overlap, Obsidian neighbor links, close-zoom
-/// live animation, and a fixed-height responsive XO preview & similarity dock.
+/// Organic open-world 2D space of [ShelfMap] items with spatial stability, zero AABB overlap,
+/// neighbor links, close-zoom live animation, and a responsive preview & similarity dock.
 class ShelfMapView extends StatefulWidget {
   const ShelfMapView(
     this.places,
@@ -68,60 +68,69 @@ class ShelfMapView extends StatefulWidget {
   State<ShelfMapView> createState() => _ShelfMapViewState();
 }
 
-class _ClusterZone {
-  const _ClusterZone({
-    required this.label,
-    required this.center,
-    required this.radius,
-    required this.bounds,
-    required this.count,
-    required this.color,
-  });
-  final String label;
-  final Offset center;
-  final double radius;
-  final Rect bounds;
-  final int count;
-  final Color color;
-}
+/// Dispatches hover transitions to only the previously-hovered and newly-hovered tile (at most 2)
+/// while keeping a shared [over] notifier for the painter and preview dock.
+class _MapHoverController {
+  final ValueNotifier<String?> over = ValueNotifier<String?>(null);
+  final Map<String, Set<VoidCallback>> _tileListeners = {};
 
-class _MapLayout {
-  const _MapLayout({
-    required this.centers,
-    required this.worldSize,
-    required this.contentBounds,
-    required this.fitScale,
-    required this.tileW,
-    required this.tileH,
-    required this.room,
-  });
-  final Map<String, Offset> centers;
-  final Size worldSize;
-  final Rect contentBounds;
-  final double fitScale;
-  final double tileW;
-  final double tileH;
-  final Size room;
+  bool isHovered(String id) => over.value == id;
 
-  Rect? rectOf(String id) {
-    final c = centers[id];
-    if (c == null) return null;
-    return Rect.fromCenter(center: c, width: tileW, height: tileH);
+  void addTileListener(String id, VoidCallback listener) {
+    (_tileListeners[id] ??= <VoidCallback>{}).add(listener);
+  }
+
+  void removeTileListener(String id, VoidCallback listener) {
+    final set = _tileListeners[id];
+    if (set == null) return;
+    set.remove(listener);
+    if (set.isEmpty) _tileListeners.remove(id);
+  }
+
+  void setOver(String? next) {
+    final prev = over.value;
+    if (prev == next) return;
+    over.value = next;
+    if (prev != null) _notifyTile(prev);
+    if (next != null) _notifyTile(next);
+  }
+
+  void _notifyTile(String id) {
+    final set = _tileListeners[id];
+    if (set == null) return;
+    for (final listener in List<VoidCallback>.of(set)) {
+      listener();
+    }
+  }
+
+  void dispose() {
+    _tileListeners.clear();
+    over.dispose();
   }
 }
 
 class _ShelfMapViewState extends State<ShelfMapView>
     with SingleTickerProviderStateMixin {
-  /// Fixed similarity list size (horizontally scrollable, never collapsed to 3 in narrow docks).
   static const _similarCount = 14;
   static const _tapSlop = 6.0;
 
   final _keys = FocusNode(debugLabel: 'ws-map');
   final _view = TransformationController();
-  final _over = ValueNotifier<String?>(null);
+  final _hover = _MapHoverController();
   final _interacting = ValueNotifier<bool>(false);
   final _similarScroll = ScrollController();
   final _forcesMenu = MenuController();
+
+  late Listenable _placesListenable = _makePlacesListenable();
+  late final Listenable _culledListenable = Listenable.merge([
+    _view,
+    _interacting,
+  ]);
+  late final Listenable _painterRepaint = Listenable.merge([
+    _hover.over,
+    _view,
+  ]);
+
   String? _lastAlikeTapId;
   DateTime? _lastAlikeTapAt;
   String? _lastMapTapId;
@@ -153,34 +162,85 @@ class _ShelfMapViewState extends State<ShelfMapView>
   bool _showLabels = true;
   double _nodeScale = 1.0;
   bool _cameraInitialized = false;
+  bool _cameraInitScheduled = false;
+  MapLayoutData? _pendingCameraLayout;
+  double? _scheduledAspect;
 
   Map<String, Offset>? _neighborsForAt;
+  int _neighborsForShownSig = -1;
   final _neighborCache = <String, List<String>>{};
 
   Map<String, Offset>? _layoutForAt;
   Size _layoutForRoom = Size.zero;
   double _layoutForScale = -1;
   double _layoutForAspect = -1;
-  _MapLayout? _cachedLayout;
+  MapLayoutData? _cachedLayout;
+
+  Listenable _makePlacesListenable() =>
+      Listenable.merge([widget.places.places, widget.places.laying]);
 
   @override
   void initState() {
     super.initState();
     _saw(widget.picked);
-    _over.addListener(_notifyHover);
+    _hover.over.addListener(_notifyHover);
   }
 
   void _notifyHover() {
-    widget.onHover?.call(_over.value);
+    widget.onHover?.call(_hover.over.value);
   }
 
   @override
   void didUpdateWidget(ShelfMapView old) {
     super.didUpdateWidget(old);
-    if (widget.picked != old.picked) {
+    if (widget.places != old.places) {
+      _cameraAnim.stop();
+      _placesListenable = _makePlacesListenable();
+      _cameraInitialized = false;
+      _cameraInitScheduled = false;
+      _pendingCameraLayout = null;
+      _scheduledAspect = null;
+      _cachedLayout = null;
+      _layoutForAt = null;
+      _neighborsForAt = null;
+      _neighborsForShownSig = -1;
+      _neighborCache.clear();
+      _from = null;
+      _seen.clear();
+      _at = -1;
+      _hover.setOver(null);
+      _saw(widget.picked);
+    } else if (widget.picked != old.picked) {
       _saw(widget.picked);
       _scheduleScrollSimilarToPicked();
     }
+  }
+
+  void _scheduleRoomAspect(double aspect) {
+    if (!aspect.isFinite || aspect <= 0) return;
+    if (_scheduledAspect != null && (aspect - _scheduledAspect!).abs() < 0.05) {
+      return;
+    }
+    _scheduledAspect = aspect;
+    final targetPlaces = widget.places;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.places != targetPlaces) return;
+      targetPlaces.roomIs(aspect);
+    });
+  }
+
+  void _scheduleInitialCamera(MapLayoutData layout) {
+    if (_cameraInitialized) return;
+    _pendingCameraLayout = layout;
+    if (_cameraInitScheduled) return;
+    _cameraInitScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _cameraInitScheduled = false;
+      if (!mounted || _cameraInitialized) return;
+      final pending = _pendingCameraLayout;
+      _pendingCameraLayout = null;
+      if (pending != null) _applyInitialCamera(pending);
+    });
   }
 
   void _scheduleScrollSimilarToPicked() {
@@ -231,12 +291,12 @@ class _ShelfMapViewState extends State<ShelfMapView>
 
   @override
   void dispose() {
-    if (_over.value != null) widget.onHover?.call(null);
-    _over.removeListener(_notifyHover);
+    if (_hover.over.value != null) widget.onHover?.call(null);
+    _hover.over.removeListener(_notifyHover);
     _cameraAnim.dispose();
     _keys.dispose();
     _view.dispose();
-    _over.dispose();
+    _hover.dispose();
     _interacting.dispose();
     _similarScroll.dispose();
     super.dispose();
@@ -259,7 +319,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
     _cameraAnim.forward(from: 0);
   }
 
-  Matrix4 _matrixForFit(_MapLayout layout) {
+  Matrix4 _matrixForFit(MapLayoutData layout) {
     final s = layout.fitScale;
     final c = layout.contentBounds.center;
     final tx = layout.room.width / 2 - c.dx * s;
@@ -278,7 +338,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
         ..storage[12] = room.width / 2 - worldCenter.dx * scale
         ..storage[13] = room.height / 2 - worldCenter.dy * scale;
 
-  void _zoomBy(double factor, _MapLayout layout) {
+  void _zoomBy(double factor, MapLayoutData layout) {
     _cameraAnim.stop();
     final cur = _currentScale;
     final minS = math.min(layout.fitScale, 1.0);
@@ -301,13 +361,12 @@ class _ShelfMapViewState extends State<ShelfMapView>
     _view.value = m;
   }
 
-  void _resetZoom(_MapLayout layout) {
+  void _resetZoom(MapLayoutData layout) {
     _cameraAnim.stop();
     _view.value = _matrixForFit(layout);
   }
 
-  /// Smoothly frames [bounds] inside [layout.room] at a readable street-level scale when a region pill is clicked.
-  void _focusRect(Rect bounds, _MapLayout layout) {
+  void _focusRect(Rect bounds, MapLayoutData layout) {
     if (layout.room.isEmpty || bounds.isEmpty) return;
     final padded = bounds.inflate(math.max(layout.tileW, layout.tileH) * 0.8);
     final sx = layout.room.width / math.max(80.0, padded.width);
@@ -322,9 +381,11 @@ class _ShelfMapViewState extends State<ShelfMapView>
     String id,
     Map<String, Offset> at,
     Set<String> shownIds,
+    int shownSig,
   ) {
-    if (!identical(_neighborsForAt, at)) {
+    if (!identical(_neighborsForAt, at) || _neighborsForShownSig != shownSig) {
       _neighborsForAt = at;
+      _neighborsForShownSig = shownSig;
       _neighborCache.clear();
     }
     final cached = _neighborCache[id];
@@ -339,9 +400,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
     return result;
   }
 
-  /// Builds a true spacious open-world coordinate layout where every tile is a crisp readable
-  /// 16:9 / 3:1 card with generous breathing room and mathematically guaranteed zero AABB overlap.
-  _MapLayout _computeLayout(Map<String, Offset> at, Size room) {
+  MapLayoutData _computeLayout(Map<String, Offset> at, Size room) {
     if (_cachedLayout != null &&
         identical(_layoutForAt, at) &&
         _layoutForRoom == room &&
@@ -349,151 +408,11 @@ class _ShelfMapViewState extends State<ShelfMapView>
         _layoutForAspect == widget.aspect) {
       return _cachedLayout!;
     }
-    final a = widget.aspect.clamp(0.5, 4.0);
-    // Canonical readable open-world card dimensions (never crushed to 10px even on 340px vertical tabs).
-    // Fonts (wide aspect >= 2.2) get comfortable height so specimen text + family name never collide.
-    final baseTileH = (a >= 2.2 ? 36.0 : 38.0) * _nodeScale;
-    final tileH = baseTileH.clamp(22.0, 56.0);
-    final tileW = (tileH * (a >= 2.2 ? 2.55 : a)).clamp(32.0, 120.0);
-    final gap = math.max(8.0, tileH * 0.24);
-    final minDx = tileW + gap;
-    final minDy = tileH + gap;
-
-    // Normalize input positions to [0..1]x[0..1].
-    final ids = at.keys.toList();
-    final n = ids.length;
-    var rawMinX = double.infinity,
-        rawMaxX = -double.infinity,
-        rawMinY = double.infinity,
-        rawMaxY = -double.infinity;
-    for (final p in at.values) {
-      if (p.dx < rawMinX) rawMinX = p.dx;
-      if (p.dx > rawMaxX) rawMaxX = p.dx;
-      if (p.dy < rawMinY) rawMinY = p.dy;
-      if (p.dy > rawMaxY) rawMaxY = p.dy;
-    }
-    final rawSpanX = math.max(1e-4, rawMaxX - rawMinX);
-    final rawSpanY = math.max(1e-4, rawMaxY - rawMinY);
-
-    // Keep world aspect balanced (~1:1 organic continent) so tiles never stream into horizontal bands or vertical stripes.
-    final neededArea = math.max(
-      n * minDx * minDy * 2.35,
-      room.width * room.height * 0.78,
-    );
-    final baseWorldW = math.sqrt(neededArea * 1.05);
-    final baseWorldH = neededArea / baseWorldW;
-    final padX = tileW;
-    final padY = tileH;
-
-    // Subtle deterministic golden-angle jitter breaks collinear lines so the eye floats organically.
-    final xs = List<double>.generate(n, (i) {
-      final h = ids[i].hashCode;
-      final jx = (((h & 0xFF) / 255.0) - 0.5) * minDx * 0.42;
-      return padX + ((at[ids[i]]!.dx - rawMinX) / rawSpanX) * baseWorldW + jx;
-    });
-    final ys = List<double>.generate(n, (i) {
-      final h = ids[i].hashCode;
-      final jy = ((((h >> 8) & 0xFF) / 255.0) - 0.5) * minDy * 0.48;
-      return padY + ((at[ids[i]]!.dy - rawMinY) / rawSpanY) * baseWorldH + jy;
-    });
-
-    // Deterministic O(N) 360-degree anisotropic radial AABB separation:
-    // Pushes overlapping boxes apart along the true diagonal vector between their centers (never
-    // snapping purely to X or Y), preventing horizontal rows or vertical cracks while guaranteeing 0 overlap.
-    final cellW = math.max(1.0, minDx);
-    final cellH = math.max(1.0, minDy);
-    final passes = n > 2000 ? 24 : 45;
-    final grid = <int, List<int>>{};
-    int cellKey(int cx, int cy) => (cx + 100000) * 200003 + (cy + 100000);
-    for (var pass = 0; pass < passes; pass++) {
-      grid.clear();
-      for (var i = 0; i < n; i++) {
-        final key = cellKey((xs[i] / cellW).floor(), (ys[i] / cellH).floor());
-        (grid[key] ??= <int>[]).add(i);
-      }
-      var moved = false;
-      for (var i = 0; i < n; i++) {
-        final cx = (xs[i] / cellW).floor();
-        final cy = (ys[i] / cellH).floor();
-        for (var dxCell = -1; dxCell <= 1; dxCell++) {
-          for (var dyCell = -1; dyCell <= 1; dyCell++) {
-            final bucket = grid[cellKey(cx + dxCell, cy + dyCell)];
-            if (bucket == null) continue;
-            for (final j in bucket) {
-              if (j <= i) continue;
-              final dx = xs[j] - xs[i];
-              final dy = ys[j] - ys[i];
-              final nx = dx / minDx;
-              final ny = dy / minDy;
-              final ax = nx.abs();
-              final ay = ny.abs();
-              if (ax < 1.0 && ay < 1.0) {
-                moved = true;
-                final m = math.max(ax, ay);
-                double px, py;
-                if (m < 1e-4) {
-                  final ang = (i * 2.399963 + j * 0.618034);
-                  px = math.cos(ang) * minDx * 0.55;
-                  py = math.sin(ang) * minDy * 0.55;
-                } else {
-                  // Radial push in normalized box space (1 - m) clears the rectangle along its natural angle.
-                  final push = ((1.0 - m) / m).clamp(0.0, 2.2) * 0.55;
-                  px = dx * push;
-                  py = dy * push;
-                }
-                xs[i] -= px;
-                xs[j] += px;
-                ys[i] -= py;
-                ys[j] += py;
-              }
-            }
-          }
-        }
-      }
-      if (!moved) break;
-    }
-
-    // Shift into positive world coordinates with clean outer margin.
-    var minX = double.infinity,
-        maxX = -double.infinity,
-        minY = double.infinity,
-        maxY = -double.infinity;
-    for (var i = 0; i < n; i++) {
-      if (xs[i] < minX) minX = xs[i];
-      if (xs[i] > maxX) maxX = xs[i];
-      if (ys[i] < minY) minY = ys[i];
-      if (ys[i] > maxY) maxY = ys[i];
-    }
-    final margin = math.max(tileW, tileH);
-    final shiftX = margin - minX;
-    final shiftY = margin - minY;
-    final centers = <String, Offset>{
-      for (var i = 0; i < n; i++)
-        ids[i]: Offset(xs[i] + shiftX, ys[i] + shiftY),
-    };
-    final worldW = math.max(room.width, (maxX - minX) + margin * 2);
-    final worldH = math.max(room.height, (maxY - minY) + margin * 2);
-    final contentBounds = Rect.fromLTRB(
-      margin - tileW / 2,
-      margin - tileH / 2,
-      margin + (maxX - minX) + tileW / 2,
-      margin + (maxY - minY) + tileH / 2,
-    );
-    final fitScale =
-        math.min(
-          room.width / math.max(1.0, contentBounds.width + 28),
-          room.height / math.max(1.0, contentBounds.height + 28),
-        ) *
-        0.95;
-
-    final result = _MapLayout(
-      centers: centers,
-      worldSize: Size(worldW, worldH),
-      contentBounds: contentBounds,
-      fitScale: fitScale.clamp(0.08, 1.4),
-      tileW: tileW,
-      tileH: tileH,
-      room: room,
+    final result = computeMapLayout(
+      at,
+      room,
+      aspect: widget.aspect,
+      nodeScale: _nodeScale,
     );
     _layoutForAt = at;
     _layoutForRoom = room;
@@ -502,94 +421,20 @@ class _ShelfMapViewState extends State<ShelfMapView>
     return _cachedLayout = result;
   }
 
-  /// Computes major open-world biome landmarks (suppressing tiny 3-item sub-scripts on 500+ maps).
-  List<_ClusterZone> _computeZones(
-    _MapLayout layout,
-    Set<String> visibleIds,
-    Map<String, Color> palette,
+  String? _hitTest(
+    Offset localPos,
+    MapLayoutData layout,
+    Set<String> shownIds,
   ) {
-    if (widget.groups.isEmpty || visibleIds.isEmpty) return const [];
-    final byGroup = <String, List<(String, Offset)>>{};
-    for (final id in visibleIds) {
-      final g = widget.groups[id];
-      if (g == null || g.isEmpty) continue;
-      final c = layout.centers[id];
-      if (c == null) continue;
-      (byGroup[g] ??= []).add((id, c));
-    }
-    final minMembers = math.max(3, (visibleIds.length * 0.025).round());
-    final zones = <_ClusterZone>[];
-    for (final MapEntry(key: label, value: pts) in byGroup.entries) {
-      if (pts.length < minMembers) continue;
-      final xs = [for (final p in pts) p.$2.dx]..sort();
-      final ys = [for (final p in pts) p.$2.dy]..sort();
-      final center = Offset(xs[xs.length ~/ 2], ys[ys.length ~/ 2]);
-      final dists = [for (final p in pts) (p.$2 - center).distance]..sort();
-      final rad = math.max(
-        math.max(layout.tileW, layout.tileH) * 1.4,
-        dists[(dists.length * 0.68).floor()],
-      );
-      final lo = (pts.length * 0.1).floor();
-      final hi = math.max(lo, (pts.length * 0.9).floor() - 1);
-      final bounds = Rect.fromLTRB(xs[lo], ys[lo], xs[hi], ys[hi]);
-      final sampleId = pts.first.$1;
-      final col = palette[sampleId] ?? WindowTokens.accent;
-      zones.add(
-        _ClusterZone(
-          label: label,
-          center: center,
-          radius: rad,
-          bounds: bounds,
-          count: pts.length,
-          color: col,
-        ),
-      );
-    }
-    zones.sort((a, b) => b.count.compareTo(a.count));
-    final minGap = math.max(layout.tileW * 1.6, 84.0);
-    final kept = <_ClusterZone>[];
-    for (final z in zones) {
-      final overlaps = kept.any((k) => (k.center - z.center).distance < minGap);
-      if (!overlaps) kept.add(z);
-      if (kept.length >= 14) break;
-    }
-    return kept;
-  }
-
-  /// Fast nearest-tile hit-test in world space (exact AABB first, then magnetic proximity).
-  String? _hitTest(Offset localPos, _MapLayout layout, Set<String> shownIds) {
     final inv = Matrix4.tryInvert(_view.value);
     if (inv == null) return null;
     final world = MatrixUtils.transformPoint(inv, localPos);
-    final scale = _currentScale;
-    final pad = 6.0 / scale;
-    for (final id in shownIds) {
-      final r = layout.rectOf(id);
-      if (r != null && r.inflate(pad).contains(world)) return id;
-    }
-    final maxDist = math.max(layout.tileH * 0.75, 14.0 / scale);
-    final maxDist2 = maxDist * maxDist;
-    String? best;
-    var bestD2 = maxDist2;
-    for (final id in shownIds) {
-      final c = layout.centers[id];
-      if (c == null) continue;
-      final dx = c.dx - world.dx;
-      final dy = c.dy - world.dy;
-      final d2 = dx * dx + dy * dy;
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        best = id;
-      }
-    }
-    return best;
+    return layout.hitTestWorld(world, shownIds, scale: _currentScale);
   }
 
-  void _ensureInitialCamera(_MapLayout layout) {
+  void _applyInitialCamera(MapLayoutData layout) {
     if (_cameraInitialized) return;
     _cameraInitialized = true;
-    // Small/medium worlds that already fit readably start at Fit; large open worlds (e.g. 738 effects
-    // in a 340px vertical tab) open straight into 100% street-level real thumbnails centered on picked/center!
     if (layout.fitScale >= 0.48) {
       _view.value = _matrixForFit(layout);
     } else {
@@ -597,7 +442,6 @@ class _ShelfMapViewState extends State<ShelfMapView>
           (widget.picked != null ? layout.centers[widget.picked] : null) ??
           layout.contentBounds.center;
       final startScale = layout.room.width < 460 ? 0.96 : 1.0;
-      // Clamp initial camera inside content bounds so edge-picked items never open onto half-empty canvas.
       final halfW = layout.room.width / (2 * startScale);
       final halfH = layout.room.height / (2 * startScale);
       final b = layout.contentBounds;
@@ -615,13 +459,10 @@ class _ShelfMapViewState extends State<ShelfMapView>
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       if (box.maxWidth > 0 && box.maxHeight > 0) {
-        widget.places.roomIs(box.maxWidth / box.maxHeight);
+        _scheduleRoomAspect(box.maxWidth / box.maxHeight);
       }
       return ListenableBuilder(
-        listenable: Listenable.merge([
-          widget.places.places,
-          widget.places.laying,
-        ]),
+        listenable: _placesListenable,
         builder: (context, _) {
           final at = widget.places.places.value;
           if (at.isEmpty) {
@@ -651,6 +492,10 @@ class _ShelfMapViewState extends State<ShelfMapView>
           }
           final tiles = {for (final (id, tile) in widget.shown) id: tile};
           final shownIds = tiles.keys.toSet();
+          final shownSig = Object.hash(
+            shownIds.length,
+            Object.hashAllUnordered(shownIds),
+          );
           final sw = Shape.z(32) * widget.aspect.clamp(1.0, 1.8);
           final gap = Shape.s(4);
           final k = _similarCount;
@@ -667,6 +512,11 @@ class _ShelfMapViewState extends State<ShelfMapView>
               ? const <String>[]
               : widget.places.alike(anchor, tiles.keys, k);
           final palette = widget.places.paletteOf(at);
+          final portrait = box.maxWidth < 520;
+          final simTileH = portrait ? Shape.z(24) : Shape.z(36);
+          final simTileW = (simTileH * widget.aspect).clamp(Shape.z(26), sw);
+          _lastSimilarList = list;
+          _lastSimilarStep = simTileW + gap;
 
           return CallbackShortcuts(
             bindings: {
@@ -706,18 +556,47 @@ class _ShelfMapViewState extends State<ShelfMapView>
                             at,
                             tiles,
                             shownIds,
+                            shownSig,
                             palette,
                             Size(roomBox.maxWidth, roomBox.maxHeight),
                           ),
                         ),
                       ),
-                      _xoDock(
-                        list,
-                        tiles,
-                        palette,
-                        sw,
-                        gap,
-                        portrait: box.maxWidth < 520,
+                      MapPreviewDock(
+                        name: _name,
+                        list: list,
+                        tiles: tiles,
+                        palette: palette,
+                        names: widget.names,
+                        groups: widget.groups,
+                        aspect: widget.aspect,
+                        picked: widget.picked,
+                        over: _hover.over,
+                        similarScroll: _similarScroll,
+                        simTileW: simTileW,
+                        simTileH: simTileH,
+                        gap: gap,
+                        portrait: portrait,
+                        peek: widget.peek,
+                        onApply: widget.onApply,
+                        actionLabel: widget.actionLabel,
+                        onStep: (by) => _step(list, by),
+                        onHoverEnter: (id) => _hover.setOver(id),
+                        onHoverExit: (id) {
+                          if (_hover.isHovered(id)) _hover.setOver(null);
+                        },
+                        onSimilarTap: _handleSimilarTap,
+                        onRecenter: () => setState(() => _from = widget.picked),
+                        buildTileContent: (id, fallback, tint, isPicked) =>
+                            _buildTileContent(
+                              id,
+                              fallback,
+                              tint,
+                              picked: isPicked,
+                              hovered: false,
+                              animate: false,
+                              boost: false,
+                            ),
                       ),
                     ],
                   ),
@@ -730,7 +609,29 @@ class _ShelfMapViewState extends State<ShelfMapView>
     },
   );
 
-  void _handleMapTap(Offset localPos, _MapLayout layout, Set<String> shownIds) {
+  void _handleSimilarTap(String id) {
+    final now = DateTime.now();
+    final dbl =
+        widget.onApply != null &&
+        _lastAlikeTapId == id &&
+        _lastAlikeTapAt != null &&
+        now.difference(_lastAlikeTapAt!) <= kDoubleTapTimeout;
+    if (dbl) {
+      _lastAlikeTapId = null;
+      _lastAlikeTapAt = null;
+      widget.onApply!(id);
+      return;
+    }
+    _lastAlikeTapId = id;
+    _lastAlikeTapAt = now;
+    widget.press?.call(id);
+  }
+
+  void _handleMapTap(
+    Offset localPos,
+    MapLayoutData layout,
+    Set<String> shownIds,
+  ) {
     final hit = _hitTest(localPos, layout, shownIds);
     if (hit == null) return;
     final now = DateTime.now();
@@ -758,14 +659,15 @@ class _ShelfMapViewState extends State<ShelfMapView>
     Map<String, Offset> at,
     Map<String, Widget> tiles,
     Set<String> shownIds,
+    int shownSig,
     Map<String, Color> palette,
     Size room,
   ) {
     final layout = _computeLayout(at, room);
-    _ensureInitialCamera(layout);
+    _scheduleInitialCamera(layout);
     final zones = _showLabels
-        ? _computeZones(layout, shownIds, palette)
-        : const <_ClusterZone>[];
+        ? computeClusterZones(layout, shownIds, widget.groups, palette)
+        : const <ClusterZone>[];
     final margin = EdgeInsets.symmetric(
       horizontal: room.width * 0.75,
       vertical: room.height * 0.75,
@@ -774,15 +676,15 @@ class _ShelfMapViewState extends State<ShelfMapView>
     return ClipRect(
       child: Stack(
         children: [
-          Positioned.fill(child: CustomPaint(painter: _MapGridPainter())),
+          const Positioned.fill(child: CustomPaint(painter: MapGridPainter())),
           MouseRegion(
-            onHover: (e) {
-              final hit = _hitTest(e.localPosition, layout, shownIds);
-              if (_over.value != hit) _over.value = hit;
-            },
-            onExit: (_) => _over.value = null,
+            onEnter: (e) =>
+                _hover.setOver(_hitTest(e.localPosition, layout, shownIds)),
+            onHover: (e) =>
+                _hover.setOver(_hitTest(e.localPosition, layout, shownIds)),
+            onExit: (_) => _hover.setOver(null),
             // Raw Listener bypasses InteractiveViewer's ScaleGestureRecognizer arena so
-            // short pointer taps (< 6px) resolve immediately with 0ms latency and zero dead clicks.
+            // short pointer taps (< 6px) resolve immediately with zero dead clicks.
             child: Listener(
               behavior: HitTestBehavior.translucent,
               onPointerDown: (e) {
@@ -821,26 +723,25 @@ class _ShelfMapViewState extends State<ShelfMapView>
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      // Pass 1: Soft open-world biome atmospheres, Obsidian neighbor links, and satellite micro-map.
                       Positioned.fill(
                         child: IgnorePointer(
                           child: CustomPaint(
-                            painter: _OpenWorldPainter(
+                            painter: OpenWorldPainter(
                               layout: layout,
                               shownIds: shownIds,
+                              shownSig: shownSig,
                               palette: palette,
                               zones: zones,
-                              names: widget.names,
                               picked: widget.picked,
-                              over: _over,
+                              over: _hover.over,
                               view: _view,
+                              repaint: _painterRepaint,
                               neighborsOf: (id) =>
-                                  _neighborsOf(id, at, shownIds),
+                                  _neighborsOf(id, at, shownIds, shownSig),
                             ),
                           ),
                         ),
                       ),
-                      // Pass 2: Viewport-culled real thumbnails / live vector fonts (never mixes half-blocks + half-images).
                       Positioned.fill(
                         child: _culledDetailLayer(
                           layout,
@@ -890,16 +791,13 @@ class _ShelfMapViewState extends State<ShelfMapView>
     );
   }
 
-  /// Renders ONLY real thumbnails / live vector fonts currently visible inside the viewport.
-  /// Cleanly hands off to satellite overview when > 180 items are on screen simultaneously,
-  /// while keeping the picked and hovered tiles live (`animate: true, boost: true`) at any zoom.
   Widget _culledDetailLayer(
-    _MapLayout layout,
+    MapLayoutData layout,
     Map<String, Widget> tiles,
     Set<String> shownIds,
     Map<String, Color> palette,
   ) => ListenableBuilder(
-    listenable: Listenable.merge([_view, _interacting]),
+    listenable: _culledListenable,
     builder: (context, _) {
       final mat = _view.value;
       final scale = mat.storage[0].clamp(0.05, 16.0);
@@ -933,9 +831,8 @@ class _ShelfMapViewState extends State<ShelfMapView>
       }
 
       if (overflowed) {
-        // Satellite overview: mount only picked/hovered focal tiles so live preview works at any zoom.
         return ValueListenableBuilder<String?>(
-          valueListenable: _over,
+          valueListenable: _hover.over,
           builder: (_, over, _) {
             final focal = <String>[
               if (widget.picked case final p? when shownIds.contains(p)) p,
@@ -971,7 +868,6 @@ class _ShelfMapViewState extends State<ShelfMapView>
       if (visible.isEmpty) return const SizedBox.shrink();
 
       final showNames = onScreenCount <= 48 && screenW >= 78.0;
-      // Pause ambient neighbor animation during pan/zoom gestures to preserve 60fps interaction.
       final ambientAnimate =
           !_interacting.value && onScreenCount <= 36 && screenW >= 28.0;
 
@@ -1028,127 +924,30 @@ class _ShelfMapViewState extends State<ShelfMapView>
     required double scale,
     required bool showName,
     required bool ambientAnimate,
-  }) {
-    final isPicked = widget.picked == id;
-    return MouseRegion(
-      onEnter: (_) => _over.value = id,
-      onExit: (_) => _over.value == id ? _over.value = null : null,
-      child: ValueListenableBuilder<String?>(
-        valueListenable: _over,
-        builder: (_, over, _) {
-          final isHovered = over == id;
-          // Hovered and picked tiles always animate live at boosted frame rate regardless of zoom.
-          final boost = isPicked || isHovered;
-          final animate = boost || ambientAnimate;
-          final content = _buildTileContent(
-            id,
-            fallbackTile,
-            tint,
-            picked: isPicked,
-            hovered: isHovered,
-            animate: animate,
-            boost: boost,
-          );
-          final borderColor = isPicked
-              ? WindowTokens.accent
-              : isHovered
-              ? Grey.g95.withValues(alpha: 0.85)
-              : tint.withValues(alpha: 0.42);
-          final borderWidth = isPicked
-              ? 2.2
-              : isHovered
-              ? 1.6
-              : 0.9;
-          return DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              borderRadius: Shape.round((4.0 / scale).clamp(1.5, 6.0)),
-              border: Border.all(
-                color: borderColor,
-                width: borderWidth / scale,
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: Shape.round((4.0 / scale).clamp(1.5, 6.0)),
-              child: widget.aspect >= 2.2
-                  // Wide text/font cards stack specimen above family name so text never overlaps text.
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: content),
-                        if (showName)
-                          Container(
-                            color: WindowTokens.body.withValues(alpha: 0.75),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: (4.0 / scale).clamp(1.5, 5.0),
-                              vertical: (1.5 / scale).clamp(0.8, 2.5),
-                            ),
-                            child: Text(
-                              widget.names[id] ?? id.split('/').last,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyles.micro(Grey.g76).copyWith(
-                                fontSize: (8.5 / scale).clamp(3.0, 9.5),
-                                height: 1.05,
-                              ),
-                            ),
-                          ),
-                      ],
-                    )
-                  : Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        content,
-                        if (showName)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: Container(
-                              padding: EdgeInsets.fromLTRB(
-                                (4.0 / scale).clamp(1.5, 5.0),
-                                (5.0 / scale).clamp(2.0, 6.0),
-                                (4.0 / scale).clamp(1.5, 5.0),
-                                (2.5 / scale).clamp(1.0, 3.5),
-                              ),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Grey.g00.withValues(alpha: 0.0),
-                                    Grey.g00.withValues(alpha: 0.8),
-                                  ],
-                                ),
-                              ),
-                              child: Text(
-                                widget.names[id] ?? id.split('/').last,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyles.micro(Grey.g95).copyWith(
-                                  fontSize: (9.5 / scale).clamp(3.0, 10.5),
-                                  height: 1.05,
-                                  fontWeight: isPicked || isHovered
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  }) => _MapDetailTile(
+    id: id,
+    hover: _hover,
+    isPicked: widget.picked == id,
+    tint: tint,
+    scale: scale,
+    aspect: widget.aspect,
+    showName: showName,
+    ambientAnimate: ambientAnimate,
+    displayName: widget.names[id] ?? id.split('/').last,
+    buildContent: (hovered, animate, boost) => _buildTileContent(
+      id,
+      fallbackTile,
+      tint,
+      picked: widget.picked == id,
+      hovered: hovered,
+      animate: animate,
+      boost: boost,
+    ),
+  );
 
-  /// Clickable open-world region pills: clicking smoothly flies the camera into that biome.
   Widget _regionLabelsOverlay(
-    List<_ClusterZone> zones,
-    _MapLayout layout,
+    List<ClusterZone> zones,
+    MapLayoutData layout,
   ) => ValueListenableBuilder<Matrix4>(
     valueListenable: _view,
     builder: (context, mat, _) {
@@ -1222,7 +1021,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
     },
   );
 
-  Widget _controls(_MapLayout layout) => Column(
+  Widget _controls(MapLayoutData layout) => Column(
     crossAxisAlignment: CrossAxisAlignment.end,
     children: [
       Container(
@@ -1238,7 +1037,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _MiniToolButton(
+            MiniToolButton(
               key: ValueKey('ws-map-$_name-zoom-out'),
               label: '−',
               onTap: () => _zoomBy(0.72, layout),
@@ -1253,14 +1052,14 @@ class _ShelfMapViewState extends State<ShelfMapView>
                     ? (_currentScale / math.max(0.05, layout.fitScale) * 100)
                           .round()
                     : (_currentScale * 100).round();
-                return _MiniToolButton(
+                return MiniToolButton(
                   key: ValueKey('ws-map-$_name-zoom-fit'),
                   label: atFit ? 'Fit' : '$pct%',
                   onTap: () => _resetZoom(layout),
                 );
               },
             ),
-            _MiniToolButton(
+            MiniToolButton(
               key: ValueKey('ws-map-$_name-zoom-in'),
               label: '+',
               onTap: () => _zoomBy(1.4, layout),
@@ -1272,7 +1071,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
                 margin: EdgeInsets.symmetric(horizontal: Shape.s(3)),
                 color: WindowTokens.line,
               ),
-              _MiniToolButton(
+              MiniToolButton(
                 key: ValueKey('ws-map-$_name-labels'),
                 label: 'Tags',
                 on: _showLabels,
@@ -1360,498 +1159,164 @@ class _ShelfMapViewState extends State<ShelfMapView>
       ),
     ],
   );
+}
 
-  /// Fixed-height XO live-preview + similarity dock below the map.
-  Widget _xoDock(
-    List<String> list,
-    Map<String, Widget> tiles,
-    Map<String, Color> palette,
-    double sw,
-    double gap, {
-    required bool portrait,
-  }) {
-    final i = list.indexOf(widget.picked ?? '');
-    final canPrev = i > 0;
-    final canNext = i >= 0 && i < list.length - 1;
-    Widget arrow(String key, int by, bool enabled) => Opacity(
-      opacity: enabled ? 1.0 : 0.32,
-      child: Transform.flip(
-        flipX: by < 0,
-        child: IconPress(
-          dockMark(AppGlyphs.chevron),
-          key: ValueKey('ws-map-$_name-$key'),
-          tip: by < 0 ? 'Previous' : 'Next',
-          ink: enabled ? null : Grey.g38,
-          onTap: enabled ? () => _step(list, by) : null,
+class _MapDetailTile extends StatefulWidget {
+  const _MapDetailTile({
+    required this.id,
+    required this.hover,
+    required this.isPicked,
+    required this.tint,
+    required this.scale,
+    required this.aspect,
+    required this.showName,
+    required this.ambientAnimate,
+    required this.displayName,
+    required this.buildContent,
+  });
+
+  final String id;
+  final _MapHoverController hover;
+  final bool isPicked;
+  final Color tint;
+  final double scale;
+  final double aspect;
+  final bool showName;
+  final bool ambientAnimate;
+  final String displayName;
+  final Widget Function(bool hovered, bool animate, bool boost) buildContent;
+
+  @override
+  State<_MapDetailTile> createState() => _MapDetailTileState();
+}
+
+class _MapDetailTileState extends State<_MapDetailTile> {
+  void _onHoverChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.hover.addTileListener(widget.id, _onHoverChanged);
+  }
+
+  @override
+  void didUpdateWidget(_MapDetailTile old) {
+    super.didUpdateWidget(old);
+    if (old.hover != widget.hover || old.id != widget.id) {
+      old.hover.removeTileListener(old.id, _onHoverChanged);
+      widget.hover.addTileListener(widget.id, _onHoverChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.hover.removeTileListener(widget.id, _onHoverChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isPicked = widget.isPicked;
+    final isHovered = widget.hover.isHovered(widget.id);
+    final boost = isPicked || isHovered;
+    final animate = boost || widget.ambientAnimate;
+    final scale = widget.scale;
+    final content = widget.buildContent(isHovered, animate, boost);
+    final borderColor = isPicked
+        ? WindowTokens.accent
+        : isHovered
+        ? Grey.g95.withValues(alpha: 0.85)
+        : widget.tint.withValues(alpha: 0.42);
+    final borderWidth = isPicked
+        ? 2.2
+        : isHovered
+        ? 1.6
+        : 0.9;
+    return MouseRegion(
+      onEnter: (_) => widget.hover.setOver(widget.id),
+      onExit: (_) {
+        if (widget.hover.isHovered(widget.id)) widget.hover.setOver(null);
+      },
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: Shape.round((4.0 / scale).clamp(1.5, 6.0)),
+          border: Border.all(color: borderColor, width: borderWidth / scale),
         ),
-      ),
-    );
-    final previewH = portrait ? Shape.z(36) : Shape.z(44);
-    final previewSection = ValueListenableBuilder<String?>(
-      valueListenable: _over,
-      builder: (context, over, _) {
-        final id = (over != null && tiles.containsKey(over))
-            ? over
-            : (widget.picked != null && tiles.containsKey(widget.picked))
-            ? widget.picked
-            : null;
-        if (id == null) {
-          return Row(
-            children: [
-              Expanded(
-                child: Text(
-                  portrait ? 'Hover to preview · Tap to pick' : 'Hover to preview · Click to pick · Double-click to apply',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.micro(Grey.g56),
-                ),
-              ),
-            ],
-          );
-        }
-        final tint = palette[id] ?? WindowTokens.accent;
-        final group = widget.groups[id];
-        final previewW = (previewH * widget.aspect).clamp(
-          previewH,
-          portrait ? Shape.z(70) : Shape.z(92),
-        );
-        return Row(
-          children: [
-            ClipRRect(
-              borderRadius: Shape.round(4),
-              child: Container(
-                width: previewW,
-                height: previewH,
-                decoration: BoxDecoration(
-                  color: WindowTokens.well,
-                  border: Border.all(color: tint.withValues(alpha: 0.55)),
-                  borderRadius: Shape.round(4),
-                ),
-                child: widget.peek?.call(id) ?? tiles[id],
-              ),
-            ),
-            SizedBox(width: Shape.s(8)),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.names[id] ?? id.split('/').last,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyles.name(Grey.g95)
-                        .copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  SizedBox(height: Shape.s(2)),
-                  Row(
-                    children: [
+        child: ClipRRect(
+          borderRadius: Shape.round((4.0 / scale).clamp(1.5, 6.0)),
+          child: widget.aspect >= 2.2
+              // Wide text/font cards stack specimen above family name so text never overlaps.
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: content),
+                    if (widget.showName)
                       Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: tint,
-                          shape: BoxShape.circle,
+                        color: WindowTokens.body.withValues(alpha: 0.75),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: (4.0 / scale).clamp(1.5, 5.0),
+                          vertical: (1.5 / scale).clamp(0.8, 2.5),
                         ),
-                      ),
-                      SizedBox(width: Shape.s(4)),
-                      Flexible(
                         child: Text(
-                          group != null && group.isNotEmpty
-                              ? '$group · ${over == id ? 'Preview' : 'Selected'}'
-                              : (over == id ? 'Preview' : 'Selected'),
+                          widget.displayName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyles.micro(Grey.g63),
+                          textAlign: TextAlign.center,
+                          style: TextStyles.micro(Grey.g76).copyWith(
+                            fontSize: (8.5 / scale).clamp(3.0, 9.5),
+                            height: 1.05,
+                          ),
                         ),
                       ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            if (widget.onApply != null) ...[
-              SizedBox(width: Shape.s(6)),
-              _MiniToolButton(
-                label: widget.actionLabel?.call(id) ?? 'Apply',
-                on: true,
-                onTap: () => widget.onApply!(id),
-              ),
-            ],
-          ],
-        );
-      },
-    );
-
-    final simTileH = portrait ? Shape.z(24) : Shape.z(36);
-    final simTileW = (simTileH * widget.aspect).clamp(Shape.z(26), sw);
-    _lastSimilarList = list;
-    _lastSimilarStep = simTileW + gap;
-    final similarRow = list.length > 1
-        ? Row(
-            children: [
-              arrow('prev', -1, canPrev),
-              Flexible(
-                child: SingleChildScrollView(
-                  controller: _similarScroll,
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final id in list)
-                        Padding(
-                          padding: EdgeInsets.only(right: gap),
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) => _over.value = id,
-                            onExit: (_) =>
-                                _over.value == id ? _over.value = null : null,
-                            child: GestureDetector(
-                              onTap: () {
-                                final now = DateTime.now();
-                                final dbl =
-                                    widget.onApply != null &&
-                                    _lastAlikeTapId == id &&
-                                    _lastAlikeTapAt != null &&
-                                    now.difference(_lastAlikeTapAt!) <=
-                                        kDoubleTapTimeout;
-                                if (dbl) {
-                                  _lastAlikeTapId = null;
-                                  _lastAlikeTapAt = null;
-                                  widget.onApply!(id);
-                                  return;
-                                }
-                                _lastAlikeTapId = id;
-                                _lastAlikeTapAt = now;
-                                widget.press?.call(id);
-                              },
-                              child: Tip(
-                                widget.names[id] ?? id.split('/').last,
-                                child: Container(
-                                  key: ValueKey('ws-alike-$_name-$id'),
-                                  width: simTileW,
-                                  height: simTileH,
-                                  decoration: BoxDecoration(
-                                    borderRadius: Shape.round(3),
-                                    border: Border.all(
-                                      color: widget.picked == id
-                                          ? WindowTokens.accent
-                                          : WindowTokens.line,
-                                      width: widget.picked == id ? 1.5 : 1,
-                                    ),
-                                  ),
-                                  child: ClipRRect(
-                                    borderRadius: Shape.round(2),
-                                    child: _buildTileContent(
-                                      id,
-                                      tiles[id]!,
-                                      palette[id] ?? WindowTokens.accent,
-                                      picked: widget.picked == id,
-                                      hovered: false,
-                                      animate: false,
-                                      boost: false,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                  ],
+                )
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    content,
+                    if (widget.showName)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: EdgeInsets.fromLTRB(
+                            (4.0 / scale).clamp(1.5, 5.0),
+                            (5.0 / scale).clamp(2.0, 6.0),
+                            (4.0 / scale).clamp(1.5, 5.0),
+                            (2.5 / scale).clamp(1.0, 3.5),
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Grey.g00.withValues(alpha: 0.0),
+                                Grey.g00.withValues(alpha: 0.8),
+                              ],
+                            ),
+                          ),
+                          child: Text(
+                            widget.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyles.micro(Grey.g95).copyWith(
+                              fontSize: (9.5 / scale).clamp(3.0, 10.5),
+                              height: 1.05,
+                              fontWeight: isPicked || isHovered
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
                             ),
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
-              ),
-              arrow('next', 1, canNext),
-              IconPress(
-                dockMark(AppGlyphs.reload),
-                key: ValueKey('ws-map-$_name-refresh'),
-                tip: 'Re-center similar list',
-                on: i > 0,
-                onTap: () => setState(() => _from = widget.picked),
-              ),
-            ],
-          )
-        : Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Similar items appear here once picked',
-              style: TextStyles.micro(Grey.g44),
-            ),
-          );
-
-    if (portrait) {
-      return Container(
-        key: ValueKey('ws-alike-$_name'),
-        height: Shape.z(86),
-        padding: EdgeInsets.symmetric(
-          horizontal: Shape.s(8),
-          vertical: Shape.s(5),
         ),
-        decoration: BoxDecoration(
-          color: WindowTokens.card,
-          border: Border(top: BorderSide(color: WindowTokens.line)),
-        ),
-        child: Column(
-          children: [
-            SizedBox(height: Shape.z(42), child: previewSection),
-            Container(
-              height: 1,
-              margin: EdgeInsets.symmetric(vertical: Shape.s(3)),
-              color: WindowTokens.line,
-            ),
-            Expanded(child: similarRow),
-          ],
-        ),
-      );
-    }
-
-    return Container(
-      key: ValueKey('ws-alike-$_name'),
-      height: Shape.z(58),
-      padding: EdgeInsets.symmetric(
-        horizontal: Shape.s(8),
-        vertical: Shape.s(5),
-      ),
-      decoration: BoxDecoration(
-        color: WindowTokens.card,
-        border: Border(top: BorderSide(color: WindowTokens.line)),
-      ),
-      child: Row(
-        children: [
-          Expanded(flex: 5, child: previewSection),
-          if (list.length > 1) ...[
-            Container(
-              width: 1,
-              height: Shape.z(32),
-              margin: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-              color: WindowTokens.line,
-            ),
-            Expanded(flex: 4, child: similarRow),
-          ],
-        ],
       ),
     );
   }
-}
-
-class _MiniToolButton extends StatelessWidget {
-  const _MiniToolButton({
-    super.key,
-    required this.label,
-    required this.onTap,
-    this.on = false,
-  });
-  final String label;
-  final VoidCallback onTap;
-  final bool on;
-
-  @override
-  Widget build(BuildContext context) => Pressable(
-    onTap: onTap,
-    builder: (_, hot) => Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: Shape.s(6),
-        vertical: Shape.s(3),
-      ),
-      decoration: BoxDecoration(
-        color: on
-            ? WindowTokens.accent.withValues(alpha: 0.2)
-            : (hot ? WindowTokens.raised : null),
-        borderRadius: Shape.round(3),
-      ),
-      child: Text(
-        label,
-        style: TextStyles.micro(
-          on ? WindowTokens.accent : (hot ? Grey.g95 : Grey.g76),
-        ).copyWith(fontWeight: FontWeight.w600),
-      ),
-    ),
-  );
-}
-
-class _MapGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = WindowTokens.body);
-    const step = 24.0;
-    final dot = Paint()..color = Grey.g26.withValues(alpha: 0.45);
-    for (var y = step / 2; y < size.height; y += step) {
-      for (var x = step / 2; x < size.width; x += step) {
-        canvas.drawCircle(Offset(x, y), 0.85, dot);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_MapGridPainter oldDelegate) => false;
-}
-
-/// GPU single-pass painter for open-world biome atmospheres, Obsidian neighbor links,
-/// and clean satellite overview when zoomed all the way out past 180 simultaneous items.
-class _OpenWorldPainter extends CustomPainter {
-  _OpenWorldPainter({
-    required this.layout,
-    required this.shownIds,
-    required this.palette,
-    required this.zones,
-    required this.names,
-    required this.picked,
-    required this.over,
-    required this.view,
-    required this.neighborsOf,
-  }) : super(repaint: Listenable.merge([over, view]));
-
-  final _MapLayout layout;
-  final Set<String> shownIds;
-  final Map<String, Color> palette;
-  final List<_ClusterZone> zones;
-  final Map<String, String> names;
-  final String? picked;
-  final ValueNotifier<String?> over;
-  final TransformationController view;
-  final List<String> Function(String id) neighborsOf;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final scale = view.value.storage[0].clamp(0.05, 16.0);
-    final screenW = layout.tileW * scale;
-    final screenH = layout.tileH * scale;
-    final inv = Matrix4.tryInvert(view.value);
-    var visibleCount = shownIds.length;
-    if (inv != null && (screenW >= 24.0 || screenH >= 16.0)) {
-      final vis = MatrixUtils.transformRect(
-        inv,
-        Offset.zero & layout.room,
-      ).inflate(math.max(layout.tileW, layout.tileH));
-      var c = 0;
-      for (final id in shownIds) {
-        final r = layout.rectOf(id);
-        if (r != null && r.overlaps(vis)) {
-          c++;
-          if (c > 180) break;
-        }
-      }
-      visibleCount = c;
-    }
-    final detailMode =
-        (screenW >= 24.0 || screenH >= 16.0) && visibleCount <= 180;
-
-    // 1. Wide softly overlapping open-world biome atmospheres.
-    for (final z in zones) {
-      final wideRad = z.radius * 1.45;
-      final rect = Rect.fromCircle(center: z.center, radius: wideRad);
-      final paint = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            z.color.withValues(alpha: 0.11),
-            z.color.withValues(alpha: 0.045),
-            z.color.withValues(alpha: 0.0),
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ).createShader(rect);
-      canvas.drawCircle(z.center, wideRad, paint);
-    }
-
-    final hovered = over.value;
-    final active = (hovered != null && shownIds.contains(hovered))
-        ? hovered
-        : (picked != null && shownIds.contains(picked))
-        ? picked
-        : null;
-    final neighbors = active == null ? const <String>[] : neighborsOf(active);
-    final neighborSet = neighbors.toSet();
-
-    // 2. Obsidian-style neighbor links connecting active item to its closest similar items.
-    if (active != null && layout.centers[active] != null) {
-      final origin = layout.centers[active]!;
-      final linePaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = (1.3 / scale).clamp(0.4, 4.0);
-      for (var i = 0; i < neighbors.length; i++) {
-        final target = layout.centers[neighbors[i]];
-        if (target == null) continue;
-        final strength = 1.0 - (i / math.max(1, neighbors.length)) * 0.55;
-        final tint = palette[active] ?? WindowTokens.accent;
-        linePaint.color = tint.withValues(alpha: 0.65 * strength);
-        canvas.drawLine(origin, target, linePaint);
-      }
-    }
-
-    // 3. Background stars for filtered-out items & clean satellite map when zoomed all the way out.
-    final tilePaint = Paint()..style = PaintingStyle.fill;
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = (1.4 / scale).clamp(0.5, 4.5);
-    final hasFocus = hovered != null && shownIds.contains(hovered);
-
-    for (final MapEntry(key: id, value: center) in layout.centers.entries) {
-      final col = palette[id] ?? Grey.g63;
-      if (!shownIds.contains(id)) {
-        tilePaint.color = col.withValues(alpha: 0.14);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(
-              center: center,
-              width: layout.tileW * 0.45,
-              height: layout.tileH * 0.45,
-            ),
-            Radius.circular(2 / scale),
-          ),
-          tilePaint,
-        );
-        continue;
-      }
-      final isActive = id == active;
-      final isPicked = id == picked;
-      final isNeighbor = neighborSet.contains(id);
-      if (detailMode) {
-        if (isActive || isPicked || isNeighbor) {
-          final r = Rect.fromCenter(
-            center: center,
-            width: layout.tileW + (8 / scale),
-            height: layout.tileH + (8 / scale),
-          );
-          tilePaint.color = (isPicked ? WindowTokens.accent : col).withValues(
-            alpha: isActive || isPicked ? 0.3 : 0.14,
-          );
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(r, Radius.circular(5 / scale)),
-            tilePaint,
-          );
-        }
-        continue;
-      }
-      // Whole-world satellite zoom (pure unified micro-map, never mixed with half-thumbnails).
-      final alpha = isActive || isPicked
-          ? 1.0
-          : isNeighbor
-          ? 0.94
-          : hasFocus
-          ? 0.46
-          : 0.85;
-      final rect = Rect.fromCenter(
-        center: center,
-        width: layout.tileW * 0.92,
-        height: layout.tileH * 0.92,
-      );
-      final rad = Radius.circular((3.0 / scale).clamp(2.0, 14.0));
-      tilePaint.color = col.withValues(alpha: alpha);
-      canvas.drawRRect(RRect.fromRectAndRadius(rect, rad), tilePaint);
-      if (isPicked || isActive) {
-        ringPaint.color = isPicked ? WindowTokens.accent : Grey.g95;
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect.inflate(3.0 / scale), rad),
-          ringPaint,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_OpenWorldPainter old) =>
-      old.layout != layout ||
-      old.shownIds.length != shownIds.length ||
-      old.picked != picked ||
-      old.zones.length != zones.length;
 }

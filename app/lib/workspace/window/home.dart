@@ -196,9 +196,9 @@ class _HomeWindowState extends State<HomeWindow> {
     _read();
   }
 
-  void _trash(HomeProject d) {
-    if (!trashProject(d)) return;
-    _read();
+  Future<void> _trash(HomeProject d) async {
+    if (!await trashProject(d)) return;
+    if (mounted) _read();
   }
 
   void _choose(String path) {

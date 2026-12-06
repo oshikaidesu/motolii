@@ -91,23 +91,31 @@ class _PanelCurveEditorState extends State<PanelCurveEditor> {
   ];
 
   void _finishPan() {
-    if (_dragIndex >= 0 && _livePoints != null) {
-      final p = _livePoints![_dragIndex];
+    final pts = _livePoints;
+    if (_dragIndex >= 0 && pts != null && _dragIndex < pts.length) {
+      final p = pts[_dragIndex];
       final idx = _dragIndex;
-      final out = _asMaps(_livePoints!);
+      final out = _asMaps(pts);
       setState(() {
         _dragIndex = -1;
         _livePoints = null;
       });
       widget.onChanged(idx, p.x, p.y, out, 'up');
+    } else if (_dragIndex >= 0 || _livePoints != null) {
+      setState(() {
+        _dragIndex = -1;
+        _livePoints = null;
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
-    final h = Shape.z(widget.height);
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
+    final h = Shape.z(
+      (widget.height.isFinite ? widget.height : 92.0).clamp(48.0, 260.0),
+    );
     final accentCol =
         resolvePanelColor(widget.color) ??
         resolvePanelColor(st?.accent ?? '') ??
@@ -188,20 +196,23 @@ class _PanelCurveEditorState extends State<PanelCurveEditor> {
                 );
               },
               onPanUpdate: (d) {
-                if (_dragIndex < 0 || _livePoints == null) return;
+                final pts = _livePoints;
+                if (_dragIndex < 0 || pts == null || _dragIndex >= pts.length) {
+                  return;
+                }
                 final nx = (d.localPosition.dx / math.max(1.0, size.width))
                     .clamp(0.0, 1.0);
                 final ny =
                     (1.0 - (d.localPosition.dy / math.max(1.0, size.height)))
                         .clamp(0.0, 1.0);
-                final old = _livePoints![_dragIndex];
-                _livePoints![_dragIndex] = (x: nx, y: ny, label: old.label);
+                final old = pts[_dragIndex];
+                pts[_dragIndex] = (x: nx, y: ny, label: old.label);
                 setState(() {});
                 widget.onChanged(
                   _dragIndex,
                   nx,
                   ny,
-                  _asMaps(_livePoints!),
+                  _asMaps(pts),
                   'drag',
                   live: true,
                 );
@@ -366,23 +377,32 @@ class _PanelGradientBarState extends State<PanelGradientBar> {
   ];
 
   void _finishPan() {
-    if (_dragIndex >= 0 && _liveStops != null) {
+    final stops = _liveStops;
+    if (_dragIndex >= 0 && stops != null && _dragIndex < stops.length) {
       final idx = _dragIndex;
-      final cur = _liveStops![idx];
-      final out = _asMaps(_liveStops!);
+      final cur = stops[idx];
+      final out = _asMaps(stops);
       setState(() {
         _dragIndex = -1;
         _liveStops = null;
       });
       widget.onChanged(idx, cur.pos, cur.color, out, 'up');
+    } else if (_dragIndex >= 0 || _liveStops != null) {
+      setState(() {
+        _dragIndex = -1;
+        _liveStops = null;
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
-    final barH = widget.height.clamp(16.0, 48.0);
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
+    final barH = (widget.height.isFinite ? widget.height : 28.0).clamp(
+      16.0,
+      48.0,
+    );
     final totalH = barH + 12.0;
     final borderCol =
         resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g26;
@@ -420,19 +440,24 @@ class _PanelGradientBarState extends State<PanelGradientBar> {
                 );
               },
               onPanUpdate: (d) {
-                if (_dragIndex < 0 || _liveStops == null) return;
+                final stops = _liveStops;
+                if (_dragIndex < 0 ||
+                    stops == null ||
+                    _dragIndex >= stops.length) {
+                  return;
+                }
                 final pos = (d.localPosition.dx / math.max(1.0, w)).clamp(
                   0.0,
                   1.0,
                 );
-                final cur = _liveStops![_dragIndex];
-                _liveStops![_dragIndex] = (pos: pos, color: cur.color);
+                final cur = stops[_dragIndex];
+                stops[_dragIndex] = (pos: pos, color: cur.color);
                 setState(() {});
                 widget.onChanged(
                   _dragIndex,
                   pos,
                   cur.color,
-                  _asMaps(_liveStops!),
+                  _asMaps(stops),
                   'drag',
                   live: true,
                 );
@@ -561,9 +586,21 @@ class PanelRigPicker extends StatefulWidget {
 }
 
 class _PanelRigPickerState extends State<PanelRigPicker> {
+  String? _dragPinId;
   int _dragIndex = -1;
   double? _dx;
   double? _dy;
+
+  int _activeDragIndex() {
+    final id = _dragPinId;
+    if (id == null) return -1;
+    if (_dragIndex >= 0 &&
+        _dragIndex < widget.pins.length &&
+        widget.pins[_dragIndex].id == id) {
+      return _dragIndex;
+    }
+    return widget.pins.indexWhere((p) => p.id == id);
+  }
 
   int _hitPin(Offset local, Size s) {
     var best = -1;
@@ -580,24 +617,27 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
   }
 
   void _finishPan() {
-    if (_dragIndex >= 0) {
-      final id = widget.pins[_dragIndex].id;
-      final fx = _dx ?? widget.pins[_dragIndex].x;
-      final fy = _dy ?? widget.pins[_dragIndex].y;
-      setState(() {
-        _dragIndex = -1;
-        _dx = null;
-        _dy = null;
-      });
-      widget.onPin(id, fx, fy, 'up');
-    }
+    final id = _dragPinId;
+    if (id == null) return;
+    final idx = _activeDragIndex();
+    final fx = _dx ?? (idx >= 0 ? widget.pins[idx].x : 0.5);
+    final fy = _dy ?? (idx >= 0 ? widget.pins[idx].y : 0.5);
+    setState(() {
+      _dragPinId = null;
+      _dragIndex = -1;
+      _dx = null;
+      _dy = null;
+    });
+    if (idx >= 0) widget.onPin(id, fx, fy, 'up');
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
-    final h = Shape.z(widget.height);
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
+    final h = Shape.z(
+      (widget.height.isFinite ? widget.height : 140.0).clamp(64.0, 360.0),
+    );
     final bgCol =
         resolvePanelColor(st?.bg ?? '') ??
         theme.controlBg ??
@@ -606,7 +646,8 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
         resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g26;
     final rad = st?.radius ?? theme.radius ?? 8.0;
     final bw = st?.borderWidth ?? theme.borderWidth ?? 1.0;
-    final imgBytes = decodePanelImageBytes(widget.src, widget.baseFile);
+    final imgProvider = resolvePanelImageProvider(widget.src, widget.baseFile);
+    final activeDrag = _activeDragIndex();
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -622,11 +663,12 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
             final stack = Stack(
               fit: StackFit.expand,
               children: [
-                if (imgBytes != null)
-                  Image.memory(
-                    imgBytes,
+                if (imgProvider != null)
+                  Image(
+                    image: imgProvider,
                     fit: BoxFit.contain,
                     gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   )
                 else if (widget.svg.contains('<svg'))
                   SvgPicture.string(widget.svg, fit: BoxFit.contain),
@@ -637,12 +679,12 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
                       c,
                       s,
                       pins: widget.pins,
-                      dragIndex: _dragIndex,
+                      dragIndex: activeDrag,
                       dx: _dx,
                       dy: _dy,
                       defaultAccent: theme.accent ?? Accent.fill,
                     ),
-                    (widget.pins, _dragIndex, _dx, _dy, theme.accent),
+                    (widget.pins, activeDrag, _dx, _dy, theme.accent),
                   ),
                 ),
               ],
@@ -673,15 +715,16 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
               behavior: HitTestBehavior.opaque,
               onTapDown: (d) {
                 final idx = _hitPin(d.localPosition, size);
-                if (idx < 0) return;
+                if (idx < 0 || idx >= widget.pins.length) return;
                 final p = widget.pins[idx];
                 widget.onPin(p.id, p.x, p.y, 'down');
               },
               onPanStart: (d) {
                 final idx = _hitPin(d.localPosition, size);
-                if (idx < 0) return;
+                if (idx < 0 || idx >= widget.pins.length) return;
                 final p = widget.pins[idx];
                 setState(() {
+                  _dragPinId = p.id;
                   _dragIndex = idx;
                   _dx = p.x;
                   _dy = p.y;
@@ -689,22 +732,18 @@ class _PanelRigPickerState extends State<PanelRigPicker> {
                 widget.onPin(p.id, p.x, p.y, 'down', live: true);
               },
               onPanUpdate: (d) {
-                if (_dragIndex < 0) return;
+                final idx = _activeDragIndex();
+                if (idx < 0) return;
                 final nx = (d.localPosition.dx / math.max(1.0, size.width))
                     .clamp(0.0, 1.0);
                 final ny = (d.localPosition.dy / math.max(1.0, size.height))
                     .clamp(0.0, 1.0);
                 setState(() {
+                  _dragIndex = idx;
                   _dx = nx;
                   _dy = ny;
                 });
-                widget.onPin(
-                  widget.pins[_dragIndex].id,
-                  nx,
-                  ny,
-                  'drag',
-                  live: true,
-                );
+                widget.onPin(widget.pins[idx].id, nx, ny, 'drag', live: true);
               },
               onPanEnd: (_) => _finishPan(),
               onPanCancel: _finishPan,
@@ -759,17 +798,24 @@ void _paintRigPins(
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final pill = RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          px + 8,
-          py - tp.height * 0.5 - 2,
-          tp.width + 8,
-          tp.height + 4,
-        ),
-        const Radius.circular(4),
-      );
-      c.drawRRect(pill, Paint()..color = DarkGrey.g00.withValues(alpha: 0.72));
-      tp.paint(c, Offset(px + 12, py - tp.height * 0.5));
+      try {
+        final pill = RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            px + 8,
+            py - tp.height * 0.5 - 2,
+            tp.width + 8,
+            tp.height + 4,
+          ),
+          const Radius.circular(4),
+        );
+        c.drawRRect(
+          pill,
+          Paint()..color = DarkGrey.g00.withValues(alpha: 0.72),
+        );
+        tp.paint(c, Offset(px + 12, py - tp.height * 0.5));
+      } finally {
+        tp.dispose();
+      }
     }
   }
 }

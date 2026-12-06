@@ -124,7 +124,7 @@ String copySampleProject(String folder, HomeProject sample) {
 
 /// Moves the project to the user's ~/.Trash, as the Finder does, adding a number if the name is taken there. False if it could not be moved.
 /// On Windows it goes to the Recycle Bin instead.
-bool trashProject(HomeProject d) {
+Future<bool> trashProject(HomeProject d) async {
   if (hostIsWindows) return recycleFile(d.path);
   final trash = trashFolder();
   final to = firstFree(

@@ -2,6 +2,7 @@
 // 詳細: docs/design/release_and_delta_updates.md
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:motolii/storage/host_platform.dart' show hostIsWindows, slashed;
@@ -113,6 +114,36 @@ ShelvesDelta diffShelvesManifest({
   );
 }
 
+void _verifyAndWriteShelfFile(
+  String targetDir,
+  String rel,
+  List<int> bytes,
+  String expectedSha256,
+) {
+  final actualHash = sha256.convert(bytes).toString();
+  if (actualHash != expectedSha256) {
+    throw FormatException(
+      'SHA-256 mismatch for $rel: expected $expectedSha256, got $actualHash',
+    );
+  }
+  final dest = File('$targetDir/$rel');
+  if (FileSystemEntity.isLinkSync(dest.path)) {
+    throw FormatException('Refusing to overwrite symlink: $rel');
+  }
+  dest.parent.createSync(recursive: true);
+  final tmp = File('${dest.path}.$pid.part');
+  try {
+    tmp.writeAsBytesSync(bytes, flush: true);
+    tmp.renameSync(dest.path);
+  } finally {
+    if (tmp.existsSync()) {
+      try {
+        tmp.deleteSync();
+      } catch (_) {}
+    }
+  }
+}
+
 /// Applies only changed/added files from [remote] into [targetDir] using [fetchFile], verifying SHA-256 on every file.
 Future<int> applyShelvesDelta({
   required String targetDir,
@@ -129,28 +160,9 @@ Future<int> applyShelvesDelta({
     }
     final expected = remote[rel]!;
     final bytes = await fetchFile(rel);
-    final actualHash = sha256.convert(bytes).toString();
-    if (actualHash != expected.sha256) {
-      throw FormatException(
-        'SHA-256 mismatch for $rel: expected ${expected.sha256}, got $actualHash',
-      );
-    }
-    final dest = File('$targetDir/$rel');
-    if (FileSystemEntity.isLinkSync(dest.path)) {
-      throw FormatException('Refusing to overwrite symlink: $rel');
-    }
-    dest.parent.createSync(recursive: true);
-    final tmp = File('${dest.path}.part');
-    try {
-      tmp.writeAsBytesSync(bytes, flush: true);
-      tmp.renameSync(dest.path);
-    } finally {
-      if (tmp.existsSync()) {
-        try {
-          tmp.deleteSync();
-        } catch (_) {}
-      }
-    }
+    await Isolate.run(
+      () => _verifyAndWriteShelfFile(targetDir, rel, bytes, expected.sha256),
+    );
     applied++;
   }
   return applied;
@@ -194,10 +206,12 @@ Future<({ShelvesDelta delta, int applied})> syncShelvesFromUrl({
       maxBytes: 4 * 1024 * 1024,
     );
     final remote = parseShelvesManifestJson(utf8.decode(manifestBytes));
-    final local = {
-      ...computeShelvesManifest(localBaselineDir),
-      ...computeShelvesManifest(targetDir),
-    };
+    final local = await Isolate.run(
+      () => {
+        ...computeShelvesManifest(localBaselineDir),
+        ...computeShelvesManifest(targetDir),
+      },
+    );
     final delta = diffShelvesManifest(local: local, remote: remote);
     final applied = await applyShelvesDelta(
       targetDir: targetDir,

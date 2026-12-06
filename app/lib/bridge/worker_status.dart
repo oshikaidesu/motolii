@@ -1,13 +1,10 @@
 // Status and runtime control of sandboxed external workers (Blender, Dawn WebGPU, Python).
 import 'dart:convert' show jsonDecode;
-import 'dart:ffi';
-import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'package:motolii/bridge/engine_paths.dart'
-    show bundledEngineLibrary, libraryExtension, motoliiDir;
+import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
 
@@ -77,7 +74,6 @@ abstract class WorkerStatusBackend {
 class ExternalWorkers {
   ExternalWorkers._();
 
-  static c.MotoliiBindings? _bindings;
   static bool _triedOpen = false;
   static bool _syncedSaved = false;
 
@@ -85,17 +81,10 @@ class ExternalWorkers {
   static WorkerStatusBackend? testBackend;
 
   static c.MotoliiBindings? _ensureBindings() {
-    if (_triedOpen) return _bindings;
+    if (Motolii.loadedBindings case final b?) return b;
+    if (_triedOpen) return null;
     _triedOpen = true;
-    final path =
-        bundledEngineLibrary ?? '$motoliiDir/out/libmotolii.$libraryExtension';
-    if (!File(path).existsSync()) return null;
-    try {
-      _bindings = c.MotoliiBindings(DynamicLibrary.open(path));
-    } catch (_) {
-      _bindings = null;
-    }
-    return _bindings;
+    return Motolii.sharedBindings();
   }
 
   /// Applies saved per-worker executable overrides from WindowFile to the engine once.
@@ -156,12 +145,12 @@ class ExternalWorkers {
     if (testBackend case final fake?) return fake.setPath(runnerId, trimmed);
     final b = _ensureBindings();
     if (b == null) return false;
-    return using(
-          (a) => b.motolii_worker_set_path(
-            runnerId.toNativeUtf8(allocator: a),
-            trimmed.toNativeUtf8(allocator: a),
-          ),
-        ) !=
-        0;
+    using((a) {
+      b.motolii_worker_set_path(
+        runnerId.toNativeUtf8(allocator: a),
+        trimmed.toNativeUtf8(allocator: a),
+      );
+    });
+    return true;
   }
 }

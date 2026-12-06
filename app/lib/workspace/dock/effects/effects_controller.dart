@@ -1,6 +1,8 @@
 // What the Effects shelf keeps while the window is open.
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show VoidCallback;
+
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
 import 'package:motolii/workspace/dock/map/image_features.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
@@ -19,20 +21,44 @@ class EffectsController {
   /// The shelf's map: where each effect lies when the shelf is shown as a map.
   final map = ShelfMap('Effects');
 
-  void dispose() => map.dispose();
+  void dispose() {
+    _carried.clear();
+    _prevCarried.clear();
+    _sortedSource = null;
+    _sortedScreens = const [];
+    map.dispose();
+  }
 
   /// What the tiles' pictures look like, as the numbers the map compares.
   final features = ImageFeatures();
 
-  /// Maps the drag data of a tile being dragged (its double-click callback, which is what the canvas takes) to the effect id.
-  /// See DockHover's Draggable. Dropped on a deck, the effect goes into it, like a track on a Spotify playlist
-  /// or an effect in a Premiere bin.
-  final carried = Expando<String>();
+  // Two-generation map keeps an active drag valid across a single entries rebuild without Expando.
+  Map<VoidCallback, String> _carried = {};
+  Map<VoidCallback, String> _prevCarried = {};
 
-  /// Effect files sorted by name
-  /// The engine lists them by file, so VIDVOX's capitals came before AbsentMotion's am_ files: two runs of A to Z.
-  /// Computed once per list of files. Each entry is the name as shown and the engine's item.
-  final byName = Expando<List<(String, ShelfItem)>>();
+  void beginEntries() {
+    _prevCarried = _carried;
+    _carried = {};
+  }
+
+  void registerCarried(VoidCallback action, String id) => _carried[action] = id;
+
+  String? carriedId(VoidCallback action) =>
+      _carried[action] ?? _prevCarried[action];
+
+  // Two-field cache of effect files sorted by displayed name for the current screens list.
+  List<ShelfItem>? _sortedSource;
+  List<(String, ShelfItem)> _sortedScreens = const [];
+
+  List<(String, ShelfItem)> sortedScreens(
+    List<ShelfItem> screens,
+    String Function(ShelfItem) displayName,
+  ) {
+    if (identical(_sortedSource, screens)) return _sortedScreens;
+    _sortedSource = screens;
+    return _sortedScreens = [for (final i in screens) (displayName(i), i)]
+      ..sort((a, b) => a.$1.toLowerCase().compareTo(b.$1.toLowerCase()));
+  }
 
   /// The Effects map's coordinates for the effects whose tile frames are read from [homes].
   /// Visual look (CLIP / tiny colours) drives a seamless open-world layout; [kinds] applies a gentle

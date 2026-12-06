@@ -16,6 +16,7 @@ import 'package:motolii/workspace/dock/media/media_commands.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
+import 'package:motolii/workspace/shelf/tile_hover.dart';
 
 /// The contents of the open folder: breadcrumbs, the chips of the kinds found, the tiles or rows, and the footer for
 /// the picked file. While searching, it shows what the search finds under the open location.
@@ -123,9 +124,9 @@ class _FolderContentsState extends State<FolderContents> {
     final shown = chip == 'All'
         ? items
         : items.where((n) => kindLabelOf(n) == chip).toList();
-    final sel = c.foot(
-      shown.where((n) => n.id == c.sel && !n.folder).firstOrNull,
-    );
+    final pickedNode = shown
+        .where((n) => n.id == c.sel && !n.folder)
+        .firstOrNull;
     return ContextMenu(
       key: _menu,
       child: Column(
@@ -197,7 +198,15 @@ class _FolderContentsState extends State<FolderContents> {
                     },
                   ),
           ),
-          if (sel != null) FileFooter(sel, c, media),
+          ListenableBuilder(
+            listenable: DockHover.secondMayCome,
+            builder: (_, _) {
+              final sel = c.foot(pickedNode);
+              return sel == null
+                  ? const SizedBox.shrink()
+                  : FileFooter(sel, c, media);
+            },
+          ),
         ],
       ),
     );

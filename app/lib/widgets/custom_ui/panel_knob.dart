@@ -63,26 +63,39 @@ class _PanelKnobState extends State<PanelKnob> {
   double _liveValue = 0;
   bool _dragging = false;
 
+  (double, double) get _bounds {
+    final rawMin = widget.min.isFinite ? widget.min : 0.0;
+    final rawMax = widget.max.isFinite ? widget.max : 1.0;
+    return rawMin <= rawMax ? (rawMin, rawMax) : (rawMax, rawMin);
+  }
+
   double _quantize(double v) {
-    final clamped = v.clamp(widget.min, widget.max).toDouble();
+    final (lo, hi) = _bounds;
+    final safe = v.isFinite ? v : lo;
+    final clamped = safe.clamp(lo, hi).toDouble();
     final step = widget.step;
-    if (step == null || step <= 0) return clamped;
-    return (((clamped - widget.min) / step).round() * step + widget.min)
-        .clamp(widget.min, widget.max)
+    if (step == null || !step.isFinite || step <= 0) return clamped;
+    return (((clamped - lo) / step).round() * step + lo)
+        .clamp(lo, hi)
         .toDouble();
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
-    final span = math.max(1e-6, widget.max - widget.min);
-    final shown = _dragging ? _liveValue : widget.value;
-    final t = ((shown - widget.min) / span).clamp(0.0, 1.0);
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
+    final (lo, hi) = _bounds;
+    final span = math.max(1e-6, hi - lo);
+    final rawVal = widget.value.isFinite ? widget.value : lo;
+    final shown = _dragging ? _liveValue : rawVal;
+    final t = ((shown - lo) / span).clamp(0.0, 1.0);
     final dec =
         widget.dec ??
         ((widget.step ?? 0.01) < 1 ? ((widget.step ?? 0.01) < 0.1 ? 2 : 1) : 0);
-    final dialSize = widget.size.clamp(28.0, 96.0);
+    final dialSize = (widget.size.isFinite ? widget.size : 44.0).clamp(
+      28.0,
+      96.0,
+    );
 
     final accentCol =
         resolvePanelColor(widget.color) ??
@@ -137,8 +150,8 @@ class _PanelKnobState extends State<PanelKnob> {
           behavior: HitTestBehavior.opaque,
           onVerticalDragStart: (_) {
             _dragging = true;
-            _startValue = widget.value;
-            _liveValue = widget.value;
+            _startValue = rawVal;
+            _liveValue = rawVal;
             _dragDy = 0;
           },
           onVerticalDragUpdate: (d) {

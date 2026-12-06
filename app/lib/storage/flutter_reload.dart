@@ -6,17 +6,22 @@ import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:isolate';
 
-const _resumeFileName = 'motolii_restart_resume.txt';
+import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
+import 'package:motolii/storage/json_file.dart' show ensurePrivateDir, fileKeep;
 
-File _resumeFile() => File(
-  '${Directory.systemTemp.path}${Platform.pathSeparator}$_resumeFileName',
+const _resumeFileName = 'restart_resume.txt';
+
+File _resumeFile({bool createDir = false}) => File(
+  '${(createDir ? ensurePrivateDir(userCacheFolder).path : userCacheFolder)}/$_resumeFileName',
 );
 
 /// Persists the open document & home flag across a Hot Restart so work resumes in place.
 void saveRestartResume({String? doc, required bool home}) {
-  try {
-    _resumeFile().writeAsStringSync('${home ? '1' : '0'}\n${doc ?? ''}\n');
-  } catch (_) {}
+  fileKeep(
+    _resumeFile(createDir: true),
+    '${home ? '1' : '0'}\n${doc ?? ''}\n',
+    ownerOnly: true,
+  );
 }
 
 /// Reads and deletes the one-shot restart resume marker, or returns null on normal launch.

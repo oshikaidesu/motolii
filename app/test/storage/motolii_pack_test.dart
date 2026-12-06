@@ -163,4 +163,27 @@ void main() {
     expect(File('$own/expressions/Aura.vism/main.js').existsSync(), isTrue);
     expect(File('$own/expressions/Aura.vism/ui.js').existsSync(), isTrue);
   });
+
+  test('exportMotoliiPackAsync and importMotoliiPackAsync round-trip on worker isolate', () async {
+    final tmp = Directory.systemTemp.createTempSync('motolii_pack_async_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+
+    final srcFile = File('${tmp.path}/GlowAsync.fs')
+      ..writeAsStringSync('/* ISF */ void main() {}');
+    final exported = await exportMotoliiPackAsync(
+      sourceFile: srcFile.path,
+      kind: 'effect',
+      outPath: '${tmp.path}/GlowAsync',
+      name: 'Glow Async',
+    );
+    expect(File(exported.path).existsSync(), isTrue);
+
+    final own = '${tmp.path}/own';
+    final imported = await importMotoliiPackAsync(
+      exported.path,
+      ownFolder: own,
+    );
+    expect(imported.name, 'Glow Async');
+    expect(File('$own/effects/GlowAsync.fs').existsSync(), isTrue);
+  });
 }

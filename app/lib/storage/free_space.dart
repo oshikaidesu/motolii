@@ -2,6 +2,7 @@
 // and POSIX `df -Pk --` on macOS/Linux.
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
@@ -68,6 +69,23 @@ int freeKilobytesOn(String folder) {
     return _windowsFreeKilobytesOn(folder);
   }
   final res = Process.runSync('df', ['-Pk', '--', folder]);
+  if (res.exitCode != 0) {
+    throw ProcessException(
+      'df',
+      ['-Pk', '--', folder],
+      '${res.stderr}',
+      res.exitCode,
+    );
+  }
+  return parseDfAvailableKilobytes(res.stdout as String);
+}
+
+/// Available disk space for [folder] in 1024-byte blocks without blocking the UI thread.
+Future<int> freeKilobytesOnAsync(String folder) async {
+  if (Platform.isWindows) {
+    return Isolate.run(() => _windowsFreeKilobytesOn(folder));
+  }
+  final res = await Process.run('df', ['-Pk', '--', folder]);
   if (res.exitCode != 0) {
     throw ProcessException(
       'df',

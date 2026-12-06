@@ -65,11 +65,12 @@ int doc_points(Doc& d, int layer, double now, double* xy, int room,
   const std::string path = doc_word(d, layer, "path");
   const int n = handles ? sk_svg_handles(path.c_str(), own, &owner)
                         : sk_svg_anchors(path.c_str(), own);
+  if (!xy || room <= 0) return n;
   const DocPlane plane(d, layer, now);
-  for (int i = 0; i < n && i < room; ++i) {
+  for (int i = 0; i < n && i < room && 2 * i + 1 < (int)own.size(); ++i) {
     const math::double2 p = plane.at(own[2 * i], own[2 * i + 1]);
     xy[2 * i] = p.x, xy[2 * i + 1] = p.y;
-    if (of) {
+    if (handles && of && 2 * i + 1 < (int)owner.size()) {
       const math::double2 o = plane.at(owner[2 * i], owner[2 * i + 1]);
       of[2 * i] = o.x, of[2 * i + 1] = o.y;
     }
@@ -78,7 +79,7 @@ int doc_points(Doc& d, int layer, double now, double* xy, int room,
 }
 
 int doc_pen(Doc& d, int layer, double x, double y, double hx, double hy) {
-  const double now = d.stage->now;
+  const double now = d.stage ? d.stage->now : 0.0;
   doc_act(d);
   // The layer is not a path, so the pen begins one.
   if (layer && (!doc_knows(d, layer) || doc_word(d, layer, "shape") != "path"))
@@ -161,13 +162,14 @@ int doc_extract_sound(Doc& d, int layer) {
 }
 
 int doc_freehand(Doc& d, const char* points) {
+  if (!points) return d.error = "a stroke of fewer than three points", 0;
   std::vector<double> xy;
   std::istringstream said(points);
   for (double v; said >> v;) xy.push_back(v);
   if (xy.size() < 6) return d.error = "a stroke of fewer than three points", 0;
   doc_act(d);
   int layer = doc_add(d, "shape", "path");
-  const DocPlane plane(d, layer, d.stage->now);
+  const DocPlane plane(d, layer, d.stage ? d.stage->now : 0.0);
   if (layer && !plane.seen) d.error = "its plane is seen edge on", layer = 0;
   if (layer) {
     std::string path;
@@ -190,6 +192,7 @@ int doc_freehand(Doc& d, const char* points) {
 }
 
 int doc_curve(Doc& d, const char* said) {
+  if (!said) return d.error = "a stroke of fewer than three points", 0;
   std::istringstream in(said);
   double error = 0.0;
   in >> error;
@@ -220,7 +223,7 @@ int doc_curve(Doc& d, const char* said) {
   }
   doc_act(d);
   int layer = doc_add(d, "shape", "path");
-  const DocPlane plane(d, layer, d.stage->now);
+  const DocPlane plane(d, layer, d.stage ? d.stage->now : 0.0);
   if (layer && !plane.seen) d.error = "its plane is seen edge on", layer = 0;
   if (layer) {
     // Formats one point of cubic k as text. part is 0 for its incoming handle,
@@ -245,6 +248,7 @@ int doc_curve(Doc& d, const char* said) {
 }
 
 int doc_brush(Doc& d, const char* said, int into) {
+  if (!said) return d.error = "a stroke of fewer than two points", 0;
   std::istringstream in(said);
   int tool = 1;
   double size = 0.0;
@@ -260,7 +264,7 @@ int doc_brush(Doc& d, const char* said, int into) {
     return d.error = "an eraser takes from a drawing: pick one", 0;
   doc_act(d);
   int layer = tool == 3 ? into : doc_add(d, "shape", "path");
-  const DocPlane plane(d, layer, d.stage->now);
+  const DocPlane plane(d, layer, d.stage ? d.stage->now : 0.0);
   if (layer && !plane.seen) d.error = "its plane is seen edge on", layer = 0;
   if (layer) {
     const double wide =
@@ -409,6 +413,75 @@ std::vector<std::string> utf8_codepoints(const std::string& s) {
   return out;
 }
 
+struct TextBounds {
+  float boxX0 = 0.f, boxY0 = 0.f, boxX1 = 0.f, boxY1 = 0.f;
+  float inkX0 = 1e30f, inkY0 = 1e30f, inkX1 = -1e30f, inkY1 = -1e30f;
+  bool hasInk() const { return inkX1 > inkX0 && inkY1 > inkY0; }
+};
+
+bool measure_text_bounds(const std::vector<std::array<float, 5>>& lines,
+                         const float* pts, size_t ptCount, TextBounds& out) {
+  if (lines.empty()) return false;
+  out = TextBounds{};
+  out.boxX0 = lines[0][3];
+  out.boxX1 = out.boxX0;
+  out.boxY0 = lines[0][0] - lines[0][1];
+  out.boxY1 = lines.back()[0] + lines.back()[2];
+  for (const auto& l : lines) {
+    out.boxX0 = std::min(out.boxX0, l[3]);
+    out.boxX1 = std::max(out.boxX1, l[3] + l[4]);
+  }
+  if (pts) {
+    for (size_t p = 0; p < ptCount; ++p) {
+      const float px = pts[2 * p], py = pts[2 * p + 1];
+      out.boxX0 = std::min(out.boxX0, px);
+      out.boxX1 = std::max(out.boxX1, px);
+      out.boxY0 = std::min(out.boxY0, py);
+      out.boxY1 = std::max(out.boxY1, py);
+      out.inkX0 = std::min(out.inkX0, px);
+      out.inkX1 = std::max(out.inkX1, px);
+      out.inkY0 = std::min(out.inkY0, py);
+      out.inkY1 = std::max(out.inkY1, py);
+    }
+  }
+  return true;
+}
+
+std::string serialize_tvg_path(const tvg::PathCommand* cmds, uint32_t cmdCount,
+                               const tvg::Point* pts, uint32_t ptCount,
+                               double originX, double originY, double scale) {
+  if (!cmds || !cmdCount) return {};
+  std::string path;
+  char one[96];
+  const auto fmt = [&](const tvg::Point& p) {
+    std::snprintf(one, sizeof one, "%.5f %.5f", ((double)p.x - originX) * scale,
+                  ((double)p.y - originY) * scale);
+    return std::string(one);
+  };
+  for (uint32_t c = 0, p = 0; c < cmdCount; ++c) {
+    switch (cmds[c]) {
+      case tvg::PathCommand::MoveTo:
+        if (!pts || p >= ptCount) return path;
+        path += (path.empty() ? "M" : " M") + fmt(pts[p++]);
+        break;
+      case tvg::PathCommand::LineTo:
+        if (!pts || p >= ptCount) return path;
+        path += " L" + fmt(pts[p++]);
+        break;
+      case tvg::PathCommand::CubicTo:
+        if (!pts || ptCount < 3 || p > ptCount - 3) return path;
+        path += " C" + fmt(pts[p]) + " " + fmt(pts[p + 1]) + " " +
+                fmt(pts[p + 2]);
+        p += 3;
+        break;
+      case tvg::PathCommand::Close:
+        path += " Z";
+        break;
+    }
+  }
+  return path;
+}
+
 bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
   if (doc_word(d, layer, "kind") != "text") {
     d.error = "only a text layer can be exploded";
@@ -506,25 +579,16 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
 
   motolii_text_font(out.text, &out.ascent, &out.descent);
 
-  if (out.lines.empty()) {
+  TextBounds bounds;
+  if (!measure_text_bounds(out.lines, out.points.data(),
+                           out.points.size() / 2, bounds)) {
     d.error = "the text has no lines to convert";
     return false;
   }
-  float x0 = out.lines[0][3], x1 = x0;
-  float y0 = out.lines[0][0] - out.lines[0][1];
-  float y1 = out.lines.back()[0] + out.lines.back()[2];
-  for (const auto& l : out.lines)
-    x0 = std::min(x0, l[3]), x1 = std::max(x1, l[3] + l[4]);
-  for (size_t i = 0; i + 1 < out.points.size(); i += 2) {
-    x0 = std::min(x0, out.points[i]);
-    x1 = std::max(x1, out.points[i]);
-    y0 = std::min(y0, out.points[i + 1]);
-    y1 = std::max(y1, out.points[i + 1]);
-  }
-  out.x0 = x0;
-  out.y0 = y0;
-  out.wide = x1 - x0;
-  out.tall = y1 - y0;
+  out.x0 = bounds.boxX0;
+  out.y0 = bounds.boxY0;
+  out.wide = bounds.boxX1 - bounds.boxX0;
+  out.tall = bounds.boxY1 - bounds.boxY0;
   if (out.wide <= 0.f || out.tall <= 0.f) {
     d.error = "the text has no outline to convert";
     return false;
@@ -727,6 +791,7 @@ std::string doc_shape_svg(Doc& d, int layer, bool scaleByHigh, bool textAsRect,
   const int h = 1024, w = std::max(2, (int)std::lround(1024.0 * wide));
   Canvas2D made;
   tvg::Shape* shape = tvg::Shape::gen();
+  if (!shape) return "";
   flat_path(&made, shape, form.c_str(), w, h, 0.f,
             (float)doc_number(d, layer, "points", 0,
                               form == "star"       ? 5
@@ -745,8 +810,9 @@ std::string doc_shape_svg(Doc& d, int layer, bool scaleByHigh, bool textAsRect,
                               : form == "rect"    ? 0.0
                                                   : 0.5),
             0.f, 0.f);
+  const double now = d.stage ? d.stage->now : 0.0;
   const auto num = [&](const char* name, double usual) {
-    return (float)doc_number(d, layer, name, d.stage->now, usual);
+    return (float)doc_number(d, layer, name, now, usual);
   };
   std::vector<PathOpStep> steps;
   if (!line && num("round", 0) > 0.f)
@@ -759,34 +825,13 @@ std::string doc_shape_svg(Doc& d, int layer, bool scaleByHigh, bool textAsRect,
     steps.push_back({3, o, 0.f, 0.f});
   apply_path_steps(shape, made.plain, made.plainAt, steps, made.plainSide,
                    (float)h, 0.f);
-  const tvg::PathCommand* cmds;
-  const tvg::Point* pts;
+  const tvg::PathCommand* cmds = nullptr;
+  const tvg::Point* pts = nullptr;
   uint32_t cmdsCnt = 0, ptsCnt = 0;
   shape->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
   const double scale = (scaleByHigh ? high : 1.0) / (double)h;
-  std::string path;
-  char one[96];
-  const auto fmt = [&](const tvg::Point& p) {
-    std::snprintf(one, sizeof one, "%.5f %.5f", (p.x - 0.5 * w) * scale,
-                  (p.y - 0.5 * h) * scale);
-    return std::string(one);
-  };
-  for (uint32_t c = 0, p = 0; c < cmdsCnt; ++c) switch (cmds[c]) {
-      case tvg::PathCommand::MoveTo:
-        path += (path.empty() ? "M" : " M") + fmt(pts[p++]);
-        break;
-      case tvg::PathCommand::LineTo:
-        path += " L" + fmt(pts[p++]);
-        break;
-      case tvg::PathCommand::CubicTo:
-        path += " C" + fmt(pts[p]) + " " + fmt(pts[p + 1]) + " " +
-                fmt(pts[p + 2]);
-        p += 3;
-        break;
-      case tvg::PathCommand::Close:
-        path += " Z";
-        break;
-    }
+  std::string path =
+      serialize_tvg_path(cmds, cmdsCnt, pts, ptsCnt, 0.5 * w, 0.5 * h, scale);
   tvg::Paint::rel(shape);
   return path;
 }
@@ -891,6 +936,214 @@ bool doc_to_path(Doc& d, int layer) {
   return doc_acted(d) && ok;
 }
 
+namespace {
+
+struct TextExplodeStyle {
+  std::string fill;
+  std::string stroke;
+  std::string space;
+  std::string metrics;
+  std::string fontFeatures;
+  double strokeWidth = 0.0;
+  double start = 0.0;
+  double duration = -1.0;
+  double opacity = 1.0;
+  double italic = 0.0;
+  float cx = 0.f;
+  float cy = 0.f;
+};
+
+int explode_text_letters(Doc& d, const TextOutlineLayout& lay,
+                         const std::vector<std::string>& cps, int grp,
+                         const TextExplodeStyle& style, bool& ok) {
+  constexpr float kPixelsPerPoint = 96.f / 72.f;
+  int created = 0;
+  for (size_t i = 0; i < cps.size() && i < lay.letters.size() && ok; ++i) {
+    const std::string& ch = cps[i];
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == "　")
+      continue;
+    float lcx = 0.f, lcy = 0.f;
+    letter_box_center(lay, i, lcx, lcy);
+    // Match the standalone single-glyph layer's ink-to-box offset so kerning
+    // pairs (e.g. "Wo"), CJK punctuation, and vertical forms align to 0px.
+    const auto& lt = lay.letters[i];
+    if (lt[3] > lt[2] && i < lay.letterYs.size() &&
+        lay.letterYs[i][3] > lay.letterYs[i][2]) {
+      MotoliiText* solo = motolii_text_new(
+          ch.c_str(), "", lay.fonts.c_str(), lay.fine * kPixelsPerPoint,
+          lay.lineSpacing, 0.f, lay.slant, 0.f, 0, 0.f, lay.vertical ? 1 : 0,
+          lay.kinsoku.c_str(), 0, lay.features.c_str());
+      if (solo) {
+        const int32_t snl = motolii_text_lines(solo, nullptr);
+        std::vector<std::array<float, 5>> slines((size_t)std::max(0, snl));
+        if (snl > 0) motolii_text_lines(solo, slines[0].data());
+        const uint8_t* sv = nullptr;
+        const float* sp = nullptr;
+        int32_t svc = 0, spc = 0;
+        motolii_text_path(solo, &sv, &svc, &sp, &spc);
+        TextBounds soloBounds;
+        if (spc > 0 && sp &&
+            measure_text_bounds(slines, sp, (size_t)spc, soloBounds) &&
+            soloBounds.hasInk()) {
+          const float soloBoxCx = 0.5f * (soloBounds.boxX0 + soloBounds.boxX1);
+          const float soloBoxCy = 0.5f * (soloBounds.boxY0 + soloBounds.boxY1);
+          const float soloInkCx = 0.5f * (soloBounds.inkX0 + soloBounds.inkX1);
+          const float soloInkCy = 0.5f * (soloBounds.inkY0 + soloBounds.inkY1);
+          const float origInkCx = 0.5f * (lt[2] + lt[3]);
+          const float origInkCy =
+              0.5f * (lay.letterYs[i][2] + lay.letterYs[i][3]);
+          lcx = origInkCx - (soloInkCx - soloBoxCx);
+          lcy = origInkCy - (soloInkCy - soloBoxCy);
+        }
+        motolii_text_free(solo);
+      }
+    }
+    const int child = doc_add(d, "text", lay.fontFile.c_str());
+    if (!child) {
+      ok = false;
+      break;
+    }
+    ok = set_space_raw(d, child, style.space) &&
+         doc_say(d, child, "text", ch.c_str()) &&
+         doc_say(d, child, "name", ch.c_str()) &&
+         doc_set(d, child, "size", lay.size) &&
+         doc_set(d, child, "x", ((double)lcx - style.cx) * lay.pxToStage) &&
+         doc_set(d, child, "y", -((double)lcy - style.cy) * lay.pxToStage) &&
+         doc_set(d, child, "start", style.start) &&
+         doc_set(d, child, "duration", style.duration) &&
+         doc_set(d, child, "opacity", style.opacity) &&
+         set_parent_raw(d, child, (double)grp);
+    if (ok && lay.vertical) ok = doc_say(d, child, "writing", "vertical");
+    if (ok && !style.metrics.empty())
+      ok = doc_say(d, child, "metrics", style.metrics.c_str());
+    if (ok && !style.fontFeatures.empty())
+      ok = doc_say(d, child, "font_features", style.fontFeatures.c_str());
+    if (ok && style.italic != 0.0)
+      ok = doc_set(d, child, "italic", style.italic);
+    if (ok && !style.fill.empty())
+      ok = doc_say(d, child, "fill", style.fill.c_str());
+    if (ok && !style.stroke.empty())
+      ok = doc_say(d, child, "stroke", style.stroke.c_str()) &&
+           doc_set(d, child, "stroke_width", style.strokeWidth);
+    if (ok) ++created;
+  }
+  return created;
+}
+
+int explode_text_strokes(Doc& d, const TextOutlineLayout& lay,
+                         const std::vector<std::string>& cps, int grp,
+                         const TextExplodeStyle& style, bool& ok) {
+  // Pair inner holes with their enclosing outer contours by even-odd depth.
+  auto loops = split_text_subloops(lay.verbs, lay.points);
+  std::sort(loops.begin(), loops.end(), [](const SubLoop& a, const SubLoop& b) {
+    return a.absArea > b.absArea;
+  });
+
+  struct GgPart {
+    std::vector<const SubLoop*> loops;
+    float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
+  };
+  std::vector<GgPart> parts;
+  std::vector<int> owner(loops.size(), -1);
+  for (size_t i = 0; i < loops.size(); ++i) {
+    const float px = loops[i].poly[0].first, py = loops[i].poly[0].second;
+    int depth = 0, nearestOuter = -1;
+    for (size_t j = 0; j < i; ++j) {
+      if (px < loops[j].minX || px > loops[j].maxX || py < loops[j].minY ||
+          py > loops[j].maxY)
+        continue;
+      if (point_in_poly(px, py, loops[j].poly)) {
+        ++depth;
+        nearestOuter = (int)j;
+      }
+    }
+    int gi = -1;
+    if ((depth % 2) == 1 && nearestOuter >= 0 &&
+        owner[(size_t)nearestOuter] >= 0) {
+      gi = owner[(size_t)nearestOuter];
+    } else {
+      gi = (int)parts.size();
+      parts.emplace_back();
+    }
+    owner[i] = gi;
+    auto& g = parts[(size_t)gi];
+    g.loops.push_back(&loops[i]);
+    g.minX = std::min(g.minX, loops[i].minX);
+    g.minY = std::min(g.minY, loops[i].minY);
+    g.maxX = std::max(g.maxX, loops[i].maxX);
+    g.maxY = std::max(g.maxY, loops[i].maxY);
+  }
+
+  // Quantize X into 8-px columns so the left-to-right comparator is transitive.
+  std::sort(parts.begin(), parts.end(), [](const GgPart& a, const GgPart& b) {
+    const float ax = 0.5f * (a.minX + a.maxX), bx = 0.5f * (b.minX + b.maxX);
+    const float ay = 0.5f * (a.minY + a.maxY), by = 0.5f * (b.minY + b.maxY);
+    const int colA = (int)std::floor(ax / 8.f);
+    const int colB = (int)std::floor(bx / 8.f);
+    if (colA != colB) return colA < colB;
+    if (ay != by) return ay < by;
+    return ax < bx;
+  });
+
+  int created = 0;
+  std::vector<int> letterCounts(cps.size(), 0);
+  for (size_t pi = 0; pi < parts.size() && ok; ++pi) {
+    const auto& part = parts[pi];
+    const float pcx = 0.5f * (part.minX + part.maxX);
+    const float pcy = 0.5f * (part.minY + part.maxY);
+    const float pw = std::max(part.maxX - part.minX, 1.f);
+    const float ph = std::max(part.maxY - part.minY, 1.f);
+    const std::string path =
+        serialize_loops_path(part.loops, pcx, pcy, 1.0 / (double)ph);
+    if (path.empty()) continue;
+
+    int bestChar = -1;
+    float bestDist = 1e30f;
+    if (!lay.lines.empty()) {
+      for (size_t li = 0; li < lay.letters.size() && li < cps.size(); ++li) {
+        float lcx = 0.f, lcy = 0.f;
+        letter_box_center(lay, li, lcx, lcy);
+        const float dist = std::hypot(pcx - lcx, pcy - lcy);
+        if (dist < bestDist) bestDist = dist, bestChar = (int)li;
+      }
+    }
+    std::string partName = "Part " + std::to_string(pi + 1);
+    if (bestChar >= 0) {
+      const int idx = ++letterCounts[(size_t)bestChar];
+      partName = cps[(size_t)bestChar] + " #" + std::to_string(idx);
+    }
+
+    const int child = doc_add(d, "shape", "path");
+    if (!child) {
+      ok = false;
+      break;
+    }
+    const double scale = (double)ph * lay.pxToStage;
+    ok = set_space_raw(d, child, style.space) &&
+         doc_say(d, child, "path", path.c_str()) &&
+         doc_set(d, child, "wide", std::max((double)pw / (double)ph, 1e-3)) &&
+         doc_say(d, child, "name", partName.c_str()) &&
+         doc_set(d, child, "x", ((double)pcx - style.cx) * lay.pxToStage) &&
+         doc_set(d, child, "y", -((double)pcy - style.cy) * lay.pxToStage) &&
+         doc_set(d, child, "scale_x", scale) &&
+         doc_set(d, child, "scale_y", scale) &&
+         doc_set(d, child, "start", style.start) &&
+         doc_set(d, child, "duration", style.duration) &&
+         doc_set(d, child, "opacity", style.opacity) &&
+         set_parent_raw(d, child, (double)grp);
+    if (ok)
+      ok = doc_say(d, child, "fill",
+                   style.fill.empty() ? "ffffff" : style.fill.c_str());
+    if (ok && !style.stroke.empty())
+      ok = doc_say(d, child, "stroke", style.stroke.c_str()) &&
+           doc_set(d, child, "stroke_width", style.strokeWidth);
+    if (ok) ++created;
+  }
+  return created;
+}
+
+}  // namespace
+
 int doc_text_explode(Doc& d, int layer, const char* mode) {
   TextOutlineLayout lay;
   if (!layout_text_for_paths(d, layer, lay)) return 0;
@@ -900,15 +1153,20 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
   const std::string baseName = doc_word(d, layer, "name").empty()
                                    ? lay.words
                                    : doc_word(d, layer, "name");
-  const std::string fill = doc_word(d, layer, "fill");
-  const std::string stroke = doc_word(d, layer, "stroke");
-  const std::string space = doc_word(d, layer, "space");
-  const std::string metrics = doc_word(d, layer, "metrics");
-  const std::string fontFeatures = doc_word(d, layer, "font_features");
-  const double strokeWidth = doc_number(d, layer, "stroke_width", now, 0.0);
-  const double start = doc_number(d, layer, "start", 0.0, 0.0);
-  const double duration = doc_number(d, layer, "duration", 0.0, -1.0);
-  const double opacity = doc_number(d, layer, "opacity", now, 1.0);
+  TextExplodeStyle style;
+  style.fill = doc_word(d, layer, "fill");
+  style.stroke = doc_word(d, layer, "stroke");
+  style.space = doc_word(d, layer, "space");
+  style.metrics = doc_word(d, layer, "metrics");
+  style.fontFeatures = doc_word(d, layer, "font_features");
+  style.strokeWidth = doc_number(d, layer, "stroke_width", now, 0.0);
+  style.start = doc_number(d, layer, "start", 0.0, 0.0);
+  style.duration = doc_number(d, layer, "duration", 0.0, -1.0);
+  style.opacity = doc_number(d, layer, "opacity", now, 1.0);
+  style.italic = doc_number(d, layer, "italic", now, 0.0);
+  style.cx = lay.x0 + 0.5f * lay.wide;
+  style.cy = lay.y0 + 0.5f * lay.tall;
+
   const double origParent = doc_number(d, layer, "parent", 0.0, 0.0);
   const double origX = doc_number(d, layer, "x", now, 0.0);
   const double origY = doc_number(d, layer, "y", now, 0.0);
@@ -942,8 +1200,6 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
                               lay.size * effSz * origAz * (double)ownDeep, 0.0})
           .xyz;
   const math::double3 grpPos = math::double3{origX, origY, origZ} - anchorShift;
-  const float cx = lay.x0 + 0.5f * lay.wide;
-  const float cy = lay.y0 + 0.5f * lay.tall;
 
   doc_act(d);
   const int grp = doc_add(d, "shape", "null");
@@ -952,208 +1208,15 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
     const std::string gname =
         baseName + (strokesMode ? " (Strokes)" : " (Letters)");
     ok = doc_say(d, grp, "name", gname.c_str()) &&
-         doc_set(d, grp, "start", start) &&
-         doc_set(d, grp, "duration", duration) &&
-         set_space_raw(d, grp, space);
+         doc_set(d, grp, "start", style.start) &&
+         doc_set(d, grp, "duration", style.duration) &&
+         set_space_raw(d, grp, style.space);
   }
 
   const auto cps = utf8_codepoints(lay.words);
-  int created = 0;
-
-  if (!strokesMode) {
-    // One editable text layer per non-whitespace glyph, placed at its exact
-    // layout coordinates relative to the original text box centre.
-    const double italic = doc_number(d, layer, "italic", now, 0.0);
-    constexpr float kPixelsPerPoint = 96.f / 72.f;
-    for (size_t i = 0; i < cps.size() && i < lay.letters.size() && ok; ++i) {
-      const std::string& ch = cps[i];
-      if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == "　")
-        continue;
-      float lcx = 0.f, lcy = 0.f;
-      letter_box_center(lay, i, lcx, lcy);
-      // Match the standalone single-glyph layer's ink-to-box offset so kerning
-      // pairs (e.g. "Wo"), CJK punctuation, and vertical forms align to 0px.
-      const auto& lt = lay.letters[i];
-      if (lt[3] > lt[2] && i < lay.letterYs.size() &&
-          lay.letterYs[i][3] > lay.letterYs[i][2]) {
-        MotoliiText* solo = motolii_text_new(
-            ch.c_str(), "", lay.fonts.c_str(), lay.fine * kPixelsPerPoint,
-            lay.lineSpacing, 0.f, lay.slant, 0.f, 0, 0.f, lay.vertical ? 1 : 0,
-            lay.kinsoku.c_str(), 0, lay.features.c_str());
-        if (solo) {
-          const int32_t snl = motolii_text_lines(solo, nullptr);
-          std::vector<std::array<float, 5>> slines((size_t)std::max(0, snl));
-          if (snl > 0) motolii_text_lines(solo, slines[0].data());
-          const uint8_t* sv = nullptr;
-          const float* sp = nullptr;
-          int32_t svc = 0, spc = 0;
-          motolii_text_path(solo, &sv, &svc, &sp, &spc);
-          if (!slines.empty() && spc > 0 && sp) {
-            float bx0 = slines[0][3], bx1 = bx0;
-            float by0 = slines[0][0] - slines[0][1];
-            float by1 = slines.back()[0] + slines.back()[2];
-            for (const auto& sl : slines)
-              bx0 = std::min(bx0, sl[3]), bx1 = std::max(bx1, sl[3] + sl[4]);
-            float ix0 = 1e30f, ix1 = -1e30f, iy0 = 1e30f, iy1 = -1e30f;
-            for (int32_t p = 0; p < spc; ++p) {
-              const float px = sp[2 * p], py = sp[2 * p + 1];
-              bx0 = std::min(bx0, px), bx1 = std::max(bx1, px);
-              by0 = std::min(by0, py), by1 = std::max(by1, py);
-              ix0 = std::min(ix0, px), ix1 = std::max(ix1, px);
-              iy0 = std::min(iy0, py), iy1 = std::max(iy1, py);
-            }
-            if (ix1 > ix0 && iy1 > iy0) {
-              const float soloBoxCx = 0.5f * (bx0 + bx1);
-              const float soloBoxCy = 0.5f * (by0 + by1);
-              const float soloInkCx = 0.5f * (ix0 + ix1);
-              const float soloInkCy = 0.5f * (iy0 + iy1);
-              const float origInkCx = 0.5f * (lt[2] + lt[3]);
-              const float origInkCy =
-                  0.5f * (lay.letterYs[i][2] + lay.letterYs[i][3]);
-              lcx = origInkCx - (soloInkCx - soloBoxCx);
-              lcy = origInkCy - (soloInkCy - soloBoxCy);
-            }
-          }
-          motolii_text_free(solo);
-        }
-      }
-      const int child = doc_add(d, "text", lay.fontFile.c_str());
-      if (!child) {
-        ok = false;
-        break;
-      }
-      ok = set_space_raw(d, child, space) &&
-           doc_say(d, child, "text", ch.c_str()) &&
-           doc_say(d, child, "name", ch.c_str()) &&
-           doc_set(d, child, "size", lay.size) &&
-           doc_set(d, child, "x", ((double)lcx - cx) * lay.pxToStage) &&
-           doc_set(d, child, "y", -((double)lcy - cy) * lay.pxToStage) &&
-           doc_set(d, child, "start", start) &&
-           doc_set(d, child, "duration", duration) &&
-           doc_set(d, child, "opacity", opacity) &&
-           set_parent_raw(d, child, (double)grp);
-      if (ok && lay.vertical) ok = doc_say(d, child, "writing", "vertical");
-      if (ok && !metrics.empty())
-        ok = doc_say(d, child, "metrics", metrics.c_str());
-      if (ok && !fontFeatures.empty())
-        ok = doc_say(d, child, "font_features", fontFeatures.c_str());
-      if (ok && italic != 0.0) ok = doc_set(d, child, "italic", italic);
-      if (ok && !fill.empty()) ok = doc_say(d, child, "fill", fill.c_str());
-      if (ok && !stroke.empty())
-        ok = doc_say(d, child, "stroke", stroke.c_str()) &&
-             doc_set(d, child, "stroke_width", strokeWidth);
-      if (ok) ++created;
-    }
-  } else {
-    // Classic "gg" decomposition: split all glyph subpaths, pair inner holes
-    // with their enclosing outer contours by even-odd nesting depth, and emit
-    // one centered path shape per independent stroke/radical part.
-    auto loops = split_text_subloops(lay.verbs, lay.points);
-    std::sort(loops.begin(), loops.end(), [](const SubLoop& a, const SubLoop& b) {
-      return a.absArea > b.absArea;
-    });
-
-    struct GgPart {
-      std::vector<const SubLoop*> loops;
-      float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
-    };
-    std::vector<GgPart> parts;
-    std::vector<int> owner(loops.size(), -1);
-    for (size_t i = 0; i < loops.size(); ++i) {
-      const float px = loops[i].poly[0].first, py = loops[i].poly[0].second;
-      int depth = 0, nearestOuter = -1;
-      for (size_t j = 0; j < i; ++j) {
-        if (px < loops[j].minX || px > loops[j].maxX || py < loops[j].minY ||
-            py > loops[j].maxY)
-          continue;
-        if (point_in_poly(px, py, loops[j].poly)) {
-          ++depth;
-          nearestOuter = (int)j;
-        }
-      }
-      int gi = -1;
-      if ((depth % 2) == 1 && nearestOuter >= 0 && owner[(size_t)nearestOuter] >= 0) {
-        gi = owner[(size_t)nearestOuter];
-      } else {
-        gi = (int)parts.size();
-        parts.emplace_back();
-      }
-      owner[i] = gi;
-      auto& g = parts[(size_t)gi];
-      g.loops.push_back(&loops[i]);
-      g.minX = std::min(g.minX, loops[i].minX);
-      g.minY = std::min(g.minY, loops[i].minY);
-      g.maxX = std::max(g.maxX, loops[i].maxX);
-      g.maxY = std::max(g.maxY, loops[i].maxY);
-    }
-
-    // Order parts left-to-right, top-to-bottom so stagger flows naturally.
-    // Quantize X into 8-px columns so the comparator is strictly transitive.
-    std::sort(parts.begin(), parts.end(), [](const GgPart& a, const GgPart& b) {
-      const float ax = 0.5f * (a.minX + a.maxX), bx = 0.5f * (b.minX + b.maxX);
-      const float ay = 0.5f * (a.minY + a.maxY), by = 0.5f * (b.minY + b.maxY);
-      const int colA = (int)std::floor(ax / 8.f);
-      const int colB = (int)std::floor(bx / 8.f);
-      if (colA != colB) return colA < colB;
-      if (ay != by) return ay < by;
-      return ax < bx;
-    });
-
-    std::vector<int> letterCounts(cps.size(), 0);
-    for (size_t pi = 0; pi < parts.size() && ok; ++pi) {
-      const auto& part = parts[pi];
-      const float pcx = 0.5f * (part.minX + part.maxX);
-      const float pcy = 0.5f * (part.minY + part.maxY);
-      const float pw = std::max(part.maxX - part.minX, 1.f);
-      const float ph = std::max(part.maxY - part.minY, 1.f);
-      const std::string path =
-          serialize_loops_path(part.loops, pcx, pcy, 1.0 / (double)ph);
-      if (path.empty()) continue;
-
-      // Attribute this stroke part to its nearest character for readable naming
-      // and character-class rules in panels/expressions.
-      int bestChar = -1;
-      float bestDist = 1e30f;
-      if (!lay.lines.empty()) {
-        for (size_t li = 0; li < lay.letters.size() && li < cps.size(); ++li) {
-          float lcx = 0.f, lcy = 0.f;
-          letter_box_center(lay, li, lcx, lcy);
-          const float dist = std::hypot(pcx - lcx, pcy - lcy);
-          if (dist < bestDist) bestDist = dist, bestChar = (int)li;
-        }
-      }
-      std::string partName = "Part " + std::to_string(pi + 1);
-      if (bestChar >= 0) {
-        const int idx = ++letterCounts[(size_t)bestChar];
-        partName = cps[(size_t)bestChar] + " #" + std::to_string(idx);
-      }
-
-      const int child = doc_add(d, "shape", "path");
-      if (!child) {
-        ok = false;
-        break;
-      }
-      const double scale = (double)ph * lay.pxToStage;
-      ok = set_space_raw(d, child, space) &&
-           doc_say(d, child, "path", path.c_str()) &&
-           doc_set(d, child, "wide", std::max((double)pw / (double)ph, 1e-3)) &&
-           doc_say(d, child, "name", partName.c_str()) &&
-           doc_set(d, child, "x", ((double)pcx - cx) * lay.pxToStage) &&
-           doc_set(d, child, "y", -((double)pcy - cy) * lay.pxToStage) &&
-           doc_set(d, child, "scale_x", scale) &&
-           doc_set(d, child, "scale_y", scale) &&
-           doc_set(d, child, "start", start) &&
-           doc_set(d, child, "duration", duration) &&
-           doc_set(d, child, "opacity", opacity) &&
-           set_parent_raw(d, child, (double)grp);
-      if (ok)
-        ok = doc_say(d, child, "fill", fill.empty() ? "ffffff" : fill.c_str());
-      if (ok && !stroke.empty())
-        ok = doc_say(d, child, "stroke", stroke.c_str()) &&
-             doc_set(d, child, "stroke_width", strokeWidth);
-      if (ok) ++created;
-    }
-  }
+  const int created =
+      strokesMode ? explode_text_strokes(d, lay, cps, grp, style, ok)
+                  : explode_text_letters(d, lay, cps, grp, style, ok);
 
   if (ok && created == 0) {
     d.error = "the text produced no parts";
@@ -1185,10 +1248,9 @@ namespace {
 // is known, so every part shares one frame.
 struct SvgPart {
   std::vector<tvg::PathCommand> cmds;
-  std::vector<std::pair<float, float>>
-      pts;             // the shape's own transform applied
-  std::string fill;    // "rrggbb", or "none" for a shape with no fill
-  std::string stroke;  // "rrggbb", or "" for no stroke
+  std::vector<tvg::Point> pts;  // the shape's own transform applied
+  std::string fill;             // "rrggbb", or "none" for a shape with no fill
+  std::string stroke;           // "rrggbb", or "" for no stroke
   float strokeWidth =
       0.f;  // in the SVG's own units, before the drawing is framed
 };
@@ -1196,13 +1258,14 @@ struct SvgPart {
 }  // namespace
 
 int doc_svg_paths(Doc& d, const char* file) {
+  if (!file || !*file) return 0;
   // ThorVG reads no file until it is started (image_pixels.cpp). Reading the
   // outlines needs no canvas: the Accessor walks the scene tree on the CPU.
   tvg::Initializer::init(0);
   tvg::Picture* pic = tvg::Picture::gen();
   if (!pic) return 0;
   if (pic->load(file) != tvg::Result::Success) {
-    delete pic;
+    tvg::Paint::rel(pic);
     return 0;  // not a vector drawing ThorVG can read
   }
   std::vector<SvgPart> parts;
@@ -1210,9 +1273,14 @@ int doc_svg_paths(Doc& d, const char* file) {
       false;  // a transform or gradient this cannot keep as a shape
   float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
   tvg::Accessor* walk = tvg::Accessor::gen();
+  if (!walk) {
+    tvg::Paint::rel(pic);
+    return 0;
+  }
   walk->set(
       pic,
       [&](const tvg::Paint* node, void*) {
+        if (!node) return true;
         // transform() is not const, but nothing is changed here.
         const tvg::Matrix m = const_cast<tvg::Paint*>(node)->transform();
         const bool plain = m.e11 == 1 && m.e12 == 0 && m.e13 == 0 &&
@@ -1230,14 +1298,14 @@ int doc_svg_paths(Doc& d, const char* file) {
         const tvg::Point* pts = nullptr;
         uint32_t cc = 0, pc = 0;
         sh->path(&cmds, &cc, &pts, &pc);
-        if (cc == 0 || pc == 0) return true;
+        if (cc == 0 || pc == 0 || !cmds || !pts) return true;
         SvgPart part;
         part.cmds.assign(cmds, cmds + cc);
         part.pts.reserve(pc);
         for (uint32_t i = 0; i < pc; ++i) {
           const float x = m.e11 * pts[i].x + m.e12 * pts[i].y + m.e13,
                       y = m.e21 * pts[i].x + m.e22 * pts[i].y + m.e23;
-          part.pts.emplace_back(x, y);
+          part.pts.push_back({x, y});
           minX = std::min(minX, x), maxX = std::max(maxX, x);
           minY = std::min(minY, y), maxY = std::max(maxY, y);
         }
@@ -1269,7 +1337,7 @@ int doc_svg_paths(Doc& d, const char* file) {
       },
       nullptr);
   delete walk;
-  delete pic;
+  tvg::Paint::rel(pic);
   const float H = maxY - minY, W = maxX - minX;
   if (parts.empty() || faithless || H <= 0.f || W <= 0.f)
     return 0;  // leave it to the picture path
@@ -1277,12 +1345,7 @@ int doc_svg_paths(Doc& d, const char* file) {
   // the outline sits in the same units a drawn shape uses (doc_to_path). y is
   // down, as in SVG.
   const double s = 1.0 / H, cx = 0.5 * (minX + maxX), cy = 0.5 * (minY + maxY);
-  char one[96];
-  const auto at = [&](const std::pair<float, float>& p) {
-    std::snprintf(one, sizeof one, "%.5f %.5f", (p.first - cx) * s,
-                  (p.second - cy) * s);
-    return std::string(one);
-  };
+  const double stageH = d.stage && d.stage->h > 0 ? (double)d.stage->h : 1080.0;
   doc_act(d);
   const std::string stem = std::filesystem::path(file).stem().generic_string();
   const int grp = doc_add(d, "shape", "null");
@@ -1290,26 +1353,9 @@ int doc_svg_paths(Doc& d, const char* file) {
   if (ok) doc_say(d, grp, "name", (stem.empty() ? "SVG" : stem).c_str());
   for (const SvgPart& part : parts) {
     if (!ok) break;
-    std::string path;
-    for (uint32_t c = 0, p = 0; c < (uint32_t)part.cmds.size(); ++c)
-      switch (part.cmds[c]) {
-        case tvg::PathCommand::MoveTo:
-          path += (path.empty() ? "M" : " M") + at(part.pts[p]);
-          ++p;
-          break;
-        case tvg::PathCommand::LineTo:
-          path += " L" + at(part.pts[p]);
-          ++p;
-          break;
-        case tvg::PathCommand::CubicTo:
-          path += " C" + at(part.pts[p]) + " " + at(part.pts[p + 1]) + " " +
-                  at(part.pts[p + 2]);
-          p += 3;
-          break;
-        case tvg::PathCommand::Close:
-          path += " Z";
-          break;
-      }
+    const std::string path = serialize_tvg_path(
+        part.cmds.data(), (uint32_t)part.cmds.size(), part.pts.data(),
+        (uint32_t)part.pts.size(), cx, cy, s);
     if (path.empty()) continue;
     const int lay = doc_add(d, "shape", "path");
     if (!lay) {
@@ -1323,8 +1369,7 @@ int doc_svg_paths(Doc& d, const char* file) {
       // stroke's fraction of the drawing's height (strokeWidth * s) is taken
       // back to points of a layer one stage-height tall (match_look.cpp).
       ok = doc_say(d, lay, "stroke", part.stroke.c_str()) &&
-           doc_set(d, lay, "stroke_width",
-                   part.strokeWidth * s * 0.5 * (double)d.stage->h);
+           doc_set(d, lay, "stroke_width", part.strokeWidth * s * 0.5 * stageH);
     if (ok) ok = doc_parent(d, lay, (double)grp);
   }
   if (!ok) d.act.ok = false;

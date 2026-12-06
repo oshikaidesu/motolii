@@ -31,7 +31,7 @@ class EffectPlaces extends StatefulWidget {
     required this.decks,
     required this.put,
     required this.known,
-    required this.carried,
+    required this.carriedId,
     this.mapped = false,
     this.held = const [],
     this.covers = const {},
@@ -56,8 +56,8 @@ class EffectPlaces extends StatefulWidget {
   /// The ids of all effects the shelf knows. A pasted deck is checked against them.
   final Set<String> known;
 
-  /// The effect id of each tile being dragged, by its drag data. A row takes a dropped tile through it.
-  final Expando<String> carried;
+  /// Resolves the effect id of a dragged tile's callback so deck/favorites rows can accept drops.
+  final String? Function(VoidCallback) carriedId;
 
   /// Whether the shelf shows the map. The whole map is shown, and the selected deck stays open under its row.
   final bool mapped;
@@ -291,9 +291,10 @@ class EffectPlacesState extends State<EffectPlaces> {
   /// Makes the row accept a dragged tile. Dropped on [d] → into that deck; on Favorites ([d] null) → starred.
   Widget _into(EffectDeck? d, Widget Function(bool over) row) =>
       DragTarget<VoidCallback>(
-        onWillAcceptWithDetails: (o) => widget.carried[o.data] != null,
+        onWillAcceptWithDetails: (o) => widget.carriedId(o.data) != null,
         onAcceptWithDetails: (o) {
-          final id = widget.carried[o.data]!;
+          final id = widget.carriedId(o.data);
+          if (id == null) return;
           d != null
               ? widget.put(d, id)
               : widget.c.starred(id)
@@ -443,7 +444,7 @@ class EffectPlacesState extends State<EffectPlaces> {
             ? DragTarget<VoidCallback>(
                 // Hovering a dragged tile for 400ms opens the list so passing over it to the Stage does not jump layout.
                 onWillAcceptWithDetails: (o) {
-                  if (widget.carried[o.data] != null) {
+                  if (widget.carriedId(o.data) != null) {
                     _hoverOpen ??= Timer(const Duration(milliseconds: 400), () {
                       _hoverOpen = null;
                       if (mounted) c.set(() => c.mem.fxListOpen = true);

@@ -47,8 +47,13 @@ class PanelShaderSpec {
   };
 
   static PanelShaderSpec fromJson(Map<Object?, Object?> raw) {
-    double n(String k, double d) =>
-        raw[k] is num ? (raw[k] as num).toDouble() : d;
+    double n(String k, double d) {
+      final v = raw[k];
+      if (v is! num) return d;
+      final f = v.toDouble();
+      return f.isFinite ? f : d;
+    }
+
     return PanelShaderSpec(
       preset: raw['preset']?.toString() ?? raw['shader']?.toString() ?? 'holo',
       asset: raw['asset']?.toString() ?? raw['file']?.toString() ?? '',
@@ -200,9 +205,11 @@ class _PanelShaderViewState extends State<PanelShaderView> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = PanelThemeScope.of(context);
-    final st = widget.style;
-    final h = Shape.z(widget.height);
+    final theme = effectivePanelTheme(context);
+    final st = effectivePanelStyle(widget.style);
+    final h = Shape.z(
+      (widget.height.isFinite ? widget.height : 100.0).clamp(32.0, 360.0),
+    );
     final rad = st?.radius ?? theme.radius ?? 8.0;
     final borderCol =
         resolvePanelColor(st?.border ?? '') ?? theme.border ?? Grey.g26;

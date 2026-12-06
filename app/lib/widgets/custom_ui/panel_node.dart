@@ -1,8 +1,6 @@
 // Shared declarative JSON model for both Custom Tabs (shelves/panels/*.js) and
 // Effect Custom Inspector Cards (<effect>.ui.js / TSL renderCard).
 // 詳細: docs/design/custom_panels.md
-import 'dart:convert';
-
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
@@ -10,12 +8,14 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
     show CurvePoint, GradientStop, PickerPin;
+import 'package:motolii/widgets/custom_ui/panel_ops.dart';
 import 'package:motolii/widgets/custom_ui/panel_shader.dart'
     show PanelShaderSpec;
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
 
 export 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
     show CurvePoint, GradientStop, PickerPin;
+export 'package:motolii/widgets/custom_ui/panel_ops.dart';
 export 'package:motolii/widgets/custom_ui/panel_shader.dart'
     show PanelShaderSpec;
 export 'package:motolii/widgets/custom_ui/panel_style.dart';
@@ -151,15 +151,18 @@ class CanvasDrawOp {
     if (raw is! Map) return null;
     final op = raw['op']?.toString() ?? '';
     if (op.isEmpty) return null;
-    double numOr(String k, double fallback) =>
-        raw[k] is num ? (raw[k] as num).toDouble() : fallback;
+    double numOr(String k, double fallback) => finiteNum(raw[k], fallback);
     final pts = <(double, double)>[];
     if (raw['points'] is List) {
       for (final p in raw['points'] as List) {
-        if (p is List && p.length >= 2 && p[0] is num && p[1] is num) {
-          pts.add(((p[0] as num).toDouble(), (p[1] as num).toDouble()));
-        } else if (p is Map && p['x'] is num && p['y'] is num) {
-          pts.add(((p['x'] as num).toDouble(), (p['y'] as num).toDouble()));
+        if (p is List && p.length >= 2) {
+          final px = finiteDouble(p[0]);
+          final py = finiteDouble(p[1]);
+          if (px != null && py != null) pts.add((px, py));
+        } else if (p is Map) {
+          final px = finiteDouble(p['x']);
+          final py = finiteDouble(p['y']);
+          if (px != null && py != null) pts.add((px, py));
         }
       }
     }
@@ -171,16 +174,16 @@ class CanvasDrawOp {
       y2: numOr('y2', 0),
       w: numOr('w', 0),
       h: numOr('h', 0),
-      r: numOr('r', 0),
+      r: numOr('r', 0).clamp(0.0, 100.0).toDouble(),
       cx1: numOr('cx1', 0),
       cy1: numOr('cy1', 0),
       cx2: numOr('cx2', 0),
       cy2: numOr('cy2', 0),
       start: numOr('start', 0),
       sweep: numOr('sweep', 0),
-      strokeWidth: numOr('width', 1.2),
-      alpha: numOr('alpha', 1.0).clamp(0.0, 1.0),
-      radius: numOr('radius', 0),
+      strokeWidth: numOr('width', 1.2).clamp(0.0, 64.0).toDouble(),
+      alpha: numOr('alpha', 1.0).clamp(0.0, 1.0).toDouble(),
+      radius: numOr('radius', 0).clamp(0.0, 256.0).toDouble(),
       fill: raw['fill']?.toString() ?? '',
       stroke: raw['stroke']?.toString() ?? '',
       text: raw['text']?.toString() ?? '',
@@ -333,49 +336,54 @@ class PanelNode {
     List<double> numList(Object? v) => [
       if (v is List)
         for (final item in v)
-          if (item is num)
-            item.toDouble()
+          if (finiteDouble(item) case final d?)
+            d
           else if (item is bool)
             (item ? 1.0 : 0.0),
     ];
     final curvePts = <CurvePoint>[
       if (raw['points'] is List)
         for (final p in raw['points'] as List)
-          if (p is Map && p['x'] is num && p['y'] is num)
-            (
-              x: (p['x'] as num).toDouble(),
-              y: (p['y'] as num).toDouble(),
-              label: p['label']?.toString() ?? '',
-            )
-          else if (p is List && p.length >= 2 && p[0] is num && p[1] is num)
-            (
-              x: (p[0] as num).toDouble(),
-              y: (p[1] as num).toDouble(),
-              label: '',
-            ),
+          if (p is Map)
+            if ((finiteDouble(p['x']), finiteDouble(p['y'])) case (
+              final px?,
+              final py?,
+            ))
+              (x: px, y: py, label: p['label']?.toString() ?? '')
+            else
+              ...const <CurvePoint>[]
+          else if (p is List && p.length >= 2)
+            if ((finiteDouble(p[0]), finiteDouble(p[1])) case (
+              final px?,
+              final py?,
+            ))
+              (x: px, y: py, label: ''),
     ];
     final gradStops = <GradientStop>[
       if (raw['stops'] is List)
         for (final s in raw['stops'] as List)
-          if (s is Map && s['pos'] is num)
-            (
-              pos: (s['pos'] as num).toDouble(),
-              color: s['color']?.toString() ?? '#ffffff',
-            ),
+          if (s is Map)
+            if (finiteDouble(s['pos']) case final pos?)
+              (pos: pos, color: s['color']?.toString() ?? '#ffffff'),
     ];
     final pinList = <PickerPin>[
       if (raw['pins'] is List)
         for (final p in raw['pins'] as List)
-          if (p is Map && p['x'] is num && p['y'] is num)
-            (
-              id: p['id']?.toString() ?? p['label']?.toString() ?? '',
-              label: p['label']?.toString() ?? '',
-              x: (p['x'] as num).toDouble(),
-              y: (p['y'] as num).toDouble(),
-              color: p['color']?.toString() ?? '',
-              active: p['active'] == true,
-            ),
+          if (p is Map)
+            if ((finiteDouble(p['x']), finiteDouble(p['y'])) case (
+              final px?,
+              final py?,
+            ))
+              (
+                id: p['id']?.toString() ?? p['label']?.toString() ?? '',
+                label: p['label']?.toString() ?? '',
+                x: px,
+                y: py,
+                color: p['color']?.toString() ?? '',
+                active: p['active'] == true,
+              ),
     ];
+    final (minVal, maxVal) = normalizeMinMax(raw['min'], raw['max']);
     return PanelNode(
       type: type,
       id: raw['id']?.toString() ?? '',
@@ -388,20 +396,23 @@ class PanelNode {
       tip: raw['tip']?.toString() ?? '',
       color: raw['color']?.toString() ?? (val is String ? val : ''),
       stringValue: val is String ? val : '',
-      numValue: val is num ? val.toDouble() : null,
+      numValue: finiteDouble(val),
       boolValue: val is bool ? val : null,
-      x: raw['x'] is num ? (raw['x'] as num).toDouble() : 0.0,
-      y: raw['y'] is num ? (raw['y'] as num).toDouble() : 0.0,
-      min: raw['min'] is num ? (raw['min'] as num).toDouble() : null,
-      max: raw['max'] is num ? (raw['max'] as num).toDouble() : null,
-      step: raw['step'] is num ? (raw['step'] as num).toDouble() : null,
-      dec: raw['dec'] is num ? (raw['dec'] as num).toInt() : null,
-      def: raw['def'] is num ? (raw['def'] as num).toDouble() : null,
-      size: raw['size'] is num ? (raw['size'] as num).toDouble() : null,
-      height: raw['height'] is num ? (raw['height'] as num).toDouble() : null,
-      cols: raw['cols'] is num
-          ? (raw['cols'] as num).toInt().clamp(1, 16)
-          : (type == 'sequencer' ? 8 : 3),
+      x: finiteNum(raw['x'], 0.0),
+      y: finiteNum(raw['y'], 0.0),
+      min: minVal,
+      max: maxVal,
+      step: finiteDouble(raw['step']),
+      dec: finiteIntOpt(raw['dec'])?.clamp(0, 6),
+      def: finiteDouble(raw['def']),
+      size: finiteDouble(raw['size'])?.clamp(0.0, 1000.0).toDouble(),
+      height: positiveHeight(raw['height']),
+      cols: finiteInt(
+        raw['cols'],
+        type == 'sequencer' ? 8 : 3,
+        min: 1,
+        max: 16,
+      ),
       accent: raw['accent'] == true,
       disabled: raw['disabled'] == true,
       muted: raw['muted'] == true,
@@ -425,28 +436,20 @@ class PanelNode {
       capColor: raw['capColor']?.toString() ?? '',
       borderColor: raw['borderColor']?.toString() ?? '',
       align: raw['align']?.toString() ?? '',
-      inset: raw['inset'] is num ? (raw['inset'] as num).toDouble() : null,
+      inset: finiteDouble(raw['inset'])?.clamp(0.0, 200.0).toDouble(),
       framed: raw['framed'] is bool ? raw['framed'] as bool : null,
       style: style,
       shader: type == 'shader' ? PanelShaderSpec.fromJson(raw) : null,
       samples: numList(raw['samples']),
       strikes: numList(raw['strikes']),
-      playhead: raw['playhead'] is num
-          ? (raw['playhead'] as num).toDouble()
-          : 0.5,
-      threshold: raw['threshold'] is num
-          ? (raw['threshold'] as num).toDouble()
-          : null,
+      playhead: finiteNum(raw['playhead'], 0.5),
+      threshold: finiteDouble(raw['threshold']),
       peakColor: raw['peakColor']?.toString() ?? '',
       steps: numList(raw['steps']),
-      activeStep: raw['activeStep'] is num
-          ? (raw['activeStep'] as num).toInt()
-          : -1,
-      rightValue: raw['right'] is num ? (raw['right'] as num).toDouble() : null,
-      peak: raw['peak'] is num ? (raw['peak'] as num).toDouble() : null,
-      segments: raw['segments'] is num
-          ? (raw['segments'] as num).toInt().clamp(6, 32)
-          : 16,
+      activeStep: finiteInt(raw['activeStep'], -1),
+      rightValue: finiteDouble(raw['right']),
+      peak: finiteDouble(raw['peak']),
+      segments: finiteInt(raw['segments'], 16, min: 6, max: 32),
       horizontal: raw['horizontal'] != false,
       grid: raw['grid'] != false,
       curvePoints: curvePts,
@@ -454,353 +457,6 @@ class PanelNode {
       pins: pinList,
       children: childList,
     );
-  }
-}
-
-/// One keyframe entry inside a compact `add` / `group` [PanelOp].
-class PanelKeySpec {
-  const PanelKeySpec({
-    required this.name,
-    required this.at,
-    required this.value,
-    this.ease = '',
-  });
-
-  final String name;
-  final double at;
-  final double value;
-  final String ease;
-
-  static PanelKeySpec? fromJson(Object? raw) {
-    if (raw is! Map) return null;
-    final name = (raw['name'] ?? raw['prop'])?.toString() ?? '';
-    final at = raw['at'] ?? raw['t'] ?? raw['time'];
-    final value = raw['value'] ?? raw['val'];
-    if (name.isEmpty || at is! num || value is! num) return null;
-    final atD = at.toDouble();
-    final valD = value.toDouble();
-    if (!atD.isFinite || !valD.isFinite) return null;
-    return PanelKeySpec(
-      name: name,
-      at: atD,
-      value: valD,
-      ease: raw['ease']?.toString() ?? '',
-    );
-  }
-}
-
-/// One document mutation returned by a custom tab's `onAction(action, ctx)` or MCP `apply_ops`.
-class PanelOp {
-  const PanelOp({
-    required this.op,
-    this.layer = 0,
-    this.name = '',
-    this.word = '',
-    this.svg = '',
-    this.kind = '',
-    this.file = '',
-    this.ease = '',
-    this.mode = '',
-    this.value,
-    this.at,
-    this.x,
-    this.y,
-    this.layers = const [],
-    this.setMap = const {},
-    this.sayMap = const {},
-    this.fxFiles = const [],
-    this.keys = const [],
-    this.raiseBy,
-    this.place = '',
-    this.behindLayer,
-    this.aboveLayer,
-    this.stagger = 0,
-    this.children = const [],
-  });
-
-  final String op;
-  final int layer;
-  final String name;
-  final String word;
-  final String svg;
-  final String kind;
-  final String file;
-  final String ease;
-  final String mode;
-  final double? value;
-  final double? at;
-  final double? x;
-  final double? y;
-  final List<int> layers;
-  final Map<String, double> setMap;
-  final Map<String, String> sayMap;
-  final List<String> fxFiles;
-  final List<PanelKeySpec> keys;
-  final double? raiseBy;
-  final String place;
-  final int? behindLayer;
-  final int? aboveLayer;
-  final double stagger;
-  final List<PanelOp> children;
-
-  PanelOp copyWith({
-    String? op,
-    int? layer,
-    String? name,
-    String? word,
-    String? svg,
-    String? kind,
-    String? file,
-    String? ease,
-    String? mode,
-    double? value,
-    bool clearValue = false,
-    double? at,
-    double? x,
-    double? y,
-    List<int>? layers,
-    Map<String, double>? setMap,
-    Map<String, String>? sayMap,
-    List<String>? fxFiles,
-    List<PanelKeySpec>? keys,
-    double? raiseBy,
-    String? place,
-    int? behindLayer,
-    int? aboveLayer,
-    double? stagger,
-    List<PanelOp>? children,
-  }) => PanelOp(
-    op: op ?? this.op,
-    layer: layer ?? this.layer,
-    name: name ?? this.name,
-    word: word ?? this.word,
-    svg: svg ?? this.svg,
-    kind: kind ?? this.kind,
-    file: file ?? this.file,
-    ease: ease ?? this.ease,
-    mode: mode ?? this.mode,
-    value: clearValue ? null : (value ?? this.value),
-    at: at ?? this.at,
-    x: x ?? this.x,
-    y: y ?? this.y,
-    layers: layers ?? this.layers,
-    setMap: setMap ?? this.setMap,
-    sayMap: sayMap ?? this.sayMap,
-    fxFiles: fxFiles ?? this.fxFiles,
-    keys: keys ?? this.keys,
-    raiseBy: raiseBy ?? this.raiseBy,
-    place: place ?? this.place,
-    behindLayer: behindLayer ?? this.behindLayer,
-    aboveLayer: aboveLayer ?? this.aboveLayer,
-    stagger: stagger ?? this.stagger,
-    children: children ?? this.children,
-  );
-
-  static const _reservedOpKeys = {
-    'op',
-    'layer',
-    'name',
-    'word',
-    'svg',
-    'value',
-    'kind',
-    'file',
-    'shape',
-    'subtype',
-    'type',
-    'src',
-    'ease',
-    'mode',
-    'at',
-    'x',
-    'y',
-    'layers',
-    'stagger',
-    'props',
-    'set',
-    'say',
-    'fx',
-    'keys',
-    'raise',
-    'place',
-    'stack',
-    'behind',
-    'above',
-    'inFrontOf',
-    'children',
-  };
-
-  static PanelOp? fromJson(Object? raw, {String defaultOp = ''}) {
-    if (raw is! Map) return null;
-    var op = raw['op']?.toString().trim() ?? '';
-    var kind = raw['kind']?.toString().trim() ?? '';
-    if (op == 'add' && kind == 'group') {
-      op = 'group';
-      kind = '';
-    }
-    if (op.isEmpty) {
-      if (defaultOp.isNotEmpty) {
-        op = defaultOp;
-      } else if (raw['svg'] is String) {
-        op = 'import_svg';
-      } else if (kind == 'group' || raw['children'] is List) {
-        op = 'group';
-        if (kind == 'group') kind = '';
-      } else if (kind.isNotEmpty ||
-          raw['file'] != null ||
-          raw['shape'] != null ||
-          raw['text'] != null) {
-        op = 'add';
-      } else if ((raw['layer'] is num || raw['layers'] is List) &&
-          (raw['props'] is Map ||
-              raw['set'] is Map ||
-              raw['say'] is Map ||
-              raw['keys'] is List ||
-              raw['raise'] is num)) {
-        op = 'update';
-      }
-    }
-    if (op.isEmpty) return null;
-    final rawWord = raw['word'];
-    final rawVal = raw['value'];
-    final setMap = <String, double>{};
-    final sayMap = <String, String>{};
-    void ingestEntry(String k, Object? v) {
-      if (v is num) {
-        setMap[k] = v.toDouble();
-      } else if (v is bool) {
-        setMap[k] = v ? 1.0 : 0.0;
-      } else if (v != null) {
-        sayMap[k] = v.toString();
-      }
-    }
-
-    void ingestPropMap(Object? rawMap) {
-      if (rawMap is! Map) return;
-      for (final e in rawMap.entries) {
-        ingestEntry(e.key.toString(), e.value);
-      }
-    }
-
-    // For compact ops (add/group/update), also absorb top-level layer properties
-    // (e.g. `{"kind":"text","text":"HI","x":0,"y":1,"fill":"#111"}`) so agents
-    // never fail just because they forgot to nest properties inside `props`.
-    final isCompact = op == 'add' || op == 'group' || op == 'update';
-    if (isCompact) {
-      for (final e in raw.entries) {
-        final k = e.key.toString();
-        if (k == 'x' || k == 'y') {
-          ingestEntry(k, e.value);
-        } else if (!_reservedOpKeys.contains(k)) {
-          ingestEntry(k, e.value);
-        }
-      }
-    }
-
-    ingestPropMap(raw['props']);
-    ingestPropMap(raw['set']);
-    if (raw['say'] is Map) {
-      for (final e in (raw['say'] as Map).entries) {
-        if (e.value != null) sayMap[e.key.toString()] = e.value.toString();
-      }
-    }
-    var file =
-        (raw['file'] ??
-                raw['subtype'] ??
-                raw['src'] ??
-                (op == 'add' ? raw['shape'] ?? raw['type'] : null))
-            ?.toString() ??
-        '';
-    if (file.isEmpty && kind == 'text' && raw['font'] is String) {
-      file = raw['font'] as String;
-      sayMap.remove('font');
-    }
-    // If `props.file` / `say.file` was set on `add`, mirror it to `file` when `file` is empty.
-    if (op == 'add' && file.isEmpty && (sayMap['file']?.isNotEmpty ?? false)) {
-      file = sayMap['file']!;
-    }
-    final fxFiles = <String>[];
-    final rawFx = raw['fx'];
-    if (rawFx is String && rawFx.trim().isNotEmpty) {
-      fxFiles.add(rawFx.trim());
-    } else if (rawFx is List) {
-      for (final f in rawFx) {
-        final s = f?.toString().trim() ?? '';
-        if (s.isNotEmpty) fxFiles.add(s);
-      }
-    }
-    final keys = <PanelKeySpec>[
-      if (raw['keys'] is List)
-        for (final k in raw['keys'] as List) ?PanelKeySpec.fromJson(k),
-    ];
-    final children = <PanelOp>[
-      if (raw['children'] is List)
-        for (final c in raw['children'] as List)
-          ?PanelOp.fromJson(c, defaultOp: 'add'),
-    ];
-    return PanelOp(
-      op: op,
-      layer: raw['layer'] is num ? (raw['layer'] as num).toInt() : 0,
-      name: raw['name']?.toString() ?? '',
-      word: rawWord != null
-          ? rawWord.toString()
-          : (rawVal is String ? rawVal : ''),
-      svg: raw['svg']?.toString() ?? '',
-      kind: kind,
-      file: file,
-      ease: raw['ease']?.toString() ?? '',
-      mode: raw['mode']?.toString() ?? '',
-      value: rawVal is num ? rawVal.toDouble() : null,
-      at: raw['at'] is num ? (raw['at'] as num).toDouble() : null,
-      x: raw['x'] is num ? (raw['x'] as num).toDouble() : null,
-      y: raw['y'] is num ? (raw['y'] as num).toDouble() : null,
-      layers: [
-        if (raw['layers'] is List)
-          for (final l in raw['layers'] as List)
-            if (l is num) l.toInt(),
-      ],
-      setMap: setMap,
-      sayMap: sayMap,
-      fxFiles: fxFiles,
-      keys: keys,
-      raiseBy: raw['raise'] is num ? (raw['raise'] as num).toDouble() : null,
-      place:
-          (raw['place'] ?? raw['stack'])?.toString().trim().toLowerCase() ?? '',
-      behindLayer: raw['behind'] is num ? (raw['behind'] as num).toInt() : null,
-      aboveLayer: (raw['above'] ?? raw['inFrontOf']) is num
-          ? ((raw['above'] ?? raw['inFrontOf']) as num).toInt()
-          : null,
-      stagger: raw['stagger'] is num ? (raw['stagger'] as num).toDouble() : 0.0,
-      children: children,
-    );
-  }
-}
-
-/// Parses a JSON array of [PanelOp]s or `{ "ops": [...] }` (used by ACP agents).
-({List<PanelOp> ops, String? notice, String? error}) parsePanelOpsJson(
-  String rawJson,
-) {
-  try {
-    final decoded = jsonDecode(rawJson);
-    final List<Object?>? list = decoded is List
-        ? decoded
-        : (decoded is Map && decoded['ops'] is List
-              ? decoded['ops'] as List
-              : null);
-    if (list == null) {
-      return (
-        ops: const [],
-        notice: null,
-        error: 'ops.json must be a JSON array or {"ops": [...]}',
-      );
-    }
-    return (
-      ops: [for (final item in list) ?PanelOp.fromJson(item)],
-      notice: decoded is Map ? decoded['notice']?.toString() : null,
-      error: null,
-    );
-  } catch (e) {
-    return (ops: const [], notice: null, error: 'ops.json parse error: $e');
   }
 }
 
@@ -828,58 +484,42 @@ bool _hasLiveVisualNode(PanelNode node) {
 }
 
 PanelRenderResult parsePanelRenderResponse(String rawJson) {
-  try {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is! Map) {
-      return (
-        root: null,
-        liveFrame: false,
-        liveDrag: false,
-        error: 'Invalid panel response',
-      );
-    }
-    if (decoded['ok'] != true) {
-      return (
-        root: null,
-        liveFrame: false,
-        liveDrag: false,
-        error: decoded['error']?.toString() ?? 'Panel render failed',
-      );
-    }
-    final uiRaw = decoded['ui'];
-    final root = PanelNode.fromJson(uiRaw);
-    if (root == null) {
-      return (
-        root: null,
-        liveFrame: false,
-        liveDrag: false,
-        error: 'render(ctx) must return a UI node object',
-      );
-    }
-    final uiMap = uiRaw is Map ? uiRaw : const <Object?, Object?>{};
-    final liveFlag = decoded['live'] == true || uiMap['live'] == true;
-    final watchRaw = decoded['watch'] ?? uiMap['watch'];
-    final watches = <String>{
-      if (watchRaw is List)
-        for (final w in watchRaw) w.toString().toLowerCase(),
-    };
-    final liveFrame =
-        liveFlag ||
-        watches.contains('frame') ||
-        watches.contains('time') ||
-        watches.contains('audio') ||
-        _hasLiveVisualNode(root);
-    final liveDrag =
-        liveFlag || watches.contains('drag') || watches.contains('live');
-    return (root: root, liveFrame: liveFrame, liveDrag: liveDrag, error: null);
-  } catch (e) {
+  final env = decodePanelRpcEnvelope(
+    rawJson,
+    invalidMessage: 'Invalid panel response',
+    failedMessage: 'Panel render failed',
+    parseErrorPrefix: 'Panel JSON parse error',
+  );
+  if (env.error != null || env.body == null) {
+    return (root: null, liveFrame: false, liveDrag: false, error: env.error);
+  }
+  final decoded = env.body!;
+  final uiRaw = decoded['ui'];
+  final root = PanelNode.fromJson(uiRaw);
+  if (root == null) {
     return (
       root: null,
       liveFrame: false,
       liveDrag: false,
-      error: 'Panel JSON parse error: $e',
+      error: 'render(ctx) must return a UI node object',
     );
   }
+  final uiMap = uiRaw is Map ? uiRaw : const <Object?, Object?>{};
+  final liveFlag = decoded['live'] == true || uiMap['live'] == true;
+  final watchRaw = decoded['watch'] ?? uiMap['watch'];
+  final watches = <String>{
+    if (watchRaw is List)
+      for (final w in watchRaw) w.toString().toLowerCase(),
+  };
+  final liveFrame =
+      liveFlag ||
+      watches.contains('frame') ||
+      watches.contains('time') ||
+      watches.contains('audio') ||
+      _hasLiveVisualNode(root);
+  final liveDrag =
+      liveFlag || watches.contains('drag') || watches.contains('live');
+  return (root: root, liveFrame: liveFrame, liveDrag: liveDrag, error: null);
 }
 
 /// Parsed result of `motolii_panel_action`.
@@ -891,50 +531,28 @@ typedef PanelActionResult = ({
 });
 
 PanelActionResult parsePanelActionResponse(String rawJson) {
-  try {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is! Map) {
-      return (
-        state: null,
-        ops: const [],
-        notice: null,
-        error: 'Invalid panel action response',
-      );
-    }
-    if (decoded['ok'] != true) {
-      return (
-        state: null,
-        ops: const [],
-        notice: null,
-        error: decoded['error']?.toString() ?? 'Panel action failed',
-      );
-    }
-    final res = decoded['result'];
-    if (res is! Map) {
-      return (state: null, ops: const [], notice: null, error: null);
-    }
-    final stRaw = res['state'];
-    final Map<String, Object?>? st = stRaw is Map
-        ? {for (final e in stRaw.entries) e.key.toString(): e.value}
-        : null;
-    final ops = <PanelOp>[
-      if (res['ops'] is List)
-        for (final item in res['ops'] as List) ?PanelOp.fromJson(item),
-    ];
-    return (
-      state: st,
-      ops: ops,
-      notice: res['notice']?.toString(),
-      error: null,
-    );
-  } catch (e) {
-    return (
-      state: null,
-      ops: const [],
-      notice: null,
-      error: 'Panel action JSON parse error: $e',
-    );
+  final env = decodePanelRpcEnvelope(
+    rawJson,
+    invalidMessage: 'Invalid panel action response',
+    failedMessage: 'Panel action failed',
+    parseErrorPrefix: 'Panel action JSON parse error',
+  );
+  if (env.error != null || env.body == null) {
+    return (state: null, ops: const [], notice: null, error: env.error);
   }
+  final res = env.body!['result'];
+  if (res is! Map) {
+    return (state: null, ops: const [], notice: null, error: null);
+  }
+  final stRaw = res['state'];
+  final Map<String, Object?>? st = stRaw is Map
+      ? {for (final e in stRaw.entries) e.key.toString(): e.value}
+      : null;
+  final ops = <PanelOp>[
+    if (res['ops'] is List)
+      for (final item in res['ops'] as List) ?PanelOp.fromJson(item),
+  ];
+  return (state: st, ops: ops, notice: res['notice']?.toString(), error: null);
 }
 
 /// Parsed result of `motolii_card_ui_render`: supports `{ hide?, surface?, ui }`
@@ -947,54 +565,37 @@ typedef CardUiRenderResult = ({
 });
 
 CardUiRenderResult parseCardUiRenderResponse(String rawJson) {
-  try {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is! Map) {
-      return (
-        root: null,
-        hide: const {},
-        surface: null,
-        error: 'Invalid card UI response',
-      );
-    }
-    if (decoded['ok'] != true) {
-      return (
-        root: null,
-        hide: const {},
-        surface: null,
-        error: decoded['error']?.toString() ?? 'Card UI render failed',
-      );
-    }
-    final payload = decoded['ui'];
-    if (payload is Map && payload.containsKey('ui')) {
-      final hide = <String>{
-        if (payload['hide'] is List)
-          for (final h in payload['hide'] as List) h.toString(),
-      };
-      final surface = PanelStyle.fromJson(payload['surface']);
-      final root = PanelNode.fromJson(payload['ui']);
-      return (
-        root: root,
-        hide: hide,
-        surface: surface,
-        error: root == null ? 'Card UI `ui` field must be a UI node' : null,
-      );
-    }
-    final root = PanelNode.fromJson(payload);
+  final env = decodePanelRpcEnvelope(
+    rawJson,
+    invalidMessage: 'Invalid card UI response',
+    failedMessage: 'Card UI render failed',
+    parseErrorPrefix: 'Card UI JSON error',
+  );
+  if (env.error != null || env.body == null) {
+    return (root: null, hide: const {}, surface: null, error: env.error);
+  }
+  final payload = env.body!['ui'];
+  if (payload is Map && payload.containsKey('ui')) {
+    final hide = <String>{
+      if (payload['hide'] is List)
+        for (final h in payload['hide'] as List) h.toString(),
+    };
+    final surface = PanelStyle.fromJson(payload['surface']);
+    final root = PanelNode.fromJson(payload['ui']);
     return (
       root: root,
-      hide: const {},
-      surface: null,
-      error: root == null ? 'renderCard(ctx) must return a UI node' : null,
-    );
-  } catch (e) {
-    return (
-      root: null,
-      hide: const {},
-      surface: null,
-      error: 'Card UI JSON error: $e',
+      hide: hide,
+      surface: surface,
+      error: root == null ? 'Card UI `ui` field must be a UI node' : null,
     );
   }
+  final root = PanelNode.fromJson(payload);
+  return (
+    root: root,
+    hide: const {},
+    surface: null,
+    error: root == null ? 'renderCard(ctx) must return a UI node' : null,
+  );
 }
 
 /// Parsed result of `motolii_card_ui_action`:
@@ -1009,80 +610,63 @@ typedef CardUiActionResult = ({
 });
 
 CardUiActionResult parseCardUiActionResponse(String rawJson) {
-  try {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is! Map) {
-      return (
-        set: const {},
-        say: const {},
-        state: null,
-        ops: const [],
-        notice: null,
-        error: 'Invalid card action',
-      );
-    }
-    if (decoded['ok'] != true) {
-      return (
-        set: const {},
-        say: const {},
-        state: null,
-        ops: const [],
-        notice: null,
-        error: decoded['error']?.toString() ?? 'Card action failed',
-      );
-    }
-    final res = decoded['result'];
-    if (res is! Map) {
-      return (
-        set: const {},
-        say: const {},
-        state: null,
-        ops: const [],
-        notice: null,
-        error: null,
-      );
-    }
-    final setMap = <String, double>{};
-    if (res['set'] is Map) {
-      for (final e in (res['set'] as Map).entries) {
-        if (e.value is num) {
-          setMap[e.key.toString()] = (e.value as num).toDouble();
-        }
-      }
-    }
-    final sayMap = <String, String>{};
-    if (res['say'] is Map) {
-      for (final e in (res['say'] as Map).entries) {
-        sayMap[e.key.toString()] = e.value?.toString() ?? '';
-      }
-    }
-    Map<String, Object?>? st;
-    if (res['state'] is Map) {
-      st = {
-        for (final e in (res['state'] as Map).entries)
-          e.key.toString(): e.value,
-      };
-    }
-    final ops = <PanelOp>[
-      if (res['ops'] is List)
-        for (final item in res['ops'] as List) ?PanelOp.fromJson(item),
-    ];
-    return (
-      set: setMap,
-      say: sayMap,
-      state: st,
-      ops: ops,
-      notice: res['notice']?.toString(),
-      error: null,
-    );
-  } catch (e) {
+  final env = decodePanelRpcEnvelope(
+    rawJson,
+    invalidMessage: 'Invalid card action',
+    failedMessage: 'Card action failed',
+    parseErrorPrefix: 'Card action JSON error',
+  );
+  if (env.error != null || env.body == null) {
     return (
       set: const {},
       say: const {},
       state: null,
       ops: const [],
       notice: null,
-      error: 'Card action JSON error: $e',
+      error: env.error,
     );
   }
+  final res = env.body!['result'];
+  if (res is! Map) {
+    return (
+      set: const {},
+      say: const {},
+      state: null,
+      ops: const [],
+      notice: null,
+      error: null,
+    );
+  }
+  final setMap = <String, double>{};
+  if (res['set'] is Map) {
+    for (final e in (res['set'] as Map).entries) {
+      if (finiteDouble(e.value) case final d?) {
+        setMap[e.key.toString()] = d;
+      }
+    }
+  }
+  final sayMap = <String, String>{};
+  if (res['say'] is Map) {
+    for (final e in (res['say'] as Map).entries) {
+      sayMap[e.key.toString()] = e.value?.toString() ?? '';
+    }
+  }
+  Map<String, Object?>? st;
+  if (res['state'] is Map) {
+    st = {
+      for (final e in (res['state'] as Map).entries) e.key.toString(): e.value,
+    };
+  }
+  final ops = <PanelOp>[
+    if (res['ops'] is List)
+      for (final item in res['ops'] as List) ?PanelOp.fromJson(item),
+  ];
+  return (
+    set: setMap,
+    say: sayMap,
+    state: st,
+    ops: ops,
+    notice: res['notice']?.toString(),
+    error: null,
+  );
 }

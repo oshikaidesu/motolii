@@ -127,9 +127,12 @@ std::string subtitles_as_ass(const std::string& text) {
     AVPacket* pkt = av_packet_alloc();
     if (!pkt) goto done;
     std::vector<uint8_t> said(1 << 16);
+    constexpr size_t kMaxSubtitleBuf = 4u << 20;
     while (av_read_frame(o.in, pkt) >= 0) {
       AVSubtitle sub{};
       int got = 0;
+      // Negative packet duration wraps to uint32_t inside avcodec_decode_subtitle2.
+      if (pkt->duration < 0) pkt->duration = 0;
       if (pkt->stream_index == o.stream &&
           avcodec_decode_subtitle2(dec, &sub, &got, pkt) >= 0 && got &&
           sub.pts != AV_NOPTS_VALUE) {
@@ -140,8 +143,12 @@ std::string subtitles_as_ass(const std::string& text) {
                                    ? sub.end_display_time - sub.start_display_time
                                    : 0;
         sub.start_display_time = 0;
-        const int n =
+        int n =
             avcodec_encode_subtitle(enc, said.data(), (int)said.size(), &sub);
+        while (n == AVERROR_BUFFER_TOO_SMALL && said.size() < kMaxSubtitleBuf) {
+          said.resize(std::min(said.size() * 2, kMaxSubtitleBuf));
+          n = avcodec_encode_subtitle(enc, said.data(), (int)said.size(), &sub);
+        }
         if (n > 0) {
           AVPacket* one = av_packet_alloc();
           if (one && av_new_packet(one, n) >= 0) {

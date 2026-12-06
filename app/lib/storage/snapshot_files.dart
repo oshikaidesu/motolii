@@ -1,11 +1,13 @@
-// The Take Snapshot still on disk: a new file in the system's temporary folder for each snapshot, shown over the stage.
-import 'dart:io' show Directory, File;
+// The Take Snapshot still on disk: a new file in the user's private cache folder for each snapshot, shown over the stage.
+import 'dart:io' show File;
 
 import 'package:flutter/painting.dart' show FileImage, ImageProvider;
+import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
+import 'package:motolii/storage/json_file.dart' show ensurePrivateDir;
 
 /// A new file name for a snapshot. Each is new, because Flutter's image cache identifies a file by its name.
 String newSnapshotPath() =>
-    '${Directory.systemTemp.path}/motolii_snapshot_${DateTime.now().microsecondsSinceEpoch}.png';
+    '${ensurePrivateDir('$userCacheFolder/snapshots').path}/snapshot_${DateTime.now().microsecondsSinceEpoch}.png';
 
 /// The snapshot image at [path], to be drawn over the stage.
 ImageProvider snapshotImage(String path) => FileImage(File(path));

@@ -12,6 +12,9 @@ import 'package:ffi/ffi.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
+import 'package:motolii/storage/json_file.dart' show ensurePrivateDir;
+import 'package:motolii/storage/shelf/shelf_disk.dart' show pruneCacheEntries;
 
 const _channel = MethodChannel('motolii/stage');
 
@@ -67,6 +70,8 @@ Future<String?> _cachedThumbnail(
   return future;
 }
 
+bool _thumbnailsPruned = false;
+
 Future<String?> _thumbnail(
   String lib,
   String video, [
@@ -74,8 +79,12 @@ Future<String?> _thumbnail(
   int steps = 1,
   double? seconds,
 ]) async {
-  final folder = Directory('${Directory.systemTemp.path}/motolii_thumbnails')
-    ..createSync(recursive: true);
+  final folder = ensurePrivateDir('$userCacheFolder/thumbnails');
+  if (!_thumbnailsPruned) {
+    _thumbnailsPruned = true;
+    final dirPath = folder.path;
+    unawaited(Isolate.run(() => pruneCacheEntries(dirPath)));
+  }
   final named = video.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_');
   final png =
       '${folder.path}/${named.length > 150 ? named.substring(named.length - 150) : named}_${File(video).statSync().modified.millisecondsSinceEpoch}${seconds != null
@@ -167,24 +176,20 @@ extension MotoliiQuestions on Motolii {
   /// For each font, the index of the first of [words] it can render, or -1. Isolate.
   Future<List<int>> settingFirst(List<String> fonts, List<String> words) {
     final lib = libPath;
-    return Isolate.run(() {
-      final ask = c.MotoliiBindings(DynamicLibrary.open(lib)).motolii_sets;
-      final said = [for (final w in words) w.toNativeUtf8()], out = <int>[];
-      try {
-        for (final f in fonts) {
-          final file = f.toNativeUtf8();
-          try {
-            // cmap check: faster than ThorVG's full file read (type_sets).
-            out.add(said.indexWhere((w) => ask(file, w) != 0));
-          } finally {
-            malloc.free(file);
-          }
-        }
-        return out;
-      } finally {
-        said.forEach(malloc.free);
-      }
-    });
+    return Isolate.run(
+      () => using((a) {
+        final ask = c.MotoliiBindings(DynamicLibrary.open(lib)).motolii_sets;
+        final said = [for (final w in words) w.toNativeUtf8(allocator: a)];
+        return [
+          for (final f in fonts)
+            using((fa) {
+              final file = f.toNativeUtf8(allocator: fa);
+              // cmap check: faster than ThorVG's full file read (type_sets).
+              return said.indexWhere((w) => ask(file, w) != 0);
+            }),
+        ];
+      }),
+    );
   }
 
   /// Renders [words] in each font as white-on-black [w]×[h] bitmaps. Null if nothing drawn. Isolate.
@@ -197,31 +202,23 @@ extension MotoliiQuestions on Motolii {
   }) {
     if (w <= 0 || h <= 0) return Future.value(const []);
     final lib = libPath;
-    return Isolate.run(() {
-      final ask = c.MotoliiBindings(DynamicLibrary.open(lib))
-          .motolii_type_frame;
-      final said = words.toNativeUtf8(),
-          out = malloc<UnsignedChar>(w * h),
-          all = <Uint8List?>[];
-      try {
-        for (final f in fonts) {
-          final file = f.toNativeUtf8();
-          try {
-            all.add(
-              ask(file, said, w, h, most, out) != 0
+    return Isolate.run(
+      () => using((a) {
+        final ask = c.MotoliiBindings(DynamicLibrary.open(lib))
+            .motolii_type_frame;
+        final said = words.toNativeUtf8(allocator: a);
+        final out = a<UnsignedChar>(w * h);
+        return [
+          for (final f in fonts)
+            using((fa) {
+              final file = f.toNativeUtf8(allocator: fa);
+              return ask(file, said, w, h, most, out) != 0
                   ? Uint8List.fromList(out.cast<Uint8>().asTypedList(w * h))
-                  : null,
-            );
-          } finally {
-            malloc.free(file);
-          }
-        }
-        return all;
-      } finally {
-        malloc.free(said);
-        malloc.free(out);
-      }
-    });
+                  : null;
+            }),
+        ];
+      }),
+    );
   }
 
   /// CLIP image encoding: 224×224 RGBA → 512-float vector. Null if model is missing. Isolate.
@@ -231,10 +228,10 @@ extension MotoliiQuestions on Motolii {
       const side = 224 * 224 * 4, dims = 512;
       final n = pictures.length;
       if (n == 0 || pictures.any((p) => p.length < side)) return null;
-      final file = model.toNativeUtf8(),
-          into = malloc<UnsignedChar>(n * side + 1),
-          out = malloc<Float>(n * dims + 1);
-      try {
+      return using((a) {
+        final file = model.toNativeUtf8(allocator: a);
+        final into = a<UnsignedChar>(n * side + 1);
+        final out = a<Float>(n * dims + 1);
         final dst = into.cast<Uint8>().asTypedList(n * side);
         for (final (i, p) in pictures.indexed) {
           dst.setRange(i * side, (i + 1) * side, p);
@@ -251,11 +248,7 @@ extension MotoliiQuestions on Motolii {
                   ),
               ]
             : null;
-      } finally {
-        malloc.free(file);
-        malloc.free(into);
-        malloc.free(out);
-      }
+      });
     });
   }
 
@@ -266,21 +259,19 @@ extension MotoliiQuestions on Motolii {
     List<String> texts, {
     int dims = 384,
   }) {
+    if (dims <= 0) return Future.value(null);
     if (texts.isEmpty) return Future.value(const []);
     final lib = libPath;
     final copy = List<String>.of(texts);
-    return Isolate.run(() {
-      final n = copy.length;
-      final file = model.toNativeUtf8();
-      final ptrs = malloc<Pointer<Utf8>>(n);
-      final allocated = <Pointer<Utf8>>[];
-      for (var i = 0; i < n; i++) {
-        final s = copy[i].toNativeUtf8();
-        allocated.add(s);
-        ptrs[i] = s;
-      }
-      final out = malloc<Float>(n * dims + 1);
-      try {
+    return Isolate.run(
+      () => using((a) {
+        final n = copy.length;
+        final file = model.toNativeUtf8(allocator: a);
+        final ptrs = a<Pointer<Utf8>>(n);
+        for (var i = 0; i < n; i++) {
+          ptrs[i] = copy[i].toNativeUtf8(allocator: a);
+        }
+        final out = a<Float>(n * dims + 1);
         final encoded =
             c.MotoliiBindings(DynamicLibrary.open(lib))
                 .motolii_embed_texts(file, ptrs, n, dims, out) ==
@@ -292,15 +283,8 @@ extension MotoliiQuestions on Motolii {
               out.asTypedList(n * dims).sublist(i * dims, (i + 1) * dims),
             ),
         ];
-      } finally {
-        for (final s in allocated) {
-          malloc.free(s);
-        }
-        malloc.free(ptrs);
-        malloc.free(file);
-        malloc.free(out);
-      }
-    });
+      }),
+    );
   }
 
   /// t-SNE layout: each point → (x, y) in [0,1]. Null if < 4 points. Isolate.
@@ -309,8 +293,9 @@ extension MotoliiQuestions on Motolii {
     return Isolate.run(() {
       final n = points.length, dims = n == 0 ? 0 : points.first.length;
       if (n < 4 || dims == 0 || points.any((p) => p.length < dims)) return null;
-      final at = malloc<Float>(n * dims + 1), xy = malloc<Double>(2 * n + 1);
-      try {
+      return using((a) {
+        final at = a<Float>(n * dims + 1);
+        final xy = a<Double>(2 * n + 1);
         final dst = at.asTypedList(n * dims);
         for (var i = 0; i < n; i++) {
           dst.setRange(i * dims, (i + 1) * dims, points[i]);
@@ -320,10 +305,7 @@ extension MotoliiQuestions on Motolii {
         return got == 0
             ? null
             : [for (var i = 0; i < n; i++) (xy[2 * i], xy[2 * i + 1])];
-      } finally {
-        malloc.free(at);
-        malloc.free(xy);
-      }
+      });
     });
   }
 

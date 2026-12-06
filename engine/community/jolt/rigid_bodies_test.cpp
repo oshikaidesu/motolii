@@ -429,5 +429,106 @@ TEST(RigidBodies, SubshapeSurfaceVelocityDrivesRestingBox) {
   EXPECT_GT(pl[1].x, -1.2);
 }
 
+// Switching an off-center polygon body from kinematic to dynamic keeps its
+// world position and collider aligned with zero centroid teleport.
+TEST(RigidBodies, KinematicToDynamicOffCenterPolygonDoesNotTeleport) {
+  RigidBodyTold poly;
+  poly.present = true;
+  poly.half_wide = 2.0;
+  poly.half_high = 2.0;
+  poly.x = 0.0;
+  poly.y = 1.0;
+  poly.mass = 0.0;
+  poly.gravity_factor = 0.0;
+  poly.shape = 0;
+  poly.polygons = {{{2.f, 3.f}, {3.f, 3.f}, {3.f, 4.f}, {2.f, 4.f}}};
+
+  RigidBodies sim;
+  std::vector<RigidBodyTold> told = {poly};
+  sim.begin(told);
+  Step(&sim, told, 5);
+  const RigidBodyPlace before = Places(sim, 1)[0];
+  EXPECT_NEAR(before.x, 0.0, 1e-4);
+  EXPECT_NEAR(before.y, 1.0, 1e-4);
+
+  told[0].mass = 1.0;
+  sim.step(told);
+  const RigidBodyPlace after = Places(sim, 1)[0];
+  EXPECT_NEAR(after.x, before.x, 1e-3);
+  EXPECT_NEAR(after.y, before.y, 1e-3);
+}
+
+// Snapshot restore recovers restitution/friction and rebuilds deformed shapes.
+TEST(RigidBodies, RestorePreservesRestitutionFrictionAndRebuildsShape) {
+  RigidBodyTold floor = Floor();
+  floor.friction = 0.9;
+  floor.restitution = 0.85;
+  RigidBodyTold ball = Box(0, 3.0, 1.0);
+  ball.shape = 1;
+  ball.friction = 0.9;
+  ball.restitution = 0.85;
+
+  RigidBodies ref;
+  std::vector<RigidBodyTold> base = {floor, ball};
+  ref.begin(base);
+  Step(&ref, base, 60);
+
+  RigidBodies sim;
+  sim.begin(base);
+  Step(&sim, base, 10);
+  const std::string snap = sim.state();
+
+  // Mutate restitution, friction, and shape before restoring.
+  std::vector<RigidBodyTold> mutated = base;
+  mutated[0].restitution = 0.0;
+  mutated[0].friction = 0.05;
+  mutated[1].restitution = 0.0;
+  mutated[1].friction = 0.05;
+  mutated[1].half_wide = 1.2;
+  mutated[1].half_high = 1.2;
+  Step(&sim, mutated, 20);
+
+  sim.restore(snap);
+  // Omit explicit restitution/friction (NaN) so restored values must drive bounce.
+  std::vector<RigidBodyTold> replay = base;
+  replay[0].restitution = std::numeric_limits<double>::quiet_NaN();
+  replay[0].friction = std::numeric_limits<double>::quiet_NaN();
+  replay[1].restitution = std::numeric_limits<double>::quiet_NaN();
+  replay[1].friction = std::numeric_limits<double>::quiet_NaN();
+  Step(&sim, replay, 50);
+
+  const auto plRef = Places(ref, 2);
+  const auto plSim = Places(sim, 2);
+  EXPECT_NEAR(plSim[1].y, plRef[1].y, 0.08);
+}
+
+// Degenerate leading polygons do not shift poly_velocities onto the wrong piece.
+TEST(RigidBodies, DegeneratePolygonDoesNotShiftPolyVelocities) {
+  RigidBodyTold belt;
+  belt.present = true;
+  belt.half_wide = 4.0;
+  belt.half_high = 0.4;
+  belt.x = 0.0;
+  belt.y = 0.0;
+  belt.mass = 0.0;
+  belt.friction = 0.9;
+  belt.shape = 0;
+  // Polygon 0 is degenerate (2 points); polygon 1 is the sole surviving piece.
+  belt.polygons.push_back({{0.f, 0.f}, {1.f, 0.f}});
+  belt.polygons.push_back({{-4.f, -0.4f}, {4.f, -0.4f}, {4.f, 0.4f}, {-4.f, 0.4f}});
+  belt.poly_velocities = {{-8.0f, 0.0f}, {4.0f, 0.0f}};
+
+  RigidBodyTold crate = Box(0.0, 1.0, 1.0);
+  crate.friction = 0.9;
+
+  RigidBodies sim;
+  std::vector<RigidBodyTold> told = {belt, crate};
+  sim.begin(told);
+  Step(&sim, told, 60);
+  const auto pl = Places(sim, 2);
+  // Surviving polygon 1 has +4 m/s rightward velocity, not polygon 0's -8 m/s.
+  EXPECT_GT(pl[1].x, 0.8);
+}
+
 }  // namespace
 }  // namespace motolii

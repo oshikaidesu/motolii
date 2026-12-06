@@ -2401,7 +2401,7 @@ class MotoliiBindings {
   late final _motolii_worker_stop = _motolii_worker_stopPtr
       .asFunction<int Function(ffi.Pointer<pkg_ffi.Utf8>)>();
 
-  int motolii_worker_set_path(
+  void motolii_worker_set_path(
     ffi.Pointer<pkg_ffi.Utf8> runnerId,
     ffi.Pointer<pkg_ffi.Utf8> exePath,
   ) {
@@ -2411,12 +2411,15 @@ class MotoliiBindings {
   late final _motolii_worker_set_pathPtr =
       _lookup<
         ffi.NativeFunction<
-          ffi.Int Function(ffi.Pointer<pkg_ffi.Utf8>, ffi.Pointer<pkg_ffi.Utf8>)
+          ffi.Void Function(
+            ffi.Pointer<pkg_ffi.Utf8>,
+            ffi.Pointer<pkg_ffi.Utf8>,
+          )
         >
       >('motolii_worker_set_path');
   late final _motolii_worker_set_path = _motolii_worker_set_pathPtr
       .asFunction<
-        int Function(ffi.Pointer<pkg_ffi.Utf8>, ffi.Pointer<pkg_ffi.Utf8>)
+        void Function(ffi.Pointer<pkg_ffi.Utf8>, ffi.Pointer<pkg_ffi.Utf8>)
       >();
 }
 

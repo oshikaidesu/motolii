@@ -67,13 +67,31 @@ class _PanesState extends State<Panes> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final ws = WorkspaceScope.read(context);
+    // Subscribe to `view` so WorkspaceScope swaps always trigger didChangeDependencies.
+    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view});
     if (ws == _ws) return;
+    final hadPrev = _ws != null;
     _ws?.on[WorkspaceAspect.fronted]!.removeListener(_follow);
     _ws?.on[WorkspaceAspect.view]!.removeListener(_switch);
     _ws = ws
       ..on[WorkspaceAspect.fronted]!.addListener(_follow)
       ..on[WorkspaceAspect.view]!.addListener(_switch);
+    if (hadPrev) {
+      _fronted = null;
+      _dockOpened = null;
+      _layoutResetCount = ws.layoutResetCount;
+      final hadDynamic = _dynamicPanes.isNotEmpty;
+      _dynamicPanes.clear();
+      _kept.clear();
+      final prevShown = _shown;
+      _switch();
+      if (hadDynamic && _shown == prevShown) {
+        _resetCurrentLayout();
+      }
+    } else {
+      _layoutResetCount = ws.layoutResetCount;
+      _switch();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncOpenTabs();
     });
@@ -88,6 +106,7 @@ class _PanesState extends State<Panes> {
   @override
   void dispose() {
     _layout.removeListener(_onLayoutChanged);
+    _layout.dispose();
     _ws?.on[WorkspaceAspect.fronted]!.removeListener(_follow);
     _ws?.on[WorkspaceAspect.view]!.removeListener(_switch);
     super.dispose();
@@ -241,7 +260,7 @@ class _PanesState extends State<Panes> {
               targetArea: target,
               dropIndex: target is DockingTabs ? target.childrenCount : 1,
             );
-          });
+          }, ignoreId: pane.name);
         }
       }
       _toFront(pane.name);
@@ -264,62 +283,124 @@ class _PanesState extends State<Panes> {
         targetArea: target,
         dropIndex: target is DockingTabs ? target.childrenCount : 1,
       );
-    });
+    }, ignoreId: pane.name);
     _toFront(pane.name);
     _syncOpenTabs();
   }
 
-  // docking 1.16.2's AddItem/RemoveItem drops weight on every rebuilt
-  // DockingRow/DockingColumn/DockingTabs, collapsing split ratios when adding
-  // or closing a dynamic tab. Snapshot weights by tree path and restore them.
+  // docking 1.16.2's AddItem/RemoveItem drops weight on rebuilt splits; snapshot
+  // weights by canonical descendant-pane signatures and restore only matching splits.
   bool _interceptClose(DockingItem item) {
     _dynamicPanes.remove(item.id);
-    _preservingWeights(() => _layout.removeItem(item: item));
+    _preservingWeights(
+      () => _layout.removeItem(item: item),
+      ignoreId: item.id?.toString(),
+    );
     _syncOpenTabs();
     return false;
   }
 
-  void _preservingWeights(void Function() mutate) {
+  void _preservingWeights(void Function() mutate, {String? ignoreId}) {
     final before = _layout.root;
-    final weights = <String, double>{};
-    if (before != null) _recordWeights(before, '', weights);
+    final weights = <(bool, String), List<(String, double?)>>{};
+    if (before != null) {
+      _recordWeights(before, weights, ignoreId: ignoreId);
+    }
     mutate();
     final after = _layout.root;
     if (after != null && weights.isNotEmpty) {
-      _restoreWeights(after, '', weights);
-      _layout.rebuild();
+      if (_restoreWeights(after, weights, ignoreId: ignoreId)) {
+        _layout.rebuild();
+      }
     }
+  }
+
+  static String _signature(DockingArea area, {String? ignoreId}) {
+    final ids = <String>[];
+    void walk(DockingArea node) {
+      if (node is DockingItem) {
+        final id = '${node.id}';
+        if (id != ignoreId) ids.add(id);
+      } else if (node is DockingParentArea) {
+        for (var i = 0; i < node.childrenCount; i++) {
+          walk(node.childAt(i));
+        }
+      }
+    }
+
+    walk(area);
+    ids.sort();
+    return ids.join('\x00');
   }
 
   static void _recordWeights(
     DockingArea area,
-    String path,
-    Map<String, double> out,
-  ) {
-    if (area.weight case final w?) out[path] = w;
+    Map<(bool, String), List<(String, double?)>> out, {
+    String? ignoreId,
+  }) {
     if (area is DockingRow || area is DockingColumn) {
       final parent = area as DockingParentArea;
+      final parentSig = _signature(area, ignoreId: ignoreId);
+      if (parentSig.isNotEmpty) {
+        out[(area is DockingRow, parentSig)] = [
+          for (var i = 0; i < parent.childrenCount; i++)
+            (
+              _signature(parent.childAt(i), ignoreId: ignoreId),
+              parent.childAt(i).weight,
+            ),
+        ];
+      }
       for (var i = 0; i < parent.childrenCount; i++) {
-        _recordWeights(parent.childAt(i), '$path/$i', out);
+        _recordWeights(parent.childAt(i), out, ignoreId: ignoreId);
       }
     }
   }
 
-  static void _restoreWeights(
+  static bool _restoreWeights(
     DockingArea area,
-    String path,
-    Map<String, double> weights,
-  ) {
-    if (weights[path] case final w?) {
-      // ignore: invalid_use_of_internal_member
-      area.updateWeight(w);
-    }
+    Map<(bool, String), List<(String, double?)>> weights, {
+    String? ignoreId,
+  }) {
+    var restored = false;
     if (area is DockingRow || area is DockingColumn) {
       final parent = area as DockingParentArea;
+      final parentSig = _signature(area, ignoreId: ignoreId);
+      final saved = weights[(area is DockingRow, parentSig)];
+      if (saved != null && saved.length == parent.childrenCount) {
+        var allMatch = true;
+        var sum = 0.0;
+        var weightedCount = 0;
+        for (var i = 0; i < parent.childrenCount; i++) {
+          final child = parent.childAt(i);
+          if (_signature(child, ignoreId: ignoreId) != saved[i].$1) {
+            allMatch = false;
+            break;
+          }
+          final w = saved[i].$2;
+          if (w != null && w.isFinite && w > 0 && child.size == null) {
+            sum += w;
+            weightedCount++;
+          }
+        }
+        if (allMatch && weightedCount > 0 && sum > 0) {
+          for (var i = 0; i < parent.childrenCount; i++) {
+            final child = parent.childAt(i);
+            final w = saved[i].$2;
+            if (w != null && w.isFinite && w > 0 && child.size == null) {
+              // ignore: invalid_use_of_internal_member
+              child.updateWeight(w / sum);
+              restored = true;
+            }
+          }
+        }
+      }
       for (var i = 0; i < parent.childrenCount; i++) {
-        _restoreWeights(parent.childAt(i), '$path/$i', weights);
+        if (_restoreWeights(parent.childAt(i), weights, ignoreId: ignoreId)) {
+          restored = true;
+        }
       }
     }
+    return restored;
   }
 
   void _toFront(String s) {

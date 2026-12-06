@@ -22,6 +22,7 @@ import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show keepLook;
@@ -294,7 +295,6 @@ class _LooksShelfState extends State<LooksShelf> {
         for (final (name, file) in items)
           if (file == c.sel) (name, file, group == 'Elements'),
     ].firstOrNull;
-    final sel = c.foot(selEntry);
     String pictureFor(String file) =>
         resolveLookPicture(file, itemOf(ws, file)?.picture ?? '');
 
@@ -391,36 +391,50 @@ class _LooksShelfState extends State<LooksShelf> {
                                     final siblingNames = isElement
                                         ? elements.map((e) => e.$1)
                                         : looks.map((e) => e.$1);
-                                    return ShelfScrollReveal(
-                                      selected: pickedTile,
-                                      footerOpen: sel != null,
-                                      identity: file,
-                                      child: ShelfTile(
-                                        item,
-                                        look,
-                                        key: ValueKey('ws-look-tile-$file'),
-                                        picked: pickedTile,
-                                        art: (h) => LookPreview(
-                                          name: name,
-                                          picture: picture,
-                                          isElement: isElement,
-                                          boost: h || pickedTile,
-                                        ),
-                                        naming: _renaming == file
-                                            ? ShelfNameField(
+                                    final tile = ShelfTile(
+                                      item,
+                                      look,
+                                      key: ValueKey('ws-look-tile-$file'),
+                                      picked: pickedTile,
+                                      art: (h) => LookPreview(
+                                        name: name,
+                                        picture: picture,
+                                        isElement: isElement,
+                                        boost: h || pickedTile,
+                                      ),
+                                      naming: _renaming == file
+                                          ? ShelfNameField(
+                                              name,
+                                              (to) => _commitRename(
+                                                file,
                                                 name,
-                                                (to) => _commitRename(
-                                                  file,
-                                                  name,
-                                                  to,
-                                                  siblingNames,
-                                                ),
-                                              )
-                                            : null,
-                                        onTap: () => c.pick(file),
-                                        onApply: () => ws.lookPut(file),
-                                        onMenu: (at) =>
-                                            _openMenu(at, name, file),
+                                                to,
+                                                siblingNames,
+                                              ),
+                                            )
+                                          : null,
+                                      onTap: () => c.pick(file),
+                                      onApply: () => ws.lookPut(file),
+                                      onMenu: (at) => _openMenu(at, name, file),
+                                    );
+                                    if (!pickedTile) {
+                                      return ShelfScrollReveal(
+                                        selected: false,
+                                        footerOpen: false,
+                                        identity: file,
+                                        child: tile,
+                                      );
+                                    }
+                                    return ListenableBuilder(
+                                      listenable: DockHover.secondMayCome,
+                                      builder: (_, _) => ShelfScrollReveal(
+                                        selected: true,
+                                        footerOpen:
+                                            selEntry != null &&
+                                            (c.mem.footOpen ||
+                                                !DockHover.secondMayCome.value),
+                                        identity: file,
+                                        child: tile,
                                       ),
                                     );
                                   },
@@ -433,37 +447,43 @@ class _LooksShelfState extends State<LooksShelf> {
                     },
                   ),
           ),
-          if (sel != null)
-            ShelfFooter(
-              preview: LookPreview(
-                key: const ValueKey('looks-footer-preview'),
-                name: sel.$1,
-                picture: pictureFor(sel.$2),
-                isElement: sel.$3,
-                boost: true,
-              ),
-              title: sel.$1,
-              meta: sel.$3 ? 'Element' : 'Look',
-              action: 'Apply',
-              more: Padding(
-                padding: EdgeInsets.only(right: Shape.s(4)),
-                child: Builder(
-                  builder: (b) => IconPress(
-                    dockMark(AppGlyphs.more),
-                    key: const ValueKey('looks-footer-more'),
-                    tip: 'More',
-                    onTap: () => _openMenu(
-                      (b.findRenderObject() as RenderBox).localToGlobal(
-                        Offset.zero,
+          ListenableBuilder(
+            listenable: DockHover.secondMayCome,
+            builder: (_, _) {
+              final sel = c.foot(selEntry);
+              if (sel == null) return const SizedBox.shrink();
+              return ShelfFooter(
+                preview: LookPreview(
+                  key: const ValueKey('looks-footer-preview'),
+                  name: sel.$1,
+                  picture: pictureFor(sel.$2),
+                  isElement: sel.$3,
+                  boost: true,
+                ),
+                title: sel.$1,
+                meta: sel.$3 ? 'Element' : 'Look',
+                action: 'Apply',
+                more: Padding(
+                  padding: EdgeInsets.only(right: Shape.s(4)),
+                  child: Builder(
+                    builder: (b) => IconPress(
+                      dockMark(AppGlyphs.more),
+                      key: const ValueKey('looks-footer-more'),
+                      tip: 'More',
+                      onTap: () => _openMenu(
+                        (b.findRenderObject() as RenderBox).localToGlobal(
+                          Offset.zero,
+                        ),
+                        sel.$1,
+                        sel.$2,
                       ),
-                      sel.$1,
-                      sel.$2,
                     ),
                   ),
                 ),
-              ),
-              onAction: () => ws.lookPut(sel.$2),
-            ),
+                onAction: () => ws.lookPut(sel.$2),
+              );
+            },
+          ),
         ],
       ),
     );

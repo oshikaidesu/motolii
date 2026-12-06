@@ -734,7 +734,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
     Widget list(bool narrow) => EffectPlaces(
       c,
       key: _places,
-      carried: widget.effects.carried,
+      carriedId: widget.effects.carriedId,
       narrow: narrow,
       known: known,
       packs: Map.fromEntries(

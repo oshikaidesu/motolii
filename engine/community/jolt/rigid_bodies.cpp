@@ -128,7 +128,9 @@ uint64_t shape_hash(const RigidBodyTold& t, float cx = 0.f, float cy = 0.f) {
 }
 
 JPH::ShapeRefC make_shape(const RigidBodyTold& t, float cx = 0.f,
-                          float cy = 0.f) {
+                          float cy = 0.f,
+                          std::vector<size_t>* keptPolys = nullptr) {
+  if (keptPolys) keptPolys->clear();
   const float hw = std::max(finite_or(t.half_wide, 1e-3f), 1e-3f);
   const float hh = std::max(finite_or(t.half_high, 1e-3f), 1e-3f);
   const float hdRaw = finite_or(t.half_deep, 0.f);
@@ -146,18 +148,26 @@ JPH::ShapeRefC make_shape(const RigidBodyTold& t, float cx = 0.f,
     } else {
       JPH::StaticCompoundShapeSettings compound;
       JPH::ShapeRefC single;
-      int added = 0;
-      for (const auto& poly : t.polygons) {
-        if (JPH::ShapeRefC piece = make_convex_prism(poly, hd, cx, cy)) {
+      std::vector<size_t> kept;
+      kept.reserve(t.polygons.size());
+      for (size_t pi = 0; pi < t.polygons.size(); ++pi) {
+        if (JPH::ShapeRefC piece =
+                make_convex_prism(t.polygons[pi], hd, cx, cy)) {
           single = piece;
           compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), piece);
-          ++added;
+          kept.push_back(pi);
         }
       }
-      if (added == 1) return single;
-      if (added > 1) {
+      if (kept.size() == 1) {
+        if (keptPolys) *keptPolys = std::move(kept);
+        return single;
+      }
+      if (kept.size() > 1) {
         auto res = compound.Create();
-        if (res.IsValid()) return res.Get();
+        if (res.IsValid()) {
+          if (keptPolys) *keptPolys = std::move(kept);
+          return res.Get();
+        }
       }
     }
   }
@@ -181,12 +191,28 @@ JPH::ShapeRefC make_shape(const RigidBodyTold& t, float cx = 0.f,
   return new JPH::RotatedTranslatedShape(
       JPH::Vec3(finite_or(t.middle_x), finite_or(t.middle_y), 0.f), rot, base);
 }
+
+// Compresses poly_velocities to match surviving subshape indices after
+// degenerate polygons are skipped by make_shape.
+std::vector<std::pair<float, float>> filter_poly_velocities(
+    const std::vector<std::pair<float, float>>& vels,
+    const std::vector<size_t>& keptPolys) {
+  if (vels.empty() || keptPolys.empty()) return {};
+  std::vector<std::pair<float, float>> out;
+  out.reserve(keptPolys.size());
+  for (size_t idx : keptPolys) {
+    out.push_back(idx < vels.size() ? vels[idx]
+                                    : std::pair<float, float>{0.f, 0.f});
+  }
+  return out;
+}
 }  // namespace
 
 struct BodyContactStat {
   float impact = 0.f;
   float contactX = 0.f;
   float contactY = 0.f;
+  bool hasContact = false;
 };
 
 // Thread-safe Jolt ContactListener (strictly read-only on bodies, zero locking
@@ -246,14 +272,23 @@ class MotoliiContactListener final : public JPH::ContactListener {
     const JPH::Vec3 v2 = b2.GetPointVelocity(cp) + sv2;
     const float approach =
         std::fabs((v2 - v1).Dot(manifold.mWorldSpaceNormal));
+    const float cx = (float)cp.GetX();
+    const float cy = (float)cp.GetY();
     const size_t i1 = (size_t)b1.GetUserData();
     const size_t i2 = (size_t)b2.GetUserData();
     std::lock_guard<std::mutex> lock(statMu);
+    // Deterministic tie-breaking keeps contact telemetry invariant across worker threads.
     auto bump = [&](size_t idx) {
-      if (idx < stats.size() && approach >= stats[idx].impact) {
-        stats[idx].impact = approach;
-        stats[idx].contactX = (float)cp.GetX();
-        stats[idx].contactY = (float)cp.GetY();
+      if (idx >= stats.size()) return;
+      BodyContactStat& best = stats[idx];
+      if (!best.hasContact || approach > best.impact ||
+          (approach == best.impact &&
+           (cx < best.contactX ||
+            (cx == best.contactX && cy < best.contactY)))) {
+        best.hasContact = true;
+        best.impact = approach;
+        best.contactX = cx;
+        best.contactY = cy;
       }
     };
     bump(i1);
@@ -286,6 +321,9 @@ struct RigidBodies::Own {
   // Whether each body's layer was on at the last step. Kept with the state.
   std::string present;
   std::vector<uint64_t> shapeHashes;
+  std::vector<uint8_t> shapeValid;
+  // Surviving input polygon indices per body matching Jolt's subshape order.
+  std::vector<std::vector<size_t>> keptPolys;
   // Body-local centroid shift applied to kinematic polygon bodies so
   // MoveKinematic tracks internal vector motion transparently.
   std::vector<std::pair<float, float>> centroids;
@@ -328,15 +366,17 @@ void RigidBodies::begin(const std::vector<RigidBodyTold>& told) {
   own->system->SetContactListener(own->contactListener.get());
   JPH::BodyInterface& bodies = own->system->GetBodyInterface();
   own->ids.clear(), own->is3d.clear(), own->present.clear(),
-      own->shapeHashes.clear(), own->centroids.clear();
+      own->shapeHashes.clear(), own->shapeValid.clear(), own->keptPolys.clear(),
+      own->centroids.clear();
   own->contactListener->surfaceVels.assign(told.size(), JPH::Vec3::sZero());
   own->contactListener->polyVels.assign(told.size(), {});
   own->contactListener->reset_step(told.size());
   for (size_t i = 0; i < told.size(); ++i) {
     const RigidBodyTold& t = told[i];
     const auto [cx, cy] = kinematic_poly_centroid(t);
+    std::vector<size_t> kept;
     JPH::BodyCreationSettings made(
-        make_shape(t, cx, cy), body_target_pos(t, cx, cy), turned(t),
+        make_shape(t, cx, cy, &kept), body_target_pos(t, cx, cy), turned(t),
         t.mass > 0 ? JPH::EMotionType::Dynamic : JPH::EMotionType::Kinematic,
         t.present ? kOn : kOff);
     made.mUserData = (uint64_t)i;
@@ -369,11 +409,14 @@ void RigidBodies::begin(const std::vector<RigidBodyTold>& told) {
     own->is3d.push_back(t.allow_3d ? 1 : 0);
     own->present.push_back(t.present ? 1 : 0);
     own->shapeHashes.push_back(shape_hash(t, cx, cy));
+    own->shapeValid.push_back(1);
+    own->keptPolys.push_back(std::move(kept));
     own->centroids.emplace_back(cx, cy);
     own->contactListener->surfaceVels[i] =
         JPH::Vec3(finite_or(t.surface_vx), finite_or(t.surface_vy),
                   t.allow_3d ? finite_or(t.surface_vz) : 0.f);
-    own->contactListener->polyVels[i] = t.poly_velocities;
+    own->contactListener->polyVels[i] =
+        filter_poly_velocities(t.poly_velocities, own->keptPolys[i]);
   }
   own->system->OptimizeBroadPhase();
 }
@@ -392,7 +435,6 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
     own->contactListener->surfaceVels[i] =
         JPH::Vec3(finite_or(t.surface_vx), finite_or(t.surface_vy),
                   t.allow_3d ? finite_or(t.surface_vz) : 0.f);
-    own->contactListener->polyVels[i] = t.poly_velocities;
     const auto [cx, cy] = kinematic_poly_centroid(t);
     const bool was = own->present[i] != 0;
     own->present[i] = t.present ? 1 : 0;
@@ -420,16 +462,43 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
       bodies.SetMotionType(id, type, JPH::EActivation::Activate);
     if (!t.present) continue;
     const uint64_t sh = shape_hash(t, cx, cy);
-    if (i < own->shapeHashes.size() && sh != own->shapeHashes[i]) {
-      own->shapeHashes[i] = sh;
-      bodies.SetShape(id, make_shape(t, cx, cy),
+    const std::pair<float, float> oldC =
+        i < own->centroids.size() ? own->centroids[i]
+                                  : std::pair<float, float>{0.f, 0.f};
+    const bool centroidChanged = (cx != oldC.first || cy != oldC.second);
+    const bool shapeStale = i < own->shapeValid.size() && !own->shapeValid[i];
+    const bool needShape =
+        shapeStale ||
+        (i < own->shapeHashes.size() && sh != own->shapeHashes[i]) ||
+        (type == JPH::EMotionType::Dynamic && centroidChanged);
+    if (needShape) {
+      if (i < own->shapeHashes.size()) own->shapeHashes[i] = sh;
+      if (i < own->shapeValid.size()) own->shapeValid[i] = 1;
+      std::vector<size_t> kept;
+      bodies.SetShape(id, make_shape(t, cx, cy, &kept),
                       type == JPH::EMotionType::Dynamic,
                       JPH::EActivation::Activate);
+      if (i < own->keptPolys.size()) own->keptPolys[i] = std::move(kept);
+      if (centroidChanged) {
+        if (i < own->centroids.size()) own->centroids[i] = {cx, cy};
+        // Keep world-space collider aligned with visual geometry across centroid shifts.
+        JPH::RVec3 p;
+        JPH::Quat q;
+        bodies.GetPositionAndRotation(id, p, q);
+        bodies.SetPosition(
+            id,
+            p + JPH::RVec3(q * JPH::Vec3(cx - oldC.first, cy - oldC.second, 0.f)),
+            JPH::EActivation::Activate);
+      }
       if (type != JPH::EMotionType::Dynamic) {
         for (size_t j = 0; j < n; ++j)
           if (own->present[j] && told[j].mass > 0 && !own->ids[j].IsInvalid())
             bodies.ActivateBody(own->ids[j]);
       }
+    }
+    if (i < own->keptPolys.size()) {
+      own->contactListener->polyVels[i] =
+          filter_poly_velocities(t.poly_velocities, own->keptPolys[i]);
     }
     if (std::isfinite(t.gravity_factor)) {
       const float gf = (float)t.gravity_factor;
@@ -545,9 +614,11 @@ struct SavedBodyMeta {
   uint8_t present = 0;
   uint8_t motionType = 0;
   uint8_t objectLayer = 0;
-  uint8_t reserved = 0;
+  uint8_t hasContact = 0;
   float mass = 1.f;
   float gravityFactor = 1.f;
+  float restitution = 0.f;
+  float friction = 0.2f;
   float linearDamping = 0.05f;
   float angularDamping = 0.05f;
   float centroidX = 0.f;
@@ -555,8 +626,9 @@ struct SavedBodyMeta {
   float impact = 0.f;
   float contactX = 0.f;
   float contactY = 0.f;
+  uint64_t shapeHash = 0;
 };
-constexpr char kStateMagic[4] = {'M', 'J', 'S', '3'};
+constexpr char kStateMagic[4] = {'M', 'J', 'S', '4'};
 }  // namespace
 
 std::string RigidBodies::state() const {
@@ -579,7 +651,9 @@ std::string RigidBodies::state() const {
       m.centroidX = own->centroids[i].first;
       m.centroidY = own->centroids[i].second;
     }
+    if (i < own->shapeHashes.size()) m.shapeHash = own->shapeHashes[i];
     if (i < statsCopy.size()) {
+      m.hasContact = statsCopy[i].hasContact ? 1 : 0;
       m.impact = statsCopy[i].impact;
       m.contactX = statsCopy[i].contactX;
       m.contactY = statsCopy[i].contactY;
@@ -589,6 +663,8 @@ std::string RigidBodies::state() const {
     m.motionType = (uint8_t)bodies.GetMotionType(id);
     m.objectLayer = (uint8_t)bodies.GetObjectLayer(id);
     m.gravityFactor = bodies.GetGravityFactor(id);
+    m.restitution = bodies.GetRestitution(id);
+    m.friction = bodies.GetFriction(id);
     JPH::BodyLockRead lock(own->system->GetBodyLockInterface(), id);
     if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()) {
       const JPH::MotionProperties* mp = lock.GetBody().GetMotionPropertiesUnchecked();
@@ -617,6 +693,8 @@ void RigidBodies::restore(const std::string& state) {
     JPH::BodyInterface& bodies = own->system->GetBodyInterface();
     own->present.resize(n);
     own->centroids.resize(n, {0.f, 0.f});
+    own->shapeHashes.resize(n, 0);
+    own->shapeValid.resize(n, 0);
     const auto* meta = reinterpret_cast<const SavedBodyMeta*>(
         state.data() + sizeof(kStateMagic));
     if (own->contactListener) {
@@ -624,12 +702,15 @@ void RigidBodies::restore(const std::string& state) {
       own->contactListener->stats.assign(n, BodyContactStat{});
       for (size_t i = 0; i < n; ++i) {
         own->contactListener->stats[i] = {meta[i].impact, meta[i].contactX,
-                                          meta[i].contactY};
+                                          meta[i].contactY,
+                                          meta[i].hasContact != 0};
       }
     }
     for (size_t i = 0; i < n; ++i) {
       own->present[i] = (char)meta[i].present;
       own->centroids[i] = {meta[i].centroidX, meta[i].centroidY};
+      // Invalidate cached shape whenever the live body deformed since the snapshot.
+      if (own->shapeHashes[i] != meta[i].shapeHash) own->shapeValid[i] = 0;
       const JPH::BodyID id = own->ids[i];
       if (id.IsInvalid()) continue;
       const auto layer = (JPH::ObjectLayer)(meta[i].objectLayer == kOff ? kOff : kOn);
@@ -638,6 +719,8 @@ void RigidBodies::restore(const std::string& state) {
       if (bodies.GetMotionType(id) != mt)
         bodies.SetMotionType(id, mt, JPH::EActivation::DontActivate);
       bodies.SetGravityFactor(id, meta[i].gravityFactor);
+      bodies.SetRestitution(id, meta[i].restitution);
+      bodies.SetFriction(id, meta[i].friction);
       JPH::BodyLockWrite lock(own->system->GetBodyLockInterface(), id);
       if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()) {
         JPH::MotionProperties* mp = lock.GetBody().GetMotionPropertiesUnchecked();
@@ -663,6 +746,7 @@ void RigidBodies::restore(const std::string& state) {
   }
   if (state.size() < n) return;
   own->present = state.substr(0, n);
+  own->shapeValid.assign(n, 0);
   JPH::StateRecorderImpl kept;
   kept.WriteBytes(state.data() + n, state.size() - n);
   own->system->RestoreState(kept);

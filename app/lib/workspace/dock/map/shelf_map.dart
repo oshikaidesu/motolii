@@ -268,11 +268,15 @@ class ShelfMap {
     return [id, for (final (o, _) in near.take(k - 1)) o];
   }
 
-  final _palettes = Expando<Map<String, Color>>();
+  Map<String, Offset>? _paletteFor;
+  Map<String, Color> _palette = const {};
 
   /// A colour for each item of [at], by where it lies on the map ([mapPalette]). Worked out once for each layout.
-  Map<String, Color> paletteOf(Map<String, Offset> at) =>
-      _palettes[at] ??= mapPalette(at);
+  Map<String, Color> paletteOf(Map<String, Offset> at) {
+    if (identical(_paletteFor, at)) return _palette;
+    _paletteFor = at;
+    return _palette = mapPalette(at);
+  }
 }
 
 /// Runs [ShelfMap._joined] on its own isolate so adding new items never blocks the UI thread.

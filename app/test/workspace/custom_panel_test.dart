@@ -1,6 +1,7 @@
 // Unit & widget tests for WebView-less JS Custom Panels (panel_node + panel_renderer).
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:docking/docking.dart' show DockingRow;
 import 'package:flutter/widgets.dart';
@@ -21,8 +22,16 @@ import 'package:motolii/storage/motolii_pack.dart'
     show createVismPanelStarter, importMotoliiPack, isMotoliiPackPath;
 import 'package:motolii/storage/script_files.dart'
     show readRelativeBytes, relativeImageProvider;
+import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
+    show PanelRigPicker;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
+import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/workspace/dock/fonts/font_file.dart';
+import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
+import 'package:motolii/workspace/dock/map/shelf_map.dart';
+import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
+import 'package:motolii/workspace/dock/shelf_pane.dart';
 import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show buildCardCustomContent;
 import 'package:motolii/workspace/state/window/pane.dart';
@@ -1181,4 +1190,455 @@ process.stdout.write(JSON.stringify(tree));
       hasLength(64),
     );
   });
+
+  testWidgets(
+    'Custom UI AST guards: empty sequencer, min > max, non-finite numbers, negative VU height, and aligned-first stack',
+    (tester) async {
+      final tree = PanelNode.fromJson({
+        'type': 'column',
+        'children': [
+          // Empty sequencer must return empty box instead of indexing steps[0].
+          {
+            'type': 'sequencer',
+            'id': 'empty_seq',
+            'cols': double.nan,
+            'activeStep': double.infinity,
+            'steps': <Object>[],
+          },
+          // Reversed bounds & non-finite numbers across knob, fader, number, xy.
+          {
+            'type': 'knob',
+            'id': 'rev_knob',
+            'label': 'RevKnob',
+            'value': double.nan,
+            'min': 10.0,
+            'max': 2.0,
+            'size': double.infinity,
+            'dec': double.nan,
+          },
+          {
+            'type': 'knob',
+            'id': 'min_only_knob',
+            'label': 'MinOnly',
+            'value': 5.0,
+            'min': 10.0,
+          },
+          {
+            'type': 'fader',
+            'id': 'rev_fader',
+            'label': 'RevFader',
+            'value': double.infinity,
+            'min': 8.0,
+            'max': 1.0,
+            'height': double.negativeInfinity,
+          },
+          {
+            'type': 'number',
+            'id': 'rev_num',
+            'label': 'RevNum',
+            'value': 5.0,
+            'min': 100.0,
+            'max': 10.0,
+            'dec': double.infinity,
+          },
+          {
+            'type': 'xy',
+            'id': 'rev_xy',
+            'label': 'RevXY',
+            'x': double.nan,
+            'y': double.infinity,
+            'min': 5.0,
+            'max': -5.0,
+          },
+          // Horizontal VU meter with negative height & non-finite segments/values.
+          {
+            'type': 'vu',
+            'label': 'NegVU',
+            'value': double.nan,
+            'right': double.infinity,
+            'peak': double.negativeInfinity,
+            'segments': double.nan,
+            'horizontal': true,
+            'height': -24.0,
+          },
+          // Stack whose first child has non-empty align inside unbounded ListView.
+          {
+            'type': 'stack',
+            'children': [
+              {'type': 'badge', 'text': 'AlignedFirst', 'align': 'topRight'},
+              {'type': 'badge', 'text': 'Second', 'align': 'bottomLeft'},
+            ],
+          },
+          // Canvas with non-finite draw coordinates and text op (disposes TextPainter).
+          {
+            'type': 'canvas',
+            'height': double.nan,
+            'draw': [
+              {
+                'op': 'circle',
+                'x': double.nan,
+                'y': 0.5,
+                'r': double.infinity,
+                'fill': 'accent',
+              },
+              {'op': 'text', 'x': 0.5, 'y': 0.5, 'text': 'OK', 'fill': 'text'},
+            ],
+          },
+        ],
+      })!;
+
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: Grey.g07,
+          debugShowCheckedModeBanner: false,
+          pageRouteBuilder: <T>(settings, builder) =>
+              PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+          home: ColoredBox(
+            color: Grey.g10,
+            child: ListView(
+              padding: const EdgeInsets.all(8),
+              children: [
+                PanelTreeView(node: tree, onAction: (_, _, {live = false}) {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('RevKnob'), findsOneWidget);
+      expect(find.text('RevFader'), findsOneWidget);
+      expect(find.text('NegVU'), findsOneWidget);
+      expect(find.text('AlignedFirst'), findsOneWidget);
+
+      // Drag reversed knob and fader to verify quantization/clamping never throws.
+      await tester.drag(
+        find.byKey(const ValueKey('panel:knob:rev_knob')),
+        const Offset(0, -20),
+      );
+      await tester.drag(
+        find.byKey(const ValueKey('panel:fader:rev_fader')),
+        const Offset(0, -20),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'PanelRigPicker handles shrinking pins mid-drag without RangeError',
+    (tester) async {
+      var pins = const <PickerPin>[
+        (id: 'head', label: 'Head', x: 0.25, y: 0.3, color: '', active: false),
+        (id: 'hand', label: 'Hand', x: 0.75, y: 0.6, color: '', active: true),
+      ];
+      late StateSetter updatePins;
+      final events = <(String, String)>[];
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              updatePins = setState;
+              return SizedBox(
+                width: 240,
+                child: PanelRigPicker(
+                  pickerKey: const ValueKey('rig-shrink-test'),
+                  pins: pins,
+                  height: 120,
+                  onPin: (id, x, y, phase, {live = false}) =>
+                      events.add((id, phase)),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rect = tester.getRect(
+        find.byKey(const ValueKey('rig-shrink-test')),
+      );
+      final handPos =
+          rect.topLeft + Offset(rect.width * 0.75, rect.height * 0.6);
+      final gesture = await tester.startGesture(
+        handPos,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await gesture.moveBy(const Offset(6, 4));
+      await tester.pump();
+      expect(events.any((e) => e.$1 == 'hand' && e.$2 == 'down'), isTrue);
+
+      // Shrink pins while the second pin is actively being dragged.
+      updatePins(() {
+        pins = const [
+          (
+            id: 'head',
+            label: 'Head',
+            x: 0.25,
+            y: 0.3,
+            color: '',
+            active: false,
+          ),
+        ];
+      });
+      await tester.pump();
+
+      await gesture.moveBy(const Offset(12, 8));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ShelfPane disposes controllers before dock.reads and syncs search on WorkspaceController switch',
+    (tester) async {
+      final ws1 = WorkspaceController();
+      final ws2 = WorkspaceController();
+      addTearDown(ws1.dispose);
+      addTearDown(ws2.dispose);
+      ws1.view['dock.Fonts.search'] = 'serif';
+      ws2.view['dock.Fonts.search'] = 'mono';
+      final reads1 = ValueNotifier<int>(0);
+      final reads2 = ValueNotifier<int>(0);
+      final fonts1 = FontsController(reads1, ShelfTags())
+        ..seedForTest(const [FontFile('Georgia', path: '/f/Georgia.ttf')]);
+      final fonts2 = FontsController(reads2, ShelfTags())
+        ..seedForTest(const [FontFile('Menlo', path: '/f/Menlo.ttf')]);
+      ws1.view['dock.reads'] = reads1;
+      ws1.view['dock.Fonts.controller'] = fonts1;
+      ws2.view['dock.reads'] = reads2;
+      ws2.view['dock.Fonts.controller'] = fonts2;
+
+      var activeWs = ws1;
+      late StateSetter switchWs;
+
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: Grey.g07,
+          debugShowCheckedModeBanner: false,
+          pageRouteBuilder: <T>(settings, builder) =>
+              PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+          home: StatefulBuilder(
+            builder: (_, setState) {
+              switchWs = setState;
+              return WorkspaceScope(
+                ws: activeWs,
+                child: const SizedBox(
+                  width: 340,
+                  height: 480,
+                  child: ShelfPane('Fonts', 'Search fonts'),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('serif'), findsOneWidget);
+
+      // Switch to ws2: old FontsController & reads1 dispose in safe order, search syncs to 'mono',
+      // and bumping reads2 updates FontsShelf without touching disposed reads1.
+      switchWs(() => activeWs = ws2);
+      await tester.pumpAndSettle();
+      expect(fonts1.isDisposed, isTrue);
+      expect(find.text('mono'), findsOneWidget);
+      reads2.value++;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ShelfMapView targeted hover rebuilds only affected tiles and resets cleanly on places switch',
+    (tester) async {
+      tester.view.physicalSize = const Size(520, 460);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final map1 = ShelfMap('map_a');
+      final map2 = ShelfMap('map_b');
+      addTearDown(map1.dispose);
+      addTearDown(map2.dispose);
+      map1.places.value = {
+        for (var i = 0; i < 12; i++)
+          'a_$i': Offset((i % 4) * 100.0, (i ~/ 4) * 80.0),
+      };
+      map2.places.value = {
+        for (var i = 0; i < 6; i++)
+          'b_$i': Offset((i % 3) * 100.0, (i ~/ 3) * 80.0),
+      };
+
+      final builds = <String, int>{};
+      var activeMap = map1;
+      var activeTiles = [
+        for (var i = 0; i < 12; i++) ('a_$i', ColoredBox(color: Grey.g20)),
+      ];
+      late StateSetter swapMap;
+
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: Grey.g07,
+          debugShowCheckedModeBanner: false,
+          pageRouteBuilder: <T>(settings, builder) =>
+              PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+          home: StatefulBuilder(
+            builder: (_, setState) {
+              swapMap = setState;
+              return ShelfMapView(
+                activeMap,
+                activeTiles,
+                aspect: 16 / 9,
+                picked: activeTiles.first.$1,
+                tileBuilder:
+                    (
+                      id,
+                      _, {
+                      required picked,
+                      required hovered,
+                      required animate,
+                      required boost,
+                    }) {
+                      builds[id] = (builds[id] ?? 0) + 1;
+                      return ColoredBox(color: Grey.g20);
+                    },
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      builds.clear();
+      final tileA1 = find.byKey(const ValueKey('ws-map-map_a-a_1'));
+      final tileA2 = find.byKey(const ValueKey('ws-map-map_a-a_2'));
+      expect(tileA1, findsOneWidget);
+      expect(tileA2, findsOneWidget);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: tester.getCenter(tileA1));
+      await tester.pump();
+      expect(builds.keys.toSet(), {'a_1'});
+
+      builds.clear();
+      await mouse.moveTo(tester.getCenter(tileA2));
+      await tester.pump();
+      // Hover transition touches ONLY the previously hovered and newly hovered tiles.
+      expect(builds.keys.toSet().difference({'a_1', 'a_2'}), isEmpty);
+
+      // Swapping places resets layout & camera cleanly.
+      swapMap(() {
+        activeMap = map2;
+        activeTiles = [
+          for (var i = 0; i < 6; i++) ('b_$i', ColoredBox(color: Grey.g20)),
+        ];
+      });
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ws-map-map_b-b_0')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Panes resets dynamic panes and switches workspace cleanly when WorkspaceController changes',
+    (tester) async {
+      final ws1 = WorkspaceController();
+      final ws2 = WorkspaceController();
+      addTearDown(ws1.dispose);
+      addTearDown(ws2.dispose);
+      ws2.view['workspace'] = 'Alt';
+
+      final panes = [
+        Pane(
+          'Stage',
+          null,
+          () => const Center(child: Text('STAGE_PANE')),
+          at: PaneStrip.stage,
+        ),
+        Pane(
+          'Inspector',
+          null,
+          () => const Center(child: Text('INSPECTOR_PANE')),
+          at: PaneStrip.inspector,
+        ),
+        Pane(
+          'Timeline',
+          null,
+          () => const Center(child: Text('TIMELINE_PANE')),
+          at: PaneStrip.timeline,
+        ),
+      ];
+      final dynPane = Pane(
+        'Dynamic VST',
+        null,
+        () => const Center(child: Text('DYNAMIC_VST_PANE')),
+        at: PaneStrip.catalog,
+      );
+
+      var activeWs = ws1;
+      late StateSetter switchWs;
+
+      tester.view.physicalSize = const Size(1100, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: Grey.g07,
+          debugShowCheckedModeBanner: false,
+          pageRouteBuilder: <T>(settings, builder) =>
+              PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
+          home: StatefulBuilder(
+            builder: (_, setState) {
+              switchWs = setState;
+              return WorkspaceScope(
+                ws: activeWs,
+                child: Panes(
+                  panes: panes,
+                  workspaces: {
+                    'Main': (
+                      (strip) => DockingRow([
+                        strip(PaneStrip.stage),
+                        strip(PaneStrip.inspector),
+                      ]),
+                      const [],
+                    ),
+                    'Alt': (
+                      (strip) => DockingRow([
+                        strip(PaneStrip.stage),
+                        strip(PaneStrip.timeline),
+                      ]),
+                      const [],
+                    ),
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      ws1.openDockTab(dynPane, onPane: 'Inspector');
+      await tester.pumpAndSettle();
+      expect(find.text('DYNAMIC_VST_PANE'), findsOneWidget);
+
+      // Switching WorkspaceController clears dynamic panes and switches to ws2's workspace ('Alt').
+      switchWs(() => activeWs = ws2);
+      await tester.pumpAndSettle();
+      expect(find.text('DYNAMIC_VST_PANE'), findsNothing);
+      expect(find.text('TIMELINE_PANE'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -29,7 +29,6 @@ import 'package:motolii/workspace/dock/media/media_shelf.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/media/shelf_reads.dart'
@@ -53,9 +52,13 @@ class _ShelfPaneState extends State<ShelfPane> {
               .putIfAbsent('dock.${widget.name}', ShelfMemory.new)
           as ShelfMemory;
 
-  // Reference-counted disposable controllers kept in ws.view while any ShelfPane uses them.
-  static final _refs = Expando<Map<String, _KeptRef>>('dock.refs');
+  static const _refsKey = 'dock._refs';
+  // Acquisition-ordered keys held by this pane so release disposes child controllers before `dock.reads`.
   final _held = <String>{};
+
+  Map<String, _KeptRef> _refsFor(WorkspaceController ws) =>
+      ws.view.putIfAbsent(_refsKey, () => <String, _KeptRef>{})
+          as Map<String, _KeptRef>;
 
   /// What a shelf keeps between builds besides its memory: made by [make] the first time it is asked for, then kept
   /// in the window's view under [name] until the last pane using it disposes.
@@ -68,7 +71,7 @@ class _ShelfPaneState extends State<ShelfPane> {
     final key = 'dock.$name';
     final value = ws.view.putIfAbsent(key, make) as T;
     if (onDispose != null && _held.add(key)) {
-      final map = _refs[ws] ??= <String, _KeptRef>{};
+      final map = _refsFor(ws);
       final ref = map.putIfAbsent(key, () => _KeptRef(() => onDispose(value)));
       ref.count++;
     }
@@ -80,8 +83,14 @@ class _ShelfPaneState extends State<ShelfPane> {
       _held.clear();
       return;
     }
-    final map = _refs[ws];
-    for (final key in _held) {
+    final map = ws.view[_refsKey] as Map<String, _KeptRef>?;
+    // Dispose child controllers in reverse order first, and `dock.reads` last to avoid UAF on shared notifiers.
+    final ordered = [
+      for (final key in _held.toList().reversed)
+        if (key != 'dock.reads') key,
+      if (_held.contains('dock.reads')) 'dock.reads',
+    ];
+    for (final key in ordered) {
       final ref = map?[key];
       if (ref == null) continue;
       ref.count--;
@@ -90,6 +99,9 @@ class _ShelfPaneState extends State<ShelfPane> {
         ws.view.remove(key);
         ref.dispose();
       }
+    }
+    if (map != null && map.isEmpty) {
+      ws.view.remove(_refsKey);
     }
     _held.clear();
   }
@@ -138,16 +150,29 @@ class _ShelfPaneState extends State<ShelfPane> {
     );
   }
 
+  bool _syncingSearch = false;
   late final TextEditingController _search =
       TextEditingController(
         text: WorkspaceScope.read(context)
             .viewOf('dock.${widget.name}.search', ''),
       )..addListener(() {
-        final ws = WorkspaceScope.read(context);
+        if (_syncingSearch) return;
+        final ws = _ws ?? WorkspaceScope.read(context);
         final key = 'dock.${widget.name}.search';
-        if (ws.view[key] == _search.text) return;
+        if ((ws.view[key] as String? ?? '') == _search.text) return;
         setState(() => ws.view[key] = _search.text);
       });
+
+  void _syncSearchFrom(WorkspaceController ws) {
+    final nextSearch = ws.viewOf('dock.${widget.name}.search', '');
+    if (_search.text == nextSearch) return;
+    _syncingSearch = true;
+    _search.value = TextEditingValue(
+      text: nextSearch,
+      selection: TextSelection.collapsed(offset: nextSearch.length),
+    );
+    _syncingSearch = false;
+  }
 
   // The shelf follows the document one frame after the render thread. After a change, the inspector and the canvas
   // build in that frame and the shelf in the next, once for all the changes since. Building them together
@@ -214,8 +239,10 @@ class _ShelfPaneState extends State<ShelfPane> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final ws = WorkspaceScope.read(context);
+    // Subscribe to the rare `view` aspect so WorkspaceScope swaps always trigger didChangeDependencies.
+    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view});
     if (ws != _ws) {
+      final hadPrev = _ws != null;
       _releaseKept(_ws);
       for (final a in const [WorkspaceAspect.layers, WorkspaceAspect.picked]) {
         _ws?.on[a]!.removeListener(_later);
@@ -225,6 +252,15 @@ class _ShelfPaneState extends State<ShelfPane> {
       _rev = ws.reads;
       _shows = _showing(ws);
       _seen = (_shows, _pickedKey(ws));
+      if (hadPrev) _syncSearchFrom(ws);
+    }
+  }
+
+  @override
+  void didUpdateWidget(ShelfPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.name != oldWidget.name && _ws != null) {
+      _syncSearchFrom(_ws!);
     }
   }
 
@@ -413,30 +449,30 @@ class _ShelfPaneState extends State<ShelfPane> {
               ],
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: Shape.z(88)),
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([_reads, EffectTiles.progress]),
-                  builder: (context, _) => Text(
-                    switch (name) {
-                      // What the engine offers: its fonts and effects, the colors the document uses, and the tile drawing progress.
-                      'Fonts' => '${_fonts.offered ?? '…'} fonts',
-                      'Effects' => switch (EffectTiles.progress.value) {
-                        (final done, final all) => '$done of $all',
-                        null => '',
-                      },
-                      'Colors' =>
-                        '${usedColors(ws).values.toSet().length} used here',
-                      'Create' => createFact(ws),
-                      'Looks' => () {
-                        final n = presetsOf(ws).length + elementsOf(ws).length;
-                        return '$n ${n == 1 ? 'look' : 'looks'}';
-                      }(),
-                      _ => '',
-                    },
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyles.label(Grey.g56),
+                child: switch (name) {
+                  'Fonts' => ListenableBuilder(
+                    listenable: _reads,
+                    builder: (context, _) =>
+                        _headerFact('${_fonts.offered ?? '…'} fonts'),
                   ),
-                ),
+                  'Effects' => ListenableBuilder(
+                    listenable: EffectTiles.progress,
+                    builder: (context, _) =>
+                        _headerFact(switch (EffectTiles.progress.value) {
+                          (final done, final all) => '$done of $all',
+                          null => '',
+                        }),
+                  ),
+                  'Colors' => _headerFact(
+                    '${usedColors(ws).values.toSet().length} used here',
+                  ),
+                  'Create' => _headerFact(createFact(ws)),
+                  'Looks' => _headerFact(() {
+                    final n = presetsOf(ws).length + elementsOf(ws).length;
+                    return '$n ${n == 1 ? 'look' : 'looks'}';
+                  }()),
+                  _ => const SizedBox.shrink(),
+                },
               ),
             ],
           ],
@@ -529,22 +565,18 @@ class _ShelfPaneState extends State<ShelfPane> {
           },
         ),
         Expanded(
-          child: ListenableBuilder(
-            // A footer waiting for a second click opens once that click can no longer come (ShelfContext.foot).
-            listenable: DockHover.secondMayCome,
-            builder: (context, _) => AnimatedSwitcher(
-              duration: Motion.dur,
-              child: KeyedSubtree(
-                key: ValueKey(name),
-                child: switch (name) {
-                  'Effects' => EffectsShelf(c, _effects),
-                  'Fonts' => FontsShelf(c, _fonts),
-                  'Colors' => ColorsShelf(c, _colors),
-                  'Create' => CreateShelf(c),
-                  'Looks' => LooksShelf(c),
-                  _ => MediaShelf(c, _media),
-                },
-              ),
+          child: AnimatedSwitcher(
+            duration: Motion.dur,
+            child: KeyedSubtree(
+              key: ValueKey(name),
+              child: switch (name) {
+                'Effects' => EffectsShelf(c, _effects),
+                'Fonts' => FontsShelf(c, _fonts),
+                'Colors' => ColorsShelf(c, _colors),
+                'Create' => CreateShelf(c),
+                'Looks' => LooksShelf(c),
+                _ => MediaShelf(c, _media),
+              },
             ),
           ),
         ),
@@ -552,6 +584,13 @@ class _ShelfPaneState extends State<ShelfPane> {
     );
   }
 }
+
+Widget _headerFact(String text) => Text(
+  text,
+  maxLines: 1,
+  overflow: TextOverflow.ellipsis,
+  style: TextStyles.label(Grey.g56),
+);
 
 class _KeptRef {
   _KeptRef(this.dispose);

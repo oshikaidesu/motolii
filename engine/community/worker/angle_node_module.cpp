@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -176,9 +177,6 @@ struct AutoArg {
     } else if constexpr (std::is_same_v<T, GLintptr> ||
                          std::is_same_v<T, GLsizeiptr>) {
       value = static_cast<T>(v.ToNumber().Int64Value());
-    } else if constexpr (std::is_same_v<T, const void*>) {
-      value = reinterpret_cast<const void*>(
-          static_cast<uintptr_t>(v.ToNumber().Int64Value()));
     } else if constexpr (std::is_same_v<T, const GLchar*>) {
       value = v.ToString().Utf8Value();
     } else {
@@ -193,6 +191,28 @@ struct AutoArg {
       return value;
     }
   }
+};
+
+// Rejects numeric byte offsets when no buffer is bound so GLES never treats
+// an untrusted JS number as a client-side pointer.
+template <GLenum BindingPname>
+struct BufferOffset {
+  using GlType = const void*;
+  const void* value = nullptr;
+  bool Parse(Napi::Env, Napi::Value v) {
+    if (!v.IsNumber()) return false;
+    const double d = v.As<Napi::Number>().DoubleValue();
+    if (!std::isfinite(d) || d < 0.0 ||
+        d > static_cast<double>(std::numeric_limits<int64_t>::max()))
+      return false;
+    GLint bound = 0;
+    glGetIntegerv(BindingPname, &bound);
+    if (bound == 0) return false;
+    value = reinterpret_cast<const void*>(
+        static_cast<uintptr_t>(static_cast<uint64_t>(d)));
+    return true;
+  }
+  const void* Get() const { return value; }
 };
 
 template <typename GlTuple, typename... Specs>
@@ -251,22 +271,27 @@ bool ExtractBufferView(Napi::Value val, BufferSlice* out) {
 
 bool ApplyOptionalRange(const Napi::CallbackInfo& info, size_t offset_idx,
                         size_t length_idx, BufferSlice* slice) {
+  if (slice->element_size == 0) return false;
   if (info.Length() > offset_idx && info[offset_idx].IsNumber()) {
-    const int64_t elem_off = info[offset_idx].As<Napi::Number>().Int64Value();
-    if (elem_off < 0) return false;
-    const size_t byte_off = static_cast<size_t>(elem_off) * slice->element_size;
-    if (byte_off > slice->byte_length) return false;
+    const double d = info[offset_idx].As<Napi::Number>().DoubleValue();
+    const size_t max_elems = slice->byte_length / slice->element_size;
+    if (!std::isfinite(d) || d < 0.0 || d > static_cast<double>(max_elems))
+      return false;
+    const size_t elem_off = static_cast<size_t>(d);
+    if (elem_off > max_elems) return false;
+    const size_t byte_off = elem_off * slice->element_size;
     slice->data += byte_off;
     slice->byte_length -= byte_off;
   }
   if (info.Length() > length_idx && info[length_idx].IsNumber()) {
-    const int64_t elem_len = info[length_idx].As<Napi::Number>().Int64Value();
-    if (elem_len < 0) return false;
+    const double d = info[length_idx].As<Napi::Number>().DoubleValue();
+    const size_t max_elems = slice->byte_length / slice->element_size;
+    if (!std::isfinite(d) || d < 0.0 || d > static_cast<double>(max_elems))
+      return false;
+    const size_t elem_len = static_cast<size_t>(d);
+    if (elem_len > max_elems) return false;
     if (elem_len > 0) {
-      const size_t req_bytes =
-          static_cast<size_t>(elem_len) * slice->element_size;
-      if (req_bytes > slice->byte_length) return false;
-      slice->byte_length = req_bytes;
+      slice->byte_length = elem_len * slice->element_size;
     }
   }
   return true;
@@ -342,6 +367,7 @@ size_t BytesPerPixel(GLenum format, GLenum type) {
     case GL_ALPHA:
     case GL_LUMINANCE:
     case GL_DEPTH_COMPONENT:
+    case GL_DEPTH_STENCIL:
       comps = 1;
       break;
     case GL_RG:
@@ -413,35 +439,100 @@ GLint NormalizeInternalFormat(GLint internalformat, GLenum type) {
   return internalformat;
 }
 
-const void* MaybeTransformUnpackPixels(const void* src, size_t byte_len,
-                                       GLsizei width, GLsizei height,
-                                       GLenum format, GLenum type,
-                                       bool flip_y, bool premultiply,
-                                       GLint unpack_alignment,
-                                       std::vector<uint8_t>* scratch) {
-  if (!src || (!flip_y && !premultiply) || width <= 0 || height <= 0) {
-    return src;
+bool RequiredPixelBytes(GLsizei width, GLsizei height, GLenum format,
+                        GLenum type, GLint alignment, size_t* out_needed,
+                        size_t* out_row_bytes = nullptr,
+                        size_t* out_stride = nullptr, GLint row_length = 0,
+                        GLint skip_pixels = 0, GLint skip_rows = 0,
+                        size_t* out_skip_bytes = nullptr) {
+  if (width < 0 || height < 0 || row_length < 0 || skip_pixels < 0 ||
+      skip_rows < 0)
+    return false;
+  if (width == 0 || height == 0) {
+    if (out_needed) *out_needed = 0;
+    if (out_row_bytes) *out_row_bytes = 0;
+    if (out_stride) *out_stride = 0;
+    if (out_skip_bytes) *out_skip_bytes = 0;
+    return true;
   }
   const size_t bpp = BytesPerPixel(format, type);
-  if (bpp == 0) return src;
-  const size_t align = static_cast<size_t>(std::max<GLint>(1, unpack_alignment));
-  const size_t row_bytes = static_cast<size_t>(width) * bpp;
-  const size_t stride = (row_bytes + align - 1) / align * align;
-  const size_t needed =
-      (height > 1 ? stride * static_cast<size_t>(height - 1) : 0) + row_bytes;
-  if (byte_len < needed) return src;
+  if (bpp == 0) return false;
+  const size_t w = static_cast<size_t>(width);
+  const size_t h = static_cast<size_t>(height);
+  const size_t align = static_cast<size_t>(
+      (alignment == 1 || alignment == 2 || alignment == 4 || alignment == 8)
+          ? alignment
+          : 4);
+  constexpr size_t kMax = std::numeric_limits<size_t>::max();
+  if (w > kMax / bpp) return false;
+  const size_t row_bytes = w * bpp;
+  const size_t row_pixels =
+      row_length > 0 ? static_cast<size_t>(row_length) : w;
+  if (row_pixels > kMax / bpp) return false;
+  const size_t raw_stride = row_pixels * bpp;
+  if (raw_stride > kMax - (align - 1)) return false;
+  const size_t stride = ((raw_stride + align - 1) / align) * align;
+  if (h - 1 > kMax / stride) return false;
+  const size_t prev_rows = (h - 1) * stride;
+  if (prev_rows > kMax - row_bytes) return false;
+  size_t needed = prev_rows + row_bytes;
+  const size_t sr = static_cast<size_t>(skip_rows);
+  const size_t sp = static_cast<size_t>(skip_pixels);
+  if (sr > kMax / stride) return false;
+  const size_t sr_bytes = sr * stride;
+  if (sp > kMax / bpp) return false;
+  const size_t sp_bytes = sp * bpp;
+  if (sr_bytes > kMax - sp_bytes) return false;
+  const size_t skip_bytes = sr_bytes + sp_bytes;
+  if (needed > kMax - skip_bytes) return false;
+  needed += skip_bytes;
+  if (out_needed) *out_needed = needed;
+  if (out_row_bytes) *out_row_bytes = row_bytes;
+  if (out_stride) *out_stride = stride;
+  if (out_skip_bytes) *out_skip_bytes = skip_bytes;
+  return true;
+}
 
-  scratch->resize(stride * static_cast<size_t>(height));
+bool MaybeTransformUnpackPixels(const void* src, size_t byte_len,
+                                GLsizei width, GLsizei height, GLenum format,
+                                GLenum type, bool flip_y, bool premultiply,
+                                GLint unpack_alignment, GLint row_length,
+                                GLint skip_pixels, GLint skip_rows,
+                                std::vector<uint8_t>* scratch,
+                                const void** out_pixels) {
+  if (!src) {
+    *out_pixels = nullptr;
+    return true;
+  }
+  size_t needed = 0, row_bytes = 0, stride = 0, skip_bytes = 0;
+  if (!RequiredPixelBytes(width, height, format, type, unpack_alignment,
+                          &needed, &row_bytes, &stride, row_length, skip_pixels,
+                          skip_rows, &skip_bytes) ||
+      byte_len < needed) {
+    return false;
+  }
+  if ((!flip_y && !premultiply) || width == 0 || height == 0) {
+    *out_pixels = src;
+    return true;
+  }
+  constexpr size_t kMax = std::numeric_limits<size_t>::max();
+  const size_t h = static_cast<size_t>(height);
+  if (stride > 0 && (h > kMax / stride || skip_bytes > kMax - stride * h))
+    return false;
+
+  scratch->assign(skip_bytes + stride * h, 0);
   const auto* in_bytes = static_cast<const uint8_t*>(src);
   for (GLsizei y = 0; y < height; ++y) {
     const GLsizei src_y = flip_y ? (height - 1 - y) : y;
-    std::memcpy(scratch->data() + static_cast<size_t>(y) * stride,
-                in_bytes + static_cast<size_t>(src_y) * stride, row_bytes);
+    std::memcpy(scratch->data() + skip_bytes + static_cast<size_t>(y) * stride,
+                in_bytes + skip_bytes + static_cast<size_t>(src_y) * stride,
+                row_bytes);
   }
   if (premultiply && (format == GL_RGBA || format == GL_BGRA_EXT)) {
     if (type == GL_UNSIGNED_BYTE) {
       for (GLsizei y = 0; y < height; ++y) {
-        uint8_t* row = scratch->data() + static_cast<size_t>(y) * stride;
+        uint8_t* row =
+            scratch->data() + skip_bytes + static_cast<size_t>(y) * stride;
         for (GLsizei x = 0; x < width; ++x) {
           uint8_t* px = row + static_cast<size_t>(x) * 4;
           const uint32_t a = px[3];
@@ -452,8 +543,8 @@ const void* MaybeTransformUnpackPixels(const void* src, size_t byte_len,
       }
     } else if (type == GL_FLOAT) {
       for (GLsizei y = 0; y < height; ++y) {
-        auto* row = reinterpret_cast<float*>(scratch->data() +
-                                             static_cast<size_t>(y) * stride);
+        auto* row = reinterpret_cast<float*>(
+            scratch->data() + skip_bytes + static_cast<size_t>(y) * stride);
         for (GLsizei x = 0; x < width; ++x) {
           float* px = row + static_cast<size_t>(x) * 4;
           const float a = px[3];
@@ -464,7 +555,8 @@ const void* MaybeTransformUnpackPixels(const void* src, size_t byte_len,
       }
     }
   }
-  return scratch->data();
+  *out_pixels = scratch->data();
+  return true;
 }
 
 // ---- Extension string matching ----
@@ -592,6 +684,12 @@ class AngleWebGLContext : public Napi::ObjectWrap<AngleWebGLContext> {
   explicit AngleWebGLContext(const Napi::CallbackInfo& info);
   ~AngleWebGLContext() override;
 
+  // Host-only lifecycle/IOSurface API (exposed as module functions, never on gl prototype).
+  bool BindIOSurfaceHost(Napi::Env env, uint32_t id, uint32_t w, uint32_t h);
+  void UnbindIOSurfaceHost();
+  bool FlushToSurfaceHost(bool wait);
+  void DestroyHost() { DestroyAll(); }
+
  private:
   // Context helpers
   bool MakeCurrent() const;
@@ -614,7 +712,8 @@ class AngleWebGLContext : public Napi::ObjectWrap<AngleWebGLContext> {
                                  const void** out_pixels) const;
   bool ResolveArgPixels(const Napi::CallbackInfo& info, size_t arg_idx,
                         GLsizei width, GLsizei height, GLenum format,
-                        GLenum type, std::vector<uint8_t>* scratch,
+                        GLenum type, bool allow_null,
+                        std::vector<uint8_t>* scratch,
                         const void** out_pixels) const;
 
   // ---- Compile-time auto-bound GL wrappers ----
@@ -867,11 +966,7 @@ class AngleWebGLContext : public Napi::ObjectWrap<AngleWebGLContext> {
   // ---- Custom methods (lifecycle, IOSurface FBO virtualization, WebGL transforms) ----
   Napi::Value GetDrawingBufferWidth(const Napi::CallbackInfo& info);
   Napi::Value GetDrawingBufferHeight(const Napi::CallbackInfo& info);
-  Napi::Value BindIOSurface(const Napi::CallbackInfo& info);
-  Napi::Value UnbindIOSurface(const Napi::CallbackInfo& info);
-  Napi::Value Present(const Napi::CallbackInfo& info);
   Napi::Value Resize(const Napi::CallbackInfo& info);
-  Napi::Value Destroy(const Napi::CallbackInfo& info);
   Napi::Value GetContextAttributes(const Napi::CallbackInfo& info);
   Napi::Value IsContextLost(const Napi::CallbackInfo& info);
   void BufferData(const Napi::CallbackInfo& info);
@@ -937,6 +1032,13 @@ class AngleWebGLContext : public Napi::ObjectWrap<AngleWebGLContext> {
   bool unpack_premultiply_alpha_ = false;
   GLenum unpack_colorspace_ = kBrowserDefaultWebGL;
   GLint unpack_alignment_ = 4;
+  GLint unpack_row_length_ = 0;
+  GLint unpack_skip_pixels_ = 0;
+  GLint unpack_skip_rows_ = 0;
+  GLint pack_alignment_ = 4;
+  GLint pack_row_length_ = 0;
+  GLint pack_skip_pixels_ = 0;
+  GLint pack_skip_rows_ = 0;
 
   // Owned synthetic canvas shim (only updated if caller didn't supply options.canvas)
   bool owns_canvas_shim_ = false;
@@ -1252,38 +1354,38 @@ Napi::Value AngleWebGLContext::GetDrawingBufferHeight(
 
 // Binds an existing macOS IOSurfaceID as the default FBO color attachment (BGRA8)
 // via EGL_ANGLE_iosurface_client_buffer + depth/stencil renderbuffer. Zero CPU copy.
-Napi::Value AngleWebGLContext::BindIOSurface(const Napi::CallbackInfo& info) {
-  Napi::Env env = info.Env();
+bool AngleWebGLContext::BindIOSurfaceHost(Napi::Env env, uint32_t id,
+                                          uint32_t w, uint32_t h) {
 #ifdef __APPLE__
   if (!MakeCurrent() || !display_->has_iosurface_client_buffer) {
-    return Napi::Boolean::New(env, false);
+    return false;
   }
-  const uint32_t id = (info.Length() >= 1 && info[0].IsNumber())
-                          ? info[0].As<Napi::Number>().Uint32Value()
-                          : 0u;
   if (id == 0) {
     ReleaseIOSurface();
     SyncFramebufferBindings();
-    return Napi::Boolean::New(env, true);
+    return true;
   }
-  if (info.Length() < 3 || !info[1].IsNumber() || !info[2].IsNumber()) {
-    return Napi::Boolean::New(env, false);
-  }
-  const uint32_t w = info[1].As<Napi::Number>().Uint32Value();
-  const uint32_t h = info[2].As<Napi::Number>().Uint32Value();
-  if (w == 0 || h == 0) return Napi::Boolean::New(env, false);
+  if (w == 0 || h == 0) return false;
 
   // Fast path: same retained IOSurface and dimensions already attached.
   if (has_iosurface_ && iosurface_id_ == id && iosurface_w_ == w &&
       iosurface_h_ == h) {
     SyncFramebufferBindings();
-    return Napi::Boolean::New(env, true);
+    return true;
   }
 
   IOSurfaceRef surf = IOSurfaceLookup(static_cast<IOSurfaceID>(id));
   if (!surf) {
     std::fprintf(stderr, "[angle.node] IOSurfaceLookup(%u) failed\n", id);
-    return Napi::Boolean::New(env, false);
+    return false;
+  }
+  if (w > IOSurfaceGetWidth(surf) || h > IOSurfaceGetHeight(surf)) {
+    std::fprintf(
+        stderr,
+        "[angle.node] IOSurface %u (%zux%zu) smaller than requested (%ux%u)\n",
+        id, IOSurfaceGetWidth(surf), IOSurfaceGetHeight(surf), w, h);
+    CFRelease(surf);
+    return false;
   }
 
   const EGLint pbuf_attrs[] = {
@@ -1314,7 +1416,7 @@ Napi::Value AngleWebGLContext::BindIOSurface(const Napi::CallbackInfo& info) {
                  "(id=%u, %ux%u, eglErr=0x%x)\n",
                  id, w, h, eglGetError());
     CFRelease(surf);
-    return Napi::Boolean::New(env, false);
+    return false;
   }
 
   GLint prev_tex = 0, prev_rbo = 0;
@@ -1339,7 +1441,7 @@ Napi::Value AngleWebGLContext::BindIOSurface(const Napi::CallbackInfo& info) {
     glDeleteTextures(1, &tex);
     eglDestroySurface(display_->display, pb);
     CFRelease(surf);
-    return Napi::Boolean::New(env, false);
+    return false;
   }
 
   GLuint fbo = 0, depth_rbo = 0;
@@ -1364,7 +1466,7 @@ Napi::Value AngleWebGLContext::BindIOSurface(const Napi::CallbackInfo& info) {
     glDeleteTextures(1, &tex);
     CFRelease(surf);
     SyncFramebufferBindings();
-    return Napi::Boolean::New(env, false);
+    return false;
   }
 
   // Commit new IOSurface attachment after confirming completeness.
@@ -1388,33 +1490,31 @@ Napi::Value AngleWebGLContext::BindIOSurface(const Napi::CallbackInfo& info) {
     glScissor(0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h));
   }
   UpdateCanvasDims(env);
-  return Napi::Boolean::New(env, true);
+  return true;
 #else
-  (void)info;
-  return Napi::Boolean::New(env, false);
+  (void)env;
+  (void)id;
+  (void)w;
+  (void)h;
+  return false;
 #endif
 }
 
-Napi::Value AngleWebGLContext::UnbindIOSurface(const Napi::CallbackInfo& info) {
+void AngleWebGLContext::UnbindIOSurfaceHost() {
   ReleaseIOSurface();
   if (MakeCurrent()) SyncFramebufferBindings();
-  return info.Env().Undefined();
 }
 
 // Flushes GL commands directly into the bound IOSurface with zero CPU pixel copy.
 // wait=true (default) calls glFinish() for cross-process readers; wait=false uses glFlush().
-Napi::Value AngleWebGLContext::Present(const Napi::CallbackInfo& info) {
-  Napi::Env env = info.Env();
-  if (!MakeCurrent()) return Napi::Boolean::New(env, false);
-  const bool wait = (info.Length() >= 1 && info[0].IsBoolean())
-                        ? info[0].As<Napi::Boolean>().Value()
-                        : true;
+bool AngleWebGLContext::FlushToSurfaceHost(bool wait) {
+  if (!MakeCurrent()) return false;
   if (wait) {
     glFinish();
   } else {
     glFlush();
   }
-  return Napi::Boolean::New(env, true);
+  return true;
 }
 
 Napi::Value AngleWebGLContext::Resize(const Napi::CallbackInfo& info) {
@@ -1437,11 +1537,6 @@ Napi::Value AngleWebGLContext::Resize(const Napi::CallbackInfo& info) {
     UpdateCanvasDims(env);
   }
   return Napi::Boolean::New(env, true);
-}
-
-Napi::Value AngleWebGLContext::Destroy(const Napi::CallbackInfo& info) {
-  DestroyAll();
-  return info.Env().Undefined();
 }
 
 // ---- Context Attributes & Custom GL Methods ----
@@ -1547,40 +1642,56 @@ bool AngleWebGLContext::ResolveSourceObjectPixels(
     const void** out_pixels) const {
   if (!src_obj.Has("width") || !src_obj.Has("height") || !src_obj.Has("data"))
     return false;
+  if (is_es3_) {
+    GLint pbo = 0;
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &pbo);
+    if (pbo != 0) return false;
+  }
   *out_w = src_obj.Get("width").ToNumber().Int32Value();
   *out_h = src_obj.Get("height").ToNumber().Int32Value();
   BufferSlice slice;
   if (!ExtractBufferView(src_obj.Get("data"), &slice)) return false;
-  *out_pixels = MaybeTransformUnpackPixels(
+  return MaybeTransformUnpackPixels(
       slice.data, slice.byte_length, *out_w, *out_h, format, type,
-      unpack_flip_y_, unpack_premultiply_alpha_, unpack_alignment_, scratch);
-  return true;
+      unpack_flip_y_, unpack_premultiply_alpha_, unpack_alignment_,
+      unpack_row_length_, unpack_skip_pixels_, unpack_skip_rows_, scratch,
+      out_pixels);
 }
 
 bool AngleWebGLContext::ResolveArgPixels(const Napi::CallbackInfo& info,
                                          size_t arg_idx, GLsizei width,
                                          GLsizei height, GLenum format,
-                                         GLenum type,
+                                         GLenum type, bool allow_null,
                                          std::vector<uint8_t>* scratch,
                                          const void** out_pixels) const {
+  GLint pbo = 0;
+  if (is_es3_) glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &pbo);
   if (info[arg_idx].IsNull() || info[arg_idx].IsUndefined()) {
+    if (!allow_null && pbo == 0) return false;
     *out_pixels = nullptr;
     return true;
   }
   if (info[arg_idx].IsNumber()) {
-    // WebGL2 PBO byte offset when PIXEL_UNPACK_BUFFER is bound.
+    // Reject numeric PBO offsets unless PIXEL_UNPACK_BUFFER is actually bound.
+    if (!is_es3_ || pbo == 0) return false;
+    const double d = info[arg_idx].As<Napi::Number>().DoubleValue();
+    if (!std::isfinite(d) || d < 0.0 ||
+        d > static_cast<double>(std::numeric_limits<int64_t>::max()))
+      return false;
     *out_pixels = reinterpret_cast<const void*>(
-        static_cast<uintptr_t>(info[arg_idx].As<Napi::Number>().Int64Value()));
+        static_cast<uintptr_t>(static_cast<uint64_t>(d)));
     return true;
   }
+  if (pbo != 0) return false;
   BufferSlice slice;
   if (!ExtractBufferView(info[arg_idx], &slice) ||
       !ApplyOptionalRange(info, arg_idx + 1, 99, &slice))
     return false;
-  *out_pixels = MaybeTransformUnpackPixels(
+  return MaybeTransformUnpackPixels(
       slice.data, slice.byte_length, width, height, format, type,
-      unpack_flip_y_, unpack_premultiply_alpha_, unpack_alignment_, scratch);
-  return true;
+      unpack_flip_y_, unpack_premultiply_alpha_, unpack_alignment_,
+      unpack_row_length_, unpack_skip_pixels_, unpack_skip_rows_, scratch,
+      out_pixels);
 }
 
 void AngleWebGLContext::TexImage2D(const Napi::CallbackInfo& info) {
@@ -1614,7 +1725,8 @@ void AngleWebGLContext::TexImage2D(const Napi::CallbackInfo& info) {
   const GLenum format = info[6].ToNumber().Uint32Value();
   const GLenum type = NormalizeTexType(info[7].ToNumber().Uint32Value());
   if (is_es3_) internalformat = NormalizeInternalFormat(internalformat, type);
-  if (!ResolveArgPixels(info, 8, width, height, format, type, &scratch, &pixels))
+  if (!ResolveArgPixels(info, 8, width, height, format, type, true, &scratch,
+                        &pixels))
     return;
   glTexImage2D(target, level, internalformat, width, height, border, format,
                type, pixels);
@@ -1650,7 +1762,8 @@ void AngleWebGLContext::TexSubImage2D(const Napi::CallbackInfo& info) {
   const GLsizei height = info[5].ToNumber().Int32Value();
   const GLenum format = info[6].ToNumber().Uint32Value();
   const GLenum type = NormalizeTexType(info[7].ToNumber().Uint32Value());
-  if (!ResolveArgPixels(info, 8, width, height, format, type, &scratch, &pixels))
+  if (!ResolveArgPixels(info, 8, width, height, format, type, false, &scratch,
+                        &pixels))
     return;
   glTexSubImage2D(target, level, xoff, yoff, width, height, format, type,
                   pixels);
@@ -1672,7 +1785,17 @@ void AngleWebGLContext::PixelStorei(const Napi::CallbackInfo& info) {
     return;
   }
   const GLint param = info[1].ToNumber().Int32Value();
-  if (pname == GL_UNPACK_ALIGNMENT) unpack_alignment_ = param;
+  const bool valid_align = (param == 1 || param == 2 || param == 4 || param == 8);
+  if (pname == GL_UNPACK_ALIGNMENT && valid_align) unpack_alignment_ = param;
+  if (pname == GL_PACK_ALIGNMENT && valid_align) pack_alignment_ = param;
+  if (is_es3_ && param >= 0) {
+    if (pname == GL_UNPACK_ROW_LENGTH) unpack_row_length_ = param;
+    else if (pname == GL_UNPACK_SKIP_PIXELS) unpack_skip_pixels_ = param;
+    else if (pname == GL_UNPACK_SKIP_ROWS) unpack_skip_rows_ = param;
+    else if (pname == GL_PACK_ROW_LENGTH) pack_row_length_ = param;
+    else if (pname == GL_PACK_SKIP_PIXELS) pack_skip_pixels_ = param;
+    else if (pname == GL_PACK_SKIP_ROWS) pack_skip_rows_ = param;
+  }
   glPixelStorei(pname, param);
 }
 
@@ -2057,7 +2180,17 @@ Napi::Value AngleWebGLContext::GetExtension(const Napi::CallbackInfo& info) {
     return make_ext();
   }
   if (name == "WEBGL_lose_context") {
-    Napi::Object ext = make_ext({}, {{"loseContext", "destroy"}});
+    Napi::Object ext = make_ext();
+    auto self_ref = std::make_shared<Napi::ObjectReference>(Napi::Persistent(self));
+    ext.Set("loseContext",
+            Napi::Function::New(env, [self_ref](const Napi::CallbackInfo&) {
+              if (!self_ref->IsEmpty()) {
+                if (auto* ctx = Napi::ObjectWrap<AngleWebGLContext>::Unwrap(
+                        self_ref->Value())) {
+                  ctx->DestroyHost();
+                }
+              }
+            }));
     ext.Set("restoreContext",
             Napi::Function::New(env, [](const Napi::CallbackInfo&) {}));
     return ext;
@@ -2108,19 +2241,34 @@ void AngleWebGLContext::ReadPixels(const Napi::CallbackInfo& info) {
   const GLsizei height = info[3].ToNumber().Int32Value();
   const GLenum format = info[4].ToNumber().Uint32Value();
   const GLenum type = NormalizeTexType(info[5].ToNumber().Uint32Value());
+  if (width < 0 || height < 0) return;
+
+  GLint pbo = 0;
+  if (is_es3_) glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pbo);
 
   if (info[6].IsNumber()) {
-    // WebGL2 PIXEL_PACK_BUFFER byte offset
-    const uintptr_t pbo_off =
-        static_cast<uintptr_t>(info[6].As<Napi::Number>().Int64Value());
-    glReadPixels(x, y, width, height, format, type,
-                 reinterpret_cast<void*>(pbo_off));
+    // Reject numeric PBO offsets unless PIXEL_PACK_BUFFER is bound.
+    if (!is_es3_ || pbo == 0) return;
+    const double d = info[6].As<Napi::Number>().DoubleValue();
+    if (!std::isfinite(d) || d < 0.0 ||
+        d > static_cast<double>(std::numeric_limits<int64_t>::max()))
+      return;
+    glReadPixels(
+        x, y, width, height, format, type,
+        reinterpret_cast<void*>(static_cast<uintptr_t>(static_cast<uint64_t>(d))));
     return;
   }
+  if (pbo != 0) return;
 
   BufferSlice slice;
   if (!ExtractBufferView(info[6], &slice) ||
       !ApplyOptionalRange(info, 7, 99, &slice))
+    return;
+  size_t needed = 0;
+  if (!RequiredPixelBytes(width, height, format, type, pack_alignment_, &needed,
+                          nullptr, nullptr, pack_row_length_, pack_skip_pixels_,
+                          pack_skip_rows_) ||
+      slice.byte_length < needed)
     return;
   glReadPixels(x, y, width, height, format, type, slice.data);
 }
@@ -2142,14 +2290,7 @@ Napi::Function AngleWebGLContext::InitClass(Napi::Env env) {
       // Dynamic drawing buffer properties
       InstanceAccessor<&Self::GetDrawingBufferWidth>("drawingBufferWidth"),
       InstanceAccessor<&Self::GetDrawingBufferHeight>("drawingBufferHeight"),
-
-      // Motolii zero-copy IOSurface & lifecycle extensions
-      InstanceMethod<&Self::BindIOSurface>("bindIOSurface"),
-      InstanceMethod<&Self::UnbindIOSurface>("unbindIOSurface"),
-      InstanceMethod<&Self::Present>("present"),
-      InstanceMethod<&Self::Present>("flushToSurface"),
       InstanceMethod<&Self::Resize>("resize"),
-      InstanceMethod<&Self::Destroy>("destroy"),
 
       // Context info
       InstanceMethod<&Self::GetContextAttributes>("getContextAttributes"),
@@ -2228,8 +2369,8 @@ Napi::Function AngleWebGLContext::InitClass(Napi::Env env) {
       InstanceMethod<&Self::GetUniformLocation>("getUniformLocation"),
       Bind<glEnableVertexAttribArray>("enableVertexAttribArray"),
       Bind<glDisableVertexAttribArray>("disableVertexAttribArray"),
-      Bind<glVertexAttribPointer>("vertexAttribPointer"),
-      BindEs3<glVertexAttribIPointer>("vertexAttribIPointer"),
+      Bind<glVertexAttribPointer, Auto, Auto, Auto, Auto, Auto, BufferOffset<GL_ARRAY_BUFFER_BINDING>>("vertexAttribPointer"),
+      BindEs3<glVertexAttribIPointer, Auto, Auto, Auto, Auto, BufferOffset<GL_ARRAY_BUFFER_BINDING>>("vertexAttribIPointer"),
       BindEs3<glVertexAttribDivisor>("vertexAttribDivisor"),
       Bind<glVertexAttrib1f>("vertexAttrib1f"),
       Bind<glVertexAttrib2f>("vertexAttrib2f"),
@@ -2311,9 +2452,9 @@ Napi::Function AngleWebGLContext::InitClass(Napi::Env env) {
 
       // Drawing
       Bind<glDrawArrays>("drawArrays"),
-      Bind<glDrawElements>("drawElements"),
+      Bind<glDrawElements, Auto, Auto, Auto, BufferOffset<GL_ELEMENT_ARRAY_BUFFER_BINDING>>("drawElements"),
       BindEs3<glDrawArraysInstanced>("drawArraysInstanced"),
-      BindEs3<glDrawElementsInstanced>("drawElementsInstanced"),
+      BindEs3<glDrawElementsInstanced, Auto, Auto, Auto, BufferOffset<GL_ELEMENT_ARRAY_BUFFER_BINDING>, Auto>("drawElementsInstanced"),
 
       // Queries, extensions, sync, readback
       InstanceMethod<&Self::GetParameter>("getParameter"),
@@ -2353,6 +2494,60 @@ Napi::Value CreateContext(const Napi::CallbackInfo& info) {
   return data->ctor.New(args);
 }
 
+AngleWebGLContext* UnwrapContext(Napi::Env env, Napi::Value val) {
+  auto* data = env.GetInstanceData<AddonData>();
+  if (!data || data->ctor.IsEmpty() || !val.IsObject()) return nullptr;
+  Napi::Object obj = val.As<Napi::Object>();
+  if (!obj.InstanceOf(data->ctor.Value())) return nullptr;
+  return Napi::ObjectWrap<AngleWebGLContext>::Unwrap(obj);
+}
+
+Napi::Value BindIOSurfaceHostFn(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  if (info.Length() < 2) return Napi::Boolean::New(env, false);
+  auto* ctx = UnwrapContext(env, info[0]);
+  if (!ctx) return Napi::Boolean::New(env, false);
+  const uint32_t id = info[1].IsNumber()
+                          ? info[1].As<Napi::Number>().Uint32Value()
+                          : 0u;
+  if (id == 0) {
+    return Napi::Boolean::New(env, ctx->BindIOSurfaceHost(env, 0, 0, 0));
+  }
+  if (info.Length() < 4 || !info[2].IsNumber() || !info[3].IsNumber()) {
+    return Napi::Boolean::New(env, false);
+  }
+  const uint32_t w = info[2].As<Napi::Number>().Uint32Value();
+  const uint32_t h = info[3].As<Napi::Number>().Uint32Value();
+  return Napi::Boolean::New(env, ctx->BindIOSurfaceHost(env, id, w, h));
+}
+
+Napi::Value UnbindIOSurfaceHostFn(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  if (info.Length() >= 1) {
+    if (auto* ctx = UnwrapContext(env, info[0])) ctx->UnbindIOSurfaceHost();
+  }
+  return env.Undefined();
+}
+
+Napi::Value FlushToSurfaceHostFn(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  if (info.Length() < 1) return Napi::Boolean::New(env, false);
+  auto* ctx = UnwrapContext(env, info[0]);
+  if (!ctx) return Napi::Boolean::New(env, false);
+  const bool wait = (info.Length() >= 2 && info[1].IsBoolean())
+                        ? info[1].As<Napi::Boolean>().Value()
+                        : true;
+  return Napi::Boolean::New(env, ctx->FlushToSurfaceHost(wait));
+}
+
+Napi::Value DestroyContextHostFn(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  if (info.Length() >= 1) {
+    if (auto* ctx = UnwrapContext(env, info[0])) ctx->DestroyHost();
+  }
+  return env.Undefined();
+}
+
 }  // namespace
 
 NAPI_MODULE_EXPORT Napi::Object Initialize(Napi::Env env, Napi::Object exports) {
@@ -2362,6 +2557,10 @@ NAPI_MODULE_EXPORT Napi::Object Initialize(Napi::Env env, Napi::Object exports) 
   env.SetInstanceData(data);
 
   exports.Set("createContext", Napi::Function::New<CreateContext>(env));
+  exports.Set("bindIOSurface", Napi::Function::New<BindIOSurfaceHostFn>(env));
+  exports.Set("unbindIOSurface", Napi::Function::New<UnbindIOSurfaceHostFn>(env));
+  exports.Set("flushToSurface", Napi::Function::New<FlushToSurfaceHostFn>(env));
+  exports.Set("destroyContext", Napi::Function::New<DestroyContextHostFn>(env));
   exports.Set("WebGL2RenderingContext", ctor);
   return exports;
 }
