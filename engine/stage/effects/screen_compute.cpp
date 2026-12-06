@@ -63,7 +63,8 @@ struct ComputeInstance {
   uint32_t stateBytes = 0;
   WGPUTexture outWgpu = nullptr;
   WGPUTextureView outView = nullptr;
-  WGPUTexture inWgpu = nullptr;
+  WGPUTexture lastFromWgpu = nullptr;
+  uint64_t lastTexGen = 0;
   WGPUTextureView inView = nullptr;
   WGPUSampler inSampler = nullptr;
   WGPUBuffer uniformBuf = nullptr;
@@ -243,9 +244,10 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
   return prog;
 }
 
-void screen_compute_drop_instance(Stage&,
+void screen_compute_drop_instance(Stage& s,
                                   std::shared_ptr<ComputeInstance>& inst) {
   if (!inst) return;
+  const bool hadOut = inst->outWgpu != nullptr;
   if (inst->bindGroup) wgpuBindGroupRelease(inst->bindGroup), inst->bindGroup = nullptr;
   if (inst->uniformBuf) wgpuBufferRelease(inst->uniformBuf), inst->uniformBuf = nullptr;
   if (inst->stateBuf) wgpuBufferRelease(inst->stateBuf), inst->stateBuf = nullptr;
@@ -253,14 +255,54 @@ void screen_compute_drop_instance(Stage&,
   if (inst->outWgpu) wgpuTextureRelease(inst->outWgpu), inst->outWgpu = nullptr;
   if (inst->inSampler) wgpuSamplerRelease(inst->inSampler), inst->inSampler = nullptr;
   if (inst->inView) wgpuTextureViewRelease(inst->inView), inst->inView = nullptr;
-  if (inst->inWgpu) wgpuTextureRelease(inst->inWgpu), inst->inWgpu = nullptr;
+  inst->lastFromWgpu = nullptr;
+  inst->lastTexGen = 0;
+  if (hadOut && s.dawn) s.dawn->bump_texture_gen();
   inst.reset();
 }
 
-void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
+static WGPUBindGroup build_compute_bind_group(WGPUDevice device,
+                                              const ComputeInstance& inst) {
+  WGPUBindGroupEntry bgEntries[5]{};
+  size_t count = 0;
+  {
+    WGPUBindGroupEntry& e = bgEntries[count++];
+    e.binding = (uint32_t)inst.prog->outBinding;
+    e.textureView = inst.outView;
+  }
+  if (inst.uniformBuf && inst.prog->uniformBinding >= 0) {
+    WGPUBindGroupEntry& e = bgEntries[count++];
+    e.binding = (uint32_t)inst.prog->uniformBinding;
+    e.buffer = inst.uniformBuf;
+    e.size = inst.uniformBytes;
+  }
+  if (inst.stateBuf && inst.prog->stateBinding >= 0) {
+    WGPUBindGroupEntry& e = bgEntries[count++];
+    e.binding = (uint32_t)inst.prog->stateBinding;
+    e.buffer = inst.stateBuf;
+    e.size = inst.stateBytes;
+  }
+  if (inst.inView && inst.prog->inTexBinding >= 0) {
+    WGPUBindGroupEntry& e = bgEntries[count++];
+    e.binding = (uint32_t)inst.prog->inTexBinding;
+    e.textureView = inst.inView;
+  }
+  if (inst.inSampler && inst.prog->inSamplerBinding >= 0) {
+    WGPUBindGroupEntry& e = bgEntries[count++];
+    e.binding = (uint32_t)inst.prog->inSamplerBinding;
+    e.sampler = inst.inSampler;
+  }
+  WGPUBindGroupDescriptor bgd{};
+  bgd.layout = inst.prog->bgl;
+  bgd.entryCount = count;
+  bgd.entries = bgEntries;
+  return wgpuDeviceCreateBindGroup(device, &bgd);
+}
+
+void screen_compute_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
                          RenderTarget* to, const ScreenNumbers& numbers,
                          uint32_t w, uint32_t h, bool over) {
-  if (!fx.computeProg || !w || !h) return;
+  if (!fx.computeProg || !w || !h || !s.dawn) return;
   WGPUDevice device = s.dawn_device();
   if (!device) return;
 
@@ -288,54 +330,22 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
     inst->uniformBytes = uBytes;
     inst->stateBytes = sBytes;
 
-    auto build_resources = [&]() {
-      WGPUTextureDescriptor td{};
-      td.size = {w, h, 1};
-      td.format = wgpu_storage_format(inst->prog->outFormat);
-      td.usage = WGPUTextureUsage_StorageBinding |
-                 WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc;
-      td.dimension = WGPUTextureDimension_2D;
-      td.mipLevelCount = 1;
-      td.sampleCount = 1;
-      td.label = {"motolii compute out", WGPU_STRLEN};
-      inst->outWgpu = wgpuDeviceCreateTexture(device, &td);
-      if (!inst->outWgpu) return;
+    WGPUTextureDescriptor td{};
+    td.size = {w, h, 1};
+    td.format = wgpu_storage_format(inst->prog->outFormat);
+    td.usage = WGPUTextureUsage_StorageBinding |
+               WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc;
+    td.dimension = WGPUTextureDimension_2D;
+    td.mipLevelCount = 1;
+    td.sampleCount = 1;
+    td.label = {"motolii compute out", WGPU_STRLEN};
+    inst->outWgpu = wgpuDeviceCreateTexture(device, &td);
+    if (inst->outWgpu) {
       inst->outView = wgpuTextureCreateView(inst->outWgpu, nullptr);
-
-      if (inst->prog->inTexBinding >= 0) {
-        WGPUTextureDescriptor itd{};
-        itd.size = {w, h, 1};
-        itd.format = WGPUTextureFormat_RGBA8Unorm;
-        itd.usage = WGPUTextureUsage_RenderAttachment |
-                    WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
-        itd.dimension = WGPUTextureDimension_2D;
-        itd.mipLevelCount = 1;
-        itd.sampleCount = 1;
-        itd.label = {"motolii compute in", WGPU_STRLEN};
-        inst->inWgpu = wgpuDeviceCreateTexture(device, &itd);
-        if (!inst->inWgpu) return;
-        inst->inView = wgpuTextureCreateView(inst->inWgpu, nullptr);
-      }
-
       if (inst->prog->inSamplerBinding >= 0) {
-        WGPUSamplerDescriptor sd{};
-        const WGPUAddressMode addr =
-            inst->prog->samplerMode == 2   ? WGPUAddressMode_Repeat
-            : inst->prog->samplerMode == 3 ? WGPUAddressMode_MirrorRepeat
-                                           : WGPUAddressMode_ClampToEdge;
-        const WGPUFilterMode filt = inst->prog->samplerMode == 1
-                                        ? WGPUFilterMode_Nearest
-                                        : WGPUFilterMode_Linear;
-        sd.addressModeU = addr;
-        sd.addressModeV = addr;
-        sd.addressModeW = addr;
-        sd.magFilter = filt;
-        sd.minFilter = filt;
-        sd.mipmapFilter = WGPUMipmapFilterMode_Nearest;
-        sd.maxAnisotropy = 1;
-        inst->inSampler = wgpuDeviceCreateSampler(device, &sd);
+        inst->inSampler = s.dawn->standard_sampler(inst->prog->samplerMode);
+        if (inst->inSampler) wgpuSamplerAddRef(inst->inSampler);
       }
-
       if (uBytes > 0) {
         WGPUBufferDescriptor bd{};
         bd.size = uBytes;
@@ -350,56 +360,13 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
         bd.label = {"motolii compute state", WGPU_STRLEN};
         inst->stateBuf = wgpuDeviceCreateBuffer(device, &bd);
       }
-
-      std::vector<WGPUBindGroupEntry> bgEntries;
-      {
-        WGPUBindGroupEntry e{};
-        e.binding = (uint32_t)inst->prog->outBinding;
-        e.textureView = inst->outView;
-        bgEntries.push_back(e);
+      if (inst->prog->inTexBinding < 0) {
+        inst->bindGroup = build_compute_bind_group(device, *inst);
       }
-      if (inst->uniformBuf && inst->prog->uniformBinding >= 0) {
-        WGPUBindGroupEntry e{};
-        e.binding = (uint32_t)inst->prog->uniformBinding;
-        e.buffer = inst->uniformBuf;
-        e.size = uBytes;
-        bgEntries.push_back(e);
-      }
-      if (inst->stateBuf && inst->prog->stateBinding >= 0) {
-        WGPUBindGroupEntry e{};
-        e.binding = (uint32_t)inst->prog->stateBinding;
-        e.buffer = inst->stateBuf;
-        e.size = sBytes;
-        bgEntries.push_back(e);
-      }
-      if (inst->inView && inst->prog->inTexBinding >= 0) {
-        WGPUBindGroupEntry e{};
-        e.binding = (uint32_t)inst->prog->inTexBinding;
-        e.textureView = inst->inView;
-        bgEntries.push_back(e);
-      }
-      if (inst->inSampler && inst->prog->inSamplerBinding >= 0) {
-        WGPUBindGroupEntry e{};
-        e.binding = (uint32_t)inst->prog->inSamplerBinding;
-        e.sampler = inst->inSampler;
-        bgEntries.push_back(e);
-      }
-      WGPUBindGroupDescriptor bgd{};
-      bgd.layout = inst->prog->bgl;
-      bgd.entryCount = bgEntries.size();
-      bgd.entries = bgEntries.data();
-      inst->bindGroup = wgpuDeviceCreateBindGroup(device, &bgd);
-    };
-    build_resources();
-    if (!inst->outWgpu || !inst->bindGroup) {
-      if (inst->bindGroup) wgpuBindGroupRelease(inst->bindGroup);
-      if (inst->outView) wgpuTextureViewRelease(inst->outView);
-      if (inst->outWgpu) wgpuTextureRelease(inst->outWgpu);
-      if (inst->inView) wgpuTextureViewRelease(inst->inView);
-      if (inst->inWgpu) wgpuTextureRelease(inst->inWgpu);
-      if (inst->inSampler) wgpuSamplerRelease(inst->inSampler);
-      if (inst->uniformBuf) wgpuBufferRelease(inst->uniformBuf);
-      if (inst->stateBuf) wgpuBufferRelease(inst->stateBuf);
+    }
+    if (!inst->outWgpu || !inst->outView ||
+        (inst->prog->inTexBinding < 0 && !inst->bindGroup)) {
+      screen_compute_drop_instance(s, inst);
       return;
     }
 
@@ -407,26 +374,45 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
   }
 
   auto inst = fx.computeInst;
-  if (!inst || !inst->bindGroup || !inst->outWgpu || !s.dawn) return;
+  if (!inst || !inst->outWgpu) return;
 
   WGPUTexture fromWgpu = stage_wgpu_of(s, from);
   WGPUTexture toWgpu = stage_wgpu_of(s, to);
-  if (fromWgpu && inst->inWgpu) {
-    DawnPass* copy = screen_shared_copy(s);
-    if (copy) copy->draw(*s.dawn, &fromWgpu, 1, inst->inWgpu);
+  if (inst->prog->inTexBinding >= 0) {
+    WGPUTexture bindFrom = fromWgpu;
+    if (!bindFrom) {
+      screen_clear_texture(s, st);
+      bindFrom = st.clearWgpu;
+    }
+    if (!bindFrom) return;
+    const uint64_t curGen = s.dawn->texture_gen();
+    if (!inst->bindGroup || inst->lastFromWgpu != bindFrom ||
+        inst->lastTexGen != curGen) {
+      if (inst->bindGroup) wgpuBindGroupRelease(inst->bindGroup), inst->bindGroup = nullptr;
+      if (inst->inView) wgpuTextureViewRelease(inst->inView), inst->inView = nullptr;
+      inst->inView = wgpuTextureCreateView(bindFrom, nullptr);
+      if (inst->inView) inst->bindGroup = build_compute_bind_group(device, *inst);
+      inst->lastFromWgpu = bindFrom;
+      inst->lastTexGen = curGen;
+    }
   }
-
-  std::vector<float> packed;
-  if (uBytes > 0) {
-    packed.assign(uBytes / 4u, 0.f);
-    screen_fill_parameters(s, fx, numbers, packed.data(), 0, w, h);
-  }
+  if (!inst->bindGroup) return;
 
   WGPUQueue queue = s.dawn_queue();
-  if (inst->uniformBuf && !packed.empty()) {
-    wgpuQueueWriteBuffer(queue, inst->uniformBuf, 0, packed.data(),
-                         packed.size() * sizeof(float));
+  if (inst->uniformBuf && uBytes > 0) {
+    float stackPacked[256];
+    std::vector<float> heapPacked;
+    float* dst = stackPacked;
+    if (uBytes > sizeof(stackPacked)) {
+      heapPacked.assign(uBytes / 4u, 0.f);
+      dst = heapPacked.data();
+    } else {
+      std::memset(stackPacked, 0, uBytes);
+    }
+    screen_fill_parameters(s, fx, numbers, dst, 0, w, h);
+    wgpuQueueWriteBuffer(queue, inst->uniformBuf, 0, dst, uBytes);
   }
+
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(device, nullptr);
   if (inst->prog->stepPipe && inst->prog->stateCount > 0) {
     WGPUComputePassEncoder pass =
@@ -451,16 +437,36 @@ void screen_compute_draw(Stage& s, ScreenStack&, ScreenFx& fx, Texture* from,
     wgpuComputePassEncoderEnd(pass);
     wgpuComputePassEncoderRelease(pass);
   }
+
+  bool didDirectCopy = false;
+  if (!over && toWgpu &&
+      wgpuTextureGetFormat(toWgpu) == wgpuTextureGetFormat(inst->outWgpu) &&
+      wgpuTextureGetWidth(toWgpu) == w &&
+      wgpuTextureGetHeight(toWgpu) == h &&
+      wgpuTextureGetSampleCount(toWgpu) == 1 &&
+      (wgpuTextureGetUsage(toWgpu) & WGPUTextureUsage_CopyDst) != 0) {
+    WGPUTexelCopyTextureInfo srcInfo{};
+    srcInfo.texture = inst->outWgpu;
+    WGPUTexelCopyTextureInfo dstInfo{};
+    dstInfo.texture = toWgpu;
+    const WGPUExtent3D copyExt{w, h, 1};
+    wgpuCommandEncoderCopyTextureToTexture(enc, &srcInfo, &dstInfo, &copyExt);
+    didDirectCopy = true;
+  }
+
   WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
   wgpuQueueSubmit(queue, 1, &cmd);
   wgpuCommandBufferRelease(cmd);
   wgpuCommandEncoderRelease(enc);
 
-  if (DawnPass* copy = screen_shared_copy(s); copy && toWgpu) {
-    DawnDrawOptions opts{};
-    opts.blend_override = (int)(over ? DawnBlend::AlphaOver : DawnBlend::Replace);
-    opts.clear_target = !over;
-    copy->draw_ex(*s.dawn, &inst->outWgpu, 1, toWgpu, opts);
+  if (!didDirectCopy) {
+    if (DawnPass* copy = screen_shared_copy(s); copy && toWgpu) {
+      DawnDrawOptions opts{};
+      opts.blend_override =
+          (int)(over ? DawnBlend::AlphaOver : DawnBlend::Replace);
+      opts.clear_target = !over;
+      copy->draw_ex(*s.dawn, &inst->outWgpu, 1, toWgpu, opts);
+    }
   }
 }
 

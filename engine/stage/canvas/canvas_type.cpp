@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -78,38 +79,118 @@ void draw_letters(const MotoliiText* t, tvg::Shape* shape) {
                     reinterpret_cast<const tvg::Point*>(points),
                     (uint32_t)pointCount);
 }
+struct FontFallbackCache {
+  std::mutex lock;
+  int gen = -1;
+  bool dirValid[2] = {false, false};
+  std::vector<std::filesystem::path> fonts[2];
+  struct Key {
+    std::string fontFile;
+    std::string lacks;
+    bool allowTtc = true;
+    bool operator==(const Key& o) const {
+      return allowTtc == o.allowTtc && fontFile == o.fontFile &&
+             lacks == o.lacks;
+    }
+  };
+  struct KeyHash {
+    size_t operator()(const Key& k) const noexcept {
+      size_t h = std::hash<std::string>{}(k.fontFile);
+      h ^= std::hash<std::string>{}(k.lacks) + 0x9e3779b97f4a7c15ull +
+           (h << 6) + (h >> 2);
+      return h ^ (k.allowTtc ? 1ull : 0ull);
+    }
+  };
+  std::unordered_map<Key, std::string, KeyHash> fallback;
+};
+
+FontFallbackCache& font_fallback_cache() {
+  static FontFallbackCache cache;
+  return cache;
+}
 }  // namespace
 
 std::string type_lacks(const std::string& fontFile, const std::string& words) {
   if (fontFile.empty() || words.empty()) return "";
-  const int32_t need =
-      motolii_font_lacks_read(fontFile.c_str(), words.c_str(), nullptr, 0);
+  char buf[256];
+  const int32_t need = motolii_font_lacks_read(fontFile.c_str(), words.c_str(),
+                                               buf, (int32_t)sizeof(buf));
   if (need <= 0) return "";
+  if (need < (int32_t)sizeof(buf)) return std::string(buf, (size_t)need);
   std::string lacks((size_t)need, '\0');
   motolii_font_lacks_read(fontFile.c_str(), words.c_str(), lacks.data(),
                           need + 1);
   return lacks;
 }
 
+std::string type_fallback_for_lacks(const std::string& fontFile,
+                                    const std::string& lacks, bool allowTtc) {
+  if (fontFile.empty() || lacks.empty()) return "";
+  const int curGen = files_changed().load(std::memory_order_acquire);
+  const int slot = allowTtc ? 1 : 0;
+  const FontFallbackCache::Key key{fontFile, lacks, allowTtc};
+  FontFallbackCache& cache = font_fallback_cache();
+  std::vector<std::filesystem::path> candidates;
+  bool haveDir = false;
+  {
+    std::lock_guard<std::mutex> hold(cache.lock);
+    if (cache.gen != curGen) {
+      cache.gen = curGen;
+      cache.dirValid[0] = cache.dirValid[1] = false;
+      cache.fonts[0].clear();
+      cache.fonts[1].clear();
+      cache.fallback.clear();
+    } else {
+      if (const auto it = cache.fallback.find(key); it != cache.fallback.end())
+        return it->second;
+      if (cache.dirValid[slot]) {
+        candidates = cache.fonts[slot];
+        haveDir = true;
+      }
+    }
+  }
+  if (!haveDir) {
+    for (const std::filesystem::path& dir : doc_folders("fonts")) {
+      // Per-folder listing errors are ignored.
+      std::error_code wrong;
+      std::vector<std::filesystem::path> dirFonts;
+      for (const auto& e : std::filesystem::directory_iterator(dir, wrong))
+        if (const std::string x = e.path().extension().generic_string();
+            x == ".otf" || x == ".ttf" || x == ".OTF" || x == ".TTF" ||
+            (allowTtc && (x == ".ttc" || x == ".TTC")))
+          dirFonts.push_back(e.path());
+      std::sort(dirFonts.begin(), dirFonts.end());
+      candidates.insert(candidates.end(), dirFonts.begin(), dirFonts.end());
+    }
+    std::lock_guard<std::mutex> hold(cache.lock);
+    if (cache.gen == curGen) {
+      cache.fonts[slot] = candidates;
+      cache.dirValid[slot] = true;
+    }
+  }
+  std::string found;
+  const std::filesystem::path skipPath(fontFile);
+  for (const auto& f : candidates) {
+    if (f != skipPath && type_lacks(f.generic_string(), lacks).empty()) {
+      found = f.generic_string();
+      break;
+    }
+  }
+  {
+    std::lock_guard<std::mutex> hold(cache.lock);
+    if (cache.gen == curGen) {
+      if (cache.fallback.size() >= 512) cache.fallback.clear();
+      cache.fallback.emplace(key, found);
+    }
+  }
+  return found;
+}
+
 std::string type_fallback(const std::string& fontFile, const std::string& words,
                           bool allowTtc) {
-  if (type_lacks(fontFile, words).empty()) return "";
-  for (const std::filesystem::path& dir : doc_folders("fonts")) {
-    // Per-folder listing errors are ignored.
-    std::error_code wrong;
-    std::vector<std::filesystem::path> fonts;
-    for (const auto& e : std::filesystem::directory_iterator(dir, wrong))
-      if (const std::string x = e.path().extension().generic_string();
-          x == ".otf" || x == ".ttf" || x == ".OTF" || x == ".TTF" ||
-          (allowTtc && (x == ".ttc" || x == ".TTC")))
-        fonts.push_back(e.path());
-    std::sort(fonts.begin(), fonts.end());
-    for (const auto& f : fonts)
-      if (f != std::filesystem::path(fontFile) &&
-          type_lacks(f.generic_string(), words).empty())
-        return f.generic_string();
-  }
-  return "";
+  const std::string lacks = type_lacks(fontFile, words);
+  if (lacks.empty()) return "";
+  return type_fallback_for_lacks(fontFile, lacks, allowTtc);
 }
 
 bool type_sets(const char* fontFile, const char* words) {
@@ -157,7 +238,9 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
       };
   // Plain single-color/stroked text uses libtess2 triangle meshes (same path as
   // flat_mesh shapes) so glyphs stay resolution-independent without bitmap blur.
-  const bool tryMesh = !fx.thick && !fx.bevel && !fx.split &&
+  // Animated words (`fx.wordsMove`) bypass static cut meshes so `vector_text`
+  // can update glyph paths in place via `retype` without full `doc_match`.
+  const bool tryMesh = !fx.wordsMove && !fx.thick && !fx.bevel && !fx.split &&
                        fx.media.empty() && fx.ramp.size() < 2 &&
                        fx.edgeRamp.size() < 2 && fx.rims.empty() &&
                        fx.edgeAlign == 0 && ranges.empty();
@@ -315,43 +398,53 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
       spec.line = {(base - ascent) / spec.h, (base + descent) / spec.h};
       spec.colored = t->get<8>(motolii_text_colors);
 
-      if (!fx.split && fx.wrapWidth <= 0.f && align <= 0.f && fx.rims.empty() &&
+      if (!fx.split && fx.wrapWidth <= 0.f && fx.rims.empty() &&
           ranges.empty()) {
         spec.words = words;
         spec.fontFile = fontFile;
         spec.textWide = spec.w;
         spec.textAt = spec.dy;
-        spec.retype = [&s, set, sized](Canvas2D* d, const std::string& now) {
+        const float halfOutline = 0.5f * outline;
+        const float alignRatio =
+            (!fx.column && align > 0.f) ? std::clamp(align, 0.f, 1.f) : 0.5f;
+        spec.retype = [&s, set, sized, halfOutline, alignRatio](
+                          Canvas2D* d, const std::string& now) {
           const Set again(set(now.c_str(), sized));
           if (!again.t || !d->shape) return;
           const uint8_t* rv = nullptr;
           const float* rp = nullptr;
           int32_t rvc = 0, rpc = 0;
           motolii_text_path(again.t, &rv, &rvc, &rp, &rpc);
-          float minX = 1e30f, maxX = -1e30f;
+          float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f;
           for (int32_t i = 0; i < rpc; ++i) {
             minX = std::min(minX, rp[2 * i]);
             maxX = std::max(maxX, rp[2 * i]);
+            minY = std::min(minY, rp[2 * i + 1]);
+            maxY = std::max(maxY, rp[2 * i + 1]);
           }
           const float iw = rpc > 0 ? (maxX - minX) : 0.f;
-          d->outgrown = iw > d->textWide + 0.5f;
-          const float shiftX = rpc > 0 ? (0.5f * (d->textWide - iw) - minX) : 0.f;
+          const float ih = rpc > 0 ? (maxY - minY) : 0.f;
+          d->outgrown = iw > d->textWide + 0.5f || ih > d->plainHigh + 0.5f;
+          const float innerWide = std::max(0.f, d->textWide - 2.f * halfOutline);
+          const float shiftX =
+              rpc > 0 ? (halfOutline + alignRatio * (innerWide - iw) - minX)
+                      : 0.f;
           static constexpr tvg::PathCommand kKinds[] = {
               tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
               tvg::PathCommand::CubicTo, tvg::PathCommand::Close};
-          std::vector<tvg::PathCommand> c;
-          std::vector<tvg::Point> p;
-          c.reserve((size_t)rvc);
-          for (int32_t i = 0; i < rvc; ++i) c.push_back(kKinds[rv[i] & 3]);
-          p.reserve((size_t)rpc);
+          d->plain.clear();
+          d->plain.reserve((size_t)rvc);
+          for (int32_t i = 0; i < rvc; ++i) d->plain.push_back(kKinds[rv[i] & 3]);
+          d->plainAt.clear();
+          d->plainAt.reserve((size_t)rpc);
           for (int32_t i = 0; i < rpc; ++i)
-            p.push_back({rp[2 * i] + shiftX, rp[2 * i + 1] + d->textAt});
+            d->plainAt.push_back({rp[2 * i] + shiftX, rp[2 * i + 1] + d->textAt});
           d->shape->reset();
-          if (!c.empty() && !p.empty())
-            d->shape->appendPath(c.data(), (uint32_t)c.size(), p.data(),
-                                 (uint32_t)p.size());
-          vector_sync_path(s, d, c.data(), (uint32_t)c.size(), p.data(),
-                           (uint32_t)p.size());
+          if (!d->plain.empty() && !d->plainAt.empty())
+            d->shape->appendPath(d->plain.data(), (uint32_t)d->plain.size(),
+                                 d->plainAt.data(), (uint32_t)d->plainAt.size());
+          vector_sync_path(s, d, d->plain.data(), (uint32_t)d->plain.size(),
+                           d->plainAt.data(), (uint32_t)d->plainAt.size());
         };
       }
 

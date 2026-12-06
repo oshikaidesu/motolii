@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "gpu/dawn_pass.h"
@@ -21,6 +22,8 @@
 #include "stage/render/render_stage.h"
 
 namespace motolii {
+
+struct WgslAnalysis;
 
 // A single compiled shader program shared by all layers and stacked instances
 // that reference the same effect file.
@@ -42,6 +45,7 @@ struct SharedScreen {
 struct FusedScreen {
   std::unique_ptr<DawnPass> pass;
   bool failed = false;
+  uint8_t flags = 0;
   std::vector<uint32_t> offsets;
   uint32_t totalBytes = 0;
   std::vector<std::string> files;
@@ -99,7 +103,7 @@ struct SharedAudioLink {
 struct StageFxCache {
   uint64_t lastFrame = 0;
   std::map<std::string, SharedScreen> compiled;
-  std::map<std::string, FusedScreen> fused;
+  std::unordered_multimap<uint64_t, FusedScreen> fused;
   // Shared DEPTH32F textures keyed by (w << 32) | h (Dawn-owned + imported).
   std::map<uint64_t, std::pair<filament::Texture*, WGPUTexture>> depths;
   // Lists preserve pointer stability across push_back and middle erase while
@@ -187,7 +191,8 @@ WGPUTexture screen_pool_sound(
 
 // Analyzes normalized WGSL produced by `screen_read` and sets `fx.pointwise`
 // and its fusion metadata when the shader strictly samples only its own pixel.
-void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl);
+void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
+                              const WgslAnalysis* precomputed = nullptr);
 
 // Probes unknown single-pass shaders once with a 4x4 transparent-black input
 // and updates `fx.fillsAlpha` from the empirical GPU result (zero-stall async).

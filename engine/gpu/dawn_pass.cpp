@@ -5,6 +5,7 @@
 #include "gpu/shared_image.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <map>
 #include <string>
@@ -15,42 +16,8 @@ namespace motolii {
 
 namespace {
 
-constexpr const char* kFullscreenVertexWgsl = R"(
-struct VsOut {
-  @builtin(position) pos: vec4f,
-  @location(0) uv: vec2f,
-};
-@vertex fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
-  let flip = vid >= 3u;
-  let i = vid % 3u;
-  var p = array<vec2f, 3>(
-    vec2f(-1.0, -1.0),
-    vec2f( 3.0, -1.0),
-    vec2f(-1.0,  3.0)
-  );
-  let xy = p[i];
-  var o: VsOut;
-  o.pos = vec4f(xy, 0.0, 1.0);
-  let uv = vec2f(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);
-  o.uv = select(uv, vec2f(uv.x, 1.0 - uv.y), flip);
-  return o;
-}
-)";
-
-constexpr const char* kMeshVertexWgsl = R"(
-struct VsOut {
-  @builtin(position) pos: vec4f,
-  @location(0) uv: vec2f,
-  @location(1) colour: vec4f,
-};
-@vertex fn vs_main(@location(0) p: vec4f, @location(2) c: vec4f, @location(3) uv: vec2f) -> VsOut {
-  var o: VsOut;
-  o.pos = p;
-  o.uv = uv;
-  o.colour = c;
-  return o;
-}
-)";
+constexpr int kMaxInlineInputs = 16;
+constexpr int kBindCacheSize = 4;
 
 constexpr const char* kDepthCompositeFragmentWgsl = R"(
 struct Config { reverse_z: u32, _pad0: u32, _pad1: u32, _pad2: u32 };
@@ -122,51 +89,75 @@ WGPUBlendState make_blend_state(DawnBlend mode, bool* enabled) {
   return b;
 }
 
-WGPUShaderModule create_wgsl_module(WGPUDevice dev, const char* wgsl,
-                                    const char* label) {
-  WGPUShaderSourceWGSL src{};
-  src.chain.sType = WGPUSType_ShaderSourceWGSL;
-  src.code = {wgsl, WGPU_STRLEN};
-  WGPUShaderModuleDescriptor md{};
-  md.nextInChain = &src.chain;
-  md.label = {label ? label : "motolii_wgsl", WGPU_STRLEN};
-  return wgpuDeviceCreateShaderModule(dev, &md);
+WGPUTextureView create_input_view(WGPUTexture tex, bool is_depth,
+                                  bool is_layered) {
+  if (!is_depth && !is_layered) return wgpuTextureCreateView(tex, nullptr);
+  WGPUTextureViewDescriptor vd{};
+  vd.format = wgpuTextureGetFormat(tex);
+  vd.dimension = is_layered ? WGPUTextureViewDimension_2DArray
+                            : WGPUTextureViewDimension_2D;
+  vd.baseMipLevel = 0;
+  vd.mipLevelCount = 1;
+  vd.baseArrayLayer = 0;
+  vd.arrayLayerCount =
+      is_layered ? wgpuTextureGetDepthOrArrayLayers(tex) : 1u;
+  vd.aspect = is_depth ? WGPUTextureAspect_DepthOnly : WGPUTextureAspect_All;
+  return wgpuTextureCreateView(tex, &vd);
 }
 
-WGPUSampler create_sampler(WGPUDevice dev, int mode, bool comparison) {
-  WGPUSamplerDescriptor sd{};
-  if (comparison) {
-    sd.addressModeU = WGPUAddressMode_ClampToEdge;
-    sd.addressModeV = WGPUAddressMode_ClampToEdge;
-    sd.addressModeW = WGPUAddressMode_ClampToEdge;
-    sd.magFilter = WGPUFilterMode_Nearest;
-    sd.minFilter = WGPUFilterMode_Nearest;
-    sd.mipmapFilter = WGPUMipmapFilterMode_Nearest;
-    sd.compare = WGPUCompareFunction_LessEqual;
-    sd.lodMaxClamp = 32.0f;
-    sd.maxAnisotropy = 1;
-    return wgpuDeviceCreateSampler(dev, &sd);
-  }
-  const WGPUAddressMode addr = mode == 2   ? WGPUAddressMode_Repeat
-                               : mode == 3 ? WGPUAddressMode_MirrorRepeat
-                                           : WGPUAddressMode_ClampToEdge;
-  const WGPUFilterMode filt =
-      mode == 1 ? WGPUFilterMode_Nearest : WGPUFilterMode_Linear;
-  sd.addressModeU = addr;
-  sd.addressModeV = addr;
-  sd.addressModeW = addr;
-  sd.magFilter = filt;
-  sd.minFilter = filt;
-  sd.mipmapFilter =
-      mode == 1 ? WGPUMipmapFilterMode_Nearest : WGPUMipmapFilterMode_Linear;
-  sd.lodMaxClamp = 32.0f;
-  sd.maxAnisotropy = 1;
-  return wgpuDeviceCreateSampler(dev, &sd);
+WGPUTextureView create_target_view(WGPUTexture target, WGPUTextureFormat fmt,
+                                   uint32_t target_layer) {
+  if (wgpuTextureGetDepthOrArrayLayers(target) <= 1)
+    return wgpuTextureCreateView(target, nullptr);
+  WGPUTextureViewDescriptor tvd{};
+  tvd.format = fmt;
+  tvd.dimension = WGPUTextureViewDimension_2D;
+  tvd.baseMipLevel = 0;
+  tvd.mipLevelCount = 1;
+  tvd.baseArrayLayer = target_layer;
+  tvd.arrayLayerCount = 1;
+  tvd.aspect = WGPUTextureAspect_All;
+  return wgpuTextureCreateView(target, &tvd);
 }
 
 }  // namespace
 
 struct DawnPass::Impl {
+  struct BgCacheEntry {
+    std::array<WGPUTexture, kMaxInlineInputs> textures{};
+    std::array<WGPUTextureView, kMaxInlineInputs> views{};
+    int count = 0;
+    int sampler_mode = -1;
+    WGPUBindGroup bg = nullptr;
+    uint64_t lru_tick = 0;
+
+    void reset() {
+      if (bg) wgpuBindGroupRelease(bg), bg = nullptr;
+      for (int i = 0; i < count; ++i) {
+        if (views[(size_t)i]) wgpuTextureViewRelease(views[(size_t)i]);
+        views[(size_t)i] = nullptr;
+        textures[(size_t)i] = nullptr;
+      }
+      count = 0;
+      sampler_mode = -1;
+      lru_tick = 0;
+    }
+  };
+
+  struct TargetViewEntry {
+    WGPUTexture target = nullptr;
+    uint32_t layer = 0;
+    WGPUTextureView view = nullptr;
+    uint64_t lru_tick = 0;
+
+    void reset() {
+      if (view) wgpuTextureViewRelease(view), view = nullptr;
+      target = nullptr;
+      layer = 0;
+      lru_tick = 0;
+    }
+  };
+
   std::string label;
   WGPUBindGroupLayout bgl = nullptr;
   WGPUPipelineLayout pl = nullptr;
@@ -184,8 +175,19 @@ struct DawnPass::Impl {
   bool mesh = false;
   DawnBlend default_blend = DawnBlend::Replace;
   std::map<std::pair<WGPUTextureFormat, DawnBlend>, WGPURenderPipeline> pipes;
+  std::array<BgCacheEntry, kBindCacheSize> bg_cache{};
+  std::array<TargetViewEntry, kBindCacheSize> target_cache{};
+  uint64_t cached_tex_gen = 0;
+  uint64_t cache_tick = 0;
+
+  void purge_caches(uint64_t new_gen) {
+    for (auto& e : bg_cache) e.reset();
+    for (auto& e : target_cache) e.reset();
+    cached_tex_gen = new_gen;
+  }
 
   ~Impl() {
+    purge_caches(0);
     for (auto& [k, p] : pipes)
       if (p) wgpuRenderPipelineRelease(p);
     if (mesh_vb) wgpuBufferRelease(mesh_vb);
@@ -267,11 +269,15 @@ std::unique_ptr<DawnPass> DawnPass::create(
     if (error) *error = "invalid DawnPass arguments";
     return nullptr;
   }
-  if (!host.validate_wgsl(fragment_wgsl, error)) return nullptr;
+  const char* safe_label = label ? label : "dawn_pass";
+  WGPUShaderModule fs_mod =
+      host.create_validated_shader_module(fragment_wgsl, safe_label, error);
+  if (!fs_mod) return nullptr;
 
   WGPUDevice dev = host.device();
   auto impl = std::make_unique<Impl>();
-  impl->label = label ? label : "dawn_pass";
+  impl->label = safe_label;
+  impl->fs = fs_mod;
   impl->texture_count = texture_count < 0 ? 0 : texture_count;
   impl->uniform_bytes = (uniform_bytes + 15u) & ~15u;
   impl->layered_mask = opts.layered_mask;
@@ -321,16 +327,22 @@ std::unique_ptr<DawnPass> DawnPass::create(
   pld.bindGroupLayouts = &impl->bgl;
   impl->pl = wgpuDeviceCreatePipelineLayout(dev, &pld);
 
-  impl->vs = create_wgsl_module(
-      dev, impl->mesh ? kMeshVertexWgsl : kFullscreenVertexWgsl, "vs");
-  impl->fs = create_wgsl_module(dev, fragment_wgsl, impl->label.c_str());
-  if (!impl->vs || !impl->fs) {
-    if (error) *error = "wgpuDeviceCreateShaderModule failed";
+  impl->vs =
+      impl->mesh ? host.mesh_vertex_shader() : host.fullscreen_vertex_shader();
+  if (impl->vs) wgpuShaderModuleAddRef(impl->vs);
+  if (!impl->vs) {
+    if (error) *error = "DawnHost vertex shader unavailable";
     return nullptr;
   }
 
-  for (int m = 0; m < 4; ++m) impl->samplers[m] = create_sampler(dev, m, false);
-  if (impl->depth_mask) impl->depth_sampler = create_sampler(dev, 1, true);
+  for (int m = 0; m < 4; ++m) {
+    impl->samplers[m] = host.standard_sampler(m);
+    if (impl->samplers[m]) wgpuSamplerAddRef(impl->samplers[m]);
+  }
+  if (impl->depth_mask) {
+    impl->depth_sampler = host.depth_comparison_sampler();
+    if (impl->depth_sampler) wgpuSamplerAddRef(impl->depth_sampler);
+  }
 
   if (impl->uniform_bytes > 0) {
     WGPUBufferDescriptor bd{};
@@ -374,11 +386,22 @@ bool DawnPass::draw_ex(const DawnHost& host, WGPUTexture const* inputs,
   if (!pipe) return false;
 
   if (impl_->uniform_buf && opts.uniform_data && opts.uniform_bytes > 0) {
-    std::vector<uint8_t> padded(impl_->uniform_bytes, 0);
-    const size_t n = std::min<size_t>(opts.uniform_bytes, impl_->uniform_bytes);
-    std::memcpy(padded.data(), opts.uniform_data, n);
-    wgpuQueueWriteBuffer(host.queue(), impl_->uniform_buf, 0, padded.data(),
-                         padded.size());
+    if (opts.uniform_bytes >= impl_->uniform_bytes) {
+      wgpuQueueWriteBuffer(host.queue(), impl_->uniform_buf, 0,
+                           opts.uniform_data, impl_->uniform_bytes);
+    } else if (impl_->uniform_bytes <= 1024u) {
+      uint8_t padded[1024];
+      std::memcpy(padded, opts.uniform_data, opts.uniform_bytes);
+      std::memset(padded + opts.uniform_bytes, 0,
+                  impl_->uniform_bytes - opts.uniform_bytes);
+      wgpuQueueWriteBuffer(host.queue(), impl_->uniform_buf, 0, padded,
+                           impl_->uniform_bytes);
+    } else {
+      std::vector<uint8_t> padded(impl_->uniform_bytes, 0);
+      std::memcpy(padded.data(), opts.uniform_data, opts.uniform_bytes);
+      wgpuQueueWriteBuffer(host.queue(), impl_->uniform_buf, 0, padded.data(),
+                           padded.size());
+    }
   }
 
   if (impl_->mesh) {
@@ -397,74 +420,140 @@ bool DawnPass::draw_ex(const DawnHost& host, WGPUTexture const* inputs,
                          (size_t)need * kMeshCornerFloats * sizeof(float));
   }
 
+  const int n_tex = impl_->texture_count;
+  for (int i = 0; i < n_tex; ++i)
+    if (!inputs || !inputs[i]) return false;
+
+  const uint64_t cur_gen = host.texture_gen();
+  if (impl_->cached_tex_gen != cur_gen) impl_->purge_caches(cur_gen);
+
   const int smode = std::clamp(opts.sampler_mode, 0, 3);
-  std::vector<WGPUTextureView> input_views;
-  input_views.reserve((size_t)impl_->texture_count);
-  std::vector<WGPUBindGroupEntry> bg_entries;
-  bg_entries.reserve((size_t)impl_->texture_count * 2 + 1);
-  for (int i = 0; i < impl_->texture_count; ++i) {
-    if (!inputs || !inputs[i]) {
-      for (WGPUTextureView v : input_views) wgpuTextureViewRelease(v);
-      return false;
+  WGPUBindGroup bg = nullptr;
+  bool owns_bg = false;
+  std::vector<WGPUTextureView> transient_views;
+
+  if (n_tex <= kMaxInlineInputs) {
+    for (auto& entry : impl_->bg_cache) {
+      if (!entry.bg || entry.count != n_tex || entry.sampler_mode != smode)
+        continue;
+      bool match = true;
+      for (int i = 0; i < n_tex; ++i) {
+        if (entry.textures[(size_t)i] != inputs[i]) {
+          match = false;
+          break;
+        }
+      }
+      if (match) {
+        entry.lru_tick = ++impl_->cache_tick;
+        bg = entry.bg;
+        break;
+      }
     }
-    const bool is_depth = ((impl_->depth_mask >> i) & 1u) != 0;
-    const bool is_layered = ((impl_->layered_mask >> i) & 1u) != 0;
-    WGPUTextureView view = nullptr;
-    if (is_depth || is_layered) {
-      WGPUTextureViewDescriptor vd{};
-      vd.format = wgpuTextureGetFormat(inputs[i]);
-      vd.dimension = is_layered ? WGPUTextureViewDimension_2DArray
-                                : WGPUTextureViewDimension_2D;
-      vd.baseMipLevel = 0;
-      vd.mipLevelCount = 1;
-      vd.baseArrayLayer = 0;
-      vd.arrayLayerCount =
-          is_layered ? wgpuTextureGetDepthOrArrayLayers(inputs[i]) : 1u;
-      vd.aspect = is_depth ? WGPUTextureAspect_DepthOnly : WGPUTextureAspect_All;
-      view = wgpuTextureCreateView(inputs[i], &vd);
-    } else {
-      view = wgpuTextureCreateView(inputs[i], nullptr);
+    if (!bg) {
+      auto* victim = &impl_->bg_cache[0];
+      for (auto& entry : impl_->bg_cache) {
+        if (!entry.bg) {
+          victim = &entry;
+          break;
+        }
+        if (entry.lru_tick < victim->lru_tick) victim = &entry;
+      }
+      victim->reset();
+
+      WGPUBindGroupEntry bg_entries[kMaxInlineInputs * 2 + 1]{};
+      size_t entry_count = 0;
+      for (int i = 0; i < n_tex; ++i) {
+        const bool is_depth = ((impl_->depth_mask >> i) & 1u) != 0;
+        const bool is_layered = ((impl_->layered_mask >> i) & 1u) != 0;
+        WGPUTextureView view =
+            create_input_view(inputs[i], is_depth, is_layered);
+        victim->textures[(size_t)i] = inputs[i];
+        victim->views[(size_t)i] = view;
+        victim->count = i + 1;
+
+        WGPUBindGroupEntry& te = bg_entries[entry_count++];
+        te.binding = (uint32_t)(i * 2);
+        te.textureView = view;
+
+        WGPUBindGroupEntry& se = bg_entries[entry_count++];
+        se.binding = (uint32_t)(i * 2 + 1);
+        se.sampler = is_depth ? impl_->depth_sampler : impl_->samplers[smode];
+      }
+      if (impl_->uniform_buf) {
+        WGPUBindGroupEntry& ue = bg_entries[entry_count++];
+        ue.binding = (uint32_t)(n_tex * 2);
+        ue.buffer = impl_->uniform_buf;
+        ue.offset = 0;
+        ue.size = impl_->uniform_bytes;
+      }
+      WGPUBindGroupDescriptor bgd{};
+      bgd.layout = impl_->bgl;
+      bgd.entryCount = entry_count;
+      bgd.entries = bg_entries;
+      victim->bg = wgpuDeviceCreateBindGroup(dev, &bgd);
+      victim->sampler_mode = smode;
+      victim->lru_tick = ++impl_->cache_tick;
+      bg = victim->bg;
     }
-    input_views.push_back(view);
+  } else {
+    owns_bg = true;
+    transient_views.reserve((size_t)n_tex);
+    std::vector<WGPUBindGroupEntry> bg_entries;
+    bg_entries.reserve((size_t)n_tex * 2 + 1);
+    for (int i = 0; i < n_tex; ++i) {
+      const bool is_depth = ((impl_->depth_mask >> i) & 1u) != 0;
+      const bool is_layered = ((impl_->layered_mask >> i) & 1u) != 0;
+      WGPUTextureView view = create_input_view(inputs[i], is_depth, is_layered);
+      transient_views.push_back(view);
 
-    WGPUBindGroupEntry te{};
-    te.binding = (uint32_t)(i * 2);
-    te.textureView = view;
-    bg_entries.push_back(te);
+      WGPUBindGroupEntry te{};
+      te.binding = (uint32_t)(i * 2);
+      te.textureView = view;
+      bg_entries.push_back(te);
 
-    WGPUBindGroupEntry se{};
-    se.binding = (uint32_t)(i * 2 + 1);
-    se.sampler = is_depth ? impl_->depth_sampler : impl_->samplers[smode];
-    bg_entries.push_back(se);
+      WGPUBindGroupEntry se{};
+      se.binding = (uint32_t)(i * 2 + 1);
+      se.sampler = is_depth ? impl_->depth_sampler : impl_->samplers[smode];
+      bg_entries.push_back(se);
+    }
+    if (impl_->uniform_buf) {
+      WGPUBindGroupEntry ue{};
+      ue.binding = (uint32_t)(n_tex * 2);
+      ue.buffer = impl_->uniform_buf;
+      ue.offset = 0;
+      ue.size = impl_->uniform_bytes;
+      bg_entries.push_back(ue);
+    }
+    WGPUBindGroupDescriptor bgd{};
+    bgd.layout = impl_->bgl;
+    bgd.entryCount = bg_entries.size();
+    bgd.entries = bg_entries.data();
+    bg = wgpuDeviceCreateBindGroup(dev, &bgd);
   }
-  if (impl_->uniform_buf) {
-    WGPUBindGroupEntry ue{};
-    ue.binding = (uint32_t)(impl_->texture_count * 2);
-    ue.buffer = impl_->uniform_buf;
-    ue.offset = 0;
-    ue.size = impl_->uniform_bytes;
-    bg_entries.push_back(ue);
-  }
-
-  WGPUBindGroupDescriptor bgd{};
-  bgd.layout = impl_->bgl;
-  bgd.entryCount = bg_entries.size();
-  bgd.entries = bg_entries.data();
-  WGPUBindGroup bg = wgpuDeviceCreateBindGroup(dev, &bgd);
 
   WGPUTextureView target_view = nullptr;
-  if (wgpuTextureGetDepthOrArrayLayers(target) > 1) {
-    WGPUTextureViewDescriptor tvd{};
-    tvd.format = target_fmt;
-    tvd.dimension = WGPUTextureViewDimension_2D;
-    tvd.baseMipLevel = 0;
-    tvd.mipLevelCount = 1;
-    tvd.baseArrayLayer = opts.target_layer;
-    tvd.arrayLayerCount = 1;
-    tvd.aspect = WGPUTextureAspect_All;
-    target_view = wgpuTextureCreateView(target, &tvd);
-  } else {
-    target_view = wgpuTextureCreateView(target, nullptr);
+  for (auto& te : impl_->target_cache) {
+    if (te.view && te.target == target && te.layer == opts.target_layer) {
+      te.lru_tick = ++impl_->cache_tick;
+      target_view = te.view;
+      break;
+    }
+  }
+  if (!target_view) {
+    auto* victim = &impl_->target_cache[0];
+    for (auto& te : impl_->target_cache) {
+      if (!te.view) {
+        victim = &te;
+        break;
+      }
+      if (te.lru_tick < victim->lru_tick) victim = &te;
+    }
+    victim->reset();
+    victim->view = create_target_view(target, target_fmt, opts.target_layer);
+    victim->target = target;
+    victim->layer = opts.target_layer;
+    victim->lru_tick = ++impl_->cache_tick;
+    target_view = victim->view;
   }
 
   WGPURenderPassColorAttachment ca{};
@@ -511,9 +600,10 @@ bool DawnPass::draw_ex(const DawnHost& host, WGPUTexture const* inputs,
 
   wgpuCommandBufferRelease(cmd);
   wgpuCommandEncoderRelease(enc);
-  wgpuTextureViewRelease(target_view);
-  wgpuBindGroupRelease(bg);
-  for (WGPUTextureView v : input_views) wgpuTextureViewRelease(v);
+  if (owns_bg) {
+    wgpuBindGroupRelease(bg);
+    for (WGPUTextureView v : transient_views) wgpuTextureViewRelease(v);
+  }
   return true;
 }
 
@@ -537,18 +627,24 @@ bool DawnPass::draw_shared(const DawnHost& host, SharedImage* const* inputs,
                            bool clear_target, SharedImageOrigin out_origin,
                            const int viewport[4]) const {
   if (!impl_ || input_count < impl_->texture_count) return false;
-  std::vector<WGPUTexture> in_texs((size_t)input_count, nullptr);
+  WGPUTexture inline_texs[kMaxInlineInputs]{};
+  std::vector<WGPUTexture> heap_texs;
+  WGPUTexture* in_texs = inline_texs;
+  if (input_count > kMaxInlineInputs) {
+    heap_texs.assign((size_t)input_count, nullptr);
+    in_texs = heap_texs.data();
+  }
   SharedImageOrigin in_origin = SharedImageOrigin::TopLeft;
   for (int i = 0; i < input_count; ++i) {
     if (!inputs || !inputs[i]) return false;
-    in_texs[(size_t)i] = inputs[i]->begin_dawn(true);
-    if (!in_texs[(size_t)i]) return false;
+    in_texs[i] = inputs[i]->begin_dawn(true);
+    if (!in_texs[i]) return false;
     if (i == 0) in_origin = inputs[i]->origin();
   }
   WGPUTexture out_tex = target.begin_dawn(!clear_target);
   if (!out_tex) return false;
   const bool flip_y = (input_count > 0 && in_origin != out_origin);
-  const bool ok = draw(host, in_texs.data(), input_count, out_tex, uniform_data,
+  const bool ok = draw(host, in_texs, input_count, out_tex, uniform_data,
                        uniform_bytes, clear_target, flip_y, viewport);
   target.set_origin(out_origin);
   if (ok) target.set_cleared(true);
@@ -582,7 +678,9 @@ std::unique_ptr<DawnDepthCompositor> DawnDepthCompositor::create(
     if (error) *error = "invalid DawnHost";
     return nullptr;
   }
-  if (!host.validate_wgsl(kDepthCompositeFragmentWgsl, error)) return nullptr;
+  WGPUShaderModule fs = host.create_validated_shader_module(
+      kDepthCompositeFragmentWgsl, "depth_comp_fs", error);
+  if (!fs) return nullptr;
 
   WGPUDevice dev = host.device();
   auto impl = std::make_unique<Impl>();
@@ -615,9 +713,7 @@ std::unique_ptr<DawnDepthCompositor> DawnDepthCompositor::create(
   pld.bindGroupLayouts = &impl->bgl;
   impl->pl = wgpuDeviceCreatePipelineLayout(dev, &pld);
 
-  WGPUShaderModule vs = create_wgsl_module(dev, kFullscreenVertexWgsl, "vs");
-  WGPUShaderModule fs =
-      create_wgsl_module(dev, kDepthCompositeFragmentWgsl, "depth_comp_fs");
+  WGPUShaderModule vs = host.fullscreen_vertex_shader();
 
   WGPUColorTargetState targets[2]{};
   targets[0].format = color_format;
@@ -643,14 +739,14 @@ std::unique_ptr<DawnDepthCompositor> DawnDepthCompositor::create(
   rpd.fragment = &frag;
 
   impl->pipe = wgpuDeviceCreateRenderPipeline(dev, &rpd);
-  wgpuShaderModuleRelease(vs);
   wgpuShaderModuleRelease(fs);
   if (!impl->pipe) {
     if (error) *error = "Failed to create DawnDepthCompositor pipeline";
     return nullptr;
   }
 
-  impl->sampler = create_sampler(dev, 0, false);
+  impl->sampler = host.standard_sampler(0);
+  if (impl->sampler) wgpuSamplerAddRef(impl->sampler);
 
   WGPUBufferDescriptor bd{};
   bd.size = 16;

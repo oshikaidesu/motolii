@@ -153,8 +153,10 @@ std::string doc_text_shown(Doc& d, int layer, double now,
 // Returns the `text_styles` string of a text layer at time `now`, chained
 // through any attached scripts defining `textStyles(t, k, value)`.
 // `moves`, when given, is set to true when at least one such expression runs.
-std::string doc_text_styles_shown(Doc& d, int layer, double now,
-                                  bool* moves = nullptr);
+// `precomputedWords`, when given, reuses already-evaluated `doc_text_shown`.
+std::string doc_text_styles_shown(
+    Doc& d, int layer, double now, bool* moves = nullptr,
+    const std::string* precomputedWords = nullptr);
 // Whether any keyframeable typesetting number (letter_spacing, line_spacing,
 // italic, wrap_at) has keyframes on `layer`, and their rounded signature at
 // time `now` so doc_evaluate rebuilds the text when a frame changes them.

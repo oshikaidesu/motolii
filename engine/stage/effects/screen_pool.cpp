@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "community/isf/wgsl_frontend.h"
 #include "shelf/shelf_folders.h"
 #include "stage/effects/screen_compute.h"
 #include "stage/render/render_layers.h"
@@ -48,14 +49,19 @@ void destroy_layer_slot(Stage& s, PooledLayerSlot& slot) {
     // SharedImage (0 ms GPU wait).
     filament_sync_submit(s);
     slot.shared.reset();
+    if (s.dawn) s.dawn->bump_texture_gen();
   }
   slot = PooledLayerSlot{};
 }
 
 void destroy_target(Stage& s, PooledTarget& t) {
-  stage_destroy_rt(s, t.rt);
-  stage_destroy_texture(s, t.tex);
-  if (t.wgpu) wgpuTextureRelease(t.wgpu), t.wgpu = nullptr;
+  if (t.rt) stage_destroy_rt(s, t.rt);
+  if (t.tex) stage_destroy_texture(s, t.tex);
+  if (t.wgpu) {
+    wgpuTextureRelease(t.wgpu);
+    t.wgpu = nullptr;
+    if (s.dawn) s.dawn->bump_texture_gen();
+  }
   t = PooledTarget{};
 }
 
@@ -75,7 +81,9 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   ScreenFx next;
   next.file = sh.file;
   std::string code;
-  if (!screen_read(next, code)) {
+  WgslAnalysis analysis;
+  bool hasAnalysis = false;
+  if (!screen_read(next, code, &analysis, &hasAnalysis)) {
     std::fprintf(stderr, "%s\n", next.trouble.c_str());
     if (!sh.pass && !sh.computeProg) sh.proto = std::move(next);
     else sh.proto.trouble = std::move(next.trouble);
@@ -115,7 +123,7 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   sh.pass = std::move(built);
   sh.alphaProbe = std::make_shared<std::atomic<int>>(-1);
   next.wgsl = std::move(code);
-  screen_analyze_pointwise(next, next.wgsl);
+  screen_analyze_pointwise(next, next.wgsl, hasAnalysis ? &analysis : nullptr);
   sh.proto = std::move(next);
 }
 
@@ -144,6 +152,7 @@ void screen_cache_off(Stage& s) {
   for (auto& [k, snd] : cache->sounds)
     if (snd.tex) wgpuTextureRelease(snd.tex);
   if (cache->audioLink.tex) wgpuTextureRelease(cache->audioLink.tex);
+  for (PooledTarget& t : cache->targets) destroy_target(s, t);
   if (s.engine) {
     for (utils::Entity e : cache->maskPool) {
       if (cache->maskScene) cache->maskScene->remove(e);
@@ -156,12 +165,12 @@ void screen_cache_off(Stage& s) {
     if (cache->maskScene) s.engine->destroy(cache->maskScene);
     if (cache->maskMat) s.engine->destroy(cache->maskMat);
     for (PooledLayerSlot& slot : cache->layerSlots) destroy_layer_slot(s, slot);
-    for (PooledTarget& t : cache->targets) destroy_target(s, t);
     for (auto& [k, d] : cache->depths) {
       stage_destroy_texture(s, d.first);
       if (d.second) wgpuTextureRelease(d.second);
     }
   }
+  if (s.dawn) s.dawn->bump_texture_gen();
   s.place_copy.reset();
   for (int k = 0; k < 2; ++k) {
     s.place_tone[k].reset();
@@ -206,7 +215,10 @@ void screen_frame_begin(Stage& s) {
           });
       if (!referenced) {
         stage_destroy_texture(s, it->second.first);
-        if (it->second.second) wgpuTextureRelease(it->second.second);
+        if (it->second.second) {
+          wgpuTextureRelease(it->second.second);
+          if (s.dawn) s.dawn->bump_texture_gen();
+        }
         it = cache.depths.erase(it);
       } else {
         ++it;
@@ -429,17 +441,14 @@ PooledTarget* screen_pool_acquire_target(Stage& s, uint32_t w, uint32_t h,
   PooledTarget t;
   t.w = w, t.h = h, t.fine = fine, t.inUse = true;
   t.lastUsedFrame = s.frameCount;
+  // Intermediate ISF targets are read/written purely via DawnPass (`t.wgpu`),
+  // so importing a Filament Texture/RenderTarget wrapper would be unused work.
   t.wgpu = s.dawn->create_texture(
       w, h,
       fine ? WGPUTextureFormat_RGBA16Float : WGPUTextureFormat_RGBA8Unorm,
       WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
           WGPUTextureUsage_CopySrc,
       "pool_target");
-  t.tex = stage_import_texture(
-      s, t.wgpu,
-      fine ? Texture::InternalFormat::RGBA16F : Texture::InternalFormat::RGBA8,
-      Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
-  t.rt = stage_make_rt(s, t.tex);
   cache.targets.push_back(t);
   return &cache.targets.back();
 }
@@ -460,6 +469,7 @@ WGPUTexture screen_pool_sound(Stage& s, const std::string& key, bool fft,
   if (v.empty()) v.assign((size_t)std::max(wide, 1), fft ? 0.f : 0.5f);
   if (entry.tex && entry.w != v.size()) {
     wgpuTextureRelease(entry.tex), entry.tex = nullptr;
+    s.dawn->bump_texture_gen();
   }
   if (!entry.tex) {
     entry.w = (uint32_t)v.size();
@@ -559,20 +569,31 @@ WGPUTexture screen_pool_audiolink(
 }
 
 void screen_probe_fills_alpha(Stage& s, ScreenFx& fx) {
+  if (fx.alphaProbeDone) return;
   if (!s.dawn || fx.isCompute || !fx.gpuPass || fx.source || fx.spill ||
       fx.alpha || fx.preservesZeroAlpha || fx.preservesAlpha ||
       fx.layered != 0 || fx.depthMask != 0 || fx.passes.size() > 1 ||
-      !fx.targets.empty())
+      !fx.targets.empty()) {
+    fx.alphaProbeDone = true;
     return;
-  for (const std::string& nm : fx.others)
-    if (nm == "endImage" || nm == "backdrop") return;
-  SharedScreen& sh = screen_shared(s, fx.file);
-  if (!sh.alphaProbe || !sh.pass) return;
+  }
+  for (const std::string& nm : fx.others) {
+    if (nm == "endImage" || nm == "backdrop") {
+      fx.alphaProbeDone = true;
+      return;
+    }
+  }
+  SharedScreen& sh = fx.shared ? *fx.shared : screen_shared(s, fx.file);
+  if (!sh.alphaProbe || !sh.pass) {
+    fx.alphaProbeDone = true;
+    return;
+  }
   int state = sh.alphaProbe->load(std::memory_order_acquire);
   if (state >= 0) {
     const bool probed = (state == 1);
     fx.fillsAlpha = probed;
     sh.proto.fillsAlpha = probed;
+    fx.alphaProbeDone = true;
     return;
   }
   if (state != -1) return;

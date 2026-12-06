@@ -106,12 +106,16 @@ void screen_sounds(Stage& s, ScreenStack& st, ScreenFx& fx) {
       });
       continue;
     }
-    const std::string key =
-        fx.others[k] + "|" + (one.fft ? "f|" : "w|") + std::to_string(one.wide);
-    fx.othersWgpu[k] = screen_pool_sound(s, key, one.fft, one.wide, [&] {
-      return st.sounds ? st.sounds(fx.file, fx.others[k], one.fft, one.wide)
-                       : std::vector<float>();
-    });
+    if (one.cacheKey.empty()) {
+      one.cacheKey = fx.others[k] + "|" + (one.fft ? "f|" : "w|") +
+                     std::to_string(one.wide);
+    }
+    fx.othersWgpu[k] =
+        screen_pool_sound(s, one.cacheKey, one.fft, one.wide, [&] {
+          return st.sounds
+                     ? st.sounds(fx.file, fx.others[k], one.fft, one.wide)
+                     : std::vector<float>();
+        });
   }
 }
 
@@ -122,7 +126,7 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
   std::memset(out, 0, fx.bytes);
   const double w = (pw > 0 ? pw : s.w) * (fx.hasFrameRect ? fx.pass[2] : 1.0),
                h = (ph > 0 ? ph : s.h) * (fx.hasFrameRect ? fx.pass[3] : 1.0);
-  const std::string key = fx.numbers_key();
+  const std::string& key = fx.numbers_key();
   for (const ScreenFx::Field& f : fx.fields) {
     float v[4] = {0, 0, 0, 0};
     using K = ScreenFx::FieldKind;
@@ -263,13 +267,19 @@ void screen_targets(Stage& s, ScreenFx& fx, bool drop, uint32_t pw,
       t.w = w, t.h = h;
       if (drop) {
         for (int k = 0; k < 2; ++k)
-          if (t.wgpu[k]) wgpuTextureRelease(t.wgpu[k]), t.wgpu[k] = nullptr;
+          if (t.wgpu[k]) {
+            wgpuTextureRelease(t.wgpu[k]), t.wgpu[k] = nullptr;
+            if (s.dawn) s.dawn->bump_texture_gen();
+          }
       }
       continue;
     }
     for (int k = 0; k < 2; ++k) {
       if (drop || (t.wgpu[k] && (t.w != w || t.h != h))) {
-        if (t.wgpu[k]) wgpuTextureRelease(t.wgpu[k]), t.wgpu[k] = nullptr;
+        if (t.wgpu[k]) {
+          wgpuTextureRelease(t.wgpu[k]), t.wgpu[k] = nullptr;
+          if (s.dawn) s.dawn->bump_texture_gen();
+        }
         if (drop) continue;
       }
       if (t.wgpu[k] || !s.dawn) continue;

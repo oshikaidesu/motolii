@@ -16,12 +16,19 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <span>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace motolii {
@@ -90,6 +97,292 @@ constexpr std::array kOptionalFeatures = {
 };
 
 constexpr uint32_t kMaxMipmapStorageTextures = 12u;
+
+constexpr const char* kFullscreenVertexWgsl = R"(
+struct VsOut {
+  @builtin(position) pos: vec4f,
+  @location(0) uv: vec2f,
+};
+@vertex fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
+  let flip = vid >= 3u;
+  let i = vid % 3u;
+  var p = array<vec2f, 3>(
+    vec2f(-1.0, -1.0),
+    vec2f( 3.0, -1.0),
+    vec2f(-1.0,  3.0)
+  );
+  let xy = p[i];
+  var o: VsOut;
+  o.pos = vec4f(xy, 0.0, 1.0);
+  let uv = vec2f(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);
+  o.uv = select(uv, vec2f(uv.x, 1.0 - uv.y), flip);
+  return o;
+}
+)";
+
+constexpr const char* kMeshVertexWgsl = R"(
+struct VsOut {
+  @builtin(position) pos: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) colour: vec4f,
+};
+@vertex fn vs_main(@location(0) p: vec4f, @location(2) c: vec4f, @location(3) uv: vec2f) -> VsOut {
+  var o: VsOut;
+  o.pos = p;
+  o.uv = uv;
+  o.colour = c;
+  return o;
+}
+)";
+
+WGPUShaderModule create_wgsl_module_raw(WGPUDevice dev, const char* wgsl,
+                                        const char* label) {
+  WGPUShaderSourceWGSL src{};
+  src.chain.sType = WGPUSType_ShaderSourceWGSL;
+  src.code = {wgsl, WGPU_STRLEN};
+  WGPUShaderModuleDescriptor md{};
+  md.nextInChain = &src.chain;
+  md.label = {label ? label : "motolii_wgsl", WGPU_STRLEN};
+  return wgpuDeviceCreateShaderModule(dev, &md);
+}
+
+WGPUSampler create_standard_sampler_raw(WGPUDevice dev, int mode,
+                                        bool comparison) {
+  WGPUSamplerDescriptor sd{};
+  if (comparison) {
+    sd.addressModeU = WGPUAddressMode_ClampToEdge;
+    sd.addressModeV = WGPUAddressMode_ClampToEdge;
+    sd.addressModeW = WGPUAddressMode_ClampToEdge;
+    sd.magFilter = WGPUFilterMode_Nearest;
+    sd.minFilter = WGPUFilterMode_Nearest;
+    sd.mipmapFilter = WGPUMipmapFilterMode_Nearest;
+    sd.compare = WGPUCompareFunction_LessEqual;
+    sd.lodMaxClamp = 32.0f;
+    sd.maxAnisotropy = 1;
+    return wgpuDeviceCreateSampler(dev, &sd);
+  }
+  const WGPUAddressMode addr = mode == 2   ? WGPUAddressMode_Repeat
+                               : mode == 3 ? WGPUAddressMode_MirrorRepeat
+                                           : WGPUAddressMode_ClampToEdge;
+  const WGPUFilterMode filt =
+      mode == 1 ? WGPUFilterMode_Nearest : WGPUFilterMode_Linear;
+  sd.addressModeU = addr;
+  sd.addressModeV = addr;
+  sd.addressModeW = addr;
+  sd.magFilter = filt;
+  sd.minFilter = filt;
+  sd.mipmapFilter =
+      mode == 1 ? WGPUMipmapFilterMode_Nearest : WGPUMipmapFilterMode_Linear;
+  sd.lodMaxClamp = 32.0f;
+  sd.maxAnisotropy = 1;
+  return wgpuDeviceCreateSampler(dev, &sd);
+}
+
+// Per-platform Dawn blob cache directory matching `base/cache_folder.h` so
+// `motolii_gpu` stays independent of `base/`.
+std::filesystem::path dawn_blob_cache_dir() {
+#if defined(_WIN32)
+  const char* base = std::getenv("LOCALAPPDATA");
+  if (!base || !*base) base = std::getenv("APPDATA");
+  const std::filesystem::path root =
+      (base && *base) ? std::filesystem::path(base)
+                      : std::filesystem::temp_directory_path();
+  return root / "Motolii" / "Cache" / "dawn_blob";
+#elif defined(__APPLE__)
+  const char* home = std::getenv("HOME");
+  return std::filesystem::path(home && *home ? home : "/tmp") /
+         "Library/Caches/Motolii/dawn_blob";
+#else
+  if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg && *xdg)
+    return std::filesystem::path(xdg) / "motolii/dawn_blob";
+  if (const char* home = std::getenv("HOME"); home && *home)
+    return std::filesystem::path(home) / ".cache/motolii/dawn_blob";
+  return std::filesystem::temp_directory_path() / "motolii/dawn_blob";
+#endif
+}
+
+uint64_t fnv1a64_bytes(const void* bytes, size_t size, uint64_t seed) {
+  const auto* p = static_cast<const unsigned char*>(bytes);
+  uint64_t h = seed;
+  for (size_t i = 0; i < size; ++i) h = (h ^ p[i]) * 1099511628211ull;
+  return h;
+}
+
+// Persistent disk blob cache for Dawn's compiled Metal/SPIR-V pipeline blobs.
+class DiskBlobCache {
+ public:
+  static constexpr uint32_t kMagic = 0x4D444231u;  // "MDB1"
+  static constexpr uint64_t kMaxCacheBytes = 256ull * 1024ull * 1024ull;
+  static constexpr uint64_t kTrimTargetBytes = 192ull * 1024ull * 1024ull;
+  static constexpr size_t kMaxEntryBytes = 32ull * 1024ull * 1024ull;
+
+  explicit DiskBlobCache(std::filesystem::path dir) : dir_(std::move(dir)) {}
+
+  size_t load(std::span<const std::byte> key, std::span<std::byte> value) {
+    if (key.empty() || key.size() > (1ull << 20)) return 0;
+    std::lock_guard<std::mutex> lock(mu_);
+
+    // Dawn invokes Load twice per hit (size query, then copy); serve the second
+    // call from the 1-entry staging buffer to avoid a duplicate file read.
+    if (!last_value_.empty() && last_key_.size() == key.size() &&
+        std::memcmp(last_key_.data(), key.data(), key.size()) == 0) {
+      if (value.empty()) return last_value_.size();
+      if (value.size() < last_value_.size()) return 0;
+      const size_t n = last_value_.size();
+      std::memcpy(value.data(), last_value_.data(), n);
+      last_key_.clear();
+      last_value_.clear();
+      return n;
+    }
+
+    const std::filesystem::path p = blob_path(key);
+    std::ifstream in(p, std::ios::binary | std::ios::ate);
+    if (!in) return 0;
+    const std::streamoff total = in.tellg();
+    if (total < 8 || (size_t)total > kMaxEntryBytes + key.size() + 8) return 0;
+    in.seekg(0, std::ios::beg);
+
+    uint32_t hdr[2] = {0, 0};
+    if (!in.read(reinterpret_cast<char*>(hdr), sizeof(hdr))) return 0;
+    if (hdr[0] != kMagic || hdr[1] != key.size()) return 0;
+    const size_t val_size = (size_t)total - 8 - hdr[1];
+    if (val_size == 0) return 0;
+
+    std::vector<std::byte> file_key(hdr[1]);
+    if (!in.read(reinterpret_cast<char*>(file_key.data()),
+                 (std::streamsize)file_key.size()))
+      return 0;
+    if (std::memcmp(file_key.data(), key.data(), key.size()) != 0) return 0;
+
+    if (value.empty()) {
+      last_key_ = std::move(file_key);
+      last_value_.resize(val_size);
+      if (!in.read(reinterpret_cast<char*>(last_value_.data()),
+                   (std::streamsize)val_size)) {
+        last_key_.clear();
+        last_value_.clear();
+        return 0;
+      }
+      return val_size;
+    }
+    if (value.size() < val_size) return 0;
+    if (!in.read(reinterpret_cast<char*>(value.data()),
+                 (std::streamsize)val_size))
+      return 0;
+    return val_size;
+  }
+
+  void store(std::span<const std::byte> key,
+             std::span<const std::byte> value) {
+    if (key.empty() || value.empty() || key.size() > (1ull << 20) ||
+        value.size() > kMaxEntryBytes)
+      return;
+    std::lock_guard<std::mutex> lock(mu_);
+    std::error_code ec;
+    if (!dir_ready_) {
+      std::filesystem::create_directories(dir_, ec);
+      if (ec) return;
+      dir_ready_ = true;
+      scan_size_locked();
+    }
+
+    const uint64_t record_size = 8ull + key.size() + value.size();
+    if (approx_bytes_ + record_size > kMaxCacheBytes) trim_locked();
+
+    const std::filesystem::path dst = blob_path(key);
+    const std::string part =
+        dst.string() + "." +
+        std::to_string((uint64_t)std::chrono::steady_clock::now()
+                           .time_since_epoch()
+                           .count()) +
+        "." + std::to_string(++part_seq_) + ".part";
+    {
+      std::ofstream out(part, std::ios::binary | std::ios::trunc);
+      if (!out) return;
+      const uint32_t hdr[2] = {kMagic, (uint32_t)key.size()};
+      out.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
+      out.write(reinterpret_cast<const char*>(key.data()),
+                (std::streamsize)key.size());
+      out.write(reinterpret_cast<const char*>(value.data()),
+                (std::streamsize)value.size());
+      out.flush();
+      if (!out.good()) {
+        std::filesystem::remove(part, ec);
+        return;
+      }
+    }
+    std::filesystem::rename(part, dst, ec);
+    if (ec) {
+      std::filesystem::remove(part, ec);
+      return;
+    }
+    approx_bytes_ += record_size;
+  }
+
+ private:
+  std::filesystem::path blob_path(std::span<const std::byte> key) const {
+    const uint64_t h1 =
+        fnv1a64_bytes(key.data(), key.size(), 1469598103934665603ull);
+    const uint64_t h2 = fnv1a64_bytes(key.data(), key.size(),
+                                      0x9E3779B97F4A7C15ull ^ key.size());
+    char name[48];
+    std::snprintf(name, sizeof(name), "%016llx%016llx.blob",
+                  (unsigned long long)h1, (unsigned long long)h2);
+    return dir_ / name;
+  }
+
+  void scan_size_locked() {
+    approx_bytes_ = 0;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(dir_, ec)) {
+      if (ec) break;
+      if (!entry.is_regular_file(ec)) continue;
+      const auto sz = entry.file_size(ec);
+      if (!ec) approx_bytes_ += sz;
+    }
+  }
+
+  void trim_locked() {
+    struct Item {
+      std::filesystem::path path;
+      std::filesystem::file_time_type mtime;
+      uint64_t size = 0;
+    };
+    std::vector<Item> items;
+    uint64_t total = 0;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(dir_, ec)) {
+      if (ec) break;
+      if (!entry.is_regular_file(ec)) continue;
+      const auto sz = entry.file_size(ec);
+      if (ec) continue;
+      const auto mt = entry.last_write_time(ec);
+      items.push_back({entry.path(), mt, sz});
+      total += sz;
+    }
+    if (total <= kMaxCacheBytes) {
+      approx_bytes_ = total;
+      return;
+    }
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+      return a.mtime < b.mtime;
+    });
+    for (const Item& it : items) {
+      if (total <= kTrimTargetBytes) break;
+      std::filesystem::remove(it.path, ec);
+      if (!ec) total = total > it.size ? (total - it.size) : 0;
+    }
+    approx_bytes_ = total;
+  }
+
+  std::filesystem::path dir_;
+  std::mutex mu_;
+  bool dir_ready_ = false;
+  uint64_t approx_bytes_ = 0;
+  std::atomic<uint64_t> part_seq_{0};
+  std::vector<std::byte> last_key_;
+  std::vector<std::byte> last_value_;
+};
 
 wgpu::Instance create_dawn_instance() {
   std::vector<const char*> toggles;
@@ -167,23 +460,36 @@ wgpu::Adapter select_dawn_adapter(wgpu::Instance const& instance,
 }  // namespace
 
 struct DawnHost::Impl {
+  // Declared before device/instance so it outlives Dawn's internal BlobCache.
+  std::unique_ptr<DiskBlobCache> blob_cache;
   wgpu::Instance instance;
   wgpu::Adapter adapter;
   wgpu::Device device;
   wgpu::Queue queue;
   std::unique_ptr<HostWebGPUPlatform> platform;
+  WGPUShaderModule fullscreen_vs = nullptr;
+  WGPUShaderModule mesh_vs = nullptr;
+  WGPUSampler samplers[4] = {};
+  WGPUSampler depth_sampler = nullptr;
+  std::atomic<uint64_t> tex_gen{1};
 };
 
 DawnHost::DawnHost(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 DawnHost::~DawnHost() {
   if (!impl_) return;
+  if (impl_->depth_sampler) wgpuSamplerRelease(impl_->depth_sampler);
+  for (WGPUSampler s : impl_->samplers)
+    if (s) wgpuSamplerRelease(s);
+  if (impl_->mesh_vs) wgpuShaderModuleRelease(impl_->mesh_vs);
+  if (impl_->fullscreen_vs) wgpuShaderModuleRelease(impl_->fullscreen_vs);
   // Release the Filament platform bridge first, then queue/device/adapter/inst.
   impl_->platform.reset();
   impl_->queue = nullptr;
   impl_->device = nullptr;
   impl_->adapter = nullptr;
   impl_->instance = nullptr;
+  impl_->blob_cache.reset();
 }
 
 std::shared_ptr<DawnHost> DawnHost::create(std::string* error) {
@@ -230,7 +536,24 @@ std::shared_ptr<DawnHost> DawnHost::create(std::string* error) {
                supported.maxStorageTexturesPerShaderStage);
   required.maxImmediateSize = supported.maxImmediateSize;
 
+  impl->blob_cache = std::make_unique<DiskBlobCache>(dawn_blob_cache_dir());
+  wgpu::DawnCacheDeviceDescriptor cache_desc{};
+  cache_desc.isolationKey = "motolii_v1";
+  cache_desc.SetDawnLoadCacheDataCallback(
+      [](std::span<const std::byte> key, std::span<std::byte> value,
+         DiskBlobCache* cache) -> size_t {
+        return cache ? cache->load(key, value) : 0;
+      },
+      impl->blob_cache.get());
+  cache_desc.SetDawnStoreCacheDataCallback(
+      [](std::span<const std::byte> key, std::span<const std::byte> value,
+         DiskBlobCache* cache) {
+        if (cache) cache->store(key, value);
+      },
+      impl->blob_cache.get());
+
   wgpu::DeviceDescriptor desc{};
+  desc.nextInChain = &cache_desc;
   desc.label = "motolii_dawn_host";
   desc.defaultQueue.label = "motolii_dawn_queue";
   desc.requiredFeatureCount = enabled.size();
@@ -269,6 +592,14 @@ std::shared_ptr<DawnHost> DawnHost::create(std::string* error) {
   }
 
   impl->queue = impl->device.GetQueue();
+  WGPUDevice raw_dev = impl->device.Get();
+  impl->fullscreen_vs =
+      create_wgsl_module_raw(raw_dev, kFullscreenVertexWgsl, "motolii_fs_vs");
+  impl->mesh_vs =
+      create_wgsl_module_raw(raw_dev, kMeshVertexWgsl, "motolii_mesh_vs");
+  for (int m = 0; m < 4; ++m)
+    impl->samplers[m] = create_standard_sampler_raw(raw_dev, m, false);
+  impl->depth_sampler = create_standard_sampler_raw(raw_dev, 1, true);
   impl->platform = std::make_unique<HostWebGPUPlatform>(
       impl->instance, impl->adapter, impl->device);
   return std::shared_ptr<DawnHost>(new DawnHost(std::move(impl)));
@@ -294,20 +625,17 @@ WGPUQueue DawnHost::queue() const {
   return impl_ ? impl_->queue.Get() : nullptr;
 }
 
-bool DawnHost::validate_wgsl(const char* wgsl, std::string* error) const {
+WGPUShaderModule DawnHost::create_validated_shader_module(
+    const char* wgsl, const char* label, std::string* error) const {
   if (!wgsl || !*wgsl) {
     if (error) *error = "empty WGSL shader";
-    return false;
+    return nullptr;
   }
-  if (!impl_ || !impl_->device || !impl_->instance) return false;
+  if (!impl_ || !impl_->device || !impl_->instance) return nullptr;
 
   impl_->device.PushErrorScope(wgpu::ErrorFilter::Validation);
-  wgpu::ShaderSourceWGSL src{};
-  src.code = wgsl;
-  wgpu::ShaderModuleDescriptor md{};
-  md.nextInChain = &src;
-  wgpu::ShaderModule mod = impl_->device.CreateShaderModule(&md);
-  (void)mod;
+  WGPUShaderModule mod =
+      create_wgsl_module_raw(impl_->device.Get(), wgsl, label);
 
   bool ok = false;
   std::string msg_out;
@@ -320,8 +648,45 @@ bool DawnHost::validate_wgsl(const char* wgsl, std::string* error) const {
         if (!ok && msg.data) msg_out.assign(msg.data, msg.length);
       });
   impl_->instance.WaitAny(f, 5'000'000'000ull);
-  if (!ok && error) *error = msg_out;
-  return ok;
+  if (!ok || !mod) {
+    if (mod) wgpuShaderModuleRelease(mod);
+    if (error) *error = msg_out.empty() ? "WGSL shader validation failed" : msg_out;
+    return nullptr;
+  }
+  return mod;
+}
+
+bool DawnHost::validate_wgsl(const char* wgsl, std::string* error) const {
+  WGPUShaderModule mod =
+      create_validated_shader_module(wgsl, "validate_wgsl", error);
+  if (!mod) return false;
+  wgpuShaderModuleRelease(mod);
+  return true;
+}
+
+WGPUShaderModule DawnHost::fullscreen_vertex_shader() const {
+  return impl_ ? impl_->fullscreen_vs : nullptr;
+}
+
+WGPUShaderModule DawnHost::mesh_vertex_shader() const {
+  return impl_ ? impl_->mesh_vs : nullptr;
+}
+
+WGPUSampler DawnHost::standard_sampler(int mode) const {
+  if (!impl_) return nullptr;
+  return impl_->samplers[std::clamp(mode, 0, 3)];
+}
+
+WGPUSampler DawnHost::depth_comparison_sampler() const {
+  return impl_ ? impl_->depth_sampler : nullptr;
+}
+
+uint64_t DawnHost::texture_gen() const {
+  return impl_ ? impl_->tex_gen.load(std::memory_order_acquire) : 0;
+}
+
+void DawnHost::bump_texture_gen() const {
+  if (impl_) impl_->tex_gen.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void DawnHost::wait_idle() const {

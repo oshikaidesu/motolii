@@ -10,10 +10,12 @@
 #include <mutex>
 #include <sstream>
 #include <system_error>
+#include <unordered_map>
 
 #include "base/math_expr.h"
 #include "base/posix.h"
 #include "community/isf/isf.h"
+#include "shelf/shelf_folders.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"
 
@@ -22,6 +24,14 @@ namespace {
 
 std::mutex g_angle_trouble_mu;
 std::map<std::string, std::string> g_angle_trouble;
+
+struct AngleStampCache {
+  int seen = -1;
+  std::filesystem::file_time_type fs_stamp{};
+  std::filesystem::file_time_type vs_stamp{};
+};
+std::mutex g_angle_stamp_mu;
+std::unordered_map<std::string, AngleStampCache> g_angle_stamps;
 
 void set_trouble(const std::string& disk, const std::string& err) {
   std::lock_guard<std::mutex> lock(g_angle_trouble_mu);
@@ -81,14 +91,6 @@ AngleUniformValue u_i(const std::string& n, int v) {
   u.i = v;
   return u;
 }
-
-constexpr const char* kPassThroughFs = R"(#version 300 es
-precision highp float;
-in vec2 v_uv;
-uniform sampler2D src;
-out vec4 fragColor;
-void main() { fragColor = texture(src, v_uv); }
-)";
 
 bool compile_run(AngleHost& angle, AnglePluginRun& run) {
   const std::string raw_fs = read_text(run.disk_path);
@@ -190,21 +192,46 @@ std::shared_ptr<AnglePluginRun> angle_plugin_open(Stage& s,
   std::error_code ec;
   auto vs = std::filesystem::path(run->disk_path).replace_extension(".vs");
   if (std::filesystem::is_regular_file(vs, ec)) run->vs_path = vs.string();
+  const int gen = files_changed().load(std::memory_order_acquire);
   run->fs_stamp = std::filesystem::last_write_time(run->disk_path, ec);
   if (!run->vs_path.empty())
     run->vs_stamp = std::filesystem::last_write_time(run->vs_path, ec);
+  {
+    std::lock_guard<std::mutex> lock(g_angle_stamp_mu);
+    g_angle_stamps[run->disk_path] = {gen, run->fs_stamp, run->vs_stamp};
+  }
 
   if (AngleHost* angle = s.ensure_angle()) compile_run(*angle, *run);
   return run;
 }
 
 void angle_plugin_refresh(Stage& s, AnglePluginRun& run) {
-  std::error_code ec;
-  const auto fs_now = std::filesystem::last_write_time(run.disk_path, ec);
-  const auto vs_now =
-      run.vs_path.empty()
-          ? std::filesystem::file_time_type{}
-          : std::filesystem::last_write_time(run.vs_path, ec);
+  const int gen = files_changed().load(std::memory_order_acquire);
+  std::filesystem::file_time_type fs_now{};
+  std::filesystem::file_time_type vs_now{};
+  bool have_stamps = false;
+  {
+    std::lock_guard<std::mutex> lock(g_angle_stamp_mu);
+    if (auto it = g_angle_stamps.find(run.disk_path);
+        it != g_angle_stamps.end() && it->second.seen == gen) {
+      if (run.loaded && it->second.fs_stamp == run.fs_stamp &&
+          it->second.vs_stamp == run.vs_stamp) {
+        return;
+      }
+      fs_now = it->second.fs_stamp;
+      vs_now = it->second.vs_stamp;
+      have_stamps = true;
+    }
+  }
+  if (!have_stamps) {
+    std::error_code ec;
+    fs_now = std::filesystem::last_write_time(run.disk_path, ec);
+    vs_now = run.vs_path.empty()
+                 ? std::filesystem::file_time_type{}
+                 : std::filesystem::last_write_time(run.vs_path, ec);
+    std::lock_guard<std::mutex> lock(g_angle_stamp_mu);
+    g_angle_stamps[run.disk_path] = {gen, fs_now, vs_now};
+  }
   if (run.loaded && fs_now == run.fs_stamp && vs_now == run.vs_stamp) return;
   run.fs_stamp = fs_now;
   run.vs_stamp = vs_now;
@@ -403,15 +430,7 @@ void angle_plugin_draw(const FxProcessContext& ctx, AnglePluginRun& run) {
         angle->draw_pass(*run.program, nullptr, dst, uniforms, bindings);
         if (ps.persistent) ps.read_idx = write_idx;
         if (is_last) {
-          static std::weak_ptr<AngleProgram> s_copy_prog;
-          auto cp = s_copy_prog.lock();
-          if (!cp) {
-            if (auto p = angle->compile_fragment(kPassThroughFs)) {
-              cp = std::shared_ptr<AngleProgram>(std::move(p));
-              s_copy_prog = cp;
-            }
-          }
-          if (cp)
+          if (const AngleProgram* cp = angle->passthrough_program())
             angle->draw_pass(*cp, ctx.outputShared, nullptr, {},
                              {{"src", nullptr, dst, nullptr}});
         }

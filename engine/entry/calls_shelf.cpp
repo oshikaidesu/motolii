@@ -123,8 +123,9 @@ const char* motolii_font_lacks(const char* font, const char* words) {
   thread_local std::string said;
   if (!font || !words) return "";
   const std::string lacks = type_lacks(font, words);
-  said =
-      lacks.empty() ? std::string() : lacks + "\t" + type_fallback(font, words);
+  said = lacks.empty()
+             ? std::string()
+             : lacks + "\t" + type_fallback_for_lacks(font, lacks);
   return said.c_str();
 }
 

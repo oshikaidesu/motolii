@@ -596,21 +596,15 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         fx->paramBufW = w;
         fx->paramBufH = h;
         fx->paramBufPass = 0;
-        if (fx->usesTime) {
+        if (fx->usesTime || !fx->hasTimeFields) {
           fnv_mix(fullKey, fx->paramBuf.data(), fx->bytes);
         } else {
           const size_t nFloats = fx->bytes / 4;
           for (size_t fi = 0; fi < nFloats; ++fi) {
-            bool skip = false;
-            for (const ScreenFx::Field& f : fx->fields) {
-              if ((f.kind == ScreenFx::FieldKind::Time ||
-                   f.kind == ScreenFx::FieldKind::ClipTime ||
-                   f.kind == ScreenFx::FieldKind::Frame) &&
-                  fi >= f.at / 4 && fi < f.at / 4 + f.floats) {
-                skip = true;
-                break;
-              }
-            }
+            const bool skip =
+                fi < 64
+                    ? ((fx->timeSkipBits >> fi) & 1ull) != 0
+                    : (fi < fx->timeSkipMask.size() && fx->timeSkipMask[fi] != 0);
             if (!skip) fnv_mix(fullKey, &fx->paramBuf[fi], sizeof(float));
           }
         }
@@ -1013,13 +1007,17 @@ void thing_fx_off(Stage& s, ThingFx& e) {
       if (e.st.device[i]) {
         wgpuTextureRelease((WGPUTexture)e.st.device[i]);
         e.st.device[i] = nullptr;
+        if (s.dawn) s.dawn->bump_texture_gen();
       }
     }
   }
   screen_stack_off(s, e.st);
   if (e.sheet) take_off(s, e.sheet), delete e.sheet;
   if (e.solid) take_off(s, e.solid), delete e.solid;
-  if (e.coverWgpu) wgpuTextureRelease(e.coverWgpu), e.coverWgpu = nullptr;
+  if (e.coverWgpu) {
+    wgpuTextureRelease(e.coverWgpu), e.coverWgpu = nullptr;
+    if (s.dawn) s.dawn->bump_texture_gen();
+  }
   points_fx_free(e.points);
   if (e.grading) {
     if (e.view) e.view->setColorGrading(nullptr);

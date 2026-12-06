@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <system_error>
+#include <unordered_map>
 
 #include "base/cache_folder.h"
 #include "base/file_read.h"
@@ -192,9 +193,25 @@ bool isf_is(const std::string& asked) {
 }
 
 std::string isf_file(const std::string& asked) {
+  const int gen = files_changed().load(std::memory_order_acquire);
+  static std::unordered_map<std::string, std::pair<int, std::string>> seen_file;
+  {
+    std::lock_guard<std::mutex> hold(isf_lock);
+    if (auto it = seen_file.find(asked);
+        it != seen_file.end() && it->second.first == gen) {
+      return it->second.second;
+    }
+  }
+
   const std::string file = fx_source(asked);
   const bool isTgpu = tgpu_is(file);
-  if (!isf_is(file) && !isTgpu) return file;
+  if (!isf_is(file) && !isTgpu) {
+    if (!file.empty()) {
+      std::lock_guard<std::mutex> hold(isf_lock);
+      seen_file[asked] = {gen, file};
+    }
+    return file;
+  }
   std::error_code missing;
   const auto when = std::filesystem::last_write_time(file, missing);
   const auto size = std::filesystem::file_size(file, missing);
@@ -218,8 +235,16 @@ std::string isf_file(const std::string& asked) {
   static std::map<std::string, std::string> validated;
   {
     std::lock_guard<std::mutex> hold(isf_lock);
-    if (auto m = validated.find(key); m != validated.end()) return m->second;
+    if (auto m = validated.find(key); m != validated.end()) {
+      seen_file[asked] = {gen, m->second};
+      return m->second;
+    }
   }
+
+  auto finish = [&](const std::string& result) -> std::string {
+    seen_file[asked] = {gen, result};
+    return validated[key] = result;
+  };
 
   if (isTgpu) {
     const uint64_t hash = fnv1a64(key);
@@ -230,7 +255,7 @@ std::string isf_file(const std::string& asked) {
     std::error_code e;
     if (std::filesystem::exists(out, e)) {
       std::lock_guard<std::mutex> hold(isf_lock);
-      return validated[key] = isf_built(file, out);
+      return finish(isf_built(file, out));
     }
     std::string why;
     const std::string wgsl = tgpu_compile_wgsl(file, why);
@@ -238,7 +263,7 @@ std::string isf_file(const std::string& asked) {
       std::fprintf(stderr, "the TypeGPU effect %s is not taken: %s\n",
                    file.c_str(), why.substr(0, 600).c_str());
       std::lock_guard<std::mutex> hold(isf_lock);
-      return validated[key] = isf_fallback(file, why);
+      return finish(isf_fallback(file, why));
     }
     static std::atomic<uint64_t> partSeq{0};
     std::error_code ec;
@@ -267,7 +292,7 @@ std::string isf_file(const std::string& asked) {
       }
     }
     std::lock_guard<std::mutex> hold(isf_lock);
-    return validated[key] = isf_built(file, out);
+    return finish(isf_built(file, out));
   }
 
   // Native Google ANGLE validation: zero WGSL translation, zero disk cache.
@@ -278,7 +303,7 @@ std::string isf_file(const std::string& asked) {
   std::string why;
   if (!angle_prepare_glsl(raw, prep, &why, rawVs)) {
     std::lock_guard<std::mutex> hold(isf_lock);
-    return validated[key] = isf_fallback(file, why);
+    return finish(isf_fallback(file, why));
   }
   if (AngleHost* angle = validator_angle()) {
     const char* vsPtr =
@@ -287,11 +312,11 @@ std::string isf_file(const std::string& asked) {
       std::fprintf(stderr, "the GLSL/ISF effect %s is not taken: %s\n",
                    file.c_str(), why.substr(0, 600).c_str());
       std::lock_guard<std::mutex> hold(isf_lock);
-      return validated[key] = isf_fallback(file, why);
+      return finish(isf_fallback(file, why));
     }
   }
   std::lock_guard<std::mutex> hold(isf_lock);
-  return validated[key] = isf_built(file, file);
+  return finish(isf_built(file, file));
 }
 
 }  // namespace motolii

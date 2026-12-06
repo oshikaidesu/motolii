@@ -12,6 +12,41 @@
 
 namespace motolii {
 
+namespace {
+
+bool copy_sample(GstSample* one, int& w, int& h, std::vector<uint8_t>& last) {
+  if (!one) return false;
+  GstCaps* caps = gst_sample_get_caps(one);
+  GstBuffer* b = gst_sample_get_buffer(one);
+  GstVideoInfo info;
+  bool copied = false;
+  if (caps && b && gst_video_info_from_caps(&info, caps) && info.width > 0 &&
+      info.height > 0) {
+    GstVideoFrame vf;
+    if (gst_video_frame_map(&vf, &info, b, GST_MAP_READ)) {
+      const int fw = GST_VIDEO_FRAME_WIDTH(&vf);
+      const int fh = GST_VIDEO_FRAME_HEIGHT(&vf);
+      const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&vf, 0);
+      const auto* src =
+          static_cast<const uint8_t*>(GST_VIDEO_FRAME_PLANE_DATA(&vf, 0));
+      const size_t want = 4u * (size_t)fw;
+      if (fw > 0 && fh > 0 && src && stride >= (int)want) {
+        w = fw;
+        h = fh;
+        last.resize(want * (size_t)fh);
+        for (int y = 0; y < fh; ++y)
+          std::memcpy(last.data() + want * (size_t)y,
+                      src + (size_t)stride * (size_t)y, want);
+        copied = true;
+      }
+      gst_video_frame_unmap(&vf);
+    }
+  }
+  return copied;
+}
+
+}  // namespace
+
 bool FilmRead::open(const std::string& file, int wide) {
   static std::once_flag gstOnce;
   std::call_once(gstOnce, [] { gst_init(nullptr, nullptr); });
@@ -27,9 +62,12 @@ bool FilmRead::open(const std::string& file, int wide) {
   w = h = 0;
   frame = -1;
   last.clear();
+  // Scale in native YUV before converting to RGBA when downscaling.
+  const std::string scaleConvert =
+      wide > 0 ? "videoscale ! videoconvert" : "videoconvert ! videoscale";
   const std::string line =
-      "filesrc name=in ! decodebin ! videoconvert ! videoscale ! videorate ! "
-      "video/x-raw,format=RGBA" +
+      "filesrc name=in ! decodebin ! " + scaleConvert +
+      " ! videorate ! video/x-raw,format=RGBA" +
       (wide > 0 ? ",width=" + std::to_string(wide) : std::string()) +
       ",pixel-aspect-ratio=1/1,framerate=60/1 ! appsink name=out sync=false "
       "max-buffers=8";
@@ -58,32 +96,7 @@ bool FilmRead::next() {
   if (!out) return false;
   GstSample* one = gst_app_sink_try_pull_sample(out, 5 * GST_SECOND);
   if (!one) return !last.empty();
-  GstCaps* caps = gst_sample_get_caps(one);
-  GstBuffer* b = gst_sample_get_buffer(one);
-  GstVideoInfo info;
-  bool copied = false;
-  if (caps && b && gst_video_info_from_caps(&info, caps) && info.width > 0 &&
-      info.height > 0) {
-    GstVideoFrame vf;
-    if (gst_video_frame_map(&vf, &info, b, GST_MAP_READ)) {
-      const int fw = GST_VIDEO_FRAME_WIDTH(&vf);
-      const int fh = GST_VIDEO_FRAME_HEIGHT(&vf);
-      const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&vf, 0);
-      const auto* src =
-          static_cast<const uint8_t*>(GST_VIDEO_FRAME_PLANE_DATA(&vf, 0));
-      const size_t want = 4u * (size_t)fw;
-      if (fw > 0 && fh > 0 && src && stride >= (int)want) {
-        w = fw;
-        h = fh;
-        last.resize(want * (size_t)fh);
-        for (int y = 0; y < fh; ++y)
-          std::memcpy(last.data() + want * (size_t)y,
-                      src + (size_t)stride * (size_t)y, want);
-        copied = true;
-      }
-      gst_video_frame_unmap(&vf);
-    }
-  }
+  const bool copied = copy_sample(one, w, h, last);
   gst_sample_unref(one);
   if (!copied) return !last.empty();
   ++frame;
@@ -105,10 +118,23 @@ bool FilmRead::at(double seconds) {
     if (!next() || frame != want) return frame = -1, false;
     return true;
   }
-  // Read on. At the end of the video no more come and the last one stays, as
-  // next() keeps it.
-  for (long had = frame; frame < want; had = frame)
-    if (!next() || frame == had) break;
+  // Skip intermediate samples without mapping/copying; only map the target
+  // frame (or the last sample before EOS).
+  if (!out) return !last.empty();
+  GstSample* kept = nullptr;
+  long keptFrame = frame;
+  while (keptFrame < want) {
+    GstSample* one = gst_app_sink_try_pull_sample(out, 5 * GST_SECOND);
+    if (!one) break;
+    if (kept) gst_sample_unref(kept);
+    kept = one;
+    ++keptFrame;
+  }
+  if (kept) {
+    const bool copied = copy_sample(kept, w, h, last);
+    gst_sample_unref(kept);
+    if (copied) frame = keptFrame;
+  }
   return !last.empty();
 }
 

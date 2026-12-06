@@ -13,6 +13,7 @@
 #include "document/marks.h"
 #include "document/match/rebuild.h"
 #include "media/audio_fx.h"
+#include "media/sound_playback.h"
 #include "media/video_datamosh.h"
 #include "media/video_layer.h"
 #include "stage/canvas/canvas_cache.h"
@@ -24,9 +25,11 @@ using filament::math::mat4f;
 
 namespace {
 
-// Returns the sound of a video layer as it is heard in an exported video: the
-// part of the file that plays, when it starts and how loud it is.
+// Returns the sound of a video layer: during live playback, reads only the
+// instantaneous volume at `now` and skips full-duration export sampling/ffmpeg.
 Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
+  double liveNow = 0.0;
+  const bool liveOnly = !d.video_export.writing && heard_live_query(&liveNow);
   const double on = doc_number(d, layer, "start", 0, 0) -
                     d.video_export.written_from,
                lasts = doc_number(d, layer, "duration", 0, -1),
@@ -38,19 +41,21 @@ Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
                  late,
                  std::max(0.0, on),
                  lasts < 0.0 ? lasts : std::max(1e-3, lasts - late),
-                 doc_number(d, layer, "volume", 0, 1)};
-  // With keyframes on volume, sample Alight Motion's Volume with its
-  // keyframes and easing every 1/30 s, as the document reads it.
-  if (doc_keys_of(d, layer, "volume").at.size() > 1)
-    for (double t = 0.0,
-                end = a.lasts >= 0.0
-                          ? a.lasts
-                          : doc_seconds(d) - d.video_export.written_from - a.on;
-         t <= end + 1e-9 && a.loud.size() < 30 * 3600; t += 1.0 / 30.0)
-      a.loud.push_back((float)doc_number(
-          d, layer, "volume", d.video_export.written_from + a.on + t, 1));
+                 doc_number(d, layer, "volume", liveOnly ? liveNow : 0.0, 1)};
   a.audio_fx = doc_word(d, layer, "audio_fx");
-  a.audio_fx_ffmpeg = audio_fx_ffmpeg(a.audio_fx);
+  if (!liveOnly) {
+    // With keyframes on volume, sample Alight Motion's Volume with its
+    // keyframes and easing every 1/30 s, as the document reads it.
+    if (doc_keys_of(d, layer, "volume").at.size() > 1)
+      for (double t = 0.0,
+                  end = a.lasts >= 0.0
+                            ? a.lasts
+                            : doc_seconds(d) - d.video_export.written_from - a.on;
+           t <= end + 1e-9 && a.loud.size() < 30 * 3600; t += 1.0 / 30.0)
+        a.loud.push_back((float)doc_number(
+            d, layer, "volume", d.video_export.written_from + a.on + t, 1));
+    a.audio_fx_ffmpeg = audio_fx_ffmpeg(a.audio_fx);
+  }
   return a;
 }
 

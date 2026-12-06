@@ -38,6 +38,25 @@ class DawnHost {
   // without round-tripping through Filament's driver thread.
   bool validate_wgsl(const char* wgsl, std::string* error = nullptr) const;
 
+  // Compiles and validates a WGSL module once inside a validation error scope.
+  // Caller owns the returned module and must release it with
+  // wgpuShaderModuleRelease(). Returns nullptr on failure.
+  WGPUShaderModule create_validated_shader_module(
+      const char* wgsl, const char* label = nullptr,
+      std::string* error = nullptr) const;
+
+  // Non-owning cached constant vertex shaders and standard samplers owned by
+  // DawnHost (callers may AddRef if they can outlive the host).
+  WGPUShaderModule fullscreen_vertex_shader() const;
+  WGPUShaderModule mesh_vertex_shader() const;
+  WGPUSampler standard_sampler(int mode) const;
+  WGPUSampler depth_comparison_sampler() const;
+
+  // Monotonic counter bumped whenever pooled or effect textures are released,
+  // preventing pointer-ABA collisions in bind-group caches.
+  uint64_t texture_gen() const;
+  void bump_texture_gen() const;
+
   // Blocks until all commands submitted to `queue()` have completed.
   void wait_idle() const;
 

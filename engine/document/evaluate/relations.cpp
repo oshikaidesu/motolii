@@ -609,7 +609,8 @@ std::string doc_text_shown(Doc& d, int layer, double now, bool* moves) {
                      result);
 }
 
-std::string doc_text_styles_shown(Doc& d, int layer, double now, bool* moves) {
+std::string doc_text_styles_shown(Doc& d, int layer, double now, bool* moves,
+                                  const std::string* precomputedWords) {
   std::string result = doc_word(d, layer, "text_styles");
   if (moves) *moves = false;
   bool textLoaded = false;
@@ -618,7 +619,8 @@ std::string doc_text_styles_shown(Doc& d, int layer, double now, bool* moves) {
     if (!sc || !sc->run || !sc->run->ok() || !sc->run->says_styles()) continue;
     if (moves) *moves = true;
     if (!textLoaded) {
-      liveText = doc_text_shown(d, layer, now);
+      liveText = precomputedWords ? *precomputedWords
+                                  : doc_text_shown(d, layer, now);
       textLoaded = true;
     }
     std::map<std::string, double> numbers;

@@ -8,6 +8,8 @@
 //! - Font metadata (variable axes `fvar`, OpenType `GSUB`/`GPOS` tags + UI names)
 //!   read directly via `skrifa`, and Unicode script/class detection via `icu_properties`.
 
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{CStr, c_char};
 use std::str::FromStr;
@@ -19,11 +21,11 @@ use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use harfrust::{Direction, Feature, Language, ShapeOptions, ShaperData, ShaperInstance, Tag as HbTag, UnicodeBuffer, Variation};
 use icu_properties::props::{ExtendedPictographic, GeneralCategory, GeneralCategoryGroup, Script, VerticalOrientation};
-use icu_properties::{CodePointMapData, CodePointSetData, PropertyNamesLong, PropertyParser};
+use icu_properties::{CodePointMapData, CodePointMapDataBorrowed, CodePointSetData, CodePointSetDataBorrowed, PropertyNamesLong, PropertyParser, PropertyParserBorrowed};
 use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness, LineBreakWordOption};
 use icu_segmenter::LineSegmenter;
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache};
-use parley::{FontContext, PositionedLayoutItem};
+use parley::{AlignmentOptions, BaseDirection, FontContext, Layout, LayoutContext, PositionedLayoutItem, TextStyle};
 use regex::{Regex, RegexBuilder};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -46,31 +48,197 @@ pub struct Text {
 /// The div's own color, which no range is expected to set: letters drawn in it take the layer's fill.
 const UNSET: &str = "rgb(1 2 3 / 0.0039)";
 
-type FontCacheEntry = (Option<SystemTime>, u64, Arc<Vec<u8>>);
+type FontKey = (String, Option<SystemTime>, u64);
 
-/// Process-wide font byte cache keyed by path + (mtime, size) so large CJK fonts
-/// are not re-read from disk or cloned on every text layer build.
-fn load_font_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
+const FONT_BYTES_MAX_ENTRIES: usize = 32;
+const FONT_BYTES_MAX_TOTAL: usize = 64 * 1024 * 1024;
+const FONT_CTX_MAX_ENTRIES: usize = 16;
+
+struct FontByteEntry {
+    mtime: Option<SystemTime>,
+    len: u64,
+    bytes: Arc<Vec<u8>>,
+    last_used: u64,
+}
+
+struct FontByteCache {
+    entries: HashMap<String, FontByteEntry>,
+    total_bytes: usize,
+    tick: u64,
+}
+
+/// Process-wide bounded LRU font byte cache keyed by path + (mtime, size) so large CJK fonts
+/// are not re-read from disk and fallback scans cannot leak unbounded memory.
+fn load_font_with_key(path: &str) -> Option<(FontKey, Arc<Vec<u8>>)> {
     if path.is_empty() {
         return None;
     }
-    static CACHE: OnceLock<Mutex<HashMap<String, FontCacheEntry>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<FontByteCache>> = OnceLock::new();
     let meta = std::fs::metadata(path).ok()?;
     let mtime = meta.modified().ok();
     let len = meta.len();
-    let map = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guard) = map.lock()
-        && let Some((cached_mtime, cached_len, bytes)) = guard.get(path)
-        && *cached_mtime == mtime
-        && *cached_len == len
-    {
-        return Some(Arc::clone(bytes));
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new(FontByteCache { entries: HashMap::new(), total_bytes: 0, tick: 0 })
+    });
+    if let Ok(mut guard) = cache.lock() {
+        let next_tick = guard.tick.wrapping_add(1);
+        if let Some(entry) = guard.entries.get_mut(path)
+            && entry.mtime == mtime
+            && entry.len == len
+        {
+            entry.last_used = next_tick;
+            let bytes = Arc::clone(&entry.bytes);
+            guard.tick = next_tick;
+            return Some(((path.to_owned(), mtime, len), bytes));
+        }
     }
     let bytes = Arc::new(std::fs::read(path).ok()?);
-    if let Ok(mut guard) = map.lock() {
-        guard.insert(path.to_owned(), (mtime, len, Arc::clone(&bytes)));
+    let byte_len = bytes.len();
+    if let Ok(mut guard) = cache.lock() {
+        if let Some(old) = guard.entries.remove(path) {
+            guard.total_bytes = guard.total_bytes.saturating_sub(old.bytes.len());
+        }
+        if byte_len <= FONT_BYTES_MAX_TOTAL {
+            while guard.entries.len() >= FONT_BYTES_MAX_ENTRIES
+                || guard.total_bytes + byte_len > FONT_BYTES_MAX_TOTAL
+            {
+                let Some(evict_key) = guard
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, e)| e.last_used)
+                    .map(|(k, _)| k.clone())
+                else {
+                    break;
+                };
+                if let Some(old) = guard.entries.remove(&evict_key) {
+                    guard.total_bytes = guard.total_bytes.saturating_sub(old.bytes.len());
+                }
+            }
+            guard.tick = guard.tick.wrapping_add(1);
+            let tick = guard.tick;
+            guard.entries.insert(
+                path.to_owned(),
+                FontByteEntry { mtime, len, bytes: Arc::clone(&bytes), last_used: tick },
+            );
+            guard.total_bytes += byte_len;
+        }
     }
-    Some(bytes)
+    Some(((path.to_owned(), mtime, len), bytes))
+}
+
+fn load_font_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
+    load_font_with_key(path).map(|(_, b)| b)
+}
+
+type FontCtxKey = Vec<(String, FontKey)>;
+
+struct FontCtxEntry {
+    ctx: FontContext,
+    families: Vec<String>,
+    last_used: u64,
+}
+
+struct FontCtxCache {
+    entries: HashMap<FontCtxKey, FontCtxEntry>,
+    tick: u64,
+}
+
+/// Returns a `FontContext` (shared-store clone from a bounded 16-entry LRU when file keys are known)
+/// together with the registered family names (`motolii-font-0`, ...).
+fn acquire_font_context(
+    font_keys: Option<&[FontKey]>,
+    fonts: &[Arc<Vec<u8>>],
+    range_files: &[String],
+) -> (FontContext, Vec<String>) {
+    if let Some(keys) = font_keys
+        && keys.len() == fonts.len()
+    {
+        let mut range_loaded: Vec<(FontKey, Arc<Vec<u8>>)> = Vec::with_capacity(range_files.len());
+        for file in range_files {
+            if let Some(loaded) = load_font_with_key(file) {
+                range_loaded.push(loaded);
+            }
+        }
+        let mut cache_key: FontCtxKey = Vec::with_capacity(keys.len() + range_loaded.len());
+        for (i, k) in keys.iter().enumerate() {
+            cache_key.push((format!("motolii-font-{i}"), k.clone()));
+        }
+        for (rk, _) in &range_loaded {
+            cache_key.push((rk.0.clone(), rk.clone()));
+        }
+
+        static CTX_CACHE: OnceLock<Mutex<FontCtxCache>> = OnceLock::new();
+        let cache = CTX_CACHE.get_or_init(|| Mutex::new(FontCtxCache { entries: HashMap::new(), tick: 0 }));
+        if let Ok(mut guard) = cache.lock() {
+            let next_tick = guard.tick.wrapping_add(1);
+            if let Some(entry) = guard.entries.get_mut(&cache_key) {
+                entry.last_used = next_tick;
+                let res = (entry.ctx.clone(), entry.families.clone());
+                guard.tick = next_tick;
+                return res;
+            }
+        }
+
+        let mut ctx = FontContext {
+            collection: Collection::new(CollectionOptions { system_fonts: false, shared: true }),
+            source_cache: SourceCache::new_shared(),
+        };
+        let mut families = Vec::with_capacity(fonts.len());
+        for (i, bytes) in fonts.iter().enumerate() {
+            let name = format!("motolii-font-{i}");
+            let info = FontInfoOverride { family_name: Some(&name), ..Default::default() };
+            let cloned: Arc<Vec<u8>> = Arc::clone(bytes);
+            if !ctx.collection.register_fonts(Blob::new(cloned), Some(info)).is_empty() {
+                families.push(name);
+            }
+        }
+        for (rk, bytes) in &range_loaded {
+            let info = FontInfoOverride { family_name: Some(&rk.0), ..Default::default() };
+            let cloned: Arc<Vec<u8>> = Arc::clone(bytes);
+            ctx.collection.register_fonts(Blob::new(cloned), Some(info));
+        }
+
+        if let Ok(mut guard) = cache.lock() {
+            if guard.entries.len() >= FONT_CTX_MAX_ENTRIES
+                && let Some(evict_key) = guard
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, e)| e.last_used)
+                    .map(|(k, _)| k.clone())
+            {
+                guard.entries.remove(&evict_key);
+            }
+            guard.tick = guard.tick.wrapping_add(1);
+            let tick = guard.tick;
+            guard.entries.insert(
+                cache_key,
+                FontCtxEntry { ctx: ctx.clone(), families: families.clone(), last_used: tick },
+            );
+        }
+        return (ctx, families);
+    }
+
+    // Raw-bytes path (used by Rust unit tests without filesystem paths).
+    let mut ctx = FontContext {
+        collection: Collection::new(CollectionOptions { system_fonts: false, shared: false }),
+        source_cache: SourceCache::default(),
+    };
+    let mut families = Vec::with_capacity(fonts.len());
+    for (i, bytes) in fonts.iter().enumerate() {
+        let name = format!("motolii-font-{i}");
+        let info = FontInfoOverride { family_name: Some(&name), ..Default::default() };
+        let cloned: Arc<Vec<u8>> = Arc::clone(bytes);
+        if !ctx.collection.register_fonts(Blob::new(cloned), Some(info)).is_empty() {
+            families.push(name);
+        }
+    }
+    for file in range_files {
+        if let Some(bytes) = load_font_bytes(file) {
+            let info = FontInfoOverride { family_name: Some(file), ..Default::default() };
+            ctx.collection.register_fonts(Blob::new(bytes), Some(info));
+        }
+    }
+    (ctx, families)
 }
 
 fn escape(s: &str) -> String {
@@ -296,12 +464,20 @@ fn parse_regex_rule_line(line: &str) -> Option<(String, String, &str)> {
     Some((unescaped, flags.to_string(), decls))
 }
 
-/// Extracts the CSS declaration tail of one `text_styles` rule line so `;` / `:` inside
+/// One parsed `text_styles` rule line before expanding character spans.
+enum ParsedRule<'a> {
+    Regex(String, String, &'a str),
+    Class(&'a str, &'a str),
+    Pos(usize, usize, &'a str),
+}
+
+/// Parses one `text_styles` rule line in a single pass so `;` / `:` inside
 /// a regex pattern cannot be misread as CSS declarations.
-fn split_rule_decls(line: &str) -> Option<&str> {
+fn parse_rule_line(line: &str) -> Option<ParsedRule<'_>> {
     let trimmed = line.trim();
     if trimmed.starts_with("@/") {
-        return parse_regex_rule_line(trimmed).map(|(_, _, decls)| decls);
+        let (pattern, flags, decls) = parse_regex_rule_line(trimmed)?;
+        return Some(ParsedRule::Regex(pattern, flags, decls));
     }
     if let Some(rest) = trimmed.strip_prefix('@') {
         let mut it = rest.splitn(2, char::is_whitespace);
@@ -309,24 +485,33 @@ fn split_rule_decls(line: &str) -> Option<&str> {
         if cls.is_empty() {
             return None;
         }
-        return it.next().map(str::trim).filter(|d| !d.is_empty());
+        let decls = it.next().map(str::trim).filter(|d| !d.is_empty())?;
+        return Some(ParsedRule::Class(cls, decls));
     }
     let mut it = trimmed.splitn(3, char::is_whitespace);
     let (s_tok, c_tok) = (it.next()?, it.next()?);
-    s_tok.parse::<usize>().ok()?;
-    c_tok.parse::<usize>().ok()?;
-    it.next().map(str::trim).filter(|d| !d.is_empty())
+    let start = s_tok.parse::<usize>().ok()?;
+    let count = c_tok.parse::<usize>().ok()?;
+    let decls = it.next().map(str::trim).filter(|d| !d.is_empty())?;
+    Some(ParsedRule::Pos(start, count, decls))
+}
+
+/// Extracts the CSS declaration tail of one `text_styles` rule line.
+fn split_rule_decls(line: &str) -> Option<&str> {
+    match parse_rule_line(line)? {
+        ParsedRule::Regex(_, _, decls) | ParsedRule::Class(_, decls) | ParsedRule::Pos(_, _, decls) => Some(decls),
+    }
 }
 
 /// Compiles and caches a `text_styles` regular expression with bounded NFA/DFA limits.
-fn compile_regex(pattern: &str, flags: &str) -> Option<Regex> {
-    static CACHE: OnceLock<Mutex<HashMap<(String, String), Option<Regex>>>> = OnceLock::new();
+fn compile_regex(pattern: &str, flags: &str) -> Option<Arc<Regex>> {
+    static CACHE: OnceLock<Mutex<HashMap<(String, String), Option<Arc<Regex>>>>> = OnceLock::new();
     let key = (pattern.to_string(), flags.to_string());
     let map = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = map.lock()
         && let Some(cached) = guard.get(&key)
     {
-        return cached.clone();
+        return cached.as_ref().map(Arc::clone);
     }
     let mut builder = RegexBuilder::new(pattern);
     builder.size_limit(1 << 20).dfa_size_limit(1 << 20);
@@ -339,18 +524,21 @@ fn compile_regex(pattern: &str, flags: &str) -> Option<Regex> {
     if flags.contains('s') {
         builder.dot_matches_new_line(true);
     }
-    let compiled = builder.build().ok();
+    let compiled = builder.build().ok().map(Arc::new);
     if let Ok(mut guard) = map.lock() {
         if guard.len() >= 256 {
             guard.clear();
         }
-        guard.insert(key, compiled.clone());
+        guard.insert(key, compiled.as_ref().map(Arc::clone));
     }
     compiled
 }
 
 /// The font files ranges name as their font-family, `font-family: '/path/font.ttf'`.
 fn range_fonts(styles: &str) -> Vec<String> {
+    if styles.trim().is_empty() {
+        return Vec::new();
+    }
     let mut files: Vec<String> = styles
         .lines()
         .filter_map(split_rule_decls)
@@ -365,36 +553,102 @@ fn range_fonts(styles: &str) -> Vec<String> {
     files
 }
 
-/// Matches Unicode character classes used by `@class` composite-font rules in `text_styles`
-/// using ICU4X `Script`, `GeneralCategory`, and `ExtendedPictographic` (accepts any Unicode script name).
-fn char_matches_class(c: char, cls: &str) -> bool {
-    let script = CodePointMapData::<Script>::new().get(c);
-    let gc = CodePointMapData::<GeneralCategory>::new().get(c);
-    match cls {
-        "kanji" | "han" => script == Script::Han || c == '々',
-        "hiragana" => script == Script::Hiragana,
-        "katakana" => script == Script::Katakana,
-        "hangul" => script == Script::Hangul,
-        "upper" => script == Script::Latin && GeneralCategoryGroup::UppercaseLetter.contains(gc),
-        "lower" => script == Script::Latin && GeneralCategoryGroup::LowercaseLetter.contains(gc),
-        "latin" => script == Script::Latin,
-        "digit" => gc == GeneralCategory::DecimalNumber,
-        "punct" => GeneralCategoryGroup::Punctuation.contains(gc) || matches!(c, 'ー' | '〜' | '～'),
-        "emoji" => CodePointSetData::new::<ExtendedPictographic>().contains(c),
-        other => PropertyParser::<Script>::new()
-            .get_loose(other)
-            .is_some_and(|want| want != Script::Common && want != Script::Inherited && want == script),
+enum CompiledClass {
+    Kanji,
+    Hiragana,
+    Katakana,
+    Hangul,
+    Upper,
+    Lower,
+    Latin,
+    Digit,
+    Punct,
+    Emoji,
+    Script(Script),
+    None,
+}
+
+struct CharClassifier {
+    scripts: CodePointMapDataBorrowed<'static, Script>,
+    gc: CodePointMapDataBorrowed<'static, GeneralCategory>,
+    emoji: CodePointSetDataBorrowed<'static>,
+    script_parser: PropertyParserBorrowed<'static, Script>,
+}
+
+impl CharClassifier {
+    fn new() -> Self {
+        Self {
+            scripts: CodePointMapData::<Script>::new(),
+            gc: CodePointMapData::<GeneralCategory>::new(),
+            emoji: CodePointSetData::new::<ExtendedPictographic>(),
+            script_parser: PropertyParser::<Script>::new(),
+        }
+    }
+
+    fn compile_class(&self, cls: &str) -> CompiledClass {
+        match cls {
+            "kanji" | "han" => CompiledClass::Kanji,
+            "hiragana" => CompiledClass::Hiragana,
+            "katakana" => CompiledClass::Katakana,
+            "hangul" => CompiledClass::Hangul,
+            "upper" => CompiledClass::Upper,
+            "lower" => CompiledClass::Lower,
+            "latin" => CompiledClass::Latin,
+            "digit" => CompiledClass::Digit,
+            "punct" => CompiledClass::Punct,
+            "emoji" => CompiledClass::Emoji,
+            other => match self.script_parser.get_loose(other) {
+                Some(want) if want != Script::Common && want != Script::Inherited => CompiledClass::Script(want),
+                _ => CompiledClass::None,
+            },
+        }
+    }
+
+    fn matches(&self, c: char, cls: &CompiledClass) -> bool {
+        match *cls {
+            CompiledClass::Kanji => self.scripts.get(c) == Script::Han || c == '々',
+            CompiledClass::Hiragana => self.scripts.get(c) == Script::Hiragana,
+            CompiledClass::Katakana => self.scripts.get(c) == Script::Katakana,
+            CompiledClass::Hangul => self.scripts.get(c) == Script::Hangul,
+            CompiledClass::Upper => {
+                self.scripts.get(c) == Script::Latin && GeneralCategoryGroup::UppercaseLetter.contains(self.gc.get(c))
+            }
+            CompiledClass::Lower => {
+                self.scripts.get(c) == Script::Latin && GeneralCategoryGroup::LowercaseLetter.contains(self.gc.get(c))
+            }
+            CompiledClass::Latin => self.scripts.get(c) == Script::Latin,
+            CompiledClass::Digit => self.gc.get(c) == GeneralCategory::DecimalNumber,
+            CompiledClass::Punct => {
+                GeneralCategoryGroup::Punctuation.contains(self.gc.get(c)) || matches!(c, 'ー' | '〜' | '～')
+            }
+            CompiledClass::Emoji => self.emoji.contains(c),
+            CompiledClass::Script(want) => self.scripts.get(c) == want,
+            CompiledClass::None => false,
+        }
     }
 }
 
+/// Matches Unicode character classes used by `@class` composite-font rules in `text_styles`
+/// using ICU4X `Script`, `GeneralCategory`, and `ExtendedPictographic` (accepts any Unicode script name).
+#[cfg_attr(not(test), allow(dead_code))]
+fn char_matches_class(c: char, cls: &str) -> bool {
+    let classifier = CharClassifier::new();
+    let compiled = classifier.compile_class(cls);
+    classifier.matches(c, &compiled)
+}
+
 /// Canonical class key for one character, or None for whitespace/control characters.
-fn primary_class_of(c: char) -> Option<(String, String, String)> {
+fn primary_class_of(
+    c: char,
+    classifier: &CharClassifier,
+    script_names: &icu_properties::PropertyNamesLongBorrowed<'static, Script>,
+) -> Option<(String, String, String)> {
     if c.is_whitespace() || c.is_control() {
         return None;
     }
-    let script = CodePointMapData::<Script>::new().get(c);
-    let gc = CodePointMapData::<GeneralCategory>::new().get(c);
-    if CodePointSetData::new::<ExtendedPictographic>().contains(c) {
+    let script = classifier.scripts.get(c);
+    let gc = classifier.gc.get(c);
+    if classifier.emoji.contains(c) {
         return Some(("emoji".into(), c.to_string(), "Emoji".into()));
     }
     if gc == GeneralCategory::DecimalNumber {
@@ -425,7 +679,7 @@ fn primary_class_of(c: char) -> Option<(String, String, String)> {
         return Some(("latin".into(), "Aa".into(), "Latin".into()));
     }
     if !matches!(script, Script::Common | Script::Inherited | Script::Unknown) {
-        if let Some(long_name) = PropertyNamesLong::<Script>::new().get(script) {
+        if let Some(long_name) = script_names.get(script) {
             let id = long_name.to_ascii_lowercase();
             let label = match script {
                 Script::Cyrillic => "АБВ".into(),
@@ -442,9 +696,11 @@ fn primary_class_of(c: char) -> Option<(String, String, String)> {
 
 /// Detects Unicode character classes present in `words` (one `id\tlabel\tname` line per class).
 pub fn detect_text_classes(words: &str) -> String {
+    let classifier = CharClassifier::new();
+    let script_names = PropertyNamesLong::<Script>::new();
     let mut found: Vec<(String, String, String)> = Vec::new();
     for c in words.chars() {
-        let Some((id, label, name)) = primary_class_of(c) else { continue };
+        let Some((id, label, name)) = primary_class_of(c, &classifier, &script_names) else { continue };
         if !found.iter().any(|(existing, _, _)| existing == &id) {
             found.push((id, label, name));
         }
@@ -478,64 +734,77 @@ fn parse_decls(raw: &str) -> Vec<(String, String)> {
 }
 
 fn parse_range_styles(words: &str, styles: &str, chars: &[char]) -> Vec<RangeStyle> {
+    if styles.trim().is_empty() {
+        return Vec::new();
+    }
     let n = chars.len();
     let mut class_ranges = Vec::new();
     let mut regex_ranges = Vec::new();
     let mut pos_ranges = Vec::new();
     let mut byte_to_char: Option<Vec<usize>> = None;
+    let mut classifier: Option<CharClassifier> = None;
     for line in styles.lines() {
-        let trimmed = line.trim();
-        let Some(decl_raw) = split_rule_decls(trimmed) else { continue };
-        let decls = parse_decls(decl_raw);
-        if decls.is_empty() {
-            continue;
-        }
-        if trimmed.starts_with("@/") {
-            let Some((pattern, flags, _)) = parse_regex_rule_line(trimmed) else { continue };
-            let Some(re) = compile_regex(&pattern, &flags) else { continue };
-            let b2c = byte_to_char.get_or_insert_with(|| {
-                let mut map = vec![usize::MAX; words.len() + 1];
-                for (ci, (bi, _)) in words.char_indices().enumerate() {
-                    map[bi] = ci;
-                }
-                map[words.len()] = n;
-                map
-            });
-            for m in re.find_iter(words) {
-                if m.start() >= m.end() {
+        let Some(rule) = parse_rule_line(line) else { continue };
+        match rule {
+            ParsedRule::Regex(pattern, flags, decl_raw) => {
+                let decls = parse_decls(decl_raw);
+                if decls.is_empty() {
                     continue;
                 }
-                let s = b2c[m.start()];
-                let e = b2c[m.end()];
-                if s != usize::MAX && e != usize::MAX && s < e && e <= n {
-                    regex_ranges.push(RangeStyle { start: s, end: e, decls: decls.clone() });
+                let Some(re) = compile_regex(&pattern, &flags) else { continue };
+                let b2c = byte_to_char.get_or_insert_with(|| {
+                    let mut map = vec![usize::MAX; words.len() + 1];
+                    for (ci, (bi, _)) in words.char_indices().enumerate() {
+                        map[bi] = ci;
+                    }
+                    map[words.len()] = n;
+                    map
+                });
+                for m in re.find_iter(words) {
+                    if m.start() >= m.end() {
+                        continue;
+                    }
+                    let s = b2c[m.start()];
+                    let e = b2c[m.end()];
+                    if s != usize::MAX && e != usize::MAX && s < e && e <= n {
+                        regex_ranges.push(RangeStyle { start: s, end: e, decls: decls.clone() });
+                    }
                 }
             }
-            continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix('@') {
-            let Some(cls) = rest.split_whitespace().next() else { continue };
-            let mut i = 0;
-            while i < n {
-                if !char_matches_class(chars[i], cls) {
-                    i += 1;
+            ParsedRule::Class(cls, decl_raw) => {
+                let decls = parse_decls(decl_raw);
+                if decls.is_empty() {
                     continue;
                 }
-                let start = i;
-                while i < n && char_matches_class(chars[i], cls) {
-                    i += 1;
+                let cl = classifier.get_or_insert_with(CharClassifier::new);
+                let compiled = cl.compile_class(cls);
+                if matches!(compiled, CompiledClass::None) {
+                    continue;
                 }
-                class_ranges.push(RangeStyle { start, end: i, decls: decls.clone() });
+                let mut i = 0;
+                while i < n {
+                    if !cl.matches(chars[i], &compiled) {
+                        i += 1;
+                        continue;
+                    }
+                    let start = i;
+                    while i < n && cl.matches(chars[i], &compiled) {
+                        i += 1;
+                    }
+                    class_ranges.push(RangeStyle { start, end: i, decls: decls.clone() });
+                }
             }
-            continue;
-        }
-        let mut it = trimmed.splitn(3, char::is_whitespace);
-        let (Some(s_tok), Some(c_tok)) = (it.next(), it.next()) else { continue };
-        let (Ok(start), Ok(count)) = (s_tok.parse::<usize>(), c_tok.parse::<usize>()) else { continue };
-        let s = start.min(n);
-        let e = (start + count).min(n);
-        if s < e {
-            pos_ranges.push(RangeStyle { start: s, end: e, decls });
+            ParsedRule::Pos(start, count, decl_raw) => {
+                let decls = parse_decls(decl_raw);
+                if decls.is_empty() {
+                    continue;
+                }
+                let s = start.min(n);
+                let e = start.saturating_add(count).min(n);
+                if s < e {
+                    pos_ranges.push(RangeStyle { start: s, end: e, decls });
+                }
+            }
         }
     }
     class_ranges.extend(regex_ranges);
@@ -545,6 +814,9 @@ fn parse_range_styles(words: &str, styles: &str, chars: &[char]) -> Vec<RangeSty
 
 /// The words as HTML: each run of characters that the same ranges cover, in a span with their declarations in order.
 fn spans(words: &str, styles: &str, fallback: &str) -> String {
+    if styles.trim().is_empty() {
+        return escape(words);
+    }
     let chars: Vec<char> = words.chars().collect();
     let n = chars.len();
     let ranges: Vec<(usize, usize, String)> = parse_range_styles(words, styles, &chars)
@@ -689,11 +961,21 @@ fn has_vertical_glyph(face: &FontRef<'_>, shaper_data: &ShaperData, c: char, scr
 
 /// UAX #50 vertical orientation: Rotated (R) always rotates 90° CW; TransformedRotated (Tr) rotates
 /// unless the font supplies an explicit `vert`/`vrt2` vertical glyph form.
-fn rotates_in_vertical(face: &FontRef<'_>, shaper_data: &ShaperData, c: char, script: harfrust::Script) -> bool {
-    match CodePointMapData::<VerticalOrientation>::new().get(c) {
+fn rotates_in_vertical(
+    vo_map: &CodePointMapDataBorrowed<'static, VerticalOrientation>,
+    face: &FontRef<'_>,
+    shaper_data: &ShaperData,
+    font_idx: usize,
+    c: char,
+    script: harfrust::Script,
+    memo: &mut HashMap<(usize, char), bool>,
+) -> bool {
+    match vo_map.get(c) {
         VerticalOrientation::Upright | VerticalOrientation::TransformedUpright => false,
         VerticalOrientation::Rotated => true,
-        VerticalOrientation::TransformedRotated => !has_vertical_glyph(face, shaper_data, c, script),
+        VerticalOrientation::TransformedRotated => *memo
+            .entry((font_idx, c))
+            .or_insert_with(|| !has_vertical_glyph(face, shaper_data, c, script)),
         _ => false,
     }
 }
@@ -751,9 +1033,73 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
     let base_feats = parse_features(features);
     let (doc_lang, doc_script) = detect_locale(words);
     let script_map = CodePointMapData::<Script>::new();
-    let break_ok = line_break_mask(words, kinsoku);
+    let vo_map = CodePointMapData::<VerticalOrientation>::new();
+    let break_ok = if wrap > 0.0 { line_break_mask(words, kinsoku) } else { Vec::new() };
     let tracking_em = tracking / 1000.0;
     let slant_tan = slant.to_radians().tan();
+
+    // Parse FontRef & ShaperData once per font and reuse across fallback, shaping, and outline drawing.
+    let faces: Vec<Option<FontRef<'_>>> = font_bytes.iter().map(|b| FontRef::from_index(b, 0).ok()).collect();
+    let shaper_datas: Vec<Option<ShaperData>> = faces.iter().map(|f| f.as_ref().map(ShaperData::new)).collect();
+
+    // Pre-parse range declarations once per range instead of per character.
+    enum VerticalDecl {
+        FontSizePct(f32),
+        FontSizePx(f32),
+        LetterSpacingEm(f32),
+        Color([f32; 4]),
+        FontIdx(usize),
+        Variations(Vec<Variation>),
+    }
+    struct ParsedVerticalRange {
+        start: usize,
+        end: usize,
+        decls: Vec<VerticalDecl>,
+    }
+    let parsed_ranges: Vec<ParsedVerticalRange> = ranges
+        .iter()
+        .filter_map(|r| {
+            let mut decls = Vec::with_capacity(r.decls.len());
+            for (k, v) in &r.decls {
+                match k.as_str() {
+                    "font-size" => {
+                        if let Some(pct) = v.strip_suffix('%').and_then(|s| s.trim().parse::<f32>().ok()) {
+                            decls.push(VerticalDecl::FontSizePct(pct));
+                        } else if let Some(px) = v.strip_suffix("px").and_then(|s| s.trim().parse::<f32>().ok()) {
+                            decls.push(VerticalDecl::FontSizePx(px));
+                        }
+                    }
+                    "letter-spacing" => {
+                        if let Some(em) = v.strip_suffix("em").and_then(|s| s.trim().parse::<f32>().ok()) {
+                            decls.push(VerticalDecl::LetterSpacingEm(em));
+                        }
+                    }
+                    "color" => {
+                        if let Some(c) = parse_hex_color(v) {
+                            decls.push(VerticalDecl::Color(c));
+                        }
+                    }
+                    "font-family" => {
+                        if let Some(first_f) = v.split(',').next() {
+                            let clean = first_f.trim().trim_matches(['\'', '"']);
+                            if let Some(&idx) = font_by_path.get(clean) {
+                                decls.push(VerticalDecl::FontIdx(idx));
+                            }
+                        }
+                    }
+                    "font-variation-settings" => {
+                        decls.push(VerticalDecl::Variations(parse_variations(v)));
+                    }
+                    _ => {}
+                }
+            }
+            if decls.is_empty() {
+                None
+            } else {
+                Some(ParsedVerticalRange { start: r.start, end: r.end, decls })
+            }
+        })
+        .collect();
 
     // Per-character resolved attributes.
     struct CharStyle {
@@ -770,50 +1116,27 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         let mut tr = tracking_em * size;
         let mut color = None;
         let mut vars = Vec::new();
-        for r in &ranges {
+        for r in &parsed_ranges {
             if i < r.start || i >= r.end {
                 continue;
             }
-            for (k, v) in &r.decls {
-                match k.as_str() {
-                    "font-size" => {
-                        if let Some(pct) = v.strip_suffix('%').and_then(|s| s.trim().parse::<f32>().ok()) {
-                            sz = size * pct / 100.0;
-                        } else if let Some(px) = v.strip_suffix("px").and_then(|s| s.trim().parse::<f32>().ok()) {
-                            sz = px;
-                        }
-                    }
-                    "letter-spacing" => {
-                        if let Some(em) = v.strip_suffix("em").and_then(|s| s.trim().parse::<f32>().ok()) {
-                            tr = em * sz;
-                        }
-                    }
-                    "color" => {
-                        if let Some(c) = parse_hex_color(v) {
-                            color = Some(c);
-                        }
-                    }
-                    "font-family" => {
-                        if let Some(first_f) = v.split(',').next() {
-                            let clean = first_f.trim().trim_matches(['\'', '"']);
-                            if let Some(&idx) = font_by_path.get(clean) {
-                                font_idx = idx;
-                            }
-                        }
-                    }
-                    "font-variation-settings" => {
-                        vars = parse_variations(v);
-                    }
-                    _ => {}
+            for decl in &r.decls {
+                match decl {
+                    VerticalDecl::FontSizePct(pct) => sz = size * pct / 100.0,
+                    VerticalDecl::FontSizePx(px) => sz = *px,
+                    VerticalDecl::LetterSpacingEm(em) => tr = em * sz,
+                    VerticalDecl::Color(c) => color = Some(*c),
+                    VerticalDecl::FontIdx(idx) => font_idx = *idx,
+                    VerticalDecl::Variations(v) => vars = v.clone(),
                 }
             }
         }
         // Fallback to a later font when the chosen font lacks this character.
         let ch = chars[i];
         if ch != '\n' && ch != '\r' {
-            let has_in = |idx: usize| FontRef::from_index(&font_bytes[idx], 0).ok().and_then(|f| f.charmap().map(ch)).is_some();
+            let has_in = |idx: usize| faces[idx].as_ref().and_then(|f| f.charmap().map(ch)).is_some();
             if !has_in(font_idx) {
-                for alt in 0..font_bytes.len() {
+                for alt in 0..faces.len() {
                     if has_in(alt) {
                         font_idx = alt;
                         break;
@@ -837,12 +1160,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         coords: Vec<F2Dot14>,
     }
 
-    // Cache ShaperData once per font instead of rebuilding per character, and
-    // shape contiguous same-style vertical runs in one HarfRust pass so vkrn
-    // kerning and contextual vertical forms work across adjacent characters.
-    let faces: Vec<Option<FontRef<'_>>> = font_bytes.iter().map(|b| FontRef::from_index(b, 0).ok()).collect();
-    let shaper_datas: Vec<Option<ShaperData>> = faces.iter().map(|f| f.as_ref().map(ShaperData::new)).collect();
-
+    let mut rot_memo: HashMap<(usize, char), bool> = HashMap::new();
     let mut shaped_chars: Vec<Vec<ShapedChar>> = (0..n).map(|_| Vec::new()).collect();
     let mut run_start = 0usize;
     while run_start < n {
@@ -860,7 +1178,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             continue;
         };
         let script0 = harfrust_script_of(script_map.get(chars[run_start]), doc_script);
-        let rot0 = rotates_in_vertical(face, shaper_data, chars[run_start], script0);
+        let rot0 = rotates_in_vertical(&vo_map, face, shaper_data, cs0.font_idx, chars[run_start], script0, &mut rot_memo);
 
         let mut run_end = run_start + 1;
         while run_end < n {
@@ -878,7 +1196,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                 break;
             }
             let sc = harfrust_script_of(script_map.get(ch), doc_script);
-            let rot = rotates_in_vertical(face, shaper_data, ch, sc);
+            let rot = rotates_in_vertical(&vo_map, face, shaper_data, cs.font_idx, ch, sc, &mut rot_memo);
             if sc != script0 || rot != rot0 {
                 break;
             }
@@ -1052,7 +1370,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             let first_size = glyphs[0].size;
             let first_color = glyphs[0].color;
             for sc in glyphs {
-                let Ok(face) = FontRef::from_index(&font_bytes[sc.font_idx], 0) else { continue };
+                let Some(face) = faces[sc.font_idx].as_ref() else { continue };
                 let outlines = face.outline_glyphs();
                 let gm = face.metrics(Size::new(sc.size), LocationRef::new(&sc.coords));
                 let glyph_metrics = face.glyph_metrics(Size::new(sc.size), LocationRef::new(&sc.coords));
@@ -1085,7 +1403,20 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             out.letters[idx] = [cx - 0.5 * first_size, first_size, a, b, col_idx as f32];
             out.letter_ys[idx] = [cluster_y0, cluster_adv, ya, yb];
             if let Some(c) = first_color {
-                out.colors.push([cx - 0.5 * first_size, cluster_y0, first_size, cluster_adv, c[0], c[1], c[2], c[3]]);
+                let (rx, ry, rw, rh) = (cx - 0.5 * first_size, cluster_y0, first_size, cluster_adv);
+                if let Some(prev) = out.colors.last_mut()
+                    && (prev[0] - rx).abs() < 1e-3
+                    && (prev[2] - rw).abs() < 1e-3
+                    && ((prev[1] + prev[3]) - ry).abs() < 1e-3
+                    && prev[4] == c[0]
+                    && prev[5] == c[1]
+                    && prev[6] == c[2]
+                    && prev[7] == c[3]
+                {
+                    prev[3] += rh;
+                } else {
+                    out.colors.push([rx, ry, rw, rh, c[0], c[1], c[2], c[3]]);
+                }
             }
         }
         out.lines.push([y, m.ascent, -m.descent, cx - 0.5 * size, size]);
@@ -1093,94 +1424,33 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
     Some(out)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn set(words: &str, styles: &str, fonts: &[Vec<u8>], size: f32, line: f32, tracking: f32, slant: f32,
-           wrap: f32, break_all: bool, align: f32, vertical: bool, kinsoku: &str, hanging: bool,
-           features: &str) -> Option<Text> {
-    let shared: Vec<Arc<Vec<u8>>> = fonts.iter().map(|b| Arc::new(b.clone())).collect();
-    set_shared(words, styles, &shared, size, line, tracking, slant, wrap, if break_all { 1 } else { 0 }, align,
-               vertical, kinsoku, hanging, features)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line: f32, tracking: f32, slant: f32,
-              wrap: f32, break_mode: i32, align: f32, vertical: bool, kinsoku: &str, hanging: bool,
-              features: &str) -> Option<Text> {
-    if vertical {
-        return set_vertical(words, styles, fonts, size, line, tracking, slant, wrap, kinsoku, hanging, align, features);
-    }
-    let first = FontRef::from_index(fonts.first()?.as_slice(), 0).ok()?;
-    let m = first.metrics(Size::new(size), LocationRef::default());
-    // Motolii registers every font file explicitly below; disabling system font discovery avoids rescanning
-    // the OS font library on every text layer build.
-    let mut ctx = FontContext {
-        collection: Collection::new(CollectionOptions { system_fonts: false, shared: false }),
-        source_cache: SourceCache::default(),
-    };
-    let mut families = Vec::new();
-    for (i, bytes) in fonts.iter().enumerate() {
-        let name = format!("motolii-font-{i}");
-        let info = FontInfoOverride { family_name: Some(&name), ..Default::default() };
-        let cloned: Arc<Vec<u8>> = Arc::clone(bytes);
-        if !ctx.collection.register_fonts(Blob::new(cloned), Some(info)).is_empty() {
-            families.push(format!("'{name}'"));
-        }
-    }
-    // Each font file a range names, registered under its path, so the range's declaration names it as it stands.
-    for file in range_fonts(styles) {
-        if let Some(bytes) = load_font_bytes(&file) {
-            let info = FontInfoOverride { family_name: Some(&file), ..Default::default() };
-            ctx.collection.register_fonts(Blob::new(bytes), Some(info));
-        }
-    }
-    let width = if wrap > 0.0 {
-        format!("width: {wrap}px; white-space: pre-wrap;")
-    } else {
-        "width: max-content; white-space: pre;".into()
-    };
-    let breaks = match break_mode {
-        1 => "word-break: break-all;",
-        2 => "word-break: keep-all;",
-        _ => "",
-    };
-    let lb = css_line_break(kinsoku);
-    let feat_css = format_css_features(&parse_features(features));
-    // Tracking in thousandths of an em, as After Effects' Character panel gives it.
-    let tracking = tracking / 1000.0;
-    // Auto-detected BCP-47 locale enables script-appropriate ICU4X line-breaking and OpenType `locl` forms;
-    // `dir` + CSS `direction` enable native Unicode BiDi for Arabic/Hebrew/Persian text.
-    let (lang, _) = detect_locale(words);
-    let rtl = starts_rtl(words);
-    let dir_attr = if rtl { "rtl" } else { "ltr" };
-    let dir_css = if rtl { "direction: rtl;" } else { "" };
-    let page = format!(
-        r#"<html lang="{lang}" dir="{dir_attr}"><body style="margin: 0"><div id="motolii-text" lang="{lang}" dir="{dir_attr}" style="font-family: {}; font-size: {size}px; line-height: {line}; letter-spacing: {tracking}em; font-style: oblique {slant}deg; line-break: {lb}; color: {UNSET}; {dir_css} {width} {breaks} {feat_css}">{}</div></body></html>"#,
-        families.join(", "),
-        spans(words, styles, &families.join(", "))
-    );
-    let config = DocumentConfig {
-        viewport: Some(Viewport::new(1 << 15, 1 << 15, 1.0, ColorScheme::Light)),
-        font_ctx: Some(ctx),
-        ..Default::default()
-    };
-    let mut doc = HtmlDocument::from_html(&page, config);
-    doc.resolve(0.0);
-    let div = doc.get_element_by_id("motolii-text")?;
-    let laid = &doc.get_node(div)?.element_data()?.inline_layout_data.as_ref()?.layout;
-
+/// Extracts glyph outlines, line metrics, per-character boxes, and optional span colors from a Parley `Layout`.
+fn extract_layout_text<B: parley::Brush, F>(
+    words: &str,
+    laid: &Layout<B>,
+    font_metrics: [f32; 2],
+    align: f32,
+    hanging: bool,
+    mut brush_color: F,
+) -> Text
+where
+    F: FnMut(&B) -> Option<[f32; 4]>,
+{
     // Each character's place by its first byte.
     let mut char_at = vec![usize::MAX; words.len() + 1];
+    let mut char_count = 0usize;
     for (i, (b, _)) in words.char_indices().enumerate() {
         char_at[b] = i;
+        char_count = i + 1;
     }
     let mut out = Text {
         verbs: Vec::new(),
         points: Vec::new(),
         lines: Vec::new(),
-        letters: vec![[0.0; 5]; words.chars().count()],
-        letter_ys: vec![[0.0; 4]; words.chars().count()],
+        letters: vec![[0.0; 5]; char_count],
+        letter_ys: vec![[0.0; 4]; char_count],
         colors: Vec::new(),
-        font: [m.ascent, -m.descent],
+        font: font_metrics,
     };
 
     // Measure each line's visible advance (excluding one trailing hanging punctuation when enabled).
@@ -1269,18 +1539,221 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line
                 }
                 x += cluster.advance();
             }
-            let color = doc.get_node(g.style().brush.id).and_then(|n| n.primary_styles().map(|s| s.clone_color()));
-            if let Some(c) = color {
-                let c = *c.to_color_space(style::color::ColorSpace::Srgb).raw_components();
-                if (c[0] - 1.0 / 255.0).abs() > 1e-3 || (c[3] - 0.0039).abs() > 1e-3 {
-                    let (top, bottom) = (lm.block_min_coord, lm.block_max_coord);
-                    out.colors.push([across(start), top, x - start, bottom - top, c[0], c[1], c[2], c[3]]);
-                }
+            if let Some(c) = brush_color(&g.style().brush) {
+                let (top, bottom) = (lm.block_min_coord, lm.block_max_coord);
+                out.colors.push([across(start), top, x - start, bottom - top, c[0], c[1], c[2], c[3]]);
             }
         }
         out.lines.push([lm.baseline, up, down, across(0.0), vis_adv]);
     }
-    Some(out)
+    out
+}
+
+/// Direct `parley::LayoutContext` horizontal layout for plain (`styles.is_empty()`) text,
+/// skipping HTML serialization, DOM parsing, and Stylo cascade while matching Blitz's Parley settings.
+#[allow(clippy::too_many_arguments)]
+fn set_horizontal_direct(
+    words: &str,
+    mut ctx: FontContext,
+    families: &[String],
+    font_metrics: [f32; 2],
+    size: f32,
+    line: f32,
+    tracking: f32,
+    slant: f32,
+    wrap: f32,
+    break_mode: i32,
+    align: f32,
+    kinsoku: &str,
+    hanging: bool,
+    parsed_feats: &[([u8; 4], u32)],
+) -> Text {
+    let (lang, _) = detect_locale(words);
+    let rtl = starts_rtl(words);
+    let family_list: Vec<parley::style::FontFamilyName<'static>> = families
+        .iter()
+        .map(|n| parley::style::FontFamilyName::Named(Cow::Owned(n.clone())))
+        .collect();
+    let font_features: Vec<parley::FontFeature> = parsed_feats
+        .iter()
+        .map(|&(tag, val)| parley::FontFeature { tag: parley::setting::Tag::from_bytes(tag), value: val as u16 })
+        .collect();
+    let word_break = match break_mode {
+        1 => parley::style::WordBreak::BreakAll,
+        2 => parley::style::WordBreak::KeepAll,
+        _ => parley::style::WordBreak::Normal,
+    };
+    let line_break = match kinsoku.trim() {
+        "strict" => parley::style::LineBreak::Strict,
+        "loose" => parley::style::LineBreak::Loose,
+        "none" | "anywhere" => parley::style::LineBreak::Anywhere,
+        _ => parley::style::LineBreak::Normal,
+    };
+    let text_wrap_mode = if wrap > 0.0 {
+        parley::style::TextWrapMode::Wrap
+    } else {
+        parley::style::TextWrapMode::NoWrap
+    };
+    let font_style = if slant == 0.0 {
+        parley::style::FontStyle::Normal
+    } else {
+        parley::style::FontStyle::Oblique(Some(slant))
+    };
+    let parley_style = TextStyle::<[u8; 4]> {
+        font_family: parley::style::FontFamily::List(Cow::Owned(family_list)),
+        font_size: size,
+        font_style,
+        font_features: parley::style::FontFeatures::List(Cow::Owned(font_features)),
+        locale: parley::Language::parse(lang).ok(),
+        line_height: parley::style::LineHeight::FontSizeRelative(line),
+        letter_spacing: (tracking / 1000.0) * size,
+        text_wrap_mode,
+        white_space_collapse: parley::style::WhiteSpaceCollapse::Preserve,
+        word_break,
+        line_break,
+        ..Default::default()
+    };
+
+    thread_local! {
+        static LAYOUT_CTX: RefCell<LayoutContext<[u8; 4]>> = RefCell::new(LayoutContext::new());
+    }
+    LAYOUT_CTX.with(|cell| {
+        let mut lcx = cell.borrow_mut();
+        let mut builder = lcx.tree_builder(&mut ctx, 1.0, true, &parley_style);
+        builder.set_base_direction(if rtl { BaseDirection::Rtl } else { BaseDirection::Ltr });
+        builder.push_text(words);
+        let (mut layout, _) = builder.build();
+        layout.break_all_lines(if wrap > 0.0 { Some(wrap) } else { None });
+        layout.align(
+            parley::layout::Alignment::Start,
+            AlignmentOptions { align_when_overflowing: false, last_line_alignment: None },
+        );
+        extract_layout_text(words, &layout, font_metrics, align, hanging, |_| None)
+    })
+}
+
+/// Blitz + Stylo horizontal layout path (handles arbitrary per-range CSS declarations).
+#[allow(clippy::too_many_arguments)]
+fn set_horizontal_blitz(
+    words: &str,
+    styles: &str,
+    ctx: FontContext,
+    families: &[String],
+    font_metrics: [f32; 2],
+    size: f32,
+    line: f32,
+    tracking: f32,
+    slant: f32,
+    wrap: f32,
+    break_mode: i32,
+    align: f32,
+    kinsoku: &str,
+    hanging: bool,
+    parsed_feats: &[([u8; 4], u32)],
+) -> Option<Text> {
+    let quoted_families = families.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(", ");
+    let width = if wrap > 0.0 {
+        format!("width: {wrap}px; white-space: pre-wrap;")
+    } else {
+        "width: max-content; white-space: pre;".into()
+    };
+    let breaks = match break_mode {
+        1 => "word-break: break-all;",
+        2 => "word-break: keep-all;",
+        _ => "",
+    };
+    let lb = css_line_break(kinsoku);
+    let feat_css = format_css_features(parsed_feats);
+    // Tracking in thousandths of an em, as After Effects' Character panel gives it.
+    let tracking = tracking / 1000.0;
+    // Auto-detected BCP-47 locale enables script-appropriate ICU4X line-breaking and OpenType `locl` forms;
+    // `dir` + CSS `direction` enable native Unicode BiDi for Arabic/Hebrew/Persian text.
+    let (lang, _) = detect_locale(words);
+    let rtl = starts_rtl(words);
+    let dir_attr = if rtl { "rtl" } else { "ltr" };
+    let dir_css = if rtl { "direction: rtl;" } else { "" };
+    let page = format!(
+        r#"<html lang="{lang}" dir="{dir_attr}"><body style="margin: 0"><div id="motolii-text" lang="{lang}" dir="{dir_attr}" style="font-family: {quoted_families}; font-size: {size}px; line-height: {line}; letter-spacing: {tracking}em; font-style: oblique {slant}deg; line-break: {lb}; color: {UNSET}; {dir_css} {width} {breaks} {feat_css}">{}</div></body></html>"#,
+        spans(words, styles, &quoted_families)
+    );
+    let config = DocumentConfig {
+        viewport: Some(Viewport::new(1 << 15, 1 << 15, 1.0, ColorScheme::Light)),
+        font_ctx: Some(ctx),
+        ..Default::default()
+    };
+    let mut doc = HtmlDocument::from_html(&page, config);
+    doc.resolve(0.0);
+    let div = doc.get_element_by_id("motolii-text")?;
+    let laid = &doc.get_node(div)?.element_data()?.inline_layout_data.as_ref()?.layout;
+    Some(extract_layout_text(words, laid, font_metrics, align, hanging, |brush| {
+        let color = doc.get_node(brush.id).and_then(|n| n.primary_styles().map(|s| s.clone_color()))?;
+        let c = *color.to_color_space(style::color::ColorSpace::Srgb).raw_components();
+        if (c[0] - 1.0 / 255.0).abs() > 1e-3 || (c[3] - 0.0039).abs() > 1e-3 {
+            Some([c[0], c[1], c[2], c[3]])
+        } else {
+            None
+        }
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn set(words: &str, styles: &str, fonts: &[Vec<u8>], size: f32, line: f32, tracking: f32, slant: f32,
+           wrap: f32, break_all: bool, align: f32, vertical: bool, kinsoku: &str, hanging: bool,
+           features: &str) -> Option<Text> {
+    let shared: Vec<Arc<Vec<u8>>> = fonts.iter().map(|b| Arc::new(b.clone())).collect();
+    set_shared(words, styles, &shared, None, size, line, tracking, slant, wrap, if break_all { 1 } else { 0 }, align,
+               vertical, kinsoku, hanging, features)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], font_keys: Option<&[FontKey]>, size: f32, line: f32,
+              tracking: f32, slant: f32, wrap: f32, break_mode: i32, align: f32, vertical: bool, kinsoku: &str,
+              hanging: bool, features: &str) -> Option<Text> {
+    if vertical {
+        return set_vertical(words, styles, fonts, size, line, tracking, slant, wrap, kinsoku, hanging, align, features);
+    }
+    let first = FontRef::from_index(fonts.first()?.as_slice(), 0).ok()?;
+    let m = first.metrics(Size::new(size), LocationRef::default());
+    let font_metrics = [m.ascent, -m.descent];
+    let range_files = range_fonts(styles);
+    let (ctx, families) = acquire_font_context(font_keys, fonts, &range_files);
+    let parsed_feats = parse_features(features);
+
+    if styles.trim().is_empty() && !words.contains('\r') {
+        return Some(set_horizontal_direct(
+            words,
+            ctx,
+            &families,
+            font_metrics,
+            size,
+            line,
+            tracking,
+            slant,
+            wrap,
+            break_mode,
+            align,
+            kinsoku,
+            hanging,
+            &parsed_feats,
+        ));
+    }
+    set_horizontal_blitz(
+        words,
+        styles,
+        ctx,
+        &families,
+        font_metrics,
+        size,
+        line,
+        tracking,
+        slant,
+        wrap,
+        break_mode,
+        align,
+        kinsoku,
+        hanging,
+        &parsed_feats,
+    )
 }
 
 /// Reads variable-font axes (`fvar`) and OpenType feature tags + UI labels (`GSUB`/`GPOS`) from font bytes.
@@ -1365,11 +1838,19 @@ pub unsafe extern "C" fn motolii_text_new(words: *const c_char, styles: *const c
     let (words, styles, fonts, kinsoku, features) =
         unsafe { (text(words), text(styles), text(fonts), text(kinsoku), text(features)) };
     std::panic::catch_unwind(|| {
-        let bytes: Vec<Arc<Vec<u8>>> = fonts.lines().filter_map(load_font_bytes).collect();
+        let mut keys = Vec::new();
+        let mut bytes = Vec::new();
+        for path in fonts.lines() {
+            if let Some((k, b)) = load_font_with_key(path) {
+                keys.push(k);
+                bytes.push(b);
+            }
+        }
         set_shared(
             words,
             styles,
             &bytes,
+            Some(&keys),
             size,
             line,
             tracking,
@@ -1600,6 +2081,7 @@ pub unsafe extern "C" fn motolii_text_free(t: *mut Text) {
 #[cfg(test)]
 mod tests {
     use super::{font_meta, set};
+    use skrifa::MetadataProvider;
 
     fn noto_jp() -> Vec<u8> {
         std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/noto_sans_jp/NotoSansJP-Regular.otf"))
@@ -1804,6 +2286,7 @@ mod tests {
             "あいう かきくけこ",
             "",
             std::slice::from_ref(&jp),
+            None,
             100.0,
             1.2,
             0.0,
@@ -1858,7 +2341,92 @@ mod tests {
             .unwrap();
         assert!(styled.lines[0][0] > plain.lines[0][0] + 40.0, "plain={} styled={}", plain.lines[0][0],
                 styled.lines[0][0]);
-        assert_eq!(styled.colors.len(), 4, "{:?}", styled.colors);
+        // Adjacent same-color digits ('2','0','2','6') merge into one color rect covering all four.
+        assert_eq!(styled.colors.len(), 1, "{:?}", styled.colors);
+        let digits_h: f32 = (1..=4).map(|idx| styled.letter_ys[idx][1]).sum();
+        assert!((styled.colors[0][1] - styled.letter_ys[1][0]).abs() < 0.5, "{:?}", styled.colors);
+        assert!((styled.colors[0][3] - digits_h).abs() < 0.5, "{:?}", styled.colors);
+    }
+
+    #[test]
+    fn direct_parley_matches_blitz_exactly() {
+        let jp = std::sync::Arc::new(noto_jp());
+        let fonts = std::slice::from_ref(&jp);
+        let cases: &[(&str, f32, f32, f32, f32, f32, i32, f32, &str, bool, &str)] = &[
+            ("Hello 00:00:12", 100.0, 1.2, 0.0, 0.0, 0.0, 0, 0.0, "normal", false, ""),
+            ("あ、い。「う」", 100.0, 1.2, 0.0, 0.0, 0.0, 0, 0.0, "normal", false, "palt kern"),
+            ("あいう。", 100.0, 1.2, 0.0, 0.0, 300.0, 0, 0.0, "strict", false, ""),
+            ("あいう\nあいう。", 100.0, 1.2, 0.0, 0.0, 0.0, 0, 1.0, "normal", true, ""),
+            ("あいう かきくけこ", 100.0, 1.2, 0.0, 0.0, 550.0, 2, 0.5, "normal", false, ""),
+            ("MOTOLII\nTEST", 80.0, 1.4, 50.0, 12.0, 0.0, 0, 0.5, "normal", false, ""),
+            ("abcdef", 100.0, 1.2, 0.0, 0.0, 200.0, 1, 0.0, "none", false, ""),
+            ("trailing\n", 100.0, 1.2, 0.0, 0.0, 0.0, 0, 0.0, "normal", false, ""),
+            ("<a & \"b\">", 100.0, 1.2, 0.0, -8.0, 0.0, 0, 0.5, "normal", false, ""),
+            ("   ", 100.0, 1.2, 0.0, 0.0, 0.0, 0, 0.0, "normal", false, ""),
+        ];
+        let first = skrifa::FontRef::from_index(jp.as_slice(), 0).unwrap();
+        for &(words, size, line, tracking, slant, wrap, break_mode, align, kinsoku, hanging, features) in cases {
+            let m = first.metrics(skrifa::instance::Size::new(size), skrifa::instance::LocationRef::default());
+            let fm = [m.ascent, -m.descent];
+            let parsed_feats = super::parse_features(features);
+            let (ctx1, fam1) = super::acquire_font_context(None, fonts, &[]);
+            let direct = super::set_horizontal_direct(
+                words, ctx1, &fam1, fm, size, line, tracking, slant, wrap, break_mode, align, kinsoku, hanging,
+                &parsed_feats,
+            );
+            let (ctx2, fam2) = super::acquire_font_context(None, fonts, &[]);
+            let blitz = super::set_horizontal_blitz(
+                words, "", ctx2, &fam2, fm, size, line, tracking, slant, wrap, break_mode, align, kinsoku, hanging,
+                &parsed_feats,
+            )
+            .unwrap();
+            assert_eq!(direct.verbs, blitz.verbs, "verbs mismatch for {words:?}");
+            assert_eq!(direct.points.len(), blitz.points.len(), "points len mismatch for {words:?}");
+            for (i, (&a, &b)) in direct.points.iter().zip(&blitz.points).enumerate() {
+                assert!((a - b).abs() < 1e-3, "point {i} mismatch for {words:?}: {a} vs {b}");
+            }
+            assert_eq!(direct.lines.len(), blitz.lines.len(), "lines len mismatch for {words:?}");
+            for (i, (a, b)) in direct.lines.iter().zip(&blitz.lines).enumerate() {
+                for j in 0..5 {
+                    assert!((a[j] - b[j]).abs() < 1e-3, "line[{i}][{j}] mismatch for {words:?}: {a:?} vs {b:?}");
+                }
+            }
+            assert_eq!(direct.letters.len(), blitz.letters.len(), "letters len mismatch for {words:?}");
+            for (i, (a, b)) in direct.letters.iter().zip(&blitz.letters).enumerate() {
+                for j in 0..5 {
+                    assert!((a[j] - b[j]).abs() < 1e-3, "letter[{i}][{j}] mismatch for {words:?}: {a:?} vs {b:?}");
+                }
+            }
+            assert_eq!(direct.letter_ys.len(), blitz.letter_ys.len(), "letter_ys len mismatch for {words:?}");
+            for (i, (a, b)) in direct.letter_ys.iter().zip(&blitz.letter_ys).enumerate() {
+                for j in 0..4 {
+                    assert!((a[j] - b[j]).abs() < 1e-3, "letter_ys[{i}][{j}] mismatch for {words:?}: {a:?} vs {b:?}");
+                }
+            }
+            assert_eq!(direct.colors.len(), blitz.colors.len(), "colors mismatch for {words:?}");
+        }
+    }
+
+    #[test]
+    fn cached_font_context_reuses_entries_across_calls() {
+        let jp_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/noto_sans_jp/NotoSansJP-Regular.otf");
+        let (k1, b1) = super::load_font_with_key(jp_path).unwrap();
+        let (k2, b2) = super::load_font_with_key(jp_path).unwrap();
+        assert_eq!(k1, k2);
+        assert!(std::sync::Arc::ptr_eq(&b1, &b2));
+        let keys = [k1];
+        let bytes = [b1];
+        let t1 = super::set_shared(
+            "00:00:01", "", &bytes, Some(&keys), 100.0, 1.2, 0.0, 0.0, 0.0, 0, 0.0, false, "normal", false, "",
+        )
+        .unwrap();
+        let t2 = super::set_shared(
+            "00:00:02", "", &bytes, Some(&keys), 100.0, 1.2, 0.0, 0.0, 0.0, 0, 0.0, false, "normal", false, "",
+        )
+        .unwrap();
+        assert_eq!(t1.letters.len(), 8);
+        assert_eq!(t2.letters.len(), 8);
+        assert!(t1.verbs.len() > 20 && t2.verbs.len() > 20);
     }
 
     #[test]

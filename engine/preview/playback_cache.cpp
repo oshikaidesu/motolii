@@ -343,23 +343,28 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   const auto t0 = std::chrono::steady_clock::now();
   const double playhead = s.now;
   // Render at full 100% composition resolution with desk preview and dynamic
-  // downscaling disabled so cached .zst frames match export pixel-for-pixel.
+  // downscaling disabled, and frame-exact video stepping (by_clock = false),
+  // so cached .zst frames match export pixel-for-pixel.
   const uint32_t wasDeskW = s.desk.w;
+  const bool wasByClock = s.by_clock;
   const View::DynamicResolutionOptions wasDynRes =
       s.view->getDynamicResolutionOptions();
   const View::BlendMode wasBlend = s.view->getBlendMode();
   struct CacheRenderGuard {
     Stage& s;
     uint32_t deskW;
+    bool byClock;
     View::DynamicResolutionOptions dynRes;
     View::BlendMode blend;
     ~CacheRenderGuard() {
       s.desk.w = deskW;
+      s.by_clock = byClock;
       s.view->setDynamicResolutionOptions(dynRes);
       s.view->setBlendMode(blend);
     }
-  } renderGuard{s, wasDeskW, wasDynRes, wasBlend};
+  } renderGuard{s, wasDeskW, wasByClock, wasDynRes, wasBlend};
   s.desk.w = 0;
+  s.by_clock = false;
   if (wasDynRes.enabled) {
     View::DynamicResolutionOptions full{};
     full.enabled = false;

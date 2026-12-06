@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/canvas_vector.h"
@@ -342,11 +343,102 @@ void lit_at(Stage& s, Canvas2D* d, const std::vector<float>& lit,
   canvas_refresh_mips(s, d);
 }
 
+namespace {
+bool ignored_lacks_cp(uint32_t u) {
+  return u <= 0x20 || (u >= 0x7fu && u <= 0xa0u) ||
+         (u >= 0x200bu && u <= 0x200fu) || u == 0xfeffu ||
+         (u >= 0xfe00u && u <= 0xfe0fu);
+}
+
+// Decodes next UTF-8 codepoint at `i`, advancing `i`. Returns false on invalid bytes.
+bool next_utf8(const std::string& s, size_t& i, uint32_t& cp) {
+  const unsigned char b0 = (unsigned char)s[i];
+  if (b0 < 0x80u) {
+    cp = b0;
+    i += 1;
+    return true;
+  }
+  if ((b0 & 0xe0u) == 0xc0u && i + 1 < s.size()) {
+    const unsigned char b1 = (unsigned char)s[i + 1];
+    if ((b1 & 0xc0u) != 0x80u) return false;
+    cp = ((uint32_t)(b0 & 0x1fu) << 6) | (uint32_t)(b1 & 0x3fu);
+    if (cp < 0x80u) return false;
+    i += 2;
+    return true;
+  }
+  if ((b0 & 0xf0u) == 0xe0u && i + 2 < s.size()) {
+    const unsigned char b1 = (unsigned char)s[i + 1];
+    const unsigned char b2 = (unsigned char)s[i + 2];
+    if ((b1 & 0xc0u) != 0x80u || (b2 & 0xc0u) != 0x80u) return false;
+    cp = ((uint32_t)(b0 & 0x0fu) << 12) | ((uint32_t)(b1 & 0x3fu) << 6) |
+         (uint32_t)(b2 & 0x3fu);
+    if (cp < 0x800u || (cp >= 0xd800u && cp <= 0xdfffu)) return false;
+    i += 3;
+    return true;
+  }
+  if ((b0 & 0xf8u) == 0xf0u && i + 3 < s.size()) {
+    const unsigned char b1 = (unsigned char)s[i + 1];
+    const unsigned char b2 = (unsigned char)s[i + 2];
+    const unsigned char b3 = (unsigned char)s[i + 3];
+    if ((b1 & 0xc0u) != 0x80u || (b2 & 0xc0u) != 0x80u ||
+        (b3 & 0xc0u) != 0x80u)
+      return false;
+    cp = ((uint32_t)(b0 & 0x07u) << 18) | ((uint32_t)(b1 & 0x3fu) << 12) |
+         ((uint32_t)(b2 & 0x3fu) << 6) | (uint32_t)(b3 & 0x3fu);
+    if (cp < 0x10000u || cp > 0x10ffffu) return false;
+    i += 4;
+    return true;
+  }
+  return false;
+}
+
+bool all_known_in_font(const Canvas2D* d, const std::string& words) {
+  for (size_t i = 0; i < words.size();) {
+    uint32_t cp = 0;
+    if (!next_utf8(words, i, cp)) return false;
+    if (ignored_lacks_cp(cp)) continue;
+    if (cp < 128u) {
+      if ((d->textKnownAscii[cp >> 6] & (1ull << (cp & 63u))) == 0ull)
+        return false;
+    } else if (!std::binary_search(d->textKnownWide.begin(),
+                                   d->textKnownWide.end(), cp)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void record_known_in_font(Canvas2D* d, const std::string& words) {
+  for (size_t i = 0; i < words.size();) {
+    uint32_t cp = 0;
+    if (!next_utf8(words, i, cp)) return;
+    if (ignored_lacks_cp(cp)) continue;
+    if (cp < 128u) {
+      d->textKnownAscii[cp >> 6] |= (1ull << (cp & 63u));
+    } else if (d->textKnownWide.size() < 512u) {
+      auto it = std::lower_bound(d->textKnownWide.begin(),
+                                 d->textKnownWide.end(), cp);
+      if (it == d->textKnownWide.end() || *it != cp)
+        d->textKnownWide.insert(it, cp);
+    }
+  }
+}
+}  // namespace
+
 bool words_at(Stage& s, Canvas2D* d, const std::string& words) {
   if (!d->retype || d->outgrown) return false;
   if (words == d->words) return true;
+  const int curGen = files_changed().load(std::memory_order_acquire);
+  if (d->textKnownGen != curGen) {
+    d->textKnownAscii = {0, 0};
+    d->textKnownWide.clear();
+    d->textKnownGen = curGen;
+  }
   // The font lacks a letter. The text is made again with the fallback font.
-  if (!type_lacks(d->textFont, words).empty()) return false;
+  if (!all_known_in_font(d, words)) {
+    if (!type_lacks(d->textFont, words).empty()) return false;
+    record_known_in_font(d, words);
+  }
   d->words = words;
   if (d->vector) {
     d->retype(words);

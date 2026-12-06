@@ -820,14 +820,13 @@ bool wgsl_emit_fused_node(const std::string& wgsl, size_t k, bool pointwiseSksl,
   return true;
 }
 
-bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
-                         bool hasAlpha, int passesCount,
-                         const std::vector<std::string>& others,
-                         WgslAnalysis& out) {
+namespace {
+
+void analyze_program(const tint::Program& prog, const std::string& wgsl,
+                     bool isSource, bool hasSpill, bool hasAlpha,
+                     int passesCount, const std::vector<std::string>& others,
+                     WgslAnalysis& out) {
   out = WgslAnalysis{};
-  tint::Source::File file("shader.wgsl", wgsl);
-  tint::Program prog = tint::wgsl::reader::Parse(&file);
-  if (!prog.IsValid()) return false;
   const LineIndex idx(wgsl);
 
   // Locate fragment entry point and its `@location(0)` UV semantic variable(s).
@@ -1273,18 +1272,10 @@ bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
     else if (passesCount <= 1 && hasMixCall && hasAnyVecOne && hasIsfFragColor)
       out.fillsAlpha = true;
   }
-  return true;
 }
 
-bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
-                  std::string& why) {
+void reflect_program(const tint::Program& program, WgslReflection& out) {
   out = WgslReflection{};
-  tint::Source::File file("shader.wgsl", wgsl);
-  tint::Program program = tint::wgsl::reader::Parse(&file);
-  if (!program.IsValid()) {
-    why = program.Diagnostics().Str();
-    return false;
-  }
   tint::inspector::Inspector inspector(program);
   bool foundMainEntry = false;
   for (const auto& ep : inspector.GetEntryPoints()) {
@@ -1377,6 +1368,54 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
         out.fields.push_back({m->Name().Name(), m->Offset(), count, isInt});
       }
     }
+  }
+}
+
+}  // namespace
+
+bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
+                         bool hasAlpha, int passesCount,
+                         const std::vector<std::string>& others,
+                         WgslAnalysis& out) {
+  out = WgslAnalysis{};
+  tint::Source::File file("shader.wgsl", wgsl);
+  tint::Program prog = tint::wgsl::reader::Parse(&file);
+  if (!prog.IsValid()) return false;
+  analyze_program(prog, wgsl, isSource, hasSpill, hasAlpha, passesCount, others,
+                  out);
+  return true;
+}
+
+bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
+                  std::string& why) {
+  out = WgslReflection{};
+  tint::Source::File file("shader.wgsl", wgsl);
+  tint::Program program = tint::wgsl::reader::Parse(&file);
+  if (!program.IsValid()) {
+    why = program.Diagnostics().Str();
+    return false;
+  }
+  reflect_program(program, out);
+  return true;
+}
+
+bool wgsl_reflect_and_analyze(const std::string& wgsl, WgslReflection& reflOut,
+                              std::string& why, bool isSource, bool hasSpill,
+                              bool hasAlpha, int passesCount,
+                              const std::vector<std::string>& others,
+                              WgslAnalysis* analysisOut) {
+  reflOut = WgslReflection{};
+  if (analysisOut) *analysisOut = WgslAnalysis{};
+  tint::Source::File file("shader.wgsl", wgsl);
+  tint::Program program = tint::wgsl::reader::Parse(&file);
+  if (!program.IsValid()) {
+    why = program.Diagnostics().Str();
+    return false;
+  }
+  reflect_program(program, reflOut);
+  if (analysisOut) {
+    analyze_program(program, wgsl, isSource, hasSpill, hasAlpha, passesCount,
+                    others, *analysisOut);
   }
   return true;
 }

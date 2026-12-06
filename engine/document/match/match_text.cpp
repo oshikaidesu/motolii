@@ -45,8 +45,9 @@ void match_text(LayerBuild& build) {
   // now.
   const std::string words = doc_text_shown(d, layer, s.now, &made.wordsMove);
   made.words = words;
+  fx.wordsMove = made.wordsMove;
   const std::string styles =
-      doc_text_styles_shown(d, layer, s.now, &made.stylesMove);
+      doc_text_styles_shown(d, layer, s.now, &made.stylesMove, &words);
   made.styles = styles;
   if (!fill.empty() && fill != "behind" && !fx.hollow && rgb < 0)
     why =

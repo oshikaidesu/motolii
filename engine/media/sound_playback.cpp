@@ -17,6 +17,9 @@ namespace motolii {
 
 namespace {
 
+thread_local bool g_heard_live = false;
+thread_local double g_heard_live_now = 0.0;
+
 // Computes the position in its file, in seconds, of a layer's sound at the time
 // `now`, and stores it in `at`. The position follows the same rules as an
 // exported video: the cut, the speed and the looping of the cut. Returns false
@@ -59,13 +62,32 @@ double heard_loud(const Stage::Sound& a, double now) {
 void heard_off(Heard& h) {
   h.on = false;
   h.has_seeked = false;
+  h.queried_at = {};
+  h.last_volume = -1.0;
+  h.wanted = -1.0;
   if (!h.bin) return;
   gst_element_set_state(h.bin, GST_STATE_NULL);
   gst_object_unref(h.bin);
   h.bin = nullptr;
 }
 
-std::map<const void*, Stage::Sound> heard_told(Stage& s) {
+bool heard_live_query(double* now) {
+  if (!g_heard_live) return false;
+  if (now) *now = g_heard_live_now;
+  return true;
+}
+
+std::map<const void*, Stage::Sound> heard_told(Stage& s, double now) {
+  struct LiveGuard {
+    bool prevLive;
+    double prevNow;
+    ~LiveGuard() {
+      g_heard_live = prevLive;
+      g_heard_live_now = prevNow;
+    }
+  } guard{g_heard_live, g_heard_live_now};
+  g_heard_live = true;
+  g_heard_live_now = now >= 0.0 ? now : s.now;
   std::map<const void*, Stage::Sound> told;
   for (const auto& [who, tells] : s.sounding) told[who] = tells();
   return told;
@@ -123,6 +145,7 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     }
     double at = 0.0;
     const bool on = playing && heard_where(a, now, &at);
+    const double prevWanted = h.wanted;
     h.wanted = on ? at : -1.0;
     if (!on) {
       if (h.on) gst_element_set_state(h.bin, GST_STATE_PAUSED), h.on = false;
@@ -135,11 +158,23 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     const bool settling =
         h.on && h.has_seeked &&
         (clockNow - h.seeked_at) < std::chrono::milliseconds(350);
-    gint64 is = -1;
-    const bool where =
-        !settling && gst_element_query_position(h.bin, GST_FORMAT_TIME, &is);
-    const double drift = where ? std::fabs((double)is / GST_SECOND - at) : 0.0;
-    if (!h.on || (!settling && (!where || drift > 0.25))) {
+    // Throttle position queries to ~100ms during steady playback; query
+    // immediately on discontinuous jumps (loop wrap or timeline seek).
+    const bool jumped = prevWanted >= 0.0 && std::fabs(at - prevWanted) > 0.25;
+    const bool dueQuery =
+        jumped || h.queried_at == std::chrono::steady_clock::time_point{} ||
+        (clockNow - h.queried_at) >= std::chrono::milliseconds(100);
+    bool needSeek = !h.on;
+    if (!needSeek && !settling && dueQuery) {
+      gint64 is = -1;
+      const bool where =
+          gst_element_query_position(h.bin, GST_FORMAT_TIME, &is);
+      h.queried_at = clockNow;
+      const double drift =
+          where ? std::fabs((double)is / GST_SECOND - at) : 0.0;
+      needSeek = !where || drift > 0.25;
+    }
+    if (needSeek) {
       if (!h.on) {
         // Poll preroll without blocking the render thread; retry on the next beat
         // until playbin reaches PAUSED so the initial seek lands cleanly.
@@ -170,11 +205,15 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       }
       h.has_seeked = true;
       h.seeked_at = clockNow;
+      h.queried_at = clockNow;
     }
-    // playbin's own volume, where 1 is unchanged. It follows the layer's
-    // volume.
-    g_object_set(h.bin, "volume", std::clamp(heard_loud(a, now), 0.0, 10.0),
-                 nullptr);
+    // playbin's own volume, where 1 is unchanged. Only update GObject property
+    // when volume changes materially to avoid per-frame GLib lock churn.
+    const double vol = std::clamp(heard_loud(a, now), 0.0, 10.0);
+    if (h.last_volume < 0.0 || std::fabs(vol - h.last_volume) > 1e-4) {
+      g_object_set(h.bin, "volume", vol, nullptr);
+      h.last_volume = vol;
+    }
     if (!h.on) gst_element_set_state(h.bin, GST_STATE_PLAYING), h.on = true;
   }
 }

@@ -129,6 +129,9 @@ struct VectorScene {
   uint32_t allocW = 0, allocH = 0;
   uint8_t allocMips = 1;
   uint32_t localShrinkFrames = 0;
+  // Tracks whether `screenBox` was set non-zero so local/offscreen paths skip
+  // redundant per-frame `for_each_sheet_material` resets.
+  bool screenBoxActive = false;
   // Old WGPUTextures deferred for 2 frames before release so Filament's
   // in-flight WebGPU command buffers never reference freed textures.
   struct RetiredTex {
@@ -939,9 +942,11 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
 
   // Create initial small backing texture so Filament material binding is valid
   // immediately; `vector_rasterize_scene` resizes/renders at exact viewport
-  // resolution on the very first pre-pass before any draw.
+  // resolution on the very first pre-pass before any draw. Only offscreen
+  // (`!shown`) and bevelled layers need eager full-res Skia baking here.
+  const bool needEagerDraw = !shown || fx.bevel;
   uint32_t initW = 64u, initH = 64u;
-  if (!v->screenSpace) {
+  if (!v->screenSpace && needEagerDraw) {
     const float fit = std::min((float)std::max(s.w, s.h), 2048.f) /
                       std::max({v->logicalW, v->logicalH, 1.f});
     initW = std::clamp((uint32_t)std::ceil(v->logicalW * fit), 16u, kMaxLocalDim);
@@ -967,8 +972,8 @@ Canvas2D* finish_vector_canvas(Stage& s, Canvas2D* d,
     d->boxed = float3{d->sheet->pos[1].x, d->sheet->pos[2].y, 0.1f * high};
   }
 
-  // Initial local render for non-screen-space layers (or bevel SDF seed).
-  if (!v->screenSpace || fx.bevel || !shown) {
+  // Initial local render for unshown layers or bevel SDF seed.
+  if (needEagerDraw) {
     s.ensure_skia()->draw(d->target, [&](SkCanvas& c) {
       c.clear(SK_ColorTRANSPARENT);
       c.scale((float)v->allocW / std::max(v->logicalW, 1e-6f),
@@ -1407,9 +1412,12 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
       if (!project_quad_crop(mvp, d->sheet->pos, vpW, vpH, minPx, minPy, maxPx,
                              maxPy, minW)) {
         // Completely off-screen: hide via empty screenBox, 0 GPU work.
-        for_each_sheet_material(s, d, [](filament::MaterialInstance* mi) {
-          mi->setParameter("screenBox", float4{0.f, 0.f, 0.f, 0.f});
-        });
+        if (v.screenBoxActive) {
+          for_each_sheet_material(s, d, [](filament::MaterialInstance* mi) {
+            mi->setParameter("screenBox", float4{0.f, 0.f, 0.f, 0.f});
+          });
+          v.screenBoxActive = false;
+        }
         continue;
       }
       const float cropX = minPx, cropY = minPy;
@@ -1525,15 +1533,19 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
           mi->setParameter("screenBox", sb);
           mi->setParameter("screenEye", viewProj);
         });
+        v.screenBoxActive = true;
         continue;
       }
     }
 
     // Dynamic projected-resolution local texture mode (split text, copies > 1,
     // bevelled layers, or near-plane-crossing Lottie).
-    for_each_sheet_material(s, d, [](filament::MaterialInstance* mi) {
-      mi->setParameter("screenBox", float4{0.f, 0.f, 0.f, 0.f});
-    });
+    if (v.screenBoxActive) {
+      for_each_sheet_material(s, d, [](filament::MaterialInstance* mi) {
+        mi->setParameter("screenBox", float4{0.f, 0.f, 0.f, 0.f});
+      });
+      v.screenBoxActive = false;
+    }
     float maxProjW = 0.f, maxProjH = 0.f;
     for (const mat4f& wld : worlds) {
       const mat4f mvp = viewProj * wld;
@@ -1554,7 +1566,8 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     const uint32_t reqH =
         std::clamp((uint32_t)std::ceil(desiredH), 64u, kMaxLocalDim);
     uint32_t wantW = v.allocW, wantH = v.allocH;
-    if (!d->target || v.allocW == 0 || v.allocH == 0) {
+    if (!d->target || v.allocW == 0 || v.allocH == 0 ||
+        (v.lastRenderHash == 0 && !v.fx.bevel)) {
       wantW = quant_up(reqW, kMaxLocalDim);
       wantH = quant_up(reqH, kMaxLocalDim);
       v.localShrinkFrames = 0;

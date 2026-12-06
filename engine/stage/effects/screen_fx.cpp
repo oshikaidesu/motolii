@@ -136,6 +136,7 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
                        (uint32_t)std::max(2L, std::lround(h * fx.historyShare));
     if (fx.history && (fx.hw != hw || fx.hh != hh)) {
       wgpuTextureRelease(fx.history), fx.history = nullptr;
+      s.dawn->bump_texture_gen();
     }
     if (!fx.history) {
       fx.hw = hw, fx.hh = hh;
@@ -292,11 +293,20 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   fx.preservesZeroAlpha = sh.proto.preservesZeroAlpha;
   fx.preservesAlpha = sh.proto.preservesAlpha;
   fx.fillsAlpha = sh.proto.fillsAlpha;
+  fx.alphaProbeDone = false;
   if (sh.alphaProbe) {
     const int probed = sh.alphaProbe->load(std::memory_order_acquire);
-    if (probed >= 0) fx.fillsAlpha = (probed == 1);
+    if (probed >= 0) {
+      fx.fillsAlpha = (probed == 1);
+      fx.alphaProbeDone = true;
+    }
   }
   fx.usesTime = sh.proto.usesTime;
+  fx.hasTimeFields = sh.proto.hasTimeFields;
+  fx.timeSkipBits = sh.proto.timeSkipBits;
+  fx.timeSkipMask = sh.proto.timeSkipMask;
+  fx.cachedNumbersKey =
+      fx.instance_id.empty() ? fx.file : fx.instance_id + ":" + fx.file;
   fx.spillKind = sh.proto.spillKind;
   fx.spillField = sh.proto.spillField;
   fx.spillScale = sh.proto.spillScale;
@@ -540,9 +550,16 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     screen_compute_drop_instance(s, fx->computeInst);
     fx->computeProg.reset();
     screen_targets(s, *fx, true);
-    if (fx->history) wgpuTextureRelease(fx->history), fx->history = nullptr;
-    for (WGPUTexture t : fx->imagesBuilt)
-      if (t) wgpuTextureRelease(t);
+    if (fx->history) {
+      wgpuTextureRelease(fx->history), fx->history = nullptr;
+      if (s.dawn) s.dawn->bump_texture_gen();
+    }
+    for (WGPUTexture t : fx->imagesBuilt) {
+      if (t) {
+        wgpuTextureRelease(t);
+        if (s.dawn) s.dawn->bump_texture_gen();
+      }
+    }
     fx->imagesBuilt.clear();
     for (ScreenFx::Sound& snd : fx->sounds) snd.texture = nullptr;
     delete fx;
@@ -566,7 +583,10 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
     if (st.depth) s.engine->destroy(st.depth), st.depth = nullptr;
   }
   stage_destroy_texture(s, st.clear);
-  if (st.clearWgpu) wgpuTextureRelease(st.clearWgpu), st.clearWgpu = nullptr;
+  if (st.clearWgpu) {
+    wgpuTextureRelease(st.clearWgpu), st.clearWgpu = nullptr;
+    if (s.dawn) s.dawn->bump_texture_gen();
+  }
   if (st.outSlot) {
     screen_pool_release_layer(s, st.outSlot);
     st.outSlot = nullptr;

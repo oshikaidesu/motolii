@@ -135,6 +135,10 @@ class AngleHost {
                  const std::vector<AngleUniformValue>& uniforms,
                  const std::vector<AngleSamplerBinding>& bindings);
 
+  // Cached fullscreen textured passthrough program (`uniform sampler2D src`)
+  // owned by this AngleHost for copying persistent FBOs to SharedImages.
+  const AngleProgram* passthrough_program();
+
  private:
   friend class SharedImage;
   friend class AngleRenderTarget;

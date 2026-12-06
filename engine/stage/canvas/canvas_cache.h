@@ -76,6 +76,8 @@ struct Canvas2DFx {
   int edgeAlign = 0;
   std::vector<filament::math::float4> edgeRamp;
   std::vector<float> edgeRampAt;
+  // Animated words (Timecode / Count Up / sourceText) bypass static cut meshes.
+  bool wordsMove = false;
   // Vertical-rl OpenType typesetting (vert/vrt2/vmtx) when true.
   bool column = false;
   // CSS line-break kinsoku mode ("normal", "strict", "loose", "none").
@@ -407,6 +409,10 @@ struct Canvas2D {
   std::string words;
   // Font file. Missing glyphs fall back to the system font.
   std::string textFont;
+  // Codepoints verified present in `textFont` so `words_at` skips FFI checks.
+  std::array<uint64_t, 2> textKnownAscii{0, 0};
+  std::vector<uint32_t> textKnownWide;
+  int textKnownGen = -1;
   // Width of the image and the vertical position of the words in it, in its own
   // points.
   float textWide = 0.f, textAt = 0.f;
@@ -452,6 +458,10 @@ void lit_at(Stage& s, Canvas2D* d, const std::vector<float>& lit,
 // Returns false if the layer has no retype function or the text outgrew the
 // image.
 bool words_at(Stage& s, Canvas2D* d, const std::string& words);
+// Finds a fallback font covering already-computed deduplicated missing chars.
+std::string type_fallback_for_lacks(const std::string& fontFile,
+                                    const std::string& lacks,
+                                    bool allowTtc = true);
 // Disk cache: ~/Library/Caches/Motolii/frames. Each frame is one zstd file,
 // named by a hash of its inputs. cache_dir creates the folder on first use and
 // trims it to 20 GB.

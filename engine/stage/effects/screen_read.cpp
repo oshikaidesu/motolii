@@ -31,7 +31,9 @@ std::filesystem::file_time_type screen_stamp(const std::string& file) {
   return std::filesystem::last_write_time(fx_source(file), wrong);
 }
 
-bool screen_read(ScreenFx& fx, std::string& code) {
+bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
+                 bool* analysisValid) {
+  if (analysisValid) *analysisValid = false;
   // An ISF effect is converted to WGSL first.
   const std::string file = isf_file(fx.file);
   fx.source =
@@ -209,7 +211,15 @@ bool screen_read(ScreenFx& fx, std::string& code) {
         const int wide = sp != std::string::npos
                              ? std::atoi(k.words.c_str() + sp + 1)
                              : (isLink ? 128 : 0);
-        fx.sounds.back() = {true, isFft, isLink, wide};
+        fx.sounds.back() = {
+            true,
+            isFft,
+            isLink,
+            wide,
+            nullptr,
+            isLink ? std::string()
+                   : (k.name + "|" + (isFft ? "f|" : "w|") +
+                      std::to_string(wide))};
       }
     }
   fx.images.assign(fx.others.size(), "");
@@ -250,11 +260,19 @@ bool screen_read(ScreenFx& fx, std::string& code) {
            false;
   }  // end non-compute fragment path
   code = out;
-  // Extract spec-compliant uniform struct offsets, workgroup sizes, and
-  // storage usage via Dawn's Tint WGSL parser instead of regex scanning.
+  // Extract spec-compliant uniform struct offsets, workgroup sizes, storage
+  // usage, and (when requested) static pointwise/alpha analysis in one Tint parse.
   WgslReflection refl;
   std::string reflErr;
-  if (wgsl_reflect(code, refl, reflErr)) {
+  const bool wantAnalysis = (analysisOut != nullptr && !fx.isCompute);
+  const bool reflOk =
+      wantAnalysis
+          ? wgsl_reflect_and_analyze(code, refl, reflErr, fx.source, fx.spill,
+                                     fx.alpha, (int)fx.passes.size(), fx.others,
+                                     analysisOut)
+          : wgsl_reflect(code, refl, reflErr);
+  if (reflOk) {
+    if (wantAnalysis && analysisValid) *analysisValid = true;
     if (fx.isCompute) {
       fx.hasStepEntry = refl.hasStepEntry;
       fx.computeStateReadOnly = refl.computeStateReadOnly;
@@ -371,6 +389,29 @@ bool screen_read(ScreenFx& fx, std::string& code) {
         f.usual[i] = 0.0;
         for (const ScriptParameter& one : fx.parameters)
           if (one.name == f.paramNames[i]) f.usual[i] = one.usual;
+      }
+    }
+  }
+  fx.hasTimeFields = false;
+  fx.timeSkipBits = 0;
+  fx.timeSkipMask.clear();
+  const size_t nFloats = fx.bytes / 4;
+  for (const ScreenFx::Field& f : fx.fields) {
+    if (f.kind != ScreenFx::FieldKind::Time &&
+        f.kind != ScreenFx::FieldKind::ClipTime &&
+        f.kind != ScreenFx::FieldKind::Frame)
+      continue;
+    fx.hasTimeFields = true;
+    const size_t base = f.at / 4;
+    for (uint32_t i = 0; i < f.floats; ++i) {
+      const size_t fi = base + i;
+      if (fi >= nFloats) break;
+      if (fi < 64) {
+        fx.timeSkipBits |= (1ull << fi);
+      } else {
+        if (fx.timeSkipMask.size() < nFloats)
+          fx.timeSkipMask.assign(nFloats, 0);
+        fx.timeSkipMask[fi] = 1;
       }
     }
   }

@@ -33,6 +33,10 @@ struct Heard {
   // while GStreamer finishes flushing the previous seek.
   bool has_seeked = false;
   std::chrono::steady_clock::time_point seeked_at{};
+  // Last time gst_element_query_position was polled to throttle per-frame IPC.
+  std::chrono::steady_clock::time_point queried_at{};
+  // Last volume applied to playbin via g_object_set; negative means unset.
+  double last_volume = -1.0;
   // The position in the file, in seconds, that the current time gives. It is -1
   // when the sound is not to be heard.
   double wanted = -1.0;
@@ -41,9 +45,13 @@ struct Heard {
 // Stops and releases the player of `h`, if it has one.
 void heard_off(Heard& h);
 
+// True only on the calling thread while heard_told() is collecting live-playback
+// sound descriptors (so video_sound can skip full-duration export sampling).
+bool heard_live_query(double* now = nullptr);
+
 // Reads from the document how every layer with sound should sound now. The
 // document is held only while it is read.
-std::map<const void*, Stage::Sound> heard_told(Stage& s);
+std::map<const void*, Stage::Sound> heard_told(Stage& s, double now = -1.0);
 
 // Updates the players once for each frame of the live canvas. Every layer with
 // sound is played at the position that the current time `now` gives, or not at

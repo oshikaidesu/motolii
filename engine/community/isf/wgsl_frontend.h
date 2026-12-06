@@ -9,6 +9,8 @@
 
 namespace motolii {
 
+struct WgslReflection;
+
 struct WgslBindingLayout {
   int textureCount = 0;
   int samplerCount = 0;
@@ -57,6 +59,14 @@ bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,
                          bool hasAlpha, int passesCount,
                          const std::vector<std::string>& others,
                          WgslAnalysis& out);
+
+// Parses WGSL once via Dawn Tint and populates reflection metadata plus
+// (when `analysisOut` is non-null) static pointwise/alpha analysis.
+bool wgsl_reflect_and_analyze(const std::string& wgsl, WgslReflection& reflOut,
+                              std::string& why, bool isSource, bool hasSpill,
+                              bool hasAlpha, int passesCount,
+                              const std::vector<std::string>& others,
+                              WgslAnalysis* analysisOut);
 
 }  // namespace motolii
 

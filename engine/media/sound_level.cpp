@@ -174,19 +174,26 @@ const SoundRead* sound_of(const std::string& file, bool wait) {
 }
 
 void analyser_asked(const float* latest, int size, double tau, double* smooth) {
-  // One transform a size, kept: making one works out its table of sines.
+  if (size <= 0) return;
+  // Per-thread transform and scratch buffers avoid cross-thread contention and
+  // unsafe concurrent use of GstFFTF32's internal scratch state.
   struct Made {
-    GstFFTF32* transform;
+    GstFFTF32* transform = nullptr;
     std::vector<float> window, in;
     std::vector<GstFFTF32Complex> out;
+    Made() = default;
+    ~Made() {
+      if (transform) gst_fft_f32_free(transform);
+    }
+    Made(const Made&) = delete;
+    Made& operator=(const Made&) = delete;
   };
-  static auto& made = *new std::map<int, Made>;
-  static std::mutex one;
-  std::lock_guard<std::mutex> hold(one);
-  Made& m = made[size];
+  thread_local std::map<int, Made> made;
+  Made& m = made.try_emplace(size).first->second;
   if (!m.transform) {
     m.transform = gst_fft_f32_new(size, FALSE);
-    m.window.resize((size_t)size), m.in.resize((size_t)size);
+    m.window.resize((size_t)size);
+    m.in.resize((size_t)size);
     m.out.resize((size_t)size / 2 + 1);
     // The specification's Blackman window, alpha 0.16.
     for (int n = 0; n < size; ++n)
@@ -197,12 +204,13 @@ void analyser_asked(const float* latest, int size, double tau, double* smooth) {
   for (int n = 0; n < size; ++n)
     m.in[(size_t)n] = latest[n] * m.window[(size_t)n];
   gst_fft_f32_fft(m.transform, m.in.data(), m.out.data());
+  const double invSize = 1.0 / (double)size;
+  const double oneMinusTau = 1.0 - tau;
   for (int i = 0; i < size / 2; ++i) {
+    const double re = (double)m.out[(size_t)i].r;
+    const double im = (double)m.out[(size_t)i].i;
     const double x =
-        tau * smooth[i] +
-        (1.0 - tau) *
-            std::hypot((double)m.out[(size_t)i].r, (double)m.out[(size_t)i].i) /
-            size;
+        tau * smooth[i] + oneMinusTau * std::sqrt(re * re + im * im) * invSize;
     smooth[i] = std::isfinite(x) ? x : 0.0;
   }
 }
@@ -234,35 +242,59 @@ std::vector<float> sound_raw(const SoundRead* r, bool fft, double at) {
   }
   const long step = sound_rate / sound_rows, row = std::lround(at * sound_rows);
   if (row * step > (long)r->wave.size()) return {};
-  // The row last worked out for each sound: one frame's letters all ask for
-  // the same one.
-  static auto& kept =
-      *new std::map<const SoundRead*, std::pair<long, std::vector<float>>>;
-  static std::mutex one;
-  std::lock_guard<std::mutex> hold(one);
-  auto& [held, decibels] = kept[r];
-  if (decibels.empty() || held != row) {
-    // What the askings before left has faded to under a millionth after
-    // sound_history of them (0.8 to that power), so the row is worked out from
-    // that many back, whichever second was asked before: the same second gives
-    // the same numbers.
-    std::vector<double> smooth((size_t)sound_size / 2, 0.0);
-    std::vector<float> latest((size_t)sound_size);
-    for (long k = std::max(0L, row - sound_history); k <= row; ++k) {
-      const long end = k * step;
-      for (int n = 0; n < sound_size; ++n) {
-        const long i = end - sound_size + n;
-        latest[(size_t)n] =
-            i >= 0 && i < (long)r->wave.size() ? r->wave[(size_t)i] : 0.f;
-      }
-      analyser_asked(latest.data(), sound_size, 0.8, smooth.data());
-    }
-    decibels.resize(smooth.size());
-    for (size_t i = 0; i < smooth.size(); ++i)
-      decibels[i] = (float)(20.0 * std::log10(smooth[i]));
-    held = row;
+  // Per-sound state so forward playback advances incrementally (1 FFT/frame)
+  // and concurrent queries on different sounds never serialize on one lock.
+  struct KeptSound {
+    std::mutex lock;
+    long held = -1;
+    std::vector<double> smooth;
+    std::vector<float> latest;
+    std::vector<float> decibels;
+  };
+  static auto& kept = *new std::map<const SoundRead*, KeptSound>;
+  static std::mutex mapLock;
+  KeptSound* entry = nullptr;
+  {
+    std::lock_guard<std::mutex> hold(mapLock);
+    entry = &kept.try_emplace(r).first->second;
   }
-  return decibels;
+  std::lock_guard<std::mutex> entryHold(entry->lock);
+  if (entry->decibels.empty() || entry->held != row) {
+    // Advance incrementally when stepping forward within sound_history; on a
+    // backward seek or large jump, recompute from sound_history back (0.8^64 < 1e-6).
+    long startK = 0;
+    if (!entry->decibels.empty() && entry->held >= 0 && row > entry->held &&
+        row - entry->held < sound_history &&
+        entry->smooth.size() == (size_t)sound_size / 2) {
+      startK = entry->held + 1;
+    } else {
+      entry->smooth.assign((size_t)sound_size / 2, 0.0);
+      startK = std::max(0L, row - sound_history);
+    }
+    if (entry->latest.size() != (size_t)sound_size)
+      entry->latest.resize((size_t)sound_size);
+    const long waveLen = (long)r->wave.size();
+    for (long k = startK; k <= row; ++k) {
+      const long end = k * step;
+      const float* src = nullptr;
+      if (end >= sound_size && end <= waveLen) {
+        src = r->wave.data() + (end - sound_size);
+      } else {
+        for (int n = 0; n < sound_size; ++n) {
+          const long i = end - sound_size + n;
+          entry->latest[(size_t)n] =
+              i >= 0 && i < waveLen ? r->wave[(size_t)i] : 0.f;
+        }
+        src = entry->latest.data();
+      }
+      analyser_asked(src, sound_size, 0.8, entry->smooth.data());
+    }
+    entry->decibels.resize(entry->smooth.size());
+    for (size_t i = 0; i < entry->smooth.size(); ++i)
+      entry->decibels[i] = (float)(20.0 * std::log10(entry->smooth[i]));
+    entry->held = row;
+  }
+  return entry->decibels;
 }
 
 std::vector<float> sound_at(const SoundRead* r, bool fft, int wide, double at) {

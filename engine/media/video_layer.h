@@ -30,8 +30,12 @@
 #include <webgpu/webgpu.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -54,9 +58,20 @@ struct Video {
   // The frame that is on the quad. It equals `held`, except while a new surface
   // is being shared.
   GstSample* on = nullptr;
+  // Time at which `held` became due, in seconds of the reader's running time.
+  double heldAt = 0.0;
   // Time at which `next` is due, in seconds of the reader's running time,
   // including repeats.
   double nextAt = 0.0;
+  // Bounded ring (capped at 4 entries to avoid exhausting HW surface pools) of
+  // recent frames in the current run so tiny scrub jiggles hit without seeking.
+  struct RecentFrame {
+    double at = 0.0;
+    GstSample* sample = nullptr;
+  };
+  static constexpr size_t kMaxRecent = 4;
+  std::vector<RecentFrame> recent;
+  bool recentTrimmed = false;
   // True after a seek back was requested and until its first frame has arrived.
   // Only one seek is in flight at a time, as in Pitivi.
   bool seeking = false;
@@ -122,6 +137,67 @@ struct Video {
   // frame.
   filament::Texture* cpuLight = nullptr;
   filament::Texture* cpuColour = nullptr;
+  // Thread-safe 3-slot staging buffer pool for CPU frame uploads. Shared with
+  // Filament PixelBufferDescriptor callbacks so buffers outlive Video safely.
+  struct StagingPool {
+    static constexpr size_t kMaxSlots = 3;
+    struct Entry {
+      void* data = nullptr;
+      size_t capacity = 0;
+    };
+    std::mutex lock;
+    std::vector<Entry> freeList;
+    bool closed = false;
+
+    void* acquire(size_t bytes, size_t* outCapacity) {
+      {
+        std::lock_guard<std::mutex> hold(lock);
+        size_t bestIdx = freeList.size();
+        for (size_t i = 0; i < freeList.size(); ++i) {
+          if (freeList[i].capacity >= bytes &&
+              freeList[i].capacity <= bytes * 2 + 4096) {
+            if (bestIdx == freeList.size() ||
+                freeList[i].capacity < freeList[bestIdx].capacity)
+              bestIdx = i;
+          }
+        }
+        if (bestIdx < freeList.size()) {
+          Entry e = freeList[bestIdx];
+          freeList.erase(freeList.begin() + (ptrdiff_t)bestIdx);
+          *outCapacity = e.capacity;
+          return e.data;
+        }
+      }
+      void* ptr = std::malloc(bytes);
+      *outCapacity = ptr ? bytes : 0;
+      return ptr;
+    }
+
+    void release(void* data, size_t capacity) {
+      if (!data) return;
+      {
+        std::lock_guard<std::mutex> hold(lock);
+        if (!closed && freeList.size() < kMaxSlots) {
+          freeList.push_back({data, capacity});
+          return;
+        }
+      }
+      std::free(data);
+    }
+
+    void close() {
+      std::vector<Entry> drop;
+      {
+        std::lock_guard<std::mutex> hold(lock);
+        closed = true;
+        drop.swap(freeList);
+      }
+      for (const Entry& e : drop) std::free(e.data);
+    }
+
+    ~StagingPool() { close(); }
+  };
+  std::shared_ptr<StagingPool> stagingPool;
   // The decoder reuses its surfaces, so each one is shared only once, keyed by
   // surface ID.
   std::map<uint32_t, Planes> seen;
@@ -186,6 +262,9 @@ extern std::atomic<long> video_shared;
 // Releases a surface that was shared: Filament's two texture views are
 // destroyed first, then Dawn's end of the shared access is closed.
 void video_give_back(Stage& s, Video::Planes& planes);
+// Batched release: destroys all Filament textures, calls filament_sync_submit
+// once, then closes and releases all Dawn shared memories/textures.
+void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch);
 #ifdef __APPLE__
 // Returns the CoreVideo pixel buffer behind a frame, or null if the frame is in
 // CPU memory.

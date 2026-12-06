@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "base/hash.h"
 #include "community/isf/wgsl_frontend.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/screen_pool.h"
@@ -21,12 +22,32 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
                                 bool foldToSrgb, bool foldToLinear,
                                 bool foldFlat) {
   StageFxCache& cache = screen_cache(s);
-  std::string key = foldFlat ? "F" : (foldToSrgb ? "S" : "0");
-  for (size_t k = 0; k < count; ++k) key += "|" + nodes[k]->file;
-  key += foldToLinear ? "|L" : "|0";
+  const uint8_t flags = (foldFlat ? 4u : (foldToSrgb ? 1u : 0u)) |
+                        (foldToLinear ? 2u : 0u);
+  uint64_t hash = fnv1a64(&flags, sizeof(flags));
+  for (size_t k = 0; k < count; ++k) {
+    hash = fnv1a64(nodes[k]->file, hash);
+    hash = fnv1a64_mix(hash, 0xffu);
+  }
 
-  FusedScreen& entry = cache.fused[key];
-  if (entry.pass || entry.failed) return entry.pass ? &entry : nullptr;
+  const auto [first, last] = cache.fused.equal_range(hash);
+  for (auto it = first; it != last; ++it) {
+    FusedScreen& cand = it->second;
+    if (cand.flags != flags || cand.files.size() != count) continue;
+    bool same = true;
+    for (size_t k = 0; k < count; ++k) {
+      if (cand.files[k] != nodes[k]->file) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return cand.pass ? &cand : nullptr;
+  }
+
+  FusedScreen& entry = cache.fused.emplace(hash, FusedScreen{})->second;
+  entry.flags = flags;
+  entry.files.reserve(count);
+  for (size_t k = 0; k < count; ++k) entry.files.push_back(nodes[k]->file);
 
   std::string wgsl =
       "diagnostic(off, derivative_uniformity);\n"
@@ -59,7 +80,6 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
   std::string bodies;
   std::string uniformFields;
   entry.offsets.assign(count, 0u);
-  entry.files.clear();
   uint32_t offset = 0;
   if (foldFlat) {
     uniformFields +=
@@ -78,7 +98,6 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
       return nullptr;
     }
     bodies += nodeBody;
-    entry.files.push_back(node.file);
     if (!structType.empty() && node.bytes > 0) {
       offset = (offset + 15u) & ~15u;
       entry.offsets[k] = offset;
@@ -143,12 +162,19 @@ FusedScreen* get_or_build_fused(Stage& s, ScreenFx* const* nodes, size_t count,
 
 }  // namespace
 
-void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl) {
+void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
+                              const WgslAnalysis* precomputed) {
   fx.fillsAlpha = false;
-  WgslAnalysis info;
-  const bool parsed = wgsl_analyze_shader(
-      wgsl, fx.source, fx.spill, fx.alpha, (int)fx.passes.size(), fx.others,
-      info);
+  WgslAnalysis localInfo;
+  bool parsed = false;
+  if (precomputed) {
+    localInfo = *precomputed;
+    parsed = true;
+  } else {
+    parsed = wgsl_analyze_shader(wgsl, fx.source, fx.spill, fx.alpha,
+                                 (int)fx.passes.size(), fx.others, localInfo);
+  }
+  const WgslAnalysis& info = localInfo;
   if (fx.sampler != 0) {
     fx.fillsAlpha = parsed ? info.fillsAlpha : fx.source;
     return;
@@ -282,12 +308,20 @@ bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
       get_or_build_fused(s, nodes, count, foldToSrgb, foldToLinear, foldFlat);
   if (!fused || !fused->pass) return false;
 
-  std::vector<float> packed;
+  float stackPacked[256];
+  std::vector<float> heapPacked;
+  float* packedPtr = nullptr;
   if (fused->totalBytes > 0) {
-    packed.assign(fused->totalBytes / 4, 0.f);
+    if (fused->totalBytes <= sizeof(stackPacked)) {
+      std::memset(stackPacked, 0, fused->totalBytes);
+      packedPtr = stackPacked;
+    } else {
+      heapPacked.assign(fused->totalBytes / 4, 0.f);
+      packedPtr = heapPacked.data();
+    }
     if (foldFlat) {
-      std::memcpy(packed.data(), flatRect, 4 * sizeof(float));
-      if (flatWash) std::memcpy(packed.data() + 4, flatWash, 4 * sizeof(float));
+      std::memcpy(packedPtr, flatRect, 4 * sizeof(float));
+      if (flatWash) std::memcpy(packedPtr + 4, flatWash, 4 * sizeof(float));
     }
     for (size_t k = 0; k < count; ++k) {
       ScreenFx& fx = *nodes[k];
@@ -298,17 +332,17 @@ bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
         if (fx.paramBufFrame == s.frameCount && fx.paramBufW == w &&
             fx.paramBufH == h && fx.paramBufPass == 0 &&
             fx.paramBuf.size() == fx.bytes / 4) {
-          std::memcpy(packed.data() + fused->offsets[k] / 4, fx.paramBuf.data(),
+          std::memcpy(packedPtr + fused->offsets[k] / 4, fx.paramBuf.data(),
                       fx.bytes);
         } else {
-          screen_fill_parameters(
-              s, fx, numbers, packed.data() + fused->offsets[k] / 4, 0, w, h);
+          screen_fill_parameters(s, fx, numbers,
+                                 packedPtr + fused->offsets[k] / 4, 0, w, h);
         }
       }
     }
   }
   DawnDrawOptions opts{};
-  opts.uniform_data = packed.empty() ? nullptr : packed.data();
+  opts.uniform_data = packedPtr;
   opts.uniform_bytes = fused->totalBytes;
   opts.blend_override = (int)(over ? DawnBlend::AlphaOver : DawnBlend::Replace);
   opts.clear_target = !over;

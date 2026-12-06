@@ -252,9 +252,12 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       breadcrumb("notify");
       snapshot_notify(m);
       if (!m->playback.playing)
-        for (auto& [who, h] : m->playback.heard)
+        for (auto& [who, h] : m->playback.heard) {
           if (h.on)
             gst_element_set_state(h.bin, GST_STATE_PAUSED), h.on = false;
+          h.has_seeked = false;
+          h.wanted = -1.0;
+        }
       lap(2);
       const auto finished = [m] {
         return m->live ? m->live->frames.load() +
@@ -396,7 +399,10 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       ++m->timing.beats_rendered;
       if (m->display.writes_on_beat > 1) ++m->timing.beats_two;
       m->display.writes_on_beat = 0;
-      m->s->by_clock = m->playback.playing;
+      // Keep live preview non-blocking even when paused/scrubbing so video
+      // decoders never stall the render thread for 500ms or flushAndWait; the
+      // `again` redraw picks up decoded frames on the next beat.
+      m->s->by_clock = true;
       // Video/sound work deferred until the document lock is released.
       std::vector<std::function<void()>> videos;
       std::map<const void*, Stage::Sound> sounds;
@@ -424,7 +430,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
                         : 0;
         m->render_thread.evaluating = false;
         behind = std::exchange(m->d->solver.behind, false);
-        sounds = heard_told(*m->s);
+        if (m->playback.playing) sounds = heard_told(*m->s, m->playback.now);
       }
       if (!frameSyncSeq) snapshot_notify(m);
       const auto videos_from = std::chrono::steady_clock::now();
@@ -444,9 +450,18 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         m->timing.videos_ms += ms;
         m->timing.videos_most = std::max(m->timing.videos_most, ms);
       }
-      m->render_thread.status = "putting the sounds at the moment";
-      breadcrumb("sounds");
-      heard(sounds, m->playback.heard, m->playback.now, m->playback.playing);
+      if (m->playback.playing) {
+        m->render_thread.status = "putting the sounds at the moment";
+        breadcrumb("sounds");
+        heard(sounds, m->playback.heard, m->playback.now, true);
+      } else {
+        for (auto& [who, h] : m->playback.heard) {
+          if (h.on)
+            gst_element_set_state(h.bin, GST_STATE_PAUSED), h.on = false;
+          h.has_seeked = false;
+          h.wanted = -1.0;
+        }
+      }
       const auto evaluated = std::chrono::steady_clock::now();
       double cacheRate = (double)RATE;
       int cacheWorkStart = 0, cacheWorkEnd = -1;

@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace motolii {
@@ -44,6 +46,14 @@ void main() {
   vv_FragNormCoord = uv;
   gl_Position = vec4(a_pos, 0.0, 1.0);
 }
+)";
+
+constexpr const char* kPassThroughFs = R"(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D src;
+out vec4 fragColor;
+void main() { fragColor = texture(src, v_uv); }
 )";
 
 bool is_es300_source(const char* src) {
@@ -95,6 +105,9 @@ struct AngleHost::Impl {
   GLenum gl_tex_target = GL_TEXTURE_2D;
   GLuint quad_vbo = 0;
   GLuint quad_vao = 0;
+  GLuint vs_es100 = 0;
+  GLuint vs_es300 = 0;
+  std::unique_ptr<AngleProgram> passthrough_prog;
   bool shared_event_sync = false;
   PFNEGLCOPYMETALSHAREDEVENTANGLEPROC copy_shared_event = nullptr;
   void* shared_event = nullptr;  // Single reusable MTLSharedEvent* (owned)
@@ -106,6 +119,7 @@ struct AngleHost::Impl {
   }
 
   ~Impl() {
+    passthrough_prog.reset();
     if (shared_event) {
       CFRelease(shared_event);
       shared_event = nullptr;
@@ -113,6 +127,8 @@ struct AngleHost::Impl {
     if (display != EGL_NO_DISPLAY) {
       if (context != EGL_NO_CONTEXT) {
         make_current();
+        if (vs_es100) glDeleteShader(vs_es100);
+        if (vs_es300) glDeleteShader(vs_es300);
         if (quad_vao) glDeleteVertexArrays(1, &quad_vao);
         if (quad_vbo) glDeleteBuffers(1, &quad_vbo);
       }
@@ -198,10 +214,19 @@ bool AngleTexture::upload_rgba8(uint32_t w, uint32_t h, const uint8_t* rgba) {
 }
 
 struct AngleProgram::Impl {
+  struct SamplerLocs {
+    GLint sampler = -1;
+    GLint img_size = -1;
+    GLint img_rect = -1;
+    GLint flip = -1;
+  };
+
   std::shared_ptr<AngleHost::Impl> host;
   GLuint program = 0;
   GLint pos_loc = -1;
   std::vector<AngleUniformInfo> uniforms;
+  std::unordered_map<std::string, GLint> uniform_locs;
+  std::unordered_map<std::string, SamplerLocs> sampler_locs;
 
   ~Impl() {
     if (host && host->display != EGL_NO_DISPLAY && program) {
@@ -554,13 +579,23 @@ std::unique_ptr<AngleProgram> AngleHost::compile_program(
   }
 
   const bool es3 = is_es300_source(fragment_glsl);
-  const char* vs_src =
-      (vertex_glsl && *vertex_glsl) ? vertex_glsl : (es3 ? kVsEs300 : kVsEs100);
-  GLuint vs = compile_shader(GL_VERTEX_SHADER, vs_src, error);
-  if (!vs) return nullptr;
+  const bool custom_vs = (vertex_glsl && *vertex_glsl);
+  GLuint vs = 0;
+  if (custom_vs) {
+    vs = compile_shader(GL_VERTEX_SHADER, vertex_glsl, error);
+    if (!vs) return nullptr;
+  } else {
+    GLuint& cached_vs = es3 ? impl_->vs_es300 : impl_->vs_es100;
+    if (!cached_vs) {
+      cached_vs = compile_shader(GL_VERTEX_SHADER, es3 ? kVsEs300 : kVsEs100,
+                                 error);
+      if (!cached_vs) return nullptr;
+    }
+    vs = cached_vs;
+  }
   GLuint fs = compile_shader(GL_FRAGMENT_SHADER, fragment_glsl, error);
   if (!fs) {
-    glDeleteShader(vs);
+    if (custom_vs) glDeleteShader(vs);
     return nullptr;
   }
 
@@ -569,7 +604,7 @@ std::unique_ptr<AngleProgram> AngleHost::compile_program(
   glAttachShader(prog, fs);
   glBindAttribLocation(prog, 0, "a_pos");
   glLinkProgram(prog);
-  glDeleteShader(vs);
+  if (custom_vs) glDeleteShader(vs);
   glDeleteShader(fs);
 
   GLint linked = 0;
@@ -594,6 +629,8 @@ std::unique_ptr<AngleProgram> AngleHost::compile_program(
   glGetProgramiv(prog, GL_ACTIVE_UNIFORMS, &active);
   glGetProgramiv(prog, GL_ACTIVE_UNIFORM_MAX_LENGTH, &max_name);
   std::vector<char> name_buf((size_t)std::max(1, max_name));
+  p->uniforms.reserve((size_t)std::max(0, active));
+  p->uniform_locs.reserve((size_t)std::max(0, active) * 2u);
   for (GLint i = 0; i < active; ++i) {
     GLsizei len = 0;
     GLint size = 0;
@@ -605,10 +642,57 @@ std::unique_ptr<AngleProgram> AngleHost::compile_program(
     info.location = glGetUniformLocation(prog, info.name.c_str());
     info.gl_type = (uint32_t)type;
     info.size = (int)size;
+    if (info.location >= 0) {
+      p->uniform_locs.emplace(info.name, info.location);
+      if (info.name.size() > 3 &&
+          info.name.compare(info.name.size() - 3, 3, "[0]") == 0) {
+        p->uniform_locs.emplace(info.name.substr(0, info.name.size() - 3),
+                                info.location);
+      }
+    }
     p->uniforms.push_back(std::move(info));
   }
 
+  auto lookup_loc = [&](const std::string& n) -> GLint {
+    auto it = p->uniform_locs.find(n);
+    return it != p->uniform_locs.end() ? it->second : -1;
+  };
+  auto register_sampler = [&](const std::string& base) {
+    if (base.empty() || p->sampler_locs.count(base)) return;
+    AngleProgram::Impl::SamplerLocs sl;
+    sl.sampler = lookup_loc(base);
+    sl.img_size = lookup_loc("_" + base + "_imgSize");
+    sl.img_rect = lookup_loc("_" + base + "_imgRect");
+    sl.flip = lookup_loc("_" + base + "_flip");
+    if (sl.sampler >= 0 || sl.img_size >= 0 || sl.img_rect >= 0 || sl.flip >= 0)
+      p->sampler_locs.emplace(base, sl);
+  };
+  for (const AngleUniformInfo& info : p->uniforms) {
+    if (info.gl_type == GL_SAMPLER_2D ||
+        info.gl_type == GL_SAMPLER_2D_RECT_ANGLE ||
+        info.gl_type == GL_INT_SAMPLER_2D ||
+        info.gl_type == GL_UNSIGNED_INT_SAMPLER_2D) {
+      register_sampler(info.name);
+    } else if (info.name.size() > 6 && info.name[0] == '_') {
+      const std::string_view sv(info.name);
+      if (sv.ends_with("_imgSize"))
+        register_sampler(std::string(sv.substr(1, sv.size() - 9)));
+      else if (sv.ends_with("_imgRect"))
+        register_sampler(std::string(sv.substr(1, sv.size() - 9)));
+      else if (sv.ends_with("_flip"))
+        register_sampler(std::string(sv.substr(1, sv.size() - 6)));
+    }
+  }
+
   return std::unique_ptr<AngleProgram>(new AngleProgram(std::move(p)));
+}
+
+const AngleProgram* AngleHost::passthrough_program() {
+  if (!impl_) return nullptr;
+  if (!impl_->passthrough_prog) {
+    impl_->passthrough_prog = compile_fragment(kPassThroughFs);
+  }
+  return impl_->passthrough_prog.get();
 }
 
 std::unique_ptr<AngleProgram> AngleHost::compile_fragment(
@@ -641,22 +725,28 @@ bool AngleHost::draw_pass(const AngleProgram& program,
 
   // Acquire all SharedImage sampler inputs (issues GPU-side SharedFence waits).
   std::vector<SharedImage*> acquired_inputs;
-  std::vector<std::tuple<std::string, GLuint, GLenum, uint32_t, uint32_t>>
-      resolved;
+  struct ResolvedBinding {
+    const std::string* name;
+    GLuint tex;
+    GLenum tgt;
+    uint32_t w;
+    uint32_t h;
+  };
+  std::vector<ResolvedBinding> resolved;
   resolved.reserve(bindings.size());
   for (const AngleSamplerBinding& b : bindings) {
     if (b.shared) {
       uint32_t tex = 0, unused_fbo = 0, tgt = GL_TEXTURE_2D;
       if (!b.shared->begin_angle(*this, &tex, &unused_fbo, &tgt)) continue;
       acquired_inputs.push_back(b.shared);
-      resolved.emplace_back(b.name, (GLuint)tex, (GLenum)tgt,
-                            b.shared->width(), b.shared->height());
+      resolved.push_back({&b.name, (GLuint)tex, (GLenum)tgt, b.shared->width(),
+                          b.shared->height()});
     } else if (b.target && b.target->impl_) {
-      resolved.emplace_back(b.name, b.target->impl_->gl_tex, GL_TEXTURE_2D,
-                            b.target->impl_->width, b.target->impl_->height);
+      resolved.push_back({&b.name, b.target->impl_->gl_tex, GL_TEXTURE_2D,
+                          b.target->impl_->width, b.target->impl_->height});
     } else if (b.texture && b.texture->impl_) {
-      resolved.emplace_back(b.name, b.texture->impl_->gl_tex, GL_TEXTURE_2D,
-                            b.texture->impl_->width, b.texture->impl_->height);
+      resolved.push_back({&b.name, b.texture->impl_->gl_tex, GL_TEXTURE_2D,
+                          b.texture->impl_->width, b.texture->impl_->height});
     }
   }
 
@@ -668,10 +758,11 @@ bool AngleHost::draw_pass(const AngleProgram& program,
   glClear(GL_COLOR_BUFFER_BIT);
 
   glUseProgram(program.impl_->program);
+  const auto& ulocs = program.impl_->uniform_locs;
   for (const AngleUniformValue& u : uniforms) {
-    const GLint loc =
-        glGetUniformLocation(program.impl_->program, u.name.c_str());
-    if (loc < 0) continue;
+    const auto it = ulocs.find(u.name);
+    if (it == ulocs.end() || it->second < 0) continue;
+    const GLint loc = it->second;
     if (u.is_int) {
       glUniform1i(loc, u.i);
     } else if (u.count == 1) {
@@ -685,25 +776,24 @@ bool AngleHost::draw_pass(const AngleProgram& program,
     }
   }
 
+  const auto& slocs = program.impl_->sampler_locs;
   int unit = 0;
-  for (const auto& [name, tex, tgt, bw, bh] : resolved) {
-    const GLint loc = glGetUniformLocation(program.impl_->program, name.c_str());
-    if (loc >= 0) {
+  for (const ResolvedBinding& rb : resolved) {
+    const auto it = slocs.find(*rb.name);
+    if (it == slocs.end()) continue;
+    const auto& sl = it->second;
+    if (sl.sampler >= 0) {
       glActiveTexture(GL_TEXTURE0 + unit);
-      glBindTexture(tgt, tex);
-      glUniform1i(loc, unit);
+      glBindTexture(rb.tgt, rb.tex);
+      glUniform1i(sl.sampler, unit);
       ++unit;
     }
-    if (bw && bh) {
-      const GLint sz_loc = glGetUniformLocation(
-          program.impl_->program, ("_" + name + "_imgSize").c_str());
-      if (sz_loc >= 0) glUniform2f(sz_loc, (float)bw, (float)bh);
-      const GLint rc_loc = glGetUniformLocation(
-          program.impl_->program, ("_" + name + "_imgRect").c_str());
-      if (rc_loc >= 0) glUniform4f(rc_loc, 0.f, 0.f, (float)bw, (float)bh);
-      const GLint fl_loc = glGetUniformLocation(
-          program.impl_->program, ("_" + name + "_flip").c_str());
-      if (fl_loc >= 0) glUniform1i(fl_loc, 0);
+    if (rb.w && rb.h) {
+      if (sl.img_size >= 0)
+        glUniform2f(sl.img_size, (float)rb.w, (float)rb.h);
+      if (sl.img_rect >= 0)
+        glUniform4f(sl.img_rect, 0.f, 0.f, (float)rb.w, (float)rb.h);
+      if (sl.flip >= 0) glUniform1i(sl.flip, 0);
     }
   }
 
@@ -817,6 +907,7 @@ bool AngleHost::draw_pass(const AngleProgram&, SharedImage*,
                           const std::vector<AngleSamplerBinding>&) {
   return false;
 }
+const AngleProgram* AngleHost::passthrough_program() { return nullptr; }
 bool AngleHost::attach_iosurface(void*, uint32_t, uint32_t, bool, uint32_t*,
                                  uint32_t*, uint32_t*, std::function<void()>*) {
   return false;

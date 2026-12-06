@@ -13,8 +13,13 @@ const char* read_css_string(int32_t (*fn)(const char*, char*, int32_t),
   static thread_local std::string out;
   out.clear();
   if (!arg || !*arg) return "";
-  const int32_t need = fn(arg, nullptr, 0);
+  char buf[256];
+  const int32_t need = fn(arg, buf, (int32_t)sizeof(buf));
   if (need <= 0) return "";
+  if (need < (int32_t)sizeof(buf)) {
+    out.assign(buf, (size_t)need);
+    return out.c_str();
+  }
   out.resize((size_t)need);
   fn(arg, out.data(), need + 1);
   return out.c_str();

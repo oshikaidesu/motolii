@@ -503,6 +503,8 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
   v->look->setParameter("picture", white_point(s), TextureSampler());
   v->look->setParameter("key", float4{1.f, 0.5f, 1.f, 9.f});
   v->look->setParameter("keySoft", float2{1.f, 1.f});
+  v->heldAt = video_due(v->held);
+  v->recent.push_back({v->heldAt, gst_sample_ref(v->held)});
   video_put(s, v);
   // The video advances by itself as the stage time does.
   s.playing[v] = [&s, v](double now) {
@@ -539,16 +541,24 @@ void video_off(Stage& s, Video* v) {
     if (v->cpuLight) stage_destroy_texture(s, v->cpuLight);
     if (v->cpuColour) stage_destroy_texture(s, v->cpuColour);
   }
+  if (v->stagingPool) v->stagingPool->close();
   // A surface may still be in the middle of being shared.
   s.engine->flushAndWait();
+  for (auto& e : v->recent)
+    if (e.sample) gst_sample_unref(e.sample);
+  v->recent.clear();
   gst_element_set_state(v->reader, GST_STATE_NULL);
   if (v->next) gst_sample_unref(v->next);
   if (v->held && v->held != v->on) gst_sample_unref(v->held);
   if (v->on) gst_sample_unref(v->on);
   gst_object_unref(v->reader);
+  std::vector<Video::Planes*> release;
+  release.reserve(v->seen.size());
   for (auto& [surface, planes] : v->seen)
-    if (planes.shared) video_give_back(s, planes);
-  // video_give_back captures handles by value, so an async flush suffices.
+    if (planes.shared || planes.lent || planes.light || planes.colour)
+      release.push_back(&planes);
+  video_give_back_batch(s, release);
+  // video_give_back_batch already flushed synchronously when needed.
   s.engine->flush();
   delete v;
 }
@@ -570,17 +580,46 @@ void video_at(Stage& s, Video* v, float seconds) {
     video_put(s, v);
     return;
   }
+  const auto clear_recent = [v] {
+    for (auto& e : v->recent)
+      if (e.sample) gst_sample_unref(e.sample);
+    v->recent.clear();
+    v->recentTrimmed = false;
+  };
+  const auto push_recent = [v](double at, GstSample* sample) {
+    if (!sample) return;
+    if (!v->recent.empty() && v->recent.back().sample == sample) {
+      v->recent.back().at = at;
+      return;
+    }
+    if (v->recent.size() >= Video::kMaxRecent) {
+      if (v->recent.front().sample) gst_sample_unref(v->recent.front().sample);
+      v->recent.erase(v->recent.begin());
+      v->recentTrimmed = true;
+    }
+    v->recent.push_back({at, gst_sample_ref(sample)});
+  };
+  // Assigns `v->held` from a ring sample while preserving the shared-ref
+  // invariant between `v->held` and `v->on`.
+  const auto hold_borrowed = [v](GstSample* target, double at) {
+    v->heldAt = at;
+    if (v->held == target) return;
+    if (v->held && v->held != v->on) gst_sample_unref(v->held);
+    v->held = target == v->on ? target : gst_sample_ref(target);
+  };
   // Restarts the reader at `to`. This must be called on this thread. When it
   // was tried from another thread, it dropped as many frames and the videos
   // took longer to settle.
-  const auto back = [v](float to) {
+  const auto back = [v, &clear_recent](float to) {
     float wrapped = 0.f;
     if (v->seconds > 0.f) {
       wrapped = std::fmod(to, v->seconds);
       if (wrapped < 0.f) wrapped += v->seconds;
     }
+    clear_recent();
     const bool ok = video_from(v, wrapped, true);
     v->origin = to;
+    v->heldAt = 0.0;
     v->ended = false;
     v->seeking = ok;
     if (v->next) {
@@ -588,84 +627,119 @@ void video_at(Stage& s, Video* v, float seconds) {
       v->next = nullptr;
     }
   };
+  // Prefetch the next loop segment as soon as SEGMENT_DONE arrives on appsink,
+  // before the queue drains empty, so looping wraps without starvation.
+  const auto loop_again = [v] {
+    if (v->seeking || !v->ended.exchange(false)) return false;
+    // Pass seek parameters by value so video_off() deleting `v` cannot UAF.
+    struct LoopSeek {
+      double from, to, speed;
+    };
+    auto* req = new LoopSeek{v->from, v->to, v->speed};
+    gst_element_call_async(
+        v->reader,
+        [](GstElement* el, gpointer data) {
+          auto* r = static_cast<LoopSeek*>(data);
+          const gint64 start = (gint64)(r->from * GST_SECOND);
+          const gint64 stop =
+              r->to > r->from ? (gint64)(r->to * GST_SECOND)
+                              : GST_CLOCK_TIME_NONE;
+          gst_element_seek(
+              el, r->speed, GST_FORMAT_TIME,
+              (GstSeekFlags)(GST_SEEK_FLAG_ACCURATE | GST_SEEK_FLAG_SEGMENT),
+              GST_SEEK_TYPE_SET, start,
+              stop == (gint64)GST_CLOCK_TIME_NONE ? GST_SEEK_TYPE_NONE
+                                                  : GST_SEEK_TYPE_SET,
+              stop);
+        },
+        req, [](gpointer data) { delete static_cast<LoopSeek*>(data); });
+    return true;
+  };
   // While a seek is in flight, only the latest requested time is kept, as
-  // Pitivi keeps its next seek until ASYNC_DONE. Seek on backward steps or
-  // large forward jumps (>1.5s) instead of decoding hundreds of skipped frames.
-  if (v->seeking)
+  // Pitivi keeps its next seek until ASYNC_DONE. Only seek when stepping
+  // outside the cached recent window or jumping >1.5s forward.
+  if (v->seeking) {
     v->want = seconds;
-  else if (seconds < v->last || seconds - v->last > 1.5f)
-    back(seconds);
+  } else {
+    const double rel = (double)seconds - v->origin;
+    const double floorAt =
+        v->recentTrimmed && !v->recent.empty() ? v->recent.front().at : 0.0;
+    const double ceilAt = !v->recent.empty() ? v->recent.back().at : v->heldAt;
+    const bool coveredByNext = v->next && rel < v->nextAt;
+    if (rel < floorAt - 1e-6 ||
+        (!coveredByNext && (seconds - v->last > 1.5f || rel - ceilAt > 1.5)))
+      back(seconds);
+  }
   v->last = seconds;
   const double now = (double)seconds - v->origin;
-  // A stage played in real time does not wait for a video. A video that is not
-  // ready keeps its frame for that frame and catches up at the next. When
-  // rendering frame by frame, every frame is waited for, up to half a second. A
-  // seek in flight is not waited for: the held frame is shown until the first
-  // frame of the seek arrives.
-  const gint64 until =
-      g_get_monotonic_time() + (s.by_clock || v->seeking ? 0 : 500000);
+  loop_again();
   // True once it is known that the held frame is the one for the current time.
   bool sure = false;
-  while (true) {
-    if (!v->next &&
-        (v->next = gst_app_sink_try_pull_sample(
-             v->out, s.by_clock || v->seeking ? 0 : 2 * GST_MSECOND)))
-      v->nextAt = video_due(v->next);
-    // The first frame of a seek has arrived. Show it, then seek to the time
-    // requested meanwhile.
-    if (v->next && v->seeking) {
-      if (v->held != v->on) gst_sample_unref(v->held);
-      v->held = v->next, v->next = nullptr, v->seeking = false;
-      if (v->want >= 0.f && v->want != (float)v->origin) {
-        const float to = v->want;
-        v->want = -1.f;
-        back(to);
-      } else
-        v->want = -1.f;
-      break;
+  if (!v->seeking && !v->recent.empty()) {
+    const double ceilAt = v->recent.back().at;
+    if (now < ceilAt - 1e-6) {
+      const Video::RecentFrame* best = &v->recent.front();
+      for (const auto& e : v->recent) {
+        if (e.at <= now + 1e-6) best = &e;
+      }
+      hold_borrowed(best->sample, best->at);
+      sure = true;
+    } else if (v->held != v->recent.back().sample) {
+      hold_borrowed(v->recent.back().sample, v->recent.back().at);
     }
-    if (v->next) {
-      if (v->nextAt > now) {
+  }
+  if (!sure) {
+    // A stage played in real time does not wait for a video. A video that is
+    // not ready keeps its frame for that frame and catches up at the next. When
+    // rendering frame by frame, every frame is waited for, up to half a second.
+    // A seek in flight is not waited for: the held frame is shown until the
+    // first frame of the seek arrives.
+    const gint64 until =
+        g_get_monotonic_time() + (s.by_clock || v->seeking ? 0 : 500000);
+    while (true) {
+      loop_again();
+      if (!v->next &&
+          (v->next = gst_app_sink_try_pull_sample(
+               v->out, s.by_clock || v->seeking ? 0 : 2 * GST_MSECOND)))
+        v->nextAt = video_due(v->next);
+      // The first frame of a seek has arrived. Only re-seek for backward steps
+      // or >1.5s jumps; small forward scrub steps fall through to sample pull.
+      if (v->next && v->seeking) {
+        if (v->held && v->held != v->on) gst_sample_unref(v->held);
+        v->held = v->next;
+        v->heldAt = v->nextAt;
+        v->next = nullptr;
+        v->seeking = false;
+        push_recent(v->heldAt, v->held);
+        if (v->want >= 0.f && v->want != (float)v->origin) {
+          const float to = v->want;
+          v->want = -1.f;
+          if (to < (float)v->origin || to - (float)v->origin > 1.5f) {
+            back(to);
+            break;
+          }
+          continue;
+        }
+        v->want = -1.f;
         sure = true;
         break;
       }
-      // The next frame is due, so it becomes the current frame.
-      if (v->held != v->on) gst_sample_unref(v->held);
-      v->held = v->next;
-      v->next = nullptr;
-      continue;
+      if (v->next) {
+        if (v->nextAt > now) {
+          sure = true;
+          break;
+        }
+        // The next frame is due, so it becomes the current frame.
+        if (v->held && v->held != v->on) gst_sample_unref(v->held);
+        v->held = v->next;
+        v->heldAt = v->nextAt;
+        v->next = nullptr;
+        push_recent(v->heldAt, v->held);
+        continue;
+      }
+      if (loop_again()) continue;
+      if (g_get_monotonic_time() >= until) break;
     }
-    if (v->ended) {
-      v->ended = false;
-      // Loop again without a gap. The restart is requested from another thread,
-      // which is GStreamer's own way. The reader cannot be turned back while it
-      // waits to hand a frame on, and this thread is the one that takes the
-      // frames.
-      // Pass seek parameters by value so video_off() deleting `v` cannot UAF.
-      struct LoopSeek {
-        double from, to, speed;
-      };
-      auto* req = new LoopSeek{v->from, v->to, v->speed};
-      gst_element_call_async(
-          v->reader,
-          [](GstElement* el, gpointer data) {
-            auto* r = static_cast<LoopSeek*>(data);
-            const gint64 start = (gint64)(r->from * GST_SECOND);
-            const gint64 stop =
-                r->to > r->from ? (gint64)(r->to * GST_SECOND)
-                                : GST_CLOCK_TIME_NONE;
-            gst_element_seek(
-                el, r->speed, GST_FORMAT_TIME,
-                (GstSeekFlags)(GST_SEEK_FLAG_ACCURATE | GST_SEEK_FLAG_SEGMENT),
-                GST_SEEK_TYPE_SET, start,
-                stop == (gint64)GST_CLOCK_TIME_NONE ? GST_SEEK_TYPE_NONE
-                                                    : GST_SEEK_TYPE_SET,
-                stop);
-          },
-          req, [](gpointer data) { delete static_cast<LoopSeek*>(data); });
-      continue;
-    }
-    if (g_get_monotonic_time() >= until) break;
   }
   ++video_asked;
   video_late += !sure;

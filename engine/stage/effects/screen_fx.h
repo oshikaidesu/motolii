@@ -24,13 +24,19 @@
 
 namespace motolii {
 
+struct WgslAnalysis;
+
 // One loaded effect: source, parameters, uniform layout, GPU objects, per-frame
 // state. `trouble` is the last error text, empty when none.
 struct ScreenFx {
   std::string file, instance_id, trouble;
+  mutable std::string cachedNumbersKey;
   // With an instance ID, keys as "id:file" so parameters are per-instance.
-  std::string numbers_key() const {
-    return instance_id.empty() ? file : instance_id + ":" + file;
+  const std::string& numbers_key() const {
+    if (!cachedNumbersKey.empty()) return cachedNumbersKey;
+    if (instance_id.empty()) return file;
+    cachedNumbersKey = instance_id + ":" + file;
+    return cachedNumbersKey;
   }
   std::vector<ScriptParameter> parameters;
   // Pre-resolved uniform field kind so screen_parameters avoids per-frame
@@ -90,7 +96,13 @@ struct ScreenFx {
   // generators or filters writing constant alpha = 1.0), so `effect_mask=auto`
   // clips it to the object's shape on regular layers.
   bool fillsAlpha = false;
+  bool alphaProbeDone = false;
   bool usesTime = true;
+  // Precomputed mask of uniform float slots holding Time/ClipTime/Frame so
+  // static cache-key hashing skips them in O(1) without scanning `fields`.
+  bool hasTimeFields = false;
+  uint64_t timeSkipBits = 0;
+  std::vector<uint8_t> timeSkipMask;
   // Bounded spill classification for tight offscreen texture sizing.
   // Unbounded falls back to full stage corners (doc_fx_sides).
   enum class SpillKind : uint8_t {
@@ -187,6 +199,7 @@ struct ScreenFx {
     bool is = false, fft = false, audioLink = false;
     int wide = 0;
     WGPUTexture texture = nullptr;
+    std::string cacheKey;
   };
   std::vector<Sound> sounds;
   uint32_t hw = 0, hh = 0;
@@ -198,8 +211,11 @@ struct ScreenFx {
 std::filesystem::file_time_type screen_stamp(const std::string& file);
 
 // Reads and compiles the effect. Image k at binding 2k, sampler at 2k+1,
-// params after. Returns false and sets fx.trouble on failure.
-bool screen_read(ScreenFx& fx, std::string& code);
+// params after. Returns false and sets fx.trouble on failure. When
+// `analysisOut` is non-null, reuses the single Tint parse for static analysis.
+bool screen_read(ScreenFx& fx, std::string& code,
+                 WgslAnalysis* analysisOut = nullptr,
+                 bool* analysisValid = nullptr);
 
 // Per-step compositing & masking controls applied after an effect step.
 // When `active()` is false the step runs with zero extra pass and stays

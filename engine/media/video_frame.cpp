@@ -24,32 +24,57 @@ using filament::math::mat4f;
 // Number of decoder surfaces that are currently shared with Filament.
 std::atomic<long> video_shared{0};
 
+// Releases a batch of shared surfaces with a single filament_sync_submit.
+void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
+  if (batch.empty()) return;
+  struct Pending {
+    WGPUTexture shared = nullptr;
+    WGPUSharedTextureMemory lent = nullptr;
+  };
+  std::vector<Pending> pending;
+  pending.reserve(batch.size());
+  bool needSync = false;
+  for (Video::Planes* p : batch) {
+    if (!p) continue;
+    WGPUTexture shared = p->shared.exchange(nullptr);
+    WGPUSharedTextureMemory lent = p->lent;
+    p->lent = nullptr;
+    if (shared || lent) --video_shared;
+    if (p->light || p->colour) {
+      if (p->light) stage_destroy_texture(s, p->light);
+      if (p->colour) stage_destroy_texture(s, p->colour);
+      if (lent || shared) needSync = true;
+    }
+    if (shared || lent) pending.push_back({shared, lent});
+  }
+  if (needSync) filament_sync_submit(s);
+  for (const Pending& item : pending) {
+    if (item.lent && item.shared) {
+      WGPUSharedTextureMemoryEndAccessState ended{};
+      wgpuSharedTextureMemoryEndAccess(item.lent, item.shared, &ended);
+      wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
+    }
+    if (item.shared) wgpuTextureRelease(item.shared);
+    if (item.lent) wgpuSharedTextureMemoryRelease(item.lent);
+  }
+}
+
 // Releases a surface that was shared. Filament's two texture views are
 // destroyed first, then Dawn's end of the shared access is closed.
 void video_give_back(Stage& s, Video::Planes& planes) {
-  WGPUTexture shared = planes.shared.exchange(nullptr);
-  WGPUSharedTextureMemory lent = planes.lent;
-  planes.lent = nullptr;
-  if (shared || lent) --video_shared;
-  if (planes.light || planes.colour) {
-    if (planes.light) stage_destroy_texture(s, planes.light);
-    if (planes.colour) stage_destroy_texture(s, planes.colour);
-    if (lent || shared) filament_sync_submit(s);
-  }
-  if (lent && shared) {
-    WGPUSharedTextureMemoryEndAccessState ended{};
-    wgpuSharedTextureMemoryEndAccess(lent, shared, &ended);
-    wgpuSharedTextureMemoryEndAccessStateFreeMembers(ended);
-  }
-  if (shared) wgpuTextureRelease(shared);
-  if (lent) wgpuSharedTextureMemoryRelease(lent);
+  video_give_back_batch(s, {&planes});
 }
 
 #ifdef __APPLE__
 // Returns the CoreVideo pixel buffer behind a frame, or null if the frame is in
 // CPU memory.
 CVPixelBufferRef video_surface(GstSample* sample) {
-  const GType api = g_type_from_name("GstCoreVideoMetaAPI");
+  static std::atomic<GType> cachedApi{0};
+  GType api = cachedApi.load(std::memory_order_acquire);
+  if (!api) {
+    api = g_type_from_name("GstCoreVideoMetaAPI");
+    if (api) cachedApi.store(api, std::memory_order_release);
+  }
   VideoCoreVideoMeta* meta = api ? (VideoCoreVideoMeta*)gst_buffer_get_meta(
                                        gst_sample_get_buffer(sample), api)
                                  : nullptr;
@@ -163,36 +188,61 @@ bool video_show_copied(Stage& s, Video* v) {
   const TextureSampler smooth(TextureSampler::MinFilter::LINEAR,
                               TextureSampler::MagFilter::LINEAR,
                               TextureSampler::WrapMode::CLAMP_TO_EDGE);
-  // Uploads one plane, packed without the decoder's row padding.
+  // Uploads one plane, packed without the decoder's row padding, reusing a
+  // small per-video staging pool to avoid multi-MB mmap/munmap churn per frame.
+  struct StagingReturn {
+    std::shared_ptr<Video::StagingPool> pool;
+    size_t capacity = 0;
+  };
   const auto up = [&](Texture* t, int plane, int pw, int ph, int bytes,
                       Texture::Format as, bool premulRgba = false) -> bool {
     const uint8_t* from =
         (const uint8_t*)GST_VIDEO_FRAME_PLANE_DATA(&frame, plane);
     const int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, plane);
     if (!from || stride < pw * bytes) return false;
-    auto* copy = (uint8_t*)std::malloc((size_t)pw * ph * bytes);
+    if (!v->stagingPool) v->stagingPool = std::make_shared<Video::StagingPool>();
+    const size_t totalBytes = (size_t)pw * (size_t)ph * (size_t)bytes;
+    size_t capacity = 0;
+    auto* copy = (uint8_t*)v->stagingPool->acquire(totalBytes, &capacity);
     if (!copy) return false;
     for (int y = 0; y < ph; ++y) {
-      uint8_t* dst = copy + (size_t)y * pw * bytes;
-      const uint8_t* src = from + (size_t)y * stride;
+      uint8_t* dst = copy + (size_t)y * (size_t)pw * (size_t)bytes;
+      const uint8_t* src = from + (size_t)y * (size_t)stride;
       if (premulRgba && bytes == 4) {
         // flat.mat expects premultiplied sRGB when filmed == 0.
         for (int x = 0; x < pw; ++x) {
-          const uint32_t a = src[4 * x + 3];
-          dst[4 * x + 0] = (uint8_t)((src[4 * x + 0] * a + 127u) / 255u);
-          dst[4 * x + 1] = (uint8_t)((src[4 * x + 1] * a + 127u) / 255u);
-          dst[4 * x + 2] = (uint8_t)((src[4 * x + 2] * a + 127u) / 255u);
-          dst[4 * x + 3] = (uint8_t)a;
+          const uint8_t* sp = src + 4 * x;
+          uint8_t* dp = dst + 4 * x;
+          const uint32_t a = sp[3];
+          if (a == 255u) {
+            std::memcpy(dp, sp, 4);
+          } else if (a == 0u) {
+            dp[0] = dp[1] = dp[2] = dp[3] = 0;
+          } else {
+            const uint32_t tr = sp[0] * a + 128u;
+            const uint32_t tg = sp[1] * a + 128u;
+            const uint32_t tb = sp[2] * a + 128u;
+            dp[0] = (uint8_t)((tr + (tr >> 8)) >> 8);
+            dp[1] = (uint8_t)((tg + (tg >> 8)) >> 8);
+            dp[2] = (uint8_t)((tb + (tb >> 8)) >> 8);
+            dp[3] = (uint8_t)a;
+          }
         }
       } else {
-        std::memcpy(dst, src, (size_t)pw * bytes);
+        std::memcpy(dst, src, (size_t)pw * (size_t)bytes);
       }
     }
+    auto* token = new StagingReturn{v->stagingPool, capacity};
     t->setImage(
         *s.engine, 0,
         Texture::PixelBufferDescriptor(
-            copy, (size_t)pw * ph * bytes, as, Texture::Type::UBYTE, 1, 0, 0, 0,
-            [](void* buffer, size_t, void*) { std::free(buffer); }));
+            copy, totalBytes, as, Texture::Type::UBYTE, 1, 0, 0, 0,
+            [](void* buffer, size_t, void* user) {
+              auto* ret = static_cast<StagingReturn*>(user);
+              ret->pool->release(buffer, ret->capacity);
+              delete ret;
+            },
+            token));
     return true;
   };
   if (fmt == GST_VIDEO_FORMAT_RGBA) {
@@ -282,13 +332,20 @@ bool video_show(Stage& s, Video* v) {
     // Keep up to 16 recently seen surfaces for 30 s so scrubbing and looping
     // do not re-import surfaces and trigger synchronous flushAndWait stalls.
     if (v->seen.size() > 16) {
-      for (auto it = v->seen.begin(); it != v->seen.end();)
-        if (it->second.shared && it->first != v->shown &&
-            g_get_monotonic_time() - it->second.used > 30 * G_USEC_PER_SEC) {
-          video_give_back(s, it->second);
-          it = v->seen.erase(it);
-        } else
-          ++it;
+      const gint64 nowUs = g_get_monotonic_time();
+      std::vector<uint32_t> expiredKeys;
+      std::vector<Video::Planes*> expired;
+      for (auto& [key, entry] : v->seen) {
+        if (entry.shared && key != v->shown &&
+            nowUs - entry.used > 30 * G_USEC_PER_SEC) {
+          expiredKeys.push_back(key);
+          expired.push_back(&entry);
+        }
+      }
+      if (!expired.empty()) {
+        video_give_back_batch(s, expired);
+        for (uint32_t key : expiredKeys) v->seen.erase(key);
+      }
     }
     Video::Planes* planes = &v->seen[IOSurfaceGetID(surface)];
     planes->used = g_get_monotonic_time();
