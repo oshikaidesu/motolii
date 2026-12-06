@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unordered_map>
 #include <utility>
 
 #include "stage/canvas/canvas_cache.h"
@@ -17,19 +16,6 @@ using filament::math::float2;
 using filament::math::float3;
 
 namespace {
-
-struct EdgeKey {
-  uint64_t a, b;
-  bool operator==(const EdgeKey& o) const { return a == o.a && b == o.b; }
-};
-
-struct EdgeHash {
-  size_t operator()(const EdgeKey& k) const noexcept {
-    const uint64_t h =
-        k.a * 11400714819323198485ull ^ (k.b * 14029467366897019727ull);
-    return (size_t)(h ^ (h >> 33));
-  }
-};
 
 uint64_t point_key(float3 p) {
   const auto ix = (uint32_t)(int32_t)std::llround((double)p.x * 1e4);
@@ -109,13 +95,31 @@ void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
   if (vEnd <= vStart || iEnd < iStart + 3 || halfZ <= 0.f) return;
   const int slices = std::clamp(zSlices, 1, 32);
 
-  std::vector<uint64_t> vKey(vEnd - vStart);
-  for (size_t v = vStart; v < vEnd; ++v) vKey[v - vStart] = point_key(m.pos[v]);
+  // Assign dense vertex IDs [0, U) by quantized 2D position to avoid hash maps.
+  const size_t vCount = vEnd - vStart;
+  struct KeyVert {
+    uint64_t key;
+    uint32_t origIdx;
+  };
+  std::vector<KeyVert> sortedVerts(vCount);
+  for (size_t i = 0; i < vCount; ++i)
+    sortedVerts[i] = {point_key(m.pos[vStart + i]), (uint32_t)i};
+  std::sort(sortedVerts.begin(), sortedVerts.end(),
+            [](const KeyVert& x, const KeyVert& y) { return x.key < y.key; });
+  std::vector<uint32_t> vId(vCount);
+  uint32_t uniqueCount = 0;
+  for (size_t i = 0; i < vCount; ++i) {
+    if (i > 0 && sortedVerts[i].key != sortedVerts[i - 1].key) ++uniqueCount;
+    vId[sortedVerts[i].origIdx] = uniqueCount;
+  }
+  const uint32_t U = uniqueCount + 1;
 
-  std::unordered_map<EdgeKey, int, EdgeHash> counts;
-  counts.reserve((iEnd - iStart) * 2);
-  std::vector<std::pair<uint32_t, uint32_t>> triEdges;
-  triEdges.reserve(iEnd - iStart);
+  struct DirEdge {
+    uint32_t lo, hi, a, b;
+    int8_t dir;
+  };
+  std::vector<DirEdge> dirEdges;
+  dirEdges.reserve(iEnd - iStart);
   std::vector<uint32_t> frontIdx;
   frontIdx.reserve(iEnd - iStart);
 
@@ -130,25 +134,28 @@ void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
     const uint32_t tri[3] = {a, b, c};
     for (int k = 0; k < 3; ++k) {
       const uint32_t u = tri[k], v = tri[(k + 1) % 3];
-      const uint64_t ku = vKey[u - vStart], kv = vKey[v - vStart];
-      if (ku == kv) continue;
-      ++counts[{ku, kv}];
-      triEdges.push_back({u, v});
+      const uint32_t iu = vId[u - vStart], iv = vId[v - vStart];
+      if (iu == iv) continue;
+      if (iu < iv)
+        dirEdges.push_back({iu, iv, u, v, 1});
+      else
+        dirEdges.push_back({iv, iu, u, v, -1});
     }
   }
   if (frontIdx.empty()) return;
 
   // Front cap at +halfZ, back cap at -halfZ with reversed winding.
   m.idx.resize(iStart);
+  m.idx.reserve(iStart + frontIdx.size() * 2);
   m.idx.insert(m.idx.end(), frontIdx.begin(), frontIdx.end());
   for (size_t v = vStart; v < vEnd; ++v) {
     m.pos[v].z = halfZ;
     m.nrm[v] = {0.f, 0.f, 1.f};
   }
   const uint32_t backBase = (uint32_t)m.pos.size();
-  m.pos.reserve(m.pos.size() + (vEnd - vStart));
-  m.nrm.reserve(m.nrm.size() + (vEnd - vStart));
-  m.uv.reserve(m.uv.size() + (vEnd - vStart));
+  m.pos.reserve(m.pos.size() + vCount);
+  m.nrm.reserve(m.nrm.size() + vCount);
+  m.uv.reserve(m.uv.size() + vCount);
   for (size_t v = vStart; v < vEnd; ++v) {
     m.pos.push_back({m.pos[v].x, m.pos[v].y, -halfZ});
     m.nrm.push_back({0.f, 0.f, -1.f});
@@ -160,28 +167,44 @@ void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
     m.idx.push_back(backBase + (frontIdx[i + 1] - (uint32_t)vStart));
   }
 
-  // Collect unmatched boundary edges and their exact outward normals.
+  // Extract unmatched boundary edges via flat sort + adjacent group scan.
+  std::sort(dirEdges.begin(), dirEdges.end(),
+            [](const DirEdge& x, const DirEdge& y) {
+              return x.lo != y.lo ? x.lo < y.lo : x.hi < y.hi;
+            });
   struct BoundEdge {
     uint32_t a, b;
-    uint64_t ka, kb;
+    uint32_t idA, idB;
     float3 n;
   };
   std::vector<BoundEdge> edges;
-  edges.reserve(triEdges.size() / 3 + 8);
-  std::unordered_map<uint64_t, float3> inNrm, outNrm;
-  std::unordered_map<uint64_t, int> inCnt, outCnt;
-  for (const auto& [a, b] : triEdges) {
-    const uint64_t ka = vKey[a - vStart], kb = vKey[b - vStart];
-    int& fwd = counts[{ka, kb}];
-    const auto revIt = counts.find({kb, ka});
-    const int rev = revIt != counts.end() ? revIt->second : 0;
-    if (fwd <= rev) continue;
-    fwd = rev;
+  edges.reserve(dirEdges.size() / 3 + 8);
+  for (size_t g = 0; g < dirEdges.size();) {
+    const uint32_t lo = dirEdges[g].lo, hi = dirEdges[g].hi;
+    int posCnt = 0, negCnt = 0;
+    uint32_t posA = 0, posB = 0, negA = 0, negB = 0;
+    while (g < dirEdges.size() && dirEdges[g].lo == lo &&
+           dirEdges[g].hi == hi) {
+      if (dirEdges[g].dir > 0) {
+        if (posCnt == 0) posA = dirEdges[g].a, posB = dirEdges[g].b;
+        ++posCnt;
+      } else {
+        if (negCnt == 0) negA = dirEdges[g].a, negB = dirEdges[g].b;
+        ++negCnt;
+      }
+      ++g;
+    }
+    if (posCnt == negCnt) continue;
+    const bool usePos = posCnt > negCnt;
+    const uint32_t a = usePos ? posA : negA;
+    const uint32_t b = usePos ? posB : negB;
+    const uint32_t idA = usePos ? lo : hi;
+    const uint32_t idB = usePos ? hi : lo;
     const float dx = m.pos[b].x - m.pos[a].x, dy = m.pos[b].y - m.pos[a].y;
     const float len = std::hypot(dx, dy);
     if (len < 1e-7f) continue;
     const float3 n{dy / len, -dx / len, 0.f};
-    edges.push_back({a, b, ka, kb, n});
+    edges.push_back({a, b, idA, idB, n});
   }
   if (skipSides && !edges.empty()) {
     std::vector<float2> mids(edges.size()), nrms(edges.size());
@@ -201,9 +224,17 @@ void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
     }
     edges.resize(keep);
   }
+
+  struct SmoothAcc {
+    float3 inNrm{0.f};
+    float3 outNrm{0.f};
+    uint32_t inCnt = 0;
+    uint32_t outCnt = 0;
+  };
+  std::vector<SmoothAcc> acc(U);
   for (const BoundEdge& e : edges) {
-    outNrm[e.ka] = e.n, ++outCnt[e.ka];
-    inNrm[e.kb] = e.n, ++inCnt[e.kb];
+    acc[e.idA].outNrm = e.n, ++acc[e.idA].outCnt;
+    acc[e.idB].inNrm = e.n, ++acc[e.idB].inCnt;
   }
 
   // Emit side strips (`slices` rows from +halfZ to -halfZ): smooth vertex
@@ -215,14 +246,12 @@ void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
   m.idx.reserve(m.idx.size() + edges.size() * (size_t)slices * 6);
   for (const BoundEdge& e : edges) {
     float3 nA = e.n, nB = e.n;
-    if (inCnt[e.ka] == 1 && outCnt[e.ka] == 1) {
-      const float3 prev = inNrm[e.ka];
-      if (dot(prev, e.n) > 0.82f) nA = normalize(prev + e.n);
-    }
-    if (inCnt[e.kb] == 1 && outCnt[e.kb] == 1) {
-      const float3 next = outNrm[e.kb];
-      if (dot(e.n, next) > 0.82f) nB = normalize(e.n + next);
-    }
+    const SmoothAcc& accA = acc[e.idA];
+    if (accA.inCnt == 1 && accA.outCnt == 1 && dot(accA.inNrm, e.n) > 0.82f)
+      nA = normalize(accA.inNrm + e.n);
+    const SmoothAcc& accB = acc[e.idB];
+    if (accB.inCnt == 1 && accB.outCnt == 1 && dot(e.n, accB.outNrm) > 0.82f)
+      nB = normalize(e.n + accB.outNrm);
     const uint32_t base = (uint32_t)m.pos.size();
     const float3 &pa = m.pos[e.a], &pb = m.pos[e.b];
     const float2 &uva = m.uv[e.a], &uvb = m.uv[e.b];
@@ -236,7 +265,12 @@ void extrude_2d_part(Mesh& m, size_t vStart, size_t iStart, float halfZ,
     for (int s = 0; s < slices; ++s) {
       const uint32_t r0 = base + (uint32_t)(2 * s);
       const uint32_t r1 = r0 + 2;
-      m.idx.insert(m.idx.end(), {r0, r1, r1 + 1, r0, r1 + 1, r0 + 1});
+      m.idx.push_back(r0);
+      m.idx.push_back(r1);
+      m.idx.push_back(r1 + 1);
+      m.idx.push_back(r0);
+      m.idx.push_back(r1 + 1);
+      m.idx.push_back(r0 + 1);
     }
   }
 }

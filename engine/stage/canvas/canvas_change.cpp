@@ -145,13 +145,16 @@ void trim_at(Stage& s, Canvas2D* d, float cut, float begin, float offset) {
 void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
              float ridges, float smooth, float offset,
              const std::vector<PathOpStep>& steps) {
-  const std::array<float, 12> is{round,  bloat, zigzag, ridges, smooth, offset,
-                                 0.f,    0.f,   0.f,    0.f,    0.f,    0.f};
+  const float normRidges = zigzag != 0.f ? ridges : 0.f;
+  const float normSmooth = zigzag != 0.f ? smooth : 0.f;
+  const std::array<float, 12> is{round,      bloat,      zigzag, normRidges,
+                                 normSmooth, offset,     0.f,    0.f,
+                                 0.f,        0.f,        0.f,    0.f};
   if (!d->shape || d->plain.empty() || (is == d->bent && steps == d->bentSteps))
     return;
   d->bent = is;
   d->bentSteps = steps;
-  cache_drop(s, d);
+  if (!d->vector) cache_drop(s, d);
   {
     const float high = d->plainHigh, side = d->plainSide;
     if (!steps.empty()) {
@@ -166,6 +169,7 @@ void bend_at(Stage& s, Canvas2D* d, float round, float bloat, float zigzag,
                (int)std::clamp(is[3], 0.f, 100.f), is[4] > 0.5f,
                std::clamp(is[5], -4.f, 4.f) * high, d->fine);
     }
+    ++d->outlineRev;
     // A shape bent to more than 64 times the size of its image is not drawn.
     // None of it would be visible, and ThorVG can crash while measuring,
     // dashing and staging a path that large.

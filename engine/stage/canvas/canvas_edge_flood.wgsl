@@ -12,9 +12,9 @@ struct Parameters { step_length: f32, a: f32, b: f32, c: f32 };
     let pos = vec2i(frag.xy);
     let own = textureLoad(screen_texture, pos, 0);
     var result = own.xy;
-    var closest_dist = length(result);
+    var closest_dist = dot(result, result);
     var outer = own.zw;
-    var closest_out = length(outer);
+    var closest_out = dot(outer, outer);
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
             if (dx == 0 && dy == 0) { continue; }
@@ -22,15 +22,16 @@ struct Parameters { step_length: f32, a: f32, b: f32, c: f32 };
             let neighbour_coord = pos + offset;
             if (any(neighbour_coord < vec2i(0)) || any(neighbour_coord >= dims)) { continue; }
             let seen = textureLoad(screen_texture, neighbour_coord, 0);
+            let offset_f = vec2f(offset);
             if (seen.x < 4000.0) {
-                let delta = seen.xy + vec2f(offset);
-                let dist = length(delta);
-                if (dist < closest_dist) { closest_dist = dist; result = delta; }
+                let delta = seen.xy + offset_f;
+                let dist_sq = dot(delta, delta);
+                if (dist_sq < closest_dist) { closest_dist = dist_sq; result = delta; }
             }
             if (seen.z < 4000.0) {
-                let out_delta = seen.zw + vec2f(offset);
-                let out_dist = length(out_delta);
-                if (out_dist < closest_out) { closest_out = out_dist; outer = out_delta; }
+                let out_delta = seen.zw + offset_f;
+                let out_dist_sq = dot(out_delta, out_delta);
+                if (out_dist_sq < closest_out) { closest_out = out_dist_sq; outer = out_delta; }
             }
         }
     }

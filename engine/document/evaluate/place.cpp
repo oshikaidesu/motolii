@@ -2,10 +2,12 @@
 
 #include <filament/RenderableManager.h>
 
-#include <cmath>
-#include <sstream>
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <set>
+#include <sstream>
 
 #include "community/script_runner/script_runner.h"
 #include "document/edit/layer_edit.h"
@@ -97,6 +99,31 @@ std::vector<AbsentEffect> doc_placing_absent(Doc& d, int layer, double said) {
     kept.absentAt = said, kept.absent = doc_absent_on(d, layer, said);
   return kept.absent;
 }
+// Evaluates and caches scripted copy placement for `layer` at `said` in
+// `d.place_cache.scripted` so `doc_laid` and `doc_copies_laid` share one run.
+const std::vector<ScriptCopy>& doc_scripted_copies(
+    Doc& d, int layer, const std::vector<DocScript*>& scs, int n, double said) {
+  DocPlaceCache::Scripted& kept = d.place_cache.scripted[layer];
+  // `clock` is the layer's own time. A part after a cut continues from where
+  // it was before the cut; see doc_own_clock.
+  const double gone = doc_literal(d, layer, "begin", 0, 0),
+               begins = doc_literal(d, layer, "start", 0, 0) - gone,
+               clock = doc_own_time(d, layer, said, said - begins);
+  // Recompute all copies at once, so that the parameters are read once.
+  if (const std::string from = d.place_cache.evaluating
+                                   ? d.place_cache.placing[layer].from
+                                   : doc_expressions_said(d, layer);
+      kept.at != said || kept.own != clock ||
+      kept.made != doc_scripts_made(d) || (int)kept.copies.size() != n ||
+      kept.from != from) {
+    kept.at = said, kept.own = clock, kept.made = doc_scripts_made(d),
+    kept.from = from;
+    LayingGuard guard(doc_laying, layer);
+    kept.copies = doc_expressions_lay(d, layer, scs, n, said, clock, gone);
+  }
+  return kept.copies;
+}
+
 // Returns the placement of copy `copy` of the `n` copies of `layer` at time
 // `said`, as given by the layer's MIDI file or script. It is asked first, so
 // that a falloff weighs each copy by the position where the copy lies.
@@ -138,30 +165,12 @@ DocLaid doc_laid(Doc& d, int layer, int copy, int n, double said) {
     // being laid (layerValue with k.id and a copy:
     // document/scripts/script_reads.h). It is told where they lie without the
     // script and the expressions.
-    std::set<int>& laying = doc_laying;
-    if (laying.count(layer)) return out;
-    DocPlaceCache::Scripted& kept = d.place_cache.scripted[layer];
-    // `clock` is the layer's own time. A part after a cut continues from where
-    // it was before the cut; see doc_own_clock.
-    const double gone = doc_literal(d, layer, "begin", 0, 0),
-                 begins = doc_literal(d, layer, "start", 0, 0) - gone,
-                 clock = doc_own_time(d, layer, said, said - begins);
-    // Recompute all copies at once, so that the parameters are read once.
-    if (const std::string from = d.place_cache.evaluating
-                                     ? d.place_cache.placing[layer].from
-                                     : doc_expressions_said(d, layer);
-        kept.at != said || kept.own != clock ||
-        kept.made != doc_scripts_made(d) || (int)kept.copies.size() != n ||
-        kept.from != from) {
-      kept.at = said, kept.own = clock, kept.made = doc_scripts_made(d),
-      kept.from = from;
-      LayingGuard guard(laying, layer);
-      kept.copies = doc_expressions_lay(d, layer, scs, n, said, clock, gone);
-    }
-    const ScriptCopy c =
-        copy >= 0 && (size_t)copy < kept.copies.size()
-            ? kept.copies[(size_t)copy]
-            : ScriptCopy{};
+    if (doc_laying.count(layer)) return out;
+    const std::vector<ScriptCopy>& copies =
+        doc_scripted_copies(d, layer, scs, n, said);
+    const ScriptCopy c = copy >= 0 && (size_t)copy < copies.size()
+                             ? copies[(size_t)copy]
+                             : ScriptCopy{};
     out.c = c, out.by = 2;
     // A copy with a mass is a rigid body: it lies where Jolt has it (bodies.h).
     if (out.c.mass >= 0) doc_body_over(d, layer, copy, said, out.c);
@@ -221,14 +230,17 @@ bool doc_group_array_copy(Doc& d, int child, double said, ScriptCopy* out) {
 std::vector<ScriptCopy> doc_copies_laid(Doc& d, int layer, int n, double said) {
   const std::vector<DocScript*> scs = doc_placing_scs(d, layer);
   if (scs.empty() || doc_laying.count(layer)) return {};
-  const double gone = doc_literal(d, layer, "begin", 0, 0),
-               begins = doc_literal(d, layer, "start", 0, 0) - gone;
-  doc_laying.insert(layer);
-  std::vector<ScriptCopy> all =
-      doc_expressions_lay(d, layer, scs, n, said,
-                          doc_own_time(d, layer, said, said - begins), gone);
-  doc_laying.erase(layer);
-  return all;
+  // Avoid colliding with the MIDI branch of `doc_laid` in `place_cache.scripted`.
+  if (std::filesystem::path(doc_literal_word(d, layer, "script")).extension() ==
+      ".mid") {
+    const double gone = doc_literal(d, layer, "begin", 0, 0),
+                 begins = doc_literal(d, layer, "start", 0, 0) - gone;
+    LayingGuard guard(doc_laying, layer);
+    return doc_expressions_lay(d, layer, scs, n, said,
+                               doc_own_time(d, layer, said, said - begins),
+                               gone);
+  }
+  return doc_scripted_copies(d, layer, scs, n, said);
 }
 
 math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
@@ -445,12 +457,24 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
         b->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
         const double from = doc_literal(d, layer, "copy_on_offset", said, 0);
         DocPlaceCache::Along& kept = d.place_cache.along[layer];
-        const double key =
-            (double)ptsCnt +
-            (ptsCnt ? pts[0].x * 1e-3 + pts[ptsCnt - 1].y * 1e-6 : 0.0) +
-            n * 1e3 + from;
-        if (kept.at != said || kept.key != key || kept.of != b)
-          kept.at = said, kept.key = key, kept.of = b,
+        // Key by outlineRev + copy count + offset so static paths reuse
+        // sk_along across frames in O(1) while any path mutation invalidates.
+        uint64_t h = 14695981039346656037ull;
+        const auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+        const auto mix_f = [&](float v) {
+          uint32_t bits = 0;
+          std::memcpy(&bits, &v, sizeof(bits));
+          mix(bits);
+        };
+        mix(b->outlineRev);
+        mix((uint64_t)cmdsCnt);
+        mix((uint64_t)ptsCnt);
+        mix((uint64_t)(uint32_t)n);
+        mix_f((float)from);
+        const double hLo = (double)(h & 0xffffffffull);
+        const double hHi = (double)(h >> 32);
+        if (kept.of != b || kept.at != hLo || kept.key != hHi)
+          kept.at = hLo, kept.key = hHi, kept.of = b,
           sk_along(cmds, cmdsCnt, pts, ptsCnt, n, (float)from, kept.each);
         if ((size_t)copy * 3 + 2 < kept.each.size()) {
           const float* e = &kept.each[(size_t)copy * 3];

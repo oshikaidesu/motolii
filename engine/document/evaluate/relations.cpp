@@ -294,21 +294,24 @@ double doc_falloff_at(Doc& d, int by, math::double3 at, double t) {
   const tvg::Point* pts;
   uint32_t cmdsCnt = 0, ptsCnt = 0;
   b->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+  // The softness is measured on the stage, so it does not grow with the shape.
+  // Skip expensive bezier distance search when softness is 0.
+  const double soft = doc_number(d, by, "falloff_soft", t, 0);
   float far = 0.f;
   // Convert to the units of the outline, which is plainHigh high with its
   // origin at the top left.
   const bool inside = sk_inside(
       cmds, cmdsCnt, pts, ptsCnt,
       (float)(on.x / b->sheetHigh * b->plainHigh + 0.5 * b->cutW),
-      (float)(0.5 * b->plainHigh - on.y / b->sheetHigh * b->plainHigh), &far);
-  // The softness is measured on the stage, so it does not grow with the shape.
-  // `away` is the distance to the outline in stage units.
-  const double soft = doc_number(d, by, "falloff_soft", t, 0),
-               away = far / b->plainHigh * b->sheetHigh *
-                      std::sqrt(length(place[0].xyz) * length(place[1].xyz));
-  const double w = inside       ? 1.0
-                   : soft > 0.0 ? std::max(0.0, 1.0 - away / soft)
-                                : 0.0;
+      (float)(0.5 * b->plainHigh - on.y / b->sheetHigh * b->plainHigh),
+      soft > 0.0 ? &far : nullptr);
+  double w = inside ? 1.0 : 0.0;
+  if (!inside && soft > 0.0) {
+    // `away` is the distance to the outline in stage units.
+    const double away = far / b->plainHigh * b->sheetHigh *
+                        std::sqrt(length(place[0].xyz) * length(place[1].xyz));
+    w = std::max(0.0, 1.0 - away / soft);
+  }
   return doc_number(d, by, "falloff_invert", 0, 0) > 0.5 ? 1.0 - w : w;
 }
 
@@ -662,9 +665,12 @@ std::string doc_text_styles_shown(Doc& d, int layer, double now, bool* moves) {
 }
 
 bool doc_text_metrics_moves(Doc& d, int layer) {
+  if (d.held.touches(layer)) return true;
   for (const char* name :
-       {"letter_spacing", "line_spacing", "italic", "wrap_at"})
-    if (!doc_keys_of(d, layer, name).at.empty()) return true;
+       {"letter_spacing", "line_spacing", "italic", "wrap_at"}) {
+    const DocKeys& k = doc_keys_of(d, layer, name);
+    if (k.at.size() > 1 || (!k.at.empty() && k.at.back() != 0.0)) return true;
+  }
   return false;
 }
 

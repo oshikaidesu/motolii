@@ -99,6 +99,7 @@ struct VectorScene {
   sk_sp<SkSVGDOM> svgDom;
   std::shared_ptr<MotoliiSvg> cssSvg;
   int svgFrame = 0;
+  int lastParsedSvgFrame = -1;
 
   // Lottie-kind state (official ThorVG WgCanvas + LottieAnimation).
   tvg::Picture* lottiePaint = nullptr;
@@ -112,11 +113,22 @@ struct VectorScene {
   std::vector<tvg::Matrix> midiMoves;
   float3 midiBaseColour{0xed / 255.f, 0x9e / 255.f, 0x85 / 255.f};
 
+  // Cached gradient SkShaders keyed by ramp stops + box to skip per-frame
+  // OKLab/HSV expansion and SkShaders::*Gradient allocation.
+  struct CachedShader {
+    uint64_t key = 0;
+    sk_sp<SkShader> shader;
+  };
+  mutable CachedShader fillShaderCache;
+  mutable CachedShader edgeShaderCache;
+  mutable std::vector<CachedShader> rimShaderCache;
+
   // Dynamic GPU backing & dirty tracking.
   uint64_t contentVersion = 1;
   uint64_t lastRenderHash = 0;
   uint32_t allocW = 0, allocH = 0;
   uint8_t allocMips = 1;
+  uint32_t localShrinkFrames = 0;
   // Old WGPUTextures deferred for 2 frames before release so Filament's
   // in-flight WebGPU command buffers never reference freed textures.
   struct RetiredTex {
@@ -227,12 +239,17 @@ float3 vec_rgb(float3 h) {
 void expand_ramp(std::vector<float4>& ramp, std::vector<float>& at, int blend) {
   if (blend <= 0 || ramp.size() < 2) return;
   std::vector<float> pos = at.size() == ramp.size() ? at : std::vector<float>();
-  if (pos.empty())
+  if (pos.empty()) {
+    pos.reserve(ramp.size());
     for (size_t i = 0; i < ramp.size(); ++i)
       pos.push_back((float)i / (float)(ramp.size() - 1));
+  }
+  constexpr int between = 8;
+  const size_t est = (ramp.size() - 1) * (size_t)(blend == 3 ? 2 : between) + 1;
   std::vector<float4> out;
   std::vector<float> outAt;
-  constexpr int between = 8;
+  out.reserve(est);
+  outAt.reserve(est);
   for (size_t i = 0; i + 1 < ramp.size(); ++i) {
     const float4 a = ramp[i], b = ramp[i + 1];
     if (blend == 3) {
@@ -240,21 +257,23 @@ void expand_ramp(std::vector<float4>& ramp, std::vector<float>& at, int blend) {
       out.push_back(a), outAt.push_back(std::max(pos[i], pos[i + 1] - 1e-4f));
       continue;
     }
+    const float3 pCol = blend == 1 ? vec_oklab(a.xyz) : vec_hsv(a.xyz);
+    const float3 qCol = blend == 1 ? vec_oklab(b.xyz) : vec_hsv(b.xyz);
+    float dh = qCol.x - pCol.x;
+    if (blend != 1) {
+      if (dh > 180.f)
+        dh -= 360.f;
+      else if (dh < -180.f)
+        dh += 360.f;
+    }
     for (int k = 0; k < between; ++k) {
       const float t = (float)k / between;
-      float3 c;
-      if (blend == 1) {
-        c = vec_srgb(vec_oklab(a.xyz) * (1.f - t) + vec_oklab(b.xyz) * t);
-      } else {
-        float3 p = vec_hsv(a.xyz), q = vec_hsv(b.xyz);
-        float dh = q.x - p.x;
-        if (dh > 180.f)
-          dh -= 360.f;
-        else if (dh < -180.f)
-          dh += 360.f;
-        c = vec_rgb({std::fmod(p.x + dh * t + 360.f, 360.f),
-                     p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t});
-      }
+      const float3 c =
+          blend == 1
+              ? vec_srgb(pCol * (1.f - t) + qCol * t)
+              : vec_rgb({std::fmod(pCol.x + dh * t + 360.f, 360.f),
+                         pCol.y + (qCol.y - pCol.y) * t,
+                         pCol.z + (qCol.z - pCol.z) * t});
       out.push_back({c, a.w + (b.w - a.w) * t});
       outAt.push_back(pos[i] + (pos[i + 1] - pos[i]) * t);
     }
@@ -302,6 +321,42 @@ sk_sp<SkShader> sk_ramp(const std::vector<float4>& given, float w, float h,
   return SkShaders::LinearGradient(pts, grad);
 }
 
+uint64_t ramp_shader_key(const std::vector<float4>& given, float w, float h,
+                         bool radial, float angle, float scale, int spread,
+                         const std::vector<float>& givenAt, int blend,
+                         float ox, float oy) {
+  uint64_t kh = fnv1a64(&w, sizeof(w));
+  kh = fnv1a64(&h, sizeof(h), kh);
+  kh = fnv1a64(&ox, sizeof(ox), kh);
+  kh = fnv1a64(&oy, sizeof(oy), kh);
+  kh = fnv1a64(&radial, sizeof(radial), kh);
+  kh = fnv1a64(&angle, sizeof(angle), kh);
+  kh = fnv1a64(&scale, sizeof(scale), kh);
+  kh = fnv1a64(&spread, sizeof(spread), kh);
+  kh = fnv1a64(&blend, sizeof(blend), kh);
+  const size_t nr = given.size(), na = givenAt.size();
+  kh = fnv1a64(&nr, sizeof(nr), kh);
+  if (nr) kh = fnv1a64(given.data(), nr * sizeof(float4), kh);
+  kh = fnv1a64(&na, sizeof(na), kh);
+  if (na) kh = fnv1a64(givenAt.data(), na * sizeof(float), kh);
+  return kh ? kh : 1ull;
+}
+
+sk_sp<SkShader> sk_ramp_cached(VectorScene::CachedShader& slot,
+                               const std::vector<float4>& given, float w,
+                               float h, bool radial, float angle, float scale,
+                               int spread, const std::vector<float>& givenAt,
+                               int blend, float ox, float oy) {
+  if (given.size() < 2) return nullptr;
+  const uint64_t kh = ramp_shader_key(given, w, h, radial, angle, scale, spread,
+                                      givenAt, blend, ox, oy);
+  if (slot.key == kh && slot.shader) return slot.shader;
+  slot.shader =
+      sk_ramp(given, w, h, radial, angle, scale, spread, givenAt, blend, ox, oy);
+  slot.key = slot.shader ? kh : 0ull;
+  return slot.shader;
+}
+
 SkPaint::Cap sk_cap(int cap, SkPaint::Cap fallback) {
   if (cap == (int)tvg::StrokeCap::Butt) return SkPaint::kButt_Cap;
   if (cap == (int)tvg::StrokeCap::Round) return SkPaint::kRound_Cap;
@@ -341,7 +396,8 @@ void draw_stroke_aligned(SkCanvas& c, const SkPath& path, float strokeW,
                          SkPaint::Cap defCap, SkPaint::Join defJoin, float dash,
                          float gap, float dashFrom, const VectorScene& v,
                          const sk_sp<SkPathEffect>& trimFx, float gradOx,
-                         float gradOy, float gradW, float gradH) {
+                         float gradOy, float gradW, float gradH,
+                         VectorScene::CachedShader& shaderSlot) {
   if (strokeW <= 0.f) return;
   SkPaint p;
   p.setAntiAlias(true);
@@ -351,9 +407,9 @@ void draw_stroke_aligned(SkCanvas& c, const SkPath& path, float strokeW,
   p.setStrokeJoin(sk_join(join, defJoin));
   p.setStrokeMiter(4.f);
   if (ramp.size() > 1) {
-    p.setShader(sk_ramp(ramp, gradW, gradH, v.fx.radial, v.fx.rampAngle,
-                        v.fx.rampScale, v.fx.spread, rampAt, v.fx.rampBlend,
-                        gradOx, gradOy));
+    p.setShader(sk_ramp_cached(shaderSlot, ramp, gradW, gradH, v.fx.radial,
+                               v.fx.rampAngle, v.fx.rampScale, v.fx.spread,
+                               rampAt, v.fx.rampBlend, gradOx, gradOy));
   } else {
     p.setColor4f({std::clamp(rgb.x, 0.f, 1.f), std::clamp(rgb.y, 0.f, 1.f),
                   std::clamp(rgb.z, 0.f, 1.f), 1.f});
@@ -435,6 +491,8 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
     }
   }
 
+  if (v.rimShaderCache.size() < v.fx.rims.size())
+    v.rimShaderCache.resize(v.fx.rims.size());
   auto draw_rim = [&](const RimDraw& rd) {
     const Canvas2DFx::Rim& rim = v.fx.rims[rd.idx];
     draw_stroke_aligned(
@@ -442,7 +500,7 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
         rim.cap, rim.join, SkPaint::kButt_Cap, SkPaint::kMiter_Join,
         rim.dash * v.strokeScale, rim.gap * v.strokeScale,
         rim.dashFrom * v.strokeScale, v, trimFx, 0.f, 0.f, v.logicalW,
-        v.logicalH);
+        v.logicalH, v.rimShaderCache[rd.idx]);
   };
 
   // 1. Widest outside rim first so narrower rims stack cleanly on top.
@@ -474,9 +532,10 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
       SkPaint gp;
       gp.setAntiAlias(true);
       if (v.fx.ramp.size() >= 2) {
-        gp.setShader(sk_ramp(v.fx.ramp, v.logicalW, v.logicalH, v.fx.radial,
-                             v.fx.rampAngle, v.fx.rampScale, v.fx.spread,
-                             v.fx.rampAt, v.fx.rampBlend, 0.f, 0.f));
+        gp.setShader(sk_ramp_cached(v.fillShaderCache, v.fx.ramp, v.logicalW,
+                                    v.logicalH, v.fx.radial, v.fx.rampAngle,
+                                    v.fx.rampScale, v.fx.spread, v.fx.rampAt,
+                                    v.fx.rampBlend, 0.f, 0.f));
       } else {
         gp.setColor4f({std::clamp(v.fillRgb.x, 0.f, 1.f),
                        std::clamp(v.fillRgb.y, 0.f, 1.f),
@@ -499,9 +558,10 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
       fp.setAntiAlias(true);
       fp.setStyle(SkPaint::kFill_Style);
       if (v.fx.ramp.size() > 1) {
-        fp.setShader(sk_ramp(v.fx.ramp, gw, gh, v.fx.radial, v.fx.rampAngle,
-                             v.fx.rampScale, v.fx.spread, v.fx.rampAt,
-                             v.fx.rampBlend, gx, gy));
+        fp.setShader(sk_ramp_cached(v.fillShaderCache, v.fx.ramp, gw, gh,
+                                    v.fx.radial, v.fx.rampAngle, v.fx.rampScale,
+                                    v.fx.spread, v.fx.rampAt, v.fx.rampBlend,
+                                    gx, gy));
       } else {
         fp.setColor4f({std::clamp(v.fillRgb.x, 0.f, 1.f),
                        std::clamp(v.fillRgb.y, 0.f, 1.f),
@@ -521,13 +581,14 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
         useEdge ? v.fx.edgeRampAt : v.fx.rampAt, v.fx.cap, v.fx.join, defCap,
         defJoin, v.fx.dash * v.strokeScale, v.fx.gap * v.strokeScale,
         v.fx.dashFrom * v.strokeScale, v, trimFx, 0.f, 0.f, v.logicalW,
-        v.logicalH);
+        v.logicalH, v.edgeShaderCache);
   } else if (primaryW > 0.f) {
     draw_stroke_aligned(
         c, v.path, primaryW, v.fx.edgeAlign, v.edgeRgba.xyz, v.fx.edgeRamp,
         v.fx.edgeRampAt, v.fx.cap, v.fx.join, SkPaint::kButt_Cap, defJoin,
         v.fx.dash * v.strokeScale, v.fx.gap * v.strokeScale,
-        v.fx.dashFrom * v.strokeScale, v, trimFx, gx, gy, gw, gh);
+        v.fx.dashFrom * v.strokeScale, v, trimFx, gx, gy, gw, gh,
+        v.edgeShaderCache);
   }
 
   // 4. Inside / center rims on top (widest first).
@@ -648,24 +709,35 @@ void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
     if ((first || moved > 1e-4f) && s.bent)
       s.bent->changes.fetch_add(1, std::memory_order_release);
   }
-  const bool changed =
-      std::fabs(minX - v.quadMinX) > 1e-3f ||
-      std::fabs(minY - v.quadMinY) > 1e-3f ||
-      std::fabs(maxX - v.quadMaxX) > 1e-3f ||
-      std::fabs(maxY - v.quadMaxY) > 1e-3f;
-  if (!changed) return;
-  v.quadMinX = minX;
-  v.quadMinY = minY;
-  v.quadMaxX = maxX;
-  v.quadMaxY = maxY;
+  // Expand with a 20% margin when bounds overflow so small animated path
+  // changes stay inside the quad and avoid per-frame reshape() rebuilds.
+  const bool outOfBounds =
+      minX < v.quadMinX - 1e-3f || minY < v.quadMinY - 1e-3f ||
+      maxX > v.quadMaxX + 1e-3f || maxY > v.quadMaxY + 1e-3f;
+  const float curW = v.quadMaxX - v.quadMinX;
+  const float curH = v.quadMaxY - v.quadMinY;
+  const float needW = maxX - minX;
+  const float needH = maxY - minY;
+  const bool muchSmaller =
+      (curW > needW * 2.2f + 1.f) || (curH > needH * 2.2f + 1.f);
+  if (!outOfBounds && !muchSmaller) return;
+  const float padX = (minX < 0.f || maxX > v.logicalW) ? 0.2f * needW : 0.f;
+  const float padY = (minY < 0.f || maxY > v.logicalH) ? 0.2f * needH : 0.f;
+  v.quadMinX = minX < 0.f ? minX - padX : minX;
+  v.quadMinY = minY < 0.f ? minY - padY : minY;
+  v.quadMaxX = maxX > v.logicalW ? maxX + padX : maxX;
+  v.quadMaxY = maxY > v.logicalH ? maxY + padY : maxY;
   const mat4f m = vec_to_model_matrix(v);
-  const float2 corners[4] = {
-      {minX, maxY}, {maxX, maxY}, {maxX, minY}, {minX, minY}};
+  const float2 corners[4] = {{v.quadMinX, v.quadMaxY},
+                             {v.quadMaxX, v.quadMaxY},
+                             {v.quadMaxX, v.quadMinY},
+                             {v.quadMinX, v.quadMinY}};
   for (int i = 0; i < 4; ++i) {
     const float4 p = m * float4{corners[i].x, corners[i].y, 0.f, 1.f};
     d->sheet->pos[(size_t)i] = p.xyz;
   }
-  if (d->sheet->vb) reshape(s, d->sheet, {(uint32_t)d->sheet->idx.size()});
+  if (d->sheet->vb)
+    reshape(s, d->sheet, {(uint32_t)d->sheet->idx.size()}, kMeshPos);
 }
 
 void flush_retired(Stage& s, VectorScene& v, bool force) {
@@ -766,32 +838,32 @@ bool project_quad_crop(const mat4f& mvp, const std::vector<float3>& pos,
                        float vpW, float vpH, float& minPx, float& minPy,
                        float& maxPx, float& maxPy, float& minW) {
   constexpr float kNearW = 1e-4f;
-  std::vector<float4> poly;
-  poly.reserve(8);
+  std::array<float4, 8> poly{};
   minW = 1e30f;
-  for (int i = 0; i < 4; ++i) {
-    const float4 c = mvp * float4{pos[(size_t)i], 1.f};
-    poly.push_back(c);
+  for (size_t i = 0; i < 4; ++i) {
+    const float4 c = mvp * float4{pos[i], 1.f};
+    poly[i] = c;
     minW = std::min(minW, c.w);
   }
-  std::vector<float4> clipped;
-  clipped.reserve(8);
-  for (size_t i = 0; i < poly.size(); ++i) {
+  std::array<float4, 8> clipped{};
+  size_t clippedCnt = 0;
+  for (size_t i = 0; i < 4; ++i) {
     const float4& a = poly[i];
-    const float4& b = poly[(i + 1) % poly.size()];
+    const float4& b = poly[(i + 1) & 3u];
     const bool aIn = a.w >= kNearW, bIn = b.w >= kNearW;
-    if (aIn) clipped.push_back(a);
+    if (aIn) clipped[clippedCnt++] = a;
     if (aIn != bIn) {
       const float t = (kNearW - a.w) / (b.w - a.w);
-      clipped.push_back(a + (b - a) * t);
+      clipped[clippedCnt++] = a + (b - a) * t;
     }
   }
-  if (clipped.empty()) return false;
+  if (clippedCnt == 0) return false;
   minPx = 1e30f;
   minPy = 1e30f;
   maxPx = -1e30f;
   maxPy = -1e30f;
-  for (const float4& c : clipped) {
+  for (size_t i = 0; i < clippedCnt; ++i) {
+    const float4& c = clipped[i];
     const float invW = 1.f / c.w;
     const float px = (c.x * invW * 0.5f + 0.5f) * vpW;
     const float py = (0.5f - c.y * invW * 0.5f) * vpH;
@@ -1014,6 +1086,7 @@ Canvas2D* vector_shape(Stage& s, const char* form, float wide,
   if (shape->path(&cmds, &nc, &pts, &np) == tvg::Result::Success && nc > 0) {
     v->path = build_sk_path(cmds, nc, pts, np, v->evenOdd);
   }
+  ++d->outlineRev;
   if (v->isNull) {
     tvg::Paint::rel(shape);
   }
@@ -1081,6 +1154,7 @@ Canvas2D* vector_text(Stage& s, VectorTextSpec spec, const mat4f& place,
                             d->plainAt.data(), (uint32_t)d->plainAt.size(),
                             v->evenOdd);
   }
+  ++d->outlineRev;
 
   d->tallBy = spec.tallBy;
   d->strokeScale = spec.tall;
@@ -1144,6 +1218,7 @@ Canvas2D* vector_svg(Stage& s, const char* file, const std::string& svgText,
           v->svgDom = std::move(dom);
           v->cssSvg = std::move(css);
           v->svgFrame = 0;
+          v->lastParsedSvgFrame = 0;
           d->frames = 36000.f;
           d->seconds = 600.f;
           d->redraw = [&s, d](int at) { vector_sync_svg_frame(d, at); };
@@ -1218,6 +1293,7 @@ void vector_sync_path(Stage& s, Canvas2D* d, const tvg::PathCommand* cmds,
   if (!d || !d->vector || d->vector->kind != VectorScene::Kind::Path) return;
   VectorScene& v = *d->vector;
   v.path = build_sk_path(cmds, cmdsCnt, pts, ptsCnt, v.evenOdd);
+  ++d->outlineRev;
   ++v.contentVersion;
   v.lastRenderHash = 0;
   update_sheet_bounds(s, d, v);
@@ -1312,14 +1388,16 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
     }
     if (worlds.empty()) continue;
 
-    // Update CSS-animated SVG DOM on demand when frame advanced.
-    if (v.kind == VectorScene::Kind::Svg && v.cssSvg && v.lastRenderHash == 0) {
+    // Update CSS-animated SVG DOM only when svgFrame actually changed.
+    if (v.kind == VectorScene::Kind::Svg && v.cssSvg &&
+        v.svgFrame != v.lastParsedSvgFrame) {
       if (const char* now = motolii_svg_at(v.cssSvg.get(), v.svgFrame / 60.0)) {
         if (auto dom = parse_svg_dom(s, std::string(now))) {
           dom->setContainerSize({v.logicalW, v.logicalH});
           v.svgDom = std::move(dom);
         }
       }
+      v.lastParsedSvgFrame = v.svgFrame;
     }
 
     if (v.screenSpace && worlds.size() == 1) {
@@ -1471,8 +1549,35 @@ void vector_rasterize_scene(Stage& s, Scene* scene, const Camera& cam,
         std::max(maxProjH, maxProjW / std::max(aspect, 1e-3f)), 64.f,
         (float)kMaxLocalDim);
     const float desiredW = std::clamp(desiredH * aspect, 64.f, (float)kMaxLocalDim);
-    const uint32_t wantW = quant_up((uint32_t)std::ceil(desiredW), kMaxLocalDim);
-    const uint32_t wantH = quant_up((uint32_t)std::ceil(desiredH), kMaxLocalDim);
+    const uint32_t reqW =
+        std::clamp((uint32_t)std::ceil(desiredW), 64u, kMaxLocalDim);
+    const uint32_t reqH =
+        std::clamp((uint32_t)std::ceil(desiredH), 64u, kMaxLocalDim);
+    uint32_t wantW = v.allocW, wantH = v.allocH;
+    if (!d->target || v.allocW == 0 || v.allocH == 0) {
+      wantW = quant_up(reqW, kMaxLocalDim);
+      wantH = quant_up(reqH, kMaxLocalDim);
+      v.localShrinkFrames = 0;
+    } else if (reqW > v.allocW || reqH > v.allocH) {
+      // Grow with headroom to prevent per-frame texture thrashing while zooming.
+      wantW = reqW > v.allocW
+                  ? quant_up(std::min(kMaxLocalDim, reqW + 128u), kMaxLocalDim)
+                  : v.allocW;
+      wantH = reqH > v.allocH
+                  ? quant_up(std::min(kMaxLocalDim, reqH + 128u), kMaxLocalDim)
+                  : v.allocH;
+      v.localShrinkFrames = 0;
+    } else if (v.allocW <= reqW + 256u && v.allocH <= reqH + 256u) {
+      v.localShrinkFrames = 0;
+    } else {
+      // Debounce shrinkage over consecutive frames before reallocating smaller.
+      constexpr uint32_t kShrinkDebounceFrames = 30u;
+      if (++v.localShrinkFrames >= kShrinkDebounceFrames) {
+        wantW = quant_up(reqW, kMaxLocalDim);
+        wantH = quant_up(reqH, kMaxLocalDim);
+        v.localShrinkFrames = 0;
+      }
+    }
 
     uint64_t h = fnv1a64(&v.contentVersion, sizeof(v.contentVersion));
     h = fnv1a64(&wantW, sizeof(wantW), h);

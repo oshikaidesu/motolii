@@ -753,10 +753,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       [](const ActiveStep& a) { return a.plugin->caps().wantsBottomLeft; });
 
   if (!useFlat && !headIsOpaqueGenerator) {
+    // renderLayer() already calls filament_sync_submit(s) after rendering.
     renderLayer(st.target);
-    // Sync only Filament's CPU submit (wgpuQueueSubmit, 0 ms GPU wait) before
-    // Dawn/ANGLE passes consume st.shotSlot->shared via GPU SharedFence.
-    if (usesDirectDawn) filament_sync_submit(s);
   }
   const bool wantHdr = !st.hasExternalSteps();
   PooledLayerSlot* scratchSlot =
@@ -959,11 +957,19 @@ View* thing_fx_view(Stage& s, ThingFx& e) {
 void thing_fx_into(Stage& s, ThingFx& e, Scene* into) {
   Scene* const to = into ? into : s.scene;
   // Renderables created since then in the stage's scene are moved too.
-  for (const Stage::Renderable& built : s.renderables)
-    if ((built.of == e.sheet || (e.solid && built.of == e.solid)) &&
-        !to->hasEntity(built.thing))
-      (e.in ? e.in : s.scene)->remove(built.thing),
-          s.scene->remove(built.thing), to->addEntity(built.thing);
+  const auto moveMesh = [&](const Mesh* m) {
+    if (!m) return;
+    for (size_t idx : stage_renderables_for(s, m)) {
+      const Stage::Renderable& built = s.renderables[idx];
+      if (!to->hasEntity(built.thing)) {
+        (e.in ? e.in : s.scene)->remove(built.thing);
+        s.scene->remove(built.thing);
+        to->addEntity(built.thing);
+      }
+    }
+  };
+  moveMesh(e.sheet);
+  moveMesh(e.solid);
   e.in = to == s.scene ? nullptr : to;
 }
 

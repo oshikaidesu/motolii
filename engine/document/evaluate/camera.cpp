@@ -21,8 +21,9 @@
 #include <sqlite3.h>
 #include <viewer/Settings.h>
 
-#include <cctype>
 #include <algorithm>
+#include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +34,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "base/file_read.h"
@@ -48,6 +50,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/scripts.h"
+#include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/effects/screen_fx.h"
@@ -73,6 +76,36 @@ using filament::math::float4;
 using filament::math::mat4f;
 
 namespace {
+
+// Guards per-frame filesystem stat() calls by files_changed() generation and
+// a 250 ms wall-clock throttle so normal frames issue 0 syscalls while
+// external edits still hot-reload promptly.
+long long cached_file_mtime(const std::string& path) {
+  struct Entry {
+    int gen = -1;
+    std::chrono::steady_clock::time_point checked{};
+    long long stamp = 0;
+  };
+  static std::mutex mu;
+  static std::unordered_map<std::string, Entry> cache;
+  const int gen = files_changed().load(std::memory_order_acquire);
+  const auto now = std::chrono::steady_clock::now();
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    if (const auto it = cache.find(path);
+        it != cache.end() && it->second.gen == gen &&
+        now - it->second.checked < std::chrono::milliseconds(250)) {
+      return it->second.stamp;
+    }
+  }
+  std::error_code ec;
+  const auto mt = std::filesystem::last_write_time(path, ec);
+  const long long stamp = ec ? 0LL : (long long)mt.time_since_epoch().count();
+  std::lock_guard<std::mutex> lock(mu);
+  if (cache.size() > 256) cache.clear();
+  cache[path] = {gen, now, stamp};
+  return stamp;
+}
 
 // World-space center of a target layer, guarded against recursive camera lookups.
 math::double3 target_layer_center(Doc& d, int camera, int target_id,
@@ -339,10 +372,8 @@ void doc_look(Doc& d) {
 
   std::string roomKey = which;
   if (!hdrFile.empty()) {
-    std::error_code ec;
-    const auto stamp = std::filesystem::last_write_time(hdrFile, ec);
     roomKey = "hdr:" + hdrFile + "@" +
-              std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count()) +
+              std::to_string(cached_file_mtime(hdrFile)) +
               "|ae=" + (hdrAutoExpose ? "1" : "0") +
               "|mh=" + std::to_string(hdrMaxHeight) +
               "|sun=" + (hdrShowSun ? "1" : "0");
@@ -514,10 +545,8 @@ void doc_look(Doc& d) {
   std::string backdropKey;
   if (wantBackdrop) {
     if (behindImage) {
-      std::error_code ec;
-      const auto stamp = std::filesystem::last_write_time(bgMedia, ec);
-      backdropKey = "img:" + bgMedia + "@" +
-                    std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count());
+      backdropKey =
+          "img:" + bgMedia + "@" + std::to_string(cached_file_mtime(bgMedia));
     } else {
       backdropKey = "col:" + behind + "|" + bgGrad + "|" + bgBlend + "|" +
                     std::to_string(std::llround(bgAngle * 10.0)) + "|" +
@@ -838,10 +867,40 @@ void evaluate_camera(Evaluation& evaluation) {
 }
 
 // The camera's lens is enabled on the stage's own view when solid layers are
-// in it.
+// in it. Also toggles default GTAO off on pure 2D frames so flat scenes skip
+// Filament's SSAO pass while 3D frames keep contact shading enabled.
 void evaluate_depth_of_field(const Evaluation& evaluation) {
   Doc& d = evaluation.d;
   Stage& s = evaluation.s;
+  const bool viewerAoOverride = std::any_of(
+      d.look.viewApplied.begin(), d.look.viewApplied.end(),
+      [](const std::string& t) {
+        return t.find("\"ambientOcclusion\"") != std::string::npos;
+      });
+  if (!viewerAoOverride) {
+    bool has3d = false;
+    for (const EvaluatedLayer& item : evaluation.lies) {
+      if (!item.on || !item.shown) continue;
+      if (item.shown->solid || item.shown->shape || item.open ||
+          item.shown->space == 3 || !item.shown->deep.empty()) {
+        has3d = true;
+        break;
+      }
+    }
+    if (!has3d) {
+      for (const auto& [_, fx] : d.effects.layerFx) {
+        if (fx.solid) {
+          has3d = true;
+          break;
+        }
+      }
+    }
+    View::AmbientOcclusionOptions ao = s.view->getAmbientOcclusionOptions();
+    if (ao.enabled != has3d) {
+      ao.enabled = has3d;
+      s.view->setAmbientOcclusionOptions(ao);
+    }
+  }
   if (s.viewerDofOverride) return;
   const std::vector<int>& sorts = evaluation.sorts;
   const int base = evaluation.base;

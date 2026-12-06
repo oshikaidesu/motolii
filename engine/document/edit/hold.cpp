@@ -80,6 +80,9 @@ bool doc_hold_layers(Doc& d, int lead, const std::vector<int>& peers) {
 
 namespace {
 
+thread_local bool g_defer_carry_eval = false;
+thread_local bool g_carry_eval_deferred = false;
+
 // True when any ancestor of `id` is already held in the same multi-layer drag.
 bool peer_has_held_ancestor(Doc& d, const DocHeld& h, int id) {
   int up = (int)doc_number(d, id, "parent", 0, 0);
@@ -91,6 +94,19 @@ bool peer_has_held_ancestor(Doc& d, const DocHeld& h, int id) {
 }
 
 }  // namespace
+
+bool doc_carry_defer_set(bool on) {
+  const bool prev = g_defer_carry_eval;
+  g_defer_carry_eval = on;
+  if (on) g_carry_eval_deferred = false;
+  return prev;
+}
+
+bool doc_carry_defer_take() {
+  const bool was = g_carry_eval_deferred;
+  g_carry_eval_deferred = false;
+  return was;
+}
 
 bool doc_hold_bars(Doc& d, const std::vector<int>& layers) {
   if (d.video_export.writing)
@@ -141,7 +157,12 @@ bool doc_carry_keys(Doc& d, const std::string& spec) {
       }
     }
   }
-  if (d.stage) doc_evaluate(d, d.stage->now);
+  if (d.stage) {
+    if (g_defer_carry_eval)
+      g_carry_eval_deferred = true;
+    else
+      doc_evaluate(d, d.stage->now);
+  }
   return true;
 }
 
@@ -218,6 +239,7 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     return doc_knows(d, p.layer, name, &is) && (p.tried[name] = is, true);
   };
   bool ok = true;
+  bool matched = false;
   if (!strcmp(by, "place")) {
     // Saved with the drag: how many canvas points one stage unit is where the
     // layer stood, measured along the active camera's right vector.
@@ -603,8 +625,23 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     if (!didMove)
       return d.error = "its point could not be moved", false;
     h.said["path"] = moved;
-    // Rebuild the canvas with the new path.
-    ok = doc_match(d);
+    // Update the shape's plain SVG path in place during interactive vertex
+    // drags so we avoid tearing down textures/GPU pipelines every pointer event;
+    // fall back to doc_match when gradients/media/raster padding require it.
+    const auto shownIt =
+        d.stage ? d.on_stage.shown.find(h.layer) : d.on_stage.shown.end();
+    Canvas2D* drawn =
+        shownIt != d.on_stage.shown.end() ? shownIt->second.drawn : nullptr;
+    const bool inPlaceOk =
+        d.stage && drawn &&
+        (drawn->cut ||
+         (drawn->vector && drawn->fx.ramp.size() <= 1 &&
+          drawn->fx.edgeRamp.size() <= 1 && drawn->fx.media.empty())) &&
+        canvas_update_plain_svg(*d.stage, drawn, moved.c_str());
+    if (!inPlaceOk) {
+      ok = doc_match(d);
+      matched = true;
+    }
   } else if (!strcmp(by, "bar")) {
     // Move the layer (plus any descendants or multi-selected bar members) and
     // all their animated keyframes in memory; one undo step commits on release.
@@ -684,9 +721,14 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
           needsMatch = true;
       }
     }
-    if (needsMatch) ok = doc_match(d);
+    if (needsMatch) ok = doc_match(d), matched = true;
   }
-  if (d.stage) doc_evaluate(d, now);
+  if (d.stage && !matched) {
+    if (g_defer_carry_eval)
+      g_carry_eval_deferred = true;
+    else
+      doc_evaluate(d, now);
+  }
   return ok;
 }
 
@@ -733,8 +775,12 @@ bool doc_carry_word(Doc& d, const char* name, const char* word) {
       if (!tryRecolor(p.layer) && doc_needs_match_for(d, p.layer, name))
         needsMatch = true;
     }
-    if (needsMatch) doc_match(d);
-    doc_evaluate(d, d.stage->now);
+    if (needsMatch)
+      doc_match(d);
+    else if (g_defer_carry_eval)
+      g_carry_eval_deferred = true;
+    else
+      doc_evaluate(d, d.stage->now);
   }
   return true;
 }
@@ -751,7 +797,7 @@ bool doc_carry_effect(Doc& d, const char* file) {
   // The leading space marks a key that belongs to the drag itself. Such keys
   // are never written to the document when the drag ends.
   h.said[" effect"] = file;
-  return doc_match(d), doc_evaluate(d, d.stage->now), true;
+  return doc_match(d), true;
 }
 
 bool doc_pivot(Doc& d, int layer, double ax, double ay) {

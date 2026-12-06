@@ -56,6 +56,8 @@
 
 namespace motolii {
 
+bool doc_carry_defer_take();
+
 using filament::Camera;
 using filament::ColorGrading;
 using filament::Engine;
@@ -209,13 +211,18 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         const long rows = sqlite3_total_changes(m->d->file);
         for (auto& does : todo) does();
+        if (doc_carry_defer_take() && !m->live)
+          doc_evaluate(*m->d, m->playback.now);
         if (!todo.empty()) ++m->display.writes_on_beat;
         lap(6);
         // User's own easings folder → tile appears at once. Otherwise
-        // re-snapshot if the document changed.
+        // re-snapshot once after draining todo if rows or live-drag state changed.
         if (doc_own_easings(), doc_own_easings_made() != m->snapshots.easings)
           m->snapshots.easings = doc_own_easings_made(), snapshot_update(m);
-        else if (sqlite3_total_changes(m->d->file) != m->snapshots.rows)
+        else if (sqlite3_total_changes(m->d->file) != m->snapshots.rows ||
+                 (!m->d->act.depth &&
+                  (!m->d->changes.changed.empty() ||
+                   m->d->changes.layers_changed)))
           snapshot_update(m);
         // Catch-all revision bump for posted() calls that skip
         // on_render_thread. Harmless if already bumped: stage_cache_fresh
@@ -234,7 +241,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (m->s->bent &&
           m->s->bent->overflow.exchange(false, std::memory_order_acq_rel)) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-        doc_forget(*m->d), doc_match(*m->d);
+        m->d->place_cache.halves.clear();
+        doc_match(*m->d);
         m->render_thread.changed = true;
       }
       m->render_thread.status = "telling the window";
@@ -442,12 +450,28 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       heard(sounds, m->playback.heard, m->playback.now, m->playback.playing);
       const auto evaluated = std::chrono::steady_clock::now();
       double cacheRate = (double)RATE;
-      {
+      if (m->playback.playing) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         cacheRate =
             std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
         stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
                           cacheRate);
+      } else {
+        // Defer full SQLite hash + directory scan while editing/scrubbing;
+        // keep revision stale so playback start or 5s idle refreshes once.
+        auto& k = m->playback.cache;
+        if (!k.state.empty() &&
+            (k.revision != m->revision.load() || k.seen != files_changed() ||
+             k.w != m->s->w || k.h != m->s->h)) {
+          k.state.clear();
+          k.needed = false;
+          k.heavy_streak = 0;
+          {
+            std::lock_guard<std::mutex> hold(k.runsLock);
+            k.runs.clear();
+          }
+          k.told.fetch_add(1, std::memory_order_release);
+        }
       }
       m->render_thread.status = "drawing";
       breadcrumb("draw");

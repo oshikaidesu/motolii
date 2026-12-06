@@ -33,8 +33,8 @@ using filament::math::mat4f;
 void move(Stage& s, const Mesh* m,
           const std::function<mat4f(int, const mat4f&)>& to, const mat4f* eye) {
   auto& tm = s.engine->getTransformManager();
-  for (const Stage::Renderable& d : s.renderables) {
-    if (d.of != m) continue;
+  for (size_t idx : stage_renderables_for(s, m)) {
+    const Stage::Renderable& d = s.renderables[idx];
     if (!d.many) {
       tm.setTransform(tm.getInstance(d.thing), to(d.nth, d.place));
       continue;

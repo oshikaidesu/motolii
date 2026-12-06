@@ -24,8 +24,10 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -206,6 +208,22 @@ void doc_sketch_told(MaterialInstance* look, const SketchTold& one,
   }
 }
 
+struct SketchMetaCache {
+  bool hasBillboard = false;
+  int made = -1;
+  std::vector<TextureSampler> samplers;
+};
+
+std::mutex& sketch_meta_mutex() {
+  static std::mutex mu;
+  return mu;
+}
+
+std::unordered_map<const Mesh*, SketchMetaCache>& sketch_meta_map() {
+  static std::unordered_map<const Mesh*, SketchMetaCache> m;
+  return m;
+}
+
 }  // namespace
 
 void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
@@ -261,13 +279,27 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
     if (const std::string& k = sc->parameters[i].name; k.rfind("line_", 0) == 0)
       strong[std::atoi(k.c_str() + 5)] = (float)doc_number(
           d, layer, sc->names[i].c_str(), now, sc->parameters[i].usual);
-  // Nothing to rebuild if the frame, the scripts, the camera position and the
-  // strengths are all unchanged.
+  // Nothing to rebuild if the frame, the scripts, the strengths, and (when the
+  // previous build emitted camera-facing line bands) the camera position are
+  // all unchanged.
+  bool prevHasBillboard = true;
   if (t.sketchFrame == frame && t.sketchMade == doc_scripts_made(d) &&
-      length(t.sketchEye - eye) < 1e-4f && t.sketchStrong == strong)
-    return;
+      t.sketchStrong == strong) {
+    {
+      std::lock_guard<std::mutex> lock(sketch_meta_mutex());
+      const auto& meta = sketch_meta_map();
+      if (const auto it = meta.find(t.shape);
+          it != meta.end() && it->second.made == t.sketchMade)
+        prevHasBillboard = it->second.hasBillboard;
+    }
+    if (!prevHasBillboard || length(t.sketchEye - eye) < 1e-4f) return;
+  }
   // If the scripts were reloaded, destroy and drop everything cached from old ones.
   if (t.sketchMade != doc_scripts_made(d)) {
+    {
+      std::lock_guard<std::mutex> lock(sketch_meta_mutex());
+      sketch_meta_map().erase(t.shape);
+    }
     t.sketchShapes.clear();
     for (Canvas2D* pic : t.sketchPics)
       if (pic) canvas_off(s, pic);
@@ -353,21 +385,41 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   // Draw each image for this frame's time.
   for (Canvas2D* pic : t.sketchPics)
     if (pic) canvas_at(s, pic, (float)frame / 60.f);
-  // The sampler of each loaded image, read again here because a layer keeps no
-  // copy of it. The script's wrap numbers do not change once an image is
-  // registered.
+  // Cache each loaded image's wrap sampler per mesh/script generation so we
+  // avoid re-querying QuickJS `__mesh_pic` on every frame (and skip entirely
+  // when no custom shader uses exist).
   std::vector<TextureSampler> samplers;
-  for (size_t i = 0; i < t.sketchPics.size(); ++i) {
-    TextureSampler read(TextureSampler::MinFilter::LINEAR,
-                        TextureSampler::MagFilter::LINEAR);
-    const std::vector<uint8_t> said =
-        sc->run->bytes("__mesh_pic(" + std::to_string(i) + ")");
-    if (said.size() >= 4 * sizeof(float)) {
-      const float* p = (const float*)said.data();
-      const int x = std::clamp((int)p[2], 0, 2), y = std::clamp((int)p[3], 0, 2);
-      read.setWrapModeS(wraps[x]), read.setWrapModeT(wraps[y]);
+  if (ways > 0 && !t.sketchPics.empty()) {
+    {
+      std::lock_guard<std::mutex> lock(sketch_meta_mutex());
+      auto& entry = sketch_meta_map()[t.shape];
+      if (entry.made != t.sketchMade ||
+          entry.samplers.size() > t.sketchPics.size()) {
+        entry.samplers.clear();
+        entry.made = t.sketchMade;
+      }
+      samplers = entry.samplers;
     }
-    samplers.push_back(read);
+    if (samplers.size() < t.sketchPics.size()) {
+      samplers.reserve(t.sketchPics.size());
+      for (size_t i = samplers.size(); i < t.sketchPics.size(); ++i) {
+        TextureSampler read(TextureSampler::MinFilter::LINEAR,
+                            TextureSampler::MagFilter::LINEAR);
+        const std::vector<uint8_t> said =
+            sc->run->bytes("__mesh_pic(" + std::to_string(i) + ")");
+        if (said.size() >= 4 * sizeof(float)) {
+          const float* p = (const float*)said.data();
+          const int x = std::clamp((int)p[2], 0, 2),
+                    y = std::clamp((int)p[3], 0, 2);
+          read.setWrapModeS(wraps[x]), read.setWrapModeT(wraps[y]);
+        }
+        samplers.push_back(read);
+      }
+      std::lock_guard<std::mutex> lock(sketch_meta_mutex());
+      auto& entry = sketch_meta_map()[t.shape];
+      entry.made = t.sketchMade;
+      entry.samplers = samplers;
+    }
   }
   // The material instance for each shader use, or null if it has none.
   std::vector<MaterialInstance*> worn(std::min(ways, WAYS), nullptr);
@@ -424,10 +476,34 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   Mesh& m = *t.shape;
   m.pos.clear(), m.nrm.clear(), m.uv.clear(), m.uv1.clear(), m.color.clear(),
       m.idx.clear();
+  {
+    size_t estVerts = (back[3] > 0.f ? 4u : 0u) + tris + segs * 4u;
+    for (size_t i = 0; i < draws; ++i) {
+      const float* r = all + i * RET;
+      size_t shapeIdx = 0;
+      if (valid_count(r[0], 65535, shapeIdx) &&
+          shapeIdx < t.sketchShapes.size()) {
+        const SketchShape& sh = t.sketchShapes[shapeIdx];
+        if (r[21] >= 0.f) estVerts += sh.pos.size();
+        if (r[27] > 0.f) estVerts += sh.edges.size() * 2u;
+      }
+    }
+    estVerts = std::min(estVerts, MOST);
+    if (estVerts > m.pos.capacity()) {
+      m.pos.reserve(estVerts);
+      m.nrm.reserve(estVerts);
+      m.uv.reserve(estVerts);
+      m.uv1.reserve(estVerts);
+      m.color.reserve(estVerts);
+    }
+  }
   // Index lists, one per material. Part 0 uses sketch.mat's material. Part i +
   // 1 uses the instance of shader use i, so that each use draws with its own
   // uniform values.
   std::vector<std::vector<uint32_t>> parts(worn.size() + 1);
+  if (size_t estIdx = (back[3] > 0.f ? 6u : 0u) + tris + segs * 6u; estIdx > 0)
+    parts[0].reserve(std::min(estIdx, MOST * 3u));
+  bool hadBand = false;
   // Returns the index list for a fill mode. Modes of 1000 or more name a shader
   // use. A use without a material falls back to part 0.
   const auto part = [&](float flatly) -> std::vector<uint32_t>& {
@@ -454,6 +530,7 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
   // which is how a point is drawn.
   const auto band = [&](float3 a, float3 b, float4 c, float w) {
     if (m.pos.size() + 4 > MOST) return;
+    hadBand = true;
     const float3 way = b - a, look = eye - a;
     float3 side = cross(way, look);
     if (length(way) < 1e-6f) side = cross(float3{0.f, 1.f, 0.f}, look);
@@ -556,10 +633,20 @@ void doc_sketch_mesh(Doc& d, int layer, DocShownLayer& t, double now) {
         point(float3{0.f}, float3{0.f, 0.f, 1.f}, float4{0.f}, 1.f),
         parts[0] = {0, 1, 2};
   // Join the index lists. `ends` holds where each part ends.
+  size_t totalIdx = 0;
+  for (const std::vector<uint32_t>& one : parts) totalIdx += one.size();
+  m.idx.reserve(totalIdx);
   std::vector<uint32_t> ends;
+  ends.reserve(parts.size());
   for (const std::vector<uint32_t>& one : parts)
     m.idx.insert(m.idx.end(), one.begin(), one.end()),
         ends.push_back((uint32_t)m.idx.size());
+  {
+    std::lock_guard<std::mutex> lock(sketch_meta_mutex());
+    auto& entry = sketch_meta_map()[t.shape];
+    entry.made = t.sketchMade;
+    entry.hasBillboard = hadBand;
+  }
   // If there are more parts than the renderable has primitives, add primitives,
   // with half as many again to spare.
   if (ends.size() > t.sketchParts)

@@ -27,11 +27,37 @@ bool sk_svg(const char* data, std::vector<tvg::PathCommand>& cmds,
 
 // Combines path A (ac, ap) with path B (bc, bp) into `cmds` and `pts`. `op` is
 // an SkPathOp value: 0 is A minus B, 1 the intersection, 2 the union and 3 the
-// exclusion. Returns false if the result is empty.
+// exclusion. Pass `bSimplified = true` when B is already simplified. Returns
+// false if the result is empty.
 bool sk_op(int op, const tvg::PathCommand* ac, uint32_t acn,
            const tvg::Point* ap, uint32_t apn, const tvg::PathCommand* bc,
            uint32_t bcn, const tvg::Point* bp, uint32_t bpn,
-           std::vector<tvg::PathCommand>& cmds, std::vector<tvg::Point>& pts);
+           std::vector<tvg::PathCommand>& cmds, std::vector<tvg::Point>& pts,
+           bool bSimplified = false);
+
+// Pre-sampled contour pairs aligned for repeated morph evaluation without
+// repeating contour measurement or O(N^2) shift search.
+struct PreparedMorph {
+  static constexpr int kSamples = 256;
+  struct Contour {
+    std::array<tvg::Point, kSamples> a{};
+    std::array<tvg::Point, kSamples> b{};
+    bool hasA = false;
+    bool hasB = false;
+    bool closed = false;
+  };
+  std::vector<Contour> contours;
+  bool empty() const { return contours.empty(); }
+};
+
+PreparedMorph sk_morph_prepare(const tvg::PathCommand* ac, uint32_t acn,
+                               const tvg::Point* ap, uint32_t apn,
+                               const tvg::PathCommand* bc, uint32_t bcn,
+                               const tvg::Point* bp, uint32_t bpn);
+
+bool sk_morph_eval(const PreparedMorph& prep, float t,
+                   std::vector<tvg::PathCommand>& cmds,
+                   std::vector<tvg::Point>& pts);
 
 // Morphs path A into path B by `t`, from 0 for A to 1 for B. Returns false if
 // the result is empty.

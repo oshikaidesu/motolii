@@ -301,6 +301,20 @@ struct Canvas2D {
   float wideBy = 1.f;
   // ThorVG path, CPU only (not drawn).
   tvg::Shape* outline = nullptr;
+  // Monotonic revision bumped whenever `outline` or `shape` path changes.
+  uint64_t outlineRev = 0;
+  // Last flush-stroke state used to build the fill part in shape_cut.
+  bool cutFlushStroke = false;
+  bool cutFlushSplitOk = false;
+  float cutFlushEdgeWide = -1.f;
+  int cutFlushCap = -1, cutFlushJoin = -1;
+  uint64_t cutFlushOutlineRev = 0;
+  // Single-entry cache for prepared morph contour pairs.
+  struct MorphCache {
+    uint64_t hashA = 0, hashB = 0;
+    PreparedMorph prepared;
+    bool valid = false;
+  } morphCache;
   // Width of the path in points, height of the sheet on the stage, and width of
   // the edge in points.
   float cutW = 0.f, sheetHigh = 1.f, edgeWide = 0.f;
@@ -407,6 +421,10 @@ struct Canvas2D {
 // unchanged.
 void trim_at(Stage& s, Canvas2D* d, float cut, float begin = 0.f,
              float offset = 0.f);
+
+// Replaces a shape's plain SVG path data in place (without rebuilding the
+// canvas, mesh, or material) and reapplies active bend/cut operators.
+bool canvas_update_plain_svg(Stage& s, Canvas2D* d, const char* svgData);
 
 // Bends the shape of `d` with the given parameters, with the units of tvg_bend,
 // and draws it again for the next frame. Does nothing if the parameters are

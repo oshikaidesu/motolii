@@ -14,8 +14,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "document/document.h"
@@ -23,6 +26,7 @@
 #include "document/evaluate/moment_fx.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/value_at.h"
+#include "shelf/shelf_folders.h"
 #include "stage/layer_effects/layer_fx.h"
 #include "stage/render/render_stage.h"
 
@@ -35,6 +39,33 @@ using filament::Scene;
 using filament::View;
 
 namespace {
+
+long long cached_hdr_mtime(const std::string& path) {
+  struct Entry {
+    int gen = -1;
+    std::chrono::steady_clock::time_point checked{};
+    long long stamp = 0;
+  };
+  static std::mutex mu;
+  static std::unordered_map<std::string, Entry> cache;
+  const int gen = files_changed().load(std::memory_order_acquire);
+  const auto now = std::chrono::steady_clock::now();
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    if (const auto it = cache.find(path);
+        it != cache.end() && it->second.gen == gen &&
+        now - it->second.checked < std::chrono::milliseconds(250)) {
+      return it->second.stamp;
+    }
+  }
+  std::error_code ec;
+  const auto mt = std::filesystem::last_write_time(path, ec);
+  const long long stamp = ec ? 0LL : (long long)mt.time_since_epoch().count();
+  std::lock_guard<std::mutex> lock(mu);
+  if (cache.size() > 256) cache.clear();
+  cache[path] = {gen, now, stamp};
+  return stamp;
+}
 
 // Resolves a per-object environment map for an offscreen layer/group scene.
 // Returns nullptr when the layer chooses to inherit the stage's environment.
@@ -69,11 +100,9 @@ IndirectLight* layer_own_environment(Doc& d, Stage& s, int layer, double now) {
     const uint32_t maxHeight = (uint32_t)std::max(
         0.0, doc_number(d, layer, "hdr_max_height", now, 0.0));
     const bool showSun = doc_number(d, layer, "hdr_show_sun", now, 0.0) >= 0.5;
-    std::error_code ec;
-    const auto stamp = std::filesystem::last_write_time(hdrFile, ec);
     const std::string key =
         "layer:" + std::to_string(layer) + ":hdr:" + hdrFile + "@" +
-        std::to_string(ec ? 0LL : (long long)stamp.time_since_epoch().count()) +
+        std::to_string(cached_hdr_mtime(hdrFile)) +
         "|ae=" + (autoExpose ? "1" : "0") +
         "|mh=" + std::to_string(maxHeight) + "|sun=" + (showSun ? "1" : "0");
     auto it = d.look.hdrRooms.find(key);

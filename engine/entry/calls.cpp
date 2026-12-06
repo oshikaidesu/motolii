@@ -30,6 +30,23 @@
 using filament::math::mat4;
 namespace math = filament::math;
 
+namespace motolii {
+bool doc_carry_defer_set(bool on);
+}  // namespace motolii
+
+namespace {
+struct CarryEvalDeferGuard {
+  bool active = false;
+  bool prev = false;
+  explicit CarryEvalDeferGuard(bool enable) : active(enable) {
+    if (active) prev = motolii::doc_carry_defer_set(true);
+  }
+  ~CarryEvalDeferGuard() {
+    if (active) motolii::doc_carry_defer_set(prev);
+  }
+};
+}  // namespace
+
 using namespace motolii;
 
 int motolii_add(Motolii* m, const char* kind, const char* file) {
@@ -212,6 +229,7 @@ int motolii_drag_start(Motolii* m, int layer) {
 int motolii_drag_update(Motolii* m, const char* by, double a, double b) {
   if (by && !strncmp(by, "keys:", 5)) {
     return posted(m, "carry keys", [m, spec = std::string(by + 5)] {
+      const CarryEvalDeferGuard defer(m->live != nullptr);
       doc_carry_keys(doc(m), spec);
     });
   }
@@ -222,11 +240,11 @@ int motolii_drag_update(Motolii* m, const char* by, double a, double b) {
       std::string word(eq + 1);
       return posted(m, "carry say:" + prop, [m, prop, word] {
         Doc& d = doc(m);
+        const CarryEvalDeferGuard defer(m->live != nullptr);
         if (doc_carry_word(d, prop.c_str(), word.c_str())) {
           d.changes.changed.insert({d.held.layer, ""});
           for (const auto& p : d.held.peers)
             d.changes.changed.insert({p.layer, ""});
-          snapshot_update(m);
         }
       });
     }
@@ -234,12 +252,12 @@ int motolii_drag_update(Motolii* m, const char* by, double a, double b) {
   if (!by) return 0;
   return posted(m, std::string("carry ") + by, [m, by = std::string(by), a, b] {
     Doc& d = doc(m);
+    const CarryEvalDeferGuard defer(m->live != nullptr);
     if (doc_carry(d, by.c_str(), a, b) && by != "bar" && by != "head" &&
         by != "tail" && by != "span") {
       d.changes.changed.insert({d.held.layer, ""});
       for (const auto& p : d.held.peers)
         d.changes.changed.insert({p.layer, ""});
-      snapshot_update(m);
     }
   });
 }
@@ -265,15 +283,8 @@ const char* motolii_settings(Motolii* m) {
 }
 int motolii_fits(Motolii* m) {
   return by_look(m, [=] {
-    int wide = m->s->w, high = m->s->h;
-    doc_rows(*m->d,
-             sqlite3_mprintf("select name, value from keyframe where layer = 0 "
-                             "and name in ('wide', 'high')"),
-             [&](sqlite3_stmt* row) {
-               (strcmp((const char*)sqlite3_column_text(row, 0), "wide")
-                    ? high
-                    : wide) = sqlite3_column_int(row, 1);
-             });
+    const int wide = (int)doc_number(*m->d, 0, "wide", 0, (double)m->s->w);
+    const int high = (int)doc_number(*m->d, 0, "high", 0, (double)m->s->h);
     return (int)(wide == m->s->w && high == m->s->h);
   });
 }
@@ -285,23 +296,26 @@ const char* motolii_words(Motolii* m, int layer, const char* name) {
       m, [=] { return (said_word() = doc_words(*m->d, layer, name)).c_str(); });
 }
 // All distinct keyframe times of the layer's keyframed properties, ascending.
-// One query instead of property-by-property.
+// Served directly from the in-memory DocMemStore.
 int motolii_layer_key_times(Motolii* m, int layer, double* at, int room) {
   // DOC_KEYED rule: >1 keyframe, a keyframe not at t=0, or an easing.
   return by_look(m, [=] {
-    int i = 0;
-    doc_rows(
-        *m->d,
-        sqlite3_mprintf("select distinct at from keyframe where layer = %d and "
-                        "name in (select name from keyframe where layer = %d "
-                        "group by name having count(*) > 1 or max(at) <> 0 or "
-                        "max(easing) is not null) order by at",
-                        layer, layer),
-        [&](sqlite3_stmt* row) {
-          if (i < room) at[i] = sqlite3_column_double(row, 0);
-          ++i;
-        });
-    return i;
+    doc_core_refresh_store(*m->d);
+    const auto lit = m->d->dag_state.store.keys.find(layer);
+    if (lit == m->d->dag_state.store.keys.end()) return 0;
+    std::vector<double> times;
+    for (const auto& [_, k] : lit->second) {
+      const bool keyed = k.at.size() > 1 ||
+                         (!k.at.empty() && k.at.back() != 0.0) ||
+                         k.has_explicit_easing;
+      if (!keyed) continue;
+      times.insert(times.end(), k.at.begin(), k.at.end());
+    }
+    std::sort(times.begin(), times.end());
+    times.erase(std::unique(times.begin(), times.end()), times.end());
+    for (int i = 0; i < room && i < (int)times.size(); ++i)
+      at[i] = times[(size_t)i];
+    return (int)times.size();
   });
 }
 const char* motolii_moving(Motolii* m, int layer) {
@@ -346,27 +360,40 @@ int motolii_together(Motolii* m, int on) {
 // Format: "from\tto\teasing\n" per segment. The app draws; the engine decides.
 const char* motolii_layer_stretches(Motolii* m, int layer) {
   return by_look(m, [=] {
+    doc_core_refresh_store(*m->d);
+    const auto lit = m->d->dag_state.store.keys.find(layer);
+    if (lit == m->d->dag_state.store.keys.end()) return (said_word() = "").c_str();
+    struct Stretch {
+      double from, to;
+      const std::string* name;
+      std::string easing;
+    };
+    std::vector<Stretch> segs;
+    for (const auto& [name, k] : lit->second) {
+      if (k.at.size() < 2) continue;
+      for (size_t i = 0; i + 1 < k.at.size(); ++i) {
+        std::string easing =
+            (i < k.own.size() && !k.own[i].empty())
+                ? k.own[i]
+                : (i < k.interp.size() ? interp_words(k.interp[i])
+                                       : std::string("Linear"));
+        segs.push_back({k.at[i], k.at[i + 1], &name, std::move(easing)});
+      }
+    }
+    std::sort(segs.begin(), segs.end(), [](const Stretch& a, const Stretch& b) {
+      if (a.from != b.from) return a.from < b.from;
+      return *a.name < *b.name;
+    });
     std::string all;
-    doc_rows(*m->d,
-             sqlite3_mprintf(
-                 "select at, next, easing from (select at, lead(at) over "
-                 "(partition by name order by at) as next, coalesce(easing, "
-                 "'Linear') as easing from keyframe where layer = %d and name "
-                 "in (select name from keyframe where layer = %d group by name "
-                 "having count(*) > 1 or max(at) <> 0 or max(easing) is not "
-                 "null)) where next is not null order by at",
-                 layer, layer),
-             [&](sqlite3_stmt* row) {
-               std::string easing = (const char*)sqlite3_column_text(row, 2);
-               Interp kind;
-               if (interp_said(easing, &kind) == 0) easing = interp_words(kind);
-               char line[64];
-               std::snprintf(line, sizeof line, "%.17g\t%.17g\t",
-                             sqlite3_column_double(row, 0),
-                             sqlite3_column_double(row, 1));
-               all += line + easing + "\n";
-             });
-    return (said_word() = all).c_str();
+    all.reserve(segs.size() * 32);
+    for (const Stretch& s : segs) {
+      char line[64];
+      std::snprintf(line, sizeof line, "%.17g\t%.17g\t", s.from, s.to);
+      all += line;
+      all += s.easing;
+      all.push_back('\n');
+    }
+    return (said_word() = std::move(all)).c_str();
   });
 }
 

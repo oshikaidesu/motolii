@@ -94,17 +94,21 @@ Canvas2D* place_canvas(
     // extending outside the default 1x1 box expand their sheet instead of clipping.
     if (!d->plain.empty()) {
       const float plainHigh = d->plainHigh, side = d->plainSide;
-      tvg::Shape* probe = tvg::Shape::gen();
-      float px = 0.f, py = 0.f, pw = 0.f, ph = 0.f;
-      // The plain outline, unbent, as the image was sized to hold.
-      tvg_bend(probe, d->plain.data(), (uint32_t)d->plain.size(),
-               d->plainAt.data(), (uint32_t)d->plainAt.size(), 0.f, 0.f, 0.f, 0,
-               false, 0.f, d->fine);
-      const bool okP =
-          probe->bounds(&px, &py, &pw, &ph) == tvg::Result::Success;
-      float minX = okP ? px : 0.f, minY = okP ? py : 0.f;
-      float maxX = okP ? px + pw : (float)w, maxY = okP ? py + ph : (float)h;
+      // Measure the unbent plain outline directly from `d->plainAt` without an
+      // extra identity tvg_bend pass.
+      float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
+      for (const tvg::Point& pt : d->plainAt) {
+        if (!std::isfinite(pt.x) || !std::isfinite(pt.y)) continue;
+        if (pt.x < minX) minX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y > maxY) maxY = pt.y;
+      }
+      if (!(minX <= maxX && minY <= maxY)) {
+        minX = 0.f, minY = 0.f, maxX = (float)w, maxY = (float)h;
+      }
       if (hasPathOps) {
+        tvg::Shape* probe = tvg::Shape::gen();
         if (!fx.pathSteps.empty()) {
           apply_path_steps(probe, d->plain, d->plainAt, fx.pathSteps, side,
                            plainHigh, d->fine);
@@ -124,6 +128,7 @@ Canvas2D* place_canvas(
           maxX = std::max(maxX, bx + bw);
           maxY = std::max(maxY, by + bh);
         }
+        tvg::Paint::rel(probe);
       }
       const float need = std::max({
           0.f,
@@ -150,7 +155,6 @@ Canvas2D* place_canvas(
         high *= ((float)h + 2.f * room) / (float)h;
         w += 2 * (int)room, h += 2 * (int)room;
       }
-      tvg::Paint::rel(probe);
     }
     // Limit the texture to 4096 points on its longer side, which leaves room to
     // spare on the device. The drawing is scaled down and the sheet keeps its

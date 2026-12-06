@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <map>
@@ -28,6 +29,7 @@
 #include "document/scripts/recipes.h"
 #include "document/undo.h"
 #include "entry/motolii_handle.h"
+#include "motion/easing_curves.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -88,14 +90,36 @@ std::vector<std::string> snapshot_names(Motolii* m, int layer) {
   return {all.begin(), all.end()};
 }
 
+bool is_keyed_track(const DocKeys& k) {
+  return k.at.size() > 1 || (!k.at.empty() && k.at.back() != 0.0) ||
+         k.has_explicit_easing;
+}
+
+std::string key_easing_word(const DocKeys& k, size_t idx) {
+  if (idx < k.own.size() && !k.own[idx].empty()) return k.own[idx];
+  if (idx < k.interp.size()) return interp_words(k.interp[idx]);
+  return "Linear";
+}
+
 // Writes one layer's part of the document snapshot as a JSON object, of the
 // values named `names`. With `numbers_only`, only what a number set anew or a
 // keyframe moved can change: how long it lasts, its resting values and its
 // keyframes. Its names, cards, words and ranges are left as they were.
+// When `numbers_only && !rows_written` (live drag in memory), immutable
+// keyframe structure (`stretches`, `keys`, `keyTimes`, `keyEasings`) is
+// omitted so `json_parts_keep` preserves existing parts with zero SQLite reads.
 void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
-                    const std::vector<std::string>& names, bool numbers_only) {
+                    const std::vector<std::string>& names, bool numbers_only,
+                    bool rows_written) {
+  Doc& d = *m->d;
+  doc_core_refresh_store(d);
+  const auto layerKeysIt = d.dag_state.store.keys.find(layer);
+  const DocMemStore::KeyMap* layerKeys =
+      layerKeysIt == d.dag_state.store.keys.end() ? nullptr
+                                                  : &layerKeysIt->second;
+  const bool skipStaticKeys = numbers_only && !rows_written;
   w.StartObject();
-  w.Key("lasts"), w.Double(motolii_lasts(m, layer));
+  w.Key("lasts"), w.Double(doc_lasts(d, layer));
   if (!numbers_only) {
     w.Key("values"), w.String(motolii_values(m, layer));
     w.Key("moving"), w.String(motolii_moving(m, layer));
@@ -103,16 +127,46 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     w.Key("more"), w.String(motolii_cards_more(m, layer));
     w.Key("fx"), w.String(motolii_fx_titles(m, layer));
   }
-  w.Key("stretches"), w.String(motolii_layer_stretches(m, layer));
-  {
-    std::vector<double> at(512);
-    int n = motolii_layer_key_times(m, layer, at.data(), (int)at.size());
-    if (n > (int)at.size()) {
-      at.resize((size_t)n);
-      n = motolii_layer_key_times(m, layer, at.data(), (int)at.size());
+  if (!skipStaticKeys) {
+    // Build `stretches` and distinct `keys` directly from DocMemStore (0 SQL).
+    std::string stretches;
+    std::vector<double> distinctTimes;
+    if (layerKeys) {
+      struct Stretch {
+        double from, to;
+        const std::string* name;
+        std::string easing;
+      };
+      std::vector<Stretch> segs;
+      for (const auto& [name, k] : *layerKeys) {
+        if (!is_keyed_track(k)) continue;
+        distinctTimes.insert(distinctTimes.end(), k.at.begin(), k.at.end());
+        for (size_t i = 0; i + 1 < k.at.size(); ++i)
+          segs.push_back(
+              {k.at[i], k.at[i + 1], &name, key_easing_word(k, i)});
+      }
+      std::sort(segs.begin(), segs.end(),
+                [](const Stretch& a, const Stretch& b) {
+                  if (a.from != b.from) return a.from < b.from;
+                  return *a.name < *b.name;
+                });
+      stretches.reserve(segs.size() * 32);
+      for (const Stretch& s : segs) {
+        char line[64];
+        std::snprintf(line, sizeof line, "%.17g\t%.17g\t", s.from, s.to);
+        stretches += line;
+        stretches += s.easing;
+        stretches.push_back('\n');
+      }
+      std::sort(distinctTimes.begin(), distinctTimes.end());
+      distinctTimes.erase(
+          std::unique(distinctTimes.begin(), distinctTimes.end()),
+          distinctTimes.end());
     }
+    w.Key("stretches"), w.String(stretches.c_str(),
+                                 (rapidjson::SizeType)stretches.size());
     w.Key("keys"), w.StartArray();
-    for (int i = 0; i < n; ++i) w.Double(at[(size_t)i]);
+    for (const double at : distinctTimes) w.Double(at);
     w.EndArray();
   }
   if (!numbers_only) {
@@ -133,14 +187,17 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
   // A value held by a drag and without keyframes is written as it is held, so
   // the bars and numbers follow the drag as the stage does (doc_number reads it
   // the same way).
-  const DocHeld& held = m->d->held;
+  const DocHeld& held = d.held;
   for (const std::string& n : names)
-    if (double v = 0; doc_value(*m->d, layer, n.c_str(), 0, &v)) {
+    if (double v = 0; doc_value(d, layer, n.c_str(), 0, &v)) {
       if (const auto t = held.tried.find(n);
-          held.layer == layer && t != held.tried.end() &&
-          doc_key_times(*m->d, layer, n.c_str()).empty())
-        v = t->second;
-      doc_macro_over(*m->d, layer, n.c_str(), 0, &v), w.Key(n.c_str()),
+          held.layer == layer && t != held.tried.end()) {
+        const auto kit =
+            layerKeys ? layerKeys->find(std::string_view(n)) : decltype(layerKeys->end()){};
+        if (!layerKeys || kit == layerKeys->end() || !is_keyed_track(kit->second))
+          v = t->second;
+      }
+      doc_macro_over(d, layer, n.c_str(), 0, &v), w.Key(n.c_str()),
           w.Double(v);
     }
   w.EndObject();
@@ -168,40 +225,48 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
         w.Key(n.c_str()), w.String(s.c_str());
     w.EndObject();
   }
-  // For each property that has keyframes, an array with one entry for each
-  // keyframe, written by `one` from the property's name and the keyframe's
-  // time.
-  // The keyframe times of each value that has any, read once for the three
-  // parts below.
-  std::vector<std::pair<const std::string*, std::vector<double>>> keyed;
-  for (const std::string& n : names)
-    if (std::vector<double> at = doc_key_times(*m->d, layer, n.c_str());
-        !at.empty()) {
-      keyed.emplace_back(&n, std::move(at));
+  // For each property that has keyframes, read directly from DocMemStore.
+  std::vector<std::pair<const std::string*, const DocKeys*>> keyed;
+  if (layerKeys && !layerKeys->empty()) {
+    for (const std::string& n : names) {
+      if (const auto kit = layerKeys->find(std::string_view(n));
+          kit != layerKeys->end() && is_keyed_track(kit->second)) {
+        keyed.emplace_back(&n, &kit->second);
+      }
     }
+  }
   const auto per_key = [&](const char* key, const auto& one) {
     w.Key(key), w.StartObject();
-    for (const auto& [n, times] : keyed) {
+    for (const auto& [n, track] : keyed) {
       w.Key(n->c_str()), w.StartArray();
-      for (const double at : times) one(*n, at);
+      for (size_t i = 0; i < track->at.size(); ++i) one(*n, *track, i);
       w.EndArray();
     }
     w.EndObject();
   };
-  // The times of those keyframes.
-  per_key("keyTimes", [&](const std::string&, double at) { w.Double(at); });
+  if (!skipStaticKeys) {
+    // The times of those keyframes.
+    per_key("keyTimes",
+            [&](const std::string&, const DocKeys& k, size_t i) {
+              w.Double(k.at[i]);
+            });
+  }
   // The value at each keyframe.
-  per_key("keyValues", [&](const std::string& n, double at) {
-    if (double v = 0; doc_value(*m->d, layer, n.c_str(), at, &v))
-      w.Double(v);
-    else
-      w.Null();
-  });
-  // The easing of the segment that starts at each keyframe, as text. An empty
-  // string means none.
-  per_key("keyEasings", [&](const std::string& n, double at) {
-    w.String(motolii_easing_of(m, layer, n.c_str(), at));
-  });
+  per_key("keyValues",
+          [&](const std::string& n, const DocKeys& k, size_t i) {
+            if (double v = 0; doc_value(d, layer, n.c_str(), k.at[i], &v))
+              w.Double(v);
+            else
+              w.Null();
+          });
+  if (!skipStaticKeys) {
+    // The easing of the segment that starts at each keyframe, as text.
+    per_key("keyEasings",
+            [&](const std::string&, const DocKeys& k, size_t i) {
+              const std::string easing = key_easing_word(k, i);
+              w.String(easing.c_str(), (rapidjson::SizeType)easing.size());
+            });
+  }
   w.EndObject();
 }
 
@@ -340,7 +405,8 @@ void snapshot_update(Motolii* m) {
     if (!numbers_only) m->snapshots.names[layer] = snapshot_names(m, layer);
     rapidjson::StringBuffer out;
     SnapshotWriter w(out);
-    snapshot_layer(m, layer, w, m->snapshots.names[layer], numbers_only);
+    snapshot_layer(m, layer, w, m->snapshots.names[layer], numbers_only,
+                   rows_written);
     parts[layer] = {{out.GetString(), out.GetSize()}, !numbers_only};
   };
   // Layer 0 is the stage itself; its cards are the stage's.
@@ -399,7 +465,7 @@ std::string snapshot_stale(Motolii* m) {
   const auto make = [&](int layer) {
     rapidjson::StringBuffer out;
     SnapshotWriter w(out);
-    snapshot_layer(m, layer, w, snapshot_names(m, layer), false);
+    snapshot_layer(m, layer, w, snapshot_names(m, layer), false, true);
     whole[layer] = {out.GetString(), out.GetSize()};
   };
   make(0);

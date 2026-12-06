@@ -13,8 +13,10 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <string>
 #include <system_error>
+#include <unordered_map>
 #include <vector>
 
 #include "community/isf/isf.h"
@@ -47,17 +49,45 @@ namespace {
 // Builds the mesh of a built-in shape from its shelf file, with parameters
 // that keep the sizes of the engine's older cube/torus/sphere/gem functions.
 // Returns a new Mesh*. shape is one of "gem", "cube", "ball", "torus".
+// Static prototype cache avoids re-invoking QuickJS on repeated builds.
 Mesh* built_in_mesh(const std::string& shape) {
+  struct BuiltInProto {
+    std::vector<filament::math::float3> pos, nrm;
+    std::vector<filament::math::float2> uv;
+    std::vector<uint32_t> idx;
+  };
+  static std::mutex cacheLock;
+  static std::unordered_map<std::string, BuiltInProto> cache;
+
+  const std::string key =
+      (shape == "gem" || shape == "cube" || shape == "ball") ? shape : "torus";
+  auto cloneProto = [](const BuiltInProto& proto) {
+    Mesh* m = new Mesh;
+    // Separate buffer objects let GPU points modifiers deform built-in 3D
+    // solids directly in-place without an offscreen Plane.js detour.
+    m->objects = true;
+    m->pos = proto.pos;
+    m->nrm = proto.nrm;
+    m->uv = proto.uv;
+    m->idx = proto.idx;
+    return m;
+  };
+  {
+    std::lock_guard<std::mutex> hold(cacheLock);
+    if (auto it = cache.find(key); it != cache.end())
+      return cloneProto(it->second);
+  }
+
   std::string file;
   std::map<std::string, double> numbers;
-  if (shape == "gem")
+  if (key == "gem")
     // gem(0.5f): radius 0.5, as Icosahedron.js gives at size=1 and h=1.
     file = "Icosahedron.js", numbers["size"] = 1.0;
-  else if (shape == "cube")
+  else if (key == "cube")
     // cube(0.1f): a unit cube rounded by 0.1, as Cube.js gives at size=1,
     // smoothing=0.1.
     file = "Cube.js", numbers["size"] = 1.0, numbers["smoothing"] = 0.1;
-  else if (shape == "ball")
+  else if (key == "ball")
     // sphere(0.5f): a ball of radius 0.5, as Ellipsoid.js gives with its
     // defaults (width=height=depth=1, h=1).
     file = "Ellipsoid.js", numbers["width"] = 1.0, numbers["height"] = 1.0,
@@ -82,21 +112,24 @@ Mesh* built_in_mesh(const std::string& shape) {
   }
   const size_t verts = built.pos.size() / 3;
   if (verts == 0) return nullptr;
-  Mesh* m = new Mesh;
-  // Separate buffer objects let GPU points modifiers deform built-in 3D solids
-  // directly in-place without an offscreen Plane.js detour.
-  m->objects = true;
-  m->pos.resize(verts);
-  m->nrm.resize(verts, float3{0.f, 0.f, 1.f});
-  m->uv.resize(built.uv.size() / 2);
-  std::memcpy(m->pos.data(), built.pos.data(), verts * 3 * sizeof(float));
+  BuiltInProto proto;
+  proto.pos.resize(verts);
+  proto.nrm.resize(verts, float3{0.f, 0.f, 1.f});
+  proto.uv.resize(built.uv.size() / 2);
+  std::memcpy(proto.pos.data(), built.pos.data(), verts * 3 * sizeof(float));
   const size_t nrmVerts = std::min(verts, built.nrm.size() / 3);
   if (nrmVerts > 0)
-    std::memcpy(m->nrm.data(), built.nrm.data(), nrmVerts * 3 * sizeof(float));
-  if (!m->uv.empty())
-    std::memcpy(m->uv.data(), built.uv.data(),
-                m->uv.size() * 2 * sizeof(float));
-  m->idx = std::move(built.idx);
+    std::memcpy(proto.nrm.data(), built.nrm.data(),
+                nrmVerts * 3 * sizeof(float));
+  if (!proto.uv.empty())
+    std::memcpy(proto.uv.data(), built.uv.data(),
+                proto.uv.size() * 2 * sizeof(float));
+  proto.idx = std::move(built.idx);
+  Mesh* m = cloneProto(proto);
+  {
+    std::lock_guard<std::mutex> hold(cacheLock);
+    cache.emplace(key, std::move(proto));
+  }
   return m;
 }
 

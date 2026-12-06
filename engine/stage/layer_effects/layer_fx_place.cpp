@@ -5,10 +5,13 @@
 #include <filament/Viewport.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <unordered_map>
 
 #include "community/three/solid_three.h"
 #include "stage/effects/screen_pool.h"
@@ -159,28 +162,80 @@ void thing_fx_stand(Stage& s, ThingFx& e, const math::mat4& place, float2 half,
   move(s, e.sheet, [&](int, const mat4f&) { return sheet; });
 }
 
-void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
+namespace {
+
+long long solid_file_mtime(const std::string& path) {
+  struct CachedStat {
+    long long mtime = 0;
+    std::chrono::steady_clock::time_point lastStat{};
+  };
+  static std::mutex lock;
+  static std::unordered_map<std::string, CachedStat> cache;
+  const auto now = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> hold(lock);
+  auto it = cache.find(path);
+  if (it != cache.end() &&
+      (now - it->second.lastStat) < std::chrono::milliseconds(250)) {
+    return it->second.mtime;
+  }
   std::error_code ec;
-  const auto st = std::filesystem::last_write_time(e.solidFile, ec);
-  int coverTimes = 0, coverW = 0, coverH = 0;
-  std::vector<uint8_t> coverAlpha;
+  const auto st = std::filesystem::last_write_time(path, ec);
+  const long long mtime = ec ? 0ll : (long long)st.time_since_epoch().count();
+  cache[path] = CachedStat{mtime, now};
+  return mtime;
+}
+
+inline void solid_hash_mix(uint64_t& h1, uint64_t& h2, const void* data,
+                           size_t n) {
+  const auto* p = static_cast<const uint8_t*>(data);
+  for (size_t i = 0; i < n; ++i) {
+    h1 = (h1 ^ p[i]) * 1099511628211ull;
+    h2 = (h2 ^ (uint64_t)(p[i] + 0x9eu)) * 14029467366897019727ull;
+  }
+}
+
+std::array<char, 16> solid_cache_key(const ThingFx& e, long long mtime,
+                                     int coverTimes) {
+  uint64_t h1 = 14695981039346656037ull;
+  uint64_t h2 = 0x9e3779b97f4a7c15ull;
+  const auto mixStr = [&](const std::string& s) {
+    const size_t len = s.size();
+    solid_hash_mix(h1, h2, &len, sizeof(len));
+    if (len) solid_hash_mix(h1, h2, s.data(), len);
+  };
+  mixStr(e.solidFile);
+  solid_hash_mix(h1, h2, &mtime, sizeof(mtime));
+  solid_hash_mix(h1, h2, &e.size.x, sizeof(e.size.x));
+  solid_hash_mix(h1, h2, &e.size.y, sizeof(e.size.y));
+  solid_hash_mix(h1, h2, &coverTimes, sizeof(coverTimes));
+  solid_hash_mix(h1, h2, &e.contoursKey, sizeof(e.contoursKey));
+  for (const auto& [n, v] : e.parameters) {
+    if (n == "roughness" || n == "metallic") continue;
+    mixStr(n);
+    solid_hash_mix(h1, h2, &v, sizeof(v));
+  }
+  const uint8_t sep = 0xff;
+  solid_hash_mix(h1, h2, &sep, 1);
+  for (const auto& [n, w] : e.words) {
+    mixStr(n);
+    mixStr(w);
+  }
+  std::array<char, 16> out{};
+  std::memcpy(out.data(), &h1, 8);
+  std::memcpy(out.data() + 8, &h2, 8);
+  return out;
+}
+
+}  // namespace
+
+void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
+  const long long mtime = solid_file_mtime(e.solidFile);
+  int coverTimes = 0;
   {
     std::lock_guard<std::mutex> hold(e.cover->mtx);
     coverTimes = e.cover->times;
-    coverW = e.cover->w;
-    coverH = e.cover->h;
-    coverAlpha = e.cover->a;
   }
-  const long long mtime = ec ? 0ll : (long long)st.time_since_epoch().count();
-  std::string said = e.solidFile + "@" + std::to_string(mtime) + " " +
-                     std::to_string(e.size.x) + " " +
-                     std::to_string(e.size.y) + " " +
-                     std::to_string(coverTimes) + " " +
-                     std::to_string(e.contoursKey);
-  for (const auto& [n, v] : e.parameters)
-    if (n != "roughness" && n != "metallic")
-      said += " " + n + "=" + std::to_string(v);
-  for (const auto& [n, w] : e.words) said += " " + n + ":" + w;
+  std::array<char, 16> key = solid_cache_key(e, mtime, coverTimes);
   const auto lit = e.parameters.find("lit");
   const bool flat = lit != e.parameters.end() && lit->second == 0;
   const char* const look =
@@ -196,9 +251,24 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
                                 m != e.parameters.end() ? (float)m->second : 0.f);
     }
   };
-  if (said == e.solidSaid || (anew && inFrame)) {
+  const bool cacheHit = e.solidSaid.size() == key.size() &&
+                        std::memcmp(e.solidSaid.data(), key.data(), key.size()) == 0;
+  if (cacheHit || (anew && inFrame)) {
     sync_surface();
     return;
+  }
+  // Copy the alpha coverage grid only on a cache miss.
+  int coverW = 0, coverH = 0;
+  std::vector<uint8_t> coverAlpha;
+  {
+    std::lock_guard<std::mutex> hold(e.cover->mtx);
+    if (e.cover->times != coverTimes) {
+      coverTimes = e.cover->times;
+      key = solid_cache_key(e, mtime, coverTimes);
+    }
+    coverW = e.cover->w;
+    coverH = e.cover->h;
+    coverAlpha = e.cover->a;
   }
   SolidMesh built;
   std::string why;
@@ -215,7 +285,7 @@ void thing_fx_solid(Stage& s, ThingFx& e, bool inFrame) {
                       {0, 0, 1, 0, 0, 1, 0, 0, 1},
                       {0, 0, 0, 0, 0, 0},
                       {0, 1, 2}};
-  e.solidSaid = said;
+  e.solidSaid.assign(key.data(), key.size());
   if (anew && e.solid) take_off(s, e.solid), delete e.solid, e.solid = nullptr;
   Mesh* m = e.solid ? e.solid : new Mesh;
   // A buffer object for each attribute, so that a points file can move it.

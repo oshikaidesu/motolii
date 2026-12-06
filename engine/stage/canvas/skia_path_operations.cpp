@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -76,6 +77,8 @@ static SkPath sk_of(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 // nothing was appended.
 static bool tvg_of(const SkPath& built, std::vector<tvg::PathCommand>& cmds,
                    std::vector<tvg::Point>& pts) {
+  cmds.reserve(cmds.size() + (size_t)built.countVerbs());
+  pts.reserve(pts.size() + (size_t)built.countPoints());
   // Appends the quad a, q, e as the cubic with the same shape.
   const auto cubic = [&](SkPoint a, SkPoint q, SkPoint e) {
     cmds.push_back(tvg::PathCommand::CubicTo);
@@ -126,12 +129,13 @@ static bool tvg_of(const SkPath& built, std::vector<tvg::PathCommand>& cmds,
 bool sk_op(int op, const tvg::PathCommand* ac, uint32_t acn,
            const tvg::Point* ap, uint32_t apn, const tvg::PathCommand* bc,
            uint32_t bcn, const tvg::Point* bp, uint32_t bpn,
-           std::vector<tvg::PathCommand>& cmds, std::vector<tvg::Point>& pts) {
+           std::vector<tvg::PathCommand>& cmds, std::vector<tvg::Point>& pts,
+           bool bSimplified) {
   cmds.clear(), pts.clear();
   if (op < 0 || op > (int)kReverseDifference_SkPathOp) return false;
   const SkPath b = sk_of(bc, bcn, bp, bpn);
   // Simplify B first so that overlapping pieces of B become one shape.
-  const std::optional<SkPath> one = Simplify(b);
+  const std::optional<SkPath> one = bSimplified ? std::nullopt : Simplify(b);
   std::optional<SkPath> built =
       Op(sk_of(ac, acn, ap, apn), one ? *one : b, (SkPathOp)op);
   // Shapes are filled by winding rule, so convert a result that uses another
@@ -170,6 +174,128 @@ bool sk_rough(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
          tvg_of(built.detach(), outCmds, outPts);
 }
 
+PreparedMorph sk_morph_prepare(const tvg::PathCommand* ac, uint32_t acn,
+                               const tvg::Point* ap, uint32_t apn,
+                               const tvg::PathCommand* bc, uint32_t bcn,
+                               const tvg::Point* bp, uint32_t bpn) {
+  constexpr int N = PreparedMorph::kSamples;
+  PreparedMorph prep;
+  struct Sampled {
+    std::array<SkPoint, N> pts{};
+    bool closed = false;
+  };
+  const auto walk = [](const SkPath& path) {
+    std::vector<Sampled> all;
+    SkContourMeasureIter it(path, false);
+    while (const sk_sp<SkContourMeasure> c = it.next()) {
+      Sampled s;
+      s.closed = c->isClosed();
+      const float inv = c->length() / (float)(s.closed ? N : N - 1);
+      for (int i = 0; i < N; ++i)
+        (void)c->getPosTan(inv * (float)i, &s.pts[(size_t)i], nullptr);
+      all.push_back(s);
+    }
+    return all;
+  };
+  const auto a = walk(sk_of(ac, acn, ap, apn));
+  const auto b = walk(sk_of(bc, bcn, bp, bpn));
+  const auto area = [](const std::array<SkPoint, N>& p) {
+    double s = 0;
+    for (int i = 0; i < N; ++i) {
+      const int next = (i + 1) & (N - 1);
+      s += (double)p[(size_t)i].fX * p[(size_t)next].fY -
+           (double)p[(size_t)next].fX * p[(size_t)i].fY;
+    }
+    return s;
+  };
+  const size_t total = std::max(a.size(), b.size());
+  prep.contours.reserve(total);
+  for (size_t k = 0; k < total; ++k) {
+    PreparedMorph::Contour out;
+    if (k >= b.size()) {
+      out.hasA = true;
+      out.closed = a[k].closed;
+      for (int i = 0; i < N; ++i)
+        out.a[(size_t)i] = {a[k].pts[(size_t)i].fX, a[k].pts[(size_t)i].fY};
+      prep.contours.push_back(out);
+      continue;
+    }
+    if (k >= a.size()) {
+      out.hasB = true;
+      out.closed = b[k].closed;
+      for (int i = 0; i < N; ++i)
+        out.b[(size_t)i] = {b[k].pts[(size_t)i].fX, b[k].pts[(size_t)i].fY};
+      prep.contours.push_back(out);
+      continue;
+    }
+    const std::array<SkPoint, N>& p = a[k].pts;
+    std::array<SkPoint, N> q = b[k].pts;
+    int shift = 0;
+    // Two closed outlines: match the direction and the start point.
+    if (a[k].closed && b[k].closed) {
+      if ((area(p) < 0) != (area(q) < 0)) std::reverse(q.begin(), q.end());
+      double best = 1e300;
+      for (int s = 0; s < N; ++s) {
+        double sum = 0;
+        for (int i = 0; i < N && sum < best; i += 4) {
+          const SkPoint e = p[(size_t)i] - q[(size_t)((i + s) & (N - 1))];
+          sum += (double)e.fX * e.fX + (double)e.fY * e.fY;
+        }
+        if (sum < best) best = sum, shift = s;
+      }
+    }
+    out.hasA = true;
+    out.hasB = true;
+    out.closed = a[k].closed || b[k].closed;
+    for (int i = 0; i < N; ++i) {
+      out.a[(size_t)i] = {p[(size_t)i].fX, p[(size_t)i].fY};
+      const SkPoint& qs = q[(size_t)((i + shift) & (N - 1))];
+      out.b[(size_t)i] = {qs.fX, qs.fY};
+    }
+    prep.contours.push_back(out);
+  }
+  return prep;
+}
+
+bool sk_morph_eval(const PreparedMorph& prep, float t,
+                   std::vector<tvg::PathCommand>& cmds,
+                   std::vector<tvg::Point>& pts) {
+  constexpr int N = PreparedMorph::kSamples;
+  cmds.clear(), pts.clear();
+  if (!std::isfinite(t) || prep.empty()) return false;
+  cmds.reserve(prep.contours.size() * (size_t)(N + 1));
+  pts.reserve(prep.contours.size() * (size_t)N);
+  const auto put = [&](const std::array<tvg::Point, N>& p, bool closed) {
+    cmds.push_back(tvg::PathCommand::MoveTo);
+    pts.push_back(p[0]);
+    for (int i = 1; i < N; ++i) {
+      cmds.push_back(tvg::PathCommand::LineTo);
+      pts.push_back(p[(size_t)i]);
+    }
+    if (closed) cmds.push_back(tvg::PathCommand::Close);
+  };
+  for (const PreparedMorph::Contour& c : prep.contours) {
+    if (!c.hasB) {
+      if (t < 0.5f) put(c.a, c.closed);
+      continue;
+    }
+    if (!c.hasA) {
+      if (t >= 0.5f) put(c.b, c.closed);
+      continue;
+    }
+    cmds.push_back(tvg::PathCommand::MoveTo);
+    pts.push_back({c.a[0].x + (c.b[0].x - c.a[0].x) * t,
+                   c.a[0].y + (c.b[0].y - c.a[0].y) * t});
+    for (int i = 1; i < N; ++i) {
+      cmds.push_back(tvg::PathCommand::LineTo);
+      pts.push_back({c.a[(size_t)i].x + (c.b[(size_t)i].x - c.a[(size_t)i].x) * t,
+                     c.a[(size_t)i].y + (c.b[(size_t)i].y - c.a[(size_t)i].y) * t});
+    }
+    if (c.closed) cmds.push_back(tvg::PathCommand::Close);
+  }
+  return !cmds.empty();
+}
+
 // Morphs path A (ac, ap) into path B (bc, bp)
 // the progress from 0 for A to 1 for B. Each outline is sampled at 256 evenly
 // spaced points with Skia's contour measure. Two closed outlines are made to
@@ -181,67 +307,10 @@ bool sk_morph(const tvg::PathCommand* ac, uint32_t acn, const tvg::Point* ap,
               const tvg::Point* bp, uint32_t bpn, float t,
               std::vector<tvg::PathCommand>& cmds,
               std::vector<tvg::Point>& pts) {
-  constexpr int N = 256;
   cmds.clear(), pts.clear();
   if (!std::isfinite(t)) return false;
-  const auto walk = [](const SkPath& path) {
-    std::vector<std::pair<std::vector<SkPoint>, bool>> all;
-    SkContourMeasureIter it(path, false);
-    while (const sk_sp<SkContourMeasure> c = it.next()) {
-      std::vector<SkPoint> p(N);
-      for (int i = 0; i < N; ++i)
-        (void)c->getPosTan(
-            c->length() * (float)i / (float)(c->isClosed() ? N : N - 1), &p[i],
-            nullptr);
-      all.push_back({p, c->isClosed()});
-    }
-    return all;
-  };
-  const auto a = walk(sk_of(ac, acn, ap, apn)),
-             b = walk(sk_of(bc, bcn, bp, bpn));
-  const auto put = [&](const std::vector<SkPoint>& p, bool closed) {
-    for (int i = 0; i < N; ++i)
-      cmds.push_back(i ? tvg::PathCommand::LineTo : tvg::PathCommand::MoveTo),
-          pts.push_back({p[i].fX, p[i].fY});
-    if (closed) cmds.push_back(tvg::PathCommand::Close);
-  };
-  const auto area = [](const std::vector<SkPoint>& p) {
-    double s = 0;
-    for (int i = 0; i < N; ++i)
-      s += (double)p[i].fX * p[(i + 1) % N].fY -
-           (double)p[(i + 1) % N].fX * p[i].fY;
-    return s;
-  };
-  for (size_t k = 0; k < std::max(a.size(), b.size()); ++k) {
-    if (k >= b.size()) {
-      if (t < 0.5f) put(a[k].first, a[k].second);
-      continue;
-    }
-    if (k >= a.size()) {
-      if (t >= 0.5f) put(b[k].first, b[k].second);
-      continue;
-    }
-    const std::vector<SkPoint>& p = a[k].first;
-    std::vector<SkPoint> q = b[k].first;
-    int shift = 0;
-    // Two closed outlines: match the direction and the start point.
-    if (a[k].second && b[k].second) {
-      if ((area(p) < 0) != (area(q) < 0)) std::reverse(q.begin(), q.end());
-      double best = 1e300;
-      for (int s = 0; s < N; ++s) {
-        double sum = 0;
-        for (int i = 0; i < N && sum < best; i += 4) {
-          const SkPoint e = p[i] - q[(i + s) % N];
-          sum += (double)e.fX * e.fX + (double)e.fY * e.fY;
-        }
-        if (sum < best) best = sum, shift = s;
-      }
-    }
-    std::vector<SkPoint> m(N);
-    for (int i = 0; i < N; ++i) m[i] = p[i] + (q[(i + shift) % N] - p[i]) * t;
-    put(m, a[k].second || b[k].second);
-  }
-  return !cmds.empty();
+  return sk_morph_eval(sk_morph_prepare(ac, acn, ap, apn, bc, bcn, bp, bpn), t,
+                       cmds, pts);
 }
 
 // Finds the two ends of each open outline after trimming. `from` and `to` are
@@ -285,6 +354,8 @@ bool sk_resample(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts, ptsCnt), false);
   while (const sk_sp<SkContourMeasure> c = it.next()) {
     const int steps = c->isClosed() ? n : n - 1;
+    outCmds.reserve(outCmds.size() + (size_t)n + (c->isClosed() ? 1u : 0u));
+    outPts.reserve(outPts.size() + (size_t)n);
     for (int i = 0; i <= steps; ++i) {
       if (c->isClosed() && i == steps) break;
       SkPoint p;
@@ -334,7 +405,9 @@ bool sk_smooth(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
     std::vector<SkPoint> next(ring.size());
     const size_t n = ring.size();
     for (int pass = 0; pass < passes; ++pass) {
-      for (size_t i = 0; i < n; ++i) {
+      outCmds.reserve(outCmds.size() + n + (closed ? 1u : 0u));
+    outPts.reserve(outPts.size() + n);
+    for (size_t i = 0; i < n; ++i) {
         if (!closed && (i == 0 || i + 1 == n)) {
           next[i] = ring[i];
           continue;
@@ -349,6 +422,8 @@ bool sk_smooth(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
       }
       ring.swap(next);
     }
+    outCmds.reserve(outCmds.size() + n + (closed ? 1u : 0u));
+    outPts.reserve(outPts.size() + n);
     for (size_t i = 0; i < n; ++i) {
       outCmds.push_back(i ? tvg::PathCommand::LineTo
                           : tvg::PathCommand::MoveTo);
@@ -413,27 +488,36 @@ int sk_along(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   out.clear();
   if (!std::isfinite(from) || n < 1) return 0;
   std::vector<sk_sp<SkContourMeasure>> all;
+  std::vector<float> cum;
   float total = 0.f;
   bool closed = true;
   SkContourMeasureIter it(sk_of(cmds, cmdsCnt, pts, ptsCnt), false);
-  while (sk_sp<SkContourMeasure> c = it.next())
-    total += c->length(), closed = closed && c->isClosed(),
-                          all.push_back(std::move(c));
+  while (sk_sp<SkContourMeasure> c = it.next()) {
+    total += c->length();
+    closed = closed && c->isClosed();
+    cum.push_back(total);
+    all.push_back(std::move(c));
+  }
   if (all.empty() || total <= 0.f || n < 1) return 0;
+  out.reserve((size_t)n * 3);
+  const float invDenom = 1.f / (float)(closed || n < 2 ? n : n - 1);
+  size_t ci = 0;
+  float prevD = -1.f;
   for (int i = 0; i < n; ++i) {
-    float at = (float)i / (float)(closed || n < 2 ? n : n - 1) + from;
+    float at = (float)i * invDenom + from;
     at = closed ? at - std::floor(at) : std::clamp(at, 0.f, 1.f);
-    float d = at * total;
-    for (const sk_sp<SkContourMeasure>& c : all) {
-      if (d > c->length() && &c != &all.back()) {
-        d -= c->length();
-        continue;
-      }
-      SkPoint p;
-      SkVector t;
-      if (c->getPosTan(std::min(d, c->length()), &p, &t))
-        out.insert(out.end(), {p.fX, p.fY, std::atan2(t.fY, t.fX)});
-      break;
+    const float d = at * total;
+    if (d < prevD) ci = 0;
+    prevD = d;
+    while (ci + 1 < all.size() && d > cum[ci]) ++ci;
+    const float localD =
+        std::clamp(d - (ci > 0 ? cum[ci - 1] : 0.f), 0.f, all[ci]->length());
+    SkPoint p;
+    SkVector t;
+    if (all[ci]->getPosTan(localD, &p, &t)) {
+      out.push_back(p.fX);
+      out.push_back(p.fY);
+      out.push_back(std::atan2(t.fY, t.fX));
     }
   }
   return (int)out.size() / 3;
@@ -463,18 +547,26 @@ bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   in.setPath(grid, SkRegion(SkIRect::MakeWH(
                        (int)std::ceil((box.fRight - x0) / cell) + 1,
                        (int)std::ceil((box.fBottom - y0) / cell) + 1)));
+  size_t cells = 0;
+  for (SkRegion::Iterator it(in); !it.done(); it.next()) {
+    const SkIRect& r = it.rect();
+    cells += (size_t)(r.fRight - r.fLeft) * (size_t)(r.fBottom - r.fTop);
+  }
+  outCmds.reserve(cells * 5);
+  outPts.reserve(cells * 4);
   for (SkRegion::Iterator it(in); !it.done(); it.next())
     for (int y = it.rect().fTop; y < it.rect().fBottom; ++y)
       for (int x = it.rect().fLeft; x < it.rect().fRight; ++x) {
         const float px = x0 + (float)x * cell, py = y0 + (float)y * cell;
-        outCmds.insert(outCmds.end(),
-                       {tvg::PathCommand::MoveTo, tvg::PathCommand::LineTo,
-                        tvg::PathCommand::LineTo, tvg::PathCommand::LineTo,
-                        tvg::PathCommand::Close});
-        outPts.insert(outPts.end(), {{px, py},
-                                     {px + cell, py},
-                                     {px + cell, py + cell},
-                                     {px, py + cell}});
+        outCmds.push_back(tvg::PathCommand::MoveTo);
+        outCmds.push_back(tvg::PathCommand::LineTo);
+        outCmds.push_back(tvg::PathCommand::LineTo);
+        outCmds.push_back(tvg::PathCommand::LineTo);
+        outCmds.push_back(tvg::PathCommand::Close);
+        outPts.push_back({px, py});
+        outPts.push_back({px + cell, py});
+        outPts.push_back({px + cell, py + cell});
+        outPts.push_back({px, py + cell});
       }
   return !outCmds.empty();
 }
@@ -486,22 +578,33 @@ bool sk_voxel(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
 bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
                const tvg::Point* pts, uint32_t ptsCnt, float x, float y,
                float* far) {
-  if (!std::isfinite(x) || !std::isfinite(y)) {
+  if (!std::isfinite(x) || !std::isfinite(y) || !cmds || !pts || !cmdsCnt ||
+      !ptsCnt) {
     if (far) *far = 1e30f;
     return false;
   }
   const SkPath path = sk_of(cmds, cmdsCnt, pts, ptsCnt);
-  const bool hit = path.contains(x, y);
+  const SkRect bounds = path.getBounds();
+  if (bounds.isEmpty()) {
+    if (far) *far = 1e30f;
+    return false;
+  }
+  const bool inBounds = x >= bounds.fLeft && x <= bounds.fRight &&
+                        y >= bounds.fTop && y <= bounds.fBottom;
+  const bool hit = inBounds && path.contains(x, y);
   if (!far) return hit;
-  const SkPoint at{x, y};
-  float best = 1e30f;
+  float best2 = std::numeric_limits<float>::infinity();
+  bool anySeg = false;
   const auto seg = [&](SkPoint a, SkPoint b) {
-    const SkVector ab = b - a, ap = at - a;
-    const float l2 = ab.fX * ab.fX + ab.fY * ab.fY,
-                u = l2 > 0.f ? std::clamp((ap.fX * ab.fX + ap.fY * ab.fY) / l2,
-                                          0.f, 1.f)
-                             : 0.f;
-    best = std::min(best, SkPoint::Distance(at, a + ab * u));
+    const float abx = b.fX - a.fX, aby = b.fY - a.fY;
+    const float apx = x - a.fX, apy = y - a.fY;
+    const float l2 = abx * abx + aby * aby;
+    const float u =
+        l2 > 0.f ? std::clamp((apx * abx + apy * aby) / l2, 0.f, 1.f) : 0.f;
+    const float dx = apx - abx * u, dy = apy - aby * u;
+    const float d2 = dx * dx + dy * dy;
+    if (d2 < best2) best2 = d2;
+    anySeg = true;
   };
   SkPathIter it = path.iter();
   while (const std::optional<SkPathIter::Rec> r = it.next()) {
@@ -529,15 +632,19 @@ bool sk_inside(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
           }
           return p[0] * (u * u) + p[1] * (2.f * u * t) + p[2] * (t * t);
         };
-        for (int i = 0; i < 16; ++i)
-          seg(on((float)i / 16.f), on((float)(i + 1) / 16.f));
+        SkPoint prev = p[0];
+        for (int i = 1; i <= 16; ++i) {
+          const SkPoint cur = i == 16 ? p.back() : on((float)i * (1.f / 16.f));
+          seg(prev, cur);
+          prev = cur;
+        }
         break;
       }
       default:
         break;
     }
   }
-  *far = best;
+  *far = anySeg ? std::sqrt(best2) : 1e30f;
   return hit;
 }
 
@@ -548,8 +655,15 @@ void sk_inside_batch(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   out.assign(n, 0);
   if (!n || !cmds || !cmdsCnt || !pts || !ptsCnt) return;
   const SkPath path = sk_of(cmds, cmdsCnt, pts, ptsCnt);
-  for (size_t i = 0; i < n; ++i)
-    out[i] = path.contains(xy[2 * i], xy[2 * i + 1]) ? 1 : 0;
+  const SkRect bounds = path.getBounds();
+  if (bounds.isEmpty()) return;
+  for (size_t i = 0; i < n; ++i) {
+    const float px = xy[2 * i], py = xy[2 * i + 1];
+    if (px < bounds.fLeft || px > bounds.fRight || py < bounds.fTop ||
+        py > bounds.fBottom)
+      continue;
+    out[i] = path.contains(px, py) ? 1 : 0;
+  }
 }
 
 // Converts a filled path to its stroke outline at center alignment (align 0),

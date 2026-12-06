@@ -157,8 +157,6 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
       k.h == s.h)
     return;
   k.revision = revision, k.seen = files_changed(), k.w = s.w, k.h = s.h;
-  k.key = stage_cache_key(d, s.w, s.h);
-  if (k.live_key) k.live_key->store(k.key, std::memory_order_release);
   // Drain and discard any in-flight read-ahead from the previous key/size so
   // stage_cache_show never uploads a stale or mismatched-size buffer.
   if (k.next.valid()) delete k.next.get();
@@ -166,6 +164,19 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   k.ahead_key = 0;
   k.ahead_w = 0;
   k.ahead_h = 0;
+  // Empty projects render effortlessly; skip SQLite hashing and disk cache
+  // scan so fresh timelines do not scan disk or show stale cache dots.
+  if (d.on_stage.shown.empty() && !s.over) {
+    k.state.clear();
+    k.needed = false;
+    k.heavy_streak = 0;
+    if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
+    if (k.shown) wgpuTextureRelease(k.shown), k.shown = nullptr;
+    stage_cache_tell(k);
+    return;
+  }
+  k.key = stage_cache_key(d, s.w, s.h);
+  if (k.live_key) k.live_key->store(k.key, std::memory_order_release);
   std::erase(k.keys, k.key);
   k.keys.push_back(k.key);
   // Delete the frames of the document as it was three changes ago, on a
@@ -198,13 +209,6 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   // and a stale `target` would be drawn into after it was destroyed.
   if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
   if (k.shown) wgpuTextureRelease(k.shown), k.shown = nullptr;
-  // Empty projects render effortlessly; skip disk cache lookup so fresh
-  // timelines do not show stale cache dots from earlier empty sessions.
-  if (d.on_stage.shown.empty() && !s.over) {
-    k.state.clear();
-    stage_cache_tell(k);
-    return;
-  }
   // Scan existing cache files for this key in one directory pass instead of
   // issuing thousands of per-frame stat() syscalls on long compositions.
   char prefixBuf[32];

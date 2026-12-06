@@ -5,12 +5,15 @@
 #include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <math/mat4.h>
 #include <math/vec3.h>
 #include <sqlite3.h>
 
+#include "community/worker/worker_fx.h"
 #include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/evaluate/bodies.h"
@@ -29,6 +32,7 @@
 #include "document/marks.h"
 #include "document/match.h"
 #include "document/scripts/scripts.h"
+#include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/render/render_stage.h"
 
@@ -143,6 +147,36 @@ void evaluate_layer_states(Evaluation& evaluation) {
   }
 }
 
+// Returns true when any active worker in `st.rack` declares NEEDS_SCENE.
+bool stack_needs_scene(const ScreenStack& st) {
+  if (st.rack.empty()) return false;
+  const int gen = files_changed().load(std::memory_order_acquire);
+  thread_local std::unordered_map<std::string, std::pair<int, bool>> cache;
+  if (cache.size() > 256) cache.clear();
+  for (const auto& p : st.rack) {
+    if (!p || p->caps().gpuShader) continue;
+    const std::string path = fx_entry_path(p->key());
+    if (path.empty()) continue;
+    if (const auto it = cache.find(path);
+        it != cache.end() && it->second.first == gen) {
+      if (it->second.second) return true;
+      continue;
+    }
+    const bool needs =
+        worker_fx_is(path) && worker_fx_describe(path).needs_scene;
+    cache[path] = {gen, needs};
+    if (needs) return true;
+  }
+  return false;
+}
+
+bool any_worker_needs_scene(const Doc& d) {
+  if (stack_needs_scene(d.effects.screen)) return true;
+  for (const auto& [_, fx] : d.effects.layerFx)
+    if (stack_needs_scene(fx.st)) return true;
+  return false;
+}
+
 // Publishes a compact snapshot of every active layer/copy (including post-Jolt
 // poses, velocities, and collision impacts) to `Stage::sceneBodies` so any
 // worker declaring NEEDS_SCENE can read live stage + physics state directly.
@@ -151,6 +185,7 @@ void populate_scene_bodies(Evaluation& evaluation) {
   Stage& s = evaluation.s;
   const double now = evaluation.now;
   s.sceneBodies.clear();
+  if (!any_worker_needs_scene(d)) return;
   constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
   for (const EvaluatedLayer& item : evaluation.lies) {
     if (!item.on) continue;
@@ -271,11 +306,11 @@ void doc_evaluate(Doc& d, double now) {
   d.on_stage.round = doc_seconds(d);
   evaluate_runs(evaluation);
   evaluate_scenes(evaluation);
-  populate_scene_bodies(evaluation);
   evaluate_effects_released(evaluation);
   // Draw each layer that has effects of its own into its view first; see
-  // moment_fx.h.
+  // moment_fx.h. Build racks before checking NEEDS_SCENE workers.
   doc_layers_fx(d);
+  populate_scene_bodies(evaluation);
   evaluate_layers_read(evaluation);
   evaluate_depth_of_field(evaluation);
   evaluate_layers(evaluation);

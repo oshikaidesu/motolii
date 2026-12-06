@@ -68,6 +68,17 @@ struct SketchPaint {
   int size = 0;
   std::vector<filament::MaterialInstance*> looks;
 };
+// Bitmask selecting which GPU buffers `reshape()` re-uploads.
+enum MeshUploadFlags : uint32_t {
+  kMeshPos = 1u << 0,
+  kMeshQuat = 1u << 1,
+  kMeshUv = 1u << 2,
+  kMeshIdx = 1u << 3,
+  kMeshColor = 1u << 4,
+  kMeshUv1 = 1u << 5,
+  kMeshAll = 0x3Fu,
+};
+
 // The points and triangles of one mesh, and the GPU buffers they were last
 // uploaded to.
 struct Mesh {
@@ -85,6 +96,9 @@ struct Mesh {
   // How many points and indices the buffers hold. The buffers are written again
   // in place while the mesh fits.
   uint32_t vbRoom = 0, ibRoom = 0;
+  // Last primitive index ends bound via setGeometryAt so unchanged reshape()
+  // calls can skip re-binding renderable geometry ranges.
+  std::vector<uint32_t> lastEnds;
   // True when the points, tangents and texture coordinates each have a buffer
   // object of their own (`object`), so that a compute shader can write the
   // points on the GPU; see layer_points.cpp. Such a mesh has no colours.
@@ -273,8 +287,57 @@ struct Stage {
   void (*pointsDrop)(Stage&) = nullptr;
   // Cached per-Engine IBL prefilter context + filters (destroyed in close_stage).
   struct StageIblPrefilter* iblPrefilter = nullptr;
+  // Tracks erase/clear mutations so `renderablesByMesh` stays in sync across
+  // all callers without requiring every erase site to update the map manually.
+  struct RenderableList {
+    using value_type = Renderable;
+    using iterator = std::vector<Renderable>::iterator;
+    using const_iterator = std::vector<Renderable>::const_iterator;
+    using size_type = size_t;
+
+    std::vector<Renderable> items;
+    uint64_t eraseGen = 0;
+
+    iterator begin() { return items.begin(); }
+    iterator end() { return items.end(); }
+    const_iterator begin() const { return items.begin(); }
+    const_iterator end() const { return items.end(); }
+    size_t size() const { return items.size(); }
+    bool empty() const { return items.empty(); }
+    Renderable& operator[](size_t i) { return items[i]; }
+    const Renderable& operator[](size_t i) const { return items[i]; }
+    Renderable& front() { return items.front(); }
+    const Renderable& front() const { return items.front(); }
+    Renderable& back() { return items.back(); }
+    const Renderable& back() const { return items.back(); }
+    void reserve(size_t n) { items.reserve(n); }
+    void push_back(const Renderable& r) { items.push_back(r); }
+    void push_back(Renderable&& r) { items.push_back(std::move(r)); }
+    template <typename... Args>
+    Renderable& emplace_back(Args&&... args) {
+      return items.emplace_back(std::forward<Args>(args)...);
+    }
+    iterator erase(const_iterator pos) {
+      ++eraseGen;
+      return items.erase(pos);
+    }
+    iterator erase(const_iterator first, const_iterator last) {
+      ++eraseGen;
+      return items.erase(first, last);
+    }
+    void clear() {
+      ++eraseGen;
+      items.clear();
+    }
+  };
   // All entities on stage. `move` repositions them.
-  std::vector<Renderable> renderables;
+  RenderableList renderables;
+  // O(1) Mesh* -> indices into `renderables`, lazily synced on erase/clear and
+  // incrementally extended on push_back.
+  mutable std::unordered_map<const Mesh*, std::vector<size_t>>
+      renderablesByMesh;
+  mutable uint64_t renderablesByMeshEraseGen = 0;
+  mutable size_t renderablesByMeshIndexed = 0;
   // Active scissor rects (in composition pixels from top-left) per material so
   // desk_lay can transform them into the preview panel viewport and back.
   struct Scissor {
@@ -488,10 +551,32 @@ filament::MaterialInstance* add(
 // position (Filament rebuilds the renderable in place).
 void more_parts(Stage& s, Mesh* m, size_t parts,
                 filament::MaterialInstance* look);
+// Returns indices in `s.renderables` belonging to mesh `m` in O(1) amortized.
+inline const std::vector<size_t>& stage_renderables_for(const Stage& s,
+                                                        const Mesh* m) {
+  static const std::vector<size_t> kEmpty;
+  if (!m) return kEmpty;
+  if (s.renderables.eraseGen != s.renderablesByMeshEraseGen ||
+      s.renderables.size() < s.renderablesByMeshIndexed) {
+    s.renderablesByMesh.clear();
+    for (size_t i = 0; i < s.renderables.size(); ++i)
+      s.renderablesByMesh[s.renderables[i].of].push_back(i);
+    s.renderablesByMeshEraseGen = s.renderables.eraseGen;
+    s.renderablesByMeshIndexed = s.renderables.size();
+  } else if (s.renderablesByMeshIndexed < s.renderables.size()) {
+    for (size_t i = s.renderablesByMeshIndexed; i < s.renderables.size(); ++i)
+      s.renderablesByMesh[s.renderables[i].of].push_back(i);
+    s.renderablesByMeshIndexed = s.renderables.size();
+  }
+  const auto it = s.renderablesByMesh.find(m);
+  return it != s.renderablesByMesh.end() ? it->second : kEmpty;
+}
+
 // Replaces mesh `m`'s geometry. Reuses existing buffers when they fit;
 // otherwise allocates 25% larger ones. Old buffers are kept until no frame uses
-// them.
-void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends);
+// them. `flags` controls which GPU attribute/index buffers are re-uploaded.
+void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends,
+             uint32_t flags = kMeshAll);
 
 // Destroys GPU buffers (`vb`, `ib`, `object[0..2]`) and `ownedTextures` held
 // by mesh `m` and nulls their pointers. Safe to call repeatedly.

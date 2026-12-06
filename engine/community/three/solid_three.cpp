@@ -15,6 +15,7 @@
 
 #include <quickjs.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -43,27 +44,38 @@ struct SolidFlags {
   bool reads = false;
   bool moves = false;
 };
-// Cached by (file, mtime) since doc_fx_list / doc_layers_fx query every frame.
+// Cached by (file, mtime) with 250ms stat throttle since doc_fx_list / doc_layers_fx query every frame.
 static SolidFlags solid_flags(const std::string& file) {
-  if (std::filesystem::path(file).extension() != ".js") return {};
+  if (file.size() < 3 || file.compare(file.size() - 3, 3, ".js") != 0)
+    return {};
+  struct CachedFlags {
+    std::filesystem::file_time_type stamp;
+    std::chrono::steady_clock::time_point lastStat{};
+    SolidFlags flags;
+  };
   static std::mutex lock;
-  static std::map<std::string,
-                  std::pair<std::filesystem::file_time_type, SolidFlags>>
-      known;
-  std::error_code wrong;
-  const auto stamp = std::filesystem::last_write_time(file, wrong);
+  static std::map<std::string, CachedFlags> known;
+  const auto now = std::chrono::steady_clock::now();
   std::lock_guard<std::mutex> guard(lock);
   auto at = known.find(file);
-  if (at == known.end() || at->second.first != stamp) {
+  if (at != known.end() &&
+      (now - at->second.lastStat) < std::chrono::milliseconds(250)) {
+    return at->second.flags;
+  }
+  std::error_code wrong;
+  const auto stamp = std::filesystem::last_write_time(file, wrong);
+  if (at == known.end() || at->second.stamp != stamp) {
     const std::string text = solid_text(file);
     const bool is = text.find("export function solid") != std::string::npos;
     const bool reads = is && text.find("k.alpha") != std::string::npos;
     const bool moves = is && text.find("k.time") != std::string::npos;
     at = known.insert_or_assign(file,
-                                std::make_pair(stamp, SolidFlags{is, reads, moves}))
+                                CachedFlags{stamp, now, SolidFlags{is, reads, moves}})
              .first;
+  } else {
+    at->second.lastStat = now;
   }
-  return at->second.second;
+  return at->second.flags;
 }
 // See solid_three.h.
 bool solid_is(const std::string& file) { return solid_flags(file).is; }
@@ -147,14 +159,25 @@ bool solid_three(const std::string& file,
   static std::mutex lock;
   static JSRuntime* rt = nullptr;
   static JSContext* cx = nullptr;
+  static JSValue runWrap = JS_UNDEFINED;
   static int built = 0;
   std::lock_guard<std::mutex> hold(lock);
-  if (!rt)
-    rt = JS_NewRuntime(), cx = JS_NewContext(rt),
+  if (!rt) {
+    rt = JS_NewRuntime(), cx = JS_NewContext(rt);
     JS_SetModuleLoaderFunc(rt, solid_name, solid_load, nullptr);
+  }
   // Shared runtime may be called from different render/worker threads.
   JS_UpdateStackTop(rt);
-  JSValue g = JS_GetGlobalObject(cx), k = JS_NewObject(cx);
+  JSValue g = JS_GetGlobalObject(cx);
+  if (!JS_IsFunction(cx, runWrap)) {
+    const std::string& wrap = solid_wrap();
+    JSValue init = JS_Eval(cx, wrap.c_str(), wrap.size(), "<solid_wrap>",
+                           JS_EVAL_TYPE_GLOBAL);
+    JS_FreeValue(cx, init);
+    JS_FreeValue(cx, runWrap);
+    runWrap = JS_GetPropertyStr(cx, g, "__runSolid");
+  }
+  JSValue k = JS_NewObject(cx);
   for (const auto& [n, v] : numbers)
     JS_SetPropertyStr(cx, k, n.c_str(), JS_NewFloat64(cx, v));
   for (const auto& [n, w] : words)
@@ -227,9 +250,7 @@ bool solid_three(const std::string& file,
   }
   if (!JS_IsException(ran)) {
     JS_SetPropertyStr(cx, g, "__solidKey", JS_NewString(cx, key.c_str()));
-    const std::string& wrap = solid_wrap();
-    ran = JS_Eval(cx, wrap.c_str(), wrap.size(), "<solid_wrap>",
-                  JS_EVAL_TYPE_GLOBAL);
+    ran = JS_Call(cx, runWrap, g, 0, nullptr);
     for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
     }
   }

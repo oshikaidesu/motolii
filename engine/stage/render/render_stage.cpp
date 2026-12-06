@@ -206,6 +206,9 @@ void close_stage(Stage& s) {
   e->setFeatureFlag(
       "engine.debug.assert_destroy_material_before_material_instance", false);
   s.renderables.clear();
+  s.renderablesByMesh.clear();
+  s.renderablesByMeshEraseGen = s.renderables.eraseGen;
+  s.renderablesByMeshIndexed = 0;
   s.cuts.clear();
   s.mattes.clear();
   s.rooms.clear();
@@ -573,20 +576,80 @@ VertexBuffer* mesh_buffers(Stage& s, Mesh& m, uint32_t room) {
   return vb;
 }
 
-// Writes the first n points of `m` into the buffers of `vb`.
-void mesh_points(Stage& s, const Mesh& m, VertexBuffer* vb, size_t n) {
-  if (m.objects) {
-    m.object[0]->setBuffer(*s.engine, copied(m.pos.data(), n * sizeof(float3)));
-    m.object[1]->setBuffer(*s.engine, copied(m.quat.data(), n * sizeof(quatf)));
-    m.object[2]->setBuffer(*s.engine, copied(m.uv.data(), n * sizeof(float2)));
+// Cached Filament tangent-frame quaternion for the standard flat 2D normal
+// {0, 0, 1}, computed once via SurfaceOrientation so flat meshes skip all
+// Builder allocations and per-vertex quaternion packing.
+const quatf& flat_z_quat() {
+  static const quatf q = [] {
+    const float3 n{0.f, 0.f, 1.f};
+    quatf out{1.f, 0.f, 0.f, 0.f};
+    auto* frames = geometry::SurfaceOrientation::Builder()
+                       .vertexCount(1)
+                       .normals(&n)
+                       .build();
+    frames->getQuats(&out, 1);
+    delete frames;
+    return out;
+  }();
+  return q;
+}
+
+void compute_mesh_quats(Mesh& m) {
+  const size_t n = m.pos.size();
+  m.quat.resize(n);
+  if (n == 0) return;
+  if (m.nrm.size() < n) {
+    std::fill(m.quat.begin(), m.quat.end(), flat_z_quat());
     return;
   }
-  vb->setBufferAt(*s.engine, 0, copied(m.pos.data(), n * sizeof(float3)));
-  vb->setBufferAt(*s.engine, 1, copied(m.quat.data(), n * sizeof(quatf)));
-  vb->setBufferAt(*s.engine, 2, copied(m.uv.data(), n * sizeof(float2)));
-  if (!m.color.empty())
-    vb->setBufferAt(*s.engine, 3, copied(m.color.data(), n * sizeof(float4))),
-        vb->setBufferAt(*s.engine, 4, copied(m.uv1.data(), n * sizeof(float2)));
+  const float3 n0 = m.nrm[0];
+  if (std::all_of(m.nrm.begin() + 1, m.nrm.end(),
+                  [&](const float3& v) { return v == n0; })) {
+    if (n0 == float3{0.f, 0.f, 1.f}) {
+      std::fill(m.quat.begin(), m.quat.end(), flat_z_quat());
+      return;
+    }
+    auto* frames = geometry::SurfaceOrientation::Builder()
+                       .vertexCount(1)
+                       .normals(m.nrm.data())
+                       .build();
+    frames->getQuats(m.quat.data(), 1);
+    delete frames;
+    std::fill(m.quat.begin() + 1, m.quat.end(), m.quat[0]);
+    return;
+  }
+  auto* frames = geometry::SurfaceOrientation::Builder()
+                     .vertexCount(n)
+                     .normals(m.nrm.data())
+                     .build();
+  frames->getQuats(m.quat.data(), n);
+  delete frames;
+}
+
+// Writes the selected attribute buffers for the first n points of `m`.
+void mesh_points(Stage& s, const Mesh& m, VertexBuffer* vb, size_t n,
+                 uint32_t flags = kMeshAll) {
+  if (m.objects) {
+    if (flags & kMeshPos)
+      m.object[0]->setBuffer(*s.engine, copied(m.pos.data(), n * sizeof(float3)));
+    if (flags & kMeshQuat)
+      m.object[1]->setBuffer(*s.engine, copied(m.quat.data(), n * sizeof(quatf)));
+    if (flags & kMeshUv)
+      m.object[2]->setBuffer(*s.engine, copied(m.uv.data(), n * sizeof(float2)));
+    return;
+  }
+  if (flags & kMeshPos)
+    vb->setBufferAt(*s.engine, 0, copied(m.pos.data(), n * sizeof(float3)));
+  if (flags & kMeshQuat)
+    vb->setBufferAt(*s.engine, 1, copied(m.quat.data(), n * sizeof(quatf)));
+  if (flags & kMeshUv)
+    vb->setBufferAt(*s.engine, 2, copied(m.uv.data(), n * sizeof(float2)));
+  if (!m.color.empty()) {
+    if (flags & kMeshColor)
+      vb->setBufferAt(*s.engine, 3, copied(m.color.data(), n * sizeof(float4)));
+    if (flags & kMeshUv1)
+      vb->setBufferAt(*s.engine, 4, copied(m.uv1.data(), n * sizeof(float2)));
+  }
 }
 }  // namespace
 
@@ -620,6 +683,7 @@ void destroy_mesh_gpu(Stage& s, Mesh* m) {
   if (m->ib) s.engine->destroy(m->ib), m->ib = nullptr;
   m->vbRoom = 0;
   m->ibRoom = 0;
+  m->lastEnds.clear();
   for (int i = 0; i < 3; ++i)
     if (m->object[i]) s.engine->destroy(m->object[i]), m->object[i] = nullptr;
   for (Texture* tex : m->ownedTextures)
@@ -641,13 +705,7 @@ std::vector<MaterialInstance*> add_parts(Stage& s, Mesh* m, const char* filamat,
     // Release any half-built buffer state before allocating fresh buffers.
     destroy_mesh_gpu(s, m);
     const size_t n = m->pos.size();
-    auto* frames = geometry::SurfaceOrientation::Builder()
-                       .vertexCount(n)
-                       .normals(m->nrm.data())
-                       .build();
-    m->quat.resize(n);
-    frames->getQuats(m->quat.data(), n);
-    delete frames;
+    compute_mesh_quats(*m);
     vb = mesh_buffers(s, *m, (uint32_t)n);
     mesh_points(s, *m, vb, n);
     ib = IndexBuffer::Builder()
@@ -659,6 +717,9 @@ std::vector<MaterialInstance*> add_parts(Stage& s, Mesh* m, const char* filamat,
                     copied(m->idx.data(), m->idx.size() * sizeof(uint32_t)));
     m->vb = vb, m->ib = ib, m->vbRoom = (uint32_t)n,
     m->ibRoom = (uint32_t)std::max<size_t>(1, m->idx.size());
+    m->lastEnds = ends;
+  } else if (m->lastEnds != ends) {
+    m->lastEnds.clear();
   }
   std::vector<MaterialInstance*> looks;
   for (size_t k = 0; k < ends.size(); ++k) {
@@ -770,8 +831,8 @@ void stage_set_tone_keep(Stage& s, float on, bool force) {
 
 void more_parts(Stage& s, Mesh* m, size_t parts, MaterialInstance* look) {
   auto& faces = s.engine->getRenderableManager();
-  for (const Stage::Renderable& built : s.renderables) {
-    if (built.of != m) continue;
+  for (size_t idx : stage_renderables_for(s, m)) {
+    const Stage::Renderable& built = s.renderables[idx];
     const auto at = faces.getInstance(built.thing);
     const uint8_t mask = faces.getLayerMask(at), order = faces.getPriority(at),
                   channel = faces.getChannel(at);
@@ -794,65 +855,59 @@ void more_parts(Stage& s, Mesh* m, size_t parts, MaterialInstance* look) {
         .channel(channel)
         .build(*s.engine, built.thing);
   }
+  if (m) m->lastEnds.clear();
 }
 
-void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends) {
+void reshape(Stage& s, Mesh* m, const std::vector<uint32_t>& ends,
+             uint32_t flags) {
   VertexBuffer* oldVb = nullptr;
   IndexBuffer* oldIb = nullptr;
   const size_t n = m->pos.size();
   if (!n || m->idx.empty()) return;
-  m->quat.resize(n);
-  // All normals face one way, a flat shape, so one tangent frame serves every
-  // point.
-  if (std::all_of(m->nrm.begin(), m->nrm.end(),
-                  [&](const float3& v) { return v == m->nrm[0]; })) {
-    auto* frames = geometry::SurfaceOrientation::Builder()
-                       .vertexCount(1)
-                       .normals(m->nrm.data())
-                       .build();
-    frames->getQuats(m->quat.data(), 1);
-    delete frames;
-    std::fill(m->quat.begin() + 1, m->quat.end(), m->quat[0]);
-  } else {
-    auto* frames = geometry::SurfaceOrientation::Builder()
-                       .vertexCount(n)
-                       .normals(m->nrm.data())
-                       .build();
-    frames->getQuats(m->quat.data(), n);
-    delete frames;
-  }
   filament::BufferObject* oldObject[3] = {nullptr, nullptr, nullptr};
-  if (!m->vb || n > m->vbRoom) {
+  const bool rebuiltVb = !m->vb || n > m->vbRoom;
+  if (rebuiltVb) {
     oldVb = m->vb, m->vbRoom = (uint32_t)(n + n / 4 + 16);
     std::copy(m->object, m->object + 3, oldObject);
     m->vb = mesh_buffers(s, *m, m->vbRoom);
+    flags |= kMeshPos | kMeshQuat | kMeshUv | kMeshColor | kMeshUv1;
   }
-  if (!m->ib || m->idx.size() > m->ibRoom) {
+  const bool rebuiltIb = !m->ib || m->idx.size() > m->ibRoom;
+  if (rebuiltIb) {
     oldIb = m->ib,
     m->ibRoom = (uint32_t)(m->idx.size() + m->idx.size() / 4 + 48);
     m->ib = IndexBuffer::Builder()
                 .indexCount(m->ibRoom)
                 .bufferType(IndexBuffer::IndexType::UINT)
                 .build(*s.engine);
+    flags |= kMeshIdx;
   }
-  mesh_points(s, *m, m->vb, n);
-  m->ib->setBuffer(*s.engine,
-                   copied(m->idx.data(), m->idx.size() * sizeof(uint32_t)));
-  auto& faces = s.engine->getRenderableManager();
-  for (const Stage::Renderable& built : s.renderables) {
-    if (built.of != m) continue;
-    const auto at = faces.getInstance(built.thing);
-    const size_t primCount = faces.getPrimitiveCount(at);
-    for (size_t k = 0; k < primCount; ++k) {
-      if (k < ends.size()) {
-        const uint32_t from = k ? ends[k - 1] : 0;
-        faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
-                            m->vb, m->ib, from, ends[k] - from);
-      } else {
-        faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
-                            m->vb, m->ib, 0, 0);
+  if ((flags & kMeshQuat) || m->quat.size() != n) {
+    compute_mesh_quats(*m);
+    flags |= kMeshQuat;
+  }
+  mesh_points(s, *m, m->vb, n, flags);
+  if (flags & kMeshIdx)
+    m->ib->setBuffer(*s.engine,
+                     copied(m->idx.data(), m->idx.size() * sizeof(uint32_t)));
+  if (rebuiltVb || rebuiltIb || m->lastEnds != ends) {
+    auto& faces = s.engine->getRenderableManager();
+    for (size_t idx : stage_renderables_for(s, m)) {
+      const Stage::Renderable& built = s.renderables[idx];
+      const auto at = faces.getInstance(built.thing);
+      const size_t primCount = faces.getPrimitiveCount(at);
+      for (size_t k = 0; k < primCount; ++k) {
+        if (k < ends.size()) {
+          const uint32_t from = k ? ends[k - 1] : 0;
+          faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
+                              m->vb, m->ib, from, ends[k] - from);
+        } else {
+          faces.setGeometryAt(at, k, RenderableManager::PrimitiveType::TRIANGLES,
+                              m->vb, m->ib, 0, 0);
+        }
       }
     }
+    m->lastEnds = ends;
   }
   if (oldVb) s.engine->destroy(oldVb);
   for (filament::BufferObject* o : oldObject)

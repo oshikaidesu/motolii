@@ -77,8 +77,23 @@ void stage_scale(Motolii* m) {
 int posted(Motolii* m, const std::string& kind, std::function<void()> does) {
   {
     std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+    const bool isCarry =
+        kind.rfind("carry ", 0) == 0 && kind != "carry grip";
+    const bool prevCarry =
+        m->render_thread.lastPosted.rfind("carry ", 0) == 0;
+    if (!prevCarry || kind == "carry grip") {
+      // Clear carry slots across any ordering barrier (sync call, non-carry
+      // post, or grip start) so coalescing never reorders across barriers.
+      for (auto it = m->render_thread.latest.begin();
+           it != m->render_thread.latest.end();) {
+        if (it->first.rfind("carry ", 0) == 0)
+          it = m->render_thread.latest.erase(it);
+        else
+          ++it;
+      }
+    }
     auto& waiting = m->render_thread.latest[kind];
-    if (waiting && m->render_thread.lastPosted == kind)
+    if (waiting && (m->render_thread.lastPosted == kind || isCarry))
       *waiting = std::move(does);
     else {
       auto mine = std::make_shared<std::function<void()>>(std::move(does));

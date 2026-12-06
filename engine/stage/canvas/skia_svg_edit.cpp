@@ -71,7 +71,8 @@ bool sk_svg_move(const char* data, int nth, float dx, float dy,
   if (!parsed) return false;
   struct Seg {
     SkPathVerb verb;
-    std::vector<SkPoint> pts;
+    SkPoint pts[4];
+    uint8_t count = 0;
     float conicW = 1.f;
     int anchorIdx = -1;
     int contour = -1;
@@ -83,22 +84,27 @@ bool sk_svg_move(const char* data, int nth, float dx, float dy,
     float totalLen = 0.f;
   };
   std::vector<Seg> segs;
+  segs.reserve((size_t)parsed->countVerbs());
   std::vector<SkPoint> anchors;
+  anchors.reserve((size_t)parsed->countVerbs());
   std::vector<int> anchorContour;
+  anchorContour.reserve((size_t)parsed->countVerbs());
   std::vector<Contour> contours;
   SkPathIter it = parsed->iter();
   while (const std::optional<SkPathIter::Rec> r = it.next()) {
-    Seg s{r->fVerb,
-          std::vector<SkPoint>(r->fPoints.begin(), r->fPoints.end()),
-          r->fVerb == SkPathVerb::kConic ? r->conicWeight() : 1.f,
-          -1,
-          contours.empty() ? -1 : (int)contours.size() - 1};
+    Seg s{};
+    s.verb = r->fVerb;
+    s.count = (uint8_t)std::min<size_t>(r->fPoints.size(), 4);
+    for (uint8_t i = 0; i < s.count; ++i) s.pts[i] = r->fPoints[i];
+    s.conicW = r->fVerb == SkPathVerb::kConic ? r->conicWeight() : 1.f;
+    s.anchorIdx = -1;
+    s.contour = contours.empty() ? -1 : (int)contours.size() - 1;
     if (r->fVerb == SkPathVerb::kMove) {
       const int idx = (int)anchors.size();
       contours.push_back({idx, idx, false, 0.f});
       s.contour = (int)contours.size() - 1;
       s.anchorIdx = idx;
-      anchors.push_back(s.pts.back());
+      anchors.push_back(s.pts[s.count - 1]);
       anchorContour.push_back(s.contour);
     } else if (r->fVerb == SkPathVerb::kClose) {
       if (!contours.empty()) contours.back().closed = true;
@@ -106,10 +112,10 @@ bool sk_svg_move(const char* data, int nth, float dx, float dy,
       const int idx = (int)anchors.size();
       if (!contours.empty()) contours.back().end = idx;
       s.anchorIdx = idx;
-      anchors.push_back(s.pts.back());
+      anchors.push_back(s.pts[s.count - 1]);
       anchorContour.push_back(s.contour);
     }
-    segs.push_back(std::move(s));
+    segs.push_back(s);
   }
   const int anchorCount = (int)anchors.size();
   if (nth < 0 || nth >= anchorCount) return false;
@@ -168,7 +174,8 @@ bool sk_svg_move(const char* data, int nth, float dx, float dy,
   SkPathBuilder b;
   float prevW = 0.f;
   for (const Seg& seg : segs) {
-    std::vector<SkPoint> p = seg.pts;
+    SkPoint p[4];
+    for (uint8_t i = 0; i < seg.count; ++i) p[i] = seg.pts[i];
     const float curW = seg.anchorIdx >= 0 ? weights[seg.anchorIdx] : 0.f;
     if (seg.verb == SkPathVerb::kCubic) {
       const SkPoint startOld = p[0], endOld = p[3];
@@ -197,8 +204,8 @@ bool sk_svg_move(const char* data, int nth, float dx, float dy,
       const float hw = 0.5f * (prevW + curW);
       if (hw > 0.f) p[1] += SkPoint{by.fX * hw, by.fY * hw};
       if (curW > 0.f) p[2] += SkPoint{by.fX * curW, by.fY * curW};
-    } else if (seg.verb != SkPathVerb::kClose && curW > 0.f) {
-      p.back() += SkPoint{by.fX * curW, by.fY * curW};
+    } else if (seg.verb != SkPathVerb::kClose && curW > 0.f && seg.count > 0) {
+      p[seg.count - 1] += SkPoint{by.fX * curW, by.fY * curW};
     }
     if (seg.verb != SkPathVerb::kClose) prevW = curW;
     switch (seg.verb) {
@@ -260,35 +267,47 @@ int sk_svg_handles(const char* data, std::vector<float>& xy,
 // range.
 bool sk_svg_move_handle(const char* data, int nth, float dx, float dy,
                         std::string& out) {
-  if (!data || !*data || !std::isfinite(dx) || !std::isfinite(dy)) return false;
-  std::vector<float> xy;
-  if (nth < 0 || nth >= sk_svg_handles(data, xy)) return false;
+  if (!data || !*data || nth < 0 || !std::isfinite(dx) || !std::isfinite(dy))
+    return false;
   // The iterator reads from this path, so it must stay alive while iterating.
   const auto parsed = SkParsePath::FromSVGString(data);
   if (!parsed) return false;
   const SkPath& path = *parsed;
   struct Rec {
     SkPathVerb verb;
-    std::vector<SkPoint> p;
+    SkPoint p[4];
+    uint8_t count;
     float w;
   };
   std::vector<Rec> all;
+  all.reserve((size_t)path.countVerbs());
+  size_t hv = 0, hp = 0;
+  bool found = false;
+  int handleIdx = 0;
   SkPathIter it = path.iter();
-  while (const std::optional<SkPathIter::Rec> r = it.next())
-    all.push_back({r->fVerb,
-                   std::vector<SkPoint>(r->fPoints.begin(), r->fPoints.end()),
-                   r->fVerb == SkPathVerb::kConic ? r->conicWeight() : 1.f});
+  while (const std::optional<SkPathIter::Rec> r = it.next()) {
+    Rec rec{};
+    rec.verb = r->fVerb;
+    rec.count = (uint8_t)std::min<size_t>(r->fPoints.size(), 4);
+    for (uint8_t i = 0; i < rec.count; ++i) rec.p[i] = r->fPoints[i];
+    rec.w = r->fVerb == SkPathVerb::kConic ? r->conicWeight() : 1.f;
+    const size_t v = all.size();
+    all.push_back(rec);
+    if (rec.verb == SkPathVerb::kCubic || rec.verb == SkPathVerb::kQuad ||
+        rec.verb == SkPathVerb::kConic) {
+      for (size_t i = 1; i + 1 < rec.count; ++i, ++handleIdx) {
+        if (handleIdx == nth) {
+          hv = v;
+          hp = i;
+          found = true;
+        }
+      }
+    }
+  }
+  if (!found) return false;
   const auto curved = [&](size_t v) {
     return all[v].verb == SkPathVerb::kCubic;
   };
-  // The moved handle: hv is its segment and hp is the index of its point in
-  // that segment.
-  size_t hv = 0, hp = 0;
-  for (size_t v = 0, k = 0; v < all.size(); ++v)
-    if (all[v].verb == SkPathVerb::kCubic || all[v].verb == SkPathVerb::kQuad ||
-        all[v].verb == SkPathVerb::kConic)
-      for (size_t i = 1; i + 1 < all[v].p.size(); ++i, ++k)
-        if ((int)k == nth) hv = v, hp = i;
   const SkPoint was = all[hv].p[hp];
   all[hv].p[hp] += SkPoint{dx, dy};
   // Find the handle on the other side of the anchor. It is the last handle of
@@ -320,12 +339,12 @@ bool sk_svg_move_handle(const char* data, int nth, float dx, float dy,
       // curve leaves, and the other handle is the last one of the previous
       // curve.
       at = all[hv].p[0];
+      const SkPoint lastEnd = all[last].p[all[last].count - 1];
       size_t before =
           hv - 1 > first
               ? hv - 1
-              : (closed && SkPoint::Distance(all[last].p.back(), at) < 1e-4f
-                     ? last
-                     : SIZE_MAX);
+              : (closed && SkPoint::Distance(lastEnd, at) < 1e-4f ? last
+                                                                  : SIZE_MAX);
       if (before != SIZE_MAX && before > first && curved(before))
         ov = before, op = 2;
     }

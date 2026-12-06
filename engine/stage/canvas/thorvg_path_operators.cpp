@@ -86,12 +86,15 @@ static void curves(RenderPath& into, const PathCommand* cmds, uint32_t cmdsCnt,
               (c1 - c0) * (3.f * u * u) + (c2 - c1) * (6.f * u * t) +
                   (to - c2) * (3.f * t * t)};
         };
+    const float invPieces = 1.f / (float)pieces;
+    auto [a, da] = on(0.f);
+    float t0 = 0.f;
     for (int k = 1; k <= pieces; ++k) {
-      const float t0 = (float)(k - 1) / (float)pieces,
-                  t1 = (float)k / (float)pieces, d = (t1 - t0) / 3.f;
-      const auto [a, da] = on(t0);
+      const float t1 = (float)k * invPieces;
+      const float d = (t1 - t0) / 3.f;
       const auto [b, db] = on(t1);
       into.cubicTo(a + da * d, b - db * d, b);
+      a = b, da = db, t0 = t1;
     }
   };
   for (uint32_t c = 0, p = 0; c < cmdsCnt; ++c) switch (cmds[c]) {
@@ -272,6 +275,8 @@ void tvg_edge(const tvg::PathCommand* cmds, uint32_t cmdsCnt,
   WgMesh mesh;
   WgStroker stroker(&mesh, width, (StrokeCap)cap, (StrokeJoin)join);
   stroker.run(*along);
+  xy.reserve((size_t)mesh.vbuffer.count * 2);
+  idx.reserve((size_t)mesh.ibuffer.count);
   for (uint32_t i = 0; i < mesh.vbuffer.count; ++i)
     xy.push_back(mesh.vbuffer[i].x), xy.push_back(mesh.vbuffer[i].y);
   for (uint32_t i = 0; i < mesh.ibuffer.count; ++i)

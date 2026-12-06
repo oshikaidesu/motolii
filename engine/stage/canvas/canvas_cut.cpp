@@ -57,23 +57,37 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
   // stroke, partition 2D into disjoint fill (F \ S) and stroke (S) at the exact
   // same Z so the two 3D parts meet flush with zero overlap and zero internal
   // seam walls.
+  const int strokeCap =
+      d->fx.cap < 0 ? (int)tvg::StrokeCap::Square : d->fx.cap;
+  const int strokeJoin =
+      d->fx.join < 0 ? (int)tvg::StrokeJoin::Miter : d->fx.join;
   const bool flushStroke = d->fx.thick && !d->hollow && d->edgeWide > 0.f &&
                            !d->bentVoxel && d->fx.dash <= 0.f &&
                            trimFrom <= 0.f && trimTo >= 1.f && !d->fx.heads;
+  const bool flushUnchanged =
+      !refill && !m.idx.empty() && d->cutFlushStroke == flushStroke &&
+      d->cutFlushOutlineRev == d->outlineRev &&
+      (!flushStroke ||
+       (std::fabs(d->cutFlushEdgeWide - d->edgeWide) <= 1e-6f &&
+        d->cutFlushCap == strokeCap && d->cutFlushJoin == strokeJoin));
+  if (flushStroke && flushUnchanged && d->cutFlushSplitOk &&
+      m.idx.size() > d->fillEnd) {
+    return {d->fillEnd, (uint32_t)m.idx.size()};
+  }
   std::vector<tvg::PathCommand> strokeBy;
   std::vector<tvg::Point> strokeAt;
   const bool splitOk =
       flushStroke &&
-      sk_stroke_outline(cmds, cmdsCnt, pts, ptsCnt, d->edgeWide,
-                        d->fx.cap < 0 ? (int)tvg::StrokeCap::Square : d->fx.cap,
-                        d->fx.join < 0 ? (int)tvg::StrokeJoin::Miter
-                                       : d->fx.join,
-                        strokeBy, strokeAt);
+      sk_stroke_outline(cmds, cmdsCnt, pts, ptsCnt, d->edgeWide, strokeCap,
+                        strokeJoin, strokeBy, strokeAt);
   const auto stage_to_path = [&](float2 p) -> float2 {
     const float s = d->sheetHigh > 0.f ? d->sheetHigh : 1.f;
     return {p.x / s * h + 0.5f * w, 0.5f * h - p.y / s * h};
   };
-  if (refill || m.idx.empty() || splitOk) {
+  const bool needFill =
+      refill || m.idx.empty() || !flushUnchanged ||
+      (splitOk != d->cutFlushSplitOk);
+  if (needFill) {
     m.pos.clear(), m.nrm.clear(), m.uv.clear(), m.idx.clear();
     // Voxelized path: it is made of squares, each already two triangles, so
     // nothing needs cutting.
@@ -105,9 +119,10 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
       std::vector<tvg::Point> innerAt;
       bool hasFill = true;
       if (splitOk) {
+        // `strokeBy` is already simplified & winding-normalized by sk_stroke_outline.
         hasFill = sk_op(0, fillBy, fillCnt, fillAt, fillPtsCnt, strokeBy.data(),
                         (uint32_t)strokeBy.size(), strokeAt.data(),
-                        (uint32_t)strokeAt.size(), innerBy, innerAt);
+                        (uint32_t)strokeAt.size(), innerBy, innerAt, true);
         fillBy = innerBy.data(), fillAt = innerAt.data(),
         fillCnt = (uint32_t)innerBy.size();
         fillPtsCnt = (uint32_t)innerAt.size();
@@ -142,6 +157,12 @@ std::vector<uint32_t> shape_cut(Canvas2D* d, float trimFrom, float trimTo,
       extrude_2d_part(m, 0, 0, 0.1f * d->sheetHigh, d->zSlices, skipFillSide);
     }
     d->fillPoints = (uint32_t)m.pos.size(), d->fillEnd = (uint32_t)m.idx.size();
+    d->cutFlushStroke = flushStroke;
+    d->cutFlushSplitOk = splitOk;
+    d->cutFlushEdgeWide = d->edgeWide;
+    d->cutFlushCap = strokeCap;
+    d->cutFlushJoin = strokeJoin;
+    d->cutFlushOutlineRev = d->outlineRev;
   } else {
     // Keep the fill built earlier and rebuild only the edge.
     m.pos.resize(d->fillPoints), m.nrm.resize(d->fillPoints),

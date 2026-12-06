@@ -26,10 +26,12 @@ fn hash3(p: vec3f) -> f32 {
   return fract((q.x + q.y) * q.z);
 }
 
-fn noise3(p: vec3f) -> f32 {
+// Returns vec4f(value, dval/dx, dval/dy, dval/dz) from a single 8-corner hash evaluation.
+fn noise3_grad(p: vec3f) -> vec4f {
   let i = floor(p);
   let f = fract(p);
   let u = f * f * (3.0 - 2.0 * f);
+  let du = 6.0 * f * (1.0 - f);
   let n000 = hash3(i + vec3f(0.0, 0.0, 0.0));
   let n100 = hash3(i + vec3f(1.0, 0.0, 0.0));
   let n010 = hash3(i + vec3f(0.0, 1.0, 0.0));
@@ -38,29 +40,23 @@ fn noise3(p: vec3f) -> f32 {
   let n101 = hash3(i + vec3f(1.0, 0.0, 1.0));
   let n011 = hash3(i + vec3f(0.0, 1.0, 1.0));
   let n111 = hash3(i + vec3f(1.0, 1.0, 1.0));
-  let nx00 = mix(n000, n100, u.x);
-  let nx10 = mix(n010, n110, u.x);
-  let nx01 = mix(n001, n101, u.x);
-  let nx11 = mix(n011, n111, u.x);
-  let nxy0 = mix(nx00, nx10, u.y);
-  let nxy1 = mix(nx01, nx11, u.y);
-  return mix(nxy0, nxy1, u.z) * 2.0 - 1.0;
-}
-
-fn deform_pos(p: vec3f, n: vec3f) -> vec3f {
-  let t = knobs.time * knobs.speed;
-  let np = p * knobs.scale;
-  let n1 = noise3(np + vec3f(t * 0.6, t * 0.4, -t * 0.5)) * 0.55;
-  let n2 = noise3(np * 2.3 + vec3f(-t * 0.9, t * 1.1, t * 0.7) + 7.0) * 0.25;
-  let n3 = noise3(np * 4.7 + vec3f(t * 1.4, -t * 1.2, t * 0.8) + 13.0) * 0.12;
-  let breathe = sin(t * 2.4 + p.y * 3.0) * 0.18;
-  let disp = (n1 + n2 + n3 + breathe) * knobs.wobble;
-  var out = p + n * disp;
-  let sq = sin(t * 3.0) * knobs.squash;
-  out.y = out.y * (1.0 + sq);
-  out.x = out.x * (1.0 - sq * 0.5);
-  out.z = out.z * (1.0 - sq * 0.5);
-  return out;
+  let k0 = n000;
+  let k1 = n100 - n000;
+  let k2 = n010 - n000;
+  let k3 = n001 - n000;
+  let k4 = n000 - n100 - n010 + n110;
+  let k5 = n000 - n010 - n001 + n011;
+  let k6 = n000 - n100 - n001 + n101;
+  let k7 = -n000 + n100 + n010 - n110 + n001 - n101 - n011 + n111;
+  let raw = k0 + k1 * u.x + k2 * u.y + k3 * u.z +
+            k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x +
+            k7 * u.x * u.y * u.z;
+  let grad = 2.0 * du * vec3f(
+    k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z,
+    k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x,
+    k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y
+  );
+  return vec4f(raw * 2.0 - 1.0, grad);
 }
 
 @compute @workgroup_size(64)
@@ -74,20 +70,28 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let nRaw = vec3f(shape_normals[3u * i], shape_normals[3u * i + 1u], shape_normals[3u * i + 2u]);
   let n = select(vec3f(0.0, 0.0, 1.0), normalize(nRaw), length(nRaw) > 1e-5);
 
-  let rawT = vec3f(shape_tangents[4u * i], shape_tangents[4u * i + 1u], shape_tangents[4u * i + 2u]);
-  var t = rawT - n * dot(rawT, n);
-  if (length(t) < 1e-4) {
-    let refAxis = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9);
-    t = cross(refAxis, n);
-  }
-  t = normalize(t);
-  let b = normalize(cross(n, t));
+  let t = knobs.time * knobs.speed;
+  let sq = sin(t * 3.0) * knobs.squash;
+  let sqScale = vec3f(1.0 - sq * 0.5, 1.0 + sq, 1.0 - sq * 0.5);
+  let cofSq = vec3f(sqScale.y * sqScale.z, sqScale.z * sqScale.x, sqScale.x * sqScale.y);
+  let off1 = vec3f(t * 0.6, t * 0.4, -t * 0.5);
+  let off2 = vec3f(-t * 0.9, t * 1.1, t * 0.7) + 7.0;
+  let off3 = vec3f(t * 1.4, -t * 1.2, t * 0.8) + 13.0;
 
-  let eps = 0.01;
-  let p0 = deform_pos(p, n);
-  let pU = deform_pos(p + t * eps, n);
-  let pV = deform_pos(p + b * eps, n);
-  let c = cross(pU - p0, pV - p0);
+  let np = p * knobs.scale;
+  let g1 = noise3_grad(np + off1);
+  let g2 = noise3_grad(np * 2.3 + off2);
+  let g3 = noise3_grad(np * 4.7 + off3);
+  let breatheAng = t * 2.4 + p.y * 3.0;
+  let breathe = sin(breatheAng) * 0.18;
+  let disp = (g1.x * 0.55 + g2.x * 0.25 + g3.x * 0.12 + breathe) * knobs.wobble;
+  let p0 = (p + n * disp) * sqScale;
+
+  let gNoise = (g1.yzw * 0.55 + g2.yzw * (0.25 * 2.3) + g3.yzw * (0.12 * 4.7)) * knobs.scale;
+  let gDisp = (gNoise + vec3f(0.0, cos(breatheAng) * 0.54, 0.0)) * knobs.wobble;
+  // Cofactor of diag(sqScale) * (I + n * gDisp^T) applied to n matches cross(dU, dV).
+  let c0 = n - (gDisp - n * dot(gDisp, n));
+  let c = c0 * cofSq;
   let newN = select(n, normalize(c), length(c) > 1e-7);
 
   points[3u * i] = p0.x;
