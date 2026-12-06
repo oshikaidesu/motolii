@@ -32,8 +32,14 @@ import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart';
+import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
+    show putDownValue;
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
     show writeNumbers, writeWords;
+import 'package:motolii/workspace/state/layers/layer_edits.dart'
+    show moveLayerBy;
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
+    show shiftLayersBy;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
@@ -813,6 +819,92 @@ struct VismDemo {
         spy.laterCalls.any((e) => e.call == 'jump_history' && e.number == 1.0),
         isTrue,
       );
+    });
+
+    test('Hover preview, putDownValue, moveLayerBy, and shiftLayersBy all route through LiveEdit without collisions', () {
+      final (:ws, :spy) = _makeWorkspace();
+      addTearDown(ws.dispose);
+
+      // 1. Hover preview opens LiveEdit in hover mode (never mistaken for a real carry).
+      var hoverCancelled = false;
+      expect(
+        ws.live.holdHover(1, onCancel: () => hoverCancelled = true),
+        isTrue,
+      );
+      expect(ws.live.isOpen, isTrue);
+      expect(ws.live.isHover, isTrue);
+      expect(ws.live.isCarry, isFalse);
+      expect(ws.live.carriedLayer, isNull);
+      ws.live.updateHover('effect', word: 'Glow.fs');
+      expect(
+        spy.laterCalls.any(
+          (e) =>
+              e.call == 'drag_update' &&
+              e.name == 'effect' &&
+              e.word == 'Glow.fs',
+        ),
+        isTrue,
+      );
+
+      // Escape cancels hover preview with drag_end(0) and runs onCancel.
+      expect(ws.live.cancel(), isTrue);
+      expect(hoverCancelled, isTrue);
+      expect(ws.live.isOpen, isFalse);
+      expect(ws.live.isHover, isFalse);
+      expect(spy.laterCalls.last.call, 'drag_end');
+      expect(spy.laterCalls.last.number, 0);
+
+      // 2. Active real carry drag blocks hover preview from stealing the drag.
+      spy.clear();
+      ws.live.hold(1);
+      expect(ws.live.holdHover(1), isFalse);
+      expect(ws.live.isCarry, isTrue);
+      expect(ws.live.isHover, isFalse);
+      expect(spy.laterCalls.where((e) => e.call == 'drag_start'), hasLength(1));
+
+      // putDownValue cancels the active carry drag; calling again when idle emits no rogue drag_end.
+      putDownValue(ws);
+      expect(ws.live.isOpen, isFalse);
+      expect(spy.laterCalls.last.call, 'drag_end');
+      expect(spy.laterCalls.last.number, 0);
+      spy.clear();
+      putDownValue(ws);
+      expect(spy.laterCalls, isEmpty);
+
+      // 3. Starting a real carry drag while hover is active discards hover (keep: false) first.
+      spy.clear();
+      expect(ws.live.holdHover(1), isTrue);
+      ws.live.hold(1, peers: [2]);
+      final calls = spy.laterCalls.map((e) => '${e.call}:${e.number}').toList();
+      expect(calls, ['drag_start:0.0', 'drag_end:0.0', 'drag_start:0.0']);
+      expect(ws.live.isCarry, isTrue);
+      expect(ws.live.isHover, isFalse);
+      ws.live.letGo(keep: true);
+
+      // 4. moveLayerBy & shiftLayersBy discard any open hover preview before atomic commit.
+      spy.clear();
+      expect(ws.live.holdHover(1), isTrue);
+      moveLayerBy(ws, 1, 10.0, -5.0, (_, _) {});
+      expect(ws.live.isHover, isFalse);
+      expect(spy.laterCalls.map((e) => '${e.call}:${e.number}').toList(), [
+        'drag_start:0.0',
+        'drag_end:0.0',
+        'drag_start:0.0',
+        'drag_end:1.0',
+      ]);
+      expect(spy.dragUpdates.last.by, 'place');
+
+      spy.clear();
+      expect(ws.live.holdHover(1), isTrue);
+      shiftLayersBy(ws, [1, 2], 0.5);
+      expect(ws.live.isHover, isFalse);
+      expect(spy.laterCalls.first.call, 'drag_start');
+      expect(spy.laterCalls[1].call, 'drag_end');
+      expect(spy.laterCalls[1].number, 0);
+      expect(spy.laterCalls[2].call, 'together');
+      expect(spy.laterCalls[2].number, 1);
+      expect(spy.laterCalls.last.call, 'together');
+      expect(spy.laterCalls.last.number, 0);
     });
   });
 }

@@ -52,6 +52,17 @@ Canvas2D* flat_mesh(Stage& s, const char* form, float wide,
 // Updates a cut flat_mesh's solid fill or stroke tint in place without rebuilding the mesh.
 bool flat_recolor(Canvas2D* d, bool edge, filament::math::float3 colour);
 
+// Runs the shared path-deformation pipeline (trace override, ordered path
+// operators or legacy bend parameters, cached morph/blend, Skia boolean, and
+// legacy post-boolean voxelization) onto `target`, updating `d->bentVoxel` and
+// `d->outlineRev`. Shared by `bend_at` (2D vector) and `cut_at` (3D mesh).
+void apply_shape_deformation(Canvas2D* d, tvg::Shape* target,
+                             const std::array<float, 12>& normBend,
+                             const std::vector<PathOpStep>& steps,
+                             const Canvas2D::Other& join,
+                             const Canvas2D::Other& morph,
+                             const Canvas2D::Other& trace);
+
 // Rebuilds the triangles of a flat shape for the next frame when its path
 // inputs changed. `trim` is After Effects' trim paths on the edge: x is the
 // amount cut off the end, y the amount cut off the start and z the offset slid

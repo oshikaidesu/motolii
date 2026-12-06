@@ -220,7 +220,7 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
     ScreenFx::Target& into = fx.targets[(size_t)t];
     if (into.persistent) {
       const int back = 1 - into.front;
-      drawPass(into.wgpu[back], false);
+      if (into.wgpu[back]) drawPass(into.wgpu[back], false);
       into.front = back;
     } else {
       PooledTarget* prev = pooled[(size_t)t];
@@ -233,15 +233,18 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
   }
   if (fx.passes.back() >= 0 && !directFinal) {
     const size_t idx = (size_t)fx.passes.back();
-    const ScreenFx::Target& last = fx.targets[idx];
-    WGPUTexture src =
-        last.persistent ? last.wgpu[last.front] : pooled[idx]->wgpu;
-    if (DawnPass* copy = screen_shared_copy(s); copy && src) {
-      DawnDrawOptions opts{};
-      opts.blend_override =
-          (int)(over ? DawnBlend::AlphaOver : DawnBlend::Replace);
-      opts.clear_target = !over;
-      copy->draw_ex(*s.dawn, &src, 1, toW, opts);
+    if (idx < fx.targets.size()) {
+      const ScreenFx::Target& last = fx.targets[idx];
+      WGPUTexture src = last.persistent
+                            ? last.wgpu[last.front]
+                            : (pooled[idx] ? pooled[idx]->wgpu : nullptr);
+      if (DawnPass* copy = screen_shared_copy(s); copy && src) {
+        DawnDrawOptions opts{};
+        opts.blend_override =
+            (int)(over ? DawnBlend::AlphaOver : DawnBlend::Replace);
+        opts.clear_target = !over;
+        copy->draw_ex(*s.dawn, &src, 1, toW, opts);
+      }
     }
   }
   releaseAll();

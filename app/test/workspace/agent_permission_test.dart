@@ -1,4 +1,4 @@
-// ACP permission handling: nested outcome JSON (spec-compliant), auto-approve (default on), parallel request queuing, and skill syncing.
+// ACP permission handling: nested outcome JSON (spec-compliant), safe default (autoApprove off), parallel request queuing, and skill syncing.
 import 'dart:io';
 
 import 'package:acpd/acpd.dart';
@@ -7,10 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/storage/agent/agent_files.dart' show syncAgentSkills;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 
-RequestPermissionRequest _permReq(String id, String title) =>
+RequestPermissionRequest _permReq(String id, String title, {ToolKind? kind}) =>
     RequestPermissionRequest(
       sessionId: 's1',
-      toolCall: ToolCallUpdate(toolCallId: id, title: title),
+      toolCall: ToolCallUpdate(toolCallId: id, title: title, kind: kind),
       options: const [
         PermissionOption(
           optionId: 'allow-once',
@@ -45,11 +45,39 @@ void main() {
     });
   });
 
-  test('autoApprove defaults on, approves tools immediately, and still pauses on AskQuestion', () async {
+  test('autoApprove defaults off and blocks external execute tools by default', () async {
     final session = AcpChatSession(
       'Cursor',
       const AcpAgentConfig(command: 'true'),
       '/tmp',
+      mcpServers: const [
+        McpServerHttp(name: 'motolii', url: 'http://127.0.0.1:9/mcp'),
+      ],
+    );
+    expect(session.autoApprove, isFalse);
+
+    final execFuture = session.handlePermissionRequest(
+      _permReq('exec-1', 'Run shell command', kind: ToolKind.execute),
+    );
+    expect(session.asked?.toolCall.toolCallId, 'exec-1');
+    session.answer(null);
+    expect(await execFuture, isA<PermissionCancelled>());
+
+    // Even a spoofed motolii title with ToolKind.execute must NOT auto-approve.
+    final spoofFuture = session.handlePermissionRequest(
+      _permReq('exec-2', 'mcp__motolii__get_scene', kind: ToolKind.execute),
+    );
+    expect(session.asked?.toolCall.toolCallId, 'exec-2');
+    session.answer(null);
+    expect(await spoofFuture, isA<PermissionCancelled>());
+  });
+
+  test('explicit autoApprove approves tools immediately and still pauses on AskQuestion', () async {
+    final session = AcpChatSession(
+      'Cursor',
+      const AcpAgentConfig(command: 'true'),
+      '/tmp',
+      autoApprove: true,
     );
     expect(session.autoApprove, isTrue);
     final approved = await session.handlePermissionRequest(

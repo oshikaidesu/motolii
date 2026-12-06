@@ -146,8 +146,8 @@ class EffectPlacesState extends State<EffectPlaces> {
     _menu.currentState?.show(box?.globalToLocal(at) ?? Offset.zero, items);
   }
 
-  /// The menus' items. This list owns the naming field.
-  late final menus = EffectPlacesMenus(
+  /// The menus' items. Built from the current widget props so updates never read stale context or known effects.
+  EffectPlacesMenus get menus => EffectPlacesMenus(
     c: widget.c,
     known: widget.known,
     put: widget.put,

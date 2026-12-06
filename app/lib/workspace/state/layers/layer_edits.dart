@@ -31,11 +31,7 @@ void moveLayerBy(
   double dy,
   void Function(bool done, String why) then,
 ) {
-  final m = ws.inside;
-  if (m == null) return;
-  m.dragStart(layer);
-  m.dragUpdate('place', dx, dy);
-  ws.after(m.dragEnd(keep: true), then);
+  ws.live.applyAtomicUpdate(layer, 'place', dx, dy, then: then);
 }
 
 /// Starts an undo step: every change queued until [groupEnd] is one step. Returns its ticket.

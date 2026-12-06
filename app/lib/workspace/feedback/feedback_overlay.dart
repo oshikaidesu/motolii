@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/gestures.dart' show PointerHoverEvent, kPrimaryButton;
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
@@ -68,7 +69,9 @@ class _FeedbackHostState extends State<FeedbackHost> {
     telemetry: UxTelemetry(
       persist: widget.persistTelemetry,
       onResolveTarget: (pos) {
-        if (!mounted || _lastSize.isEmpty) return (target: null, source: null);
+        if (!kDebugMode || !mounted || _lastSize.isEmpty) {
+          return (target: null, source: null);
+        }
         final resolved = resolveTargetAt(
           context,
           pos,
@@ -214,19 +217,20 @@ class _FeedbackHostState extends State<FeedbackHost> {
   void _onPointerDown(PointerDownEvent e, Size size) {
     if (_ctrl.markMode) return;
     final pos = e.localPosition;
-    final target = resolveTargetAt(
-      context,
-      pos,
-      size,
-      rootBox: _captureRootBox(),
-    );
+    final target = kDebugMode
+        ? resolveTargetAt(context, pos, size, rootBox: _captureRootBox())
+        : null;
     _ctrl.telemetry.recordPointerDown(
       pos,
       size,
       docRev: widget.ws.rev,
       selectedLayer: widget.ws.selected,
-      target: target.keyLabel ?? target.widgetName,
-      source: target.primarySource.isEmpty ? null : target.primarySource,
+      target: target == null
+          ? classifyWindowZone(pos, size)
+          : (target.keyLabel ?? target.widgetName),
+      source: target == null || target.primarySource.isEmpty
+          ? null
+          : target.primarySource,
     );
   }
 
@@ -257,14 +261,11 @@ class _FeedbackHostState extends State<FeedbackHost> {
       selectedLayer: beforeSel,
     );
     if (!wasClick) return;
-    final target = resolveTargetAt(
-      context,
-      pos,
-      size,
-      rootBox: _captureRootBox(),
-    );
+    final target = kDebugMode
+        ? resolveTargetAt(context, pos, size, rootBox: _captureRootBox())
+        : null;
     // Do not flag the feedback toolbar/toggle buttons themselves as dead clicks.
-    final k = target.keyLabel ?? '';
+    final k = target?.keyLabel ?? '';
     if (k == 'ws-ux-trail' ||
         k == 'ws-feedback-mark' ||
         k.startsWith('feedback-')) {
@@ -282,8 +283,10 @@ class _FeedbackHostState extends State<FeedbackHost> {
         beforeSelected: beforeSel,
         afterSelected: widget.ws.selected,
         focusChanged: FocusManager.instance.primaryFocus != beforeFocus,
-        target: target.keyLabel ?? target.widgetName,
-        source: target.primarySource.isEmpty ? null : target.primarySource,
+        target: target == null ? zone : (target.keyLabel ?? target.widgetName),
+        source: target == null || target.primarySource.isEmpty
+            ? null
+            : target.primarySource,
       );
     });
   }

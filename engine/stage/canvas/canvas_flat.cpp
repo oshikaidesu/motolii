@@ -229,6 +229,104 @@ bool flat_recolor(Canvas2D* d, bool edge, float3 colour) {
   return false;
 }
 
+void apply_shape_deformation(Canvas2D* d, tvg::Shape* target,
+                             const std::array<float, 12>& normBend,
+                             const std::vector<PathOpStep>& steps,
+                             const Canvas2D::Other& join,
+                             const Canvas2D::Other& morph,
+                             const Canvas2D::Other& trace) {
+  d->bentVoxel = false;
+  const float high = d->plainHigh;
+  // When tracing, the traced path replaces the shape's own path.
+  const bool traces = !trace.by.empty();
+  std::vector<tvg::PathCommand> pathBy = traces ? trace.by : d->plain;
+  std::vector<tvg::Point> pathAt = traces ? trace.at : d->plainAt;
+  if (!steps.empty()) {
+    d->bentVoxel =
+        apply_path_steps(target, std::move(pathBy), std::move(pathAt), steps,
+                         d->plainSide, high, d->fine);
+  } else {
+    std::vector<PathOpStep> legacy;
+    if (normBend[10] > 0.f) legacy.push_back({7, normBend[10], 0.f, 0.f});
+    if (normBend[8] >= 2.f) legacy.push_back({5, normBend[8], 0.f, 0.f});
+    if (normBend[0] > 0.f) legacy.push_back({0, normBend[0], 0.f, 0.f});
+    if (normBend[1] != 0.f) legacy.push_back({1, normBend[1], 0.f, 0.f});
+    if (normBend[2] != 0.f)
+      legacy.push_back({2, normBend[2], normBend[3], normBend[4]});
+    if (normBend[5] != 0.f) legacy.push_back({3, normBend[5], 0.f, 0.f});
+    if (normBend[6] > 0.f)
+      legacy.push_back({4, normBend[6], normBend[7], normBend[11]});
+    apply_path_steps(target, std::move(pathBy), std::move(pathAt), legacy,
+                     d->plainSide, high, d->fine);
+  }
+  if (morph.much > 0.f) {
+    // Morph toward the other path by morph.much; paths are walked at even
+    // steps and matched point to point.
+    const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(target);
+    const uint64_t hA = path_hash(cmds, cmdsCnt, pts, ptsCnt);
+    const uint64_t hB =
+        path_hash(morph.by.data(), (uint32_t)morph.by.size(), morph.at.data(),
+                  (uint32_t)morph.at.size());
+    if (!d->morphCache.valid || d->morphCache.hashA != hA ||
+        d->morphCache.hashB != hB) {
+      d->morphCache.prepared = sk_morph_prepare(
+          cmds, cmdsCnt, pts, ptsCnt, morph.by.data(),
+          (uint32_t)morph.by.size(), morph.at.data(),
+          (uint32_t)morph.at.size());
+      d->morphCache.hashA = hA;
+      d->morphCache.hashB = hB;
+      d->morphCache.valid = true;
+    }
+    const PreparedMorph& prep = d->morphCache.prepared;
+    std::vector<tvg::PathCommand> c;
+    std::vector<tvg::Point> p;
+    if (morph.how > 1) {
+      // A blend: steps from this path to the other, combined into one path.
+      std::vector<tvg::PathCommand> all;
+      std::vector<tvg::Point> at;
+      const size_t perStepCmds =
+          prep.contours.size() * (size_t)(PreparedMorph::kSamples + 1);
+      const size_t perStepPts =
+          prep.contours.size() * (size_t)PreparedMorph::kSamples;
+      all.reserve(perStepCmds * (size_t)morph.how);
+      at.reserve(perStepPts * (size_t)morph.how);
+      for (int k = 0; k < morph.how; ++k)
+        if (sk_morph_eval(prep, (float)k / (float)(morph.how - 1), c, p))
+          all.insert(all.end(), c.begin(), c.end()),
+              at.insert(at.end(), p.begin(), p.end());
+      if (!all.empty()) outline_put(target, all, at);
+    } else if (sk_morph_eval(prep, std::min(morph.much, 1.f), c, p)) {
+      outline_put(target, c, p);
+    }
+    d->bentVoxel = false;
+  }
+  if (join.how >= 0) {
+    const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(target);
+    std::vector<tvg::PathCommand> c;
+    std::vector<tvg::Point> p;
+    sk_op(join.how, cmds, cmdsCnt, pts, ptsCnt, join.by.data(),
+          (uint32_t)join.by.size(), join.at.data(), (uint32_t)join.at.size(), c,
+          p);
+    if (c.empty())
+      target->reset();
+    else
+      outline_put(target, c, p);
+    d->bentVoxel = false;
+  }
+  if (steps.empty() && normBend[9] > 0.f) {
+    const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(target);
+    std::vector<tvg::PathCommand> c;
+    std::vector<tvg::Point> p;
+    sk_voxel(cmds, cmdsCnt, pts, ptsCnt, normBend[9] * high, c, p);
+    if (c.empty())
+      target->reset();
+    else
+      outline_put(target, c, p);
+    d->bentVoxel = !c.empty();
+  }
+  ++d->outlineRev;
+}
+
 void cut_at(Stage& s, Canvas2D* d, float3 trim,
             const std::array<float, 12>& bend, Canvas2D::Other join,
             Canvas2D::Other morph, Canvas2D::Other trace,
@@ -281,95 +379,7 @@ void cut_at(Stage& s, Canvas2D* d, float3 trim,
   if (rebend) {
     d->bent = normBend, d->bentSteps = steps, d->joined = join,
     d->morphed = morph, d->traced = trace;
-    d->bentVoxel = false;
-    const float high = d->plainHigh;
-    // When tracing, the traced path replaces the shape's own path.
-    const bool traces = !trace.by.empty();
-    std::vector<tvg::PathCommand> pathBy = traces ? trace.by : d->plain;
-    std::vector<tvg::Point> pathAt = traces ? trace.at : d->plainAt;
-    if (!steps.empty()) {
-      d->bentVoxel =
-          apply_path_steps(d->outline, std::move(pathBy), std::move(pathAt),
-                           steps, d->plainSide, high, d->fine);
-    } else {
-      std::vector<PathOpStep> legacy;
-      if (normBend[10] > 0.f) legacy.push_back({7, normBend[10], 0.f, 0.f});
-      if (normBend[8] >= 2.f) legacy.push_back({5, normBend[8], 0.f, 0.f});
-      if (normBend[0] > 0.f) legacy.push_back({0, normBend[0], 0.f, 0.f});
-      if (normBend[1] != 0.f) legacy.push_back({1, normBend[1], 0.f, 0.f});
-      if (normBend[2] != 0.f)
-        legacy.push_back({2, normBend[2], normBend[3], normBend[4]});
-      if (normBend[5] != 0.f) legacy.push_back({3, normBend[5], 0.f, 0.f});
-      if (normBend[6] > 0.f)
-        legacy.push_back({4, normBend[6], normBend[7], normBend[11]});
-      apply_path_steps(d->outline, std::move(pathBy), std::move(pathAt), legacy,
-                       d->plainSide, high, d->fine);
-    }
-    if (morph.much > 0.f) {
-      // Morph toward the other path by morph.much
-      // paths are walked at even steps and matched point to point.
-      const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
-      const uint64_t hA = path_hash(cmds, cmdsCnt, pts, ptsCnt);
-      const uint64_t hB =
-          path_hash(morph.by.data(), (uint32_t)morph.by.size(), morph.at.data(),
-                    (uint32_t)morph.at.size());
-      if (!d->morphCache.valid || d->morphCache.hashA != hA ||
-          d->morphCache.hashB != hB) {
-        d->morphCache.prepared = sk_morph_prepare(
-            cmds, cmdsCnt, pts, ptsCnt, morph.by.data(),
-            (uint32_t)morph.by.size(), morph.at.data(),
-            (uint32_t)morph.at.size());
-        d->morphCache.hashA = hA;
-        d->morphCache.hashB = hB;
-        d->morphCache.valid = true;
-      }
-      const PreparedMorph& prep = d->morphCache.prepared;
-      std::vector<tvg::PathCommand> c;
-      std::vector<tvg::Point> p;
-      if (morph.how > 1) {
-        // A blend: steps from this path to the other, combined into one path.
-        std::vector<tvg::PathCommand> all;
-        std::vector<tvg::Point> at;
-        const size_t perStepCmds =
-            prep.contours.size() * (size_t)(PreparedMorph::kSamples + 1);
-        const size_t perStepPts =
-            prep.contours.size() * (size_t)PreparedMorph::kSamples;
-        all.reserve(perStepCmds * (size_t)morph.how);
-        at.reserve(perStepPts * (size_t)morph.how);
-        for (int k = 0; k < morph.how; ++k)
-          if (sk_morph_eval(prep, (float)k / (float)(morph.how - 1), c, p))
-            all.insert(all.end(), c.begin(), c.end()),
-                at.insert(at.end(), p.begin(), p.end());
-        if (!all.empty()) outline_put(d->outline, all, at);
-      } else if (sk_morph_eval(prep, std::min(morph.much, 1.f), c, p))
-        outline_put(d->outline, c, p);
-      d->bentVoxel = false;
-    }
-    if (join.how >= 0) {
-      const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
-      std::vector<tvg::PathCommand> c;
-      std::vector<tvg::Point> p;
-      sk_op(join.how, cmds, cmdsCnt, pts, ptsCnt, join.by.data(),
-            (uint32_t)join.by.size(), join.at.data(), (uint32_t)join.at.size(),
-            c, p);
-      if (c.empty())
-        d->outline->reset();
-      else
-        outline_put(d->outline, c, p);
-      d->bentVoxel = false;
-    }
-    if (steps.empty() && normBend[9] > 0.f) {
-      const auto [cmds, pts, cmdsCnt, ptsCnt] = outline_path(d->outline);
-      std::vector<tvg::PathCommand> c;
-      std::vector<tvg::Point> p;
-      sk_voxel(cmds, cmdsCnt, pts, ptsCnt, normBend[9] * high, c, p);
-      if (c.empty())
-        d->outline->reset();
-      else
-        outline_put(d->outline, c, p);
-      d->bentVoxel = !c.empty();
-    }
-    ++d->outlineRev;
+    apply_shape_deformation(d, d->outline, normBend, steps, join, morph, trace);
   }
   const float from = std::clamp(trim.y, 0.f, 1.f) + trim.z,
               to = 1.f - std::clamp(trim.x, 0.f, 1.f) + trim.z;

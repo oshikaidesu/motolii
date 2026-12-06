@@ -1,10 +1,13 @@
 // Unit tests for UxTelemetry friction detection (circling, hesitation,
 // cross-screen ping-pong, dead/rage click, undo bounce) and FeedbackHost UI.
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:motolii/storage/feedback_store.dart'
+    show appendTelemetryLines, flushTelemetryWrites;
 import 'package:motolii/workspace/feedback/feedback_controller.dart';
 import 'package:motolii/workspace/feedback/feedback_overlay.dart';
 import 'package:motolii/workspace/feedback/ux_telemetry.dart';
@@ -177,6 +180,47 @@ void main() {
       expect(md, contains('too small'));
       expect(md, contains('## Marks (1)'));
       expect(scope.controller.marks.first.tool, FeedbackTool.circle);
+    },
+  );
+
+  test(
+    'appendTelemetryLines serializes async writes and rotates past maxBytes',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('motolii_tel_');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+
+      // Queue two back-to-back async writes without awaiting the first.
+      final f1 = appendTelemetryLines(
+        ['{"seq":1}', '{"seq":2}'],
+        root: dir.path,
+        maxBytes: 24,
+      );
+      final f2 = appendTelemetryLines(
+        ['{"seq":3}'],
+        root: dir.path,
+        maxBytes: 24,
+      );
+      // Third write triggers rotation because 3 lines (>24 bytes) are already on disk.
+      final f3 = appendTelemetryLines(
+        ['{"seq":4}'],
+        root: dir.path,
+        maxBytes: 24,
+      );
+      await Future.wait([f1, f2, f3]);
+      await flushTelemetryWrites();
+
+      final cur = File('${dir.path}/session_trace.jsonl');
+      final prev = File('${dir.path}/session_trace.prev.jsonl');
+      expect(await prev.exists(), isTrue);
+      expect(await cur.exists(), isTrue);
+      expect((await prev.readAsString()).trim().split('\n'), [
+        '{"seq":1}',
+        '{"seq":2}',
+        '{"seq":3}',
+      ]);
+      expect((await cur.readAsString()).trim().split('\n'), ['{"seq":4}']);
     },
   );
 }

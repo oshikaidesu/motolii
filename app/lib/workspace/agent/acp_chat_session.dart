@@ -63,7 +63,7 @@ class AcpChatSession extends ChangeNotifier {
     this.env = const {},
     this.mcpServers = const [],
     this.additionalDirectories = const [],
-    bool autoApprove = true,
+    bool autoApprove = false,
   }) {
     _autoApprove = autoApprove;
   }
@@ -71,7 +71,9 @@ class AcpChatSession extends ChangeNotifier {
   late bool _autoApprove;
 
   /// When true, tool permission prompts are approved automatically (interactive
-  /// user questions such as AskQuestion still pause for the user).
+  /// user questions such as AskQuestion still pause for the user). Defaults to
+  /// false so only Motolii's built-in non-mutating MCP tools auto-approve unless
+  /// the user explicitly opts in via the composer toggle.
   bool get autoApprove => _autoApprove;
   set autoApprove(bool value) {
     if (_autoApprove == value) return;

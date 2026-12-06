@@ -7,12 +7,19 @@ import 'dart:typed_data';
 
 import 'package:acpd/acpd.dart'
     show
+        McpServerHttp,
+        PermissionCancelled,
+        PermissionOption,
+        PermissionOptionKind,
+        RequestPermissionRequest,
         SessionConfigBooleanOption,
         SessionConfigOptionCategory,
         SessionConfigSelectOption,
         SessionConfigSelectOptionValue,
         SessionConfigUngroupedOptions,
-        TextContentBlock;
+        TextContentBlock,
+        ToolCallUpdate,
+        ToolKind;
 import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/widgets.dart';
@@ -31,8 +38,9 @@ import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show CardParamNames;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 import 'package:motolii/workspace/agent/agent_pane.dart'
-    show AgentStarterPrompts;
-import 'package:motolii/workspace/agent/agent_registry.dart' show agentRegistry;
+    show AgentStarterPrompts, debugAgentSessions, disposeAllAgentSessions;
+import 'package:motolii/workspace/agent/agent_registry.dart'
+    show agentRegistry, buildWindowsAgentConfig;
 import 'package:motolii/workspace/agent/agent_settings.dart';
 import 'package:motolii/workspace/agent/layer_code.dart'
     show
@@ -1280,5 +1288,90 @@ struct Params {
     final schemaText = jsonEncode(MotoliiMcpBridge.toolSchemas());
     expect(schemaText, contains('"fonts"'));
     expect(schemaText, contains('"tag_shelf_item"'));
+  });
+
+  test('ACP security defaults: autoApprove defaults false, blocks ToolKind.execute, disposes sessions, and avoids Windows cmd /c', () async {
+    final session = AcpChatSession(
+      'Cursor',
+      const AcpAgentConfig(command: 'true'),
+      '/tmp',
+      mcpServers: const [
+        McpServerHttp(name: 'motolii', url: 'http://127.0.0.1:9/mcp'),
+      ],
+    );
+    expect(session.autoApprove, isFalse);
+
+    final pending = session.handlePermissionRequest(
+      const RequestPermissionRequest(
+        sessionId: 's1',
+        toolCall: ToolCallUpdate(
+          toolCallId: 'exec-1',
+          title: 'bash: rm -rf /',
+          kind: ToolKind.execute,
+        ),
+        options: [
+          PermissionOption(
+            optionId: 'allow-once',
+            name: 'Allow once',
+            kind: PermissionOptionKind.allowOnce,
+          ),
+        ],
+      ),
+    );
+    expect(session.asked?.toolCall.toolCallId, 'exec-1');
+
+    // Registering into shared session list and calling disposeAllAgentSessions cancels & cleans up.
+    debugAgentSessions.value = [session];
+    disposeAllAgentSessions();
+    expect(debugAgentSessions.value, isEmpty);
+    expect(await pending, isA<PermissionCancelled>());
+
+    // Windows launch hardening: native exe runs directly (no cmd /c).
+    final nativeCfg = buildWindowsAgentConfig(
+      ['claude', '--acp'],
+      const {'FOO': 'bar'},
+      resolvedExecutable: r'C:\Tools\claude.exe',
+    );
+    expect(nativeCfg.command, r'C:\Tools\claude.exe');
+    expect(nativeCfg.args, ['--acp']);
+    expect(nativeCfg.env['FOO'], 'bar');
+
+    // Windows .cmd shim passes validated args via PowerShell env vars, never cmd /c.
+    final shimCfg = buildWindowsAgentConfig(
+      ['npx', '-y', '@zed-industries/claude-code-acp'],
+      const {'NODE_ENV': 'production'},
+      resolvedExecutable: r'C:\Program Files\nodejs\npx.cmd',
+    );
+    expect(shimCfg.command, 'powershell');
+    expect(shimCfg.args.first, '-NoProfile');
+    expect(
+      shimCfg.env['MOTOLII_AGENT_BIN'],
+      r'C:\Program Files\nodejs\npx.cmd',
+    );
+    expect(shimCfg.env['MOTOLII_AGENT_ARG_0'], '"-y"');
+    expect(
+      shimCfg.env['MOTOLII_AGENT_ARG_1'],
+      '"@zed-industries/claude-code-acp"',
+    );
+
+    // Shell metacharacters / control chars rejected on Windows batch shims.
+    for (final badArg in [
+      'pkg & calc.exe',
+      '%COMSPEC%',
+      'a"b',
+      'a|b',
+      'a>out',
+      'a\nb',
+    ]) {
+      expect(
+        () => buildWindowsAgentConfig(
+          ['npx', '-y', badArg],
+          const {},
+          resolvedExecutable: r'C:\nodejs\npx.cmd',
+        ),
+        throwsArgumentError,
+        reason: badArg,
+      );
+    }
   });
 }

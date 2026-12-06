@@ -5,13 +5,15 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <tuple>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "community/script_runner/script_runner.h"
@@ -400,6 +402,83 @@ TEST(HostApi, TextStylesAndStyleRuleFormats) {
     EXPECT_EQ(ms.text_styles(1.0, {}, {}, ""), "@/\\d+/ font-size: 120%");
   }
   fs::remove(modFile);
+}
+
+struct ScopedEnv {
+  std::string key;
+  std::string old_val;
+  bool had_old = false;
+  ScopedEnv(const char* k, const char* v) : key(k) {
+    if (const char* cur = std::getenv(k)) {
+      had_old = true;
+      old_val = cur;
+    }
+    set(v);
+  }
+  ~ScopedEnv() { set(had_old ? old_val.c_str() : nullptr); }
+  void set(const char* v) {
+#ifdef _WIN32
+    _putenv_s(key.c_str(), v ? v : "");
+#else
+    if (v)
+      setenv(key.c_str(), v, 1);
+    else
+      unsetenv(key.c_str());
+#endif
+  }
+};
+
+TEST(HostApi, ScriptCommentCannotBypassMemoryOrTimeoutLimits) {
+  // 1. Timeout ceiling: script comments `--timeout_ms:0` / `--timeout_ms:60000`
+  //    must not disable or raise the host-configured 40 ms cap.
+  {
+    ScopedEnv timeoutGuard("MOTOLII_SCRIPT_TIMEOUT_MS", "40");
+    for (const char* header : {"// --timeout_ms:0\n", "// --timeout_ms:60000\n"}) {
+      const fs::path file =
+          fs::temp_directory_path() / "motolii_timeout_clamp_test.js";
+      std::ofstream(file) << header << "function each() { return {}; }\n";
+      Script s(file.generic_string(), P5());
+      ASSERT_TRUE(s.ok()) << s.trouble();
+      const auto t0 = std::chrono::steady_clock::now();
+      const std::string res = s.answers("while (true) {}");
+      const auto elapsedMs =
+          std::chrono::duration_cast<std::chrono::milliseconds>(
+              std::chrono::steady_clock::now() - t0)
+              .count();
+      fs::remove(file);
+      EXPECT_TRUE(res.empty());
+      EXPECT_LT(elapsedMs, 1000);
+    }
+  }
+
+  // 2. Memory ceiling: script comments `--memory_limit_mb:0` / `--memory_limit_mb:4096`
+  //    must not disable or raise the host-configured 8 MiB cap, while tightening works.
+  {
+    ScopedEnv memGuard("MOTOLII_SCRIPT_MEMORY_LIMIT_MB", "8");
+    for (const char* header :
+         {"// --memory_limit_mb:0\n", "// --memory_limit_mb:4096\n"}) {
+      const fs::path file =
+          fs::temp_directory_path() / "motolii_mem_clamp_test.js";
+      std::ofstream(file) << header << "function each() { return {}; }\n";
+      Script s(file.generic_string(), P5());
+      ASSERT_TRUE(s.ok()) << s.trouble();
+      const std::string res =
+          s.answers("(() => { const a = new Uint8Array(32 * 1024 * 1024); return a.length; })()");
+      fs::remove(file);
+      EXPECT_TRUE(res.empty());
+    }
+    // Tightening below the host ceiling (2 MiB < 8 MiB) still takes effect.
+    const fs::path tightFile =
+        fs::temp_directory_path() / "motolii_mem_tighten_test.js";
+    std::ofstream(tightFile)
+        << "// --memory_limit_mb:2\nfunction each() { return {}; }\n";
+    Script tight(tightFile.generic_string(), P5());
+    ASSERT_TRUE(tight.ok()) << tight.trouble();
+    const std::string tightRes = tight.answers(
+        "(() => { const a = new Uint8Array(4 * 1024 * 1024); return a.length; })()");
+    fs::remove(tightFile);
+    EXPECT_TRUE(tightRes.empty());
+  }
 }
 
 }  // namespace

@@ -9,11 +9,10 @@ import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfRgbFloats;
-import 'package:motolii/workspace/inspector_feed/cards.dart'
-    show isEndImageParam;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow;
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
+import 'package:motolii/workspace/state/live_edit.dart' show LiveEdit;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The time of the frame on the canvas (available without waiting for the playhead to sync).
@@ -217,11 +216,7 @@ void writeNumbers(
     ws.live.commitCarryBatch((m) {
       for (final o in also) {
         // Settled typed value on multi-selection sets the same absolute value on every peer.
-        m.dragStart(o);
-        for (final e in carried.entries) {
-          m.dragUpdateLater(e.key, number: e.value);
-        }
-        m.dragEnd(keep: true);
+        LiveEdit.queueAtomicDrag(m, o, carried);
       }
     }, then: (done, no) => tellRefusal(ws, why ?? (done ? null : no)));
   }

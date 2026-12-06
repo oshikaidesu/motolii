@@ -5,6 +5,7 @@
 // the Flutter authors' flutter_markdown carried on) in the app's text styles.
 import 'dart:async' show unawaited;
 import 'dart:convert' show jsonEncode;
+import 'dart:ui' show AppExitResponse;
 
 import 'package:acpd/acpd.dart'
     show
@@ -95,6 +96,70 @@ final _sessionIdentities = Expando<_AgentSessionIdentity>(
 /// Multi-session conversations outlive the pane when docked tabs rebuild.
 final _sessions = ValueNotifier<List<AcpChatSession>>([]);
 final _activeIndex = ValueNotifier<int>(0);
+
+AppLifecycleListener? _sessionsLifecycle;
+WorkspaceController? _sessionsWorkspace;
+(String?, String?)? _sessionsProject;
+
+void _onSessionsDocumentChanged() {
+  final ws = _sessionsWorkspace;
+  if (ws == null || _sessions.value.isEmpty) return;
+  final next = (ws.documentFolder, ws.document);
+  if (_sessionsProject != null &&
+      (next.$1 != null || next.$2 != null) &&
+      next != _sessionsProject) {
+    disposeAllAgentSessions();
+  }
+}
+
+void _detachWorkspaceSessionHook() {
+  final ws = _sessionsWorkspace;
+  _sessionsWorkspace = null;
+  _sessionsProject = null;
+  if (ws == null) return;
+  try {
+    ws.on[WorkspaceAspect.document]!.removeListener(_onSessionsDocumentChanged);
+  } catch (_) {}
+}
+
+void _attachSessionCleanupHooks(WorkspaceController ws) {
+  _sessionsLifecycle ??= AppLifecycleListener(
+    onDetach: disposeAllAgentSessions,
+    onExitRequested: () async {
+      disposeAllAgentSessions();
+      return AppExitResponse.exit;
+    },
+  );
+  if (!identical(_sessionsWorkspace, ws)) {
+    _detachWorkspaceSessionHook();
+    _sessionsWorkspace = ws;
+    ws.on[WorkspaceAspect.document]!.addListener(_onSessionsDocumentChanged);
+  }
+  _sessionsProject = (ws.documentFolder, ws.document);
+}
+
+void _detachSessionCleanupHooksIfEmpty() {
+  if (_sessions.value.isNotEmpty) return;
+  _detachWorkspaceSessionHook();
+  _sessionsLifecycle?.dispose();
+  _sessionsLifecycle = null;
+}
+
+/// Disposes all active ACP agent sessions and stops their child processes.
+/// Call on app shutdown or project switch; hiding the Agent tab keeps sessions alive.
+void disposeAllAgentSessions() {
+  final list = _sessions.value;
+  _sessions.value = const [];
+  _activeIndex.value = 0;
+  _detachSessionCleanupHooksIfEmpty();
+  for (final s in list) {
+    s.dispose();
+  }
+}
+
+/// Exposes the shared session list for unit tests verifying lifecycle cleanup.
+@visibleForTesting
+ValueNotifier<List<AcpChatSession>> get debugAgentSessions => _sessions;
 
 AcpChatSession? _currentTalk() {
   final list = _sessions.value;
@@ -407,6 +472,7 @@ class _AgentPaneState extends State<AgentPane> {
       list[idx] = session;
       _sessions.value = list;
     }
+    _attachSessionCleanupHooks(ws);
     setState(() {
       _choosing = false;
       _addingThread = false;
@@ -420,6 +486,7 @@ class _AgentPaneState extends State<AgentPane> {
     _sessions.value = list;
     if (list.isEmpty) {
       _activeIndex.value = 0;
+      _detachSessionCleanupHooksIfEmpty();
     } else if (_activeIndex.value >= list.length) {
       _activeIndex.value = list.length - 1;
     }
@@ -690,6 +757,11 @@ class _AgentPaneState extends State<AgentPane> {
   Widget build(BuildContext context) {
     if (!_isPreview) {
       final ws = WorkspaceScope.of(context, {WorkspaceAspect.view});
+      if (_sessions.value.isNotEmpty &&
+          _sessionsWorkspace != null &&
+          !identical(_sessionsWorkspace, ws)) {
+        disposeAllAgentSessions();
+      }
       MotoliiMcpBridge.instance.attach(ws);
       _checkExternalAsk(ws);
     }

@@ -19,6 +19,8 @@ import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/motolii_pack.dart'
     show createVismPanelStarter, importMotoliiPack, isMotoliiPackPath;
+import 'package:motolii/storage/script_files.dart'
+    show readRelativeBytes, relativeImageProvider;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
 import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
@@ -1102,4 +1104,81 @@ process.stdout.write(JSON.stringify(tree));
       expect(fired, contains('apply'));
     },
   );
+
+  test('ui.image asset reads reject traversal, rooted paths, symlink escapes, and oversized files while caching valid reads', () {
+    final root = Directory.systemTemp.createTempSync('motolii_rel_img_test_');
+    addTearDown(() => root.deleteSync(recursive: true));
+
+    final panelDir = Directory('${root.path}/panel')..createSync();
+    final subDir = Directory('${panelDir.path}/assets')..createSync();
+    final baseFile = File('${panelDir.path}/demo.ui.js')
+      ..writeAsStringSync('// panel');
+    final okPng = File('${subDir.path}/icon.png')
+      ..writeAsBytesSync(const [137, 80, 78, 71, 13, 10, 26, 10]);
+    final outsideSecret = File('${root.path}/secret.txt')
+      ..writeAsStringSync('TOP_SECRET');
+    final escapeLink = Link('${panelDir.path}/escape.png')
+      ..createSync(outsideSecret.path);
+    final bigFile = File('${panelDir.path}/big.png')
+      ..writeAsBytesSync(List<int>.filled(64, 1));
+
+    // Valid relative asset inside panelDir succeeds and hits bounded caches.
+    final b1 = readRelativeBytes(baseFile.path, 'assets/icon.png');
+    final b2 = readRelativeBytes(baseFile.path, 'assets/icon.png');
+    expect(b1, equals(okPng.readAsBytesSync()));
+    expect(identical(b1, b2), isTrue);
+
+    final p1 = relativeImageProvider(baseFile.path, 'assets/icon.png');
+    final p2 = relativeImageProvider(baseFile.path, 'assets/icon.png');
+    expect(p1, isA<FileImage>());
+    expect(identical(p1, p2), isTrue);
+
+    // Data URI decodes once and returns stable cached MemoryImage.
+    const dataUri = 'data:image/png;base64,iVBORw0KGgo=';
+    final d1 = decodePanelImageBytes(dataUri, baseFile.path);
+    final d2 = decodePanelImageBytes(dataUri, baseFile.path);
+    expect(d1, isNotNull);
+    expect(identical(d1, d2), isTrue);
+    final mp1 = resolvePanelImageProvider(dataUri, baseFile.path);
+    final mp2 = resolvePanelImageProvider(dataUri, baseFile.path);
+    expect(mp1, isA<MemoryImage>());
+    expect(identical(mp1, mp2), isTrue);
+
+    // Traversal, absolute/rooted paths, drive prefixes, symlink escapes, and empty baseFile all fail.
+    for (final bad in [
+      '../secret.txt',
+      'assets/../../secret.txt',
+      outsideSecret.path,
+      '/etc/passwd',
+      r'\Windows\win.ini',
+      r'C:\Windows\win.ini',
+      'C:secret.txt',
+      escapeLink.path.split('/').last,
+    ]) {
+      expect(readRelativeBytes(baseFile.path, bad), isNull, reason: bad);
+      expect(relativeImageProvider(baseFile.path, bad), isNull, reason: bad);
+      expect(
+        resolvePanelImageProvider(bad, baseFile.path),
+        isNull,
+        reason: bad,
+      );
+    }
+    expect(readRelativeBytes('', 'assets/icon.png'), isNull);
+    expect(relativeImageProvider('', 'assets/icon.png'), isNull);
+
+    // Enforces byte size cap.
+    expect(readRelativeBytes(baseFile.path, 'big.png', maxBytes: 32), isNull);
+    expect(
+      relativeImageProvider(baseFile.path, 'big.png', maxBytes: 32),
+      isNull,
+    );
+    expect(
+      readRelativeBytes(
+        baseFile.path,
+        bigFile.path.split('/').last,
+        maxBytes: 64,
+      ),
+      hasLength(64),
+    );
+  });
 }

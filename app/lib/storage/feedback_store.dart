@@ -28,6 +28,33 @@ String feedbackRootFolder() {
   return '$userCacheFolder/feedback';
 }
 
+String? _cachedAsyncFeedbackRoot;
+
+Future<String> _resolveFeedbackRootAsync() async {
+  if (_cachedAsyncFeedbackRoot case final cached?) return cached;
+  if (kDebugMode) {
+    final seeds = <String>[
+      Directory.current.path,
+      File(Platform.resolvedExecutable).parent.path,
+    ];
+    for (final seed in seeds) {
+      var dir = Directory(seed);
+      for (var depth = 0; depth < 10; depth++) {
+        final hasDocs = await Directory('${dir.path}/docs').exists();
+        final hasApp = await Directory('${dir.path}/app/lib').exists();
+        if (hasDocs && hasApp) {
+          return _cachedAsyncFeedbackRoot =
+              '${dir.path}/docs/internal/feedback';
+        }
+        final parent = dir.parent;
+        if (parent.path == dir.path) break;
+        dir = parent;
+      }
+    }
+  }
+  return _cachedAsyncFeedbackRoot = '$userCacheFolder/feedback';
+}
+
 String? _findRepoRoot() {
   final seeds = <String>[
     Directory.current.path,
@@ -91,25 +118,36 @@ FeedbackSavedPaths saveFeedbackBundle({
   );
 }
 
-/// Appends JSONL telemetry lines to `<root>/session_trace.jsonl`, rotating if
-/// the log exceeds 2 MiB so background recording stays bounded.
-void appendTelemetryLines(List<String> jsonLines) {
-  if (jsonLines.isEmpty) return;
-  try {
-    final root = feedbackRootFolder();
-    Directory(root).createSync(recursive: true);
-    final file = File('$root/session_trace.jsonl');
-    if (file.existsSync() && file.lengthSync() > 2 * 1024 * 1024) {
-      final prev = File('$root/session_trace.prev.jsonl');
-      if (prev.existsSync()) prev.deleteSync();
-      file.renameSync(prev.path);
+Future<void> _telemetryWriteQueue = Future<void>.value();
+
+/// Waits for all queued background telemetry writes to complete (useful in tests).
+Future<void> flushTelemetryWrites() => _telemetryWriteQueue;
+
+/// Appends JSONL telemetry lines to `<root>/session_trace.jsonl` asynchronously
+/// on a serialized queue, rotating if the log exceeds [maxBytes] (default 2 MiB)
+/// so background recording stays bounded without blocking the UI thread.
+Future<void> appendTelemetryLines(
+  List<String> jsonLines, {
+  String? root,
+  int maxBytes = 2 * 1024 * 1024,
+}) {
+  if (jsonLines.isEmpty) return Future<void>.value();
+  final payload = '${jsonLines.join('\n')}\n';
+  final next = _telemetryWriteQueue.then((_) async {
+    try {
+      final dirPath = root ?? await _resolveFeedbackRootAsync();
+      await Directory(dirPath).create(recursive: true);
+      final file = File('$dirPath/session_trace.jsonl');
+      if (await file.exists() && await file.length() > maxBytes) {
+        final prev = File('$dirPath/session_trace.prev.jsonl');
+        if (await prev.exists()) await prev.delete();
+        await file.rename(prev.path);
+      }
+      await file.writeAsString(payload, mode: FileMode.append, flush: false);
+    } catch (_) {
+      // Telemetry logging must never disturb interactive editing.
     }
-    file.writeAsStringSync(
-      '${jsonLines.join('\n')}\n',
-      mode: FileMode.append,
-      flush: false,
-    );
-  } catch (_) {
-    // Telemetry logging must never disturb interactive editing.
-  }
+  });
+  _telemetryWriteQueue = next;
+  return next;
 }

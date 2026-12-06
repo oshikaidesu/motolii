@@ -12,6 +12,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -41,6 +42,49 @@ const char* const script_copy_names[27] = {
     "impulse",       "torque",         "velocity",      "linearDamping",
     "angularDamping", "shape",         "physics3d"};
 
+namespace {
+
+constexpr long long kDefaultScriptMemMb = 2048;
+constexpr int kDefaultScriptTimeoutMs = 2000;
+
+long long max_script_mem_mb() {
+  return static_cast<long long>(
+      std::min<uint64_t>(1ull << 40, std::numeric_limits<size_t>::max() >> 20));
+}
+
+// Reads an optional host/user-configured ceiling (0 = unlimited, >0 = cap).
+long long read_env_limit(const char* name, long long fallback,
+                         long long max_val) {
+  const char* raw = std::getenv(name);
+  if (!raw || !*raw) return fallback;
+  char* end = nullptr;
+  const long long v = std::strtoll(raw, &end, 10);
+  if (end == raw || v < 0) return fallback;
+  return v == 0 ? 0 : std::min(v, max_val);
+}
+
+// Parses a positive `--key:N` comment directive; returns 0 if absent or non-positive.
+long long parse_script_directive(const std::string& code, const char* key,
+                                 long long max_val) {
+  const size_t pos = code.find(key);
+  if (pos == std::string::npos) return 0;
+  const char* start = code.c_str() + pos + std::strlen(key);
+  char* end = nullptr;
+  const long long v = std::strtoll(start, &end, 10);
+  if (end == start || v <= 0) return 0;
+  return std::min(v, max_val);
+}
+
+// Script comments may only tighten limits within the host/user ceiling;
+// they can never disable (`0`) or raise a positive ceiling.
+long long clamp_script_limit(long long host_ceiling, long long script_request) {
+  if (script_request <= 0) return host_ceiling;
+  return host_ceiling == 0 ? script_request
+                           : std::min(host_ceiling, script_request);
+}
+
+}  // namespace
+
 Script::Script(const std::string& file, const std::string& p5,
                const std::string& film)
     : own(new Own) {
@@ -51,17 +95,21 @@ Script::Script(const std::string& file, const std::string& p5,
           code,
           form);  // (a form from the net told as a sketch: adapter.h)
   own->rt = JS_NewRuntime();
-  // Default 2 GiB safety limit; scripts may override via `// --memory_limit_mb:N` (0 = unlimited).
-  uint64_t memLimitBytes = 2ull << 30;
-  if (const size_t pos = code.find("--memory_limit_mb:");
-      pos != std::string::npos) {
-    const long long mb = std::atoll(code.c_str() + pos + 18);
-    constexpr long long kMaxMb = 1ll << 40;
-    memLimitBytes = (mb <= 0 || mb > kMaxMb) ? (size_t)-1 : (uint64_t)mb << 20;
-  }
-  if (memLimitBytes != (size_t)-1) JS_SetMemoryLimit(own->rt, memLimitBytes);
-  if (const size_t pos = code.find("--timeout_ms:"); pos != std::string::npos)
-    own->timeoutMs = std::max(0, std::atoi(code.c_str() + pos + 13));
+  const long long maxMemMb = max_script_mem_mb();
+  const long long hostMemMb =
+      read_env_limit("MOTOLII_SCRIPT_MEMORY_LIMIT_MB", kDefaultScriptMemMb,
+                     maxMemMb);
+  const long long memMb = clamp_script_limit(
+      hostMemMb, parse_script_directive(code, "--memory_limit_mb:", maxMemMb));
+  if (memMb > 0) JS_SetMemoryLimit(own->rt, static_cast<size_t>(memMb) << 20);
+
+  const long long maxTimeout = std::numeric_limits<int>::max();
+  const long long hostTimeoutMs =
+      read_env_limit("MOTOLII_SCRIPT_TIMEOUT_MS", kDefaultScriptTimeoutMs,
+                     maxTimeout);
+  own->timeoutMs = static_cast<int>(clamp_script_limit(
+      hostTimeoutMs,
+      parse_script_directive(code, "--timeout_ms:", maxTimeout)));
   own->cx = JS_NewContext(own->rt);
   // What JavaScript itself has is noted before anything of ours is added, so
   // that a script can be asked what its runtime adds (Script::answers).

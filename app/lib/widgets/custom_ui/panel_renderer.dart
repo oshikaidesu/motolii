@@ -873,7 +873,7 @@ class PanelTreeView extends StatelessWidget {
         );
 
       case 'image':
-        final bytes = decodePanelImageBytes(n.src, baseFile);
+        final image = resolvePanelImageProvider(n.src, baseFile);
         final fit = switch (n.fit) {
           'fill' => BoxFit.fill,
           'cover' => BoxFit.cover,
@@ -892,13 +892,14 @@ class PanelTreeView extends StatelessWidget {
             'phase': phase,
             'shift': HardwareKeyboard.instance.isShiftPressed,
           }, live: live),
-          builder: (size) => bytes != null
-              ? Image.memory(
-                  bytes,
+          builder: (size) => image != null
+              ? Image(
+                  image: image,
                   width: size.width,
                   height: size.height,
                   fit: fit,
                   gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
                 )
               : const SizedBox.shrink(),
         );

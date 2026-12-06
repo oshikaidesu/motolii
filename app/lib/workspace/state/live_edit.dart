@@ -23,6 +23,7 @@ class LiveEdit {
   bool _open = false,
       _going = false,
       _carry = false,
+      _hover = false,
       _keyOverlay = false,
       _keysOnly = false;
   int? _carriedLayer;
@@ -44,6 +45,9 @@ class LiveEdit {
 
   /// Whether the open gesture is an in-memory carry drag.
   bool get isCarry => _carry;
+
+  /// Whether an in-memory hover preview is open (never commits to the document).
+  bool get isHover => _hover;
 
   /// Whether the open gesture is a timeline keyframe overlay drag.
   bool get isKeyOverlay => _keyOverlay;
@@ -72,6 +76,13 @@ class LiveEdit {
     ws.inside?.dragKeys('');
   }
 
+  void _settleActiveBeforeNewGesture() {
+    if (_hover) endHover();
+    if (_carry) letGo(keep: true);
+    _clearKeyOverlayIfOpen();
+    if (_open) done();
+  }
+
   // ---- carry ------------------------------------------------
 
   /// Begins a carry-style drag on [layer] (plus any multi-selected [peers]).
@@ -98,9 +109,7 @@ class LiveEdit {
       if (onCancel != null) _onCancel = onCancel;
       return;
     }
-    if (_carry) letGo(keep: true);
-    _clearKeyOverlayIfOpen();
-    if (_open) done();
+    _settleActiveBeforeNewGesture();
     final m = ws.inside;
     if (m == null) return;
     m.dragStart(layer, peers: cleanPeers);
@@ -118,9 +127,7 @@ class LiveEdit {
   /// and [letGo] or [commitCarryBatch] commits every member's start and keyframes in one undo step.
   void holdBars(Iterable<int> layers, {VoidCallback? onCancel}) {
     if (ws.playing) ws.playing = false;
-    if (_carry) letGo(keep: true);
-    _clearKeyOverlayIfOpen();
-    if (_open) done();
+    _settleActiveBeforeNewGesture();
     final m = ws.inside;
     if (m == null) return;
     m.dragStartBars(layers);
@@ -207,9 +214,7 @@ class LiveEdit {
   /// One-shot write of numeric [values] on [layer] as a single undo step via carry.
   void put(int layer, Map<String, double> values) {
     if (values.isEmpty || ws.inside == null) return;
-    if (_carry) letGo(keep: true);
-    _clearKeyOverlayIfOpen();
-    if (_open) done();
+    _settleActiveBeforeNewGesture();
     hold(layer);
     for (final MapEntry(:key, :value) in values.entries) {
       updateLater(key, value);
@@ -217,14 +222,92 @@ class LiveEdit {
     letGo(keep: true);
   }
 
+  /// Executes a single atomic 2D carry update on [layer] (e.g. `place` alignment step),
+  /// settling any active hover or carry gesture first so drag state never collides.
+  void applyAtomicUpdate(
+    int layer,
+    String name,
+    double a,
+    double b, {
+    void Function(bool done, String why)? then,
+  }) {
+    _settleActiveBeforeNewGesture();
+    final m = ws.inside;
+    if (m == null) return;
+    m.dragStart(layer);
+    m.dragUpdate(name, a, b);
+    ws.after(m.dragEnd(keep: true), then ?? _defaultRefusal);
+  }
+
+  /// Runs a settled multi-layer atomic drag batch inside one undo group, closing any active
+  /// hover or carry gesture first. Returns the `endUndoGroup` ticket (or 0 when disconnected).
+  int commitAtomicBatch(void Function(Motolii m) writes) {
+    _settleActiveBeforeNewGesture();
+    final m = ws.inside;
+    if (m == null) return 0;
+    m.beginUndoGroup();
+    writes(m);
+    return m.endUndoGroup();
+  }
+
+  /// Queues a settled per-layer carry write inside an already-open undo group
+  /// (e.g. [commitCarryBatch] or [commitAtomicBatch]).
+  static void queueAtomicDrag(
+    Motolii m,
+    int layer,
+    Map<String, double> values,
+  ) {
+    if (values.isEmpty) return;
+    m.dragStart(layer);
+    for (final MapEntry(:key, :value) in values.entries) {
+      m.dragUpdateLater(key, number: value);
+    }
+    m.dragEnd(keep: true);
+  }
+
+  // ---- hover preview ----------------------------------------
+
+  /// Begins an in-memory hover preview on [layer] that never commits to the document.
+  /// Returns false if a non-hover gesture is already active so hover never collides with a drag.
+  bool holdHover(int layer, {VoidCallback? onCancel}) {
+    if (_open && !_hover) return false;
+    if (_hover) endHover();
+    final m = ws.inside;
+    if (m == null) return false;
+    ws.after(m.dragStart(layer));
+    _open = true;
+    _hover = true;
+    _onCancel = onCancel;
+    return true;
+  }
+
+  /// Sends a ticketed update into the active hover preview (`effect` file or knob scrub).
+  void updateHover(String name, {String word = '', double number = 0}) {
+    if (!_hover) return;
+    final m = ws.inside;
+    if (m != null) {
+      ws.after(m.dragUpdateLater(name, word: word, number: number));
+    }
+  }
+
+  /// Discards any active hover preview (`drag_end(keep: false)`), never committing it.
+  void endHover() {
+    if (!_hover) return;
+    final cb = _onCancel;
+    _open = false;
+    _hover = false;
+    _onCancel = null;
+    final m = ws.inside;
+    if (m != null) ws.after(m.dragEnd(keep: false));
+    cb?.call();
+  }
+
   // ---- keyframe overlay -------------------------------------
 
   /// Begins an in-memory keyframe slide/stretch preview owned by [LiveEdit].
   void holdKeyOverlay({VoidCallback? onCancel}) {
     if (ws.playing) ws.playing = false;
-    if (_carry) letGo(keep: true);
-    _clearKeyOverlayIfOpen();
-    if (_open) done();
+    _settleActiveBeforeNewGesture();
     if (ws.inside == null) return;
     _open = true;
     _keyOverlay = true;
@@ -257,6 +340,7 @@ class LiveEdit {
   /// With [keysOnly] the engine skips the full rebuild and only re-evaluates the changed keyframes.
   void move(LiveWrites writes, {bool keysOnly = false}) {
     if (ws.playing) ws.playing = false;
+    if (_hover) endHover();
     if (_carry) letGo(keep: true);
     _clearKeyOverlayIfOpen();
     final m = ws.inside;
@@ -303,6 +387,7 @@ class LiveEdit {
   /// Ends the gesture with [last] written, if given, as one undo step; a change with no gesture before it is a step
   /// of its own. [then] hears why the step was refused, or null when it was kept.
   void done([LiveWrites? last, void Function(String? why)? then]) {
+    if (_hover) endHover();
     if (_carry) letGo(keep: true);
     _clearKeyOverlayIfOpen();
     final m = ws.inside;
@@ -327,6 +412,7 @@ class LiveEdit {
     _open = false;
     _going = false;
     _carry = false;
+    _hover = false;
     _keyOverlay = false;
     _carriedLayer = null;
     _carriedPeers = const [];
@@ -349,6 +435,13 @@ class LiveEdit {
     if (!_open || m == null) return false;
     final cb = _onCancel;
     _onCancel = null;
+    if (_hover) {
+      _open = false;
+      _hover = false;
+      ws.after(m.dragEnd(keep: false));
+      cb?.call();
+      return true;
+    }
     if (_keyOverlay) {
       _open = false;
       _keyOverlay = false;

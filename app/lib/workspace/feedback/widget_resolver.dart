@@ -149,6 +149,7 @@ bool _isTransparentDropOverlay(Widget w) {
   RenderBox rootBox,
   Offset localPos,
 ) {
+  if (!kDebugMode) return null;
   ({Element element, RenderBox box, int depth, double area})? best;
 
   void visit(RenderObject node, int depth) {
@@ -197,6 +198,10 @@ ResolvedTarget resolveTargetAt(
   RenderBox? rootBox,
 }) {
   final zone = classifyWindowZone(localPos, windowSize);
+  // RenderObject.debugCreator is debug-only, so skip tree walks and hit-tests in release/profile builds.
+  if (!kDebugMode) {
+    return ResolvedTarget(point: localPos, zone: zone, widgetName: zone);
+  }
   Element? leafElement;
   RenderBox? leafBox;
 

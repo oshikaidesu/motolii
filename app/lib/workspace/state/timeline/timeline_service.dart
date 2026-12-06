@@ -11,6 +11,7 @@ import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/live_edit.dart' show LiveEdit;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 bool isLooping(WorkspaceController ws) => ws.inside?.looping ?? true;
@@ -186,9 +187,7 @@ void appendGroupBulkTrimWrites(
   ) {
     final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
     if (deltaF == 0) return;
-    m.dragStart(id);
-    m.dragUpdateLater(isHead ? 'head' : 'tail', number: deltaF / fps);
-    m.dragEnd(keep: true);
+    LiveEdit.queueAtomicDrag(m, id, {isHead ? 'head' : 'tail': deltaF / fps});
     if (groupIds.contains(id)) {
       m.setLater(
         id,
@@ -223,9 +222,9 @@ void appendMultiBarTrimWrites(
     if (orig == null) continue;
     final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
     if (deltaF == 0) continue;
-    m.dragStart(peerId);
-    m.dragUpdateLater(isHead ? 'head' : 'tail', number: deltaF / fps);
-    m.dragEnd(keep: true);
+    LiveEdit.queueAtomicDrag(m, peerId, {
+      isHead ? 'head' : 'tail': deltaF / fps,
+    });
   }
 }
 
@@ -256,17 +255,11 @@ int shiftLayersBy(
   WorkspaceController ws,
   List<int> layers,
   double deltaSeconds,
-) {
-  final m = ws.inside;
-  if (m == null) return 0;
-  m.beginUndoGroup();
+) => ws.live.commitAtomicBatch((m) {
   for (final id in layers) {
-    m.dragStart(id);
-    m.dragUpdateLater('bar', number: deltaSeconds);
-    m.dragEnd(keep: true);
+    LiveEdit.queueAtomicDrag(m, id, {'bar': deltaSeconds});
   }
-  return m.endUndoGroup();
-}
+});
 
 /// Reorders all layers in [movingIds] as one contiguous block before [insertBeforeLayerId]
 /// (or at the bottom when [insertBeforeLayerId] is null), preserving their relative order in one undo step.

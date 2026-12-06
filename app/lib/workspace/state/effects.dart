@@ -144,13 +144,19 @@ extension WorkspaceEffects on WorkspaceController {
 
   _TryOnScrub get _scrub => _tryScrubs[this] ??= _TryOnScrub();
 
-  /// Cancels any pending hover-preview debounce timer (called on detach/dispose).
-  void cancelTryOn() {
+  void _cancelTryTimer() {
     _tryTimers[this]?.cancel();
     _tryTimers[this] = null;
     _scrub
       ..file = null
       ..sweep = null;
+  }
+
+  /// Cancels any pending hover-preview debounce timer and ends an active hover preview.
+  void cancelTryOn() {
+    _cancelTryTimer();
+    live.endHover();
+    trying = false;
   }
 
   void _cancelTry() => cancelTryOn();
@@ -160,31 +166,35 @@ extension WorkspaceEffects on WorkspaceController {
   /// Also opens any Layer-2 discovered gate toggles ([TileReview.held]) and
   /// arms live horizontal scrubbing of the effect's primary PV knob via [tryOnScrub].
   void tryOn(String? file) {
-    _cancelTry();
     final m = inside, t = selected;
-    if (m == null) {
-      trying = false;
+    if (m == null || file == null || t == null) {
+      cancelTryOn();
       return;
     }
-    if (file == null || t == null) {
-      if (trying) after(m.dragEnd(keep: false));
-      trying = false;
-      return;
-    }
+    // Keep any current hover preview alive during the 100ms debounce to avoid flicker between tiles.
+    _cancelTryTimer();
     _tryTimers[this] = Timer(const Duration(milliseconds: 100), () {
       _tryTimers[this] = null;
       if (!identical(inside, m) || selected != t) return;
-      if (trying) after(m.dragEnd(keep: false));
+      final held = live.holdHover(
+        t,
+        onCancel: () {
+          trying = false;
+          _scrub
+            ..file = null
+            ..sweep = null;
+        },
+      );
+      if (!held) return;
       trying = true;
-      after(m.dragStart(t));
-      after(m.dragUpdateLater('effect', word: file));
+      live.updateHover('effect', word: file);
       // Hold any empirically discovered gate switches active so gated effects
       // (e.g. JPEGCrush binary glitch) visibly preview on hover.
       for (final MapEntry(key: gateKnob, value: gateVal) in TileReview.held(
         motoliiDir,
         file,
       ).entries) {
-        after(m.dragUpdateLater(gateKnob, number: gateVal));
+        live.updateHover(gateKnob, number: gateVal);
       }
       _scrub
         ..file = file
@@ -200,7 +210,7 @@ extension WorkspaceEffects on WorkspaceController {
   void tryOnScrub(String file, double normX) {
     final m = inside;
     final st = _scrub;
-    if (!trying || m == null || st.file != file) return;
+    if (!live.isHover || !trying || m == null || st.file != file) return;
     final sweep = st.sweep ??= _resolvePreviewSweep(m, selected ?? 0, file);
     if (sweep == null) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -208,7 +218,7 @@ extension WorkspaceEffects on WorkspaceController {
     st.lastMs = nowMs;
     final t = normX.clamp(0.0, 1.0);
     final value = sweep.$2 + (sweep.$3 - sweep.$2) * t;
-    after(m.dragUpdateLater(sweep.$1, number: value));
+    live.updateHover(sweep.$1, number: value);
   }
 
   static (String, double, double)? _resolvePreviewSweep(

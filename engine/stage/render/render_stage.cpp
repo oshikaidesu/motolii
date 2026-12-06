@@ -80,15 +80,19 @@ Stage open_stage(int w, int h) {
   // Motolii owns the Google Dawn device; Filament attaches as a child.
   std::string dawn_err;
   s.dawn = DawnHost::create(&dawn_err);
-  if (s.dawn) {
-    s.engine = Engine::Builder()
-                   .backend(Engine::Backend::WEBGPU)
-                   .platform(s.dawn->filament_platform())
-                   .build();
-  } else {
-    fprintf(stderr, "[open_stage] DawnHost::create failed (%s); falling back\n",
+  if (!s.dawn) {
+    fprintf(stderr, "[open_stage] DawnHost::create failed (%s)\n",
             dawn_err.c_str());
-    s.engine = Engine::Builder().backend(Engine::Backend::WEBGPU).build();
+    return s;
+  }
+  s.engine = Engine::Builder()
+                 .backend(Engine::Backend::WEBGPU)
+                 .platform(s.dawn->filament_platform())
+                 .build();
+  if (!s.engine) {
+    fprintf(stderr, "[open_stage] Filament Engine creation failed\n");
+    s.dawn.reset();
+    return s;
   }
   // An image that does nothing to its colours gets them through exactly.
   // Filament may then use its one-dimensional lookup table instead of a coarse
@@ -139,6 +143,11 @@ Stage open_stage(int w, int h) {
   Texture* depth = s.behindDepth = stage_import_texture(
       s, s.behindDepthWgpu, Texture::InternalFormat::DEPTH32F,
       Texture::Usage::DEPTH_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+  if (!s.behind || !depth) {
+    fprintf(stderr, "[open_stage] failed to create stage_behind textures\n");
+    close_stage(s);
+    return s;
+  }
   s.view_behind = s.engine->createView();
   s.view_behind->setScene(s.scene);
   // view_behind captures the scene through the project camera, not the orbital
@@ -177,7 +186,11 @@ Stage open_stage(int w, int h) {
 }
 
 void close_stage(Stage& s) {
-  if (!s.engine) return;
+  if (!s.engine) {
+    s.angle.reset();
+    s.dawn.reset();
+    return;
+  }
   if (s.fxCacheDrop) s.fxCacheDrop(s), s.fxCacheDrop = nullptr;
   s.fxCache = nullptr;
   if (s.edgeDrop) s.edgeDrop(s), s.edgeDrop = nullptr;
@@ -504,15 +517,18 @@ Texture* white_point(Stage& s) {
         1, 1, WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
         "white_point");
-    WGPUTexelCopyTextureInfo dst{};
-    dst.texture = s.whiteWgpu;
-    WGPUTexelCopyBufferLayout layout{};
-    layout.bytesPerRow = 4;
-    layout.rowsPerImage = 1;
-    const WGPUExtent3D ext{1, 1, 1};
-    wgpuQueueWriteTexture(s.dawn_queue(), &dst, one, 4, &layout, &ext);
-    s.white = stage_import_texture(s, s.whiteWgpu, Texture::InternalFormat::RGBA8,
-                                   Texture::Usage::SAMPLEABLE);
+    if (s.whiteWgpu) {
+      WGPUTexelCopyTextureInfo dst{};
+      dst.texture = s.whiteWgpu;
+      WGPUTexelCopyBufferLayout layout{};
+      layout.bytesPerRow = 4;
+      layout.rowsPerImage = 1;
+      const WGPUExtent3D ext{1, 1, 1};
+      wgpuQueueWriteTexture(s.dawn_queue(), &dst, one, 4, &layout, &ext);
+      s.white = stage_import_texture(s, s.whiteWgpu,
+                                     Texture::InternalFormat::RGBA8,
+                                     Texture::Usage::SAMPLEABLE);
+    }
   }
   return s.white;
 }

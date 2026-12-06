@@ -14,11 +14,13 @@ pub mod text;
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char};
 
-use blitz_dom::{DocumentConfig, NodeId};
+use blitz_dom::{DocumentConfig, NodeId, QualName, local_name, ns};
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use euclid::default::{Point2D, Rect, Size2D, Transform3D};
 use style::properties::ComputedValues;
+use style::properties::longhands::animation_direction::computed_value::single_value::T as AnimationDirection;
+use style::properties::longhands::animation_play_state::computed_value::single_value::T as AnimationPlayState;
 use style::values::animated::{Animate, Procedure};
 use style::values::computed::transform::{Matrix3D, Transform, TransformOperation};
 use style::values::computed::{CSSPixelLength as Length, LengthPercentage, LineHeight, Rotate};
@@ -28,21 +30,103 @@ use style::values::specified::box_::{DisplayInside, DisplayOutside};
 /// How many device pixels the page has to the CSS pixel (Played::open).
 const FINE: f32 = 32.0;
 
+struct AnimSpec {
+    delay: f64,
+    duration: f64,
+    /// `None` for `infinite`, `Some(n)` for finite iteration count.
+    iterations: Option<f64>,
+    alternating: bool,
+    paused: bool,
+}
+
+impl AnimSpec {
+    /// Effective `animation-delay` for a document started at timeline time `origin`,
+    /// so document time `dt >= 0` evaluates identically to timeline time `origin + dt`.
+    fn shifted_delay(&self, origin: f64) -> f64 {
+        if self.paused || self.duration <= 0.0 || origin <= 0.0 {
+            return self.delay;
+        }
+        match self.iterations {
+            None => {
+                // Reduce modulo full cycle period so CSS f32 Time stays precise at large `origin`.
+                let period = if self.alternating { 2.0 * self.duration } else { self.duration };
+                let elapsed = origin - self.delay;
+                if elapsed > period {
+                    self.delay - (origin - (elapsed / period).floor() * period)
+                } else {
+                    self.delay - origin
+                }
+            }
+            Some(iters) => {
+                let total = iters * self.duration;
+                let elapsed = origin - self.delay;
+                if elapsed > total + 1.0 {
+                    -(total + 1.0)
+                } else {
+                    self.delay - origin
+                }
+            }
+        }
+    }
+}
+
+struct AnimNode {
+    id: NodeId,
+    base_style: String,
+    anims: Vec<AnimSpec>,
+}
+
 /// A page Blitz plays: its document as at `now` seconds.
 pub(crate) struct Played {
     page: String,
     size: (u32, u32),
     pub doc: HtmlDocument,
+    /// Timeline offset baked into the current document's `animation-delay` overrides.
+    origin: f64,
     now: f64,
+    /// Elements carrying CSS animations in `page`, collected once at `t = 0`.
+    animated: Vec<AnimNode>,
 }
 
 impl Played {
     pub fn new(page: String, size: (u32, u32)) -> Played {
-        let doc = Played::open(&page, size);
-        Played { page, size, doc, now: 0.0 }
+        let doc = Played::open_at(&page, size, &[], 0.0);
+        let animated = Played::collect_animated(&doc);
+        Played { page, size, doc, origin: 0.0, now: 0.0, animated }
     }
 
-    fn open(page: &str, (w, h): (u32, u32)) -> HtmlDocument {
+    fn collect_animated(doc: &HtmlDocument) -> Vec<AnimNode> {
+        let mut animated = Vec::new();
+        doc.visit(|id, node| {
+            if !node.is_element() { return; }
+            let Some(styles) = node.primary_styles() else { return };
+            let ui = styles.get_ui();
+            let mut has_real_anim = false;
+            let mut anims = Vec::new();
+            for (i, name) in ui.animation_name_iter().enumerate() {
+                let duration = ui.animation_duration_mod(i).seconds() as f64;
+                let delay = ui.animation_delay_mod(i).seconds() as f64;
+                let iter = ui.animation_iteration_count_mod(i).0;
+                let iterations = if iter.is_infinite() { None } else { Some(iter as f64) };
+                let alternating = matches!(
+                    ui.animation_direction_mod(i),
+                    AnimationDirection::Alternate | AnimationDirection::AlternateReverse
+                );
+                let paused = matches!(ui.animation_play_state_mod(i), AnimationPlayState::Paused);
+                if name.as_atom().is_some() && duration > 0.0 {
+                    has_real_anim = true;
+                }
+                anims.push(AnimSpec { delay, duration, iterations, alternating, paused });
+            }
+            if has_real_anim {
+                let base_style = node.attr(local_name!("style")).unwrap_or("").to_string();
+                animated.push(AnimNode { id, base_style, anims });
+            }
+        });
+        animated
+    }
+
+    fn open_at(page: &str, (w, h): (u32, u32), animated: &[AnimNode], origin: f64) -> HtmlDocument {
         // Blitz rounds the width of a run of inline boxes up to a whole device pixel (layout/inline.rs, `width.ceil()`),
         // half a CSS pixel a letter on average: so the page is shown at 32 device pixels to the CSS pixel (FINE). A power
         // of two, so that Blitz's own multiplying and dividing by it are exact; no more than Stylo's 60 app units to
@@ -51,19 +135,56 @@ impl Played {
         let vh = h.max(1).saturating_mul(FINE as u32);
         let config = DocumentConfig { viewport: Some(Viewport::new(vw, vh, FINE, ColorScheme::Light)), ..Default::default() };
         let mut doc = HtmlDocument::from_html(page, config);
-        doc.resolve(0.0);
+        if origin > 0.0 && !animated.is_empty() {
+            let style_attr = QualName::new(None, ns!(), local_name!("style"));
+            let mut mutator = doc.mutate();
+            for node in animated {
+                let mut delays = String::new();
+                for (i, a) in node.anims.iter().enumerate() {
+                    if i > 0 { delays.push_str(", "); }
+                    use std::fmt::Write;
+                    let _ = write!(delays, "{:.7}s", a.shifted_delay(origin));
+                }
+                let sep = if node.base_style.is_empty() || node.base_style.trim_end().ends_with(';') { "" } else { ";" };
+                let style_val = format!("{}{sep} animation-delay: {delays} !important;", node.base_style);
+                mutator.set_attribute(node.id, style_attr.clone(), &style_val);
+            }
+            drop(mutator);
+            doc.resolve(0.0);
+            // Second pass at 0.0 transitions Pending -> Running/Finished and applies boundary iteration tolerance.
+            doc.resolve(0.0);
+        } else {
+            doc.resolve(0.0);
+        }
         doc
     }
 
-    /// Plays to `t` seconds. Stylo moves an animation on by at most one iteration an update (iterate_if_necessary,
-    /// servo/animation.rs), as Servo updates once a frame: so the page goes forward a frame (1/60 s) at a time, and back
-    /// by starting again.
+    /// Plays to `t` seconds in O(1) on backward scrubs or large jumps (via negative `animation-delay` fast-forward
+    /// through Stylo's `iterate_by`), and in-place 1/60 s steps for small forward playback increments.
     pub fn to(&mut self, t: f64) {
         if !t.is_finite() { return; }
         let t = t.clamp(0.0, 3600.0);
-        if t < self.now { self.doc = Played::open(&self.page, self.size); self.now = 0.0; }
-        while self.now + 1.0 / 60.0 < t { self.now += 1.0 / 60.0; self.doc.resolve(self.now); }
-        if t != self.now { self.now = t; self.doc.resolve(t); }
+        if (t - self.now).abs() <= 1e-9 { return; }
+        if self.animated.is_empty() {
+            self.now = t;
+            return;
+        }
+        if t < self.now || t - self.now > 0.5 {
+            self.doc = Played::open_at(&self.page, self.size, &self.animated, t);
+            self.origin = t;
+            self.now = t;
+            return;
+        }
+        let mut doc_now = self.now - self.origin;
+        let doc_target = t - self.origin;
+        while doc_now + 1.0 / 60.0 < doc_target {
+            doc_now += 1.0 / 60.0;
+            self.doc.resolve(doc_now);
+        }
+        if doc_target != doc_now {
+            self.doc.resolve(doc_target);
+        }
+        self.now = t;
     }
 }
 
@@ -870,5 +991,66 @@ mod tests {
         assert!(out.contains("style=\"color: red; --word-total: 1; --char-total: 2; font-size: 24px;\""), "{out}");
         assert_eq!(out.matches("style=").count(), 4); // outer + 1 word + 2 chars, never duplicated on outer
         assert!(out.ends_with("</div><p>after</p>"), "{out}");
+    }
+
+    #[test]
+    fn reverse_scrub_at_large_time_is_instant_and_matches_exact_animation_phase() {
+        let css = "
+            @keyframes slide { from { transform: translateX(0px); opacity: 0; } to { transform: translateX(100px); opacity: 1; } }
+            [data-splitting] .char { display: inline-block; animation: slide 2s linear 0.25s infinite alternate; }
+        ";
+        let boxes = vec![[10.0, 20.0, 30.0, 40.0]];
+        let mut page = Page::new(css, "", "A", 0, false, (640, 360), 32.0);
+
+        let start = std::time::Instant::now();
+        // Forward jump to 3600.0s, then backward scrub to 3599.5s, then forward step to 3599.75s.
+        let at_3600 = page.at(3600.0, &boxes);
+        let at_3599_5 = page.at(3599.5, &boxes);
+        let at_3599_75 = page.at(3599.75, &boxes);
+        let elapsed = start.elapsed();
+        assert!(elapsed.as_millis() < 500, "reverse scrub at t=3600s took too long: {elapsed:?}");
+
+        // Period is 2 * 2s = 4s with delay 0.25s:
+        // t = 3600.0  -> elapsed = 3599.75 -> mod 4 = 3.75 -> Reverse iteration at 1.75/2.0 = 0.875 -> progress = 0.125 -> x = 12.5, opacity = 0.125
+        assert!((at_3600[0][0] - 0.125).abs() < 1e-2, "opacity@3600={}", at_3600[0][0]);
+        assert!((at_3600[0][13] - 12.5).abs() < 0.2, "tx@3600={}", at_3600[0][13]);
+
+        // t = 3599.5  -> elapsed = 3599.25 -> mod 4 = 3.25 -> Reverse iteration at 1.25/2.0 = 0.625 -> progress = 0.375 -> x = 37.5, opacity = 0.375
+        assert!((at_3599_5[0][0] - 0.375).abs() < 1e-2, "opacity@3599.5={}", at_3599_5[0][0]);
+        assert!((at_3599_5[0][13] - 37.5).abs() < 0.2, "tx@3599.5={}", at_3599_5[0][13]);
+
+        // t = 3599.75 -> small forward step (+0.25s from 3599.5) -> mod 4 = 3.5 -> Reverse at 0.75 -> progress = 0.25 -> x = 25.0
+        assert!((at_3599_75[0][0] - 0.25).abs() < 1e-2, "opacity@3599.75={}", at_3599_75[0][0]);
+        assert!((at_3599_75[0][13] - 25.0).abs() < 0.2, "tx@3599.75={}", at_3599_75[0][13]);
+    }
+
+    #[test]
+    fn finite_animation_jump_matches_step_by_step_reference() {
+        let css = "
+            @keyframes fade { from { opacity: 0; transform: translateY(0px); } to { opacity: 1; transform: translateY(80px); } }
+            [data-splitting] .char { display: inline-block; animation: fade 1s linear 0.5s 2 alternate forwards; }
+        ";
+        let boxes = vec![[10.0, 20.0, 30.0, 40.0]];
+
+        // Step-by-step reference at 0.25s increments (always <= 0.5s so uses in-place stepping).
+        let mut stepped = Page::new(css, "", "B", 0, false, (640, 360), 32.0);
+        let mut ref_vals = Vec::new();
+        for k in 0..=16 {
+            let t = k as f64 * 0.25;
+            let v = stepped.at(t, &boxes)[0];
+            ref_vals.push((t, v[0], v[14]));
+        }
+
+        // Jump backwards from t=3600s to each sample time and verify exact match.
+        let mut jumped = Page::new(css, "", "B", 0, false, (640, 360), 32.0);
+        let _ = jumped.at(3600.0, &boxes);
+        for &(t, ref_op, ref_ty) in ref_vals.iter().rev() {
+            let v = jumped.at(t, &boxes)[0];
+            assert!(
+                (v[0] - ref_op).abs() < 1e-2 && (v[14] - ref_ty).abs() < 0.2,
+                "mismatch at t={t}: got ({}, {}), expected ({ref_op}, {ref_ty})",
+                v[0], v[14]
+            );
+        }
     }
 }

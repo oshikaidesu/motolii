@@ -7,6 +7,7 @@ import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/storage/disk.dart' show putBounded;
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
 import 'package:motolii/widgets/media.dart' show Draw;
 
@@ -63,21 +64,45 @@ class PanelShaderSpec {
   }
 }
 
+const int _maxPanelShaderCacheEntries = 32;
+
 final _panelShaderFutures = <String, Future<ui.FragmentProgram?>>{};
 final _panelShaderCache = <String, ui.FragmentProgram>{};
 
 Future<ui.FragmentProgram?> _loadPanelShader([String asset = '']) {
   final key = asset.isEmpty ? 'shaders/panel_fx.frag' : asset;
-  if (_panelShaderCache[key] case final hit?) return Future.value(hit);
-  return _panelShaderFutures.putIfAbsent(
+  if (_panelShaderCache[key] case final hit?) {
+    putBounded(
+      _panelShaderCache,
+      key,
+      hit,
+      maxEntries: _maxPanelShaderCacheEntries,
+      refreshOrder: true,
+    );
+    return Future.value(hit);
+  }
+  if (_panelShaderFutures[key] case final inFlight?) return inFlight;
+  final future = ui.FragmentProgram.fromAsset(key)
+      .then<ui.FragmentProgram?>((p) {
+        putBounded(
+          _panelShaderCache,
+          key,
+          p,
+          maxEntries: _maxPanelShaderCacheEntries,
+          refreshOrder: true,
+        );
+        return p;
+      })
+      .catchError((_) => null)
+      .whenComplete(() => _panelShaderFutures.remove(key));
+  putBounded(
+    _panelShaderFutures,
     key,
-    () => ui.FragmentProgram.fromAsset(key)
-        .then<ui.FragmentProgram?>((p) {
-          _panelShaderCache[key] = p;
-          return p;
-        })
-        .catchError((_) => null),
+    future,
+    maxEntries: _maxPanelShaderCacheEntries,
+    refreshOrder: true,
   );
+  return future;
 }
 
 /// Interactive Flutter `FragmentShader` surface (`ui.shader`) with graceful Canvas fallback.
@@ -109,6 +134,8 @@ class PanelShaderView extends StatefulWidget {
 
 class _PanelShaderViewState extends State<PanelShaderView> {
   ui.FragmentProgram? _program;
+  ui.FragmentShader? _shader;
+  int _loadGen = 0;
   double? _mx;
   double? _my;
   bool _panning = false;
@@ -121,14 +148,23 @@ class _PanelShaderViewState extends State<PanelShaderView> {
     widget.onPointer?.call(x, y, 'up');
   }
 
+  void _setProgram(ui.FragmentProgram? program) {
+    if (identical(_program, program)) return;
+    _shader?.dispose();
+    _shader = program?.fragmentShader();
+    _program = program;
+  }
+
   void _syncProgram() {
+    final gen = ++_loadGen;
     final key = widget.spec.asset.isEmpty
         ? 'shaders/panel_fx.frag'
         : widget.spec.asset;
-    _program = _panelShaderCache[key];
+    _setProgram(_panelShaderCache[key]);
     if (_program == null) {
       _loadPanelShader(widget.spec.asset).then((p) {
-        if (mounted && p != null) setState(() => _program = p);
+        if (!mounted || gen != _loadGen || p == null) return;
+        setState(() => _setProgram(p));
       });
     }
   }
@@ -143,6 +179,15 @@ class _PanelShaderViewState extends State<PanelShaderView> {
   void didUpdateWidget(covariant PanelShaderView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.spec.asset != widget.spec.asset) _syncProgram();
+  }
+
+  @override
+  void dispose() {
+    _loadGen++;
+    _shader?.dispose();
+    _shader = null;
+    _program = null;
+    super.dispose();
   }
 
   (double, double) _norm(Offset local, Size size) {
@@ -190,9 +235,8 @@ class _PanelShaderViewState extends State<PanelShaderView> {
             final size = Size(box.maxWidth, h);
             final painter = Draw(
               (c, s) {
-                final prog = _program;
-                if (prog != null) {
-                  final sh = prog.fragmentShader();
+                final sh = _shader;
+                if (sh != null) {
                   sh
                     ..setFloat(0, s.width)
                     ..setFloat(1, s.height)
@@ -217,7 +261,7 @@ class _PanelShaderViewState extends State<PanelShaderView> {
                 }
               },
               (
-                _program,
+                _shader,
                 widget.spec.preset,
                 widget.spec.time,
                 widget.spec.paramA,

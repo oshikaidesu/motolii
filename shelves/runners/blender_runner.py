@@ -466,10 +466,37 @@ def _base_render_params(has_native_camera):
     ]
 
 
+def _env_allow_scripts():
+    return os.environ.get("MOTOLII_BLENDER_ALLOW_SCRIPTS", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+def _resolve_allow_scripts(req=None):
+    # Safe default: embedded .blend Python auto-run stays off unless explicitly opted in.
+    if isinstance(req, dict):
+        val = req.get("allow_scripts")
+        if val is None and isinstance(req.get("params"), dict):
+            val = req["params"].get("allow_scripts")
+        if val is not None:
+            if isinstance(val, bool):
+                return val
+            if isinstance(val, (int, float)):
+                return val != 0
+            if isinstance(val, str):
+                return val.strip().lower() in ("1", "true", "yes", "on")
+            return False
+    return _env_allow_scripts()
+
+
 class _BlenderSession:
     def __init__(self):
         self.work_dir = tempfile.mkdtemp(prefix="motolii_bl_")
         self.loaded_path = ""
+        self.loaded_allow_scripts = False
         self.mode = ""  # "blend", "recipe", "addon", "standalone"
         self.title = ""
         self.params = []
@@ -494,10 +521,12 @@ class _BlenderSession:
         if not bpy.context.scene:
             bpy.data.scenes.new("Scene")
 
-    def load(self, script_path, force=False):
-        if not force and self.loaded_path == script_path:
+    def load(self, script_path, force=False, allow_scripts=None):
+        use_scripts = _env_allow_scripts() if allow_scripts is None else bool(allow_scripts)
+        if not force and self.loaded_path == script_path and self.loaded_allow_scripts == use_scripts:
             return
         self.loaded_path = script_path
+        self.loaded_allow_scripts = use_scripts
         self.recipe_mod = None
         self.addon_op = ""
         self.addon_prop_attr = ""
@@ -513,7 +542,7 @@ class _BlenderSession:
 
         if low.endswith(".blend"):
             self.mode = "blend"
-            bpy.ops.wm.open_mainfile(filepath=script_path, load_ui=False, use_scripts=True)
+            bpy.ops.wm.open_mainfile(filepath=script_path, load_ui=False, use_scripts=use_scripts)
             scene = bpy.context.scene
             self.has_native_camera = _ensure_camera_and_lights(scene)
             self.native_cam_name = scene.camera.name if (self.has_native_camera and scene.camera) else ""
@@ -625,8 +654,8 @@ class _BlenderSession:
         extra_params, self.bindings = _discover_geonodes_params(scene)
         self.params = extra_params + _base_render_params(self.has_native_camera)
 
-    def describe(self, script_path, force=False):
-        self.load(script_path, force=force)
+    def describe(self, script_path, force=False, allow_scripts=None):
+        self.load(script_path, force=force, allow_scripts=allow_scripts)
         return {
             "ok": True,
             "title": self.title,
@@ -780,7 +809,7 @@ class _BlenderSession:
 
     def render(self, req, shm):
         script_path = req.get("script") or self.loaded_path
-        self.load(script_path)
+        self.load(script_path, allow_scripts=_resolve_allow_scripts(req))
 
         w = max(1, int(req["width"]))
         h = max(1, int(req["height"]))
@@ -959,9 +988,9 @@ def main():
                 elif op == "release":
                     _send({"ok": True})
                 elif op == "describe":
-                    _send(session.describe(script_path, force=False))
+                    _send(session.describe(script_path, force=False, allow_scripts=_resolve_allow_scripts(req)))
                 elif op == "reload":
-                    _send(session.describe(script_path, force=True))
+                    _send(session.describe(script_path, force=True, allow_scripts=_resolve_allow_scripts(req)))
                 elif op == "render":
                     _send(session.render(req, shm))
                 else:

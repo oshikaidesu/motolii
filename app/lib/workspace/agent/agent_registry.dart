@@ -34,10 +34,11 @@ class AgentEntry {
   final List<String> line;
   final Map<String, String> env;
 
-  /// How the agent is started: the command in the login shell (cmd on Windows).
+  /// How the agent is started: directly on Windows (never `cmd /c` on untrusted args)
+  /// or via the user's login shell on POSIX with single-quoted arguments.
   AcpAgentConfig get config {
     if (hostIsWindows) {
-      return AcpAgentConfig(command: 'cmd', args: ['/c', ...line], env: env);
+      return buildWindowsAgentConfig(line, env);
     }
     final quoted = line.map((w) => "'${w.replaceAll("'", r"'\''")}'").join(' ');
     return AcpAgentConfig(
@@ -46,6 +47,61 @@ class AgentEntry {
       env: env,
     );
   }
+}
+
+final _unsafeWinBatchChars = RegExp(r'["%!&|^<>\r\n\x00]');
+final _controlChars = RegExp(r'[\r\n\x00]');
+
+/// Builds a Windows [AcpAgentConfig] without passing untrusted arguments through `cmd /c`.
+/// Native executables run directly (`runInShell: false`); `.cmd`/`.bat` shims validate
+/// arguments against shell metacharacters and pass them via PowerShell environment variables
+/// (matching `open_in_host.dart`).
+AcpAgentConfig buildWindowsAgentConfig(
+  List<String> line,
+  Map<String, String> env, {
+  String? resolvedExecutable,
+}) {
+  if (line.isEmpty || line.first.trim().isEmpty) {
+    throw ArgumentError('Agent command line cannot be empty.');
+  }
+  for (final word in line) {
+    if (_controlChars.hasMatch(word)) {
+      throw ArgumentError('Agent argument contains illegal control character.');
+    }
+  }
+  final rawCmd = line.first;
+  final args = line.skip(1).toList();
+  final exe = resolvedExecutable ?? resolveProgramPath(rawCmd) ?? rawCmd;
+  final lower = exe.toLowerCase();
+  if (!lower.endsWith('.cmd') && !lower.endsWith('.bat')) {
+    return AcpAgentConfig(command: exe, args: args, env: env);
+  }
+  if (_unsafeWinBatchChars.hasMatch(exe)) {
+    throw ArgumentError('Unsafe batch executable path for Windows agent.');
+  }
+  for (final arg in args) {
+    if (_unsafeWinBatchChars.hasMatch(arg)) {
+      throw ArgumentError('Unsafe argument for Windows batch agent: $arg');
+    }
+  }
+  final mergedEnv = <String, String>{
+    ...env,
+    'MOTOLII_AGENT_BIN': exe,
+    for (var i = 0; i < args.length; i++)
+      'MOTOLII_AGENT_ARG_$i': '"${args[i]}"',
+  };
+  final argExpr = [
+    for (var i = 0; i < args.length; i++) '\$env:MOTOLII_AGENT_ARG_$i',
+  ].join(', ');
+  return AcpAgentConfig(
+    command: 'powershell',
+    args: [
+      '-NoProfile',
+      '-Command',
+      '& \$env:MOTOLII_AGENT_BIN${argExpr.isEmpty ? '' : ' @($argExpr)'}',
+    ],
+    env: mergedEnv,
+  );
 }
 
 /// Parses an ACP `registry.json` string into [AgentEntry] values, skipping any IDs in [excludeIds].
@@ -125,28 +181,39 @@ List<AgentEntry> customAgents(String ownFolder) {
   };
   if (d case {'binary': final Map b} when b[_platform] is Map) {
     final p = b[_platform] as Map;
-    final cmd = '${p['cmd'] ?? ''}'.split('/').last.trim();
+    final cmd = '${p['cmd'] ?? ''}'.split(RegExp(r'[/\\]')).last.trim();
     if (cmd.isNotEmpty) {
       final line = [cmd, ..._words(p['args'])];
-      if (hostHasProgram(line.first)) {
+      if (!line.any(_controlChars.hasMatch) && hostHasProgram(line.first)) {
         return (line, envOf(p['env']), 'binary');
       }
     }
   }
   final (List<String> line, Object? env, String method) = switch (d) {
-    {'npx': final Map n} when n['package'] is String => (
-      ['npx', '-y', '${n['package']}', ..._words(n['args'])],
-      n['env'],
-      'npx',
-    ),
-    {'uvx': final Map u} when u['package'] is String => (
-      ['uvx', '${u['package']}', ..._words(u['args'])],
-      u['env'],
-      'uvx',
-    ),
+    {'npx': final Map n}
+        when n['package'] is String &&
+            (n['package'] as String).trim().isNotEmpty &&
+            !(n['package'] as String).trim().startsWith('-') =>
+      (
+        ['npx', '-y', (n['package'] as String).trim(), ..._words(n['args'])],
+        n['env'],
+        'npx',
+      ),
+    {'uvx': final Map u}
+        when u['package'] is String &&
+            (u['package'] as String).trim().isNotEmpty &&
+            !(u['package'] as String).trim().startsWith('-') =>
+      (
+        ['uvx', (u['package'] as String).trim(), ..._words(u['args'])],
+        u['env'],
+        'uvx',
+      ),
     {'binary': final Map b} when b[_platform] is Map => (
       [
-        '${(b[_platform] as Map)['cmd'] ?? ''}'.split('/').last.trim(),
+        '${(b[_platform] as Map)['cmd'] ?? ''}'
+            .split(RegExp(r'[/\\]'))
+            .last
+            .trim(),
         ..._words((b[_platform] as Map)['args']),
       ],
       (b[_platform] as Map)['env'],
@@ -154,7 +221,9 @@ List<AgentEntry> customAgents(String ownFolder) {
     ),
     _ => (const <String>[], null, ''),
   };
-  if (line.isEmpty || line.first.isEmpty) return null;
+  if (line.isEmpty || line.first.isEmpty || line.any(_controlChars.hasMatch)) {
+    return null;
+  }
   return (line, envOf(env), method);
 }
 

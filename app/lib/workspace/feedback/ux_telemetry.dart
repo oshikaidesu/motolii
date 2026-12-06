@@ -1,6 +1,7 @@
 // Always-on lightweight UX telemetry ring buffer and friction detector:
 // tracks pointer trails, circling/hesitation, cross-screen ping-pong, dead/rage
 // clicks, and immediate undo bounces so dynamic UI bottlenecks surface clearly.
+import 'dart:async' show unawaited;
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -453,7 +454,7 @@ class UxTelemetry {
     final batch = List<String>.of(_pendingDiskLines);
     _pendingDiskLines.clear();
     _lastFlushMs = _clock();
-    appendTelemetryLines(batch);
+    unawaited(appendTelemetryLines(batch));
   }
 
   /// Computes flow statistics and friction hotspots across the last [windowMs]

@@ -77,6 +77,7 @@ Mesh* points(Stage& s, const char* file, std::string& why,
              MaterialInstance** looks, Material* with,
              MaterialInstance** plainLook, float3* bounds) {
   std::ifstream in(file, std::ios::binary);
+  if (!in) return why = "the point cloud file could not be opened", nullptr;
   std::string line, format;
   size_t n = 0;
   struct Prop {
@@ -86,6 +87,11 @@ Mesh* points(Stage& s, const char* file, std::string& why,
   std::vector<Prop> props;
   size_t stride = 0;
   bool inVertex = false;
+  bool sawEndHeader = false;
+  // Exact float32 index limit (2^24) and 16384-row RGBA32F splat texture bound.
+  constexpr size_t kMaxPoints = 1u << 24;
+  constexpr size_t kMaxStride = 65536;
+  constexpr size_t kMaxRawBytes = 2ull << 30;
   const auto bytes = [](const std::string& t) -> size_t {
     return t == "double" || t == "float64" ? 8
            : t == "float" || t == "float32" || t == "int" || t == "uint" ||
@@ -104,24 +110,50 @@ Mesh* points(Stage& s, const char* file, std::string& why,
       w >> format;
     else if (word == "element") {
       std::string what;
-      w >> what >> n;
+      int64_t count = -1;
+      w >> what >> count;
       inVertex = what == "vertex";
-      if (!inVertex && !props.empty()) break;
+      if (inVertex) {
+        if (count < 0 || (uint64_t)count > kMaxPoints)
+          return why = "the point cloud header exceeds supported bounds",
+                 nullptr;
+        n = (size_t)count;
+      }
     } else if (word == "property" && inVertex) {
       Prop p;
       w >> p.type;
       if (p.type == "list")
         return why = "a point cloud's points have no lists", nullptr;
       w >> p.name;
+      const size_t propBytes = bytes(p.type);
+      if (propBytes > kMaxStride - stride)
+        return why = "the point cloud vertex stride exceeds supported bounds",
+               nullptr;
       p.at = stride;
-      stride += bytes(p.type);
+      stride += propBytes;
       props.push_back(p);
-    } else if (word == "end_header")
+    } else if (word == "end_header") {
+      sawEndHeader = true;
       break;
+    }
   }
-  if (format != "binary_little_endian" || !n || !stride)
+  if (!sawEndHeader || format != "binary_little_endian" || !n || !stride)
     return why = "a point cloud is a binary .ply (little-endian)", nullptr;
-  std::vector<uint8_t> raw(n * stride);
+  if (n > kMaxPoints || stride > kMaxStride ||
+      n > std::numeric_limits<size_t>::max() / stride)
+    return why = "the point cloud header exceeds supported bounds", nullptr;
+  const size_t rawBytes = n * stride;
+  if (rawBytes > kMaxRawBytes ||
+      rawBytes > (size_t)std::numeric_limits<std::streamsize>::max())
+    return why = "the point cloud header exceeds supported bounds", nullptr;
+  const std::streampos dataStart = in.tellg();
+  in.seekg(0, std::ios::end);
+  const std::streampos dataEnd = in.tellg();
+  if (dataStart < 0 || dataEnd < dataStart ||
+      (uint64_t)(dataEnd - dataStart) < (uint64_t)rawBytes)
+    return why = "the point cloud is shorter than its header says", nullptr;
+  in.seekg(dataStart);
+  std::vector<uint8_t> raw(rawBytes);
   if (!in.read((char*)raw.data(), (std::streamsize)raw.size()))
     return why = "the point cloud is shorter than its header says", nullptr;
   const auto find = [&](const char* name) -> const Prop* {
@@ -360,9 +392,14 @@ Mesh* points(Stage& s, const char* file, std::string& why,
     std::mutex lock;
     // Signalled when a sort is requested or the thread must stop.
     std::condition_variable told;
+    // Signalled when a sort pass finishes so frame-accurate export (`!by_clock`)
+    // can wait synchronously for deterministic index upload.
+    std::condition_variable finished;
     // `asked` is the depth row of the latest request. `done` is the row of the
     // latest finished sort.
     float4 asked{0.f}, done{1e9f};
+    // Monotonic request/completion counters for exact synchronous waiting.
+    uint64_t askedSeq = 0, doneSeq = 0;
     // `fresh`: a request is waiting. `ready`: a finished sort is waiting to be
     // uploaded. `stop`: the thread must exit.
     bool fresh = false, ready = false, stop = false;
@@ -379,6 +416,7 @@ Mesh* points(Stage& s, const char* file, std::string& why,
       p->stop = true;
     }
     p->told.notify_one();
+    p->finished.notify_all();
     p->worker.join();
     delete p;
   });
@@ -388,13 +426,21 @@ Mesh* points(Stage& s, const char* file, std::string& why,
     std::vector<uint32_t> counts(65536), starts(65536);
     for (;;) {
       float4 row;
+      uint64_t seq = 0;
       {
         std::unique_lock<std::mutex> hold(sort->lock);
         sort->told.wait(hold, [sort] { return sort->fresh || sort->stop; });
         if (sort->stop) return;
-        row = sort->asked, sort->fresh = false;
+        row = sort->asked, seq = sort->askedSeq, sort->fresh = false;
       }
-      if (depth.empty()) continue;
+      if (depth.empty()) {
+        {
+          std::lock_guard<std::mutex> hold(sort->lock);
+          sort->done = row, sort->doneSeq = seq;
+        }
+        sort->finished.notify_all();
+        continue;
+      }
       std::vector<double> zvals(depth.size());
       double least = std::numeric_limits<double>::infinity();
       double most = -std::numeric_limits<double>::infinity();
@@ -422,13 +468,18 @@ Mesh* points(Stage& s, const char* file, std::string& why,
       std::vector<float> slots((size_t)wide * slotRows, 0.f);
       for (size_t i = 0; i < depth.size(); ++i)
         slots[starts[(size_t)depth[i]]++] = (float)i;
-      std::lock_guard<std::mutex> hold(sort->lock);
-      sort->slots = std::move(slots), sort->done = row, sort->ready = true;
+      {
+        std::lock_guard<std::mutex> hold(sort->lock);
+        sort->slots = std::move(slots), sort->done = row, sort->doneSeq = seq,
+        sort->ready = true;
+      }
+      sort->finished.notify_all();
     }
   });
   // Called on every update. Computes the depth row of the camera relative to
   // the cloud, requests a new sort if the row has changed, and uploads a
-  // finished sort.
+  // finished sort. During offline export / frame-accurate stepping (`!by_clock`),
+  // waits synchronously for the current frame's sort so output is deterministic.
   s.playing[name] = [&s, sort, e, order, wide, slotRows, fit](double) {
     const auto& places = s.engine->getTransformManager();
     const math::mat4 eye =
@@ -437,15 +488,36 @@ Mesh* points(Stage& s, const char* file, std::string& why,
         math::mat4(fit);
     const float4 row{(float)eye[0][2], (float)eye[1][2], (float)eye[2][2],
                      (float)eye[3][2]};
-    std::lock_guard<std::mutex> hold(sort->lock);
+    std::unique_lock<std::mutex> hold(sort->lock);
+    const bool needSort =
+        sort->askedSeq == 0 || length(row - sort->asked) > 1e-4f;
+    if (!s.by_clock) {
+      if (needSort) {
+        sort->asked = row, sort->fresh = true, ++sort->askedSeq;
+        sort->told.notify_one();
+      }
+      const uint64_t targetSeq = sort->askedSeq;
+      sort->finished.wait(hold, [sort, targetSeq] {
+        return sort->doneSeq >= targetSeq || sort->stop;
+      });
+      if (sort->ready) {
+        order->setImage(
+            *s.engine, 0,
+            points_pixels(std::move(sort->slots), backend::PixelDataFormat::R));
+        sort->ready = false;
+      }
+      return;
+    }
     if (sort->ready) {
       order->setImage(
           *s.engine, 0,
           points_pixels(std::move(sort->slots), backend::PixelDataFormat::R));
       sort->ready = false;
     }
-    if (length(row - sort->asked) > 1e-4f)
-      sort->asked = row, sort->fresh = true, sort->told.notify_one();
+    if (needSort) {
+      sort->asked = row, sort->fresh = true, ++sort->askedSeq;
+      sort->told.notify_one();
+    }
   };
   if (looks) *looks = look;
   // With an effect, also build the plain material instance over the same

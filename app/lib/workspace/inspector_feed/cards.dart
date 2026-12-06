@@ -17,6 +17,9 @@ import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord, layerWords;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
+export 'package:motolii/workspace/state/inspector/inspector_reads.dart'
+    show isEndImageParam;
+
 /// The cards the engine shows for a layer's values beyond the sample's (motolii_cards), each written as a Params struct
 /// the way effects are: a number gets its range and current value, a word gets the list of words it may take.
 /// The values named in code are the exceptions in state/inspector/inspector_values_service.dart (`_onCard`, `writeNumbers`): position, scale, rotation and
@@ -48,10 +51,6 @@ List<CardDeclaration>? valueCards(
 /// of an effect in front of its values ("a1b2c3:js_blur_size"), and every use of a file weighs the same.
 double? weightOf(Map<String, double> weights, String n) =>
     weights[n.replaceFirst(_useId, '')];
-
-/// True when [name] is an ISF transition's `endImage` layer input.
-bool isEndImageParam(String name) =>
-    name == 'endImage' || name.endsWith('_endImage');
 
 String _choiceLabel(String baseName, String word) {
   if (baseName == 'effect_mask') {
