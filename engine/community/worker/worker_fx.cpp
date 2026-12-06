@@ -826,7 +826,7 @@ bool read_texture_to_shm(Stage& s, WorkerFxRun& r, Texture* src, uint32_t w,
   DawnPass* copy = screen_shared_copy(s);
   if (!srcW || !copy) return false;
   if (!r.read_wgpu || r.read_w != w || r.read_h != h) {
-    if (r.read_wgpu) wgpuTextureRelease(r.read_wgpu), r.read_wgpu = nullptr;
+    s.dawn->release_texture(r.read_wgpu);
     r.read_wgpu = s.dawn->create_texture(
         w, h, WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
@@ -1216,10 +1216,16 @@ WorkerFxRun::~WorkerFxRun() {
       if (!stage->inFilamentFrame) stage->engine->flushAndWait();
     }
   }
-  if (read_wgpu) wgpuTextureRelease(read_wgpu), read_wgpu = nullptr;
-  if (out_wgpu) wgpuTextureRelease(out_wgpu), out_wgpu = nullptr;
-  if (out_depth_wgpu)
-    wgpuTextureRelease(out_depth_wgpu), out_depth_wgpu = nullptr;
+  const auto drop_wgpu = [&](WGPUTexture& t) {
+    if (!t) return;
+    if (stage && stage->dawn)
+      stage->dawn->release_texture(t);
+    else
+      wgpuTextureRelease(t), t = nullptr;
+  };
+  drop_wgpu(read_wgpu);
+  drop_wgpu(out_wgpu);
+  drop_wgpu(out_depth_wgpu);
 }
 
 bool worker_fx_is(const std::string& file) {
@@ -1347,8 +1353,10 @@ uint64_t feedback_rev_for(const Stage& s, const WorkerFxRun& r) {
 void worker_fx_clear_feedback_cache(WorkerFxRun& r) {
   for (auto& [frame, entry] : r.feedback_cache) {
     if (entry.wgpu) {
-      wgpuTextureRelease(entry.wgpu);
-      entry.wgpu = nullptr;
+      if (r.stage && r.stage->dawn)
+        r.stage->dawn->release_texture(entry.wgpu);
+      else
+        wgpuTextureRelease(entry.wgpu), entry.wgpu = nullptr;
     }
   }
   r.feedback_cache.clear();
@@ -1838,7 +1846,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
         stage_destroy_texture(s, r.out_tex);
         if (s.engine && !s.inFilamentFrame) s.engine->flushAndWait();
       }
-      if (r.out_wgpu) wgpuTextureRelease(r.out_wgpu), r.out_wgpu = nullptr;
+      s.dawn->release_texture(r.out_wgpu);
       r.out_wgpu = s.dawn->create_texture(
           rw, rh, WGPUTextureFormat_RGBA8Unorm,
           WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
@@ -1875,8 +1883,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
       half_depth[i] = filament::math::half(v);
     }
     if (!r.out_depth_wgpu || r.out_depth_w != rw || r.out_depth_h != rh) {
-      if (r.out_depth_wgpu)
-        wgpuTextureRelease(r.out_depth_wgpu), r.out_depth_wgpu = nullptr;
+      s.dawn->release_texture(r.out_depth_wgpu);
       r.out_depth_wgpu = s.dawn->create_texture(
           rw, rh, WGPUTextureFormat_R16Float,
           WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
@@ -1940,8 +1947,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
             recycled = std::move(existing->second);
             r.feedback_cache_bytes -= frame_bytes;
           } else {
-            if (existing->second.wgpu)
-              wgpuTextureRelease(existing->second.wgpu);
+            s.dawn->release_texture(existing->second.wgpu);
             r.feedback_cache_bytes -=
                 (size_t)existing->second.w * existing->second.h * 4u;
           }
@@ -1961,7 +1967,7 @@ void worker_fx_draw_step(Stage& s, WorkerFxRun& r, Texture* from,
               victim->second.wgpu) {
             recycled = std::move(victim->second);
           } else {
-            if (victim->second.wgpu) wgpuTextureRelease(victim->second.wgpu);
+            s.dawn->release_texture(victim->second.wgpu);
           }
           r.feedback_cache_bytes =
               r.feedback_cache_bytes >= vbytes ? r.feedback_cache_bytes - vbytes

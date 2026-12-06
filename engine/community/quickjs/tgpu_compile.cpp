@@ -81,6 +81,19 @@ std::string tgpu_transform_src(JSContext* cx, const std::string& raw) {
   return out;
 }
 
+bool path_within_root(const std::filesystem::path& canon_target,
+                      const std::filesystem::path& root) {
+  if (root.empty()) return false;
+  std::error_code ec;
+  const auto canon_root = std::filesystem::weakly_canonical(root, ec);
+  if (ec || canon_root.empty() || canon_root == canon_root.root_path())
+    return false;
+  const auto rel = canon_target.lexically_relative(canon_root);
+  if (rel.empty()) return false;
+  auto it = rel.begin();
+  return it != rel.end() && *it != "..";
+}
+
 // Native QuickJS ES module loader resolving `typegpu`, `typegpu/data`,
 // `typegpu/std`, `typegpu/transform`, and relative sibling `.js` modules.
 JSModuleDef* tgpu_module_loader(JSContext* cx, const char* module_name,
@@ -99,11 +112,21 @@ JSModuleDef* tgpu_module_loader(JSContext* cx, const char* module_name,
   } else {
     const auto* baseDir = static_cast<const std::filesystem::path*>(opaque);
     std::filesystem::path p(name);
+    if (p.is_relative() && baseDir) p = *baseDir / p;
     std::error_code ec;
-    if (p.is_relative() && baseDir && !std::filesystem::exists(p, ec)) {
-      p = *baseDir / p;
+    const auto canon = std::filesystem::weakly_canonical(p, ec);
+    const bool allowed =
+        !ec && !canon.empty() &&
+        ((baseDir && path_within_root(canon, *baseDir)) ||
+         path_within_root(canon, doc_engine("third_party/js")) ||
+         path_within_root(canon, doc_engine("..") / "shelves"));
+    if (!allowed) {
+      JS_ThrowReferenceError(
+          cx, "TypeGPU module import outside allowed roots: '%s'",
+          name.c_str());
+      return nullptr;
     }
-    src = read_text(p);
+    src = read_text(canon);
     isUserModule = true;
   }
   if (src.empty()) {

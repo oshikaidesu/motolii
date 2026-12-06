@@ -431,7 +431,10 @@ void doc_teardown(Doc& d) {
   for (auto& [id, r] : d.effects.reads) {
     stage_destroy_rt(s, r.into);
     stage_destroy_texture(s, r.seen);
-    if (r.seenWgpu) wgpuTextureRelease(r.seenWgpu), r.seenWgpu = nullptr;
+    if (s.dawn)
+      s.dawn->release_texture(r.seenWgpu);
+    else if (r.seenWgpu)
+      wgpuTextureRelease(r.seenWgpu), r.seenWgpu = nullptr;
     if (r.deep) s.engine->destroy(r.deep);
   }
   d.effects.reads.clear();

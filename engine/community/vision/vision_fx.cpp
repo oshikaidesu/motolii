@@ -78,8 +78,15 @@ long long file_stamp(const std::string& path) {
 }  // namespace
 
 VisionFxRun::~VisionFxRun() {
-  if (read_wgpu) wgpuTextureRelease(read_wgpu), read_wgpu = nullptr;
-  if (out_wgpu) wgpuTextureRelease(out_wgpu), out_wgpu = nullptr;
+  const auto drop = [&](WGPUTexture& t) {
+    if (!t) return;
+    if (stage && stage->dawn)
+      stage->dawn->release_texture(t);
+    else
+      wgpuTextureRelease(t), t = nullptr;
+  };
+  drop(read_wgpu);
+  drop(out_wgpu);
 }
 
 std::shared_ptr<VisionFxRun> vision_fx_open(Stage& s,
@@ -115,7 +122,7 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
   WGPUTexture toWgpu = stage_wgpu_of(s, to);
   if (!fromWgpu || !toWgpu) return screen_place(s, from, to, w, h, nullptr);
   if (!r.read_wgpu || r.read_w != w || r.read_h != h) {
-    if (r.read_wgpu) wgpuTextureRelease(r.read_wgpu), r.read_wgpu = nullptr;
+    s.dawn->release_texture(r.read_wgpu);
     r.read_wgpu = s.dawn->create_texture(
         w, h, WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
@@ -205,7 +212,7 @@ void vision_fx_draw_step(Stage& s, VisionFxRun& r, Texture* from,
 
   const bool needTex = !r.out_wgpu || r.out_w != w || r.out_h != h;
   if (needTex) {
-    if (r.out_wgpu) wgpuTextureRelease(r.out_wgpu), r.out_wgpu = nullptr;
+    s.dawn->release_texture(r.out_wgpu);
     r.out_wgpu = s.dawn->create_texture(
         w, h, WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,

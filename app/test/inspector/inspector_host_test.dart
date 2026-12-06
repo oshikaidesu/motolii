@@ -346,4 +346,72 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     expect(() => doc.addListener(() {}), throwsFlutterError);
   });
+
+  testWidgets(
+    'ends an active gesture before disposing on card shape change, kind change, or unmount',
+    (tester) async {
+      final bench = _Bench(tester);
+      await bench.pump();
+      final firstDoc = bench.seen.doc;
+
+      // Card shape changes mid-drag: ends gesture cleanly before disposing the old doc.
+      firstDoc.beginGesture();
+      firstDoc.delta('v_amount', 2);
+      expect(firstDoc.inGesture, isTrue);
+      bench.owner.told.clear();
+
+      await bench.pump(layer: _layer(wgsl: _cardOneMore));
+      expect(firstDoc.inGesture, isFalse);
+      expect(firstDoc.isDisposed, isTrue);
+      expect(bench.owner.told, [
+        '{',
+        [
+          'values',
+          {'v_amount': 6},
+        ],
+        '}',
+      ]);
+
+      // Layer kind changes mid-drag with new edits: outgoing gesture settles on old edits.
+      final secondDoc = bench.seen.doc;
+      final nextOwner = _Owner();
+      secondDoc.beginGesture();
+      secondDoc.delta('v_amount', 1);
+      bench.owner.told.clear();
+
+      await bench.pump(
+        layer: _layer(kind: Kind.text, wgsl: _cardOneMore),
+        edits: nextOwner.edits,
+      );
+      expect(secondDoc.inGesture, isFalse);
+      expect(secondDoc.isDisposed, isTrue);
+      expect(bench.owner.told, [
+        '{',
+        [
+          'values',
+          {'v_amount': 5},
+        ],
+        '}',
+      ]);
+      expect(nextOwner.told, isEmpty);
+
+      // Unmounting mid-drag settles on the outgoing edits before disposing.
+      final thirdDoc = bench.seen.doc;
+      thirdDoc.beginGesture();
+      thirdDoc.delta('v_amount', 3);
+      nextOwner.told.clear();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(thirdDoc.inGesture, isFalse);
+      expect(thirdDoc.isDisposed, isTrue);
+      expect(nextOwner.told, [
+        '{',
+        [
+          'values',
+          {'v_amount': 7},
+        ],
+        '}',
+      ]);
+    },
+  );
 }

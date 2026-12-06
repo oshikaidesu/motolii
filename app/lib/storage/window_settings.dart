@@ -40,6 +40,8 @@ abstract final class WindowFile {
       .replaceAll('>', '&gt;');
 
   static final _xmlEntity = RegExp(r'&(amp|quot|lt|gt|apos);');
+  static final _entryTag = RegExp(r'<([A-Za-z0-9_:-]+)\s+Value="([^"]*)"\s*/>');
+  static final _validKey = RegExp(r'^[A-Za-z_][A-Za-z0-9_:-]*$');
 
   static String _unescapeXml(String s) => s.replaceAllMapped(
     _xmlEntity,
@@ -88,9 +90,7 @@ abstract final class WindowFile {
       _cachedModified = modified;
       _cachedCorrupt = false;
       return _cache = {
-        for (final m in RegExp(
-          r'<(\w+)\s+Value="([^"]*)"\s*/>',
-        ).allMatches(raw))
+        for (final m in _entryTag.allMatches(raw))
           m.group(1)!: _unescapeXml(m.group(2)!),
       };
     } catch (e, stack) {
@@ -129,6 +129,9 @@ abstract final class WindowFile {
 
   /// Saves [value] for [name] and leaves the other settings as they were. A null [value] removes the setting.
   static void set(String name, String? value) {
+    if (!_validKey.hasMatch(name)) {
+      throw ArgumentError.value(name, 'name', 'Invalid XML tag name');
+    }
     final all = _all(checkDisk: true);
     value == null ? all.remove(name) : all[name] = value;
     final file = _file;

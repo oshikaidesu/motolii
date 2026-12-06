@@ -33,12 +33,18 @@ abstract final class SkinParts {
   }
 
   static Future<void> _load(String dir) async {
+    final nextSlices = <String, double>{};
     final next = await readSkinPictures(
       dir,
-      (name, slice) => _slices[name] = slice,
+      (name, slice) => nextSlices[name] = slice,
     );
-    // The theme moved on while these were loading.
-    if (dir != _dir) return;
+    // The theme moved on while these were loading; dispose the superseded pictures.
+    if (dir != _dir) {
+      for (final p in next.values) {
+        p.picture.dispose();
+      }
+      return;
+    }
     // No pictures before or now, so there is nothing to repaint.
     if (next.isEmpty && _pics.isEmpty) return;
     for (final p in _pics.values) {
@@ -48,6 +54,9 @@ abstract final class SkinParts {
       i.dispose();
     }
     _frames.clear();
+    _slices
+      ..clear()
+      ..addAll(nextSlices);
     _pics
       ..clear()
       ..addAll(next);
@@ -92,10 +101,15 @@ abstract final class SkinParts {
       Canvas(rec)
         ..scale(k)
         ..drawPicture(p.picture);
-      return rec.endRecording().toImageSync(
-        (p.size.width * k).ceil(),
-        (p.size.height * k).ceil(),
-      );
+      final pic = rec.endRecording();
+      try {
+        return pic.toImageSync(
+          (p.size.width * k).ceil(),
+          (p.size.height * k).ceil(),
+        );
+      } finally {
+        pic.dispose();
+      }
     }();
     final sl = (_slices[name] ?? (p.size.shortestSide / 3)).clamp(
       0.0,

@@ -104,4 +104,33 @@ void main() {
       expect(WindowFile.get('Skin'), 'dark');
     },
   );
+
+  test(
+    'round-trips WorkerPath_blender and legacy colon-key WorkerPath:blender',
+    () {
+      // Simulate an existing window.xml written with legacy colon keys.
+      WindowFile.fileForTest!.writeAsStringSync(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<Motolii>\n\t<Window>\n'
+        '\t\t<WorkerPath:blender Value="/legacy/blender"/>\n'
+        '\t\t<Zoom Value="1.00"/>\n'
+        '\t</Window>\n</Motolii>\n',
+      );
+      WindowFile.resetCacheForTest();
+      expect(WindowFile.get('WorkerPath:blender'), '/legacy/blender');
+      expect(WindowFile.get('Zoom'), '1.00');
+
+      WindowFile.set('WorkerPath_blender', '/opt/blender-4.5/blender');
+      WindowFile.set('WorkerPath:blender', '/legacy/updated');
+      WindowFile.resetCacheForTest();
+      expect(WindowFile.get('WorkerPath_blender'), '/opt/blender-4.5/blender');
+      expect(WindowFile.get('WorkerPath:blender'), '/legacy/updated');
+    },
+  );
+
+  test('rejects invalid XML tag characters in WindowFile.set', () {
+    for (final bad in ['', '123', 'Bad Key', 'Bad<Tag>', 'Bad/Key', 'A"B']) {
+      expect(() => WindowFile.set(bad, 'v'), throwsArgumentError);
+    }
+  });
 }

@@ -337,7 +337,7 @@ void thing_fx_cover(Stage& s, ThingFx& e, int cells) {
   DawnPass* copy = screen_shared_copy(s);
   if (!fromW || !copy) return;
   if (!e.coverWgpu || e.coverW != (uint32_t)cw || e.coverH != (uint32_t)ch) {
-    if (e.coverWgpu) wgpuTextureRelease(e.coverWgpu), e.coverWgpu = nullptr;
+    s.dawn->release_texture(e.coverWgpu);
     e.coverWgpu = s.dawn->create_texture(
         (uint32_t)cw, (uint32_t)ch, WGPUTextureFormat_RGBA8Unorm,
         WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,

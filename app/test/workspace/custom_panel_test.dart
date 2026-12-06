@@ -23,7 +23,8 @@ import 'package:motolii/storage/motolii_pack.dart'
 import 'package:motolii/storage/script_files.dart'
     show readRelativeBytes, relativeImageProvider;
 import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
-    show PanelRigPicker;
+    show PanelCurveEditor, PanelGradientBar, PanelRigPicker;
+import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
@@ -1639,6 +1640,130 @@ process.stdout.write(JSON.stringify(tree));
       expect(find.text('DYNAMIC_VST_PANE'), findsNothing);
       expect(find.text('TIMELINE_PANE'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'PanelCurveEditor and PanelGradientBar produce a new Draw key on every pan drag update',
+    (tester) async {
+      const curveKey = ValueKey('curve-drag-test');
+      const gradKey = ValueKey('grad-drag-test');
+      final curveEvents = <String>[];
+      final gradEvents = <String>[];
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 240,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  PanelCurveEditor(
+                    curveKey: curveKey,
+                    height: 100,
+                    points: const [
+                      (x: 0.0, y: 0.2, label: 'L'),
+                      (x: 0.5, y: 0.5, label: 'M'),
+                      (x: 1.0, y: 0.8, label: 'H'),
+                    ],
+                    onChanged: (i, x, y, next, phase, {live = false}) =>
+                        curveEvents.add('$phase:${x.toStringAsFixed(2)}'),
+                  ),
+                  PanelGradientBar(
+                    gradKey: gradKey,
+                    stops: const [
+                      (pos: 0.1, color: '#FF0000'),
+                      (pos: 0.5, color: '#00FF00'),
+                      (pos: 0.9, color: '#0000FF'),
+                    ],
+                    onChanged: (i, pos, color, next, phase, {live = false}) =>
+                        gradEvents.add('$phase:${pos.toStringAsFixed(2)}'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Draw curvePainter() =>
+          tester
+                  .widget<CustomPaint>(
+                    find.descendant(
+                      of: find.byKey(curveKey),
+                      matching: find.byType(CustomPaint),
+                    ),
+                  )
+                  .painter!
+              as Draw;
+
+      final curveRect = tester.getRect(find.byKey(curveKey));
+      final curveStart = Offset(
+        curveRect.left + curveRect.width * 0.5,
+        curveRect.top + curveRect.height * 0.5,
+      );
+      final curveGesture = await tester.startGesture(
+        curveStart,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await curveGesture.moveBy(const Offset(10, -10));
+      await tester.pump();
+      final curvePainter1 = curvePainter();
+
+      await curveGesture.moveBy(const Offset(18, -12));
+      await tester.pump();
+      final curvePainter2 = curvePainter();
+      expect(curvePainter2.shouldRepaint(curvePainter1), isTrue);
+
+      await curveGesture.moveBy(const Offset(12, 8));
+      await tester.pump();
+      final curvePainter3 = curvePainter();
+      expect(curvePainter3.shouldRepaint(curvePainter2), isTrue);
+      await curveGesture.up();
+      await tester.pump();
+      expect(curveEvents.any((e) => e.startsWith('drag:')), isTrue);
+
+      Draw gradPainter() =>
+          tester
+                  .widget<CustomPaint>(
+                    find.descendant(
+                      of: find.byKey(gradKey),
+                      matching: find.byType(CustomPaint),
+                    ),
+                  )
+                  .painter!
+              as Draw;
+
+      final gradRect = tester.getRect(find.byKey(gradKey));
+      final gradStart = Offset(
+        gradRect.left + gradRect.width * 0.5,
+        gradRect.center.dy,
+      );
+      final gradGesture = await tester.startGesture(
+        gradStart,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await gradGesture.moveBy(const Offset(10, 0));
+      await tester.pump();
+      final gradPainter1 = gradPainter();
+
+      await gradGesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      final gradPainter2 = gradPainter();
+      expect(gradPainter2.shouldRepaint(gradPainter1), isTrue);
+
+      await gradGesture.moveBy(const Offset(-15, 0));
+      await tester.pump();
+      final gradPainter3 = gradPainter();
+      expect(gradPainter3.shouldRepaint(gradPainter2), isTrue);
+      await gradGesture.up();
+      await tester.pump();
+      expect(gradEvents.any((e) => e.startsWith('drag:')), isTrue);
     },
   );
 }

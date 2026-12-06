@@ -549,37 +549,33 @@ class WorkspaceState extends State<Workspace> {
                 Overlay(key: ValueKey(_overlayGen), initialEntries: [_entry]),
               if (home)
                 Positioned.fill(
-                  child: Overlay(
-                    initialEntries: [
-                      OverlayEntry(
-                        builder: (_) => HomeWindow(
-                          folder:
-                              WindowFile.projectsFolder ??
-                              (documentPath != null
-                                  ? parentFolderOf(documentPath!)
-                                  : '.'),
-                          lib: projectOpen(ws) ? engineLibPath(ws) : '',
-                          open: documentPath ?? '',
-                          lastProject: WindowFile.lastProject,
-                          onOpen: (d) {
-                            setState(() => home = false);
-                            if (d != documentPath || !projectOpen(ws)) open(d);
-                          },
-                          onExport: _exportFrom,
-                          onNew: () {
-                            setState(() => home = false);
-                            commands()['file.new']!();
-                          },
-                          onClose: projectOpen(ws)
-                              ? () => setState(() => home = false)
-                              : () {},
-                          onFolder: (folder) {
-                            WindowFile.projectsFolder = folder;
-                            setState(() {});
-                          },
-                        ),
-                      ),
-                    ],
+                  child: Overlay.wrap(
+                    child: HomeWindow(
+                      folder:
+                          WindowFile.projectsFolder ??
+                          (documentPath != null
+                              ? parentFolderOf(documentPath!)
+                              : '.'),
+                      lib: projectOpen(ws) ? engineLibPath(ws) : '',
+                      open: documentPath ?? '',
+                      lastProject: WindowFile.lastProject,
+                      onOpen: (d) {
+                        setState(() => home = false);
+                        if (d != documentPath || !projectOpen(ws)) open(d);
+                      },
+                      onExport: _exportFrom,
+                      onNew: () {
+                        setState(() => home = false);
+                        commands()['file.new']!();
+                      },
+                      onClose: projectOpen(ws)
+                          ? () => setState(() => home = false)
+                          : () {},
+                      onFolder: (folder) {
+                        WindowFile.projectsFolder = folder;
+                        setState(() {});
+                      },
+                    ),
                   ),
                 ),
               if (settings && !home)

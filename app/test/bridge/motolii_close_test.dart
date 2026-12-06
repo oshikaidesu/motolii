@@ -83,4 +83,64 @@ void main() {
       isNull,
     );
   });
+
+  test('resolveLibraryPath opens bundled library directly for null or default dir', () {
+    var liveCopyCalls = 0;
+    String fakeLiveCopy(String built) {
+      liveCopyCalls++;
+      return '$built.live';
+    }
+
+    const defaultDir = '/App/Motolii.app/Contents/Resources/engine';
+    const bundled = '/App/Motolii.app/Contents/Frameworks/libmotolii.dylib';
+
+    // Standalone bundle with dir: null or dir: motoliiDir must skip _liveCopy.
+    expect(
+      Motolii.resolveLibraryPath(
+        dir: null,
+        defaultDir: defaultDir,
+        bundled: bundled,
+        ext: 'dylib',
+        liveCopy: fakeLiveCopy,
+      ),
+      bundled,
+    );
+    expect(
+      Motolii.resolveLibraryPath(
+        dir: defaultDir,
+        defaultDir: defaultDir,
+        bundled: bundled,
+        ext: 'dylib',
+        liveCopy: fakeLiveCopy,
+      ),
+      bundled,
+    );
+    expect(liveCopyCalls, 0);
+
+    // Custom dir still routes through _liveCopy even when a bundled lib exists.
+    expect(
+      Motolii.resolveLibraryPath(
+        dir: '/custom/engine',
+        defaultDir: defaultDir,
+        bundled: bundled,
+        ext: 'dylib',
+        liveCopy: fakeLiveCopy,
+      ),
+      '/custom/engine/out/libmotolii.dylib.live',
+    );
+    expect(liveCopyCalls, 1);
+
+    // Dev checkout (bundled == null) routes through _liveCopy for defaultDir.
+    expect(
+      Motolii.resolveLibraryPath(
+        dir: null,
+        defaultDir: '/repo/engine',
+        bundled: null,
+        ext: 'dylib',
+        liveCopy: fakeLiveCopy,
+      ),
+      '/repo/engine/out/libmotolii.dylib.live',
+    );
+    expect(liveCopyCalls, 2);
+  });
 }

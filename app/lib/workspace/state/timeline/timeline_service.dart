@@ -40,10 +40,11 @@ void toggleLooping(WorkspaceController ws) {
 
 /// True when the work area is narrower than the full composition.
 bool isWorkClamped(WorkspaceController ws) {
-  final total = WorkspaceController.duration / WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
+  final total = ws.composition.duration / fps;
   if (total <= 0) return false;
   final (wFrom, wTo) = ws.work;
-  final eps = 0.5 / WorkspaceController.fps;
+  final eps = 0.5 / fps;
   return wTo > wFrom + eps && (wFrom > eps || wTo < total - eps);
 }
 
@@ -51,8 +52,8 @@ bool isWorkClamped(WorkspaceController ws) {
 /// calling again on the same range (or with nothing selected while clamped) resets to the full composition.
 bool toggleWorkClamp(WorkspaceController ws, {Layer? target}) {
   if (ws.inside == null) return false;
-  final fps = WorkspaceController.fps;
-  final total = WorkspaceController.duration / fps;
+  final fps = ws.composition.frameRate;
+  final total = ws.composition.duration / fps;
   final eps = 0.5 / fps;
   final (wFrom, wTo) = ws.work;
   final bars = target != null
@@ -307,7 +308,7 @@ int trimOrExtendStartToPlayhead(
 ) {
   final m = ws.inside;
   if (m == null) return 0;
-  final fps = WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
   m.beginUndoGroup();
   for (final l in layers) {
     final endSec = l.outF / fps;
@@ -325,7 +326,7 @@ int trimOrExtendEndToPlayhead(
 ) {
   final m = ws.inside;
   if (m == null) return 0;
-  final fps = WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
   m.beginUndoGroup();
   for (final l in layers) {
     final startSec = l.inF / fps;
@@ -346,7 +347,9 @@ List<SlideEntry> cacheSelectedSlide(
   String? property,
 }) {
   final m = ws.inside;
-  return m == null ? const [] : cacheSlide(m, keys, property: property);
+  return m == null
+      ? const []
+      : cacheSlide(m, keys, property: property, fps: ws.composition.frameRate);
 }
 
 /// Length of [file] in seconds (0 for images or unreadable files).

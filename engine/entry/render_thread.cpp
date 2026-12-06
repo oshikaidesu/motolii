@@ -75,8 +75,10 @@ void stage_scale(Motolii* m) {
   m->s->view->setDynamicResolutionOptions(o);
 }
 int posted(Motolii* m, const std::string& kind, std::function<void()> does) {
+  if (!m) return 0;
   {
     std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+    if (m->render_thread.closing) return 0;
     const bool isCarry =
         kind.rfind("carry ", 0) == 0 && kind != "carry grip";
     const bool prevCarry =

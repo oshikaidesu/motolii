@@ -25,12 +25,11 @@ if (Test-Path $DstDir) { Remove-Item -Recurse -Force $DstDir }
 New-Item -ItemType Directory -Path $DstDir -Force | Out-Null
 Copy-Item -Recurse -Force (Join-Path $SrcDir "*") $DstDir
 
-# 1. Copy libmotolii.dll + runtime DLLs beside motolii.exe and into engine/out
+# 1. Copy libmotolii.dll + runtime DLLs beside motolii.exe
 $DstEngineOut = Join-Path $DstDir "engine/out"
 New-Item -ItemType Directory -Path $DstEngineOut -Force | Out-Null
 Get-ChildItem -Path $EngineOut -Filter "*.dll" | ForEach-Object {
   Copy-Item -Force $_.FullName $DstDir
-  Copy-Item -Force $_.FullName $DstEngineOut
 }
 
 $AeWorkerExe = Join-Path $EngineOut "motolii_ae_worker.exe"
@@ -73,9 +72,9 @@ if ($env:GSTREAMER_1_0_ROOT_MSVC_X86_64) {
       "gstaudioresample.dll", "gstvideoconvertscale.dll", "gstapp.dll",
       "gstwavparse.dll", "gstmediafoundation.dll", "gstwasapi.dll",
       "gstwasapi2.dll", "gstdirectsound.dll", "gstautodetect.dll",
-      "gstaudiofx.dll", "gstvolume.dll", "gstaudioparsers.dll",
-      "gstmatroska.dll", "gstogg.dll", "gstvorbis.dll", "gstopus.dll",
-      "gstpng.dll", "gstjpeg.dll", "gstvideoparsersbad.dll",
+      "gstaudiofx.dll", "gstfreeverb.dll", "gstvolume.dll", "gstaudioparsers.dll",
+      "gstaudiovisualizers.dll", "gstmatroska.dll", "gstogg.dll", "gstvorbis.dll",
+      "gstopus.dll", "gstpng.dll", "gstjpeg.dll", "gstvideoparsersbad.dll",
       "gstspectrum.dll", "gstlevel.dll"
     )
     foreach ($plugin in $Plugins) {

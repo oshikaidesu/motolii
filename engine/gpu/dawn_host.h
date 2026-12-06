@@ -56,6 +56,13 @@ class DawnHost {
   // preventing pointer-ABA collisions in bind-group caches.
   uint64_t texture_gen() const;
   void bump_texture_gen() const;
+  void release_texture(WGPUTexture& tex) const {
+    if (tex) {
+      wgpuTextureRelease(tex);
+      tex = nullptr;
+      bump_texture_gen();
+    }
+  }
 
   // Blocks until all commands submitted to `queue()` have completed.
   void wait_idle() const;

@@ -79,6 +79,8 @@ Motolii* motolii_open(const char* document, int wide, int high) {
 // Stops the render thread and closes the document.
 void motolii_close(Motolii* m) {
   if (!m) return;
+  // Abort any running export before joining the render thread.
+  motolii_export_cancel(m);
   {
     std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
     m->render_thread.closing = true;

@@ -23,7 +23,6 @@ import 'package:motolii/widgets/custom_ui/panel_node.dart'
         panelThemeHexMap,
         panelToneColor,
         parsePanelList;
-import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
@@ -145,7 +144,7 @@ String customPanelCtxJson(
   Map<String, Object?> presets = const {},
 }) {
   final m = ws.inside;
-  final fps = WorkspaceController.fps.toDouble();
+  final fps = ws.composition.frameRate.toDouble();
   final at = m?.now ?? (ws.frame / (fps > 0 ? fps : 60.0));
   final selected = ws.many.isNotEmpty ? ws.many.toList() : [?ws.selected];
   final selSet = selected.toSet();
@@ -153,8 +152,8 @@ String customPanelCtxJson(
       m != null && (m.timeLayout.isNotEmpty || m.momentSnapshot['now'] != null);
 
   final pt = m?.point ?? 1.0;
-  final compW = ArtGeometry.comp.width;
-  final compH = ArtGeometry.comp.height;
+  final compW = ws.composition.size.width;
+  final compH = ws.composition.size.height;
   final stageW = pt > 0 ? compW / pt : compW;
   final stageH = pt > 0 ? compH / pt : compH;
   final layers = [
@@ -175,8 +174,8 @@ String customPanelCtxJson(
   return jsonEncode({
     'time': at,
     'frame': ws.frame,
-    'fps': WorkspaceController.fps,
-    'duration': WorkspaceController.duration,
+    'fps': ws.composition.frameRate,
+    'duration': ws.composition.duration,
     'bpm': m?.value(0, 'bpm', 0) ?? 0.0,
     'marks': [
       for (final (markAt, name) in m?.marks ?? const <(double, String)>[])
@@ -314,7 +313,7 @@ CardCustomUi? cardCustomUiOf(
   if (uiFile.isEmpty) return null;
   final presetBucket = 'card_$title';
   Map<String, Object?> layerMap(Motolii cur, int id) {
-    final fps = WorkspaceController.fps.toDouble();
+    final fps = ws.composition.frameRate.toDouble();
     final at = cur.now;
     final selSet = ws.many.isNotEmpty ? ws.many.toSet() : {?ws.selected};
     final hasMomentNow =
@@ -327,8 +326,8 @@ CardCustomUi? cardCustomUiOf(
       selSet: selSet,
       fps: fps,
       pt: cur.point,
-      compW: ArtGeometry.comp.width,
-      compH: ArtGeometry.comp.height,
+      compW: ws.composition.size.width,
+      compH: ws.composition.size.height,
       hasMomentNow: hasMomentNow,
     );
   }
@@ -350,8 +349,8 @@ CardCustomUi? cardCustomUiOf(
     },
     liveSignal: () {
       final cur = liveEngine();
-      final fps = WorkspaceController.fps > 0
-          ? WorkspaceController.fps.toDouble()
+      final fps = ws.composition.frameRate > 0
+          ? ws.composition.frameRate.toDouble()
           : 60.0;
       final at = ws.frame / fps;
       return (
@@ -368,15 +367,15 @@ CardCustomUi? cardCustomUiOf(
       return {
         'layer': layerMap(cur, thing),
         'layers': [for (final l in ws.layers) layerMap(cur, l.id)],
-        'duration': WorkspaceController.duration,
+        'duration': ws.composition.duration,
         'bpm': cur.value(0, 'bpm', 0) ?? 0.0,
         'marks': [
           for (final (at, name) in cur.marks) {'time': at, 'name': name},
         ],
         'presets': readPanelPresets(presetBucket),
         'comp': {
-          'width': ArtGeometry.comp.width,
-          'height': ArtGeometry.comp.height,
+          'width': ws.composition.size.width,
+          'height': ws.composition.size.height,
           'point': cur.point,
         },
       };
@@ -531,7 +530,7 @@ void applyPanelUiOps(WorkspaceController ws, Motolii m, Iterable<PanelOp> ops) {
           ws.pickMany(ids, lead: ids.last);
         }
       case 'time' when o.at != null && o.at!.isFinite:
-        ws.frame = (o.at! * WorkspaceController.fps).round();
+        ws.frame = (o.at! * ws.composition.frameRate).round();
       case 'play':
         ws.playing = (o.value ?? 1) > 0.5;
       case 'reload_shelves':

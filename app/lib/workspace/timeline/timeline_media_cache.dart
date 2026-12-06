@@ -3,6 +3,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/widgets.dart'
     show ChangeNotifier, VoidCallback, WidgetsBinding;
 
@@ -16,26 +17,23 @@ import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-/// The media the timeline has read for its rows, kept until the project changes.
+typedef _WaveKey = (String, double, double, int, int, int);
+
+/// The media the timeline has read for its rows, kept until the layer's media signature changes.
 /// Each getter answers at once with what is known and asks the engine for what is missing. The engine answers on
 /// another isolate, and the listeners are notified when an answer has been stored. After [dispose] late answers are
 /// dropped.
 class TimelineMediaCache extends ChangeNotifier {
-  // The videos' beats (from their Beats property, computed by the engine).
-  // They are requested from the engine on another isolate, only when the project changes, and shown when they arrive.
-  (int, List<int>)? _beats;
-  int? _beatsAsked;
-  // A video's thumbnails on its bar: one frame from the middle of each sixth of the video, whatever its start or speed.
-  // The engine makes them small (GStreamer, on another isolate) and the app reads them as images.
-  // They are requested again only when the project changes.
+  // Audio beats keyed by active audio/video layers' media & beats signature so unrelated edits never re-query.
+  (List<Object>, List<int>)? _beats;
+  List<Object>? _beatsAsked;
+  // Video bar thumbnails & image previews keyed by layer media attributes.
   final _frames = <int, (Object, List<ui.Image>?)>{};
   final _framesAsked = <int, Object>{};
-  // A video's waveform on its bar: read once on another isolate, then laid on the project's frames where the video plays.
-  // It is requested again only when the project changes.
-  // Per layer id: the project read, the from and to frames, and the loudness of each frame.
-  final _waves = <int, (int, int, int, List<double>?)>{};
+  // Per-layer waveforms keyed by (file, begin, speed, inF, outF, fps).
+  final _waves = <int, (_WaveKey, List<double>?)>{};
   final _asked = <(int, String)>{};
-  final _waveAsked = <int, (int, int, int)>{};
+  final _waveAsked = <int, _WaveKey>{};
   // The length of each video file in seconds; 0 while it is being read.
   final _filmSeconds = <String, double>{};
 
@@ -48,9 +46,9 @@ class TimelineMediaCache extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Replaces any cached images for [id], disposing old GPU textures so overwritten or late-arriving frames never leak.
+  // Replaces any cached images for [id], disposing old GPU textures so overwritten, pruned, or late-arriving frames never leak.
   void _putFrames(int id, (Object, List<ui.Image>?) next) {
-    if (_disposed) {
+    if (_disposed || _framesAsked[id] != next.$1) {
       if (next.$2 case final imgs?) {
         for (final img in imgs) {
           img.dispose();
@@ -71,6 +69,37 @@ class TimelineMediaCache extends ChangeNotifier {
     }
   }
 
+  /// Disposes cached GPU frames and clears stale wave/request entries for layers no longer in [activeLayerIds].
+  void prune(Set<int> activeLayerIds) {
+    final stale = <int>[
+      for (final id in _frames.keys)
+        if (!activeLayerIds.contains(id)) id,
+    ];
+    for (final id in stale) {
+      if (_frames.remove(id)?.$2 case final imgs?) {
+        for (final img in imgs) {
+          img.dispose();
+        }
+      }
+    }
+    _framesAsked.removeWhere((id, _) => !activeLayerIds.contains(id));
+    _waves.removeWhere((id, _) => !activeLayerIds.contains(id));
+    _waveAsked.removeWhere((id, _) => !activeLayerIds.contains(id));
+    _asked.removeWhere((entry) => !activeLayerIds.contains(entry.$1));
+  }
+
+  @visibleForTesting
+  void seedFramesForTest(int id, Object key, List<ui.Image> images) {
+    _framesAsked[id] = key;
+    _frames[id] = (key, images);
+  }
+
+  @visibleForTesting
+  int get cachedFrameLayerCount => _frames.length;
+
+  @visibleForTesting
+  int get cachedWaveLayerCount => _waves.length;
+
   @override
   void dispose() {
     _disposed = true;
@@ -82,36 +111,66 @@ class TimelineMediaCache extends ChangeNotifier {
       }
     }
     _frames.clear();
+    _framesAsked.clear();
+    _waves.clear();
+    _waveAsked.clear();
+    _asked.clear();
     super.dispose();
   }
 
-  /// Frames of the audio beats of every layer that has them, requested from the engine once per read of the project.
+  /// Frames of the audio beats of every layer that has them, recomputed only when an audio/video layer's beat signature changes.
   List<int> beatsOf(WorkspaceController ws) {
     if (!isConnected(ws)) return const [];
-    if (_beats case (final r, final b) when r == ws.reads) return b;
-    if (_beatsAsked == ws.reads) return _beats?.$2 ?? const [];
-    final asks = <Future<List<double>>>[];
+    final fps = ws.composition.frameRate;
+    final targets = <(int, double)>[];
+    final sig = <Object>[fps];
     for (final l in ws.layers) {
+      final media = l.media;
+      if (media == null || media.still) continue;
       final rise = layerValue(ws, l.id, 'beats', 0) ?? 0;
-      if (rise > 0 && waveOf(ws, l) != null) {
-        asks.add(timeline_service.strikesOf(ws, l.id, rise));
-      }
+      if (rise <= 0) continue;
+      final hasWave = waveOf(ws, l) != null;
+      sig.add((
+        l.id,
+        media.file,
+        media.begin,
+        media.speed,
+        l.inF,
+        l.outF,
+        rise,
+        hasWave,
+      ));
+      if (hasWave) targets.add((l.id, rise));
     }
-    final reads = _beatsAsked = ws.reads;
+    if (_beats case (final s, final b) when listEquals(s, sig)) return b;
+    if (_beatsAsked case final s? when listEquals(s, sig)) {
+      return _beats?.$2 ?? const [];
+    }
+    if (targets.isEmpty) {
+      _beatsAsked = sig;
+      _beats = (sig, ws.strikes = const []);
+      return const [];
+    }
+    _beatsAsked = sig;
+    final asks = [
+      for (final (id, rise) in targets)
+        timeline_service.strikesOf(ws, id, rise),
+    ];
     Future.wait(asks)
-        .then(
-          (all) => _set(
+        .then((all) {
+          if (!listEquals(_beatsAsked, sig)) return;
+          _set(
             () => _beats = (
-              reads,
+              sig,
               ws.strikes = [
                 for (final s in all)
-                  for (final at in s) (at * ws.composition.frameRate).round(),
+                  for (final at in s) (at * fps).round(),
               ],
             ),
-          ),
-        )
+          );
+        })
         .catchError((Object _) {
-          if (_beatsAsked == reads) _beatsAsked = null;
+          if (listEquals(_beatsAsked, sig)) _beatsAsked = null;
         });
     return _beats?.$2 ?? const [];
   }
@@ -122,12 +181,13 @@ class TimelineMediaCache extends ChangeNotifier {
     if (!isConnected(ws) || media == null) return null;
     if (media.still) return _stillOf(media.file, l.id);
     final (:file, :begin, :speed, still: _) = media;
-    final key = (file, begin, speed, l.inF, l.outF);
+    final fps = ws.composition.frameRate;
+    final key = (file, begin, speed, l.inF, l.outF, fps);
     if (_frames[l.id] case (final k, final f) when k == key) return f;
     if (_framesAsked[l.id] != key) {
       _framesAsked[l.id] = key;
       const n = 6;
-      final lasts = (l.outF - l.inF) / ws.composition.frameRate;
+      final lasts = (l.outF - l.inF) / fps;
       final seconds = [
         for (var i = 0; i < n; i++)
           begin +
@@ -148,7 +208,7 @@ class TimelineMediaCache extends ChangeNotifier {
             try {
               for (final p in pngs) {
                 final bytes = await readImage(p!);
-                if (_disposed) {
+                if (_disposed || _framesAsked[l.id] != key) {
                   for (final img in read) {
                     img.dispose();
                   }
@@ -207,9 +267,10 @@ class TimelineMediaCache extends ChangeNotifier {
     final t = l.id;
     final media = l.media;
     if (media == null || media.still) return null;
-    final key = (ws.reads, l.inF, l.outF);
+    final fps = ws.composition.frameRate;
+    final key = (media.file, media.begin, media.speed, l.inF, l.outF, fps);
     final had = _waves[l.id];
-    if (had case (final r, final a, final b, final w) when (r, a, b) == key) {
+    if (had case (final k, final w) when k == key) {
       return w;
     }
     if (_waveAsked[l.id] != key) {
@@ -217,48 +278,45 @@ class TimelineMediaCache extends ChangeNotifier {
       _waveAsked[l.id] = key;
       final samples = math.max(1, l.outF - l.inF);
       timeline_service
-          .loudnessOver(
-            ws,
-            t,
-            l.inF / ws.composition.frameRate,
-            l.outF / ws.composition.frameRate,
-            samples,
-          )
+          .loudnessOver(ws, t, l.inF / fps, l.outF / fps, samples)
           .then((w) {
-            if (_disposed) return;
+            if (_disposed || _waveAsked[l.id] != key) return;
             if (w == null) {
               if (_asked.add((l.id, media.file))) {
                 timeline_service
                     .loudnessOf(ws, t)
-                    .then(
-                      (_) => _set(
+                    .then((_) {
+                      if (_disposed || !_asked.contains((l.id, media.file))) {
+                        return;
+                      }
+                      _set(
                         () => (
                           _waveAsked.remove(l.id),
                           _beats = null,
                           _beatsAsked = null,
                         ),
-                      ),
-                    )
+                      );
+                    })
                     .catchError((Object _) {
                       _asked.remove((l.id, media.file));
-                      _waveAsked.remove(l.id);
+                      if (_waveAsked[l.id] == key) _waveAsked.remove(l.id);
                     });
               }
               return;
             }
             _set(
               () => (
-                _waves[l.id] = (key.$1, key.$2, key.$3, w.isEmpty ? null : w),
+                _waves[l.id] = (key, w.isEmpty ? null : w),
                 _beats = null,
                 _beatsAsked = null,
               ),
-            ); // The sound has now been read, so the beats are requested again.
+            );
           })
           .catchError((Object _) {
             if (_waveAsked[l.id] == key) _waveAsked.remove(l.id);
           });
     }
-    return had?.$4;
+    return had?.$2;
   }
 
   /// The length of the video [file] in seconds: null the first time it is asked for, 0 until it has been read.

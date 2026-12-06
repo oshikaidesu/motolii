@@ -101,6 +101,7 @@ DXGI_FORMAT to_dxgi_format(SharedImageFormat fmt) {
 }  // namespace
 
 struct SharedImage::Impl {
+  const DawnHost* dawn_host = nullptr;
   WGPUDevice dawn_device = nullptr;
   uint32_t width = 0;
   uint32_t height = 0;
@@ -152,6 +153,7 @@ struct SharedImage::Impl {
       return nullptr;
     }
     auto s = std::make_unique<Impl>();
+    s->dawn_host = &dawn;
     s->dawn_device = dawn.device();
     s->width = w;
     s->height = h;
@@ -213,6 +215,7 @@ struct SharedImage::Impl {
       return nullptr;
     }
     auto s = std::make_unique<Impl>();
+    s->dawn_host = &dawn;
     s->dawn_device = dawn.device();
     s->width = w;
     s->height = h;
@@ -293,7 +296,11 @@ struct SharedImage::Impl {
       angle_detach();
       angle_detach = nullptr;
     }
-    if (dawn_tex) wgpuTextureRelease(dawn_tex);
+    if (dawn_tex) {
+      wgpuTextureRelease(dawn_tex);
+      dawn_tex = nullptr;
+      if (dawn_host) dawn_host->bump_texture_gen();
+    }
     if (dawn_mem) wgpuSharedTextureMemoryRelease(dawn_mem);
 #if defined(__APPLE__)
     clear_fences(pending_for_dawn);
@@ -586,6 +593,7 @@ std::unique_ptr<SharedImage> SharedImage::create(const DawnHost& dawn,
     return nullptr;
   }
   auto s = std::make_unique<Impl>();
+  s->dawn_host = &dawn;
   s->dawn_device = dawn.device();
   s->width = width;
   s->height = height;
@@ -680,6 +688,7 @@ std::unique_ptr<SharedImage> SharedImage::wrap_shared_memory(
     return nullptr;
   }
   auto s = std::make_unique<Impl>();
+  s->dawn_host = &dawn;
   s->dawn_device = dawn.device();
   s->width = width;
   s->height = height;
@@ -801,6 +810,8 @@ void SharedImage::end_dawn() {
   if (wgpuSharedTextureMemoryEndAccess(impl_->dawn_mem, impl_->dawn_tex,
                                        &ended) == WGPUStatus_Success) {
 #if defined(__APPLE__)
+    // Clear stale exported fences so repeated end_dawn() calls do not leak MTLSharedEvent retains.
+    clear_fences(impl_->pending_for_angle);
     for (size_t i = 0; i < ended.fenceCount && i < ended.signaledValueCount;
          ++i) {
       if (!ended.fences[i]) continue;

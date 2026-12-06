@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <deque>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -112,16 +111,15 @@ int motolii_export(Motolii* m, const char* mp4) {
           stage_cache_store_frame(m->playback.cache, startFrame + i, pic);
         };
         way.tickOnly = [m](double done) {
-          std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-          std::deque<std::function<void()>> todo;
-          {
-            std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-            todo.swap(m->render_thread.asked);
-          }
-          for (auto& does : todo) does();
           m->d->video_export.written_fraction.store(done,
                                                     std::memory_order_relaxed);
-          return m->d->video_export.cancelled.load(std::memory_order_relaxed);
+          bool closing = false;
+          {
+            std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+            closing = m->render_thread.closing;
+          }
+          return closing ||
+                 m->d->video_export.cancelled.load(std::memory_order_relaxed);
         };
       }
       // RAII unlock guard guarantees the lock is re-acquired even if film() throws.
@@ -137,13 +135,9 @@ int motolii_export(Motolii* m, const char* mp4) {
         wrote = film(
             *m->s, mp4, frames,
             [m, frames, from, exportRate](double done) {
+              // Do not drain render_thread.asked mid-export: queued mutators
+              // must wait until export finishes so Stage/Camera stay invariant.
               std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-              std::deque<std::function<void()>> todo;
-              {
-                std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-                todo.swap(m->render_thread.asked);
-              }
-              for (auto& does : todo) does();
               const double at = done * frames;
               time_is(*m->s, from + (std::fabs(at - std::round(at)) < 1e-6
                                          ? std::round(at)
@@ -151,8 +145,13 @@ int motolii_export(Motolii* m, const char* mp4) {
                                         exportRate);
               m->d->video_export.written_fraction.store(
                   done, std::memory_order_relaxed);
-              return m->d->video_export.cancelled.load(
-                  std::memory_order_relaxed);
+              bool closing = false;
+              {
+                std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+                closing = m->render_thread.closing;
+              }
+              return closing || m->d->video_export.cancelled.load(
+                                    std::memory_order_relaxed);
             },
             way);
       }

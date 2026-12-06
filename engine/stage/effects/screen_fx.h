@@ -26,6 +26,9 @@ namespace motolii {
 
 struct WgslAnalysis;
 
+// Upper cap on per-effect compute storage buffer size (also clamped by device limit).
+inline constexpr uint64_t kMaxComputeStateBytes = 256ull * 1024ull * 1024ull;
+
 // One loaded effect: source, parameters, uniform layout, GPU objects, per-frame
 // state. `trouble` is the last error text, empty when none.
 struct ScreenFx {

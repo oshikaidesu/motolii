@@ -299,7 +299,7 @@ bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
       }
     }
     if (belongsToFx) continue;
-    const bool anim = !prop.keyframes.empty() || !prop.expression.empty();
+    const bool anim = prop.keyframes.size() > 1 || !prop.expression.empty();
     if (is_transform_prop(pname)) {
       mix_str(transformHash, pname);
       mix_u64(transformHash, prop.version);
@@ -332,7 +332,7 @@ bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
       if (!is_effect_prop_for(pname, step.id)) continue;
       mix_str(fxHash, pname);
       mix_u64(fxHash, prop.version);
-      if (!prop.keyframes.empty() || !prop.expression.empty()) {
+      if (prop.keyframes.size() > 1 || !prop.expression.empty()) {
         mix_u64(fxHash, timeKey);
         animFx = true;
       }
@@ -389,6 +389,7 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
 
   std::set<std::string> liveKeys;
   std::unordered_map<int, uint32_t> transformNodes;
+  std::unordered_map<int, uint32_t> sourceNodes;
   std::unordered_map<int, uint32_t> finalImageNodes;
   std::vector<uint32_t> boardNodes;
   std::vector<DagLayerCache> nextLayers;
@@ -425,6 +426,7 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     sNode.retainOutput = true;
     sNode.compute = nullptr;
     graph.set_inputs(sId, {lc.sInId});
+    sourceNodes[lid] = sId;
 
     uint32_t curImgId = sId;
     size_t enabledCount = 0;
@@ -487,17 +489,20 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     const int lid = lc.lid;
     const Layer* l = doc.layer(lid);
     if (!l) continue;
-    const std::string pfx = "L" + std::to_string(lid) + ":";
 
-    const uint32_t tId = transformNodes[lid];
-    std::vector<uint32_t> tInputs = {lc.tInId};
-    if (l->parent > 0) {
-      const auto pIt = transformNodes.find(l->parent);
-      if (pIt != transformNodes.end()) tInputs.push_back(pIt->second);
+    if (const auto tIt = transformNodes.find(lid);
+        tIt != transformNodes.end()) {
+      std::vector<uint32_t> tInputs = {lc.tInId};
+      if (l->parent > 0) {
+        const auto pIt = transformNodes.find(l->parent);
+        if (pIt != transformNodes.end()) tInputs.push_back(pIt->second);
+      }
+      graph.set_inputs(tIt->second, std::move(tInputs));
     }
-    graph.set_inputs(tId, std::move(tInputs));
 
-    const uint32_t sId = graph.find(pfx + "source")->id;
+    const auto sIt = sourceNodes.find(lid);
+    if (sIt == sourceNodes.end()) continue;
+    const uint32_t sId = sIt->second;
     if (const auto gcIt = groupChildImgs.find(lid);
         gcIt != groupChildImgs.end() && !gcIt->second.empty()) {
       std::vector<uint32_t> sInputs;
@@ -537,7 +542,7 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       for (const auto& [pname, prop] : l->properties) {
         if (!is_effect_prop_for(pname, step.id)) continue;
         if (pname.find("picture_ref") == std::string::npos) continue;
-        if (!prop.keyframes.empty() || !prop.expression.empty())
+        if (prop.keyframes.size() > 1 || !prop.expression.empty())
           anyAnimEdgeRef = true;
         const int ref = (int)std::lround(doc.eval_number(lid, pname, time, 0.0));
         if (ref > 0 && ref != lid) {

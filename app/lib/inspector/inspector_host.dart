@@ -71,14 +71,16 @@ class _InspectorHostState extends State<InspectorHost> {
     ..actions = widget.actions;
 
   final _sync = InspectorSync();
+  InspectorEdits? _closingEdits;
 
   void _r() {
-    _sync.report(doc, widget.edits);
+    final edits = _closingEdits ?? widget.edits;
+    _sync.report(doc, edits);
     final r = doc.strings[InspectorRoute.pathKey];
     if (r != null) {
       doc.strings.remove(InspectorRoute.pathKey);
-      widget.edits.onAim(doc.strings.remove(InspectorRoute.aimKey) ?? '');
-      widget.edits.onRoute(r);
+      edits.onAim(doc.strings.remove(InspectorRoute.aimKey) ?? '');
+      edits.onRoute(r);
     }
     // During a drag the whole inspector is not rebuilt at each step: the field being dragged shows its own value
     // and the preview follows what the caller is told. Everything is rebuilt once when the drag ends.
@@ -99,6 +101,15 @@ class _InspectorHostState extends State<InspectorHost> {
     final was = oldWidget.layer, now = widget.layer;
     if (was.kind != now.kind ||
         !listEquals(_shapeOf(was.cards), _shapeOf(now.cards))) {
+      // End an active drag against the outgoing edits so ws.live never leaks a held carry.
+      if (doc.inGesture) {
+        _closingEdits = oldWidget.edits;
+        try {
+          doc.endGesture();
+        } finally {
+          _closingEdits = null;
+        }
+      }
       _sync.clearPending();
       doc.dispose();
       doc = _make();
@@ -146,6 +157,7 @@ class _InspectorHostState extends State<InspectorHost> {
   void dispose() {
     widget.live.removeListener(_atMoment);
     _sync.onUnwatched = null;
+    if (doc.inGesture) doc.endGesture();
     _sync.clearPending();
     doc.dispose();
     super.dispose();

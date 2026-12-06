@@ -3,6 +3,7 @@
 // targets is filled into the ScreenFx.
 
 #include <cctype>
+#include <cerrno>
 #include <sstream>
 #include <algorithm>
 #include <cmath>
@@ -101,8 +102,20 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
       if (const size_t c = line.find("--compute"); c != std::string::npos) {
         const size_t colon = line.find(':', c);
         if (colon != std::string::npos) {
-          fx.computeStateCount =
-              (uint32_t)std::max(1, std::atoi(line.c_str() + colon + 1));
+          const char* p = line.c_str() + colon + 1;
+          while (*p && std::isspace((unsigned char)*p)) ++p;
+          if (*p == '-') {
+            fx.computeStateCount = 1u;
+          } else {
+            char* end = nullptr;
+            errno = 0;
+            const unsigned long long parsed = std::strtoull(p, &end, 10);
+            if (errno == ERANGE || parsed > UINT32_MAX)
+              return fx.trouble = "compute state count exceeds limit", false;
+            fx.computeStateCount =
+                end == p ? 1u
+                         : (uint32_t)std::max<unsigned long long>(1ull, parsed);
+          }
         }
       }
       parse_common_directive(fx, line);
@@ -275,6 +288,17 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
       fx.source = refl.computeInTexBinding < 0;
       if (fx.computeStateCount == 0 && refl.hasStorage)
         fx.computeStateCount = 65536u;
+      if (fx.computeStateCount > 0 && fx.computeStateBinding >= 0) {
+        const uint64_t stateBytes =
+            uint64_t(fx.computeStateCount) *
+            std::max<uint64_t>(4u, fx.computeStateStride);
+        if (stateBytes > kMaxComputeStateBytes)
+          return fx.trouble = "compute state buffer size (" +
+                              std::to_string(stateBytes) +
+                              " bytes) exceeds limit (" +
+                              std::to_string(kMaxComputeStateBytes) + " bytes)",
+                 false;
+      }
     }
     fx.bytes = refl.uniformBytes;
     fx.uniformVar = refl.uniformVar;

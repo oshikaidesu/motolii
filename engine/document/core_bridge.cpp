@@ -162,6 +162,8 @@ std::vector<int> collect_held_layers(const DocHeld& h) {
   pushUnique(h.layer);
   for (const auto& p : h.peers) pushUnique(p.layer);
   for (const auto& [lid, _] : h.bar_from_start) pushUnique(lid);
+  for (const auto& [lid, moves] : h.key_moves)
+    if (!moves.empty()) pushUnique(lid);
   return out;
 }
 
@@ -269,7 +271,7 @@ void commit_layer_props(Doc& d, int layer, core::PropertyMap& props,
   if (update_order) d.core.set_layer_order(compute_layer_order(d.core));
 }
 
-void apply_hold_overlay_to_props(const DocHeld& held, int lid,
+void apply_hold_overlay_to_props(const DocHeld& held, int lid, double fps,
                                  core::PropertyMap& props) {
   const auto overlayHeld = [&](const std::map<std::string, double>& tried,
                                const std::map<std::string, std::string>& said) {
@@ -287,6 +289,52 @@ void apply_hold_overlay_to_props(const DocHeld& held, int lid,
   if (const auto bit = held.bar_from_start.find(lid);
       bit != held.bar_from_start.end()) {
     set_static_number(props["start"], std::max(0.0, bit->second + held.bar_shift));
+  }
+  if (const auto kit = held.key_moves.find(lid);
+      kit != held.key_moves.end() && !kit->second.empty()) {
+    const double tol = 0.49 / std::max(1.0, fps);
+    for (auto& [pname, prop] : props) {
+      if (!prop.hasNumeric) continue;
+      const size_t n = prop.key_count();
+      if (n == 0) continue;
+      bool any = false;
+      for (const auto& mv : kit->second) {
+        if (!mv.property.empty() && mv.property != pname) continue;
+        for (size_t i = 0; i < n; ++i) {
+          if (std::fabs(prop.key_time(i) - mv.from) <= tol) {
+            any = true;
+            break;
+          }
+        }
+        if (any) break;
+      }
+      if (!any) continue;
+      if (prop.keyframes.empty())
+        prop.keyframes.push_back(make_core_keyframe(0.0, prop.number, ""));
+      std::vector<double> next_at(prop.keyframes.size());
+      for (size_t i = 0; i < prop.keyframes.size(); ++i) {
+        const double curT = prop.keyframes[i].time;
+        next_at[i] = curT;
+        double best_d = tol;
+        const DocHeld::KeyMove* best = nullptr;
+        for (const auto& mv : kit->second) {
+          if (!mv.property.empty() && mv.property != pname) continue;
+          const double dist = std::fabs(curT - mv.from);
+          if (dist <= best_d) {
+            best_d = dist;
+            best = &mv;
+          }
+        }
+        if (best) next_at[i] = best->to;
+      }
+      for (size_t i = 0; i < prop.keyframes.size(); ++i)
+        prop.keyframes[i].time = next_at[i];
+      std::stable_sort(prop.keyframes.begin(), prop.keyframes.end(),
+                       [](const core::Keyframe& a, const core::Keyframe& b) {
+                         return a.time < b.time;
+                       });
+      prop.number = prop.keyframes.front().value;
+    }
   }
 }
 
@@ -640,6 +688,8 @@ void doc_core_sync(Doc& d, double now, int selectedLayer) {
     for (int lid : d.dag_state.synced_held_layers)
       if (std::find(touched.begin(), touched.end(), lid) == touched.end())
         touched.push_back(lid);
+    const double fps =
+        std::max(1.0, d.core.eval_number(0, "frame_rate", 0.0, 60.0));
     for (int lid : touched) {
       const core::Layer* committed = d.core.committed_layer(lid);
       if (!committed) continue;
@@ -647,7 +697,7 @@ void doc_core_sync(Doc& d, double now, int selectedLayer) {
           std::find(curHeld.begin(), curHeld.end(), lid) != curHeld.end();
       if (nowHeld) {
         core::PropertyMap props = committed->properties;
-        apply_hold_overlay_to_props(d.held, lid, props);
+        apply_hold_overlay_to_props(d.held, lid, fps, props);
         sync_layer_from_props(d, lid, props, /*countSync=*/true,
                               /*asOverlay=*/true);
       } else if (d.core.clear_live_overlay(lid)) {

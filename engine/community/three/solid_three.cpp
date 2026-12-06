@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -86,6 +87,26 @@ bool solid_moves(const std::string& file) { return solid_flags(file).moves; }
 
 namespace {
 
+struct SolidRuntimeState {
+  std::chrono::steady_clock::time_point deadline =
+      std::chrono::steady_clock::time_point::max();
+  std::filesystem::path entry_file;
+  std::filesystem::path script_dir;
+};
+
+bool path_within_root(const std::filesystem::path& canon_target,
+                      const std::filesystem::path& root) {
+  if (root.empty()) return false;
+  std::error_code ec;
+  const auto canon_root = std::filesystem::weakly_canonical(root, ec);
+  if (ec || canon_root.empty() || canon_root == canon_root.root_path())
+    return false;
+  const auto rel = canon_target.lexically_relative(canon_root);
+  if (rel.empty()) return false;
+  auto it = rel.begin();
+  return it != rel.end() && *it != "..";
+}
+
 // QuickJS module-name normalizer. Resolves the import `name` found in the
 // module `base` to a full path. The bare name 'three' maps to the three.core.js
 // beside the importing file, as in the import map of three.js's
@@ -110,10 +131,25 @@ char* solid_name(JSContext* cx, const char* base, const char* name, void*) {
 }
 // QuickJS module loader. Compiles the module at the path `name` without running
 // it. Strips any `?v=...` hot-reload cache buster before reading disk.
-JSModuleDef* solid_load(JSContext* cx, const char* name, void*) {
+JSModuleDef* solid_load(JSContext* cx, const char* name, void* opaque) {
   std::string path = name ? name : "";
   if (const size_t q = path.find('?'); q != std::string::npos) path.resize(q);
-  const std::string src = solid_text(path);
+  std::error_code ec;
+  const auto canon = std::filesystem::weakly_canonical(path, ec);
+  const auto* state = static_cast<const SolidRuntimeState*>(opaque);
+  const bool allowed =
+      !ec && !canon.empty() &&
+      ((state && !state->entry_file.empty() && canon == state->entry_file) ||
+       (state && path_within_root(canon, state->script_dir)) ||
+       path_within_root(canon, doc_engine("third_party/js")) ||
+       path_within_root(canon, doc_engine("community/three")) ||
+       path_within_root(canon, doc_engine("..") / "shelves"));
+  if (!allowed) {
+    JS_ThrowReferenceError(cx, "solid module import outside allowed roots: %s",
+                           path.c_str());
+    return nullptr;
+  }
+  const std::string src = solid_text(canon.generic_string());
   JSValue built = JS_Eval(cx, src.c_str(), src.size(), name,
                           JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
   if (JS_IsException(built)) return nullptr;
@@ -137,12 +173,24 @@ template <typename T>
 void solid_array(JSContext* cx, JSValue g, const char* name,
                  std::vector<T>& into) {
   JSValue a = JS_GetPropertyStr(cx, g, name);
+  if (JS_IsException(a)) {
+    JS_FreeValue(cx, JS_GetException(cx));
+    return;
+  }
   size_t from = 0, bytes = 0, each = 0, size = 0;
   JSValue buffer = JS_GetTypedArrayBuffer(cx, a, &from, &bytes, &each);
-  if (const uint8_t* p = JS_IsException(buffer)
-                             ? nullptr
-                             : JS_GetArrayBuffer(cx, &size, buffer))
-    into.assign((const T*)(p + from), (const T*)(p + from + bytes));
+  if (JS_IsException(buffer)) {
+    JS_FreeValue(cx, JS_GetException(cx));
+  } else {
+    const uint8_t* p = JS_GetArrayBuffer(cx, &size, buffer);
+    if (!p) {
+      JS_FreeValue(cx, JS_GetException(cx));
+    } else if (each == sizeof(T) && from <= size && bytes <= size - from &&
+               (bytes % sizeof(T)) == 0) {
+      into.resize(bytes / sizeof(T));
+      if (bytes > 0) std::memcpy(into.data(), p + from, bytes);
+    }
+  }
   JS_FreeValue(cx, buffer), JS_FreeValue(cx, a);
 }
 
@@ -160,11 +208,23 @@ bool solid_three(const std::string& file,
   static JSRuntime* rt = nullptr;
   static JSContext* cx = nullptr;
   static JSValue runWrap = JS_UNDEFINED;
+  static SolidRuntimeState state;
   static int built = 0;
   std::lock_guard<std::mutex> hold(lock);
   if (!rt) {
-    rt = JS_NewRuntime(), cx = JS_NewContext(rt);
-    JS_SetModuleLoaderFunc(rt, solid_name, solid_load, nullptr);
+    rt = JS_NewRuntime();
+    // Cap memory, stack, and per-call runtime so untrusted solid scripts cannot hang or OOM.
+    JS_SetMemoryLimit(rt, 128u * 1024u * 1024u);
+    JS_SetMaxStackSize(rt, 512u * 1024u);
+    JS_SetInterruptHandler(
+        rt,
+        [](JSRuntime*, void* opaque) -> int {
+          const auto* st = static_cast<const SolidRuntimeState*>(opaque);
+          return std::chrono::steady_clock::now() > st->deadline ? 1 : 0;
+        },
+        &state);
+    cx = JS_NewContext(rt);
+    JS_SetModuleLoaderFunc(rt, solid_name, solid_load, &state);
   }
   // Shared runtime may be called from different render/worker threads.
   JS_UpdateStackTop(rt);
@@ -173,6 +233,7 @@ bool solid_three(const std::string& file,
     const std::string& wrap = solid_wrap();
     JSValue init = JS_Eval(cx, wrap.c_str(), wrap.size(), "<solid_wrap>",
                            JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(init)) JS_FreeValue(cx, JS_GetException(cx));
     JS_FreeValue(cx, init);
     JS_FreeValue(cx, runWrap);
     runWrap = JS_GetPropertyStr(cx, g, "__runSolid");
@@ -230,28 +291,65 @@ bool solid_three(const std::string& file,
   };
   const std::string key = abs + "?v=" + std::to_string(verEntry.second);
   JSValue ran = JS_UNDEFINED;
-  if (registeredVersion[abs] != verEntry.second) {
-    const std::string esc = escapeJs(key);
-    const std::string regCode =
-        "import { solid } from '" + esc +
-        "';\n(globalThis.__solids || (globalThis.__solids = "
-        "Object.create(null)))['" +
-        esc + "'] = solid;\n";
-    const std::string name = "<solid_reg " + std::to_string(++built) + ">";
-    ran = JS_Eval(cx, regCode.c_str(), regCode.size(), name.c_str(),
-                  JS_EVAL_TYPE_MODULE);
-    for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
+  {
+    struct CallScope {
+      SolidRuntimeState& st;
+      CallScope(SolidRuntimeState& s, const std::filesystem::path& file_path,
+                std::chrono::milliseconds limit)
+          : st(s) {
+        std::error_code wec;
+        st.entry_file = std::filesystem::weakly_canonical(file_path, wec);
+        if (wec) st.entry_file.clear();
+        st.script_dir = file_path.parent_path();
+        st.deadline = std::chrono::steady_clock::now() + limit;
+      }
+      ~CallScope() {
+        st.deadline = std::chrono::steady_clock::time_point::max();
+        st.entry_file.clear();
+        st.script_dir.clear();
+      }
+    } scope(state, std::filesystem::path(abs), std::chrono::milliseconds(2000));
+    if (registeredVersion[abs] != verEntry.second) {
+      const std::string esc = escapeJs(key);
+      const std::string regCode =
+          "import { solid } from '" + esc +
+          "';\n(globalThis.__solids || (globalThis.__solids = "
+          "Object.create(null)))['" +
+          esc + "'] = solid;\n";
+      const std::string name = "<solid_reg " + std::to_string(++built) + ">";
+      ran = JS_Eval(cx, regCode.c_str(), regCode.size(), name.c_str(),
+                    JS_EVAL_TYPE_MODULE);
+      for (JSContext* job = nullptr;;) {
+        const int jr = JS_ExecutePendingJob(rt, &job);
+        if (jr == 0) break;
+        if (jr < 0) {
+          if (job) JS_FreeValue(job, JS_GetException(job));
+          break;
+        }
+      }
+      if (!JS_IsException(ran)) {
+        if (JS_PromiseState(cx, ran) == JS_PROMISE_REJECTED) {
+          JSValue err = JS_PromiseResult(cx, ran);
+          JS_FreeValue(cx, ran);
+          ran = JS_Throw(cx, err);
+        } else {
+          registeredVersion[abs] = verEntry.second;
+          JS_FreeValue(cx, ran);
+          ran = JS_UNDEFINED;
+        }
+      }
     }
     if (!JS_IsException(ran)) {
-      registeredVersion[abs] = verEntry.second;
-      JS_FreeValue(cx, ran);
-      ran = JS_UNDEFINED;
-    }
-  }
-  if (!JS_IsException(ran)) {
-    JS_SetPropertyStr(cx, g, "__solidKey", JS_NewString(cx, key.c_str()));
-    ran = JS_Call(cx, runWrap, g, 0, nullptr);
-    for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
+      JS_SetPropertyStr(cx, g, "__solidKey", JS_NewString(cx, key.c_str()));
+      ran = JS_Call(cx, runWrap, g, 0, nullptr);
+      for (JSContext* job = nullptr;;) {
+        const int jr = JS_ExecutePendingJob(rt, &job);
+        if (jr == 0) break;
+        if (jr < 0) {
+          if (job) JS_FreeValue(job, JS_GetException(job));
+          break;
+        }
+      }
     }
   }
   if (JS_IsException(ran)) {
@@ -259,6 +357,7 @@ bool solid_three(const std::string& file,
     const char* s = JS_ToCString(cx, e);
     why = std::string("the shape's module: ") + (s ? s : "?");
     JS_FreeCString(cx, s), JS_FreeValue(cx, e);
+    JS_RunGC(rt);
   } else if (JSValue w = JS_GetPropertyStr(cx, g, "__why");
              const char* s = JS_ToCString(cx, w)) {
     why = s;

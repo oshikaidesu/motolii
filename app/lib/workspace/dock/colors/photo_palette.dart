@@ -28,12 +28,14 @@ String nextPaletteId(SavedColors saved, {int? stamp}) {
 /// (material_color_utilities, as Material You takes a palette from a wallpaper). Each color records how many pixels it has.
 /// The photo is copied beside the palette and stays there. [saved] is the user's palettes, checked for ID uniqueness.
 Future<ColorPalette?> paletteFromPhoto(String path, SavedColors saved) async {
+  ui.Codec? codec;
+  ui.Image? img;
   try {
-    final codec = await ui.instantiateImageCodec(
+    codec = await ui.instantiateImageCodec(
       await photoBytes(path),
       targetWidth: 96,
     );
-    final img = (await codec.getNextFrame()).image;
+    img = (await codec.getNextFrame()).image;
     final data = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
     if (data == null) return null;
     final pixels = <int>[
@@ -65,5 +67,8 @@ Future<ColorPalette?> paletteFromPhoto(String path, SavedColors saved) async {
     );
   } catch (_) {
     return null;
+  } finally {
+    img?.dispose();
+    codec?.dispose();
   }
 }

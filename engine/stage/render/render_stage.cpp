@@ -500,6 +500,7 @@ void stage_destroy_texture(Stage& s, Texture*& tex) {
   if (!tex) return;
   stage_unregister_wgpu(s, tex);
   if (s.engine) s.engine->destroy(tex);
+  if (s.dawn) s.dawn->bump_texture_gen();
   tex = nullptr;
 }
 

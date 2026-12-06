@@ -61,7 +61,9 @@ if [ -n "$GST_PLUGINS_SRC" ]; then
   for plugin in libgstcoreelements.dylib libgstplayback.dylib libgsttypefindfunctions.dylib \
                 libgstisomp4.dylib libgstlibav.dylib libgstaudioconvert.dylib \
                 libgstaudioresample.dylib libgstvideoconvertscale.dylib libgstapp.dylib \
-                libgstwavparse.dylib libgstapplemedia.dylib; do
+                libgstwavparse.dylib libgstapplemedia.dylib libgstaudiofx.dylib \
+                libgstfreeverb.dylib libgstosxaudio.dylib libgstautodetect.dylib \
+                libgstvolume.dylib libgstaudioparsers.dylib libgstaudiovisualizers.dylib; do
     if [ -f "$GST_PLUGINS_SRC/$plugin" ]; then
       cp -f "$GST_PLUGINS_SRC/$plugin" "$RESOURCES/gstreamer-1.0/$plugin"
       chmod 755 "$RESOURCES/gstreamer-1.0/$plugin"
@@ -228,6 +230,16 @@ done
   cp -f "$REPO_ROOT/engine/third_party/js/three/shader_chunks.json" "$RESOURCES/engine/third_party/js/three/shader_chunks.json"
 [ -f "$REPO_ROOT/engine/third_party/anime/anime.umd.min.js" ] && \
   cp -f "$REPO_ROOT/engine/third_party/anime/anime.umd.min.js" "$RESOURCES/engine/third_party/anime/anime.umd.min.js"
+if [ -f "$REPO_ROOT/engine/third_party/midi_roll/PianoRollSvg.js" ]; then
+  mkdir -p "$RESOURCES/engine/third_party/midi_roll"
+  cp -f "$REPO_ROOT/engine/third_party/midi_roll/PianoRollSvg.js" "$RESOURCES/engine/third_party/midi_roll/PianoRollSvg.js"
+fi
+for data_dir in wordnet_ja noto_sans_jp; do
+  if [ -d "$REPO_ROOT/engine/third_party/$data_dir" ]; then
+    rm -rf "$RESOURCES/engine/third_party/$data_dir"
+    ditto "$REPO_ROOT/engine/third_party/$data_dir" "$RESOURCES/engine/third_party/$data_dir"
+  fi
+done
 mkdir -p "$RESOURCES/engine/community/aviutl/compat"
 cp -f "$REPO_ROOT/engine/community/aviutl/"*.lua "$REPO_ROOT/engine/community/aviutl/"*.wgsl "$RESOURCES/engine/community/aviutl/"
 cp -f "$REPO_ROOT/engine/community/aviutl/compat/"*.lua "$RESOURCES/engine/community/aviutl/compat/"

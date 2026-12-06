@@ -206,13 +206,15 @@ class _PanelCurveEditorState extends State<PanelCurveEditor> {
                     (1.0 - (d.localPosition.dy / math.max(1.0, size.height)))
                         .clamp(0.0, 1.0);
                 final old = pts[_dragIndex];
-                pts[_dragIndex] = (x: nx, y: ny, label: old.label);
+                final next = List<CurvePoint>.of(pts);
+                next[_dragIndex] = (x: nx, y: ny, label: old.label);
+                _livePoints = next;
                 setState(() {});
                 widget.onChanged(
                   _dragIndex,
                   nx,
                   ny,
-                  _asMaps(pts),
+                  _asMaps(next),
                   'drag',
                   live: true,
                 );
@@ -451,13 +453,15 @@ class _PanelGradientBarState extends State<PanelGradientBar> {
                   1.0,
                 );
                 final cur = stops[_dragIndex];
-                stops[_dragIndex] = (pos: pos, color: cur.color);
+                final next = List<GradientStop>.of(stops);
+                next[_dragIndex] = (pos: pos, color: cur.color);
+                _liveStops = next;
                 setState(() {});
                 widget.onChanged(
                   _dragIndex,
                   pos,
                   cur.color,
-                  _asMaps(stops),
+                  _asMaps(next),
                   'drag',
                   live: true,
                 );

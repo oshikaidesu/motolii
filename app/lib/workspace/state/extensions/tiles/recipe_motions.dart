@@ -15,7 +15,6 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_queue.dart'
     show TileQueue;
@@ -80,7 +79,6 @@ abstract final class RecipeMotions {
     final m = ws.inside;
     if (_asked || m == null) return;
     _asked = true;
-    final libDir = parentFolderOf(parentFolderOf(m.libPath));
     final halt = _halt = HaltFlag.create();
     final ended = _ended = Completer<void>();
     unawaited(
@@ -106,7 +104,6 @@ abstract final class RecipeMotions {
         });
         try {
           await Isolate.spawn(_reckon, (
-            libDir,
             recipes,
             port.sendPort,
             halt.address,
@@ -121,18 +118,13 @@ abstract final class RecipeMotions {
     );
   }
 
-  static void _reckon((String, List<String>, SendPort, int) asked) {
-    final (dir, recipes, tell, at) = asked;
+  static void _reckon((List<String>, SendPort, int) asked) {
+    final (recipes, tell, at) = asked;
     final halt = HaltFlag.at(at);
     final folder = makeTempFolder('motolii_previews');
     Motolii? m;
     try {
-      m = Motolii.open(
-        '$folder/previews.motolii',
-        wide: 1080,
-        high: 1080,
-        dir: dir,
-      );
+      m = Motolii.open('$folder/previews.motolii', wide: 1080, high: 1080);
       if (m == null) return;
       for (final r in recipes) {
         // After a stop request the project is still closed below, as when every recipe is done.

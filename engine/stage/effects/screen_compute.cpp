@@ -90,6 +90,22 @@ static WGPUTextureFormat wgpu_storage_format(int fmt) {
   }
 }
 
+static uint64_t compute_state_cap(WGPUDevice device) {
+  uint64_t cap = kMaxComputeStateBytes;
+  if (device) {
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    if (wgpuDeviceGetLimits(device, &limits) == WGPUStatus_Success) {
+      if (limits.maxStorageBufferBindingSize != WGPU_LIMIT_U64_UNDEFINED &&
+          limits.maxStorageBufferBindingSize > 0)
+        cap = std::min(cap, limits.maxStorageBufferBindingSize);
+      if (limits.maxBufferSize != WGPU_LIMIT_U64_UNDEFINED &&
+          limits.maxBufferSize > 0)
+        cap = std::min(cap, limits.maxBufferSize);
+    }
+  }
+  return cap;
+}
+
 std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
                                                        const ScreenFx& fx,
                                                        const std::string& wgsl,
@@ -118,6 +134,17 @@ std::shared_ptr<ComputeProgram> screen_compute_compile(Stage& s,
   prog->stepWgX = std::max(1u, fx.stepWgX);
   prog->stateCount = fx.computeStateCount;
   prog->stateStride = std::max(4u, fx.computeStateStride);
+
+  if (prog->stateBinding >= 0) {
+    const uint64_t stateBytes =
+        uint64_t(prog->stateCount) * std::max<uint64_t>(4u, prog->stateStride);
+    const uint64_t cap = compute_state_cap(device);
+    if (stateBytes == 0 || stateBytes > cap) {
+      why = "compute state buffer size (" + std::to_string(stateBytes) +
+            " bytes) exceeds limit (" + std::to_string(cap) + " bytes)";
+      return nullptr;
+    }
+  }
 
   const std::string mainEntry =
       fx.computeMainEntry.empty() ? "main" : fx.computeMainEntry;
@@ -299,10 +326,13 @@ void screen_compute_draw(Stage& s, ScreenStack& st, ScreenFx& fx, Texture* from,
       (fx.computeProg->uniformBinding >= 0 && fx.bytes)
           ? ((fx.bytes + 15u) & ~15u)
           : 0u;
-  const uint32_t sBytes =
-      fx.computeProg->stateBinding >= 0
-          ? fx.computeProg->stateCount * std::max(4u, fx.computeProg->stateStride)
-          : 0u;
+  uint64_t sBytes64 = 0;
+  if (fx.computeProg->stateBinding >= 0) {
+    sBytes64 = uint64_t(fx.computeProg->stateCount) *
+               std::max<uint64_t>(4u, fx.computeProg->stateStride);
+    if (sBytes64 == 0 || sBytes64 > compute_state_cap(device)) return;
+  }
+  const uint32_t sBytes = (uint32_t)sBytes64;
 
   const bool needRebuild =
       !fx.computeInst || fx.computeInst->prog != fx.computeProg ||

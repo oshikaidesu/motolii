@@ -17,7 +17,7 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The time of the frame on the canvas (available without waiting for the playhead to sync).
 double drawnTime(WorkspaceController ws) =>
-    documentNow(ws) ?? ws.frame / WorkspaceController.fps;
+    documentNow(ws) ?? ws.frame / ws.composition.frameRate;
 
 /// Document value → inspector display number (see Motolii.reading).
 double shownNumber(WorkspaceController ws, int t, String n, double v) {
@@ -162,14 +162,14 @@ void writeNumbers(
           t,
           speed,
           m.word(t, 'speed_hold').isEmpty ? 'start' : m.word(t, 'speed_hold'),
-          ws.frame / WorkspaceController.fps,
+          ws.frame / ws.composition.frameRate,
         ),
         (done, why) => done ? ws.reread() : tellRefusal(ws, why),
       );
     }
     if (changed.isEmpty) return;
   }
-  final now = ws.frame / WorkspaceController.fps,
+  final now = ws.frame / ws.composition.frameRate,
       dragged = ws.live.carriedLayer == t,
       also = _withIt(ws, t);
   if (!dragged) {

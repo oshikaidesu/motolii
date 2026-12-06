@@ -3,6 +3,24 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
+  override init() {
+    super.init()
+    Self.configureBundledGStreamer()
+  }
+
+  private static func configureBundledGStreamer() {
+    guard let gstDir = Bundle.main.resourceURL?.appendingPathComponent("gstreamer-1.0").path else {
+      return
+    }
+    var isDir: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: gstDir, isDirectory: &isDir), isDir.boolValue else {
+      return
+    }
+    // Point GStreamer at the standalone bundle's relocated plugins before Flutter loads libmotolii.
+    setenv("GST_PLUGIN_PATH_1_0", gstDir, 1)
+    setenv("GST_PLUGIN_SYSTEM_PATH_1_0", gstDir, 1)
+  }
+
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     return true
   }

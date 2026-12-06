@@ -346,6 +346,7 @@ class TimelineRows extends ChangeNotifier {
             if (ids.contains(id)) id,
           for (final p in [?sel, ...ws.many]) ?away[p],
         };
+    _media.prune(ids);
     // The lit layers are those selected together, those moved by the selected relation, and the closed group a selected layer is in.
 
     Set<int>? matched;

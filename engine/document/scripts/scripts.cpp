@@ -66,17 +66,21 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
   // The notes of a MIDI file are copies, not a script, see
   // engine/media/midi_notes.h. A Vism pack manifest (`vism.json`) delegates to
   // its step files rather than acting as a single script or Lottie file.
-  if (file.empty() || file == "none" ||
-      std::filesystem::path(file).extension() == ".mid" || vism_pack_is(file))
-    return nullptr;
+  if (file.empty() || file == "none" || vism_pack_is(file)) return nullptr;
+  const std::string ext =
+      std::filesystem::path(file).extension().generic_string();
+  if (ext == ".mid") return nullptr;
   DocScript& s = doc_scripts(d)[file];
-  // Checked already. This must come first, because the code below opens the
-  // file.
-  if (s.stamp >= 0 && s.seen == files_changed()) return &s;
   const FxKind kind = fx_kind(file);
   const bool screen = fx_is_screen_entry(kind);
   const bool absent = kind == FxKind::AbsentMotion;
   const bool lottie = kind == FxKind::Json;
+  const bool runnable = !screen && !absent && !lottie && ext != ".css";
+  // Checked already. This must come first, because the code below opens the
+  // file. Skip fast return when a previously metadata-only entry now needs s.run.
+  if (s.stamp >= 0 && s.seen == files_changed() &&
+      (!runs || s.run || !runnable))
+    return &s;
   s.seen = files_changed();
   std::error_code wrong;
   const long long stamp =
@@ -163,7 +167,7 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
     // A .css file is read, not run here: community/css plays it on a text's
     // letters (doc_expressions_lay), with the pen's HTML when it is beside it.
     // Its letters may each have their own opacity.
-    if (std::filesystem::path(file).extension() == ".css") {
+    if (ext == ".css") {
       std::filesystem::path html = fx_source(file);
       s.css = read_text(html),
       s.html = read_text(html.replace_extension(".html")), s.clears = true;
@@ -171,7 +175,7 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
     }
     // A .wgsl or ISF .fs file is drawn, not run, see
     // engine/stage/effects/screen_fx.h.
-    if (!screen && runs)
+    if (runnable && runs)
       s.run = std::make_unique<Script>(
           fx_source(file),
           (doc_engine("third_party/js/p5") / "p5.min.js").generic_string());
@@ -187,6 +191,15 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
     s.clears =
         read_text(screen ? isf_file(file) : fx_source(file)).find("opacity") !=
         std::string::npos;
+  } else if (runs && !s.run && runnable) {
+    // Entry was cached earlier with runs=false; initialize QuickJS runtime now.
+    s.run = std::make_unique<Script>(
+        fx_source(file),
+        (doc_engine("third_party/js/p5") / "p5.min.js").generic_string());
+    if (s.run && !s.run->ok())
+      doc_scripts_kept(d).why[file] = d.error = s.run->trouble();
+    else
+      doc_scripts_kept(d).why.erase(file);
   }
   return &s;
 }

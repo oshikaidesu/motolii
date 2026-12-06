@@ -21,7 +21,6 @@ class _TryOnScrub {
 extension WorkspaceEffects on WorkspaceController {
   // Forwarders to the statics on WorkspaceController, so the extension can use the same names.
   static List<String> fxFiles(String fx) => WorkspaceController.fxFiles(fx);
-  static int get fps => WorkspaceController.fps;
 
   /// The effects on the selected layer effects on a layer, in the order the engine applies them.
   /// Effects always belong to a layer. A whole-canvas effect is an adjustment layer showing what is behind it.
@@ -53,13 +52,10 @@ extension WorkspaceEffects on WorkspaceController {
     m.beginUndoGroup();
     var made = 0;
     after(m.addLater(name: 'shape', word: kind), null, (t) => made = t);
+    final comp = composition.size;
     m
-      ..setLater(-1, 'size', WorkspaceController.comp.height / m.point)
-      ..setLater(
-        -1,
-        'wide',
-        WorkspaceController.comp.width / WorkspaceController.comp.height,
-      );
+      ..setLater(-1, 'size', comp.height / m.point)
+      ..setLater(-1, 'wide', comp.width / comp.height);
     applyChosenInks(this, 'shape', kind);
     also?.call(m);
     after(m.endUndoGroup(), (done, _) {
@@ -271,6 +267,7 @@ extension WorkspaceEffects on WorkspaceController {
     _cancelTry();
     final m = inside, t = selected;
     if (m == null) return;
+    final fps = composition.frameRate;
     if (t == null) {
       return whole(
         'rect',

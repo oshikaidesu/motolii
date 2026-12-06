@@ -294,10 +294,25 @@ class Motolii {
   static c.MotoliiBindings? sharedBindings({String? dir}) =>
       _openLibrary(dir: dir, logErrors: false)?.bindings;
 
+  /// Resolves the engine library path for [dir], using [bundled] directly when [dir] is null or matches [defaultDir].
+  @visibleForTesting
+  static String resolveLibraryPath({
+    String? dir,
+    required String defaultDir,
+    required String? bundled,
+    required String ext,
+    String Function(String built)? liveCopy,
+  }) {
+    final isDefaultDir = dir == null || slashed(dir) == slashed(defaultDir);
+    if (isDefaultDir && bundled != null) return bundled;
+    final resolvedDir = dir ?? defaultDir;
+    return (liveCopy ?? _liveCopy)('$resolvedDir/out/libmotolii.$ext');
+  }
+
   static ({DynamicLibrary lib, c.MotoliiBindings bindings, String path})?
   _openLibrary({String? dir, bool logErrors = true}) {
-    final customDir = dir != null;
-    if (!customDir &&
+    final isDefaultDir = dir == null || slashed(dir) == slashed(motoliiDir);
+    if (isDefaultDir &&
         _sharedLib != null &&
         _sharedBindings != null &&
         _sharedLibPath != null) {
@@ -307,10 +322,12 @@ class Motolii {
         path: _sharedLibPath!,
       );
     }
-    final resolvedDir = dir ?? motoliiDir;
-    final path = (!customDir && bundledEngineLibrary != null)
-        ? bundledEngineLibrary!
-        : _liveCopy('$resolvedDir/out/libmotolii.$libraryExtension');
+    final path = resolveLibraryPath(
+      dir: dir,
+      defaultDir: motoliiDir,
+      bundled: bundledEngineLibrary,
+      ext: libraryExtension,
+    );
     if (_sharedLib != null &&
         _sharedBindings != null &&
         _sharedLibPath == path) {
@@ -341,7 +358,7 @@ class Motolii {
       return null;
     }
     final bindings = c.MotoliiBindings(lib);
-    if (!customDir) {
+    if (isDefaultDir) {
       _sharedLib = lib;
       _sharedBindings = bindings;
       _sharedLibPath = path;

@@ -94,7 +94,10 @@ class ExternalWorkers {
     final b = _ensureBindings();
     if (b == null) return;
     for (final w in list()) {
-      final saved = WindowFile.get('WorkerPath:${w.id}') ?? '';
+      final saved =
+          WindowFile.get('WorkerPath_${w.id}') ??
+          WindowFile.get('WorkerPath:${w.id}') ??
+          '';
       if (saved.isNotEmpty && saved != w.overridePath) {
         using((a) {
           b.motolii_worker_set_path(
@@ -141,7 +144,10 @@ class ExternalWorkers {
 
   static bool setPath(String runnerId, String exePath) {
     final trimmed = exePath.trim();
-    WindowFile.set('WorkerPath:$runnerId', trimmed);
+    WindowFile.set('WorkerPath_$runnerId', trimmed);
+    if (WindowFile.get('WorkerPath:$runnerId') != null) {
+      WindowFile.set('WorkerPath:$runnerId', null);
+    }
     if (testBackend case final fake?) return fake.setPath(runnerId, trimmed);
     final b = _ensureBindings();
     if (b == null) return false;

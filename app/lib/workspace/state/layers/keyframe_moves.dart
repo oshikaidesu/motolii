@@ -27,12 +27,14 @@ List<SlideEntry> cacheSlide(
   Motolii m,
   Iterable<SelectedKeyframe> keys, {
   String? property,
+  int? fps,
 }) {
   final out = <SlideEntry>[];
-  final halfFrame = 0.5 / WorkspaceController.fps;
+  final frameRate = fps ?? WorkspaceController.fps;
+  final halfFrame = 0.5 / frameRate;
   for (final k in keys) {
     final t = k.layer;
-    final at = k.frame / WorkspaceController.fps;
+    final at = k.frame / frameRate;
     final scoped = k.property ?? property;
     final props = <({String name, double at, double value, String easing})>[];
     final names = scoped != null ? [scoped] : m.moving(t);
@@ -185,7 +187,7 @@ void unkeyAtKeyframes(WorkspaceController ws, Iterable<SelectedKeyframe> keys) {
   final m = ws.inside;
   if (m == null) return;
   final buf = StringBuffer();
-  final fps = WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
   final halfFrame = 0.5 / fps;
   for (final k in keys) {
     final t = k.layer;
@@ -216,7 +218,7 @@ List<(String, int, double, String)> keyframeCopies(
 ) {
   final m = ws.inside;
   if (m == null || keys.isEmpty) return const [];
-  final fps = WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
   final halfFrame = 0.5 / fps;
   final first = keys.map((k) => k.frame).reduce((a, b) => a < b ? a : b);
   final out = <(String, int, double, String)>[];
@@ -256,7 +258,7 @@ int pasteKeyframeCopies(
   if (m == null) return 0;
   groupBegin(ws);
   final buf = StringBuffer();
-  final fps = WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
   for (final (n, after, v, way) in copies) {
     final at = (ws.frame + after) / fps;
     buf.write('$t\t$n\t$at\t$v');
