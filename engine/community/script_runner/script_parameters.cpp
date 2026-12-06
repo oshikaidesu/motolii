@@ -17,14 +17,12 @@
 #include <string_view>
 #include <vector>
 
-#include "community/after_effects_plugin/ae_plugin.h"
-#include "community/aviutl/aviutl.h"
 #include "community/quickjs/script.h"
 #include "community/quickjs/script_leva.h"
 #include "community/quickjs/wgsl_attributes.h"
 #include "community/sites/site_adapter.h"
 #include "community/three/solid_three.h"
-#include "community/worker/worker_fx.h"
+#include "stage/effects/fx_runtime.h"
 
 namespace motolii {
 
@@ -179,10 +177,10 @@ void append_ae_expression_params(const std::string& js,
 }  // namespace
 
 std::vector<ScriptParameter> script_parameters(const std::string& file) {
-  if (aviutl_is(file))
-    return aviutl_parameters(file);  // (an AviUtl2 script's head: aviutl.cpp)
-  if (ae_plugin_is(file)) return ae_plugin_parameters(file);
-  if (worker_fx_is(file)) return worker_fx_parameters(file);
+  if (const FxRuntimeProvider* rt = find_fx_runtime(file)) {
+    std::vector<ScriptParameter> params;
+    if (rt->parameters(file, params)) return params;
+  }
   std::vector<ScriptParameter> parameters;
   std::ifstream in(file);
   std::stringstream told_head;

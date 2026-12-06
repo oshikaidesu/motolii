@@ -98,27 +98,26 @@ void layFilesInOrder(
 }) {
   final m = ws.inside;
   if (m == null || files.isEmpty) return;
-  m.later('together', number: 1);
+  m.beginUndoGroup();
   final made = <Future<int>>[];
   for (final (i, f) in files.indexed) {
     final asked = Completer<int>();
-    ws.after(m.later('add', word: f), (done, why) {
+    ws.after(m.addLater(word: f), (done, why) {
       if (done) return;
       refused(f, why);
       asked.complete(0);
     }, asked.complete);
     if (fits[i]) m.later('fit', layer: -1, word: 'fit');
     if (lengths[i] > 0) {
-      m.later(
-        'set',
-        layer: -1,
-        name: 'duration',
-        number: lengths[i],
+      m.setLater(
+        -1,
+        'duration',
+        lengths[i],
       ); // Applies to the layer just added.
     }
     made.add(asked.future);
   }
-  ws.after(m.later('together'));
+  ws.after(m.endUndoGroup());
   Future.wait(made).then((ids) {
     if (!identical(ws.inside, m) || m.isClosed) return;
     final all = [
@@ -127,7 +126,7 @@ void layFilesInOrder(
     ];
     if (all.length > 1 && lengths.every((s) => s > 0)) {
       ws.after(
-        m.later('time_align', word: 'stagger ${all.join(' ')}'),
+        m.timeAlignLater('stagger ${all.join(' ')}'),
         (_, _) => ws.reread(),
       );
     }
@@ -144,20 +143,15 @@ void placeLevel(
   final m = ws.inside;
   if (m == null || drawings.isEmpty) return;
   final first = drawings.first.$1;
-  m.later('together', number: 1);
-  ws.after(m.later('add', word: drawings.first.$2), (done, why) {
+  m.beginUndoGroup();
+  ws.after(m.addLater(word: drawings.first.$2), (done, why) {
     if (!done) refused(drawings.first.$2, why);
   }, (made) => ws.select(made));
   m.later('fit', layer: -1, word: 'fit');
-  m.later(
-    'set',
-    layer: -1,
-    name: 'duration',
-    number: (drawings.last.$1 - first + 1) / 24,
-  );
+  m.setLater(-1, 'duration', (drawings.last.$1 - first + 1) / 24);
   for (final (n, _) in drawings) {
     final at = '${from + (n - first) / 24}';
-    m.later('key', layer: -1, name: 'cel', word: at, number: n.toDouble());
+    m.keyLater(-1, 'cel', word: at, number: n.toDouble());
     m.later(
       'easing',
       layer: -1,
@@ -166,7 +160,7 @@ void placeLevel(
       word: 'hold',
     );
   }
-  ws.after(m.later('together'), (_, _) => ws.reread());
+  ws.after(m.endUndoGroup(), (_, _) => ws.reread());
 }
 
 void placeFileLayer(
@@ -185,28 +179,20 @@ void placeFileLayer(
     if (!identical(ws.inside, m)) return;
     final grouped = stillSeconds != null || cut != null || fit;
     if (grouped) {
-      m.later(
-        'together',
-        number: 1,
-      ); // Adding, fitting and setting the length are one undo step.
+      m.beginUndoGroup(); // Adding, fitting and setting the length are one undo step.
     }
     ws.after(m.later(verb, word: file), settled, (made) => ws.select(made));
     if (fit) m.later('fit', layer: -1, word: 'fit');
     if (stillSeconds case final seconds?) {
-      m.later(
-        'set',
-        layer: -1,
-        name: 'duration',
-        number: seconds,
-      ); // Applies to the layer just added.
+      m.setLater(-1, 'duration', seconds); // Applies to the layer just added.
     }
     if (cut case (final a, final b)) {
       final len = cutLen ?? 0.0;
-      m.later('set', layer: -1, name: 'begin', number: a * len);
-      m.later('set', layer: -1, name: 'duration', number: (b - a) * len);
+      m.setLater(-1, 'begin', a * len);
+      m.setLater(-1, 'duration', (b - a) * len);
     }
     if (grouped) {
-      ws.after(m.later('together'), (_, _) => ws.reread());
+      ws.after(m.endUndoGroup(), (_, _) => ws.reread());
     }
   }
 
@@ -238,19 +224,19 @@ Future<List<int>> layOutSheet(
   final m = ws.inside;
   if (m == null) return const [];
   final made = <Future<int>>[];
-  m.later('together', number: 1);
+  m.beginUndoGroup();
   for (final column in columns) {
     if (column.drawings case final drawings? when drawings.isNotEmpty) {
       final asked = Completer<int>();
-      ws.after(m.later('add', word: drawings.first.$2), (done, why) {
+      ws.after(m.addLater(word: drawings.first.$2), (done, why) {
         if (!done) asked.complete(0);
       }, asked.complete);
       m.later('fit', layer: -1, word: 'fit');
-      m.later('say', layer: -1, name: 'name', word: column.name);
-      m.later('set', layer: -1, name: 'duration', number: frames / 24);
+      m.sayLater(-1, 'name', column.name);
+      m.setLater(-1, 'duration', frames / 24);
       for (final (f, n) in column.keys) {
         final at = '${from + f / 24}';
-        m.later('key', layer: -1, name: 'cel', word: at, number: n.toDouble());
+        m.keyLater(-1, 'cel', word: at, number: n.toDouble());
         m.later(
           'easing',
           layer: -1,
@@ -262,7 +248,7 @@ Future<List<int>> layOutSheet(
       made.add(asked.future);
     }
   }
-  ws.after(m.later('together'), (_, _) => ws.reread());
+  ws.after(m.endUndoGroup(), (_, _) => ws.reread());
   return [
     for (final i in await Future.wait(made))
       if (i > 0) i,
@@ -277,19 +263,19 @@ void replaceSourcesIn(
 }) {
   final m = ws.inside;
   if (m == null) return;
-  m.later('together', number: 1);
+  m.beginUndoGroup();
   for (final (t, w) in all) {
-    ws.after(m.later('say', layer: t, name: w, word: file), (done, why) {
+    ws.after(m.sayLater(t, w, file), (done, why) {
       if (!done) refused(why);
     });
   }
-  ws.after(m.later('together'), (_, _) => ws.reread());
+  ws.after(m.endUndoGroup(), (_, _) => ws.reread());
 }
 
 void fillShapeWith(WorkspaceController ws, int shape, String file) {
   final m = ws.inside;
   if (m == null) return;
-  ws.after(m.later('say', layer: shape, name: 'fill_media', word: file));
+  ws.after(m.sayLater(shape, 'fill_media', file));
 }
 
 /// Applies a media file to an aimed stage/environment file parameter
@@ -302,14 +288,14 @@ void applyAimedMedia(
 ) {
   final m = ws.inside;
   if (m == null) return;
-  m.later('together', number: 1);
-  m.later('say', layer: targetLayer, name: prop, word: file);
+  m.beginUndoGroup();
+  m.sayLater(targetLayer, prop, file);
   if (prop == 'background_media') {
-    m.later('say', layer: targetLayer, name: 'behind', word: 'image');
+    m.sayLater(targetLayer, 'behind', 'image');
   } else if (prop == 'hdr_file') {
-    m.later('say', layer: targetLayer, name: 'behind', word: 'hdr');
+    m.sayLater(targetLayer, 'behind', 'hdr');
   }
-  ws.after(m.later('together'), (_, _) {
+  ws.after(m.endUndoGroup(), (_, _) {
     ws.aim = null;
     ws.reread();
   });
@@ -323,7 +309,7 @@ void replaceLayerSource(
 }) {
   final m = ws.inside;
   if (m == null) return;
-  ws.after(m.later('say', layer: layer, name: 'file', word: file), (done, why) {
+  ws.after(m.sayLater(layer, 'file', file), (done, why) {
     if (done) {
       ws.reread();
     } else {
@@ -462,28 +448,23 @@ Future<void> detachAudioFromLayer(WorkspaceController ws, int layerId) async {
     return;
   }
   final outPath = extracted;
-  m.later('together', number: 1);
-  ws.after(m.later('add', word: outPath), (_, _) {}, (made) => ws.select(made));
-  m.later('say', layer: -1, name: 'name', word: '$name Audio');
-  m.later('set', layer: -1, name: 'start', number: start);
-  if (begin > 0) m.later('set', layer: -1, name: 'begin', number: begin);
+  m.beginUndoGroup();
+  ws.after(m.addLater(word: outPath), (_, _) {}, (made) => ws.select(made));
+  m.sayLater(-1, 'name', '$name Audio');
+  m.setLater(-1, 'start', start);
+  if (begin > 0) m.setLater(-1, 'begin', begin);
   if (duration > 0) {
-    m.later('set', layer: -1, name: 'duration', number: duration);
+    m.setLater(-1, 'duration', duration);
   }
   if ((speed - 1.0).abs() > 1e-4) {
-    m.later('set', layer: -1, name: 'speed', number: speed);
+    m.setLater(-1, 'speed', speed);
   }
-  m.later(
-    'set',
-    layer: -1,
-    name: 'volume',
-    number: volume > 0.01 ? volume : 1.0,
-  );
+  m.setLater(-1, 'volume', volume > 0.01 ? volume : 1.0);
   if (audioFx.isNotEmpty) {
-    m.later('say', layer: -1, name: 'audio_fx', word: audioFx);
+    m.sayLater(-1, 'audio_fx', audioFx);
   }
-  m.later('set', layer: layerId, name: 'volume', number: 0.0);
-  ws.after(m.later('together'), (_, _) {
+  m.setLater(layerId, 'volume', 0.0);
+  ws.after(m.endUndoGroup(), (_, _) {
     ws.reread();
     ws.notice = 'Detached audio: $name Audio';
   });

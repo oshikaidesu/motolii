@@ -78,6 +78,10 @@ bool fx_runtime_parameters(const std::string& entry,
 
 std::string fx_trouble_message(const std::string& entry) {
   const std::string path = fx_entry_path(entry);
+  if (const FxRuntimeProvider* rt = find_fx_runtime(fx_kind(path))) {
+    const std::string rwhy = rt->troubleMessage(path);
+    if (!rwhy.empty()) return rwhy;
+  }
   const std::string awhy = angle_plugin_trouble(path);
   if (!awhy.empty()) return awhy;
   const std::string why = isf_trouble(path);

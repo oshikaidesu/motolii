@@ -319,7 +319,7 @@ int handle_extract_sound(LaterContext& ctx) {
 }
 
 constexpr LaterEntry kAnimationHandlers[] = {
-    {"drag_start", handle_drag_start},
+    {"drag_start", handle_drag_start, false},
     {"drag_update", handle_drag_update},
     {"drag_end", handle_drag_end},
     {"show", handle_show},

@@ -22,15 +22,15 @@ void setDocumentNumber(
 ]) {
   final m = ws.inside;
   if (m == null) return;
-  ws.after(m.later('set', layer: 0, name: name, number: number), then);
+  ws.after(m.setLater(0, name, number), then);
 }
 
 /// Sets the stage's background to [hex] (empty for transparent, which is exported clear), as one undo step.
 void setBackground(WorkspaceController ws, String hex) {
   final m = ws.inside;
   if (m == null) return;
-  m.later('together', number: 1);
-  m.later('say', layer: 0, name: 'background', word: hex);
-  m.later('set', layer: 0, name: 'render_alpha', number: hex.isEmpty ? 1 : 0);
-  ws.after(m.later('together'), (_, _) => ws.reread());
+  m.beginUndoGroup();
+  m.sayLater(0, 'background', hex);
+  m.setLater(0, 'render_alpha', hex.isEmpty ? 1 : 0);
+  ws.after(m.endUndoGroup(), (_, _) => ws.reread());
 }

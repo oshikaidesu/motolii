@@ -5,6 +5,7 @@
 // effect runtimes (Worker, Vision, AE Plugin, AviUtl2, Three.js Solid).
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
@@ -51,6 +52,10 @@ struct FxRuntimeProvider {
 
   virtual FxKind kind() const = 0;
 
+  // True when this runtime executes as an external effect step on layers or
+  // the stage (Worker/Vision/AePlugin/AviUtl = true; Solid generator = false).
+  virtual bool isExternalStep() const { return true; }
+
   // Higher priority is matched first during path classification.
   // Built-in order: Worker(100) > Vision(90) > AePlugin(80) > AviUtl(70)
   // > [TypeGpu/Isf boundary at 50] > Solid(40).
@@ -73,6 +78,16 @@ struct FxRuntimeProvider {
                           std::vector<ScriptParameter>& /*out*/) const {
     return false;
   }
+
+  // Latest human-readable load/compile/adapter error for `path`, or empty.
+  virtual std::string troubleMessage(const std::string& /*path*/) const {
+    return "";
+  }
+
+  // Returns newline-separated shelf entries
+  // ("name\tpath\tlabel\timage\thome\tsame\tabout\ttags") for runtimes with
+  // dedicated shelf folders, or empty when discovered from shared effects/.
+  virtual std::string discoverShelfEntries() const { return ""; }
 
   // Lookup key used to reuse an existing FxPlugin across rack rebuilds.
   virtual std::string reuseKey(const std::string& entry,
@@ -125,6 +140,13 @@ const FxRuntimeProvider* find_fx_runtime(FxKind kind);
 
 // Returns a snapshot of registered providers sorted by descending priority.
 std::vector<const FxRuntimeProvider*> all_fx_runtimes();
+
+// Formats the "\timage\thome\tsame" tile cache fields for a shelf entry.
+std::string fx_shelf_tile_fields(const std::string& ref,
+                                 const std::filesystem::path& beside);
+
+// Collects newline-separated shelf entries from all registered runtimes.
+std::string fx_discover_shelf_entries();
 
 }  // namespace motolii
 

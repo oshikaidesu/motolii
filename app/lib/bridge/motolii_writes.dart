@@ -110,22 +110,32 @@ extension MotoliiWrites on Motolii {
   bool get keyingNow => !isClosed && bindings.motolii_keying(handle, -1) != 0;
 
   /// Starts a drag on [layer] (and any companion [peers] moving together in real time).
-  /// All held changes commit as one undo step on drag end.
-  void take(int layer, {Iterable<int> peers = const []}) {
+  /// All held changes commit as one undo step on [dragEnd].
+  int dragStart(int layer, {Iterable<int> peers = const []}) {
     final others = [
       for (final id in peers)
         if (id != layer && id > 0) id,
     ];
-    later(
+    return later(
       'drag_start',
       layer: layer,
       word: others.isEmpty ? '' : others.join(' '),
     );
   }
 
-  /// Starts a multi-layer bar time-shift drag in memory (single undo step on drag end).
-  void takeBars(Iterable<int> layers) =>
+  /// Starts a drag on [layer] (and any companion [peers] moving together in real time).
+  void take(int layer, {Iterable<int> peers = const []}) {
+    dragStart(layer, peers: peers);
+  }
+
+  /// Starts a multi-layer bar time-shift drag in memory (single undo step on [dragEnd]).
+  int dragStartBars(Iterable<int> layers) =>
       later('drag_start', word: layers.join(' '));
+
+  /// Starts a multi-layer bar time-shift drag in memory.
+  void takeBars(Iterable<int> layers) {
+    dragStartBars(layers);
+  }
 
   /// Updates the drag asynchronously on the render thread via `posted()` (coalesced on the same FIFO queue as `later`).
   /// Supports 2D `(a, b)` coordinates and live snapshot updates; use [dragUpdateLater] when a ticketed batch step is needed.
@@ -143,9 +153,74 @@ extension MotoliiWrites on Motolii {
   /// Updates the coalesced in-memory keyframe time remap overlay (empty clears it).
   bool dragKeys(String spec) => dragUpdate('keys:$spec', 0);
 
-  /// Updates a word/color property in memory on the held layer (coalesced via `posted`, zero SQLite writes until drag_end).
+  /// Queues a ticketed FIFO keyframe time remap overlay update (empty clears it inside an undo batch).
+  int dragUpdateKeys(String spec) => dragUpdateLater('keys', word: spec);
+
+  /// Updates a word/color property in memory on the held layer (coalesced via `posted`, zero SQLite writes until [dragEnd]).
   bool dragUpdateWord(String prop, String word) =>
       dragUpdate('say:$prop=$word', 0);
+
+  /// Finishes the active drag, committing it when [keep] is true or discarding it when false.
+  int dragEnd({bool keep = true}) => later('drag_end', number: keep ? 1 : 0);
+
+  /// Opens a queued undo transaction; every `later` write until [endUndoGroup] commits as one undo step.
+  int beginUndoGroup() => later('together', number: 1);
+
+  /// Commits the open queued undo transaction opened by [beginUndoGroup].
+  int endUndoGroup() => later('together', number: 0);
+
+  /// Rolls back the open queued undo transaction opened by [beginUndoGroup].
+  int cancelUndoGroup() => later('together', number: -1);
+
+  /// Queues a numeric property write on [layer] (`-1` targets the layer just added, `0` is the stage).
+  int setLater(int layer, String name, double number, {String word = ''}) =>
+      later('set', layer: layer, name: name, word: word, number: number);
+
+  /// Queues a word/string property write on [layer] (`-1` targets the layer just added, `0` is the stage).
+  int sayLater(int layer, String name, String word) =>
+      later('say', layer: layer, name: name, word: word);
+
+  /// Queues adding a layer of [name] (optional kind) and [word] (file/shape/script).
+  int addLater({String name = '', String word = ''}) =>
+      later('add', name: name, word: word);
+
+  /// Queues a keyframe value write on [layer] for [name].
+  int keyLater(int layer, String name, {String word = '', double number = 0}) =>
+      later('key', layer: layer, name: name, word: word, number: number);
+
+  /// Queues adding a keyframe at [seconds] on [layer] for [name].
+  int keyHereLater(int layer, String name, double seconds) =>
+      later('key_here', layer: layer, name: name, number: seconds);
+
+  /// Queues a `time_align` operation (e.g. `stagger`, `extend`, `playhead`, `playhead_end`).
+  int timeAlignLater(String word, {double number = 0}) =>
+      later('time_align', word: word, number: number);
+
+  /// Queues a `time_stretch` operation on [layer] to [speed] about [hold] at [at] seconds.
+  int timeStretchLater(int layer, double speed, String hold, double at) =>
+      later('time_stretch', layer: layer, number: speed, word: '$hold $at');
+
+  /// Queues reordering [layer] by [places] in the layer stack.
+  int raiseLater(int layer, double places) =>
+      later('raise', layer: layer, number: places);
+
+  /// Queues adding, renaming, or removing (empty [name]) a timeline marker at [seconds].
+  int markLater(double seconds, {String name = ''}) =>
+      later('mark', number: seconds, word: name);
+
+  /// Queues recolouring the timeline marker at [seconds] to [colour] (1-based).
+  int markColourLater(double seconds, int colour) =>
+      later('mark_colour', number: seconds, word: '$colour');
+
+  /// Queues a live preview refresh for one [layer] (or full scene when `0`).
+  int showLater({int layer = 0, bool keysOnly = false}) =>
+      later(keysOnly ? 'show_keys' : 'show', layer: layer);
+
+  /// Queues a live preview refresh for multiple [layers].
+  int showLayersLater(Iterable<int> layers, {bool keysOnly = false}) => later(
+    keysOnly ? 'show_keys_layers' : 'show_layers',
+    word: layers.join(' '),
+  );
 
   bool get looping => !isClosed && bindings.motolii_loop(handle, -1) != 0;
 

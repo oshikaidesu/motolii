@@ -15,6 +15,7 @@
 #include "entry/on_render_thread.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_renderables.h"
+#include "stage/effects/fx_runtime.h"
 
 using namespace motolii;
 
@@ -26,8 +27,8 @@ const char* motolii_effect_names(Motolii* m) {
 const char* motolii_create_scripts(Motolii* m) {
   return by_look(m, [=] { return (said_word() = doc_recipe_names()).c_str(); });
 }
-// Returns the names of the effect files followed by AviUtl2 scripts and native
-// After Effects plugins, one per line.
+// Returns the names of the effect files followed by shelf entries discovered
+// from registered external effect runtimes, one per line.
 const char* motolii_effects(Motolii* m) {
   return by_look(m, [=] {
     // Dynamic effect discovery: shaders, Filament viewer JSON, AI/Vision
@@ -35,7 +36,7 @@ const char* motolii_effects(Motolii* m) {
     std::string out = doc_folder_names(
         "effects", ".wgsl .fs .mjs .js .json .am .vision .onnx");
     for (const std::string& more : {doc_folder_names("audio_fx", ".af"),
-                                    doc_aviutl_names(), doc_ae_plugin_names()})
+                                    fx_discover_shelf_entries()})
       if (!more.empty()) out += (out.empty() ? "" : "\n") + more;
     return (said_word() = out).c_str();
   });

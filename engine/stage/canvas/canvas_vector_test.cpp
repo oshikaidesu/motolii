@@ -549,13 +549,36 @@ TEST(VectorContinuous, TwoDShapeParityArrowheadsRecolorAndHitTest) {
     EXPECT_TRUE(exact);
     ASSERT_TRUE(vector_hit_test(d, 0.f, 0.4f, 0.f, exact, dist2));
     EXPECT_FALSE(exact);
+
+    // Arrowhead hit testing (outside the line stroke [x in -0.48..0.48, y in -0.024..0.024]):
+    // Right triangle arrowhead (headShape=0): tip reaches x = 0.576, wings reach y = +-0.0768.
+    ASSERT_TRUE(vector_hit_test(d, 0.54f, 0.f, 0.f, exact, dist2));
+    EXPECT_TRUE(exact);   // inside right arrowhead past line end
+    ASSERT_TRUE(vector_hit_test(d, 0.408f, 0.048f, 0.f, exact, dist2));
+    EXPECT_TRUE(exact);   // inside right arrowhead wing above stroke
+    ASSERT_TRUE(vector_hit_test(d, 0.594f, 0.f, 0.f, exact, dist2));
+    EXPECT_FALSE(exact);  // just past right arrowhead tip
+    ASSERT_TRUE(vector_hit_test(d, 0.408f, 0.096f, 0.f, exact, dist2));
+    EXPECT_FALSE(exact);  // above right arrowhead wing
+
+    // Left start arrowhead (headStart=5, Alight Motion "t-line" bar at x = -0.48).
+    ASSERT_TRUE(vector_hit_test(d, -0.48f, 0.06f, 0.f, exact, dist2));
+    EXPECT_TRUE(exact);   // inside start t-line bar above stroke
+    ASSERT_TRUE(vector_hit_test(d, -0.48f, 0.18f, 0.f, exact, dist2));
+    EXPECT_FALSE(exact);  // above start t-line bar
     canvas_off(s, d);
   }
 
-  // 2. Ring shape: exact hit-test misses center hole, hits ring band; live fill
-  //    and stroke recolor both succeed.
+  // 2. Ring shape + stacked outside rim: exact hit-test misses center hole,
+  //    hits ring band and stacked outer rim, misses outside outer rim; live
+  //    fill and stroke recolor both succeed.
   {
     Canvas2DFx fx;
+    fx.edgeAlign = 1;  // outside primary stroke
+    Canvas2DFx::Rim rim;
+    rim.color = float4{0.2f, 0.8f, 1.f, 0.05f};
+    rim.align = 1;  // stacked outside primary stroke
+    fx.rims.push_back(rim);
     Canvas2D* d = flat(s, "ring", 1.f, mat4f{}, 1.f, float3{0.9f, 0.2f, 0.2f},
                        nullptr, float4{1.f, 1.f, 1.f, 0.03f}, fx, 6.f, 0.5f);
     ASSERT_NE(d, nullptr);
@@ -566,6 +589,12 @@ TEST(VectorContinuous, TwoDShapeParityArrowheadsRecolorAndHitTest) {
     EXPECT_FALSE(exact);  // center hole of ring
     ASSERT_TRUE(vector_hit_test(d, 0.37f, 0.f, 0.f, exact, dist2));
     EXPECT_TRUE(exact);   // solid ring band
+    // Outer edge of ring path is at r = 0.47 (inset by 0.03), primary stroke
+    // covers [0.47, 0.50], stacked outside rim covers [0.50, 0.55].
+    ASSERT_TRUE(vector_hit_test(d, 0.525f, 0.f, 0.f, exact, dist2));
+    EXPECT_TRUE(exact);   // inside stacked outside rim
+    ASSERT_TRUE(vector_hit_test(d, 0.57f, 0.f, 0.f, exact, dist2));
+    EXPECT_FALSE(exact);  // outside stacked outer rim
     ASSERT_TRUE(vector_hit_test(d, 0.49f, 0.49f, 0.f, exact, dist2));
     EXPECT_FALSE(exact);  // outside corner of bounding quad
 

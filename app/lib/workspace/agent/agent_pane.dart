@@ -69,7 +69,9 @@ import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/state/tiles/effect_put.dart'
     show putEffectFile;
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
-    show openVismPanelInDock, reloadAgentShelves, writeAgentSceneSnapshot;
+    show openVismPanelInDock, reloadAgentShelves;
+import 'package:motolii/workspace/state/mcp/agent_scene_snapshot.dart'
+    show writeAgentSceneSnapshot;
 import 'package:motolii/workspace/state/custom_panel/panel_ops_async.dart'
     show applyPanelOpsAsync;
 import 'package:motolii/workspace/state/mcp/motolii_mcp_bridge.dart';

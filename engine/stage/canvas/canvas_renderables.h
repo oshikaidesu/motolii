@@ -1,8 +1,8 @@
 #ifndef MOTOLII_STAGE_CANVAS_CANVAS_RENDERABLES_H_
 #define MOTOLII_STAGE_CANVAS_CANVAS_RENDERABLES_H_
 
-// Draws ThorVG content (images, animations, text and flat shapes) into textures
-// and places each one in the stage as a flat sheet.
+// Entry points for 2D vector layers (Skia Graphite / ThorVG Lottie) and 3D
+// extruded meshes placed as sheets in the stage.
 
 #include <filament/Texture.h>
 #include <filament/TextureSampler.h>

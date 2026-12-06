@@ -22,9 +22,10 @@ import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
         applyPanelUiOps,
         isStandaloneUndoOp,
         normalizePanelColorWord,
-        relationLabel,
         resolveRelationScript,
         validatePanelOpPaths;
+import 'package:motolii/workspace/state/layers/relation_reads.dart'
+    show relationLabel;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
@@ -213,7 +214,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
 
   void ensureGroup() {
     if (!grouped) {
-      m.later('together', number: 1);
+      m.beginUndoGroup();
       grouped = true;
     }
   }
@@ -223,7 +224,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   Future<(bool, String)> closeGroup() async {
     if (!grouped) return (true, '');
     grouped = false;
-    final t = m.later('together', number: 0);
+    final t = m.endUndoGroup();
     final closeFut = m
         .answered(t)
         .timeout(
@@ -564,7 +565,10 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           if (rawScript.isNotEmpty && o.layers.isNotEmpty) {
             ensureGroup();
             final scriptPath = resolveRelationScript(m.relations, rawScript);
-            final label = relationLabel(o.sayMap['name'] ?? o.name, scriptPath);
+            final label = relationLabel(
+              scriptPath,
+              name: o.sayMap['name'] ?? o.name,
+            );
             final (relId, _) = await track(
               m.later('add', name: 'behaviour', word: 'relate'),
               'relate(add "$label")',
@@ -624,7 +628,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   } catch (e) {
     if (grouped) {
       grouped = false;
-      if (!m.isClosed) m.later('together', number: -1);
+      if (!m.isClosed) m.cancelUndoGroup();
     }
     return (
       ok: false,

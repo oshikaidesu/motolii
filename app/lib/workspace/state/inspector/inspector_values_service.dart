@@ -133,20 +133,19 @@ void writeNumbers(
   if (said.isNotEmpty) {
     if (live) return;
     // One undo step, without waiting.
-    m.later('together', number: 1);
+    m.beginUndoGroup();
     for (final e in said.entries) {
       final ways = m.words(t, e.key.substring(2));
       for (final o in [t, ..._withIt(ws, t)]) {
-        m.later(
-          'say',
-          layer: o,
-          name: e.key.substring(2),
-          word: ways[e.value.round().clamp(0, ways.length - 1)],
+        m.sayLater(
+          o,
+          e.key.substring(2),
+          ways[e.value.round().clamp(0, ways.length - 1)],
         );
       }
     }
     ws.after(
-      m.later('together'),
+      m.endUndoGroup(),
       (done, why) => tellRefusal(ws, done ? null : why),
     );
     changed = {
@@ -161,12 +160,11 @@ void writeNumbers(
     if (!live) {
       if (ws.playing) ws.playing = false;
       ws.after(
-        m.later(
-          'time_stretch',
-          layer: t,
-          number: speed,
-          word:
-              '${m.word(t, 'speed_hold').isEmpty ? 'start' : m.word(t, 'speed_hold')} ${ws.frame / WorkspaceController.fps}',
+        m.timeStretchLater(
+          t,
+          speed,
+          m.word(t, 'speed_hold').isEmpty ? 'start' : m.word(t, 'speed_hold'),
+          ws.frame / WorkspaceController.fps,
         ),
         (done, why) => done ? ws.reread() : tellRefusal(ws, why),
       );
@@ -217,20 +215,16 @@ void writeNumbers(
       );
       return;
     }
-    ws.live.releaseLocal();
-    m.later('together', number: 1);
-    m.later('drag_end', number: 1);
-    for (final o in also) {
-      // Settled typed value on multi-selection sets the same absolute value on every peer.
-      m.take(o);
-      for (final e in carried.entries) {
-        m.later('drag_update', name: e.key, number: e.value);
+    ws.live.commitCarryBatch((m) {
+      for (final o in also) {
+        // Settled typed value on multi-selection sets the same absolute value on every peer.
+        m.dragStart(o);
+        for (final e in carried.entries) {
+          m.dragUpdateLater(e.key, number: e.value);
+        }
+        m.dragEnd(keep: true);
       }
-      m.later('drag_end', number: 1);
-    }
-    final kept = m.later('together');
-    // Released: fire-and-forget.
-    ws.after(kept, (done, no) => tellRefusal(ws, why ?? (done ? null : no)));
+    }, then: (done, no) => tellRefusal(ws, why ?? (done ? null : no)));
   }
 }
 
@@ -285,12 +279,7 @@ bool writeWords(
     for (final target in targets) {
       for (final e in changed.entries) {
         if (e.key.startsWith('v_')) {
-          m.later(
-            'say',
-            layer: target,
-            name: e.key.substring(2),
-            word: e.value,
-          );
+          m.sayLater(target, e.key.substring(2), e.value);
         }
       }
     }

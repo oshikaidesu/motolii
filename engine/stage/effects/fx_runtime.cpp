@@ -2,11 +2,14 @@
 #include "stage/effects/fx_runtime.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <limits>
 #include <mutex>
 #include <system_error>
 
+#include "base/cache_folder.h"
+#include "base/hash.h"
 #include "community/isf/isf.h"
 
 namespace motolii {
@@ -99,6 +102,43 @@ std::vector<const FxRuntimeProvider*> all_fx_runtimes() {
   auto& reg = fx_runtime_registry();
   std::lock_guard<std::mutex> lock(reg.mu);
   return reg.providers;
+}
+
+std::string fx_shelf_tile_fields(const std::string& ref,
+                                 const std::filesystem::path& beside) {
+  std::error_code wrong;
+  const std::string file = ref.substr(0, ref.find('#'));
+  std::string key = ref;
+  if (auto at = std::filesystem::last_write_time(file, wrong); !wrong)
+    key += "|" + std::to_string((long long)at.time_since_epoch().count());
+  if (auto at = std::filesystem::last_write_time(
+          std::filesystem::path(file).parent_path() / "first.tsv", wrong);
+      !wrong)
+    key += "|first " + std::to_string((long long)at.time_since_epoch().count());
+  wrong.clear();
+  // Must stay in sync with doc_tile in document/scripts/recipes.cpp.
+  key += "|tiles 3";
+  const uint64_t hash = fnv1a64(key);
+  char name[24];
+  std::snprintf(name, sizeof name, "%016llx.png", (unsigned long long)hash);
+  const std::string drawn = (cache_folder("tiles") / name).generic_string();
+  const std::string picture =
+      std::filesystem::exists(drawn, wrong) ? drawn
+      : !beside.empty() && std::filesystem::exists(beside, wrong)
+          ? beside.generic_string()
+          : "";
+  return "\t" + picture + "\t" + drawn + "\t" +
+         (std::filesystem::exists(drawn + ".same", wrong) ? "same" : "");
+}
+
+std::string fx_discover_shelf_entries() {
+  std::string out;
+  for (const FxRuntimeProvider* provider : all_fx_runtimes()) {
+    if (!provider) continue;
+    const std::string more = provider->discoverShelfEntries();
+    if (!more.empty()) out += (out.empty() ? "" : "\n") + more;
+  }
+  return out;
 }
 
 }  // namespace motolii

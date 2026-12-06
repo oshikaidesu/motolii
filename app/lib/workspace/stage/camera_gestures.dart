@@ -197,7 +197,7 @@ class CameraGestures extends ChangeNotifier {
     final nextDist = _dollyAt! * math.exp(by * .002);
     if (!nextDist.isFinite) return;
     _dollyAt = nextDist.clamp(.05, 100.0);
-    stageUpdateDrag(ws, 'distance', _dollyAt!);
+    ws.live.update('distance', _dollyAt!);
     final token = _dollyToken;
     _dollyRest?.cancel();
     _dollyRest = Timer(Gestures.burstRest, () {
@@ -359,7 +359,7 @@ class CameraGestures extends ChangeNotifier {
       if (HardwareKeyboard.instance.isShiftPressed) {
         next = (next / 15.0).round() * 15.0;
       }
-      stageUpdateDrag(ws, 'rotate', next);
+      ws.live.update('rotate', next);
       _drag.held = (from: h.from, moved: true, by: h.by);
       notifyListeners();
       return true;
@@ -371,7 +371,7 @@ class CameraGestures extends ChangeNotifier {
         .05,
         100.0,
       );
-      stageUpdateDrag(ws, 'distance', next);
+      ws.live.update('distance', next);
       _drag.held = (from: h.from, moved: true, by: h.by);
       notifyListeners();
       return true;
@@ -386,8 +386,8 @@ class CameraGestures extends ChangeNotifier {
         ]);
         return true;
       }
-      stageUpdateDrag(ws, 'rotate_y', o.y - d.dx * .25);
-      stageUpdateDrag(ws, 'rotate_x', (o.x - d.dy * .25).clamp(-89.0, 89.0));
+      ws.live.update('rotate_y', o.y - d.dx * .25);
+      ws.live.update('rotate_x', (o.x - d.dy * .25).clamp(-89.0, 89.0));
       _drag.held = (from: h.from, moved: true, by: 'orbit');
       notifyListeners();
       return true;

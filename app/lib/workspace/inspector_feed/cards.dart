@@ -10,7 +10,7 @@ import 'package:motolii/inspector/host_cards.dart' show hostCards;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
-import 'package:motolii/workspace/state/inspector/inspector_values.dart';
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show soundLayer;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
@@ -19,7 +19,7 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The cards the engine shows for a layer's values beyond the sample's (motolii_cards), each written as a Params struct
 /// the way effects are: a number gets its range and current value, a word gets the list of words it may take.
-/// The values named in code are the exceptions in state/inspector_values.dart (`_onCard`, `writeNumbers`): position, scale, rotation and
+/// The values named in code are the exceptions in state/inspector/inspector_values_service.dart (`_onCard`, `writeNumbers`): position, scale, rotation and
 /// opacity as the stage shows them, `speed`, and the other layer a value may point at.
 List<CardDeclaration>? valueCards(WorkspaceController ws, int? id) {
   // With nothing selected the cards belong to the stage itself, layer 0.

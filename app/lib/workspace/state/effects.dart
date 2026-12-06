@@ -50,26 +50,19 @@ extension WorkspaceEffects on WorkspaceController {
   void whole(String kind, [void Function(Motolii m)? also]) {
     final m = inside;
     if (m == null) return;
-    m.later('together', number: 1);
+    m.beginUndoGroup();
     var made = 0;
-    after(m.later('add', name: 'shape', word: kind), null, (t) => made = t);
+    after(m.addLater(name: 'shape', word: kind), null, (t) => made = t);
     m
-      ..later(
-        'set',
-        layer: -1,
-        name: 'size',
-        number: WorkspaceController.comp.height / m.point,
-      )
-      ..later(
-        'set',
-        layer: -1,
-        name: 'wide',
-        number:
-            WorkspaceController.comp.width / WorkspaceController.comp.height,
+      ..setLater(-1, 'size', WorkspaceController.comp.height / m.point)
+      ..setLater(
+        -1,
+        'wide',
+        WorkspaceController.comp.width / WorkspaceController.comp.height,
       );
     applyChosenInks(this, 'shape', kind);
     also?.call(m);
-    after(m.later('together'), (done, _) {
+    after(m.endUndoGroup(), (done, _) {
       if (done && made > 0) select(made);
     });
   }
@@ -78,8 +71,8 @@ extension WorkspaceEffects on WorkspaceController {
   ///. [file] is an effect to put on it.
   void adjustment([String? file]) => whole('rect', (m) {
     m
-      ..later('say', layer: -1, name: 'fill', word: 'behind')
-      ..later('say', layer: -1, name: 'name', word: 'Copy Background');
+      ..sayLater(-1, 'fill', 'behind')
+      ..sayLater(-1, 'name', 'Copy Background');
     if (file != null) m.later('fx_file', layer: -1, word: file);
   });
 
@@ -97,11 +90,11 @@ extension WorkspaceEffects on WorkspaceController {
     if (targets.length == 1) {
       after(m.later('fx_file', layer: t, word: file), _refused);
     } else {
-      m.later('together', number: 1);
+      m.beginUndoGroup();
       for (final target in targets) {
         m.later('fx_file', layer: target, word: file);
       }
-      after(m.later('together'), _refused);
+      after(m.endUndoGroup(), _refused);
     }
     return true;
   }
@@ -115,11 +108,11 @@ extension WorkspaceEffects on WorkspaceController {
     if (targets.length == 1) {
       after(m.later('fx_out', layer: t, word: file), _refused);
     } else {
-      m.later('together', number: 1);
+      m.beginUndoGroup();
       for (final target in targets) {
         m.later('fx_out', layer: target, word: file);
       }
-      after(m.later('together'), _refused);
+      after(m.endUndoGroup(), _refused);
     }
     return true;
   }
@@ -174,24 +167,24 @@ extension WorkspaceEffects on WorkspaceController {
       return;
     }
     if (file == null || t == null) {
-      if (trying) after(m.later('drag_end', number: 0));
+      if (trying) after(m.dragEnd(keep: false));
       trying = false;
       return;
     }
     _tryTimers[this] = Timer(const Duration(milliseconds: 100), () {
       _tryTimers[this] = null;
       if (!identical(inside, m) || selected != t) return;
-      if (trying) after(m.later('drag_end', number: 0));
+      if (trying) after(m.dragEnd(keep: false));
       trying = true;
-      after(m.later('drag_start', layer: t));
-      after(m.later('drag_update', name: 'effect', word: file));
+      after(m.dragStart(t));
+      after(m.dragUpdateLater('effect', word: file));
       // Hold any empirically discovered gate switches active so gated effects
       // (e.g. JPEGCrush binary glitch) visibly preview on hover.
       for (final MapEntry(key: gateKnob, value: gateVal) in TileReview.held(
         motoliiDir,
         file,
       ).entries) {
-        after(m.later('drag_update', name: gateKnob, number: gateVal));
+        after(m.dragUpdateLater(gateKnob, number: gateVal));
       }
       _scrub
         ..file = file
@@ -215,7 +208,7 @@ extension WorkspaceEffects on WorkspaceController {
     st.lastMs = nowMs;
     final t = normX.clamp(0.0, 1.0);
     final value = sweep.$2 + (sweep.$3 - sweep.$2) * t;
-    after(m.later('drag_update', name: sweep.$1, number: value));
+    after(m.dragUpdateLater(sweep.$1, number: value));
   }
 
   static (String, double, double)? _resolvePreviewSweep(
@@ -281,11 +274,11 @@ extension WorkspaceEffects on WorkspaceController {
         _refused,
       );
     } else {
-      m.later('together', number: 1);
+      m.beginUndoGroup();
       for (final target in targets) {
         m.later('effect', layer: target, name: name, number: frame / fps);
       }
-      after(m.later('together'), _refused);
+      after(m.endUndoGroup(), _refused);
     }
   }
 
@@ -304,11 +297,11 @@ extension WorkspaceEffects on WorkspaceController {
     if (targets.length == 1) {
       after(m.later('paste_style', layer: t, word: file), _refused);
     } else {
-      m.later('together', number: 1);
+      m.beginUndoGroup();
       for (final target in targets) {
         m.later('paste_style', layer: target, word: file);
       }
-      after(m.later('together'), _refused);
+      after(m.endUndoGroup(), _refused);
     }
   }
 }

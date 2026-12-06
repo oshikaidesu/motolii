@@ -3,6 +3,7 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <exception>
@@ -10,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include "document/document.h"
 #include "document/edit/time_edit.h"
@@ -26,33 +28,37 @@ using namespace motolii;
 
 namespace {
 
-constexpr const char* kUnknownLaterCommandError =
-    "a change asked later is one of: code, adapter, view_camera, "
-    "camera_view, say, set, drag_start, drag_update, duck, drag_end, "
-    "undo, redo, together, add, create, pen, element, keep_element, "
-    "follow_elements, fx_duplicate, duplicate, split, align, "
-    "time_align, reset, fit, flip, extract_sound, freehand, brush, "
-    "outline, copy, paste, copy_style, paste_style, keep_preset, "
-    "remove, mark, guide, work, raise, sequence, key_here, unkey, "
-    "stay, easing, effect, fx_file, fx_visible, fx_move, "
-    "stroke_add, stroke_out, size, "
-    "watch, pick, desk, live, relate, lead, free, release, setting, "
-    "ask";
-
-const std::unordered_map<std::string_view, LaterHandler>&
+const std::unordered_map<std::string_view, LaterEntry>&
 later_dispatch_table() {
   static const auto table = [] {
     const auto layers = later_layer_handlers();
     const auto animation = later_animation_handlers();
     const auto fx_paths = later_fx_path_handlers();
-    std::unordered_map<std::string_view, LaterHandler> map;
+    std::unordered_map<std::string_view, LaterEntry> map;
     map.reserve(layers.size() + animation.size() + fx_paths.size());
     for (const auto entries : {layers, animation, fx_paths}) {
-      for (const auto& entry : entries) map.emplace(entry.cmd, entry.fn);
+      for (const auto& entry : entries) map.emplace(entry.cmd, entry);
     }
     return map;
   }();
   return table;
+}
+
+const std::string& unknown_later_command_error() {
+  static const std::string message = [] {
+    const auto& table = later_dispatch_table();
+    std::vector<std::string_view> names;
+    names.reserve(table.size());
+    for (const auto& [cmd, _] : table) names.push_back(cmd);
+    std::sort(names.begin(), names.end());
+    std::string out = "a change asked later is one of: ";
+    for (size_t i = 0; i < names.size(); ++i) {
+      if (i > 0) out += ", ";
+      out += names[i];
+    }
+    return out;
+  }();
+  return message;
 }
 
 thread_local std::string g_answered_why;
@@ -78,15 +84,17 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
       breadcrumb(c.c_str());
       const long rows = sqlite3_total_changes(m->d->file);
       int ok = 0;
+      bool marks_changed = false;
       std::string said;
       // A throw is caught so one bad call does not end the render thread.
       try {
         const auto& table = later_dispatch_table();
         if (const auto it = table.find(c); it != table.end()) {
+          marks_changed = it->second.marksChanged;
           LaterContext ctx{m, layer, n, w, number, said};
-          ok = it->second(ctx);
+          ok = it->second.fn(ctx);
         } else {
-          m->error = kUnknownLaterCommandError;
+          m->error = unknown_later_command_error();
         }
       } catch (const std::exception& e) {
         ok = 0;
@@ -111,8 +119,7 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
       }
       // Selection/watch/query calls never change rendered pixels; avoid forcing
       // a full GPU redraw or resetting idle playback-cache timers.
-      if (c != "pick" && c != "watch" && c != "ask" && c != "drag_start")
-        m->render_thread.changed = true;
+      if (marks_changed) m->render_thread.changed = true;
       {
         std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
         m->later.answers[ticket] = {ok,

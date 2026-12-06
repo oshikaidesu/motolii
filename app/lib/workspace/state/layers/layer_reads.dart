@@ -2,6 +2,7 @@
 // where it is on the canvas. Each returns a plain value. Not connected means the engine's own empty answer.
 import 'dart:ui' show Rect;
 
+import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
@@ -61,3 +62,74 @@ List<double>? layerBounds(WorkspaceController ws, int layer) =>
 
 /// The box around a layer's visible outline, in canvas points from the top left. Null if it is not shown.
 Rect? layerSeen(WorkspaceController ws, int layer) => ws.inside?.seen(layer);
+
+double _round3(double v) =>
+    v.isFinite ? double.parse(v.toStringAsFixed(3)) : 0.0;
+
+/// Single canonical bounding-box readout for one measured non-null layer in
+/// both stage units (`+y` up) and composition pixels (`+y` down).
+typedef LayerBoundsBox = ({
+  double wStage,
+  double hStage,
+  double cxStage,
+  double cyStage,
+  Map<String, double> stageRect,
+  Map<String, int> pxRect,
+});
+
+/// Measures [layerId] once from [m] into both stage units and composition pixels,
+/// or returns null when unmeasured / null group / non-finite bounds.
+LayerBoundsBox? layerBoundsOf(
+  Motolii m,
+  int layerId, {
+  double? pt,
+  double? compW,
+  double? compH,
+  String? shapeWord,
+}) {
+  final shape = shapeWord ?? m.word(layerId, 'shape');
+  if (shape == 'null') return null;
+  final scale = pt ?? m.point;
+  final b = m.bounds(layerId);
+  if (b == null ||
+      b.length < 4 ||
+      !scale.isFinite ||
+      scale <= 0 ||
+      !b[0].isFinite ||
+      !b[1].isFinite ||
+      !b[2].isFinite ||
+      !b[3].isFinite) {
+    return null;
+  }
+  final comp = WorkspaceController.comp;
+  final cw = compW ?? comp.width;
+  final ch = compH ?? comp.height;
+  final wStage = b[2] / scale;
+  final hStage = b[3] / scale;
+  final cxStage = (b[0] - cw / 2) / scale;
+  final cyStage = (ch / 2 - b[1]) / scale;
+  final pxX = (b[0] - b[2] / 2).round();
+  final pxY = (b[1] - b[3] / 2).round();
+  final pxW = b[2].round();
+  final pxH = b[3].round();
+  return (
+    wStage: wStage,
+    hStage: hStage,
+    cxStage: cxStage,
+    cyStage: cyStage,
+    stageRect: {
+      'left': _round3(cxStage - wStage / 2),
+      'right': _round3(cxStage + wStage / 2),
+      'bottom': _round3(cyStage - hStage / 2),
+      'top': _round3(cyStage + hStage / 2),
+    },
+    pxRect: {
+      'x': pxX,
+      'y': pxY,
+      'w': pxW,
+      'h': pxH,
+      'right': pxX + pxW,
+      'bottom': pxY + pxH,
+    },
+  );
+}

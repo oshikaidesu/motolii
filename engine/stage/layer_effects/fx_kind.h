@@ -20,11 +20,11 @@ inline bool fx_is_gpu_shader(FxKind k) {
   return k == FxKind::Wgsl || k == FxKind::Isf || k == FxKind::TypeGpu;
 }
 
-// True for effects run by an external runtime step (worker, AviUtl2, Vision,
-// AE plugin) on either a layer or the full stage.
+// True for effects run by an external runtime step on either a layer or the
+// full stage, delegated to the registered FxRuntimeProvider.
 inline bool fx_is_external_step(FxKind k) {
-  return k == FxKind::Worker || k == FxKind::AviUtl || k == FxKind::Vision ||
-         k == FxKind::AePlugin;
+  const FxRuntimeProvider* rt = find_fx_runtime(k);
+  return rt && rt->isExternalStep();
 }
 
 // True for entries whose parameters come from an effect/asset declaration

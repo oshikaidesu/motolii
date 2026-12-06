@@ -287,6 +287,13 @@ TEST(CoreBridge, FastNumericCommitAvoidsFullSqliteScan) {
   EXPECT_NEAR(doc_number(d, l2, "x", 0.0, 0.0), 0.0, 1e-6);
   EXPECT_EQ(d.dag_state.sql_scans, scans_after_prime);
 
+  // Subsequent numeric update on the same row coalesces into a single UPDATE
+  // in sqlite3session and stays on the eval-only fast path with 0 full scans.
+  ASSERT_TRUE(doc_set(d, l1, "x", 12.5));
+  doc_core_sync(d, 0.0, l1);
+  EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 12.5, 1e-6);
+  EXPECT_EQ(d.dag_state.sql_scans, scans_after_prime);
+
   doc_teardown(d);
   d.stage = nullptr;
   close_stage(stage);
@@ -466,6 +473,25 @@ TEST(CoreBridge, DirectWriteApiKeepsCoreCoherentWithZeroFullScansAndRollback) {
   EXPECT_EQ(doc_keys(d, l1, "y"), 3);
   ASSERT_TRUE(doc_undo_step(d, false));  // redo doc_unkey(y, 0.5)
   EXPECT_EQ(doc_keys(d, l1, "y"), 2);
+
+  // 5. Transform, retime, duplicate, and erase flush CoreDocument -> SQLite
+  // identically (verified by forced reload from SQLite).
+  const uint64_t scansBeforeMore = d.dag_state.sql_scans;
+  ASSERT_TRUE(doc_transform_prop(d, l1, "y", 2.0, 1.0));
+  ASSERT_TRUE(doc_retime_layer_keys(d, l1, 0.0, 1.0, 0.5));
+  const int l2 = doc_duplicate_layer(d, l1);
+  ASSERT_GT(l2, 0);
+  EXPECT_EQ(d.dag_state.sql_scans, scansBeforeMore);
+  EXPECT_EQ(doc_word(d, l2, "name"), "Hero");
+  EXPECT_NEAR(doc_number(d, l2, "y", 0.5, 0.0), 1.0, 1e-6);
+  EXPECT_NEAR(doc_number(d, l2, "y", 1.5, 0.0), 41.0, 1e-6);
+
+  doc_core_invalidate(d);
+  EXPECT_EQ(doc_word(d, l2, "name"), "Hero");
+  EXPECT_NEAR(doc_number(d, l2, "y", 0.5, 0.0), 1.0, 1e-6);
+  EXPECT_NEAR(doc_number(d, l2, "y", 1.5, 0.0), 41.0, 1e-6);
+  ASSERT_TRUE(doc_erase_layer(d, l2));
+  EXPECT_EQ(d.core.layer(l2), nullptr);
 }
 
 }  // namespace

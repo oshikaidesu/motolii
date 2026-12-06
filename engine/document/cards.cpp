@@ -14,9 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "community/after_effects_plugin/ae_plugin.h"
-#include "community/vision/vision_fx.h"
-#include "community/worker/worker_fx.h"
 #include "community/isf/isf.h"
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"

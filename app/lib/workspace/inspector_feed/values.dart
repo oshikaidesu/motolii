@@ -1,5 +1,5 @@
 // The inspector's flags, which are view state and not the document.
-import 'package:motolii/workspace/state/inspector/inspector_values.dart'
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
     show tellRefusal;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

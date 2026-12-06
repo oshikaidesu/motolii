@@ -14,8 +14,6 @@ import 'package:motolii/storage/agent/agent_files.dart'
 import 'package:motolii/storage/host_platform.dart'
     show systemFontFolders, tempFolder;
 import 'package:motolii/storage/panel_presets_file.dart';
-import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show makeFolder, writeText;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show
@@ -31,6 +29,10 @@ import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show clearCardGuidanceCache;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerBoundsOf;
+import 'package:motolii/workspace/state/layers/relation_reads.dart'
+    show relationLabel;
 import 'package:motolii/workspace/state/mcp/motolii_ops_schema.dart'
     show normalizePropWord;
 import 'package:motolii/workspace/state/window/pane.dart';
@@ -42,109 +44,12 @@ import 'package:flutter/widgets.dart' show SizedBox, Widget;
 /// True when the engine handle is open and can evaluate QuickJS panels.
 bool customPanelsReady(WorkspaceController ws) => ws.inside != null;
 
-/// Writes the full scene JSON (`scene.json`) and/or current stage still (`stage.png`)
-/// into [folder] for ACP agents.
-({String? sceneJson, String? stagePng}) writeAgentSceneSnapshot(
-  WorkspaceController ws,
-  String folder, {
-  bool writeJson = true,
-  bool writePng = true,
-}) {
-  final m = ws.inside;
-  if (m == null || (!writeJson && !writePng)) {
-    return (sceneJson: null, stagePng: null);
-  }
-  try {
-    makeFolder(folder);
-    String? scenePath;
-    if (writeJson) {
-      scenePath = '$folder/scene.json';
-      writeText(scenePath, customPanelCtxJson(ws, const {}));
-    }
-    String? stagePath;
-    if (writePng) {
-      final path = '$folder/stage.png';
-      if (m.still(path)) stagePath = path;
-    }
-    return (sceneJson: scenePath, stagePng: stagePath);
-  } catch (_) {
-    return (sceneJson: null, stagePng: null);
-  }
-}
-
 /// Lists discovered custom panels from `shelves/panels/` and user `panels/`.
 String customPanelListRaw(WorkspaceController ws) =>
     ws.inside?.panelListRaw() ?? '';
 
 double _round3(double v) =>
     v.isFinite ? double.parse(v.toStringAsFixed(3)) : 0.0;
-
-/// Single canonical bounding-box readout for one measured non-null layer in
-/// both stage units (`+y` up) and composition pixels (`+y` down).
-typedef LayerBoundsBox = ({
-  double wStage,
-  double hStage,
-  double cxStage,
-  double cyStage,
-  Map<String, double> stageRect,
-  Map<String, int> pxRect,
-});
-
-/// Measures [layerId] once from [m] into both stage units and composition pixels,
-/// or returns null when unmeasured / null group / non-finite bounds.
-LayerBoundsBox? layerBoundsOf(
-  Motolii m,
-  int layerId, {
-  double? pt,
-  double? compW,
-  double? compH,
-  String? shapeWord,
-}) {
-  final shape = shapeWord ?? m.word(layerId, 'shape');
-  if (shape == 'null') return null;
-  final scale = pt ?? m.point;
-  final b = m.bounds(layerId);
-  if (b == null ||
-      b.length < 4 ||
-      !scale.isFinite ||
-      scale <= 0 ||
-      !b[0].isFinite ||
-      !b[1].isFinite ||
-      !b[2].isFinite ||
-      !b[3].isFinite) {
-    return null;
-  }
-  final cw = compW ?? ArtGeometry.comp.width;
-  final ch = compH ?? ArtGeometry.comp.height;
-  final wStage = b[2] / scale;
-  final hStage = b[3] / scale;
-  final cxStage = (b[0] - cw / 2) / scale;
-  final cyStage = (ch / 2 - b[1]) / scale;
-  final pxX = (b[0] - b[2] / 2).round();
-  final pxY = (b[1] - b[3] / 2).round();
-  final pxW = b[2].round();
-  final pxH = b[3].round();
-  return (
-    wStage: wStage,
-    hStage: hStage,
-    cxStage: cxStage,
-    cyStage: cyStage,
-    stageRect: {
-      'left': _round3(cxStage - wStage / 2),
-      'right': _round3(cxStage + wStage / 2),
-      'bottom': _round3(cyStage - hStage / 2),
-      'top': _round3(cyStage + hStage / 2),
-    },
-    pxRect: {
-      'x': pxX,
-      'y': pxY,
-      'w': pxW,
-      'h': pxH,
-      'right': pxX + pxW,
-      'bottom': pxY + pxH,
-    },
-  );
-}
 
 /// Single canonical layer JSON builder shared by Vism dock panels (`customPanelCtxJson`)
 /// and custom Inspector cards (`cardCustomUiOf`), including live drag readouts and bounds.
@@ -563,17 +468,6 @@ String resolveRelationScript(List<(String, String)> relations, String raw) {
     }
   }
   return wanted;
-}
-
-/// Canonical display label for a relation layer: uses explicit [name] when set,
-/// otherwise maps `Group.js` to `'Move in'` or capitalizes the script stem.
-String relationLabel(String name, String scriptPath) {
-  if (name.trim().isNotEmpty) return name.trim();
-  if (scriptPath.endsWith('Group.js')) return 'Move in';
-  final base = scriptPath.split('/').last;
-  final stem = base.endsWith('.js') ? base.substring(0, base.length - 3) : base;
-  if (stem.isEmpty) return 'Relation';
-  return stem[0].toUpperCase() + stem.substring(1);
 }
 
 /// Non-document panel ops executed on UI/workspace state rather than engine transactions.
@@ -1318,7 +1212,7 @@ void applyCustomPanelOps(
           if (rawScript.isNotEmpty && o.layers.isNotEmpty) {
             ensureGroup();
             final scriptPath = resolveRelationScript(m.relations, rawScript);
-            final label = relationLabel(o.name, scriptPath);
+            final label = relationLabel(scriptPath, name: o.name);
             m.later('add', name: 'behaviour', word: 'relate');
             m.later('say', layer: -1, name: 'script', word: scriptPath);
             m.later('say', layer: -1, name: 'name', word: label);
@@ -1338,7 +1232,7 @@ void applyCustomPanelOps(
   } catch (e) {
     if (openedGroup) {
       openedGroup = false;
-      if (!m.isClosed) m.later('together', number: -1);
+      if (!m.isClosed) m.cancelUndoGroup();
     }
     onDone?.call(false, '$e');
     return;

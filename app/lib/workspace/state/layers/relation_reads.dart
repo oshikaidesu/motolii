@@ -5,6 +5,17 @@ import 'package:motolii/workspace/state/layer.dart' show relationKinds;
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
+/// Canonical display label for a relation layer: uses explicit [name] when set,
+/// otherwise maps `Group.js` to `'Move in'` or capitalizes the script stem.
+String relationLabel(String scriptPath, {String name = ''}) {
+  if (name.trim().isNotEmpty) return name.trim();
+  if (scriptPath.endsWith('Group.js')) return 'Move in';
+  final base = scriptPath.split('/').last;
+  final stem = base.endsWith('.js') ? base.substring(0, base.length - 3) : base;
+  if (stem.isEmpty) return 'Relation';
+  return stem[0].toUpperCase() + stem.substring(1);
+}
+
 /// The kind of a relation, or the script file it is written as.
 String relationKindOf(WorkspaceController ws, int t) =>
     layerWord(ws, t, 'file') == 'relate'

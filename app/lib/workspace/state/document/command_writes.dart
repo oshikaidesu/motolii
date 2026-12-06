@@ -23,12 +23,7 @@ int timeAlignPicked(
   List<int> layers,
   double seconds,
 ) =>
-    ws.inside?.later(
-      'time_align',
-      word: '$how ${layers.join(' ')}',
-      number: seconds,
-    ) ??
-    0;
+    ws.inside?.timeAlignLater('$how ${layers.join(' ')}', number: seconds) ?? 0;
 
 /// Removes layer [layer].
 int removeLayer(WorkspaceController ws, int layer) =>
@@ -59,8 +54,7 @@ int duckLayer(WorkspaceController ws, int layer) =>
 
 /// Makes layer [layer] follow the group it is parented to, which was the last one added.
 int followLastAdded(WorkspaceController ws, int layer) =>
-    ws.inside?.later('set', layer: layer, name: 'parent', word: 'last_added') ??
-    0;
+    ws.inside?.setLater(layer, 'parent', 0, word: 'last_added') ?? 0;
 
 /// Copies layer [layer] to the clipboard file, as the Edit menu's copy does.
 int copyLayerThing(WorkspaceController ws, int layer) =>

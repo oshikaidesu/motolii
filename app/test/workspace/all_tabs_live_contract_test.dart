@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
+import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart' show CardCustomUi;
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/custom_card_body.dart'
@@ -32,7 +33,7 @@ import 'package:motolii/workspace/stage/stage_tool.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart';
-import 'package:motolii/workspace/state/inspector/inspector_values.dart'
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
     show writeNumbers, writeWords;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
@@ -645,6 +646,58 @@ struct VismDemo {
       ws.live.letGo(keep: true);
       expect(spy.laterCalls.last.call, 'drag_end');
       expect(spy.laterCalls.last.number, 1);
+
+      // Bar span trim + commitCarryBatch runs atomically in one undo group.
+      spy.clear();
+      ws.live.hold(1);
+      expect(ws.live.updateBarSpan(1.0, 2.5), isTrue);
+      expect(spy.dragUpdates.last.by, 'span');
+      expect(spy.dragUpdates.last.a, 1.0);
+      expect(spy.dragUpdates.last.b, 2.5);
+      ws.live.commitCarryBatch((m) {
+        m.dragStart(2);
+        m.dragUpdateLater('tail', number: 0.5);
+        m.dragEnd(keep: true);
+      });
+      expect(ws.live.isOpen, isFalse);
+      expect(
+        spy.laterCalls.any((e) => e.call == 'together' && e.number == 1),
+        isTrue,
+      );
+      expect(spy.laterCalls.last.call, 'together');
+      expect(spy.laterCalls.last.number, 0);
+
+      // Keyframe overlay drag routes through LiveEdit and cancels cleanly via ws.live.cancel().
+      spy.clear();
+      var cancelled = false;
+      ws.live.holdKeyOverlay(onCancel: () => cancelled = true);
+      expect(ws.live.isOpen, isTrue);
+      expect(ws.live.isKeyOverlay, isTrue);
+      ws.live.updateKeyOverlay('1|x|0.000000:0.500000');
+      expect(spy.dragUpdates.last.by, 'keys:1|x|0.000000:0.500000');
+      expect(ws.live.cancel(), isTrue);
+      expect(cancelled, isTrue);
+      expect(ws.live.isOpen, isFalse);
+      expect(ws.live.isKeyOverlay, isFalse);
+      expect(spy.dragUpdates.last.by, 'keys:');
+
+      // Keyframe overlay commit atomically writes and clears overlay in one undo group.
+      spy.clear();
+      ws.live.holdKeyOverlay();
+      ws.live.updateKeyOverlay('1|x|0.000000:1.000000');
+      ws.live.commitKeyOverlay((m) {
+        m.later('slide_keys', word: '1|x|0:1');
+        return const [1];
+      });
+      expect(ws.live.isOpen, isFalse);
+      expect(
+        spy.laterCalls.any(
+          (e) => e.call == 'drag_update' && e.name == 'keys' && e.word == '',
+        ),
+        isTrue,
+      );
+      expect(spy.laterCalls.last.call, 'together');
+      expect(spy.laterCalls.last.number, 0);
     });
 
     test('Vism panel live opt-in, live drag readout, history context & jump_history op', () {

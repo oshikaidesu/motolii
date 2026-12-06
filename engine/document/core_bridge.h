@@ -99,11 +99,11 @@ uint64_t doc_dag_fx_version(const Doc& d, int layer);
 bool doc_save_core_sqlite(Doc& d, const std::string& path,
                           std::string* error = nullptr);
 
-// Direct CoreDocument mutation + write-through SQLite persistence API.
-// Every call runs inside doc_act/doc_acted (preserving atomic transactions,
-// video_export guard, undo_step/history_step recording, rollback, and
-// changeset_is_eval_only fast paths) and keeps `d.core` and
-// `d.dag_state.sqlite_changes` coherent without full SQLite table scans.
+// Single-mutation CoreDocument edit API with automatic SQLite persistence flush.
+// Every call mutates `d.core` first inside doc_act/doc_acted, then flushes the
+// resulting CoreDocument state through shared SQLite flushers (preserving atomic
+// transactions, video_export guard, undo_step/history_step recording, rollback,
+// and changeset_is_eval_only fast paths) with zero full SQLite table scans.
 int doc_create_layer(Doc& d);
 int doc_duplicate_layer(Doc& d, int src_layer);
 bool doc_erase_layer(Doc& d, int layer, bool later = false);

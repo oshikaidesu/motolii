@@ -24,12 +24,23 @@ import 'package:motolii/workspace/state/timeline/timeline_grid.dart'
 /// The composition's frame rate, length and size.
 /// Starts from saved Project Defaults and updates from the document when opened.
 class CompositionSettings {
-  int frameRate = int.tryParse(WindowFile.get('DefaultFrameRate') ?? '') ?? 30;
-  int duration = int.tryParse(WindowFile.get('DefaultDuration') ?? '') ?? 240;
-  Size size = Size(
-    double.tryParse(WindowFile.get('DefaultWidth') ?? '') ?? 1920,
-    double.tryParse(WindowFile.get('DefaultHeight') ?? '') ?? 1080,
-  );
+  CompositionSettings() {
+    reset();
+  }
+
+  late int frameRate;
+  late int duration;
+  late Size size;
+
+  /// Restores frame rate, duration, and size to saved Project Defaults.
+  void reset() {
+    frameRate = int.tryParse(WindowFile.get('DefaultFrameRate') ?? '') ?? 30;
+    duration = int.tryParse(WindowFile.get('DefaultDuration') ?? '') ?? 240;
+    size = Size(
+      double.tryParse(WindowFile.get('DefaultWidth') ?? '') ?? 1920,
+      double.tryParse(WindowFile.get('DefaultHeight') ?? '') ?? 1080,
+    );
+  }
 }
 
 typedef _Listed = ({

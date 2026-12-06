@@ -101,20 +101,11 @@ Future<List<double>?> stageMotionPath(
   required int n,
 }) => ws.inside?.path(layer, from: from, to: to, n: n) ?? Future.value(null);
 
-// ---- writes: each is one engine call, queued without waiting (see Motolii.later) -----------------------------------------
+// ---- writes: each is one engine call, queued without waiting (see MotoliiWrites) -----------------------------------------
 
-void stageUpdateDrag(
-  WorkspaceController ws,
-  String by,
-  double a, [
-  double b = 0,
-]) => ws.inside?.dragUpdate(by, a, b);
+void stageBeginUndoStep(WorkspaceController ws) => ws.inside?.beginUndoGroup();
 
-void stageBeginUndoStep(WorkspaceController ws) =>
-    ws.inside?.later('together', number: 1);
-
-int stageEndUndoStep(WorkspaceController ws) =>
-    ws.inside?.later('together') ?? 0;
+int stageEndUndoStep(WorkspaceController ws) => ws.inside?.endUndoGroup() ?? 0;
 
 /// Layer -1 = the one just added.
 int stageSetValue(
@@ -122,26 +113,26 @@ int stageSetValue(
   required int layer,
   required String name,
   required double number,
-}) => ws.inside?.later('set', layer: layer, name: name, number: number) ?? 0;
+}) => ws.inside?.setLater(layer, name, number) ?? 0;
 
 int stageSetWord(
   WorkspaceController ws, {
   required int layer,
   required String name,
   required String word,
-}) => ws.inside?.later('say', layer: layer, name: name, word: word) ?? 0;
+}) => ws.inside?.sayLater(layer, name, word) ?? 0;
 
 int stageAddLayer(
   WorkspaceController ws, {
   required String name,
   required String word,
-}) => ws.inside?.later('add', name: name, word: word) ?? 0;
+}) => ws.inside?.addLater(name: name, word: word) ?? 0;
 
 int stageRaiseLayer(
   WorkspaceController ws, {
   required int layer,
   required double number,
-}) => ws.inside?.later('raise', layer: layer, number: number) ?? 0;
+}) => ws.inside?.raiseLater(layer, number) ?? 0;
 
 /// [word] 'off' removes the guide.
 int stageGuide(

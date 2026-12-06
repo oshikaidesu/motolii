@@ -23,16 +23,50 @@ namespace motolii {
 
 namespace {
 
+struct StmtGuard {
+  sqlite3_stmt* st = nullptr;
+  ~StmtGuard() { sqlite3_finalize(st); }
+};
+
 core::LayerSpace parse_space(const std::string& w, const std::string& kind) {
   if (w == "2d") return core::LayerSpace::Screen2D;
   if (w == "3d") return core::LayerSpace::World3D;
   if (w == "2.5d") return core::LayerSpace::World25D;
-  if (kind == "solid") return core::LayerSpace::World3D;
-  return core::LayerSpace::World25D;
+  return kind == "solid" ? core::LayerSpace::World3D
+                         : core::LayerSpace::World25D;
 }
 
 bool is_held_active(const DocHeld& h) {
   return h.active() || !h.tried.empty() || !h.said.empty() || !h.peers.empty();
+}
+
+void set_static_number(core::Property& p, double value) {
+  p = core::Property{};
+  p.hasNumeric = true;
+  p.number = value;
+}
+
+void clear_numeric(core::Property& p) {
+  p.hasNumeric = false;
+  p.number = 0.0;
+  p.hasExplicitEasing = false;
+  p.loop.clear();
+  p.keyframes.clear();
+}
+
+core::Keyframe make_core_keyframe(double at, double val,
+                                  const std::string& easing) {
+  Interp kind;
+  const bool builtin =
+      interp_said(easing.empty() ? "Linear" : easing, &kind) == 0;
+  core::Keyframe kf;
+  kf.time = at;
+  kf.value = val;
+  kf.easing = easing;
+  kf.interpKind = static_cast<uint8_t>(kind.kind);
+  for (int i = 0; i < 8; ++i) kf.interpParams[(size_t)i] = kind.p[i];
+  if (!builtin) kf.ownEasing = easing;
+  return kf;
 }
 
 void ingest_row_into_props(sqlite3_stmt* st, core::PropertyMap& props) {
@@ -48,17 +82,7 @@ void ingest_row_into_props(sqlite3_stmt* st, core::PropertyMap& props) {
 
   auto pushKey = [&](core::Property& prop, double num) {
     prop.hasNumeric = true;
-    Interp kind;
-    const bool builtin =
-        interp_said(easing.empty() ? "Linear" : easing, &kind) == 0;
-    core::Keyframe kf;
-    kf.time = at;
-    kf.value = num;
-    kf.easing = easing;
-    kf.interpKind = static_cast<uint8_t>(kind.kind);
-    for (int i = 0; i < 8; ++i) kf.interpParams[(size_t)i] = kind.p[i];
-    if (!builtin) kf.ownEasing = easing;
-    prop.keyframes.push_back(std::move(kf));
+    prop.keyframes.push_back(make_core_keyframe(at, num, easing));
     if (etype != SQLITE_NULL) prop.hasExplicitEasing = true;
   };
 
@@ -68,29 +92,31 @@ void ingest_row_into_props(sqlite3_stmt* st, core::PropertyMap& props) {
     prop.hasWord = true;
     prop.isWord = true;
     prop.word = vc ? vc : "";
-    // Preserve numeric fallback for text rows with explicit easing/time
-    // metadata (matches legacy SQLite sqlite3_column_double behavior).
-    if (etype != SQLITE_NULL || at != 0.0) {
+    // Preserve numeric fallback for text rows carrying easing/time metadata.
+    if (etype != SQLITE_NULL || at != 0.0)
       pushKey(prop, sqlite3_column_double(st, 3));
-    }
   } else if (vtype == SQLITE_INTEGER || vtype == SQLITE_FLOAT) {
-    core::Property& prop = props[name];
-    pushKey(prop, sqlite3_column_double(st, 3));
+    pushKey(props[name], sqlite3_column_double(st, 3));
   }
 }
 
 void finalize_layer_props(core::PropertyMap& props) {
   for (auto& [name, prop] : props) {
+    prop.loop.clear();
     if (prop.hasNumeric) {
       if (prop.keyframes.size() == 1 && prop.keyframes[0].time == 0.0 &&
           !prop.hasExplicitEasing) {
         prop.number = prop.keyframes[0].value;
         prop.keyframes.clear();
       } else if (!prop.keyframes.empty()) {
+        std::sort(prop.keyframes.begin(), prop.keyframes.end(),
+                  [](const core::Keyframe& a, const core::Keyframe& b) {
+                    return a.time < b.time;
+                  });
         prop.number = prop.keyframes.front().value;
         if (prop.keyframes.size() > 1) {
-          const auto lit = props.find(name + "_loop");
-          if (lit != props.end() && lit->second.hasWord)
+          if (const auto lit = props.find(name + "_loop");
+              lit != props.end() && lit->second.hasWord)
             prop.loop = lit->second.word;
         }
       }
@@ -104,26 +130,16 @@ double layer_order_value(int lid, const core::PropertyMap& props) {
   const auto oit = props.find("order");
   if (oit == props.end() || !oit->second.hasNumeric) return ord;
   const core::Property& p = oit->second;
-  if (p.keyframes.empty()) {
-    if (std::isfinite(p.number)) ord = p.number;
-    return ord;
-  }
+  if (p.keyframes.empty()) return std::isfinite(p.number) ? p.number : ord;
   for (const core::Keyframe& kf : p.keyframes) {
-    if (kf.time == 0.0) {
-      if (std::isfinite(kf.value)) ord = kf.value;
-      break;
-    }
+    if (kf.time == 0.0) return std::isfinite(kf.value) ? kf.value : ord;
   }
   return ord;
 }
 
 std::vector<int> compute_layer_order(const core::CoreDocument& core,
                                      const DocDagState& state) {
-  struct Entry {
-    double order;
-    int id;
-  };
-  std::vector<Entry> items;
+  std::vector<std::pair<double, int>> items;
   items.reserve(core.layers().size());
   for (const auto& [lid, _] : core.layers()) {
     if (lid <= 0) continue;
@@ -133,20 +149,18 @@ std::vector<int> compute_layer_order(const core::CoreDocument& core,
     if (kit == l->properties.end() || !kit->second.hasWord) continue;
     items.push_back({layer_order_value(lid, l->properties), lid});
   }
-  std::sort(items.begin(), items.end(), [](const Entry& a, const Entry& b) {
-    return a.order != b.order ? a.order < b.order : a.id < b.id;
-  });
+  std::sort(items.begin(), items.end());
   std::vector<int> out;
   out.reserve(items.size());
-  for (const Entry& e : items) out.push_back(e.id);
+  for (const auto& [_, id] : items) out.push_back(id);
   return out;
 }
 
 std::vector<int> collect_held_layers(const DocHeld& h) {
   std::vector<int> out;
   const auto pushUnique = [&](int lid) {
-    if (lid <= 0) return;
-    if (std::find(out.begin(), out.end(), lid) == out.end()) out.push_back(lid);
+    if (lid > 0 && std::find(out.begin(), out.end(), lid) == out.end())
+      out.push_back(lid);
   };
   pushUnique(h.layer);
   for (const auto& p : h.peers) pushUnique(p.layer);
@@ -165,8 +179,7 @@ void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
   const auto getWord = [&](std::string_view k,
                            const std::string& def = "") -> std::string {
     const auto it = props.find(k);
-    if (it == props.end() || !it->second.hasWord) return def;
-    return it->second.word;
+    return (it != props.end() && it->second.hasWord) ? it->second.word : def;
   };
   const auto getNum = [&](std::string_view k, double def = 0.0) -> double {
     const auto it = props.find(k);
@@ -186,23 +199,18 @@ void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
   const bool visible = getNum("visible", 1.0) > 0.5;
 
   std::set<std::string> offSet;
-  {
-    const std::string offWord = getWord("fx_off");
-    size_t pos = 0;
-    while (pos < offWord.size()) {
-      size_t sep = offWord.find(';', pos);
-      if (sep == std::string::npos) sep = offWord.size();
-      const std::string tok = offWord.substr(pos, sep - pos);
-      if (!tok.empty()) offSet.insert(tok);
-      pos = sep + 1;
-    }
+  const std::string offWord = getWord("fx_off");
+  for (size_t pos = 0; pos < offWord.size();) {
+    size_t sep = offWord.find(';', pos);
+    if (sep == std::string::npos) sep = offWord.size();
+    if (sep > pos) offSet.insert(offWord.substr(pos, sep - pos));
+    pos = sep + 1;
   }
 
   std::vector<core::EffectStep> effects;
   const std::string fxWord = getWord("fx");
-  size_t fxPos = 0;
   size_t fxIdx = 0;
-  while (fxPos < fxWord.size()) {
+  for (size_t fxPos = 0; fxPos < fxWord.size();) {
     size_t sep = fxWord.find_first_of(";\n", fxPos);
     if (sep == std::string::npos) sep = fxWord.size();
     std::string entry = fxWord.substr(fxPos, sep - fxPos);
@@ -216,9 +224,8 @@ void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
     if (eid.empty()) eid = "step_" + std::to_string(fxIdx);
     const std::string path = fx_entry_path(entry);
     const std::string title = doc_fx_title(entry);
-    const bool enabled = offSet.find(entry) == offSet.end() &&
-                         offSet.find(path) == offSet.end() &&
-                         offSet.find(title) == offSet.end();
+    const bool enabled = !offSet.count(entry) && !offSet.count(path) &&
+                         !offSet.count(title);
     effects.push_back({eid, path, enabled, 1});
     ++fxIdx;
   }
@@ -228,21 +235,39 @@ void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
   if (countSync) ++d.dag_state.core_layer_sync_count;
 }
 
+void commit_layer_props(Doc& d, int layer, core::PropertyMap& props,
+                        bool update_order, bool count_sync = false) {
+  finalize_layer_props(props);
+  if (layer == 0) {
+    std::string stageBg = "000000";
+    if (props.empty()) {
+      d.core.erase_layer_entry(0);
+    } else {
+      if (const auto bg = props.find("background");
+          bg != props.end() && bg->second.hasWord)
+        stageBg = bg->second.word;
+      sync_layer_from_props(d, 0, props, false);
+    }
+    if (d.core.settings().background != stageBg) {
+      d.core.settings().background = stageBg;
+      ++d.core.settings().version;
+    }
+    return;
+  }
+  if (props.empty()) {
+    d.core.erase_layer_entry(layer);
+    return;
+  }
+  sync_layer_from_props(d, layer, props, count_sync);
+  if (update_order)
+    d.core.set_layer_order(compute_layer_order(d.core, d.dag_state));
+}
+
 void apply_hold_overlay_to_props(const DocHeld& held, int lid,
                                  core::PropertyMap& props) {
   const auto overlayHeld = [&](const std::map<std::string, double>& tried,
                                const std::map<std::string, std::string>& said) {
-    for (const auto& [k, v] : tried) {
-      core::Property& prop = props[k];
-      prop.isWord = false;
-      prop.hasWord = false;
-      prop.word.clear();
-      prop.hasNumeric = true;
-      prop.hasExplicitEasing = false;
-      prop.loop.clear();
-      prop.number = v;
-      prop.keyframes.clear();
-    }
+    for (const auto& [k, v] : tried) set_static_number(props[k], v);
     for (const auto& [k, w] : said) {
       core::Property& prop = props[k];
       prop.isWord = true;
@@ -251,21 +276,227 @@ void apply_hold_overlay_to_props(const DocHeld& held, int lid,
     }
   };
   if (held.layer == lid) overlayHeld(held.tried, held.said);
-  for (const auto& p : held.peers) {
+  for (const auto& p : held.peers)
     if (p.layer == lid) overlayHeld(p.tried, p.said);
-  }
   if (const auto bit = held.bar_from_start.find(lid);
       bit != held.bar_from_start.end()) {
-    core::Property& prop = props["start"];
-    prop.isWord = false;
-    prop.hasWord = false;
-    prop.word.clear();
-    prop.hasNumeric = true;
-    prop.hasExplicitEasing = false;
-    prop.loop.clear();
-    prop.number = std::max(0.0, bit->second + held.bar_shift);
-    prop.keyframes.clear();
+    set_static_number(props["start"], std::max(0.0, bit->second + held.bar_shift));
   }
+}
+
+// Shared SQLite persistence flushers: every CoreDocument mutation mirrors its
+// exact resulting state into SQLite through these helpers (zero per-edit SQL).
+// Inside an active sqlite3session, DELETE + INSERT of the same primary key
+// (layer, name, at) is coalesced by SQLite into a single UPDATE (or omitted if
+// unchanged), preserving changeset_is_eval_only() and history_step diffs.
+bool insert_property_rows(sqlite3* db, int layer, const std::string& name,
+                          const core::Property& prop) {
+  StmtGuard ins;
+  if (sqlite3_prepare_v2(
+          db,
+          "INSERT OR REPLACE INTO keyframe(layer, name, at, value, easing) "
+          "VALUES(?, ?, ?, ?, ?)",
+          -1, &ins.st, nullptr) != SQLITE_OK)
+    return false;
+
+  auto bindRow = [&](double at, const std::string& easing) {
+    sqlite3_reset(ins.st);
+    sqlite3_bind_int(ins.st, 1, layer);
+    sqlite3_bind_text(ins.st, 2, name.c_str(), -1, SQLITE_STATIC);
+    sqlite3_bind_double(ins.st, 3, at);
+    if (easing.empty())
+      sqlite3_bind_null(ins.st, 5);
+    else
+      sqlite3_bind_text(ins.st, 5, easing.c_str(), -1, SQLITE_TRANSIENT);
+  };
+
+  if (prop.hasNumeric) {
+    if (prop.keyframes.empty()) {
+      bindRow(0.0, "");
+      sqlite3_bind_double(ins.st, 4, prop.number);
+      if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
+    } else {
+      for (const core::Keyframe& kf : prop.keyframes) {
+        bindRow(kf.time, kf.easing);
+        sqlite3_bind_double(ins.st, 4, kf.value);
+        if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
+      }
+    }
+  }
+  if (prop.hasWord) {
+    std::string wordEasing;
+    for (const core::Keyframe& kf : prop.keyframes) {
+      if (kf.time == 0.0) {
+        wordEasing = kf.easing;
+        break;
+      }
+    }
+    bindRow(0.0, wordEasing);
+    sqlite3_bind_text(ins.st, 4, prop.word.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
+  }
+  return true;
+}
+
+bool flush_property_to_sqlite(sqlite3* db, int layer, const std::string& name,
+                              const core::Property* prop) {
+  {
+    StmtGuard del;
+    if (sqlite3_prepare_v2(db,
+                           "DELETE FROM keyframe WHERE layer = ? AND name = ?",
+                           -1, &del.st, nullptr) != SQLITE_OK)
+      return false;
+    sqlite3_bind_int(del.st, 1, layer);
+    sqlite3_bind_text(del.st, 2, name.c_str(), -1, SQLITE_STATIC);
+    if (sqlite3_step(del.st) != SQLITE_DONE) return false;
+  }
+  return !prop || insert_property_rows(db, layer, name, *prop);
+}
+
+bool flush_layer_to_sqlite(sqlite3* db, int layer, const core::Layer* l) {
+  {
+    StmtGuard del;
+    if (sqlite3_prepare_v2(db, "DELETE FROM keyframe WHERE layer = ?", -1,
+                           &del.st, nullptr) != SQLITE_OK)
+      return false;
+    sqlite3_bind_int(del.st, 1, layer);
+    if (sqlite3_step(del.st) != SQLITE_DONE) return false;
+  }
+  if (!l) return true;
+  for (const auto& [pname, prop] : l->properties) {
+    if (!insert_property_rows(db, layer, pname, prop)) return false;
+  }
+  return true;
+}
+
+bool flush_easing_to_sqlite(sqlite3* db, const std::string& name,
+                            const std::string* expr) {
+  StmtGuard st;
+  const char* sql =
+      expr ? "INSERT INTO easing(name, expression) VALUES(?, ?) "
+             "ON CONFLICT(name) DO UPDATE SET expression = excluded.expression"
+           : "DELETE FROM easing WHERE name = ?";
+  if (sqlite3_prepare_v2(db, sql, -1, &st.st, nullptr) != SQLITE_OK)
+    return false;
+  sqlite3_bind_text(st.st, 1, name.c_str(), -1, SQLITE_STATIC);
+  if (expr) sqlite3_bind_text(st.st, 2, expr->c_str(), -1, SQLITE_STATIC);
+  return sqlite3_step(st.st) == SQLITE_DONE;
+}
+
+const core::Property* find_layer_prop(const core::CoreDocument& core, int layer,
+                                      const std::string& key) {
+  const core::Layer* l = core.layer(layer);
+  if (!l) return nullptr;
+  const auto it = l->properties.find(key);
+  return it == l->properties.end() ? nullptr : &it->second;
+}
+
+core::PropertyMap copy_committed_props(Doc& d, int layer) {
+  if (auto it = d.dag_state.pre_hold_layers.find(layer);
+      it != d.dag_state.pre_hold_layers.end()) {
+    const core::Layer& orig = it->second;
+    d.core.sync_layer(layer, orig.kind, orig.name, orig.parent, orig.space,
+                      orig.postProcess, orig.start, orig.duration, orig.visible,
+                      orig.effects, orig.properties);
+    d.dag_state.pre_hold_layers.erase(it);
+  }
+  const core::Layer* l = d.core.layer(layer);
+  return l ? l->properties : core::PropertyMap{};
+}
+
+void apply_key_upsert(core::Property& p, double at, double value,
+                      const char* explicit_easing, bool replace_stayed) {
+  if (replace_stayed) p = core::Property{};
+  if (p.hasNumeric && p.keyframes.empty())
+    p.keyframes.push_back(make_core_keyframe(0.0, p.number, ""));
+  const bool newHasEasing = (explicit_easing != nullptr || at == 0.0);
+  const std::string newEasing =
+      explicit_easing ? std::string(explicit_easing)
+                      : (at == 0.0 ? std::string("Linear") : std::string());
+  bool found = false;
+  for (core::Keyframe& kf : p.keyframes) {
+    if (kf.time == at) {
+      kf.value = value;
+      if (kf.easing.empty() && newHasEasing) {
+        kf = make_core_keyframe(at, value, newEasing);
+        p.hasExplicitEasing = true;
+      }
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    p.keyframes.push_back(make_core_keyframe(at, value, newEasing));
+    if (newHasEasing) p.hasExplicitEasing = true;
+  }
+  p.hasNumeric = true;
+  if (p.hasWord && at == 0.0) {
+    p.hasWord = false;
+    p.isWord = false;
+    p.word.clear();
+  }
+}
+
+template <typename Fn>
+bool doc_mutate_core(Doc& d, bool later, Fn&& mutate_and_flush) {
+  if (!d.file) return false;
+  const bool was_outermost = (d.act.depth == 0);
+
+  doc_act(d);
+  bool ok = d.act.ok;
+  if (ok && d.video_export.writing) {
+    ok = false;
+    d.error =
+        "the document is being written as a film: it is not "
+        "changed until that is done";
+  }
+  if (ok) {
+    // Synchronize CoreDocument once if externally dirtied (0 scans when clean).
+    doc_core_refresh(d);
+    ok = mutate_and_flush();
+    if (!ok && d.error.empty()) d.error = sqlite3_errmsg(d.file);
+  }
+  if (ok) {
+    d.act.unmatched = true;
+    doc_clear_derived_caches(d);
+    d.place_cache.halves.clear();
+    d.place_cache.talls.clear();
+    d.place_cache.placing.clear();
+    d.dag_state.sqlite_changes = sqlite3_total_changes(d.file);
+    d.dag_state.derived_cache_revision = d.core.revision();
+  } else {
+    d.act.ok = false;
+  }
+
+  const bool committed = doc_acted(d) && ok;
+  if (committed && was_outermost) {
+    // Keep sqlite_changes synced past undo_step/history_step inserts so
+    // subsequent reads never trigger a redundant full SQLite scan.
+    d.dag_state.sqlite_changes = sqlite3_total_changes(d.file);
+    d.dag_state.derived_cache_revision = d.core.revision();
+  } else if (!committed) {
+    doc_core_invalidate(d);
+  }
+  (void)later;
+  return committed;
+}
+
+// Mutates one property in CoreDocument and automatically flushes its exact
+// resulting state to SQLite. `mutate` returns true when `props` changed.
+template <typename MutateFn>
+bool doc_mutate_prop(Doc& d, int layer, const char* name, bool later,
+                     MutateFn&& mutate) {
+  if (!name || !*name) return false;
+  const std::string key(name);
+  const bool orderAffected =
+      layer > 0 && (key == "order" || key == "kind");
+  return doc_mutate_core(d, later, [&] {
+    core::PropertyMap props = copy_committed_props(d, layer);
+    if (!mutate(props, key)) return true;
+    commit_layer_props(d, layer, props, orderAffected);
+    return flush_property_to_sqlite(d.file, layer, key,
+                                    find_layer_prop(d.core, layer, key));
+  });
 }
 
 }  // namespace
@@ -297,11 +528,7 @@ void doc_core_refresh(Doc& d) {
   d.dag_state.synced_had_hold = false;
   d.dag_state.synced_held_layers.clear();
 
-  struct OrderEntry {
-    double order;
-    int id;
-  };
-  std::vector<OrderEntry> laidItems;
+  std::vector<std::pair<double, int>> laidItems;
   std::vector<int> presentLayers;
   std::string stageBg = "000000";
 
@@ -317,29 +544,30 @@ void doc_core_refresh(Doc& d) {
         stageBg = bg->second.word;
       sync_layer_from_props(d, 0, curProps, false);
     } else {
-      const auto kit = curProps.find("kind");
-      if (kit != curProps.end() && kit->second.hasWord)
+      if (const auto kit = curProps.find("kind");
+          kit != curProps.end() && kit->second.hasWord)
         laidItems.push_back({layer_order_value(curLid, curProps), curLid});
       sync_layer_from_props(d, curLid, curProps, true);
     }
     curProps.clear();
   };
 
-  sqlite3_stmt* st = nullptr;
-  const char* sql =
-      "select layer, name, at, value, easing from keyframe "
-      "order by layer, name, at";
-  if (sqlite3_prepare_v2(d.file, sql, -1, &st, nullptr) == SQLITE_OK) {
-    while (sqlite3_step(st) == SQLITE_ROW) {
-      const int lid = sqlite3_column_int(st, 0);
-      if (lid != curLid) {
-        flushLayer();
-        curLid = lid;
+  {
+    StmtGuard st;
+    const char* sql =
+        "select layer, name, at, value, easing from keyframe "
+        "order by layer, name, at";
+    if (sqlite3_prepare_v2(d.file, sql, -1, &st.st, nullptr) == SQLITE_OK) {
+      while (sqlite3_step(st.st) == SQLITE_ROW) {
+        const int lid = sqlite3_column_int(st.st, 0);
+        if (lid != curLid) {
+          flushLayer();
+          curLid = lid;
+        }
+        ingest_row_into_props(st.st, curProps);
       }
-      ingest_row_into_props(st, curProps);
     }
   }
-  sqlite3_finalize(st);
   flushLayer();
 
   if (d.core.settings().background != stageBg) {
@@ -347,26 +575,24 @@ void doc_core_refresh(Doc& d) {
     ++d.core.settings().version;
   }
 
-  std::sort(laidItems.begin(), laidItems.end(),
-            [](const OrderEntry& a, const OrderEntry& b) {
-              return a.order != b.order ? a.order < b.order : a.id < b.id;
-            });
+  std::sort(laidItems.begin(), laidItems.end());
   std::vector<int> order;
   order.reserve(laidItems.size());
-  for (const OrderEntry& e : laidItems) order.push_back(e.id);
+  for (const auto& [_, id] : laidItems) order.push_back(id);
   d.core.sync_order_and_prune(order, &presentLayers);
 
   std::unordered_map<std::string, std::string> easings;
-  sqlite3_stmt* est = nullptr;
-  if (sqlite3_prepare_v2(d.file, "select name, expression from easing", -1,
-                         &est, nullptr) == SQLITE_OK) {
-    while (sqlite3_step(est) == SQLITE_ROW) {
-      const char* n = (const char*)sqlite3_column_text(est, 0);
-      const char* e = (const char*)sqlite3_column_text(est, 1);
-      if (n) easings[n] = e ? e : "";
+  {
+    StmtGuard est;
+    if (sqlite3_prepare_v2(d.file, "select name, expression from easing", -1,
+                           &est.st, nullptr) == SQLITE_OK) {
+      while (sqlite3_step(est.st) == SQLITE_ROW) {
+        const char* n = (const char*)sqlite3_column_text(est.st, 0);
+        const char* e = (const char*)sqlite3_column_text(est.st, 1);
+        if (n) easings[n] = e ? e : "";
+      }
     }
   }
-  sqlite3_finalize(est);
   d.core.sync_easings(easings);
 
   // Derived caches stay automatically coherent whenever SQLite advances,
@@ -386,39 +612,18 @@ void doc_core_reload_layer(Doc& d, int layer) {
   d.dag_state.pre_hold_layers.erase(layer);
 
   core::PropertyMap curProps;
-  sqlite3_stmt* st = nullptr;
-  const char* sql =
-      "select layer, name, at, value, easing from keyframe "
-      "where layer = ? order by name, at";
-  if (sqlite3_prepare_v2(d.file, sql, -1, &st, nullptr) == SQLITE_OK) {
-    sqlite3_bind_int(st, 1, layer);
-    while (sqlite3_step(st) == SQLITE_ROW) ingest_row_into_props(st, curProps);
-  }
-  sqlite3_finalize(st);
-  finalize_layer_props(curProps);
-
-  if (layer == 0) {
-    std::string stageBg = "000000";
-    if (curProps.empty()) {
-      d.core.erase_layer_entry(0);
-    } else {
-      if (const auto bg = curProps.find("background");
-          bg != curProps.end() && bg->second.hasWord)
-        stageBg = bg->second.word;
-      sync_layer_from_props(d, 0, curProps, false);
-    }
-    if (d.core.settings().background != stageBg) {
-      d.core.settings().background = stageBg;
-      ++d.core.settings().version;
-    }
-  } else {
-    if (curProps.empty()) {
-      d.core.erase_layer_entry(layer);
-    } else {
-      sync_layer_from_props(d, layer, curProps, true);
-      d.core.set_layer_order(compute_layer_order(d.core, d.dag_state));
+  {
+    StmtGuard st;
+    const char* sql =
+        "select layer, name, at, value, easing from keyframe "
+        "where layer = ? order by name, at";
+    if (sqlite3_prepare_v2(d.file, sql, -1, &st.st, nullptr) == SQLITE_OK) {
+      sqlite3_bind_int(st.st, 1, layer);
+      while (sqlite3_step(st.st) == SQLITE_ROW)
+        ingest_row_into_props(st.st, curProps);
     }
   }
+  commit_layer_props(d, layer, curProps, true, true);
   d.dag_state.sqlite_changes = sqlite3_total_changes(d.file);
   d.dag_state.derived_cache_revision = d.core.revision();
 }
@@ -444,22 +649,19 @@ void doc_core_sync(Doc& d, double now, int selectedLayer) {
       const bool nowHeld =
           std::find(curHeld.begin(), curHeld.end(), lid) != curHeld.end();
       if (nowHeld) {
-        auto [it, inserted] =
+        auto [it, _] =
             d.dag_state.pre_hold_layers.try_emplace(lid, *d.core.layer(lid));
-        (void)inserted;
         core::PropertyMap props = it->second.properties;
         apply_hold_overlay_to_props(d.held, lid, props);
         sync_layer_from_props(d, lid, props, true);
-      } else {
-        auto it = d.dag_state.pre_hold_layers.find(lid);
-        if (it != d.dag_state.pre_hold_layers.end()) {
-          const core::Layer& orig = it->second;
-          d.core.sync_layer(lid, orig.kind, orig.name, orig.parent, orig.space,
-                            orig.postProcess, orig.start, orig.duration,
-                            orig.visible, orig.effects, orig.properties);
-          ++d.dag_state.core_layer_sync_count;
-          d.dag_state.pre_hold_layers.erase(it);
-        }
+      } else if (auto it = d.dag_state.pre_hold_layers.find(lid);
+                 it != d.dag_state.pre_hold_layers.end()) {
+        const core::Layer& orig = it->second;
+        d.core.sync_layer(lid, orig.kind, orig.name, orig.parent, orig.space,
+                          orig.postProcess, orig.start, orig.duration,
+                          orig.visible, orig.effects, orig.properties);
+        ++d.dag_state.core_layer_sync_count;
+        d.dag_state.pre_hold_layers.erase(it);
       }
     }
     d.dag_state.synced_had_hold = heldNow;
@@ -509,272 +711,59 @@ bool doc_save_core_sqlite(Doc& d, const std::string& path, std::string* error) {
   return d.core.save_sqlite(path, error);
 }
 
-namespace {
-
-struct StmtGuard {
-  sqlite3_stmt* st = nullptr;
-  ~StmtGuard() { sqlite3_finalize(st); }
-};
-
-core::Keyframe make_core_keyframe(double at, double val,
-                                  const std::string& easing) {
-  Interp kind;
-  const bool builtin =
-      interp_said(easing.empty() ? "Linear" : easing, &kind) == 0;
-  core::Keyframe kf;
-  kf.time = at;
-  kf.value = val;
-  kf.easing = easing;
-  kf.interpKind = static_cast<uint8_t>(kind.kind);
-  for (int i = 0; i < 8; ++i) kf.interpParams[(size_t)i] = kind.p[i];
-  if (!builtin) kf.ownEasing = easing;
-  return kf;
-}
-
-void restore_held_layer_before_write(Doc& d, int layer) {
-  auto it = d.dag_state.pre_hold_layers.find(layer);
-  if (it == d.dag_state.pre_hold_layers.end()) return;
-  const core::Layer& orig = it->second;
-  d.core.sync_layer(layer, orig.kind, orig.name, orig.parent, orig.space,
-                    orig.postProcess, orig.start, orig.duration, orig.visible,
-                    orig.effects, orig.properties);
-  d.dag_state.pre_hold_layers.erase(it);
-}
-
-core::PropertyMap copy_committed_props(Doc& d, int layer) {
-  restore_held_layer_before_write(d, layer);
-  const core::Layer* l = d.core.layer(layer);
-  return l ? l->properties : core::PropertyMap{};
-}
-
-void commit_layer_props(Doc& d, int layer, core::PropertyMap& props,
-                        bool update_order) {
-  for (auto& [pname, prop] : props) {
-    prop.loop.clear();
-    if (prop.hasNumeric) {
-      if (prop.keyframes.size() == 1 && prop.keyframes[0].time == 0.0 &&
-          !prop.hasExplicitEasing) {
-        prop.number = prop.keyframes[0].value;
-        prop.keyframes.clear();
-      } else if (!prop.keyframes.empty()) {
-        std::sort(prop.keyframes.begin(), prop.keyframes.end(),
-                  [](const core::Keyframe& a, const core::Keyframe& b) {
-                    return a.time < b.time;
-                  });
-        prop.number = prop.keyframes.front().value;
-        if (prop.keyframes.size() > 1) {
-          const auto lit = props.find(pname + "_loop");
-          if (lit != props.end() && lit->second.hasWord)
-            prop.loop = lit->second.word;
-        }
-      }
-    }
-    prop.isWord = prop.hasWord;
-  }
-
-  if (layer == 0) {
-    std::string stageBg = "000000";
-    if (props.empty()) {
-      d.core.erase_layer_entry(0);
-    } else {
-      if (const auto bg = props.find("background");
-          bg != props.end() && bg->second.hasWord)
-        stageBg = bg->second.word;
-      sync_layer_from_props(d, 0, props, false);
-    }
-    if (d.core.settings().background != stageBg) {
-      d.core.settings().background = stageBg;
-      ++d.core.settings().version;
-    }
-    return;
-  }
-
-  if (props.empty()) {
-    d.core.erase_layer_entry(layer);
-    return;
-  }
-  sync_layer_from_props(d, layer, props, false);
-  if (update_order) {
-    d.core.set_layer_order(compute_layer_order(d.core, d.dag_state));
-  }
-}
-
-void apply_key_upsert(core::Property& p, double at, double value,
-                      const char* explicit_easing, bool replace_stayed) {
-  if (replace_stayed) p = core::Property{};
-  if (p.hasNumeric && p.keyframes.empty()) {
-    p.keyframes.push_back(make_core_keyframe(0.0, p.number, ""));
-  }
-  const bool newHasEasing = (explicit_easing != nullptr || at == 0.0);
-  const std::string newEasing =
-      explicit_easing ? std::string(explicit_easing)
-                      : (at == 0.0 ? std::string("Linear") : std::string());
-  bool found = false;
-  for (core::Keyframe& kf : p.keyframes) {
-    if (kf.time == at) {
-      kf.value = value;
-      if (kf.easing.empty() && newHasEasing) {
-        kf = make_core_keyframe(at, value, newEasing);
-        p.hasExplicitEasing = true;
-      }
-      found = true;
-      break;
-    }
-  }
-  if (!found) {
-    p.keyframes.push_back(make_core_keyframe(at, value, newEasing));
-    if (newHasEasing) p.hasExplicitEasing = true;
-  }
-  p.hasNumeric = true;
-  if (p.hasWord && at == 0.0) {
-    p.hasWord = false;
-    p.isWord = false;
-    p.word.clear();
-  }
-}
-
-template <typename SqlFn, typename CoreFn>
-bool doc_write_tx(Doc& d, bool later, SqlFn&& run_sql, CoreFn&& apply_core) {
-  if (!d.file) return false;
-  const bool was_outermost = (d.act.depth == 0);
-  const bool core_was_synced =
-      (d.dag_state.sqlite_changes == sqlite3_total_changes(d.file));
-
-  doc_act(d);
-  bool ok = d.act.ok;
-  if (ok && d.video_export.writing) {
-    ok = false;
-    d.error =
-        "the document is being written as a film: it is not "
-        "changed until that is done";
-  }
-  if (ok) {
-    ok = run_sql();
-    if (!ok && d.error.empty()) d.error = sqlite3_errmsg(d.file);
-  }
-  if (ok) {
-    d.act.unmatched = true;
-    if (core_was_synced) {
-      apply_core();
-      doc_clear_derived_caches(d);
-      d.place_cache.halves.clear();
-      d.place_cache.talls.clear();
-      d.place_cache.placing.clear();
-      d.dag_state.sqlite_changes = sqlite3_total_changes(d.file);
-      d.dag_state.derived_cache_revision = d.core.revision();
-    } else if (!later && !d.act.together && d.act.depth > 1) {
-      doc_forget(d);
-    }
-  } else {
-    d.act.ok = false;
-  }
-
-  const bool committed = doc_acted(d) && ok;
-  if (committed && was_outermost && core_was_synced) {
-    // Keep sqlite_changes synced past undo_step/history_step inserts so
-    // subsequent reads never trigger a redundant full SQLite scan.
-    d.dag_state.sqlite_changes = sqlite3_total_changes(d.file);
-    d.dag_state.derived_cache_revision = d.core.revision();
-  }
-  return committed;
-}
-
-}  // namespace
-
 int doc_create_layer(Doc& d) {
   int made = 0;
-  const bool ok = doc_write_tx(
-      d, false,
-      [&] {
-        if (sqlite3_exec(d.file, "INSERT INTO layer DEFAULT VALUES", nullptr,
-                         nullptr, nullptr) != SQLITE_OK)
-          return false;
-        made = (int)sqlite3_last_insert_rowid(d.file);
-        return made > 0;
-      },
-      [] {});
+  const bool ok = doc_mutate_core(d, false, [&] {
+    if (sqlite3_exec(d.file, "INSERT INTO layer DEFAULT VALUES", nullptr,
+                     nullptr, nullptr) != SQLITE_OK)
+      return false;
+    made = (int)sqlite3_last_insert_rowid(d.file);
+    return made > 0;
+  });
   return ok ? made : 0;
 }
 
 int doc_duplicate_layer(Doc& d, int src_layer) {
   int made = 0;
-  const bool ok = doc_write_tx(
-      d, false,
-      [&] {
-        if (sqlite3_exec(d.file, "INSERT INTO layer DEFAULT VALUES", nullptr,
-                         nullptr, nullptr) != SQLITE_OK)
-          return false;
-        made = (int)sqlite3_last_insert_rowid(d.file);
-        if (made <= 0) return false;
-        StmtGuard st;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "INSERT INTO keyframe(layer, name, at, value, easing) "
-                "SELECT ?, name, at, value, easing FROM keyframe WHERE layer = ?",
-                -1, &st.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_int(st.st, 1, made);
-        sqlite3_bind_int(st.st, 2, src_layer);
-        return sqlite3_step(st.st) == SQLITE_DONE;
-      },
-      [&] {
-        const core::Layer* src = doc_core_committed_layer(d, src_layer);
-        if (!src || src->properties.empty()) return;
-        core::PropertyMap copy = src->properties;
-        commit_layer_props(d, made, copy, true);
-      });
+  const bool ok = doc_mutate_core(d, false, [&] {
+    if (sqlite3_exec(d.file, "INSERT INTO layer DEFAULT VALUES", nullptr,
+                     nullptr, nullptr) != SQLITE_OK)
+      return false;
+    made = (int)sqlite3_last_insert_rowid(d.file);
+    if (made <= 0) return false;
+    const core::Layer* src = doc_core_committed_layer(d, src_layer);
+    if (!src || src->properties.empty()) return true;
+    core::PropertyMap copy = src->properties;
+    commit_layer_props(d, made, copy, true);
+    return flush_layer_to_sqlite(d.file, made, d.core.layer(made));
+  });
   return ok ? made : 0;
 }
 
 bool doc_erase_layer(Doc& d, int layer, bool later) {
-  return doc_write_tx(
-      d, later,
-      [&] {
-        StmtGuard st;
-        if (sqlite3_prepare_v2(d.file, "DELETE FROM keyframe WHERE layer = ?",
-                               -1, &st.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_int(st.st, 1, layer);
-        return sqlite3_step(st.st) == SQLITE_DONE;
-      },
-      [&] {
-        d.dag_state.pre_hold_layers.erase(layer);
-        d.core.erase_layer_entry(layer);
-        if (layer == 0 && d.core.settings().background != "000000") {
-          d.core.settings().background = "000000";
-          ++d.core.settings().version;
-        }
-      });
+  return doc_mutate_core(d, later, [&] {
+    d.dag_state.pre_hold_layers.erase(layer);
+    d.core.erase_layer_entry(layer);
+    if (layer == 0 && d.core.settings().background != "000000") {
+      d.core.settings().background = "000000";
+      ++d.core.settings().version;
+    }
+    return flush_layer_to_sqlite(d.file, layer, nullptr);
+  });
 }
 
 bool doc_write_word(Doc& d, int layer, const char* name, const char* word,
                     bool later) {
-  if (!name || !*name) return false;
   const char* w = word ? word : "";
-  return doc_write_tx(
-      d, later,
-      [&] {
-        StmtGuard st;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "INSERT INTO keyframe(layer, name, at, value) VALUES(?, ?, 0.0, ?) "
-                "ON CONFLICT(layer, name, at) DO UPDATE SET value = excluded.value",
-                -1, &st.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_int(st.st, 1, layer);
-        sqlite3_bind_text(st.st, 2, name, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(st.st, 3, w, -1, SQLITE_TRANSIENT);
-        return sqlite3_step(st.st) == SQLITE_DONE;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        core::Property& p = props[name];
+  return doc_mutate_prop(
+      d, layer, name, later,
+      [&](core::PropertyMap& props, const std::string& key) {
+        core::Property& p = props[key];
         p.hasWord = true;
         p.isWord = true;
         p.word = w;
         if (p.hasNumeric && p.keyframes.empty() && !p.hasExplicitEasing) {
-          p.hasNumeric = false;
-          p.number = 0.0;
+          clear_numeric(p);
         } else if (p.hasNumeric && !p.keyframes.empty()) {
           p.keyframes.erase(
               std::remove_if(p.keyframes.begin(), p.keyframes.end(),
@@ -782,108 +771,31 @@ bool doc_write_word(Doc& d, int layer, const char* name, const char* word,
                                return kf.time == 0.0 && kf.easing.empty();
                              }),
               p.keyframes.end());
-          if (p.keyframes.empty()) {
-            p.hasNumeric = false;
-            p.number = 0.0;
-            p.hasExplicitEasing = false;
-            p.loop.clear();
-          }
+          if (p.keyframes.empty()) clear_numeric(p);
         }
-        const bool orderAffected = (layer > 0 && std::string_view(name) == "kind");
-        commit_layer_props(d, layer, props, orderAffected);
+        return true;
       });
 }
 
 bool doc_write_number(Doc& d, int layer, const char* name, double value,
                       bool later) {
-  if (!name || !*name) return false;
-  return doc_write_tx(
-      d, later,
-      [&] {
-        {
-          StmtGuard del;
-          if (sqlite3_prepare_v2(
-                  d.file,
-                  "DELETE FROM keyframe WHERE layer = ? AND name = ? AND at <> 0",
-                  -1, &del.st, nullptr) != SQLITE_OK)
-            return false;
-          sqlite3_bind_int(del.st, 1, layer);
-          sqlite3_bind_text(del.st, 2, name, -1, SQLITE_TRANSIENT);
-          if (sqlite3_step(del.st) != SQLITE_DONE) return false;
-        }
-        StmtGuard ins;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "INSERT INTO keyframe(layer, name, at, value) VALUES(?, ?, 0.0, ?) "
-                "ON CONFLICT(layer, name, at) DO UPDATE SET "
-                "value = excluded.value, easing = NULL",
-                -1, &ins.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_int(ins.st, 1, layer);
-        sqlite3_bind_text(ins.st, 2, name, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_double(ins.st, 3, value);
-        return sqlite3_step(ins.st) == SQLITE_DONE;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        core::Property& p = props[name];
-        p.isWord = false;
-        p.hasWord = false;
-        p.word.clear();
-        p.hasNumeric = true;
-        p.hasExplicitEasing = false;
-        p.loop.clear();
-        p.number = value;
-        p.keyframes.clear();
-        const bool orderAffected = (layer > 0 && std::string_view(name) == "order");
-        commit_layer_props(d, layer, props, orderAffected);
+  return doc_mutate_prop(
+      d, layer, name, later,
+      [&](core::PropertyMap& props, const std::string& key) {
+        set_static_number(props[key], value);
+        return true;
       });
 }
 
 bool doc_write_key(Doc& d, int layer, const char* name, double at, double value,
                    const char* explicit_easing, bool replace_stayed,
                    bool later) {
-  if (!name || !*name) return false;
-  return doc_write_tx(
-      d, later,
-      [&] {
-        if (replace_stayed) {
-          StmtGuard del;
-          if (sqlite3_prepare_v2(
-                  d.file, "DELETE FROM keyframe WHERE layer = ? AND name = ?",
-                  -1, &del.st, nullptr) != SQLITE_OK)
-            return false;
-          sqlite3_bind_int(del.st, 1, layer);
-          sqlite3_bind_text(del.st, 2, name, -1, SQLITE_TRANSIENT);
-          if (sqlite3_step(del.st) != SQLITE_DONE) return false;
-        }
-        StmtGuard ins;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "INSERT INTO keyframe(layer, name, at, value, easing) "
-                "VALUES(?, ?, ?, ?, ?) "
-                "ON CONFLICT(layer, name, at) DO UPDATE SET "
-                "value = excluded.value, easing = coalesce(easing, excluded.easing)",
-                -1, &ins.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_int(ins.st, 1, layer);
-        sqlite3_bind_text(ins.st, 2, name, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_double(ins.st, 3, at);
-        sqlite3_bind_double(ins.st, 4, value);
-        if (explicit_easing)
-          sqlite3_bind_text(ins.st, 5, explicit_easing, -1, SQLITE_TRANSIENT);
-        else if (at == 0.0)
-          sqlite3_bind_text(ins.st, 5, "Linear", -1, SQLITE_STATIC);
-        else
-          sqlite3_bind_null(ins.st, 5);
-        return sqlite3_step(ins.st) == SQLITE_DONE;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        apply_key_upsert(props[name], at, value, explicit_easing,
+  return doc_mutate_prop(
+      d, layer, name, later,
+      [&](core::PropertyMap& props, const std::string& key) {
+        apply_key_upsert(props[key], at, value, explicit_easing,
                          replace_stayed);
-        const bool orderAffected = (layer > 0 && std::string_view(name) == "order");
-        commit_layer_props(d, layer, props, orderAffected);
+        return true;
       });
 }
 
@@ -892,399 +804,204 @@ bool doc_write_keys_batch(Doc& d, int layer, const char* name, int n,
                           const char* easing, bool replace_stayed) {
   if (!name || !*name) return false;
   if (n <= 0) return true;
-  return doc_write_tx(
-      d, true,
-      [&] {
-        if (replace_stayed) {
-          StmtGuard del;
-          if (sqlite3_prepare_v2(
-                  d.file, "DELETE FROM keyframe WHERE layer = ? AND name = ?",
-                  -1, &del.st, nullptr) != SQLITE_OK)
-            return false;
-          sqlite3_bind_int(del.st, 1, layer);
-          sqlite3_bind_text(del.st, 2, name, -1, SQLITE_TRANSIENT);
-          if (sqlite3_step(del.st) != SQLITE_DONE) return false;
-        }
-        StmtGuard ins;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "INSERT INTO keyframe(layer, name, at, value, easing) "
-                "VALUES(?, ?, ?, ?, ?) "
-                "ON CONFLICT(layer, name, at) DO UPDATE SET "
-                "value = excluded.value, easing = coalesce(easing, excluded.easing)",
-                -1, &ins.st, nullptr) != SQLITE_OK)
-          return false;
-        for (int i = 0; i < n; ++i) {
-          sqlite3_reset(ins.st);
-          sqlite3_bind_int(ins.st, 1, layer);
-          sqlite3_bind_text(ins.st, 2, name, -1, SQLITE_STATIC);
-          sqlite3_bind_double(ins.st, 3, at[i]);
-          sqlite3_bind_double(ins.st, 4, value[i]);
-          if (easing)
-            sqlite3_bind_text(ins.st, 5, easing, -1, SQLITE_STATIC);
-          else if (at[i] == 0.0)
-            sqlite3_bind_text(ins.st, 5, "Linear", -1, SQLITE_STATIC);
-          else
-            sqlite3_bind_null(ins.st, 5);
-          if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
-        }
-        return true;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        core::Property& p = props[name];
-        for (int i = 0; i < n; ++i) {
+  return doc_mutate_prop(
+      d, layer, name, true,
+      [&](core::PropertyMap& props, const std::string& key) {
+        core::Property& p = props[key];
+        for (int i = 0; i < n; ++i)
           apply_key_upsert(p, at[i], value[i], easing,
                            replace_stayed && i == 0);
-        }
-        const bool orderAffected = (layer > 0 && std::string_view(name) == "order");
-        commit_layer_props(d, layer, props, orderAffected);
+        return true;
       });
 }
 
 bool doc_write_key_value(Doc& d, int layer, const char* name, double at,
                          double value, bool later) {
-  if (!name || !*name) return false;
-  return doc_write_tx(
-      d, later,
-      [&] {
-        StmtGuard st;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "UPDATE keyframe SET value = ? WHERE layer = ? AND name = ? AND at = ?",
-                -1, &st.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_double(st.st, 1, value);
-        sqlite3_bind_int(st.st, 2, layer);
-        sqlite3_bind_text(st.st, 3, name, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_double(st.st, 4, at);
-        return sqlite3_step(st.st) == SQLITE_DONE;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        auto it = props.find(name);
-        if (it == props.end() || !it->second.hasNumeric) return;
+  return doc_mutate_prop(
+      d, layer, name, later,
+      [&](core::PropertyMap& props, const std::string& key) {
+        auto it = props.find(key);
+        if (it == props.end() || !it->second.hasNumeric) return false;
         core::Property& p = it->second;
         if (p.keyframes.empty()) {
-          if (at == 0.0) p.number = value;
-        } else {
-          for (core::Keyframe& kf : p.keyframes) {
-            if (kf.time == at) {
-              kf.value = value;
-              break;
-            }
+          if (at != 0.0) return false;
+          p.number = value;
+          return true;
+        }
+        for (core::Keyframe& kf : p.keyframes) {
+          if (kf.time == at) {
+            kf.value = value;
+            return true;
           }
         }
-        const bool orderAffected = (layer > 0 && std::string_view(name) == "order");
-        commit_layer_props(d, layer, props, orderAffected);
+        return false;
       });
 }
 
 bool doc_write_key_easing(Doc& d, int layer, const char* name, double at,
                           const char* easing, bool later) {
-  if (!name || !*name) return false;
-  return doc_write_tx(
-      d, later,
-      [&] {
-        StmtGuard st;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "UPDATE keyframe SET easing = ? WHERE layer = ? AND name = ? AND at = ?",
-                -1, &st.st, nullptr) != SQLITE_OK)
-          return false;
-        if (easing)
-          sqlite3_bind_text(st.st, 1, easing, -1, SQLITE_TRANSIENT);
-        else
-          sqlite3_bind_null(st.st, 1);
-        sqlite3_bind_int(st.st, 2, layer);
-        sqlite3_bind_text(st.st, 3, name, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_double(st.st, 4, at);
-        return sqlite3_step(st.st) == SQLITE_DONE;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        auto it = props.find(name);
-        if (it == props.end() || !it->second.hasNumeric) return;
+  return doc_mutate_prop(
+      d, layer, name, later,
+      [&](core::PropertyMap& props, const std::string& key) {
+        auto it = props.find(key);
+        if (it == props.end() || !it->second.hasNumeric) return false;
         core::Property& p = it->second;
         const std::string eStr = easing ? easing : "";
         if (p.keyframes.empty()) {
-          if (at == 0.0) {
-            p.keyframes.push_back(make_core_keyframe(0.0, p.number, eStr));
-            p.hasExplicitEasing = (easing != nullptr);
-          }
-        } else {
-          for (core::Keyframe& kf : p.keyframes) {
-            if (kf.time == at) {
-              kf = make_core_keyframe(kf.time, kf.value, eStr);
-              break;
-            }
-          }
-          p.hasExplicitEasing =
-              (easing != nullptr) ||
-              std::any_of(p.keyframes.begin(), p.keyframes.end(),
-                          [](const core::Keyframe& k) { return !k.easing.empty(); });
+          if (at != 0.0) return false;
+          p.keyframes.push_back(make_core_keyframe(0.0, p.number, eStr));
+          p.hasExplicitEasing = !eStr.empty();
+          return true;
         }
-        commit_layer_props(d, layer, props, false);
+        bool found = false;
+        for (core::Keyframe& kf : p.keyframes) {
+          if (kf.time == at) {
+            kf = make_core_keyframe(kf.time, kf.value, eStr);
+            found = true;
+            break;
+          }
+        }
+        if (!found) return false;
+        p.hasExplicitEasing = std::any_of(
+            p.keyframes.begin(), p.keyframes.end(),
+            [](const core::Keyframe& k) { return !k.easing.empty(); });
+        return true;
       });
 }
 
 bool doc_transform_prop(Doc& d, int layer, const char* name, double scale,
                         double offset, bool insert_if_missing, bool later) {
-  if (!name || !*name) return false;
-  return doc_write_tx(
-      d, later,
-      [&] {
-        {
-          StmtGuard upd;
-          if (sqlite3_prepare_v2(
-                  d.file,
-                  "UPDATE keyframe SET value = value * ? + ? "
-                  "WHERE layer = ? AND name = ?",
-                  -1, &upd.st, nullptr) != SQLITE_OK)
-            return false;
-          sqlite3_bind_double(upd.st, 1, scale);
-          sqlite3_bind_double(upd.st, 2, offset);
-          sqlite3_bind_int(upd.st, 3, layer);
-          sqlite3_bind_text(upd.st, 4, name, -1, SQLITE_TRANSIENT);
-          if (sqlite3_step(upd.st) != SQLITE_DONE) return false;
-        }
-        if (insert_if_missing && sqlite3_changes(d.file) == 0) {
-          StmtGuard ins;
-          if (sqlite3_prepare_v2(
-                  d.file,
-                  "INSERT INTO keyframe(layer, name, at, value) "
-                  "VALUES(?, ?, 0.0, ?)",
-                  -1, &ins.st, nullptr) != SQLITE_OK)
-            return false;
-          sqlite3_bind_int(ins.st, 1, layer);
-          sqlite3_bind_text(ins.st, 2, name, -1, SQLITE_TRANSIENT);
-          sqlite3_bind_double(ins.st, 3, offset);
-          if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
-        }
-        return true;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        auto it = props.find(name);
+  return doc_mutate_prop(
+      d, layer, name, later,
+      [&](core::PropertyMap& props, const std::string& key) {
+        auto it = props.find(key);
         if (it != props.end() && it->second.hasNumeric) {
           core::Property& p = it->second;
-          if (p.keyframes.empty()) {
+          if (p.keyframes.empty())
             p.number = p.number * scale + offset;
-          } else {
+          else
             for (core::Keyframe& kf : p.keyframes)
               kf.value = kf.value * scale + offset;
-          }
-        } else if (insert_if_missing && it == props.end()) {
-          core::Property& p = props[name];
-          p.hasNumeric = true;
-          p.number = offset;
-        } else {
-          return;
+          return true;
         }
-        const bool orderAffected = (layer > 0 && std::string_view(name) == "order");
-        commit_layer_props(d, layer, props, orderAffected);
+        if (insert_if_missing && it == props.end()) {
+          set_static_number(props[key], offset);
+          return true;
+        }
+        return false;
       });
 }
 
 bool doc_erase_prop(Doc& d, int layer, const char* name, bool later) {
-  if (!name || !*name) return false;
-  return doc_write_tx(
-      d, later,
-      [&] {
-        StmtGuard st;
-        if (sqlite3_prepare_v2(
-                d.file, "DELETE FROM keyframe WHERE layer = ? AND name = ?",
-                -1, &st.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_int(st.st, 1, layer);
-        sqlite3_bind_text(st.st, 2, name, -1, SQLITE_TRANSIENT);
-        return sqlite3_step(st.st) == SQLITE_DONE;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        if (props.erase(std::string(name)) == 0) return;
-        const std::string_view sv(name);
-        const bool orderAffected = (layer > 0 && (sv == "kind" || sv == "order"));
-        commit_layer_props(d, layer, props, orderAffected);
+  return doc_mutate_prop(
+      d, layer, name, later,
+      [](core::PropertyMap& props, const std::string& key) {
+        return props.erase(key) > 0;
       });
 }
 
 bool doc_erase_key(Doc& d, int layer, const char* name, double at, bool later) {
-  if (!name || !*name) return false;
-  return doc_write_tx(
-      d, later,
-      [&] {
-        StmtGuard st;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "DELETE FROM keyframe WHERE layer = ? AND name = ? AND at = ?",
-                -1, &st.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_int(st.st, 1, layer);
-        sqlite3_bind_text(st.st, 2, name, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_double(st.st, 3, at);
-        return sqlite3_step(st.st) == SQLITE_DONE;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        auto it = props.find(name);
-        if (it == props.end() || !it->second.hasNumeric) return;
+  return doc_mutate_prop(
+      d, layer, name, later,
+      [&](core::PropertyMap& props, const std::string& key) {
+        auto it = props.find(key);
+        if (it == props.end() || !it->second.hasNumeric) return false;
         core::Property& p = it->second;
         if (p.keyframes.empty()) {
-          if (at != 0.0) return;
-          p.hasNumeric = false;
-          p.number = 0.0;
-          p.hasExplicitEasing = false;
-          p.loop.clear();
+          if (at != 0.0) return false;
+          clear_numeric(p);
+          if (!p.hasWord) props.erase(it);
+          return true;
+        }
+        const size_t before = p.keyframes.size();
+        p.keyframes.erase(
+            std::remove_if(p.keyframes.begin(), p.keyframes.end(),
+                           [&](const core::Keyframe& k) { return k.time == at; }),
+            p.keyframes.end());
+        if (p.keyframes.size() == before) return false;
+        if (p.keyframes.empty()) {
+          clear_numeric(p);
           if (!p.hasWord) props.erase(it);
         } else {
-          const size_t before = p.keyframes.size();
-          p.keyframes.erase(
-              std::remove_if(p.keyframes.begin(), p.keyframes.end(),
-                             [&](const core::Keyframe& k) { return k.time == at; }),
-              p.keyframes.end());
-          if (p.keyframes.size() == before) return;
-          if (p.keyframes.empty()) {
-            p.hasNumeric = false;
-            p.number = 0.0;
-            p.hasExplicitEasing = false;
-            p.loop.clear();
-            if (!p.hasWord) props.erase(it);
-          } else {
-            p.hasExplicitEasing = std::any_of(
-                p.keyframes.begin(), p.keyframes.end(),
-                [](const core::Keyframe& k) { return !k.easing.empty(); });
-          }
+          p.hasExplicitEasing = std::any_of(
+              p.keyframes.begin(), p.keyframes.end(),
+              [](const core::Keyframe& k) { return !k.easing.empty(); });
         }
-        const bool orderAffected = (layer > 0 && std::string_view(name) == "order");
-        commit_layer_props(d, layer, props, orderAffected);
+        return true;
       });
 }
 
 bool doc_write_easing(Doc& d, const char* name, const char* expression,
                       bool later) {
   if (!name || !*name) return false;
-  const char* expr = expression ? expression : "";
-  return doc_write_tx(
-      d, later,
-      [&] {
-        StmtGuard st;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "INSERT INTO easing(name, expression) VALUES(?, ?) "
-                "ON CONFLICT(name) DO UPDATE SET expression = excluded.expression",
-                -1, &st.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_text(st.st, 1, name, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(st.st, 2, expr, -1, SQLITE_TRANSIENT);
-        return sqlite3_step(st.st) == SQLITE_DONE;
-      },
-      [&] { d.core.set_easing(name, expr); });
+  const std::string key(name), expr(expression ? expression : "");
+  return doc_mutate_core(d, later, [&] {
+    d.core.set_easing(key, expr);
+    return flush_easing_to_sqlite(d.file, key, d.core.find_easing(key));
+  });
 }
 
 bool doc_erase_easing(Doc& d, const char* name, bool later) {
   if (!name || !*name) return false;
-  return doc_write_tx(
-      d, later,
-      [&] {
-        StmtGuard st;
-        if (sqlite3_prepare_v2(d.file, "DELETE FROM easing WHERE name = ?", -1,
-                               &st.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_text(st.st, 1, name, -1, SQLITE_TRANSIENT);
-        return sqlite3_step(st.st) == SQLITE_DONE;
-      },
-      [&] { d.core.remove_easing(name); });
+  const std::string key(name);
+  return doc_mutate_core(d, later, [&] {
+    d.core.remove_easing(key);
+    return flush_easing_to_sqlite(d.file, key, nullptr);
+  });
 }
 
 bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
                            double offset, bool later) {
   if (scale == 1.0 && offset == 0.0) return true;
-  return doc_write_tx(
-      d, later,
-      [&] {
-        {
-          StmtGuard shift;
-          if (sqlite3_prepare_v2(
-                  d.file,
-                  "UPDATE keyframe "
-                  "SET at = 1e7 + ?1 + (at - ?1) * ?2 + ?3 "
-                  "WHERE layer = ?4 AND name IN ("
-                  "  SELECT name FROM keyframe WHERE layer = ?4 "
-                  "  GROUP BY name "
-                  "  HAVING count(*) > 1 OR max(at) <> 0 OR max(easing) IS NOT NULL"
-                  ")",
-                  -1, &shift.st, nullptr) != SQLITE_OK)
-            return false;
-          sqlite3_bind_double(shift.st, 1, pivot);
-          sqlite3_bind_double(shift.st, 2, scale);
-          sqlite3_bind_double(shift.st, 3, offset);
-          sqlite3_bind_int(shift.st, 4, layer);
-          if (sqlite3_step(shift.st) != SQLITE_DONE) return false;
-        }
-        StmtGuard back;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "UPDATE keyframe SET at = at - 1e7 "
-                "WHERE layer = ? AND at >= 5e6",
-                -1, &back.st, nullptr) != SQLITE_OK)
-          return false;
-        sqlite3_bind_int(back.st, 1, layer);
-        return sqlite3_step(back.st) == SQLITE_DONE;
-      },
-      [&] {
-        core::PropertyMap props = copy_committed_props(d, layer);
-        bool any = false;
-        for (auto& [pname, p] : props) {
-          if (!p.is_keyed()) continue;
-          for (core::Keyframe& kf : p.keyframes) {
-            kf.time = (1e7 + pivot + (kf.time - pivot) * scale + offset) - 1e7;
-          }
-          any = true;
-        }
-        if (any) commit_layer_props(d, layer, props, false);
-      });
+  return doc_mutate_core(d, later, [&] {
+    core::PropertyMap props = copy_committed_props(d, layer);
+    std::vector<std::string> touched;
+    for (auto& [pname, p] : props) {
+      if (!p.is_keyed()) continue;
+      for (core::Keyframe& kf : p.keyframes)
+        kf.time = pivot + (kf.time - pivot) * scale + offset;
+      touched.push_back(pname);
+    }
+    if (touched.empty()) return true;
+    commit_layer_props(d, layer, props, false);
+    for (const std::string& pname : touched) {
+      if (!flush_property_to_sqlite(d.file, layer, pname,
+                                    find_layer_prop(d.core, layer, pname)))
+        return false;
+    }
+    return true;
+  });
 }
 
+// Stage markers (`mark`) store per-timestamp text labels on layer 0 outside
+// core::Property's single-word model, so ripple updates those rows directly
+// and reloads layer 0 into d.core.
 bool doc_ripple_markers(Doc& d, double in, double out) {
   const double gap = out - in;
-  return doc_write_tx(
-      d, false,
-      [&] {
-        {
-          StmtGuard del;
-          if (sqlite3_prepare_v2(
-                  d.file,
-                  "DELETE FROM keyframe WHERE layer = 0 AND "
-                  "name IN ('mark', 'mark_colour') AND at >= ? AND at < ?",
-                  -1, &del.st, nullptr) != SQLITE_OK)
-            return false;
-          sqlite3_bind_double(del.st, 1, in - 1e-9);
-          sqlite3_bind_double(del.st, 2, out - 1e-9);
-          if (sqlite3_step(del.st) != SQLITE_DONE) return false;
-        }
-        {
-          StmtGuard shift;
-          if (sqlite3_prepare_v2(
-                  d.file,
-                  "UPDATE keyframe SET at = at + ? WHERE layer = 0 AND "
-                  "name IN ('mark', 'mark_colour') AND at >= ?",
-                  -1, &shift.st, nullptr) != SQLITE_OK)
-            return false;
-          sqlite3_bind_double(shift.st, 1, 1e7 - gap);
-          sqlite3_bind_double(shift.st, 2, out - 1e-9);
-          if (sqlite3_step(shift.st) != SQLITE_DONE) return false;
-        }
-        StmtGuard back;
-        if (sqlite3_prepare_v2(
-                d.file,
-                "UPDATE keyframe SET at = at - 1e7 WHERE layer = 0 AND "
-                "name IN ('mark', 'mark_colour') AND at >= 5e6",
-                -1, &back.st, nullptr) != SQLITE_OK)
-          return false;
-        return sqlite3_step(back.st) == SQLITE_DONE;
-      },
-      [&] { doc_core_reload_layer(d, 0); });
+  return doc_mutate_core(d, false, [&] {
+    auto run2 = [&](const char* sql, double a, double b) {
+      StmtGuard st;
+      if (sqlite3_prepare_v2(d.file, sql, -1, &st.st, nullptr) != SQLITE_OK)
+        return false;
+      sqlite3_bind_double(st.st, 1, a);
+      sqlite3_bind_double(st.st, 2, b);
+      return sqlite3_step(st.st) == SQLITE_DONE;
+    };
+    if (!run2("DELETE FROM keyframe WHERE layer = 0 AND "
+              "name IN ('mark', 'mark_colour') AND at >= ? AND at < ?",
+              in - 1e-9, out - 1e-9) ||
+        !run2("UPDATE keyframe SET at = at + ? WHERE layer = 0 AND "
+              "name IN ('mark', 'mark_colour') AND at >= ?",
+              1e7 - gap, out - 1e-9))
+      return false;
+    if (sqlite3_exec(d.file,
+                     "UPDATE keyframe SET at = at - 1e7 WHERE layer = 0 AND "
+                     "name IN ('mark', 'mark_colour') AND at >= 5e6",
+                     nullptr, nullptr, nullptr) != SQLITE_OK)
+      return false;
+    doc_core_reload_layer(d, 0);
+    return true;
+  });
 }
 
 }  // namespace motolii

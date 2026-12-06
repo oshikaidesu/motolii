@@ -1,7 +1,7 @@
 #ifndef MOTOLII_CORE_DOCUMENT_H_
 #define MOTOLII_CORE_DOCUMENT_H_
-// In-memory single source of truth for a Motolii composition, with unified
-// transactions (live drag, hover preview, undo/redo) and clean SQLite persistence.
+// In-memory project model (single runtime source of truth for reads,
+// evaluation, DAG, and edits); SQLite persists projects and session history.
 
 #include <array>
 #include <cstdint>
@@ -99,9 +99,11 @@ struct CompositionSettings {
   uint64_t version = 1;
 };
 
-// Single-owner in-memory project document. All edits—normal edits, live drags,
-// and hover previews—mutate this directly inside a transaction so UI and engine
-// never drift across shadow copies.
+// In-memory project model and single runtime source of truth for reads,
+// evaluation, DAG, and edits. In live Doc sessions, core_bridge mutates this
+// first and flushes to SQLite (`Doc::file`) for file persistence and
+// cross-session undo/history (`undo_step`/`history_step`); standalone
+// CoreDocument also offers built-in transactions, undo/redo, and save/load.
 class CoreDocument {
  public:
   CoreDocument();
@@ -182,7 +184,7 @@ class CoreDocument {
   uint64_t property_version(int layerId, const std::string& name) const;
   bool property_is_animated(int layerId, const std::string& name) const;
 
-  // Unified transaction API for normal edits, live drags, and hover previews.
+  // Standalone transaction API for headless/unit CoreDocument workflows.
   // Nested transactions flatten into the outermost transaction.
   void begin_transaction();
   bool commit_transaction();

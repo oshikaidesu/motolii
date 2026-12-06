@@ -37,8 +37,8 @@ namespace motolii {
 class Script;
 struct VectorScene;
 
-// Drawing options of a flat layer drawn by ThorVG. Lengths are fractions of the
-// layer height unless noted; see over().
+// Drawing options for a 2D vector (Skia Graphite) or 3D extruded cut layer.
+// Lengths are fractions of the layer height unless noted; see over().
 struct Canvas2DFx {
   bool split = false;  // each letter as a separate copy
   bool splitWords = false;
@@ -91,8 +91,7 @@ struct Canvas2DFx {
   // wrap).
   float letters = 0.f, lines = 1.2f, italic = 0.f, wrapWidth = 0.f;
   int wrap = 0;
-  // ThorVG stroke options. -1 for cap/join = ThorVG default. gap 0 = same as
-  // dash.
+  // Stroke options (-1 for cap/join = layer default; gap 0 equals dash).
   float dash = 0.f, gap = 0.f, dashFrom = 0.f;
   int cap = -1, join = -1;
   // heads: 1 end, 2 start, 3 both. headShape: 0 arrow, 1 circle, 2 box,
@@ -102,8 +101,7 @@ struct Canvas2DFx {
   int headShape = 0, headStart = -1;
   float overHigh = 1.f;
   int copies = 1;
-  // Two or more colors. The shape is filled with ThorVG's linear gradient from
-  // the first color at the top to the last at the bottom.
+  // Two or more colors for a fill gradient (first stop at top, last at bottom).
   std::vector<filament::math::float4> ramp;
   // Position of each ramp color as a fraction of the way along the gradient,
   // like CSS color stop positions and SVG stop offsets. Empty means evenly
@@ -125,10 +123,8 @@ struct Canvas2DFx {
   float ridges = 5.f, smooth = 0.f, offset = 0.f;
   // Ordered path-operator steps at their extreme values for sizing the canvas.
   std::vector<PathOpStep> pathSteps;
-  // radial selects ThorVG's radial gradient, from the middle outward, instead
-  // of a linear one. rampAngle is the rotation, clockwise. rampScale is the
-  // length as a fraction of reach. spread is how the gradient continues past
-  // its ends: padded, reflected or repeated.
+  // radial selects a radial gradient from the center outward instead of linear.
+  // rampAngle is clockwise degrees; rampScale scales reach; spread: pad/reflect/repeat.
   bool radial = false;
   float rampAngle = 0.f, rampScale = 1.f;
   int spread = 0;
@@ -140,8 +136,11 @@ struct Canvas2DFx {
   }
 };
 
+// Per-layer 2D/extruded runtime state: `vector` holds Skia Graphite 2D
+// continuous rasterization (or viewport-bounded ThorVG for Lottie); `cut` holds
+// 3D extruded / triangulated meshes (libtess2).
 struct Canvas2D {
-  // Driver thread only.
+  // ThorVG WgCanvas used for Lottie / legacy raster fallback (driver thread).
   tvg::WgCanvas* canvas = nullptr;
   // The texture the canvas draws into.
   WGPUTexture target = nullptr;
@@ -255,7 +254,7 @@ struct Canvas2D {
   filament::math::float2 ownHalf{0.f};
   // Lines are cut into pieces no longer than this many points.
   float fine = 0.f;
-  // Flat shape drawn as triangles (flat_mesh), no canvas. Bending in material.
+  // 3D extruded / triangulated mesh mode (libtess2, no 2D raster target).
   bool cut = false;
   // Layer color overlaid on its material.
   filament::math::float4 wash{0.f};
@@ -378,13 +377,12 @@ struct Canvas2D {
   float textWide = 0.f, textAt = 0.f;
   // Set when new words outgrew the image; the text must be remade.
   std::atomic<bool> outgrown{false};
-  // Continuous rasterization state (Skia Graphite for Shape/Text/SVG, or
-  // viewport-bounded ThorVG WgCanvas for Lottie). See canvas_vector.h.
+  // 2D continuous rasterization state (Skia Graphite for shapes/text/SVG/MIDI,
+  // or viewport-bounded ThorVG WgCanvas for Lottie). See canvas_vector.h.
   std::shared_ptr<VectorScene> vector;
 };
 
-// Trims the path via ThorVG's trimpath. Wraps past either end. No-op if
-// unchanged.
+// Trims the path (wraps past either end). No-op if unchanged.
 void trim_at(Stage& s, Canvas2D* d, float cut, float begin = 0.f,
              float offset = 0.f);
 
@@ -411,9 +409,8 @@ void stroke_at(Stage& s, Canvas2D* d, float primaryW,
 // Applies Lottie slot overrides (lottie_slots_json) via ThorVG's slot API.
 // No-op if unchanged.
 void slots_at(Stage& s, Canvas2D* d, const std::string& slots);
-// Updates MIDI roll notes. lit[i]: 0 keeps color, 1 raises by 0.3. moves[i]:
-// per-note transform. Note i = SVG "note<i>" (midi_roll.cpp). No-op if
-// unchanged.
+// Updates MIDI roll note highlight (`lit`) and per-note transforms (`moves`).
+// No-op if unchanged.
 void lit_at(Stage& s, Canvas2D* d, const std::vector<float>& lit,
             const std::vector<tvg::Matrix>& moves,
             filament::math::float3 colour);

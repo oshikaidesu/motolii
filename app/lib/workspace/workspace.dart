@@ -97,6 +97,7 @@ class WorkspaceState extends State<Workspace> {
     // The Edit menu's undo label and the window's title follow the document.
     ws.on[WorkspaceAspect.document]!.addListener(_rebuildMenus);
     ws.onReload = reloadApp;
+    MotoliiMcpBridge.instance.attach(ws);
     customPanelBodyBuilder = JsPanelTool.new;
     onDroppedFiles(_addDroppedPaths);
     final resumed = consumeRestartResume();
@@ -451,6 +452,7 @@ class WorkspaceState extends State<Workspace> {
         if (mounted) _session.seek(at);
       };
     _session.joinInto(ws, stageTexture: id >= 0 ? id : null);
+    MotoliiMcpBridge.instance.attach(ws);
     // Live-reload when the user's effects folder or an element file changes.
     _own?.cancel();
     _own = EffectTiles.watch(
@@ -516,7 +518,6 @@ class WorkspaceState extends State<Workspace> {
 
   @override
   Widget build(BuildContext context) {
-    MotoliiMcpBridge.instance.attach(ws);
     final window = WorkspaceScope(
       ws: ws,
       child: Focus(

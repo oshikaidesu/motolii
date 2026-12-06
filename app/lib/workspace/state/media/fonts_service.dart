@@ -208,11 +208,10 @@ void setFontOnSelection(
     // the selection's font; the range names the file as its font-family (inspector/text/text_ranges.dart).
     if (pickedLetters(m.word(t, 'text'), picked) case final at?) {
       return ws.after(
-        m.later(
-          'say',
-          layer: t,
-          name: 'text_styles',
-          word: styleRange(
+        m.sayLater(
+          t,
+          'text_styles',
+          styleRange(
             m.word(t, 'text_styles'),
             at.start,
             at.count,
@@ -233,12 +232,9 @@ void setFontOnSelection(
       if (charClass == 'latin') {
         next = styleClass(next, 'upper', 'font-family', null);
       }
-      return ws.after(
-        m.later('say', layer: t, name: 'text_styles', word: next),
-        told,
-      );
+      return ws.after(m.sayLater(t, 'text_styles', next), told);
     }
-    return ws.after(m.later('say', layer: t, name: 'file', word: path), told);
+    return ws.after(m.sayLater(t, 'file', path), told);
   }
   addTextIn(ws, path, told);
 }
@@ -260,7 +256,7 @@ void clearFontClassOnSelection(
   if (charClass == 'latin') {
     next = styleClass(next, 'upper', 'font-family', null);
   }
-  ws.after(m.later('say', layer: t, name: 'text_styles', word: next), told);
+  ws.after(m.sayLater(t, 'text_styles', next), told);
 }
 
 void clearAllFontClassesOnSelection(
@@ -275,7 +271,7 @@ void clearAllFontClassesOnSelection(
   for (final cls in {...classes, 'upper'}) {
     next = styleClass(next, cls, 'font-family', null);
   }
-  ws.after(m.later('say', layer: t, name: 'text_styles', word: next), told);
+  ws.after(m.sayLater(t, 'text_styles', next), told);
 }
 
 /// Applies a composite font preset (Base font + all per-class font overrides) in a single undo step.
@@ -297,12 +293,12 @@ void applyCompositePresetOnSelection(
         : null;
     next = styleClass(next, cls, 'font-family', effective);
   }
-  m.later('together', number: 1);
+  m.beginUndoGroup();
   if (basePath.isNotEmpty) {
-    ws.after(m.later('say', layer: t, name: 'file', word: basePath));
+    ws.after(m.sayLater(t, 'file', basePath));
   }
-  ws.after(m.later('say', layer: t, name: 'text_styles', word: next));
-  ws.after(m.later('together'), told);
+  ws.after(m.sayLater(t, 'text_styles', next));
+  ws.after(m.endUndoGroup(), told);
 }
 
 void addTextIn(
@@ -314,24 +310,22 @@ void addTextIn(
   final m = ws.inside;
   if (m == null) return;
   // The new text layer and its colors form one undo step.
-  m.later('together', number: 1);
-  ws.after(m.later('add', name: 'text', word: font), null, (made) {
+  m.beginUndoGroup();
+  ws.after(m.addLater(name: 'text', word: font), null, (made) {
     ws.select(made);
     if (textStyles.isNotEmpty) {
-      ws.after(
-        m.later('say', layer: made, name: 'text_styles', word: textStyles),
-      );
+      ws.after(m.sayLater(made, 'text_styles', textStyles));
     }
   });
   applyChosenInks(ws, 'text', '');
-  ws.after(m.later('together'), told);
+  ws.after(m.endUndoGroup(), told);
 }
 
 /// Sets the font file of the text layer [layer] to [face], the font of a role.
 void setLayerFace(WorkspaceController ws, int layer, String face) {
   final m = ws.inside;
   if (m == null) return;
-  ws.after(m.later('say', layer: layer, name: 'file', word: face));
+  ws.after(m.sayLater(layer, 'file', face));
 }
 
 String fontKindOf(WorkspaceController ws, String path) {

@@ -1,6 +1,8 @@
 // WorkspaceController, the window's state, with no engine joined: what each call changes and which aspect it tells (the counters of
 // WorkspaceController.on, which decide what rebuilds). The expected values are what the code gave when this was written, so a move or a
 // split that changes one fails here. What only the engine answers (stops, marks, guides, the layers read) is not here.
+import 'dart:ui' show Size;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/timeline/row_folds.dart';
@@ -490,5 +492,45 @@ void main() {
         reason: a.name,
       );
     }
+  });
+
+  test('composition settings are per-instance and never leak across controllers or detach', () {
+    final ws1 = WorkspaceController();
+    ws1.composition.frameRate = 60;
+    ws1.composition.duration = 600;
+    ws1.composition.size = const Size(3840, 2160);
+
+    final ws2 = WorkspaceController();
+    expect(ws2.composition.frameRate, 30);
+    expect(ws2.composition.duration, 240);
+    expect(ws2.composition.size, const Size(1920, 1080));
+    expect(WorkspaceController.fps, 30);
+
+    ws2.dispose();
+    expect(WorkspaceController.fps, 60);
+
+    ws1.detach();
+    expect(ws1.composition.frameRate, 30);
+    expect(ws1.composition.duration, 240);
+    expect(WorkspaceController.fps, 30);
+    ws1.dispose();
+  });
+
+  test('activity log notifies observers without coupling WorkspaceController to ACP', () {
+    final ws = _ws();
+    final seen = <String>[];
+    ws.addActivityListener(seen.add);
+    ws.setView('workspace', 'Code');
+    ws.recordActivity('switched to Code workspace'); // duplicate ignored
+    expect(seen, ['switched to Code workspace']);
+    expect(ws.recentActivity, ['switched to Code workspace']);
+
+    ws.removeActivityListener(seen.add);
+    ws.setView('workspace', 'Edit');
+    expect(seen, ['switched to Code workspace']);
+    expect(ws.recentActivity, [
+      'switched to Code workspace',
+      'switched to Edit workspace',
+    ]);
   });
 }

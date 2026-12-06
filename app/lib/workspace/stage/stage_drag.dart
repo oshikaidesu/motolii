@@ -75,7 +75,7 @@ class StageDrag extends ChangeNotifier {
     final ws = _stage.workspace;
     if (held?.by != 'point' || !isConnected(ws)) return;
     _pointFalloff = (_pointFalloff - wheelDy * 0.0012).clamp(0.0, 1.0);
-    stageUpdateDrag(ws, 'path_falloff', _pointFalloff);
+    ws.live.update('path_falloff', _pointFalloff);
     dragUpdate(v, lastLocal);
   }
 
@@ -456,10 +456,10 @@ class StageDrag extends ChangeNotifier {
                   if (other != picked) other,
               ]
             : const <int>[];
-        ws.live.hold(picked, peers: peers);
+        ws.live.hold(picked, peers: peers, onCancel: _clearDragUi);
         // Canvas coordinates, which is what the engine expects.
         final at = v.toComposition(local);
-        stageUpdateDrag(ws, 'grip', at.dx, at.dy);
+        ws.live.update('grip', at.dx, at.dy);
         if (ws.playing) ws.playing = false;
         held = (from: local, moved: false, by: by);
         _cropStart = by.startsWith('crop ')
@@ -540,7 +540,7 @@ class StageDrag extends ChangeNotifier {
               if (other != id) other,
           ]
         : const <int>[];
-    ws.live.hold(id, peers: peers);
+    ws.live.hold(id, peers: peers, onCancel: _clearDragUi);
     if (ws.playing) ws.playing = false;
     held = (from: local, moved: false, by: null);
     _snapFrom(id);
@@ -575,16 +575,14 @@ class StageDrag extends ChangeNotifier {
             topSide = corner == 0 || corner == 1,
             hIdx = leftSide ? 0 : 2,
             vIdx = topSide ? 1 : 3;
-        stageUpdateDrag(
-          ws,
+        ws.live.update(
           cropSides[hIdx],
           (crop[hIdx] + (leftSide ? overW : -overW)).clamp(
             0.0,
             math.max(0.0, .95 - crop[(hIdx + 2) % 4]),
           ),
         );
-        stageUpdateDrag(
-          ws,
+        ws.live.update(
           cropSides[vIdx],
           (crop[vIdx] + (topSide ? overH : -overH)).clamp(
             0.0,
@@ -606,8 +604,7 @@ class StageDrag extends ChangeNotifier {
             dir = across / len * (side < 2 ? 1.0 : -1.0),
             at = snap.handleAt,
             inBy = ((local - at).dx * dir.dx + (local - at).dy * dir.dy) / len;
-        stageUpdateDrag(
-          ws,
+        ws.live.update(
           cropSides[side],
           (crop[side] + inBy).clamp(
             0.0,
@@ -621,7 +618,7 @@ class StageDrag extends ChangeNotifier {
     }
     if (h.by == 'cam_pan') {
       // Camera pan uses Shift as the Orbit<->Pan modifier, so never apply Shift axis-lock here.
-      stageUpdateDrag(ws, 'place', all.dx, all.dy);
+      ws.live.update('place', all.dx, all.dy);
       held = (from: h.from, moved: true, by: 'cam_pan');
       notifyListeners();
       return;
@@ -640,8 +637,7 @@ class StageDrag extends ChangeNotifier {
         final n = _edgeAxis!;
         gone = n * (gone.dx * n.dx + gone.dy * n.dy);
       }
-      stageUpdateDrag(
-        ws,
+      ws.live.update(
         '$even${sized ? (keys.isAltPressed ? 'scale' : 'side') : way}',
         gone.dx,
         gone.dy,
@@ -663,9 +659,31 @@ class StageDrag extends ChangeNotifier {
       v.scale,
       axis: axis,
     );
-    stageUpdateDrag(ws, 'place', by.dx, by.dy);
+    ws.live.update('place', by.dx, by.dy);
     held = (from: h.from, moved: true, by: null);
     notifyListeners();
+  }
+
+  void _clearDragUi() {
+    held = null;
+    _snapTo = null;
+    _cropStart = null;
+    _edgeAxis = null;
+    var changed = false;
+    if (_pointCenter != null) {
+      _pointCenter = null;
+      changed = true;
+    }
+    if (_heldGrip != null) {
+      _heldGrip = null;
+      changed = true;
+    }
+    if (_met != (null, null) || _gaps.isNotEmpty) {
+      _met = (null, null);
+      _gaps = const [];
+      changed = true;
+    }
+    if (changed) notifyListeners();
   }
 
   /// Ends the drag. With [keep] false or nothing moved, the change is discarded.
@@ -673,25 +691,13 @@ class StageDrag extends ChangeNotifier {
     final h = held,
         ws = _stage.workspace,
         free = h?.by == 'orbit' && ws.freeEye;
-    held = null;
-    _snapTo = null;
-    _cropStart = null;
-    _edgeAxis = null;
-    if (_pointCenter != null) {
-      _pointCenter = null;
-      notifyListeners();
-    }
-    if (_heldGrip != null) {
-      _heldGrip = null;
-      notifyListeners();
-    }
-    if (_met != (null, null) || _gaps.isNotEmpty) {
-      _met = (null, null);
-      _gaps = const [];
-      notifyListeners();
-    }
+    _clearDragUi();
     if (h == null || !isConnected(ws) || free) return;
-    ws.live.letGo(keep: keep && h.moved);
+    if (keep && h.moved) {
+      ws.live.letGo(keep: true);
+    } else {
+      ws.live.cancel();
+    }
   }
 
   /// Readout for the current drag: position, size, rotation or anchor.

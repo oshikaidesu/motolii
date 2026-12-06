@@ -1,11 +1,12 @@
-// The one gesture gateway. Every continuous drag — carry or live writes — goes through here, so the undo step has one
-// owner and Escape / pointer loss / dispose all have one cancel path.
+// The one gesture gateway. Every continuous drag — carry, keyframe overlay, or live writes — goes through here,
+// so the undo step has one owner and Escape / pointer loss / dispose all share one cancel path.
 // 詳細: docs/design/live_updates.md
 // Carry: the engine holds values in memory, updates are coalesced and cheap, one commit at release. Used by the stage
-// (move, resize, rotate, crop), bar drag/trim/slip and depth.
-// Live writes: each step writes to SQLite and `show`s the result. Used by keyframe slide, Ease, colours, inspector
-// words and the transform pad.
-import 'package:flutter/foundation.dart' show ValueNotifier;
+// (move, resize, rotate, crop, camera), inspector/color scrubs, bar drag/trim/slip, and depth.
+// Key overlay: coalesced in-memory keyframe time remap preview, committed atomically with overlay clear in one undo
+// step. Used by timeline keyframe slide and stretch.
+// Live writes: each step writes to SQLite and `show`s the result. Used by Ease curves and the transform pad.
+import 'package:flutter/foundation.dart' show ValueNotifier, VoidCallback;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 
@@ -19,25 +20,33 @@ class LiveEdit {
   LiveEdit(this.ws);
   final WorkspaceController ws;
 
-  bool _open = false, _going = false, _carry = false, _keysOnly = false;
+  bool _open = false,
+      _going = false,
+      _carry = false,
+      _keyOverlay = false,
+      _keysOnly = false;
   int? _carriedLayer;
   List<int> _carriedPeers = const [];
   int _carryToken = 0;
   int _moveGen = 0;
   LiveWrites? _waiting;
+  VoidCallback? _onCancel;
 
   /// Starting values recorded at the beginning of a carry drag (for multi-select deltas).
   final carryStart = <String, double>{};
 
-  /// True while a live-writes scrub (inspector slider, dial, colour, ease) is
+  /// True while a live-writes or inspector scrub (slider, dial, colour, ease) is
   /// active, so the stage hides gizmos and selection chrome to keep the picture clear.
   final scrubbing = ValueNotifier<bool>(false);
 
-  /// Whether a gesture's undo step is open.
+  /// Whether a gesture's undo step or preview is open.
   bool get isOpen => _open;
 
   /// Whether the open gesture is an in-memory carry drag.
   bool get isCarry => _carry;
+
+  /// Whether the open gesture is a timeline keyframe overlay drag.
+  bool get isKeyOverlay => _keyOverlay;
 
   /// The layer currently held by a carry drag, or null when no carry is active.
   int? get carriedLayer => _carry ? _carriedLayer : null;
@@ -48,13 +57,33 @@ class LiveEdit {
   /// Monotonic token for the active carry drag, so delayed timers only close their own carry.
   int get carryToken => _carryToken;
 
+  void _defaultRefusal(bool done, String why) {
+    if (!done && why.isNotEmpty) {
+      ws.notice = 'Not taken: ${why.split(':').first}';
+    }
+  }
+
+  void _clearKeyOverlayIfOpen() {
+    if (!_keyOverlay) return;
+    _open = false;
+    _keyOverlay = false;
+    _onCancel = null;
+    scrubbing.value = false;
+    ws.inside?.dragKeys('');
+  }
+
   // ---- carry ------------------------------------------------
 
   /// Begins a carry-style drag on [layer] (plus any multi-selected [peers]).
   /// The engine holds every member in memory so all selected layers update live
-  /// every frame without writing to SQLite until [letGo] commits one undo step.
+  /// every frame without writing to SQLite until [letGo] or [commitCarryBatch] commits one undo step.
   /// Pass [scrub] true for inspector/color scrubs so stage overlays stay quiet.
-  void hold(int layer, {bool scrub = false, Iterable<int> peers = const []}) {
+  void hold(
+    int layer, {
+    bool scrub = false,
+    Iterable<int> peers = const [],
+    VoidCallback? onCancel,
+  }) {
     if (ws.playing) ws.playing = false;
     final cleanPeers = [
       for (final id in peers)
@@ -66,55 +95,67 @@ class LiveEdit {
     }
     if (_carry && _carriedLayer == layer && samePeers) {
       if (scrub) scrubbing.value = true;
+      if (onCancel != null) _onCancel = onCancel;
       return;
     }
     if (_carry) letGo(keep: true);
+    _clearKeyOverlayIfOpen();
     if (_open) done();
     final m = ws.inside;
     if (m == null) return;
-    m.take(layer, peers: cleanPeers);
+    m.dragStart(layer, peers: cleanPeers);
     _open = true;
     _carry = true;
     _carriedLayer = layer;
     _carriedPeers = cleanPeers;
     _carryToken++;
+    _onCancel = onCancel;
     carryStart.clear();
     if (scrub) scrubbing.value = true;
   }
 
-  /// Begins a multi-layer carry bar drag in memory; updates go through [Motolii.dragUpdate]('bar', deltaSeconds)
-  /// and [letGo] commits every member's start and keyframes in one undo step.
-  void holdBars(Iterable<int> layers) {
+  /// Begins a multi-layer carry bar drag in memory; updates go through [updateBarPart] / [update]
+  /// and [letGo] or [commitCarryBatch] commits every member's start and keyframes in one undo step.
+  void holdBars(Iterable<int> layers, {VoidCallback? onCancel}) {
     if (ws.playing) ws.playing = false;
     if (_carry) letGo(keep: true);
+    _clearKeyOverlayIfOpen();
     if (_open) done();
     final m = ws.inside;
     if (m == null) return;
-    m.takeBars(layers);
+    m.dragStartBars(layers);
     _open = true;
     _carry = true;
     _carriedLayer = null;
     _carriedPeers = const [];
     _carryToken++;
+    _onCancel = onCancel;
     carryStart.clear();
   }
 
-  /// Sends a numeric value into the carry drag. [name] is the property name and [a] is its new value.
-  /// Returns false when the engine refused the value (see [Motolii.error]).
+  /// Sends a numeric value into the carry drag. [name] is the property/action name and [a]/[b] are its values.
+  /// Returns false when no carry drag is active or the engine refused the value (see [Motolii.error]).
   bool update(String name, double a, [double b = 0]) {
-    assert(_carry, 'update is for carry gestures');
+    if (!_carry) return false;
     return ws.inside?.dragUpdate(name, a, b) ?? false;
   }
 
+  /// Sets the held bar's absolute `(startSeconds, durationSeconds)` during head/tail trims.
+  bool updateBarSpan(double startSeconds, double durationSeconds) =>
+      update('span', startSeconds, durationSeconds);
+
+  /// Updates part [part] of a held bar (`head`, `tail`, `bar`, `begin`) by [seconds].
+  bool updateBarPart(String part, double seconds) => update(part, seconds);
+
   /// Queues a numeric carry update in FIFO order on the engine's `later` queue (for settled commits).
   void updateLater(String name, double a) {
-    assert(_carry, 'updateLater is for carry gestures');
-    ws.inside?.later('drag_update', name: name, number: a);
+    if (!_carry) return;
+    ws.inside?.dragUpdateLater(name, number: a);
   }
 
   /// Sends a word/color value into the carry drag (held in memory; zero SQLite writes until [letGo]).
   void updateWord(String name, String word) {
-    assert(_carry, 'updateWord is for carry gestures');
+    if (!_carry) return;
     ws.inside?.dragUpdateWord(name, word);
   }
 
@@ -131,43 +172,83 @@ class LiveEdit {
     _carriedLayer = null;
     _carriedPeers = const [];
     _carryToken++;
+    _onCancel = null;
     carryStart.clear();
     scrubbing.value = false;
     final m = ws.inside;
     if (m != null) {
-      ws.after(
-        m.later('drag_end', number: keep ? 1 : 0),
-        then ??
-            (done, why) {
-              if (!done && why.isNotEmpty) {
-                ws.notice = 'Not taken: ${why.split(':').first}';
-              }
-            },
-      );
+      ws.after(m.dragEnd(keep: keep), then ?? _defaultRefusal);
     }
   }
 
-  /// Closes any open carry state locally without sending `drag_end` (when the caller queues `drag_end` inside a group).
-  void releaseLocal() {
+  /// Ends an active carry drag and commits [extraWrites] (e.g. peer trims or multi-selected typed
+  /// edits) atomically inside a single undo group.
+  void commitCarryBatch(
+    void Function(Motolii m) extraWrites, {
+    void Function(bool done, String why)? then,
+  }) {
+    if (!_carry) return;
     _open = false;
     _carry = false;
     _carriedLayer = null;
     _carriedPeers = const [];
     _carryToken++;
+    _onCancel = null;
     carryStart.clear();
     scrubbing.value = false;
+    final m = ws.inside;
+    if (m == null) return;
+    m.beginUndoGroup();
+    m.dragEnd(keep: true);
+    extraWrites(m);
+    ws.after(m.endUndoGroup(), then ?? _defaultRefusal);
   }
 
   /// One-shot write of numeric [values] on [layer] as a single undo step via carry.
   void put(int layer, Map<String, double> values) {
     if (values.isEmpty || ws.inside == null) return;
     if (_carry) letGo(keep: true);
+    _clearKeyOverlayIfOpen();
     if (_open) done();
     hold(layer);
     for (final MapEntry(:key, :value) in values.entries) {
       updateLater(key, value);
     }
     letGo(keep: true);
+  }
+
+  // ---- keyframe overlay -------------------------------------
+
+  /// Begins an in-memory keyframe slide/stretch preview owned by [LiveEdit].
+  void holdKeyOverlay({VoidCallback? onCancel}) {
+    if (ws.playing) ws.playing = false;
+    if (_carry) letGo(keep: true);
+    _clearKeyOverlayIfOpen();
+    if (_open) done();
+    if (ws.inside == null) return;
+    _open = true;
+    _keyOverlay = true;
+    _onCancel = onCancel;
+  }
+
+  /// Updates the coalesced in-memory keyframe remap overlay (`spec` empty clears preview).
+  void updateKeyOverlay(String spec) {
+    if (!_keyOverlay) return;
+    ws.inside?.dragKeys(spec);
+  }
+
+  /// Commits keyframe moves/duplicates and clears the in-memory overlay atomically in one undo step.
+  void commitKeyOverlay(LiveWrites writes, {void Function(String? why)? then}) {
+    final m = ws.inside;
+    _keyOverlay = false;
+    _open = false;
+    _onCancel = null;
+    scrubbing.value = false;
+    if (m == null) return;
+    m.beginUndoGroup();
+    writes(m);
+    m.dragUpdateKeys('');
+    ws.after(m.endUndoGroup(), (done, why) => then?.call(done ? null : why));
   }
 
   // ---- live writes ------------------------------------------
@@ -177,6 +258,7 @@ class LiveEdit {
   void move(LiveWrites writes, {bool keysOnly = false}) {
     if (ws.playing) ws.playing = false;
     if (_carry) letGo(keep: true);
+    _clearKeyOverlayIfOpen();
     final m = ws.inside;
     if (m == null) return;
     _keysOnly = keysOnly;
@@ -185,7 +267,7 @@ class LiveEdit {
       return;
     }
     if (!_open) {
-      m.later('together', number: 1);
+      m.beginUndoGroup();
       _open = true;
       scrubbing.value = true;
     }
@@ -194,12 +276,10 @@ class LiveEdit {
     try {
       final layers = {...writes(m)};
       if (layers.length > 1) {
-        final show = keysOnly ? 'show_keys_layers' : 'show_layers';
-        shown = m.later(show, word: layers.join(' '));
+        shown = m.showLayersLater(layers, keysOnly: keysOnly);
       } else {
-        final show = keysOnly ? 'show_keys' : 'show';
         for (final t in layers.ifEmpty(0)) {
-          shown = m.later(show, layer: t);
+          shown = m.showLater(layer: t, keysOnly: keysOnly);
         }
       }
     } catch (_) {
@@ -224,17 +304,19 @@ class LiveEdit {
   /// of its own. [then] hears why the step was refused, or null when it was kept.
   void done([LiveWrites? last, void Function(String? why)? then]) {
     if (_carry) letGo(keep: true);
+    _clearKeyOverlayIfOpen();
     final m = ws.inside;
     if (m == null) return;
     _moveGen++;
     _going = false;
     _waiting = null;
     if (!_open && last == null) return;
-    if (!_open) m.later('together', number: 1);
+    if (!_open) m.beginUndoGroup();
     _open = false;
+    _onCancel = null;
     scrubbing.value = false;
     last?.call(m);
-    ws.after(m.later('together'), (done, why) => then?.call(done ? null : why));
+    ws.after(m.endUndoGroup(), (done, why) => then?.call(done ? null : why));
   }
 
   // ---- common -----------------------------------------------
@@ -245,10 +327,12 @@ class LiveEdit {
     _open = false;
     _going = false;
     _carry = false;
+    _keyOverlay = false;
     _carriedLayer = null;
     _carriedPeers = const [];
     _keysOnly = false;
     _waiting = null;
+    _onCancel = null;
     carryStart.clear();
     scrubbing.value = false;
   }
@@ -256,28 +340,39 @@ class LiveEdit {
   /// Releases the scrubbing notifier when the workspace controller disposes.
   void dispose() => scrubbing.dispose();
 
-  /// Takes the whole gesture back — carry or live writes — and returns whether there was one.
+  /// Takes the whole gesture back — carry, keyframe overlay, or live writes — and returns whether there was one.
   bool cancel() {
     final m = ws.inside;
     _moveGen++;
     _going = false;
     _waiting = null;
     if (!_open || m == null) return false;
+    final cb = _onCancel;
+    _onCancel = null;
+    if (_keyOverlay) {
+      _open = false;
+      _keyOverlay = false;
+      scrubbing.value = false;
+      m.dragKeys('');
+      cb?.call();
+      return true;
+    }
     if (_carry) {
       _open = false;
       _carry = false;
       _carriedLayer = null;
       _carriedPeers = const [];
-      _going = false;
+      _carryToken++;
       carryStart.clear();
       scrubbing.value = false;
-      ws.after(m.later('drag_end', number: 0));
+      ws.after(m.dragEnd(keep: false));
+      cb?.call();
       return true;
     }
     _open = false;
-    _going = false;
     scrubbing.value = false;
-    ws.after(m.later('together', number: -1));
+    ws.after(m.cancelUndoGroup());
+    cb?.call();
     return true;
   }
 }

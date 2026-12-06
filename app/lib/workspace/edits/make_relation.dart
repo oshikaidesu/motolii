@@ -5,9 +5,6 @@
 // It is one undo step, and the new behaviour is selected once it exists.
 import 'package:motolii/widgets/picks.dart';
 import 'package:motolii/workspace/edits/group_moves.dart';
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
-    as custom_panel
-    show relationLabel;
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/layers/relation_reads.dart';
@@ -16,8 +13,8 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
 
-/// The label of a relation file, as its row and card are named.
-String relationLabel(String kind) => custom_panel.relationLabel('', kind);
+export 'package:motolii/workspace/state/layers/relation_reads.dart'
+    show relationLabel;
 
 /// The selected layers a relation can hold. A relation that is selected with them, as Select All does, is left out.
 List<int> relatableLayers(WorkspaceController ws) => [

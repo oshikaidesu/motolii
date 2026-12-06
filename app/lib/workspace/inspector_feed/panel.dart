@@ -41,7 +41,7 @@ import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show cardGuideOf, cardHintOf, cardIoSummaryOf, cardPreviewPathOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
-import 'package:motolii/workspace/state/inspector/inspector_values.dart';
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd, soundLayer;

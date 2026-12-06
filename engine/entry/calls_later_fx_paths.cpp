@@ -144,7 +144,7 @@ constexpr LaterEntry kFxPathHandlers[] = {
     {"pen", handle_pen},
     {"adapter", handle_adapter},
     {"code", handle_code},
-    {"ask", handle_ask},
+    {"ask", handle_ask, false},
 };
 
 }  // namespace

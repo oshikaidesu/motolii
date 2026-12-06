@@ -2,14 +2,19 @@
 #include <algorithm>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <sstream>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "community/aviutl/aviutl.h"
 #include "community/aviutl/aviutl_run.h"
 #include "community/quickjs/script.h"
+#include "shelf/shelf_folders.h"
 #include "stage/effects/fx_runtime.h"
 #include "stage/effects/screen_fx.h"
 
@@ -100,6 +105,83 @@ class AviutlFxRuntimeProvider final : public FxRuntimeProvider {
   }
   std::string diskPath(const std::string& path) const override {
     return aviutl_path(path);
+  }
+  bool parameters(const std::string& path,
+                  std::vector<ScriptParameter>& out) const override {
+    out = aviutl_parameters(path);
+    return true;
+  }
+  std::string discoverShelfEntries() const override {
+    static std::mutex lock;
+    std::lock_guard<std::mutex> hold(lock);
+    static std::string all;
+    static int seen = -1;
+    static std::map<std::string,
+                    std::pair<std::filesystem::file_time_type, std::string>>
+        read;
+    if (!doc_folder_moved(seen)) return all;
+    all.clear();
+    std::error_code wrong;
+    for (const auto& dir : doc_folders("aviutl_scripts")) {
+      std::vector<std::filesystem::path> files;
+      for (auto e = std::filesystem::recursive_directory_iterator(dir, wrong);
+           !wrong && e != std::filesystem::recursive_directory_iterator();
+           e.increment(wrong))
+        if (e->is_regular_file(wrong) && aviutl_is(e->path().generic_string()))
+          files.push_back(e->path());
+      wrong.clear();
+      std::sort(files.begin(), files.end());
+      for (const auto& f : files) {
+        const auto stamp = std::filesystem::last_write_time(f, wrong);
+        auto& [when, lines] = read[f.generic_string()];
+        if (lines.empty() || when != stamp) {
+          when = stamp, lines.clear();
+          std::istringstream in(aviutl_read_file(f.generic_string()));
+          const bool many = f.filename().generic_string()[0] == '@';
+          std::string name = many ? "" : f.stem().generic_string(), label;
+          bool sound = false, clock = false;
+          const std::string ext = f.extension().generic_string();
+          const auto put = [&] {
+            std::string tags;
+            for (const auto& [on, word] :
+                 {std::pair{ext == ".scn2" || ext == ".scn", "transition"},
+                  {ext == ".obj2" || ext == ".obj", "generator"},
+                  {sound, "sound"},
+                  {clock, "time"}})
+              if (on) tags += (tags.empty() ? "" : " ") + std::string(word);
+            if (!name.empty()) {
+              const std::string ref =
+                  f.generic_string() + (many ? "#" + aviutl_word(name) : "");
+              lines +=
+                  name + "\t" + ref + "\t" + label +
+                  fx_shelf_tile_fields(
+                      ref, many ? std::filesystem::path()
+                                : std::filesystem::path(f).replace_extension(
+                                      ".png")) +
+                  "\t\t" + tags + "\n";
+            }
+            sound = clock = false;
+          };
+          for (std::string line; std::getline(in, line);) {
+            if (line.rfind("\xEF\xBB\xBF", 0) == 0) line.erase(0, 3);
+            line.erase(line.find_last_not_of(" \t\r") + 1);
+            if (many && line.rfind("@", 0) == 0) {
+              put(), name = line.substr(1), label.clear();
+              continue;
+            }
+            if (label.empty() && line.rfind("--label:", 0) == 0)
+              label = line.substr(8);
+            sound = sound || line.find("obj.getaudio") != std::string::npos;
+            clock = clock || line.find("obj.time") != std::string::npos ||
+                    line.find("obj.frame") != std::string::npos;
+          }
+          put();
+        }
+        all += lines;
+      }
+    }
+    if (!all.empty()) all.pop_back();
+    return all;
   }
   std::string reuseKey(const std::string& /*entry*/,
                        const std::string& path) const override {

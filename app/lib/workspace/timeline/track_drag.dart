@@ -429,16 +429,12 @@ class TrackDrag extends ChangeNotifier {
           now.difference(_lastTrimPush!).inMilliseconds >= 33) {
         _lastTrimPush = now;
         _pendingTrimSpan = null;
-        timeline_service.dragBarSpan(ws, startSec, durSec);
+        ws.live.updateBarSpan(startSec, durSec);
       } else {
         _pendingTrimSpan = (startSec, durSec);
       }
     } else {
-      timeline_service.dragBarPart(
-        ws,
-        'bar',
-        _span.delta / WorkspaceController.fps,
-      );
+      ws.live.updateBarPart('bar', _span.delta / WorkspaceController.fps);
     }
     notifyListeners();
   }
@@ -459,7 +455,26 @@ class TrackDrag extends ChangeNotifier {
         ..write(':')
         ..write((to / fps).toStringAsFixed(6));
     }
-    timeline_service.dragKeyOverlay(ws, buf.toString());
+    ws.live.updateKeyOverlay(buf.toString());
+  }
+
+  void _onLiveCancelled() {
+    final ws = workspace;
+    if (_slipWasFrame != null && ws != null) {
+      ws.frame = _slipWasFrame!;
+    }
+    _slipWasFrame = null;
+    _dragPointer = null;
+    _pendingTrimSpan = null;
+    _lastTrimPush = null;
+    _slideCache = const [];
+    _slideKeys = const [];
+    _slideStretches = const [];
+    _clearPointerState();
+    _clearPendingTaps();
+    _span.clear();
+    onDragStateChanged?.call();
+    notifyListeners();
   }
 
   /// Drag end. [keep] false = cancelled; commits range or keyframe batch in one undo step.
@@ -524,36 +539,31 @@ class TrackDrag extends ChangeNotifier {
         // Hold preview until the committed snapshot arrives so keyframes never flicker back.
         final token = _commit.start();
         onDragStateChanged?.call();
-        ws.live.done(
-          (m) {
-            final touched = duplicate
-                ? duplicateCachedKeyMoves(
-                    m,
-                    cache,
-                    (layer, frame, property) =>
-                        targetMap[(
-                          layer: layer,
-                          frame: frame,
-                          property: property,
-                        )] ??
-                        frame,
-                  )
-                : commitCachedKeyMoves(
-                    m,
-                    cache,
-                    (layer, frame, property) =>
-                        targetMap[(
-                          layer: layer,
-                          frame: frame,
-                          property: property,
-                        )] ??
-                        frame,
-                  );
-            // Clear the in-memory keyframe overlay atomically in the same render-thread batch.
-            timeline_service.clearKeyOverlayInBatch(m);
-            return touched;
-          },
-          (_) {
+        ws.live.commitKeyOverlay(
+          (m) => duplicate
+              ? duplicateCachedKeyMoves(
+                  m,
+                  cache,
+                  (layer, frame, property) =>
+                      targetMap[(
+                        layer: layer,
+                        frame: frame,
+                        property: property,
+                      )] ??
+                      frame,
+                )
+              : commitCachedKeyMoves(
+                  m,
+                  cache,
+                  (layer, frame, property) =>
+                      targetMap[(
+                        layer: layer,
+                        frame: frame,
+                        property: property,
+                      )] ??
+                      frame,
+                ),
+          then: (_) {
             if (!_commit.finish(token)) return;
             _span.clear();
             ws.reread();
@@ -573,10 +583,11 @@ class TrackDrag extends ChangeNotifier {
         );
         return;
       }
-      timeline_service.dragKeyOverlay(ws, '');
-      _span.clear();
-      onDragStateChanged?.call();
-      notifyListeners();
+      if (!ws.live.cancel()) {
+        _span.clear();
+        onDragStateChanged?.call();
+        notifyListeners();
+      }
       return;
     }
 
@@ -601,7 +612,7 @@ class TrackDrag extends ChangeNotifier {
     if (keep && moved && ws.live.isOpen) {
       if (pendingSpan != null &&
           (kind == SpanDragKind.head || kind == SpanDragKind.tail)) {
-        timeline_service.dragBarSpan(ws, pendingSpan.$1, pendingSpan.$2);
+        ws.live.updateBarSpan(pendingSpan.$1, pendingSpan.$2);
       }
       final token = _commit.start();
       _slipWasFrame = null;
@@ -609,14 +620,14 @@ class TrackDrag extends ChangeNotifier {
       if (_span.isTrimmingChildren && _span.targetLeadSpan != null) {
         final leadSpan = _span.targetLeadSpan!;
         final nextChildren = _span.targetChildSpans;
+        final nextPeers = _span.targetPeerSpans;
         final groupIds = {
           for (final l in ws.layers)
             if (l.kind == LayerKind.group) l.id,
         };
-        ws.live.releaseLocal();
-        ws.after(
-          timeline_service.commitGroupBulkTrim(
-            ws,
+        ws.live.commitCarryBatch(
+          (m) => timeline_service.appendGroupBulkTrimWrites(
+            m,
             leadId: block.leadId,
             leadSpan: leadSpan,
             isHead: kind == SpanDragKind.head,
@@ -624,9 +635,9 @@ class TrackDrag extends ChangeNotifier {
             nextChildSpans: nextChildren,
             groupIds: groupIds,
             origPeerSpans: block.peerSpans,
-            nextPeerSpans: _span.targetPeerSpans,
+            nextPeerSpans: nextPeers,
           ),
-          (done, why) {
+          then: (done, why) {
             finishClear(token);
             if (!done && why.isNotEmpty) {
               ws.notice = 'Not taken: ${why.split(':').first}';
@@ -635,15 +646,14 @@ class TrackDrag extends ChangeNotifier {
         );
       } else if (_span.targetPeerSpans.isNotEmpty) {
         final nextPeers = _span.targetPeerSpans;
-        ws.live.releaseLocal();
-        ws.after(
-          timeline_service.commitMultiBarTrim(
-            ws,
+        ws.live.commitCarryBatch(
+          (m) => timeline_service.appendMultiBarTrimWrites(
+            m,
             isHead: kind == SpanDragKind.head,
             origPeerSpans: block.peerSpans,
             nextPeerSpans: nextPeers,
           ),
-          (done, why) {
+          then: (done, why) {
             finishClear(token);
             if (!done && why.isNotEmpty) {
               ws.notice = 'Not taken: ${why.split(':').first}';
@@ -662,14 +672,15 @@ class TrackDrag extends ChangeNotifier {
         );
       }
     } else {
-      if (!keep && _slipWasFrame != null) {
-        ws.frame = _slipWasFrame!;
+      if (!ws.live.cancel()) {
+        if (!keep && _slipWasFrame != null) {
+          ws.frame = _slipWasFrame!;
+        }
+        _slipWasFrame = null;
+        _span.clear();
+        onDragStateChanged?.call();
+        notifyListeners();
       }
-      _slipWasFrame = null;
-      ws.live.letGo(keep: false);
-      _span.clear();
-      onDragStateChanged?.call();
-      notifyListeners();
     }
   }
 
@@ -908,7 +919,7 @@ class TrackDrag extends ChangeNotifier {
           toFrame: hi,
         );
         _targets = ws.snapTargets(skip: {for (final k in keys) k.layer});
-        if (ws.playing) ws.playing = false;
+        ws.live.holdKeyOverlay(onCancel: _onLiveCancelled);
         return true;
 
       case LaneKeyHit(:final layer, :final property, :final frame):
@@ -942,7 +953,7 @@ class TrackDrag extends ChangeNotifier {
             (layer: s.layer, frame: s.to, property: s.name),
           ],
         }.toList();
-        if (ws.playing) ws.playing = false;
+        ws.live.holdKeyOverlay(onCancel: _onLiveCancelled);
         _slideKeys = boundary;
         _slideStretches = activeStretches;
         _slideCache = timeline_service.cacheSelectedSlide(ws, boundary);
@@ -984,7 +995,7 @@ class TrackDrag extends ChangeNotifier {
     final held = (layer: layerId, frame: frame, property: property);
     final all = ws.keys.contains(held) ? ws.keys.toList() : [held];
     if (!ws.keys.contains(held)) ws.pickKey(held);
-    if (ws.playing) ws.playing = false;
+    ws.live.holdKeyOverlay(onCancel: _onLiveCancelled);
     _slideKeys = all;
     _slideStretches = const [];
     _slideCache = timeline_service.cacheSelectedSlide(ws, all);
@@ -1034,9 +1045,9 @@ class TrackDrag extends ChangeNotifier {
           l.id,
           for (final id in members)
             if (id != l.id) id,
-        ]);
+        ], onCancel: _onLiveCancelled);
       } else {
-        ws.live.hold(l.id);
+        ws.live.hold(l.id, onCancel: _onLiveCancelled);
       }
     } else {
       members = {l.id};
@@ -1061,7 +1072,7 @@ class TrackDrag extends ChangeNotifier {
           };
         }
       }
-      ws.live.hold(l.id);
+      ws.live.hold(l.id, onCancel: _onLiveCancelled);
     }
 
     _slip.start(ws, l);

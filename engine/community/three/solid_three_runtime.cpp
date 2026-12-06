@@ -13,6 +13,7 @@ namespace {
 class SolidThreeFxRuntimeProvider final : public FxRuntimeProvider {
  public:
   FxKind kind() const override { return FxKind::Solid; }
+  bool isExternalStep() const override { return false; }
   // Checked after TypeGpu and ISF so `.tgpu.js` never triggers disk probes.
   int priority() const override { return 40; }
   bool matches(const std::string& path) const override {

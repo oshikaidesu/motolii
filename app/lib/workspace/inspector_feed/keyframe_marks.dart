@@ -3,7 +3,7 @@
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
-import 'package:motolii/workspace/state/inspector/inspector_values.dart'
+import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
     show drawnTime;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

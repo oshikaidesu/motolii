@@ -12,13 +12,8 @@
 
 #include "base/file_read.h"
 #include "base/json.h"
-#include "community/after_effects_plugin/ae_plugin.h"
-#include "community/aviutl/aviutl.h"
 #include "community/isf/isf.h"
 #include "community/quickjs/script.h"
-#include "community/three/solid_three.h"
-#include "community/vision/vision_fx.h"
-#include "community/worker/worker_fx.h"
 #include "document/cards.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"

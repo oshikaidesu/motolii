@@ -13,7 +13,7 @@ import 'package:motolii/workspace/state/mcp/reference_analysis.dart'
 import 'package:motolii/workspace/inspector_feed/cards.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/state/mcp/agent_context.dart';
-import 'package:motolii/workspace/state/custom_panel/custom_panel_service.dart'
+import 'package:motolii/workspace/state/mcp/agent_scene_snapshot.dart'
     show writeAgentSceneSnapshot;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentPoint;

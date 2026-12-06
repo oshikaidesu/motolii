@@ -86,36 +86,22 @@ int addKeyframe(
   int layer,
   String name,
   double seconds,
-) =>
-    ws.inside?.later('key_here', layer: layer, name: name, number: seconds) ??
-    0;
+) => ws.inside?.keyHereLater(layer, name, seconds) ?? 0;
 
 /// Sets visible to 0 (hidden) or 1.
 int setLayerVisible(WorkspaceController ws, int layer, bool visible) =>
-    ws.inside?.later(
-      'set',
-      layer: layer,
-      name: 'visible',
-      number: visible ? 1 : 0,
-    ) ??
-    0;
+    ws.inside?.setLater(layer, 'visible', visible ? 1 : 0) ?? 0;
 
 /// Sets an audio layer's `volume` (used for audio mute toggle without altering `visible`).
 int setLayerVolume(WorkspaceController ws, int layer, double volume) =>
-    ws.inside?.later('set', layer: layer, name: 'volume', number: volume) ?? 0;
+    ws.inside?.setLater(layer, 'volume', volume) ?? 0;
 
 int setLayerClipped(WorkspaceController ws, int layer, bool clipped) =>
-    ws.inside?.later(
-      'set',
-      layer: layer,
-      name: 'clip',
-      number: clipped ? 1 : 0,
-    ) ??
-    0;
+    ws.inside?.setLater(layer, 'clip', clipped ? 1 : 0) ?? 0;
 
 /// Turns the switch [name] (`solo` or `lock`) on or off.
 int setLayerSwitch(WorkspaceController ws, int layer, String name, bool on) =>
-    ws.inside?.later('set', layer: layer, name: name, number: on ? 1 : 0) ?? 0;
+    ws.inside?.setLater(layer, name, on ? 1 : 0) ?? 0;
 
 int reorderLayer(
   WorkspaceController ws,
@@ -126,81 +112,58 @@ int reorderLayer(
   final m = ws.inside;
   if (m == null) return 0;
   if (newParent == null) {
-    return m.later('raise', layer: layer, number: places);
+    return m.raiseLater(layer, places);
   }
-  m.later('together', number: 1);
-  if (places != 0) m.later('raise', layer: layer, number: places);
-  m.later('set', layer: layer, name: 'parent', number: newParent.toDouble());
-  return m.later('together');
+  m.beginUndoGroup();
+  if (places != 0) m.raiseLater(layer, places);
+  m.setLater(layer, 'parent', newParent.toDouble());
+  return m.endUndoGroup();
 }
 
 int renameLayer(WorkspaceController ws, int layer, String name) =>
-    ws.inside?.later('say', layer: layer, name: 'name', word: name) ?? 0;
+    ws.inside?.sayLater(layer, 'name', name) ?? 0;
 
 int setTempo(WorkspaceController ws, double bpm) =>
-    ws.inside?.later('set', layer: 0, name: 'bpm', number: bpm) ?? 0;
+    ws.inside?.setLater(0, 'bpm', bpm) ?? 0;
 
 int setBeatGridStart(WorkspaceController ws, double seconds) =>
-    ws.inside?.later('set', layer: 0, name: 'bpm_from', number: seconds) ?? 0;
+    ws.inside?.setLater(0, 'bpm_from', seconds) ?? 0;
 
 int addMarker(WorkspaceController ws, double seconds, String name) =>
-    ws.inside?.later('mark', number: seconds, word: name) ?? 0;
+    ws.inside?.markLater(seconds, name: name) ?? 0;
 
 int renameMarker(WorkspaceController ws, double seconds, String name) =>
-    ws.inside?.later('mark', number: seconds, word: name) ?? 0;
+    ws.inside?.markLater(seconds, name: name) ?? 0;
 
 int removeMarker(WorkspaceController ws, double seconds) =>
-    ws.inside?.later('mark', number: seconds) ?? 0;
+    ws.inside?.markLater(seconds) ?? 0;
 
 /// [colour] is counted from 1.
 int recolourMarker(WorkspaceController ws, double seconds, int colour) =>
-    ws.inside?.later('mark_colour', number: seconds, word: '$colour') ?? 0;
+    ws.inside?.markColourLater(seconds, colour) ?? 0;
 
 /// Moves the marker from [from] to [to] as one undo step.
 int moveMarker(WorkspaceController ws, double from, double to, String name) {
   final m = ws.inside;
   if (m == null) return 0;
-  m.later('together', number: 1);
-  m.later('mark', number: from);
-  m.later('mark', number: to, word: name);
+  m.beginUndoGroup();
+  m.markLater(from);
+  m.markLater(to, name: name);
   if (ws.markColors[from] case final k?) {
-    m.later('mark_colour', number: to, word: '$k');
+    m.markColourLater(to, k);
   }
-  return m.later('together');
+  return m.endUndoGroup();
 }
 
 int setWorkArea(WorkspaceController ws, double from, double to) =>
     ws.inside?.later('work', number: from, word: '$to') ?? 0;
 
-/// Drags part [part] of a bar (`head`, `tail`, `bar`, `begin`) by [seconds].
-void dragBarPart(WorkspaceController ws, String part, double seconds) {
-  ws.inside?.dragUpdate(part, seconds);
-}
-
-/// Sets the held bar's absolute `(start, duration)` in seconds during head/tail trims.
-void dragBarSpan(
-  WorkspaceController ws,
-  double startSeconds,
-  double durationSeconds,
-) {
-  ws.inside?.dragUpdate('span', startSeconds, durationSeconds);
-}
-
-/// Updates the coalesced in-memory keyframe remap overlay (empty clears it).
-void dragKeyOverlay(WorkspaceController ws, String spec) {
-  ws.inside?.dragKeys(spec);
-}
-
-/// Clears the in-memory keyframe remap overlay inside an open render-thread batch.
-void clearKeyOverlayInBatch(Motolii m) {
-  m.later('drag_update', name: 'keys', word: '');
-}
-
-/// Commits an Option+drag group bulk trim in one undo step: keeps the held lead group trim,
-/// updates `element_length` on affected groups so extended children play instead of freezing,
-/// and applies head/tail trims to every affected descendant layer.
-int commitGroupBulkTrim(
-  WorkspaceController ws, {
+/// Appends the companion writes of an Option+drag group bulk trim inside an open
+/// [LiveEdit.commitCarryBatch] transaction: updates `element_length` on affected
+/// groups so extended children play instead of freezing, and applies head/tail
+/// trims to every affected descendant and peer layer.
+void appendGroupBulkTrimWrites(
+  Motolii m, {
   required int leadId,
   required ({int inF, int outF}) leadSpan,
   required bool isHead,
@@ -210,16 +173,11 @@ int commitGroupBulkTrim(
   Map<int, ({int inF, int outF})> origPeerSpans = const {},
   Map<int, ({int inF, int outF})> nextPeerSpans = const {},
 }) {
-  final m = ws.inside;
-  if (m == null) return 0;
   final fps = WorkspaceController.fps;
-  m.later('together', number: 1);
-  m.later('drag_end', number: 1);
-  m.later(
-    'set',
-    layer: leadId,
-    name: 'element_length',
-    number: math.max(1e-3, (leadSpan.outF - leadSpan.inF) / fps),
+  m.setLater(
+    leadId,
+    'element_length',
+    math.max(1e-3, (leadSpan.outF - leadSpan.inF) / fps),
   );
   void applyTrim(
     int id,
@@ -228,19 +186,14 @@ int commitGroupBulkTrim(
   ) {
     final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
     if (deltaF == 0) return;
-    m.later('drag_start', layer: id);
-    m.later(
-      'drag_update',
-      name: isHead ? 'head' : 'tail',
-      number: deltaF / fps,
-    );
-    m.later('drag_end', number: 1);
+    m.dragStart(id);
+    m.dragUpdateLater(isHead ? 'head' : 'tail', number: deltaF / fps);
+    m.dragEnd(keep: true);
     if (groupIds.contains(id)) {
-      m.later(
-        'set',
-        layer: id,
-        name: 'element_length',
-        number: math.max(1e-3, (next.outF - next.inF) / fps),
+      m.setLater(
+        id,
+        'element_length',
+        math.max(1e-3, (next.outF - next.inF) / fps),
       );
     }
   }
@@ -254,36 +207,26 @@ int commitGroupBulkTrim(
     final orig = origPeerSpans[peerId];
     if (orig != null) applyTrim(peerId, orig, next);
   }
-  return m.later('together');
 }
 
-/// Commits a multi-selected bar head/tail trim in one undo step: keeps the held lead trim
-/// and applies head/tail trims to every other selected peer bar.
-int commitMultiBarTrim(
-  WorkspaceController ws, {
+/// Appends the companion writes of a multi-selected bar head/tail trim inside an
+/// open [LiveEdit.commitCarryBatch] transaction.
+void appendMultiBarTrimWrites(
+  Motolii m, {
   required bool isHead,
   required Map<int, ({int inF, int outF})> origPeerSpans,
   required Map<int, ({int inF, int outF})> nextPeerSpans,
 }) {
-  final m = ws.inside;
-  if (m == null) return 0;
   final fps = WorkspaceController.fps;
-  m.later('together', number: 1);
-  m.later('drag_end', number: 1);
   for (final MapEntry(key: peerId, value: next) in nextPeerSpans.entries) {
     final orig = origPeerSpans[peerId];
     if (orig == null) continue;
     final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
     if (deltaF == 0) continue;
-    m.later('drag_start', layer: peerId);
-    m.later(
-      'drag_update',
-      name: isHead ? 'head' : 'tail',
-      number: deltaF / fps,
-    );
-    m.later('drag_end', number: 1);
+    m.dragStart(peerId);
+    m.dragUpdateLater(isHead ? 'head' : 'tail', number: deltaF / fps);
+    m.dragEnd(keep: true);
   }
-  return m.later('together');
 }
 
 /// Expands [seeds] with all unlocked descendant layers (so moving a group moves its children together).
@@ -316,13 +259,13 @@ int shiftLayersBy(
 ) {
   final m = ws.inside;
   if (m == null) return 0;
-  m.later('together', number: 1);
+  m.beginUndoGroup();
   for (final id in layers) {
-    m.later('drag_start', layer: id);
-    m.later('drag_update', name: 'bar', number: deltaSeconds);
-    m.later('drag_end', number: 1);
+    m.dragStart(id);
+    m.dragUpdateLater('bar', number: deltaSeconds);
+    m.dragEnd(keep: true);
   }
-  return m.later('together');
+  return m.endUndoGroup();
 }
 
 /// Reorders all layers in [movingIds] as one contiguous block before [insertBeforeLayerId]
@@ -340,7 +283,7 @@ int reorderLayers(
     for (final id in cur)
       if (movingIds.contains(id)) id,
   ];
-  m.later('together', number: 1);
+  m.beginUndoGroup();
   for (final id in moving) {
     final from = cur.indexOf(id);
     if (from < 0) continue;
@@ -355,12 +298,12 @@ int reorderLayers(
     if (from == to) continue;
     cur.removeAt(from);
     cur.insert(to, id);
-    m.later('raise', layer: id, number: (from - to).toDouble());
+    m.raiseLater(id, (from - to).toDouble());
   }
   for (final MapEntry(:key, :value) in reparent.entries) {
-    m.later('set', layer: key, name: 'parent', number: value.toDouble());
+    m.setLater(key, 'parent', value.toDouble());
   }
-  return m.later('together');
+  return m.endUndoGroup();
 }
 
 /// Trims or extends each layer's start to [seconds]; when [seconds] is past a layer's end, moves its start there.
@@ -372,13 +315,13 @@ int trimOrExtendStartToPlayhead(
   final m = ws.inside;
   if (m == null) return 0;
   final fps = WorkspaceController.fps;
-  m.later('together', number: 1);
+  m.beginUndoGroup();
   for (final l in layers) {
     final endSec = l.outF / fps;
     final how = seconds < endSec - 1e-3 ? 'extend' : 'playhead';
-    m.later('time_align', word: '$how $seconds ${l.id}');
+    m.timeAlignLater('$how $seconds ${l.id}');
   }
-  return m.later('together');
+  return m.endUndoGroup();
 }
 
 /// Trims or extends each layer's end to [seconds]; when [seconds] is before a layer's start, moves its end there.
@@ -390,21 +333,16 @@ int trimOrExtendEndToPlayhead(
   final m = ws.inside;
   if (m == null) return 0;
   final fps = WorkspaceController.fps;
-  m.later('together', number: 1);
+  m.beginUndoGroup();
   for (final l in layers) {
     final startSec = l.inF / fps;
     if (seconds > startSec + 1e-3) {
-      m.later(
-        'set',
-        layer: l.id,
-        name: 'duration',
-        number: math.max(1e-3, seconds - startSec),
-      );
+      m.setLater(l.id, 'duration', math.max(1e-3, seconds - startSec));
     } else {
-      m.later('time_align', word: 'playhead_end $seconds ${l.id}');
+      m.timeAlignLater('playhead_end $seconds ${l.id}');
     }
   }
-  return m.later('together');
+  return m.endUndoGroup();
 }
 
 /// Snapshots which properties each selected keyframe carries. Called once at drag start.
@@ -463,7 +401,7 @@ String layerSpeedHold(WorkspaceController ws, int layer) {
 
 /// Persists the time-stretch hold anchor (`start`, `now`, or `end`) of [layer].
 int setSpeedHold(WorkspaceController ws, int layer, String hold) =>
-    ws.inside?.later('say', layer: layer, name: 'speed_hold', word: hold) ?? 0;
+    ws.inside?.sayLater(layer, 'speed_hold', hold) ?? 0;
 
 /// Stretches [layer] to [speed] about [hold] (`start`, `now`, or `end`) at [now] seconds.
 int stretchLayerSpeed(
@@ -472,11 +410,4 @@ int stretchLayerSpeed(
   double speed,
   String hold,
   double now,
-) =>
-    ws.inside?.later(
-      'time_stretch',
-      layer: layer,
-      number: speed,
-      word: '$hold $now',
-    ) ??
-    0;
+) => ws.inside?.timeStretchLater(layer, speed, hold, now) ?? 0;

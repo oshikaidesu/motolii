@@ -93,7 +93,7 @@ void removeCard(
   }
   ws.after(
     title == 'Script'
-        ? m.later('say', layer: t, name: 'script', word: '')
+        ? m.sayLater(t, 'script', '')
         : m.later('fx_out', layer: t, word: title),
     (_, _) => ws.reread(),
   );
@@ -180,7 +180,7 @@ void putDownValue(WorkspaceController ws) {
   if (!ws.live.cancel()) {
     ws.live.scrubbing.value = false;
     final m = ws.inside;
-    if (m != null) ws.after(m.later('drag_end'));
+    if (m != null) ws.after(m.dragEnd(keep: false));
   }
 }
 
@@ -199,7 +199,7 @@ void applyKeyframeMark(
   final targets = ws.many.contains(t) ? ws.many.toList() : [t];
   // Only values each layer has are keyed. A flat layer has no scale_z, and asking for a key on it was refused,
   // which rolled back the whole undo step including the number just released.
-  m.later('together', number: 1);
+  m.beginUndoGroup();
   for (final target in targets) {
     final has = m.values(target).toSet();
     for (final n in [
@@ -218,7 +218,7 @@ void applyKeyframeMark(
       );
     }
   }
-  ws.after(m.later('together'), (done, why) {
+  ws.after(m.endUndoGroup(), (done, why) {
     if (!done && why.isNotEmpty) {
       ws.notice = 'Not taken: ${why.split(':').first}';
     }
@@ -277,16 +277,13 @@ void drivePropByBehaviour(
 ) {
   final m = ws.inside;
   if (m == null) return;
-  ws.after(m.later('add', name: 'behaviour', word: behaviour), null, (made) {
+  ws.after(m.addLater(name: 'behaviour', word: behaviour), null, (made) {
     if (made <= 0 || !identical(ws.inside, m) || m.isClosed) return;
-    ws.after(
-      m.later('set', layer: t, name: '${prop}_by', number: made.toDouble()),
-      (_, _) {
-        if (!identical(ws.inside, m) || m.isClosed) return;
-        ws.select(made);
-        ws.reread();
-      },
-    );
+    ws.after(m.setLater(t, '${prop}_by', made.toDouble()), (_, _) {
+      if (!identical(ws.inside, m) || m.isClosed) return;
+      ws.select(made);
+      ws.reread();
+    });
   });
 }
 
@@ -294,8 +291,5 @@ void drivePropByBehaviour(
 void undrivePropByBehaviour(WorkspaceController ws, int t, String prop) {
   final m = ws.inside;
   if (m == null) return;
-  ws.after(
-    m.later('set', layer: t, name: '${prop}_by', number: 0),
-    (_, _) => ws.reread(),
-  );
+  ws.after(m.setLater(t, '${prop}_by', 0), (_, _) => ws.reread());
 }

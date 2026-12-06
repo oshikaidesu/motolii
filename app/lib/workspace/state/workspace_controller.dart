@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/workspace/state/activity_log.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/drawing_inks.dart';
@@ -28,6 +29,10 @@ bool isSoundLayer(Motolii m, int t) => ProjectReader.isSound(m, t);
 /// The window's state. Every panel listens to this and nothing else, and never keeps a copy.
 /// Nothing ticks while idle; the playhead advances only while [playing].
 class WorkspaceController extends ChangeNotifier {
+  WorkspaceController() {
+    _instances.add(this);
+  }
+
   bool _disposed = false;
 
   /// True after [dispose] has run; async tasks check this before mutating controller state.
@@ -45,21 +50,28 @@ class WorkspaceController extends ChangeNotifier {
     notifyListeners(); // WorkspaceScope passes the aspect on to the widgets below.
   }
 
-  // Global so widgets can read fps/length/size without a controller at hand.
-  static final _composition = CompositionSettings();
+  // Tracks live controller instances so legacy static fps/duration/comp getters read
+  // the active instance without leaking settings across separate controllers or tests.
+  static final List<WorkspaceController> _instances = [];
+  static CompositionSettings get _activeComposition => _instances.isNotEmpty
+      ? _instances.last.composition
+      : CompositionSettings();
 
-  /// The composition's frame rate and length in frames.
-  static int get fps => _composition.frameRate;
-  static int get duration => _composition.duration;
+  /// This workspace instance's frame rate, length in frames, and pixel size.
+  final composition = CompositionSettings();
 
-  /// The composition's size in pixels.
-  static Size get comp => _composition.size;
+  /// The active composition's frame rate and length in frames.
+  static int get fps => _activeComposition.frameRate;
+  static int get duration => _activeComposition.duration;
+
+  /// The active composition's size in pixels.
+  static Size get comp => _activeComposition.size;
 
   /// What is read from the engine's document, and the gesture in progress.
   late final live = LiveEdit(this);
 
   late final project = ProjectReader(
-    composition: _composition,
+    composition: composition,
     playhead: playhead,
     onLayersRead: () => selection.syncWithLayers(),
     onChanged: () => _tell(WorkspaceAspect.document),
@@ -71,16 +83,14 @@ class WorkspaceController extends ChangeNotifier {
     onStageTextureChanged: () => _tell(WorkspaceAspect.stage),
   );
 
-  /// Ring buffer of recent editing actions so ACP can infer terse/implicit prompts.
-  final List<String> _recentActivity = [];
-  List<String> get recentActivity => List.unmodifiable(_recentActivity);
-  void recordActivity(String entry) {
-    final trimmed = entry.trim();
-    if (trimmed.isEmpty) return;
-    if (_recentActivity.isNotEmpty && _recentActivity.last == trimmed) return;
-    _recentActivity.add(trimmed);
-    if (_recentActivity.length > 8) _recentActivity.removeAt(0);
-  }
+  /// Bounded observer log of recent workspace actions.
+  final activity = ActivityLog();
+  List<String> get recentActivity => activity.entries;
+  void addActivityListener(ActivityListener listener) =>
+      activity.addListener(listener);
+  void removeActivityListener(ActivityListener listener) =>
+      activity.removeListener(listener);
+  void recordActivity(String entry) => activity.record(entry);
 
   List<Layer> get layers => project.layers;
   Motolii? get inside => project.inside;
@@ -120,11 +130,12 @@ class WorkspaceController extends ChangeNotifier {
 
   void _resetSession() {
     cancelTryOn();
+    composition.reset();
     playhead.playing = false;
     playhead.rate = 1.0;
     playhead.strikes = const [];
     trying = false;
-    _recentActivity.clear();
+    activity.clear();
     layout.view.remove('stage.isolate');
     live.reset();
     selection.reset();
@@ -207,9 +218,11 @@ class WorkspaceController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _instances.remove(this);
     cancelTryOn();
     live.cancel();
     live.dispose();
+    activity.dispose();
     project.dispose();
     notices.dispose();
     playhead.dispose();
@@ -240,7 +253,7 @@ class WorkspaceController extends ChangeNotifier {
   late final selection = Selection(
     engine: () => inside,
     layers: () => layers,
-    composition: _composition,
+    composition: composition,
     onChanged: () => _tell(WorkspaceAspect.picked),
     onLayerSelected: () => layout.toolPanelManual = null,
     onStretchSelected: () => layout.front('Ease'),
@@ -295,10 +308,11 @@ class WorkspaceController extends ChangeNotifier {
   /// The playhead.
   late final Playhead playhead = Playhead(
     engine: () => inside,
-    composition: _composition,
+    composition: composition,
     onPlayingChanged: () {
       if (!playhead.playing) {
-        final sec = playhead.frame / (fps > 0 ? fps : 60);
+        final rate = composition.frameRate > 0 ? composition.frameRate : 60;
+        final sec = playhead.frame / rate;
         recordActivity('paused at ${sec.toStringAsFixed(2)}s');
       }
       _tell(WorkspaceAspect.playing);
@@ -314,18 +328,20 @@ class WorkspaceController extends ChangeNotifier {
   set playing(bool p) {
     if (p && !playhead.playing) {
       final (wFrom, wTo) = work;
-      final wIn = (wFrom * fps).round().clamp(0, duration);
-      final wOut = (wTo * fps).round().clamp(0, duration);
+      final rate = composition.frameRate;
+      final total = composition.duration;
+      final wIn = (wFrom * rate).round().clamp(0, total);
+      final wOut = (wTo * rate).round().clamp(0, total);
       final hasWork = wOut > wIn;
       final looping = inside?.looping ?? true;
       if (looping) {
         if (hasWork && (frame >= wOut || frame < wIn)) {
           playhead.frame = wIn;
-        } else if (!hasWork && frame >= duration) {
+        } else if (!hasWork && frame >= total) {
           playhead.frame = 0;
         }
-      } else if (frame >= duration) {
-        playhead.frame = hasWork && wOut >= duration ? wIn : 0;
+      } else if (frame >= total) {
+        playhead.frame = hasWork && wOut >= total ? wIn : 0;
       } else if (hasWork && frame == wOut) {
         playhead.frame = wIn;
       }

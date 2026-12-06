@@ -23,6 +23,9 @@ using LaterHandler = int (*)(LaterContext&);
 struct LaterEntry {
   std::string_view cmd;
   LaterHandler fn;
+  // False for read-only / selection / watch / drag-start commands that never
+  // change rendered pixels, avoiding unnecessary GPU redraws or cache resets.
+  bool marksChanged = true;
 };
 
 std::span<const LaterEntry> later_layer_handlers();

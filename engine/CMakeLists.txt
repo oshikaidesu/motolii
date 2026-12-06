@@ -501,7 +501,7 @@ add_library(motolii_community_script_runner STATIC
 target_link_libraries(motolii_community_script_runner PUBLIC motolii_flags motolii_community_quickjs motolii_community_after_effects motolii_community_after_effects_plugin motolii_community_worker motolii_community_sites motolii_community_three motolii_community_aviutl motolii_community_subtitles motolii_media motolii_motion)
 
 
-# ThorVG: 2D drawings placed in the scene.
+# 2D vector/canvas layers (Skia Graphite 2D rendering, ThorVG path geometry/Lottie, libtess2 3D extrusion).
 add_library(motolii_stage_canvas STATIC
   stage/canvas/canvas_cache.cpp
   stage/canvas/canvas_change.cpp
