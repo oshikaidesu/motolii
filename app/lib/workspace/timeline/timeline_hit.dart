@@ -184,7 +184,7 @@ TrackHit hitTestTrack({
     final lane = l.lanes.where((a) => a.name == prop).firstOrNull;
     final frames = lane == null
         ? const <int>[]
-        : ([for (final sec in lane.at) (sec * WorkspaceController.fps).round()]
+        : ([for (final sec in lane.at) (sec * ws.composition.frameRate).round()]
             ..sort());
     if (closestKeyFrame(frames, view, p.dx) case final frame?) {
       return LaneKeyHit(layer: l, property: prop, frame: frame);

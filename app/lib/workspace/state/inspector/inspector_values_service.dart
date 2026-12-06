@@ -1,4 +1,4 @@
-// Inspector values: read from the engine at the drawn frame, written back on user changes.
+// Layer 3 (Engine Write Service): translates InspectorKey values between engine units and Inspector display numbers, reading at the drawn frame and writing back edits.
 import 'dart:math' as math;
 
 import 'package:motolii/bridge/motolii.dart';
@@ -7,6 +7,7 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfRgbFloats;
 import 'package:motolii/workspace/inspector_feed/cards.dart'
     show isEndImageParam;
@@ -38,9 +39,9 @@ double _unshown(WorkspaceController ws, int t, String n, double x) {
   String id,
   double x,
 ) {
-  if (id.startsWith('v_') &&
-      ws.inside!.shown(id.substring(2))?.look == 'thing') {
-    final prop = id.substring(2);
+  final prop = InspectorKey.stripValue(id);
+  if (prop == null) return null;
+  if (ws.inside!.shown(prop)?.look == 'thing') {
     final others = otherLayers(ws, t).values.toList(), i = x.round();
     if (isEndImageParam(prop)) {
       if (i <= 0) return (prop, 0);
@@ -50,10 +51,9 @@ double _unshown(WorkspaceController ws, int t, String n, double x) {
     // Another layer: None first, then the others by position.
     return (prop, i >= 1 && i <= others.length ? others[i - 1].toDouble() : 0);
   }
-  if (!id.startsWith('v_')) return null;
   final m = ws.inside;
   if (m == null) return null;
-  final n = id.substring(2);
+  final n = prop;
   final seen = (n == 'x' || n == 'y') ? m.shows(t, n, drawnTime(ws)) : null;
   if (seen != null && seen.$2) {
     // The value is displayed somewhere other than where it is stored, so the stored value moves by as much as the user moved the display.
@@ -96,7 +96,7 @@ Map<String, double> layerTransform(WorkspaceController ws, int? id) {
       final at = drawnTime(ws);
       return {
         for (final (_, names) in m.cards(0))
-          for (final n in names) 'v_$n': _onCard(ws, 0, n, at),
+          for (final n in names) InspectorKey.value(n): _onCard(ws, 0, n, at),
       };
     }
     final t = id, at = drawnTime(ws);
@@ -106,7 +106,7 @@ Map<String, double> layerTransform(WorkspaceController ws, int? id) {
       // The depth in canvas points. A flat layer shows Flat.
       'depth': r1(m.bounds(t)?[7] ?? 0),
       for (final (_, names) in m.cards(t))
-        for (final n in names) 'v_$n': _onCard(ws, t, n, at),
+        for (final n in names) InspectorKey.value(n): _onCard(ws, t, n, at),
     };
   }
   return const {};
@@ -127,7 +127,8 @@ void writeNumbers(
   // A word chosen on one of the engine's own cards is written as that word.
   final said = {
     for (final e in changed.entries)
-      if (e.key.startsWith('v_') && m.words(t, e.key.substring(2)).isNotEmpty)
+      if (InspectorKey.stripValue(e.key) case final prop?
+          when m.words(t, prop).isNotEmpty)
         e.key: e.value,
   };
   if (said.isNotEmpty) {
@@ -135,13 +136,10 @@ void writeNumbers(
     // One undo step, without waiting.
     m.beginUndoGroup();
     for (final e in said.entries) {
-      final ways = m.words(t, e.key.substring(2));
+      final prop = InspectorKey.stripValue(e.key)!;
+      final ways = m.words(t, prop);
       for (final o in [t, ..._withIt(ws, t)]) {
-        m.sayLater(
-          o,
-          e.key.substring(2),
-          ways[e.value.round().clamp(0, ways.length - 1)],
-        );
+        m.sayLater(o, prop, ways[e.value.round().clamp(0, ways.length - 1)]);
       }
     }
     ws.after(
@@ -154,9 +152,10 @@ void writeNumbers(
     };
     if (changed.isEmpty) return;
   }
-  if (changed['v_speed'] case final speed? when t > 0) {
+  final speedKey = InspectorKey.value('speed');
+  if (changed[speedKey] case final speed? when t > 0) {
     // Speed stretches the layer in time around the hold point. Applies on release only.
-    changed = {...changed}..remove('v_speed');
+    changed = {...changed}..remove(speedKey);
     if (!live) {
       if (ws.playing) ws.playing = false;
       ws.after(
@@ -255,16 +254,16 @@ bool writeWords(
       ws.live.hold(t, scrub: true, peers: _withIt(ws, t));
     }
     for (final e in changed.entries) {
-      if (e.key.startsWith('v_')) {
-        ws.live.updateWord(e.key.substring(2), e.value);
+      if (InspectorKey.stripValue(e.key) case final prop?) {
+        ws.live.updateWord(prop, e.value);
       }
     }
     return true;
   }
   if (wasDragging) {
     for (final e in changed.entries) {
-      if (e.key.startsWith('v_')) {
-        ws.live.updateWord(e.key.substring(2), e.value);
+      if (InspectorKey.stripValue(e.key) case final prop?) {
+        ws.live.updateWord(prop, e.value);
       }
     }
     ws.live.letGo(
@@ -278,8 +277,8 @@ bool writeWords(
   Iterable<int> say(Motolii m) {
     for (final target in targets) {
       for (final e in changed.entries) {
-        if (e.key.startsWith('v_')) {
-          m.sayLater(target, e.key.substring(2), e.value);
+        if (InspectorKey.stripValue(e.key) case final prop?) {
+          m.sayLater(target, prop, e.value);
         }
       }
     }
@@ -314,10 +313,10 @@ Map<String, String> inspectorWords(WorkspaceController ws, int? id) {
     // Macro mappings & labels are read even before the Macros card is open so
     // any number field's right-click menu can map/unmap directly.
     if (t > 0) ...{
-      'v_macro_map': m.word(t, 'macro_map'),
-      'v_macro_sources': m.word(t, 'macro_sources'),
-      'v_macro_names': m.word(t, 'macro_names'),
-      'v_macro_vars': m.word(t, 'macro_vars'),
+      InspectorKey.value('macro_map'): m.word(t, 'macro_map'),
+      InspectorKey.value('macro_sources'): m.word(t, 'macro_sources'),
+      InspectorKey.value('macro_names'): m.word(t, 'macro_names'),
+      InspectorKey.value('macro_vars'): m.word(t, 'macro_vars'),
     },
   };
 }
@@ -351,7 +350,7 @@ Map<String, String> _cardColors(
     for (final (_, names) in layerCardsOf(ws, t))
       for (final n in names)
         if (colourBaseOf(ws, n, names) case final base?)
-          'v_$base': hexOfRgbFloats(
+          InspectorKey.value(base): hexOfRgbFloats(
             m.value(t, '${base}_x', at) ?? 0,
             m.value(t, '${base}_y', at) ?? 0,
             m.value(t, '${base}_z', at) ?? 0,
@@ -360,7 +359,7 @@ Map<String, String> _cardColors(
       for (final n in names)
         if (m.words(t, n).isEmpty && m.range(t, n) == null)
           // Gradient stops shown by colour only (without position).
-          'v_$n': shownFactOf(ws, n)?.look == 'words'
+          InspectorKey.value(n): shownFactOf(ws, n)?.look == 'words'
               ? m.word(t, n)
               : m.word(t, n).isEmpty || m.word(t, n) == 'none'
               ? '—'

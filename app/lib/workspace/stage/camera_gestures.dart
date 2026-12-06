@@ -50,7 +50,7 @@ Offset? cameraFrameRollKnob(List<Offset> frame) {
 /// The layer ID camera [cam] is currently locked onto, or null when free.
 int? cameraTargetOf(WorkspaceController ws, int cam) {
   if (!isConnected(ws)) return null;
-  final at = ws.frame / WorkspaceController.fps;
+  final at = ws.frame / ws.composition.frameRate;
   final id = (layerValue(ws, cam, 'target', at) ?? 0).round();
   return id > 0 ? id : null;
 }
@@ -80,7 +80,7 @@ void cameraReleaseTarget(WorkspaceController ws, int cam) {
   if (!isConnected(ws)) return;
   final targetId = cameraTargetOf(ws, cam);
   if (targetId == null) return;
-  final at = ws.frame / WorkspaceController.fps;
+  final at = ws.frame / ws.composition.frameRate;
   final tx = layerValue(ws, targetId, 'x', at) ?? 0;
   final ty = layerValue(ws, targetId, 'y', at) ?? 0;
   final tz = layerValue(ws, targetId, 'z', at) ?? 0;
@@ -191,7 +191,12 @@ class CameraGestures extends ChangeNotifier {
       _dollyWs = ws;
       _dollyToken = ws.live.carryToken;
       _dollyAt =
-          layerValue(ws, cam, 'distance', ws.frame / WorkspaceController.fps) ??
+          layerValue(
+            ws,
+            cam,
+            'distance',
+            ws.frame / ws.composition.frameRate,
+          ) ??
           1;
     }
     final nextDist = _dollyAt! * math.exp(by * .002);
@@ -241,7 +246,7 @@ class CameraGestures extends ChangeNotifier {
       _drag.held = (from: local, moved: false, by: 'orbit');
       return;
     }
-    final at = ws.frame / WorkspaceController.fps;
+    final at = ws.frame / ws.composition.frameRate;
     ws.live.hold(cam);
     if (ws.playing) ws.playing = false;
     final pan =
@@ -271,7 +276,7 @@ class CameraGestures extends ChangeNotifier {
   }) {
     final ws = _stage.workspace,
         scene = _stage.scene,
-        at = ws.frame / WorkspaceController.fps;
+        at = ws.frame / ws.composition.frameRate;
     bool tryFrame(int id, List<Offset> frame, Offset? look, bool selected) {
       final rollKnob = cameraFrameRollKnob(frame);
       bool on(Offset? p, double reach) =>

@@ -2,6 +2,7 @@
 // keyframes. Each returns plain values, and none of them changes the document.
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -78,7 +79,7 @@ Map<String, String> keyableValuesOf(WorkspaceController ws, int t) {
   return {
     for (final (_, names) in layerCardsOf(ws, t))
       for (final n in names)
-        if (moving.contains(n)) 'v_$n': n,
+        if (moving.contains(n)) InspectorKey.value(n): n,
   };
 }
 

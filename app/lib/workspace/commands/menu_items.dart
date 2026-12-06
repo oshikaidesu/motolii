@@ -1,13 +1,10 @@
 // The menu bar, built from the workspace's commands (menu_bar.dart): the items, their shortcuts, and the skins offered.
-// ignore_for_file: invalid_use_of_protected_member
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/storage/open_in_host.dart';
 import 'package:motolii/storage/window_paths.dart' show clipboardFileThere;
 import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/widgets/modal_card.dart' show ModalCard;
-import 'package:motolii/workspace/commands/panel_requests.dart'
-    show selectedMarker;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/extensions/update_check.dart';
@@ -21,10 +18,6 @@ import 'package:motolii/workspace/commands/undo_step_name.dart'
     show undoStepName;
 
 extension WorkspaceMenuItems on WorkspaceState {
-  void _wear(String? skin) => setState(
-    () => ColorTheme.wear(skin),
-  ); // Also rebuilds the menus, because the skin in use is the one not offered.
-
   List<PlatformMenuItem> menus() {
     final does = commands();
     const textSafe = {
@@ -132,7 +125,7 @@ extension WorkspaceMenuItems on WorkspaceState {
         hasSel ||
         ws.keys.isNotEmpty ||
         ws.stretches.isNotEmpty ||
-        selectedMarker.value != null;
+        ws.requests.selectedMarker.value != null;
     final canOutline =
         open &&
         sel != null &&
@@ -300,12 +293,14 @@ extension WorkspaceMenuItems on WorkspaceState {
             members: [
               PlatformMenuItem(
                 label: 'Default',
-                onSelected: ColorTheme.skin == null ? null : () => _wear(null),
+                onSelected: ColorTheme.skin == null
+                    ? null
+                    : () => wearSkin(null),
               ),
               for (final n in ColorTheme.skinNames())
                 PlatformMenuItem(
                   label: n,
-                  onSelected: n == ColorTheme.skin ? null : () => _wear(n),
+                  onSelected: n == ColorTheme.skin ? null : () => wearSkin(n),
                 ),
             ],
           ),

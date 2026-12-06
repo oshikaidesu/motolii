@@ -11,7 +11,8 @@ import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 import 'package:motolii/widgets/text_gestures.dart';
 import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart';
-import 'package:motolii/workspace/commands/panel_requests.dart';
+import 'package:motolii/workspace/commands/panel_requests.dart'
+    show PanelRequests;
 import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/document/document_writes.dart';
@@ -55,28 +56,38 @@ class _SizeChipState extends State<SizeChip> {
   // The width the user is dragging to, or null when not dragging.
   double? _scrub;
   double _dx = 0;
+  PanelRequests? _requests;
 
   @override
-  void initState() {
-    super.initState();
-    sizeBoxRequested.addListener(_asked);
-    // The request may have been made while the window was still opening the new project.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _asked());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = WorkspaceScope.maybeRead(context)?.requests;
+    if (next != _requests) {
+      _requests?.sizeBoxRequested.removeListener(_asked);
+      _requests = next;
+      _requests?.sizeBoxRequested.addListener(_asked);
+      // The request may have been made while the window was still opening the new project.
+      if (_requests?.sizeBoxRequested.value == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _asked());
+      }
+    }
   }
 
   void _asked() {
+    final req = _requests;
     if (!mounted ||
-        !sizeBoxRequested.value ||
-        WorkspaceScope.read(context).onSize == null) {
+        req == null ||
+        !req.sizeBoxRequested.value ||
+        WorkspaceScope.maybeRead(context)?.onSize == null) {
       return;
     }
-    sizeBoxRequested.value = false;
+    req.sizeBoxRequested.value = false;
     _box.show();
   }
 
   @override
   void dispose() {
-    sizeBoxRequested.removeListener(_asked);
+    _requests?.sizeBoxRequested.removeListener(_asked);
     super.dispose();
   }
 
@@ -173,7 +184,7 @@ class _SizeChipState extends State<SizeChip> {
           MenuRow<int>(
             menuKey: const ValueKey('size-fps'),
             label: 'Frame rate',
-            value: WorkspaceController.fps,
+            value: ws.composition.frameRate,
             options: [
               for (final r in const [
                 12,
@@ -280,7 +291,7 @@ class _SizeChipState extends State<SizeChip> {
           ]),
           SizedBox(height: Shape.s(12)),
           Text(
-            '$shownW × $shownH  ·  ${WorkspaceController.fps} frames a second',
+            '$shownW × $shownH  ·  ${ws.composition.frameRate} frames a second',
             style: TextStyles.value(Grey.g76),
           ),
           if (documentEdited(ws) case final edited?) ...[

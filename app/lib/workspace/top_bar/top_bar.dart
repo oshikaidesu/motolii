@@ -100,12 +100,12 @@ class TopBar extends StatelessWidget {
           const SizeChip(),
           SizedBox(width: Shape.s(4)),
           Chip(
-            label: '${WorkspaceController.fps} fps',
+            label: '${ws.composition.frameRate} fps',
             look: ChipLook.readout(ink: Grey.g76),
           ),
           SizedBox(width: Shape.s(4)),
           Chip(
-            label: ws.timecode(WorkspaceController.duration),
+            label: ws.timecode(ws.composition.duration),
             look: ChipLook.readout(ink: Grey.g76),
           ),
           if (ws.animating) ...[

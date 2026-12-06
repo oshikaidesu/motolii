@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/transform/transform_canvas.dart'
     show transformHot;
@@ -15,7 +16,11 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/gestures.dart' show Gestures;
 
-const _ids = ['v_anchor_x', 'v_anchor_y', 'v_anchor_z'];
+const _ids = [
+  '${InspectorKey.valuePrefix}anchor_x',
+  '${InspectorKey.valuePrefix}anchor_y',
+  '${InspectorKey.valuePrefix}anchor_z',
+];
 const _spots = [
   'Top left',
   'Top',
@@ -56,7 +61,7 @@ class AnchorFold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
-    final params = {for (final p in card.params) 'v_${p.id}': p};
+    final params = {for (final p in card.params) InspectorKey.value(p.id): p};
     return ListenableBuilder(
       listenable: Listenable.merge([for (final id in _ids) doc.watch(id)]),
       builder: (context, _) {

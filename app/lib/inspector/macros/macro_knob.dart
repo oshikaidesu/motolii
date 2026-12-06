@@ -9,6 +9,7 @@ import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/macros/macro_model.dart';
@@ -56,7 +57,7 @@ class _MacroKnobState extends State<MacroKnob> {
   double _startY = 0;
   double _startVal = 0;
 
-  String get _id => 'v_macro_${widget.slot}';
+  String get _id => InspectorKey.macro(widget.slot);
 
   void _dragStart(DragStartDetails d) {
     _focus.requestFocus();
@@ -112,7 +113,7 @@ class _MacroKnobState extends State<MacroKnob> {
       child: ListenableBuilder(
         listenable: Listenable.merge([
           doc.watch(_id),
-          doc.watch('key:$_id'),
+          doc.watch(InspectorKey.keyed(_id)),
           doc.macroDrag,
         ]),
         builder: (context, _) {

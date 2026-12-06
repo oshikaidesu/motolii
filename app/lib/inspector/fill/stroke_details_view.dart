@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -38,8 +39,8 @@ class StrokeDetailsView extends StatelessWidget {
 
     final listenables = <Listenable>[
       doc,
-      if (capP != null) doc.watch('v_${capP.id}'),
-      if (joinP != null) doc.watch('v_${joinP.id}'),
+      if (capP != null) doc.watch(InspectorKey.value(capP.id)),
+      if (joinP != null) doc.watch(InspectorKey.value(joinP.id)),
     ];
 
     final numericParams = [?dashP, ?gapP, ?offsetP];
@@ -49,10 +50,15 @@ class StrokeDetailsView extends StatelessWidget {
       builder: (context, _) {
         final cap = capP == null
             ? 0
-            : (doc.get('v_${capP.id}') ?? capP.def).round().clamp(0, 2);
+            : (doc.get(InspectorKey.value(capP.id)) ?? capP.def).round().clamp(
+                0,
+                2,
+              );
         final join = joinP == null
             ? 0
-            : (doc.get('v_${joinP.id}') ?? joinP.def).round().clamp(0, 2);
+            : (doc.get(InspectorKey.value(joinP.id)) ?? joinP.def)
+                  .round()
+                  .clamp(0, 2);
 
         return Column(
           key: const ValueKey('inspector-stroke-details'),
@@ -77,8 +83,10 @@ class StrokeDetailsView extends StatelessWidget {
                                   'Square Cap',
                                 ][i],
                                 selected: cap == i,
-                                onTap: () =>
-                                    doc.set('v_${capP.id}', i.toDouble()),
+                                onTap: () => doc.set(
+                                  InspectorKey.value(capP.id),
+                                  i.toDouble(),
+                                ),
                                 draw: (c, s, ink) => _drawCapIcon(c, s, ink, i),
                               ),
                             ),
@@ -103,8 +111,10 @@ class StrokeDetailsView extends StatelessWidget {
                                   'Bevel Join',
                                 ][i],
                                 selected: join == i,
-                                onTap: () =>
-                                    doc.set('v_${joinP.id}', i.toDouble()),
+                                onTap: () => doc.set(
+                                  InspectorKey.value(joinP.id),
+                                  i.toDouble(),
+                                ),
                                 draw: (c, s, ink) =>
                                     _drawJoinIcon(c, s, ink, i),
                               ),
@@ -125,7 +135,7 @@ class StrokeDetailsView extends StatelessWidget {
                     Expanded(
                       child: InspectorNumberField(
                         numericParams[i],
-                        id: 'v_${numericParams[i].id}',
+                        id: InspectorKey.value(numericParams[i].id),
                         caption: numericParams[i].label,
                         compact: false,
                       ),

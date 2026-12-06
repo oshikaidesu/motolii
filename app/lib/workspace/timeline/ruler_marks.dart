@@ -7,8 +7,6 @@ import 'package:flutter/services.dart';
 
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/widgets/gestures.dart' show Gestures;
-import 'package:motolii/workspace/commands/panel_requests.dart'
-    show selectedMarker;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/live_edit.dart';
@@ -69,9 +67,11 @@ class RulerMarks extends ChangeNotifier {
   /// notify.
   void takeWorkArea() {
     if (_workDrag == null && !_workCommit.isPending) {
-      final (from, to) = workspace!.work;
-      _workIn = (from * WorkspaceController.fps).round();
-      _workOut = (to * WorkspaceController.fps).round();
+      final ws = workspace!;
+      final (from, to) = ws.work;
+      final fps = ws.composition.frameRate;
+      _workIn = (from * fps).round();
+      _workOut = (to * fps).round();
     }
   }
 
@@ -80,15 +80,14 @@ class RulerMarks extends ChangeNotifier {
     if (p.dy < TimelineMetrics.band + 1 || p.dy > TimelineMetrics.band + 15) {
       return null;
     }
+    final ws = workspace!;
+    final fps = ws.composition.frameRate;
     final view = _viewport.view;
     final xs = [
-      for (final m in workspace!.marks)
-        view.x((m.$1 * WorkspaceController.fps).round()).roundToDouble(),
+      for (final m in ws.marks) view.x((m.$1 * fps).round()).roundToDouble(),
     ];
-    for (final m in workspace!.marks.reversed) {
-      final x = view
-          .x((m.$1 * WorkspaceController.fps).round())
-          .roundToDouble();
+    for (final m in ws.marks.reversed) {
+      final x = view.x((m.$1 * fps).round()).roundToDouble();
       if (p.dx >= x - 2 && p.dx <= x + markerFlagRoom(m.$2, x, xs)) return m;
     }
     return null;
@@ -165,14 +164,16 @@ class RulerMarks extends ChangeNotifier {
   /// A press on the ruler at [p]: picks up the marker, the end of the work area or the work area under it, or else
   /// moves the playhead there.
   void down(Offset p) {
+    final ws = workspace!;
+    final fps = ws.composition.frameRate;
     final v = _viewport.view, f = v.frameAt(p.dx);
     _cancelled = false;
     _workDrag = null;
     _workCommit.reset();
     if (flagAt(p) case final flag?) {
       _markHeld = flag;
-      _markTo = (flag.$1 * WorkspaceController.fps).round();
-      _markGrab = f - flag.$1 * WorkspaceController.fps;
+      _markTo = (flag.$1 * fps).round();
+      _markGrab = f - flag.$1 * fps;
       _markOff = false;
       return;
     }
@@ -190,7 +191,7 @@ class RulerMarks extends ChangeNotifier {
         return;
       } else if (p.dx > a &&
           p.dx < b &&
-          (_workOut - _workIn) < WorkspaceController.duration) {
+          (_workOut - _workIn) < ws.composition.duration) {
         _workDrag = 2;
         _workGrab = f - _workIn;
         return;
@@ -202,11 +203,14 @@ class RulerMarks extends ChangeNotifier {
   /// The pointer moved to [p] during a drag on the ruler.
   void move(Offset p) {
     if (_cancelled) return;
+    final ws = workspace!;
+    final duration = ws.composition.duration;
+    final fps = ws.composition.frameRate;
     final f = _viewport.view.frameAt(p.dx).round();
     if (_markHeld != null) {
       _markTo = (_viewport.view.frameAt(p.dx) - _markGrab).round().clamp(
         0,
-        WorkspaceController.duration,
+        duration,
       );
       // Dragged off the ruler: the marker is deleted on release.
       _markOff =
@@ -215,10 +219,8 @@ class RulerMarks extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final totalDur = WorkspaceController.duration < 1
-        ? 1
-        : WorkspaceController.duration;
-    final minSpan = (WorkspaceController.fps ~/ 10).clamp(1, totalDur);
+    final totalDur = duration < 1 ? 1 : duration;
+    final minSpan = (fps ~/ 10).clamp(1, totalDur);
     switch (_workDrag) {
       case 0:
         // Allow short ~0.1s work areas for looping tight micro-motions; snap edge to timeline stops.
@@ -263,18 +265,20 @@ class RulerMarks extends ChangeNotifier {
       _cancelled = false;
       return;
     }
+    final ws = workspace!;
+    final fps = ws.composition.frameRate;
     if (_markHeld case (final at, final name)?) {
       _markHeld = null;
-      final to = _markTo / WorkspaceController.fps;
+      final to = _markTo / fps;
       if (_markOff) {
-        workspace!.after(timeline_service.removeMarker(workspace!, at));
-      } else if ((to - at).abs() >= 0.5 / WorkspaceController.fps) {
+        ws.after(timeline_service.removeMarker(ws, at));
+      } else if ((to - at).abs() >= 0.5 / fps) {
         // Moved: one undo step, and the name and colour are kept (the colour moves with the marker).
-        workspace!.after(timeline_service.moveMarker(workspace!, at, to, name));
+        ws.after(timeline_service.moveMarker(ws, at, to, name));
       } else {
         // Released where it was grabbed, so a small shake is not a drag. Treated as a click on the marker.
-        selectedMarker.value = (at, name);
-        workspace!
+        ws.requests.selectedMarker.value = (at, name);
+        ws
           ..playing = false
           ..frame = _markTo;
       }
@@ -283,14 +287,12 @@ class RulerMarks extends ChangeNotifier {
     }
     if (_workDrag != null &&
         (_workIn != _workStartIn || _workOut != _workStartOut)) {
+      // Work-area drag previews locally and commits once on release via PendingCommit
+      // (no LiveEdit gesture is needed because work-in/out does not mutate rendered layer values).
       final token = _workCommit.start();
       _workDrag = null;
-      workspace!.after(
-        timeline_service.setWorkArea(
-          workspace!,
-          _workIn / WorkspaceController.fps,
-          _workOut / WorkspaceController.fps,
-        ),
+      ws.after(
+        timeline_service.setWorkArea(ws, _workIn / fps, _workOut / fps),
         (_, _) {
           if (!_workCommit.finish(token)) return;
           takeWorkArea();
@@ -317,10 +319,12 @@ class RulerMarks extends ChangeNotifier {
 
   /// The markers on the ruler, as frame and name. These are the project's named times.
   List<(int, String)> get markers {
+    final ws = workspace!;
+    final fps = ws.composition.frameRate;
     return [
-      for (final (at, name) in workspace!.marks)
+      for (final (at, name) in ws.marks)
         if ((at, name) != _markHeld)
-          ((at * WorkspaceController.fps).round(), name)
+          ((at * fps).round(), name)
         else if (!_markOff)
           // The marker being dragged is drawn where the pointer holds it, and disappears when dragged off the ruler.
           (_markTo, name),
@@ -328,11 +332,14 @@ class RulerMarks extends ChangeNotifier {
   }
 
   /// The markers' colours by frame. The marker being dragged uses the frame where the pointer holds it.
-  Map<int, Color> get markerColors => {
-    for (final MapEntry(key: at, value: k) in workspace!.markColors.entries)
-      (_markHeld?.$1 == at ? _markTo : (at * WorkspaceController.fps).round()):
-          labelColor(k - 1),
-  };
+  Map<int, Color> get markerColors {
+    final ws = workspace!;
+    final fps = ws.composition.frameRate;
+    return {
+      for (final MapEntry(key: at, value: k) in ws.markColors.entries)
+        (_markHeld?.$1 == at ? _markTo : (at * fps).round()): labelColor(k - 1),
+    };
+  }
 
   /// Frames where the selected group's intro ends and its outro starts, for marking on the ruler.
   /// They are the End of intro and Start of outro values of the group's Element card (the engine's doc_element_clock).

@@ -28,7 +28,6 @@ import 'package:motolii/workspace/commands/keymap.dart';
 import 'package:motolii/workspace/commands/menu_bar.dart';
 import 'package:motolii/workspace/commands/menu_items.dart';
 import 'package:motolii/workspace/commands/menu_shown.dart';
-import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/dock/create/create_catalog.dart'
     show forgetRecipeFiles;
 import 'package:motolii/workspace/state/tiles/effect_tiles.dart';
@@ -208,6 +207,25 @@ class WorkspaceState extends State<Workspace> {
   bool settings = false;
   bool _openFailed = false;
 
+  /// Switches to the Projects Home overlay after stopping playback and capturing the poster.
+  void openHome() => setState(() {
+    ws.playing = false;
+    keepPoster();
+    settings = false;
+    home = true;
+  });
+
+  /// Dismisses the Projects Home overlay if currently shown.
+  void closeHome() {
+    if (home) setState(() => home = false);
+  }
+
+  /// Toggles the workspace Settings popover.
+  void toggleSettings() => setState(() => settings = !settings);
+
+  /// Applies [skin] (or the default skin when null) and rebuilds the menus.
+  void wearSkin(String? skin) => setState(() => ColorTheme.wear(skin));
+
   /// The other projects in the same folder.
   List<String> beside = const [];
   List<String> _documents() =>
@@ -336,7 +354,7 @@ class WorkspaceState extends State<Workspace> {
         'Flash check: too many flashes at ${fails.map((f) => '${clock(f.$1)}–${clock(f.$2)}').join(', ')} · $name',
     };
     if (fails case [(final from, _), ...]) {
-      ws.noticeGo = () => ws.frame = (from * WorkspaceController.fps).floor();
+      ws.noticeGo = () => ws.frame = (from * ws.composition.frameRate).floor();
     }
   }
 
@@ -345,7 +363,7 @@ class WorkspaceState extends State<Workspace> {
     setState(() => home = false);
     if (docs.length == 1) {
       if (docs.first != documentPath) await open(docs.first);
-      renderRequested.value++;
+      ws.requests.renderRequested.value++;
       return;
     }
     final back = documentPath;

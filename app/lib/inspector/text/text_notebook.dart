@@ -12,6 +12,7 @@ import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/text/text_ranges.dart'
     show
@@ -187,11 +188,12 @@ class _TextNotebookState extends State<TextNotebook> {
     final b = _wrapBounds();
     _draggingMargin = true;
     _dragStartX = d.localPosition.dx;
-    _dragStartWrap = (widget.doc.get('v_wrap_at') ?? b.def).clamp(b.min, b.max);
-    _dragStartWrapMode = widget.doc.get('v_wrap') ?? 0;
+    _dragStartWrap = (widget.doc.get(InspectorKey.value('wrap_at')) ?? b.def)
+        .clamp(b.min, b.max);
+    _dragStartWrapMode = widget.doc.get(InspectorKey.value('wrap')) ?? 0;
     widget.doc.beginGesture();
     if (_dragStartWrapMode.round() == 0 && widget.layer.containsKey('wrap')) {
-      widget.doc.set('v_wrap', 2);
+      widget.doc.set(InspectorKey.value('wrap'), 2);
     }
     setState(() {});
   }
@@ -207,16 +209,18 @@ class _TextNotebookState extends State<TextNotebook> {
       b.min,
       b.max,
     );
-    widget.doc.setMany({'v_wrap_at': next});
+    widget.doc.setMany({InspectorKey.value('wrap_at'): next});
   }
 
   void _endMarginDrag({bool cancel = false}) {
     if (!_draggingMargin) return;
     _draggingMargin = false;
     if (cancel) {
-      final restore = <String, double>{'v_wrap_at': _dragStartWrap};
+      final restore = <String, double>{
+        InspectorKey.value('wrap_at'): _dragStartWrap,
+      };
       if (widget.layer.containsKey('wrap')) {
-        restore['v_wrap'] = _dragStartWrapMode;
+        restore[InspectorKey.value('wrap')] = _dragStartWrapMode;
       }
       widget.doc.setMany(restore);
     }
@@ -237,20 +241,26 @@ class _TextNotebookState extends State<TextNotebook> {
     final scoped = widget.pickedCount != null || widget.activeClass != null;
     final vertical =
         layer.containsKey('writing') &&
-        (doc.get('v_writing') ?? 0).round() == 1;
-    final align = doc.get('v_align') ?? 0.5;
+        (doc.get(InspectorKey.value('writing')) ?? 0).round() == 1;
+    final align = doc.get(InspectorKey.value('align')) ?? 0.5;
     final alignIdx = align < 0.25 ? 0 : (align > 0.75 ? 2 : 1);
     final textAlign = switch (alignIdx) {
       0 => TextAlign.left,
       2 => TextAlign.right,
       _ => TextAlign.center,
     };
-    final kinsoku = (doc.get('v_kinsoku') ?? 0).round().clamp(0, 3);
-    final hanging = (doc.get('v_hanging') ?? 0) > 0.5;
-    final wrap = (doc.get('v_wrap') ?? 0).round().clamp(0, 5);
+    final kinsoku = (doc.get(InspectorKey.value('kinsoku')) ?? 0).round().clamp(
+      0,
+      3,
+    );
+    final hanging = (doc.get(InspectorKey.value('hanging')) ?? 0) > 0.5;
+    final wrap = (doc.get(InspectorKey.value('wrap')) ?? 0).round().clamp(0, 5);
     final wrapOn = wrap != 0;
     final wb = _wrapBounds();
-    final wrapAt = (doc.get('v_wrap_at') ?? wb.def).clamp(wb.min, wb.max);
+    final wrapAt = (doc.get(InspectorKey.value('wrap_at')) ?? wb.def).clamp(
+      wb.min,
+      wb.max,
+    );
 
     final detected = detectedCharClasses(
       widget.text,
@@ -395,7 +405,10 @@ class _TextNotebookState extends State<TextNotebook> {
                                 final at = _wrapCycle.indexOf(wrap);
                                 final next =
                                     _wrapCycle[(at + 1) % _wrapCycle.length];
-                                widget.doc.set('v_wrap', next.toDouble());
+                                widget.doc.set(
+                                  InspectorKey.value('wrap'),
+                                  next.toDouble(),
+                                );
                               },
                               onHorizontalDragStart: _startMarginDrag,
                               onHorizontalDragUpdate: (d) =>
@@ -421,7 +434,10 @@ class _TextNotebookState extends State<TextNotebook> {
                               ? 'Hanging punctuation ON (、。，． hang past margin)'
                               : 'Hanging punctuation OFF — click to hang 、。，． past margin',
                           Pressable(
-                            onTap: () => doc.set('v_hanging', hanging ? 0 : 1),
+                            onTap: () => doc.set(
+                              InspectorKey.value('hanging'),
+                              hanging ? 0 : 1,
+                            ),
                             builder: (_, hot) => SizedBox(
                               width: 16,
                               height: 16,
@@ -760,14 +776,18 @@ class _NotebookRuler extends StatelessWidget {
               active: vertical,
               label: vertical ? 'Vert' : 'Horiz',
               icon: (c, s, col) => _writingArrow(c, s, col, vertical),
-              onTap: () => doc.set('v_writing', vertical ? 0 : 1),
+              onTap: () =>
+                  doc.set(InspectorKey.value('writing'), vertical ? 0 : 1),
             ),
           if (layer.containsKey('align') && !scoped) ...[
             SizedBox(width: Shape.s(6)),
             _AlignRuler(
               alignIdx: alignIdx,
               vertical: vertical,
-              onSelect: (i) => doc.set('v_align', const [0.0, 0.5, 1.0][i]),
+              onSelect: (i) => doc.set(
+                InspectorKey.value('align'),
+                const [0.0, 0.5, 1.0][i],
+              ),
             ),
           ],
           const Spacer(),
@@ -845,7 +865,7 @@ class _NotebookRuler extends StatelessWidget {
               onTap: () {
                 final at = wrapCycle.indexOf(wrap);
                 final next = wrapCycle[(at + 1) % wrapCycle.length];
-                doc.set('v_wrap', next.toDouble());
+                doc.set(InspectorKey.value('wrap'), next.toDouble());
               },
             ),
         ],

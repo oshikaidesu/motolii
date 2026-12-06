@@ -4,17 +4,29 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/theme.dart';
+
+const _xId = '${InspectorKey.valuePrefix}x';
+const _yId = '${InspectorKey.valuePrefix}y';
+const _zId = '${InspectorKey.valuePrefix}z';
+const _scaleXId = '${InspectorKey.valuePrefix}scale_x';
+const _scaleYId = '${InspectorKey.valuePrefix}scale_y';
+const _rotateId = '${InspectorKey.valuePrefix}rotate';
+const _rotateXId = '${InspectorKey.valuePrefix}rotate_x';
+const _rotateYId = '${InspectorKey.valuePrefix}rotate_y';
+const _anchorXId = '${InspectorKey.valuePrefix}anchor_x';
+const _anchorYId = '${InspectorKey.valuePrefix}anchor_y';
 
 /// What a point of the preview grabs. Each part edits one Transform row and wears that row's colour on both.
 /// The colours are the skin's handle roles (`shelves/skins/*/theme.xml`).
 enum TransformZone {
-  move('v_x', 'HandleMove', InspectorSkin.handleMove),
-  scale('v_scale_x', 'HandleScale', InspectorSkin.handleScale),
-  rotate('v_rotate', 'HandleRotate', InspectorSkin.handleRotate),
-  pivot('v_anchor_x', 'HandlePivot', InspectorSkin.handlePivot),
-  lift('v_z', 'HandleLift', InspectorSkin.handleLift);
+  move(_xId, 'HandleMove', InspectorSkin.handleMove),
+  scale(_scaleXId, 'HandleScale', InspectorSkin.handleScale),
+  rotate(_rotateId, 'HandleRotate', InspectorSkin.handleRotate),
+  pivot(_anchorXId, 'HandlePivot', InspectorSkin.handlePivot),
+  lift(_zId, 'HandleLift', InspectorSkin.handleLift);
 
   const TransformZone(this.id, this.role, this.usual);
 
@@ -45,11 +57,11 @@ Offset turned(Offset p, double angle) => Offset(
 /// Where a layer stood and how large it was when its preview was opened, or last brought back to the middle.
 class TransformHome {
   TransformHome.of(Map<String, double> v)
-    : at = Offset(v['v_x'] ?? 0, v['v_y'] ?? 0),
-      z = v['v_z'] ?? 0,
+    : at = Offset(v[_xId] ?? 0, v[_yId] ?? 0),
+      z = v[_zId] ?? 0,
       size = math.max(
         1,
-        math.max((v['v_scale_x'] ?? 100).abs(), (v['v_scale_y'] ?? 100).abs()),
+        math.max((v[_scaleXId] ?? 100).abs(), (v[_scaleYId] ?? 100).abs()),
       );
   final Offset at;
   final double z;
@@ -69,15 +81,15 @@ class TransformLayout {
 
   /// Every value the preview edits.
   static const watched = [
-    'v_x', 'v_y', 'v_z', 'v_scale_x', 'v_scale_y', 'v_rotate', //
-    'v_rotate_x', 'v_rotate_y', 'v_anchor_x', 'v_anchor_y',
+    _xId, _yId, _zId, _scaleXId, _scaleYId, _rotateId, //
+    _rotateXId, _rotateYId, _anchorXId, _anchorYId,
   ];
 
   double value(String id) => values[id] ?? 0;
-  double get angle => value('v_rotate') * math.pi / 180;
-  double get tiltX => value('v_rotate_x') * math.pi / 180;
-  double get tiltY => value('v_rotate_y') * math.pi / 180;
-  double get z => value('v_z');
+  double get angle => value(_rotateId) * math.pi / 180;
+  double get tiltX => value(_rotateXId) * math.pi / 180;
+  double get tiltY => value(_rotateYId) * math.pi / 180;
+  double get z => value(_zId);
 
   /// The composition, 16:9, as large as fits.
   Rect get frame {
@@ -98,15 +110,15 @@ class TransformLayout {
       frame.center + (flat - frame.center) * depthScale(zc);
 
   Offset get half => Offset(
-    PreviewSize.objectWidth / 2 * value('v_scale_x') / home.size,
-    PreviewSize.objectHeight / 2 * value('v_scale_y') / home.size,
+    PreviewSize.objectWidth / 2 * value(_scaleXId) / home.size,
+    PreviewSize.objectHeight / 2 * value(_scaleYId) / home.size,
   );
   Offset get anchor => Offset(
-    (value('v_anchor_x') / 50 - 1) * half.dx,
-    (value('v_anchor_y') / 50 - 1) * half.dy,
+    (value(_anchorXId) / 50 - 1) * half.dx,
+    (value(_anchorYId) / 50 - 1) * half.dy,
   );
   Offset get flatPivot =>
-      frame.center + (Offset(value('v_x'), value('v_y')) - home.at) * perPixel;
+      frame.center + (Offset(value(_xId), value(_yId)) - home.at) * perPixel;
   Offset get pivot => _project(flatPivot, z - home.z);
 
   /// Whether the layer has left the frame; its home is then taken again where it is now.
@@ -198,20 +210,20 @@ class TransformLayout {
     switch (zone) {
       case TransformZone.move:
         final d = step / (perPixel * depthScale(z - home.z)) * rate;
-        return {'v_x': cur('v_x') + d.dx, 'v_y': cur('v_y') + d.dy};
+        return {_xId: cur(_xId) + d.dx, _yId: cur(_yId) + d.dy};
       case TransformZone.lift:
         return {
-          'v_z': cur('v_z') + step.dy / railHalf * PreviewSize.zReach * rate,
+          _zId: cur(_zId) + step.dy / railHalf * PreviewSize.zReach * rate,
         };
       case TransformZone.rotate when index == 1:
-        return {'v_rotate_x': cur('v_rotate_x') - step.dy * .8 * rate};
+        return {_rotateXId: cur(_rotateXId) - step.dy * .8 * rate};
       case TransformZone.rotate when index == 2:
-        return {'v_rotate_y': cur('v_rotate_y') + step.dx * .8 * rate};
+        return {_rotateYId: cur(_rotateYId) + step.dx * .8 * rate};
       case TransformZone.rotate:
         final a = (now - pivot).direction - (last - pivot).direction;
         return {
-          'v_rotate':
-              cur('v_rotate') +
+          _rotateId:
+              cur(_rotateId) +
               math.atan2(math.sin(a), math.cos(a)) * 180 / math.pi * rate,
         };
       case TransformZone.scale:
@@ -228,8 +240,8 @@ class TransformLayout {
         // Past the pivot a side flips, as a negative scale does in After Effects; the modifier only slows the change.
         double eased(double f) => f.sign * math.pow(f.abs(), rate);
         return {
-          'v_scale_x': value('v_scale_x') * eased(fx),
-          'v_scale_y': value('v_scale_y') * eased(fy),
+          _scaleXId: value(_scaleXId) * eased(fx),
+          _scaleYId: value(_scaleYId) * eased(fy),
         };
       case TransformZone.pivot:
         // The anchor is a share of the layer's box, and may lie outside it.
@@ -241,8 +253,8 @@ class TransformLayout {
             ? 0.0
             : d.dy / (2 * half.dy) * 100 * rate;
         return {
-          'v_anchor_x': cur('v_anchor_x') + dx,
-          'v_anchor_y': cur('v_anchor_y') + dy,
+          _anchorXId: cur(_anchorXId) + dx,
+          _anchorYId: cur(_anchorYId) + dy,
         };
     }
   }

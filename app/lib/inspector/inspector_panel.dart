@@ -1,3 +1,4 @@
+// Layer 1 (Pure UI): scrollable Inspector card stack driven by InspectorScope (fed by inspector_feed/panel.dart).
 import 'package:flutter/widgets.dart';
 import 'package:motolii/widgets/number_field.dart' show NumberField;
 
@@ -126,19 +127,69 @@ class AddEffectRow extends StatelessWidget {
   }
 }
 
+/// Per-workspace scroll offset and card filter memory shared across [InspectorPanel]
+/// rebuilds when switching layers, without leaking across projects or tests.
+class InspectorPanelMemory {
+  InspectorPanelMemory({this.maxEntries = 64});
+
+  final int maxEntries;
+  final _scroll = <Object, double>{};
+  final _filter = <Object, String>{};
+
+  double? scrollOf(Object key) => _scroll[key];
+
+  void saveScroll(Object key, double offset) {
+    putBounded(
+      _scroll,
+      key,
+      offset,
+      maxEntries: maxEntries,
+      refreshOrder: true,
+    );
+  }
+
+  String filterOf(Object key) => _filter[key] ?? '';
+
+  void saveFilter(Object key, String value) {
+    if (value.isEmpty) {
+      _filter.remove(key);
+    } else {
+      putBounded(
+        _filter,
+        key,
+        value,
+        maxEntries: maxEntries,
+        refreshOrder: true,
+      );
+    }
+  }
+
+  void clear() {
+    _scroll.clear();
+    _filter.clear();
+  }
+}
+
 /// The Inspector: one scrolling stack of the app's cards. Needs an InspectorHost above it.
 class InspectorPanel extends StatefulWidget {
-  const InspectorPanel({super.key, required this.width, required this.height});
+  const InspectorPanel({
+    super.key,
+    required this.width,
+    required this.height,
+    this.memory,
+  });
   final double width, height;
+
+  /// Optional external scroll/filter memory scoped to the enclosing pane or workspace.
+  final InspectorPanelMemory? memory;
+
   @override
   State<InspectorPanel> createState() => _InspectorPanelState();
 }
 
 class _InspectorPanelState extends State<InspectorPanel> {
-  static const _maxSavedEntries = 64;
-  // Preserve scroll offset and card filter per inspected layer across layer switches.
-  static final _savedScroll = <Object, double>{};
-  static final _savedFilter = <Object, String>{};
+  final _localMemory = InspectorPanelMemory();
+  InspectorPanelMemory get _memory => widget.memory ?? _localMemory;
 
   final _node = FocusNode(debugLabel: 'inspector');
   final _scroll = ScrollController();
@@ -165,13 +216,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
   void _rememberScroll() {
     final k = _stateKey;
     if (k != null && _scroll.hasClients) {
-      putBounded(
-        _savedScroll,
-        k,
-        _scroll.offset,
-        maxEntries: _maxSavedEntries,
-        refreshOrder: true,
-      );
+      _memory.saveScroll(k, _scroll.offset);
     }
   }
 
@@ -189,8 +234,8 @@ class _InspectorPanelState extends State<InspectorPanel> {
     final nextKey = (doc.kind, doc.name);
     if (_stateKey != nextKey) {
       _stateKey = nextKey;
-      _filter = _savedFilter[nextKey] ?? '';
-      final savedOffset = _savedScroll[nextKey];
+      _filter = _memory.filterOf(nextKey);
+      final savedOffset = _memory.scrollOf(nextKey);
       if (savedOffset != null && savedOffset > 0) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_scroll.hasClients) return;
@@ -203,19 +248,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
 
   void _setFilter(String value) {
     final k = _stateKey;
-    if (k != null) {
-      if (value.isEmpty) {
-        _savedFilter.remove(k);
-      } else {
-        putBounded(
-          _savedFilter,
-          k,
-          value,
-          maxEntries: _maxSavedEntries,
-          refreshOrder: true,
-        );
-      }
-    }
+    if (k != null) _memory.saveFilter(k, value);
     setState(() => _filter = value);
   }
 

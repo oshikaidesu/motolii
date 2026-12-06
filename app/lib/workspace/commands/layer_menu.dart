@@ -8,8 +8,6 @@ import 'package:motolii/inspector/audio/detach_audio_state.dart'
 import 'package:motolii/widgets/context_menu.dart' show ContextMenuItem;
 import 'package:motolii/workspace/commands/keymap.dart'
     show CommandIntent, keyLabel;
-import 'package:motolii/workspace/commands/panel_requests.dart'
-    show selectedMarker;
 import 'package:motolii/workspace/edits/keyframe_edits.dart'
     show copiedKeyframes, removeKeyframes;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
@@ -80,7 +78,7 @@ List<ContextMenuItem> layerContextMenu(
     ],
     ContextMenuItem('Rename…', () {
       // Clear any selected marker and target the right-clicked layer explicitly.
-      selectedMarker.value = null;
+      ws.requests.selectedMarker.value = null;
       ws.select(l.id);
       say('thing.rename');
     }, keys: keys('thing.rename')),
@@ -162,7 +160,7 @@ List<ContextMenuItem> layerContextMenu(
     }, keys: keys('thing.deactivate')),
     ContextMenuItem('Delete', () {
       // Clear keyframe/stretch/marker selection so "Delete" on a layer always deletes the layer(s).
-      selectedMarker.value = null;
+      ws.requests.selectedMarker.value = null;
       ws.clearKeys();
       say('thing.remove');
     }, keys: keys('thing.remove')),

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/agent_code_badge.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/card_meta_row.dart';
@@ -23,7 +24,6 @@ import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
-import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 
@@ -38,7 +38,6 @@ class ValuesCard extends StatefulWidget {
 class _ValuesCardState extends State<ValuesCard> {
   bool _savingTemp = false;
   bool _guideOpen = false;
-  String _saveError = '';
 
   @override
   Widget build(BuildContext context) {
@@ -150,52 +149,14 @@ class _ValuesCardState extends State<ValuesCard> {
                       ),
                     ),
                   ),
-                if (temp != null) ...[
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: Shape.s(4),
-                      vertical: Shape.s(1),
-                    ),
-                    margin: EdgeInsets.only(right: Shape.s(4)),
-                    decoration: BoxDecoration(
-                      color: temp.isAgent ? WindowTokens.well : Grey.g20,
-                      borderRadius: Shape.round(3),
-                      border: Border.all(
-                        color: temp.isAgent ? WindowTokens.accent : Grey.g38,
-                      ),
-                    ),
-                    child: Text(
-                      temp.isAgent ? 'AI' : 'TEMP',
-                      style:
-                          TextStyles.micro(
-                            temp.isAgent ? WindowTokens.accent : Grey.g76,
-                          ).copyWith(
-                            fontSize: TextStyles.px(8),
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
+                if (temp != null)
+                  AgentCodeHeaderControls(
+                    cardName: card.name,
+                    temp: temp,
+                    saving: _savingTemp,
+                    onToggleSave: () =>
+                        setState(() => _savingTemp = !_savingTemp),
                   ),
-                  Pressable(
-                    key: ValueKey('card-save-shelf:${card.name}'),
-                    tip: 'Save to Shelf',
-                    onTap: () => setState(() {
-                      _savingTemp = !_savingTemp;
-                      _saveError = '';
-                    }),
-                    builder: (_, h) => Padding(
-                      padding: EdgeInsets.only(right: Shape.s(6)),
-                      child: glyph(
-                        Shape.z(12),
-                        (c, s) => _drawSaveDisk(
-                          c,
-                          s,
-                          _savingTemp || h ? WindowTokens.accent : Grey.g76,
-                        ),
-                        h,
-                      ),
-                    ),
-                  ),
-                ],
                 // The range lock is open, so values may go past the range ends, as with Houdini's range lock. A press closes it.
                 if (past)
                   Pressable(
@@ -317,74 +278,9 @@ class _ValuesCardState extends State<ValuesCard> {
             ),
       children: [
         if (temp != null && _savingTemp)
-          Padding(
-            padding: EdgeInsets.only(bottom: Shape.s(6)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Save to ${temp.shelfLabel}',
-                      style: TextStyles.micro(Grey.g63),
-                    ),
-                    const Spacer(),
-                    Pressable(
-                      onTap: () => setState(() {
-                        _savingTemp = false;
-                        _saveError = '';
-                      }),
-                      builder: (_, h) => Text(
-                        'Cancel',
-                        style: TextStyles.micro(h ? Grey.g95 : Grey.g56),
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: Shape.s(3)),
-                Container(
-                  height: Shape.z(22),
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                  alignment: Alignment.centerLeft,
-                  decoration: BoxDecoration(
-                    color: Grey.g13,
-                    borderRadius: Shape.round(4),
-                    border: Border.all(color: WindowTokens.accent),
-                  ),
-                  child: TypedField(
-                    text: temp.suggestedName,
-                    take: true,
-                    escapes: true,
-                    style: TextStyles.label(Grey.g95),
-                    cursor: WindowTokens.accent,
-                    selection: WindowTokens.accent.withValues(alpha: 0.3),
-                    onDone: (entered) {
-                      if (entered == null) {
-                        setState(() {
-                          _savingTemp = false;
-                          _saveError = '';
-                        });
-                        return;
-                      }
-                      final why = temp.saveToShelf(entered);
-                      if (!mounted) return;
-                      setState(() {
-                        _saveError = why;
-                        if (why.isEmpty) _savingTemp = false;
-                      });
-                    },
-                  ),
-                ),
-                if (_saveError.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.only(top: Shape.s(2)),
-                    child: Text(
-                      _saveError,
-                      style: TextStyles.micro(Role.error),
-                    ),
-                  ),
-              ],
-            ),
+          AgentCodeSaveForm(
+            temp: temp,
+            onDismiss: () => setState(() => _savingTemp = false),
           ),
         CardMetaRow(
           card.name,
@@ -555,26 +451,6 @@ void _drawGrip(Canvas c, Size s, Color ink) {
       paint,
     );
   }
-}
-
-/// Draws a compact 12x12 save-disk icon for promoting a temporary card to the shelf.
-void _drawSaveDisk(Canvas c, Size s, Color color) {
-  final p = Paint()
-    ..color = color
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.2
-    ..strokeJoin = StrokeJoin.round;
-  final w = s.width, h = s.height;
-  final body = Path()
-    ..moveTo(w * .14, h * .14)
-    ..lineTo(w * .72, h * .14)
-    ..lineTo(w * .86, h * .28)
-    ..lineTo(w * .86, h * .86)
-    ..lineTo(w * .14, h * .86)
-    ..close();
-  c.drawPath(body, p);
-  c.drawRect(Rect.fromLTWH(w * .3, h * .14, w * .34, h * .26), p);
-  c.drawRect(Rect.fromLTWH(w * .26, h * .56, w * .48, h * .3), p);
 }
 
 /// Draws the bin that removes an effect

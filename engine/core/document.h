@@ -118,9 +118,25 @@ class CoreDocument {
                 LayerSpace space = LayerSpace::World25D);
   bool remove_layer(int layerId);
   bool has_layer(int layerId) const;
+  // Returns the live overlay layer if present, else the committed layer.
   const Layer* layer(int layerId) const;
+  // Always returns the untouched committed layer (never polluted by live drags).
+  const Layer* committed_layer(int layerId) const;
   const std::map<int, Layer>& layers() const { return layers_; }
   const std::vector<int>& layer_order() const { return order_; }
+
+  // Non-destructive live drag/preview overlays: `layer()` and `eval_*()` read
+  // overlays transparently, while `committed_layer()`, `layers()`,
+  // `sync_layer()`, and `save_sqlite()` strictly operate on committed state.
+  bool set_live_overlay(int explicitId, const std::string& kind,
+                        const std::string& name, int parent, LayerSpace space,
+                        bool postProcess, double start, double duration,
+                        bool visible, const std::vector<EffectStep>& effects,
+                        const PropertyMap& properties);
+  bool clear_live_overlay(int layerId);
+  void clear_all_live_overlays();
+  bool has_live_overlay(int layerId) const;
+  bool has_any_live_overlay() const { return !overlays_.empty(); }
 
   const std::unordered_map<std::string, std::string>& easings() const {
     return easings_;
@@ -210,6 +226,12 @@ class CoreDocument {
     int nextEffectId = 1;
   };
 
+  bool apply_layer_diff(Layer& dst, const Layer& prev, int explicitId,
+                        const std::string& kind, const std::string& name,
+                        int parent, LayerSpace space, bool postProcess,
+                        double start, double duration, bool visible,
+                        const std::vector<EffectStep>& effects,
+                        const PropertyMap& properties, bool& structChanged);
   Snapshot capture() const;
   void restore_with_bumped_versions(const Snapshot& target);
   void touch_document();
@@ -220,6 +242,7 @@ class CoreDocument {
   CompositionSettings settings_;
   std::vector<int> order_;
   std::map<int, Layer> layers_;
+  std::map<int, Layer> overlays_;
   std::unordered_map<std::string, std::string> easings_;
   int nextLayerId_ = 1;
   int nextEffectId_ = 1;

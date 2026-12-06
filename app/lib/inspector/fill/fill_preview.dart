@@ -14,6 +14,7 @@ import 'package:motolii/inspector/controls/link_line.dart'
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart'
     show WellPill, maybeTip;
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -87,8 +88,8 @@ class _FillPreviewState extends State<FillPreview> {
     _startAngle = null;
     _startScale = null;
     if (cancel && doc != null) {
-      if (sa != null) doc.set('v_gradient_angle', sa);
-      if (ss != null) doc.set('v_gradient_scale', ss);
+      if (sa != null) doc.set(InspectorKey.value('gradient_angle'), sa);
+      if (ss != null) doc.set(InspectorKey.value('gradient_scale'), ss);
     }
     if (doc != null && !doc.isDisposed) doc.endGesture();
     if (mounted) setState(() => _dragging = false);
@@ -138,12 +139,18 @@ class _FillPreviewState extends State<FillPreview> {
     if (_canDragAngle) {
       if (d.distance < 3) return;
       final deg = (math.atan2(-d.dx, d.dy) * 180 / math.pi).roundToDouble();
-      doc.set('v_gradient_angle', widget.angleParam!.typed(deg));
+      doc.set(
+        InspectorKey.value('gradient_angle'),
+        widget.angleParam!.typed(deg),
+      );
     } else if (_canDragRadius) {
       final rect = _plateRect(s);
       final maxR = rect.width * 0.34;
       final next = (d.distance / maxR * 4.0).clamp(0.1, 4.0);
-      doc.set('v_gradient_scale', widget.scaleParam!.typed(next));
+      doc.set(
+        InspectorKey.value('gradient_scale'),
+        widget.scaleParam!.typed(next),
+      );
     }
   }
 
@@ -152,18 +159,18 @@ class _FillPreviewState extends State<FillPreview> {
     if (opts.length < 2) return;
     // Include every mode (including "none") so users can always return to a solid fill.
     final next = (widget.gradIndex + 1) % opts.length;
-    doc.set('v_gradient', next.toDouble());
+    doc.set(InspectorKey.value('gradient'), next.toDouble());
   }
 
   void _cycleSpread(InspectorValues doc) {
     final opts = widget.spreadOptions;
     if (opts.length < 2) return;
     final next = (widget.spreadIndex + 1) % opts.length;
-    doc.set('v_gradient_spread', next.toDouble());
+    doc.set(InspectorKey.value('gradient_spread'), next.toDouble());
   }
 
   void _openColors(InspectorValues doc) =>
-      openPanelLink(doc, 'v_fill', LinkTo.colors);
+      openPanelLink(doc, InspectorKey.value('fill'), LinkTo.colors);
 
   static String _cap(String s) =>
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
@@ -362,7 +369,7 @@ class FillGradientPills extends StatelessWidget {
               label: modeLabel,
               icon: (c, s, col) => _drawModeGlyph(c, s, col, radial: radial),
               onTap: () => doc.set(
-                'v_gradient',
+                InspectorKey.value('gradient'),
                 ((gradIndex + 1) % gradOptions.length).toDouble(),
               ),
             ),
@@ -379,7 +386,7 @@ class FillGradientPills extends StatelessWidget {
               icon: (c, s, col) =>
                   _drawSpreadGlyph(c, s, col, spread: spreadIndex),
               onTap: () => doc.set(
-                'v_gradient_spread',
+                InspectorKey.value('gradient_spread'),
                 ((spreadIndex + 1) % spreadOptions.length).toDouble(),
               ),
             ),

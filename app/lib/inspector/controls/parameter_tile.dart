@@ -13,6 +13,7 @@ import 'package:motolii/inspector/controls/link_line.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_words.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -31,7 +32,7 @@ class ParameterTile extends StatelessWidget {
   const ParameterTile(this.p, {super.key});
   final Parameter p;
 
-  String get id => 'v_${p.id}';
+  String get id => InspectorKey.value(p.id);
 
   Widget _num(
     BuildContext context, {
@@ -232,9 +233,9 @@ class ParameterTile extends StatelessWidget {
       case ParameterLook.color when p.unit == 'file':
         // A file chosen from a shelf: media files link to Media, fonts link to Fonts.
         final isMedia =
-            id == 'v_hdr_file' ||
-            id == 'v_background_media' ||
-            id == 'v_fill_media';
+            id == InspectorKey.value('hdr_file') ||
+            id == InspectorKey.value('background_media') ||
+            id == InspectorKey.value('fill_media');
         final raw = doc.strings[id] ?? '—';
         final shown = raw.contains('/') ? raw.split('/').last : raw;
         return shell(

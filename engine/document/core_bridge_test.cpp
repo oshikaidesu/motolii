@@ -16,6 +16,7 @@
 #include "document/edit/layer_edit.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/value_at.h"
+#include "document/marks.h"
 #include "document/match.h"
 #include "document/match/match_layers.h"
 #include "document/undo.h"
@@ -106,9 +107,16 @@ TEST(CoreBridge, DraggingOneLayerSkipsOtherLayersAndOwnSourceInRealDoc) {
   EXPECT_EQ(d.dag_state.dirty_transforms.size(), 1u);
   EXPECT_TRUE(d.dag_state.dirty_sources.empty());
   EXPECT_TRUE(d.dag_state.dirty_fx.empty());
+  EXPECT_TRUE(d.core.has_live_overlay(ids[0]));
   EXPECT_NEAR(d.core.eval_number(ids[0], "x", 0.0), 0.75, 1e-6);
+  // Committed layer stays untouched while the live overlay is active.
+  ASSERT_NE(d.core.committed_layer(ids[0]), nullptr);
+  EXPECT_EQ(d.core.committed_layer(ids[0])->properties.count("x"), 0u);
 
   ASSERT_TRUE(doc_let_go(d, false));
+  doc_core_sync(d, 0.0, ids[0]);
+  EXPECT_FALSE(d.core.has_any_live_overlay());
+  EXPECT_NEAR(d.core.eval_number(ids[0], "x", 0.0), 0.0, 1e-6);
 }
 
 TEST(CoreBridge, CrossLayerExternalMaskOrdersProducerBeforeConsumerInDoc) {
@@ -346,6 +354,7 @@ TEST(CoreBridge, IncrementalCoreAndDagSyncSkipsUntouchedLayersDuringDragAndPlayb
   ASSERT_TRUE(doc_let_go(d, false));
   doc_core_sync(d, 0.5, ids[0]);
   EXPECT_EQ(d.dag_state.core_layer_sync_count - beforeRelease, 1u);
+  EXPECT_FALSE(d.core.has_any_live_overlay());
   EXPECT_NEAR(d.core.eval_number(target, "x", 0.5), 0.0, 1e-6);
 
   const uint64_t beforeIdle = d.dag_state.core_layer_sync_count;
@@ -492,6 +501,44 @@ TEST(CoreBridge, DirectWriteApiKeepsCoreCoherentWithZeroFullScansAndRollback) {
   EXPECT_NEAR(doc_number(d, l2, "y", 1.5, 0.0), 41.0, 1e-6);
   ASSERT_TRUE(doc_erase_layer(d, l2));
   EXPECT_EQ(d.core.layer(l2), nullptr);
+}
+
+TEST(CoreBridge, CopyPropAndLayerZeroMarksGuidesKeepCoreCoherentWithZeroScans) {
+  BridgeDoc env;
+  Doc& d = *env.d;
+  const int l1 = env.AddLayer("shape", "rect");
+  doc_core_sync(d, 0.0, l1);
+  const uint64_t scans = d.dag_state.sql_scans;
+
+  // doc_copy_prop duplicates keyed properties and easings cleanly with 0 scans.
+  ASSERT_TRUE(doc_write_key(d, l1, "js_src_amt", 0.0, 1.0, "Linear"));
+  ASSERT_TRUE(doc_write_key(d, l1, "js_src_amt", 1.0, 5.0, "SlowOut"));
+  ASSERT_TRUE(doc_copy_prop(d, l1, "js_src_amt", "js_dst_amt"));
+  EXPECT_EQ(d.dag_state.sql_scans, scans);
+  EXPECT_EQ(doc_keys(d, l1, "js_dst_amt"), 2);
+  EXPECT_NEAR(doc_number(d, l1, "js_dst_amt", 1.0, 0.0), 5.0, 1e-6);
+
+  // doc_work_is, doc_guide, and doc_mark_colour update layer 0 in CoreDocument
+  // with zero full SQLite scans.
+  ASSERT_TRUE(doc_work_is(d, 1.0, 4.0));
+  double wIn = 0.0, wOut = 0.0;
+  doc_work(d, &wIn, &wOut);
+  EXPECT_NEAR(wIn, 1.0, 1e-6);
+  EXPECT_NEAR(wOut, 4.0, 1e-6);
+  EXPECT_EQ(d.dag_state.sql_scans, scans);
+
+  ASSERT_TRUE(doc_guide(d, "x", 0.25, true));
+  ASSERT_TRUE(doc_guide(d, "y", -0.5, true));
+  EXPECT_EQ(doc_guides(d), "x 0.25\ny -0.5\n");
+  ASSERT_TRUE(doc_guide(d, "x", 0.25, false));
+  EXPECT_EQ(doc_guides(d), "y -0.5\n");
+  EXPECT_EQ(d.dag_state.sql_scans, scans);
+
+  ASSERT_TRUE(doc_mark(d, 2.0, "Beat"));
+  ASSERT_TRUE(doc_mark_colour(d, 2.0, 4));
+  EXPECT_EQ(doc_mark_colours(d), "2 4\n");
+  ASSERT_TRUE(doc_mark_colour(d, 2.0, 0));
+  EXPECT_EQ(doc_mark_colours(d), "");
 }
 
 }  // namespace

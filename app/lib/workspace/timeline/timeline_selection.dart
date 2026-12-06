@@ -2,8 +2,6 @@
 // lane labels, Shift+Arrow, and marquee boxes). Every new selectable timeline entity plugs into
 // [applyClickSelection] and [applyMarqueeSelection] so plain/Cmd/Shift/Cmd+Shift/marquee rules never drift.
 import 'package:motolii/widgets/picks.dart';
-import 'package:motolii/workspace/commands/panel_requests.dart'
-    show selectedMarker;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -71,7 +69,7 @@ void applyLayerSelection(
   int? primary,
   bool inOrder = true,
 }) {
-  selectedMarker.value = null;
+  ws.requests.selectedMarker.value = null;
   final ids = picked.toSet();
   if (ids.isEmpty) {
     ws.select(null);
@@ -165,7 +163,7 @@ List<SelectedKeyframe> orderedKeyframesFor(
     final lane = l?.lanes.where((a) => a.name == laneProperty).firstOrNull;
     if (lane != null) {
       final frames = [
-        for (final s in lane.at) (s * WorkspaceController.fps).round(),
+        for (final s in lane.at) (s * ws.composition.frameRate).round(),
       ]..sort();
       return [
         for (final f in frames)
@@ -196,7 +194,7 @@ List<SelectedKeyframe> orderedLaneKeyframesFor(
 }) {
   final visible = visibleLayerOrder(ws);
   final byId = {for (final l in ws.layers) l.id: l};
-  final fps = WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
   final out = <SelectedKeyframe>[];
   for (final id in visible) {
     final l = byId[id];
@@ -280,7 +278,7 @@ StretchPicked? resolveTimelineStretch(
   final l = ws.layers.where((x) => x.id == layerId).firstOrNull;
   final lane = l?.lanes.where((a) => a.name == propName).firstOrNull;
   if (lane == null || lane.at.length < 2) return null;
-  final fps = WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
   for (var i = 0; i + 1 < lane.at.length; i++) {
     final f = (lane.at[i] * fps).round();
     if (f == fromFrame) {
@@ -305,7 +303,7 @@ List<StretchPicked> orderedStretchesFor(
 }) {
   final visible = visibleLayerOrder(ws);
   final byId = {for (final l in ws.layers) l.id: l};
-  final fps = WorkspaceController.fps;
+  final fps = ws.composition.frameRate;
   final out = <StretchPicked>[];
   for (final id in visible) {
     final l = byId[id];

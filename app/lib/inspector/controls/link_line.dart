@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/parameter_grid.dart'
     show Swatch, parseColorTokens;
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
@@ -12,8 +13,8 @@ import 'package:motolii/widgets/number_field.dart' show blockValue;
 
 /// Routes the inspector to [to]'s shelf aimed at parameter [id].
 void openPanelLink(InspectorValues doc, String id, LinkTo to) {
-  doc.strings['route.at'] = id;
-  doc.str('route', to.route);
+  doc.strings[InspectorRoute.aimKey] = id;
+  doc.str(InspectorRoute.pathKey, to.route);
 }
 
 /// The panels that own lists of choices, such as fonts and colours.

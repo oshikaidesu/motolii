@@ -16,7 +16,8 @@ import 'package:motolii/storage/free_space.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable, Segmented;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
-import 'package:motolii/workspace/commands/panel_requests.dart';
+import 'package:motolii/workspace/commands/panel_requests.dart'
+    show PanelRequests;
 import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/document/document_writes.dart';
@@ -40,15 +41,22 @@ class _RenderState extends State<RenderButton> {
       _name = TextEditingController(),
       _focus = FocusNode();
   late final _ime = ImeGuard(controller: _name);
+  PanelRequests? _requests;
+
   @override
-  void initState() {
-    super.initState();
-    renderRequested.addListener(_ask);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = WorkspaceScope.maybeRead(context)?.requests;
+    if (next != _requests) {
+      _requests?.renderRequested.removeListener(_ask);
+      _requests = next;
+      _requests?.renderRequested.addListener(_ask);
+    }
   }
 
   @override
   void dispose() {
-    renderRequested.removeListener(_ask);
+    _requests?.renderRequested.removeListener(_ask);
     _ime.dispose();
     _name.dispose();
     _focus.dispose();
@@ -135,7 +143,7 @@ class _RenderState extends State<RenderButton> {
 
   Widget _dialog(WorkspaceController ws) {
     final (from, to) = ws.work;
-    final frames = ((to - from) * WorkspaceController.fps).round();
+    final frames = ((to - from) * ws.composition.frameRate).round();
     final w = ArtGeometry.comp.width, h = ArtGeometry.comp.height;
     return ModalCard(
       title: 'Render',
@@ -257,10 +265,11 @@ class _RenderState extends State<RenderButton> {
       for (final p in sizeResolutions)
         if (p < math.min(w, h)) (p, '${p}p'),
     ];
+    final fps = ws.composition.frameRate;
     final rates = [
-      (0, '${WorkspaceController.fps}'),
+      (0, '$fps'),
       for (final r in const [120, 60, 30, 24, 15])
-        if (r != WorkspaceController.fps) (r, '$r'),
+        if (r != fps) (r, '$r'),
     ];
     final qualities = [
       (0, 'Auto'),

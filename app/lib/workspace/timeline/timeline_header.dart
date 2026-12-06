@@ -117,7 +117,7 @@ class TimelineHeader extends StatelessWidget {
                 key: const ValueKey('ws-tl-end'),
                 tip: 'Go to End',
                 keys: keysOf(context, 'frame.last'),
-                onTap: () => onStep(WorkspaceController.duration - ws.frame),
+                onTap: () => onStep(ws.composition.duration - ws.frame),
               ),
               SizedBox(width: Shape.s(2)),
               _RoundButton(
@@ -150,7 +150,7 @@ class TimelineHeader extends StatelessWidget {
                 builder: (_, _) => _RoundButton(
                   ws.marks.any(
                         (k) =>
-                            (k.$1 * WorkspaceController.fps).round() ==
+                            (k.$1 * ws.composition.frameRate).round() ==
                             ws.frame,
                       )
                       ? TimelineGlyphs.minus
@@ -178,12 +178,11 @@ class TimelineHeader extends StatelessWidget {
                   parse: (said) => parseTimecode(
                     said,
                     ws.frame,
-                    WorkspaceController.fps,
+                    ws.composition.frameRate,
                   )?.toDouble(),
                   sayOnLeave: false,
                   onType: (to) => onStep(
-                    to.round().clamp(0, WorkspaceController.duration) -
-                        ws.frame,
+                    to.round().clamp(0, ws.composition.duration) - ws.frame,
                   ),
                   paint: (_, shown, typing) => typing
                       ? SizedBox(width: Shape.z(72), child: shown)
@@ -196,7 +195,7 @@ class TimelineHeader extends StatelessWidget {
               SizedBox(width: Shape.s(8)),
               if (roomy) ...[
                 Text(
-                  '/ ${ws.timecode(WorkspaceController.duration)}',
+                  '/ ${ws.timecode(ws.composition.duration)}',
                   style: TextStyles.value(Grey.g56),
                 ),
                 SizedBox(width: Shape.s(10)),

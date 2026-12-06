@@ -1,6 +1,4 @@
 // The commands that place the selected layers: align, fit, flip and stacking order, and the time commands that align them on the timeline.
-// setState is called from an extension on the State itself, which the analyzer only allows in a class or mixin.
-// ignore_for_file: invalid_use_of_protected_member
 
 import 'package:flutter/widgets.dart';
 
@@ -9,7 +7,6 @@ import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show reorderLayer, trimOrExtendEndToPlayhead, trimOrExtendStartToPlayhead;
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/workspace.dart';
 
 /// The time commands and the arrange commands, as the menu lists them: the label and the command's ending.
@@ -57,7 +54,7 @@ extension ArrangeCommands on WorkspaceState {
           // Acts on the selected layers in the order they were selected.
           final all = pickedLayers();
           if (!projectOpen(ws) || all.isEmpty) return;
-          final now = ws.frame / WorkspaceController.fps;
+          final now = ws.frame / ws.composition.frameRate;
           if (how == 'extend' || how == 'trim_end') {
             final byId = {for (final l in ws.layers) l.id: l};
             final layers = [for (final id in all) ?byId[id]];

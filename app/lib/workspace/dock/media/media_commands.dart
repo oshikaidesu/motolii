@@ -7,7 +7,6 @@ import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/dock/media/timesheet.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/state/media/media_service.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
 
 class MediaCommands {
   MediaCommands(this.c, this.media);
@@ -45,7 +44,7 @@ class MediaCommands {
     placeLevel(
       c.ws,
       drawings,
-      c.ws.frame / WorkspaceController.fps,
+      c.ws.frame / c.ws.composition.frameRate,
       refused: (f, why) => c.set(() => c.mem.trouble[f] = why),
     );
     media.picked.clear();
@@ -108,7 +107,7 @@ class MediaCommands {
     ];
     final ids = await layOutSheet(
       c.ws,
-      from: c.ws.frame / WorkspaceController.fps,
+      from: c.ws.frame / c.ws.composition.frameRate,
       frames: sheet.frames,
       columns: columns,
     );

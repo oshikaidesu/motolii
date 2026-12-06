@@ -201,5 +201,95 @@ TEST(CoreDag, ExternalMaskOrdersProducerBeforeConsumerAndGuardsCycles) {
   EXPECT_TRUE(dag.saw_cycle());
 }
 
+TEST(CoreDocument, LiveOverlayIsolatesCommittedStateAndDrivesDagIncrementally) {
+  CoreDocument doc;
+  const int a = doc.add_layer("shape", "Hero", LayerSpace::World25D);
+  const int b = doc.add_layer("shape", "Other", LayerSpace::World25D);
+  doc.set_number(a, "x", 10.0);
+  doc.set_word(a, "fill", "ff0000");
+  doc.add_effect(a, "fx_blur.wgsl");
+
+  DagGraph dag;
+  int transformRuns = 0, sourceRuns = 0, fxRuns = 0;
+  LayerDagHooks hooks;
+  hooks.onTransform = [&](int) { ++transformRuns; };
+  hooks.onSource = [&](int) { ++sourceRuns; };
+  hooks.onEffect = [&](int, const std::string&) { ++fxRuns; };
+
+  auto boards = sync_document_dag(dag, doc, 0.0, a, hooks);
+  for (uint32_t bid : boards) dag.eval(bid);
+  EXPECT_EQ(transformRuns, 2);
+  EXPECT_EQ(sourceRuns, 2);
+  EXPECT_EQ(fxRuns, 1);
+
+  // Apply non-destructive live overlay changing only `x` on layer `a`.
+  const Layer* committedBefore = doc.committed_layer(a);
+  ASSERT_NE(committedBefore, nullptr);
+  PropertyMap overlayProps = committedBefore->properties;
+  overlayProps["x"].number = 42.0;
+
+  transformRuns = sourceRuns = fxRuns = 0;
+  ASSERT_TRUE(doc.set_live_overlay(
+      a, committedBefore->kind, committedBefore->name, committedBefore->parent,
+      committedBefore->space, committedBefore->postProcess,
+      committedBefore->start, committedBefore->duration,
+      committedBefore->visible, committedBefore->effects, overlayProps));
+  EXPECT_TRUE(doc.has_live_overlay(a));
+  EXPECT_TRUE(doc.has_any_live_overlay());
+  EXPECT_FALSE(doc.has_live_overlay(b));
+
+  // Readers see live overlay; committed layer stays completely untouched.
+  EXPECT_DOUBLE_EQ(doc.eval_number(a, "x", 0.0), 42.0);
+  EXPECT_DOUBLE_EQ(doc.committed_layer(a)->properties.at("x").number, 10.0);
+
+  // DAG sees ONLY layer `a`'s Transform change (0 Source, 0 FX, 0 Other layer).
+  boards = sync_document_dag(dag, doc, 0.0, a, hooks);
+  for (uint32_t bid : boards) dag.eval(bid);
+  EXPECT_EQ(transformRuns, 1);
+  EXPECT_EQ(sourceRuns, 0);
+  EXPECT_EQ(fxRuns, 0);
+
+  // SQLite persistence always serializes committed state, never live overlays.
+  static std::atomic<int> seq{0};
+  const int pid =
+#ifdef _WIN32
+      _getpid();
+#else
+      static_cast<int>(getpid());
+#endif
+  const auto path = std::filesystem::temp_directory_path() /
+                    ("motolii_overlay_test_" + std::to_string(pid) + "_" +
+                     std::to_string(seq.fetch_add(1)) + ".motolii");
+  std::string err;
+  ASSERT_TRUE(doc.save_sqlite(path.generic_string(), &err)) << err;
+  CoreDocument loaded;
+  ASSERT_TRUE(loaded.load_sqlite(path.generic_string(), &err)) << err;
+  std::filesystem::remove(path);
+  EXPECT_DOUBLE_EQ(loaded.eval_number(a, "x", 0.0), 10.0);
+
+  // Clearing live overlay restores committed value with bumped version so DAG
+  // recomputes ONLY Transform while skipping Source and Effects.
+  transformRuns = sourceRuns = fxRuns = 0;
+  ASSERT_TRUE(doc.clear_live_overlay(a));
+  EXPECT_FALSE(doc.has_live_overlay(a));
+  EXPECT_FALSE(doc.has_any_live_overlay());
+  EXPECT_DOUBLE_EQ(doc.eval_number(a, "x", 0.0), 10.0);
+
+  boards = sync_document_dag(dag, doc, 0.0, a, hooks);
+  for (uint32_t bid : boards) dag.eval(bid);
+  EXPECT_EQ(transformRuns, 1);
+  EXPECT_EQ(sourceRuns, 0);
+  EXPECT_EQ(fxRuns, 0);
+
+  // Second clear is a clean no-op and idle sync does zero work.
+  EXPECT_FALSE(doc.clear_live_overlay(a));
+  transformRuns = sourceRuns = fxRuns = 0;
+  boards = sync_document_dag(dag, doc, 0.0, a, hooks);
+  for (uint32_t bid : boards) dag.eval(bid);
+  EXPECT_EQ(transformRuns, 0);
+  EXPECT_EQ(sourceRuns, 0);
+  EXPECT_EQ(fxRuns, 0);
+}
+
 }  // namespace
 }  // namespace motolii::core

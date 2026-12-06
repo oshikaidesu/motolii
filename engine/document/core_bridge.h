@@ -7,7 +7,6 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 #include "core/document.h"
@@ -23,9 +22,6 @@ struct DocDagState {
   uint64_t derived_cache_revision = 0;
   bool synced_had_hold = false;
   std::vector<int> synced_held_layers;
-  // Un-overlaid committed layer snapshots while `d.held` temporarily overlays
-  // live drag values onto `d.core`. Restored on release with zero SQLite I/O.
-  std::unordered_map<int, core::Layer> pre_hold_layers;
   std::vector<int> layer_fx_order;
   std::set<int> dirty_transforms;
   std::set<int> dirty_sources;
@@ -60,15 +56,6 @@ void doc_core_sync(Doc& d, double now, int selectedLayer = 0);
 
 // Returns the committed (un-overlaid) `core::Layer*` for `layer` (including
 // layer 0 for stage properties), or nullptr if absent.
-inline const core::Layer* doc_core_committed_layer(
-    const core::CoreDocument& core, const DocDagState& state, int layer) {
-  if (!state.pre_hold_layers.empty()) {
-    if (const auto it = state.pre_hold_layers.find(layer);
-        it != state.pre_hold_layers.end())
-      return &it->second;
-  }
-  return core.layer(layer);
-}
 const core::Layer* doc_core_committed_layer(const Doc& d, int layer);
 
 // Refreshes `d.core` if needed and looks up a committed property on `layer`.
@@ -108,6 +95,9 @@ int doc_create_layer(Doc& d);
 int doc_duplicate_layer(Doc& d, int src_layer);
 bool doc_erase_layer(Doc& d, int layer, bool later = false);
 
+// Runs multiple `doc_write_*` mutations inside one atomic undo step while
+// keeping CoreDocument synchronized past commit (zero redundant SQLite scans).
+bool doc_write_batch(Doc& d, const std::function<bool()>& fn);
 bool doc_write_word(Doc& d, int layer, const char* name, const char* word,
                     bool later = false);
 bool doc_write_number(Doc& d, int layer, const char* name, double value,
@@ -127,6 +117,8 @@ bool doc_transform_prop(Doc& d, int layer, const char* name, double scale,
                         double offset, bool insert_if_missing = false,
                         bool later = false);
 bool doc_erase_prop(Doc& d, int layer, const char* name, bool later = false);
+bool doc_copy_prop(Doc& d, int layer, const char* src_name,
+                   const char* dst_name, bool later = false);
 bool doc_erase_key(Doc& d, int layer, const char* name, double at,
                    bool later = false);
 

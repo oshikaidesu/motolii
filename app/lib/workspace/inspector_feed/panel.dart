@@ -1,4 +1,4 @@
-// panel.dart: the inspector's panel in the window: what it listens to, and when it builds again or only tells the fields their numbers.
+// Layer 2 (Workspace Feed Adapter): listens to WorkspaceController and feeds snapshots, live numbers, and callbacks into InspectorHost / InspectorPanel.
 import 'dart:async';
 import 'dart:developer' show Timeline;
 
@@ -10,6 +10,7 @@ import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
 import 'package:motolii/inspector/inspector_panel.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
@@ -61,6 +62,47 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/workspace.dart';
 
+/// Returns true when a document change only mutated numeric, non-structural
+/// fields on [selectedLayerId] so the Inspector can push live numbers to
+/// individual watching fields instead of rebuilding the whole panel tree.
+bool isNumericOnlyInspectorDiff({
+  required bool hasOpenProject,
+  required bool layersChanged,
+  required int? selectedLayerId,
+  required String cardsSignature,
+  required String? previousCardsSignature,
+  required Iterable<(int layerId, String propName)> changedValues,
+  required Set<String> shapingNames,
+  required bool Function(String propName) hasNumericRange,
+  required bool Function(String propName) isLayerReference,
+  required bool Function(String propName) isColourPart,
+  bool disableFastPath = false,
+}) {
+  if (!hasOpenProject ||
+      layersChanged ||
+      selectedLayerId == null ||
+      disableFastPath) {
+    return false;
+  }
+  if (cardsSignature != previousCardsSignature) return false;
+  for (final (thing, name) in changedValues) {
+    if (name == 'name' ||
+        name == 'lock' ||
+        name == 'visible' ||
+        name == 'solo') {
+      return false;
+    }
+    if (thing == selectedLayerId &&
+        (shapingNames.contains(name) ||
+            !hasNumericRange(name) ||
+            isLayerReference(name) ||
+            isColourPart(name))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// The Inspector of the lab, fed by the workspace's selection; its panel links open the dock's shelves or the tool panel.
 class InspectorPane extends StatefulWidget {
   const InspectorPane({super.key, this.layer, this.only}); // (no layer: the Inspector; a layer and the titles of its cards: LayerCards)
@@ -74,6 +116,10 @@ class _InspectorPanelState extends State<InspectorPane> {
   // (the inspector follows only what it shows: the document, what is picked, Animate, and the moment only while what is
   //  picked has keys; played, a thing with no keys shows the same numbers, so it is not built again each picture)
   WorkspaceController? _ws;
+  Object? _projectToken;
+  final _cardCache = InspectorCardCache();
+  final _panelMemory = InspectorPanelMemory();
+  final _tempBucketCache = <String, (int, String)>{};
   int? _id(WorkspaceController ws) => widget.layer ?? ws.selected;
   Layer? _layerOf(WorkspaceController ws) => widget.layer == null
       ? ws.layer
@@ -113,8 +159,7 @@ class _InspectorPanelState extends State<InspectorPane> {
     ws.on[WorkspaceAspect.view]!.value,
   );
 
-  // (the reading of the document changed only numbers of what is picked, none that changes its cards: they are told
-  //  to the fields that show them, as a moment's are; anything else, or not known: the inspector built again)
+  // Fast path: when only numeric, non-structural values changed, push live updates directly to watching fields.
   bool _onlyNumbers(WorkspaceController ws) {
     final c = ws.lastChange, t = _id(ws);
     if (!projectOpen(ws) ||
@@ -124,28 +169,21 @@ class _InspectorPanelState extends State<InspectorPane> {
         const bool.fromEnvironment('NOPOUR')) {
       return false;
     }
+    final prevCards = _cards;
     final cards = '${layerCardsOf(ws, t)}';
-    if (cards != _cards) {
-      // (a card put on or taken off by its values alone: the Script card's knobs, as the Repeater is laid out from the Create shelf or taken off by its Reset;
-      //  or a card's own values changed under the same title, as a slider is added to an expression's head in the Code tab)
-      _cards = cards;
-      return false;
-    }
-    for (final (thing, name) in c.values) {
-      if (name == 'name' ||
-          name == 'lock' ||
-          name == 'visible' ||
-          name == 'solo' ||
-          (thing == t &&
-              (shapingNamesOf(ws).contains(name) ||
-                  layerRangeOf(ws, t, name) == null ||
-                  shownFactOf(ws, name)?.look == 'thing'))) {
-        return false; // (another thing: shown by its name, a word) // (a name changed anywhere: things are named on cards; a word: it is not watched)
-      }
-      // (nor is an effect's colour, three numbers shown as one swatch as a word is (cards.dart): golf_noise.md (84))
-      if (thing == t && isColourPartOf(ws, name)) return false;
-    }
-    return true;
+    if (cards != prevCards) _cards = cards;
+    return isNumericOnlyInspectorDiff(
+      hasOpenProject: true,
+      layersChanged: false,
+      selectedLayerId: t,
+      cardsSignature: cards,
+      previousCardsSignature: prevCards,
+      changedValues: c.values,
+      shapingNames: shapingNamesOf(ws),
+      hasNumericRange: (name) => layerRangeOf(ws, t, name) != null,
+      isLayerReference: (name) => shownFactOf(ws, name)?.look == 'thing',
+      isColourPart: (name) => isColourPartOf(ws, name),
+    );
   }
 
   static const _hears = [
@@ -226,10 +264,35 @@ class _InspectorPanelState extends State<InspectorPane> {
     if (_panel?.$1 != size) {
       _panel = (
         size,
-        InspectorPanel(width: box.maxWidth, height: box.maxHeight),
+        InspectorPanel(
+          width: box.maxWidth,
+          height: box.maxHeight,
+          memory: _panelMemory,
+        ),
       );
     }
     return _panel!.$2;
+  }
+
+  /// Caches shelf-bucket classification for temporary effect files by (path, mtime)
+  /// so edited temporary `.js` files reclassify cleanly without disk reads on every build.
+  String _cachedShelfBucket(String src) {
+    final stamp = modifiedOf(src)?.microsecondsSinceEpoch ?? 0;
+    final hit = _tempBucketCache[src];
+    if (hit != null && hit.$1 == stamp) return hit.$2;
+    final bucket = shelfBucketForCode(src, readTextIfThere(src) ?? '');
+    if (_tempBucketCache.length >= 64) {
+      _tempBucketCache.remove(_tempBucketCache.keys.first);
+    }
+    _tempBucketCache[src] = (stamp, bucket);
+    return bucket;
+  }
+
+  void _resetProjectCaches(Object? nextProject) {
+    _projectToken = nextProject;
+    _cardCache.clear();
+    _panelMemory.clear();
+    _tempBucketCache.clear();
   }
 
   @override
@@ -244,6 +307,7 @@ class _InspectorPanelState extends State<InspectorPane> {
       _ws?.moment.removeListener(_changed);
       _ws?.seen.removeListener(_seenNow);
       _ws = ws;
+      _resetProjectCaches(openProjectToken(ws));
       ws.moment.addListener(
         _changed,
       ); // (the playhead too: the inspector's numbers are at the moment)
@@ -261,6 +325,9 @@ class _InspectorPanelState extends State<InspectorPane> {
     _ws?.moment.removeListener(_changed);
     _ws?.seen.removeListener(_seenNow);
     _settle?.cancel();
+    _cardCache.dispose();
+    _panelMemory.clear();
+    _tempBucketCache.clear();
     _live.dispose();
     super.dispose();
   }
@@ -271,6 +338,10 @@ class _InspectorPanelState extends State<InspectorPane> {
         l = _layerOf(ws),
         k = _kindOf(l),
         own = widget.only == null;
+    final project = openProjectToken(ws);
+    if (!identical(_projectToken, project)) {
+      _resetProjectCaches(project);
+    }
     if (!projectOpen(ws)) {
       return const SizedBox.shrink();
     }
@@ -302,6 +373,7 @@ class _InspectorPanelState extends State<InspectorPane> {
           final all = valueCards(
             ws,
             l?.id,
+            cache: _cardCache,
           )?.where((c) => own || widget.only!.contains(c.name)).toList();
           if (all == null) return null;
           return [
@@ -545,9 +617,7 @@ class _InspectorPanelState extends State<InspectorPane> {
       ),
       edits: InspectorEdits(
         onRoute: ws.route,
-        onAim: (at) => ws.aim = at.startsWith('v_')
-            ? at.substring(2)
-            : null, // (a colour link of a card is aimed at that value)
+        onAim: (at) => ws.aim = InspectorKey.stripValue(at),
         onWords: (changed, {required live}) =>
             writeWords(ws, l?.id, changed, live: live),
         onAnimateAll: (on) => ws.animating = on,
@@ -640,19 +710,3 @@ Kind _kindOf(Layer? l) => switch (l?.kind) {
   LayerKind.group => Kind.group,
   _ => Kind.shape,
 };
-
-final _tempBucketCache = <String, (int, String)>{};
-
-/// Caches shelf-bucket classification for temporary effect files by (path, mtime)
-/// so edited temporary `.js` files reclassify cleanly without disk reads on every build.
-String _cachedShelfBucket(String src) {
-  final stamp = modifiedOf(src)?.microsecondsSinceEpoch ?? 0;
-  final hit = _tempBucketCache[src];
-  if (hit != null && hit.$1 == stamp) return hit.$2;
-  final bucket = shelfBucketForCode(src, readTextIfThere(src) ?? '');
-  if (_tempBucketCache.length >= 64) {
-    _tempBucketCache.remove(_tempBucketCache.keys.first);
-  }
-  _tempBucketCache[src] = (stamp, bucket);
-  return bucket;
-}

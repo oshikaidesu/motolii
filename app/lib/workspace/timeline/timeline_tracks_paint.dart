@@ -168,7 +168,9 @@ class TimelineTracksPainter extends CustomPainter {
     final restAt = drag.snappedAt;
 
     c.clipRect(Offset.zero & s);
-    final p = Paint(), end = view.x(WorkspaceController.duration);
+    final duration =
+        drag.workspace?.composition.duration ?? WorkspaceController.duration;
+    final p = Paint(), end = view.x(duration);
     c.drawRect(Offset.zero & s, p..color = WindowTokens.body);
     // Extend the subtle horizontal row bands across the full canvas height so the vertical/horizontal zebra stays balanced.
     final firstRow = math.max(0, (vscroll / TimelineMetrics.row).floor());

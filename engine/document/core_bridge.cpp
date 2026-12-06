@@ -137,17 +137,14 @@ double layer_order_value(int lid, const core::PropertyMap& props) {
   return ord;
 }
 
-std::vector<int> compute_layer_order(const core::CoreDocument& core,
-                                     const DocDagState& state) {
+std::vector<int> compute_layer_order(const core::CoreDocument& core) {
   std::vector<std::pair<double, int>> items;
   items.reserve(core.layers().size());
-  for (const auto& [lid, _] : core.layers()) {
+  for (const auto& [lid, l] : core.layers()) {
     if (lid <= 0) continue;
-    const core::Layer* l = doc_core_committed_layer(core, state, lid);
-    if (!l) continue;
-    const auto kit = l->properties.find("kind");
-    if (kit == l->properties.end() || !kit->second.hasWord) continue;
-    items.push_back({layer_order_value(lid, l->properties), lid});
+    const auto kit = l.properties.find("kind");
+    if (kit == l.properties.end() || !kit->second.hasWord) continue;
+    items.push_back({layer_order_value(lid, l.properties), lid});
   }
   std::sort(items.begin(), items.end());
   std::vector<int> out;
@@ -169,10 +166,14 @@ std::vector<int> collect_held_layers(const DocHeld& h) {
 }
 
 void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
-                           bool countSync) {
+                           bool countSync, bool asOverlay = false) {
   if (lid == 0) {
-    d.core.sync_layer(0, "stage", "", 0, core::LayerSpace::World25D, true, 0.0,
-                      -1.0, true, {}, props);
+    if (asOverlay)
+      d.core.set_live_overlay(0, "stage", "", 0, core::LayerSpace::World25D,
+                              true, 0.0, -1.0, true, {}, props);
+    else
+      d.core.sync_layer(0, "stage", "", 0, core::LayerSpace::World25D, true,
+                        0.0, -1.0, true, {}, props);
     return;
   }
 
@@ -230,8 +231,12 @@ void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
     ++fxIdx;
   }
 
-  d.core.sync_layer(lid, kind, name, parent, space, postProcess, start,
-                    duration, visible, effects, props);
+  if (asOverlay)
+    d.core.set_live_overlay(lid, kind, name, parent, space, postProcess, start,
+                            duration, visible, effects, props);
+  else
+    d.core.sync_layer(lid, kind, name, parent, space, postProcess, start,
+                      duration, visible, effects, props);
   if (countSync) ++d.dag_state.core_layer_sync_count;
 }
 
@@ -259,8 +264,9 @@ void commit_layer_props(Doc& d, int layer, core::PropertyMap& props,
     return;
   }
   sync_layer_from_props(d, layer, props, count_sync);
-  if (update_order)
-    d.core.set_layer_order(compute_layer_order(d.core, d.dag_state));
+  if (!is_held_active(d.held) && d.core.has_live_overlay(layer))
+    d.core.clear_live_overlay(layer);
+  if (update_order) d.core.set_layer_order(compute_layer_order(d.core));
 }
 
 void apply_hold_overlay_to_props(const DocHeld& held, int lid,
@@ -385,22 +391,14 @@ bool flush_easing_to_sqlite(sqlite3* db, const std::string& name,
 
 const core::Property* find_layer_prop(const core::CoreDocument& core, int layer,
                                       const std::string& key) {
-  const core::Layer* l = core.layer(layer);
+  const core::Layer* l = core.committed_layer(layer);
   if (!l) return nullptr;
   const auto it = l->properties.find(key);
   return it == l->properties.end() ? nullptr : &it->second;
 }
 
 core::PropertyMap copy_committed_props(Doc& d, int layer) {
-  if (auto it = d.dag_state.pre_hold_layers.find(layer);
-      it != d.dag_state.pre_hold_layers.end()) {
-    const core::Layer& orig = it->second;
-    d.core.sync_layer(layer, orig.kind, orig.name, orig.parent, orig.space,
-                      orig.postProcess, orig.start, orig.duration, orig.visible,
-                      orig.effects, orig.properties);
-    d.dag_state.pre_hold_layers.erase(it);
-  }
-  const core::Layer* l = d.core.layer(layer);
+  const core::Layer* l = d.core.committed_layer(layer);
   return l ? l->properties : core::PropertyMap{};
 }
 
@@ -502,12 +500,12 @@ bool doc_mutate_prop(Doc& d, int layer, const char* name, bool later,
 }  // namespace
 
 const core::Layer* doc_core_committed_layer(const Doc& d, int layer) {
-  return doc_core_committed_layer(d.core, d.dag_state, layer);
+  return d.core.committed_layer(layer);
 }
 
 const core::Property* doc_core_prop(Doc& d, int layer, std::string_view name) {
   doc_core_refresh(d);
-  const core::Layer* l = doc_core_committed_layer(d.core, d.dag_state, layer);
+  const core::Layer* l = d.core.committed_layer(layer);
   if (!l) return nullptr;
   const auto it = l->properties.find(name);
   return it == l->properties.end() ? nullptr : &it->second;
@@ -524,7 +522,7 @@ void doc_core_refresh(Doc& d) {
     return;
   }
 
-  d.dag_state.pre_hold_layers.clear();
+  d.core.clear_all_live_overlays();
   d.dag_state.synced_had_hold = false;
   d.dag_state.synced_held_layers.clear();
 
@@ -609,7 +607,7 @@ void doc_core_reload_layer(Doc& d, int layer) {
     doc_core_refresh(d);
     return;
   }
-  d.dag_state.pre_hold_layers.erase(layer);
+  d.core.clear_live_overlay(layer);
 
   core::PropertyMap curProps;
   {
@@ -637,33 +635,30 @@ void doc_core_sync(Doc& d, double now, int selectedLayer) {
   const std::vector<int> curHeld =
       heldNow ? collect_held_layers(d.held) : std::vector<int>{};
 
-  if (heldNow || d.dag_state.synced_had_hold) {
-    // Live drag / release fast path: overlay or restore only the held layers
-    // directly in `d.core` with zero SQLite queries and zero untouched work.
+  if (heldNow || d.dag_state.synced_had_hold || d.core.has_any_live_overlay()) {
+    // Live drag / release fast path: apply or clear non-destructive live
+    // overlays directly on `d.core` with zero SQLite queries and zero copies
+    // of committed state on release.
     std::vector<int> touched = curHeld;
     for (int lid : d.dag_state.synced_held_layers)
       if (std::find(touched.begin(), touched.end(), lid) == touched.end())
         touched.push_back(lid);
     for (int lid : touched) {
-      if (!d.core.has_layer(lid)) continue;
+      const core::Layer* committed = d.core.committed_layer(lid);
+      if (!committed) continue;
       const bool nowHeld =
           std::find(curHeld.begin(), curHeld.end(), lid) != curHeld.end();
       if (nowHeld) {
-        auto [it, _] =
-            d.dag_state.pre_hold_layers.try_emplace(lid, *d.core.layer(lid));
-        core::PropertyMap props = it->second.properties;
+        core::PropertyMap props = committed->properties;
         apply_hold_overlay_to_props(d.held, lid, props);
-        sync_layer_from_props(d, lid, props, true);
-      } else if (auto it = d.dag_state.pre_hold_layers.find(lid);
-                 it != d.dag_state.pre_hold_layers.end()) {
-        const core::Layer& orig = it->second;
-        d.core.sync_layer(lid, orig.kind, orig.name, orig.parent, orig.space,
-                          orig.postProcess, orig.start, orig.duration,
-                          orig.visible, orig.effects, orig.properties);
+        sync_layer_from_props(d, lid, props, /*countSync=*/true,
+                              /*asOverlay=*/true);
+      } else if (d.core.clear_live_overlay(lid)) {
         ++d.dag_state.core_layer_sync_count;
-        d.dag_state.pre_hold_layers.erase(it);
       }
     }
+    if (!heldNow && d.core.has_any_live_overlay())
+      d.core.clear_all_live_overlays();
     d.dag_state.synced_had_hold = heldNow;
     d.dag_state.synced_held_layers = curHeld;
     d.dag_state.derived_cache_revision = d.core.revision();
@@ -735,14 +730,13 @@ int doc_duplicate_layer(Doc& d, int src_layer) {
     if (!src || src->properties.empty()) return true;
     core::PropertyMap copy = src->properties;
     commit_layer_props(d, made, copy, true);
-    return flush_layer_to_sqlite(d.file, made, d.core.layer(made));
+    return flush_layer_to_sqlite(d.file, made, d.core.committed_layer(made));
   });
   return ok ? made : 0;
 }
 
 bool doc_erase_layer(Doc& d, int layer, bool later) {
   return doc_mutate_core(d, later, [&] {
-    d.dag_state.pre_hold_layers.erase(layer);
     d.core.erase_layer_entry(layer);
     if (layer == 0 && d.core.settings().background != "000000") {
       d.core.settings().background = "000000";
@@ -750,6 +744,10 @@ bool doc_erase_layer(Doc& d, int layer, bool later) {
     }
     return flush_layer_to_sqlite(d.file, layer, nullptr);
   });
+}
+
+bool doc_write_batch(Doc& d, const std::function<bool()>& fn) {
+  return doc_mutate_core(d, false, fn);
 }
 
 bool doc_write_word(Doc& d, int layer, const char* name, const char* word,
@@ -897,6 +895,20 @@ bool doc_erase_prop(Doc& d, int layer, const char* name, bool later) {
       d, layer, name, later,
       [](core::PropertyMap& props, const std::string& key) {
         return props.erase(key) > 0;
+      });
+}
+
+bool doc_copy_prop(Doc& d, int layer, const char* src_name,
+                   const char* dst_name, bool later) {
+  if (!src_name || !*src_name || !dst_name || !*dst_name) return false;
+  const std::string srcKey(src_name);
+  return doc_mutate_prop(
+      d, layer, dst_name, later,
+      [&](core::PropertyMap& props, const std::string& dstKey) {
+        const auto it = props.find(srcKey);
+        if (it == props.end()) return false;
+        props[dstKey] = it->second;
+        return true;
       });
 }
 

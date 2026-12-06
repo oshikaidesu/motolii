@@ -105,7 +105,7 @@ class TimelineMediaCache extends ChangeNotifier {
               reads,
               ws.strikes = [
                 for (final s in all)
-                  for (final at in s) (at * WorkspaceController.fps).round(),
+                  for (final at in s) (at * ws.composition.frameRate).round(),
               ],
             ),
           ),
@@ -127,7 +127,7 @@ class TimelineMediaCache extends ChangeNotifier {
     if (_framesAsked[l.id] != key) {
       _framesAsked[l.id] = key;
       const n = 6;
-      final lasts = (l.outF - l.inF) / WorkspaceController.fps;
+      final lasts = (l.outF - l.inF) / ws.composition.frameRate;
       final seconds = [
         for (var i = 0; i < n; i++)
           begin +
@@ -220,8 +220,8 @@ class TimelineMediaCache extends ChangeNotifier {
           .loudnessOver(
             ws,
             t,
-            l.inF / WorkspaceController.fps,
-            l.outF / WorkspaceController.fps,
+            l.inF / ws.composition.frameRate,
+            l.outF / ws.composition.frameRate,
             samples,
           )
           .then((w) {

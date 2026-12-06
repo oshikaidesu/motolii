@@ -61,7 +61,9 @@ class TimelineRulerPainter extends CustomPainter {
     final markColors = ruler.markerColors;
     final retimed = ruler.retimed;
 
-    final p = Paint(), end = view.x(WorkspaceController.duration);
+    final duration =
+        ruler.workspace?.composition.duration ?? WorkspaceController.duration;
+    final p = Paint(), end = view.x(duration);
     c.drawRect(Offset.zero & s, p..color = Grey.g10);
     c.drawRect(
       Rect.fromLTRB(0, 0, s.width, TimelineMetrics.band),
@@ -180,7 +182,7 @@ class TimelineRulerPainter extends CustomPainter {
       final x = view.x(f).roundToDouble();
       if (x > s.width) break;
       final isMajor = f % mj == 0;
-      final pastEnd = f > WorkspaceController.duration;
+      final pastEnd = f > duration;
       c.drawRect(
         Rect.fromLTWH(x, bottom - (isMajor ? 9 : 5), 1, isMajor ? 9 : 5),
         p

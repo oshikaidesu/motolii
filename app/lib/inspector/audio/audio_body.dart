@@ -13,6 +13,7 @@ import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart'
     show goingPast, parseRelativeNumber, unitMinWidth;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -30,8 +31,8 @@ import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/workspace/state/workspace_scope.dart'
     show WorkspaceScope;
 
-const _volId = 'v_volume';
-const _fxId = 'v_audio_fx';
+const _volId = '${InspectorKey.valuePrefix}volume';
+const _fxId = '${InspectorKey.valuePrefix}audio_fx';
 const _fxFoldFlag = 'v.Audio.fold.Audio FX';
 
 const _fallbackVolume = Parameter(
@@ -253,7 +254,7 @@ class _AudioBodyState extends State<AudioBody> {
         ListenableBuilder(
           listenable: Listenable.merge([
             doc.watch(_volId),
-            doc.watch('key:$_volId'),
+            doc.watch(InspectorKey.keyed(_volId)),
           ]),
           builder: (context, _) {
             final minV = volParam.min ?? 0.0;

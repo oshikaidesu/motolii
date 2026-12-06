@@ -91,8 +91,9 @@ class _TimelinePaneState extends State<TimelinePane>
   /// The zoom, the scroll and the size of the track area.
   @override
   late final viewport = TimelineViewport(
-    () => WorkspaceController.duration,
-    minSpan: () => WorkspaceController.fps * 10,
+    () => workspace?.composition.duration ?? WorkspaceController.duration,
+    minSpan: () =>
+        (workspace?.composition.frameRate ?? WorkspaceController.fps) * 10,
     dragExtent: () => drag.liveMaxFrame ?? 0,
   );
 
@@ -159,8 +160,6 @@ class _TimelinePaneState extends State<TimelinePane>
     };
     drag.onDragStateChanged = _syncAutoScroll;
     HardwareKeyboard.instance.addHandler(_escapeKey);
-    // Starts listening for requests from the app's commands (timeline_requests.dart).
-    listenForRequests();
   }
 
   @override
@@ -175,6 +174,8 @@ class _TimelinePaneState extends State<TimelinePane>
         ..on[WorkspaceAspect.playing]!.addListener(_listener)
         ..previewRateListenable.addListener(_rateListener)
         ..on[WorkspaceAspect.picked]!.addListener(_pickedListener);
+      // Bind timeline request listeners to the active workspace instance.
+      listenForRequests(ws);
       timeline_service.syncLoopPreference(ws);
       if (ws.playing) {
         SchedulerBinding.instance.addPostFrameCallback(
@@ -251,6 +252,8 @@ class _TimelinePaneState extends State<TimelinePane>
 
   void _tickNow(Duration e) {
     final ws = workspace!;
+    final fps = ws.composition.frameRate;
+    final duration = ws.composition.duration;
     final rate = ws.previewRate;
     if ((rate - 1.0).abs() >= 1e-4) {
       final dt = _slowLastTick == null
@@ -258,20 +261,12 @@ class _TimelinePaneState extends State<TimelinePane>
           : ((e - _slowLastTick!).inMicroseconds / 1e6).clamp(0.0, 0.1);
       _slowLastTick = e;
       final (wFrom, wTo) = ws.work;
-      final wIn = (wFrom * WorkspaceController.fps).round().clamp(
-        0,
-        WorkspaceController.duration,
-      );
-      final wOut = (wTo * WorkspaceController.fps).round().clamp(
-        0,
-        WorkspaceController.duration,
-      );
+      final wIn = (wFrom * fps).round().clamp(0, duration);
+      final wOut = (wTo * fps).round().clamp(0, duration);
       final hasWork = wOut > wIn;
       final startF = hasWork ? wIn : 0;
-      final endF = hasWork && _startFrame <= wOut
-          ? wOut
-          : WorkspaceController.duration;
-      _slowFrame += dt * WorkspaceController.fps * rate;
+      final endF = hasWork && _startFrame <= wOut ? wOut : duration;
+      _slowFrame += dt * fps * rate;
       if (_slowFrame >= endF) {
         if (timeline_service.isLooping(ws)) {
           final span = math.max(1, endF - startF);
@@ -284,7 +279,7 @@ class _TimelinePaneState extends State<TimelinePane>
           return;
         }
       }
-      final next = _slowFrame.round().clamp(0, WorkspaceController.duration);
+      final next = _slowFrame.round().clamp(0, duration);
       _lastFrame = next;
       ws.playhead.stepPreview(next);
       _follow(next);
@@ -292,23 +287,12 @@ class _TimelinePaneState extends State<TimelinePane>
     }
     // The engine keeps the clock. The playhead shows the time of the last frame it drew.
     final nowSec = documentNow(ws) ?? 0.0;
-    final candidate = (nowSec * WorkspaceController.fps).round().clamp(
-      0,
-      WorkspaceController.duration,
-    );
+    final candidate = (nowSec * fps).round().clamp(0, duration);
     final (wFrom, wTo) = ws.work;
-    final wIn = (wFrom * WorkspaceController.fps).round().clamp(
-      0,
-      WorkspaceController.duration,
-    );
-    final wOut = (wTo * WorkspaceController.fps).round().clamp(
-      0,
-      WorkspaceController.duration,
-    );
+    final wIn = (wFrom * fps).round().clamp(0, duration);
+    final wOut = (wTo * fps).round().clamp(0, duration);
     final hasWork = wOut > wIn;
-    final endFrame = hasWork && _startFrame <= wOut
-        ? wOut
-        : WorkspaceController.duration;
+    final endFrame = hasWork && _startFrame <= wOut ? wOut : duration;
     final rewindingFromEnd = _startFrame >= endFrame;
     // Ignore stale pre-rewind snapshot frames right after play starts so a
     // rewind from the end or slow first video seek never triggers false instant stop.

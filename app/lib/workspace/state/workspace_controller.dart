@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/workspace/commands/panel_requests.dart'
+    show PanelRequests;
 import 'package:motolii/workspace/state/activity_log.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layer.dart';
@@ -31,6 +33,9 @@ bool isSoundLayer(Motolii m, int t) => ProjectReader.isSound(m, t);
 class WorkspaceController extends ChangeNotifier {
   WorkspaceController() {
     _instances.add(this);
+    PanelRequests.bindActiveProvider(
+      () => _instances.isNotEmpty ? _instances.last.requests : null,
+    );
   }
 
   bool _disposed = false;
@@ -59,6 +64,9 @@ class WorkspaceController extends ChangeNotifier {
 
   /// This workspace instance's frame rate, length in frames, and pixel size.
   final composition = CompositionSettings();
+
+  /// Cross-panel request channels scoped to this workspace instance.
+  final PanelRequests requests = PanelRequests();
 
   /// The active composition's frame rate and length in frames.
   static int get fps => _activeComposition.frameRate;
@@ -128,7 +136,7 @@ class WorkspaceController extends ChangeNotifier {
     void Function(int answer)? got,
   ]) => project.after(ticket, then, got);
 
-  void _resetSession() {
+  void _resetSession({bool keepPendingDialogs = false}) {
     cancelTryOn();
     composition.reset();
     playhead.playing = false;
@@ -141,6 +149,7 @@ class WorkspaceController extends ChangeNotifier {
     selection.reset();
     folds.reset();
     notices.reset();
+    requests.reset(keepPendingDialogs: keepPendingDialogs);
   }
 
   /// Detaches the current engine before closing it so widgets stop reading it across async project switches.
@@ -155,7 +164,7 @@ class WorkspaceController extends ChangeNotifier {
 
   /// Connects the window to the engine [inside], resetting session-scoped state from any prior project.
   void join(Motolii inside, {int? stageTexture}) {
-    _resetSession();
+    _resetSession(keepPendingDialogs: true);
     project.join(inside, stageTexture: stageTexture);
     inks.restore(inside.settings);
   }
@@ -226,6 +235,7 @@ class WorkspaceController extends ChangeNotifier {
     project.dispose();
     notices.dispose();
     playhead.dispose();
+    requests.dispose();
     for (final n in on.values) {
       n.dispose();
     }

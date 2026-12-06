@@ -21,29 +21,26 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 /// the way effects are: a number gets its range and current value, a word gets the list of words it may take.
 /// The values named in code are the exceptions in state/inspector/inspector_values_service.dart (`_onCard`, `writeNumbers`): position, scale, rotation and
 /// opacity as the stage shows them, `speed`, and the other layer a value may point at.
-List<CardDeclaration>? valueCards(WorkspaceController ws, int? id) {
+List<CardDeclaration>? valueCards(
+  WorkspaceController ws,
+  int? id, {
+  InspectorCardCache? cache,
+}) {
   // With nothing selected the cards belong to the stage itself, layer 0.
   final t = id ?? 0;
   if (!projectOpen(ws)) return null;
+  if (cache == null) return _makeCards(ws, t);
   // The cards are rebuilt only when the set of cards, their values or the layers they may name change.
   // Ending a drag changes none of these, and the numbers on the cards come from layerTransform.
   // The inspector takes a card's current value (its @default) only when it builds the cards anew.
   final shape =
       '${layerCardsOf(ws, t)}|${soundLayer(ws, t)}|${(layerValue(ws, t, 'clip', 0) ?? 0) > .5}|${ws.layers.map((l) => l.name).join(',')}';
   final project = openProjectToken(ws);
-  if (_cardsMade.isNotEmpty &&
-      !identical(_cardsMade.values.first.$3, project)) {
-    _cardsMade.clear();
-  }
-  final made = _cardsMade[t];
-  if (made != null && made.$1 == shape && identical(made.$3, project)) {
-    return made.$2;
+  if (cache.lookup(t, shape, project) case final hit?) {
+    return hit;
   }
   final cards = _makeCards(ws, t);
-  if (_cardsMade.length >= 64) {
-    _cardsMade.remove(_cardsMade.keys.first);
-  }
-  _cardsMade[t] = (shape, cards, project);
+  cache.store(t, shape, cards, project);
   return cards;
 }
 
@@ -142,11 +139,57 @@ const autoHeroLimit = 4;
   );
 }
 
-/// Clears cached [CardDeclaration] lists so open Inspector cards pick up fresh
-/// Layer-2 empirical parameter weights when background tile probing completes.
-void invalidateCardCache() => _cardsMade.clear();
+/// Signals live [InspectorCardCache] instances to drop cached [CardDeclaration]
+/// lists so open Inspector cards pick up fresh Layer-2 parameter weights after background probing.
+void invalidateCardCache() => _cardCacheEpoch++;
 
-final _cardsMade = <int, (String, List<CardDeclaration>, Object?)>{};
+int _cardCacheEpoch = 0;
+
+/// Bounded per-pane cache of built [CardDeclaration] lists, invalidated on
+/// project switch, disposal, or [invalidateCardCache].
+class InspectorCardCache {
+  InspectorCardCache({this.maxEntries = 64});
+
+  final int maxEntries;
+  final _entries = <int, (String, List<CardDeclaration>, Object?)>{};
+  int _epoch = _cardCacheEpoch;
+
+  List<CardDeclaration>? lookup(int layerId, String shape, Object? project) {
+    if (_epoch != _cardCacheEpoch) {
+      clear();
+      return null;
+    }
+    if (_entries.isNotEmpty && !identical(_entries.values.first.$3, project)) {
+      clear();
+      return null;
+    }
+    final hit = _entries[layerId];
+    if (hit != null && hit.$1 == shape && identical(hit.$3, project)) {
+      return hit.$2;
+    }
+    return null;
+  }
+
+  void store(
+    int layerId,
+    String shape,
+    List<CardDeclaration> cards,
+    Object? project,
+  ) {
+    _epoch = _cardCacheEpoch;
+    if (_entries.length >= maxEntries && !_entries.containsKey(layerId)) {
+      _entries.remove(_entries.keys.first);
+    }
+    _entries[layerId] = (shape, cards, project);
+  }
+
+  void clear() {
+    _entries.clear();
+    _epoch = _cardCacheEpoch;
+  }
+
+  void dispose() => _entries.clear();
+}
 
 List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
   // The time of the frame on screen.

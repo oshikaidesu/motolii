@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/chooser.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/transform/row_marks.dart';
@@ -46,8 +47,21 @@ class TransformBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
-    final params = {for (final p in card.params) 'v_${p.id}': p};
-    final space = params['v_space'];
+    final params = {for (final p in card.params) InspectorKey.value(p.id): p};
+    final spaceId = InspectorKey.value('space');
+    final xId = InspectorKey.value('x');
+    final yId = InspectorKey.value('y');
+    final zId = InspectorKey.value('z');
+    final scaleXId = InspectorKey.value('scale_x');
+    final scaleYId = InspectorKey.value('scale_y');
+    final scaleZId = InspectorKey.value('scale_z');
+    final rotateXId = InspectorKey.value('rotate_x');
+    final rotateYId = InspectorKey.value('rotate_y');
+    final rotateId = InspectorKey.value('rotate');
+    final opacityId = InspectorKey.value('opacity');
+    final parentId = InspectorKey.value('parent');
+    final postProcessId = InspectorKey.value('post_process');
+    final space = params[spaceId];
     final linked = doc.flags['transform.link'] ?? true;
     Widget field(String id, {ValueChanged<double>? onSet}) =>
         axisField(params, doc, id, onSet: onSet);
@@ -55,22 +69,22 @@ class TransformBody extends StatelessWidget {
       // The marks follow the values while a field or the preview is dragged.
       listenable: Listenable.merge([
         for (final id in TransformLayout.watched) doc.watch(id),
-        doc.watch('v_opacity'),
-        doc.watch('v_parent'),
-        doc.watch('v_post_process'),
-        doc.watch('v_space'),
+        doc.watch(opacityId),
+        doc.watch(parentId),
+        doc.watch(postProcessId),
+        doc.watch(spaceId),
       ]),
       builder: (context, _) {
         final pos = [
-          for (final id in const ['v_x', 'v_y', 'v_z'])
+          for (final id in [xId, yId, zId])
             if (params.containsKey(id)) id,
         ];
         final scale = [
-          for (final id in const ['v_scale_x', 'v_scale_y', 'v_scale_z'])
+          for (final id in [scaleXId, scaleYId, scaleZId])
             if (params.containsKey(id)) id,
         ];
         final rotate = [
-          for (final id in const ['v_rotate_x', 'v_rotate_y', 'v_rotate'])
+          for (final id in [rotateXId, rotateYId, rotateId])
             if (params.containsKey(id)) id,
         ];
         return Column(
@@ -82,13 +96,13 @@ class TransformBody extends StatelessWidget {
                 label: 'Space',
                 cells: [
                   Segmented(
-                    key: const ValueKey('choice:v_space'),
+                    key: ValueKey('choice:$spaceId'),
                     items: space.options,
-                    index: (doc.get('v_space') ?? 0).round().clamp(
+                    index: (doc.get(spaceId) ?? 0).round().clamp(
                       0,
                       space.options.length - 1,
                     ),
-                    onChanged: (i) => doc.set('v_space', i.toDouble()),
+                    onChanged: (i) => doc.set(spaceId, i.toDouble()),
                     glyphs: [for (final o in space.options) _spaceGlyph(o)],
                   ),
                 ],
@@ -107,7 +121,7 @@ class TransformBody extends StatelessWidget {
                 mark: (c, s) => drawMove(c, s, _lit(TransformZone.move)),
                 hot: TransformZone.move,
                 label: 'Position',
-                unit: params['v_x']?.unit ?? '',
+                unit: params[xId]?.unit ?? '',
                 cells: [for (final id in pos) field(id)],
               ),
             if (scale.isNotEmpty)
@@ -116,12 +130,12 @@ class TransformBody extends StatelessWidget {
                   c,
                   s,
                   _lit(TransformZone.scale),
-                  doc.get('v_scale_x') ?? 100,
-                  doc.get('v_scale_y') ?? 100,
+                  doc.get(scaleXId) ?? 100,
+                  doc.get(scaleYId) ?? 100,
                 ),
                 hot: TransformZone.scale,
                 label: 'Scale',
-                unit: params['v_scale_x']?.unit ?? '',
+                unit: params[scaleXId]?.unit ?? '',
                 trail: _Link(
                   on: linked,
                   onTap: () => doc.flag('transform.link', !linked),
@@ -131,12 +145,12 @@ class TransformBody extends StatelessWidget {
                     field(
                       id,
                       // Z scale (depth/thickness) stays independent even when X/Y are linked.
-                      onSet: linked && id != 'v_scale_z'
+                      onSet: linked && id != scaleZId
                           ? (v) => _scaleLinked(
                               doc,
                               [
                                 for (final a in scale)
-                                  if (a != 'v_scale_z') a,
+                                  if (a != scaleZId) a,
                               ],
                               id,
                               v,
@@ -152,42 +166,42 @@ class TransformBody extends StatelessWidget {
                   c,
                   s,
                   _lit(TransformZone.rotate),
-                  doc.get('v_rotate') ?? 0,
+                  doc.get(rotateId) ?? 0,
                 ),
                 hot: TransformZone.rotate,
                 label: 'Rotation',
-                unit: (params['v_rotate'] ?? params[rotate.first])!.unit,
+                unit: (params[rotateId] ?? params[rotate.first])!.unit,
                 cells: [for (final id in rotate) field(id)],
               ),
-            if (params['v_opacity'] case final op?)
+            if (params[opacityId] case final op?)
               TransformRow(
                 mark: (c, s) =>
-                    drawOpacity(c, s, Grey.g76, doc.get('v_opacity') ?? 100),
+                    drawOpacity(c, s, Grey.g76, doc.get(opacityId) ?? 100),
                 label: 'Opacity',
                 unit: op.unit,
-                cells: [field('v_opacity')],
+                cells: [field(opacityId)],
               ),
-            if (params['v_parent'] case final p?)
+            if (params[parentId] case final p?)
               TransformRow(
                 mark: (c, s) => drawChain(
                   c,
                   s,
-                  (doc.get('v_parent') ?? 0) > 0 ? Grey.g76 : Grey.g44,
+                  (doc.get(parentId) ?? 0) > 0 ? Grey.g76 : Grey.g44,
                 ),
                 label: 'Parent',
                 cells: [
                   SizedBox(
                     height: InspectorSkin.cell,
-                    child: Chooser(id: 'v_parent', options: p.options),
+                    child: Chooser(id: parentId, options: p.options),
                   ),
                 ],
               ),
-            if (params.containsKey('v_post_process'))
+            if (params.containsKey(postProcessId))
               TransformRow(
                 mark: (c, s) => drawPostProcess(
                   c,
                   s,
-                  (doc.get('v_post_process') ?? 0) > 0.5 ? Grey.g76 : Grey.g44,
+                  (doc.get(postProcessId) ?? 0) > 0.5 ? Grey.g76 : Grey.g44,
                 ),
                 label: 'Post Process',
                 cells: [
@@ -198,9 +212,8 @@ class TransformBody extends StatelessWidget {
                       child: Forms.worn.onOff(
                         context,
                         SwitchSpec(
-                          on: (doc.get('v_post_process') ?? 0) > 0.5,
-                          onChanged: (on) =>
-                              doc.set('v_post_process', on ? 1 : 0),
+                          on: (doc.get(postProcessId) ?? 0) > 0.5,
+                          onChanged: (on) => doc.set(postProcessId, on ? 1 : 0),
                         ),
                       ),
                     ),

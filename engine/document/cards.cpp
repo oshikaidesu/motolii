@@ -1,7 +1,5 @@
 #include "document/cards.h"
 
-#include <sqlite3.h>
-
 #include <sstream>
 #include <algorithm>
 #include <cctype>
@@ -19,6 +17,7 @@
 #include "community/script_runner/script_runner.h"
 #include "community/three/solid_three.h"
 #include "document/card_table.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/keys_put.h"
@@ -229,21 +228,15 @@ std::string doc_fx_duplicate(Doc& d, int layer, const std::string& title) {
   doc_act(d);
   bool ok = doc_say(d, layer, "fx", fx.c_str());
   if (script)
-    for (size_t i = 0; i < script->parameters.size(); ++i)
+    for (size_t i = 0; i < script->parameters.size(); ++i) {
       // The source parameters are looked up by name: an expression's first,
       // then js_<knob>.
-      ok = ok &&
-           doc_change(
-               d,
-               sqlite3_mprintf(
-                   "insert or replace into keyframe select layer, %Q, at, "
-                   "value, easing from keyframe where layer = %d and name = %Q",
-                   doc_screen_parameter(made, script->parameters[i].name)
-                       .c_str(),
-                   layer,
-                   (own.empty() ? script->names[i]
-                                : own + ":" + script->names[i])
-                       .c_str()));
+      const std::string dst =
+          doc_screen_parameter(made, script->parameters[i].name);
+      const std::string src =
+          own.empty() ? script->names[i] : own + ":" + script->names[i];
+      ok = ok && doc_copy_prop(d, layer, src.c_str(), dst.c_str());
+    }
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : "";
 }

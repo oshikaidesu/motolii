@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -390,7 +391,7 @@ double macroToDoc(InspectorValues doc, String prop, double shownVal) {
 
 /// Evaluates the live displayed value of a macro-bound parameter from its signal (0..100%).
 double evaluateBoundShown(InspectorValues doc, MacroBinding binding) {
-  final m = ((doc.get('v_macro_${binding.slot}') ?? 0.0) / 100.0).clamp(
+  final m = ((doc.get(InspectorKey.macro(binding.slot)) ?? 0.0) / 100.0).clamp(
     0.0,
     1.0,
   );
@@ -418,7 +419,7 @@ double evaluateBoundShown(InspectorValues doc, MacroBinding binding) {
   if (p != null && p.min != null && p.max != null && p.max! > p.min!) {
     return (macroToDoc(doc, prop, p.min!), macroToDoc(doc, prop, p.max!));
   }
-  final cur = doc.get('v_$prop') ?? p?.def ?? 0.0;
+  final cur = doc.get(InspectorKey.value(prop)) ?? p?.def ?? 0.0;
   final span = cur.abs() > 1 ? cur.abs() : 100.0;
   return (macroToDoc(doc, prop, cur - span), macroToDoc(doc, prop, cur + span));
 }

@@ -12,7 +12,7 @@ import 'package:motolii/workspace/commands/keymap.dart'
     show deleteKeyLabel, keyLabel;
 import 'package:motolii/workspace/workspace.dart' show WorkspaceState;
 import 'package:motolii/workspace/commands/panel_requests.dart'
-    show timelineRequest, renameRequested, selectedMarker;
+    show PanelRequests;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
@@ -53,22 +53,29 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
 
   (double, double)? _before;
   int? _renaming;
+  PanelRequests? _boundRequests;
 
-  void listenForRequests() {
-    timelineRequest.addListener(_heard);
-    renameRequested.addListener(_rename);
+  void listenForRequests([WorkspaceController? ws]) {
+    final next = (ws ?? workspace)?.requests;
+    if (next == _boundRequests) return;
+    _boundRequests?.timelineRequest.removeListener(_heard);
+    _boundRequests?.renameRequested.removeListener(_rename);
+    _boundRequests = next;
+    _boundRequests?.timelineRequest.addListener(_heard);
+    _boundRequests?.renameRequested.addListener(_rename);
   }
 
   void disposeRequests() {
-    timelineRequest.removeListener(_heard);
-    renameRequested.removeListener(_rename);
+    _boundRequests?.timelineRequest.removeListener(_heard);
+    _boundRequests?.renameRequested.removeListener(_rename);
+    _boundRequests = null;
     markText.dispose();
   }
 
   void _heard() {
     final ws = workspace;
     if (!mounted || ws == null || !isConnected(ws)) return;
-    switch (timelineRequest.value.$1) {
+    switch (ws.requests.timelineRequest.value.$1) {
       case 'loop':
         setState(() => timeline_service.toggleLooping(ws));
       case 'loopSync':
@@ -113,14 +120,11 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     if (ws == null) return;
     final int f;
     if (ruler.flagAt(p) case final flag?) {
-      selectedMarker.value = flag;
-      f = (flag.$1 * WorkspaceController.fps).round();
+      ws.requests.selectedMarker.value = flag;
+      f = (flag.$1 * ws.composition.frameRate).round();
     } else {
-      selectedMarker.value = null;
-      f = viewport.view
-          .frameAt(p.dx)
-          .round()
-          .clamp(0, WorkspaceController.duration);
+      ws.requests.selectedMarker.value = null;
+      f = viewport.view.frameAt(p.dx).round().clamp(0, ws.composition.duration);
     }
     ws
       ..playing = false
@@ -129,14 +133,14 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
 
   /// Double-click: on a marker renames it, on the work-area band resets the work area, elsewhere fits the timeline.
   void rulerDouble(Offset p) {
+    final ws = workspace;
     if (ruler.flagAt(p) case final flag?) {
-      selectedMarker.value = flag;
+      ws?.requests.selectedMarker.value = flag;
       return _rename();
     }
-    final ws = workspace;
     if (p.dy <= TimelineMetrics.band + 2) {
       if (ws != null && isConnected(ws)) {
-        final total = WorkspaceController.duration / WorkspaceController.fps;
+        final total = ws.composition.duration / ws.composition.frameRate;
         ws.after(timeline_service.setWorkArea(ws, 0.0, total));
       }
       return;
@@ -148,8 +152,10 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   void rulerRight(Offset p) {
     final ws = workspace;
     if (ws == null || !isConnected(ws)) return;
+    final fps = ws.composition.frameRate;
+    final duration = ws.composition.duration;
     if (ruler.flagAt(p) case final flag?) {
-      selectedMarker.value = flag;
+      ws.requests.selectedMarker.value = flag;
       return rulerMenu.currentState?.show(p, [
         ContextMenuItem(
           'Rename…',
@@ -162,11 +168,11 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         ),
         ContextMenuItem(
           'Play from Here',
-          () => _playAt((flag.$1 * WorkspaceController.fps).round()),
+          () => _playAt((flag.$1 * fps).round()),
         ),
         const ContextMenuItem.rule(),
         ContextMenuItem('Delete', () {
-          selectedMarker.value = null;
+          ws.requests.selectedMarker.value = null;
           ws.after(timeline_service.removeMarker(ws, flag.$1));
         }, keys: deleteKeyLabel),
         const ContextMenuItem.rule(),
@@ -177,17 +183,10 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         ),
       ]);
     }
-    final at =
-            viewport.view
-                .frameAt(p.dx)
-                .round()
-                .clamp(0, WorkspaceController.duration) /
-            WorkspaceController.fps,
-        taken = ws.marks.any(
-          (k) => (k.$1 - at).abs() < 0.5 / WorkspaceController.fps,
-        );
-    final total = WorkspaceController.duration / WorkspaceController.fps;
-    final minSpan = math.max(1 / WorkspaceController.fps, 0.1);
+    final at = viewport.view.frameAt(p.dx).round().clamp(0, duration) / fps,
+        taken = ws.marks.any((k) => (k.$1 - at).abs() < 0.5 / fps);
+    final total = duration / fps;
+    final minSpan = math.max(1 / fps, 0.1);
     final (wFrom, wTo) = ws.work;
     final keys = context.findAncestorStateOfType<WorkspaceState>()?.keymap;
     rulerMenu.currentState?.show(p, [
@@ -299,14 +298,13 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   void setMark() {
     final ws = workspace;
     if (ws == null || !isConnected(ws)) return;
-    if (ws.marks
-            .where((k) => (k.$1 * WorkspaceController.fps).round() == ws.frame)
-            .firstOrNull
+    final fps = ws.composition.frameRate;
+    if (ws.marks.where((k) => (k.$1 * fps).round() == ws.frame).firstOrNull
         case (final was, _)?) {
-      selectedMarker.value = null;
+      ws.requests.selectedMarker.value = null;
       return ws.after(timeline_service.removeMarker(ws, was));
     }
-    _addMark(ws.frame / WorkspaceController.fps, named: false);
+    _addMark(ws.frame / fps, named: false);
   }
 
   void _addMark(double at, {required bool named}) {
@@ -317,21 +315,21 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     }
     ws.after(timeline_service.addMarker(ws, at, 'M$n'), (done, _) {
       if (!done || !mounted) return;
-      selectedMarker.value = (at, 'M$n');
+      ws.requests.selectedMarker.value = (at, 'M$n');
       if (named) _rename();
     });
   }
 
   void startRenameLayer(int id) {
     if (!mounted) return;
-    selectedMarker.value = null;
+    workspace?.requests.selectedMarker.value = null;
     setState(() => _renaming = id);
   }
 
   void _rename() {
     final ws = workspace;
     if (!mounted || ws == null) return;
-    if (selectedMarker.value case final flag?) {
+    if (ws.requests.selectedMarker.value case final flag?) {
       markText.value = flag.$2;
       setState(() => naming = flag);
       return;

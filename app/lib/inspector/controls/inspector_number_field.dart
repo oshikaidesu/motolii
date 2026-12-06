@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -107,7 +108,8 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
   void _syncWatches() {
     final doc = _x.doc;
     // The key watcher makes the keyframe mark follow the document immediately instead of one step behind.
-    final w = doc.watch(widget.id), k = doc.watch('key:${widget.id}');
+    final w = doc.watch(widget.id),
+        k = doc.watch(InspectorKey.keyed(widget.id));
     if (w != _watch) {
       _watch?.removeListener(_retold);
       _watch = w..addListener(_retold);
@@ -138,17 +140,22 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     }
   }
 
-  String? get _propName =>
-      widget.id.startsWith('v_') &&
-          !widget.id.startsWith('v_macro_') &&
-          !widget.id.contains('.')
-      ? widget.id.substring(2)
-      : null;
+  static final _macroMapKey = InspectorKey.value('macro_map');
+
+  String? get _propName {
+    final name = InspectorKey.stripValue(widget.id);
+    if (name == null ||
+        name.startsWith(InspectorKey.macroPrefix) ||
+        name.contains('.')) {
+      return null;
+    }
+    return name;
+  }
 
   MacroBinding? _bindingOf(InspectorValues doc) {
     final prop = _propName;
     if (prop == null) return null;
-    return macroBindingOf(doc.strings['v_macro_map'] ?? '', prop);
+    return macroBindingOf(doc.strings[_macroMapKey] ?? '', prop);
   }
 
   ValueListenable<int>? _keyWatch;
@@ -157,7 +164,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
 
   void _syncMacroWatch(InspectorValues doc) {
     final b = _bindingOf(doc);
-    final next = b == null ? null : doc.watch('v_macro_${b.slot}');
+    final next = b == null ? null : doc.watch(InspectorKey.macro(b.slot));
     if (next != _macroWatch) {
       _macroWatch?.removeListener(_retold);
       _macroWatch = next?..addListener(_retold);
@@ -167,10 +174,10 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
   void _connectToSlot(InspectorValues doc, int slot) {
     final prop = _propName;
     if (prop == null) return;
-    final raw = doc.strings['v_macro_map'] ?? '';
+    final raw = doc.strings[_macroMapKey] ?? '';
     final (lo, hi) = defaultMacroRange(doc, prop);
     doc.str(
-      'v_macro_map',
+      _macroMapKey,
       upsertMacroBinding(raw, (slot: slot, prop: prop, min: lo, max: hi)),
     );
     // Keep the slot armed while Map mode is on so multiple stacked FX can be bound in a row.
@@ -198,8 +205,8 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
 
   Parameter? _paramFor(InspectorValues doc, String fieldId) {
     if (fieldId == widget.id) return _p;
-    if (!fieldId.startsWith('v_')) return null;
-    var name = fieldId.substring(2);
+    var name = InspectorKey.stripValue(fieldId);
+    if (name == null) return null;
     if (name.endsWith('.x') || name.endsWith('.y')) {
       name = name.substring(0, name.length - 2);
     }
@@ -279,20 +286,20 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
             'macro-unmap',
             'Unmap from Macro ${b.slot}',
             () => doc.str(
-              'v_macro_map',
-              removeMacroBinding(doc.strings['v_macro_map'] ?? '', prop),
+              _macroMapKey,
+              removeMacroBinding(doc.strings[_macroMapKey] ?? '', prop),
             ),
           )
         else
           (
             'macro-map',
-            'Map to Macro ${nextFreeMacroSlot(doc.strings['v_macro_map'] ?? '')}',
+            'Map to Macro ${nextFreeMacroSlot(doc.strings[_macroMapKey] ?? '')}',
             () {
-              final raw = doc.strings['v_macro_map'] ?? '';
+              final raw = doc.strings[_macroMapKey] ?? '';
               final slot = nextFreeMacroSlot(raw);
               final (lo, hi) = defaultMacroRange(doc, prop);
               doc.str(
-                'v_macro_map',
+                _macroMapKey,
                 upsertMacroBinding(raw, (
                   slot: slot,
                   prop: prop,
@@ -353,8 +360,9 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final cardIds = <String>[];
     final docIds = <String>[];
     for (final t in targets) {
-      if (t.startsWith('v_') && doc.actions.onCardReset != null) {
-        cardIds.add(t.substring(2));
+      if (InspectorKey.stripValue(t) case final prop?
+          when doc.actions.onCardReset != null) {
+        cardIds.add(prop);
       } else {
         docIds.add(t);
       }
@@ -471,8 +479,8 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final field = ContextMenu(
       key: _menu,
       child: NumberField(
-        // Strip the `v_` prefix so the field shows the engine's name.
-        name: widget.id.startsWith('v_') ? widget.id.substring(2) : widget.id,
+        // Strip the value prefix so the field shows the engine's name.
+        name: InspectorKey.rawName(widget.id),
         value: () => binding != null
             ? evaluateBoundShown(x.doc, binding)
             : _x.doc.get(widget.id),
@@ -551,7 +559,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final dotColor = binding != null ? macroSlotColor(binding.slot) : null;
     final dragTone = dragSlot != null ? macroSlotColor(dragSlot) : null;
     final mNorm = binding != null
-        ? ((x.doc.get('v_macro_${binding.slot}') ?? 0.0) / 100.0).clamp(
+        ? ((x.doc.get(InspectorKey.macro(binding.slot)) ?? 0.0) / 100.0).clamp(
             0.0,
             1.0,
           )

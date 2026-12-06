@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -98,7 +99,7 @@ String buildCardCustomUiContext(
   final params = <String, Object?>{};
   final ranges = <String, Object?>{};
   for (final p in card.params) {
-    final vid = 'v_${p.id}';
+    final vid = InspectorKey.value(p.id);
     final Object? val = doc.numbers.containsKey(vid)
         ? doc.numbers[vid]
         : (doc.strings.containsKey(vid) ? doc.strings[vid] : p.def);
@@ -168,7 +169,7 @@ String saveVismCardPreset(
   final snapshot = <String, Object?>{};
   for (final p in card.params) {
     final short = names.fullToShort[p.id] ?? p.id;
-    final vid = 'v_${p.id}';
+    final vid = InspectorKey.value(p.id);
     if (doc.numbers.containsKey(vid)) {
       snapshot[short] = doc.numbers[vid];
     } else if (doc.strings.containsKey(vid)) {
@@ -327,11 +328,11 @@ class _CustomCardBodyState extends State<CustomCardBody> {
     final strWrites = <String, String>{};
     for (final e in act.set.entries) {
       final full = widget.names.resolve(e.key);
-      if (full != null) numWrites['v_$full'] = e.value;
+      if (full != null) numWrites[InspectorKey.value(full)] = e.value;
     }
     for (final e in act.say.entries) {
       final full = widget.names.resolve(e.key);
-      if (full != null) strWrites['v_$full'] = e.value;
+      if (full != null) strWrites[InspectorKey.value(full)] = e.value;
     }
 
     // Zero-boilerplate direct binding: if onCardAction returned nothing, bind
@@ -342,23 +343,27 @@ class _CustomCardBodyState extends State<CustomCardBody> {
         act.ops.isEmpty) {
       if (value is num) {
         final full = widget.names.resolve(id);
-        if (full != null) numWrites['v_$full'] = value.toDouble();
+        if (full != null) {
+          numWrites[InspectorKey.value(full)] = value.toDouble();
+        }
       } else if (value is bool) {
         final full = widget.names.resolve(id);
-        if (full != null) numWrites['v_$full'] = value ? 1.0 : 0.0;
+        if (full != null) {
+          numWrites[InspectorKey.value(full)] = value ? 1.0 : 0.0;
+        }
       } else if (value is String) {
         final full = widget.names.resolve(id);
-        if (full != null) strWrites['v_$full'] = value;
+        if (full != null) strWrites[InspectorKey.value(full)] = value;
       } else if (value is Map && id.contains(',')) {
         final parts = id.split(',').map((s) => s.trim()).toList();
         if (parts.length == 2) {
           final fx = widget.names.resolve(parts[0]);
           final fy = widget.names.resolve(parts[1]);
           if (fx != null && value['x'] is num) {
-            numWrites['v_$fx'] = (value['x'] as num).toDouble();
+            numWrites[InspectorKey.value(fx)] = (value['x'] as num).toDouble();
           }
           if (fy != null && value['y'] is num) {
-            numWrites['v_$fy'] = (value['y'] as num).toDouble();
+            numWrites[InspectorKey.value(fy)] = (value['y'] as num).toDouble();
           }
         }
       }
@@ -405,9 +410,9 @@ class _CustomCardBodyState extends State<CustomCardBody> {
       final full = widget.names.resolve(e.key.toString());
       if (full == null) continue;
       if (e.value is num) {
-        numWrites['v_$full'] = (e.value as num).toDouble();
+        numWrites[InspectorKey.value(full)] = (e.value as num).toDouble();
       } else if (e.value is String) {
-        strWrites['v_$full'] = e.value as String;
+        strWrites[InspectorKey.value(full)] = e.value as String;
       }
     }
     if (numWrites.isNotEmpty) doc.setMany(numWrites);

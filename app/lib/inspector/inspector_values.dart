@@ -8,6 +8,7 @@ import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/field_selection.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 
 /// The values of the selected layer as the inspector edits them: numbers, strings and switches.
@@ -24,7 +25,10 @@ class InspectorValues extends ChangeNotifier {
             p.unit != 'words' &&
             p.unit != 'file' &&
             p.unit != 'numbers') {
-          strings.putIfAbsent('v_${p.id}', () => paramColor(f.decls[i]));
+          strings.putIfAbsent(
+            InspectorKey.value(p.id),
+            () => paramColor(f.decls[i]),
+          );
         }
       }
     }
@@ -140,7 +144,7 @@ class InspectorValues extends ChangeNotifier {
     for (final e in marks.entries) {
       if (keys[e.key] == e.value) continue;
       keys[e.key] = e.value;
-      _watched['key:${e.key}']?.value++;
+      _watched[InspectorKey.keyed(e.key)]?.value++;
     }
     return unwatched;
   }
@@ -173,7 +177,7 @@ class InspectorValues extends ChangeNotifier {
       if (animateAll || (keys[p] ?? KeyframeState.off) != KeyframeState.off) {
         final keyChanged = keys[p] != KeyframeState.at;
         keys[p] = KeyframeState.at;
-        if (keyChanged) _watched['key:$p']?.value++;
+        if (keyChanged) _watched[InspectorKey.keyed(p)]?.value++;
       }
     }
     notifyListeners();
@@ -182,14 +186,16 @@ class InspectorValues extends ChangeNotifier {
   void setKey(String prop, KeyframeState s) {
     keys[prop] = s;
     // Notify the field that draws this key mark.
-    _watched['key:$prop']?.value++;
+    _watched[InspectorKey.keyed(prop)]?.value++;
     // Keep X/Y scale keyframes synchronized while Constrain Proportions (transform.link) is active.
+    final scaleX = InspectorKey.value('scale_x');
+    final scaleY = InspectorKey.value('scale_y');
     if ((flags['transform.link'] ?? true) &&
-        (prop == 'v_scale_x' || prop == 'v_scale_y')) {
-      final twin = prop == 'v_scale_x' ? 'v_scale_y' : 'v_scale_x';
+        (prop == scaleX || prop == scaleY)) {
+      final twin = prop == scaleX ? scaleY : scaleX;
       if (numbers.containsKey(twin) && keys[twin] != s) {
         keys[twin] = s;
-        _watched['key:$twin']?.value++;
+        _watched[InspectorKey.keyed(twin)]?.value++;
       }
     }
     notifyListeners();

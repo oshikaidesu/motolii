@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show drawThinCross;
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -171,11 +172,11 @@ class PathsStackItem extends StatelessWidget {
           ),
           Expanded(
             child: RowInfo(
-              keys: doc.keys['v_$id'] ?? KeyframeState.off,
+              keys: doc.keys[InspectorKey.value(id)] ?? KeyframeState.off,
               child: InspectorNumberField(
                 p,
                 key: ValueKey('paths:$id'),
-                id: 'v_$id',
+                id: InspectorKey.value(id),
                 caption: label,
                 compact: true,
               ),

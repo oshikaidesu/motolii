@@ -11,7 +11,8 @@ import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
-    show dockSearchAsked, dockSearchAwaited;
+    show PanelRequests;
+import 'package:motolii/workspace/state/workspace_scope.dart';
 
 /// The search field at the top of a shelf, with a hint while empty, an optional
 /// `#` tag-search trigger for tag-capable shelves, and a clear button once it has text.
@@ -27,7 +28,7 @@ class ShelfSearchField extends StatefulWidget {
   final TextEditingController controller;
   final String hint;
 
-  /// When true, responds to global [dockSearchAsked] requests while visible.
+  /// When true, responds to [PanelRequests.dockSearchAsked] requests while visible.
   final bool listenGlobalSearch;
 
   /// Shows a quiet `#` trigger at the trailing edge. Defaults to true when [hint] mentions `#`.
@@ -42,6 +43,7 @@ class ShelfSearchField extends StatefulWidget {
 
 class _ShelfSearchFieldState extends State<ShelfSearchField> {
   late final _ime = ImeGuard(controller: widget.controller);
+  PanelRequests? _requests;
 
   late final FocusNode _focus = FocusNode(
     onKeyEvent: (_, event) {
@@ -58,17 +60,33 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
       return KeyEventResult.ignored;
     },
   );
+
+  void _syncRequests() {
+    final next = widget.listenGlobalSearch
+        ? WorkspaceScope.maybeRead(context)?.requests
+        : null;
+    if (next == _requests) return;
+    _requests?.dockSearchAsked.removeListener(_asked);
+    _requests = next;
+    if (next != null) {
+      next.dockSearchAsked.addListener(_asked);
+      if (next.dockSearchAwaited) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _asked());
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _focus.addListener(_r);
     widget.controller.addListener(_r);
-    if (widget.listenGlobalSearch) {
-      dockSearchAsked.addListener(_asked);
-      if (dockSearchAwaited) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _asked());
-      }
-    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncRequests();
   }
 
   @override
@@ -80,14 +98,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
       _ime.attach(widget.controller);
     }
     if (oldWidget.listenGlobalSearch != widget.listenGlobalSearch) {
-      if (widget.listenGlobalSearch) {
-        dockSearchAsked.addListener(_asked);
-        if (dockSearchAwaited) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => _asked());
-        }
-      } else {
-        dockSearchAsked.removeListener(_asked);
-      }
+      _syncRequests();
     }
   }
 
@@ -101,7 +112,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
         !TickerMode.valuesOf(context).enabled) {
       return;
     }
-    dockSearchAwaited = false;
+    _requests?.dockSearchAwaited = false;
     _focus.requestFocus();
     // The press that asked gives the keys back to the panel it came from one frame later (see inspector_panel.dart),
     // so ask again after that frame.
@@ -121,9 +132,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
   void dispose() {
     _ime.dispose();
     widget.controller.removeListener(_r);
-    if (widget.listenGlobalSearch) {
-      dockSearchAsked.removeListener(_asked);
-    }
+    _requests?.dockSearchAsked.removeListener(_asked);
     _focus.removeListener(_r);
     _focus.dispose();
     super.dispose();

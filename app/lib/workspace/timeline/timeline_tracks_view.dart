@@ -92,7 +92,7 @@ mixin TimelineTracksView<T extends StatefulWidget>
                           painter: TimelineRulerPainter(
                             viewport: viewport,
                             ruler: ruler,
-                            fps: WorkspaceController.fps,
+                            fps: ws.composition.frameRate,
                             beats: media.beatsOf(ws),
                             tempo: ws.beats,
                           ),
@@ -159,7 +159,7 @@ mixin TimelineTracksView<T extends StatefulWidget>
                                 painter: TimelineTracksPainter(
                                   rows: drawn,
                                   viewport: viewport,
-                                  fps: WorkspaceController.fps,
+                                  fps: ws.composition.frameRate,
                                   drag: drag,
                                   rowsState: rows,
                                   slip: slip,
@@ -181,11 +181,12 @@ mixin TimelineTracksView<T extends StatefulWidget>
                     to: viewport.scroll + viewport.visible,
                     total: viewport.overviewSpan,
                     span: viewport.span.toDouble(),
+                    duration: ws.composition.duration,
                     frame: ws.frame,
                     moment: ws.moment,
                     work: (
-                      (ws.work.$1 * WorkspaceController.fps).round(),
-                      (ws.work.$2 * WorkspaceController.fps).round(),
+                      (ws.work.$1 * ws.composition.frameRate).round(),
+                      (ws.work.$2 * ws.composition.frameRate).round(),
                     ),
                     onScrollTo: overviewScrollTo,
                     onZoom: overviewZoom,
@@ -257,7 +258,7 @@ mixin TimelineTracksView<T extends StatefulWidget>
             if (naming case (final at, _)?)
               Positioned(
                 left: viewport.view
-                    .x((at * WorkspaceController.fps).round())
+                    .x((at * ws.composition.frameRate).round())
                     .roundToDouble(),
                 top: TimelineMetrics.band + 2,
                 height: 12,

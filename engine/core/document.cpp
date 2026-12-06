@@ -86,6 +86,7 @@ void CoreDocument::after_auto_mutation() {
 }
 
 void CoreDocument::restore_with_bumped_versions(const Snapshot& target) {
+  overlays_.clear();
   const auto prevLayers = std::move(layers_);
   const bool orderChanged = (order_ != target.order);
   settings_ = target.settings;
@@ -176,6 +177,94 @@ int CoreDocument::add_layer(const std::string& kind, const std::string& name,
   return order_.back();
 }
 
+bool CoreDocument::apply_layer_diff(
+    Layer& dst, const Layer& prev, int explicitId, const std::string& kind,
+    const std::string& name, int parent, LayerSpace space, bool postProcess,
+    double start, double duration, bool visible,
+    const std::vector<EffectStep>& effects, const PropertyMap& properties,
+    bool& structChanged) {
+  bool anyChanged = false;
+  structChanged =
+      explicitId > 0 && (prev.parent != parent || prev.visible != visible);
+  const std::string normKind =
+      explicitId == 0 ? "stage" : (kind.empty() ? "shape" : kind);
+  const bool metaChanged =
+      prev.parent != parent || prev.kind != normKind || prev.name != name ||
+      prev.space != space || prev.postProcess != postProcess ||
+      prev.start != start || prev.duration != duration ||
+      prev.visible != visible;
+  dst.id = explicitId;
+  dst.parent = parent;
+  dst.kind = normKind;
+  dst.name = name;
+  dst.space = space;
+  dst.postProcess = postProcess;
+  dst.start = start;
+  dst.duration = duration;
+  dst.visible = visible;
+  if (metaChanged) anyChanged = true;
+
+  std::vector<EffectStep> nextEffects = effects;
+  bool fxChanged = (nextEffects.size() != prev.effects.size());
+  for (size_t i = 0; i < nextEffects.size(); ++i) {
+    const EffectStep* oldFx = nullptr;
+    for (const EffectStep& old : prev.effects) {
+      if (old.id == nextEffects[i].id) {
+        oldFx = &old;
+        break;
+      }
+    }
+    if (oldFx && oldFx->file == nextEffects[i].file &&
+        oldFx->enabled == nextEffects[i].enabled) {
+      nextEffects[i].version = oldFx->version;
+      if (i >= prev.effects.size() || prev.effects[i].id != nextEffects[i].id)
+        fxChanged = true;
+    } else {
+      nextEffects[i].version = ++versionClock_;
+      fxChanged = true;
+    }
+  }
+  if (fxChanged) {
+    dst.effects = std::move(nextEffects);
+    anyChanged = true;
+    if (explicitId > 0) structChanged = true;
+  } else if (&dst != &prev) {
+    dst.effects = std::move(nextEffects);
+  }
+
+  bool propsChanged = (properties.size() != prev.properties.size());
+  for (const auto& [k, _] : prev.properties) {
+    if (properties.find(k) == properties.end()) {
+      propsChanged = true;
+      if (explicitId > 0 && is_dag_edge_prop(k)) structChanged = true;
+    }
+  }
+  PropertyMap nextProps = properties;
+  for (auto& [k, prop] : nextProps) {
+    const auto oldIt = prev.properties.find(k);
+    if (oldIt != prev.properties.end() && properties_equal(prop, oldIt->second)) {
+      prop.version = oldIt->second.version;
+    } else {
+      prop.version = ++versionClock_;
+      propsChanged = true;
+      if (explicitId > 0 && is_dag_edge_prop(k)) structChanged = true;
+    }
+  }
+  if (propsChanged) {
+    dst.properties = std::move(nextProps);
+    anyChanged = true;
+  } else if (&dst != &prev) {
+    dst.properties = std::move(nextProps);
+  }
+
+  if (anyChanged) {
+    dst.version = ++versionClock_;
+  } else if (&dst != &prev) {
+    dst.version = prev.version;
+  }
+  return anyChanged;
+}
+
 bool CoreDocument::sync_layer(
     int explicitId, const std::string& kind, const std::string& name,
     int parent, LayerSpace space, bool postProcess, double start,
@@ -208,83 +297,143 @@ bool CoreDocument::sync_layer(
     return true;
   }
 
-  Layer& l = it->second;
-  bool anyChanged = false;
-  bool structChanged =
-      explicitId > 0 && (l.parent != parent || l.visible != visible);
-  const std::string normKind =
-      explicitId == 0 ? "stage" : (kind.empty() ? "shape" : kind);
-  if (l.parent != parent || l.kind != normKind || l.name != name ||
-      l.space != space || l.postProcess != postProcess || l.start != start ||
-      l.duration != duration || l.visible != visible) {
-    l.parent = parent;
-    l.kind = normKind;
-    l.name = name;
-    l.space = space;
-    l.postProcess = postProcess;
-    l.start = start;
-    l.duration = duration;
-    l.visible = visible;
-    anyChanged = true;
-  }
-
-  std::vector<EffectStep> nextEffects = effects;
-  bool fxChanged = (nextEffects.size() != l.effects.size());
-  for (size_t i = 0; i < nextEffects.size(); ++i) {
-    const EffectStep* prev = nullptr;
-    for (const EffectStep& old : l.effects) {
-      if (old.id == nextEffects[i].id) {
-        prev = &old;
-        break;
-      }
-    }
-    if (prev && prev->file == nextEffects[i].file &&
-        prev->enabled == nextEffects[i].enabled) {
-      nextEffects[i].version = prev->version;
-      if (i >= l.effects.size() || l.effects[i].id != nextEffects[i].id)
-        fxChanged = true;
-    } else {
-      nextEffects[i].version = ++versionClock_;
-      fxChanged = true;
-    }
-  }
-  if (fxChanged) {
-    l.effects = std::move(nextEffects);
-    anyChanged = true;
-    if (explicitId > 0) structChanged = true;
-  }
-
-  bool propsChanged = (properties.size() != l.properties.size());
-  for (const auto& [k, _] : l.properties) {
-    if (properties.find(k) == properties.end()) {
-      propsChanged = true;
-      if (explicitId > 0 && is_dag_edge_prop(k)) structChanged = true;
-    }
-  }
-  PropertyMap nextProps = properties;
-  for (auto& [k, prop] : nextProps) {
-    const auto oldIt = l.properties.find(k);
-    if (oldIt != l.properties.end() && properties_equal(prop, oldIt->second)) {
-      prop.version = oldIt->second.version;
-    } else {
-      prop.version = ++versionClock_;
-      propsChanged = true;
-      if (explicitId > 0 && is_dag_edge_prop(k)) structChanged = true;
-    }
-  }
-  if (propsChanged) {
-    l.properties = std::move(nextProps);
-    anyChanged = true;
-  }
-
+  bool structChanged = false;
+  const bool anyChanged = apply_layer_diff(
+      it->second, it->second, explicitId, kind, name, parent, space,
+      postProcess, start, duration, visible, effects, properties,
+      structChanged);
   if (anyChanged) {
-    l.version = ++versionClock_;
     if (structChanged)
       touch_structure();
     else
       touch_document();
   }
   return anyChanged;
+}
+
+bool CoreDocument::set_live_overlay(
+    int explicitId, const std::string& kind, const std::string& name,
+    int parent, LayerSpace space, bool postProcess, double start,
+    double duration, bool visible, const std::vector<EffectStep>& effects,
+    const PropertyMap& properties) {
+  if (explicitId < 0) return false;
+  const auto baseIt = layers_.find(explicitId);
+  if (baseIt == layers_.end()) return false;
+
+  bool structChanged = false;
+  auto ovIt = overlays_.find(explicitId);
+  if (ovIt != overlays_.end()) {
+    const bool anyChanged = apply_layer_diff(
+        ovIt->second, ovIt->second, explicitId, kind, name, parent, space,
+        postProcess, start, duration, visible, effects, properties,
+        structChanged);
+    if (anyChanged) {
+      if (structChanged)
+        touch_structure();
+      else
+        touch_document();
+    }
+    return anyChanged;
+  }
+
+  Layer ov;
+  const bool anyChanged = apply_layer_diff(
+      ov, baseIt->second, explicitId, kind, name, parent, space, postProcess,
+      start, duration, visible, effects, properties, structChanged);
+  if (!anyChanged) return false;
+  overlays_.emplace(explicitId, std::move(ov));
+  if (structChanged)
+    touch_structure();
+  else
+    touch_document();
+  return true;
+}
+
+bool CoreDocument::clear_live_overlay(int layerId) {
+  auto ovIt = overlays_.find(layerId);
+  if (ovIt == overlays_.end()) return false;
+  const Layer ov = std::move(ovIt->second);
+  overlays_.erase(ovIt);
+
+  auto baseIt = layers_.find(layerId);
+  if (baseIt == layers_.end()) {
+    if (layerId > 0)
+      touch_structure();
+    else
+      touch_document();
+    return true;
+  }
+
+  Layer& base = baseIt->second;
+  bool structChanged =
+      layerId > 0 && (base.parent != ov.parent || base.visible != ov.visible ||
+                      base.effects.size() != ov.effects.size());
+  bool anyChanged =
+      base.parent != ov.parent || base.kind != ov.kind ||
+      base.name != ov.name || base.space != ov.space ||
+      base.postProcess != ov.postProcess || base.start != ov.start ||
+      base.duration != ov.duration || base.visible != ov.visible ||
+      base.effects.size() != ov.effects.size() ||
+      base.properties.size() != ov.properties.size();
+
+  // Bump versions in place only where committed state differs from the cleared
+  // overlay so DagGraph re-evaluates affected nodes while skipping untouched ones.
+  for (auto& [k, prop] : base.properties) {
+    const auto pIt = ov.properties.find(k);
+    if (pIt == ov.properties.end() || !properties_equal(prop, pIt->second)) {
+      prop.version = ++versionClock_;
+      anyChanged = true;
+      if (layerId > 0 && is_dag_edge_prop(k)) structChanged = true;
+    } else if (prop.version < pIt->second.version) {
+      prop.version = pIt->second.version;
+    }
+  }
+  for (const auto& [k, _] : ov.properties) {
+    if (base.properties.find(k) == base.properties.end()) {
+      anyChanged = true;
+      if (layerId > 0 && is_dag_edge_prop(k)) structChanged = true;
+    }
+  }
+  for (size_t i = 0; i < base.effects.size(); ++i) {
+    const EffectStep* oldFx = nullptr;
+    for (const EffectStep& o : ov.effects) {
+      if (o.id == base.effects[i].id) {
+        oldFx = &o;
+        break;
+      }
+    }
+    if (!oldFx || oldFx->file != base.effects[i].file ||
+        oldFx->enabled != base.effects[i].enabled) {
+      base.effects[i].version = ++versionClock_;
+      anyChanged = true;
+      if (layerId > 0) structChanged = true;
+    } else if (i >= ov.effects.size() ||
+               ov.effects[i].id != base.effects[i].id) {
+      anyChanged = true;
+      if (layerId > 0) structChanged = true;
+    } else if (base.effects[i].version < oldFx->version) {
+      base.effects[i].version = oldFx->version;
+    }
+  }
+
+  if (anyChanged || base.version <= ov.version) base.version = ++versionClock_;
+  if (structChanged)
+    touch_structure();
+  else
+    touch_document();
+  return true;
+}
+
+void CoreDocument::clear_all_live_overlays() {
+  if (overlays_.empty()) return;
+  std::vector<int> ids;
+  ids.reserve(overlays_.size());
+  for (const auto& [id, _] : overlays_) ids.push_back(id);
+  for (int id : ids) clear_live_overlay(id);
+}
+
+bool CoreDocument::has_live_overlay(int layerId) const {
+  return overlays_.find(layerId) != overlays_.end();
 }
 
 void CoreDocument::sync_order_and_prune(const std::vector<int>& order,
@@ -295,6 +444,7 @@ void CoreDocument::sync_order_and_prune(const std::vector<int>& order,
     if (it->first == 0) {
       if (keepIds &&
           std::find(keepIds->begin(), keepIds->end(), 0) == keepIds->end()) {
+        overlays_.erase(0);
         it = layers_.erase(it);
         docChanged = true;
       } else {
@@ -308,6 +458,7 @@ void CoreDocument::sync_order_and_prune(const std::vector<int>& order,
         keepIds &&
         std::find(keepIds->begin(), keepIds->end(), it->first) != keepIds->end();
     if (!inOrder && !inKeep) {
+      overlays_.erase(it->first);
       it = layers_.erase(it);
       structChanged = true;
     } else {
@@ -330,6 +481,7 @@ void CoreDocument::set_layer_order(const std::vector<int>& order) {
 }
 
 bool CoreDocument::erase_layer_entry(int layerId) {
+  overlays_.erase(layerId);
   auto it = layers_.find(layerId);
   const auto oit = std::find(order_.begin(), order_.end(), layerId);
   if (it == layers_.end() && oit == order_.end()) return false;
@@ -535,6 +687,7 @@ bool CoreDocument::remove_layer(int layerId) {
   auto it = layers_.find(layerId);
   if (it == layers_.end()) return false;
   before_mutation();
+  overlays_.erase(layerId);
   layers_.erase(it);
   order_.erase(std::remove(order_.begin(), order_.end(), layerId), order_.end());
   for (auto& [id, l] : layers_) {
@@ -553,6 +706,13 @@ bool CoreDocument::has_layer(int layerId) const {
 }
 
 const Layer* CoreDocument::layer(int layerId) const {
+  if (const auto ov = overlays_.find(layerId); ov != overlays_.end())
+    return &ov->second;
+  const auto it = layers_.find(layerId);
+  return it == layers_.end() ? nullptr : &it->second;
+}
+
+const Layer* CoreDocument::committed_layer(int layerId) const {
   const auto it = layers_.find(layerId);
   return it == layers_.end() ? nullptr : &it->second;
 }
@@ -564,7 +724,7 @@ bool CoreDocument::set_parent(int layerId, int parentId) {
   // Prevent parenting cycles.
   for (int up = parentId, hops = 0; up > 0 && hops < 64; ++hops) {
     if (up == layerId) return false;
-    const Layer* p = layer(up);
+    const Layer* p = committed_layer(up);
     up = p ? p->parent : 0;
   }
   if (it->second.parent == parentId) return true;
@@ -1024,7 +1184,7 @@ bool CoreDocument::save_sqlite(const std::string& path,
   }
 
   for (size_t idx = 0; idx < order_.size(); ++idx) {
-    const Layer* l = layer(order_[idx]);
+    const Layer* l = committed_layer(order_[idx]);
     if (!l) continue;
     if (!prep("INSERT INTO core_layer VALUES(?,?,?,?,?,?,?,?,?,?)"))
       return finish(false);

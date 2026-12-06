@@ -20,6 +20,7 @@ class TimelineOverview extends StatefulWidget {
     required this.to,
     required this.total,
     required this.span,
+    this.duration,
     required this.frame,
     this.moment,
     required this.onScrollTo,
@@ -27,6 +28,7 @@ class TimelineOverview extends StatefulWidget {
     this.work,
   });
   final double from, to, total, span;
+  final int? duration;
   final int frame;
   final ValueListenable<int>? moment;
   final ValueChanged<double> onScrollTo;
@@ -151,7 +153,7 @@ class _OverviewState extends State<TimelineOverview> {
             from: widget.from,
             to: widget.to,
             total: widget.total,
-            duration: WorkspaceController.duration,
+            duration: widget.duration ?? WorkspaceController.duration,
             frame: widget.frame,
             moment: widget.moment,
             hot: _h,

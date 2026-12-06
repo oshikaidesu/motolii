@@ -15,6 +15,7 @@ import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
 import 'package:motolii/inspector/controls/well_pill.dart'
     show WellPill, maybeTip;
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -61,16 +62,21 @@ class _BlendPreviewState extends State<BlendPreview> {
     final blend = params['blend'];
     final opts = blend?.options ?? const [];
     if (opts.isEmpty) return const SizedBox.shrink();
+    final blendId = InspectorKey.value('blend');
+    final clipId = InspectorKey.value('clip');
+    final clipMatteId = InspectorKey.value('clip_matte');
+    final clipInvertId = InspectorKey.value('clip_invert');
+    final clipFeatherId = InspectorKey.value('clip_feather');
     return ListenableBuilder(
       listenable: Listenable.merge([
-        doc.watch('v_blend'),
-        doc.watch('v_clip'),
-        doc.watch('v_clip_matte'),
-        doc.watch('v_clip_invert'),
-        doc.watch('v_clip_feather'),
+        doc.watch(blendId),
+        doc.watch(clipId),
+        doc.watch(clipMatteId),
+        doc.watch(clipInvertId),
+        doc.watch(clipFeatherId),
       ]),
       builder: (context, _) {
-        final clipped = (doc.get('v_clip') ?? 0) > 0.5;
+        final clipped = (doc.get(clipId) ?? 0) > 0.5;
         return Padding(
           padding: EdgeInsets.only(bottom: Shape.s(6)),
           child: Column(
@@ -80,7 +86,7 @@ class _BlendPreviewState extends State<BlendPreview> {
               LayoutBuilder(
                 builder: (context, box) {
                   final h = BlendPreview.height, w = box.maxWidth;
-                  final actualI = (doc.get('v_blend') ?? 0).round().clamp(
+                  final actualI = (doc.get(blendId) ?? 0).round().clamp(
                     0,
                     opts.length - 1,
                   );
@@ -91,8 +97,8 @@ class _BlendPreviewState extends State<BlendPreview> {
                     // Wraps around so every mode is reachable by dragging.
                     final raw = _fromI + ((x - _fromX) / 20).round();
                     final n = ((raw % opts.length) + opts.length) % opts.length;
-                    if (n != (doc.get('v_blend') ?? 0).round()) {
-                      doc.set('v_blend', n.toDouble());
+                    if (n != (doc.get(blendId) ?? 0).round()) {
+                      doc.set(blendId, n.toDouble());
                     }
                   }
 
@@ -169,7 +175,7 @@ class _BlendPreviewState extends State<BlendPreview> {
                             minWidth: 160,
                             wider: textLeft,
                             hover: _pending,
-                            onChanged: (i) => doc.set('v_blend', i.toDouble()),
+                            onChanged: (i) => doc.set(blendId, i.toDouble()),
                             builder: (_, st, _) => ValueListenableBuilder<int?>(
                               valueListenable: _pending,
                               builder: (_, pending, _) => Container(
@@ -231,13 +237,13 @@ class _BlendPreviewState extends State<BlendPreview> {
     final matteP = params['clip_matte'];
     final featherP = params['clip_feather'];
     final matteOpts = matteP?.options ?? const ['alpha', 'luma'];
-    final matteI = (doc.get('v_clip_matte') ?? 0).round().clamp(
-      0,
-      matteOpts.length - 1,
-    );
+    final matteI = (doc.get(InspectorKey.value('clip_matte')) ?? 0)
+        .round()
+        .clamp(0, matteOpts.length - 1);
     final isLuma = matteOpts[matteI].toLowerCase() == 'luma';
-    final inverted = (doc.get('v_clip_invert') ?? 0) > 0.5;
-    final feather = doc.get('v_clip_feather') ?? (featherP?.def ?? 0);
+    final inverted = (doc.get(InspectorKey.value('clip_invert')) ?? 0) > 0.5;
+    final feather =
+        doc.get(InspectorKey.value('clip_feather')) ?? (featherP?.def ?? 0);
 
     return Padding(
       padding: EdgeInsets.only(top: InspectorSkin.tileGap),
@@ -270,7 +276,7 @@ class _BlendPreviewState extends State<BlendPreview> {
     final doc = _dragDoc;
     _dragDoc = null;
     if (cancel && doc != null && !doc.isDisposed) {
-      doc.set('v_blend', _fromI.toDouble());
+      doc.set(InspectorKey.value('blend'), _fromI.toDouble());
     }
     if (doc != null && !doc.isDisposed) doc.endGesture();
     if (mounted) setState(() {});
@@ -319,17 +325,19 @@ class _MatteWellState extends State<_MatteWell> {
   void _cycleMatte() {
     if (widget.matteOpts.length < 2) return;
     final next = (widget.matteIndex + 1) % widget.matteOpts.length;
-    widget.doc.set('v_clip_matte', next.toDouble());
+    widget.doc.set(InspectorKey.value('clip_matte'), next.toDouble());
   }
 
-  void _toggleInvert() =>
-      widget.doc.set('v_clip_invert', widget.inverted ? 0 : 1);
+  void _toggleInvert() => widget.doc.set(
+    InspectorKey.value('clip_invert'),
+    widget.inverted ? 0 : 1,
+  );
 
   void _endDrag({bool cancel = false}) {
     if (!_dragging) return;
     _dragging = false;
     if (cancel && !widget.doc.isDisposed) {
-      widget.doc.set('v_clip_feather', _fromFeather);
+      widget.doc.set(InspectorKey.value('clip_feather'), _fromFeather);
     }
     if (!widget.doc.isDisposed) widget.doc.endGesture();
     if (mounted) setState(() {});
@@ -380,7 +388,10 @@ class _MatteWellState extends State<_MatteWell> {
                       final next =
                           (_fromFeather + (e.localPosition.dx - _fromX) * 0.4)
                               .clamp(fp.min ?? 0.0, fp.max ?? 500.0);
-                      widget.doc.set('v_clip_feather', fp.typed(next));
+                      widget.doc.set(
+                        InspectorKey.value('clip_feather'),
+                        fp.typed(next),
+                      );
                     },
                     onPointerUp: (_) => _endDrag(),
                     onPointerCancel: (_) => _endDrag(cancel: true),

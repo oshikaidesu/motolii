@@ -9,6 +9,7 @@ import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -49,6 +50,11 @@ class _MacrosBodyState extends State<MacrosBody> {
   bool _showAllEight = false;
   int? _configSlot;
 
+  static final _macroMapKey = InspectorKey.value('macro_map');
+  static final _macroSourcesKey = InspectorKey.value('macro_sources');
+  static final _macroNamesKey = InspectorKey.value('macro_names');
+  static final _macroVarsKey = InspectorKey.value('macro_vars');
+
   void _randomize(
     InspectorValues doc,
     List<MacroBinding> bindings,
@@ -69,8 +75,8 @@ class _MacrosBodyState extends State<MacrosBody> {
     if (targets.isEmpty) return;
     doc.setMany({
       for (final s in targets)
-        'v_macro_$s': () {
-          final prev = (doc.get('v_macro_$s') ?? 0.0).round();
+        InspectorKey.macro(s): () {
+          final prev = (doc.get(InspectorKey.macro(s)) ?? 0.0).round();
           var v = _rng.nextInt(101);
           if (v == prev) v = (v + 37) % 101;
           return v.toDouble();
@@ -79,14 +85,14 @@ class _MacrosBodyState extends State<MacrosBody> {
   }
 
   void _saveVariation(InspectorValues doc) {
-    final vars = parseMacroVars(doc.strings['v_macro_vars'] ?? '');
+    final vars = parseMacroVars(doc.strings[_macroVarsKey] ?? '');
     final name = 'Var ${vars.length + 1}';
     final vals = [
       for (var s = 1; s <= macroSlotCount; s++)
-        (doc.get('v_macro_$s') ?? 0.0).clamp(0.0, 100.0),
+        (doc.get(InspectorKey.macro(s)) ?? 0.0).clamp(0.0, 100.0),
     ];
     doc.str(
-      'v_macro_vars',
+      _macroVarsKey,
       writeMacroVars([...vars, (name: name, values: vals)]),
     );
   }
@@ -94,26 +100,26 @@ class _MacrosBodyState extends State<MacrosBody> {
   void _recallVariation(InspectorValues doc, MacroVariation v) {
     doc.setMany({
       for (var s = 1; s <= macroSlotCount; s++)
-        'v_macro_$s': v.values[s - 1].clamp(0.0, 100.0),
+        InspectorKey.macro(s): v.values[s - 1].clamp(0.0, 100.0),
     });
   }
 
   void _deleteVariation(InspectorValues doc, int index) {
-    final vars = parseMacroVars(doc.strings['v_macro_vars'] ?? '');
+    final vars = parseMacroVars(doc.strings[_macroVarsKey] ?? '');
     if (index < 0 || index >= vars.length) return;
     vars.removeAt(index);
-    doc.str('v_macro_vars', writeMacroVars(vars));
+    doc.str(_macroVarsKey, writeMacroVars(vars));
   }
 
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
-    final rawMap = doc.strings['v_macro_map'] ?? '';
-    final rawSources = doc.strings['v_macro_sources'] ?? '';
+    final rawMap = doc.strings[_macroMapKey] ?? '';
+    final rawSources = doc.strings[_macroSourcesKey] ?? '';
     final bindings = parseMacroMap(rawMap);
     final sources = parseMacroSources(rawSources);
-    final names = parseMacroNames(doc.strings['v_macro_names'] ?? '');
-    final vars = parseMacroVars(doc.strings['v_macro_vars'] ?? '');
+    final names = parseMacroNames(doc.strings[_macroNamesKey] ?? '');
+    final vars = parseMacroVars(doc.strings[_macroVarsKey] ?? '');
     final layers =
         doc.actions.layerChoices?.call() ?? const <MacroLayerChoice>[];
     final mapMode = doc.flags['macros.map'] ?? false;
@@ -126,7 +132,7 @@ class _MacrosBodyState extends State<MacrosBody> {
         names.keys.any((s) => s > 4) ||
         List.generate(
           4,
-          (i) => doc.get('v_macro_${i + 5}') ?? 0.0,
+          (i) => doc.get(InspectorKey.macro(i + 5)) ?? 0.0,
         ).any((v) => v > 0.01);
     final count = (_showAllEight || usesUpperHalf) ? 8 : 4;
 
@@ -275,7 +281,7 @@ class _MacrosBodyState extends State<MacrosBody> {
                       } else {
                         next[s] = newName;
                       }
-                      doc.str('v_macro_names', writeMacroNames(next));
+                      doc.str(_macroNamesKey, writeMacroNames(next));
                     },
                   ),
                 ),
@@ -293,7 +299,7 @@ class _MacrosBodyState extends State<MacrosBody> {
             source: sources[slot] ?? const MacroSource.knob(),
             layers: layers,
             onChange: (next) => doc.str(
-              'v_macro_sources',
+              _macroSourcesKey,
               setMacroSource(rawSources, slot, next),
             ),
             onClose: () => setState(() => _configSlot = null),
@@ -1087,13 +1093,17 @@ class _MappingsTable extends StatelessWidget {
             binding: b,
             label: labelOf(b.prop),
             onRange: (lo, hi) => doc.str(
-              'v_macro_map',
+              InspectorKey.value('macro_map'),
               updateMacroRange(rawMap, b.prop, lo, hi),
             ),
-            onInvert: () =>
-                doc.str('v_macro_map', invertMacroBinding(rawMap, b.prop)),
-            onRemove: () =>
-                doc.str('v_macro_map', removeMacroBinding(rawMap, b.prop)),
+            onInvert: () => doc.str(
+              InspectorKey.value('macro_map'),
+              invertMacroBinding(rawMap, b.prop),
+            ),
+            onRemove: () => doc.str(
+              InspectorKey.value('macro_map'),
+              removeMacroBinding(rawMap, b.prop),
+            ),
           ),
       ],
     ),

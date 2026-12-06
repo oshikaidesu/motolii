@@ -93,7 +93,7 @@ class CreateCommands {
       if (elementFile(c.ws, name) case final e?) {
         // Added at the playhead, in the middle, and selected
         c.ws.after(
-          addElement(c.ws, e, c.ws.frame / WorkspaceController.fps),
+          addElement(c.ws, e, c.ws.frame / c.ws.composition.frameRate),
           _troubled(name),
           (made) => c.ws.select(made),
         );

@@ -84,7 +84,7 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
         widget.layer.id,
         clean,
         hold,
-        ws.frame / WorkspaceController.fps,
+        ws.frame / ws.composition.frameRate,
       ),
       (_, _) => ws.reread(),
     );

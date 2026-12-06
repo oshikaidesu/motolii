@@ -297,7 +297,7 @@ class TimelineRows extends ChangeNotifier {
       );
     }
     final keys = [
-      for (final s in lane.at) (s * WorkspaceController.fps).round(),
+      for (final s in lane.at) (s * ws.composition.frameRate).round(),
     ];
     final lo = lane.values.fold(double.infinity, math.min),
         hi = lane.values.fold(-double.infinity, math.max);
@@ -448,7 +448,7 @@ class TimelineRows extends ChangeNotifier {
                     ws,
                     l.id,
                     'volume',
-                    ws.frame / WorkspaceController.fps,
+                    ws.frame / ws.composition.frameRate,
                   )
                 : null;
             final audioMuted =

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfRgbFloats;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -103,10 +104,12 @@ List<Color> parseFillColors(String? raw) => [
 
 /// The default value of every id a parameter owns, for a fresh layer and for Reset.
 Map<String, double> paramDefaults(Parameter p) => switch (p.look) {
-  ParameterLook.point ||
-  ParameterLook.size => {'v_${p.id}.x': p.def, 'v_${p.id}.y': p.defY},
+  ParameterLook.point || ParameterLook.size => {
+    InspectorKey.subValue(p.id, 'x'): p.def,
+    InspectorKey.subValue(p.id, 'y'): p.defY,
+  },
   ParameterLook.color => const {},
-  _ => {'v_${p.id}': p.def},
+  _ => {InspectorKey.value(p.id): p.def},
 };
 
 /// A colour parameter's default as #RRGGBB, from its 0–1 components.

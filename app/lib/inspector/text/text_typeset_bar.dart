@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/text/text_meta.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -41,11 +42,20 @@ class TextTypesetFold extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final slant = doc.get('v_italic') ?? 0.0;
-    final metrics = (doc.get('v_metrics') ?? 0).round().clamp(0, 2);
-    final kinsoku = (doc.get('v_kinsoku') ?? 0).round().clamp(0, 3);
-    final hanging = (doc.get('v_hanging') ?? 0) > 0.5;
-    final split = (doc.get('v_split') ?? 0).round().clamp(0, 3);
+    final slant = doc.get(InspectorKey.value('italic')) ?? 0.0;
+    final metrics = (doc.get(InspectorKey.value('metrics')) ?? 0).round().clamp(
+      0,
+      2,
+    );
+    final kinsoku = (doc.get(InspectorKey.value('kinsoku')) ?? 0).round().clamp(
+      0,
+      3,
+    );
+    final hanging = (doc.get(InspectorKey.value('hanging')) ?? 0) > 0.5;
+    final split = (doc.get(InspectorKey.value('split')) ?? 0).round().clamp(
+      0,
+      3,
+    );
 
     final summary = <String>[
       if (slant.abs() >= 0.1)
@@ -77,7 +87,8 @@ class TextTypesetFold extends StatelessWidget {
               keysPrefix: 'text:split',
               options: const ['None', 'Letters', 'Words', 'Lines'],
               selected: split,
-              onSelect: (i) => doc.set('v_split', i.toDouble()),
+              onSelect: (i) =>
+                  doc.set(InspectorKey.value('split'), i.toDouble()),
             ),
             SizedBox(height: Shape.s(4)),
           ],
@@ -96,8 +107,10 @@ class TextTypesetFold extends StatelessWidget {
                         'Proportional metrics (palt + kern)',
                         'Half-width punctuation (halt)',
                       ][metrics],
-                      onTap: () =>
-                          doc.set('v_metrics', ((metrics + 1) % 3).toDouble()),
+                      onTap: () => doc.set(
+                        InspectorKey.value('metrics'),
+                        ((metrics + 1) % 3).toDouble(),
+                      ),
                     ),
                   ),
                 if (hasMetrics && (hasKinsoku || hasHanging))
@@ -115,8 +128,10 @@ class TextTypesetFold extends StatelessWidget {
                         'Line break (kinsoku): Loose',
                         'Line break (kinsoku): Off',
                       ][kinsoku],
-                      onTap: () =>
-                          doc.set('v_kinsoku', ((kinsoku + 1) % 4).toDouble()),
+                      onTap: () => doc.set(
+                        InspectorKey.value('kinsoku'),
+                        ((kinsoku + 1) % 4).toDouble(),
+                      ),
                     ),
                   ),
                 if (hasKinsoku && hasHanging) SizedBox(width: Shape.s(4)),
@@ -129,7 +144,8 @@ class TextTypesetFold extends StatelessWidget {
                     tip: hanging
                         ? 'Hanging punctuation ON (、。，． hang past margin)'
                         : 'Hanging punctuation OFF — click to hang 、。，． past margin',
-                    onTap: () => doc.set('v_hanging', hanging ? 0 : 1),
+                    onTap: () =>
+                        doc.set(InspectorKey.value('hanging'), hanging ? 0 : 1),
                   ),
               ],
             ),
@@ -288,7 +304,8 @@ class _TextFeaturesFoldState extends State<TextFeaturesFold> {
   @override
   Widget build(BuildContext context) {
     final doc = widget.doc;
-    final raw = doc.strings['v_font_features'] ?? '';
+    final fontFeaturesKey = InspectorKey.value('font_features');
+    final raw = doc.strings[fontFeaturesKey] ?? '';
     final activeTokens = parseFeatureTokens(raw);
     final activeByTag = {for (final t in activeTokens) featureTagOf(t): t};
     final exposed = exposedOpenTypeTags(widget.supported);
@@ -325,7 +342,7 @@ class _TextFeaturesFoldState extends State<TextFeaturesFold> {
                       spec: resolveOtFeatureSpec(tag, widget.featureNames),
                       fontFamily: widget.fontFamily,
                       onTap: () => doc.str(
-                        'v_font_features',
+                        fontFeaturesKey,
                         toggleFeatureToken(raw, tag),
                       ),
                     ),
@@ -340,7 +357,7 @@ class _TextFeaturesFoldState extends State<TextFeaturesFold> {
                       ),
                       fontFamily: widget.fontFamily,
                       onTap: () => doc.str(
-                        'v_font_features',
+                        fontFeaturesKey,
                         toggleFeatureToken(raw, featureTagOf(tok)),
                       ),
                     ),
@@ -369,7 +386,7 @@ class _TextFeaturesFoldState extends State<TextFeaturesFold> {
                 selection: Role.selected.withValues(alpha: 0.4),
                 onDone: (said) {
                   if (said != null && said.trim().isNotEmpty) {
-                    doc.str('v_font_features', addFeatureToken(raw, said));
+                    doc.str(fontFeaturesKey, addFeatureToken(raw, said));
                   }
                   if (mounted) setState(() => _adding = false);
                 },

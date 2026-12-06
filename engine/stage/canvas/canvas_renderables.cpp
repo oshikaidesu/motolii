@@ -31,7 +31,6 @@
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_flat.h"
 #include "stage/canvas/canvas_vector.h"
-#include "stage/canvas/path_operations.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -78,94 +77,17 @@ Canvas2D* place_canvas(
     // one line.
     high *= d->tallBy, own = high;
     d->ownHalf = {0.5f * own * (float)w / (float)h, 0.5f * own};
-    // Fit the image around the bent outline AND outward strokes (including
-    // extra rims and miter spikes) so neither path operators nor stacked
-    // strokes clip at the texture edge.
-    const bool hasPathOps = !fx.pathSteps.empty() || fx.round != 0.f ||
-                            fx.bloat != 0.f || fx.zigzag != 0.f ||
-                            fx.offset != 0.f;
-    // ThorVG's default miter limit is 4.0; mitered sharp tips can reach 4x.
-    const float strokeReach =
-        d->maxStrokeOut > 0.f
-            ? d->maxStrokeOut * (d->hasMiterStroke ? 4.f : 1.f) + 2.f
-            : 0.f;
-    // Always measure custom paths too (not just pathOps/strokes) so shapes
-    // extending outside the default 1x1 box expand their sheet instead of clipping.
-    if (!d->plain.empty()) {
-      const float plainHigh = d->plainHigh, side = d->plainSide;
-      // Measure the unbent plain outline directly from `d->plainAt`.
-      float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
-      for (const tvg::Point& pt : d->plainAt) {
-        if (!std::isfinite(pt.x) || !std::isfinite(pt.y)) continue;
-        if (pt.x < minX) minX = pt.x;
-        if (pt.y < minY) minY = pt.y;
-        if (pt.x > maxX) maxX = pt.x;
-        if (pt.y > maxY) maxY = pt.y;
-      }
-      if (!(minX <= maxX && minY <= maxY)) {
-        minX = 0.f, minY = 0.f, maxX = (float)w, maxY = (float)h;
-      }
-      if (hasPathOps) {
-        tvg::Shape* probe = tvg::Shape::gen();
-        if (!fx.pathSteps.empty()) {
-          apply_path_steps(probe, d->plain, d->plainAt, fx.pathSteps, side,
-                           plainHigh, d->fine);
-        } else {
-          std::vector<PathOpStep> legacy;
-          if (fx.round > 0.f) legacy.push_back({0, fx.round, 0.f, 0.f});
-          if (fx.bloat != 0.f) legacy.push_back({1, fx.bloat, 0.f, 0.f});
-          if (fx.zigzag != 0.f)
-            legacy.push_back({2, fx.zigzag, fx.ridges, fx.smooth});
-          if (fx.offset != 0.f) legacy.push_back({3, fx.offset, 0.f, 0.f});
-          apply_path_steps(probe, d->plain, d->plainAt, legacy, side, plainHigh,
-                           d->fine);
-        }
-        float bx = 0.f, by = 0.f, bw = 0.f, bh = 0.f;
-        if (probe->bounds(&bx, &by, &bw, &bh) == tvg::Result::Success) {
-          minX = std::min(minX, bx);
-          minY = std::min(minY, by);
-          maxX = std::max(maxX, bx + bw);
-          maxY = std::max(maxY, by + bh);
-        }
-        tvg::Paint::rel(probe);
-      }
-      const float need = std::max({
-          0.f,
-          -(minX - strokeReach),
-          (maxX + strokeReach) - (float)w,
-          -(minY - strokeReach),
-          (maxY + strokeReach) - (float)h,
-      });
-      // Add headroom so a steady path-operator or stroke-width drag does not
-      // clip and rebuild the sheet every frame.
-      if (const float room =
-              need > 0.f
-                  ? std::ceil(1.25f * need + 0.03f * std::max((float)w, (float)h))
-                  : 0.f;
-          room > 0.f) {
-        // Wrap in a scene so any existing transform on `p` (e.g. text dx/dy) is preserved.
-        tvg::Scene* shifted = tvg::Scene::gen();
-        shifted->add(p);
-        shifted->translate(room, room);
-        p = shifted;
-        d->room = room;
-        // Enlarge the sheet by the same ratio as the texture, so the content
-        // keeps its size.
-        high *= ((float)h + 2.f * room) / (float)h;
-        w += 2 * (int)room, h += 2 * (int)room;
-      }
-    }
     // Limit the texture to 4096 points on its longer side, which leaves room to
     // spare on the device. The drawing is scaled down and the sheet keeps its
     // size.
     if (const float most = (float)std::max(w, h); most > 4096.f) {
-      d->canvasScale = 4096.f / most;
+      const float scale = 4096.f / most;
       tvg::Scene* smaller = tvg::Scene::gen();
       smaller->add(p);
-      smaller->scale(d->canvasScale);
+      smaller->scale(scale);
       p = smaller;
-      w = std::max(2, (int)std::floor((float)w * d->canvasScale)),
-      h = std::max(2, (int)std::floor((float)h * d->canvasScale));
+      w = std::max(2, (int)std::floor((float)w * scale)),
+      h = std::max(2, (int)std::floor((float)h * scale));
     }
     d->canvasHigh = (float)h, d->canvasWide = (float)w;
     // If no animation owns the paint, release it here in case the canvas never

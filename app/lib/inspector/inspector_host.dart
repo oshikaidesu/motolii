@@ -8,6 +8,7 @@ import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
@@ -73,10 +74,10 @@ class _InspectorHostState extends State<InspectorHost> {
 
   void _r() {
     _sync.report(doc, widget.edits);
-    final r = doc.strings['route'];
+    final r = doc.strings[InspectorRoute.pathKey];
     if (r != null) {
-      doc.strings.remove('route');
-      widget.edits.onAim(doc.strings.remove('route.at') ?? '');
+      doc.strings.remove(InspectorRoute.pathKey);
+      widget.edits.onAim(doc.strings.remove(InspectorRoute.aimKey) ?? '');
       widget.edits.onRoute(r);
     }
     // During a drag the whole inspector is not rebuilt at each step: the field being dragged shows its own value

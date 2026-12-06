@@ -515,6 +515,8 @@ add_library(motolii_stage_canvas STATIC
   stage/canvas/canvas_sketch_graphite.cpp
   stage/canvas/canvas_type.cpp
   stage/canvas/canvas_vector.cpp
+  stage/canvas/canvas_vector_sources.cpp
+  stage/canvas/canvas_vector_stroke.cpp
   stage/canvas/image_pixels.cpp)
 target_link_libraries(motolii_stage_canvas PUBLIC motolii_flags motolii_base motolii_community_css motolii_community_absent_motion motolii_gpu motolii_shelf motolii_stage_render motolii_community_script_runner)
 target_sources(motolii_stage_canvas PRIVATE $<TARGET_OBJECTS:thorvg_path_operators> $<TARGET_OBJECTS:skia_path_operations>)

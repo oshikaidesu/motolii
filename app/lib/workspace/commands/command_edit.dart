@@ -1,6 +1,4 @@
 // The Edit menu's commands: undo and redo, cut, copy and paste (layers, keyframes, styles and code from the web), selecting all, and the work area.
-// setState is called from an extension on the State itself, which the analyzer only allows in a class or mixin.
-// ignore_for_file: invalid_use_of_protected_member
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Clipboard;
@@ -9,8 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/pasteboard_files.dart' show clipboardFilePaths;
 import 'package:motolii/storage/window_paths.dart' show clipboardFileThere;
 import 'package:motolii/workspace/commands/keymap.dart' show isTextInputFocused;
-import 'package:motolii/workspace/commands/panel_requests.dart'
-    show selectedMarker;
 import 'package:motolii/workspace/commands/undo_step_name.dart'
     show undoStepName;
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
@@ -33,7 +29,6 @@ import 'package:motolii/workspace/easing/ease_text.dart' show heard, said;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerEasingAt;
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection, visibleLayerOrder;
 import 'package:motolii/workspace/tool_panel/ease/ease_tool_state.dart'
@@ -161,7 +156,7 @@ extension EditCommands on WorkspaceState {
             pasteKeyframes(ws);
           } else if (clipboardFileThere('thing')) {
             ws.after(
-              pasteLayer(ws, ws.frame / WorkspaceController.fps),
+              pasteLayer(ws, ws.frame / ws.composition.frameRate),
               null,
               (made) => ws.select(made),
             );
@@ -244,7 +239,7 @@ extension EditCommands on WorkspaceState {
       // This is the only way to deselect when one layer covers the whole canvas.
       'edit.deselectAll': () {
         if (isTextInputFocused()) return;
-        selectedMarker.value = null;
+        ws.requests.selectedMarker.value = null;
         ws
           ..clearKeys()
           ..select(null);
@@ -268,21 +263,21 @@ extension EditCommands on WorkspaceState {
               for (final l in ws.layers)
                 if (picked.contains(l.id)) l,
             ];
+        final fps = ws.composition.frameRate;
         final (from, to) = bars.isEmpty
             ? (0.0, stageSeconds(ws))
             : (
-                bars.map((l) => l.inF).reduce(math.min) /
-                    WorkspaceController.fps,
-                bars.map((l) => l.outF).reduce(math.max) /
-                    WorkspaceController.fps,
+                bars.map((l) => l.inF).reduce(math.min) / fps,
+                bars.map((l) => l.outF).reduce(math.max) / fps,
               );
         ws.after(setWorkArea(ws, from, to));
       },
       'edit.workStart': () {
         if (!projectOpen(ws)) return;
         final total = stageSeconds(ws);
-        final minSpan = math.max(1 / WorkspaceController.fps, 0.1);
-        final at = ws.frame / WorkspaceController.fps;
+        final fps = ws.composition.frameRate;
+        final minSpan = math.max(1 / fps, 0.1);
+        final at = ws.frame / fps;
         final (_, wTo) = ws.work;
         final start = at.clamp(0.0, math.max(0.0, total - minSpan)).toDouble();
         final end = wTo > start + minSpan
@@ -293,8 +288,9 @@ extension EditCommands on WorkspaceState {
       'edit.workEnd': () {
         if (!projectOpen(ws)) return;
         final total = stageSeconds(ws);
-        final minSpan = math.max(1 / WorkspaceController.fps, 0.1);
-        final at = ws.frame / WorkspaceController.fps;
+        final fps = ws.composition.frameRate;
+        final minSpan = math.max(1 / fps, 0.1);
+        final at = ws.frame / fps;
         final (wFrom, _) = ws.work;
         final end = at.clamp(math.min(total, minSpan), total).toDouble();
         final start = wFrom < end - minSpan

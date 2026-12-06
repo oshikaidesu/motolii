@@ -39,7 +39,7 @@ class SlipEdit extends ChangeNotifier {
     final seconds = _media.secondsOf(ws, media.file);
     if (seconds == null || seconds <= 0) return null;
     final rate =
-            WorkspaceController.fps /
+            ws.composition.frameRate /
             switch (media.speed.abs()) {
               0 => 1,
               final s => s,
@@ -77,7 +77,7 @@ class SlipEdit extends ChangeNotifier {
     );
     ws.live.updateBarPart(
       'begin',
-      (barIn - whole.$1 - to) * _speed / WorkspaceController.fps,
+      (barIn - whole.$1 - to) * _speed / ws.composition.frameRate,
     );
     notifyListeners();
   }

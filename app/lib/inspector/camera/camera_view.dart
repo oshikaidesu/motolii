@@ -9,14 +9,20 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
 
-// Rotation values drive the gimbal; v_target drives the Z-target status bar.
-const _watched = {'v_rotate_x', 'v_rotate_y', 'v_rotate', 'v_target'};
+const _rotateXId = '${InspectorKey.valuePrefix}rotate_x';
+const _rotateYId = '${InspectorKey.valuePrefix}rotate_y';
+const _rotateId = '${InspectorKey.valuePrefix}rotate';
+const _targetId = '${InspectorKey.valuePrefix}target';
+
+// Rotation values drive the gimbal; target drives the Z-target status bar.
+const _watched = {_rotateXId, _rotateYId, _rotateId, _targetId};
 
 /// The Camera card's picture: a Z-target status bar above a live orientation gimbal.
 /// Drag the gimbal to orbit; double-tap to reset the view.
@@ -34,7 +40,7 @@ class CameraBody extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([for (final id in _watched) doc.watch(id)]),
       builder: (context, _) {
-        final targetId = (doc.get('v_target') ?? 0.0).round();
+        final targetId = (doc.get(_targetId) ?? 0.0).round();
         final choices = doc.actions.layerChoices?.call() ?? const [];
         final targetName = targetId > 0
             ? choices.where((c) => c.id == targetId).firstOrNull?.name ??
@@ -52,9 +58,9 @@ class CameraBody extends StatelessWidget {
               onRelease: doc.actions.onReleaseTarget,
             ),
             _Gimbal(
-              rotateX: doc.get('v_rotate_x') ?? 0.0,
-              rotateY: doc.get('v_rotate_y') ?? 0.0,
-              rotate: doc.get('v_rotate') ?? 0.0,
+              rotateX: doc.get(_rotateXId) ?? 0.0,
+              rotateY: doc.get(_rotateYId) ?? 0.0,
+              rotate: doc.get(_rotateId) ?? 0.0,
             ),
           ],
         );

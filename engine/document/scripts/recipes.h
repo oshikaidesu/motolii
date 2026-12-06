@@ -31,7 +31,7 @@ std::string doc_recipe_names();
 bool doc_files_moved(Doc& d);
 // Returns one line per file of a kind in the shelf folders (doc_folders), in
 // the form "name\tpath\tlabel\timage\thome\tsame\tabout\ttags", where image,
-// home and same come from doc_tile. This covers the screen effects
+// home and same come from fx_shelf_tile_fields. This covers the screen effects
 // (effects/*.wgsl) and the motions a layer may be given (expressions/*.js). The
 // name is the file's first line, before the colon. The label says what the
 // effect is for and is the shelf's category. It comes from a head line such as
@@ -39,19 +39,6 @@ bool doc_files_moved(Doc& d);
 // the .png beside the file, if there is one. The result is cached and rebuilt
 // only when doc_folder_moved reports a change.
 std::string doc_folder_names(const char* folder, const char* extension);
-// Returns one line per AviUtl2 script, in the same form as doc_folder_names.
-// Scripts stay in their packages as their authors published them, one folder
-// per package (aviutl_scripts/<author>__<package>/). They are left unchanged
-// because a script's require reads files beside it. The packages are searched
-// to any depth in the library's aviutl_scripts/ and in the user's own folder
-// (doc_folders). Each .anm2 and .obj2 file gives one line. Each script inside
-// an @ file ("file#name") gives its own line. The label is the script's
-// --label: line. A file is reread only when it was written over.
-std::string doc_aviutl_names();
-// Returns one line per native After Effects plugin (.plugin / .aex) placed in
-// ae_plugins/ (user folder or library), probed via the isolated worker and
-// tagged with "ae" and "cpu" or "gpu".
-std::string doc_ae_plugin_names();
 // Counts how many times the files read differed from the previous read. The app
 // redraws its preview when this changes (entry/render_thread.h).
 std::atomic<int>& doc_own_easings_made();

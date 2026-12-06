@@ -6,7 +6,6 @@
 import 'dart:math' as math;
 
 import 'package:motolii/widgets/gestures.dart';
-import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraAlignToView;
@@ -70,7 +69,7 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     }
     final actual = math.max(by, -minIn);
     if (actual == 0) return;
-    ws.after(shiftLayersBy(ws, ids, actual / WorkspaceController.fps));
+    ws.after(shiftLayersBy(ws, ids, actual / ws.composition.frameRate));
   }
 
   /// Selects (or Shift-extends) the layer [by] visible rows from the active one.
@@ -110,9 +109,10 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     'layer.extendPrevious': () => row(-1, extend: true),
     'layer.extendNext': () => row(1, extend: true),
     // Live 42.5 and 42.19 Cmd+R: renames the selected track, or the selected locator.
-    'thing.rename': () => ws.selected == null && selectedMarker.value == null
+    'thing.rename': () =>
+        ws.selected == null && ws.requests.selectedMarker.value == null
         ? null
-        : renameRequested.value++,
+        : ws.requests.renameRequested.value++,
     'thing.solo': () {
       // Live 42.15 and 42.19 S: solo the selected tracks as one undo step.
       final ids = <int>{...ws.many, ?ws.selected};
@@ -157,17 +157,21 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     },
     // Apple Motion's A (Mark > Record Animation). The top bar's Animate and the inspector's Animate All do the same.
     'mark.animate': () => ws.animating = !ws.animating,
-    'loop.toggle': () =>
-        requestTimeline('loop'), // Live 42.16 Cmd+L: toggle the loop brace.
-    'zoom.in': () =>
-        requestTimeline('in'), // Live 42.9 +: zoom in on the time ruler.
-    'zoom.out': () => requestTimeline('out'), // Live 42.9 -.
-    'zoom.selection': () => requestTimeline(
+    'loop.toggle': () => ws.requests.requestTimeline(
+      'loop',
+    ), // Live 42.16 Cmd+L: toggle the loop brace.
+    'zoom.in': () => ws.requests.requestTimeline(
+      'in',
+    ), // Live 42.9 +: zoom in on the time ruler.
+    'zoom.out': () => ws.requests.requestTimeline('out'), // Live 42.9 -.
+    'zoom.selection': () => ws.requests.requestTimeline(
       'selection',
     ), // Live 42.16 Z: zoom to the time selection.
-    'zoom.back': () => requestTimeline('back'), // Live 42.16 X: zoom back.
-    'zoom.width': () =>
-        requestTimeline('fit'), // Live 42.16 W: fit the whole width.
+    'zoom.back': () =>
+        ws.requests.requestTimeline('back'), // Live 42.16 X: zoom back.
+    'zoom.width': () => ws.requests.requestTimeline(
+      'fit',
+    ), // Live 42.16 W: fit the whole width.
     // Live has no frame step. These are the Rive and Jitter keys, comma and period.
     'frame.previous': () => step(-1),
     'frame.next': () => step(1),

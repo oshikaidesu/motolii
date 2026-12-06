@@ -140,173 +140,74 @@ struct Canvas2DFx {
 // continuous rasterization (or viewport-bounded ThorVG for Lottie); `cut` holds
 // 3D extruded / triangulated meshes (libtess2).
 struct Canvas2D {
-  // ThorVG WgCanvas used for Lottie / legacy raster fallback (driver thread).
-  tvg::WgCanvas* canvas = nullptr;
-  // The texture the canvas draws into.
-  WGPUTexture target = nullptr;
-  // The frame currently shown, or -1.
-  int shownAt = -1;
-  // The frame that `target` holds. Driver thread only.
-  int targetAt = -1;
-  // Lottie slot overrides as last set. See lottie_slots.h.
-  std::string slots;
-  // For a MIDI roll: how lit each note is, as last set. See midi_roll.cpp.
-  std::vector<float> lit;
-  // For a MIDI roll: the transform of each note, as last set.
-  std::vector<tvg::Matrix> moves;
-  // ThorVG's id of the applied slots. Driver thread only.
-  uint32_t slotsId = 0;
-  // The animation. Driver thread only.
-  tvg::Animation* film = nullptr;
-  // Redraws each frame (e.g. CSS-animated SVG, see image_canvas). Driver
-  // thread.
-  std::function<void(int)> redraw;
-  // 2D sketch frame producer (see canvas_sketch.h). Main thread.
-  std::function<std::vector<double>(int, int)> sketch;
-  // The Script behind a 2D p5.js sketch (main thread).
-  std::shared_ptr<Script> sketchRun;
-  // True when the 2D sketch reads live scene state (layer()/stage/audio/midi).
-  bool sketchLive = false;
-  // Last live scene hash & document time evaluated for a host-reactive sketch.
-  uint64_t sketchLiveStamp = 0;
-  double sketchNow = 0.0;
-  // Sketch line activation (see sketch_marked in script.h). Main thread.
-  std::shared_ptr<std::map<int, double>> sketchLines;
-  // The frame last requested from `sketch`, which the canvas will hold. Main
-  // thread.
-  int sketchAt = -1;
-  // Coordinate scale from sketch pixels into `target` texture pixels (Skia Graphite).
-  float sketchScale = 1.f;
-  // Font file used by the sketch's text commands.
-  std::string sketchFontFile;
-  // Sketch images by id (__bitmaps in p5_stand.h). Requested on main, read on
-  // driver.
-  std::map<int, std::shared_ptr<std::vector<uint8_t>>> sketchPics;
-  // Guards `sketchPics`.
-  std::mutex sketchPicsLock;
-  // The texture Filament samples.
+  // --- Shared layout, bounds, material & GPU texture ---
+  Mesh* sheet = nullptr;
+  filament::MaterialInstance* look = nullptr;
   filament::Texture* texture = nullptr;
-  // Edge distance field for bevel (canvas_edge.h).
+  WGPUTexture target = nullptr;
+  float sheetHigh = 1.f;
+  // Width divided by height; path-operator magnitudes normalize across this.
+  float wideBy = 1.f;
+  // Backing texture dimensions in pixels (or logical dimensions for vectors).
+  float canvasHigh = 0.f, canvasWide = 0.f;
+  // Unbent logical half-size so non-center anchors stay fixed during bends/trims.
+  filament::math::float2 ownHalf{0.f};
+  // Depth box half-extents (when `fx.thick` is enabled) and open-box flag.
+  filament::math::float3 boxed{0.f};
+  bool open = false;
+  // flat_lit: surface lighting updated every frame (evaluate.h).
+  bool inLight = false;
+  // Layer color tint overlaid on its material.
+  filament::math::float4 wash{0.f};
+  // Drawing options the layer was constructed with.
+  Canvas2DFx fx;
+
+  // --- Edge distance field for bevel (canvas_edge.h) ---
   filament::Texture* edge[3] = {};
   WGPUTexture edgeWgpu[3] = {};
   uint32_t edgeW = 0, edgeH = 0;
   // Stroke end positions for Step bevel stairs (deep.glsl).
   filament::math::float4 bands{0.f};
-  // flat_lit: surface lighting updated every frame (evaluate.h).
-  bool inLight = false;
-  // How far the edge distances are known, in points.
+  // Distance field reach in points.
   int edgeReach = 0;
-  // Set when the canvas was redrawn since edge distances were computed.
+  // Set when the canvas was redrawn since edge distances were last computed.
   std::atomic<bool> stale{true};
-  // The layer's scene mesh (see move in render.h).
-  Mesh* sheet = nullptr;
-  // Half-extents when the layer has depth.
-  filament::math::float3 boxed{0.f};
-  // True when the box is open.
-  bool open = false;
-  // The layer's material instance. Null if the layer is not shown.
-  filament::MaterialInstance* look = nullptr;
-  // Length of the animation in seconds and in frames. 0 for a still image.
-  float seconds = 0.f, frames = 0.f;
-  // How far into the animation it is when the stage time is 0.
-  float starts = 0.f;
-  // A flat shape's own path (CPU outline used for path operators).
+
+  // --- Skia Graphite 2D vector (`vector`, canvas_vector.h) & CPU path outline ---
+  std::shared_ptr<VectorScene> vector;
+  // CPU outline path owned by shapes/text and mutated by path operators.
   tvg::Shape* shape = nullptr;
-  bool openLine = false;
-  float openDefaultThick = 0.f;
-  // Pixel scale for stroke widths (canvas height for shapes, tall for text).
+  // Pixel scale for stroke widths (logical height for shapes, tall for text).
   float strokeScale = 0.f;
-  // Maximum outward stroke reach in pre-scale canvas pixels, and whether any
-  // active stroke uses miter join (whose spike can reach up to 4x stroke width).
-  float maxStrokeOut = 0.f;
-  bool hasMiterStroke = false;
-  // Margin added by place_canvas via p->translate(room, room), and downscale
-  // factor when the padded texture exceeded 4096px.
-  float room = 0.f;
-  float canvasScale = 1.f;
-  // Last stroke widths applied by stroke_at (in layer-height fractions).
+  // Last stroke widths applied by `stroke_at` (fractions of layer height).
   float livePrimaryStroke = -1.f;
   std::vector<float> liveRimStrokes;
-  // As last trimmed: how much was cut off the end, off the beginning, and the
-  // offset along the path.
+  // Last trim parameters: (end cut, start cut, offset along path).
   filament::math::float3 trimmed{0.f};
-  // The path as made, before it is bent. See bend_at.
+  // Unbent source path before path operators (see `bend_at`).
   std::vector<tvg::PathCommand> plain;
   std::vector<tvg::Point> plainAt;
-  // The height the path was drawn at and its shorter side, in the layer's own
-  // points.
+  // Path coordinate height and shorter side, in path points.
   float plainHigh = 0.f, plainSide = 0.f;
-  // Image size in texture pixels, including room for effects.
-  float canvasHigh = 0.f, canvasWide = 0.f;
-  // Bent outline bounds in sheet UV (0..1). Written on the driver thread and
-  // read on the render thread; guarded by bentMutex.
-  mutable std::mutex bentMutex;
-  filament::math::float4 bentBox{0.f, 0.f, 1.f, 1.f};
-  bool bentSeen = false;
-  bool read_bent(filament::math::float4& out) const {
-    std::lock_guard<std::mutex> hold(bentMutex);
-    if (!bentSeen) return false;
-    out = bentBox;
-    return true;
-  }
-  // Unbent logical half-size (excluding overflow room / trim / bend) so
-  // non-center anchors stay fixed while path operators deform or trim glyphs.
-  filament::math::float2 ownHalf{0.f};
-  // Lines are cut into pieces no longer than this many points.
+  // Curve subdivision step limit for deformation, in path points.
   float fine = 0.f;
-  // 3D extruded / triangulated mesh mode (libtess2, no 2D raster target).
-  bool cut = false;
-  // Layer color overlaid on its material.
-  filament::math::float4 wash{0.f};
-  // Width divided by height. Bends are counted across this width.
-  float wideBy = 1.f;
-  // ThorVG path, CPU only (not drawn).
-  tvg::Shape* outline = nullptr;
   // Monotonic revision bumped whenever `outline` or `shape` path changes.
   uint64_t outlineRev = 0;
-  // Last flush-stroke state used to build the fill part in shape_cut.
-  bool cutFlushStroke = false;
-  bool cutFlushSplitOk = false;
-  float cutFlushEdgeWide = -1.f;
-  int cutFlushCap = -1, cutFlushJoin = -1;
-  uint64_t cutFlushOutlineRev = 0;
+  // Last applied `bend_at` parameters: round, bloat, zigzag, ridges, smooth,
+  // offset, rough, rough_detail, resample, voxel, path_smooth, rough_seed.
+  std::array<float, 12> bent{};
+  // Ordered path-operator stack as last applied (supports reorder & repeats).
+  std::vector<PathOpStep> bentSteps;
+  // True when the last applied operator produced pure voxel squares.
+  bool bentVoxel = false;
   // Single-entry cache for prepared morph contour pairs.
   struct MorphCache {
     uint64_t hashA = 0, hashB = 0;
     PreparedMorph prepared;
     bool valid = false;
   } morphCache;
-  // Width of the path in points, height of the sheet on the stage, and width of
-  // the edge in points.
-  float cutW = 0.f, sheetHigh = 1.f, edgeWide = 0.f;
-  // Number of side subdivisions along Z for extruded cut meshes (1 when static,
-  // higher when deformed by 3D GPU points modifiers).
-  int zSlices = 1;
-  bool hollow = false;
-  // Where the fill's points and triangles end in the sheet. The edge comes
-  // after them.
-  uint32_t fillPoints = 0, fillEnd = 0;
-  // The edge's own material instance, for the second part of the triangles.
-  filament::MaterialInstance* edgeLook = nullptr;
-  // One layer of a Lottie file, drawn alone (layer_canvas).
-  tvg::Animation* source = nullptr;
-  uint32_t layerId = 0;
-  tvg::Scene* holder = nullptr;
-  tvg::Matrix fit{1, 0, 0, 0, 1, 0, 0, 0, 1};
-  // The Lottie animation, used to read layer poses.
-  tvg::LottieAnimation* lottie = nullptr;
-  // 3D layer ids from a Lottie file; each gets its own sheet (canvas_deep).
-  std::vector<uint32_t> deep;
-  // Parameters as last applied by bend_at: round, bloat, zigzag, ridges,
-  // smooth, offset, rough, rough_detail, resample, voxel, path_smooth,
-  // rough_seed.
-  std::array<float, 12> bent{};
-  // Ordered path-operator stack as last applied (supports reorder & repeats).
-  std::vector<PathOpStep> bentSteps;
-  // True when the last applied operator produced pure voxel squares.
-  bool bentVoxel = false;
-  // Another shape's path: combined (how: skia_path_operations.cpp op, -1 none)
-  // or morphed (much: 0–1; how>1: that many blend steps).
+  // Related path input: boolean op (`how`: skia_path_operations.cpp, -1 none),
+  // morph (`much`: 0..1; `how > 1`: blend steps), or path trace.
   struct Other {
     int how = -1;
     float much = 0.f;
@@ -320,11 +221,50 @@ struct Canvas2D {
                           return a.x == b.x && a.y == b.y;
                         });
     }
-  } joined, morphed,
-      traced;  // (as last put together with, as last turned into, as last
-               // tracing: its whole path another's track)
-  // Triangulated path cache. A frame cut once is reused. Total capped at
-  // cuts_most.
+  } joined, morphed, traced;
+
+  // --- Text layout & live retype (canvas_type.cpp) ---
+  // Per-letter/line position as fraction of width (or height if `lettersDown`).
+  std::vector<filament::math::float2> letters;
+  bool lettersDown = false;
+  // Line baseline spacing as a fraction of image height.
+  float linePitch = 0.f;
+  // Per-letter/line bounding box (x, width) as fractions of image width.
+  std::vector<filament::math::float2> boxes;
+  // Text height as a multiple of one line.
+  float tallBy = 1.f;
+  // em: letter size as fraction of height. line: ascent..descent (CSS 2.1 §10.6.1).
+  float em = 0.f;
+  filament::math::float2 line{0.f, 1.f};
+  // Replaces text words in place (driver thread, via `words_at`).
+  std::function<void(const std::string&)> retype;
+  std::string words;
+  std::string textFont;
+  // Codepoints verified present in `textFont` so `words_at` skips FFI checks.
+  std::array<uint64_t, 2> textKnownAscii{0, 0};
+  std::vector<uint32_t> textKnownWide;
+  int textKnownGen = -1;
+  // Text box width and vertical baseline position in path points.
+  float textWide = 0.f, textAt = 0.f;
+
+  // --- 3D extruded & cut mesh (`cut`, canvas_cut.cpp / canvas_flat.cpp) ---
+  bool cut = false;
+  // CPU outline path for tessellation (not rasterized).
+  tvg::Shape* outline = nullptr;
+  float cutW = 0.f, edgeWide = 0.f;
+  // Side Z subdivisions for extruded cut meshes (1 when static, higher for 3D deform).
+  int zSlices = 1;
+  bool hollow = false;
+  // Fill vertex/index counts in `sheet`; stroke triangles follow after.
+  uint32_t fillPoints = 0, fillEnd = 0;
+  filament::MaterialInstance* edgeLook = nullptr;
+  // Cached flush-stroke partitioning state for `shape_cut`.
+  bool cutFlushStroke = false;
+  bool cutFlushSplitOk = false;
+  float cutFlushEdgeWide = -1.f;
+  int cutFlushCap = -1, cutFlushJoin = -1;
+  uint64_t cutFlushOutlineRev = 0;
+  // LRU cache of triangulated cut frames (total capped by `cuts_most`).
   struct Cut {
     std::vector<tvg::PathCommand> by;
     std::vector<tvg::Point> at;
@@ -340,46 +280,62 @@ struct Canvas2D {
     size_t bytes = 0;
     ~Cuts();
   } cuts;
-  // ThorVG Lottie markers (named sections).
-  std::vector<std::string> markers;
-  // Per-letter or per-line position as fraction of image width (or height if
-  // lettersDown). Each copy shows one letter/line.
-  std::vector<filament::math::float2> letters;
-  bool lettersDown = false;
-  // For a text split into lines: how far one line's base lies below the one
-  // before, as a fraction of the image's height.
-  float linePitch = 0.f;
-  // Per-letter/line bounding box (x, width) as fractions of image width.
-  std::vector<filament::math::float2> boxes;
-  // The section that plays when one is named, in frames of the file.
+
+  // --- Script sketch (`sketch`, canvas_sketch.h; main thread unless noted) ---
+  std::function<std::vector<double>(int, int)> sketch;
+  std::shared_ptr<Script> sketchRun;
+  // True when the sketch reads live scene state (layer()/stage/audio/midi).
+  bool sketchLive = false;
+  uint64_t sketchLiveStamp = 0;
+  double sketchNow = 0.0;
+  std::shared_ptr<std::map<int, double>> sketchLines;
+  int sketchAt = -1;
+  // Coordinate scale from sketch pixels into `target` texture pixels.
+  float sketchScale = 1.f;
+  std::string sketchFontFile;
+  // Sketch bitmaps by id (__bitmaps in p5_stand.h): written on main, read on driver.
+  std::map<int, std::shared_ptr<std::vector<uint8_t>>> sketchPics;
+  std::mutex sketchPicsLock;
+
+  // --- Raster, animation, Lottie & MIDI (`redraw` / `film`; driver thread) ---
+  // ThorVG WgCanvas used for Lottie and legacy raster fallback.
+  tvg::WgCanvas* canvas = nullptr;
+  tvg::Animation* film = nullptr;
+  tvg::LottieAnimation* lottie = nullptr;
+  // Per-frame redraw hook (e.g. CSS-animated SVG).
+  std::function<void(int)> redraw;
+  float seconds = 0.f, frames = 0.f;
+  float starts = 0.f;
+  // Named Lottie marker playback range in file frames.
   float fromFrame = 0.f, toFrame = 0.f;
-  // Text height as a multiple of one line.
-  float tallBy = 1.f;
-  // em: letter size as fraction of image height. line: ascent..descent as
-  // fractions of image height (CSS 2.1 §10.6.1 content area).
-  float em = 0.f;
-  filament::math::float2 line{0.f, 1.f};
-  // The drawing options the layer was made with.
-  Canvas2DFx fx;
-  // Sets replacement words into `shape` (driver thread, via words_at).
-  // Empty when split/wrapped/aligned or has text_styles.
-  std::function<void(const std::string&)> retype;
-  // As last set.
-  std::string words;
-  // Font file. Missing glyphs fall back to the system font.
-  std::string textFont;
-  // Codepoints verified present in `textFont` so `words_at` skips FFI checks.
-  std::array<uint64_t, 2> textKnownAscii{0, 0};
-  std::vector<uint32_t> textKnownWide;
-  int textKnownGen = -1;
-  // Width of the image and the vertical position of the words in it, in its own
-  // points.
-  float textWide = 0.f, textAt = 0.f;
-  // Set when new words outgrew the image; the text must be remade.
+  int shownAt = -1;
+  int targetAt = -1;
+  std::string slots;
+  uint32_t slotsId = 0;
+  std::vector<std::string> markers;
+  // 3D layer ids from a Lottie file (`canvas_deep`).
+  std::vector<uint32_t> deep;
+  // Single-layer Lottie extraction state (`layer_canvas`).
+  tvg::Animation* source = nullptr;
+  uint32_t layerId = 0;
+  tvg::Scene* holder = nullptr;
+  tvg::Matrix fit{1, 0, 0, 0, 1, 0, 0, 0, 1};
+  // Last MIDI roll note highlights and transforms (`midi_roll.cpp`).
+  std::vector<float> lit;
+  std::vector<tvg::Matrix> moves;
+
+  // --- Cross-thread boundary (driver thread writes, render/main thread reads) ---
+  mutable std::mutex bentMutex;
+  filament::math::float4 bentBox{0.f, 0.f, 1.f, 1.f};
+  bool bentSeen = false;
+  bool read_bent(filament::math::float4& out) const {
+    std::lock_guard<std::mutex> hold(bentMutex);
+    if (!bentSeen) return false;
+    out = bentBox;
+    return true;
+  }
+  // Set when live `words_at` outgrew the sheet and the text layer must rebuild.
   std::atomic<bool> outgrown{false};
-  // 2D continuous rasterization state (Skia Graphite for shapes/text/SVG/MIDI,
-  // or viewport-bounded ThorVG WgCanvas for Lottie). See canvas_vector.h.
-  std::shared_ptr<VectorScene> vector;
 };
 
 // Trims the path (wraps past either end). No-op if unchanged.

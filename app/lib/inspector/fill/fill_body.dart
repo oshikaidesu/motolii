@@ -13,6 +13,7 @@ import 'package:motolii/inspector/controls/well_pill.dart'
     show drawThinCross, maybeTip;
 import 'package:motolii/inspector/fill/fill_preview.dart';
 import 'package:motolii/inspector/fill/stroke_details_view.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -81,39 +82,49 @@ class FillBody extends StatelessWidget {
         if (c.name == 'Stroke') c,
     ];
 
+    final fillId = InspectorKey.value('fill');
+    final fillMediaId = InspectorKey.value('fill_media');
+    final gradientId = InspectorKey.value('gradient');
+    final gradientAngleId = InspectorKey.value('gradient_angle');
+    final gradientScaleId = InspectorKey.value('gradient_scale');
+    final gradientSpreadId = InspectorKey.value('gradient_spread');
+    final strokeId = InspectorKey.value('stroke');
+    final strokeWidthId = InspectorKey.value('stroke_width');
+    final strokeAlignId = InspectorKey.value('stroke_align');
+
     final listenables = <Listenable>[
       doc,
-      doc.watch('v_gradient'),
-      doc.watch('v_gradient_angle'),
-      doc.watch('v_gradient_scale'),
-      doc.watch('v_gradient_spread'),
-      doc.watch('v_stroke_width'),
-      doc.watch('v_stroke_align'),
+      doc.watch(gradientId),
+      doc.watch(gradientAngleId),
+      doc.watch(gradientScaleId),
+      doc.watch(gradientSpreadId),
+      doc.watch(strokeWidthId),
+      doc.watch(strokeAlignId),
       for (final sc in extraStrokes)
         for (final p in sc.params)
           if (p.id.endsWith(':stroke_width') || p.id.endsWith(':stroke_align'))
-            doc.watch('v_${p.id}'),
+            doc.watch(InspectorKey.value(p.id)),
     ];
 
     return ListenableBuilder(
       listenable: Listenable.merge(listenables),
       builder: (context, _) {
-        final fillWord = doc.strings['v_fill'] ?? '';
-        final rawMedia = doc.strings['v_fill_media'] ?? '';
+        final fillWord = doc.strings[fillId] ?? '';
+        final rawMedia = doc.strings[fillMediaId] ?? '';
         final mediaWord = rawMedia == '—' ? '' : rawMedia;
         final colors = parseFillColors(fillWord);
-        final gradVal = (doc.get('v_gradient') ?? 0).round();
+        final gradVal = (doc.get(gradientId) ?? 0).round();
         final gradWord = gradP?.options.elementAtOrNull(gradVal)?.toLowerCase();
         final isRadial = gradWord == 'radial';
 
-        final primaryStrokeColors = parseFillColors(doc.strings['v_stroke']);
+        final primaryStrokeColors = parseFillColors(doc.strings[strokeId]);
         final previewStrokes = <FillPreviewStroke>[
           if (strokeWidthP != null)
             (
               colors: primaryStrokeColors.isNotEmpty
                   ? primaryStrokeColors
                   : [Grey.g91],
-              width: doc.get('v_stroke_width') ?? strokeWidthP.def,
+              width: doc.get(strokeWidthId) ?? strokeWidthP.def,
               align: _alignOf(strokeAlignP, doc),
             ),
           for (final sc in extraStrokes) ?_extraStrokeOf(sc, doc),
@@ -125,7 +136,7 @@ class FillBody extends StatelessWidget {
         final hasGradient =
             gradVal > 0 || colors.length > 1 || hasStrokeGradient;
 
-        final spreadVal = (doc.get('v_gradient_spread') ?? 0).round();
+        final spreadVal = (doc.get(gradientSpreadId) ?? 0).round();
 
         final hasAlignControl =
             strokeAlignP != null ||
@@ -162,8 +173,8 @@ class FillBody extends StatelessWidget {
                       gradIndex: gradVal,
                       gradOptions: gradP?.options ?? const [],
                       radial: isRadial,
-                      angle: doc.get('v_gradient_angle') ?? 0,
-                      scale: doc.get('v_gradient_scale') ?? 1,
+                      angle: doc.get(gradientAngleId) ?? 0,
+                      scale: doc.get(gradientScaleId) ?? 1,
                       spreadIndex: spreadVal,
                       spreadOptions: spreadP?.options ?? const [],
                       strokes: previewStrokes,
@@ -229,10 +240,10 @@ class FillBody extends StatelessWidget {
                 if (strokeP != null && strokeWidthP != null)
                   _StrokeLine(
                     doc: doc,
-                    colorId: 'v_stroke',
-                    widthId: 'v_stroke_width',
+                    colorId: strokeId,
+                    widthId: strokeWidthId,
                     widthParam: strokeWidthP,
-                    alignId: strokeAlignP == null ? null : 'v_stroke_align',
+                    alignId: strokeAlignP == null ? null : strokeAlignId,
                     alignParam: strokeAlignP,
                     label: 'Stroke',
                     details: primaryDetails,
@@ -262,7 +273,7 @@ class FillBody extends StatelessWidget {
 
   static int _alignOf(Parameter? alignP, InspectorValues doc) {
     if (alignP == null || alignP.options.isEmpty) return 0;
-    final idx = (doc.get('v_${alignP.id}') ?? alignP.def).round();
+    final idx = (doc.get(InspectorKey.value(alignP.id)) ?? alignP.def).round();
     final word = alignP.options.elementAtOrNull(idx)?.toLowerCase();
     return switch (word) {
       'inside' => -1,
@@ -284,10 +295,10 @@ class FillBody extends StatelessWidget {
     if (widthP == null) return null;
     final parsed = colorP == null
         ? const <Color>[]
-        : parseFillColors(doc.strings['v_${colorP.id}']);
+        : parseFillColors(doc.strings[InspectorKey.value(colorP.id)]);
     return (
       colors: parsed.isNotEmpty ? parsed : [Grey.g91],
-      width: doc.get('v_${widthP.id}') ?? widthP.def,
+      width: doc.get(InspectorKey.value(widthP.id)) ?? widthP.def,
       align: _alignOf(alignP, doc),
     );
   }
@@ -324,7 +335,7 @@ class _FillRowState extends State<_FillRow> {
         Expanded(
           child: ColorLink(
             doc: widget.doc,
-            id: 'v_fill',
+            id: InspectorKey.value('fill'),
             raw: widget.fillRaw,
             label: 'Fill',
             trailingHint: true,
@@ -338,8 +349,10 @@ class _FillRowState extends State<_FillRow> {
           isNone ? 'Restore fill color' : 'Transparent (no fill)',
           Pressable(
             key: const ValueKey('fill:transparent'),
-            onTap: () =>
-                widget.doc.str('v_fill', isNone ? _lastFilled : 'none'),
+            onTap: () => widget.doc.str(
+              InspectorKey.value('fill'),
+              isNone ? _lastFilled : 'none',
+            ),
             builder: (_, hot) => Container(
               width: Shape.z(28),
               height: Shape.z(32),
@@ -415,10 +428,10 @@ class _ExtraStrokeLine extends StatelessWidget {
     final remove = doc.actions.onCardRemove;
     return _StrokeLine(
       doc: doc,
-      colorId: 'v_${colorP.id}',
-      widthId: 'v_${widthP.id}',
+      colorId: InspectorKey.value(colorP.id),
+      widthId: InspectorKey.value(widthP.id),
       widthParam: widthP,
-      alignId: alignP == null ? null : 'v_${alignP.id}',
+      alignId: alignP == null ? null : InspectorKey.value(alignP.id),
       alignParam: alignP,
       label: 'Stroke',
       details: details,

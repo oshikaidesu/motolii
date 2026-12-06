@@ -4,6 +4,7 @@
 import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/timeline/row_folds.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -532,5 +533,44 @@ void main() {
       'switched to Code workspace',
       'switched to Edit workspace',
     ]);
+  });
+
+  test('PanelRequests is per-instance, resets on detach, disposes cleanly, and forwards legacy getters', () {
+    final ws1 = WorkspaceController();
+    ws1.requests.selectedMarker.value = (1.5, 'M1');
+    ws1.requests.askDockSearch();
+    ws1.requests.sizeBoxRequested.value = true;
+    ws1.requests.requestTimeline('fit');
+
+    final ws2 = WorkspaceController();
+    expect(ws2.requests.selectedMarker.value, isNull);
+    expect(ws2.requests.dockSearchAwaited, isFalse);
+    expect(ws2.requests.sizeBoxRequested.value, isFalse);
+    expect(ws2.requests.timelineRequest.value, ('', 0));
+    // Legacy compatibility forwarders point at the active (most recent) controller.
+    expect(identical(dockSearchAsked, ws2.requests.dockSearchAsked), isTrue);
+    askDockSearch();
+    expect(ws2.requests.dockSearchAwaited, isTrue);
+    expect(ws1.requests.dockSearchAsked.value, 1);
+    expect(ws2.requests.dockSearchAsked.value, 1);
+
+    ws2.dispose();
+    expect(
+      () => ws2.requests.timelineRequest.addListener(() {}),
+      throwsFlutterError,
+    );
+    // After ws2 disposes, active forwarders fall back to ws1.
+    expect(identical(selectedMarker, ws1.requests.selectedMarker), isTrue);
+
+    ws1.detach();
+    expect(ws1.requests.selectedMarker.value, isNull);
+    expect(ws1.requests.dockSearchAwaited, isFalse);
+    expect(ws1.requests.sizeBoxRequested.value, isFalse);
+
+    ws1.dispose();
+    expect(
+      () => ws1.requests.renameRequested.addListener(() {}),
+      throwsFlutterError,
+    );
   });
 }

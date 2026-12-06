@@ -10,6 +10,7 @@ import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/chooser.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/paths/paths_picker.dart';
@@ -130,11 +131,13 @@ class _PathsBodyState extends State<PathsBody> {
     return _params[base]?.fold != null || PathsBody._funcSubs.contains(base);
   }
 
+  static final _pathOpsKey = InspectorKey.value('path_ops');
+
   /// Reads the active operator order from `v_path_ops`, falling back to active
   /// non-zero legacy single properties when `v_path_ops` has no valid entries.
   List<String> _orderOf(InspectorValues doc) {
     final params = _params;
-    final raw = (doc.strings['v_path_ops'] ?? '').trim();
+    final raw = (doc.strings[_pathOpsKey] ?? '').trim();
     if (raw.isNotEmpty) {
       final parsed = [
         for (final tok in raw.split(RegExp(r'\s+')))
@@ -150,7 +153,7 @@ class _PathsBodyState extends State<PathsBody> {
       for (final id in PathsBody._stackable)
         if (params.containsKey(id) &&
             !_isSub(id) &&
-            (doc.get('v_$id') ?? 0) != 0.0)
+            (doc.get(InspectorKey.value(id)) ?? 0) != 0.0)
           id,
     ];
   }
@@ -180,9 +183,9 @@ class _PathsBodyState extends State<PathsBody> {
       final val = (p != null && p.min != null && p.max != null)
           ? raw.clamp(p.min!, p.max!).toDouble()
           : raw;
-      writes['v_$x'] = val;
+      writes[InspectorKey.value(x)] = val;
     }
-    doc.strings['v_path_ops'] = next.join(' ');
+    doc.strings[_pathOpsKey] = next.join(' ');
     doc.setMany(writes);
   }
 
@@ -191,9 +194,9 @@ class _PathsBodyState extends State<PathsBody> {
     if (index < 0 || index >= current.length) return;
     final next = [...current]..removeAt(index);
     final writes = <String, double>{
-      for (final x in [entry, ..._subsOf(entry)]) 'v_$x': 0.0,
+      for (final x in [entry, ..._subsOf(entry)]) InspectorKey.value(x): 0.0,
     };
-    doc.strings['v_path_ops'] = next.join(' ');
+    doc.strings[_pathOpsKey] = next.join(' ');
     doc.setMany(writes);
   }
 
@@ -205,7 +208,7 @@ class _PathsBodyState extends State<PathsBody> {
     final next = [...current];
     final item = next.removeAt(from);
     next.insert(to, item);
-    doc.str('v_path_ops', next.join(' '));
+    doc.str(_pathOpsKey, next.join(' '));
   }
 
   @override
@@ -219,23 +222,24 @@ class _PathsBodyState extends State<PathsBody> {
 
     final listenables = <Listenable>[
       doc,
-      for (final p in widget.card.params) doc.watch('v_${p.id}'),
+      for (final p in widget.card.params) doc.watch(InspectorKey.value(p.id)),
     ];
 
     return ListenableBuilder(
       listenable: Listenable.merge(listenables),
       builder: (context, _) {
         final order = _orderOf(doc);
-        final round = doc.get('v_round') ?? 0;
-        final points = (doc.get('v_points') ?? 4).round();
-        final inner = doc.get('v_inner') ?? 0;
+        final round = doc.get(InspectorKey.value('round')) ?? 0;
+        final points = (doc.get(InspectorKey.value('points')) ?? 4).round();
+        final inner = doc.get(InspectorKey.value('inner')) ?? 0;
         final shape = doc.strings['shape'] ?? '';
         final svgPath = doc.actions.shapeSvg?.call() ?? '';
 
+        final fillRuleId = InspectorKey.value('fill_rule');
         final fillRuleOpts = fillRuleP?.options ?? const <String>[];
         final fillRuleIdx = fillRuleP == null || fillRuleOpts.isEmpty
             ? 0
-            : (doc.get('v_fill_rule') ?? fillRuleP.def).round().clamp(
+            : (doc.get(fillRuleId) ?? fillRuleP.def).round().clamp(
                 0,
                 fillRuleOpts.length - 1,
               );
@@ -245,7 +249,7 @@ class _PathsBodyState extends State<PathsBody> {
         void toggleFillRule() {
           if (fillRuleP == null || fillRuleOpts.length < 2) return;
           final next = (fillRuleIdx + 1) % fillRuleOpts.length;
-          doc.set('v_fill_rule', next.toDouble());
+          doc.set(fillRuleId, next.toDouble());
         }
 
         final hasGeom =
@@ -263,7 +267,10 @@ class _PathsBodyState extends State<PathsBody> {
               if (shapeP != null && shapeP.options.isNotEmpty) ...[
                 SizedBox(
                   height: InspectorSkin.cell,
-                  child: Chooser(id: 'v_shape', options: shapeP.options),
+                  child: Chooser(
+                    id: InspectorKey.value('shape'),
+                    options: shapeP.options,
+                  ),
                 ),
                 SizedBox(height: Shape.s(6)),
               ],

@@ -15,6 +15,7 @@ import 'package:motolii/inspector/controls/link_line.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart' show Swatch;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -124,10 +125,14 @@ class _TextBodyState extends State<TextBody> {
   @override
   Widget build(BuildContext context) {
     final x = InspectorScope.of(context), doc = x.doc;
-    final text = doc.strings['v_text'] ?? '',
-        styles = doc.strings['v_text_styles'] ?? '',
-        file = doc.strings['v_file'] ?? '';
-    final wrapping = (doc.get('v_wrap') ?? 0).round() != 0;
+    final textKey = InspectorKey.value('text');
+    final stylesKey = InspectorKey.value('text_styles');
+    final fileKey = InspectorKey.value('file');
+    final letterSpacingKey = InspectorKey.value('letter_spacing');
+    final text = doc.strings[textKey] ?? '',
+        styles = doc.strings[stylesKey] ?? '',
+        file = doc.strings[fileKey] ?? '';
+    final wrapping = (doc.get(InspectorKey.value('wrap')) ?? 0).round() != 0;
     final loadedFamily = file.isEmpty ? null : fontFileFamily(file);
     final base = TextStyles.name(Grey.g95).copyWith(
       fontWeight: FontWeight.w400,
@@ -223,7 +228,7 @@ class _TextBodyState extends State<TextBody> {
                 if (layer['letter_spacing'] case final t?)
                   numCell(
                     range,
-                    _like(t, def: doc.get('v_letter_spacing') ?? 0),
+                    _like(t, def: doc.get(letterSpacingKey) ?? 0),
                     label: 'Track',
                     tip: trackTip,
                     mark: drawTextTracking,
@@ -279,7 +284,7 @@ class _TextBodyState extends State<TextBody> {
               : (activeClass != null
                     ? clearClassRule(styles, activeClass)
                     : styles);
-          if (next != styles) doc.str('v_text_styles', next);
+          if (next != styles) doc.str(stylesKey, next);
         }
 
         void nudgeScope(String prop, double deltaEm, int caretUtf16) {
@@ -301,10 +306,10 @@ class _TextBodyState extends State<TextBody> {
             prop,
             deltaEm,
             fallback: prop == 'letter-spacing'
-                ? (doc.get('v_letter_spacing') ?? 0) / 1000.0
+                ? (doc.get(letterSpacingKey) ?? 0) / 1000.0
                 : 0.0,
           );
-          if (next != styles) doc.str('v_text_styles', next);
+          if (next != styles) doc.str(stylesKey, next);
         }
 
         final lacksMsg = !scoped ? (doc.strings['lacks'] ?? '') : '';
@@ -371,7 +376,7 @@ class _TextBodyState extends State<TextBody> {
                 SizedBox(height: Shape.s(3)),
                 _MissingGlyphRow(
                   message: lacksMsg,
-                  onOpenFonts: () => openPanelLink(doc, 'v_file', LinkTo.fonts),
+                  onOpenFonts: () => openPanelLink(doc, fileKey, LinkTo.fonts),
                 ),
               ],
             ],
@@ -457,41 +462,47 @@ class _TextBodyState extends State<TextBody> {
                     '',
               ),
           ];
+    final sizeKey = InspectorKey.value('size');
+    final letterSpacingKey = InspectorKey.value('letter_spacing');
+    final baselineKey = InspectorKey.value('baseline');
+    final fileKey = InspectorKey.value('file');
+    final fillKey = InspectorKey.value('fill');
+    final stylesKey = InspectorKey.value('text_styles');
     final range = _RangeValues(doc)
       ..actions = CardActions(onSum: doc.actions.onSum);
     range.numberDefaults
-      ..['v_size'] = 100
-      ..['v_letter_spacing'] = doc.get('v_letter_spacing') ?? 0
-      ..['v_baseline'] = 0;
+      ..[sizeKey] = 100
+      ..[letterSpacingKey] = doc.get(letterSpacingKey) ?? 0
+      ..[baselineKey] = 0;
     for (final a in axes) {
-      range.numberDefaults['v_axis_${a.tag}'] = a.def;
+      range.numberDefaults[InspectorKey.value('axis_${a.tag}')] = a.def;
     }
     range.numbers
-      ..['v_size'] = number(at('font-size', '100%'), (v) => v) ?? double.nan
-      ..['v_letter_spacing'] =
+      ..[sizeKey] = number(at('font-size', '100%'), (v) => v) ?? double.nan
+      ..[letterSpacingKey] =
           number(at('letter-spacing', null), (v) => v * 1000) ??
-          (doc.get('v_letter_spacing') ?? 0)
-      ..['v_baseline'] =
+          (doc.get(letterSpacingKey) ?? 0)
+      ..[baselineKey] =
           number(at('baseline-shift', '0em'), (v) => v) ?? double.nan;
     for (final a in axes) {
       final each = {for (final m in axesOf) m[a.tag] ?? a.def};
-      range.numbers['v_axis_${a.tag}'] = each.length == 1
+      range.numbers[InspectorKey.value('axis_${a.tag}')] = each.length == 1
           ? each.first
           : double.nan;
     }
     range.numbers.removeWhere((_, v) => v.isNaN);
-    if (font != null) range.strings['v_file'] = font;
+    if (font != null) range.strings[fileKey] = font;
     switch (at('color', 'fill')) {
       case 'fill':
-        if (doc.strings['v_fill'] case final f?) {
-          range.strings['v_fill'] = f.startsWith('#') ? f : '#$f';
+        if (doc.strings[fillKey] case final f?) {
+          range.strings[fillKey] = f.startsWith('#') ? f : '#$f';
         }
       case final c?:
-        range.strings['v_fill'] = c;
+        range.strings[fillKey] = c;
     }
     final shown = Map.of(range.numbers);
-    final shownFont = range.strings['v_file'];
-    final shownFill = range.strings['v_fill'];
+    final shownFont = range.strings[fileKey];
+    final shownFill = range.strings[fillKey];
     String writeProp(String current, String property, String? value) =>
         activeClass != null
         ? styleClass(current, activeClass, property, value)
@@ -500,33 +511,30 @@ class _TextBodyState extends State<TextBody> {
     range.addListener(() {
       if (!identical(_range, range)) return;
       var next = styles;
-      if (range.strings['v_file'] != shownFont &&
-          range.strings['v_file'] != null) {
-        final f = range.strings['v_file']!;
+      if (range.strings[fileKey] != shownFont &&
+          range.strings[fileKey] != null) {
+        final f = range.strings[fileKey]!;
         next = writeProp(next, 'font-family', f.isEmpty ? null : "'$f'");
       }
-      if (range.strings['v_fill'] != shownFill &&
-          range.strings['v_fill'] != null) {
-        next = writeProp(next, 'color', range.strings['v_fill']);
+      if (range.strings[fillKey] != shownFill &&
+          range.strings[fillKey] != null) {
+        next = writeProp(next, 'color', range.strings[fillKey]);
       }
       for (final e in range.numbers.entries) {
         if (shown[e.key] == e.value) continue;
         final v = e.value;
-        next = switch (e.key) {
-          'v_size' => writeProp(next, 'font-size', '${_css(v)}%'),
-          'v_letter_spacing' => writeProp(
-            next,
-            'letter-spacing',
-            '${_css(v / 1000)}em',
-          ),
-          'v_baseline' => writeProp(next, 'baseline-shift', '${_css(v)}em'),
-          _ => next,
-        };
+        if (e.key == sizeKey) {
+          next = writeProp(next, 'font-size', '${_css(v)}%');
+        } else if (e.key == letterSpacingKey) {
+          next = writeProp(next, 'letter-spacing', '${_css(v / 1000)}em');
+        } else if (e.key == baselineKey) {
+          next = writeProp(next, 'baseline-shift', '${_css(v)}em');
+        }
       }
       final changed = {
         for (final a in axes)
-          if (range.numbers['v_axis_${a.tag}'] case final v?
-              when v != shown['v_axis_${a.tag}'])
+          if (range.numbers[InspectorKey.value('axis_${a.tag}')] case final v?
+              when v != shown[InspectorKey.value('axis_${a.tag}')])
             a.tag: v,
       };
       if (changed.isNotEmpty) {
@@ -566,7 +574,7 @@ class _TextBodyState extends State<TextBody> {
           }
         }
       }
-      if (next != styles) doc.str('v_text_styles', next);
+      if (next != styles) doc.str(stylesKey, next);
     });
     return _range = range;
   }
@@ -609,16 +617,17 @@ class _TextBodyState extends State<TextBody> {
         a[a.length - 1 - tail] == b[b.length - 1 - tail]) {
       tail++;
     }
-    final styles = doc.strings['v_text_styles'] ?? '';
+    final stylesKey = InspectorKey.value('text_styles');
+    final styles = doc.strings[stylesKey] ?? '';
     if (styles.isNotEmpty) {
-      doc.strings['v_text_styles'] = shiftRanges(
+      doc.strings[stylesKey] = shiftRanges(
         styles,
         head,
         a.length - head - tail,
         b.length - head - tail,
       );
     }
-    doc.str('v_text', said);
+    doc.str(InspectorKey.value('text'), said);
   }
 }
 
@@ -642,7 +651,7 @@ class _CompactNumberCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final id = 'v_${param.id}';
+    final id = InspectorKey.value(param.id);
     return InspectorScope(
       doc: doc,
       tick: tick,
@@ -705,7 +714,8 @@ class _CompactColorCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hex = doc.strings['v_fill'] ?? '—';
+    final fillKey = InspectorKey.value('fill');
+    final hex = doc.strings[fillKey] ?? '—';
     return InspectorScope(
       doc: doc,
       tick: tick,
@@ -721,7 +731,7 @@ class _CompactColorCell extends StatelessWidget {
             Swatch(hex),
             SizedBox(width: Shape.s(5)),
             Expanded(
-              child: LinkLine(to: LinkTo.colors, value: hex, id: 'v_fill'),
+              child: LinkLine(to: LinkTo.colors, value: hex, id: fillKey),
             ),
           ],
         ),
@@ -778,7 +788,11 @@ class _FontRow extends StatelessWidget {
         Text(label, style: TextStyles.micro(scoped ? Accent.fill : Grey.g63)),
         SizedBox(width: Shape.s(8)),
         Expanded(
-          child: LinkLine(to: LinkTo.fonts, value: value, id: 'v_file'),
+          child: LinkLine(
+            to: LinkTo.fonts,
+            value: value,
+            id: InspectorKey.value('file'),
+          ),
         ),
       ],
     ),
@@ -833,14 +847,14 @@ class _RangeValues extends InspectorValues {
   @override
   void str(String id, String x) {
     // Panel links (Font/Color) write route.at + route on the scoped InspectorScope; forward to the host doc.
-    if (id == 'route') {
-      final at = strings.remove('route.at');
+    if (id == InspectorRoute.pathKey) {
+      final at = strings.remove(InspectorRoute.aimKey);
       if (at != null) {
-        whole.strings['route.at'] = at;
+        whole.strings[InspectorRoute.aimKey] = at;
       } else {
-        whole.strings.remove('route.at');
+        whole.strings.remove(InspectorRoute.aimKey);
       }
-      whole.str('route', x);
+      whole.str(InspectorRoute.pathKey, x);
       return;
     }
     super.str(id, x);

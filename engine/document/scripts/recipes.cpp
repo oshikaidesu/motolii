@@ -2,8 +2,6 @@
 
 #include <cstring>
 #include <algorithm>
-#include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -13,13 +11,8 @@
 #include <system_error>
 #include <utility>
 
-#include "base/cache_folder.h"
 #include "base/file_read.h"
-#include "base/hash.h"
-#include "community/after_effects_plugin/ae_plugin.h"
-#include "community/aviutl/aviutl.h"
 #include "community/isf/isf.h"
-#include "community/vision/vision_fx.h"
 #include "community/quickjs/script.h"
 #include "community/quickjs/tgpu_compile.h"
 #include "community/sites/site_adapter.h"
@@ -32,54 +25,14 @@
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
 #include "shelf/shelf_folders.h"
+#include "stage/effects/fx_runtime.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/effects/viewer_settings.h"
+#include "stage/layer_effects/fx_kind.h"
 
 namespace motolii {
 
 namespace {
-
-// Returns the tile fields for a file, as "\timage\thome\tsame".
-// image: the preview image drawn for the file in
-// ~/Library/Caches/Motolii/tiles. Its animation frames sit beside it as
-// home_0..7.png
-// .png beside the file, as fx_tiles.sh writes for the library, or empty if
-// there is none yet. home: where the image for the file is written. The name is
-// a hash of the file's path and modification time, the modification time of the
-// first.tsv beside it, and the version of the app's tile drawing, so a change
-// to any of them draws the tile again. For a script inside an @ file the path
-// is "file#name", as midi_roll_file names its rolls. same: "same" when none of
-// the frames differs from the sample (home.same). The app draws and measures
-// the frames in app/lib/workspace/state/tiles/effect_tiles.dart.
-std::string doc_tile(const std::string& ref,
-                     const std::filesystem::path& beside) {
-  std::error_code wrong;
-  const std::string file = ref.substr(0, ref.find('#'));
-  std::string key = ref;
-  if (auto at = std::filesystem::last_write_time(file, wrong); !wrong)
-    key += "|" + std::to_string((long long)at.time_since_epoch().count());
-  // The values the script starts with are in first.tsv (script_first), so its
-  // time is part of the key.
-  if (auto at = std::filesystem::last_write_time(
-          std::filesystem::path(file).parent_path() / "first.tsv", wrong);
-      !wrong)
-    key += "|first " + std::to_string((long long)at.time_since_epoch().count());
-  wrong.clear();
-  // Version of the app's tile drawing in effect_tiles.dart. Changing it draws
-  // every tile again.
-  key += "|tiles 3";
-  const uint64_t hash = fnv1a64(key);
-  char name[24];
-  std::snprintf(name, sizeof name, "%016llx.png", (unsigned long long)hash);
-  const std::string drawn = (cache_folder("tiles") / name).generic_string();
-  const std::string picture =
-      std::filesystem::exists(drawn, wrong) ? drawn
-      : !beside.empty() && std::filesystem::exists(beside, wrong)
-          ? beside.generic_string()
-          : "";
-  return "\t" + picture + "\t" + drawn + "\t" +
-         (std::filesystem::exists(drawn + ".same", wrong) ? "same" : "");
-}
 
 // Returns space-separated tags describing a WGSL effect, read from the file as
 // isf_tags reads an ISF file. From the head comment lines, which are Motolii's
@@ -311,9 +264,10 @@ std::string doc_folder_names(const char* folder, const char* extension) {
           fresh.about = meta.about;
           fresh.tags = meta.tags;
         }
-      } else if (vision_fx_is(path)) {
+      } else if (fx_kind(path) == FxKind::Vision) {
         fresh.ok = true;
-        fresh.name = vision_fx_title(path);
+        const std::string title = fx_runtime_title(path);
+        fresh.name = title.empty() ? f.stem().generic_string() : title;
         const bool isOnnx = f.extension() == ".onnx";
         fresh.label = isOnnx ? "AI" : "Mask";
         if (isOnnx) {
@@ -387,126 +341,8 @@ std::string doc_folder_names(const char* folder, const char* extension) {
                "preview.png")
             : std::filesystem::path(f).replace_extension(".png");
     all += (all.empty() ? "" : "\n") + entry->name + "\t" + path + "\t" +
-           entry->label + doc_tile(path, thumb) + "\t" + entry->about + "\t" +
-           entry->tags;
-  }
-  return all;
-}
-
-std::string doc_aviutl_names() {
-  static std::mutex lock;
-  std::lock_guard<std::mutex> hold(lock);
-  static std::string all;
-  static int seen = -1;
-  // Cache of each file's output lines, with the modification time they were
-  // read at.
-  static std::map<std::string,
-                  std::pair<std::filesystem::file_time_type, std::string>>
-      read;
-  if (!doc_folder_moved(seen)) return all;
-  all.clear();
-  std::error_code wrong;
-  for (const auto& dir : doc_folders("aviutl_scripts")) {
-    std::vector<std::filesystem::path> files;
-    for (auto e = std::filesystem::recursive_directory_iterator(dir, wrong);
-         !wrong && e != std::filesystem::recursive_directory_iterator();
-         e.increment(wrong))
-      if (e->is_regular_file(wrong) && aviutl_is(e->path().generic_string()))
-        files.push_back(e->path());
-    wrong.clear();
-    std::sort(files.begin(), files.end());
-    for (const auto& f : files) {
-      const auto stamp = std::filesystem::last_write_time(f, wrong);
-      auto& [when, lines] = read[f.generic_string()];
-      if (lines.empty() || when != stamp) {
-        when = stamp, lines.clear();
-        std::istringstream in(aviutl_read_file(f.generic_string()));
-        const bool many = f.filename().generic_string()[0] == '@';
-        std::string name = many ? "" : f.stem().generic_string(), label;
-        // Also read the tags from the script, as isf_tags does for an ISF file.
-        // The extension gives AviUtl's own kinds: a custom object .obj/.obj2 is
-        // a "generator" and a scene change .scn/.scn2 is a "transition".
-        // obj.getaudio marks "sound" and obj.time or obj.frame marks "time".
-        bool sound = false, clock = false;
-        const std::string ext = f.extension().generic_string();
-        // Writes the line for the script read so far, then resets the tags.
-        const auto put = [&] {
-          std::string tags;
-          for (const auto& [on, word] :
-               {std::pair{ext == ".scn2" || ext == ".scn", "transition"},
-                {ext == ".obj2" || ext == ".obj", "generator"},
-                {sound, "sound"},
-                {clock, "time"}})
-            if (on) tags += (tags.empty() ? "" : " ") + std::string(word);
-          if (!name.empty())
-            lines +=
-                name + "\t" + f.generic_string() +
-                (many ? "#" + aviutl_word(name) : "") + "\t" + label +
-                doc_tile(
-                    f.generic_string() + (many ? "#" + aviutl_word(name) : ""),
-                    many ? std::filesystem::path()
-                         : std::filesystem::path(f).replace_extension(".png")) +
-                "\t\t" + tags + "\n";
-          sound = clock = false;
-        };
-        for (std::string line; std::getline(in, line);) {
-          if (line.rfind("\xEF\xBB\xBF", 0) == 0) line.erase(0, 3);
-          line.erase(line.find_last_not_of(" \t\r") + 1);
-          // A line starting with @ begins a new script in an @ file.
-          if (many && line.rfind("@", 0) == 0) {
-            put(), name = line.substr(1), label.clear();
-            continue;
-          }
-          if (label.empty() && line.rfind("--label:", 0) == 0)
-            label = line.substr(8);
-          sound = sound || line.find("obj.getaudio") != std::string::npos;
-          clock = clock || line.find("obj.time") != std::string::npos ||
-                  line.find("obj.frame") != std::string::npos;
-        }
-        put();
-      }
-      all += lines;
-    }
-  }
-  if (!all.empty()) all.pop_back();
-  return all;
-}
-
-std::string doc_ae_plugin_names() {
-  static std::mutex lock;
-  std::lock_guard<std::mutex> hold(lock);
-  static std::string all;
-  static int seen = -1;
-  if (!doc_folder_moved(seen)) return all;
-  all.clear();
-  std::error_code wrong;
-  for (const auto& dir : doc_folders("ae_plugins")) {
-    std::vector<std::filesystem::path> files;
-    for (auto e = std::filesystem::recursive_directory_iterator(
-             dir, std::filesystem::directory_options::follow_directory_symlink,
-             wrong);
-         !wrong && e != std::filesystem::recursive_directory_iterator();
-         e.increment(wrong)) {
-      const std::string p = e->path().generic_string();
-      if (ae_plugin_is(p)) {
-        files.push_back(e->path());
-        // On macOS a .plugin is a bundle directory; do not descend into it.
-        if (e->is_directory(wrong)) e.disable_recursion_pending();
-      }
-    }
-    wrong.clear();
-    std::sort(files.begin(), files.end());
-    for (const auto& f : files) {
-      const std::string p = f.generic_string();
-      const AePluginInfo info = ae_plugin_probe(p);
-      if (!info.ok) continue;
-      std::string about = info.about;
-      std::replace(about.begin(), about.end(), '\t', ' ');
-      all += (all.empty() ? "" : "\n") + ae_plugin_title(p) + "\t" + p +
-             "\tAfter Effects" +
-             doc_tile(p, std::filesystem::path(f).replace_extension(".png")) +
-             "\t" + about + "\t" + info.tags;
-    }
+           entry->label + fx_shelf_tile_fields(path, thumb) + "\t" +
+           entry->about + "\t" + entry->tags;
   }
   return all;
 }

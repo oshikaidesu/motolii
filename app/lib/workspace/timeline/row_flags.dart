@@ -56,7 +56,7 @@ class RowFlags {
       workspace,
       id,
       'volume',
-      workspace.frame / WorkspaceController.fps,
+      workspace.frame / workspace.composition.frameRate,
     );
     return vol != null && vol < 0.001;
   }
@@ -65,7 +65,7 @@ class RowFlags {
   /// leaving `visible` untouched so extracted sound tracks keep their audio kind.
   void toggleAudioMute(int id) {
     if (!isConnected(workspace)) return;
-    final at = workspace.frame / WorkspaceController.fps;
+    final at = workspace.frame / workspace.composition.frameRate;
     final cur = layerValue(workspace, id, 'volume', at) ?? 1.0;
     final saved = _sessionVolumeMap();
     if (cur >= 0.001) {

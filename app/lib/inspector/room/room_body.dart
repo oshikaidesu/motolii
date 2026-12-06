@@ -10,14 +10,15 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/tokens.dart';
 
-const _rotId = 'v_environment_rotate';
-const _brightId = 'v_environment';
+const _rotId = '${InspectorKey.valuePrefix}environment_rotate';
+const _brightId = '${InspectorKey.valuePrefix}environment';
 
 const _fallbackRotate = Parameter(
   id: 'environment_rotate',

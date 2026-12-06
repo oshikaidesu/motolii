@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/evaluate/value_at.h"
 #include "document/undo.h"
@@ -53,12 +54,10 @@ void doc_work(Doc& d, double* from, double* to) {
 bool doc_work_is(Doc& d, double from, double to) {
   if (!(from >= 0.0 && to > from + 1e-3 && to <= 1e6))
     return d.error = "a work area is from one moment to a later one", false;
-  return doc_change(
-      d,
-      sqlite3_mprintf("insert into keyframe(layer, name, at, value) values(0, "
-                      "'work_in', 0.0, %!.17g), (0, 'work_out', 0.0, %!.17g) "
-                      "on conflict do update set value = excluded.value",
-                      from, to));
+  return doc_write_batch(d, [&] {
+    return doc_write_number(d, 0, "work_in", from) &&
+           doc_write_number(d, 0, "work_out", to);
+  });
 }
 bool doc_mark(Doc& d, double at, const char* word) {
   if (!(at >= 0.0 && at <= 1e6))
@@ -66,6 +65,8 @@ bool doc_mark(Doc& d, double at, const char* word) {
                "a mark is at a moment of the stage: from 0 to 1000000 seconds",
            false;
   if (strchr(word, '\n')) return d.error = "a mark's name is one line", false;
+  // Stage markers store per-timestamp text labels outside core::Property's
+  // single-word model, so they persist directly to layer 0 keyframe rows.
   return doc_change(
       d, *word
              ? sqlite3_mprintf("insert into keyframe(layer, name, at, value) "
@@ -86,29 +87,18 @@ bool doc_mark_colour(Doc& d, double at, int colour) {
                            at),
            [&](sqlite3_stmt*) { there = true; });
   if (!there) return d.error = "there is no mark at that moment", false;
-  return doc_change(
-      d, colour
-             ? sqlite3_mprintf("insert into keyframe(layer, name, at, value) "
-                               "values(0, 'mark_colour', %!.17g, %d) on "
-                               "conflict do update set value = excluded.value",
-                               at, colour)
-             : sqlite3_mprintf("delete from keyframe where layer = 0 and name "
-                               "= 'mark_colour' and at = %!.17g",
-                               at));
+  return colour ? doc_write_key(d, 0, "mark_colour", at, (double)colour, "",
+                                false, false)
+                : doc_erase_key(d, 0, "mark_colour", at, false);
 }
 bool doc_guide(Doc& d, const char* axis, double at, bool on) {
   if (strcmp(axis, "x") && strcmp(axis, "y"))
     return d.error = "a guide is x (upright) or y (level)", false;
   if (!(std::fabs(at) <= 1e5))
     return d.error = "a guide is within the picture's reach", false;
-  return doc_change(
-      d, on ? sqlite3_mprintf(
-                  "insert into keyframe(layer, name, at, value) values(0, "
-                  "'guide_%s', %!.17g, 1) on conflict do nothing",
-                  axis, at)
-            : sqlite3_mprintf("delete from keyframe where layer = 0 and name = "
-                              "'guide_%s' and at = %!.17g",
-                              axis, at));
+  const std::string prop = std::string("guide_") + axis;
+  return on ? doc_write_key(d, 0, prop.c_str(), at, 1.0, "", false, false)
+            : doc_erase_key(d, 0, prop.c_str(), at, false);
 }
 std::string doc_guides(Doc& d) {
   std::string all;

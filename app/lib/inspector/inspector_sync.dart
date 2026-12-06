@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show mapEquals;
 
 import 'package:motolii/inspector/inspector_edits.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -144,8 +145,7 @@ class InspectorSync {
     final hadLiveWords = _liveWords.isNotEmpty;
     final words = {
       for (final e in doc.strings.entries)
-        if (e.key != 'route' &&
-            e.key != 'route.at' &&
+        if (!InspectorRoute.isRouteKey(e.key) &&
             (live
                 ? (_liveWords[e.key] ?? _seenWords[e.key]) != e.value
                 : _seenWords[e.key] != e.value))

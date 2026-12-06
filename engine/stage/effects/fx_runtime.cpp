@@ -116,7 +116,7 @@ std::string fx_shelf_tile_fields(const std::string& ref,
       !wrong)
     key += "|first " + std::to_string((long long)at.time_since_epoch().count());
   wrong.clear();
-  // Must stay in sync with doc_tile in document/scripts/recipes.cpp.
+  // Single source of truth for tile drawing cache version (matches effect_tiles.dart).
   key += "|tiles 3";
   const uint64_t hash = fnv1a64(key);
   char name[24];

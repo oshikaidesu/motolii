@@ -1,12 +1,9 @@
 // The commands of the selected layers: save as a preset or element, remove, duplicate, split, group and ungroup, outline, sound extraction, ducking and sequencing.
-// setState is called from an extension on the State itself, which the analyzer only allows in a class or mixin.
-// ignore_for_file: invalid_use_of_protected_member
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/unique_name.dart' show firstFree;
-import 'package:motolii/workspace/commands/panel_requests.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/command_writes.dart';
@@ -24,7 +21,6 @@ import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageLasts, stageLayers, stageParentOf, stagePointsPerUnit;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show loudnessOf, removeMarker, reorderLayer, setLayerVisible;
-import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
@@ -54,8 +50,8 @@ extension LayerCommands on WorkspaceState {
       final frames = [for (final t in all) ?layerBounds(ws, t)];
       final c = frames.isEmpty
           ? Offset(
-              WorkspaceController.comp.width / 2,
-              WorkspaceController.comp.height / 2,
+              ws.composition.size.width / 2,
+              ws.composition.size.height / 2,
             )
           : Offset(
               frames.map((f) => f[0]).reduce((a, b) => a + b) / frames.length,
@@ -143,9 +139,9 @@ extension LayerCommands on WorkspaceState {
       },
       'thing.remove': () {
         if (!projectOpen(ws)) return;
-        if (selectedMarker.value case (final at, _)?) {
+        if (ws.requests.selectedMarker.value case (final at, _)?) {
           // A selected marker is deleted first
-          selectedMarker.value = null;
+          ws.requests.selectedMarker.value = null;
           return ws.after(removeMarker(ws, at));
         }
         if (ws.stretches.isNotEmpty) {
@@ -200,7 +196,7 @@ extension LayerCommands on WorkspaceState {
         // One-click linked instance: reuses an existing Element link or promotes the layer to an Element first.
         final l = ws.layer;
         if (!projectOpen(ws) || l == null) return;
-        final at = l.inF / WorkspaceController.fps;
+        final at = l.inF / ws.composition.frameRate;
         void place(String file, String label) {
           ws.after(
             addElement(ws, file, at),
@@ -326,7 +322,7 @@ extension LayerCommands on WorkspaceState {
               id,
         ];
         if (targets.isEmpty) return;
-        final at = ws.frame / WorkspaceController.fps;
+        final at = ws.frame / ws.composition.frameRate;
         if (targets.length == 1) {
           // The part after the playhead becomes selected.
           ws.after(
