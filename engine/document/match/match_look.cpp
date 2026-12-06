@@ -227,11 +227,25 @@ void look_text(LayerBuild& build) {
   const std::string split = build.word("split"), script = build.word("script");
   fx.splitWords = split == "words";
   fx.splitLines = split == "lines";
-  // A text with a script or an expression moves letter by letter, as in
-  // Cavalry, unless split is none.
+  // A text with a copy-laying script or expression moves letter by letter, as
+  // in Cavalry, unless split is none. Expressions that only drive sourceText()
+  // or textStyles() keep whole-text typesetting intact.
+  const auto exprs = doc_expressions_fx(d, layer);
+  const bool exprSplits = std::any_of(
+      exprs.begin(), exprs.end(), [](const DocScript* e) {
+        return e && (!e->css.empty() || (e->run && e->run->has_each()));
+      });
+  const DocScript* ownScript = (!script.empty() && script != "none")
+                                   ? doc_script_of(d, script)
+                                   : nullptr;
+  const bool scriptSplits =
+      !script.empty() && script != "none" &&
+      (!ownScript || !ownScript->css.empty() ||
+       (ownScript->run &&
+        (ownScript->run->has_each() ||
+         (!ownScript->run->says_text() && !ownScript->run->says_styles()))));
   fx.split = split == "letters" || fx.splitWords || fx.splitLines ||
-             (split.empty() && ((!script.empty() && script != "none") ||
-                                !doc_expressions_fx(d, layer).empty()));
+             (split.empty() && (scriptSplits || exprSplits));
   // Maps to ThorVG's TextWrap. A wrap width without a wrap mode wraps by
   // words. Vertical wrapping makes a box one letter wide.
   {

@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
@@ -38,6 +39,16 @@ class FontDot extends StatefulWidget {
 }
 
 class _FontDotState extends State<FontDot> {
+  DateTime? _lastTapAt;
+
+  @override
+  void didUpdateWidget(FontDot old) {
+    super.didUpdateWidget(old);
+    if (old.f.family != widget.f.family || old.f.path != widget.f.path) {
+      _lastTapAt = null;
+    }
+  }
+
   void _make(String p, Uint8List g) {
     final rgba = Uint8List(g.length * 4);
     for (var i = 0; i < g.length; i++) {
@@ -70,45 +81,56 @@ class _FontDotState extends State<FontDot> {
       _make(p, g);
     }
     final onText = c.ws.layer?.kind == LayerKind.text;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onDoubleTap: onText ? null : () => commands.setFont(f),
-      child: Pressable(
-        onTap: () {
+    // Timestamp double-click tracking avoids Flutter's 300ms arena delay on single tap.
+    return Pressable(
+      onTap: () {
+        if (onText) {
+          _lastTapAt = null;
           c.pick(f.family);
-          if (onText) {
-            commands.setFont(f);
-          }
-        },
-        builder: (context, h) => Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: Shape.s(2),
-            vertical: Shape.s(1),
-          ),
-          color: dockFill(sel, h, WindowTokens.raised),
-          child: switch (widget.map) {
-            final map? => ValueListenableBuilder(
-              valueListenable: map.places,
-              builder: (context, at, _) {
-                final raw = map.paletteOf(at)[f.path] ?? Grey.g95;
-                // Lift contrast so tiny font dots stay crisp and legible on dark surfaces.
-                final bright = Color.lerp(raw, Grey.g95, 0.48)!;
-                return RawImage(
-                  image: controller.dotImages[f.path],
-                  color: TextStyles.ink(dockInk(sel, bright)),
-                  colorBlendMode: BlendMode.modulate,
-                  fit: BoxFit.contain,
-                );
-              },
-            ),
-            null => RawImage(
-              image: controller.dotImages[f.path],
-              color: TextStyles.ink(dockInk(sel, Grey.g95)),
-              colorBlendMode: BlendMode.modulate,
-              fit: BoxFit.contain,
-            ),
-          },
+          commands.setFont(f);
+          return;
+        }
+        final now = DateTime.now();
+        final isDouble =
+            _lastTapAt != null &&
+            now.difference(_lastTapAt!) <= kDoubleTapTimeout;
+        if (isDouble) {
+          _lastTapAt = null;
+          c.pick(f.family);
+          commands.setFont(f);
+          return;
+        }
+        _lastTapAt = now;
+        c.pick(f.family);
+      },
+      builder: (context, h) => Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: Shape.s(2),
+          vertical: Shape.s(1),
         ),
+        color: dockFill(sel, h, WindowTokens.raised),
+        child: switch (widget.map) {
+          final map? => ValueListenableBuilder(
+            valueListenable: map.places,
+            builder: (context, at, _) {
+              final raw = map.paletteOf(at)[f.path] ?? Grey.g95;
+              // Lift contrast so tiny font dots stay crisp and legible on dark surfaces.
+              final bright = Color.lerp(raw, Grey.g95, 0.48)!;
+              return RawImage(
+                image: controller.dotImages[f.path],
+                color: TextStyles.ink(dockInk(sel, bright)),
+                colorBlendMode: BlendMode.modulate,
+                fit: BoxFit.contain,
+              );
+            },
+          ),
+          null => RawImage(
+            image: controller.dotImages[f.path],
+            color: TextStyles.ink(dockInk(sel, Grey.g95)),
+            colorBlendMode: BlendMode.modulate,
+            fit: BoxFit.contain,
+          ),
+        },
       ),
     );
   }

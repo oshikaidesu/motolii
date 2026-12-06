@@ -156,6 +156,10 @@ struct DocShownLayer {
   // them as time goes (see doc_text_shown).
   std::string words;
   bool wordsMove = false;
+  // A text's styles as made, and whether textStyles() expressions change them
+  // over time (see doc_text_styles_shown).
+  std::string styles;
+  bool stylesMove = false;
   // Keyframed typesetting numbers (letter_spacing, line_spacing, italic,
   // wrap_at) as made, and whether any of them has keyframes.
   std::string textSig;

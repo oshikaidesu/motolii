@@ -354,10 +354,11 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     } else {
       // Moves the pivot under the pointer while the layer stays where it
       // appears, like the Pan Behind tool of After Effects. Uses the full 3D
-      // rotation matrix so 3D-tilted layers stay pinned in place.
+      // rotation matrix and doc_anchor_half (matching doc_place / doc_pivot) so
+      // 3D-tilted and vertex-edited paths stay pinned in place.
       float2 half{0.5f};
       float deep = 0.f;
-      doc_half(d, h.layer, &half, &deep);
+      doc_anchor_half(d, h.layer, &half, &deep);
       const double point = std::max(1e-3, h.from[" point"]),
                    size = was("size") == 0.0
                               ? 1.0

@@ -4,11 +4,13 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
-import 'package:motolii/widgets/controls.dart' show IconPress;
+import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart';
 import 'package:motolii/widgets/paint_helpers.dart' show paintInk;
+import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/widgets/tip.dart' show Tip;
 
 /// The Inspector's header: the layer's kind icon, name and kind, and the Animate all switch.
@@ -40,7 +42,7 @@ class InspectorHeader extends StatelessWidget {
     final title = multi ? '${doc.layer.pickedCount} layers' : doc.name;
     final showWord =
         word.isNotEmpty && word.toLowerCase() != title.toLowerCase();
-    return Container(
+    final header = Container(
       height: Shape.z(34),
       padding: EdgeInsets.symmetric(horizontal: InspectorSkin.inset),
       color: InspectorSkin.card,
@@ -141,7 +143,100 @@ class InspectorHeader extends StatelessWidget {
         },
       ),
     );
+    final layer = doc.layer;
+    final Widget? statusStrip = layer.locked
+        ? _InspectorStatusStrip(
+            glyph: TimelineGlyphs.lock,
+            label: 'Layer is locked',
+            actionKey: const ValueKey('inspector-unlock'),
+            actionLabel: 'Unlock',
+            onAction: doc.actions.onUnlock,
+          )
+        : layer.hidden
+        ? _InspectorStatusStrip(
+            glyph: TimelineGlyphs.eyeOff,
+            label: 'Hidden on stage',
+            actionKey: const ValueKey('inspector-show'),
+            actionLabel: 'Show',
+            onAction: doc.actions.onShow,
+          )
+        : layer.soloDimmed
+        ? const _InspectorStatusStrip(
+            glyph: TimelineGlyphs.solo,
+            label: 'Muted by Solo',
+          )
+        : null;
+    if (statusStrip == null) return header;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [header, statusStrip],
+    );
   }
+}
+
+/// Quiet flat status strip pinned directly under [InspectorHeader] for locked, hidden, or solo-muted layers.
+class _InspectorStatusStrip extends StatelessWidget {
+  const _InspectorStatusStrip({
+    required this.glyph,
+    required this.label,
+    this.actionKey,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final TimelineGlyphs glyph;
+  final String label;
+  final Key? actionKey;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('inspector-status-strip'),
+    height: Shape.z(26),
+    padding: EdgeInsets.symmetric(horizontal: InspectorSkin.inset),
+    decoration: BoxDecoration(
+      color: Grey.g10,
+      border: Border(top: BorderSide(color: Grey.g20)),
+    ),
+    child: Row(
+      children: [
+        Glyph(glyph, size: Shape.z(11), color: Grey.g63),
+        SizedBox(width: Shape.s(6)),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyles.micro(Grey.g76),
+          ),
+        ),
+        if (actionLabel != null && onAction != null) ...[
+          SizedBox(width: Shape.s(6)),
+          Pressable(
+            key: actionKey,
+            onTap: onAction,
+            builder: (_, hot) => Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: Shape.s(7),
+                vertical: Shape.s(3),
+              ),
+              decoration: BoxDecoration(
+                color: hot ? Grey.g20 : Grey.g15,
+                borderRadius: Shape.round(WindowTokens.chipRadius),
+                border: Border.all(color: hot ? Grey.g38 : Grey.g26),
+              ),
+              child: Text(
+                actionLabel!,
+                maxLines: 1,
+                style: TextStyles.micro(hot ? Grey.g100 : Grey.g91),
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
 }
 
 /// Compact top-of-Inspector Align & Distribute strip (single layer aligns to canvas, multi aligns to selection).

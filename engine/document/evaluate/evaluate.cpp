@@ -55,6 +55,11 @@ bool rebuilt_changed_layer(Doc& d, double now) {
           else
             return (void)doc_match(d), true;
         }
+  // A text layer whose expression-driven text_styles changed is rebuilt.
+  if (now == s.now)
+    for (auto& [layer, t] : d.on_stage.shown)
+      if (t.stylesMove && doc_text_styles_shown(d, layer, now) != t.styles)
+        return (void)doc_match(d), true;
   // A text layer whose keyframed typesetting numbers changed is rebuilt.
   if (now == s.now)
     for (auto& [layer, t] : d.on_stage.shown)

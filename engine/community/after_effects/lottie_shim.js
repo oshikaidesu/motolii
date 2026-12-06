@@ -397,6 +397,7 @@ function makeHostLayer(id, comp, nowSeconds, copyIdx, knobs, customEffect, depth
     effect: effectFn,
     text: {
       get sourceText() { return lw('text'); },
+      get styles() { return lw('text_styles'); },
     },
     sourceRectAtTime(t) {
       const at = t === undefined ? nowSeconds() : t;

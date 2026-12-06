@@ -74,6 +74,8 @@ void main() {
     String fontMeta = '',
     String lacks = '',
     String Function(String)? textClasses,
+    bool hasTextStyleExpr = false,
+    void Function(String?)? onTextStyleExpr,
     void Function(String)? onRoute,
   }) async {
     numbers = [];
@@ -124,6 +126,8 @@ void main() {
             actions: CardActions(
               fontMeta: fontMeta.isEmpty ? null : (_) => fontMeta,
               textClasses: textClasses,
+              hasTextStyleExpr: hasTextStyleExpr,
+              onTextStyleExpr: onTextStyleExpr,
             ),
             edits: InspectorEdits(
               onValues: (changed, {required live}) =>
@@ -418,9 +422,11 @@ void main() {
       )['v_text_styles']!;
       expect(styles, startsWith('@hangul font-size: '));
 
-      // Single-script text hides the footer completely.
+      // Single-script text omits character-class chips while keeping the scope footer (`All`, `+ /…/`).
       await mount(tester, text: 'あいうえお');
-      expect(find.byKey(const ValueKey('text:class:all')), findsNothing);
+      expect(find.byKey(const ValueKey('text:class:all')), findsOneWidget);
+      expect(find.byKey(const ValueKey('text:class:hiragana')), findsNothing);
+      expect(find.byKey(const ValueKey('text:regex:add')), findsOneWidget);
     },
   );
 
@@ -479,6 +485,67 @@ void main() {
       await tester.pump();
       expect(textClassPicked.value, isNull);
       expect(find.byKey(const ValueKey('text:scope')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'inline regex input normalizes pattern, highlights matching runes, scopes Size, and triggers fx',
+    (tester) async {
+      final fxScopes = <String?>[];
+      await mount(
+        tester,
+        text: 'Price 2026 USD',
+        styles: r'@/USD/ color: #00ff00',
+        hasTextStyleExpr: true,
+        onTextStyleExpr: fxScopes.add,
+      );
+      expect(find.byKey(const ValueKey(r'text:regex:/USD/')), findsOneWidget);
+      expect(find.byKey(const ValueKey('text:style:fx')), findsOneWidget);
+
+      // Add a new regex rule inline (`\d+` auto-normalizes to `/\d+/`).
+      await tester.tap(find.byKey(const ValueKey('text:regex:add')));
+      await tester.pump();
+      final field = find.descendant(
+        of: find.byKey(const ValueKey('text:regex:field')),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(field, r'\d+');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+
+      expect(textClassPicked.value, r'/\d+/');
+      expect(find.text(r'/\d+/ font'), findsOneWidget);
+
+      // Matching runes ('2026') are highlighted inside the notebook box.
+      final box = find.descendant(
+        of: find.byKey(const ValueKey('text:box')),
+        matching: find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_Editable',
+        ),
+      );
+      final highlighted = <String>[];
+      tester.renderObject<RenderEditable>(box).text!.visitChildren((span) {
+        if (span is TextSpan &&
+            span.text != null &&
+            span.style?.backgroundColor != null) {
+          highlighted.add(span.text!);
+        }
+        return true;
+      });
+      expect(highlighted, ['2026']);
+
+      // Dragging Size writes `@/\d+/ font-size: ...%` while keeping existing regex rules.
+      await dragSize(tester);
+      final written = words.lastWhere(
+        (w) => w.containsKey('v_text_styles'),
+      )['v_text_styles']!;
+      expect(written, contains(r'@/USD/ color: #00ff00'));
+      expect(written, contains(r'@/\d+/ font-size: '));
+
+      // Tapping `fx` forwards the active regex scope to the host action.
+      await tester.tap(find.byKey(const ValueKey('text:style:fx')));
+      await tester.pump();
+      expect(fxScopes, [r'/\d+/']);
     },
   );
 }

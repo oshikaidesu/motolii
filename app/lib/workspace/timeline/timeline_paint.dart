@@ -43,6 +43,7 @@ class TimelineRow {
     this.locked = false,
     this.clipped = false,
     this.hasAudio = false,
+    this.audioMuted = false,
     this.wave,
     this.frames,
     this.form,
@@ -63,6 +64,9 @@ class TimelineRow {
 
   final int id;
   final bool hasAudio;
+
+  /// True when an audio layer or video layer's audio track is muted (volume <= 0.001).
+  final bool audioMuted;
 
   final (int, int)? whole; // The whole length of a video as it lies, cut or not: the pale slip-edit bar of After Effects.
   final List<Stretch> stretches; // The easing of each stretch between keyframes, drawn between them.
@@ -107,6 +111,7 @@ class TimelineRow {
       other.inF == inF &&
       other.outF == outF &&
       other.hasAudio == hasAudio &&
+      other.audioMuted == audioMuted &&
       listEquals(other.keys, keys) &&
       setEquals(other.picked, picked) &&
       other.selected == selected &&
@@ -159,6 +164,7 @@ class TimelineRow {
     selected,
     dim,
     locked,
+    audioMuted,
     groupCount,
     groupOpen,
     groupClips.length,

@@ -284,6 +284,8 @@ class Script {
         data_json;
   };
   void reads_host(HostReads host);
+  // Returns true if the script defines its own each() or relate() copy layout.
+  bool has_each() const;
   // Returns true if the script says the text of a text layer: it defines
   //   function sourceText(t, k, value) { return "..."; }
   // the name After Effects gives the property (text.sourceText). t and k are
@@ -298,6 +300,14 @@ class Script {
   std::string text(double t, const std::map<std::string, double>& numbers,
                    const std::map<std::string, std::string>& words,
                    const std::string& typed);
+  // Returns true if the script drives a text layer's `text_styles`: it defines
+  //   function textStyles(t, k, value) { return ...; }
+  bool says_styles() const;
+  // Evaluates textStyles(t, k, value) at time t. Non-string results (arrays /
+  // rule objects) are formatted via globalThis.__formatTextStyles.
+  std::string text_styles(double t, const std::map<std::string, double>& numbers,
+                          const std::map<std::string, std::string>& words,
+                          const std::string& typed);
   // Returns the source lines of the sketch that draw, as sketch_marked reports
   // them.
   std::vector<int> lines() const;

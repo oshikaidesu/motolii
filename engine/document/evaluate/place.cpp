@@ -392,67 +392,6 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
     if (!each.empty()) tall *= each[(size_t)copy % each.size()];
   }
   own = own * math::mat4::scaling(math::double3{1.0, tall, 1.0});
-  // The letters of a split text rotate and scale about their own middle, not
-  // the middle of the whole line; the lines of one split into lines about
-  // their own middle, not the middle of the whole text.
-  if (member)
-    if (const math::double3 middle{doc_letter_middle(d, layer, copy),
-                                   doc_line_middle(d, layer, copy), 0};
-        middle.x != 0.0 || middle.y != 0.0)
-      own = math::mat4::translation(middle) * own *
-            math::mat4::translation(-middle);
-  // Copies placed evenly along another shape's outline, each rotated to follow
-  // the direction of the outline there
-  if (member)
-    if (const int on = (int)doc_literal(d, layer, "copy_on", 0, 0);
-        on && on != layer && doc_number(d, on, "copy_on", 0, 0) == 0.0) {
-      const auto found = d.on_stage.shown.find(on);
-      const Canvas2D* b =
-          found == d.on_stage.shown.end() ? nullptr : found->second.drawn;
-      if (b && b->cut && b->outline) {
-        const tvg::PathCommand* cmds;
-        const tvg::Point* pts;
-        uint32_t cmdsCnt = 0, ptsCnt = 0;
-        b->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
-        const double from = doc_literal(d, layer, "copy_on_offset", said, 0);
-        DocPlaceCache::Along& kept = d.place_cache.along[layer];
-        const double key =
-            (double)ptsCnt +
-            (ptsCnt ? pts[0].x * 1e-3 + pts[ptsCnt - 1].y * 1e-6 : 0.0) +
-            n * 1e3 + from;
-        if (kept.at != said || kept.key != key || kept.of != b)
-          kept.at = said, kept.key = key, kept.of = b,
-          sk_along(cmds, cmdsCnt, pts, ptsCnt, n, (float)from, kept.each);
-        if ((size_t)copy * 3 + 2 < kept.each.size()) {
-          const float* e = &kept.each[(size_t)copy * 3];
-          // The placement of the outline's layer on the stage, as shape_cut
-          // computes it.
-          const math::mat4 there = doc_place(d, on, now);
-          const math::double4 world =
-              there *
-              math::double4{
-                  (e[0] - 0.5 * b->cutW) / b->plainHigh * b->sheetHigh,
-                  (0.5 * b->plainHigh - e[1]) / b->plainHigh * b->sheetHigh,
-                  0.0, 1.0};
-          const math::double3 way =
-              there.upperLeft() *
-              math::double3{std::cos(e[2]), -std::sin(e[2]), 0.0};
-          const math::mat4 frame =
-              doc_above(d, layer, now, deeper) *
-              math::mat4::translation(doc_position(d, layer, now)) *
-              turned("rotate", {0, 0, 1}) * turned("rotate_y", {0, 1, 0}) *
-              turned("rotate_x", {1, 0, 0});
-          const math::mat4 back = inverse(frame);
-          // The copy's position in the layer's own rotated frame, without the
-          // offsets of rows and scatter.
-          shift = (back * world).xyz;
-          const math::double3 w = back.upperLeft() * way;
-          own = math::mat4::rotation(std::atan2(w.y, w.x),
-                                     math::double3{0, 0, 1}) *
-                own;
-        }
-      }
-    }
   const math::mat4 above = doc_above(d, layer, now, deeper),
                    there = above *
                            math::mat4::translation(doc_position(d, layer, now));
@@ -486,6 +425,76 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
       helped = helped * math::mat4::rotation(-(roll == "x" ? at.x : -at.y) / r,
                                              math::double3{0, 0, 1});
   }
+  const math::double3 middle =
+      member ? math::double3{doc_letter_middle(d, layer, copy),
+                             doc_line_middle(d, layer, copy), 0.0}
+             : math::double3{0.0};
+  bool copiedOn = false;
+  // Copies placed evenly along another shape's outline, each rotated to follow
+  // the direction of the outline there
+  if (member)
+    if (const int on = (int)doc_literal(d, layer, "copy_on", 0, 0);
+        on && on != layer && doc_number(d, on, "copy_on", 0, 0) == 0.0) {
+      const auto found = d.on_stage.shown.find(on);
+      const Canvas2D* b =
+          found == d.on_stage.shown.end() ? nullptr : found->second.drawn;
+      if (b && b->cut && b->outline) {
+        const tvg::PathCommand* cmds;
+        const tvg::Point* pts;
+        uint32_t cmdsCnt = 0, ptsCnt = 0;
+        b->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+        const double from = doc_literal(d, layer, "copy_on_offset", said, 0);
+        DocPlaceCache::Along& kept = d.place_cache.along[layer];
+        const double key =
+            (double)ptsCnt +
+            (ptsCnt ? pts[0].x * 1e-3 + pts[ptsCnt - 1].y * 1e-6 : 0.0) +
+            n * 1e3 + from;
+        if (kept.at != said || kept.key != key || kept.of != b)
+          kept.at = said, kept.key = key, kept.of = b,
+          sk_along(cmds, cmdsCnt, pts, ptsCnt, n, (float)from, kept.each);
+        if ((size_t)copy * 3 + 2 < kept.each.size()) {
+          const float* e = &kept.each[(size_t)copy * 3];
+          // The placement of the outline's layer on the stage, as shape_cut
+          // computes it.
+          const math::mat4 thereOn = doc_place(d, on, now);
+          const math::double4 world =
+              thereOn *
+              math::double4{
+                  (e[0] - 0.5 * b->cutW) / b->plainHigh * b->sheetHigh,
+                  (0.5 * b->plainHigh - e[1]) / b->plainHigh * b->sheetHigh,
+                  0.0, 1.0};
+          const math::double3 way =
+              thereOn.upperLeft() *
+              math::double3{std::cos(e[2]), -std::sin(e[2]), 0.0};
+          const math::mat4 frame =
+              there * helped * turned("rotate", {0, 0, 1}) *
+              turned("rotate_y", {0, 1, 0}) * turned("rotate_x", {1, 0, 0});
+          const math::mat4 back = inverse(frame);
+          // The copy's position in the layer's own rotated frame, without the
+          // offsets of rows and scatter.
+          shift = (back * world).xyz;
+          const math::double3 w = back.upperLeft() * way;
+          own = math::mat4::rotation(std::atan2(w.y, w.x),
+                                     math::double3{0, 0, 1}) *
+                own;
+          // Cancel the layer anchor and split-glyph local middle so each
+          // letter/line centers directly on `world` and rotates around itself.
+          const auto shSplit = d.on_stage.shown.find(layer);
+          const bool isSplit = shSplit != d.on_stage.shown.end() &&
+                               shSplit->second.drawn &&
+                               !shSplit->second.drawn->letters.empty();
+          if (isSplit)
+            own = own * math::mat4::translation(anchor - middle);
+          copiedOn = true;
+        }
+      }
+    }
+  // The letters of a split text rotate and scale about their own middle, not
+  // the middle of the whole line; the lines of one split into lines about
+  // their own middle, not the middle of the whole text.
+  if (member && !copiedOn && (middle.x != 0.0 || middle.y != 0.0))
+    own = math::mat4::translation(middle) * own *
+          math::mat4::translation(-middle);
   math::mat4 place =
       there * helped * turned("rotate", {0, 0, 1}) *
       turned("rotate_y", {0, 1, 0}) * turned("rotate_x", {1, 0, 0}) *

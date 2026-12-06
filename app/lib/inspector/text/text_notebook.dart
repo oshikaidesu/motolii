@@ -18,8 +18,11 @@ import 'package:motolii/inspector/text/text_ranges.dart'
         TextCharClass,
         detectedCharClasses,
         hasCjkScript,
+        isRegexRule,
         labelForClass,
-        styledClasses;
+        normalizeRegexRule,
+        styledClasses,
+        styledRegexRules;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart' show WindowTokens;
@@ -49,6 +52,8 @@ class TextNotebook extends StatefulWidget {
     required this.onClearScope,
     required this.onExitScope,
     required this.onSelectClass,
+    this.hasStyleExpr = false,
+    this.onStyleExpr,
     required this.onNudgeKerning,
     required this.onNudgeBaseline,
     required this.styled,
@@ -68,6 +73,8 @@ class TextNotebook extends StatefulWidget {
   final VoidCallback onClearScope;
   final VoidCallback onExitScope;
   final ValueChanged<String?> onSelectClass;
+  final bool hasStyleExpr;
+  final VoidCallback? onStyleExpr;
   final void Function(double deltaEm, int caretUtf16) onNudgeKerning;
   final void Function(double deltaEm, int caretUtf16) onNudgeBaseline;
   final InlineSpan Function(String text, TextStyle style) styled;
@@ -442,15 +449,17 @@ class _TextNotebookState extends State<TextNotebook> {
                 );
               },
             ),
-            // Borderless composite character-class footer: auto-detected from
-            // the scripts actually present in the text (only shown when 2+
-            // classes mix or a class rule is already configured).
-            if (widget.pickedCount == null && detected.isNotEmpty)
+            // Borderless scope footer: All, detected character classes, regex
+            // match rules (+ /…/), and a quiet `fx` expression entry on the right.
+            if (widget.pickedCount == null)
               _ClassScopeFooter(
                 classes: detected,
+                regexRules: styledRegexRules(widget.styles),
                 activeClass: widget.activeClass,
                 customized: styledClasses(widget.styles),
                 onSelect: widget.onSelectClass,
+                hasStyleExpr: widget.hasStyleExpr,
+                onStyleExpr: widget.onStyleExpr,
               ),
           ],
         ),
@@ -459,45 +468,112 @@ class _TextNotebookState extends State<TextNotebook> {
   }
 }
 
-/// Quiet borderless footer along the notebook's bottom edge for composite
-/// character-class scoping, populated dynamically from the scripts in the text.
-class _ClassScopeFooter extends StatelessWidget {
+/// Quiet 20px borderless footer along the notebook's bottom edge for composite
+/// character-class scopes, regex match scopes (`+/…/`), and `textStyles()` `fx`.
+class _ClassScopeFooter extends StatefulWidget {
   const _ClassScopeFooter({
     required this.classes,
+    required this.regexRules,
     required this.activeClass,
     required this.customized,
     required this.onSelect,
+    required this.hasStyleExpr,
+    required this.onStyleExpr,
   });
 
   final List<TextCharClass> classes;
+  final List<String> regexRules;
   final String? activeClass;
   final Set<String> customized;
   final ValueChanged<String?> onSelect;
+  final bool hasStyleExpr;
+  final VoidCallback? onStyleExpr;
+
+  @override
+  State<_ClassScopeFooter> createState() => _ClassScopeFooterState();
+}
+
+class _ClassScopeFooterState extends State<_ClassScopeFooter> {
+  bool _addingRegex = false;
+  bool _regexInvalid = false;
+  String _draft = '';
+
+  void _commitRegex(String? said) {
+    if (said == null) {
+      setState(() {
+        _addingRegex = false;
+        _regexInvalid = false;
+        _draft = '';
+      });
+      return;
+    }
+    final trimmed = said.trim();
+    if (trimmed.isEmpty) {
+      setState(() {
+        _addingRegex = false;
+        _regexInvalid = false;
+        _draft = '';
+      });
+      return;
+    }
+    final normalized = normalizeRegexRule(trimmed);
+    if (normalized == null) {
+      setState(() {
+        _draft = trimmed;
+        _regexInvalid = true;
+      });
+      return;
+    }
+    setState(() {
+      _addingRegex = false;
+      _regexInvalid = false;
+      _draft = '';
+    });
+    widget.onSelect(normalized);
+  }
 
   @override
   Widget build(BuildContext context) {
-    Widget item(String? id, String label, String tip) {
-      final selected = activeClass == id;
-      final hasRule = id != null && customized.contains(id);
+    final active = widget.activeClass;
+    final shownRegex = <String>[
+      ...widget.regexRules,
+      if (active != null &&
+          isRegexRule(active) &&
+          !widget.regexRules.contains(active))
+        active,
+    ];
+
+    Widget item(
+      String? id,
+      String label,
+      String tip, {
+      bool mono = false,
+      Key? key,
+    }) {
+      final selected = active == id;
+      final hasRule = id != null && widget.customized.contains(id);
       return maybeTip(
         context,
         tip,
         Pressable(
-          key: ValueKey('text:class:${id ?? 'all'}'),
-          onTap: () => onSelect(selected && id != null ? null : id),
+          key: key ?? ValueKey('text:class:${id ?? 'all'}'),
+          onTap: () => widget.onSelect(selected && id != null ? null : id),
           builder: (_, hot) {
             final col = selected
                 ? Accent.fill
                 : (hot ? Grey.g95 : (hasRule ? Grey.g76 : Grey.g56));
+            final style = mono
+                ? TextStyles.micro(col).copyWith(fontFamily: TextStyles.mono)
+                : TextStyles.micro(col);
             return Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: Shape.s(4),
+                horizontal: Shape.s(3),
                 vertical: Shape.s(2),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(label, style: TextStyles.micro(col)),
+                  Text(label, style: style),
                   if (hasRule)
                     Padding(
                       padding: EdgeInsets.only(left: Shape.s(2)),
@@ -525,15 +601,112 @@ class _ClassScopeFooter extends StatelessWidget {
         color: Grey.g10.withValues(alpha: 0.45),
         border: Border(top: BorderSide(color: Grey.g20)),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            item(null, 'All', 'Edit whole layer'),
-            for (final cls in classes)
-              item(cls.id, cls.label, 'Composite rule: ${cls.tip}'),
+      child: Row(
+        children: [
+          if (_addingRegex)
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(3)),
+                child: TypedField(
+                  key: const ValueKey('text:regex:field'),
+                  text: _draft,
+                  placeholder: r'/\d+/  (Enter / Esc)',
+                  style: TextStyles.micro(_regexInvalid ? Role.error : Grey.g95)
+                      .copyWith(fontFamily: TextStyles.mono),
+                  placeholderStyle: TextStyles.micro(Grey.g44)
+                      .copyWith(fontFamily: TextStyles.mono),
+                  cursor: WindowTokens.accent,
+                  take: true,
+                  sayOnLeave: false,
+                  escapes: true,
+                  onPick: (v) {
+                    _draft = v.text;
+                    if (_regexInvalid) {
+                      setState(() => _regexInvalid = false);
+                    }
+                  },
+                  onDone: _commitRegex,
+                ),
+              ),
+            )
+          else ...[
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    item(null, 'All', 'Edit whole layer'),
+                    for (final cls in widget.classes)
+                      item(cls.id, cls.label, 'Composite rule: ${cls.tip}'),
+                    for (final rx in shownRegex)
+                      item(
+                        rx,
+                        rx,
+                        'Regex rule: $rx',
+                        mono: true,
+                        key: ValueKey('text:regex:$rx'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(width: Shape.s(4)),
+            maybeTip(
+              context,
+              'Add regex style rule (e.g. /\\d+/ or /sale/i)',
+              Pressable(
+                key: const ValueKey('text:regex:add'),
+                onTap: () => setState(() {
+                  _addingRegex = true;
+                  _regexInvalid = false;
+                  _draft = '';
+                }),
+                builder: (_, hot) => Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(4),
+                    vertical: Shape.s(2),
+                  ),
+                  child: Text(
+                    '+ /…/',
+                    style: TextStyles.micro(hot ? Grey.g95 : Grey.g56)
+                        .copyWith(fontFamily: TextStyles.mono),
+                  ),
+                ),
+              ),
+            ),
           ],
-        ),
+          if (widget.onStyleExpr != null) ...[
+            SizedBox(width: Shape.s(2)),
+            maybeTip(
+              context,
+              widget.hasStyleExpr
+                  ? 'Open textStyles() expression in Code'
+                  : 'Drive text_styles with a JS expression',
+              Pressable(
+                key: const ValueKey('text:style:fx'),
+                onTap: widget.onStyleExpr,
+                builder: (_, hot) {
+                  final col = widget.hasStyleExpr
+                      ? Accent.fill
+                      : (hot ? Grey.g95 : Grey.g56);
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(3),
+                      vertical: Shape.s(2),
+                    ),
+                    child: Text(
+                      'fx',
+                      style: TextStyles.micro(col).copyWith(
+                        fontFamily: TextStyles.mono,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

@@ -17,11 +17,15 @@
 #include "document/cards.h"
 #include "document/document.h"
 #include "document/evaluate/place.h"
+#include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
+#include "document/match/match_look.h"
+#include "document/match/rebuild.h"
 #include "document/scripts/expressions.h"
 #include "document/scripts/scripts.h"
 #include <thorvg.h>
 #include "stage/canvas/canvas_cache.h"
+#include "stage/render/render_stage.h"
 
 namespace motolii {
 namespace {
@@ -545,6 +549,67 @@ TEST(ScriptReadsDoc, PathDistanceEvaluatesKeyframedDeformationAtArbitraryTime) {
 
   doc.d->on_stage.shown.erase(1);
   tvg::Paint::rel(s0);
+}
+
+TEST(ScriptReadsDoc, TextStylesChainsAndDoesNotAutoSplitText) {
+  MiniDoc doc;
+  doc.Say(1, "kind", "text");
+  doc.Say(1, "name", "Headline");
+  doc.Say(1, "text", "Sales 2026");
+  doc.Say(1, "text_styles", "@kanji color: #aaaaaa");
+
+  TempJs s1("text_styles_1", R"js(
+    function textStyles(t, k, value) {
+      const sz = Math.round(100 + t * 50);
+      return [value, styleRule(/\d+/, { size: sz, color: '#ff8a3d' })];
+    }
+  )js");
+  TempJs s2("text_styles_2", R"js(
+    function textStyles(t, k, value) {
+      return [value, styleRule(/Sales/i, { tracking: 0.1 })];
+    }
+  )js");
+  const std::string fxBoth =
+      s1.path.generic_string() + " " + s2.path.generic_string();
+  doc.Say(1, "fx", fxBoth.c_str());
+
+  bool moves = false;
+  const std::string at0 = doc_text_styles_shown(*doc.d, 1, 0.0, &moves);
+  EXPECT_TRUE(moves);
+  EXPECT_NE(at0.find("@kanji color: #aaaaaa"), std::string::npos) << at0;
+  EXPECT_NE(at0.find("@/\\d+/ font-size: 100%; color: #ff8a3d"),
+            std::string::npos)
+      << at0;
+  EXPECT_NE(at0.find("@/Sales/i letter-spacing: 0.1em"), std::string::npos)
+      << at0;
+
+  const std::string at1 = doc_text_styles_shown(*doc.d, 1, 1.0, &moves);
+  EXPECT_TRUE(moves);
+  EXPECT_NE(at1.find("@/\\d+/ font-size: 150%; color: #ff8a3d"),
+            std::string::npos)
+      << at1;
+  EXPECT_NE(at0, at1);
+
+  // textStyles()-only expressions must NOT trigger automatic fx.split = true.
+  Stage dummyStage{};
+  dummyStage.now = 0.0;
+  doc.d->stage = &dummyStage;
+  LayerBuild buildStylesOnly{*doc.d, dummyStage, 1};
+  buildStylesOnly.kind = "text";
+  match_flat_look(buildStylesOnly);
+  EXPECT_FALSE(buildStylesOnly.fx.split);
+
+  // Adding an expression with each() restores automatic fx.split = true.
+  TempJs mover("text_each_mover", R"js(
+    function each(i, n, t, k) { return { y: Math.sin(t + i) * 0.1 }; }
+  )js");
+  const std::string fxWithEach = fxBoth + " " + mover.path.generic_string();
+  doc.Say(1, "fx", fxWithEach.c_str());
+  LayerBuild buildWithEach{*doc.d, dummyStage, 1};
+  buildWithEach.kind = "text";
+  match_flat_look(buildWithEach);
+  EXPECT_TRUE(buildWithEach.fx.split);
+  doc.d->stage = nullptr;
 }
 
 }  // namespace

@@ -5,10 +5,12 @@
 import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/inspector/text/text_ranges.dart' show isRegexRule;
+import 'package:motolii/storage/disk.dart' show modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show makeFolder, writeText;
+    show makeFolder, readTextIfThere, writeText;
 import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
-    show codeTitleOf, showCodeCell;
+    show codeSource, codeTitleOf, showCodeCell;
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/engine_access.dart' show projectOpen;
 import 'package:motolii/workspace/state/tiles/tile_review.dart';
@@ -50,6 +52,87 @@ void emptyPut(
   makeFolder(dir);
   writeText(file, expression ? _js : _isf);
   putEffectFile(ws, file, expression: expression, told: told, open: true);
+}
+
+final _textStylesFn = RegExp(r'\bfunction\s+textStyles\s*\(|\btextStyles\s*=');
+final _hasTextStylesCache = <String, (int, bool)>{};
+
+bool _fileHasTextStyles(String word) {
+  final src = codeSource(word);
+  if (!src.endsWith('.js') && !src.endsWith('.mjs')) return false;
+  final stamp = modifiedOf(src)?.microsecondsSinceEpoch ?? -1;
+  if (stamp < 0) return false;
+  final hit = _hasTextStylesCache[src];
+  if (hit != null && hit.$1 == stamp) return hit.$2;
+  final found = _textStylesFn.hasMatch(readTextIfThere(src) ?? '');
+  if (_hasTextStylesCache.length >= 128) {
+    _hasTextStylesCache.remove(_hasTextStylesCache.keys.first);
+  }
+  _hasTextStylesCache[src] = (stamp, found);
+  return found;
+}
+
+String? _existingTextStyleExprTitle(WorkspaceController ws, int layerId) {
+  final m = ws.inside;
+  if (m == null) return null;
+  for (final slot in const ['fx', 'script']) {
+    for (final w in WorkspaceController.fxFiles(m.word(layerId, slot))) {
+      if (_fileHasTextStyles(w)) {
+        return slot == 'script' ? 'Script' : codeTitleOf(w);
+      }
+    }
+  }
+  return null;
+}
+
+/// True when [layerId] already has an attached JS expression defining `textStyles(...)`.
+bool hasTextStyleExpression(WorkspaceController ws, int? layerId) =>
+    layerId != null && _existingTextStyleExprTitle(ws, layerId) != null;
+
+/// Opens an existing `textStyles()` expression on the selected text layer in the Code tab,
+/// or creates and attaches a concise `styleRule(...)` template seeded with [activeScope].
+void textStyleExpressionPut(
+  WorkspaceController ws, {
+  String? activeScope,
+  void Function(String why)? told,
+}) {
+  if (!projectOpen(ws)) return;
+  final t = ws.selected;
+  if (t != null) {
+    final existing = _existingTextStyleExprTitle(ws, t);
+    if (existing != null) {
+      showCodeCell(ws, existing, tab: 'code');
+      return;
+    }
+  }
+  final scope = activeScope?.trim();
+  final targetExpr =
+      scope != null &&
+          isRegexRule(scope) &&
+          !scope.contains('\n') &&
+          !scope.contains('\r')
+      ? scope
+      : (scope != null && scope.isNotEmpty
+            ? "'@${scope.replaceAll("'", r"\'")}'"
+            : r'/\d+/');
+  final template =
+      '''// Text Styles: dynamic text_styles rules via textStyles(t, k, value)
+
+// t: seconds, k: knobs (k.text = text), value: existing text_styles
+function textStyles(t, k, value) {
+  const pulse = Math.round(115 + 15 * Math.sin(t * 4));
+  return [
+    value,
+    styleRule($targetExpr, { size: pulse, color: '#ff8a3d' }),
+  ];
+}
+''';
+  final dir =
+      '$motoliiOwn/programs/fx/${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+  final file = '$dir/text_styles.js';
+  makeFolder(dir);
+  writeText(file, template);
+  putEffectFile(ws, file, expression: true, told: told, open: true);
 }
 
 /// Puts an effect file (an expression file if [expression]) on the selected layer. [open] opens its code in the Code tab.

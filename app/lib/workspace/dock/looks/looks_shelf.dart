@@ -8,17 +8,21 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/controls.dart' show Chip;
+import 'package:motolii/widgets/controls.dart' show Chip, IconPress;
 import 'package:motolii/widgets/grid_columns.dart';
 import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
+import 'package:motolii/workspace/dock/common/shelf_reveal.dart';
 import 'package:motolii/workspace/dock/common/shelf_section.dart';
+import 'package:motolii/workspace/dock/looks/look_commands.dart';
+import 'package:motolii/workspace/shelf/shelf_add.dart' show ShelfNameField;
 import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/shelf/tile_moving.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show keepLook;
 import 'package:motolii/workspace/state/effects.dart';
@@ -26,6 +30,44 @@ import 'package:motolii/workspace/state/engine_access.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+
+/// Real Look/Element visual preview shared between shelf tiles and the footer.
+class LookPreview extends StatelessWidget {
+  const LookPreview({
+    super.key,
+    required this.name,
+    required this.picture,
+    this.isElement = false,
+    this.boost = false,
+  });
+
+  final String name;
+  final String picture;
+  final bool isElement;
+  final bool boost;
+
+  @override
+  Widget build(BuildContext context) {
+    if (picture.isNotEmpty) {
+      return ColoredBox(
+        color: WindowTokens.well,
+        child: TileMoving(picture, playing: true, boost: boost),
+      );
+    }
+    final initial = name.isNotEmpty ? name[0].toUpperCase() : '';
+    return ColoredBox(
+      color: WindowTokens.well,
+      child: Center(
+        child: Text(
+          initial,
+          style: TextStyles.title(
+            isElement ? Grey.g63 : InspectorSkin.tonePlace,
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// The Looks shelf: saved looks and elements as tiles.
 class LooksShelf extends StatefulWidget {
@@ -38,6 +80,12 @@ class LooksShelf extends StatefulWidget {
 class _LooksShelfState extends State<LooksShelf> {
   final _menu = GlobalKey<ContextMenuState>();
   final _scroll = ScrollController();
+
+  // Optimistic local state bridges the brief window before the folder watcher refreshes engine listings.
+  final _deleted = <String>{};
+  final _renamed = <String, (String name, String file)>{};
+  String? _renaming;
+
   ShelfContext get c => widget.c;
 
   @override
@@ -55,6 +103,108 @@ class _LooksShelfState extends State<LooksShelf> {
     });
   }
 
+  /// Resolves engine-reported entries against optimistic local renames/deletes.
+  List<(String, String)> _effectiveEntries(List<(String, String)> raw) {
+    final rawFiles = {for (final (_, f) in raw) f};
+    final out = <(String, String)>[];
+    final seen = <String>{};
+    for (final (name, file) in raw) {
+      if (_deleted.contains(file)) continue;
+      final override = _renamed[file];
+      final effective = override != null && !rawFiles.contains(override.$2)
+          ? override
+          : (name, file);
+      if (_deleted.contains(effective.$2)) continue;
+      if (seen.add(effective.$2)) out.add(effective);
+    }
+    return out;
+  }
+
+  void _commitRename(
+    String file,
+    String oldName,
+    String? to,
+    Iterable<String> siblingNames,
+  ) {
+    setState(() => _renaming = null);
+    if (to == null) return;
+    final trimmed = to.trim();
+    if (trimmed.isEmpty || trimmed == oldName) return;
+    final taken = {
+      for (final n in siblingNames)
+        if (n != oldName) n,
+    };
+    final res = renameUserLook(file, trimmed, taken: taken);
+    if (res.error.isNotEmpty || res.newFile == null) {
+      c.ws.notice = 'Not renamed: ${res.error}';
+      return;
+    }
+    final nextFile = res.newFile!;
+    setState(() {
+      var updatedChain = false;
+      for (final key in _renamed.keys.toList()) {
+        if (_renamed[key]?.$2 == file) {
+          _renamed[key] = (trimmed, nextFile);
+          updatedChain = true;
+        }
+      }
+      if (!updatedChain) {
+        _renamed[file] = (trimmed, nextFile);
+      }
+      if (c.sel == file) {
+        c.mem.sel[c.shelf] = nextFile;
+      }
+    });
+    c.ws.notice = 'Renamed to "$trimmed"';
+    c.ws.reread();
+  }
+
+  void _deleteLook(String file, String name) {
+    final why = deleteUserLook(file);
+    if (why.isNotEmpty) {
+      c.ws.notice = 'Not deleted: $why';
+      return;
+    }
+    setState(() {
+      _deleted.add(file);
+      for (final key in _renamed.keys.toList()) {
+        if (_renamed[key]?.$2 == file) {
+          _deleted.add(key);
+          _renamed.remove(key);
+        }
+      }
+      if (_renaming == file) _renaming = null;
+      if (c.sel == file) {
+        c.mem.sel.remove(c.shelf);
+        c.mem.footOpen = false;
+      }
+    });
+    c.ws.notice = 'Deleted "$name"';
+    c.ws.reread();
+  }
+
+  void _openMenu(Offset at, String name, String file) {
+    final ws = c.ws;
+    final userOwned = isUserLookFile(file);
+    final box = _menu.currentContext?.findRenderObject() as RenderBox?;
+    _menu.currentState?.show(box?.globalToLocal(at) ?? Offset.zero, [
+      ContextMenuItem('Apply', () => ws.lookPut(file)),
+      ContextMenuItem(
+        'Apply to New Layer',
+        () => ws.lookPut(file, newLayer: true),
+      ),
+      if (userOwned) ...[
+        const ContextMenuItem.rule(),
+        ContextMenuItem('Rename…', () => setState(() => _renaming = file)),
+        ContextMenuItem('Delete', () => _deleteLook(file, name)),
+      ],
+      if (existsFile(file)) ...[
+        const ContextMenuItem.rule(),
+        ContextMenuItem(revealLabel, () => revealFile(file)),
+      ],
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     WorkspaceScope.of(context, {
@@ -65,8 +215,8 @@ class _LooksShelfState extends State<LooksShelf> {
     if (!projectOpen(ws)) return EmptyShelf(c.query);
     final baseLook = shelfLooks['Looks']!;
     final look = baseLook.withCell(c.mem.fxTileSize);
-    final looks = presetsOf(ws);
-    final elements = elementsOf(ws);
+    final looks = _effectiveEntries(presetsOf(ws));
+    final elements = _effectiveEntries(elementsOf(ws));
     final picked = ws.layer;
     final saveButton = Tip(
       picked != null
@@ -140,9 +290,15 @@ class _LooksShelfState extends State<LooksShelf> {
     if (c.chip != 'All') {
       filtered = filtered.where((e) => e.$1 == c.chip).toList();
     }
-    final sel = c.foot(
-      filtered.expand((e) => e.$2).where((e) => e.$2 == c.sel).firstOrNull,
-    );
+    final selEntry = <(String, String, bool)>[
+      for (final (group, items) in filtered)
+        for (final (name, file) in items)
+          if (file == c.sel) (name, file, group == 'Elements'),
+    ].firstOrNull;
+    final sel = c.foot(selEntry);
+    String pictureFor(String file) =>
+        resolveLookPicture(file, itemOf(ws, file)?.picture ?? '');
+
     return ContextMenu(
       key: _menu,
       child: Column(
@@ -224,44 +380,49 @@ class _LooksShelfState extends State<LooksShelf> {
                                   itemCount: items.length,
                                   itemBuilder: (_, i) {
                                     final (name, file) = items[i];
-                                    final item =
-                                        itemOf(ws, file) ??
-                                        ShelfItem(file, name);
-                                    return ShelfTile(
-                                      item,
-                                      look,
-                                      picked: c.sel == file,
-                                      onTap: () => c.pick(file),
-                                      onApply: () => ws.lookPut(file),
-                                      onMenu: (at) {
-                                        final box =
-                                            _menu.currentContext
-                                                    ?.findRenderObject()
-                                                as RenderBox?;
-                                        _menu.currentState?.show(
-                                          box?.globalToLocal(at) ?? Offset.zero,
-                                          [
-                                            ContextMenuItem(
-                                              'Apply',
-                                              () => ws.lookPut(file),
-                                            ),
-                                            ContextMenuItem(
-                                              'Apply to New Layer',
-                                              () => ws.lookPut(
-                                                file,
-                                                newLayer: true,
-                                              ),
-                                            ),
-                                            if (existsFile(file)) ...[
-                                              const ContextMenuItem.rule(),
-                                              ContextMenuItem(
-                                                revealLabel,
-                                                () => revealFile(file),
-                                              ),
-                                            ],
-                                          ],
-                                        );
-                                      },
+                                    final isElement = group == 'Elements';
+                                    final picture = pictureFor(file);
+                                    final item = ShelfItem(
+                                      file,
+                                      name,
+                                      label: isElement ? 'Element' : 'Look',
+                                      picture: picture,
+                                    );
+                                    final pickedTile = c.sel == file;
+                                    final siblingNames = isElement
+                                        ? elements.map((e) => e.$1)
+                                        : looks.map((e) => e.$1);
+                                    return ShelfScrollReveal(
+                                      selected: pickedTile,
+                                      footerOpen: sel != null,
+                                      identity: file,
+                                      child: ShelfTile(
+                                        item,
+                                        look,
+                                        key: ValueKey('ws-look-tile-$file'),
+                                        picked: pickedTile,
+                                        art: (h) => LookPreview(
+                                          name: name,
+                                          picture: picture,
+                                          isElement: isElement,
+                                          boost: h || pickedTile,
+                                        ),
+                                        naming: _renaming == file
+                                            ? ShelfNameField(
+                                                name,
+                                                (to) => _commitRename(
+                                                  file,
+                                                  name,
+                                                  to,
+                                                  siblingNames,
+                                                ),
+                                              )
+                                            : null,
+                                        onTap: () => c.pick(file),
+                                        onApply: () => ws.lookPut(file),
+                                        onMenu: (at) =>
+                                            _openMenu(at, name, file),
+                                      ),
                                     );
                                   },
                                 ),
@@ -275,10 +436,33 @@ class _LooksShelfState extends State<LooksShelf> {
           ),
           if (sel != null)
             ShelfFooter(
-              preview: dockBadge(AppGlyphs.files, Grey.g76, size: Shape.z(34)),
+              preview: LookPreview(
+                key: const ValueKey('looks-footer-preview'),
+                name: sel.$1,
+                picture: pictureFor(sel.$2),
+                isElement: sel.$3,
+                boost: true,
+              ),
               title: sel.$1,
-              meta: sel.$1 == sel.$2 ? 'Look' : sel.$2,
+              meta: sel.$3 ? 'Element' : 'Look',
               action: 'Apply',
+              more: Padding(
+                padding: EdgeInsets.only(right: Shape.s(4)),
+                child: Builder(
+                  builder: (b) => IconPress(
+                    dockMark(AppGlyphs.more),
+                    key: const ValueKey('looks-footer-more'),
+                    tip: 'More',
+                    onTap: () => _openMenu(
+                      (b.findRenderObject() as RenderBox).localToGlobal(
+                        Offset.zero,
+                      ),
+                      sel.$1,
+                      sel.$2,
+                    ),
+                  ),
+                ),
+              ),
               onAction: () => ws.lookPut(sel.$2),
             ),
         ],

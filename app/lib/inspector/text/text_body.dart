@@ -328,6 +328,10 @@ class _TextBodyState extends State<TextBody> {
                 textClassPicked.value = null;
               },
               onSelectClass: (cls) => textClassPicked.value = cls,
+              hasStyleExpr: doc.actions.hasTextStyleExpr,
+              onStyleExpr: doc.actions.onTextStyleExpr == null
+                  ? null
+                  : () => doc.actions.onTextStyleExpr!(activeClass),
               onNudgeKerning: (d, c) => nudgeScope('letter-spacing', d, c),
               onNudgeBaseline: (d, c) => nudgeScope('baseline-shift', d, c),
               styled: (t, style) =>
@@ -861,17 +865,31 @@ InlineSpan _spans(
   TextStyle base, {
   String? highlightClass,
 }) {
-  final classes = readClassRules(styles);
+  final allRules = readClassRules(styles);
+  final charRules = <TextClassRule>[
+    for (final c in allRules)
+      if (!isRegexRule(c.name)) c,
+  ];
+  final regexRules = <(TextClassRule, Set<int>)>[
+    for (final c in allRules)
+      if (isRegexRule(c.name)) (c, regexMatchRunes(text, c.name)),
+  ];
   final ranges = readRanges(styles);
-  if (classes.isEmpty && ranges.isEmpty && highlightClass == null) {
+  if (allRules.isEmpty && ranges.isEmpty && highlightClass == null) {
     return TextSpan(text: text, style: base);
   }
+  final highlightRunes = highlightClass != null && isRegexRule(highlightClass)
+      ? regexMatchRunes(text, highlightClass)
+      : null;
   final runes = text.runes.toList(), runs = <TextSpan>[];
   (Map<String, String>, bool, bool) styleAt(int i) {
     final u = runes[i];
     final sets = <String, String>{};
-    for (final c in classes) {
+    for (final c in charRules) {
       if (charMatchesClass(u, c.name)) sets.addAll(c.sets);
+    }
+    for (final (r, hits) in regexRules) {
+      if (hits.contains(i)) sets.addAll(r.sets);
     }
     var hasPos = false;
     for (final r in ranges) {
@@ -880,7 +898,11 @@ InlineSpan _spans(
         hasPos = true;
       }
     }
-    final lit = highlightClass != null && charMatchesClass(u, highlightClass);
+    final lit = highlightClass == null
+        ? false
+        : (highlightRunes != null
+              ? highlightRunes.contains(i)
+              : charMatchesClass(u, highlightClass));
     return (sets, lit, hasPos);
   }
 

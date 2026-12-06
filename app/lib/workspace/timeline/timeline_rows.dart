@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue;
 import 'package:motolii/workspace/state/media/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/pending_commit.dart';
@@ -439,6 +441,17 @@ class TimelineRows extends ChangeNotifier {
                 l.kind == LayerKind.audio ||
                 (l.media != null && !l.media!.still) ||
                 wave != null;
+            final vol = audio && timeline_service.isConnected(ws)
+                ? layerValue(
+                    ws,
+                    l.id,
+                    'volume',
+                    ws.frame / WorkspaceController.fps,
+                  )
+                : null;
+            final audioMuted =
+                audio &&
+                (flags.isAudioMuted(l.id) || (vol != null && vol <= 0.001));
             final isGroup = l.kind == LayerKind.group;
             return TimelineRow(
               id: l.id,
@@ -452,12 +465,13 @@ class TimelineRows extends ChangeNotifier {
               selected: l.id == sel || lit.contains(l.id),
               dim:
                   (l.kind == LayerKind.audio
-                      ? flags.isAudioMuted(l.id)
+                      ? audioMuted
                       : flags.isEffectivelyHidden(l.id)) ||
                   (flags.anySolo && !flags.isEffectivelySolo(l.id)),
               locked: flags.isEffectivelyLocked(l.id),
               clipped: l.clipped,
               hasAudio: audio,
+              audioMuted: audioMuted,
               wave: wave,
               frames: _media.framesOf(ws, l),
               form: l.form?.shape,

@@ -14,6 +14,9 @@ class InspectedLayer {
     this.moreCards = const [],
     this.cardsOff = const [],
     this.pickedCount = 1,
+    this.locked = false,
+    this.hidden = false,
+    this.soloDimmed = false,
   });
 
   /// The kind of the layer, or [Kind.none] when no layer is selected.
@@ -39,4 +42,13 @@ class InspectedLayer {
 
   /// Number of layers currently selected (> 1 indicates multi-selection).
   final int pickedCount;
+
+  /// Whether the layer (or an ancestor group) is locked from editing.
+  final bool locked;
+
+  /// Whether the layer (or an ancestor group) is hidden on the stage.
+  final bool hidden;
+
+  /// Whether another layer's Solo switch currently mutes this layer.
+  final bool soloDimmed;
 }

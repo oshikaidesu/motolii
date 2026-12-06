@@ -124,6 +124,7 @@ void told_effects(Rebuild& rebuild) {
     // The text as the text effects show it now. Rebuilt when it changes.
     if (of.find("kind=text") != std::string::npos) {
       of += " shown=" + doc_text_shown(d, layer, s.now);
+      of += " styles=" + doc_text_styles_shown(d, layer, s.now);
       if (doc_text_metrics_moves(d, layer))
         of += " tmet=" + doc_text_metrics_sig(d, layer, s.now);
     }

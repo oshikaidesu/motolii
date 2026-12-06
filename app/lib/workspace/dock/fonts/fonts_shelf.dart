@@ -18,6 +18,7 @@ import 'package:motolii/widgets/text_gestures.dart'
     show TypedField, textClassPicked;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
+import 'package:motolii/workspace/dock/common/shelf_reveal.dart';
 import 'package:motolii/workspace/dock/common/shelf_tags.dart';
 import 'package:motolii/workspace/dock/fonts/font_commands.dart';
 import 'package:motolii/workspace/dock/fonts/font_dot.dart';
@@ -29,7 +30,6 @@ import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/dock/map/image_features.dart';
 import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/state/document/document_service.dart';
 import 'package:motolii/workspace/state/layer.dart'
@@ -53,6 +53,7 @@ class _FontsShelfState extends State<FontsShelf> {
   final _menu = GlobalKey<ContextMenuState>();
   String? _tagging;
   bool _similarOpen = false;
+  int _revealVersion = 0;
   bool _previewLayerText = false;
 
   late final Listenable _listenable = Listenable.merge([
@@ -284,8 +285,12 @@ class _FontsShelfState extends State<FontsShelf> {
                             )
                           : null;
                       final isList = box.maxWidth < 440;
+                      final fontLook = fontShelfLook(c.mem.fxTileSize);
+                      final zoomScale = fontZoomScale(c.mem.fxTileSize);
+                      final footerOpen =
+                          sel != null && !c.mem.mapped.contains('Fonts');
                       return ShelfGrid(
-                        shelfLooks['Fonts']!,
+                        fontLook,
                         list: isList,
                         count: list.length,
                         footer: notHere,
@@ -293,58 +298,66 @@ class _FontsShelfState extends State<FontsShelf> {
                           final font = list[i];
                           final starred = c.starred(font.family);
                           final editingTags = _tagging == font.family;
-                          return fontTile(
-                            font,
-                            c,
-                            controller,
-                            list: isList,
-                            commands: commands,
-                            onText: onText,
-                            picked: isPickedTile(font),
-                            activeClass: activeClass,
-                            liveText: liveText,
-                            previewLayerText: _previewLayerText,
-                            slotMarks: slotMarksOf(font),
-                            usedBy: usedBy(font),
-                            naming: editingTags
-                                ? TypedField(
-                                    text: controller.tags
-                                        .ownOf('Fonts', font.family)
-                                        .join(' '),
-                                    placeholder: 'tags separated by spaces',
-                                    style: TextStyles.name(Grey.g95, 11),
-                                    cursor: WindowTokens.accent,
-                                    take: true,
-                                    pickOnFocus: true,
-                                    onDone: (to) => _tagged(font.family, to),
-                                  )
-                                : null,
-                            onMenu: (at) => _showMenu(at, [
-                              ContextMenuItem(
-                                onText ? 'Apply' : 'Place',
-                                () => onText
-                                    ? commands.setFont(font)
-                                    : (font.path != null
-                                          ? commands.addIn(font.path!)
-                                          : null),
-                              ),
-                              ContextMenuItem(
-                                starred ? 'Remove Star' : 'Star',
-                                () => c.star(font.family),
-                              ),
-                              ContextMenuItem(
-                                'Tags…',
-                                () => setState(() => _tagging = font.family),
-                              ),
-                              if (font.path case final p?
-                                  when existsFile(p)) ...[
-                                const ContextMenuItem.rule(),
+                          return ShelfScrollReveal(
+                            selected: c.sel == font.family,
+                            footerOpen: footerOpen,
+                            revealVersion: _revealVersion,
+                            identity: font.family,
+                            child: fontTile(
+                              font,
+                              c,
+                              controller,
+                              list: isList,
+                              commands: commands,
+                              onText: onText,
+                              picked: isPickedTile(font),
+                              look: fontLook,
+                              zoomScale: zoomScale,
+                              activeClass: activeClass,
+                              liveText: liveText,
+                              previewLayerText: _previewLayerText,
+                              slotMarks: slotMarksOf(font),
+                              usedBy: usedBy(font),
+                              naming: editingTags
+                                  ? TypedField(
+                                      text: controller.tags
+                                          .ownOf('Fonts', font.family)
+                                          .join(' '),
+                                      placeholder: 'tags separated by spaces',
+                                      style: TextStyles.name(Grey.g95, 11),
+                                      cursor: WindowTokens.accent,
+                                      take: true,
+                                      pickOnFocus: true,
+                                      onDone: (to) => _tagged(font.family, to),
+                                    )
+                                  : null,
+                              onMenu: (at) => _showMenu(at, [
                                 ContextMenuItem(
-                                  revealLabel,
-                                  () => revealFile(p),
+                                  onText ? 'Apply' : 'Place',
+                                  () => onText
+                                      ? commands.setFont(font)
+                                      : (font.path != null
+                                            ? commands.addIn(font.path!)
+                                            : null),
                                 ),
-                              ],
-                            ]),
+                                ContextMenuItem(
+                                  starred ? 'Remove Star' : 'Star',
+                                  () => c.star(font.family),
+                                ),
+                                ContextMenuItem(
+                                  'Tags…',
+                                  () => setState(() => _tagging = font.family),
+                                ),
+                                if (font.path case final p?
+                                    when existsFile(p)) ...[
+                                  const ContextMenuItem.rule(),
+                                  ContextMenuItem(
+                                    revealLabel,
+                                    () => revealFile(p),
+                                  ),
+                                ],
+                              ]),
+                            ),
                           );
                         },
                       );
@@ -383,8 +396,10 @@ class _FontsShelfState extends State<FontsShelf> {
                 }
               },
               similarOpen: _similarOpen,
-              onToggleSimilar: () =>
-                  setState(() => _similarOpen = !_similarOpen),
+              onToggleSimilar: () => setState(() {
+                _similarOpen = !_similarOpen;
+                if (_similarOpen) _revealVersion++;
+              }),
               onOpenMap: () => c.toggle(c.mem.mapped, 'Fonts'),
               similar: _similarOpen
                   ? controller.similarFonts(sel, fonts, c.ws, limit: 8)

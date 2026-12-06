@@ -172,7 +172,7 @@ class _ShelfPaneState extends State<ShelfPane> {
   };
   Object? _pickedKey(WorkspaceController ws) => switch (widget.name) {
     'Effects' => ws.selected,
-    'Colors' => (ws.selected, ws.layer?.name),
+    'Colors' => (ws.selected, ws.layer?.name, ws.aim),
     'Fonts' => ws.layer?.kind == LayerKind.text ? ws.selected : null,
     'Create' || 'Looks' => ws.selected != null,
     'Media' =>
@@ -383,12 +383,13 @@ class _ShelfPaneState extends State<ShelfPane> {
                   ),
                 ),
               ],
-              if ((name == 'Effects' && !_mem.mapped.contains(name)) ||
+              if (((name == 'Effects' || name == 'Fonts') &&
+                      !_mem.mapped.contains(name)) ||
                   name == 'Create' ||
                   name == 'Looks') ...[
                 SizedBox(width: Shape.s(6)),
                 Tip(
-                  'Zoom thumbnails',
+                  name == 'Fonts' ? 'Zoom specimens' : 'Zoom thumbnails',
                   child: SizedBox(
                     width: Shape.z(56),
                     child: MiniSlider(
@@ -410,6 +411,7 @@ class _ShelfPaneState extends State<ShelfPane> {
                     ),
                   ),
                 ),
+                SizedBox(width: Shape.s(6)),
               ],
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: Shape.z(88)),

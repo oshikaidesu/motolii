@@ -24,6 +24,7 @@ use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness, LineBreakWor
 use icu_segmenter::LineSegmenter;
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache};
 use parley::{FontContext, PositionedLayoutItem};
+use regex::{Regex, RegexBuilder};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::tables::layout::FeatureParams;
@@ -36,6 +37,7 @@ pub struct Text {
     points: Vec<f32>,
     lines: Vec<[f32; 5]>,
     letters: Vec<[f32; 5]>,
+    letter_ys: Vec<[f32; 4]>,
     colors: Vec<[f32; 8]>,
     /// The layer's font's ascent above the baseline and descent below it, at the size.
     font: [f32; 2],
@@ -234,10 +236,125 @@ fn css_line_break(kinsoku: &str) -> &'static str {
     }
 }
 
+/// Parses a regex rule line `@/<pattern>/<flags> <css-declarations>`, unescaping `\/` to `/`
+/// and validating flags (`i`, `m`, `s`, `u`). Returns `(pattern, flags, declarations)`.
+fn parse_regex_rule_line(line: &str) -> Option<(String, String, &str)> {
+    let trimmed = line.trim();
+    let rest = trimmed.strip_prefix("@/")?;
+    let mut backslashes = 0usize;
+    let mut close_idx = None;
+    for (i, c) in rest.char_indices() {
+        if c == '/' && backslashes % 2 == 0 {
+            close_idx = Some(i);
+            break;
+        }
+        if c == '\\' {
+            backslashes += 1;
+        } else {
+            backslashes = 0;
+        }
+    }
+    let close = close_idx?;
+    let pat_raw = &rest[..close];
+    if pat_raw.is_empty() {
+        return None;
+    }
+    let after = &rest[close + 1..];
+    let flag_end = after.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(after.len());
+    let flags = &after[..flag_end];
+    if !flags.bytes().all(|b| matches!(b, b'i' | b'm' | b's' | b'u')) {
+        return None;
+    }
+    let tail = &after[flag_end..];
+    if !tail.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let decls = tail.trim_start();
+    if decls.is_empty() {
+        return None;
+    }
+    let mut unescaped = String::with_capacity(pat_raw.len());
+    let mut chars = pat_raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.peek() {
+                Some('/') => {
+                    chars.next();
+                    unescaped.push('/');
+                }
+                Some(&next) => {
+                    chars.next();
+                    unescaped.push('\\');
+                    unescaped.push(next);
+                }
+                None => unescaped.push('\\'),
+            }
+        } else {
+            unescaped.push(c);
+        }
+    }
+    Some((unescaped, flags.to_string(), decls))
+}
+
+/// Extracts the CSS declaration tail of one `text_styles` rule line so `;` / `:` inside
+/// a regex pattern cannot be misread as CSS declarations.
+fn split_rule_decls(line: &str) -> Option<&str> {
+    let trimmed = line.trim();
+    if trimmed.starts_with("@/") {
+        return parse_regex_rule_line(trimmed).map(|(_, _, decls)| decls);
+    }
+    if let Some(rest) = trimmed.strip_prefix('@') {
+        let mut it = rest.splitn(2, char::is_whitespace);
+        let cls = it.next()?;
+        if cls.is_empty() {
+            return None;
+        }
+        return it.next().map(str::trim).filter(|d| !d.is_empty());
+    }
+    let mut it = trimmed.splitn(3, char::is_whitespace);
+    let (s_tok, c_tok) = (it.next()?, it.next()?);
+    s_tok.parse::<usize>().ok()?;
+    c_tok.parse::<usize>().ok()?;
+    it.next().map(str::trim).filter(|d| !d.is_empty())
+}
+
+/// Compiles and caches a `text_styles` regular expression with bounded NFA/DFA limits.
+fn compile_regex(pattern: &str, flags: &str) -> Option<Regex> {
+    static CACHE: OnceLock<Mutex<HashMap<(String, String), Option<Regex>>>> = OnceLock::new();
+    let key = (pattern.to_string(), flags.to_string());
+    let map = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = map.lock()
+        && let Some(cached) = guard.get(&key)
+    {
+        return cached.clone();
+    }
+    let mut builder = RegexBuilder::new(pattern);
+    builder.size_limit(1 << 20).dfa_size_limit(1 << 20);
+    if flags.contains('i') {
+        builder.case_insensitive(true);
+    }
+    if flags.contains('m') {
+        builder.multi_line(true);
+    }
+    if flags.contains('s') {
+        builder.dot_matches_new_line(true);
+    }
+    let compiled = builder.build().ok();
+    if let Ok(mut guard) = map.lock() {
+        if guard.len() >= 256 {
+            guard.clear();
+        }
+        guard.insert(key, compiled.clone());
+    }
+    compiled
+}
+
 /// The font files ranges name as their font-family, `font-family: '/path/font.ttf'`.
 fn range_fonts(styles: &str) -> Vec<String> {
     let mut files: Vec<String> = styles
-        .split(['\n', ';'])
+        .lines()
+        .filter_map(split_rule_decls)
+        .flat_map(|decls| decls.split(';'))
         .filter_map(|d| d.trim().split_once(':').filter(|(k, _)| k.trim().ends_with("font-family")))
         .filter_map(|(_, v)| v.split(',').next())
         .map(|f| f.trim().trim_matches(['\'', '"']).to_string())
@@ -360,19 +477,44 @@ fn parse_decls(raw: &str) -> Vec<(String, String)> {
     decls
 }
 
-fn parse_range_styles(styles: &str, chars: &[char]) -> Vec<RangeStyle> {
+fn parse_range_styles(words: &str, styles: &str, chars: &[char]) -> Vec<RangeStyle> {
     let n = chars.len();
     let mut class_ranges = Vec::new();
+    let mut regex_ranges = Vec::new();
     let mut pos_ranges = Vec::new();
+    let mut byte_to_char: Option<Vec<usize>> = None;
     for line in styles.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix('@') {
-            let mut it = rest.splitn(2, char::is_whitespace);
-            let Some(cls) = it.next() else { continue };
-            let decls = parse_decls(it.next().unwrap_or(""));
-            if decls.is_empty() {
-                continue;
+        let Some(decl_raw) = split_rule_decls(trimmed) else { continue };
+        let decls = parse_decls(decl_raw);
+        if decls.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with("@/") {
+            let Some((pattern, flags, _)) = parse_regex_rule_line(trimmed) else { continue };
+            let Some(re) = compile_regex(&pattern, &flags) else { continue };
+            let b2c = byte_to_char.get_or_insert_with(|| {
+                let mut map = vec![usize::MAX; words.len() + 1];
+                for (ci, (bi, _)) in words.char_indices().enumerate() {
+                    map[bi] = ci;
+                }
+                map[words.len()] = n;
+                map
+            });
+            for m in re.find_iter(words) {
+                if m.start() >= m.end() {
+                    continue;
+                }
+                let s = b2c[m.start()];
+                let e = b2c[m.end()];
+                if s != usize::MAX && e != usize::MAX && s < e && e <= n {
+                    regex_ranges.push(RangeStyle { start: s, end: e, decls: decls.clone() });
+                }
             }
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix('@') {
+            let Some(cls) = rest.split_whitespace().next() else { continue };
             let mut i = 0;
             while i < n {
                 if !char_matches_class(chars[i], cls) {
@@ -390,13 +532,13 @@ fn parse_range_styles(styles: &str, chars: &[char]) -> Vec<RangeStyle> {
         let mut it = trimmed.splitn(3, char::is_whitespace);
         let (Some(s_tok), Some(c_tok)) = (it.next(), it.next()) else { continue };
         let (Ok(start), Ok(count)) = (s_tok.parse::<usize>(), c_tok.parse::<usize>()) else { continue };
-        let decls = parse_decls(it.next().unwrap_or(""));
         let s = start.min(n);
         let e = (start + count).min(n);
-        if s < e && !decls.is_empty() {
+        if s < e {
             pos_ranges.push(RangeStyle { start: s, end: e, decls });
         }
     }
+    class_ranges.extend(regex_ranges);
     class_ranges.extend(pos_ranges);
     class_ranges
 }
@@ -405,7 +547,7 @@ fn parse_range_styles(styles: &str, chars: &[char]) -> Vec<RangeStyle> {
 fn spans(words: &str, styles: &str, fallback: &str) -> String {
     let chars: Vec<char> = words.chars().collect();
     let n = chars.len();
-    let ranges: Vec<(usize, usize, String)> = parse_range_styles(styles, &chars)
+    let ranges: Vec<(usize, usize, String)> = parse_range_styles(words, styles, &chars)
         .into_iter()
         .map(|r| {
             let css: Vec<String> = r
@@ -447,6 +589,7 @@ struct Pen<'a> {
     italic: f32,
     rotate_cw: bool,
     ink: (f32, f32),
+    ink_y: (f32, f32),
 }
 
 impl Pen<'_> {
@@ -464,6 +607,7 @@ impl Pen<'_> {
     fn put(&mut self, x: f32, y: f32) {
         let (px, py) = self.map(x, y);
         self.ink = (self.ink.0.min(px), self.ink.1.max(px));
+        self.ink_y = (self.ink_y.0.min(py), self.ink_y.1.max(py));
         self.points.extend([px, py]);
     }
 }
@@ -591,7 +735,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
     let m = first.metrics(Size::new(size), LocationRef::default());
     let chars: Vec<char> = words.chars().collect();
     let n = chars.len();
-    let ranges = parse_range_styles(styles, &chars);
+    let ranges = parse_range_styles(words, styles, &chars);
 
     // Load range fonts alongside the layer/fallback fonts.
     let mut font_bytes: Vec<Arc<Vec<u8>>> = fonts.to_vec();
@@ -888,6 +1032,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         points: Vec::new(),
         lines: Vec::new(),
         letters: vec![[0.0; 5]; n],
+        letter_ys: vec![[0.0; 4]; n],
         colors: Vec::new(),
         font: [m.ascent, -m.descent],
     };
@@ -901,6 +1046,7 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             let glyphs = &shaped_chars[idx];
             if glyphs.is_empty() { continue; }
             let mut ink = (f32::INFINITY, f32::NEG_INFINITY);
+            let mut ink_y = (f32::INFINITY, f32::NEG_INFINITY);
             let cluster_y0 = y;
             let mut cluster_adv = 0.0f32;
             let first_size = glyphs[0].size;
@@ -925,15 +1071,19 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                         italic: if sc.rotate_cw { 0.0 } else { slant_tan },
                         rotate_cw: sc.rotate_cw,
                         ink,
+                        ink_y,
                     };
                     let _ = o.draw(DrawSettings::unhinted(Size::new(sc.size), LocationRef::new(&sc.coords)), &mut pen);
                     ink = pen.ink;
+                    ink_y = pen.ink_y;
                 }
                 y += sc.advance_y;
                 cluster_adv += sc.advance_y;
             }
             let (a, b) = if ink.0 <= ink.1 { ink } else { (0.0, 0.0) };
+            let (ya, yb) = if ink_y.0 <= ink_y.1 { ink_y } else { (0.0, 0.0) };
             out.letters[idx] = [cx - 0.5 * first_size, first_size, a, b, col_idx as f32];
+            out.letter_ys[idx] = [cluster_y0, cluster_adv, ya, yb];
             if let Some(c) = first_color {
                 out.colors.push([cx - 0.5 * first_size, cluster_y0, first_size, cluster_adv, c[0], c[1], c[2], c[3]]);
             }
@@ -1028,6 +1178,7 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line
         points: Vec::new(),
         lines: Vec::new(),
         letters: vec![[0.0; 5]; words.chars().count()],
+        letter_ys: vec![[0.0; 4]; words.chars().count()],
         colors: Vec::new(),
         font: [m.ascent, -m.descent],
     };
@@ -1091,6 +1242,7 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line
             *from += clusters.len();
             for cluster in clusters {
                 let mut ink = (f32::INFINITY, f32::NEG_INFINITY);
+                let mut ink_y = (f32::INFINITY, f32::NEG_INFINITY);
                 let mut gx = x;
                 for glyph in cluster.glyphs() {
                     if let Some(o) = outlines.get(glyph.id.into()) {
@@ -1101,15 +1253,19 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line
                             italic,
                             rotate_cw: false,
                             ink,
+                            ink_y,
                         };
                         let _ = o.draw(settings(), &mut pen);
                         ink = pen.ink;
+                        ink_y = pen.ink_y;
                     }
                     gx += glyph.advance;
                 }
                 if let Some(&i) = char_at.get(cluster.text_range().start) && i != usize::MAX {
                     let (a, b) = if ink.0 <= ink.1 { ink } else { (0.0, 0.0) };
+                    let (ya, yb) = if ink_y.0 <= ink_y.1 { ink_y } else { (0.0, 0.0) };
                     out.letters[i] = [across(x), cluster.advance(), a, b, k as f32];
+                    out.letter_ys[i] = [lm.baseline - fm.ascent, fm.ascent + fm.descent, ya, yb];
                 }
                 x += cluster.advance();
             }
@@ -1406,6 +1562,12 @@ pub unsafe extern "C" fn motolii_text_letters(t: *const Text, out: *mut f32) -> 
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_text_letter_ys(t: *const Text, out: *mut f32) -> i32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
+    unsafe { give(&t.letter_ys, out) }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_text_colors(t: *const Text, out: *mut f32) -> i32 {
     let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
     unsafe { give(&t.colors, out) }
@@ -1523,6 +1685,10 @@ mod tests {
         assert_eq!(t.lines.len(), 2, "{:?}", t.lines);
         // Column 0 ("あー。") lies to the right of column 1 ("いう") in vertical-rl.
         assert!(t.lines[0][3] > t.lines[1][3], "{:?}", t.lines);
+        // Per-character vertical Y coordinates advance strictly downward in each column.
+        assert!(t.letter_ys[1][0] > t.letter_ys[0][0] + 50.0, "{:?}", t.letter_ys);
+        assert!(t.letter_ys[2][0] > t.letter_ys[1][0] + 50.0, "{:?}", t.letter_ys);
+        assert!(t.letter_ys[5][0] > t.letter_ys[4][0] + 50.0, "{:?}", t.letter_ys);
         assert!(t.verbs.len() > 30);
     }
 
@@ -1656,5 +1822,67 @@ mod tests {
         for idx in 4..9 {
             assert_eq!(kept.letters[idx][4], 1.0, "char {idx} split under keep-all: {:?}", kept.letters);
         }
+    }
+
+    #[test]
+    fn regex_rules_style_horizontal_and_respect_priority_order() {
+        let jp = noto_jp();
+        // Priority: @digit (70%) < @/\d+/ (140%) < explicit range 1 1 (200%).
+        let styles = "@digit font-size: 70%; color: #0000ff\n\
+                      @/\\d+/ font-size: 140%; color: #ff0000\n\
+                      @/abc/i font-size: 130%\n\
+                      1 1 font-size: 200%; color: #00ff00";
+        let t = set("012AbCあ", styles, std::slice::from_ref(&jp), 100.0, 1.2, 0.0, 0.0, 0.0, false, 0.0, false,
+                    "normal", false, "")
+            .unwrap();
+        // '0' and '2' take regex 140% over @digit 70%; '1' takes explicit 200%; 'あ' stays 100%.
+        assert!(t.letters[0][1] > t.letters[6][1] * 0.70, "digit 0 should be scaled by regex: {:?}", t.letters);
+        assert!(t.letters[1][1] > t.letters[0][1] + 20.0, "explicit range should beat regex: {:?}", t.letters);
+        assert!((t.letters[0][1] - t.letters[2][1]).abs() < 1.0, "{:?}", t.letters);
+        // Case-insensitive `/abc/i` scales 'A','b','C' to 130%.
+        let plain = set("012AbCあ", "", std::slice::from_ref(&jp), 100.0, 1.2, 0.0, 0.0, 0.0, false, 0.0, false,
+                        "normal", false, "")
+            .unwrap();
+        assert!(t.letters[3][1] > plain.letters[3][1] + 15.0, "plain={:?} styled={:?}", plain.letters, t.letters);
+        assert!(t.letters[4][1] > plain.letters[4][1] + 10.0, "plain={:?} styled={:?}", plain.letters, t.letters);
+    }
+
+    #[test]
+    fn regex_rules_apply_in_vertical_typesetting() {
+        let jp = noto_jp();
+        let plain = set("漢2026あ", "", std::slice::from_ref(&jp), 100.0, 1.2, 0.0, 0.0, 0.0, false, 0.0, true,
+                        "normal", false, "")
+            .unwrap();
+        let styled = set("漢2026あ", "@/\\d+/ font-size: 150%; color: #ff8a3d", std::slice::from_ref(&jp), 100.0,
+                         1.2, 0.0, 0.0, 0.0, false, 0.0, true, "normal", false, "")
+            .unwrap();
+        assert!(styled.lines[0][0] > plain.lines[0][0] + 40.0, "plain={} styled={}", plain.lines[0][0],
+                styled.lines[0][0]);
+        assert_eq!(styled.colors.len(), 4, "{:?}", styled.colors);
+    }
+
+    #[test]
+    fn regex_escapes_semicolons_colons_and_invalid_patterns_are_safe() {
+        // Escaped slash `\/` matches literal `/`, and `;` / `:` inside pattern do not split declarations or leak into range_fonts.
+        let styles = "@/font-family:fake;a\\/b/ color: #ff0000; font-family: '/fonts/Ok.ttf'\n\
+                      @/[unclosed/ color: #00ff00\n\
+                      @/abc/g color: #0000ff\n\
+                      @// color: #112233\n\
+                      @/\\b/ color: #445566\n\
+                      @/z*/ color: #778899";
+        assert_eq!(super::range_fonts(styles), vec!["/fonts/Ok.ttf".to_string()]);
+        let words = "x font-family:fake;a/b y";
+        let chars: Vec<char> = words.chars().collect();
+        let ranges = super::parse_range_styles(words, styles, &chars);
+        // Only the escaped-slash rule matches (zero-width matches & invalid rules are skipped).
+        assert_eq!(ranges.len(), 1, "{:?}", ranges.iter().map(|r| (r.start, r.end)).collect::<Vec<_>>());
+        assert_eq!(ranges[0].start, 2);
+        assert_eq!(ranges[0].end, 22);
+        // Mixed zero-width / non-zero-width pattern `/a*/` keeps only non-empty 'a' spans.
+        let a_ranges = super::parse_range_styles(words, "@/a*/ color: #123456", &chars);
+        assert_eq!(
+            a_ranges.iter().map(|r| (r.start, r.end)).collect::<Vec<_>>(),
+            vec![(8, 9), (15, 16), (19, 20)]
+        );
     }
 }

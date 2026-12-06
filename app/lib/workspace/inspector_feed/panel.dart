@@ -53,10 +53,13 @@ import 'package:motolii/workspace/state/tiles/effect_code_cards.dart'
         codeTitleOf,
         isAgentCodeFile,
         isTemporaryCodeFile;
+import 'package:motolii/workspace/state/tiles/effect_put.dart'
+    show hasTextStyleExpression, textStyleExpressionPut;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
 import 'package:motolii/workspace/state/workspace_aspect.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/workspace.dart';
 
 /// The Inspector of the lab, fed by the workspace's selection; its panel links open the dock's shelves or the tool panel.
@@ -131,6 +134,9 @@ class _InspectorPanelState extends State<InspectorPane> {
     }
     for (final (thing, name) in c.values) {
       if (name == 'name' ||
+          name == 'lock' ||
+          name == 'visible' ||
+          name == 'solo' ||
           (thing == t &&
               (shapingNamesOf(ws).contains(name) ||
                   layerRangeOf(ws, t, name) == null ||
@@ -279,6 +285,14 @@ class _InspectorPanelState extends State<InspectorPane> {
           '$title\x00${names.join('\x1f')}',
           () => cardGuideOf(ws, l?.id ?? 0, title, names),
         );
+    final flags = RowFlags(ws);
+    final isLocked = l != null && flags.isEffectivelyLocked(l.id);
+    final isHidden =
+        l != null &&
+        l.kind != LayerKind.audio &&
+        flags.isEffectivelyHidden(l.id);
+    final isSoloDimmed =
+        l != null && flags.anySolo && !flags.isEffectivelySolo(l.id);
     // Key by (kind, layer id) so switching layers of the same kind resets InspectorHost and its subtree state.
     Widget host(Widget child) => InspectorHost(
       key: ValueKey((k, l?.id)),
@@ -308,6 +322,9 @@ class _InspectorPanelState extends State<InspectorPane> {
               ], // (a sound's speed, Alight Motion's; nothing else)
         cardsOff: l == null ? const [] : effectsOff(ws, l.id),
         pickedCount: ws.many.length > 1 ? ws.many.length : (l != null ? 1 : 0),
+        locked: isLocked,
+        hidden: isHidden,
+        soloDimmed: isSoloDimmed,
       ),
       actions: CardActions(
         onCardMove: !own || l == null
@@ -419,6 +436,13 @@ class _InspectorPanelState extends State<InspectorPane> {
         shapeSvg: l == null ? null : () => shapeSvgOf(ws, l.id),
         fontMeta: (path) => fontMetaOf(ws, path),
         textClasses: (words) => textClassesOf(ws, words),
+        hasTextStyleExpr:
+            l != null &&
+            l.kind == LayerKind.text &&
+            hasTextStyleExpression(ws, l.id),
+        onTextStyleExpr: !own || l == null || l.kind != LayerKind.text
+            ? null
+            : (scope) => textStyleExpressionPut(ws, activeScope: scope),
         propScale: l == null ? null : (prop) => propScaleOf(ws, l.id, prop),
         layerChoices: l == null
             ? null
@@ -477,6 +501,30 @@ class _InspectorPanelState extends State<InspectorPane> {
                 layerWord(ws, l.id, 'kind') != 'video'
             ? null
             : () => unawaited(runDetachAudio(ws, l.id)),
+        onUnlock: !own || l == null || !isLocked
+            ? null
+            : () {
+                final f = RowFlags(ws);
+                if (f.isLocked(l.id)) {
+                  f.toggle('lock', l.id);
+                } else {
+                  for (final p in l.ancestors(ws.project.byId)) {
+                    if (p.locked) f.toggle('lock', p.id);
+                  }
+                }
+              },
+        onShow: !own || l == null || !isHidden
+            ? null
+            : () {
+                final f = RowFlags(ws);
+                if (f.isHidden(l.id)) {
+                  f.toggleHidden(l.id);
+                } else {
+                  for (final p in l.ancestors(ws.project.byId)) {
+                    if (p.hidden) f.toggleHidden(p.id);
+                  }
+                }
+              },
       ),
       snapshot: InspectorSnapshot(
         numbers: WorkspaceController.timed(

@@ -121,6 +121,7 @@ export interface LayerHandle {
   readonly name: string;
   readonly kind: string;
   readonly text: string;
+  readonly textStyles: string;
   readonly index: number;
   readonly parent: LayerHandle | null;
   readonly children: LayerHandle[];
@@ -193,8 +194,28 @@ export interface StageHost {
   data<T = Record<string, string | number | boolean | null>>(file?: string, row?: number, t?: number): DataTable<T>;
 }
 
+export type TextStyleTarget = RegExp | string | [number, number];
+
+export interface TextStyleProps {
+  size?: number | string;
+  color?: string;
+  font?: string;
+  tracking?: number | string;
+  baseline?: number | string;
+  [cssProperty: string]: number | string | undefined;
+}
+
+export type TextStylesValue =
+  | string
+  | Array<string | { target: TextStyleTarget; props?: TextStyleProps | string; [cssProperty: string]: unknown }>
+  | Record<string, TextStyleProps | string>;
+
 declare global {
   function layer(ref?: string | number | LayerHandle, t?: number): LayerHandle;
+  function styleRule(target: TextStyleTarget, props: TextStyleProps | string): string;
+  var textStyles:
+    | ((t: number, k: Record<string, number | string>, value: string) => TextStylesValue)
+    | undefined;
   const stage: StageHost;
   const audio: AudioHandle & ((ref?: string | number | LayerHandle, t?: number) => AudioHandle);
   const midi: MidiState & {

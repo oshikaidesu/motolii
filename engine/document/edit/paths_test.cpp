@@ -1,0 +1,563 @@
+// Coordinate continuity unit tests for text-to-path conversion, text explode
+// (letters/strokes), pivot drag on paths, and split-text copy_on placement.
+
+#include "document/edit/paths.h"
+
+#include <filament/Camera.h>
+#include <gtest/gtest.h>
+#include <math/mat4.h>
+#include <math/vec4.h>
+#include <thorvg.h>
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "document/document.h"
+#include "document/edit/hold.h"
+#include "document/edit/keys_put.h"
+#include "document/edit/layer_edit.h"
+#include "document/edit/parent.h"
+#include "document/edit/time_edit.h"
+#include "document/evaluate/evaluate.h"
+#include "document/evaluate/place.h"
+#include "document/evaluate/relations.h"
+#include "document/evaluate/shown.h"
+#include "document/evaluate/value_at.h"
+#include "document/match.h"
+#include "document/undo.h"
+#include "stage/canvas/canvas_cache.h"
+#include "stage/canvas/path_operations.h"
+#include "stage/render/render_layers.h"
+#include "stage/render/render_stage.h"
+
+namespace motolii {
+namespace {
+
+namespace fs = std::filesystem;
+namespace math = filament::math;
+
+// Ensures Filament finds compiled .filamat files regardless of test cwd.
+struct EngineCwdGuard {
+  fs::path prev;
+  EngineCwdGuard() : prev(fs::current_path()) {
+    fs::path p = prev;
+    for (int i = 0; i < 6; ++i) {
+      if (fs::exists(p / "out/filament_webgpu/flat.filamat")) {
+        fs::current_path(p / "out/filament_webgpu");
+        return;
+      }
+      if (fs::exists(p / "engine/out/filament_webgpu/flat.filamat")) {
+        fs::current_path(p / "engine/out/filament_webgpu");
+        return;
+      }
+      if (!p.has_parent_path()) break;
+      p = p.parent_path();
+    }
+  }
+  ~EngineCwdGuard() {
+    std::error_code ec;
+    fs::current_path(prev, ec);
+  }
+};
+
+std::string find_font(const char* rel) {
+  fs::path p = fs::current_path();
+  for (int i = 0; i < 6; ++i) {
+    for (const fs::path& cand : {p / rel, p / "engine" / rel})
+      if (fs::is_regular_file(cand)) return cand.generic_string();
+    if (!p.has_parent_path()) break;
+    p = p.parent_path();
+  }
+  return "";
+}
+
+struct StageDoc {
+  EngineCwdGuard cwd;
+  Stage stage;
+  Doc* doc = nullptr;
+
+  StageDoc(int w = 1280, int h = 720) : stage(open_stage(w, h)) {
+    doc = doc_open(stage, ":memory:");
+  }
+
+  ~StageDoc() {
+    if (doc) {
+      doc_teardown(*doc);
+      doc_close_file(*doc);
+      delete doc;
+    }
+    close_stage(stage);
+  }
+
+  void Sync(double at = 0.0) {
+    stage.now = at;
+    ASSERT_TRUE(doc_match(*doc)) << doc->error;
+    doc_evaluate(*doc, at);
+  }
+};
+
+struct ScreenBox {
+  double minX = 1e30, minY = 1e30, maxX = -1e30, maxY = -1e30;
+  bool valid = false;
+
+  void Include(const math::double2& p) {
+    minX = std::min(minX, p.x);
+    minY = std::min(minY, p.y);
+    maxX = std::max(maxX, p.x);
+    maxY = std::max(maxY, p.y);
+    valid = true;
+  }
+
+  double cx() const { return 0.5 * (minX + maxX); }
+  double cy() const { return 0.5 * (minY + maxY); }
+  double w() const { return maxX - minX; }
+  double h() const { return maxY - minY; }
+};
+
+ScreenBox mesh_screen_box(Doc& d, int layer, double now) {
+  ScreenBox box;
+  const auto it = d.on_stage.shown.find(layer);
+  if (it == d.on_stage.shown.end() || !it->second.drawn ||
+      !it->second.drawn->sheet)
+    return box;
+  const Mesh& m = *it->second.drawn->sheet;
+  const math::mat4 place = doc_shown_at(d, layer, now);
+  for (const math::float3& v : m.pos) {
+    const math::double3 w =
+        (place * math::double4{v.x, v.y, v.z, 1.0}).xyz;
+    box.Include(doc_seen(d, w));
+  }
+  return box;
+}
+
+ScreenBox group_screen_box(Doc& d, int grp, double now) {
+  ScreenBox box;
+  for (const int child : doc_under(d, grp)) {
+    const ScreenBox cb = mesh_screen_box(d, child, now);
+    if (!cb.valid) continue;
+    box.Include({cb.minX, cb.minY});
+    box.Include({cb.maxX, cb.maxY});
+  }
+  return box;
+}
+
+TEST(PathsContinuity, DocToPathPreservesDefaultAndTransformedTextBounds) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string font =
+      find_font("third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+
+  // 1. Default new text (size = 0.5) with anchor_x = -1.0 (left-aligned pivot).
+  const int t1 = doc_add(d, "text", font.c_str());
+  ASSERT_GT(t1, 0);
+  ASSERT_TRUE(doc_say(d, t1, "text", "Hello Path"));
+  ASSERT_TRUE(doc_set(d, t1, "anchor_x", -1.0));
+  env.Sync(0.0);
+  const ScreenBox before1 = mesh_screen_box(d, t1, 0.0);
+  ASSERT_TRUE(before1.valid);
+  ASSERT_GT(before1.w(), 20.0);
+
+  ASSERT_TRUE(doc_to_path(d, t1)) << d.error;
+  env.Sync(0.0);
+  EXPECT_EQ(doc_word(d, t1, "kind"), "shape");
+  EXPECT_EQ(doc_word(d, t1, "shape"), "path");
+  EXPECT_NEAR(doc_number(d, t1, "size", 0.0, 1.0), 0.5, 1e-6);
+
+  const ScreenBox after1 = mesh_screen_box(d, t1, 0.0);
+  ASSERT_TRUE(after1.valid);
+  EXPECT_NEAR(after1.cx(), before1.cx(), 0.25);
+  EXPECT_NEAR(after1.cy(), before1.cy(), 0.25);
+  EXPECT_NEAR(after1.w(), before1.w(), 0.25);
+  EXPECT_NEAR(after1.h(), before1.h(), 0.25);
+
+  // 2. Rotated, non-uniformly scaled text with size = 2.0 and non-zero anchor.
+  const int t2 = doc_add(d, "text", font.c_str());
+  ASSERT_GT(t2, 0);
+  ASSERT_TRUE(doc_say(d, t2, "text", "Motolii"));
+  ASSERT_TRUE(doc_set(d, t2, "size", 2.0));
+  ASSERT_TRUE(doc_set(d, t2, "scale_x", 1.35));
+  ASSERT_TRUE(doc_set(d, t2, "scale_y", 0.75));
+  ASSERT_TRUE(doc_set(d, t2, "rotate", 32.0));
+  ASSERT_TRUE(doc_set(d, t2, "x", 0.25));
+  ASSERT_TRUE(doc_set(d, t2, "y", -0.18));
+  ASSERT_TRUE(doc_set(d, t2, "anchor_x", -1.0));
+  ASSERT_TRUE(doc_set(d, t2, "anchor_y", 0.5));
+  env.Sync(0.0);
+  const ScreenBox before2 = mesh_screen_box(d, t2, 0.0);
+  ASSERT_TRUE(before2.valid);
+
+  ASSERT_TRUE(doc_to_path(d, t2)) << d.error;
+  env.Sync(0.0);
+  const ScreenBox after2 = mesh_screen_box(d, t2, 0.0);
+  ASSERT_TRUE(after2.valid);
+  EXPECT_NEAR(after2.cx(), before2.cx(), 0.25);
+  EXPECT_NEAR(after2.cy(), before2.cy(), 0.25);
+  EXPECT_NEAR(after2.w(), before2.w(), 0.25);
+  EXPECT_NEAR(after2.h(), before2.h(), 0.25);
+
+  // 3. Keyframed size and scale_x remain continuous at both t=0 and t=1.
+  const int t3 = doc_add(d, "text", font.c_str());
+  ASSERT_GT(t3, 0);
+  ASSERT_TRUE(doc_say(d, t3, "text", "Anim"));
+  ASSERT_TRUE(doc_key(d, t3, "size", 0.0, 0.4));
+  ASSERT_TRUE(doc_key(d, t3, "size", 1.0, 1.1));
+  ASSERT_TRUE(doc_key(d, t3, "scale_x", 0.0, 1.0));
+  ASSERT_TRUE(doc_key(d, t3, "scale_x", 1.0, 1.8));
+  ASSERT_TRUE(doc_set(d, t3, "anchor_x", -1.0));
+  env.Sync(0.0);
+  const ScreenBox before3_t0 = mesh_screen_box(d, t3, 0.0);
+  env.Sync(1.0);
+  const ScreenBox before3_t1 = mesh_screen_box(d, t3, 1.0);
+
+  env.Sync(0.0);
+  ASSERT_TRUE(doc_to_path(d, t3)) << d.error;
+  env.Sync(0.0);
+  const ScreenBox after3_t0 = mesh_screen_box(d, t3, 0.0);
+  env.Sync(1.0);
+  const ScreenBox after3_t1 = mesh_screen_box(d, t3, 1.0);
+  EXPECT_NEAR(after3_t0.cx(), before3_t0.cx(), 0.25);
+  EXPECT_NEAR(after3_t0.w(), before3_t0.w(), 0.25);
+  EXPECT_NEAR(after3_t1.cx(), before3_t1.cx(), 0.25);
+  EXPECT_NEAR(after3_t1.w(), before3_t1.w(), 0.25);
+}
+
+TEST(PathsContinuity, DocToPathMatchesMetricsVerticalAndStrokeLayout) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string jp =
+      find_font("third_party/noto_sans_jp/NotoSansJP-Regular.otf");
+  ASSERT_FALSE(jp.empty());
+
+  // Proportional CJK metrics (`palt kern`) + anchor_x = -1.
+  const int tProp = doc_add(d, "text", jp.c_str());
+  ASSERT_GT(tProp, 0);
+  ASSERT_TRUE(doc_say(d, tProp, "text", "あ、い。「う」"));
+  ASSERT_TRUE(doc_say(d, tProp, "metrics", "proportional"));
+  ASSERT_TRUE(doc_set(d, tProp, "anchor_x", -1.0));
+  env.Sync(0.0);
+  const ScreenBox beforeProp = mesh_screen_box(d, tProp, 0.0);
+  ASSERT_TRUE(doc_to_path(d, tProp)) << d.error;
+  env.Sync(0.0);
+  const ScreenBox afterProp = mesh_screen_box(d, tProp, 0.0);
+  EXPECT_NEAR(afterProp.cx(), beforeProp.cx(), 0.3);
+  EXPECT_NEAR(afterProp.cy(), beforeProp.cy(), 0.3);
+  EXPECT_NEAR(afterProp.w(), beforeProp.w(), 0.3);
+  EXPECT_NEAR(afterProp.h(), beforeProp.h(), 0.3);
+
+  // wrap = "vertical" sets vertical typesetting matching match_look.cpp.
+  const int tVert = doc_add(d, "text", jp.c_str());
+  ASSERT_GT(tVert, 0);
+  ASSERT_TRUE(doc_say(d, tVert, "text", "あいう"));
+  ASSERT_TRUE(doc_say(d, tVert, "wrap", "vertical"));
+  ASSERT_TRUE(doc_set(d, tVert, "anchor_x", -1.0));
+  env.Sync(0.0);
+  const ScreenBox beforeVert = mesh_screen_box(d, tVert, 0.0);
+  ASSERT_GT(beforeVert.h(), beforeVert.w());
+  ASSERT_TRUE(doc_to_path(d, tVert)) << d.error;
+  env.Sync(0.0);
+  const ScreenBox afterVert = mesh_screen_box(d, tVert, 0.0);
+  EXPECT_NEAR(afterVert.cx(), beforeVert.cx(), 0.3);
+  EXPECT_NEAR(afterVert.cy(), beforeVert.cy(), 0.3);
+  EXPECT_NEAR(afterVert.w(), beforeVert.w(), 0.3);
+  EXPECT_NEAR(afterVert.h(), beforeVert.h(), 0.3);
+
+  // Stroked text keeps identical bounds after path conversion.
+  const int tStroke = doc_add(d, "text", jp.c_str());
+  ASSERT_GT(tStroke, 0);
+  ASSERT_TRUE(doc_say(d, tStroke, "text", "漢字"));
+  ASSERT_TRUE(doc_set(d, tStroke, "stroke_width", 10.0));
+  ASSERT_TRUE(doc_say(d, tStroke, "stroke", "ff3300"));
+  ASSERT_TRUE(doc_set(d, tStroke, "anchor_x", -1.0));
+  env.Sync(0.0);
+  ASSERT_NE(d.on_stage.shown[tStroke].drawn->edgeLook, nullptr);
+  const ScreenBox beforeStroke = mesh_screen_box(d, tStroke, 0.0);
+  ASSERT_TRUE(doc_to_path(d, tStroke)) << d.error;
+  env.Sync(0.0);
+  ASSERT_NE(d.on_stage.shown[tStroke].drawn->edgeLook, nullptr);
+  const ScreenBox afterStroke = mesh_screen_box(d, tStroke, 0.0);
+  EXPECT_NEAR(afterStroke.cx(), beforeStroke.cx(), 0.5);
+  EXPECT_NEAR(afterStroke.cy(), beforeStroke.cy(), 0.5);
+  EXPECT_NEAR(afterStroke.w(), beforeStroke.w(), 0.5);
+  EXPECT_NEAR(afterStroke.h(), beforeStroke.h(), 0.5);
+}
+
+TEST(PathsContinuity, DocTextExplodePreservesWorldWithAnchorAndParent) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string font =
+      find_font("third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+
+  const int parent = doc_add(d, "shape", "null");
+  ASSERT_GT(parent, 0);
+  ASSERT_TRUE(doc_set(d, parent, "x", 0.32));
+  ASSERT_TRUE(doc_set(d, parent, "y", -0.22));
+  ASSERT_TRUE(doc_set(d, parent, "rotate", 25.0));
+  ASSERT_TRUE(doc_set(d, parent, "scale_x", 1.25));
+  ASSERT_TRUE(doc_set(d, parent, "scale_y", 0.9));
+
+  // Strokes mode with non-zero anchor + transformed parent.
+  const int tStrokes = doc_add(d, "text", font.c_str());
+  ASSERT_GT(tStrokes, 0);
+  ASSERT_TRUE(doc_say(d, tStrokes, "text", "Hello"));
+  ASSERT_TRUE(doc_set(d, tStrokes, "parent", (double)parent));
+  ASSERT_TRUE(doc_set(d, tStrokes, "x", 0.15));
+  ASSERT_TRUE(doc_set(d, tStrokes, "y", 0.1));
+  ASSERT_TRUE(doc_set(d, tStrokes, "rotate", -12.0));
+  ASSERT_TRUE(doc_set(d, tStrokes, "anchor_x", -1.0));
+  ASSERT_TRUE(doc_set(d, tStrokes, "anchor_y", 0.5));
+  env.Sync(0.0);
+  const ScreenBox beforeStrokes = mesh_screen_box(d, tStrokes, 0.0);
+  ASSERT_TRUE(beforeStrokes.valid);
+
+  const int grpStrokes = doc_text_explode(d, tStrokes, "strokes");
+  ASSERT_GT(grpStrokes, 0) << d.error;
+  env.Sync(0.0);
+  const ScreenBox afterStrokes = group_screen_box(d, grpStrokes, 0.0);
+  ASSERT_TRUE(afterStrokes.valid);
+  EXPECT_NEAR(afterStrokes.cx(), beforeStrokes.cx(), 0.3);
+  EXPECT_NEAR(afterStrokes.cy(), beforeStrokes.cy(), 0.3);
+  EXPECT_NEAR(afterStrokes.w(), beforeStrokes.w(), 0.3);
+  EXPECT_NEAR(afterStrokes.h(), beforeStrokes.h(), 0.3);
+
+  // Letters mode with non-zero anchor + transformed parent.
+  const int tLetters = doc_add(d, "text", font.c_str());
+  ASSERT_GT(tLetters, 0);
+  ASSERT_TRUE(doc_say(d, tLetters, "text", "World"));
+  ASSERT_TRUE(doc_set(d, tLetters, "parent", (double)parent));
+  ASSERT_TRUE(doc_set(d, tLetters, "x", -0.1));
+  ASSERT_TRUE(doc_set(d, tLetters, "y", 0.2));
+  ASSERT_TRUE(doc_set(d, tLetters, "rotate", 18.0));
+  ASSERT_TRUE(doc_set(d, tLetters, "anchor_x", -1.0));
+  env.Sync(0.0);
+  const ScreenBox beforeLetters = mesh_screen_box(d, tLetters, 0.0);
+  ASSERT_TRUE(beforeLetters.valid);
+
+  const int grpLetters = doc_text_explode(d, tLetters, "letters");
+  ASSERT_GT(grpLetters, 0) << d.error;
+  env.Sync(0.0);
+  const ScreenBox afterLetters = group_screen_box(d, grpLetters, 0.0);
+  ASSERT_TRUE(afterLetters.valid);
+  EXPECT_NEAR(afterLetters.cx(), beforeLetters.cx(), 0.5);
+  EXPECT_NEAR(afterLetters.cy(), beforeLetters.cy(), 0.5);
+  EXPECT_NEAR(afterLetters.w(), beforeLetters.w(), 0.5);
+  EXPECT_NEAR(afterLetters.h(), beforeLetters.h(), 0.5);
+}
+
+TEST(PathsContinuity, DocTextExplodeVerticalLettersAndSpace2DCamera) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string jp =
+      find_font("third_party/noto_sans_jp/NotoSansJP-Regular.otf");
+  ASSERT_FALSE(jp.empty());
+
+  // 1. Vertical Japanese letters must stack vertically (not collapse at bottom).
+  const int tVert = doc_add(d, "text", jp.c_str());
+  ASSERT_GT(tVert, 0);
+  ASSERT_TRUE(doc_say(d, tVert, "text", "あいう"));
+  ASSERT_TRUE(doc_say(d, tVert, "writing", "vertical"));
+  ASSERT_TRUE(doc_set(d, tVert, "anchor_x", -1.0));
+  env.Sync(0.0);
+  const ScreenBox beforeVert = mesh_screen_box(d, tVert, 0.0);
+  ASSERT_TRUE(beforeVert.valid);
+
+  const int grpVert = doc_text_explode(d, tVert, "letters");
+  ASSERT_GT(grpVert, 0) << d.error;
+  env.Sync(0.0);
+  const std::vector<int> vkids = doc_under(d, grpVert);
+  ASSERT_EQ(vkids.size(), 3u);
+  const ScreenBox b0 = mesh_screen_box(d, vkids[0], 0.0);
+  const ScreenBox b1 = mesh_screen_box(d, vkids[1], 0.0);
+  const ScreenBox b2 = mesh_screen_box(d, vkids[2], 0.0);
+  EXPECT_GT(b1.cy(), b0.cy() + 20.0);
+  EXPECT_GT(b2.cy(), b1.cy() + 20.0);
+  const ScreenBox afterVert = group_screen_box(d, grpVert, 0.0);
+  EXPECT_NEAR(afterVert.cx(), beforeVert.cx(), 0.5);
+  EXPECT_NEAR(afterVert.cy(), beforeVert.cy(), 0.5);
+  EXPECT_NEAR(afterVert.w(), beforeVert.w(), 0.5);
+  EXPECT_NEAR(afterVert.h(), beforeVert.h(), 0.5);
+
+  // 2. Horizontal Japanese punctuation (`あ、。`) uses advance-box center.
+  const int tPunct = doc_add(d, "text", jp.c_str());
+  ASSERT_GT(tPunct, 0);
+  ASSERT_TRUE(doc_say(d, tPunct, "text", "あ、。"));
+  ASSERT_TRUE(doc_set(d, tPunct, "anchor_x", -1.0));
+  env.Sync(0.0);
+  const ScreenBox beforePunct = mesh_screen_box(d, tPunct, 0.0);
+  const int grpPunct = doc_text_explode(d, tPunct, "letters");
+  ASSERT_GT(grpPunct, 0) << d.error;
+  env.Sync(0.0);
+  const ScreenBox afterPunct = group_screen_box(d, grpPunct, 0.0);
+  EXPECT_NEAR(afterPunct.cx(), beforePunct.cx(), 0.5);
+  EXPECT_NEAR(afterPunct.cy(), beforePunct.cy(), 0.5);
+  EXPECT_NEAR(afterPunct.w(), beforePunct.w(), 0.5);
+  EXPECT_NEAR(afterPunct.h(), beforePunct.h(), 0.5);
+
+  // 3. space == "2d" under a panned, zoomed, and rolled active camera.
+  const int cam = doc_add(d, "camera", "");
+  ASSERT_GT(cam, 0);
+  ASSERT_TRUE(doc_set(d, cam, "x", 0.55));
+  ASSERT_TRUE(doc_set(d, cam, "y", -0.35));
+  ASSERT_TRUE(doc_set(d, cam, "distance", 1.7));
+  ASSERT_TRUE(doc_set(d, cam, "rotate", 20.0));
+  env.Sync(0.0);
+
+  const int t2d = doc_add(d, "text", jp.c_str());
+  ASSERT_GT(t2d, 0);
+  ASSERT_TRUE(doc_say(d, t2d, "space", "2d"));
+  ASSERT_TRUE(doc_say(d, t2d, "text", "テスト"));
+  ASSERT_TRUE(doc_set(d, t2d, "x", -0.25));
+  ASSERT_TRUE(doc_set(d, t2d, "y", 0.15));
+  ASSERT_TRUE(doc_set(d, t2d, "scale_x", 1.0));
+  ASSERT_TRUE(doc_set(d, t2d, "scale_y", 1.0));
+  ASSERT_TRUE(doc_set(d, t2d, "rotate", 0.0));
+  ASSERT_TRUE(doc_set(d, t2d, "anchor_x", -1.0));
+  env.Sync(0.0);
+  const ScreenBox before2d = mesh_screen_box(d, t2d, 0.0);
+  ASSERT_TRUE(before2d.valid);
+
+  const int grp2dStrokes = doc_text_explode(d, t2d, "strokes");
+  ASSERT_GT(grp2dStrokes, 0) << d.error;
+  env.Sync(0.0);
+  EXPECT_EQ(doc_word(d, grp2dStrokes, "space"), "2d");
+  for (const int k : doc_under(d, grp2dStrokes))
+    EXPECT_EQ(doc_word(d, k, "space"), "2d");
+  const ScreenBox after2dStrokes = group_screen_box(d, grp2dStrokes, 0.0);
+  EXPECT_NEAR(after2dStrokes.cx(), before2d.cx(), 0.5);
+  EXPECT_NEAR(after2dStrokes.cy(), before2d.cy(), 0.5);
+  EXPECT_NEAR(after2dStrokes.w(), before2d.w(), 0.5);
+  EXPECT_NEAR(after2dStrokes.h(), before2d.h(), 0.5);
+
+  ASSERT_TRUE(doc_set(d, t2d, "visible", 1.0));
+  env.Sync(0.0);
+  const int grp2dLetters = doc_text_explode(d, t2d, "letters");
+  ASSERT_GT(grp2dLetters, 0) << d.error;
+  env.Sync(0.0);
+  for (const int k : doc_under(d, grp2dLetters))
+    EXPECT_EQ(doc_word(d, k, "space"), "2d");
+  const ScreenBox after2dLetters = group_screen_box(d, grp2dLetters, 0.0);
+  EXPECT_NEAR(after2dLetters.cx(), before2d.cx(), 0.5);
+  EXPECT_NEAR(after2dLetters.cy(), before2d.cy(), 0.5);
+  EXPECT_NEAR(after2dLetters.w(), before2d.w(), 0.5);
+  EXPECT_NEAR(after2dLetters.h(), before2d.h(), 0.5);
+}
+
+TEST(PathsContinuity, PivotDragOnWideAndStretchedPathDoesNotMoveBody) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+
+  // Path with wide = 4.0 and a vertex stretched well beyond ownHalf so
+  // doc_half != doc_anchor_half.
+  const int p = doc_add(d, "shape", "path");
+  ASSERT_GT(p, 0);
+  ASSERT_TRUE(doc_set(d, p, "wide", 4.0));
+  ASSERT_TRUE(
+      doc_say(d, p, "path", "M-0.5 -0.5 L0.5 -0.5 L3.8 0.5 L-0.5 0.5 Z"));
+  ASSERT_TRUE(doc_set(d, p, "size", 0.5));
+  ASSERT_TRUE(doc_set(d, p, "rotate", 22.0));
+  ASSERT_TRUE(doc_set(d, p, "anchor_x", -0.5));
+  env.Sync(0.0);
+
+  double frameBefore[8] = {};
+  ASSERT_TRUE(doc_frame(d, p, 0.0, frameBefore));
+  const ScreenBox bodyBefore = mesh_screen_box(d, p, 0.0);
+  const math::double2 originBefore = doc_seen(
+      d, (doc_shown_at(d, p, 0.0) * math::double4{0, 0, 0, 1}).xyz);
+
+  // Drag the pivot by (+100px, -40px).
+  ASSERT_TRUE(doc_hold(d, p));
+  ASSERT_TRUE(doc_carry(d, "grip", frameBefore[5], frameBefore[6]));
+  ASSERT_TRUE(doc_carry(d, "pivot", 100.0, -40.0));
+
+  double frameAfter[8] = {};
+  ASSERT_TRUE(doc_frame(d, p, 0.0, frameAfter));
+  const ScreenBox bodyAfter = mesh_screen_box(d, p, 0.0);
+  const math::double2 originAfter = doc_seen(
+      d, (doc_shown_at(d, p, 0.0) * math::double4{0, 0, 0, 1}).xyz);
+
+  // Layer body stays completely stationary (< 0.1px), while pivot moves by
+  // (+100px, -40px).
+  EXPECT_NEAR(originAfter.x, originBefore.x, 0.1);
+  EXPECT_NEAR(originAfter.y, originBefore.y, 0.1);
+  EXPECT_NEAR(bodyAfter.cx(), bodyBefore.cx(), 0.1);
+  EXPECT_NEAR(bodyAfter.cy(), bodyBefore.cy(), 0.1);
+  EXPECT_NEAR(frameAfter[5] - frameBefore[5], 100.0, 0.25);
+  EXPECT_NEAR(frameAfter[6] - frameBefore[6], -40.0, 0.25);
+
+  ASSERT_TRUE(doc_let_go(d, true));
+}
+
+TEST(PathsContinuity, CopyOnSplitTextPlacesEveryLetterExactlyOnGuidePath) {
+  StageDoc env;
+  ASSERT_NE(env.doc, nullptr);
+  Doc& d = *env.doc;
+  const std::string font =
+      find_font("third_party/filament_src/assets/fonts/Roboto-Medium.ttf");
+  ASSERT_FALSE(font.empty());
+
+  const int guide = doc_add(d, "shape", "path");
+  ASSERT_GT(guide, 0);
+  ASSERT_TRUE(doc_say(d, guide, "path", "M-1.5 0 C-0.5 -0.8 0.5 0.8 1.5 0"));
+  ASSERT_TRUE(doc_set(d, guide, "wide", 3.0));
+  ASSERT_TRUE(doc_set(d, guide, "x", 0.2));
+  ASSERT_TRUE(doc_set(d, guide, "y", -0.12));
+  ASSERT_TRUE(doc_set(d, guide, "rotate", 15.0));
+
+  const int txt = doc_add(d, "text", font.c_str());
+  ASSERT_GT(txt, 0);
+  ASSERT_TRUE(doc_say(d, txt, "text", "ABCDE"));
+  ASSERT_TRUE(doc_say(d, txt, "split", "letters"));
+  ASSERT_TRUE(doc_set(d, txt, "anchor_x", -1.0));
+  ASSERT_TRUE(doc_set(d, txt, "anchor_y", 0.5));
+  ASSERT_TRUE(doc_set(d, txt, "copy_on", (double)guide));
+  env.Sync(0.0);
+
+  const int n = doc_members(d, txt);
+  ASSERT_EQ(n, 5);
+  const auto git = d.on_stage.shown.find(guide);
+  ASSERT_NE(git, d.on_stage.shown.end());
+  const Canvas2D* b = git->second.drawn;
+  ASSERT_NE(b, nullptr);
+  ASSERT_TRUE(b->cut && b->outline != nullptr);
+
+  const tvg::PathCommand* cmds = nullptr;
+  const tvg::Point* pts = nullptr;
+  uint32_t cmdsCnt = 0, ptsCnt = 0;
+  b->outline->path(&cmds, &cmdsCnt, &pts, &ptsCnt);
+  std::vector<float> along;
+  sk_along(cmds, cmdsCnt, pts, ptsCnt, n, 0.f, along);
+  ASSERT_GE(along.size(), (size_t)n * 3);
+
+  const math::mat4 guidePlace = doc_place(d, guide, 0.0);
+  for (int i = 0; i < n; ++i) {
+    const float* e = &along[(size_t)i * 3];
+    const math::double3 expectedWorld =
+        (guidePlace *
+         math::double4{
+             (e[0] - 0.5 * b->cutW) / b->plainHigh * b->sheetHigh,
+             (0.5 * b->plainHigh - e[1]) / b->plainHigh * b->sheetHigh, 0.0,
+             1.0})
+            .xyz;
+    const math::double3 middle{doc_letter_middle(d, txt, i),
+                               doc_line_middle(d, txt, i), 0.0};
+    const math::mat4 letterPlace = doc_place(d, txt, 0.0, 0, i, true);
+    const math::double3 actualWorld =
+        (letterPlace * math::double4{middle, 1.0}).xyz;
+    const math::double2 expectedPx = doc_seen(d, expectedWorld);
+    const math::double2 actualPx = doc_seen(d, actualWorld);
+    EXPECT_NEAR(actualPx.x, expectedPx.x, 0.1) << "letter " << i;
+    EXPECT_NEAR(actualPx.y, expectedPx.y, 0.1) << "letter " << i;
+  }
+}
+
+}  // namespace
+}  // namespace motolii

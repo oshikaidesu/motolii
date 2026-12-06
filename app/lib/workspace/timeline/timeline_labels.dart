@@ -1,11 +1,13 @@
 // The layer name column: a header, and one row per layer with visibility, solo and lock toggles.
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/glyphs.dart' show Glyph, GlyphKind;
 import 'package:motolii/widgets/panel_header.dart';
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
@@ -168,6 +170,8 @@ class _LabelRowState extends State<TimelineLabelRow> {
   Widget build(BuildContext context) {
     final r = widget.row, sel = r.selected;
     final isGroup = r.kind == LayerKind.group;
+    final isAudio = r.kind == LayerKind.audio;
+    final audioMuted = widget.hidden || r.audioMuted;
     return MouseRegion(
       onEnter: (_) => setState(() => _h = true),
       onExit: (_) => setState(() => _h = false),
@@ -217,13 +221,22 @@ class _LabelRowState extends State<TimelineLabelRow> {
               TimelineThumbnail(r),
             ],
           ),
-          eye: _Toggle(
-            widget.hidden ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
-            on: false,
-            lit: !widget.hidden,
-            tip: widget.hidden ? 'Show Layer' : 'Hide Layer',
-            onTap: widget.onEye,
-          ),
+          eye: isAudio
+              ? _Toggle(
+                  audioMuted ? _AudioGlyphs.speakerOff : _AudioGlyphs.speaker,
+                  key: ValueKey('ws-tl-mute-${r.id}'),
+                  on: false,
+                  lit: !audioMuted,
+                  tip: audioMuted ? 'Unmute Audio' : 'Mute Audio',
+                  onTap: widget.onEye,
+                )
+              : _Toggle(
+                  widget.hidden ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
+                  on: false,
+                  lit: !widget.hidden,
+                  tip: widget.hidden ? 'Show Layer' : 'Hide Layer',
+                  onTap: widget.onEye,
+                ),
           solo: _Toggle(
             TimelineGlyphs.solo,
             on: widget.solo,
@@ -264,13 +277,14 @@ class _LabelRowState extends State<TimelineLabelRow> {
 class _Toggle extends StatelessWidget {
   const _Toggle(
     this.g, {
+    super.key,
     required this.on,
     required this.lit,
     this.strong = false,
     this.tip = '',
     required this.onTap,
   });
-  final TimelineGlyphs g;
+  final GlyphKind g;
   final bool on, lit, strong;
   final String tip;
   final VoidCallback onTap;
@@ -341,6 +355,52 @@ class _MenuButton extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Speaker ON / muted-slash glyph matching the Inspector Audio card's mute toggle.
+enum _AudioGlyphs implements GlyphKind {
+  speaker,
+  speakerOff;
+
+  @override
+  String get skin => 'tp.$name';
+  @override
+  double stroke(double w) => 1.2;
+  @override
+  void draw(Canvas c, Size s, Paint line, Paint fill) {
+    final w = s.width, h = s.height;
+    final body = Path()
+      ..moveTo(w * 0.12, h * 0.36)
+      ..lineTo(w * 0.34, h * 0.36)
+      ..lineTo(w * 0.56, h * 0.16)
+      ..lineTo(w * 0.56, h * 0.84)
+      ..lineTo(w * 0.34, h * 0.64)
+      ..lineTo(w * 0.12, h * 0.64)
+      ..close();
+    c.drawPath(body, fill);
+    if (this == _AudioGlyphs.speakerOff) {
+      c.drawLine(
+        Offset(w * 0.14, h * 0.86),
+        Offset(w * 0.88, h * 0.14),
+        line..strokeWidth = 1.35,
+      );
+    } else {
+      c.drawArc(
+        Rect.fromCircle(center: Offset(w * 0.54, h * 0.5), radius: w * 0.2),
+        -math.pi * 0.32,
+        math.pi * 0.64,
+        false,
+        line,
+      );
+      c.drawArc(
+        Rect.fromCircle(center: Offset(w * 0.54, h * 0.5), radius: w * 0.36),
+        -math.pi * 0.34,
+        math.pi * 0.68,
+        false,
+        line,
+      );
+    }
+  }
 }
 
 /// Paints quiet 1px vertical nesting guides inside the label indent column.

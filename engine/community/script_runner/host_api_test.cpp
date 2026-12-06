@@ -320,5 +320,87 @@ TEST(HostApi, CavalryWholeFileUsesProjectFps) {
   EXPECT_DOUBLE_EQ(copies[0].x, 48.0);
 }
 
+TEST(HostApi, TextStylesAndStyleRuleFormats) {
+  MockHost h;
+  h.layer_ids = {1};
+  h.names["Title"] = 1;
+  h.words[{1, "name"}] = "Title";
+  h.words[{1, "text"}] = "Price 100/200";
+  h.words[{1, "text_styles"}] = "@kanji color: #cccccc";
+
+  const fs::path file =
+      fs::temp_directory_path() / "motolii_text_styles_test.js";
+  std::ofstream(file) << R"js(
+    const fAe = AE.compile(`thisLayer.text.styles`);
+    function textStyles(t, k, value) {
+      const aeVal = AE.run(fAe, { time: t, id: 1, k });
+      if (t > 1.5) {
+        return {
+          '@digit': { color: 'ff0000', size: 125 },
+          '/a\\/b/i': { tracking: 0.08, baseline: -0.1, font: '/fonts/Mono.ttf' },
+        };
+      }
+      return [
+        value,
+        styleRule(/\d+/gi, { size: 140, color: '#ff8a3d', 'font-weight': 'bold' }),
+        styleRule(/a\/b/i, { tracking: 0.05 }),
+        styleRule('kanji', { size: 90 }),
+        styleRule([0, 5], { baseline: 0.2 }),
+        aeVal === layer().textStyles ? styleRule('/ok/', 'color: #00ff00') : '',
+      ];
+    }
+  )js";
+  {
+    Script s(file.generic_string(), P5());
+    ASSERT_TRUE(s.ok()) << s.trouble();
+    EXPECT_TRUE(s.says_styles());
+    EXPECT_FALSE(s.says_text());
+    EXPECT_FALSE(s.has_each());
+    EXPECT_TRUE(s.lays());
+    h.bind(s);
+
+    const std::string out0 =
+        s.text_styles(0.0, {{"id", 1}, {"time", 0.0}}, {}, "@kanji color: #cccccc");
+    EXPECT_TRUE(s.ok()) << s.trouble();
+    EXPECT_NE(out0.find("@kanji color: #cccccc"), std::string::npos) << out0;
+    EXPECT_NE(out0.find("@/\\d+/i font-size: 140%; color: #ff8a3d; font-weight: bold"),
+              std::string::npos)
+        << out0;
+    EXPECT_NE(out0.find("@/a\\/b/i letter-spacing: 0.05em"), std::string::npos)
+        << out0;
+    EXPECT_NE(out0.find("@kanji font-size: 90%"), std::string::npos) << out0;
+    EXPECT_NE(out0.find("0 5 baseline-shift: 0.2em"), std::string::npos) << out0;
+    EXPECT_NE(out0.find("@/ok/ color: #00ff00"), std::string::npos) << out0;
+
+    const std::string out2 =
+        s.text_styles(2.0, {{"id", 1}, {"time", 2.0}}, {}, "");
+    EXPECT_NE(out2.find("@digit color: #ff0000; font-size: 125%"),
+              std::string::npos)
+        << out2;
+    EXPECT_NE(out2.find("@/a\\/b/i letter-spacing: 0.08em; baseline-shift: -0.1em; font-family: '/fonts/Mono.ttf'"),
+              std::string::npos)
+        << out2;
+  }
+  fs::remove(file);
+
+  // ES module defining textStyles() exposes it via globalThis wrap.
+  const fs::path modFile =
+      fs::temp_directory_path() / "motolii_text_styles_mod_test.js";
+  std::ofstream(modFile) << R"js(
+    export const kind = 'style';
+    function textStyles(t, k, value) {
+      return styleRule(/\d+/, { size: 100 + Math.round(t * 20) });
+    }
+  )js";
+  {
+    Script ms(modFile.generic_string(), P5());
+    ASSERT_TRUE(ms.ok()) << ms.trouble();
+    EXPECT_TRUE(ms.says_styles());
+    EXPECT_FALSE(ms.has_each());
+    EXPECT_EQ(ms.text_styles(1.0, {}, {}, ""), "@/\\d+/ font-size: 120%");
+  }
+  fs::remove(modFile);
+}
+
 }  // namespace
 }  // namespace motolii

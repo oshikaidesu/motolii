@@ -428,4 +428,49 @@ void main() {
       );
     },
   );
+
+  group('regex style rules', () {
+    test('normalizeRegexRule wraps bare patterns and validates flags', () {
+      expect(normalizeRegexRule(r'\d+'), r'/\d+/');
+      expect(normalizeRegexRule(r'/\d+/i'), r'/\d+/i');
+      expect(normalizeRegexRule(r'@/sale/im'), r'/sale/im');
+      expect(normalizeRegexRule('a/b'), r'/a\/b/');
+      expect(normalizeRegexRule(''), isNull);
+      expect(normalizeRegexRule(r'/[unclosed/'), isNull);
+      expect(normalizeRegexRule(r'/abc/g'), isNull);
+      expect(normalizeRegexRule(r'//'), isNull);
+      expect(normalizeRegexRule('/${'a' * 260}/'), isNull);
+    });
+
+    test(
+      'readClassRules, styleClass, classValue, clearClassRule handle regex IDs',
+      () {
+        var s = '';
+        s = styleClass(s, r'/\d+/', 'font-size', '140%');
+        s = styleClass(s, r'/\d+/', 'color', '#ff8a3d');
+        s = styleClass(s, 'hiragana', 'font-size', '88%');
+        expect(isRegexRule(r'/\d+/'), isTrue);
+        expect(isRegexRule('hiragana'), isFalse);
+        expect(styledRegexRules(s), [r'/\d+/']);
+        expect(classValue(s, r'/\d+/', 'font-size'), '140%');
+        expect(classValue(s, r'/\d+/', 'color'), '#ff8a3d');
+        expect(detectedCharClasses('あいう', s).map((c) => c.id), ['hiragana']);
+        expect(
+          shiftRanges('$s\n0 2 color: red', 1, 0, 2),
+          contains(r'@/\d+/ font-size: 140%; color: #ff8a3d'),
+        );
+        expect(clearClassRule(s, r'/\d+/'), '@hiragana font-size: 88%');
+      },
+    );
+
+    test('regexMatchRunes maps UTF-16 offsets across surrogate-pair emoji to rune indices', () {
+      // '🔥' is 2 UTF-16 units but 1 rune (index 0); '2026' occupies rune indices 2..5.
+      final hits = regexMatchRunes('🔥 2026 ok 99', r'/\d+/');
+      expect(hits, {2, 3, 4, 5, 10, 11});
+      // Escaped slash and case-insensitive flag.
+      expect(regexMatchRunes('A/B x a/b', r'/a\/b/i'), {0, 1, 2, 6, 7, 8});
+      // Zero-width match is safely ignored.
+      expect(regexMatchRunes('abc', r'/\b/'), isEmpty);
+    });
+  });
 }

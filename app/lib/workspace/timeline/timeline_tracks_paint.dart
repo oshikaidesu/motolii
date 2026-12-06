@@ -401,8 +401,12 @@ class TimelineTracksPainter extends CustomPainter {
         );
       }
     }
-    if (r.wave case final w? when r.frames == null || r.frames!.isEmpty) {
-      _wave(c, bar, ink, fill, inF, w);
+    if (r.wave case final w? when w.isNotEmpty) {
+      if (r.frames == null || r.frames!.isEmpty) {
+        _wave(c, bar, ink, fill, inF, w, muted: r.audioMuted);
+      } else {
+        _videoWaveOverlay(c, bar, inF, w, dim: r.dim, muted: r.audioMuted);
+      }
     }
     // Single unified trim grip per bar edge (drawn above thumbnails/waveforms so it stays legible
     // and aligns visually with the 10px hit reach); widens to 6px and highlights on hover or active trim.
@@ -851,11 +855,13 @@ class TimelineTracksPainter extends CustomPainter {
     Color ink,
     Color fill,
     int inF,
-    List<double> db,
-  ) {
+    List<double> db, {
+    bool muted = false,
+  }) {
     final view = viewport.view;
     // Gapless 1px dark silhouette (Ableton Live style) avoids picket-fence stripes.
-    final p = Paint()..color = Color.lerp(fill, ink, .84)!;
+    final base = Color.lerp(fill, ink, .84)!;
+    final p = Paint()..color = muted ? base.withValues(alpha: 0.45) : base;
     final h = bar.height - 3, cy = bar.center.dy;
     final left = math.max(bar.left + 5, 0.0).floorToDouble();
     final right = bar.right - 5;
@@ -878,6 +884,73 @@ class TimelineTracksPainter extends CustomPainter {
           p,
         );
       }
+    }
+  }
+
+  /// Draws a restrained bottom-edge waveform strip over a video clip's thumbnail frames.
+  void _videoWaveOverlay(
+    Canvas c,
+    Rect bar,
+    int inF,
+    List<double> db, {
+    required bool dim,
+    required bool muted,
+  }) {
+    if (bar.height < 8 || bar.width <= 12) return;
+    final view = viewport.view;
+    final stripH = (bar.height * 0.36).clamp(6.5, 11.0);
+    final strip = Rect.fromLTRB(
+      bar.left + 5,
+      bar.bottom - stripH,
+      bar.right - 5,
+      bar.bottom,
+    );
+    if (strip.width <= 0) return;
+
+    c.drawRect(
+      strip,
+      Paint()
+        ..color = DarkGrey.g00.withValues(alpha: muted || dim ? 0.35 : 0.45),
+    );
+
+    final wavePaint = Paint()
+      ..color = WindowTokens.toneAudio.withValues(
+        alpha: muted ? 0.25 : (dim ? 0.38 : 0.95),
+      );
+    final maxH = math.max(1.0, stripH - 1.5);
+    final ampScale = muted ? 0.45 : 1.0;
+    final baseY = strip.bottom - 0.5;
+    final left = math.max(strip.left, 0.0).floorToDouble();
+    final right = strip.right;
+    for (var x = left; x < right; x += 1) {
+      final a0 = view.frameAt(x).floor() - inF,
+          a1 = view.frameAt(x + 1).ceil() - inF;
+      var loud = -100.0;
+      for (var k = math.max(a0, 0); k <= a1 && k < db.length; k++) {
+        if (db[k] > loud) loud = db[k];
+      }
+      final norm = ((loud + 54) / 54).clamp(0.0, 1.0);
+      if (norm > 0) {
+        final a = math.pow(norm, 1.15).toDouble() * ampScale;
+        final barH = (a * maxH).clamp(1.0, maxH);
+        c.drawRect(Rect.fromLTWH(x, baseY - barH, 1, barH), wavePaint);
+      }
+    }
+
+    if (muted) {
+      c.save();
+      c.clipRect(strip);
+      final slash = Paint()
+        ..color = DarkGrey.g91.withValues(alpha: 0.22)
+        ..strokeWidth = 0.85;
+      for (var x = strip.left - strip.height; x < strip.right; x += 6) {
+        c.drawLine(
+          Offset(x, strip.bottom),
+          Offset(x + strip.height, strip.top),
+          slash,
+        );
+      }
+      c.restore();
     }
   }
 

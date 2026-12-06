@@ -188,4 +188,63 @@ std::string Script::text(double t, const std::map<std::string, double>& numbers,
   return said;
 }
 
+std::string Script::text_styles(
+    double t, const std::map<std::string, double>& numbers,
+    const std::map<std::string, std::string>& words,
+    const std::string& typed) {
+  if (!says_styles() || !ok()) return typed;
+  JSContext* cx = own->cx;
+  JS_UpdateStackTop(own->rt);
+  parameters(numbers, words);
+  JSValue g = JS_GetGlobalObject(cx);
+  JS_SetPropertyStr(cx, g, "__hostK", JS_DupValue(cx, own->parameters));
+  const auto it = numbers.find("time");
+  JS_SetPropertyStr(cx, g, "__hostT",
+                    JS_NewFloat64(cx, it != numbers.end() ? it->second : t));
+  JSValue args[3] = {JS_NewFloat64(cx, t), JS_DupValue(cx, own->parameters),
+                     JS_NewStringLen(cx, typed.data(), typed.size())};
+  JSValue out = JS_Call(cx, own->styles, JS_UNDEFINED, 3, args);
+  JS_FreeValue(cx, args[1]), JS_FreeValue(cx, args[2]);
+  std::string said = typed;
+  if (JS_IsException(out)) {
+    JSValue e = JS_GetException(cx);
+    const char* why = JS_ToCString(cx, e);
+    own->trouble = std::string("textStyles() threw: ") + (why ? why : "?");
+    if (why) JS_FreeCString(cx, why);
+    JS_FreeValue(cx, e);
+  } else if (!JS_IsUndefined(out) && !JS_IsNull(out)) {
+    JSValue formatted = JS_UNDEFINED;
+    if (JS_IsString(out)) {
+      formatted = JS_DupValue(cx, out);
+    } else {
+      JSValue fmt = JS_GetPropertyStr(cx, g, "__formatTextStyles");
+      if (JS_IsFunction(cx, fmt)) {
+        formatted = JS_Call(cx, fmt, g, 1, &out);
+      } else {
+        formatted = JS_DupValue(cx, out);
+      }
+      JS_FreeValue(cx, fmt);
+    }
+    if (JS_IsException(formatted)) {
+      JSValue e = JS_GetException(cx);
+      const char* why = JS_ToCString(cx, e);
+      own->trouble = std::string("textStyles() format threw: ") + (why ? why : "?");
+      if (why) JS_FreeCString(cx, why);
+      JS_FreeValue(cx, e);
+    } else if (!JS_IsUndefined(formatted) && !JS_IsNull(formatted)) {
+      if (const char* got = JS_ToCString(cx, formatted))
+        said = got, JS_FreeCString(cx, got);
+      for (size_t at = 0; (at = said.find('\r', at)) != std::string::npos;)
+        if (at + 1 < said.size() && said[at + 1] == '\n')
+          said.erase(at, 1);
+        else
+          said[at] = '\n';
+    }
+    JS_FreeValue(cx, formatted);
+  }
+  JS_FreeValue(cx, out);
+  JS_FreeValue(cx, g);
+  return said;
+}
+
 }  // namespace motolii

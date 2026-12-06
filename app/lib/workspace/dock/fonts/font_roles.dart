@@ -4,7 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/text/text_ranges.dart'
-    show charMatchesClass, cleanFontDisplayName, fontFileOf, readClassRules;
+    show
+        charMatchesClass,
+        cleanFontDisplayName,
+        fontFileOf,
+        isRegexRule,
+        readClassRules;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
@@ -56,6 +61,7 @@ Map<String, String> parseCompositeClassFonts(String raw) {
   final out = <String, String>{};
   String? legacyUpper;
   for (final rule in readClassRules(raw)) {
+    if (isRegexRule(rule.name)) continue;
     final file = fontFileOf(rule.sets['font-family']);
     if (file == null || file.isEmpty) continue;
     if (rule.name == 'upper') {

@@ -113,8 +113,11 @@ class _InspectorHostState extends State<InspectorHost> {
     if (was.title != now.title ||
         was.kindWord != now.kindWord ||
         was.pickedCount != now.pickedCount ||
+        was.locked != now.locked ||
+        was.hidden != now.hidden ||
+        was.soloDimmed != now.soloDimmed ||
         !listEquals(was.cardsOff, now.cardsOff)) {
-      // Header or card state changed (e.g. multi-select count or effect eye), so rebuild InspectorScope.
+      // Header or card state changed (e.g. lock/hide/solo, multi-select count, or effect eye), so rebuild InspectorScope.
       _tick++;
     }
     _wire(doc);

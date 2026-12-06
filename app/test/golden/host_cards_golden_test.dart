@@ -433,9 +433,8 @@ void main() {
                           'v_hanging': 1,
                         },
                         words: const {
-                          'v_text': 'Motolii 組版。\nひらがなテキスト',
-                          'v_text_styles':
-                              '@hiragana font-size: 85%\n0 7 color: #59C3E8',
+                          'v_text': 'Motolii 2026 組版。\nひらがなテキスト',
+                          'v_text_styles': '@hiragana font-size: 85%\n@/\\d+/ color: #FF8A3D\n0 7 color: #59C3E8',
                           'v_file': 'fonts/NotoSansJP-Regular.otf',
                           'v_font_features': 'tnum',
                         },
@@ -449,6 +448,7 @@ void main() {
                         actions: CardActions(
                           fontMeta: (_) =>
                               'features: kern liga palt tnum jp04 jp90 vert',
+                          onTextStyleExpr: (_) {},
                         ),
                       ),
                       _host(

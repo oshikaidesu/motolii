@@ -7,7 +7,7 @@ import 'package:motolii/inspector/text/text_ranges.dart' show labelForClass;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, IconPress;
+import 'package:motolii/widgets/controls.dart' show Chip, IconPress, Segmented;
 import 'package:motolii/widgets/media.dart' show glyph;
 import 'package:motolii/widgets/text_gestures.dart'
     show textClassPicked, wordsPicked;
@@ -211,6 +211,19 @@ class _ColorsShelfState extends State<ColorsShelf> {
     final fallbackLayer = t == null && c.ws.selected != null
         ? (c.ws.layer?.name ?? 'Selected layer')
         : null;
+    final selId = c.ws.selected;
+    final selKind = selId != null && !soundLayer(c.ws, selId)
+        ? wordOf(c.ws, selId, 'kind')
+        : '';
+    final canToggleFillStroke =
+        selId != null &&
+        ColorCommands.acceptsColorProp(selKind, 'fill') &&
+        ColorCommands.acceptsColorProp(selKind, 'stroke') &&
+        (name == 'fill' || name == 'stroke');
+    final strokeWidthZero =
+        name == 'stroke' &&
+        t != null &&
+        (valueOf(c.ws, t, 'stroke_width', 0) ?? 0) <= 0;
     final propLabel = name == 'fill'
         ? 'fill'
         : isStroke
@@ -289,6 +302,22 @@ class _ColorsShelfState extends State<ColorsShelf> {
                   },
                 ),
               ),
+              if (canToggleFillStroke) ...[
+                SizedBox(width: Shape.s(6)),
+                Segmented(
+                  key: const ValueKey('colour-aim-toggle'),
+                  items: const ['Fill', 'Stroke'],
+                  itemKeys: const [
+                    ValueKey('colour-aim-fill'),
+                    ValueKey('colour-aim-stroke'),
+                  ],
+                  index: isStroke ? 1 : 0,
+                  subtle: true,
+                  compact: true,
+                  expand: false,
+                  onChanged: (i) => c.ws.aim = i == 1 ? 'stroke' : 'fill',
+                ),
+              ],
               SizedBox(width: Shape.s(6)),
               IconPress(
                 (col) => glyph(13, (cv, s) => _drawEyedropper(cv, s, col), col),
@@ -301,6 +330,17 @@ class _ColorsShelfState extends State<ColorsShelf> {
               ),
             ],
           ),
+          if (strokeWidthZero)
+            Padding(
+              padding: EdgeInsets.only(top: Shape.s(2)),
+              child: Text(
+                'Stroke width is 0 — picking a color sets width to 6',
+                key: const ValueKey('colour-stroke-width-hint'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyles.micro(Grey.g63),
+              ),
+            ),
           if (fallbackLayer != null)
             Padding(
               padding: EdgeInsets.only(top: Shape.s(2)),
@@ -309,7 +349,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
                 key: const ValueKey('colour-fallback-hint'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyles.micro(Grey.g56),
+                style: TextStyles.micro(Grey.g63),
               ),
             ),
           if (c.mem.trouble['fill'] case final why?)

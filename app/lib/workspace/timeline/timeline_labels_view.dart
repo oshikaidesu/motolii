@@ -232,7 +232,7 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                       depth: ws.depth(l),
                       row: drawn[i],
                       hidden: l.kind == LayerKind.audio
-                          ? flags.isAudioMuted(l.id)
+                          ? (drawn[i].audioMuted || flags.isAudioMuted(l.id))
                           : flags.isHidden(l.id),
                       solo: flags.isSolo(l.id),
                       lanes: l.kind == LayerKind.group

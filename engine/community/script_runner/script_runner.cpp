@@ -157,6 +157,7 @@ Script::Script(const std::string& file, const std::string& p5,
           ? body +
                 "\nif (typeof each !== 'undefined') globalThis.each = each;\n"
                 "if (typeof sourceText !== 'undefined') globalThis.sourceText = sourceText;\n"
+                "if (typeof textStyles !== 'undefined') globalThis.textStyles = textStyles;\n"
                 "if (typeof relate !== 'undefined') globalThis.relate = relate;\n"
           : body;
   JSValue ran = JS_Eval(own->cx, run.c_str(), run.size(), file.c_str(),
@@ -195,6 +196,7 @@ Script::Script(const std::string& file, const std::string& p5,
   JSValue g = JS_GetGlobalObject(own->cx);
   own->each = JS_GetPropertyStr(own->cx, g, "each");
   own->text = JS_GetPropertyStr(own->cx, g, "sourceText");
+  own->styles = JS_GetPropertyStr(own->cx, g, "textStyles");
   JSValue relFn = JS_GetPropertyStr(own->cx, g, "relate");
   JSValue drawFn = JS_GetPropertyStr(own->cx, g, "draw");
   own->relates = JS_IsFunction(own->cx, relFn) && !JS_IsFunction(own->cx, drawFn);
@@ -202,14 +204,15 @@ Script::Script(const std::string& file, const std::string& p5,
   JS_FreeValue(own->cx, g);
   // TSL WGSL compilation is deferred to Script::wgsl() on demand so Script
   // construction and parallel copy helpers pay zero unused compiler cost.
-  // A file that only says a layer's text places no copy: each stays where it
-  // is.
-  own->whole = !JS_IsFunction(own->cx, own->each) && !says_text();
+  // A file that only says a layer's text or text styles places no copy.
+  own->whole =
+      !JS_IsFunction(own->cx, own->each) && !says_text() && !says_styles();
   own->parameters = JS_NewObject(own->cx), own->at = JS_NewObject(own->cx);
 }
 Script::~Script() {
   if (!own->cx) return;
   JS_FreeValue(own->cx, own->text);
+  JS_FreeValue(own->cx, own->styles);
   JS_FreeValue(own->cx, own->each), JS_FreeValue(own->cx, own->parameters),
       JS_FreeValue(own->cx, own->at);
   for (JSAtom a : own->said)
@@ -231,10 +234,16 @@ void Script::reads_sound(SoundReader sound) {
 void Script::reads_host(HostReads host) { own->project.host = std::move(host); }
 bool Script::sketch() const { return own->sketch; }
 bool Script::asks() const { return own->asks; }
+bool Script::has_each() const {
+  return own->cx && (JS_IsFunction(own->cx, own->each) || own->relates);
+}
 bool Script::says_text() const {
   return own->cx && JS_IsFunction(own->cx, own->text);
 }
-// Script::text() is defined in run_ae.cpp (sourceText is an AE expression).
+bool Script::says_styles() const {
+  return own->cx && JS_IsFunction(own->cx, own->styles);
+}
+// Script::text() and Script::text_styles() are defined in run_ae.cpp.
 bool Script::lays() const {
   return own->cx && (own->relates || (!own->whole && !own->sketch));
 }

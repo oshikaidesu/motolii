@@ -26,6 +26,8 @@ roxmltree = "0.20"
 svgtypes = "0.16"
 # Cross-platform OS CPU & memory counters for the top bar load meter (macOS / Windows / Linux).
 sysinfo = { version = "0.35", default-features = false, features = ["system"] }
+# Regular-expression styling rules (`@/pattern/flags ...`) in `text_styles`.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl", "unicode-bool", "unicode-gencat", "unicode-script"] }
 
 # Stylo with one patch (deps/stylo.sh, deps/patches/stylo/).
 [patch.crates-io]

@@ -132,6 +132,7 @@ abstract final class CopiesTiles {
         stem == 'lyric.js' ||
         stem == 'texflow.js' ||
         header.contains('sourceText(') ||
+        header.contains('textStyles(') ||
         header.contains('per-letter');
     if (isTextFx) return _putTextExpression(m, sf, stem, header);
 

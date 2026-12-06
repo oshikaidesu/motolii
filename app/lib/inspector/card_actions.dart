@@ -80,6 +80,8 @@ class CardActions {
     this.shapeSvg,
     this.fontMeta,
     this.textClasses,
+    this.hasTextStyleExpr = false,
+    this.onTextStyleExpr,
     this.propScale,
     this.layerChoices,
     this.cardCustomUi,
@@ -93,6 +95,8 @@ class CardActions {
     this.onSelectLayer,
     this.onAlign,
     this.onDetachAudio,
+    this.onUnlock,
+    this.onShow,
   });
 
   /// Moves a card that can move (see [InspectedLayer.movable]) by that many places in its stack.
@@ -176,6 +180,12 @@ class CardActions {
   /// Unicode character classes present in a text string, detected by the engine via ICU4X (`id\tlabel\tname` lines).
   final String Function(String words)? textClasses;
 
+  /// True when the inspected text layer already has a `textStyles()` expression attached.
+  final bool hasTextStyleExpr;
+
+  /// Opens an existing `textStyles()` expression in Code, or attaches a fresh one seeded with [activeScope].
+  final void Function(String? activeScope)? onTextStyleExpr;
+
   /// Scale `(k, offset)` converting document units to inspector display units (`shown = doc * k + offset`).
   final (double, double) Function(String prop)? propScale;
 
@@ -211,4 +221,10 @@ class CardActions {
 
   /// Aligns or distributes the selected layer(s) (`left`, `centre`, `right`, `top`, `middle`, `bottom`, `across`, `down`).
   final void Function(String how)? onAlign;
+
+  /// Unlocks the currently inspected layer (or its locking parent group).
+  final VoidCallback? onUnlock;
+
+  /// Makes a hidden inspected layer visible on stage again.
+  final VoidCallback? onShow;
 }

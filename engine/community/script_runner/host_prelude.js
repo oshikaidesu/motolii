@@ -164,6 +164,7 @@
       get name() { return word('name'); },
       get kind() { return word('kind'); },
       get text() { return word('text'); },
+      get textStyles() { return word('text_styles'); },
       get index() {
         if (!exists || !g.layers) return 0;
         return g.layers().indexOf(id) + 1;
@@ -396,9 +397,133 @@
     },
   };
 
+  function escapeRegexSlashes(src) {
+    let out = '';
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (ch === '\\' && i + 1 < src.length) {
+        out += '\\' + src[i + 1];
+        i++;
+      } else if (ch === '/') {
+        out += '\\/';
+      } else {
+        out += ch;
+      }
+    }
+    return out;
+  }
+
+  function formatCssNum(n) {
+    if (!Number.isFinite(n)) return '';
+    const r = Math.round(n * 1000) / 1000;
+    return String(r);
+  }
+
+  function styleRule(target, props) {
+    if (target === null || target === undefined || props === null || props === undefined) {
+      return '';
+    }
+    let prefix = '';
+    if (target instanceof RegExp) {
+      const flags = String(target.flags || '').replace(/[^imsu]/g, '');
+      prefix = '@/' + escapeRegexSlashes(target.source) + '/' + flags;
+    } else if (Array.isArray(target) && target.length >= 2) {
+      const start = Math.max(0, Math.floor(Number(target[0]) || 0));
+      const count = Math.max(0, Math.floor(Number(target[1]) || 0));
+      if (count <= 0) return '';
+      prefix = start + ' ' + count;
+    } else if (typeof target === 'string') {
+      const t = target.trim();
+      if (!t) return '';
+      if (t.startsWith('@')) {
+        prefix = t;
+      } else if (t.startsWith('/')) {
+        prefix = '@' + t;
+      } else if (/^\d+\s+\d+$/.test(t)) {
+        prefix = t;
+      } else {
+        prefix = '@' + t;
+      }
+    } else {
+      return '';
+    }
+
+    if (typeof props === 'string') {
+      const decl = props.trim();
+      return decl ? prefix + ' ' + decl : '';
+    }
+    if (typeof props !== 'object') return '';
+
+    const decls = [];
+    for (const rawKey of Object.keys(props)) {
+      const v = props[rawKey];
+      if (v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v))) {
+        continue;
+      }
+      let cssKey = rawKey;
+      let cssVal = '';
+      if (rawKey === 'size') {
+        cssKey = 'font-size';
+        cssVal = typeof v === 'number' ? formatCssNum(v) + '%' : String(v).trim();
+      } else if (rawKey === 'color') {
+        cssKey = 'color';
+        const s = String(v).trim();
+        cssVal = /^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(s) ? '#' + s : s;
+      } else if (rawKey === 'font') {
+        cssKey = 'font-family';
+        const s = String(v).trim();
+        cssVal = !s ? '' : (s.startsWith("'") || s.startsWith('"') || s.includes(',') ? s : "'" + s + "'");
+      } else if (rawKey === 'tracking') {
+        cssKey = 'letter-spacing';
+        cssVal = typeof v === 'number' ? formatCssNum(v) + 'em' : String(v).trim();
+      } else if (rawKey === 'baseline') {
+        cssKey = 'baseline-shift';
+        cssVal = typeof v === 'number' ? formatCssNum(v) + 'em' : String(v).trim();
+      } else {
+        cssVal = typeof v === 'number' ? formatCssNum(v) : String(v).trim();
+      }
+      if (cssKey && cssVal) decls.push(cssKey + ': ' + cssVal);
+    }
+    return decls.length ? prefix + ' ' + decls.join('; ') : '';
+  }
+
+  function formatTextStyles(out) {
+    if (out === null || out === undefined) return '';
+    if (typeof out === 'string') return out;
+    if (Array.isArray(out)) {
+      const lines = [];
+      for (let i = 0; i < out.length; i++) {
+        const line = formatTextStyles(out[i]);
+        if (line) lines.push(line);
+      }
+      return lines.join('\n');
+    }
+    if (typeof out === 'object') {
+      if ('target' in out) {
+        if ('props' in out || 'style' in out || 'styles' in out) {
+          return styleRule(out.target, out.props ?? out.style ?? out.styles);
+        }
+        const rest = {};
+        for (const k of Object.keys(out)) {
+          if (k !== 'target') rest[k] = out[k];
+        }
+        return styleRule(out.target, rest);
+      }
+      const lines = [];
+      for (const k of Object.keys(out)) {
+        const line = styleRule(k, out[k]);
+        if (line) lines.push(line);
+      }
+      return lines.join('\n');
+    }
+    return String(out);
+  }
+
   g.layer = layer;
   g.stage = stage;
   g.audio = audio;
   g.midi = midi;
   g.osc = osc;
+  g.styleRule = styleRule;
+  g.__formatTextStyles = formatTextStyles;
 })(globalThis);

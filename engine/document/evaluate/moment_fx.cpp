@@ -875,7 +875,8 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
       const bool workerCarrier = !e.st.rack.empty() && e.st.rack[0] &&
                                  e.st.rack[0]->caps().opaqueGenerator;
       if (sh.video || sh.sketch || (sh.solid && !workerCarrier) || sh.grains ||
-          !sh.deep.empty() || sh.wordsMove || sh.textMove || sh.celMove)
+          !sh.deep.empty() || sh.wordsMove || sh.stylesMove || sh.textMove ||
+          sh.celMove)
         layerCacheable = false;
       if (layerCacheable && sh.solid) needsGeneratorHead = true;
       if (layerCacheable && sh.drawn) {

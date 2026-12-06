@@ -16,6 +16,7 @@ import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/resizable_band.dart';
+import 'package:motolii/workspace/dock/common/shelf_reveal.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effect_commands.dart';
 import 'package:motolii/workspace/dock/effects/effect_entries.dart';
@@ -399,6 +400,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
   String? _renaming; // The file the user added whose name is being edited in its tile (shelf_add.dart).
   String? _tagging; // The effect whose own tags are being edited in its tile, as words with spaces between.
   bool _similarExpanded = false;
+  int _revealVersion = 0;
 
   // Memoized catalog passes so picking a tile or toggling `Similar ▸` never rebuilds 1,405 items.
   WorkspaceController? _entriesWs;
@@ -629,7 +631,10 @@ class _EffectsShelfState extends State<EffectsShelf> {
       similarExpanded: _similarExpanded && similarEntries.isNotEmpty,
       onToggleSimilar: similarEntries.isEmpty
           ? null
-          : () => setState(() => _similarExpanded = !_similarExpanded),
+          : () => setState(() {
+              _similarExpanded = !_similarExpanded;
+              if (_similarExpanded) _revealVersion++;
+            }),
       onFilterRelated: filterTarget == null
           ? null
           : () => c.set(() {
@@ -698,8 +703,22 @@ class _EffectsShelfState extends State<EffectsShelf> {
       );
     }
 
-    Widget tile(EffectEntry e, bool small) =>
-        e.tile(small, (at) => menuOn(e, at));
+    // Reflect selection immediately with 0ms latency (never wait on double-tap timeout).
+    final sel = byId[c.sel] ?? lost.where((e) => e.id == c.sel).firstOrNull;
+    final footerOpen = sel != null && !c.mem.mapped.contains('Effects');
+
+    Widget tile(EffectEntry e, bool small) {
+      final w = e.tile(small, (at) => menuOn(e, at));
+      if (small) return w;
+      return ShelfScrollReveal(
+        selected: c.sel == e.id,
+        footerOpen: footerOpen,
+        revealVersion: _revealVersion,
+        identity: e.id,
+        child: w,
+      );
+    }
+
     Widget strip(EffectEntry e) => ShelfTile(
       ShelfItem(e.id, e.name, picture: pic(e.id)),
       look,
@@ -745,8 +764,6 @@ class _EffectsShelfState extends State<EffectsShelf> {
         }
       },
     );
-    // Reflect selection immediately with 0ms latency (never wait on double-tap timeout).
-    final sel = byId[c.sel] ?? lost.where((e) => e.id == c.sel).firstOrNull;
     final tiles = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

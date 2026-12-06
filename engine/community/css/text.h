@@ -64,6 +64,9 @@ int32_t motolii_text_lines(const MotoliiText* text, float* out);
 // How many characters. With `out`, 5 numbers each: x, advance, ink start,
 // ink end, line index.
 int32_t motolii_text_letters(const MotoliiText* text, float* out);
+// How many characters. With `out`, 4 numbers each: y start, y advance,
+// ink top (min y), ink bottom (max y).
+int32_t motolii_text_letter_ys(const MotoliiText* text, float* out);
 // How many coloured pieces. With `out`, 8 numbers each: x y w h r g b a.
 int32_t motolii_text_colors(const MotoliiText* text, float* out);
 // The layer's font's ascent above the baseline and descent below it, at `size`.

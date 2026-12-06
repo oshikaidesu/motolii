@@ -606,6 +606,61 @@ std::string doc_text_shown(Doc& d, int layer, double now, bool* moves) {
                      result);
 }
 
+std::string doc_text_styles_shown(Doc& d, int layer, double now, bool* moves) {
+  std::string result = doc_word(d, layer, "text_styles");
+  if (moves) *moves = false;
+  bool textLoaded = false;
+  std::string liveText;
+  for (DocScript* sc : doc_expressions_on(d, layer)) {
+    if (!sc || !sc->run || !sc->run->ok() || !sc->run->says_styles()) continue;
+    if (moves) *moves = true;
+    if (!textLoaded) {
+      liveText = doc_text_shown(d, layer, now);
+      textLoaded = true;
+    }
+    std::map<std::string, double> numbers;
+    std::map<std::string, std::string> words;
+    for (size_t i = 0; i < sc->parameters.size(); ++i) {
+      if (sc->parameters[i].kind == "select") {
+        const std::string w = doc_word(d, layer, sc->names[i].c_str());
+        words[sc->parameters[i].name] =
+            w.empty() ? sc->parameters[i].words.substr(
+                            0, sc->parameters[i].words.find(' '))
+                      : w;
+      } else {
+        numbers[sc->parameters[i].name] = doc_number(
+            d, layer, sc->names[i].c_str(), now, sc->parameters[i].usual);
+      }
+    }
+    const double raw_fps = doc_number(d, 0, "frame_rate", 0, 60.0);
+    const double fps = raw_fps > 0.0 ? raw_fps : 60.0;
+    const double bpm = doc_number(d, 0, "bpm", now, 0.0);
+    const double bpm_from = doc_number(d, 0, "bpm_from", 0, 0.0);
+    const double gone = doc_literal(d, layer, "begin", 0, 0);
+    const double begins = doc_literal(d, layer, "start", 0, 0) - gone;
+    const double own_t = doc_own_time(d, layer, now, now - begins);
+    words["kind"] = "text";
+    words["name"] = doc_word(d, layer, "name");
+    words["text"] = liveText;
+    words["text_styles"] = result;
+    numbers["time"] = now;
+    numbers["fps"] = fps;
+    numbers["frame"] = now * fps;
+    numbers["bpm"] = bpm;
+    numbers["bpm_from"] = bpm_from;
+    numbers["beat"] = bpm > 0.0 ? (now - bpm_from) * bpm / 60.0 : 0.0;
+    numbers["start"] = doc_literal(d, layer, "start", 0, 0);
+    numbers["duration"] = doc_literal(d, layer, "duration", 0, -1);
+    numbers["round"] = d.on_stage.round;
+    numbers["id"] = layer;
+    numbers["wide"] = doc_comp_wide(d);
+    numbers["high"] = doc_comp_high(d);
+    doc_script_reads(d, *sc->run);
+    result = sc->run->text_styles(own_t, numbers, words, result);
+  }
+  return result;
+}
+
 bool doc_text_metrics_moves(Doc& d, int layer) {
   for (const char* name :
        {"letter_spacing", "line_spacing", "italic", "wrap_at"})

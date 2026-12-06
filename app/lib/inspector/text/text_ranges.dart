@@ -3,7 +3,149 @@
 //   After Effects' style.setFontSize(value, startIndex, numOfCharacters)).
 // - Composite character-class rules: "@class declarations" (e.g. "@hiragana font-size: 88%"),
 //   expanded by the engine (engine/community/css/text.rs) for both horizontal and vertical text.
-// Class rules apply first; explicit positional ranges override them when they overlap.
+// - Regex rules: "@/pattern/flags declarations" (e.g. "@/\\d+/ font-size: 130%").
+// Priority: @class < @/pattern/flags < explicit positional ranges.
+
+final _regexRuleLiteral = RegExp(r'^\/((?:\\.|[^\/\\])+)\/([imsu]*)$');
+final _regexRuleAnyFlags = RegExp(r'^\/((?:\\.|[^\/\\])+)\/([a-zA-Z]*)$');
+final _classRuleLine = RegExp(
+  r'^\s*@(\/(?:\\.|[^\/\\])+\/[imsu]*|[a-z_]+)\s+(.+)$',
+);
+
+/// Maximum character length accepted when compiling a regex rule on the client.
+const int maxRegexRuleLength = 256;
+
+/// True when [id] is a normalized regex rule scope (`/<pattern>/<flags>`).
+bool isRegexRule(String id) => _regexRuleLiteral.hasMatch(id);
+
+String _escapeSlashes(String raw) {
+  final out = StringBuffer();
+  for (var i = 0; i < raw.length; i++) {
+    final ch = raw[i];
+    if (ch == r'\' && i + 1 < raw.length) {
+      out
+        ..write(r'\')
+        ..write(raw[i + 1]);
+      i++;
+    } else if (ch == '/') {
+      out.write(r'\/');
+    } else {
+      out.write(ch);
+    }
+  }
+  return out.toString();
+}
+
+String _unescapeSlashes(String pat) {
+  final out = StringBuffer();
+  for (var i = 0; i < pat.length; i++) {
+    final ch = pat[i];
+    if (ch == r'\' && i + 1 < pat.length) {
+      final next = pat[i + 1];
+      if (next == '/') {
+        out.write('/');
+      } else {
+        out
+          ..write(r'\')
+          ..write(next);
+      }
+      i++;
+    } else {
+      out.write(ch);
+    }
+  }
+  return out.toString();
+}
+
+/// Compiles a normalized regex rule ID (`/<pattern>/<flags>`) into a Dart [RegExp],
+/// returning null on oversized or syntactically invalid patterns.
+RegExp? parseRegexRule(String id) {
+  if (id.isEmpty || id.length > maxRegexRuleLength) return null;
+  final m = _regexRuleLiteral.firstMatch(id);
+  if (m == null) return null;
+  final pattern = _unescapeSlashes(m[1]!);
+  final flags = m[2]!;
+  final caseSensitive = !flags.contains('i');
+  final multiLine = flags.contains('m');
+  final dotAll = flags.contains('s');
+  try {
+    return RegExp(
+      pattern,
+      caseSensitive: caseSensitive,
+      multiLine: multiLine,
+      dotAll: dotAll,
+      unicode: true,
+    );
+  } on FormatException {
+    if (flags.contains('u')) return null;
+    try {
+      return RegExp(
+        pattern,
+        caseSensitive: caseSensitive,
+        multiLine: multiLine,
+        dotAll: dotAll,
+      );
+    } catch (_) {
+      return null;
+    }
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Normalizes user input (e.g. `\d+`, `/\d+/i`, `@/\d+/`) into a validated
+/// `/<pattern>/<flags>` rule ID, or returns null when empty or invalid.
+String? normalizeRegexRule(String raw) {
+  var s = raw.trim();
+  if (s.startsWith('@')) s = s.substring(1).trim();
+  if (s.isEmpty || s.length > maxRegexRuleLength) return null;
+  if (s.startsWith('/')) {
+    final m = _regexRuleAnyFlags.firstMatch(s);
+    if (m == null) return null;
+    final flags = m[2]!;
+    if (!RegExp(r'^[imsu]*$').hasMatch(flags)) return null;
+    return parseRegexRule(s) == null ? null : s;
+  }
+  final candidate = '/${_escapeSlashes(s)}/';
+  return parseRegexRule(candidate) == null ? null : candidate;
+}
+
+/// Returns the set of Unicode rune indices in [text] covered by non-empty matches of [ruleId].
+Set<int> regexMatchRunes(String text, String ruleId) {
+  if (text.isEmpty) return const {};
+  final re = parseRegexRule(ruleId);
+  if (re == null) return const {};
+  final unitToRune = List<int>.filled(text.length + 1, -1);
+  var runeIdx = 0;
+  var u = 0;
+  for (final rune in text.runes) {
+    unitToRune[u] = runeIdx;
+    u += rune > 0xFFFF ? 2 : 1;
+    runeIdx++;
+  }
+  unitToRune[text.length] = runeIdx;
+  final out = <int>{};
+  for (final m in re.allMatches(text)) {
+    if (m.start >= m.end) continue;
+    final rs = unitToRune[m.start];
+    final reIdx = unitToRune[m.end];
+    if (rs < 0 || reIdx < 0 || rs >= reIdx) continue;
+    for (var i = rs; i < reIdx; i++) {
+      out.add(i);
+    }
+  }
+  return out;
+}
+
+/// Ordered list of unique regex rule IDs (e.g. `/\d+/`) currently styled in [styles].
+List<String> styledRegexRules(String styles) {
+  final out = <String>[];
+  final seen = <String>{};
+  for (final c in readClassRules(styles)) {
+    if (isRegexRule(c.name) && seen.add(c.name)) out.add(c.name);
+  }
+  return out;
+}
 
 /// Descriptor for a composite character class shown in the Text notebook footer.
 typedef TextCharClass = ({String id, String label, String tip});
@@ -118,7 +260,10 @@ List<TextCharClass> detectedCharClasses(
   String styles, {
   String Function(String)? detect,
 }) {
-  final custom = styledClasses(styles);
+  final custom = {
+    for (final id in styledClasses(styles))
+      if (!isRegexRule(id)) id,
+  };
   final engineRaw = detect?.call(text) ?? '';
   if (engineRaw.isNotEmpty) {
     final fromEngine = parseEngineTextClasses(engineRaw);
@@ -188,10 +333,10 @@ Map<String, String> _parseDecls(String raw) => {
 String _formatDecls(Map<String, String> sets) =>
     [for (final e in sets.entries) '${e.key}: ${e.value}'].join('; ');
 
-/// Reads `@class declarations` lines from `text_styles`.
+/// Reads `@class declarations` and `@/pattern/flags declarations` lines from `text_styles`.
 List<TextClassRule> readClassRules(String styles) => [
   for (final line in styles.split('\n'))
-    if (RegExp(r'^\s*@([a-z_]+)\s+(.+)$').firstMatch(line) case final m?)
+    if (_classRuleLine.firstMatch(line) case final m?)
       if (_parseDecls(m[2]!) case final sets when sets.isNotEmpty)
         (name: m[1]!, sets: sets),
 ];

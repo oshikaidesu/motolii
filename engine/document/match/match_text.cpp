@@ -45,6 +45,9 @@ void match_text(LayerBuild& build) {
   // now.
   const std::string words = doc_text_shown(d, layer, s.now, &made.wordsMove);
   made.words = words;
+  const std::string styles =
+      doc_text_styles_shown(d, layer, s.now, &made.stylesMove);
+  made.styles = styles;
   if (!fill.empty() && fill != "behind" && !fx.hollow && rgb < 0)
     why =
         "a text's fill is six digits, as ff3366, none, or behind (what is "
@@ -55,7 +58,7 @@ void match_text(LayerBuild& build) {
              words.empty()
                  ? std::filesystem::path(file).stem().generic_string().c_str()
                  : words.c_str(),
-             file.c_str(), build.word("text_styles").c_str(), mat4f{}, 1.f,
+             file.c_str(), styles.c_str(), mat4f{}, 1.f,
              fill.empty() ? float3{0x11 / 255.f} : colour, lay, edge,
              (float)build.number("align", 0), fx);
 }

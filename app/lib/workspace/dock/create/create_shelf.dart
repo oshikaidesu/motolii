@@ -18,6 +18,7 @@ import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/dock/common/shelf_masonry.dart';
+import 'package:motolii/workspace/dock/common/shelf_reveal.dart';
 import 'package:motolii/workspace/dock/common/shelf_section.dart';
 import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
 import 'package:motolii/workspace/dock/create/code_file.dart';
@@ -153,30 +154,35 @@ class _CreateShelfState extends State<CreateShelf> {
                     builder: (context, box) {
                       final baseLook = shelfLooks['Create']!;
                       final look = baseLook.withCell(c.mem.fxTileSize);
-                      Widget tileFor(CreateTile m) =>
-                          m.file != null && (m.pasted || shelfAdded(m.file!))
-                          ? _OwnTile(
-                              m,
-                              c,
-                              rFiles,
-                              onShowMenu: _showMenu,
-                              key: ValueKey('ws-own-${m.file}'),
-                            )
-                          : _makeTile(
-                              m,
-                              c,
-                              rFiles,
-                              onMenu: (at) {
-                                final src = createTileFile(m, c.ws, rFiles);
-                                if (src == null) return;
-                                _showMenu(at, [
-                                  ContextMenuItem(
-                                    revealLabel,
-                                    () => revealFile(src),
-                                  ),
-                                ]);
-                              },
-                            );
+                      Widget tileFor(CreateTile m) => ShelfScrollReveal(
+                        selected: c.sel == m.id,
+                        footerOpen: sel != null,
+                        identity: m.id,
+                        child:
+                            m.file != null && (m.pasted || shelfAdded(m.file!))
+                            ? _OwnTile(
+                                m,
+                                c,
+                                rFiles,
+                                onShowMenu: _showMenu,
+                                key: ValueKey('ws-own-${m.file}'),
+                              )
+                            : _makeTile(
+                                m,
+                                c,
+                                rFiles,
+                                onMenu: (at) {
+                                  final src = createTileFile(m, c.ws, rFiles);
+                                  if (src == null) return;
+                                  _showMenu(at, [
+                                    ContextMenuItem(
+                                      revealLabel,
+                                      () => revealFile(src),
+                                    ),
+                                  ]);
+                                },
+                              ),
+                      );
                       // Single-column LeftDock: true SliverGrid.builder virtualization so off-screen
                       // sections mount zero tiles, zero TileMoving listeners, and zero disk requests.
                       if (gridColumns(box.maxWidth, 300, max: 4) == 1) {

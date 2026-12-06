@@ -1,5 +1,6 @@
 #include "document/edit/paths.h"
 
+#include <filament/Camera.h>
 #include <math/mat4.h>
 #include <math/vec4.h>
 #include <sqlite3.h>
@@ -30,14 +31,19 @@ extern "C" {
 #include "base/hash.h"
 #include "document/cards.h"
 #include "document/document.h"
+#include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
+#include "document/edit/stroke_put.h"
+#include "document/evaluate/fx_list.h"
+#include "document/evaluate/relations.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/undo.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/path_operations.h"
+#include "stage/render/render_stage.h"
 
 namespace motolii {
 
@@ -284,19 +290,117 @@ struct TextOutlineLayout {
   MotoliiText* text = nullptr;
   std::string words;
   std::string fontFile;
+  std::string fonts;
+  std::string features;
+  std::string kinsoku;
+  float fine = 0.f;
+  float lineSpacing = 1.2f;
+  float slant = 0.f;
   std::vector<uint8_t> verbs;
   std::vector<float> points;
   std::vector<std::array<float, 5>> lines;
   std::vector<std::array<float, 5>> letters;
+  std::vector<std::array<float, 4>> letterYs;
   float x0 = 0.f, y0 = 0.f, wide = 0.f, tall = 0.f;
+  float outline = 0.f, boxW = 0.f, boxH = 0.f;
   float ascent = 0.f, descent = 0.f;
+  float trackingPx = 0.f;
+  bool vertical = false;
   double size = 1.0;
+  double tallBy = 1.0;
   double pxToStage = 1.0;
 
   ~TextOutlineLayout() {
     if (text) motolii_text_free(text);
   }
 };
+
+// Matches fill_colours() in match_look.cpp so stroke padding matches rendering.
+bool has_valid_hex_color(const std::string& word) {
+  std::istringstream said(word);
+  int count = 0;
+  bool singleAlpha = false;
+  for (std::string tok; said >> tok;) {
+    const size_t mark = tok.find('@');
+    const std::string one = tok.substr(0, mark);
+    if ((one.size() != 6 && one.size() != 8) ||
+        one.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+      return false;
+    if (count == 0 && one.size() == 8)
+      singleAlpha = std::strtol(one.substr(6).c_str(), nullptr, 16) < 255;
+    ++count;
+  }
+  return count > 0 && !(count == 1 && singleAlpha);
+}
+
+// Computes a glyph's rendered center in layout pixels, matching canvas_type.cpp's
+// single-character bounding box for both horizontal and vertical typesetting.
+void letter_box_center(const TextOutlineLayout& lay, size_t idx, float& lcx,
+                       float& lcy) {
+  const auto& lt = lay.letters[idx];
+  if (lay.vertical) {
+    const float bx0 = lt[3] > lt[2] ? std::min(lt[0], lt[2]) : lt[0];
+    const float bx1 =
+        lt[3] > lt[2] ? std::max(lt[0] + lt[1], lt[3]) : (lt[0] + lt[1]);
+    lcx = 0.5f * (bx0 + bx1);
+    if (idx < lay.letterYs.size() && lay.letterYs[idx][1] > 0.f) {
+      const auto& ly = lay.letterYs[idx];
+      const float advY = std::max(0.f, ly[1] - lay.trackingPx);
+      const float lineBottom = ly[0] + advY;
+      float by0 = lineBottom - lay.ascent;
+      float by1 = lineBottom + lay.descent;
+      if (ly[3] > ly[2]) {
+        by0 = std::min(by0, ly[2]);
+        by1 = std::max(by1, ly[3]);
+      }
+      lcy = 0.5f * (by0 + by1);
+      return;
+    }
+  } else {
+    const float adv = std::max(0.f, lt[1] - lay.trackingPx);
+    const float bx0 = lt[3] > lt[2] ? std::min(lt[0], lt[2]) : lt[0];
+    const float bx1 =
+        lt[3] > lt[2] ? std::max(lt[0] + adv, lt[3]) : (lt[0] + adv);
+    lcx = 0.5f * (bx0 + bx1);
+    const int lineIdx = std::clamp((int)std::lround(lt[4]), 0,
+                                   (int)lay.lines.size() - 1);
+    const auto& ln = lay.lines[(size_t)lineIdx];
+    float by0 = ln[0] - ln[1], by1 = ln[0] + ln[2];
+    if (idx < lay.letterYs.size() &&
+        lay.letterYs[idx][3] > lay.letterYs[idx][2]) {
+      by0 = std::min(by0, lay.letterYs[idx][2]);
+      by1 = std::max(by1, lay.letterYs[idx][3]);
+    }
+    lcy = 0.5f * (by0 + by1);
+    return;
+  }
+  const int lineIdx = std::clamp((int)std::lround(lt[4]), 0,
+                                 (int)lay.lines.size() - 1);
+  const auto& ln = lay.lines[(size_t)lineIdx];
+  lcy = ln[0] - 0.5f * (ln[1] - ln[2]);
+}
+
+bool set_space_raw(Doc& d, int layer, const std::string& space) {
+  if (space.empty()) return true;
+  if (!doc_knows(d, layer, "space", nullptr, space.c_str())) return false;
+  // Write `space` without invoking doc_say's interactive 2.5D<->2D projection.
+  return doc_change(
+      d, sqlite3_mprintf(
+             "insert into keyframe(layer, name, at, value) values(%d, 'space', "
+             "0.0, %Q) on conflict do update set value = excluded.value",
+             layer, space.c_str()));
+}
+
+bool set_parent_raw(Doc& d, int layer, double parent) {
+  if (!doc_knows(d, layer, "parent", &parent)) return false;
+  // Assign `parent` directly when local transforms are already in parent space.
+  return doc_change(
+      d, sqlite3_mprintf(
+             "insert into keyframe(layer, name, at, value) values(%d, "
+             "'parent', 0.0, %!.17g) on conflict do update set value = "
+             "excluded.value",
+             layer, parent));
+}
 
 std::vector<std::string> utf8_codepoints(const std::string& s) {
   std::vector<std::string> out;
@@ -324,7 +428,8 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
     d.error = "the text layer's font file is missing";
     return false;
   }
-  out.words = doc_word(d, layer, "text");
+  const double now = d.stage ? d.stage->now : 0.0;
+  out.words = doc_text_shown(d, layer, now);
   if (out.words.empty())
     out.words = std::filesystem::path(out.fontFile).stem().generic_string();
   std::string fonts = out.fontFile;
@@ -336,27 +441,54 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
   const int sh = d.stage && d.stage->h > 0 ? d.stage->h : 1080;
   const float fine = 0.12f * (float)std::max(sw, sh);
   constexpr float kPixelsPerPoint = 96.f / 72.f;
-  const double now = d.stage ? d.stage->now : 0.0;
   const float lineSpacing = (float)doc_number(d, layer, "line_spacing", now, 1.2);
   const float tracking = (float)doc_number(d, layer, "letter_spacing", now, 0.0);
   const float slant = (float)doc_number(d, layer, "italic", now, 0.0);
   const float align = (float)doc_number(d, layer, "align", now, 0.0);
   const std::string wrapWord = doc_word(d, layer, "wrap");
   const float wrapAt = (float)doc_number(d, layer, "wrap_at", now, 0.0);
-  const int breakMode = (wrapWord == "anywhere" || wrapWord == "character")
-                            ? 1
-                            : (wrapWord == "word" ? 2 : 0);
-  const int vertical = doc_word(d, layer, "writing") == "vertical" ? 1 : 0;
+  const int fxWrap =
+      (wrapWord == "anywhere" || wrapWord == "character" ||
+       wrapWord == "vertical")
+          ? 1
+      : wrapWord == "word"     ? 2
+      : wrapWord == "smart"    ? 3
+      : wrapWord == "ellipsis" ? 4
+      : wrapAt > 0.f           ? 2
+                               : 0;
+  const int breakMode = fxWrap == 1 ? 1 : (fxWrap == 2 ? 2 : 0);
+  const int vertical =
+      (wrapWord == "vertical" || doc_word(d, layer, "writing") == "vertical")
+          ? 1
+          : 0;
+  out.vertical = vertical != 0;
+  out.fine = fine;
+  out.lineSpacing = lineSpacing;
+  out.slant = slant;
+  out.trackingPx = (tracking / 1000.f) * fine * kPixelsPerPoint;
   const std::string kinsoku = doc_word(d, layer, "kinsoku");
+  out.kinsoku = kinsoku.empty() ? "normal" : kinsoku;
   const int hanging = doc_number(d, layer, "hanging", now, 0.0) > 0.5 ? 1 : 0;
-  const std::string features = doc_word(d, layer, "font_features");
-  const std::string styles = doc_word(d, layer, "text_styles");
+  const std::string metrics = doc_word(d, layer, "metrics");
+  std::string features;
+  if (metrics == "proportional")
+    features = "palt kern";
+  else if (metrics == "half_width")
+    features = "halt";
+  const std::string userFeats = doc_word(d, layer, "font_features");
+  if (!userFeats.empty()) {
+    if (!features.empty()) features += ", ";
+    features += userFeats;
+  }
+  out.fonts = fonts;
+  out.features = features;
+  const std::string styles = doc_text_styles_shown(d, layer, now);
 
   out.text = motolii_text_new(
       out.words.c_str(), styles.c_str(), fonts.c_str(),
       fine * kPixelsPerPoint, lineSpacing, tracking, slant,
       wrapAt > 0.f ? wrapAt * fine : 0.f, breakMode, align, vertical,
-      kinsoku.empty() ? "normal" : kinsoku.c_str(), hanging, features.c_str());
+      out.kinsoku.c_str(), hanging, features.c_str());
   if (!out.text) {
     d.error = "could not lay out text outlines";
     return false;
@@ -376,6 +508,10 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
   const int32_t nc = motolii_text_letters(out.text, nullptr);
   out.letters.resize((size_t)std::max(0, nc));
   if (nc > 0) motolii_text_letters(out.text, out.letters[0].data());
+
+  const int32_t ny = motolii_text_letter_ys(out.text, nullptr);
+  out.letterYs.resize((size_t)std::max(0, ny));
+  if (ny > 0) motolii_text_letter_ys(out.text, out.letterYs[0].data());
 
   motolii_text_font(out.text, &out.ascent, &out.descent);
 
@@ -402,9 +538,49 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
     d.error = "the text has no outline to convert";
     return false;
   }
+  // Account for stroke/rim padding added by canvas_type.cpp so converted glyph
+  // coordinates and ownHalf match the rendered text box.
+  out.outline = 0.f;
+  if (d.stage && d.stage->camera && d.stage->h > 0) {
+    const math::double4 up = d.stage->camera->getProjectionMatrix() *
+                             d.stage->camera->getViewMatrix() *
+                             math::double4{0, 1, 0, 1};
+    const double units =
+        std::fabs(up.w) > 1e-9 ? 0.5 * (double)d.stage->h * up.y / up.w : 0.0;
+    if (units > 1e-6) {
+      if (has_valid_hex_color(doc_word(d, layer, "stroke"))) {
+        const double sw =
+            std::max(0.0, doc_number(d, layer, "stroke_width", now, 0.0));
+        const float strokePx = (float)((sw / units) * (double)out.tall);
+        const std::string sa = doc_word(d, layer, "stroke_align");
+        const int edgeAlign = sa == "inside" ? -1 : sa == "outside" ? 1 : 0;
+        out.outline += edgeAlign > 0   ? 2.f * strokePx
+                       : edgeAlign < 0 ? 0.f
+                                       : strokePx;
+      }
+      for (const std::string& entry : doc_stroke_list(d, layer)) {
+        const std::string id = fx_entry_id(entry);
+        if (id.empty()) continue;
+        if (!has_valid_hex_color(doc_word(d, layer, (id + ":stroke").c_str())))
+          continue;
+        const std::string sa =
+            doc_word(d, layer, (id + ":stroke_align").c_str());
+        const int rimAlign = sa == "inside" ? -1 : sa == "outside" ? 1 : 0;
+        if (rimAlign >= 0) {
+          const double rw = std::max(
+              0.0,
+              doc_number(d, layer, (id + ":stroke_width").c_str(), now, 0.0));
+          out.outline += 2.f * (float)((rw / units) * (double)out.tall);
+        }
+      }
+    }
+  }
+  out.boxW = out.wide + out.outline;
+  out.boxH = out.tall + out.outline;
   out.size = std::max(1e-4, doc_number(d, layer, "size", now, 1.0));
   const float lineH = out.ascent + out.descent;
-  out.pxToStage = out.size / (lineH > 0.f ? (double)lineH : (double)out.tall);
+  out.tallBy = lineH > 0.f ? (double)out.tall / (double)lineH : 1.0;
+  out.pxToStage = out.size * out.tallBy / std::max((double)out.boxH, 1e-6);
   return true;
 }
 
@@ -633,13 +809,61 @@ bool doc_to_path(Doc& d, int layer) {
     all.reserve(loops.size());
     for (const auto& l : loops) all.push_back(&l);
     const float cx = lay.x0 + 0.5f * lay.wide, cy = lay.y0 + 0.5f * lay.tall;
-    const std::string path =
-        serialize_loops_path(all, cx, cy, 1.0 / std::max((double)lay.tall, 1.0));
+    const double boxH = std::max((double)lay.boxH, 1.0);
+    const std::string path = serialize_loops_path(all, cx, cy, 1.0 / boxH);
     if (path.empty()) return d.error = "it has no outline to make a path of", false;
     const double now = d.stage ? d.stage->now : 0.0;
-    const double sx = doc_number(d, layer, "scale_x", now, 1.0) * lay.tall * lay.pxToStage;
-    const double sy = doc_number(d, layer, "scale_y", now, 1.0) * lay.tall * lay.pxToStage;
+    const double wideRatio = std::max((double)lay.boxW / boxH, 1e-3);
+    // Keep `size` (and any `size` keyframes) untouched: `doc_place` multiplies
+    // `size * scale`, and the text mesh height was `tallBy` (vs `1.0` for path),
+    // so scaling `scale_x/y` by `tallBy` preserves exact world size & anchor.
+    const bool sxKeyed = doc_keys(d, layer, "scale_x") > 0;
+    const bool syKeyed = doc_keys(d, layer, "scale_y") > 0;
+    const double sx = doc_number(d, layer, "scale_x", now, 1.0) * lay.tallBy;
+    const double sy = doc_number(d, layer, "scale_y", now, 1.0) * lay.tallBy;
+    // Plain cut text and cut paths both scale live stroke width by plainHigh
+    // in evaluate_cut_shape, so stroke_width stays unchanged for cut meshes;
+    // non-cut vector text uses strokeScale = tall and scales by tall / boxH.
+    const auto shownIt = d.on_stage.shown.find(layer);
+    const bool isCutMesh = shownIt != d.on_stage.shown.end()
+                               ? (shownIt->second.drawn &&
+                                  shownIt->second.drawn->cut)
+                               : (doc_word(d, layer, "stroke_align").empty() ||
+                                  doc_word(d, layer, "stroke_align") == "center");
+    const double strokeRatio =
+        (!isCutMesh && lay.outline > 0.f && lay.boxH > 0.f)
+            ? (double)lay.tall / boxH
+            : 1.0;
+    const bool swKeyed = doc_keys(d, layer, "stroke_width") > 0;
+    const double sw = doc_number(d, layer, "stroke_width", now, 0.0);
+    struct RimScale {
+      std::string prop;
+      bool keyed;
+      double val;
+    };
+    std::vector<RimScale> rimScales;
+    if (strokeRatio < 0.999999) {
+      for (const std::string& entry : doc_stroke_list(d, layer)) {
+        const std::string id = fx_entry_id(entry);
+        if (id.empty()) continue;
+        const std::string prop = id + ":stroke_width";
+        const bool k = doc_keys(d, layer, prop.c_str()) > 0;
+        const double v = doc_number(d, layer, prop.c_str(), now, 0.0);
+        if (k || v > 0.0) rimScales.push_back({prop, k, v});
+      }
+    }
     doc_act(d);
+    const auto scaleProp = [&](const char* name, bool keyed, double factor,
+                               double scaledStatic) {
+      if (keyed) {
+        return doc_change(
+            d, sqlite3_mprintf(
+                   "update keyframe set value = value * %!.17g "
+                   "where layer = %d and name = %Q",
+                   factor, layer, name));
+      }
+      return doc_set(d, layer, name, scaledStatic);
+    };
     bool ok = doc_change(
                   d, sqlite3_mprintf(
                          "update keyframe set value = 'shape' where layer = %d "
@@ -647,8 +871,15 @@ bool doc_to_path(Doc& d, int layer) {
                          layer)) &&
               doc_say(d, layer, "shape", "path") &&
               doc_say(d, layer, "path", path.c_str()) &&
-              doc_set(d, layer, "scale_x", sx) &&
-              doc_set(d, layer, "scale_y", sy);
+              doc_set(d, layer, "wide", wideRatio) &&
+              scaleProp("scale_x", sxKeyed, lay.tallBy, sx) &&
+              scaleProp("scale_y", syKeyed, lay.tallBy, sy);
+    if (ok && strokeRatio < 0.999999 && (swKeyed || sw > 0.0))
+      ok = scaleProp("stroke_width", swKeyed, strokeRatio, sw * strokeRatio);
+    for (const auto& r : rimScales)
+      if (ok)
+        ok = scaleProp(r.prop.c_str(), r.keyed, strokeRatio,
+                       r.val * strokeRatio);
     if (!ok) d.act.ok = false;
     return doc_acted(d) && ok;
   }
@@ -687,11 +918,45 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
   const std::string fill = doc_word(d, layer, "fill");
   const std::string stroke = doc_word(d, layer, "stroke");
   const std::string space = doc_word(d, layer, "space");
+  const std::string metrics = doc_word(d, layer, "metrics");
+  const std::string fontFeatures = doc_word(d, layer, "font_features");
   const double strokeWidth = doc_number(d, layer, "stroke_width", now, 0.0);
   const double start = doc_number(d, layer, "start", 0.0, 0.0);
   const double duration = doc_number(d, layer, "duration", 0.0, -1.0);
   const double opacity = doc_number(d, layer, "opacity", now, 1.0);
   const double origParent = doc_number(d, layer, "parent", 0.0, 0.0);
+  const double origX = doc_number(d, layer, "x", now, 0.0);
+  const double origY = doc_number(d, layer, "y", now, 0.0);
+  const double origZ = doc_number(d, layer, "z", now, 0.0);
+  const double origSx = doc_number(d, layer, "scale_x", now, 1.0);
+  const double origSy = doc_number(d, layer, "scale_y", now, 1.0);
+  const double origSz = doc_number(d, layer, "scale_z", now, 1.0);
+  const double origRot = doc_number(d, layer, "rotate", now, 0.0);
+  const double origRotX = doc_number(d, layer, "rotate_x", now, 0.0);
+  const double origRotY = doc_number(d, layer, "rotate_y", now, 0.0);
+  const double origAx = doc_number(d, layer, "anchor_x", now, 0.0);
+  const double origAy = doc_number(d, layer, "anchor_y", now, 0.0);
+  const double origAz = doc_number(d, layer, "anchor_z", now, 0.0);
+  // Shift grp's origin to the original text box center so non-zero anchor_x/y/z
+  // produces zero visual displacement.
+  math::float2 ownHalf{
+      (float)(0.5 * lay.tallBy * lay.boxW / std::max((double)lay.boxH, 1.0)),
+      (float)(0.5 * lay.tallBy)};
+  float ownDeep = 0.f;
+  if (d.on_stage.shown.count(layer))
+    doc_anchor_half(d, layer, &ownHalf, &ownDeep);
+  const double rad = (double)TAU / 360.0;
+  const math::mat4 rotMat =
+      math::mat4::rotation(origRot * rad, math::double3{0, 0, 1}) *
+      math::mat4::rotation(origRotY * rad, math::double3{0, 1, 0}) *
+      math::mat4::rotation(origRotX * rad, math::double3{1, 0, 0});
+  const double effSz = origSz == 0.0 ? 1e-3 : origSz;
+  const math::double3 anchorShift =
+      (rotMat * math::double4{lay.size * origSx * origAx * (double)ownHalf.x,
+                              lay.size * origSy * origAy * (double)ownHalf.y,
+                              lay.size * effSz * origAz * (double)ownDeep, 0.0})
+          .xyz;
+  const math::double3 grpPos = math::double3{origX, origY, origZ} - anchorShift;
   const float cx = lay.x0 + 0.5f * lay.wide;
   const float cy = lay.y0 + 0.5f * lay.tall;
 
@@ -701,12 +966,10 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
   if (ok) {
     const std::string gname =
         baseName + (strokesMode ? " (Strokes)" : " (Letters)");
-    // Keep grp at identity while parenting children so doc_parent preserves each
-    // child's exact local offset, then apply the original text's transform last.
     ok = doc_say(d, grp, "name", gname.c_str()) &&
          doc_set(d, grp, "start", start) &&
-         doc_set(d, grp, "duration", duration);
-    if (ok && !space.empty()) ok = doc_say(d, grp, "space", space.c_str());
+         doc_set(d, grp, "duration", duration) &&
+         set_space_raw(d, grp, space);
   }
 
   const auto cps = utf8_codepoints(lay.words);
@@ -714,25 +977,68 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
 
   if (!strokesMode) {
     // One editable text layer per non-whitespace glyph, placed at its exact
-    // Parley layout coordinates relative to the original text box centre.
+    // layout coordinates relative to the original text box centre.
     const double italic = doc_number(d, layer, "italic", now, 0.0);
+    constexpr float kPixelsPerPoint = 96.f / 72.f;
     for (size_t i = 0; i < cps.size() && i < lay.letters.size() && ok; ++i) {
       const std::string& ch = cps[i];
       if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == "　")
         continue;
+      float lcx = 0.f, lcy = 0.f;
+      letter_box_center(lay, i, lcx, lcy);
+      // Match the standalone single-glyph layer's ink-to-box offset so kerning
+      // pairs (e.g. "Wo"), CJK punctuation, and vertical forms align to 0px.
       const auto& lt = lay.letters[i];
-      const int lineIdx = std::clamp((int)std::lround(lt[4]), 0,
-                                     (int)lay.lines.size() - 1);
-      const auto& ln = lay.lines[(size_t)lineIdx];
-      const float lcx =
-          lt[3] > lt[2] ? 0.5f * (lt[2] + lt[3]) : lt[0] + 0.5f * lt[1];
-      const float lcy = ln[0] - 0.5f * (ln[1] - ln[2]);
+      if (lt[3] > lt[2] && i < lay.letterYs.size() &&
+          lay.letterYs[i][3] > lay.letterYs[i][2]) {
+        MotoliiText* solo = motolii_text_new(
+            ch.c_str(), "", lay.fonts.c_str(), lay.fine * kPixelsPerPoint,
+            lay.lineSpacing, 0.f, lay.slant, 0.f, 0, 0.f, lay.vertical ? 1 : 0,
+            lay.kinsoku.c_str(), 0, lay.features.c_str());
+        if (solo) {
+          const int32_t snl = motolii_text_lines(solo, nullptr);
+          std::vector<std::array<float, 5>> slines((size_t)std::max(0, snl));
+          if (snl > 0) motolii_text_lines(solo, slines[0].data());
+          const uint8_t* sv = nullptr;
+          const float* sp = nullptr;
+          int32_t svc = 0, spc = 0;
+          motolii_text_path(solo, &sv, &svc, &sp, &spc);
+          if (!slines.empty() && spc > 0 && sp) {
+            float bx0 = slines[0][3], bx1 = bx0;
+            float by0 = slines[0][0] - slines[0][1];
+            float by1 = slines.back()[0] + slines.back()[2];
+            for (const auto& sl : slines)
+              bx0 = std::min(bx0, sl[3]), bx1 = std::max(bx1, sl[3] + sl[4]);
+            float ix0 = 1e30f, ix1 = -1e30f, iy0 = 1e30f, iy1 = -1e30f;
+            for (int32_t p = 0; p < spc; ++p) {
+              const float px = sp[2 * p], py = sp[2 * p + 1];
+              bx0 = std::min(bx0, px), bx1 = std::max(bx1, px);
+              by0 = std::min(by0, py), by1 = std::max(by1, py);
+              ix0 = std::min(ix0, px), ix1 = std::max(ix1, px);
+              iy0 = std::min(iy0, py), iy1 = std::max(iy1, py);
+            }
+            if (ix1 > ix0 && iy1 > iy0) {
+              const float soloBoxCx = 0.5f * (bx0 + bx1);
+              const float soloBoxCy = 0.5f * (by0 + by1);
+              const float soloInkCx = 0.5f * (ix0 + ix1);
+              const float soloInkCy = 0.5f * (iy0 + iy1);
+              const float origInkCx = 0.5f * (lt[2] + lt[3]);
+              const float origInkCy =
+                  0.5f * (lay.letterYs[i][2] + lay.letterYs[i][3]);
+              lcx = origInkCx - (soloInkCx - soloBoxCx);
+              lcy = origInkCy - (soloInkCy - soloBoxCy);
+            }
+          }
+          motolii_text_free(solo);
+        }
+      }
       const int child = doc_add(d, "text", lay.fontFile.c_str());
       if (!child) {
         ok = false;
         break;
       }
-      ok = doc_say(d, child, "text", ch.c_str()) &&
+      ok = set_space_raw(d, child, space) &&
+           doc_say(d, child, "text", ch.c_str()) &&
            doc_say(d, child, "name", ch.c_str()) &&
            doc_set(d, child, "size", lay.size) &&
            doc_set(d, child, "x", ((double)lcx - cx) * lay.pxToStage) &&
@@ -740,13 +1046,17 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
            doc_set(d, child, "start", start) &&
            doc_set(d, child, "duration", duration) &&
            doc_set(d, child, "opacity", opacity) &&
-           doc_parent(d, child, (double)grp);
+           set_parent_raw(d, child, (double)grp);
+      if (ok && lay.vertical) ok = doc_say(d, child, "writing", "vertical");
+      if (ok && !metrics.empty())
+        ok = doc_say(d, child, "metrics", metrics.c_str());
+      if (ok && !fontFeatures.empty())
+        ok = doc_say(d, child, "font_features", fontFeatures.c_str());
       if (ok && italic != 0.0) ok = doc_set(d, child, "italic", italic);
       if (ok && !fill.empty()) ok = doc_say(d, child, "fill", fill.c_str());
       if (ok && !stroke.empty())
         ok = doc_say(d, child, "stroke", stroke.c_str()) &&
              doc_set(d, child, "stroke_width", strokeWidth);
-      if (ok && !space.empty()) ok = doc_say(d, child, "space", space.c_str());
       if (ok) ++created;
     }
   } else {
@@ -809,6 +1119,7 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
       const auto& part = parts[pi];
       const float pcx = 0.5f * (part.minX + part.maxX);
       const float pcy = 0.5f * (part.minY + part.maxY);
+      const float pw = std::max(part.maxX - part.minX, 1.f);
       const float ph = std::max(part.maxY - part.minY, 1.f);
       const std::string path =
           serialize_loops_path(part.loops, pcx, pcy, 1.0 / (double)ph);
@@ -820,13 +1131,8 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
       float bestDist = 1e30f;
       if (!lay.lines.empty()) {
         for (size_t li = 0; li < lay.letters.size() && li < cps.size(); ++li) {
-          const auto& lt = lay.letters[li];
-          const int lidx = std::clamp((int)std::lround(lt[4]), 0,
-                                      (int)lay.lines.size() - 1);
-          const auto& ln = lay.lines[(size_t)lidx];
-          const float lcx =
-              lt[3] > lt[2] ? 0.5f * (lt[2] + lt[3]) : lt[0] + 0.5f * lt[1];
-          const float lcy = ln[0] - 0.5f * (ln[1] - ln[2]);
+          float lcx = 0.f, lcy = 0.f;
+          letter_box_center(lay, li, lcx, lcy);
           const float dist = std::hypot(pcx - lcx, pcy - lcy);
           if (dist < bestDist) bestDist = dist, bestChar = (int)li;
         }
@@ -843,7 +1149,9 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
         break;
       }
       const double scale = (double)ph * lay.pxToStage;
-      ok = doc_say(d, child, "path", path.c_str()) &&
+      ok = set_space_raw(d, child, space) &&
+           doc_say(d, child, "path", path.c_str()) &&
+           doc_set(d, child, "wide", std::max((double)pw / (double)ph, 1e-3)) &&
            doc_say(d, child, "name", partName.c_str()) &&
            doc_set(d, child, "x", ((double)pcx - cx) * lay.pxToStage) &&
            doc_set(d, child, "y", -((double)pcy - cy) * lay.pxToStage) &&
@@ -852,13 +1160,12 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
            doc_set(d, child, "start", start) &&
            doc_set(d, child, "duration", duration) &&
            doc_set(d, child, "opacity", opacity) &&
-           doc_parent(d, child, (double)grp);
+           set_parent_raw(d, child, (double)grp);
       if (ok)
         ok = doc_say(d, child, "fill", fill.empty() ? "ffffff" : fill.c_str());
       if (ok && !stroke.empty())
         ok = doc_say(d, child, "stroke", stroke.c_str()) &&
              doc_set(d, child, "stroke_width", strokeWidth);
-      if (ok && !space.empty()) ok = doc_say(d, child, "space", space.c_str());
       if (ok) ++created;
     }
   }
@@ -868,15 +1175,17 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
     ok = false;
   }
   if (ok) {
-    ok = doc_set(d, grp, "x", doc_number(d, layer, "x", now, 0.0)) &&
-         doc_set(d, grp, "y", doc_number(d, layer, "y", now, 0.0)) &&
-         doc_set(d, grp, "z", doc_number(d, layer, "z", now, 0.0)) &&
-         doc_set(d, grp, "scale_x", doc_number(d, layer, "scale_x", now, 1.0)) &&
-         doc_set(d, grp, "scale_y", doc_number(d, layer, "scale_y", now, 1.0)) &&
-         doc_set(d, grp, "rotate", doc_number(d, layer, "rotate", now, 0.0)) &&
-         doc_set(d, grp, "rotate_x", doc_number(d, layer, "rotate_x", now, 0.0)) &&
-         doc_set(d, grp, "rotate_y", doc_number(d, layer, "rotate_y", now, 0.0));
-    if (ok && origParent > 0.5) ok = doc_parent(d, grp, origParent);
+    if (origParent > 0.5) ok = set_parent_raw(d, grp, origParent);
+    if (ok)
+      ok = doc_set(d, grp, "x", grpPos.x) && doc_set(d, grp, "y", grpPos.y) &&
+           doc_set(d, grp, "z", grpPos.z) &&
+           doc_set(d, grp, "scale_x", origSx) &&
+           doc_set(d, grp, "scale_y", origSy) &&
+           doc_set(d, grp, "rotate", origRot) &&
+           doc_set(d, grp, "rotate_x", origRotX) &&
+           doc_set(d, grp, "rotate_y", origRotY);
+    if (ok && origSz > 0.0 && std::fabs(origSz - 1.0) > 1e-9)
+      ok = doc_set(d, grp, "scale_z", origSz);
   }
   if (ok) ok = doc_set(d, layer, "visible", 0.0);
   if (!ok) d.act.ok = false;

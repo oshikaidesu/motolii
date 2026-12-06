@@ -75,6 +75,37 @@ String? slotFontSample(String? charClass, {required bool list}) =>
       _ => null,
     };
 
+/// Zoom factor for Fonts shelf specimens derived from [ShelfMemory.fxTileSize]
+/// (50..180, default 76 -> 1.0x).
+double fontZoomScale(double tileSize) {
+  final clamped = tileSize.clamp(50.0, 180.0);
+  if (clamped <= 76.0) {
+    return 1.0 - ((76.0 - clamped) / 26.0) * 0.22;
+  }
+  return 1.0 + ((clamped - 76.0) / 104.0) * 0.85;
+}
+
+/// Builds the zoomed [ShelfLook] for the Fonts shelf without altering default metrics at 76px.
+ShelfLook fontShelfLook(double tileSize) {
+  final base = shelfLooks['Fonts']!;
+  final s = fontZoomScale(tileSize);
+  if ((s - 1.0).abs() < 0.001) return base;
+  final rowScale = 0.35 + 0.65 * s;
+  return ShelfLook(
+    base.form,
+    cell: (base.cell * (0.4 + 0.6 * s)).roundToDouble(),
+    sized: base.sized,
+    min: base.min,
+    aspect: base.aspect,
+    height: ((base.height ?? 96) * rowScale).roundToDouble(),
+    row: (base.row * rowScale).roundToDouble(),
+    rowArt: base.rowArt,
+    rowGap: base.rowGap,
+    top: base.top,
+    eased: base.eased,
+  );
+}
+
 /// One font as a tile of the Fonts shelf: a row (narrow) or a card (wide), its sample set in its own face.
 Widget fontTile(
   FontFile f,
@@ -84,6 +115,8 @@ Widget fontTile(
   required FontCommands commands,
   required bool onText,
   required bool picked,
+  ShelfLook? look,
+  double zoomScale = 1.0,
   String? activeClass,
   String liveText = '',
   bool previewLayerText = false,
@@ -100,6 +133,7 @@ Widget fontTile(
       (previewLayerText && liveText.isNotEmpty
           ? liveText
           : nativeFontSample(f, tagSet, list: list));
+  final sampleSize = (list ? 16.0 : 26.0) * zoomScale;
 
   return RepaintBoundary(
     child: ShelfTile(
@@ -109,7 +143,7 @@ Widget fontTile(
         label: f.script ?? '',
         about: f.sample ?? '',
       ),
-      shelfLooks['Fonts']!,
+      look ?? shelfLooks['Fonts']!,
       list: list,
       picked: picked,
       picks: false,
@@ -127,7 +161,7 @@ Widget fontTile(
       art: (_) => _FontSample(
         font: f,
         text: sampleText,
-        size: list ? 16 : 26,
+        size: sampleSize,
         color: dockInk(picked, Grey.g95),
       ),
       says: meta.isEmpty ? f.family : '${f.family}  ·  $meta',
