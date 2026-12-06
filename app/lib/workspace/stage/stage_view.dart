@@ -691,8 +691,9 @@ class _StageViewState extends State<StageView>
             final inCamView = camActive && !wsNow.freeEye;
             final editingThisPath =
                 _editingPath != null && _editingPath == widget.selected;
-            // What the stage paints around and over the preview: the one painter, once for all of it or once for each side of the engine's image.
-            ViewPainter painter(ViewPart part, {bool marked = false}) =>
+            // What the stage paints around and over the preview: all interactive chrome
+            // is drawn uniformly in Flutter (ViewPainter) in lockstep with GPU frames.
+            ViewPainter painter(ViewPart part, {bool hasDesk = false}) =>
                 ViewPainter(
                   scene,
                   v,
@@ -702,12 +703,13 @@ class _StageViewState extends State<StageView>
                   safe: widget.safe,
                   alpha: widget.alpha,
                   part: part,
+                  hasDesk: hasDesk,
                   pivots: widget.tool.pivots,
                   met: _drag.met,
                   gaps: _drag.gaps,
                   hideGizmos: quiet,
                   keepCameraGizmos: playing && !scrubbing,
-                  marked: marked,
+                  marked: false,
                   trail: trail,
                   parent: _parentOf(),
                   grip: _drag.heldGrip,
@@ -729,20 +731,9 @@ class _StageViewState extends State<StageView>
               textured: widget.texture != null,
             );
             final liveHover = quiet ? null : _hover;
-            desk.pick(
-              quiet ||
-                      editingThisPath ||
-                      (widget.tool.make == 'camera' && inCamView) ||
-                      pickingTarget
-                  ? null
-                  : widget.selected,
-              quiet ||
-                      editingThisPath ||
-                      (widget.tool.make == 'camera' && inCamView) ||
-                      pickingTarget
-                  ? null
-                  : liveHover,
-            );
+            // Engine only needs selected layer id for snapshot_time details;
+            // hover is handled locally by ViewPainter without GPU redraws.
+            desk.pick(widget.selected, null);
             final make = widget.tool.make;
             final stageCursor = pickingTarget
                 ? (liveHover != null && liveHover != activeCam
@@ -1084,6 +1075,9 @@ class _StageViewState extends State<StageView>
                                     widget.texture == null
                                         ? ViewPart.all
                                         : ViewPart.under,
+                                    hasDesk:
+                                        desk.id != null &&
+                                        widget.texture != null,
                                   ),
                                 ),
                               ),
@@ -1176,10 +1170,7 @@ class _StageViewState extends State<StageView>
                               if (widget.texture != null)
                                 IgnorePointer(
                                   child: CustomPaint(
-                                    painter: painter(
-                                      ViewPart.over,
-                                      marked: desk.id != null,
-                                    ),
+                                    painter: painter(ViewPart.over),
                                   ),
                                 ),
                               if (widget.rulers)
@@ -1197,7 +1188,7 @@ class _StageViewState extends State<StageView>
                                   scene: scene,
                                   v: v,
                                   lasso: _draw.lasso,
-                                  marked: desk.id != null,
+                                  marked: true,
                                 ),
                               if (!quiet && editingThisPath)
                                 _modePill(

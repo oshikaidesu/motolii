@@ -19,6 +19,7 @@
 #include "entry/on_render_thread.h"
 #include "entry/render_thread.h"
 #include "entry/window.h"
+#include "preview/playback_cache.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
 #include "stage/render/render_stage.h"
@@ -83,6 +84,41 @@ int motolii_export(Motolii* m, const char* mp4) {
       way.hasSounds = true;
       for (const auto& [who, tells] : m->s->sounding)
         way.sounds.push_back(tells());
+      // Smart-render reuse: when export matches full-res opaque composition
+      // cache frames (no motion blur, no alpha, matching frame rate, integer
+      // start frame), reuse cached RAM/SSD frames and backfill newly rendered
+      // frames back into the cache asynchronously.
+      const double compRate =
+          std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
+      const bool canSmartRender =
+          way.blur <= 1 && !way.alpha && !std::getenv("MOTOLII_KEEP_NONE") &&
+          std::fabs(exportRate - compRate) < 1e-3 &&
+          std::fabs(from * exportRate - std::round(from * exportRate)) < 1e-4;
+      if (canSmartRender) {
+        const int rateInt = (int)std::lround(compRate);
+        const int startFrame = (int)std::lround(from * exportRate);
+        stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
+                          rateInt);
+        way.readCached = [m, startFrame](int i, std::vector<uint8_t>& out) {
+          return stage_cache_read_frame(m->playback.cache, startFrame + i, out);
+        };
+        way.storeCached = [m, startFrame](int i,
+                                          const std::vector<uint8_t>& pic) {
+          stage_cache_store_frame(m->playback.cache, startFrame + i, pic);
+        };
+        way.tickOnly = [m](double done) {
+          std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+          std::deque<std::function<void()>> todo;
+          {
+            std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+            todo.swap(m->render_thread.asked);
+          }
+          for (auto& does : todo) does();
+          m->d->video_export.written_fraction.store(done,
+                                                    std::memory_order_relaxed);
+          return m->d->video_export.cancelled.load(std::memory_order_relaxed);
+        };
+      }
       // RAII unlock guard guarantees the lock is re-acquired even if film() throws.
       struct UnlockGuard {
         std::recursive_timed_mutex& mtx;

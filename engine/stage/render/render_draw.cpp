@@ -374,6 +374,17 @@ bool film(Stage& s, const char* path, int frameCount,
   for (int i = 0; i < frameCount && !cancelled && !pipeFailed; ++i) {
     std::vector<uint8_t> pic = writer.acquire(&pipeFailed);
     if (pipeFailed) break;
+    // Smart-render fast path: reuse a full-resolution RGBA8 frame already on
+    // RAM/SSD without evaluating the document or invoking the GPU.
+    if (samples == 1 && said.readCached && said.readCached(i, pic)) {
+      if (said.tickOnly && said.tickOnly((double)i / frameCount)) {
+        cancelled = true;
+        writer.recycle(std::move(pic));
+        break;
+      }
+      writer.submit(std::move(pic));
+      continue;
+    }
     if (samples > 1) std::fill(sum.begin(), sum.end(), 0u);
     for (int k = 0; k < samples; ++k) {
       // Time of this sample: the frame itself, or one of several around it for
@@ -400,6 +411,8 @@ bool film(Stage& s, const char* path, int frameCount,
     if (samples > 1)
       for (size_t j = 0; j < pic.size(); ++j)
         pic[j] = (uint8_t)((sum[j] + samples / 2) / samples);
+    else if (said.storeCached)
+      said.storeCached(i, pic);
     writer.submit(std::move(pic));
   }
   const bool writeOk = writer.finish();

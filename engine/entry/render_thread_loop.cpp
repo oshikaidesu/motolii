@@ -207,6 +207,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       lap(0);
       m->render_thread.status = "doing the changes asked";
       breadcrumb("changes");
+      bool hadDocWrite = false;
       {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         const long rows = sqlite3_total_changes(m->d->file);
@@ -227,8 +228,10 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         // Catch-all revision bump for posted() calls that skip
         // on_render_thread. Harmless if already bumped: stage_cache_fresh
         // compares for equality.
-        if (sqlite3_total_changes(m->d->file) != rows)
+        if (sqlite3_total_changes(m->d->file) != rows) {
+          hadDocWrite = true;
           m->revision.fetch_add(1, std::memory_order_release);
+        }
       }
       lap(1);
       if (mosh_done.exchange(false)) {
@@ -260,8 +263,12 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       };
       const auto had = finished();
       const bool ready = !m->live || live_ready(*m->s, m->live);
-      // Tell Flutter that a frame is available.
+      // Publish deferred Stage overlay bounds in lockstep with GPU frame
+      // completion so pixels and Flutter chrome never diverge by a frame.
+      if (m->live) snapshot_commit_through(m, m->live->completedSyncSeq);
+      // Tell Flutter that a frame (and its synchronized overlay bounds) landed.
       if (finished() != had) {
+        snapshot_notify(m);
         void (*listener)(void*) = nullptr;
         void* with = nullptr;
         {
@@ -275,7 +282,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       m->render_thread.status = "keeping pictures ahead";
       breadcrumb("cache");
       const auto t = std::chrono::steady_clock::now();
-      if (!todo.empty() || m->playback.playing || m->render_thread.changed)
+      if (hadDocWrite || m->playback.playing || m->render_thread.changed)
         m->render_thread.stirred = t;
       m->render_thread.ahead = false;
       // Cache a few frames of each video ahead while idle (no live GPU frame in flight).
@@ -289,15 +296,16 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           if (shown.drawn) begun += frames_ahead(*m->s, shown.drawn, 2);
         if (begun) m->s->engine->flush();
         m->render_thread.ahead = begun > 0;
-        // After 5 s idle, write work-area frames that would be late to disk.
-        if (t - m->render_thread.stirred > std::chrono::seconds(5) &&
+        // After 1.5 s idle, write work-area frames to disk continuously.
+        if (t - m->render_thread.stirred > std::chrono::milliseconds(1500) &&
             !std::getenv("MOTOLII_KEEP_NONE")) {
           const double cacheRate =
               std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
           stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
-                            cacheRate);
+                            (int)std::lround(cacheRate));
           m->render_thread.ahead =
-              stage_cache_one(m->playback.cache, *m->d, *m->s, cacheRate,
+              stage_cache_one(m->playback.cache, *m->d, *m->s,
+                              (int)std::lround(cacheRate),
                               m->resolution.budget) ||
               m->render_thread.ahead;
         }
@@ -394,6 +402,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       std::map<const void*, Stage::Sound> sounds;
       // A relation that remembers has not caught up → redraw next beat.
       bool behind = false;
+      const uint64_t frameSyncSeq = m->live ? ++m->snapshots.nextSyncSeq : 0;
       {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         m->render_thread.evaluating = true;
@@ -409,17 +418,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         time_is(*m->s, m->playback.now);
         m->s->later = nullptr;
         m->playback.cache.dirty_scene = false;
-        if (m->s->desk.w) {
-          auto& k = m->s->desk;
-          k.picked = m->window.pick > 0 &&
-                     doc_frame(*m->d, m->window.pick, m->playback.now, k.pick);
-          k.hovered =
-              m->window.hover > 0 && m->window.hover != m->window.pick &&
-              doc_frame(*m->d, m->window.hover, m->playback.now, k.hover);
-          k.rotateHandle = doc_word(*m->d, m->window.pick, "kind") != "camera";
-          doc_desk_cameras(*m->d, m->playback.now, m->window.pick, *m->s);
-        }
-        snapshot_time(m);
+        snapshot_time(m, frameSyncSeq);
         bent_seen = m->s->bent
                         ? m->s->bent->changes.load(std::memory_order_acquire)
                         : 0;
@@ -427,7 +426,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         behind = std::exchange(m->d->solver.behind, false);
         sounds = heard_told(*m->s);
       }
-      snapshot_notify(m);
+      if (!frameSyncSeq) snapshot_notify(m);
       const auto videos_from = std::chrono::steady_clock::now();
       const long late_before = video_late;
       m->render_thread.status = "putting the films at the moment";
@@ -450,20 +449,29 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       heard(sounds, m->playback.heard, m->playback.now, m->playback.playing);
       const auto evaluated = std::chrono::steady_clock::now();
       double cacheRate = (double)RATE;
+      int cacheWorkStart = 0, cacheWorkEnd = -1;
       if (m->playback.playing) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         cacheRate =
             std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
+        const int rateInt = (int)std::lround(cacheRate);
+        double wFrom = 0.0, wTo = 0.0;
+        doc_work(*m->d, &wFrom, &wTo);
+        cacheWorkStart = std::max(0, (int)std::floor(wFrom * rateInt));
+        cacheWorkEnd = (int)std::ceil(wTo * rateInt);
         stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
-                          cacheRate);
+                          rateInt);
       } else {
         // Defer full SQLite hash + directory scan while editing/scrubbing;
-        // keep revision stale so playback start or 5s idle refreshes once.
+        // keep revision stale so playback start or 1.5s idle refreshes once.
         auto& k = m->playback.cache;
         if (!k.state.empty() &&
             (k.revision != m->revision.load() || k.seen != files_changed() ||
              k.w != m->s->w || k.h != m->s->h)) {
           k.state.clear();
+          k.ram.clear();
+          k.ramBytes = 0;
+          k.shown_at = -1;
           k.needed = false;
           k.heavy_streak = 0;
           {
@@ -475,17 +483,32 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       }
       m->render_thread.status = "drawing";
       breadcrumb("draw");
-      // During playback, use a cached frame if one exists.
-      if (!m->playback.playing || m->d->working_camera.asked ||
-          m->window.second || m->s->transparentStage ||
-          !stage_cache_show(m->playback.cache, *m->s, m->live, m->playback.now,
-                            cacheRate)) {
+      // During playback, use a cached frame if one exists (never while editing
+      // camera, isolated group, transparent preview, or secondary camera view).
+      const uint64_t submitsBefore = m->live ? m->live->submitCount : 0;
+      bool usedCache = false;
+      if (m->playback.playing && !m->d->working_camera.asked &&
+          m->d->isolated_group <= 0 && !m->window.second &&
+          !m->s->transparentStage) {
+        usedCache = stage_cache_show(m->playback.cache, *m->s, m->live,
+                                     m->playback.now,
+                                     (int)std::lround(cacheRate),
+                                     cacheWorkStart, cacheWorkEnd,
+                                     m->playback.loop.load());
+      }
+      if (!usedCache) {
         if (m->playback.cache.dirty_scene) {
           std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
           time_is(*m->s, m->playback.now);
           m->playback.cache.dirty_scene = false;
         }
         live_camera(m);
+      }
+      if (frameSyncSeq && m->live) {
+        if (m->live->submitCount != submitsBefore)
+          live_tag_latest(m->live, frameSyncSeq);
+        else
+          snapshot_commit_through(m, frameSyncSeq), snapshot_notify(m);
       }
       const auto rendered = std::chrono::steady_clock::now();
       lap(5);
@@ -518,6 +541,14 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         return 1e3 * std::chrono::duration<double>(b - a).count();
       };
       m->resolution.frame_ms = ms(round_at, rendered);
+      // Remember when live playback exceeds budget so idle caching fills the
+      // work area continuously without probing frames again.
+      if (m->playback.playing && !usedCache &&
+          (m->resolution.frame_ms > m->resolution.budget ||
+           m->resolution.gpu_ms > m->resolution.budget)) {
+        if (++m->playback.cache.heavy_streak >= 2)
+          stage_cache_mark_needed(m->playback.cache);
+      }
       // A frame took the render thread longer than a beat to make, so the next
       // beat came while it was busy. That is a missed 60 fps. It is reported
       // with the time of each part.
@@ -563,7 +594,10 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   }
   for (auto& [who, h] : m->playback.heard) heard_off(h);
   if (m->display.beat) m->display.beat->stop();
-  if (m->playback.cache.next.valid()) delete m->playback.cache.next.get();
+  for (auto& job : m->playback.cache.prefetch) {
+    if (job.fut.valid()) delete job.fut.get();
+  }
+  m->playback.cache.prefetch.clear();
   if (m->d) {
     // Drain synchronous tasks queued right before closing while Doc and Stage
     // are still alive so callers blocked on future::get() never deadlock or UAF.

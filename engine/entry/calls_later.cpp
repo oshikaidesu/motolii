@@ -545,7 +545,7 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
           for (int t; in >> t;) m->window.watched.insert(t);
           // Snapshot now, don't wait for the next preview cycle.
           snapshot_time(m);
-          ok = 1, m->render_thread.changed = true;
+          ok = 1;
         }
         // word: "w h x y scale point". Result 1 when image exists.
         else if (c == "desk") {
@@ -620,7 +620,10 @@ int motolii_later(Motolii* m, const char* call, int layer, const char* name,
         std::fprintf(stderr, "motolii: snapshot after %s threw (unknown)\n",
                      c.c_str());
       }
-      m->render_thread.changed = true;
+      // Selection/watch/query calls never change rendered pixels; avoid forcing
+      // a full GPU redraw or resetting idle playback-cache timers.
+      if (c != "pick" && c != "watch" && c != "ask" && c != "drag_start")
+        m->render_thread.changed = true;
       {
         std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
         m->later.answers[ticket] = {ok,

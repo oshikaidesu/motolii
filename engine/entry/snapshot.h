@@ -15,6 +15,8 @@
 //   what moves, at the
 //     time that was drawn.
 #include <chrono>
+#include <cstdint>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <string>
@@ -69,6 +71,15 @@ struct Snapshots {
   // The window's single listener: Dart_PostCObject and the port it posts to.
   bool (*post)(int64_t port, void* message) = nullptr;
   int64_t port = 0;
+  // Time snapshots queued behind an in-flight GPU frame so Dart overlay bounds
+  // publish at the exact instant the corresponding pixel buffer hits `front`.
+  struct DeferredTime {
+    uint64_t syncSeq = 0;
+    std::vector<double> layout;
+    std::string detail;
+  };
+  std::deque<DeferredTime> deferredTime;
+  uint64_t nextSyncSeq = 0;
   // When it was last posted to.
   std::chrono::steady_clock::time_point posted_at{};
 };
@@ -96,7 +107,12 @@ std::string snapshot_stale(Motolii* m);
 // transform values as the stage shows them. For the selected layer and the
 // layers the app watches it also holds the values that move at this time. For
 // the selected layer it also holds its points and handles.
-void snapshot_time(Motolii* m);
+// When `deferSyncSeq` > 0, the built time snapshot is held in `deferredTime`
+// until `snapshot_commit_through(m, syncSeq)` runs when that GPU frame lands.
+void snapshot_time(Motolii* m, uint64_t deferSyncSeq = 0);
+
+// Publishes the newest deferred time snapshot with syncSeq <= `syncSeq`.
+void snapshot_commit_through(Motolii* m, uint64_t syncSeq);
 
 // Tells the app, through its listener, which snapshots are new. Call it after
 // the document has been released, following Lumit's rule. The argument is a bit

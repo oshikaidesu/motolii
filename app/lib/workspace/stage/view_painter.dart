@@ -45,6 +45,7 @@ class ViewPainter extends CustomPainter {
     required this.safe,
     this.alpha = false,
     this.part = ViewPart.all,
+    this.hasDesk = false,
     this.pivots = false,
     this.met = (null, null),
     this.gaps = const [],
@@ -89,6 +90,9 @@ class ViewPainter extends CustomPainter {
   /// Which part to paint: below the preview, above it, or all.
   final ViewPart part;
 
+  /// True while the engine desk texture draws the pasteboard dim and 1px border.
+  final bool hasDesk;
+
   /// Whether to show every layer's anchor point (Pivots).
   final bool pivots;
 
@@ -127,16 +131,18 @@ class ViewPainter extends CustomPainter {
     c.clipRect(v.area);
     if (part != ViewPart.over) {
       if (alpha) _checkerboard(c, comp);
-      // Crisp 1px composition boundary so the canvas frame is unambiguous even with Safe Area off.
-      c.drawRect(
-        Rect.fromLTRB(
-          comp.left.floorToDouble() - 0.5,
-          comp.top.floorToDouble() - 0.5,
-          comp.right.ceilToDouble() + 0.5,
-          comp.bottom.ceilToDouble() + 0.5,
-        ),
-        linePaint(Grey.g26, 1.0),
-      );
+      // Crisp 1px composition boundary when the engine desk texture is not drawing it.
+      if (!hasDesk) {
+        c.drawRect(
+          Rect.fromLTRB(
+            comp.left.floorToDouble() - 0.5,
+            comp.top.floorToDouble() - 0.5,
+            comp.right.ceilToDouble() + 0.5,
+            comp.bottom.ceilToDouble() + 0.5,
+          ),
+          linePaint(Grey.g26, 1.0),
+        );
+      }
     }
     if (part == ViewPart.under) {
       c.restore();
@@ -716,8 +722,10 @@ class ViewPainter extends CustomPainter {
   @override
   bool shouldRepaint(ViewPainter o) {
     if (o.part != part || o.v != v) return true;
-    // The backdrop under the engine texture depends only on viewport and alpha checkerboard.
-    if (part == ViewPart.under) return o.alpha != alpha;
+    // The backdrop under the engine texture depends only on viewport, desk state, and alpha checkerboard.
+    if (part == ViewPart.under) {
+      return o.alpha != alpha || o.hasDesk != hasDesk;
+    }
     // During normal playback (gizmos hidden, no Flutter camera gizmo pass), only grid/safe/guides/snap draw.
     if (part == ViewPart.over &&
         hideGizmos &&

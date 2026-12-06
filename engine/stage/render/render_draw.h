@@ -45,6 +45,12 @@ struct FilmWay {
   bool alpha = false;
   bool hasSounds = false;
   std::vector<Stage::Sound> sounds;
+  // Optional smart-render hooks for reusing/populating the SSD playback cache
+  // (only used when blur <= 1). `tickOnly` updates export progress/cancel/queue
+  // without running `time_is` when `readCached` hits.
+  std::function<bool(int, std::vector<uint8_t>&)> readCached;
+  std::function<void(int, const std::vector<uint8_t>&)> storeCached;
+  std::function<bool(double)> tickOnly;
 };
 // Renders `frameCount` frames of the stage at 60 frames per second and writes
 // them to `path` with ffmpeg. Returns true if ffmpeg succeeded. The format

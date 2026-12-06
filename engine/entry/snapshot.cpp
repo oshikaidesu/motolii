@@ -494,7 +494,7 @@ std::string snapshot_stale(Motolii* m) {
   return stale;
 }
 
-void snapshot_time(Motolii* m) {
+void snapshot_time(Motolii* m, uint64_t deferSyncSeq) {
   Doc& d = *m->d;
   const SnapshotKeepsWhy keep{d};
   const double at = m->playback.now;
@@ -507,9 +507,9 @@ void snapshot_time(Motolii* m) {
   //   bounds[8], seen[4], shows[14] (value, driven pairs × 7),
   // and the load is the last frame's two times in ms: the render thread's own
   // and the GPU's.
-  // Filled where the app will read it (Snapshots::timeLayout): the app is not
-  // reading this copy, and it is handed over whole at the end.
-  std::vector<double>& layout = m->snapshots.timeLayout.back();
+  std::vector<double> deferredLayout;
+  std::vector<double>& layout =
+      deferSyncSeq > 0 ? deferredLayout : m->snapshots.timeLayout.back();
   layout.clear();
   layout.reserve(2 + (size_t)n + (size_t)n * 26 + 2);
   layout.push_back(at);
@@ -545,7 +545,8 @@ void snapshot_time(Motolii* m) {
   layout.push_back(m->resolution.frame_ms);
   layout.push_back(m->resolution.gpu_ms);
 
-  // JSON detail: only selected/watched layers' values, gizmo, points, handles.
+  // JSON detail: selected/watched layers' values/points/handles, plus every
+  // camera layer's gizmo so Edit View renders all cameras from Dart.
   rapidjson::StringBuffer out;
   SnapshotWriter w(out);
   w.StartObject();
@@ -554,16 +555,19 @@ void snapshot_time(Motolii* m) {
     const int t = layers[i];
     const bool picked = t == m->window.pick;
     const bool watched = m->window.watched.count(t);
-    if (!picked && !watched) continue;
+    const bool isCamera = doc_literal_word(d, t, "kind") == "camera";
+    if (!picked && !watched && !isCamera) continue;
     w.Key(std::to_string(t).c_str()), w.StartObject();
     if (const std::string g = doc_gizmo(d, t, at); !g.empty())
       w.Key("gizmo"), w.String(g.c_str());
-    w.Key("value"), w.StartObject();
-    for (const std::string& name : snapshot_words(motolii_moving(m, t)))
-      if (double v = 0; doc_value(d, t, name.c_str(), at, &v))
-        doc_macro_over(d, t, name.c_str(), at, &v), w.Key(name.c_str()),
-            w.Double(v);
-    w.EndObject();
+    if (picked || watched) {
+      w.Key("value"), w.StartObject();
+      for (const std::string& name : snapshot_words(motolii_moving(m, t)))
+        if (double v = 0; doc_value(d, t, name.c_str(), at, &v))
+          doc_macro_over(d, t, name.c_str(), at, &v), w.Key(name.c_str()),
+              w.Double(v);
+      w.EndObject();
+    }
     if (picked) {
       std::vector<double> xy(512), of(512);
       int p = doc_points(d, t, at, xy.data(), (int)(xy.size() / 2));
@@ -593,13 +597,40 @@ void snapshot_time(Motolii* m) {
   }
   w.EndObject();
   w.EndObject();
+  std::string detail(out.GetString(), out.GetSize());
+  if (deferSyncSeq > 0) {
+    m->snapshots.deferredTime.push_back(
+        {deferSyncSeq, std::move(deferredLayout), std::move(detail)});
+    return;
+  }
+  m->snapshots.deferredTime.clear();
   std::lock_guard<std::mutex> hold(m->snapshots.lock);
   ++m->snapshots.timeVersion;
   // The detail is handed over again only when it differs: with nothing picked
   // or nothing of it moving, every frame's is the same.
-  if (std::string detail(out.GetString(), out.GetSize());
-      detail != m->snapshots.time)
+  if (detail != m->snapshots.time)
     m->snapshots.time = std::move(detail),
+    m->snapshots.timeDetailVersion = m->snapshots.timeVersion;
+  m->snapshots.timeLayout.publish();
+  m->snapshots.pending |= 2;
+}
+
+void snapshot_commit_through(Motolii* m, uint64_t syncSeq) {
+  if (!m || m->snapshots.deferredTime.empty()) return;
+  Snapshots::DeferredTime latest;
+  bool found = false;
+  while (!m->snapshots.deferredTime.empty() &&
+         m->snapshots.deferredTime.front().syncSeq <= syncSeq) {
+    latest = std::move(m->snapshots.deferredTime.front());
+    m->snapshots.deferredTime.pop_front();
+    found = true;
+  }
+  if (!found) return;
+  m->snapshots.timeLayout.back() = std::move(latest.layout);
+  std::lock_guard<std::mutex> hold(m->snapshots.lock);
+  ++m->snapshots.timeVersion;
+  if (latest.detail != m->snapshots.time)
+    m->snapshots.time = std::move(latest.detail),
     m->snapshots.timeDetailVersion = m->snapshots.timeVersion;
   m->snapshots.timeLayout.publish();
   m->snapshots.pending |= 2;

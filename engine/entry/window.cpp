@@ -187,8 +187,13 @@ const char* motolii_cache(Motolii* m) {
 namespace motolii {
 
 int pick_is(Motolii* m, int layer, int hover) {
-  m->window.pick = layer, m->window.hover = hover,
-  m->render_thread.changed = true;
+  const bool pickChanged = m->window.pick != layer;
+  const bool hoverChanged = m->window.hover != hover;
+  if (!pickChanged && !hoverChanged) return 1;
+  m->window.pick = layer, m->window.hover = hover;
+  // Selection/hover chrome is drawn by Flutter's ViewPainter, so changing pick
+  // or hover never forces a full GPU scene redraw or resets idle cache timers.
+  if (pickChanged && m->d) snapshot_time(m);
   return 1;
 }
 int desk_is(Motolii* m, int w, int h, double x, double y, double scale,

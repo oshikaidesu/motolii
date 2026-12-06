@@ -54,15 +54,25 @@ struct Live {
     std::shared_ptr<std::atomic<bool>> dawnDone;
     int mainSlot = -1;
     int deskSlot = -1;
+    uint64_t syncSeq = 0;
   };
   static constexpr int MAX_FLIGHT = N * 2;
   InFlight flight[MAX_FLIGHT] = {};
   int flightHead = 0;
   int flightCount = 0;
+  // Monotonic count of GPU frames submitted via live_draw/live_show.
+  uint64_t submitCount = 0;
+  // Highest snapshot sync sequence whose GPU frame has completed and moved to
+  // `front`. Used to publish Stage overlay bounds in lockstep with pixels.
+  uint64_t completedSyncSeq = 0;
   // The Live that covers the editing window's whole stage pane (see desk_lay in
   // render.h). While it is set, the stage is drawn there instead of into this
   Live* desk = nullptr;
 };
+
+// Tags the most recently submitted in-flight GPU frame with a snapshot sync
+// sequence so its UI bounds publish when that frame lands in `front`.
+void live_tag_latest(Live* l, uint64_t syncSeq);
 
 // Creates the shared buffers and wraps them as Filament render targets. A size
 // of 0 means the stage's own size. Returns null if a buffer or texture cannot
