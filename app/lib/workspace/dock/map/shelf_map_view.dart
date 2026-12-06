@@ -108,6 +108,8 @@ class _ShelfMapViewState extends State<ShelfMapView>
   final _forcesMenu = MenuController();
   String? _lastAlikeTapId;
   DateTime? _lastAlikeTapAt;
+  String? _lastMapTapId;
+  DateTime? _lastMapTapAt;
 
   late final AnimationController _cameraAnim =
       AnimationController(
@@ -701,24 +703,31 @@ class _ShelfMapViewState extends State<ShelfMapView>
               if (_over.value != hit) _over.value = hit;
             },
             onExit: (_) => _over.value = null,
+            // Handle double-tap manually inside onTapUp so single clicks fire with 0ms latency
+            // instead of waiting kDoubleTapTimeout (300ms) in Flutter's gesture arena.
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTapUp: (d) {
                 final hit = _hitTest(d.localPosition, layout, shownIds);
-                if (hit != null) {
-                  _from = hit;
-                  widget.press?.call(hit);
-                }
-              },
-              onDoubleTapDown: (d) {
-                final hit = _hitTest(d.localPosition, layout, shownIds);
-                if (hit != null) {
-                  _from = hit;
+                if (hit == null) return;
+                final now = DateTime.now();
+                final isDouble =
+                    _lastMapTapId == hit &&
+                    _lastMapTapAt != null &&
+                    now.difference(_lastMapTapAt!) <= kDoubleTapTimeout;
+                _from = hit;
+                if (isDouble) {
+                  _lastMapTapId = null;
+                  _lastMapTapAt = null;
                   if (widget.onApply != null) {
                     widget.onApply!(hit);
                   } else {
                     widget.press?.call(hit);
                   }
+                } else {
+                  _lastMapTapId = hit;
+                  _lastMapTapAt = now;
+                  widget.press?.call(hit);
                 }
               },
               child: InteractiveViewer(
@@ -835,7 +844,7 @@ class _ShelfMapViewState extends State<ShelfMapView>
       if (visible.isEmpty) return const SizedBox.shrink();
 
       final showNames = visible.length <= 48 && screenW >= 78.0;
-      final allowAnimate = scale >= 0.80;
+      final allowAnimate = visible.length <= 64 && screenW >= 36.0;
 
       return Stack(
         clipBehavior: Clip.none,
@@ -868,16 +877,10 @@ class _ShelfMapViewState extends State<ShelfMapView>
   }) {
     final isPicked = widget.picked == id;
     final detail = widget.detailBuilder;
-    // Animate only the picked or hovered tile rather than up to 64 tiles at once.
+    // Animate visible detail tiles on the map so motion effects are immediately readable.
     final content = detail == null
         ? fallbackTile
-        : (!animate || isPicked
-              ? detail(id, tint, isPicked, animate && isPicked)
-              : ValueListenableBuilder<String?>(
-                  valueListenable: _over,
-                  builder: (_, hovered, _) =>
-                      detail(id, tint, isPicked, hovered == id),
-                ));
+        : detail(id, tint, isPicked, animate);
     return MouseRegion(
       onEnter: (_) => _over.value = id,
       onExit: (_) => _over.value == id ? _over.value = null : null,
@@ -1341,13 +1344,32 @@ class _ShelfMapViewState extends State<ShelfMapView>
                                 _lastAlikeTapAt = now;
                                 widget.press?.call(id);
                               },
-                              child: SizedBox(
-                                key: ValueKey('ws-alike-$_name-$id'),
-                                width: simTileW,
-                                height: simTileH,
-                                child: ClipRRect(
-                                  borderRadius: Shape.round(3),
-                                  child: tiles[id],
+                              child: Tip(
+                                widget.names[id] ?? id.split('/').last,
+                                child: Container(
+                                  key: ValueKey('ws-alike-$_name-$id'),
+                                  width: simTileW,
+                                  height: simTileH,
+                                  decoration: BoxDecoration(
+                                    borderRadius: Shape.round(3),
+                                    border: Border.all(
+                                      color: widget.picked == id
+                                          ? WindowTokens.accent
+                                          : WindowTokens.line,
+                                      width: widget.picked == id ? 1.5 : 1,
+                                    ),
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: Shape.round(2),
+                                    child:
+                                        widget.detailBuilder?.call(
+                                          id,
+                                          palette[id] ?? WindowTokens.accent,
+                                          widget.picked == id,
+                                          false,
+                                        ) ??
+                                        tiles[id],
+                                  ),
                                 ),
                               ),
                             ),

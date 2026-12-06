@@ -1,6 +1,7 @@
 // The cards whose inside the window draws itself, by the engine's card name.
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/audio/audio_body.dart';
 import 'package:motolii/inspector/blend/blend_preview.dart';
 import 'package:motolii/inspector/camera/camera_view.dart';
 import 'package:motolii/inspector/card_declaration.dart';
@@ -80,6 +81,12 @@ final hostCards =
         drawn: MacrosBody.drawn,
         absorbs: const {},
         body: (card) => MacrosBody(card),
+        fold: null,
+      ),
+      'Audio': (
+        drawn: AudioBody.drawn,
+        absorbs: const {},
+        body: (card) => AudioBody(card),
         fold: null,
       ),
     };

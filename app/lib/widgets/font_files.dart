@@ -6,13 +6,59 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:motolii/storage/font_bytes.dart';
 
-/// Font files currently loading, failed, or loaded into Flutter's registry.
+/// Font files currently loading, queued, failed, or loaded into Flutter's registry.
 final _loading = <String>{};
 final _failed = <String>{};
 final _ready = <String>{};
+final _queue = <String>[];
+int _inFlight = 0;
+const _maxConcurrentFonts = 2;
+Timer? _notifyTimer;
 
-/// Increments whenever an external font file finishes loading so widgets displaying it can rebuild.
+/// Increments whenever one or more external font files finish loading (coalesced to avoid scroll jank).
 final fontFilesReady = ValueNotifier<int>(0);
+
+void _scheduleReadyNotify() {
+  _notifyTimer ??= Timer(const Duration(milliseconds: 50), () {
+    _notifyTimer = null;
+    fontFilesReady.value++;
+  });
+}
+
+void _pumpFontQueue() {
+  while (_inFlight < _maxConcurrentFonts && _queue.isNotEmpty) {
+    // LIFO so fonts currently scrolled into view load before ones already scrolled past.
+    final path = _queue.removeLast();
+    if (_ready.contains(path) || _failed.contains(path)) {
+      _loading.remove(path);
+      continue;
+    }
+    _inFlight++;
+    unawaited(_loadOneFont(path));
+  }
+}
+
+Future<void> _loadOneFont(String path) async {
+  try {
+    final bytes = await readFontBytes(path);
+    await (FontLoader(
+      path,
+    )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+    _loading.remove(path);
+    if (_ready.add(path)) _scheduleReadyNotify();
+  } on Object {
+    // Missing or unreadable font keeps the caller's fallback family instead of rendering tofu.
+    _loading.remove(path);
+    if (_failed.add(path)) _scheduleReadyNotify();
+  } finally {
+    _inFlight--;
+    _pumpFontQueue();
+  }
+}
+
+/// True once [path] has finished loading (or failed) so per-tile listeners can stop listening.
+bool isFontSettled(String path) =>
+    path.isEmpty || _ready.contains(path) || _failed.contains(path);
 
 /// True while [path] is actively being read and registered into Flutter's font registry.
 bool isFontLoading(String path) =>
@@ -42,7 +88,16 @@ String? fontFileFamily(String path) {
   if (path.isEmpty || _failed.contains(path)) return null;
   if (_ready.contains(path)) return path;
   if (_loading.add(path)) {
-    Zone.root.run(() => unawaited(loadFontFile(path)));
+    _queue.add(path);
+    Zone.root.run(_pumpFontQueue);
+  } else {
+    // Promote already-queued visible font to the top of the LIFO stack.
+    final idx = _queue.indexOf(path);
+    if (idx >= 0 && idx != _queue.length - 1) {
+      _queue
+        ..removeAt(idx)
+        ..add(path);
+    }
   }
   return null;
 }

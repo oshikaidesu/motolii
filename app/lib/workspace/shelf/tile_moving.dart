@@ -1,5 +1,5 @@
 // A tile's moving image: played forward and back on a shared 12 fps clock while
-// playing (12 fps when hovered/boosted, staggered 6 fps in background), otherwise its still.
+// playing, otherwise its still.
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/disk.dart';
@@ -135,7 +135,6 @@ class TileMovingState extends State<TileMoving> {
   bool _scrolling = false;
   bool _visible = true;
   int _visChecks = 0;
-  int _phase = 0;
   ScrollPosition? _scrollPos;
   RenderBox? _scrollBox;
   Size _windowSize = Size.zero;
@@ -164,7 +163,6 @@ class TileMovingState extends State<TileMoving> {
   void _follow() {
     _stamp = TileMoving._stampOf(widget.file);
     _bundle = TileMoving._providersOf(widget.file);
-    _phase = widget.file.hashCode & 1;
     final go = widget.playing && _awake && _bundle.animated;
     if (go == _clocked) return;
     _clocked = go;
@@ -180,9 +178,6 @@ class TileMovingState extends State<TileMoving> {
 
   void _next() {
     if (!mounted || _scrolling) return;
-    final tick = _Beat.beat.value;
-    // Non-boosted background tiles tick staggered at 6 fps (halves repaint & decode load).
-    if (!widget.boost && (tick & 1) != _phase) return;
     // Re-check viewport visibility periodically rather than walking RenderObjects every tick.
     if (_visChecks == 0 || (_visChecks % 10) == 0) {
       _visible = _inSight();

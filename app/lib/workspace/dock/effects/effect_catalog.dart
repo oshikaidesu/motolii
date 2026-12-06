@@ -92,14 +92,18 @@ EffectListing effectListing({
   // Search matches the name, or what the effect does in its author's words
   // It also matches the tags read from the effect (ShelfTags), each word on its own.
   // When nothing matches, as for a misspelt or partial word, the nearest five by RapidFuzz are shown, like "Did you mean".
-  Set<String> tagsOf(String id) => {
-    ...tags.of('Effects', id, seen[id]?.tags ?? const {}),
-    if (seen[id]?.from == 'screen') ...TileReview.visualTags('', id),
-    if (seen[id]?.from == 'screen' && hasCustomCardUi(ws, id)) ...const [
-      'vism',
-      'custom-ui',
-    ],
-  };
+  final tagCache = <String, Set<String>>{};
+  Set<String> tagsOf(String id) => tagCache.putIfAbsent(
+    id,
+    () => {
+      ...tags.of('Effects', id, seen[id]?.tags ?? const {}),
+      if (seen[id]?.from == 'screen') ...TileReview.visualTags('', id),
+      if (seen[id]?.from == 'screen' && hasCustomCardUi(ws, id)) ...const [
+        'vism',
+        'custom-ui',
+      ],
+    },
+  );
   bool found(String q, EffectEntry e) =>
       q.isEmpty ||
       e.name.toLowerCase().contains(q.toLowerCase()) ||
@@ -212,6 +216,20 @@ EffectListing effectListing({
               : e.label == chip))
         e,
   ];
+  // Default varied discovery order prevents A-prefixed effects from monopolizing the top row;
+  // search queries, Recent, and explicit A–Z sort preserve their natural ordering.
+  if (c.query.trim().isEmpty &&
+      place != 'Recent' &&
+      !c.mem.fxAlpha &&
+      shown.length > 2) {
+    final seed = c.mem.fxOrderSeed;
+    final emptyIdx = shown.indexWhere((e) => e.id == 'empty:effect');
+    final emptyEntry = emptyIdx >= 0 ? shown.removeAt(emptyIdx) : null;
+    int mix(String id) => Object.hash(id, seed);
+
+    shown.sort((a, b) => mix(a.id).compareTo(mix(b.id)));
+    if (emptyEntry != null) shown.insert(0, emptyEntry);
+  }
   // An effect the deck holds but the shelf does not: its name is kept and marked. Layer effects are excluded, since they wait for a layer.
   final known = {
     ...every.map((e) => e.id),

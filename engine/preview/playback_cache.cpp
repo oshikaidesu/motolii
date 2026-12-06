@@ -168,6 +168,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   k.state.assign((size_t)std::max(1.0, std::ceil(doc_seconds(d) * rate)) + 1,
                  0);
   k.needed = false;
+  k.heavy_streak = 0;
   // Reset each pointer as it is destroyed. `shown` is created during playback
   // rather than with the target, so a stale pointer would be destroyed twice,
   // and a stale `target` would be drawn into after it was destroyed.
@@ -180,12 +181,24 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
     stage_cache_tell(k);
     return;
   }
-  // Frames already on disk for this key, from an earlier session or from before
-  // an undo.
-  for (int i = 0; i < (int)k.state.size(); ++i) {
-    std::error_code e;
-    if (std::filesystem::exists(stage_cache_file(k, i), e)) {
-      k.state[i] = 2;
+  // Scan existing cache files for this key in one directory pass instead of
+  // issuing thousands of per-frame stat() syscalls on long compositions.
+  char prefixBuf[32];
+  std::snprintf(prefixBuf, sizeof prefixBuf, "stage_%016llx_",
+                (unsigned long long)k.key);
+  const std::string prefix(prefixBuf);
+  std::error_code dirErr;
+  for (const auto& entry :
+       std::filesystem::directory_iterator(cache_dir(), dirErr)) {
+    const std::string name = entry.path().filename().generic_string();
+    if (name.rfind(prefix, 0) != 0 || name.size() < prefix.size() + 5) continue;
+    if (name.compare(name.size() - 4, 4, ".zst") != 0) continue;
+    const std::string idxStr =
+        name.substr(prefix.size(), name.size() - prefix.size() - 4);
+    char* end = nullptr;
+    const long idx = std::strtol(idxStr.c_str(), &end, 10);
+    if (end && *end == '\0' && idx >= 0 && idx < (long)k.state.size()) {
+      k.state[(size_t)idx] = 2;
       k.needed = true;
     }
   }
@@ -307,10 +320,16 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   // frame's time made a song placed with the playhead at 0 start at 4.6 s.
   s.now = playhead;
   // GPU timing here includes readPixels readback, so require 1.5x budget on GPU
-  // to avoid false positives on light scenes; once a heavy frame is seen, cache
-  // continuously so read-ahead and the cache bar never fragment.
+  // to avoid false positives on light scenes; require 2 consecutive heavy frames
+  // when no screen shader is active so a single cold video seek does not cache
+  // thousands of frames of an otherwise fast-playing video.
   const bool heavy = moment > budget_ms || gpu > budget_ms * 1.5;
-  if (heavy) k.needed = true;
+  if (heavy) {
+    ++k.heavy_streak;
+    if (hasOver || k.heavy_streak >= 2) k.needed = true;
+  } else {
+    k.heavy_streak = 0;
+  }
   if (k.needed) {
     ++cache_unwritten;
     cache_write(stage_cache_file(k, at), std::move(*pixels));

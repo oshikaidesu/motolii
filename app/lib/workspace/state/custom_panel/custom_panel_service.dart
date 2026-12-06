@@ -332,25 +332,64 @@ String customPanelAction(
 
 final _cardUiCache = <String, bool>{};
 Object? _cardUiCacheOwner;
+final _cardUiWarmQueue = <String>[];
+bool _cardUiWarming = false;
 
 /// Clears cached `.ui.js` detection results (called when packs are imported or folders reload).
 void clearCustomCardUiCache() {
   _cardUiCache.clear();
+  _cardUiWarmQueue.clear();
+  _cardUiWarming = false;
   _cardUiCacheOwner = null;
 }
 
 /// True when [effectPath] has a sidecar `<stem>.ui.js` or co-located `renderCard(ctx)`.
+/// Bulk shelf builds must never block the UI thread reading 1,400+ files synchronously;
+/// unknown entries return false on the first pass and warm asynchronously in small chunks.
 bool hasCustomCardUi(WorkspaceController ws, String effectPath) {
   final m = ws.inside;
   if (effectPath.isEmpty || m == null || m.isClosed) return false;
   if (!identical(_cardUiCacheOwner, m)) {
     _cardUiCache.clear();
+    _cardUiWarmQueue.clear();
+    _cardUiWarming = false;
     _cardUiCacheOwner = m;
   }
-  return _cardUiCache.putIfAbsent(
-    effectPath,
-    () => m.cardUiFile(effectPath).isNotEmpty,
-  );
+  if (_cardUiCache[effectPath] case final cached?) return cached;
+  // Fast synchronous check only for explicit .vism bundles/manifests (rare, <1ms);
+  // defer the 1,400+ regular shaders/scripts to chunked micro-batches so focusing Effects never freezes.
+  if (effectPath.endsWith('.vism') || effectPath.endsWith('/vism.json')) {
+    final hit = m.cardUiFile(effectPath).isNotEmpty;
+    _cardUiCache[effectPath] = hit;
+    return hit;
+  }
+  _cardUiCache[effectPath] = false;
+  _cardUiWarmQueue.add(effectPath);
+  if (!_cardUiWarming) {
+    _cardUiWarming = true;
+    _pumpCardUiWarm(m);
+  }
+  return false;
+}
+
+void _pumpCardUiWarm(Motolii m) {
+  Future<void>.delayed(const Duration(milliseconds: 16), () {
+    if (!identical(_cardUiCacheOwner, m) || m.isClosed) {
+      _cardUiWarming = false;
+      return;
+    }
+    var n = 0;
+    while (n < 32 && _cardUiWarmQueue.isNotEmpty) {
+      final path = _cardUiWarmQueue.removeLast();
+      _cardUiCache[path] = m.cardUiFile(path).isNotEmpty;
+      n++;
+    }
+    if (_cardUiWarmQueue.isNotEmpty) {
+      _pumpCardUiWarm(m);
+    } else {
+      _cardUiWarming = false;
+    }
+  });
 }
 
 /// Resolves a custom Inspector card UI (`<effect>.ui.js` sidecar or co-located `renderCard`)

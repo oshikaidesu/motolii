@@ -160,4 +160,146 @@ class FontsController {
 
   /// The dots as images Flutter can draw, by file, and the files whose image is being made.
   final dotImages = <String, ui.Image>{}, dotsMaking = <String>{};
+
+  static const _scriptKeys = <String>[
+    'japanese',
+    'korean',
+    'chinese',
+    'arabic',
+    'hebrew',
+    'greek',
+    'russian',
+    'cyrillic',
+    'thai',
+  ];
+
+  static const _styleGroups = <String, List<String>>{
+    'mincho': [
+      'mincho',
+      'serif',
+      'songti',
+      'kaisei',
+      'shippori',
+      'garamond',
+      'baskerville',
+      'georgia',
+      'times',
+    ],
+    'gothic': [
+      'gothic',
+      'sans',
+      'kaku',
+      'hiragino',
+      'helvetica',
+      'avenir',
+      'inter',
+      'futura',
+      'arial',
+    ],
+    'rounded': ['maru', 'round', 'rounded', 'comic', 'chalk'],
+    'mono': ['mono', 'code', 'courier', 'menlo', 'consolas', 'fixed'],
+    'script': [
+      'script',
+      'brush',
+      'hand',
+      'cursive',
+      'callig',
+      'zapfino',
+      'snell',
+    ],
+    'bold': [
+      'bold',
+      'heavy',
+      'black',
+      'extrabold',
+      'semibold',
+      'demibold',
+      'w6',
+      'w7',
+      'w8',
+      'w9',
+    ],
+    'light': ['light', 'thin', 'ultralight', 'hairline', 'w1', 'w2', 'w3'],
+    'italic': ['italic', 'oblique', 'slant'],
+  };
+
+  Set<String> _traitsOf(FontFile f, WorkspaceController ws) {
+    final t = <String>{...tagsOf(f, ws)};
+    final fam = f.family.toLowerCase();
+    for (final s in _scriptKeys) {
+      if (t.contains(s) || fam.contains(s)) t.add('script:$s');
+    }
+    if (fam.contains('hiragino') ||
+        fam.contains('mincho') ||
+        fam.contains('gothic') ||
+        fam.contains('kaisei') ||
+        fam.contains('shippori') ||
+        fam.contains('meiryo') ||
+        fam.contains('kaku') ||
+        fam.contains('maru')) {
+      t.add('script:japanese');
+    }
+    for (final MapEntry(:key, value: words) in _styleGroups.entries) {
+      if (words.any((w) => t.contains(w) || fam.contains(w))) {
+        t.add('style:$key');
+      }
+    }
+    return t;
+  }
+
+  /// Structured script + typographic style vector for stronger Font Map clustering.
+  Float32List styleVectorOf(FontFile f, WorkspaceController ws) {
+    final traits = _traitsOf(f, ws);
+    final keys = [
+      for (final s in _scriptKeys) 'script:$s',
+      for (final k in _styleGroups.keys) 'style:$k',
+    ];
+    final v = Float32List(keys.length);
+    for (var i = 0; i < keys.length; i++) {
+      if (traits.contains(keys[i])) {
+        v[i] = i < _scriptKeys.length ? 2.0 : 1.2;
+      }
+    }
+    return v;
+  }
+
+  /// Ranks up to [limit] fonts most similar to [target] by script, style, weight, and map proximity.
+  List<FontFile> similarFonts(
+    FontFile target,
+    List<FontFile> pool,
+    WorkspaceController ws, {
+    int limit = 8,
+  }) {
+    final want = _traitsOf(target, ws);
+    final wantScripts = want.where((x) => x.startsWith('script:')).toSet();
+    final wantStyles = want.where((x) => x.startsWith('style:')).toSet();
+    final mapRank = <String, int>{};
+    if (target.path case final tp? when map.places.value.containsKey(tp)) {
+      final near = map.alike(tp, [for (final f in pool) ?f.path], limit * 3);
+      for (var i = 1; i < near.length; i++) {
+        mapRank[near[i]] = near.length - i;
+      }
+    }
+    final scored = <(FontFile, double)>[];
+    for (final f in pool) {
+      if (f.family == target.family) continue;
+      final got = _traitsOf(f, ws);
+      final gotScripts = got.where((x) => x.startsWith('script:')).toSet();
+      final gotStyles = got.where((x) => x.startsWith('style:')).toSet();
+      var score = 0.0;
+      if (wantScripts.isEmpty && gotScripts.isEmpty) {
+        score += 5.0; // Both Latin/general.
+      } else {
+        score += wantScripts.intersection(gotScripts).length * 7.0;
+      }
+      score += wantStyles.intersection(gotStyles).length * 4.0;
+      score += want.intersection(got).length * 0.8;
+      if (f.path != null && mapRank.containsKey(f.path)) {
+        score += mapRank[f.path]! * 0.35;
+      }
+      if (score > 0.5) scored.add((f, score));
+    }
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    return [for (final (f, _) in scored.take(limit)) f];
+  }
 }

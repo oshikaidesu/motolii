@@ -61,6 +61,12 @@ class ShelfMemory {
 
   /// Effects: the tile cell size the user chose with the slider. 76 is the default (shelfLooks).
   double fxTileSize = 76;
+
+  /// Effects: varied discovery order seed (default non-zero so A* effects do not always dominate the top).
+  int fxOrderSeed = 1;
+
+  /// Effects: when true, sort alphabetically A–Z instead of varied discovery order.
+  bool fxAlpha = false;
 }
 
 /// What a shelf body needs from the dock for one build: the memory, the search text, the project, and a way to change local state.

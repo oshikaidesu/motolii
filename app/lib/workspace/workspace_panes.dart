@@ -28,7 +28,8 @@ final workspacePanes = [
   Pane(
     'Effects',
     AppGlyphs.effects,
-    () => const ShelfPane('Effects', 'Search effects and features'),
+    () =>
+        const ShelfPane('Effects', 'Search effects or #tag (e.g. #glow #blur)'),
     at: PaneStrip.shelves,
     minSize: 240,
   ),

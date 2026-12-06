@@ -14,6 +14,7 @@
 
 #include <gst/gst.h>
 
+#include <chrono>
 #include <map>
 #include <string>
 
@@ -28,6 +29,10 @@ struct Heard {
   std::string audio_fx;
   // True while the player is playing.
   bool on = false;
+  // True once an async seek was issued; guards against re-seeking every frame
+  // while GStreamer finishes flushing the previous seek.
+  bool has_seeked = false;
+  std::chrono::steady_clock::time_point seeked_at{};
   // The position in the file, in seconds, that the current time gives. It is -1
   // when the sound is not to be heard.
   double wanted = -1.0;

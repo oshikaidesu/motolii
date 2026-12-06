@@ -1,12 +1,19 @@
 // What the Media shelf asks of the engine: what a file makes, the files the layers use, a file's length and info, and
 // placing files, levels and timesheets as layers, and replacing what a layer shows.
 import 'dart:async';
+import 'dart:isolate';
 
+import 'package:motolii/bridge/engine_paths.dart'
+    show findProgram, motoliiDir, pathSeparator;
 import 'package:motolii/bridge/motolii.dart' show mediaInfoOf, mediaSecondsOf;
 import 'package:motolii/bridge/motolii_document.dart';
+import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/storage/host_platform.dart' show homeFolder;
+import 'package:motolii/storage/shelf/shelf_disk.dart'
+    show envVar, makeFolder, runToolIfThere;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 typedef SheetColumn = ({
@@ -301,5 +308,94 @@ void replaceLayerSource(
     } else {
       refused(why);
     }
+  });
+}
+
+/// Extracts the audio stream of video [layerId] into a standalone `.m4a` audio layer
+/// aligned with the video's start/begin/duration/speed/volume/audio_fx, and mutes the video.
+Future<void> detachAudioFromLayer(WorkspaceController ws, int layerId) async {
+  final m = ws.inside;
+  if (m == null || m.isClosed) return;
+  final rawFile = m.word(layerId, 'file');
+  if (rawFile.isEmpty) return;
+  final file = m.whole(rawFile);
+  final name = m.word(layerId, 'name').trim().isNotEmpty
+      ? m.word(layerId, 'name').trim()
+      : file.split('/').last.replaceFirst(RegExp(r'\.[^.]+$'), '');
+  final start = m.value(layerId, 'start', 0) ?? 0.0;
+  final begin = m.value(layerId, 'begin', 0) ?? 0.0;
+  final duration = m.value(layerId, 'duration', 0) ?? -1.0;
+  final speed = m.value(layerId, 'speed', 0) ?? 1.0;
+  final volume = m.value(layerId, 'volume', 0) ?? 1.0;
+  final audioFx = m.word(layerId, 'audio_fx');
+  final bin = findProgram(
+    'ffmpeg',
+    '$motoliiDir/third_party/ffmpeg_lgpl/bin$pathSeparator${envVar('PATH') ?? ''}',
+  );
+  if (bin.isEmpty) {
+    ws.notice = 'ffmpeg not found — cannot detach audio';
+    return;
+  }
+  final outDir = '$homeFolder/.motolii/detached_audio';
+  final safeStem = name
+      .replaceAll(RegExp(r'[^\w\-ぁ-んァ-ヶ一-龠]+'), '_')
+      .replaceAll(RegExp(r'_+'), '_');
+  final stamp = DateTime.now().millisecondsSinceEpoch;
+  final outPath = '$outDir/${safeStem.isEmpty ? 'audio' : safeStem}_$stamp.m4a';
+  ws.notice = 'Detaching audio from $name…';
+  final ok = await Isolate.run(() {
+    makeFolder(outDir);
+    final fast = runToolIfThere(bin, [
+      '-y',
+      '-i',
+      file,
+      '-vn',
+      '-c:a',
+      'copy',
+      outPath,
+    ]);
+    if (fast != null && fast.exitCode == 0) return true;
+    final aac = runToolIfThere(bin, [
+      '-y',
+      '-i',
+      file,
+      '-vn',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      outPath,
+    ]);
+    return aac != null && aac.exitCode == 0;
+  });
+  if (!identical(ws.inside, m) || m.isClosed) return;
+  if (!ok) {
+    ws.notice = 'No audio track found in $name';
+    return;
+  }
+  m.later('together', number: 1);
+  ws.after(m.later('add', word: outPath), (_, _) {}, (made) => ws.select(made));
+  m.later('say', layer: -1, name: 'name', word: '$name Audio');
+  m.later('set', layer: -1, name: 'start', number: start);
+  if (begin > 0) m.later('set', layer: -1, name: 'begin', number: begin);
+  if (duration > 0) {
+    m.later('set', layer: -1, name: 'duration', number: duration);
+  }
+  if ((speed - 1.0).abs() > 1e-4) {
+    m.later('set', layer: -1, name: 'speed', number: speed);
+  }
+  m.later(
+    'set',
+    layer: -1,
+    name: 'volume',
+    number: volume > 0.01 ? volume : 1.0,
+  );
+  if (audioFx.isNotEmpty) {
+    m.later('say', layer: -1, name: 'audio_fx', word: audioFx);
+  }
+  m.later('set', layer: layerId, name: 'volume', number: 0.0);
+  ws.after(m.later('together'), (_, _) {
+    ws.reread();
+    ws.notice = 'Detached audio: $name Audio';
   });
 }

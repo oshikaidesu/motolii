@@ -1,97 +1,262 @@
-// The title and body fonts at the top of the Fonts shelf.
+// The Fonts shelf header: Favorites quick-filter and a Clip-Studio-style Composite Font
+// preview/editor wired directly to Motolii's character-class `text_styles` rules.
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, Pressable;
+import 'package:motolii/widgets/text_gestures.dart'
+    show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/fonts/font_commands.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/font_tile.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/media/fonts_service.dart';
 
-/// The title and body fonts, shown first on the shelf Headings and Body theme fonts
-/// and Canva's brand fonts.
-/// With no text layer selected, clicking a role chooses which role the next clicked font is for.
-/// With a text layer selected, clicking a role applies that role's font to it. The + button adds a new text in that font.
-class FontRoles extends StatelessWidget {
-  /// The two roles of the shelf [c], their fonts named from [fonts].
+const _compositeSlots = <(String id, String label, String sample)>[
+  ('kanji', '漢字', '表現'),
+  ('hiragana', 'かな', 'とかな'),
+  ('katakana', 'カナ', 'モーション'),
+  ('upper', 'ABC', 'Aa'),
+  ('digit', '123', '24'),
+];
+
+/// Header bar of the Fonts shelf: quick ★ Favorites toggle + Clip-Studio-style Composite Font
+/// (`合成フォント`) live mixed-script preview & per-class font selector.
+class FontRoles extends StatefulWidget {
   const FontRoles(this.c, this.controller, this.fonts, {super.key});
-
-  /// The shelf as it is built now.
   final ShelfContext c;
-
-  /// What the shelf keeps between builds; the fonts used lately are noted in it.
   final FontsController controller;
-
-  /// The fonts the shelf offers; a role's font is named from them.
   final List<FontFile> fonts;
+
+  @override
+  State<FontRoles> createState() => _FontRolesState();
+}
+
+class _FontRolesState extends State<FontRoles> {
+  bool _compositeOpen = false;
+
+  FontFile? _fontByPath(String path) {
+    if (path.isEmpty) return null;
+    for (final f in widget.fonts) {
+      if (f.path == path || f.family == path) return f;
+    }
+    return FontFile(
+      path.split('/').last.replaceFirst(RegExp(r'\.[^.]*$'), ''),
+      path: path,
+    );
+  }
+
+  /// Extracts per-class font paths from the selected text layer's `text_styles` (`@class font-family: ...`).
+  Map<String, String> _classFonts(int? layerId) {
+    if (layerId == null || !isTextLayer(widget.c.ws, layerId)) return const {};
+    final raw = layerWord(widget.c.ws, layerId, 'text_styles');
+    if (raw.isEmpty) return const {};
+    final out = <String, String>{};
+    for (final line in raw.split('\n')) {
+      final trimmed = line.trim();
+      if (!trimmed.startsWith('@')) continue;
+      final sp = trimmed.indexOf(' ');
+      if (sp <= 1) continue;
+      final cls = trimmed.substring(1, sp).trim();
+      final decl = trimmed.substring(sp + 1);
+      final m = RegExp(r'''font-family\s*:\s*['"]?([^;'"]+)['"]?''')
+          .firstMatch(decl);
+      if (m != null) {
+        final v = m.group(1)?.trim() ?? '';
+        if (v.isNotEmpty) out[cls] = v;
+      }
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final commands = FontCommands(c, controller);
-    final t = c.ws.selected, onText = t != null && isTextLayer(c.ws, t);
-    Widget role(String r, String label, String face) {
-      final f =
-          fonts.where((f) => f.path == face).firstOrNull ??
-          FontFile(
-            face.split('/').last.replaceFirst(RegExp(r'\.[^.]*$'), ''),
-            path: face,
-          );
-      final on = !onText && c.ws.fontRole == r;
-      return Expanded(
-        child: Pressable(
-          key: ValueKey('font-role-$r'),
-          onTap: () => onText
-              ? commands.setFace(t, face)
-              : c.set(() => c.ws.fontRole = r),
-          builder: (context, h) => Container(
-            height: Shape.z(46),
-            padding: EdgeInsets.only(left: Shape.s(8), right: Shape.s(4)),
-            color: dockFill(on, h, WindowTokens.card),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: TextStyles.label(dockInk(on, Grey.g63)),
+    final c = widget.c;
+    final commands = FontCommands(c, widget.controller);
+    final t = c.ws.selected;
+    final onText = t != null && isTextLayer(c.ws, t);
+    final starCount = widget.fonts.where((f) => c.starred(f.family)).length;
+    final starOn = c.chip == 'Starred';
+    final basePath = onText ? layerWord(c.ws, t, 'file') : c.ws.titleFace;
+    final baseFont = _fontByPath(basePath);
+    final classMap = _classFonts(t);
+
+    return ValueListenableBuilder<String?>(
+      valueListenable: textClassPicked,
+      builder: (context, pickedClass, _) {
+        final activeClass = onText ? pickedClass : null;
+        final showComposite =
+            _compositeOpen || activeClass != null || classMap.isNotEmpty;
+        return Container(
+          margin: EdgeInsets.only(bottom: WindowTokens.gutter),
+          padding: EdgeInsets.symmetric(
+            horizontal: WindowTokens.inset,
+            vertical: Shape.s(5),
+          ),
+          color: WindowTokens.card,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Chip(
+                    key: const ValueKey('ws-fonts-favorites'),
+                    label: '★ Favorites${starCount > 0 ? ' ($starCount)' : ''}',
+                    on: starOn,
+                    onTap: () => c.pickChip(starOn ? 'All' : 'Starred'),
+                  ),
+                  SizedBox(width: Shape.s(4)),
+                  Chip(
+                    key: const ValueKey('ws-fonts-composite-toggle'),
+                    label: showComposite ? '合成フォント ▾' : '合成フォント ▸',
+                    on: showComposite,
+                    onTap: () {
+                      setState(() => _compositeOpen = !showComposite);
+                      if (showComposite && activeClass != null) {
+                        textClassPicked.value = null;
+                      }
+                    },
+                  ),
+                  const Spacer(),
+                  Chip(
+                    key: const ValueKey('ws-fonts-add-text'),
+                    label: '+ Text',
+                    onTap: () => commands.addIn(
+                      basePath.isNotEmpty ? basePath : c.ws.titleFace,
+                    ),
+                  ),
+                ],
+              ),
+              if (showComposite) ...[
+                SizedBox(height: Shape.s(6)),
+                // Live mixed-script Composite Font preview showing each character class in its own face.
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(8),
+                    vertical: Shape.s(5),
+                  ),
+                  decoration: BoxDecoration(
+                    color: WindowTokens.well,
+                    borderRadius: Shape.round(WindowTokens.radius),
+                    border: Border.all(color: WindowTokens.line),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: RichText(
+                      text: TextSpan(
+                        children: [
+                          for (final (id, _, sample) in _compositeSlots)
+                            () {
+                              final f =
+                                  _fontByPath(classMap[id] ?? '') ?? baseFont;
+                              final isActive = activeClass == id;
+                              final baseStyle = f != null
+                                  ? fontFaceStyle(
+                                      f,
+                                      16,
+                                      isActive
+                                          ? WindowTokens.accentInk
+                                          : Grey.g95,
+                                    )
+                                  : TextStyles.name(
+                                      isActive
+                                          ? WindowTokens.accentInk
+                                          : Grey.g95,
+                                      16,
+                                    );
+                              return TextSpan(
+                                text: '$sample ',
+                                style: baseStyle.copyWith(
+                                  decoration: isActive
+                                      ? TextDecoration.underline
+                                      : TextDecoration.none,
+                                ),
+                              );
+                            }(),
+                        ],
                       ),
-                      SizedBox(height: Shape.s(2)),
-                      Text(
-                        f.family,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: fontFaceStyle(f, 14, dockInk(on, Grey.g95)),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-                Chip(
-                  key: ValueKey('font-add-$r'),
-                  label: '+',
-                  onTap: () => commands.addIn(face),
+                SizedBox(height: Shape.s(5)),
+                Wrap(
+                  spacing: Shape.s(4),
+                  runSpacing: Shape.s(4),
+                  children: [
+                    Chip(
+                      key: const ValueKey('ws-fonts-class-all'),
+                      label: 'All',
+                      on: activeClass == null,
+                      onTap: () => textClassPicked.value = null,
+                    ),
+                    for (final (id, label, _) in _compositeSlots)
+                      () {
+                        final assigned = classMap[id];
+                        final on = activeClass == id;
+                        return Pressable(
+                          key: ValueKey('ws-fonts-class-$id'),
+                          tip: onText
+                              ? 'Select $label class, then click any font below to assign'
+                              : 'Select or add a text layer to assign per-script fonts',
+                          onTap: () {
+                            if (!onText) {
+                              commands.addIn(
+                                basePath.isNotEmpty ? basePath : c.ws.titleFace,
+                              );
+                              return;
+                            }
+                            wordsPicked.value = null;
+                            textClassPicked.value = on ? null : id;
+                          },
+                          builder: (_, h) => Container(
+                            height: Shape.z(18),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: Shape.s(6),
+                            ),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: on
+                                  ? WindowTokens.accent
+                                  : (h
+                                        ? WindowTokens.raised
+                                        : WindowTokens.well),
+                              borderRadius: Shape.round(
+                                WindowTokens.chipRadius,
+                              ),
+                              border: assigned != null && !on
+                                  ? Border.all(
+                                      color: WindowTokens.accentInk.withValues(
+                                        alpha: 0.5,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            child: Text(
+                              label,
+                              style:
+                                  TextStyles.micro(
+                                    on ? WindowTokens.onAccent : Grey.g91,
+                                  ).copyWith(
+                                    fontWeight: on || assigned != null
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                            ),
+                          ),
+                        );
+                      }(),
+                  ],
                 ),
               ],
-            ),
+            ],
           ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: WindowTokens.gutter),
-      child: Row(
-        children: [
-          role('title', 'Title', c.ws.titleFace),
-          SizedBox(width: WindowTokens.gutter),
-          role('body', 'Body', c.ws.bodyFace),
-        ],
-      ),
+        );
+      },
     );
   }
 }

@@ -264,6 +264,17 @@ class _StageViewState extends State<StageView>
           !k.isMetaPressed &&
           !k.isControlPressed &&
           !k.isShiftPressed) {
+        final ws = WorkspaceScope.read(context);
+        // While playing, Space stops playback immediately on KeyDown so cursor jitter or missed KeyUp never blocks pause.
+        if (ws.playing) {
+          ws.playing = false;
+          setState(() {
+            _spaceHeld = false;
+            _spacePanning = false;
+            _spaceDragged = false;
+          });
+          return true;
+        }
         setState(() {
           _spaceHeld = true;
           _spaceDragged = false;

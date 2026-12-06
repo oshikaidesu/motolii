@@ -57,6 +57,8 @@ double heard_loud(const Stage::Sound& a, double now) {
 }  // namespace
 
 void heard_off(Heard& h) {
+  h.on = false;
+  h.has_seeked = false;
   if (!h.bin) return;
   gst_element_set_state(h.bin, GST_STATE_NULL);
   gst_object_unref(h.bin);
@@ -124,17 +126,23 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     h.wanted = on ? at : -1.0;
     if (!on) {
       if (h.on) gst_element_set_state(h.bin, GST_STATE_PAUSED), h.on = false;
+      h.has_seeked = false;
       continue;
     }
+    const auto clockNow = std::chrono::steady_clock::now();
+    // Give GStreamer time to settle an async flushing seek before querying drift,
+    // otherwise !where during flush re-triggers gst_element_seek every render beat.
+    const bool settling =
+        h.on && h.has_seeked &&
+        (clockNow - h.seeked_at) < std::chrono::milliseconds(350);
     gint64 is = -1;
-    const bool where = gst_element_query_position(h.bin, GST_FORMAT_TIME, &is);
-    // Seek when playback has just begun or has strayed more than 0.1 s from the
-    // wanted position.
-    if (!h.on || !where || std::fabs((double)is / GST_SECOND - at) > 0.1) {
-      // The first time, wait up to 200 ms for the player to become ready to be
-      // sought.
+    const bool where =
+        !settling && gst_element_query_position(h.bin, GST_FORMAT_TIME, &is);
+    const double drift = where ? std::fabs((double)is / GST_SECOND - at) : 0.0;
+    if (!h.on || (!settling && (!where || drift > 0.25))) {
+      // Wait briefly on start so playbin is prerolled before the initial seek.
       if (!h.on)
-        gst_element_get_state(h.bin, nullptr, nullptr, 200 * GST_MSECOND);
+        gst_element_get_state(h.bin, nullptr, nullptr, 150 * GST_MSECOND);
       const double rate =
           a.speed < 0.0 ? -std::max(1e-3, std::fabs(a.speed))
                         : std::max(1e-3, std::fabs(a.speed));
@@ -151,6 +159,8 @@ void heard(const std::map<const void*, Stage::Sound>& told,
             GST_SEEK_TYPE_SET, (gint64)(at * GST_SECOND), GST_SEEK_TYPE_NONE,
             -1);
       }
+      h.has_seeked = true;
+      h.seeked_at = clockNow;
     }
     // playbin's own volume, where 1 is unchanged. It follows the layer's
     // volume.

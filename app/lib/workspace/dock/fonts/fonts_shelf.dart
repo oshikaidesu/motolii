@@ -11,7 +11,7 @@ import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/picture_files.dart' show likenessModel;
 import 'package:motolii/storage/reveal_in_finder.dart';
 import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/font_files.dart' show fontFilesReady;
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
@@ -49,6 +49,7 @@ class FontsShelf extends StatefulWidget {
 class _FontsShelfState extends State<FontsShelf> {
   final _menu = GlobalKey<ContextMenuState>();
   String? _tagging;
+  bool _similarOpen = false;
 
   void _tagged(String family, String? to) {
     setState(() => _tagging = null);
@@ -62,9 +63,102 @@ class _FontsShelfState extends State<FontsShelf> {
     _menu.currentState?.show(box?.globalToLocal(at) ?? Offset.zero, items);
   }
 
+  Widget? _similarFontsStrip(
+    FontFile sel,
+    List<FontFile> fonts,
+    ShelfContext c,
+    FontsController controller,
+    FontCommands commands,
+  ) {
+    final similar = controller.similarFonts(sel, fonts, c.ws, limit: 8);
+    if (similar.isEmpty) return null;
+    final onText = c.ws.layer?.kind == LayerKind.text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Pressable(
+            key: const ValueKey('ws-fonts-similar-toggle'),
+            onTap: () => setState(() => _similarOpen = !_similarOpen),
+            builder: (_, h) => Text(
+              _similarOpen
+                  ? 'Similar fonts ▾'
+                  : 'Similar fonts (${similar.length}) ▸',
+              style: TextStyles.micro(h ? Grey.g95 : WindowTokens.seiji)
+                  .copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        if (_similarOpen) ...[
+          SizedBox(height: Shape.s(5)),
+          SizedBox(
+            height: Shape.z(44),
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: similar.length,
+              separatorBuilder: (_, _) => SizedBox(width: Shape.s(5)),
+              itemBuilder: (_, i) {
+                final f = similar[i];
+                final badge = nativeFontBadge(f, controller.tagsOf(f, c.ws));
+                return Pressable(
+                  key: ValueKey('ws-fonts-similar-${f.family}'),
+                  tip: f.family,
+                  onTap: () {
+                    c.pick(f.family);
+                    if (onText) {
+                      commands.setFont(f);
+                    } else {
+                      commands.toRole(f);
+                    }
+                  },
+                  builder: (_, h) => Container(
+                    width: Shape.z(88),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(6),
+                      vertical: Shape.s(3),
+                    ),
+                    decoration: BoxDecoration(
+                      color: h ? WindowTokens.raised : WindowTokens.well,
+                      borderRadius: Shape.round(WindowTokens.radius),
+                      border: Border.all(
+                        color: h ? WindowTokens.accentInk : WindowTokens.line,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$badge Motion',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: fontFaceStyle(f, 13, Grey.g95),
+                        ),
+                        SizedBox(height: Shape.s(1)),
+                        Text(
+                          f.family,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyles.micro(Grey.g63),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.controller.reads, fontFilesReady]),
+    // Only rebuild the whole shelf when font discovery changes; individual tiles listen to fontFilesReady.
+    listenable: widget.controller.reads,
     builder: (context, _) => _shelf(context),
   );
 
@@ -192,6 +286,7 @@ class _FontsShelfState extends State<FontsShelf> {
                                   for (final f in from) fontKindOf(c.ws, f),
                                 ],
                                 all = kinds.toSet().toList();
+                            final byFile = {for (final f in fonts) ?f.path: f};
                             return joinFeatures(
                               [
                                 look,
@@ -200,11 +295,20 @@ class _FontsShelfState extends State<FontsShelf> {
                                     Float32List(all.length)
                                       ..[all.indexOf(k)] = 1,
                                 ],
+                                [
+                                  for (final f in from)
+                                    byFile[f] != null
+                                        ? controller.styleVectorOf(
+                                            byFile[f]!,
+                                            c.ws,
+                                          )
+                                        : null,
+                                ],
                               ],
-                              const [1, 0.18],
-                            ); // Gentle style bias keeps the font space one seamless open world instead of isolated islands.
+                              const [1, 0.22, 0.45],
+                            ); // Visual + script/style traits cluster similar fonts accurately.
                           },
-                          also: '${clip ?? ''} openworld',
+                          also: '${clip ?? ''} openworld2',
                         );
                         final byPath = {for (final f in list) ?f.path: f};
                         String fontGroupOf(FontFile f) {
@@ -412,7 +516,7 @@ class _FontsShelfState extends State<FontsShelf> {
                 color: WindowTokens.toneText,
                 alignment: Alignment.center,
                 child: Text(
-                  'Aa',
+                  nativeFontBadge(sel, tagsOf(sel)),
                   style: fontFaceStyle(sel, 15, WindowTokens.onAccent),
                 ),
               ),
@@ -432,6 +536,7 @@ class _FontsShelfState extends State<FontsShelf> {
               doneLabel: 'In use',
               fresh: layerWord(c.ws, c.ws.selected ?? 0, 'kind') != 'text',
               onAction: () => commands.setFont(sel),
+              extra: _similarFontsStrip(sel, fonts, c, controller, commands),
             ),
         ],
       ),

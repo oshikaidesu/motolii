@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/dice_painter.dart';
 import 'package:motolii/widgets/media.dart' show MiniSlider;
 import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
 import 'package:motolii/widgets/panel_header.dart';
@@ -336,7 +337,37 @@ class _ShelfPaneState extends State<ShelfPane> {
                 ),
               ],
               // Lit while tiles are being drawn. A click draws the selected tile again, or all of them when none is selected.
-              if (name == 'Effects')
+              if (name == 'Effects') ...[
+                IconPress(
+                  (col) => CustomPaint(
+                    size: Size.square(Shape.z(14)),
+                    painter: DicePainter(
+                      col,
+                      (_mem.fxOrderSeed % 6) + 1,
+                      filled: false,
+                    ),
+                  ),
+                  key: const ValueKey('ws-fx-shuffle'),
+                  tip: 'Shuffle effect order',
+                  on: !_mem.fxAlpha,
+                  onTap: () => setState(() {
+                    _mem.fxAlpha = false;
+                    _mem.fxOrderSeed++;
+                  }),
+                ),
+                IconPress(
+                  (col) => Text(
+                    'AZ',
+                    style: TextStyles.micro(col)
+                        .copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  key: const ValueKey('ws-fx-sort'),
+                  tip: _mem.fxAlpha
+                      ? 'Sorted A–Z (click for discovery order)'
+                      : 'Sort A–Z',
+                  on: _mem.fxAlpha,
+                  onTap: () => setState(() => _mem.fxAlpha = !_mem.fxAlpha),
+                ),
                 ListenableBuilder(
                   listenable: EffectTiles.progress,
                   builder: (context, _) => IconPress(
@@ -347,6 +378,7 @@ class _ShelfPaneState extends State<ShelfPane> {
                     onTap: effectTilesAgain(ws, file: c.sel),
                   ),
                 ),
+              ],
               if (name == 'Effects' || name == 'Create' || name == 'Looks') ...[
                 SizedBox(width: Shape.s(6)),
                 SizedBox(

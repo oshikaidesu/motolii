@@ -58,6 +58,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
   String? _tagging; // The effect whose own tags are being edited in its tile, as words with spaces between.
   String? _footerTagsId;
   bool _footerTagsExpanded = false;
+  bool _similarExpanded = false;
 
   void _tagged(String id, String? to) {
     setState(() => _tagging = null);
@@ -168,6 +169,152 @@ class _EffectsShelfState extends State<EffectsShelf> {
           ],
         ),
       ),
+    );
+  }
+
+  List<EffectEntry> _similarEffectsOf(
+    EffectEntry sel,
+    List<EffectEntry> pool,
+    Map<String, ShelfItem> seen,
+  ) {
+    final map = widget.effects.map;
+    final byId = {for (final e in pool) e.id: e};
+    final out = <EffectEntry>[];
+    final added = <String>{sel.id, 'empty:effect'};
+    if (map.places.value.containsKey(sel.id)) {
+      for (final id in map.alike(sel.id, byId.keys, 10)) {
+        if (added.add(id)) {
+          if (byId[id] case final e?) out.add(e);
+        }
+        if (out.length >= 8) return out;
+      }
+    }
+    Set<String> tagsOf(String id) => {
+      ...widget.effects.tags.of('Effects', id, seen[id]?.tags ?? const {}),
+      if (seen[id]?.from == 'screen') ...TileReview.visualTags('', id),
+    };
+    final wantTags = tagsOf(sel.id);
+    final scored = <(EffectEntry, double)>[];
+    for (final e in pool) {
+      if (added.contains(e.id)) continue;
+      final t = tagsOf(e.id);
+      var s = wantTags.intersection(t).length * 3.0;
+      if (sel.label.isNotEmpty && e.label == sel.label) s += 2.0;
+      if (s > 0) scored.add((e, s));
+    }
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    for (final (e, _) in scored) {
+      if (out.length >= 8) break;
+      out.add(e);
+    }
+    return out;
+  }
+
+  Widget? _footerExtra(
+    EffectEntry sel,
+    List<EffectEntry> pool,
+    Map<String, ShelfItem> seen,
+    String activeChip,
+    ShelfContext c,
+    String Function(String) pic,
+  ) {
+    final tags = _footerTags(sel.id, seen, activeChip, c);
+    final similar = _similarEffectsOf(sel, pool, seen);
+    if (tags == null && similar.isEmpty) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ?tags,
+        if (similar.isNotEmpty) ...[
+          if (tags != null) SizedBox(height: Shape.s(5)),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Pressable(
+              key: const ValueKey('ws-fx-similar-toggle'),
+              onTap: () => setState(() => _similarExpanded = !_similarExpanded),
+              builder: (_, h) => Text(
+                _similarExpanded
+                    ? 'Similar effects ▾'
+                    : 'Similar effects (${similar.length}) ▸',
+                style: TextStyles.micro(h ? Grey.g95 : WindowTokens.seiji)
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+          if (_similarExpanded) ...[
+            SizedBox(height: Shape.s(5)),
+            SizedBox(
+              height: Shape.z(52),
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: similar.length,
+                separatorBuilder: (_, _) => SizedBox(width: Shape.s(5)),
+                itemBuilder: (_, i) {
+                  final e = similar[i];
+                  final p = pic(e.id);
+                  return GestureDetector(
+                    onDoubleTap: e.apply,
+                    child: Pressable(
+                      key: ValueKey('ws-fx-similar-${e.id}'),
+                      tip: '${e.name} · double-click to add',
+                      onTap: () => c.pick(e.id),
+                      builder: (_, h) => Container(
+                        width: Shape.z(72),
+                        decoration: BoxDecoration(
+                          color: h ? WindowTokens.raised : WindowTokens.well,
+                          borderRadius: Shape.round(WindowTokens.radius),
+                          border: Border.all(
+                            color: h
+                                ? WindowTokens.accentInk
+                                : WindowTokens.line,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.vertical(
+                                  top: Radius.circular(
+                                    Shape.z(WindowTokens.radius - 1),
+                                  ),
+                                ),
+                                child: p.isNotEmpty
+                                    ? TileMoving(p, playing: true)
+                                    : Container(
+                                        color: WindowTokens.card,
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          e.label.isNotEmpty ? e.label : 'FX',
+                                          style: TextStyles.micro(Grey.g56),
+                                        ),
+                                      ),
+                              ),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: Shape.s(4),
+                                vertical: Shape.s(2),
+                              ),
+                              child: Text(
+                                e.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyles.micro(Grey.g91),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ],
     );
   }
 
@@ -418,7 +565,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
               destructive: sel.on,
               fresh: !picked,
               onAction: commands.off(sel) ?? sel.apply,
-              extra: _footerTags(sel.id, seen, chip, c),
+              extra: _footerExtra(sel, all, seen, chip, c, pic),
               more: Builder(
                 builder: (b) => IconPress(
                   dockMark(AppGlyphs.more),

@@ -37,9 +37,14 @@ extension WorkspaceMenuItems on WorkspaceState {
     };
     PlatformMenuItem item(String label, String command, {bool enabled = true}) {
       final run = does[command];
+      final key = keymap.keyOf(command);
+      // Only bind modified shortcuts to native NSMenu so bare Space / single keys never double-fire with Flutter handlers.
+      final menuShortcut = key != null && (key.meta || key.control || key.alt)
+          ? key
+          : null;
       return PlatformMenuItem(
         label: label,
-        shortcut: keymap.keyOf(command),
+        shortcut: menuShortcut,
         onSelected: enabled && run != null
             ? () {
                 if (home && !command.startsWith('file.')) return;

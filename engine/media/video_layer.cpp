@@ -289,7 +289,8 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     GstCaps* wanted = gst_caps_from_string(
         v->hasAlpha ? "video/x-raw,format=RGBA" : "video/x-raw,format=NV12");
     g_object_set(opens, "location", file, nullptr);
-    g_object_set(v->out, "sync", FALSE, "max-buffers", 2, "caps", wanted,
+    // Queue 8 decoded frames so hardware VideoToolbox / B-frame decoding never starves the render thread.
+    g_object_set(v->out, "sync", FALSE, "max-buffers", 8, "caps", wanted,
                  nullptr);
     gst_caps_unref(wanted);
     gst_bin_add_many(GST_BIN(v->reader), opens, reads, GST_ELEMENT(v->out),
@@ -588,10 +589,11 @@ void video_at(Stage& s, Video* v, float seconds) {
     }
   };
   // While a seek is in flight, only the latest requested time is kept, as
-  // Pitivi keeps its next seek until ASYNC_DONE.
+  // Pitivi keeps its next seek until ASYNC_DONE. Seek on backward steps or
+  // large forward jumps (>1.5s) instead of decoding hundreds of skipped frames.
   if (v->seeking)
     v->want = seconds;
-  else if (seconds < v->last)
+  else if (seconds < v->last || seconds - v->last > 1.5f)
     back(seconds);
   v->last = seconds;
   const double now = (double)seconds - v->origin;

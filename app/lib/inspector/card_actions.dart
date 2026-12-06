@@ -92,6 +92,7 @@ class CardActions {
     this.onUndriveBy,
     this.onSelectLayer,
     this.onAlign,
+    this.onDetachAudio,
   });
 
   /// Moves a card that can move (see [InspectedLayer.movable]) by that many places in its stack.
@@ -158,6 +159,9 @@ class CardActions {
 
   /// Copies a card's values so they can be pasted onto another layer (Copy on the card head).
   final void Function(List<String> names)? onCardCopy;
+
+  /// Extracts the audio stream of a video layer onto its own audio layer and mutes the video.
+  final VoidCallback? onDetachAudio;
 
   /// Pastes the copied card values (Paste on the card head).
   final VoidCallback? onCardPaste;
