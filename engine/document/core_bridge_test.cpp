@@ -210,9 +210,9 @@ TEST(CoreBridge, MemoryStoreServesReadsWithZeroSqliteScansAndAutoRefreshes) {
   ASSERT_TRUE(doc_set(d, l1, "x", 1.5));
   ASSERT_TRUE(doc_set(d, l2, "x", -2.5));
 
-  // First read / sync primes the single in-memory store once.
+  // First read / sync primes CoreDocument once.
   doc_core_sync(d, 0.0, l1);
-  const uint64_t scans_after_prime = d.dag_state.store.sql_scans;
+  const uint64_t scans_after_prime = d.dag_state.sql_scans;
 
   // Repeated playback reads + live multi-layer drags do ZERO SQLite scans.
   ASSERT_TRUE(doc_hold_layers(d, l1, {l2}));
@@ -224,7 +224,7 @@ TEST(CoreBridge, MemoryStoreServesReadsWithZeroSqliteScansAndAutoRefreshes) {
     EXPECT_EQ(doc_laid(d).size(), 2u);
     EXPECT_EQ(doc_word(d, l1, "shape"), "rect");
   }
-  EXPECT_EQ(d.dag_state.store.sql_scans, scans_after_prime);
+  EXPECT_EQ(d.dag_state.sql_scans, scans_after_prime);
   ASSERT_TRUE(doc_let_go(d, false));
 
   // Direct SQLite edit WITHOUT calling doc_forget() still refreshes automatically.
@@ -232,7 +232,7 @@ TEST(CoreBridge, MemoryStoreServesReadsWithZeroSqliteScansAndAutoRefreshes) {
                "update keyframe set value = 42.0 where layer = 1 and name = 'x'",
                nullptr, nullptr, nullptr);
   EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 42.0, 1e-6);
-  EXPECT_EQ(d.dag_state.store.sql_scans, scans_after_prime + 1);
+  EXPECT_EQ(d.dag_state.sql_scans, scans_after_prime + 1);
 }
 
 TEST(CoreBridge, StructuredHistoryPersistsAndSupportsTimeTravelJump) {
@@ -275,15 +275,15 @@ TEST(CoreBridge, FastNumericCommitAvoidsFullSqliteScan) {
   const int l2 = env.AddLayer("camera", "");
   ASSERT_TRUE(doc_match(d)) << d.error;
   doc_core_sync(d, 0.0, l1);
-  const uint64_t scans_after_prime = d.dag_state.store.sql_scans;
+  const uint64_t scans_after_prime = d.dag_state.sql_scans;
 
   // Fast numeric edit on an already-shown layer reloads only layer l1 and
-  // keeps store.sqlite_changes synced past undo_step/history_step inserts.
+  // keeps sqlite_changes synced past undo_step/history_step inserts.
   ASSERT_TRUE(doc_set(d, l1, "x", 9.25));
   doc_core_sync(d, 0.0, l1);
   EXPECT_NEAR(doc_number(d, l1, "x", 0.0, 0.0), 9.25, 1e-6);
   EXPECT_NEAR(doc_number(d, l2, "x", 0.0, 0.0), 0.0, 1e-6);
-  EXPECT_EQ(d.dag_state.store.sql_scans, scans_after_prime);
+  EXPECT_EQ(d.dag_state.sql_scans, scans_after_prime);
 
   doc_teardown(d);
   d.stage = nullptr;
@@ -303,7 +303,7 @@ TEST(CoreBridge, IncrementalCoreAndDagSyncSkipsUntouchedLayersDuringDragAndPlayb
   doc_core_sync(d, 0.0, ids[0]);
   EXPECT_EQ(d.dag.sync_cache().topologyBuilds, 1u);
   const uint64_t syncsAfterPrime = d.dag_state.core_layer_sync_count;
-  const uint64_t scansAfterPrime = d.dag_state.store.sql_scans;
+  const uint64_t scansAfterPrime = d.dag_state.sql_scans;
 
   // 1. Playback across 5 frames: zero topology rebuilds, zero CoreDocument
   // layer syncs, and ONLY the 1 animated layer is hashed each frame.
@@ -312,7 +312,7 @@ TEST(CoreBridge, IncrementalCoreAndDagSyncSkipsUntouchedLayersDuringDragAndPlayb
     EXPECT_EQ(d.dag.sync_cache().topologyBuilds, 1u);
     EXPECT_EQ(d.dag.sync_cache().hashedLayersLastSync, 1u);
     EXPECT_EQ(d.dag_state.core_layer_sync_count, syncsAfterPrime);
-    EXPECT_EQ(d.dag_state.store.sql_scans, scansAfterPrime);
+    EXPECT_EQ(d.dag_state.sql_scans, scansAfterPrime);
   }
 
   // 2. Live drag of 1 static layer across 4 ticks at fixed time:
@@ -362,7 +362,7 @@ TEST(CoreBridge, QuickJsEasingEvaluatesWithoutSqliteVmAndAutoInvalidates) {
   EXPECT_TRUE(doc_easing_has_named(d, "Snappy"));
   EXPECT_TRUE(doc_easing_has_named(d, "SlowIn"));
   EXPECT_FALSE(doc_easing_has_named(d, "NoSuchEasing"));
-  const uint64_t scansAfterPrime = d.dag_state.store.sql_scans;
+  const uint64_t scansAfterPrime = d.dag_state.sql_scans;
 
   const double midSnappy = doc_went_by(d, "Snappy", 0.5, 0.5, 1.0, 0.0, 100.0);
   EXPECT_GT(midSnappy, 70.0);
@@ -394,7 +394,7 @@ TEST(CoreBridge, QuickJsEasingEvaluatesWithoutSqliteVmAndAutoInvalidates) {
   EXPECT_FALSE(doc_easing_eval(d, "1 / 0", 0.5, 0.5, 1.0, 0.0, 1.0, zeros,
                                badOut, &badErr));
   EXPECT_FALSE(badErr.empty());
-  EXPECT_EQ(d.dag_state.store.sql_scans, scansAfterPrime);
+  EXPECT_EQ(d.dag_state.sql_scans, scansAfterPrime);
 
   // Direct SQLite edit without doc_forget() automatically refreshes easings &
   // derived caches on next read.

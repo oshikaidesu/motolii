@@ -32,14 +32,13 @@ bool doc_resolve_key_at(Doc& d, int layer, const char* name, double at,
   }
   const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
   const double tol = 0.49 / fps;
-  doc_core_refresh_store(d);
-  const auto lit = d.dag_state.store.keys.find(layer);
-  if (lit == d.dag_state.store.keys.end()) return false;
-  const auto kit = lit->second.find(std::string_view(name));
-  if (kit == lit->second.end()) return false;
+  const core::Property* p = doc_core_prop(d, layer, std::string_view(name));
+  if (!p || !p->hasNumeric) return false;
   bool found = false;
   double bestDist = tol;
-  for (const double t : kit->second.at) {
+  const size_t n = p->key_count();
+  for (size_t i = 0; i < n; ++i) {
+    const double t = p->key_time(i);
     const double dist = std::fabs(t - at);
     if (dist <= tol && (!found || dist < bestDist)) {
       bestDist = dist;
@@ -74,11 +73,11 @@ std::string doc_easings(Doc& d) {
            (kind.numbers ? std::string(" (") + kind.names + ")" : "");
   all += "; by name:";
   for (const auto& one : named_ways) all += std::string(" ") + one.name;
-  doc_core_refresh_store(d);
+  doc_core_refresh(d);
+  const auto& easings = d.core.easings();
   std::vector<std::string> defined;
-  defined.reserve(d.dag_state.store.easings.size());
-  for (const auto& [name, _] : d.dag_state.store.easings)
-    defined.push_back(name);
+  defined.reserve(easings.size());
+  for (const auto& [name, _] : easings) defined.push_back(name);
   std::sort(defined.begin(), defined.end());
   for (const std::string& name : defined)
     all += std::string("; defined here: ") + name;

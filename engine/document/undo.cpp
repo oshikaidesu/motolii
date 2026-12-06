@@ -624,10 +624,10 @@ bool doc_acted(Doc& d) {
   } else {
     sqlite3_exec(d.file, "rollback", nullptr, nullptr, nullptr);
   }
-  // Keep DocMemStore's generation in sync past undo_step/history_step inserts so
-  // fast per-layer commits never trigger a redundant full keyframe scan.
-  if (fast_eval && d.act.ok && d.dag_state.store.sqlite_changes >= 0)
-    d.dag_state.store.sqlite_changes = sqlite3_total_changes(d.file);
+  // Keep CoreDocument's SQLite generation in sync past undo_step/history_step
+  // inserts so fast per-layer commits never trigger a redundant full scan.
+  if (fast_eval && d.act.ok && d.dag_state.sqlite_changes >= 0)
+    d.dag_state.sqlite_changes = sqlite3_total_changes(d.file);
   // After a rollback, rebuild the stage from the restored project and keep the
   // error.
   if (!d.act.ok) {
@@ -820,14 +820,11 @@ bool doc_jump_history(Doc& d, int target_n) {
 
 std::string doc_easing_of(Doc& d, int layer, const char* name, double at) {
   if (!name) return "";
-  doc_core_refresh_store(d);
-  const auto lit = d.dag_state.store.keys.find(layer);
-  if (lit == d.dag_state.store.keys.end()) return "";
-  const auto kit = lit->second.find(std::string_view(name));
-  if (kit == lit->second.end() || !doc_is_keyed_track(kit->second)) return "";
-  const DocKeys& k = kit->second;
-  for (size_t i = 0; i < k.at.size(); ++i) {
-    if (k.at[i] == at) return doc_key_easing_word(k, i);
+  const core::Property* p = doc_core_prop(d, layer, std::string_view(name));
+  if (!p || !doc_core_is_keyed(*p)) return "";
+  const size_t n = p->key_count();
+  for (size_t i = 0; i < n; ++i) {
+    if (p->key_time(i) == at) return doc_core_easing_word(*p, i);
   }
   return "";
 }

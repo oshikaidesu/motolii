@@ -36,8 +36,8 @@ struct DocKeys {
 };
 
 // Lightweight derived caches (parsed macro maps and signal input sources).
-// Primary layer/property/keyframe/easing reads live in DocMemStore
-// (core_bridge.h) and auto-refresh on SQLite generation changes.
+// Primary layer/property/keyframe/easing reads live in CoreDocument (`d.core`)
+// and auto-refresh on SQLite generation changes.
 struct DocValueCache {
   // Hash that lets a map be searched with a std::string_view without building a
   // std::string.
@@ -99,7 +99,7 @@ void doc_forget_keys(Doc& d, int layer);
 // is cached until doc_forget.
 const std::vector<int>& doc_laid(Doc& d);
 // Returns true if `name` is defined in the project's easing table or built-in
-// named_ways (served from DocMemStore with zero SQLite queries).
+// named_ways (served from CoreDocument with zero SQLite queries).
 bool doc_easing_has_named(Doc& d, const std::string& name);
 // Evaluates a custom JS easing expression via a cached QuickJS function.
 // Supports variables u, t, d, a, b, p1..p4, math globals, pi/pi(), clamp(),

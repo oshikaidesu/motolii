@@ -235,11 +235,14 @@ void doc_look(Doc& d) {
   if (!d.look.jsonHoldersValid) {
     d.look.jsonHolders.clear();
     d.look.jsonHolders.push_back(0);
-    doc_core_refresh_store(d);
-    for (const auto& [lid, wmap] : d.dag_state.store.words) {
+    doc_core_refresh(d);
+    for (const auto& [lid, _] : d.core.layers()) {
       if (lid <= 0) continue;
-      const auto fxIt = wmap.find("fx");
-      if (fxIt != wmap.end() && fxIt->second.find(".json") != std::string::npos)
+      const core::Layer* l = doc_core_committed_layer(d, lid);
+      if (!l) continue;
+      const auto fxIt = l->properties.find("fx");
+      if (fxIt != l->properties.end() && fxIt->second.hasWord &&
+          fxIt->second.word.find(".json") != std::string::npos)
         d.look.jsonHolders.push_back(lid);
     }
     std::sort(d.look.jsonHolders.begin() + 1, d.look.jsonHolders.end());

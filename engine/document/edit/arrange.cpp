@@ -80,14 +80,8 @@ bool doc_seen_box(Doc& d, int layer, double now, double* box) {
 
 bool doc_value_by(Doc& d, int layer, const char* name, double add,
                   double times) {
-  doc_core_refresh_store(d);
-  bool has_rows = false;
-  if (const auto lit = d.dag_state.store.keys.find(layer);
-      lit != d.dag_state.store.keys.end()) {
-    if (const auto kit = lit->second.find(std::string_view(name));
-        kit != lit->second.end() && !kit->second.at.empty())
-      has_rows = true;
-  }
+  const core::Property* p = doc_core_prop(d, layer, std::string_view(name));
+  const bool has_rows = p && p->hasNumeric;
   if (!has_rows) return doc_set(d, layer, name, doc_usual(d, name) * times + add);
   return doc_change(
       d, sqlite3_mprintf("update keyframe set value = value * %!.17g + %!.17g "

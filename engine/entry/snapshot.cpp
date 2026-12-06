@@ -79,13 +79,9 @@ std::vector<std::string> snapshot_names(Motolii* m, int layer) {
     all.insert(n);
   // Includes properties that only exist as keyframes, such as a relation's own,
   // for example x_by.
-  doc_core_refresh_store(*m->d);
-  const DocMemStore& store = m->d->dag_state.store;
-  if (const auto wit = store.words.find(layer); wit != store.words.end()) {
-    for (const auto& [name, _] : wit->second) all.insert(name);
-  }
-  if (const auto kit = store.keys.find(layer); kit != store.keys.end()) {
-    for (const auto& [name, _] : kit->second) all.insert(name);
+  doc_core_refresh(*m->d);
+  if (const core::Layer* l = doc_core_committed_layer(*m->d, layer)) {
+    for (const auto& [name, _] : l->properties) all.insert(name);
   }
   return {all.begin(), all.end()};
 }
@@ -101,11 +97,10 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
                     const std::vector<std::string>& names, bool numbers_only,
                     bool rows_written) {
   Doc& d = *m->d;
-  doc_core_refresh_store(d);
-  const auto layerKeysIt = d.dag_state.store.keys.find(layer);
-  const DocMemStore::KeyMap* layerKeys =
-      layerKeysIt == d.dag_state.store.keys.end() ? nullptr
-                                                  : &layerKeysIt->second;
+  doc_core_refresh(d);
+  const core::Layer* layerObj = doc_core_committed_layer(d, layer);
+  const core::PropertyMap* layerProps =
+      layerObj ? &layerObj->properties : nullptr;
   const bool skipStaticKeys = numbers_only && !rows_written;
   w.StartObject();
   w.Key("lasts"), w.Double(doc_lasts(d, layer));
@@ -117,22 +112,23 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     w.Key("fx"), w.String(motolii_fx_titles(m, layer));
   }
   if (!skipStaticKeys) {
-    // Build `stretches` and distinct `keys` directly from DocMemStore (0 SQL).
+    // Build `stretches` and distinct `keys` directly from CoreDocument (0 SQL).
     std::string stretches;
     std::vector<double> distinctTimes;
-    if (layerKeys) {
+    if (layerProps) {
       struct Stretch {
         double from, to;
         const std::string* name;
         std::string easing;
       };
       std::vector<Stretch> segs;
-      for (const auto& [name, k] : *layerKeys) {
-        if (!doc_is_keyed_track(k)) continue;
-        distinctTimes.insert(distinctTimes.end(), k.at.begin(), k.at.end());
-        for (size_t i = 0; i + 1 < k.at.size(); ++i)
-          segs.push_back(
-              {k.at[i], k.at[i + 1], &name, doc_key_easing_word(k, i)});
+      for (const auto& [name, prop] : *layerProps) {
+        if (!doc_core_is_keyed(prop)) continue;
+        const size_t n = prop.key_count();
+        for (size_t i = 0; i < n; ++i) distinctTimes.push_back(prop.key_time(i));
+        for (size_t i = 0; i + 1 < n; ++i)
+          segs.push_back({prop.key_time(i), prop.key_time(i + 1), &name,
+                          doc_core_easing_word(prop, i)});
       }
       std::sort(segs.begin(), segs.end(),
                 [](const Stretch& a, const Stretch& b) {
@@ -181,10 +177,10 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     if (double v = 0; doc_value(d, layer, n.c_str(), 0, &v)) {
       if (const auto t = held.tried.find(n);
           held.layer == layer && t != held.tried.end()) {
-        const auto kit =
-            layerKeys ? layerKeys->find(std::string_view(n)) : decltype(layerKeys->end()){};
-        if (!layerKeys || kit == layerKeys->end() ||
-            !doc_is_keyed_track(kit->second))
+        const auto pit = layerProps ? layerProps->find(std::string_view(n))
+                                    : core::PropertyMap::const_iterator{};
+        if (!layerProps || pit == layerProps->end() ||
+            !doc_core_is_keyed(pit->second))
           v = t->second;
       }
       doc_macro_over(d, layer, n.c_str(), 0, &v), w.Key(n.c_str()),
@@ -215,21 +211,22 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
         w.Key(n.c_str()), w.String(s.c_str());
     w.EndObject();
   }
-  // For each property that has keyframes, read directly from DocMemStore.
-  std::vector<std::pair<const std::string*, const DocKeys*>> keyed;
-  if (layerKeys && !layerKeys->empty()) {
+  // For each property that has keyframes, read directly from CoreDocument.
+  std::vector<std::pair<const std::string*, const core::Property*>> keyed;
+  if (layerProps && !layerProps->empty()) {
     for (const std::string& n : names) {
-      if (const auto kit = layerKeys->find(std::string_view(n));
-          kit != layerKeys->end() && doc_is_keyed_track(kit->second)) {
-        keyed.emplace_back(&n, &kit->second);
+      if (const auto pit = layerProps->find(std::string_view(n));
+          pit != layerProps->end() && doc_core_is_keyed(pit->second)) {
+        keyed.emplace_back(&n, &pit->second);
       }
     }
   }
   const auto per_key = [&](const char* key, const auto& one) {
     w.Key(key), w.StartObject();
-    for (const auto& [n, track] : keyed) {
+    for (const auto& [n, prop] : keyed) {
       w.Key(n->c_str()), w.StartArray();
-      for (size_t i = 0; i < track->at.size(); ++i) one(*n, *track, i);
+      const size_t nKeys = prop->key_count();
+      for (size_t i = 0; i < nKeys; ++i) one(*n, *prop, i);
       w.EndArray();
     }
     w.EndObject();
@@ -237,14 +234,14 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
   if (!skipStaticKeys) {
     // The times of those keyframes.
     per_key("keyTimes",
-            [&](const std::string&, const DocKeys& k, size_t i) {
-              w.Double(k.at[i]);
+            [&](const std::string&, const core::Property& p, size_t i) {
+              w.Double(p.key_time(i));
             });
   }
   // The value at each keyframe.
   per_key("keyValues",
-          [&](const std::string& n, const DocKeys& k, size_t i) {
-            if (double v = 0; doc_value(d, layer, n.c_str(), k.at[i], &v))
+          [&](const std::string& n, const core::Property& p, size_t i) {
+            if (double v = 0; doc_value(d, layer, n.c_str(), p.key_time(i), &v))
               w.Double(v);
             else
               w.Null();
@@ -252,8 +249,8 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
   if (!skipStaticKeys) {
     // The easing of the segment that starts at each keyframe, as text.
     per_key("keyEasings",
-            [&](const std::string&, const DocKeys& k, size_t i) {
-              const std::string easing = doc_key_easing_word(k, i);
+            [&](const std::string&, const core::Property& p, size_t i) {
+              const std::string easing = doc_core_easing_word(p, i);
               w.String(easing.c_str(), (rapidjson::SizeType)easing.size());
             });
   }

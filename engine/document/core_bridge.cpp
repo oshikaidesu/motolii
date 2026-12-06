@@ -1,4 +1,4 @@
-// Single in-memory read store (DocMemStore) + CoreDocument / DagGraph sync.
+// Direct SQLite <-> CoreDocument single-source sync + DagGraph evaluation.
 #include "document/core_bridge.h"
 
 #include <sqlite3.h>
@@ -8,13 +8,13 @@
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "document/cards.h"
 #include "document/document.h"
 #include "document/evaluate/fx_list.h"
-#include "document/evaluate/value_at.h"
 #include "motion/easing_curves.h"
 
 namespace motolii {
@@ -33,8 +33,7 @@ bool is_held_active(const DocHeld& h) {
   return h.active() || !h.tried.empty() || !h.said.empty() || !h.peers.empty();
 }
 
-void ingest_keyframe_row(sqlite3_stmt* st, DocMemStore& store) {
-  const int lid = sqlite3_column_int(st, 0);
+void ingest_row_into_props(sqlite3_stmt* st, core::PropertyMap& props) {
   const char* nc = (const char*)sqlite3_column_text(st, 1);
   if (!nc) return;
   const std::string name = nc;
@@ -45,79 +44,100 @@ void ingest_keyframe_row(sqlite3_stmt* st, DocMemStore& store) {
       etype == SQLITE_NULL ? nullptr : (const char*)sqlite3_column_text(st, 4);
   const std::string easing = ec ? ec : "";
 
-  if (vtype == SQLITE_TEXT) {
-    const char* vc = (const char*)sqlite3_column_text(st, 3);
-    const std::string text = vc ? vc : "";
-    store.words[lid][name] = text;
-    // Preserve numeric fallback for text rows with explicit easing/time metadata
-    // if queried via doc_keys_of (matches legacy SQLite column_double behavior).
-    if (etype != SQLITE_NULL || at != 0.0) {
-      auto& k = store.keys[lid][name];
-      k.at.push_back(at);
-      k.value.push_back(sqlite3_column_double(st, 3));
-      Interp kind;
-      const bool builtin =
-          interp_said(easing.empty() ? "Linear" : easing, &kind) == 0;
-      k.interp.push_back(kind);
-      k.own.push_back(builtin ? "" : easing);
-      if (etype != SQLITE_NULL) k.has_explicit_easing = true;
-    }
-  } else if (vtype == SQLITE_INTEGER || vtype == SQLITE_FLOAT) {
-    const double num = sqlite3_column_double(st, 3);
-    auto& k = store.keys[lid][name];
-    k.at.push_back(at);
-    k.value.push_back(num);
+  auto pushKey = [&](core::Property& prop, double num) {
+    prop.hasNumeric = true;
     Interp kind;
     const bool builtin =
         interp_said(easing.empty() ? "Linear" : easing, &kind) == 0;
-    k.interp.push_back(kind);
-    k.own.push_back(builtin ? "" : easing);
-    if (etype != SQLITE_NULL) k.has_explicit_easing = true;
+    core::Keyframe kf;
+    kf.time = at;
+    kf.value = num;
+    kf.easing = easing;
+    kf.interpKind = static_cast<uint8_t>(kind.kind);
+    for (int i = 0; i < 8; ++i) kf.interpParams[(size_t)i] = kind.p[i];
+    if (!builtin) kf.ownEasing = easing;
+    prop.keyframes.push_back(std::move(kf));
+    if (etype != SQLITE_NULL) prop.hasExplicitEasing = true;
+  };
+
+  if (vtype == SQLITE_TEXT) {
+    const char* vc = (const char*)sqlite3_column_text(st, 3);
+    core::Property& prop = props[name];
+    prop.hasWord = true;
+    prop.isWord = true;
+    prop.word = vc ? vc : "";
+    // Preserve numeric fallback for text rows with explicit easing/time
+    // metadata (matches legacy SQLite sqlite3_column_double behavior).
+    if (etype != SQLITE_NULL || at != 0.0) {
+      pushKey(prop, sqlite3_column_double(st, 3));
+    }
+  } else if (vtype == SQLITE_INTEGER || vtype == SQLITE_FLOAT) {
+    core::Property& prop = props[name];
+    pushKey(prop, sqlite3_column_double(st, 3));
   }
 }
 
-void attach_loop_modes(DocMemStore& store, int lid) {
-  auto kit = store.keys.find(lid);
-  if (kit == store.keys.end()) return;
-  auto wit = store.words.find(lid);
-  if (wit == store.words.end()) return;
-  for (auto& [name, k] : kit->second) {
-    if (k.at.size() > 1) {
-      auto lit = wit->second.find(name + "_loop");
-      if (lit != wit->second.end()) k.loop = lit->second;
+void finalize_layer_props(core::PropertyMap& props) {
+  for (auto& [name, prop] : props) {
+    if (prop.hasNumeric) {
+      if (prop.keyframes.size() == 1 && prop.keyframes[0].time == 0.0 &&
+          !prop.hasExplicitEasing) {
+        prop.number = prop.keyframes[0].value;
+        prop.keyframes.clear();
+      } else if (!prop.keyframes.empty()) {
+        prop.number = prop.keyframes.front().value;
+        if (prop.keyframes.size() > 1) {
+          const auto lit = props.find(name + "_loop");
+          if (lit != props.end() && lit->second.hasWord)
+            prop.loop = lit->second.word;
+        }
+      }
+    }
+    prop.isWord = prop.hasWord;
+  }
+}
+
+double layer_order_value(int lid, const core::PropertyMap& props) {
+  double ord = (double)lid;
+  const auto oit = props.find("order");
+  if (oit == props.end() || !oit->second.hasNumeric) return ord;
+  const core::Property& p = oit->second;
+  if (p.keyframes.empty()) {
+    if (std::isfinite(p.number)) ord = p.number;
+    return ord;
+  }
+  for (const core::Keyframe& kf : p.keyframes) {
+    if (kf.time == 0.0) {
+      if (std::isfinite(kf.value)) ord = kf.value;
+      break;
     }
   }
+  return ord;
 }
 
-void rebuild_laid_order(DocMemStore& store) {
+std::vector<int> compute_layer_order(const core::CoreDocument& core,
+                                     const DocDagState& state) {
   struct Entry {
     double order;
     int id;
   };
   std::vector<Entry> items;
-  items.reserve(store.words.size());
-  for (const auto& [lid, wmap] : store.words) {
+  items.reserve(core.layers().size());
+  for (const auto& [lid, _] : core.layers()) {
     if (lid <= 0) continue;
-    if (wmap.find("kind") == wmap.end()) continue;
-    double ord = (double)lid;
-    if (const auto kit = store.keys.find(lid); kit != store.keys.end()) {
-      if (const auto oit = kit->second.find("order"); oit != kit->second.end()) {
-        for (size_t i = 0; i < oit->second.at.size(); ++i) {
-          if (oit->second.at[i] == 0.0) {
-            if (std::isfinite(oit->second.value[i])) ord = oit->second.value[i];
-            break;
-          }
-        }
-      }
-    }
-    items.push_back({ord, lid});
+    const core::Layer* l = doc_core_committed_layer(core, state, lid);
+    if (!l) continue;
+    const auto kit = l->properties.find("kind");
+    if (kit == l->properties.end() || !kit->second.hasWord) continue;
+    items.push_back({layer_order_value(lid, l->properties), lid});
   }
   std::sort(items.begin(), items.end(), [](const Entry& a, const Entry& b) {
     return a.order != b.order ? a.order < b.order : a.id < b.id;
   });
-  store.laid.clear();
-  store.laid.reserve(items.size());
-  for (const auto& e : items) store.laid.push_back(e.id);
+  std::vector<int> out;
+  out.reserve(items.size());
+  for (const Entry& e : items) out.push_back(e.id);
+  return out;
 }
 
 std::vector<int> collect_held_layers(const DocHeld& h) {
@@ -132,77 +152,23 @@ std::vector<int> collect_held_layers(const DocHeld& h) {
   return out;
 }
 
-void sync_one_layer_from_store(Doc& d, int lid) {
-  const DocMemStore& store = d.dag_state.store;
-  const auto overlayHeld =
-      [&](int id, const std::map<std::string, double>& tried,
-          const std::map<std::string, std::string>& said,
-          std::map<std::string, core::Property>& out) {
-        if (id <= 0) return;
-        for (const auto& [k, v] : tried) {
-          auto& prop = out[k];
-          prop.isWord = false;
-          prop.number = v;
-          prop.keyframes.clear();
-        }
-        for (const auto& [k, w] : said) {
-          auto& prop = out[k];
-          prop.isWord = true;
-          prop.word = w;
-        }
-      };
-
-  // Build props directly from store.words + store.keys (no duplicate raw_props
-  // mirror in RAM), then overlay any active live drag values.
-  std::map<std::string, core::Property> props;
-  if (const auto kit = store.keys.find(lid); kit != store.keys.end()) {
-    for (const auto& [name, k] : kit->second) {
-      if (k.at.empty()) continue;
-      auto& prop = props[name];
-      prop.isWord = false;
-      if (k.at.size() == 1 && k.at[0] == 0.0 && !k.has_explicit_easing) {
-        prop.number = k.value[0];
-      } else {
-        prop.keyframes.reserve(k.at.size());
-        for (size_t i = 0; i < k.at.size(); ++i) {
-          prop.keyframes.push_back(
-              {k.at[i], k.value[i], i < k.own.size() ? k.own[i] : ""});
-        }
-        prop.number = k.value[0];
-      }
-    }
-  }
-  if (const auto wit = store.words.find(lid); wit != store.words.end()) {
-    for (const auto& [name, w] : wit->second) {
-      auto& prop = props[name];
-      prop.isWord = true;
-      prop.word = w;
-    }
-  }
-  if (d.held.touches(lid)) {
-    if (d.held.layer == lid)
-      overlayHeld(lid, d.held.tried, d.held.said, props);
-    for (const auto& p : d.held.peers) {
-      if (p.layer == lid) overlayHeld(lid, p.tried, p.said, props);
-    }
-    if (const auto bit = d.held.bar_from_start.find(lid);
-        bit != d.held.bar_from_start.end()) {
-      auto& prop = props["start"];
-      prop.isWord = false;
-      prop.number = std::max(0.0, bit->second + d.held.bar_shift);
-      prop.keyframes.clear();
-    }
+void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
+                           bool countSync) {
+  if (lid == 0) {
+    d.core.sync_layer(0, "stage", "", 0, core::LayerSpace::World25D, true, 0.0,
+                      -1.0, true, {}, props);
+    return;
   }
 
-  const auto getWord = [&](const char* k,
+  const auto getWord = [&](std::string_view k,
                            const std::string& def = "") -> std::string {
     const auto it = props.find(k);
-    if (it == props.end() || !it->second.isWord) return def;
+    if (it == props.end() || !it->second.hasWord) return def;
     return it->second.word;
   };
-  const auto getNum = [&](const char* k, double def = 0.0) -> double {
+  const auto getNum = [&](std::string_view k, double def = 0.0) -> double {
     const auto it = props.find(k);
-    if (it == props.end() || it->second.isWord) return def;
+    if (it == props.end() || !it->second.hasNumeric) return def;
     return it->second.keyframes.empty() ? it->second.number
                                         : it->second.keyframes.front().value;
   };
@@ -257,155 +223,246 @@ void sync_one_layer_from_store(Doc& d, int lid) {
 
   d.core.sync_layer(lid, kind, name, parent, space, postProcess, start,
                     duration, visible, effects, props);
-  ++d.dag_state.core_layer_sync_count;
+  if (countSync) ++d.dag_state.core_layer_sync_count;
 }
 
-void sync_core_from_mem_store(Doc& d) {
-  const DocMemStore& store = d.dag_state.store;
-  if (d.core.settings().background != store.stage_bg) {
-    d.core.settings().background = store.stage_bg;
-    ++d.core.settings().version;
+void apply_hold_overlay_to_props(const DocHeld& held, int lid,
+                                 core::PropertyMap& props) {
+  const auto overlayHeld = [&](const std::map<std::string, double>& tried,
+                               const std::map<std::string, std::string>& said) {
+    for (const auto& [k, v] : tried) {
+      core::Property& prop = props[k];
+      prop.isWord = false;
+      prop.hasWord = false;
+      prop.word.clear();
+      prop.hasNumeric = true;
+      prop.hasExplicitEasing = false;
+      prop.loop.clear();
+      prop.number = v;
+      prop.keyframes.clear();
+    }
+    for (const auto& [k, w] : said) {
+      core::Property& prop = props[k];
+      prop.isWord = true;
+      prop.hasWord = true;
+      prop.word = w;
+    }
+  };
+  if (held.layer == lid) overlayHeld(held.tried, held.said);
+  for (const auto& p : held.peers) {
+    if (p.layer == lid) overlayHeld(p.tried, p.said);
   }
-  for (int lid : store.laid) sync_one_layer_from_store(d, lid);
-  d.core.sync_order_and_prune(store.laid);
+  if (const auto bit = held.bar_from_start.find(lid);
+      bit != held.bar_from_start.end()) {
+    core::Property& prop = props["start"];
+    prop.isWord = false;
+    prop.hasWord = false;
+    prop.word.clear();
+    prop.hasNumeric = true;
+    prop.hasExplicitEasing = false;
+    prop.loop.clear();
+    prop.number = std::max(0.0, bit->second + held.bar_shift);
+    prop.keyframes.clear();
+  }
 }
 
 }  // namespace
 
-void doc_core_refresh_store(Doc& d) {
+const core::Layer* doc_core_committed_layer(const Doc& d, int layer) {
+  return doc_core_committed_layer(d.core, d.dag_state, layer);
+}
+
+const core::Property* doc_core_prop(Doc& d, int layer, std::string_view name) {
+  doc_core_refresh(d);
+  const core::Layer* l = doc_core_committed_layer(d.core, d.dag_state, layer);
+  if (!l) return nullptr;
+  const auto it = l->properties.find(name);
+  return it == l->properties.end() ? nullptr : &it->second;
+}
+
+void doc_core_refresh(Doc& d) {
   if (!d.file) return;
   const int changes = sqlite3_total_changes(d.file);
-  DocMemStore& store = d.dag_state.store;
-  if (store.sqlite_changes == changes) return;
+  if (d.dag_state.sqlite_changes == changes) {
+    if (d.core.revision() != d.dag_state.derived_cache_revision) {
+      doc_clear_derived_caches(d);
+      d.dag_state.derived_cache_revision = d.core.revision();
+    }
+    return;
+  }
 
-  store.words.clear();
-  store.keys.clear();
-  store.easings.clear();
-  store.stage_bg = "000000";
+  d.dag_state.pre_hold_layers.clear();
+  d.dag_state.synced_had_hold = false;
+  d.dag_state.synced_held_layers.clear();
+
+  struct OrderEntry {
+    double order;
+    int id;
+  };
+  std::vector<OrderEntry> laidItems;
+  std::vector<int> presentLayers;
+  std::string stageBg = "000000";
+
+  int curLid = -1;
+  core::PropertyMap curProps;
+  auto flushLayer = [&]() {
+    if (curLid < 0) return;
+    finalize_layer_props(curProps);
+    presentLayers.push_back(curLid);
+    if (curLid == 0) {
+      if (const auto bg = curProps.find("background");
+          bg != curProps.end() && bg->second.hasWord)
+        stageBg = bg->second.word;
+      sync_layer_from_props(d, 0, curProps, false);
+    } else {
+      const auto kit = curProps.find("kind");
+      if (kit != curProps.end() && kit->second.hasWord)
+        laidItems.push_back({layer_order_value(curLid, curProps), curLid});
+      sync_layer_from_props(d, curLid, curProps, true);
+    }
+    curProps.clear();
+  };
 
   sqlite3_stmt* st = nullptr;
   const char* sql =
       "select layer, name, at, value, easing from keyframe "
       "order by layer, name, at";
   if (sqlite3_prepare_v2(d.file, sql, -1, &st, nullptr) == SQLITE_OK) {
-    while (sqlite3_step(st) == SQLITE_ROW) ingest_keyframe_row(st, store);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+      const int lid = sqlite3_column_int(st, 0);
+      if (lid != curLid) {
+        flushLayer();
+        curLid = lid;
+      }
+      ingest_row_into_props(st, curProps);
+    }
   }
   sqlite3_finalize(st);
+  flushLayer();
 
+  if (d.core.settings().background != stageBg) {
+    d.core.settings().background = stageBg;
+    ++d.core.settings().version;
+  }
+
+  std::sort(laidItems.begin(), laidItems.end(),
+            [](const OrderEntry& a, const OrderEntry& b) {
+              return a.order != b.order ? a.order < b.order : a.id < b.id;
+            });
+  std::vector<int> order;
+  order.reserve(laidItems.size());
+  for (const OrderEntry& e : laidItems) order.push_back(e.id);
+  d.core.sync_order_and_prune(order, &presentLayers);
+
+  std::unordered_map<std::string, std::string> easings;
   sqlite3_stmt* est = nullptr;
   if (sqlite3_prepare_v2(d.file, "select name, expression from easing", -1,
                          &est, nullptr) == SQLITE_OK) {
     while (sqlite3_step(est) == SQLITE_ROW) {
       const char* n = (const char*)sqlite3_column_text(est, 0);
       const char* e = (const char*)sqlite3_column_text(est, 1);
-      if (n) store.easings[n] = e ? e : "";
+      if (n) easings[n] = e ? e : "";
     }
   }
   sqlite3_finalize(est);
-
-  for (const auto& [lid, _] : store.keys) attach_loop_modes(store, lid);
-  if (const auto w0 = store.words.find(0); w0 != store.words.end()) {
-    if (const auto bg = w0->second.find("background"); bg != w0->second.end())
-      store.stage_bg = bg->second;
-  }
-  rebuild_laid_order(store);
+  d.core.sync_easings(easings);
 
   // Derived caches stay automatically coherent whenever SQLite advances,
   // eliminating stale-cache bugs even if doc_forget() was skipped.
   doc_clear_derived_caches(d);
-
-  store.sqlite_changes = changes;
-  store.dirty_single_layer = -1;
-  ++store.generation;
-  ++store.sql_scans;
+  d.dag_state.derived_cache_revision = d.core.revision();
+  d.dag_state.sqlite_changes = changes;
+  ++d.dag_state.sql_scans;
 }
 
 void doc_core_reload_layer(Doc& d, int layer) {
   if (!d.file) return;
-  DocMemStore& store = d.dag_state.store;
-  if (store.sqlite_changes < 0) {
-    doc_core_refresh_store(d);
+  if (d.dag_state.sqlite_changes < 0) {
+    doc_core_refresh(d);
     return;
   }
-  const std::vector<int> prevLaid = store.laid;
-  store.words.erase(layer);
-  store.keys.erase(layer);
+  d.dag_state.pre_hold_layers.erase(layer);
 
+  core::PropertyMap curProps;
   sqlite3_stmt* st = nullptr;
   const char* sql =
       "select layer, name, at, value, easing from keyframe "
       "where layer = ? order by name, at";
   if (sqlite3_prepare_v2(d.file, sql, -1, &st, nullptr) == SQLITE_OK) {
     sqlite3_bind_int(st, 1, layer);
-    while (sqlite3_step(st) == SQLITE_ROW) ingest_keyframe_row(st, store);
+    while (sqlite3_step(st) == SQLITE_ROW) ingest_row_into_props(st, curProps);
   }
   sqlite3_finalize(st);
+  finalize_layer_props(curProps);
 
-  attach_loop_modes(store, layer);
   if (layer == 0) {
-    store.stage_bg = "000000";
-    if (const auto w0 = store.words.find(0); w0 != store.words.end()) {
-      if (const auto bg = w0->second.find("background"); bg != w0->second.end())
-        store.stage_bg = bg->second;
-    }
-    store.dirty_single_layer = -1;
-  } else {
-    rebuild_laid_order(store);
-    const bool sameOrder = (store.laid == prevLaid);
-    if (sameOrder && d.dag_state.synced_store_generation == store.generation &&
-        d.core.has_layer(layer)) {
-      store.dirty_single_layer = layer;
-    } else if (sameOrder && store.dirty_single_layer == layer) {
-      store.dirty_single_layer = layer;
+    std::string stageBg = "000000";
+    if (curProps.empty()) {
+      d.core.erase_layer_entry(0);
     } else {
-      store.dirty_single_layer = -1;
+      if (const auto bg = curProps.find("background");
+          bg != curProps.end() && bg->second.hasWord)
+        stageBg = bg->second.word;
+      sync_layer_from_props(d, 0, curProps, false);
+    }
+    if (d.core.settings().background != stageBg) {
+      d.core.settings().background = stageBg;
+      ++d.core.settings().version;
+    }
+  } else {
+    if (curProps.empty()) {
+      d.core.erase_layer_entry(layer);
+    } else {
+      sync_layer_from_props(d, layer, curProps, true);
+      d.core.set_layer_order(compute_layer_order(d.core, d.dag_state));
     }
   }
-  store.sqlite_changes = sqlite3_total_changes(d.file);
-  ++store.generation;
+  d.dag_state.sqlite_changes = sqlite3_total_changes(d.file);
+  d.dag_state.derived_cache_revision = d.core.revision();
 }
 
-void doc_core_invalidate_store(Doc& d) {
-  d.dag_state.store.sqlite_changes = -1;
-  d.dag_state.store.dirty_single_layer = -1;
-}
+void doc_core_invalidate(Doc& d) { d.dag_state.sqlite_changes = -1; }
 
 void doc_core_sync(Doc& d, double now, int selectedLayer) {
-  doc_core_refresh_store(d);
-  DocMemStore& store = d.dag_state.store;
+  doc_core_refresh(d);
+
   const bool heldNow = is_held_active(d.held);
   const std::vector<int> curHeld =
       heldNow ? collect_held_layers(d.held) : std::vector<int>{};
 
-  if (d.dag_state.synced_store_generation != store.generation) {
-    if (store.dirty_single_layer > 0 && d.core.has_layer(store.dirty_single_layer)) {
-      std::vector<int> touched = {store.dirty_single_layer};
-      for (int lid : curHeld)
-        if (std::find(touched.begin(), touched.end(), lid) == touched.end())
-          touched.push_back(lid);
-      for (int lid : d.dag_state.synced_held_layers)
-        if (std::find(touched.begin(), touched.end(), lid) == touched.end())
-          touched.push_back(lid);
-      for (int lid : touched)
-        if (d.core.has_layer(lid)) sync_one_layer_from_store(d, lid);
-    } else {
-      sync_core_from_mem_store(d);
-    }
-    store.dirty_single_layer = -1;
-    d.dag_state.synced_store_generation = store.generation;
-    d.dag_state.synced_had_hold = heldNow;
-    d.dag_state.synced_held_layers = curHeld;
-  } else if (heldNow || d.dag_state.synced_had_hold) {
-    // Live drag / release fast path: sync only the held layers (and any
-    // previously held layers on release), never untouched layers.
+  if (heldNow || d.dag_state.synced_had_hold) {
+    // Live drag / release fast path: overlay or restore only the held layers
+    // directly in `d.core` with zero SQLite queries and zero untouched work.
     std::vector<int> touched = curHeld;
     for (int lid : d.dag_state.synced_held_layers)
       if (std::find(touched.begin(), touched.end(), lid) == touched.end())
         touched.push_back(lid);
-    for (int lid : touched)
-      if (d.core.has_layer(lid)) sync_one_layer_from_store(d, lid);
+    for (int lid : touched) {
+      if (!d.core.has_layer(lid)) continue;
+      const bool nowHeld =
+          std::find(curHeld.begin(), curHeld.end(), lid) != curHeld.end();
+      if (nowHeld) {
+        auto [it, inserted] =
+            d.dag_state.pre_hold_layers.try_emplace(lid, *d.core.layer(lid));
+        (void)inserted;
+        core::PropertyMap props = it->second.properties;
+        apply_hold_overlay_to_props(d.held, lid, props);
+        sync_layer_from_props(d, lid, props, true);
+      } else {
+        auto it = d.dag_state.pre_hold_layers.find(lid);
+        if (it != d.dag_state.pre_hold_layers.end()) {
+          const core::Layer& orig = it->second;
+          d.core.sync_layer(lid, orig.kind, orig.name, orig.parent, orig.space,
+                            orig.postProcess, orig.start, orig.duration,
+                            orig.visible, orig.effects, orig.properties);
+          ++d.dag_state.core_layer_sync_count;
+          d.dag_state.pre_hold_layers.erase(it);
+        }
+      }
+    }
     d.dag_state.synced_had_hold = heldNow;
     d.dag_state.synced_held_layers = curHeld;
+    d.dag_state.derived_cache_revision = d.core.revision();
   }
 
   d.dag_state.dirty_transforms.clear();

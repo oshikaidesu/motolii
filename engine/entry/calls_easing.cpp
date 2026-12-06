@@ -17,9 +17,8 @@ namespace motolii {
 int easing_is(Motolii* m, int layer, const char* name, double at,
               const char* easing) {
   Doc& d = doc(m);
-  doc_core_refresh_store(d);
-  const bool here =
-      easing && d.dag_state.store.easings.count(easing) > 0;
+  doc_core_refresh(d);
+  const bool here = easing && d.core.find_easing(easing) != nullptr;
   const auto easings = doc_own_easings();
   const auto own = easings.find(easing);
   if (here || own == easings.end())
@@ -38,10 +37,10 @@ int define_is(Motolii* m, const char* easing, const char* expression) {
   doc_act(d);
   // Write the user's own easings that the expression asks for through
   // way('name').
-  doc_core_refresh_store(d);
+  doc_core_refresh(d);
   for (const auto& [name, own] : doc_own_easings()) {
     if (!strstr(expression, ("way('" + name).c_str())) continue;
-    const bool here = d.dag_state.store.easings.count(name) > 0;
+    const bool here = d.core.find_easing(name) != nullptr;
     if (!here && !doc_define(d, name.c_str(), own.c_str())) d.act.ok = false;
   }
   if (!doc_define(d, easing, expression)) d.act.ok = false;
@@ -112,10 +111,9 @@ const char* motolii_easing_names(Motolii* m) {
     said_word().clear();
     for (const auto& kind : interp_kinds)
       said_word() += std::string(said_word().empty() ? "" : " ") + kind.name;
-    doc_core_refresh_store(*m->d);
+    doc_core_refresh(*m->d);
     std::set<std::string> here;
-    for (const auto& [name, _] : m->d->dag_state.store.easings)
-      here.insert(name);
+    for (const auto& [name, _] : m->d->core.easings()) here.insert(name);
     for (const std::string& name : here) said_word() += " " + name;
     // Then the user's own easings that this project does not have yet.
     for (const auto& [name, expression] : doc_own_easings())
@@ -131,8 +129,8 @@ double motolii_easing_at(Motolii* m, const char* easing, double u) {
   if (interp_said(easing, &kind) == 0) return interp_ease(kind, u);
   return by_look(m, [=] {
     Doc& d = *m->d;
-    doc_core_refresh_store(d);
-    const bool here = d.dag_state.store.easings.count(easing) > 0;
+    doc_core_refresh(d);
+    const bool here = easing && d.core.find_easing(easing) != nullptr;
     const auto easings = doc_own_easings();
     const auto own = easings.find(easing);
     // The user's own easing, not yet in this project: evaluate it as its file

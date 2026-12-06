@@ -30,14 +30,20 @@ namespace {
 std::vector<std::pair<std::string, double>> doc_shown_now(Doc& d, int layer,
                                                           double now) {
   std::vector<std::pair<std::string, double>> names;
-  doc_core_refresh_store(d);
-  if (const auto lit = d.dag_state.store.keys.find(layer);
-      lit != d.dag_state.store.keys.end()) {
-    for (const auto& [name, k] : lit->second) {
-      if (name.size() < 3 || name.compare(name.size() - 3, 3, "_by") != 0)
+  doc_core_refresh(d);
+  if (const core::Layer* l = doc_core_committed_layer(d, layer)) {
+    for (const auto& [name, prop] : l->properties) {
+      if (!prop.hasNumeric || name.size() < 3 ||
+          name.compare(name.size() - 3, 3, "_by") != 0)
         continue;
-      const bool nonzero = std::any_of(k.value.begin(), k.value.end(),
-                                       [](double v) { return v != 0.0; });
+      const size_t n = prop.key_count();
+      bool nonzero = false;
+      for (size_t i = 0; i < n; ++i) {
+        if (prop.key_value(i) != 0.0) {
+          nonzero = true;
+          break;
+        }
+      }
       if (nonzero) names.push_back({name, 0.0});
     }
   }

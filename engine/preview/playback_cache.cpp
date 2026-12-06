@@ -73,11 +73,10 @@ bool is_non_visual_stage_meta(std::string_view name) {
 }
 
 // Hashes everything that affects rendered composition pixels: full logical
-// size, visual keyframes/words from DocMemStore, external file mtimes/sizes,
+// size, visual keyframes/words from CoreDocument, external file mtimes/sizes,
 // and easing expressions.
 uint64_t stage_cache_key(Doc& d, int w, int h) {
-  doc_core_refresh_store(d);
-  const DocMemStore& store = d.dag_state.store;
+  doc_core_refresh(d);
   uint64_t hash = kFnv1aOffset;
   const auto add = [&](std::string_view s) {
     hash = fnv1a64(s, hash);
@@ -90,85 +89,59 @@ uint64_t stage_cache_key(Doc& d, int w, int h) {
   };
   add(std::to_string(w) + "x" + std::to_string(h));
 
-  std::vector<int> layers;
-  layers.reserve(store.words.size() + store.keys.size());
-  for (const auto& [lid, _] : store.words) layers.push_back(lid);
-  for (const auto& [lid, _] : store.keys) layers.push_back(lid);
-  std::sort(layers.begin(), layers.end());
-  layers.erase(std::unique(layers.begin(), layers.end()), layers.end());
-
-  for (const int lid : layers) {
+  for (const auto& [lid, _] : d.core.layers()) {
+    const core::Layer* l = doc_core_committed_layer(d, lid);
+    if (!l) continue;
     const std::string lidStr = std::to_string(lid);
-    if (const auto wit = store.words.find(lid); wit != store.words.end()) {
-      std::vector<const std::string*> wnames;
-      wnames.reserve(wit->second.size());
-      for (const auto& [name, _] : wit->second) {
-        if (lid == 0 && is_non_visual_stage_meta(name)) continue;
-        wnames.push_back(&name);
-      }
-      std::sort(wnames.begin(), wnames.end(),
-                [](const std::string* a, const std::string* b) {
-                  return *a < *b;
-                });
-      for (const std::string* np : wnames) {
-        const std::string& name = *np;
-        const std::string& val = wit->second.find(name)->second;
-        add("W");
-        add(lidStr);
-        add(name);
-        add(val);
-        if (name == "file" || name == "fx" || name == "script") {
-          for (const std::string& one :
-               name == "file" ? std::vector<std::string>{val}
-                              : script_files(val)) {
-            const std::string path =
-                name == "file" ? one : fx_entry_path(one);
-            std::error_code ec;
-            const auto mtime = std::filesystem::last_write_time(path, ec);
-            const auto fsize = std::filesystem::file_size(path, ec);
-            if (!ec) {
-              add(std::to_string((long long)mtime.time_since_epoch().count()) +
-                  "." + std::to_string(fsize));
-            }
+    for (const auto& [name, prop] : l->properties) {
+      if (!prop.hasWord) continue;
+      if (lid == 0 && is_non_visual_stage_meta(name)) continue;
+      const std::string& val = prop.word;
+      add("W");
+      add(lidStr);
+      add(name);
+      add(val);
+      if (name == "file" || name == "fx" || name == "script") {
+        for (const std::string& one :
+             name == "file" ? std::vector<std::string>{val}
+                            : script_files(val)) {
+          const std::string path =
+              name == "file" ? one : fx_entry_path(one);
+          std::error_code ec;
+          const auto mtime = std::filesystem::last_write_time(path, ec);
+          const auto fsize = std::filesystem::file_size(path, ec);
+          if (!ec) {
+            add(std::to_string((long long)mtime.time_since_epoch().count()) +
+                "." + std::to_string(fsize));
           }
         }
       }
     }
-    if (const auto kit = store.keys.find(lid); kit != store.keys.end()) {
-      std::vector<const std::string*> knames;
-      knames.reserve(kit->second.size());
-      for (const auto& [name, _] : kit->second) {
-        if (lid == 0 && is_non_visual_stage_meta(name)) continue;
-        knames.push_back(&name);
-      }
-      std::sort(knames.begin(), knames.end(),
-                [](const std::string* a, const std::string* b) {
-                  return *a < *b;
-                });
-      for (const std::string* np : knames) {
-        const std::string& name = *np;
-        const DocKeys& k = kit->second.find(name)->second;
-        add("K");
-        add(lidStr);
-        add(name);
-        for (size_t i = 0; i < k.at.size(); ++i) {
-          add_num(k.at[i]);
-          add_num(k.value[i]);
-          add(doc_key_easing_word(k, i));
-        }
+    for (const auto& [name, prop] : l->properties) {
+      if (!prop.hasNumeric) continue;
+      if (lid == 0 && is_non_visual_stage_meta(name)) continue;
+      add("K");
+      add(lidStr);
+      add(name);
+      const size_t n = prop.key_count();
+      for (size_t i = 0; i < n; ++i) {
+        add_num(prop.key_time(i));
+        add_num(prop.key_value(i));
+        add(doc_core_easing_word(prop, i));
       }
     }
   }
 
+  const auto& easings = d.core.easings();
   std::vector<const std::string*> enames;
-  enames.reserve(store.easings.size());
-  for (const auto& [name, _] : store.easings) enames.push_back(&name);
+  enames.reserve(easings.size());
+  for (const auto& [name, _] : easings) enames.push_back(&name);
   std::sort(enames.begin(), enames.end(),
             [](const std::string* a, const std::string* b) { return *a < *b; });
   for (const std::string* np : enames) {
     add("E");
     add(*np);
-    add(store.easings.find(*np)->second);
+    add(easings.find(*np)->second);
   }
   return hash;
 }

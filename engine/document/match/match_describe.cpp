@@ -103,64 +103,39 @@ long long cached_glb_mtime(const std::string& file) {
   return stamp;
 }
 
-// Reads from the in-memory store, for each layer, the text of every property
-// its construction depends on (matches the legacy SQLite group_concat query).
+// Reads from CoreDocument, for each layer, the text of every property its
+// construction depends on (matches the legacy SQLite group_concat query).
 void told_properties(Rebuild& rebuild) {
   Doc& d = rebuild.d;
   std::map<int, std::string>& told = rebuild.told;
-  doc_core_refresh_store(d);
-  const DocMemStore& store = d.dag_state.store;
-  std::set<int> layerIds;
-  for (const auto& [lid, _] : store.words)
-    if (lid > 0) layerIds.insert(lid);
-  for (const auto& [lid, _] : store.keys)
-    if (lid > 0) layerIds.insert(lid);
-  std::vector<std::string> propNames;
-  for (const int lid : layerIds) {
-    const auto wit = store.words.find(lid);
-    const auto kit = store.keys.find(lid);
+  doc_core_refresh(d);
+  for (const auto& [lid, _] : d.core.layers()) {
+    if (lid <= 0) continue;
+    const core::Layer* l = doc_core_committed_layer(d, lid);
+    if (!l) continue;
     bool nonSolidKind = false;
-    if (wit != store.words.end()) {
-      if (const auto k = wit->second.find("kind");
-          k != wit->second.end() && k->second != "solid")
-        nonSolidKind = true;
-    }
-    propNames.clear();
-    if (wit != store.words.end()) {
-      for (const auto& [name, _] : wit->second)
-        if (is_told_property(name, nonSolidKind)) propNames.push_back(name);
-    }
-    if (kit != store.keys.end()) {
-      for (const auto& [name, k] : kit->second) {
-        if (k.value.empty()) continue;
-        if (wit != store.words.end() && wit->second.count(name)) continue;
-        if (is_told_property(name, nonSolidKind)) propNames.push_back(name);
-      }
-    }
-    if (propNames.empty()) continue;
-    std::sort(propNames.begin(), propNames.end());
+    if (const auto k = l->properties.find("kind");
+        k != l->properties.end() && k->second.hasWord &&
+        k->second.word != "solid")
+      nonSolidKind = true;
     std::string out;
-    out.reserve(propNames.size() * 24);
-    for (const std::string& name : propNames) {
-      if (wit != store.words.end()) {
-        if (const auto w = wit->second.find(name); w != wit->second.end()) {
+    for (const auto& [name, prop] : l->properties) {
+      if (!prop.hasWord && !prop.hasNumeric) continue;
+      if (!is_told_property(name, nonSolidKind)) continue;
+      if (prop.hasWord) {
+        if (!out.empty()) out.push_back(' ');
+        out += name;
+        out.push_back('=');
+        out += prop.word;
+      } else if (prop.hasNumeric) {
+        const size_t n = prop.key_count();
+        for (size_t i = 0; i < n; ++i) {
           if (!out.empty()) out.push_back(' ');
+          char buf[64];
+          std::snprintf(buf, sizeof(buf), "%.17g", prop.key_value(i));
           out += name;
           out.push_back('=');
-          out += w->second;
-          continue;
-        }
-      }
-      if (kit != store.keys.end()) {
-        if (const auto k = kit->second.find(name); k != kit->second.end()) {
-          for (double v : k->second.value) {
-            if (!out.empty()) out.push_back(' ');
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "%.17g", v);
-            out += name;
-            out.push_back('=');
-            out += buf;
-          }
+          out += buf;
         }
       }
     }

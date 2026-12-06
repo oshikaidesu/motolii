@@ -112,21 +112,23 @@ bool doc_guide(Doc& d, const char* axis, double at, bool on) {
 }
 std::string doc_guides(Doc& d) {
   std::string all;
-  doc_core_refresh_store(d);
-  const auto lit = d.dag_state.store.keys.find(0);
-  if (lit == d.dag_state.store.keys.end()) return all;
+  doc_core_refresh(d);
+  const core::Layer* l0 = doc_core_committed_layer(d, 0);
+  if (!l0) return all;
   static constexpr struct {
     const char* prop;
     const char* axis;
   } kAxes[] = {{"guide_x", "x"}, {"guide_y", "y"}};
   for (const auto& a : kAxes) {
-    const auto kit = lit->second.find(a.prop);
-    if (kit == lit->second.end()) continue;
-    for (const double at : kit->second.at) {
+    const auto pit = l0->properties.find(a.prop);
+    if (pit == l0->properties.end() || !pit->second.hasNumeric) continue;
+    const size_t n = pit->second.key_count();
+    for (size_t i = 0; i < n; ++i) {
       char line[60];
       // Printed with all its digits, because a guide is found again by where
       // it is.
-      std::snprintf(line, sizeof line, "%s %.17g\n", a.axis, at);
+      std::snprintf(line, sizeof line, "%s %.17g\n", a.axis,
+                    pit->second.key_time(i));
       all += line;
     }
   }
@@ -134,15 +136,13 @@ std::string doc_guides(Doc& d) {
 }
 std::string doc_mark_colours(Doc& d) {
   std::string all;
-  doc_core_refresh_store(d);
-  const auto lit = d.dag_state.store.keys.find(0);
-  if (lit == d.dag_state.store.keys.end()) return all;
-  const auto kit = lit->second.find("mark_colour");
-  if (kit == lit->second.end()) return all;
-  const DocKeys& k = kit->second;
-  for (size_t i = 0; i < k.at.size(); ++i) {
+  const core::Property* p = doc_core_prop(d, 0, "mark_colour");
+  if (!p || !p->hasNumeric) return all;
+  const size_t n = p->key_count();
+  for (size_t i = 0; i < n; ++i) {
     char line[60];
-    std::snprintf(line, sizeof line, "%.17g %d\n", k.at[i], (int)k.value[i]);
+    std::snprintf(line, sizeof line, "%.17g %d\n", p->key_time(i),
+                  (int)p->key_value(i));
     all += line;
   }
   return all;

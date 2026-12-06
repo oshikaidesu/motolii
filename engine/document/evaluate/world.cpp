@@ -215,10 +215,14 @@ constexpr size_t doc_world_told = 11, doc_world_at = 8, doc_world_speed = 11,
 void doc_world_made(Doc& d) {
   DocSolver::World w;
   std::vector<int> files;
-  doc_core_refresh_store(d);
-  for (const auto& [lid, wmap] : d.dag_state.store.words) {
-    const auto fit = wmap.find("file");
-    if (fit != wmap.end() && fit->second == "relate") files.push_back(lid);
+  doc_core_refresh(d);
+  for (const auto& [lid, _] : d.core.layers()) {
+    const core::Layer* l = doc_core_committed_layer(d, lid);
+    if (!l) continue;
+    const auto fit = l->properties.find("file");
+    if (fit != l->properties.end() && fit->second.hasWord &&
+        fit->second.word == "relate")
+      files.push_back(lid);
   }
   std::sort(files.begin(), files.end());
   for (const int by : files) {

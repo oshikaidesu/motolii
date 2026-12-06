@@ -85,16 +85,13 @@ bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
 }
 int doc_keys(Doc& d, int layer, const char* name, double at) {
   if (!name) return 0;
-  doc_core_refresh_store(d);
-  const auto lit = d.dag_state.store.keys.find(layer);
-  if (lit == d.dag_state.store.keys.end()) return 0;
-  const auto kit = lit->second.find(std::string_view(name));
-  if (kit == lit->second.end()) return 0;
-  const DocKeys& k = kit->second;
-  if (at < 0.0) return doc_is_keyed_track(k) ? (int)k.at.size() : 0;
+  const core::Property* p = doc_core_prop(d, layer, std::string_view(name));
+  if (!p || !p->hasNumeric) return 0;
+  const size_t count = p->key_count();
+  if (at < 0.0) return doc_core_is_keyed(*p) ? (int)count : 0;
   int n = 0;
-  for (const double t : k.at) {
-    if (t == at) ++n;
+  for (size_t i = 0; i < count; ++i) {
+    if (p->key_time(i) == at) ++n;
   }
   return n;
 }

@@ -103,11 +103,14 @@ bool doc_extract(Doc& d) {
   std::vector<int> layers;
   // Collect every layer that has a time of its own, that is every kind except
   // 'behaviour'.
-  doc_core_refresh_store(d);
-  for (const auto& [lid, wmap] : d.dag_state.store.words) {
-    if (lid == 0) continue;
-    if (const auto kit = wmap.find("kind");
-        kit != wmap.end() && kit->second != "behaviour")
+  doc_core_refresh(d);
+  for (const auto& [lid, _] : d.core.layers()) {
+    if (lid <= 0) continue;
+    const core::Layer* l = doc_core_committed_layer(d, lid);
+    if (!l) continue;
+    if (const auto kit = l->properties.find("kind");
+        kit != l->properties.end() && kit->second.hasWord &&
+        kit->second.word != "behaviour")
       layers.push_back(lid);
   }
   std::sort(layers.begin(), layers.end());
@@ -201,14 +204,8 @@ bool doc_let_go(Doc& d, bool keep) {
   // Everything the drag changed becomes one undo step. Batch inside together
   // so doc_acted inspects the full changeset once and takes the fast eval path.
   const double old_seconds = doc_seconds(d);
-  doc_core_refresh_store(d);
-  bool had_work_out = false;
-  if (const auto lit = d.dag_state.store.keys.find(0);
-      lit != d.dag_state.store.keys.end()) {
-    if (const auto wit = lit->second.find("work_out");
-        wit != lit->second.end() && !wit->second.at.empty())
-      had_work_out = true;
-  }
+  const core::Property* wo = doc_core_prop(d, 0, "work_out");
+  const bool had_work_out = wo && wo->hasNumeric;
   double old_work_in = 0.0, old_work_out = old_seconds;
   if (had_work_out) doc_work(d, &old_work_in, &old_work_out);
   const bool work_was_full =

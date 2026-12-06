@@ -56,7 +56,7 @@ void doc_clear_derived_caches(Doc& d) {
 }
 
 void doc_forget(Doc& d) {
-  doc_core_invalidate_store(d);
+  doc_core_invalidate(d);
   doc_clear_derived_caches(d);
   d.place_cache.halves.clear();
   d.place_cache.talls.clear();
@@ -94,8 +94,8 @@ void doc_forget_keys(Doc& d, int layer) {
 }
 
 const std::vector<int>& doc_laid(Doc& d) {
-  doc_core_refresh_store(d);
-  return d.dag_state.store.laid;
+  doc_core_refresh(d);
+  return d.core.layer_order();
 }
 
 namespace {
@@ -294,8 +294,8 @@ EasingJsVm& easing_js_vm() {
 }  // namespace
 
 bool doc_easing_has_named(Doc& d, const std::string& name) {
-  doc_core_refresh_store(d);
-  if (d.dag_state.store.easings.count(name)) return true;
+  doc_core_refresh(d);
+  if (d.core.find_easing(name) != nullptr) return true;
   for (const auto& one : named_ways)
     if (name == one.name) return true;
   return false;
@@ -386,11 +386,10 @@ double doc_went_by(Doc& d, const std::string& own, double u, double t,
   double p[4] = {0, 0, 0, 0};
   said >> easing;
   for (double& one : p) said >> one;
-  doc_core_refresh_store(d);
-  if (const auto it = d.dag_state.store.easings.find(easing);
-      it != d.dag_state.store.easings.end()) {
+  doc_core_refresh(d);
+  if (const std::string* expr = d.core.find_easing(easing)) {
     double out = a;
-    return doc_easing_eval(d, it->second, u, t, length, a, b, p, out) ? out : a;
+    return doc_easing_eval(d, *expr, u, t, length, a, b, p, out) ? out : a;
   }
   for (const auto& one : named_ways) {
     if (easing == one.name) {
@@ -404,14 +403,76 @@ double doc_went_by(Doc& d, const std::string& own, double u, double t,
 }
 
 namespace {
+
+const core::Property* doc_prop_of(Doc& d, int layer, const char* name) {
+  doc_note_used(d.build_track, layer, name);
+  if (d.solver.reading) d.solver.reading->insert(layer);
+  if (!name || !*name) return nullptr;
+  return doc_core_prop(d, layer, std::string_view(name));
+}
+
+double doc_prop_at(Doc& d, const core::Property& p, double at,
+                   double otherwise) {
+  if (!p.hasNumeric) return otherwise;
+  if (p.keyframes.empty()) return p.number;
+  const auto& kfs = p.keyframes;
+  if (!std::isfinite(at) || kfs.size() == 1 || at <= kfs.front().time)
+    return kfs.front().value;
+  double on = 0.0;
+  if (at > kfs.back().time &&
+      (p.loop == "cycle" || p.loop == "pingpong" || p.loop == "offset")) {
+    const double span = kfs.back().time - kfs.front().time;
+    if (span > 1e-9) {
+      const double rounds = std::floor((at - kfs.front().time) / span),
+                   left = at - kfs.front().time - rounds * span;
+      at = p.loop == "pingpong" && std::fmod(rounds, 2.0) != 0.0
+               ? kfs.back().time - left
+               : kfs.front().time + left;
+      if (p.loop == "offset")
+        on = rounds * (kfs.back().value - kfs.front().value);
+    }
+  }
+  if (!std::isfinite(at) || at <= kfs.front().time)
+    return kfs.front().value + on;
+  if (at >= kfs.back().time) return kfs.back().value + on;
+  const auto upper = std::upper_bound(
+      kfs.begin(), kfs.end(), at,
+      [](double t, const core::Keyframe& kf) { return t < kf.time; });
+  if (upper == kfs.begin()) return kfs.front().value + on;
+  if (upper == kfs.end()) return kfs.back().value + on;
+  const size_t i = (size_t)(upper - kfs.begin()) - 1;
+  const core::Keyframe& a = kfs[i];
+  const core::Keyframe& b = kfs[i + 1];
+  const double span = b.time - a.time;
+  const double u = span > 0.0 ? (at - a.time) / span : 0.0;
+  if (a.ownEasing.empty())
+    return a.value +
+           (b.value - a.value) * interp_ease(doc_core_key_interp(a), u) + on;
+  return doc_went_by(d, a.ownEasing, u, at - a.time, span, a.value, b.value) +
+         on;
+}
+
+double doc_stepped_count(Doc& d, int layer, size_t keyCount, double at) {
+  if (keyCount < 2 || !layer) return at;
+  at = doc_element_now(d, layer, at);
+  const core::Property* rate = doc_prop_of(d, layer, "frame_rate");
+  if (!rate || !rate->hasNumeric) return at;
+  const double r = rate->key_value(0);
+  if (!(r > 0.0)) return at;
+  const core::Property* from = doc_prop_of(d, layer, "start");
+  const double start = (from && from->hasNumeric) ? from->key_value(0) : 0.0;
+  return at <= start ? at : start + std::floor((at - start) * r + 1e-9) / r;
+}
+
 // Returns the nearest ancestor of `layer` that is a nested element (see
 // doc_element_add), or 0 if there is none.
 int doc_element_above(Doc& d, int layer) {
   for (int p = layer, n = 0; p && n < 64; ++n) {
-    const DocKeys& up = doc_keys_of(d, p, "parent");
-    p = up.value.empty() ? 0 : (int)up.value.front();
-    if (const DocKeys& was = doc_keys_of(d, p, "element_length");
-        p && !was.value.empty() && was.value.front() > 0.0)
+    const core::Property* up = doc_prop_of(d, p, "parent");
+    p = (up && up->hasNumeric) ? (int)up->key_value(0) : 0;
+    if (const core::Property* was =
+            p ? doc_prop_of(d, p, "element_length") : nullptr;
+        was && was->hasNumeric && was->key_value(0) > 0.0)
       return p;
   }
   return 0;
@@ -427,18 +488,19 @@ int doc_element_above(Doc& d, int layer) {
 // middle() does, rather than the time just after the scene end. Returns -1e9
 // when the element is not visible at `at` (the Blank method).
 double doc_element_clock(Doc& d, int el, double at) {
+  const auto propAt0 = [&](const char* prop, double def) {
+    const core::Property* p = doc_prop_of(d, el, prop);
+    return p ? doc_prop_at(d, *p, 0.0, def) : def;
+  };
   const double origin = doc_number(d, el, "start", 0, 0),
-               scene_end =
-                   doc_keys_at(d, doc_keys_of(d, el, "element_length"), 0, 0);
-  const double lasts = doc_keys_at(d, doc_keys_of(d, el, "duration"), 0, -1),
+               scene_end = propAt0("element_length", 0.0);
+  const double lasts = propAt0("duration", -1.0),
                layer_end = lasts >= 0.0 ? lasts : scene_end;
   const std::string method = doc_word(d, el, "retime");
   const double local = at - origin;
   if (method == "blank") return local < scene_end ? at : -1e9;
-  const double intro = std::clamp(
-                   doc_keys_at(d, doc_keys_of(d, el, "retime_in"), 0, 0), 0.0,
-                   scene_end),
-               out = doc_keys_at(d, doc_keys_of(d, el, "retime_out"), 0, 0);
+  const double intro = std::clamp(propAt0("retime_in", 0.0), 0.0, scene_end),
+               out = propAt0("retime_out", 0.0);
   const double outro =
                    out > 0.0 ? std::clamp(out, intro, scene_end) : scene_end,
                outro_start = layer_end - (scene_end - outro),
@@ -472,14 +534,7 @@ double doc_element_now(Doc& d, int layer, double at) {
 }
 
 double doc_stepped(Doc& d, int layer, const DocKeys& k, double at) {
-  if (k.at.size() < 2 || !layer) return at;
-  at = doc_element_now(d, layer, at);
-  const DocKeys& rate = doc_keys_of(d, layer, "frame_rate");
-  if (rate.value.empty() || !(rate.value.front() > 0.0)) return at;
-  const DocKeys& from = doc_keys_of(d, layer, "start");
-  const double start = from.value.empty() ? 0.0 : from.value.front(),
-               r = rate.value.front();
-  return at <= start ? at : start + std::floor((at - start) * r + 1e-9) / r;
+  return doc_stepped_count(d, layer, k.at.size(), at);
 }
 
 namespace {
@@ -767,31 +822,39 @@ double doc_macro_signal(Doc& d, int layer, int slot, double at) {
       if (const auto* tr = d.held.tried_for(layer))
         if (const auto tried = tr->find(name); tried != tr->end())
           return std::clamp(tried->second, 0.0, 1.0);
-      const DocKeys& k = doc_keys_of(d, layer, name);
-      return std::clamp(doc_keys_at(d, k, doc_stepped(d, layer, k, at), 0.0),
-                        0.0, 1.0);
+      const core::Property* p = doc_prop_of(d, layer, name);
+      if (!p || !p->hasNumeric) return 0.0;
+      return std::clamp(
+          doc_prop_at(d, *p, doc_stepped_count(d, layer, p->key_count(), at),
+                      0.0),
+          0.0, 1.0);
     }
   }
 }
-// Evaluates a cached DocKeys curve with any active in-memory DocHeld time
-// overlay (bar shift or live keyframe slide/stretch). Zero-overhead fast path
+// Evaluates a CoreDocument Property curve with any active in-memory DocHeld
+// time overlay (bar shift or live keyframe slide/stretch). Zero-copy fast path
 // when no time overlay is active.
-double doc_eval_held_keys(Doc& d, int layer, const char* name, const DocKeys& k,
-                          double at, double otherwise) {
+double doc_eval_held_prop(Doc& d, int layer, const char* name,
+                          const core::Property* p, double at,
+                          double otherwise) {
+  if (!p || !p->hasNumeric) return otherwise;
+  const size_t n = p->key_count();
   if (d.held.bar_from_start.empty() && d.held.key_moves.empty())
-    return doc_keys_at(d, k, doc_stepped(d, layer, k, at), otherwise);
+    return doc_prop_at(d, *p, doc_stepped_count(d, layer, n, at), otherwise);
   // Bar time-shift: shift evaluation time for animated properties in O(1).
   if (d.held.bar_shift != 0.0 && d.held.bar_from_start.count(layer) != 0 &&
       strcmp(name, "start") && strcmp(name, "duration") &&
       strcmp(name, "order") && strcmp(name, "parent")) {
     const bool animated =
-        k.at.size() > 1 || (k.at.size() == 1 && k.at[0] != 0.0);
+        p->keyframes.size() > 1 ||
+        (p->keyframes.size() == 1 && p->keyframes[0].time != 0.0);
     if (animated)
-      return doc_keys_at(d, k, doc_stepped(d, layer, k, at) - d.held.bar_shift,
-                         otherwise);
+      return doc_prop_at(
+          d, *p, doc_stepped_count(d, layer, n, at) - d.held.bar_shift,
+          otherwise);
   }
   // Keyframe slide/stretch: remap matched keyframe times on a tiny local copy.
-  if (!d.held.key_moves.empty() && !k.at.empty()) {
+  if (!d.held.key_moves.empty() && n > 0) {
     if (const auto it = d.held.key_moves.find(layer);
         it != d.held.key_moves.end()) {
       const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
@@ -799,8 +862,8 @@ double doc_eval_held_keys(Doc& d, int layer, const char* name, const DocKeys& k,
       bool any = false;
       for (const auto& mv : it->second) {
         if (!mv.property.empty() && mv.property != name) continue;
-        for (const double t : k.at) {
-          if (std::fabs(t - mv.from) <= tol) {
+        for (size_t i = 0; i < n; ++i) {
+          if (std::fabs(p->key_time(i) - mv.from) <= tol) {
             any = true;
             break;
           }
@@ -808,14 +871,15 @@ double doc_eval_held_keys(Doc& d, int layer, const char* name, const DocKeys& k,
         if (any) break;
       }
       if (any) {
-        const size_t n = k.at.size();
-        std::vector<double> next_at = k.at;
+        std::vector<double> next_at(n);
         for (size_t i = 0; i < n; ++i) {
+          const double curT = p->key_time(i);
+          next_at[i] = curT;
           double best_d = tol;
           const DocHeld::KeyMove* best = nullptr;
           for (const auto& mv : it->second) {
             if (!mv.property.empty() && mv.property != name) continue;
-            const double dist = std::fabs(k.at[i] - mv.from);
+            const double dist = std::fabs(curT - mv.from);
             if (dist <= best_d) {
               best_d = dist;
               best = &mv;
@@ -827,24 +891,28 @@ double doc_eval_held_keys(Doc& d, int layer, const char* name, const DocKeys& k,
         for (size_t i = 0; i < n; ++i) idx[i] = i;
         std::stable_sort(idx.begin(), idx.end(),
                          [&](size_t a, size_t b) { return next_at[a] < next_at[b]; });
-        DocKeys shifted;
-        shifted.at.reserve(n);
-        shifted.value.reserve(n);
-        shifted.interp.reserve(n);
-        shifted.own.reserve(n);
-        shifted.loop = k.loop;
+        core::Property shifted;
+        shifted.hasNumeric = true;
+        shifted.loop = p->loop;
+        shifted.keyframes.reserve(n);
         for (const size_t j : idx) {
-          shifted.at.push_back(next_at[j]);
-          shifted.value.push_back(k.value[j]);
-          shifted.interp.push_back(k.interp[j]);
-          shifted.own.push_back(k.own[j]);
+          if (p->keyframes.empty()) {
+            core::Keyframe kf;
+            kf.time = next_at[j];
+            kf.value = p->number;
+            shifted.keyframes.push_back(std::move(kf));
+          } else {
+            core::Keyframe kf = p->keyframes[j];
+            kf.time = next_at[j];
+            shifted.keyframes.push_back(std::move(kf));
+          }
         }
-        return doc_keys_at(d, shifted, doc_stepped(d, layer, shifted, at),
+        return doc_prop_at(d, shifted, doc_stepped_count(d, layer, n, at),
                            otherwise);
       }
     }
   }
-  return doc_keys_at(d, k, doc_stepped(d, layer, k, at), otherwise);
+  return doc_prop_at(d, *p, doc_stepped_count(d, layer, n, at), otherwise);
 }
 
 }  // namespace
@@ -878,36 +946,61 @@ double doc_number(Doc& d, int layer, const char* name, double at,
     const double m = doc_macro_signal(d, layer, target->slot, at);
     return record(target->lo + (target->hi - target->lo) * m);
   }
-  const DocKeys& k = doc_keys_of(d, layer, name);
+  const core::Property* p = doc_prop_of(d, layer, name);
   if (!strcmp(name, "target")) {
-    const double stepped = doc_stepped(d, layer, k, at);
-    if (k.at.empty()) return record(otherwise);
-    double held = k.value.front();
-    for (size_t i = 0; i < k.at.size() && k.at[i] <= stepped + 1e-9; ++i)
-      held = k.value[i];
+    if (!p || !p->hasNumeric) return record(otherwise);
+    const size_t n = p->key_count();
+    const double stepped = doc_stepped_count(d, layer, n, at);
+    double held = p->key_value(0);
+    for (size_t i = 0; i < n && p->key_time(i) <= stepped + 1e-9; ++i)
+      held = p->key_value(i);
     return record((double)std::llround(held));
   }
-  return record(doc_eval_held_keys(d, layer, name, k, at, otherwise));
+  return record(doc_eval_held_prop(d, layer, name, p, at, otherwise));
 }
 
 double doc_cel(Doc& d, int layer, double at) {
-  const DocKeys& k = doc_keys_of(d, layer, "cel");
-  double held = k.value.empty() ? 1.0 : k.value.front();
-  for (size_t i = 0; i < k.at.size() && k.at[i] <= at + 1e-9; ++i)
-    held = k.value[i];
+  const core::Property* p = doc_prop_of(d, layer, "cel");
+  if (!p || !p->hasNumeric) return 1.0;
+  const size_t n = p->key_count();
+  double held = p->key_value(0);
+  for (size_t i = 0; i < n && p->key_time(i) <= at + 1e-9; ++i)
+    held = p->key_value(i);
   return (double)std::llround(held);
 }
 
 const DocKeys& doc_keys_of(Doc& d, int layer, const char* name) {
   static const DocKeys kEmpty{};
-  doc_note_used(d.build_track, layer, name);
-  if (d.solver.reading) d.solver.reading->insert(layer);
-  if (!name || !*name) return kEmpty;
-  doc_core_refresh_store(d);
-  const auto lit = d.dag_state.store.keys.find(layer);
-  if (lit == d.dag_state.store.keys.end()) return kEmpty;
-  const auto kit = lit->second.find(std::string_view(name));
-  return kit == lit->second.end() ? kEmpty : kit->second;
+  const core::Property* p = doc_prop_of(d, layer, name);
+  if (!p || !p->hasNumeric) return kEmpty;
+  static thread_local DocKeys ring[4];
+  static thread_local unsigned slot = 0;
+  DocKeys& out = ring[(slot++) & 3u];
+  out.at.clear();
+  out.value.clear();
+  out.interp.clear();
+  out.own.clear();
+  out.loop = p->loop;
+  out.has_explicit_easing = p->hasExplicitEasing;
+  if (p->keyframes.empty()) {
+    out.at.push_back(0.0);
+    out.value.push_back(p->number);
+    out.interp.push_back(Interp{});
+    out.own.emplace_back();
+  } else {
+    const size_t n = p->keyframes.size();
+    out.at.reserve(n);
+    out.value.reserve(n);
+    out.interp.reserve(n);
+    out.own.reserve(n);
+    for (const core::Keyframe& kf : p->keyframes) {
+      out.at.push_back(kf.time);
+      out.value.push_back(kf.value);
+      out.interp.push_back(doc_core_key_interp(kf));
+      out.own.push_back(kf.ownEasing);
+    }
+  }
+  return out;
 }
 
 double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise) {
@@ -966,22 +1059,17 @@ const std::string& doc_word_ref(Doc& d, int layer, const char* name) {
   if (const auto* sd = d.held.said_for(layer))
     if (const auto said = sd->find(name); said != sd->end())
       return record(said->second);
-  doc_core_refresh_store(d);
-  if (const auto lit = d.dag_state.store.words.find(layer);
-      lit != d.dag_state.store.words.end()) {
-    if (const auto wit = lit->second.find(std::string_view(name));
-        wit != lit->second.end())
-      return record(wit->second);
-  }
-  // Matches SQLite's sqlite3_column_text() fallback when a numeric keyframe
-  // row is queried via doc_word (e.g. cards.cpp checking whether a property is set).
-  if (const auto kit = d.dag_state.store.keys.find(layer);
-      kit != d.dag_state.store.keys.end()) {
-    if (const auto pit = kit->second.find(std::string_view(name));
-        pit != kit->second.end() && !pit->second.value.empty()) {
+  if (const core::Property* p =
+          doc_core_prop(d, layer, std::string_view(name))) {
+    if (p->hasWord) return record(p->word);
+    // Matches SQLite's sqlite3_column_text() fallback when a numeric keyframe
+    // row is queried via doc_word (e.g. cards.cpp checking whether a property is set).
+    if (p->hasNumeric) {
       static thread_local std::string numText;
+      const double lastVal =
+          p->keyframes.empty() ? p->number : p->keyframes.back().value;
       char buf[64];
-      std::snprintf(buf, sizeof(buf), "%.17g", pit->second.value.back());
+      std::snprintf(buf, sizeof(buf), "%.17g", lastVal);
       numText = buf;
       return record(numText);
     }

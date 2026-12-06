@@ -296,16 +296,17 @@ const char* motolii_words(Motolii* m, int layer, const char* name) {
       m, [=] { return (said_word() = doc_words(*m->d, layer, name)).c_str(); });
 }
 // All distinct keyframe times of the layer's keyframed properties, ascending.
-// Served directly from the in-memory DocMemStore.
+// Served directly from CoreDocument (`d.core`).
 int motolii_layer_key_times(Motolii* m, int layer, double* at, int room) {
   return by_look(m, [=] {
-    doc_core_refresh_store(*m->d);
-    const auto lit = m->d->dag_state.store.keys.find(layer);
-    if (lit == m->d->dag_state.store.keys.end()) return 0;
+    doc_core_refresh(*m->d);
+    const core::Layer* l = doc_core_committed_layer(*m->d, layer);
+    if (!l) return 0;
     std::vector<double> times;
-    for (const auto& [_, k] : lit->second) {
-      if (!doc_is_keyed_track(k)) continue;
-      times.insert(times.end(), k.at.begin(), k.at.end());
+    for (const auto& [_, prop] : l->properties) {
+      if (!doc_core_is_keyed(prop)) continue;
+      const size_t n = prop.key_count();
+      for (size_t i = 0; i < n; ++i) times.push_back(prop.key_time(i));
     }
     std::sort(times.begin(), times.end());
     times.erase(std::unique(times.begin(), times.end()), times.end());
@@ -356,20 +357,20 @@ int motolii_together(Motolii* m, int on) {
 // Format: "from\tto\teasing\n" per segment. The app draws; the engine decides.
 const char* motolii_layer_stretches(Motolii* m, int layer) {
   return by_look(m, [=] {
-    doc_core_refresh_store(*m->d);
-    const auto lit = m->d->dag_state.store.keys.find(layer);
-    if (lit == m->d->dag_state.store.keys.end()) return (said_word() = "").c_str();
+    doc_core_refresh(*m->d);
+    const core::Layer* l = doc_core_committed_layer(*m->d, layer);
+    if (!l) return (said_word() = "").c_str();
     struct Stretch {
       double from, to;
       const std::string* name;
       std::string easing;
     };
     std::vector<Stretch> segs;
-    for (const auto& [name, k] : lit->second) {
-      if (k.at.size() < 2) continue;
-      for (size_t i = 0; i + 1 < k.at.size(); ++i) {
-        segs.push_back(
-            {k.at[i], k.at[i + 1], &name, doc_key_easing_word(k, i)});
+    for (const auto& [name, prop] : l->properties) {
+      if (!prop.hasNumeric || prop.keyframes.size() < 2) continue;
+      for (size_t i = 0; i + 1 < prop.keyframes.size(); ++i) {
+        segs.push_back({prop.keyframes[i].time, prop.keyframes[i + 1].time,
+                        &name, doc_core_easing_word(prop, i)});
       }
     }
     std::sort(segs.begin(), segs.end(), [](const Stretch& a, const Stretch& b) {

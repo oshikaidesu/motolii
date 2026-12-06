@@ -251,15 +251,16 @@ bool doc_connects(Doc& d, int layer) {
   if (const auto known = d.relations.connects.find(layer);
       known != d.relations.connects.end())
     return known->second;
-  doc_core_refresh_store(d);
+  doc_core_refresh(d);
   bool any = false;
-  if (const auto lit = d.dag_state.store.keys.find(layer);
-      lit != d.dag_state.store.keys.end()) {
-    for (const auto& [name, k] : lit->second) {
-      if (name.size() < 3 || name.compare(name.size() - 3, 3, "_by") != 0)
+  if (const core::Layer* l = doc_core_committed_layer(d, layer)) {
+    for (const auto& [name, prop] : l->properties) {
+      if (!prop.hasNumeric || name.size() < 3 ||
+          name.compare(name.size() - 3, 3, "_by") != 0)
         continue;
-      for (double v : k.value) {
-        if (v != 0.0) {
+      const size_t n = prop.key_count();
+      for (size_t i = 0; i < n; ++i) {
+        if (prop.key_value(i) != 0.0) {
           any = true;
           break;
         }
@@ -365,14 +366,18 @@ const DocRelation& doc_relation_of(Doc& d, int by) {
   } deeper;
   DocRelation r;
   std::vector<int> connected;
-  doc_core_refresh_store(d);
-  for (const auto& [lid, kmap] : d.dag_state.store.keys) {
+  doc_core_refresh(d);
+  for (const auto& [lid, _] : d.core.layers()) {
+    const core::Layer* l = doc_core_committed_layer(d, lid);
+    if (!l) continue;
     bool matches = false;
-    for (const auto& [name, k] : kmap) {
-      if (name.size() < 3 || name.compare(name.size() - 3, 3, "_by") != 0)
+    for (const auto& [name, prop] : l->properties) {
+      if (!prop.hasNumeric || name.size() < 3 ||
+          name.compare(name.size() - 3, 3, "_by") != 0)
         continue;
-      for (double v : k.value) {
-        if (v == (double)by) {
+      const size_t n = prop.key_count();
+      for (size_t i = 0; i < n; ++i) {
+        if (prop.key_value(i) == (double)by) {
           matches = true;
           break;
         }

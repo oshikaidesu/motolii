@@ -158,19 +158,19 @@ TEST(HoldOverlay, TargetedCachePreservesUntouchedLayers) {
   h.AddLayer(2, "shape", 0.0);
   h.Put(2, "x", 0.0, 2.0);
 
-  // Warm the single in-memory store for both layers.
+  // Warm CoreDocument for both layers.
   EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 1.0, 1e-6);
   EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 2.0, 1e-6);
-  ASSERT_EQ(h.d->dag_state.store.keys.count(1), 1u);
-  ASSERT_EQ(h.d->dag_state.store.keys.count(2), 1u);
-  const uint64_t scans_before = h.d->dag_state.store.sql_scans;
+  ASSERT_TRUE(h.d->core.has_layer(1));
+  ASSERT_TRUE(h.d->core.has_layer(2));
+  const uint64_t scans_before = h.d->dag_state.sql_scans;
 
   // Scoped single-layer reload refreshes layer 1 without full-scanning layer 2.
   sqlite3_exec(h.d->file,
                "update keyframe set value = 9.0 where layer = 1 and name = 'x'",
                nullptr, nullptr, nullptr);
   doc_forget_keys(*h.d, 1);
-  EXPECT_EQ(h.d->dag_state.store.sql_scans, scans_before);
+  EXPECT_EQ(h.d->dag_state.sql_scans, scans_before);
   EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 9.0, 1e-6);
   EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 2.0, 1e-6);
 }

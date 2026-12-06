@@ -3,10 +3,14 @@
 // In-memory single source of truth for a Motolii composition, with unified
 // transactions (live drag, hover preview, undo/redo) and clean SQLite persistence.
 
+#include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace motolii::core {
@@ -21,16 +25,47 @@ struct Keyframe {
   double time = 0.0;
   double value = 0.0;
   std::string easing;
+  // Cached built-in Interp::Kind (1 = Linear) + 8 parameters and custom easing
+  // text so hot-path readers stay O(1) without coupling motolii_core to
+  // motolii_motion.
+  uint8_t interpKind = 1;
+  std::array<double, 8> interpParams{};
+  std::string ownEasing;
 };
 
 struct Property {
   uint64_t version = 1;
   bool isWord = false;
+  bool hasWord = false;
+  bool hasNumeric = false;
+  bool hasExplicitEasing = false;
   double number = 0.0;
   std::string word;
   std::vector<Keyframe> keyframes;
   std::string expression;
+  std::string loop;
+
+  bool is_keyed() const {
+    return hasNumeric &&
+           (keyframes.size() > 1 ||
+            (!keyframes.empty() && keyframes.back().time != 0.0) ||
+            hasExplicitEasing);
+  }
+  size_t key_count() const {
+    if (!hasNumeric) return 0;
+    return keyframes.empty() ? 1u : keyframes.size();
+  }
+  double key_time(size_t i) const {
+    return keyframes.empty() ? 0.0 : keyframes[i].time;
+  }
+  double key_value(size_t i) const {
+    return keyframes.empty() ? number : keyframes[i].value;
+  }
 };
+
+inline bool is_keyed_track(const Property& p) { return p.is_keyed(); }
+
+using PropertyMap = std::map<std::string, Property, std::less<>>;
 
 struct EffectStep {
   std::string id;
@@ -51,7 +86,7 @@ struct Layer {
   double duration = -1.0;
   bool visible = true;
   uint64_t version = 1;
-  std::map<std::string, Property> properties;
+  PropertyMap properties;
   std::vector<EffectStep> effects;
 };
 
@@ -82,7 +117,18 @@ class CoreDocument {
   bool remove_layer(int layerId);
   bool has_layer(int layerId) const;
   const Layer* layer(int layerId) const;
+  const std::map<int, Layer>& layers() const { return layers_; }
   const std::vector<int>& layer_order() const { return order_; }
+
+  const std::unordered_map<std::string, std::string>& easings() const {
+    return easings_;
+  }
+  const std::string* find_easing(std::string_view name) const;
+  void set_easing(const std::string& name, const std::string& expression);
+  void remove_easing(const std::string& name);
+  void clear_easings();
+  bool sync_easings(
+      const std::unordered_map<std::string, std::string>& easings);
 
   bool set_parent(int layerId, int parentId);
   bool set_space(int layerId, LayerSpace space);
@@ -96,6 +142,17 @@ class CoreDocument {
                     double value, const std::string& easing = "");
   bool remove_keyframe(int layerId, const std::string& name, double time);
 
+  // Direct single-source property mutations (no undo stack push; bumps
+  // property/layer/document versions for reactive DAG invalidation).
+  void ensure_layer_exists(int layerId, const std::string& kind = "shape");
+  bool upsert_numeric_key(int layerId, const std::string& name, double time,
+                          double value,
+                          const std::string* explicitEasing = nullptr);
+  bool set_property_word(int layerId, const std::string& name,
+                         const std::string& value);
+  bool erase_property(int layerId, const std::string& name);
+  bool erase_keyframe_at(int layerId, const std::string& name, double time);
+
   std::string add_effect(int layerId, const std::string& file,
                          const std::string& explicitId = "");
   bool remove_effect(int layerId, const std::string& effectId);
@@ -106,14 +163,17 @@ class CoreDocument {
   bool translate_layers(const std::vector<int>& layerIds, double dx, double dy,
                         double dz = 0.0, double time = 0.0);
 
-  // Differential sync helpers used when bridging from Doc into CoreDocument:
-  // preserves versions of unchanged properties/effects so the DAG skips them.
+  // Differential sync helpers: preserves versions of unchanged properties and
+  // effects so the DAG skips them. Supports layer 0 (stage/composition props).
   bool sync_layer(int explicitId, const std::string& kind,
                   const std::string& name, int parent, LayerSpace space,
                   bool postProcess, double start, double duration, bool visible,
                   const std::vector<EffectStep>& effects,
-                  const std::map<std::string, Property>& properties);
-  void sync_order_and_prune(const std::vector<int>& order);
+                  const PropertyMap& properties);
+  void sync_order_and_prune(const std::vector<int>& order,
+                            const std::vector<int>* keepIds = nullptr);
+  void set_layer_order(const std::vector<int>& order);
+  bool erase_layer_entry(int layerId);
 
   double eval_number(int layerId, const std::string& name, double time,
                      double fallback = 0.0) const;
@@ -143,6 +203,7 @@ class CoreDocument {
     CompositionSettings settings;
     std::vector<int> order;
     std::map<int, Layer> layers;
+    std::unordered_map<std::string, std::string> easings;
     int nextLayerId = 1;
     int nextEffectId = 1;
   };
@@ -157,6 +218,7 @@ class CoreDocument {
   CompositionSettings settings_;
   std::vector<int> order_;
   std::map<int, Layer> layers_;
+  std::unordered_map<std::string, std::string> easings_;
   int nextLayerId_ = 1;
   int nextEffectId_ = 1;
   uint64_t revision_ = 1;

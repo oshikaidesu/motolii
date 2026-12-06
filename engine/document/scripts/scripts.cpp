@@ -235,14 +235,11 @@ bool doc_word_stored(Doc& d, int layer, const char* name, std::string& out) {
       out = it->second;
       return true;
     }
-  doc_core_refresh_store(d);
-  if (const auto lit = d.dag_state.store.words.find(layer);
-      lit != d.dag_state.store.words.end()) {
-    if (const auto wit = lit->second.find(std::string_view(name));
-        wit != lit->second.end()) {
-      out = wit->second;
-      return true;
-    }
+  if (const core::Property* p =
+          doc_core_prop(d, layer, std::string_view(name));
+      p && p->hasWord) {
+    out = p->word;
+    return true;
   }
   return false;
 }
