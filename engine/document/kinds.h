@@ -104,8 +104,8 @@ inline const DocValue doc_values[] = {
     {"layer_length", "stage", 0, 3600, false, nullptr},
     // 0 = Auto (Half + FSR 1.0 when >16ms), 1 = Full, 2 = Half (FSR 1.0).
     {"ae_preview", "stage", 0, 2, false, nullptr},
-    // 0 means no tempo. The timeline grid follows this.
-    {"bpm", "stage", 0, 999, false, nullptr},
+    // 0 means no tempo. The timeline grid and 1D beat signals follow this.
+    {"bpm", "stage", 0, 999, true, nullptr},
     {"bpm_from", "stage", 0, 1e6, false, nullptr},
     // For stage: project frame rate. For a layer: its own fps (0 = stage's).
     {"frame_rate", "video image text solid shape stage", 0, 240, false, nullptr,

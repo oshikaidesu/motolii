@@ -1007,6 +1007,28 @@ TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
   EXPECT_TRUE(causal.active);
   EXPECT_FALSE(causal.cascade);
   EXPECT_EQ(causal.collapseMode, 6u);
+
+  // 1D musical-time (`beat`: pulse/toggle/step/trigger), discrete tag switch (`@`),
+  // and 3D sphere/linear_z Field signals.
+  Layer beatDoc("shape");
+  doc_set(*beatDoc.d, 0, "bpm", 120.0);  // 2 beats per second -> 0.5s/beat
+  beatDoc.Say("signals",
+              "scale_x = -1 1 beat toggle 2\n"
+              "scale_y = 1 1.5 beat pulse 1\n"
+              "shape @ star|cog|circle|polygon 0 1 beat step 1 0 4\n"
+              "x = 0 100 field sphere 0 0 2");
+  // At 120 BPM, div=2 -> 4 steps/sec (0.25s each): t=0.1 -> step 0 (-1), t=0.3 -> step 1 (+1).
+  EXPECT_NEAR(doc_number(*beatDoc.d, 1, "scale_x", 0.10, 1.0), -1.0, 1e-5);
+  EXPECT_NEAR(doc_number(*beatDoc.d, 1, "scale_x", 0.30, 1.0), 1.0, 1e-5);
+  EXPECT_GT(doc_number(*beatDoc.d, 1, "scale_y", 0.01, 1.0), 1.4);
+  EXPECT_LT(doc_number(*beatDoc.d, 1, "scale_y", 0.45, 1.0), 1.05);
+  EXPECT_EQ(doc_sample(*beatDoc.d, 1, "shape", EvalCtx{0.10}, 0.0).word(), "star");
+  EXPECT_EQ(doc_sample(*beatDoc.d, 1, "shape", EvalCtx{0.60}, 0.0).word(), "cog");
+  EXPECT_EQ(doc_sample(*beatDoc.d, 1, "shape", EvalCtx{1.10}, 0.0).word(), "circle");
+  EXPECT_EQ(doc_sample(*beatDoc.d, 1, "shape", EvalCtx{1.60}, 0.0).word(), "polygon");
+  // 3D sphere field radius=2 centered at (0,0,0): z=1 -> 1 - 1/2 = 0.5 -> 50.
+  EXPECT_NEAR(doc_number(*beatDoc.d, 1, "x", EvalCtx{0.0, 0, 1, 0.0, 0.0, 1.0}, 0.0),
+              50.0, 1e-5);
 }
 
 }  // namespace

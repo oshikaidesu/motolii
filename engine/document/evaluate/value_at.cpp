@@ -580,6 +580,14 @@ DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
       std::string howTok;
       if (!(in >> howTok >> pipe.to_word)) continue;
       pipe.how = parse_transition_word(howTok);
+    } else if (opTok == "@") {
+      pipe.op = DocValueCache::SignalPipe::Op::Switch;
+      std::string listTok;
+      if (!(in >> listTok) || listTok.empty()) continue;
+      std::stringstream ss(listTok);
+      for (std::string item; std::getline(ss, item, '|');)
+        pipe.switch_words.push_back(item);
+      if (pipe.switch_words.empty()) continue;
     } else {
       continue;
     }
@@ -643,9 +651,10 @@ DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
       pipe.c = 1.0;
       std::string first;
       if (in >> first) {
-        if (first == "linear_x" || first == "linear_y" || first == "radial") {
+        if (first == "linear_x" || first == "linear_y" || first == "linear_z" ||
+            first == "radial" || first == "sphere") {
           pipe.sub = first;
-          if (first == "radial")
+          if (first == "radial" || first == "sphere")
             in >> pipe.a >> pipe.b >> pipe.c;
           else
             in >> pipe.a >> pipe.b;
@@ -654,6 +663,13 @@ DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
           in >> pipe.b >> pipe.c;
         }
       }
+    } else if (kind == "beat") {
+      pipe.source = DocValueCache::SignalPipe::Source::Beat;
+      pipe.sub = "pulse";
+      pipe.a = 1.0;  // beat subdivision (1=quarter, 2=8th, 4=16th, 0.25=bar)
+      pipe.b = 0.0;  // phase offset in beats
+      pipe.c = 4.0;  // cycle count for step mode
+      in >> pipe.sub >> pipe.a >> pipe.b >> pipe.c;
     } else {
       continue;
     }
@@ -779,6 +795,14 @@ double eval_lipsync_layer(Doc& d, int src_layer, const std::string& vowel,
                vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));
   if (vol <= 0.0) return 0.0;
   const LipSyncState st = sound_lipsync(read, begin + (at - start) * speed);
+  if (vowel == "index") {
+    if (st.open < 0.08) return 0.0;
+    const double vs[5] = {st.a, st.i, st.u, st.e, st.o};
+    int best = 0;
+    for (int k = 1; k < 5; ++k)
+      if (vs[k] > vs[best]) best = k;
+    return (double)(best + 1) / 6.0;
+  }
   double v = st.open;
   if (vowel == "a") v = st.a;
   else if (vowel == "i") v = st.i;
@@ -825,10 +849,25 @@ double eval_midi_signal(Doc& d, int layer, const std::string& mode, int channel,
   if (file.empty()) return 0.0;
   const auto& notes = midi_of(file);
   const MidiNote* active = nullptr;
-  for (const auto& note : notes) {
+  const MidiNote* latest = nullptr;
+  int latestIdx = -1;
+  for (size_t i = 0; i < notes.size(); ++i) {
+    const auto& note = notes[i];
     if (note.on > at) break;
+    latest = &note;
+    latestIdx = (int)i;
     if (at < note.off) active = &note;
   }
+  if (mode == "toggle")
+    return latestIdx >= 0 ? ((latestIdx & 1) ? 1.0 : 0.0) : 0.0;
+  if (mode == "trigger" || mode == "age") {
+    if (!latest) return 0.0;
+    const double dur = std::max(1e-4, latest->off - latest->on);
+    const double frac = std::clamp((at - latest->on) / dur, 0.0, 1.0);
+    return mode == "age" ? frac : std::pow(1.0 - frac, 2.5);
+  }
+  if (mode == "count")
+    return latestIdx >= 0 ? (double)(latestIdx % 8) / 7.0 : 0.0;
   if (!active) return 0.0;
   if (mode == "gate") return 1.0;
   if (mode == "pitch")
@@ -920,15 +959,42 @@ double eval_signal_source(Doc& d, int layer, const char* owner_prop,
       return clamp01((double)ctx.index / (double)(ctx.count - 1));
     }
     case DocValueCache::SignalPipe::Source::Field: {
-      if (p.sub == "linear_x" || p.sub == "linear_y") {
+      if (p.sub == "linear_x" || p.sub == "linear_y" || p.sub == "linear_z") {
         const double span = p.b - p.a;
         if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
-        const double coord = (p.sub == "linear_x") ? ctx.x : ctx.y;
+        const double coord = p.sub == "linear_x"   ? ctx.x
+                             : p.sub == "linear_y" ? ctx.y
+                                                   : ctx.z;
         return clamp01((coord - p.a) / span);
       }
       const double r = std::max(1e-6, p.c);
-      const double dist = std::hypot(ctx.x - p.a, ctx.y - p.b);
+      const double dist = p.sub == "sphere"
+                              ? std::sqrt((ctx.x - p.a) * (ctx.x - p.a) +
+                                          (ctx.y - p.b) * (ctx.y - p.b) +
+                                          ctx.z * ctx.z)
+                              : std::hypot(ctx.x - p.a, ctx.y - p.b);
       return clamp01(1.0 - dist / r);
+    }
+    case DocValueCache::SignalPipe::Source::Beat: {
+      const double bpm =
+          std::clamp(doc_number(d, 0, "bpm", ctx.time, 120.0), 1.0, 960.0);
+      const double origin = doc_number(d, 0, "bpm_from", 0.0, 0.0);
+      const double div = std::max(1e-4, p.a);
+      const double beats = (ctx.time - origin) * (bpm / 60.0) * div + p.b;
+      if (!std::isfinite(beats)) return 0.0;
+      const double fl = std::floor(beats);
+      const double frac = beats - fl;
+      const int64_t bi = (int64_t)fl;
+      if (p.sub == "phase" || p.sub == "trigger") return clamp01(frac);
+      if (p.sub == "toggle") return ((bi & 1LL) != 0) ? 1.0 : 0.0;
+      if (p.sub == "hash") return clamp01(signal_hash01(bi));
+      if (p.sub == "step" || p.sub == "count") {
+        const int64_t n = std::max<int64_t>(2, (int64_t)std::llround(p.c));
+        const int64_t m = ((bi % n) + n) % n;
+        return clamp01((double)m / (double)(n - 1));
+      }
+      // Default "pulse": sharp percussive transient peaking at beat onset.
+      return clamp01(std::pow(1.0 - frac, 3.0));
     }
   }
   return 0.0;
@@ -1100,6 +1166,19 @@ void apply_pipes_to_sample(Doc& d, int layer, const char* prop_name,
     const double sig = eval_signal_source(d, layer, prop_name, pipe, ctx);
     const double mapped = pipe.lo + (pipe.hi - pipe.lo) * sig;
     if (!std::isfinite(mapped)) continue;
+    if (pipe.op == DocValueCache::SignalPipe::Op::Switch) {
+      if (!pipe.switch_words.empty()) {
+        const double t01 = std::clamp(mapped, 0.0, 1.0);
+        const size_t k = pipe.switch_words.size();
+        const size_t idx =
+            std::min(k - 1, (size_t)std::floor(t01 * (double)k));
+        s.is_word = true;
+        s.a_word = s.b_word = pipe.switch_words[idx];
+        s.how = Transition::Step;
+        s.u = 0.0;
+      }
+      continue;
+    }
     if (s.is_word) {
       switch (pipe.op) {
         case DocValueCache::SignalPipe::Op::Add:
@@ -1117,6 +1196,8 @@ void apply_pipes_to_sample(Doc& d, int layer, const char* prop_name,
           s.how = pipe.how;
           s.u = std::clamp(mapped, 0.0, 1.0);
           break;
+        case DocValueCache::SignalPipe::Op::Switch:
+          break;
       }
     } else {
       double cur = s.number();
@@ -1133,6 +1214,8 @@ void apply_pipes_to_sample(Doc& d, int layer, const char* prop_name,
         case DocValueCache::SignalPipe::Op::Morph:
           s.how = pipe.how;
           s.u = std::clamp(mapped, 0.0, 1.0);
+          continue;
+        case DocValueCache::SignalPipe::Op::Switch:
           continue;
       }
       if (std::isfinite(cur)) {

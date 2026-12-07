@@ -101,9 +101,10 @@ struct DocValueCache {
     }
   };
   // One stage in a property's Unix signal pipe:
-  //   `<prop> [!]<+|*|=|~ [how to_word]> <lo> <hi> <source> [args...]`
+  //   `<prop> [!]<+|*|=|~ [how to_word]|@ w0|w1|...> <lo> <hi> <source> [args...]`
   struct SignalPipe {
-    enum class Op : uint8_t { Add, Multiply, Replace, Morph } op = Op::Add;
+    enum class Op : uint8_t { Add, Multiply, Replace, Morph, Switch } op =
+        Op::Add;
     enum class Source : uint8_t {
       Wave,
       Audio,
@@ -112,19 +113,21 @@ struct DocValueCache {
       Lipsync,
       Ref,
       Index,
-      Field
+      Field,
+      Beat
     } source = Source::Wave;
     bool muted = false;
     Transition how = Transition::Auto;
     std::string to_word;
+    std::vector<std::string> switch_words;
     double lo = 0.0;
     double hi = 1.0;
-    std::string sub;   // wave shape, midi mode, vowel, ref prop, or index mode
+    std::string sub;   // wave shape, midi/beat mode, vowel, ref prop, or index mode
     std::string path;  // midi file path ("live") or OSC address
     int ref = 0;       // source layer id (0 = same layer for Ref, auto for Audio)
-    double a = 1.0;    // hz / gain / in_min / stagger / field_cx
-    double b = 0.0;    // phase / smooth / in_max / duration / field_cy
-    double c = 1.0;    // field_radius
+    double a = 1.0;    // hz / gain / in_min / stagger / field_cx / beat_div
+    double b = 0.0;    // phase / smooth / in_max / duration / field_cy / beat_phase
+    double c = 1.0;    // field_radius / beat_cycle
   };
   using LayerPipes =
       std::unordered_map<std::string, std::vector<SignalPipe>, NameHash,
