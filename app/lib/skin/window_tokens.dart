@@ -90,19 +90,33 @@ abstract final class WindowTokens {
   static Border get chosen => Border.all(color: accent, width: 2);
 
   /// Two-layer grounded shadow for floating dialogs, popovers, and drag ghosts.
-  static List<BoxShadow> get lift => [
-    BoxShadow(
-      color: ColorTheme.of('Shadow', const Color(0x70000000)),
-      blurRadius: 24,
-      spreadRadius: -2,
-      offset: const Offset(0, 10),
-    ),
-    BoxShadow(
-      color: ColorTheme.of('Shadow', const Color(0x45000000)),
-      blurRadius: 6,
-      offset: const Offset(0, 2),
-    ),
-  ];
+  static List<BoxShadow> get lift => Grey.light
+      ? [
+          BoxShadow(
+            color: ColorTheme.of('Shadow', const Color(0x1E000000)),
+            blurRadius: 20,
+            spreadRadius: -2,
+            offset: const Offset(0, 8),
+          ),
+          BoxShadow(
+            color: ColorTheme.of('Shadow', const Color(0x10000000)),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ]
+      : [
+          BoxShadow(
+            color: ColorTheme.of('Shadow', const Color(0x70000000)),
+            blurRadius: 24,
+            spreadRadius: -2,
+            offset: const Offset(0, 10),
+          ),
+          BoxShadow(
+            color: ColorTheme.of('Shadow', const Color(0x45000000)),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ];
 
   /// Paddings inside a panel.
   static double get inset => Shape.s(8);

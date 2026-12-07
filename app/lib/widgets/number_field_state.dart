@@ -503,7 +503,7 @@ class NumberFieldState extends State<NumberField> {
                                 ? Grey.g63
                                 : DarkGrey.transparent)),
                 rangeColor: accent ?? Grey.g56,
-                fill: _bounded && v != null
+                fill: !widget.suppressBar && _bounded && v != null
                     ? ((v - widget.min!) / (widget.max! - widget.min!)).clamp(
                         0.0,
                         1.0,

@@ -332,9 +332,9 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
         (!strcmp(card.title, "Fill") && kind == "image");
     // Document/UI-driven cards are not read inside single-frame stage render.
     const bool stage_driven =
-        shown != nullptr &&
+        shown != nullptr && strcmp(card.title, "Field Bus") != 0 &&
         !doc_among("Audio Connect Element Datamosh Parent Drawing Room "
-                   "Relation Behaviour Falloff",
+                   "Relation Behaviour Falloff Temporal Lighting",
                    card.title);
     bool said = (!card.added && !optional_for_kind) || layer == 0;
     for (const char* at = card.names; *at;) {
@@ -451,6 +451,11 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
         const std::string maskMode = doc_word(d, layer, maskKey.c_str());
         addComp("effect_mask");
         if (maskMode == "layer") addComp("effect_mask_layer");
+        if (maskMode == "field") addComp("effect_mask_field");
+        if (maskMode == "below" || maskMode == "layer" || maskMode == "field") {
+          addComp("effect_mask_apply");
+          addComp("effect_mask_mode");
+        }
         addComp("effect_mask_invert");
         addComp("effect_output");
         addComp("effect_output_invert");

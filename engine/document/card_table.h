@@ -138,7 +138,7 @@ inline const DocCard doc_cards[] = {
     {"Surface",
      "shading tone_mapping metallic roughness reflectance clear_coat "
      "clear_coat_roughness sheen anisotropy thickness emissive",
-     "shading", "lit cloth subsurface", true},
+     "shading", "lit cloth subsurface shadow_catcher holdout", true},
     {"Glass", "shading ior dispersion swim dark vivid", "shading",
      "glass filament_glass"},
     {"Lacquer", "shading metallic", "shading", "lacquer"},
@@ -168,6 +168,16 @@ inline const DocCard doc_cards[] = {
     {"Datamosh", "mosh_with mosh_at", nullptr, nullptr, true},
     // A point cloud's own, see stage/render/point_cloud.h.
     {"Points", "dissolve grain", nullptr, nullptr, true},
+    // Layer-level temporal memory (feedback / slitscan / datamosh), shared GPU
+    // field bus deposit, and per-object lighting/depth compositing isolation.
+    {"Temporal", "temporal_mode temporal_amount temporal_field temporal_seek",
+     nullptr, nullptr, true, true},
+    {"Field Bus", "deposit_field deposit_mode deposit_hide deposit_semantics",
+     nullptr, nullptr, true, true},
+    {"Lighting",
+     "room hdr_file environment environment_rotate use_scene_lights "
+     "depth_composite",
+     "kind", "video image text solid shape", true, true},
 };
 // Returns true if `one` is a whole word of the space separated list `words`.
 inline bool doc_among(const std::string& words, const std::string& one) {

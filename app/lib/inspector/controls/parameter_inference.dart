@@ -358,6 +358,9 @@ Parameter infer(FieldDeclaration d) {
     return p(ParameterLook.choice, lo: 0, hi: o.length - 1.0, opts: o);
   }
   if (ui != null) {
+    if (ui == 'onoff' || ui == 'bool') {
+      return p(ParameterLook.toggle, lo: 0, hi: 1);
+    }
     final look = ParameterLook.values.where((l) => l.name == ui).firstOrNull;
     if (look != null) return p(look);
   }

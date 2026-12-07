@@ -84,6 +84,7 @@ class NumberField extends StatefulWidget {
     this.editorKey,
     this.paint,
     this.name,
+    this.suppressBar = false,
   });
 
   /// Current value (read on demand). Null = "Mixed" (multi-selection; changes go through [onBy]).
@@ -164,6 +165,9 @@ class NumberField extends StatefulWidget {
 
   /// Custom painter. Receives the number as text, or the editor while `typing`.
   final Widget Function(BuildContext context, Widget shown, bool typing)? paint;
+
+  /// Suppresses the flat bottom fill bar when replaced by a live wavy signal rail.
+  final bool suppressBar;
 
   @override
   State<NumberField> createState() => NumberFieldState();

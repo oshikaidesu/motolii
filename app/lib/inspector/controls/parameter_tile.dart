@@ -13,6 +13,8 @@ import 'package:motolii/inspector/controls/link_line.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_words.dart';
+import 'package:motolii/inspector/controls/signal_pipe_parser.dart';
+import 'package:motolii/inspector/controls/signal_port_popover.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
@@ -23,6 +25,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart';
 import 'package:motolii/widgets/forms/forms.dart' show Forms, SwitchSpec;
 import 'package:motolii/widgets/number_field_state.dart' show dragRate;
+import 'package:motolii/widgets/path_morph_shapes.dart'
+    show PathMorphBadge, PathMorphShape, WavySignalRail;
 import 'package:motolii/widgets/two_finger_gestures.dart';
 
 /// One parameter as a block: the name on top, the number large under it, a picture of the value in the top-right corner.
@@ -41,6 +45,7 @@ class ParameterTile extends StatelessWidget {
     Widget? glyph,
     bool owns = false,
     bool tall = false,
+    bool suppressBar = false,
   }) {
     final fid = sub == null ? id : '$id.$sub';
     return RowInfo(
@@ -52,6 +57,7 @@ class ParameterTile extends StatelessWidget {
         glyph: glyph,
         glyphOwnsPointer: owns,
         glyphTall: tall,
+        suppressBar: suppressBar,
       ),
     );
   }
@@ -101,22 +107,32 @@ class ParameterTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = step(p.weight);
+    final supportsSignal =
+        p.look != ParameterLook.point &&
+        p.look != ParameterLook.size &&
+        p.look != ParameterLook.color;
+    Widget wrapSignal(Widget child) =>
+        supportsSignal ? _SignalTileOverlay(param: p, child: child) : child;
     // Keep true color swatches untinted so weighted color tiles never misrepresent their chosen color.
     if (s == 0 ||
         (p.look == ParameterLook.color &&
             p.unit != 'words' &&
             p.unit != 'file' &&
             p.unit != 'numbers')) {
-      return _body(context, tintStep: s);
+      return wrapSignal(_body(context, tintStep: s));
     }
-    return ColorFiltered(
-      colorFilter: duotone(steps[s - 1]),
-      child: _body(context),
+    return wrapSignal(
+      ColorFiltered(colorFilter: duotone(steps[s - 1]), child: _body(context)),
     );
   }
 
   Widget _body(BuildContext context, {int tintStep = 0}) {
     final x = InspectorScope.of(context), doc = x.doc, v = doc.get(id);
+    final activePipe = signalPipeFor(
+      doc.strings[InspectorKey.value('signals')] ?? '',
+      p.id,
+    );
+    final hasSignal = activePipe != null;
     final gauge = SizedBox.square(
       dimension: InspectorSkin.glyph,
       child: ValueListenableBuilder<int>(
@@ -196,40 +212,69 @@ class ParameterTile extends StatelessWidget {
     switch (p.look) {
       case ParameterLook.toggle:
         final b = (v ?? 0) > 0;
+        final isBusOnly = p.id == 'deposit_hide';
         return shell(
+          glyph: isBusOnly
+              ? PathMorphBadge(
+                  shape: PathMorphShape.wavyBus,
+                  color: b ? Accent.ink : Grey.g56,
+                  size: 13,
+                  active: b,
+                )
+              : null,
           Padding(
             padding: EdgeInsets.only(bottom: Shape.s(3)),
             child: KeyedSubtree(
               // Tests find it by the parameter id.
               key: ValueKey('toggle:$id'),
-              child: Forms.worn.onOff(
-                context,
-                SwitchSpec(
-                  on: b,
-                  onChanged: (next) => doc.set(id, next ? 1 : 0),
-                ),
-              ),
+              child: isBusOnly
+                  ? Segmented(
+                      items: const ['Stage + Bus', 'Bus Only'],
+                      index: b ? 1 : 0,
+                      compact: true,
+                      subtle: true,
+                      onChanged: (i) => doc.set(id, i.toDouble()),
+                    )
+                  : Forms.worn.onOff(
+                      context,
+                      SwitchSpec(
+                        on: b,
+                        onChanged: (next) => doc.set(id, next ? 1 : 0),
+                      ),
+                    ),
             ),
           ),
         );
       case ParameterLook.choice:
         return shell(
-          SizedBox(
-            height: Shape.z(22),
-            child: p.options.length <= 4
-                ? Segmented(
-                    // Tests find it by the parameter id, as they do the menu used for more options.
-                    key: ValueKey('choice:$id'),
-                    items: p.options,
-                    index: (v ?? 0).round().clamp(0, p.options.length - 1),
-                    onChanged: (i) => doc.set(id, i.toDouble()),
-                  )
-                : Chooser(id: id, options: p.options),
+          Padding(
+            padding: EdgeInsets.only(bottom: hasSignal ? Shape.s(5) : 0),
+            child: SizedBox(
+              height: Shape.z(hasSignal ? 18 : 22),
+              child: p.options.length <= 4
+                  ? Segmented(
+                      // Tests find it by the parameter id, as they do the menu used for more options.
+                      key: ValueKey('choice:$id'),
+                      items: p.options,
+                      index: (v ?? 0).round().clamp(0, p.options.length - 1),
+                      compact: hasSignal,
+                      subtle: true,
+                      onChanged: (i) => doc.set(id, i.toDouble()),
+                    )
+                  : Chooser(id: id, options: p.options),
+            ),
           ),
         );
       case ParameterLook.color when p.unit == 'words':
-        // Free text, possibly several lines. It is committed when the field loses focus and Esc restores it.
-        return shell(ParameterWords(id: id), tall: true);
+        final singleLine =
+            p.id == 'deposit_field' ||
+            p.id == 'effect_mask_field' ||
+            p.id.endsWith(':effect_mask_field');
+        // Free text, possibly several lines. Short identifier words stay 1x tile height.
+        return shell(
+          ParameterWords(id: id, lines: singleLine ? 1 : 2),
+          tall: !singleLine,
+        );
       case ParameterLook.color when p.unit == 'file':
         // A file chosen from a shelf: media files link to Media, fonts link to Fonts.
         final isMedia =
@@ -269,8 +314,9 @@ class ParameterTile extends StatelessWidget {
       case ParameterLook.angle:
         return _num(
           context,
-          glyph: AngleDial(id: id, p: p),
-          owns: true,
+          glyph: hasSignal ? null : AngleDial(id: id, p: p),
+          owns: !hasSignal,
+          suppressBar: hasSignal,
         );
       case ParameterLook.percent ||
           ParameterLook.vertical ||
@@ -278,24 +324,32 @@ class ParameterTile extends StatelessWidget {
           ParameterLook.bipolar ||
           ParameterLook.bar ||
           ParameterLook.scrub:
-        return _num(context, glyph: gauge);
+        return _num(
+          context,
+          glyph: hasSignal ? null : gauge,
+          suppressBar: hasSignal,
+        );
       case ParameterLook.seed:
         return _num(
           context,
-          glyph: SizedBox.square(
-            dimension: InspectorSkin.glyph,
-            child: FittedBox(
-              child: Dice(id: id, p: p),
-            ),
-          ),
-          owns: true,
+          glyph: hasSignal
+              ? null
+              : SizedBox.square(
+                  dimension: InspectorSkin.glyph,
+                  child: FittedBox(
+                    child: Dice(id: id, p: p),
+                  ),
+                ),
+          owns: !hasSignal,
+          suppressBar: hasSignal,
         );
       case ParameterLook.stepper:
         return _num(
           context,
-          glyph: Steps(id: id, p: p),
-          owns: true,
+          glyph: hasSignal ? null : Steps(id: id, p: p),
+          owns: !hasSignal,
           tall: true,
+          suppressBar: hasSignal,
         );
       case ParameterLook.point || ParameterLook.size:
         final point = p.look == ParameterLook.point;
@@ -541,4 +595,90 @@ class _BarsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BarsPainter o) => o.v != v || o.top != top;
+}
+
+/// Attaches a quiet hover signal port and, when signal-driven, an inline pill + wavy rail
+/// to any numeric or choice [ParameterTile]. Renders with zero extra pixels at rest.
+class _SignalTileOverlay extends StatefulWidget {
+  const _SignalTileOverlay({required this.param, required this.child});
+  final Parameter param;
+  final Widget child;
+
+  @override
+  State<_SignalTileOverlay> createState() => _SignalTileOverlayState();
+}
+
+class _SignalTileOverlayState extends State<_SignalTileOverlay> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = InspectorScope.of(context).doc;
+    final sigKey = InspectorKey.value('signals');
+    final raw = doc.strings[sigKey] ?? '';
+    final pipe = signalPipeFor(raw, widget.param.id);
+    final choices = doc.actions.layerChoices?.call() ?? const [];
+    final layerNames = {for (final c in choices) c.id: c.name};
+
+    void openPopover(BuildContext anchorCtx) {
+      showSignalPopover(
+        anchorContext: anchorCtx,
+        param: widget.param,
+        current: pipe,
+        layers: choices,
+        onApply: (next) {
+          final latest = doc.strings[sigKey] ?? '';
+          doc.str(sigKey, upsertSignalPipe(latest, next));
+        },
+        onRemove: () {
+          final latest = doc.strings[sigKey] ?? '';
+          doc.str(sigKey, removeSignalPipe(latest, widget.param.id));
+        },
+      );
+    }
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          widget.child,
+          if (pipe != null)
+            Positioned(
+              left: Shape.s(6),
+              right: Shape.s(6),
+              bottom: Shape.s(1.5),
+              child: IgnorePointer(
+                child: WavySignalRail(
+                  key: ValueKey('signal-rail:${widget.param.id}'),
+                  kind: pipe.railKind,
+                  color: Accent.ink,
+                  muted: pipe.muted,
+                ),
+              ),
+            ),
+          if (pipe != null || _hover)
+            Positioned(
+              top: Shape.s(3),
+              right: pipe != null
+                  ? Shape.s(4)
+                  : (widget.param.look == ParameterLook.choice ||
+                            widget.param.look == ParameterLook.toggle
+                        ? Shape.s(4)
+                        : InspectorSkin.glyph + Shape.s(6)),
+              child: Builder(
+                builder: (anchorCtx) => SignalPortPill(
+                  key: ValueKey('signal-port:${widget.param.id}'),
+                  pipe: pipe,
+                  layerNames: layerNames,
+                  showWhenUnconnected: _hover,
+                  onTap: () => openPopover(anchorCtx),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

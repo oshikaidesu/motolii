@@ -10,8 +10,10 @@ import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart'
     show Parameter;
+import 'package:motolii/inspector/controls/signal_pipe_parser.dart';
 import 'package:motolii/inspector/effect_drag_ghost.dart';
 import 'package:motolii/inspector/host_cards.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -22,6 +24,8 @@ import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
+import 'package:motolii/widgets/path_morph_shapes.dart'
+    show PathMorphBadge, PathMorphShape;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 
 /// Draws every card of the panel the same way: one field per Parameter of its declaration, keyed `v_` plus the param name.
@@ -54,6 +58,45 @@ class _ValuesCardState extends State<ValuesCard> {
     final hint = doc.actions.cardHint?.call(card.name, paramIds);
     final ioSummary =
         doc.actions.cardIoSummary?.call(card.name, paramIds) ?? '';
+    // Bitwig-style 1-line flow summary shown only when this card owns active
+    // signals, Temporal memory, or a Field Bus deposit (0px at rest).
+    final flowSummary = () {
+      final rawSig = doc.strings[InspectorKey.value('signals')] ?? '';
+      final cardPipes = [
+        for (final p in parseSignalPipes(rawSig))
+          if (paramIds.contains(p.prop)) p,
+      ];
+      final depField = card.name == 'Field Bus'
+          ? (doc.strings[InspectorKey.value('deposit_field')] ?? '')
+          : '';
+      final depHide =
+          card.name == 'Field Bus' &&
+          (doc.get(InspectorKey.value('deposit_hide')) ?? 0) > 0.5;
+      final tmpMode = card.name == 'Temporal'
+          ? () {
+              final idx = (doc.get(InspectorKey.value('temporal_mode')) ?? 0)
+                  .round();
+              const modes = ['none', 'feedback', 'slitscan', 'datamosh'];
+              return (idx >= 0 && idx < modes.length) ? modes[idx] : 'none';
+            }()
+          : '';
+      if (cardPipes.isEmpty &&
+          depField.isEmpty &&
+          (tmpMode.isEmpty || tmpMode == 'none')) {
+        return '';
+      }
+      final layerNames = <int, String>{
+        for (final c in doc.actions.layerChoices?.call() ?? const [])
+          c.id: c.name,
+      };
+      return buildLayerFlowSummary(
+        signalsRaw: [for (final p in cardPipes) p.toLine()].join('\n'),
+        temporalMode: tmpMode,
+        depositField: depField == '—' ? '' : depField,
+        depositHide: depHide,
+        layerNames: layerNames,
+      );
+    }();
     if (temp == null && _savingTemp) _savingTemp = false;
     if (!canInlineGuide && _guideOpen) _guideOpen = false;
     // A card the window draws itself shows its picture first; its values the picture does not hold stay blocks.
@@ -300,6 +343,36 @@ class _ValuesCardState extends State<ValuesCard> {
               ioSummary,
               key: ValueKey('card-io:${card.name}'),
               style: TextStyles.micro(Grey.g56),
+            ),
+          ),
+        if (flowSummary.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              InspectorSkin.inset,
+              0,
+              InspectorSkin.inset,
+              Shape.s(5),
+            ),
+            child: Row(
+              key: ValueKey('card-flow:${card.name}'),
+              children: [
+                PathMorphBadge(
+                  shape: card.name == 'Field Bus'
+                      ? PathMorphShape.wavyBus
+                      : PathMorphShape.bloatFlower,
+                  color: Accent.ink,
+                  size: 9,
+                ),
+                SizedBox(width: Shape.s(5)),
+                Expanded(
+                  child: Text(
+                    flowSummary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyles.micro(Grey.g76),
+                  ),
+                ),
+              ],
             ),
           ),
         if (_guideOpen && canInlineGuide)

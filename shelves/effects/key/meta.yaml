@@ -152,3 +152,21 @@ am_wipe:
 
     - `Start` / `End`: Moves the wipe edges in from each side.
     - `Angle` / `Feather`: Tilts the wipe direction and softens the transition edge.
+light_wrap:
+  author: Motolii
+  license: MIT
+  guide: |
+    Wraps soft scene-linear illumination from the live backdrop around foreground cutout edges so keyed subjects sit naturally inside bright backgrounds.
+
+    - `Width` / `Intensity`: Sets how far background light spills inward across the edge and how bright the wrap glows.
+    - `Softness` / `Luma Threshold`: Controls edge falloff and limits wrap to brighter backdrop highlights.
+    - `Premultiply`: Keeps the wrapped highlight strictly inside the foreground alpha silhouette.
+matte_merge:
+  author: Motolii
+  license: MIT
+  guide: |
+    Combines a layer's alpha with an external matte layer or shared GPU Field Bus (`field:<name>`) using core/edge Max, Multiply, or Subtract operations.
+
+    - `Matte`: Picks a layer or `field:<name>` bus to merge into the alpha channel.
+    - `Mode`: Switches between Max (core + edge union), Multiply (intersect), and Subtract (garbage matte cut).
+    - `Gain` / `Feather` / `Invert`: Shapes matte strength, softens edges, or flips the matte before merging.

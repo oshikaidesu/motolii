@@ -60,6 +60,72 @@ String _choiceLabel(String baseName, String word) {
       'self' => 'This Object',
       'below' => 'Layer Below',
       'layer' => 'Layer',
+      'field' => 'Field Bus',
+      _ => word,
+    };
+  }
+  if (baseName == 'effect_mask_apply') {
+    return switch (word) {
+      'mask' => 'Clip Result',
+      'lift' => 'Vary Strength',
+      _ => word,
+    };
+  }
+  if (baseName == 'effect_mask_mode') {
+    return switch (word) {
+      'smooth' => 'Smooth',
+      'solid' => 'Solid',
+      'quantum' => 'Quantum',
+      'ising' => 'Ising',
+      'cell' => 'Cell',
+      _ => word,
+    };
+  }
+  if (baseName == 'temporal_mode') {
+    return switch (word) {
+      'none' => 'Off',
+      'feedback' => 'Feedback',
+      'slitscan' => 'Slitscan',
+      'datamosh' => 'Datamosh',
+      _ => word,
+    };
+  }
+  if (baseName == 'temporal_seek') {
+    return switch (word) {
+      'reset' => 'Reset',
+      'keep' => 'Keep',
+      _ => word,
+    };
+  }
+  if (baseName == 'deposit_mode') {
+    return switch (word) {
+      'add' => 'Add',
+      'max' => 'Max',
+      'replace' => 'Replace',
+      'alpha' => 'Alpha',
+      _ => word,
+    };
+  }
+  if (baseName == 'deposit_semantics') {
+    return switch (word) {
+      'srgb' => 'sRGB',
+      'linear' => 'Linear',
+      'data' => 'Data',
+      _ => word,
+    };
+  }
+  if (baseName == 'depth_composite') {
+    return switch (word) {
+      'z_merge' => 'Z-Merge',
+      'layer' => 'Layer Stack',
+      _ => word,
+    };
+  }
+  if (baseName == 'shading') {
+    return switch (word) {
+      'shadow_catcher' => 'Shadow Catcher',
+      'holdout' => 'Holdout',
+      'filament_glass' => 'Thin Glass',
       _ => word,
     };
   }

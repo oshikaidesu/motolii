@@ -7,8 +7,9 @@ import 'package:motolii/widgets/text_gestures.dart';
 
 /// A text field for free text, two lines tall. The text is committed when the field loses focus, and Esc restores the previous text.
 class ParameterWords extends StatelessWidget {
-  const ParameterWords({super.key, required this.id});
+  const ParameterWords({super.key, required this.id, this.lines = 2});
   final String id;
+  final int lines;
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +23,7 @@ class ParameterWords extends StatelessWidget {
       standing: true,
       take: take,
       escapes: true,
-      lines: 2,
+      lines: lines,
       style: TextStyles.name(Grey.g95).copyWith(fontWeight: FontWeight.w400),
       cursor: Grey.g95,
       backgroundCursor: Grey.g20,
