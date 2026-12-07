@@ -25,6 +25,7 @@
 #include "shelf/shelf_folders.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
+#include "document/edit/easings_put.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/camera.h"
@@ -1001,6 +1002,7 @@ TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
   Layer causalDoc("shape");
   EXPECT_TRUE(doc_key_word(*causalDoc.d, 1, "fx", 0.0, "a.fs", "causal"));
   EXPECT_TRUE(doc_key_word(*causalDoc.d, 1, "fx", 1.0, "b.fs", "causal"));
+  EXPECT_TRUE(doc_easing(*causalDoc.d, 1, "fx", 0.0, "causal Bezier 0.08 0.92 0.92 0.08"));
   const DocFxDual causal = doc_fx_dual_steps(*causalDoc.d, 1, 0.5);
   EXPECT_TRUE(causal.active);
   EXPECT_FALSE(causal.cascade);

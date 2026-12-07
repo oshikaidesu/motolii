@@ -361,13 +361,26 @@ std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
   }
   return out;
 }
+// Returns the effective FX step list string for `layer` at `now`, matching
+// `doc_layers_fx` so `doc_layer_stands`/`doc_layer_shows` never thrash the rack
+// (e.g. rebuilding AviUtl2 scripts every frame during a dual/cascade transition).
+static std::string doc_fx_active_files(Doc& d, int layer, double now) {
+  const DocFxDual dual = doc_fx_dual_steps(d, layer, now);
+  if (dual.active && dual.cascade) return doc_fx_join(dual.steps);
+  if (dual.active) {
+    std::vector<std::string> both = dual.a;
+    both.insert(both.end(), dual.b.begin(), dual.b.end());
+    return doc_fx_join(both);
+  }
+  return doc_fx_join(doc_fx_steps_with_ids(d, layer));
+}
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
   {
     std::string tmWord;
     std::vector<std::string> told;
     if (doc_layer_grade_spec(d, layer, tmWord, told)) return false;
   }
-  thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
+  thing_effects(*d.stage, e.st, doc_fx_active_files(d, layer, d.stage->now));
   if (e.st.readsBackdropDirect || e.st.wide || e.st.hasExternalSteps() ||
       doc_holds_fx(d, layer))
     return false;
@@ -386,7 +399,7 @@ bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
     std::vector<std::string> told;
     if (doc_layer_grade_spec(d, layer, tmWord, told)) return false;
   }
-  thing_effects(*d.stage, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
+  thing_effects(*d.stage, e.st, doc_fx_active_files(d, layer, d.stage->now));
   for (const std::string& w : doc_fx_list(d, layer))
     if (solid_is(w) || points_is(w)) return false;
   const auto shown = d.on_stage.shown.find(layer);

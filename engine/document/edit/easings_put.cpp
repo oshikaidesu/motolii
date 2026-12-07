@@ -81,28 +81,57 @@ std::string doc_easings(Doc& d) {
 
 bool doc_easing(Doc& d, int layer, const char* name, double at,
                 const char* easing) {
-  if (!doc_knows(d, layer, name, nullptr, nullptr, true)) return false;
+  if (!doc_knows(d, layer, name, nullptr, nullptr, false)) return false;
   double exact = at;
   if (!doc_resolve_key_at(d, layer, name, at, &exact))
     return d.error = std::string(name) +
                      " has no key at that moment: a stretch begins at a key",
            false;
-  Interp kind;
-  std::istringstream said(easing);
-  std::string named, more;
-  double p = 0;
-  int numbers = 0;
-  const int of_the_nine = interp_said(easing, &kind, &d.error);
-  if (of_the_nine == 1) return false;
-  said >> named;
-  while (said >> p) ++numbers;
-  said.clear();
-  if (of_the_nine < 0 && !doc_easing_has_named(d, named))
-    return d.error = "an easing is one of: " + doc_easings(d), false;
-  if (of_the_nine < 0 && (said >> more || numbers > 4))
-    return d.error =
-               "an easing defined here is its name and up to four numbers",
-           false;
+  // Allow an optional leading transition operator (`lift`, `ising`, `causal`,
+  // `morph`, `step`, etc.) before the motion curve (`Bezier ...`, `Steps ...`).
+  std::string curve = easing ? easing : "";
+  {
+    std::istringstream split(curve);
+    std::string head;
+    if (split >> head) {
+      std::string low = head;
+      for (char& ch : low)
+        if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+      static const char* const kOps[] = {
+          "step",    "crossfade", "morph", "lag",   "scramble",
+          "quantum", "stochastic", "ising", "spinodal", "cell",
+          "voronoi", "ortho",     "multiply_phase", "lift",
+          "spatial", "causal",    "commutator"};
+      for (const char* op : kOps) {
+        if (low == op) {
+          std::string rest;
+          std::getline(split, rest);
+          size_t s = 0;
+          while (s < rest.size() && (rest[s] == ' ' || rest[s] == '\t')) ++s;
+          curve = rest.substr(s);
+          break;
+        }
+      }
+    }
+  }
+  if (!curve.empty()) {
+    Interp kind;
+    std::istringstream said(curve);
+    std::string named, more;
+    double p = 0;
+    int numbers = 0;
+    const int of_the_nine = interp_said(curve.c_str(), &kind, &d.error);
+    if (of_the_nine == 1) return false;
+    said >> named;
+    while (said >> p) ++numbers;
+    said.clear();
+    if (of_the_nine < 0 && !doc_easing_has_named(d, named))
+      return d.error = "an easing is one of: " + doc_easings(d), false;
+    if (of_the_nine < 0 && (said >> more || numbers > 4))
+      return d.error =
+                 "an easing defined here is its name and up to four numbers",
+             false;
+  }
   return doc_write_key_easing(d, layer, name, exact, easing);
 }
 
