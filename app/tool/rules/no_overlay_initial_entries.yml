@@ -1,0 +1,43 @@
+# Overlay(initialEntries: [...]) ignores updated entries on rebuild; use Overlay.wrap or a persistent managed OverlayEntry.
+id: no-overlay-initial-entries
+language: dart
+severity: error
+message: 'Avoid Overlay(initialEntries: ...); use Overlay.wrap or a persistent managed OverlayEntry so rebuilds never drop updates or leak entries.'
+rule:
+  any:
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: identifier
+            regex: '^Overlay$'
+        - has:
+            field: arguments
+            has:
+              kind: named_argument
+              has:
+                kind: label
+                has:
+                  kind: identifier
+                  regex: '^initialEntries$'
+    - kind: const_object_expression
+      all:
+        - has:
+            field: type
+            has:
+              kind: type_identifier
+              regex: '^Overlay$'
+        - has:
+            field: arguments
+            has:
+              kind: named_argument
+              has:
+                kind: label
+                has:
+                  kind: identifier
+                  regex: '^initialEntries$'
+files:
+  - lib/**
+ignores:
+  # Root workspace overlay backed by a persistent managed OverlayEntry (_entry) + ValueKey(_overlayGen).
+  - lib/workspace/workspace.dart

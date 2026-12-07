@@ -4,7 +4,8 @@
 #                           materials (materials/build.sh), then CMake (CMakeLists.txt), which compiles what changed
 #   ./build.sh lib          the same, only the library; then restart the app (a native library cannot be hot reloaded)
 #   ./build.sh edit         the same, only edit_wgpu and the library (skips C++ test targets)
-#   ./build.sh test [name]  the same, then the C++ tests in parallel (optional module name or ctest -R filter)
+#   ./build.sh test [name]      the same, then the C++ tests in parallel (optional module name or ctest -R filter)
+#   ./build.sh sanitize [name]  ASan + UBSan build and C++ tests (optional ctest -R filter)
 # On Windows: MSYS2's zsh inside the VS x64 developer prompt, with GStreamer's MSVC installer, vcpkg's x64-windows
 # (sqlite3[session] luajit quickjs-ng gtest) and Corrosion said by GSTREAMER_1_0_ROOT_MSVC_X86_64, MOTOLII_LIBRARIES
 # and MOTOLII_CORROSION (docs/archive/engine/WINDOWS.md):  set MSYS2_PATH_TYPE=inherit, then <msys64>\usr\bin\zsh engine/build.sh
@@ -123,7 +124,11 @@ case "$1" in
               cmake --build out/cmake && ctest --test-dir out/cmake -j "$JOBS" --output-on-failure
             fi ;;
   sanitize) cmake -S . -B out/cmake_san -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DMOTOLII_SANITIZE=ON $NINJA_ARG $WINDOWS > /dev/null
-            cmake --build out/cmake_san ;;
+            SAN_FILTER=()
+            if [[ -n "$2" ]]; then SAN_FILTER=(-R "$2"); fi
+            cmake --build out/cmake_san && \
+            ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+              ctest --test-dir out/cmake_san -j "$JOBS" --output-on-failure "${SAN_FILTER[@]}" ;;
   *)        cmake --build out/cmake
             _build_sig lib > out/build.lib.sig 2>/dev/null || true
             _build_sig edit > out/build.edit.sig 2>/dev/null || true ;;

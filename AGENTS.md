@@ -34,3 +34,6 @@ Motolii の本質は 3D ソフトではなくコンポジットソフトであ�
 | 全 Flutter テスト | `./app/tool/test.sh --all` |
 | C++ ユニットテスト | `engine/build.sh test [module]` |
 | ミューテーション検査 | `cd app && mutation_test -b <xml>`（現在 Quality A: `inspector_sync.dart`・`inspector_values.dart`・`field_selection.dart`） |
+
+- **機械ガード**：`ast-grep scan`（`app/`・`engine/`）、`motolii.h` 変更時は `cd app && dart run ffigen --config ffigen.yaml`、配布対象は `packaging/bundle_manifest.json` を正本とする。ASan+UBSan は `engine/build.sh sanitize [filter]`。
+- **独立検証ルール**：セキュリティ境界（sandbox・FFI・Lua・QuickJS）・配布スクリプト・ライフサイクル変更時は、修正後に文脈を分けた独立ブラインド検証を 1 パス挟む。

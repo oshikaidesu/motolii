@@ -7,6 +7,17 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path "$PSScriptRoot/../..").Path
+$ManifestPath = Join-Path $RepoRoot "packaging/bundle_manifest.json"
+if (-not (Test-Path $ManifestPath)) {
+  throw "Bundle manifest not found: $ManifestPath"
+}
+$Manifest = Get-Content -Path $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$Plugins = @((@($Manifest.gstreamer_plugins.common) + @($Manifest.gstreamer_plugins.windows)) | ForEach-Object { "gst$_.dll" })
+$AuxBins = @($Manifest.workers_and_addons.windows)
+$IblRooms = @($Manifest.ibl_rooms)
+$RuntimeFiles = @($Manifest.runtime_files)
+$RuntimeDirs = @($Manifest.runtime_dirs)
+
 if (-not $SrcDir) { $SrcDir = Join-Path $RepoRoot "app/build/windows/x64/runner/Release" }
 if (-not $DstDir) { $DstDir = Join-Path $RepoRoot "app/build/release/windows" }
 
@@ -39,18 +50,6 @@ if ($env:GSTREAMER_1_0_ROOT_MSVC_X86_64) {
   if (Test-Path $GstPluginSrc) {
     $GstPluginDst = Join-Path $DstDir "gstreamer-1.0"
     New-Item -ItemType Directory -Path $GstPluginDst -Force | Out-Null
-    $Plugins = @(
-      "gstcoreelements.dll", "gstplayback.dll", "gsttypefindfunctions.dll",
-      "gstisomp4.dll", "gstlibav.dll", "gstaudioconvert.dll",
-      "gstaudioresample.dll", "gstvideoconvertscale.dll", "gstapp.dll",
-      "gstwavparse.dll", "gstmediafoundation.dll", "gstwasapi.dll",
-      "gstwasapi2.dll", "gstdirectsound.dll", "gstautodetect.dll",
-      "gstaudiofx.dll", "gstfreeverb.dll", "gstvolume.dll", "gstaudioparsers.dll",
-      "gstaudiovisualizers.dll", "gstmatroska.dll", "gstogg.dll", "gstvorbis.dll",
-      "gstopus.dll", "gstpng.dll", "gstjpeg.dll", "gstvideoparsersbad.dll",
-      "gstspectrum.dll", "gstlevel.dll", "gstmidi.dll",
-      "gstequalizer.dll", "gstvideorate.dll"
-    )
     foreach ($plugin in $Plugins) {
       $src = Join-Path $GstPluginSrc $plugin
       if (Test-Path $src) {
@@ -73,7 +72,7 @@ if (Test-Path $AngleDir) {
   }
 }
 
-foreach ($auxBin in @("motolii_ae_worker.exe", "dawn.node", "angle.node")) {
+foreach ($auxBin in $AuxBins) {
   $auxSrc = Join-Path $EngineOut $auxBin
   if (Test-Path $auxSrc) {
     Copy-Item -Force $auxSrc $DstEngineOut
@@ -103,7 +102,7 @@ New-Item -ItemType Directory -Path $DstWebGpu -Force | Out-Null
 Get-ChildItem -Path (Join-Path $EngineOut "filament_webgpu") -Filter "*.filamat" | ForEach-Object {
   Copy-Item -Force $_.FullName $DstWebGpu
 }
-foreach ($room in @("small_studio", "studio", "lightroom", "studio_small_02_2k", "graffiti_shelter_2k", "parking_garage_2k", "pillars_2k", "venetian_crossroads_2k")) {
+foreach ($room in $IblRooms) {
   $roomSrc = Join-Path $EngineOut $room
   if (Test-Path $roomSrc) {
     Copy-Item -Recurse -Force $roomSrc (Join-Path $DstEngineOut $room)
@@ -119,12 +118,7 @@ foreach ($ffBin in @("ffmpeg.exe", "ffprobe.exe")) {
   }
 }
 
-foreach ($relFile in @(
-  "engine/third_party/js/p5/p5.min.js",
-  "engine/third_party/js/three/shader_chunks.json",
-  "engine/third_party/anime/anime.umd.min.js",
-  "engine/third_party/midi_roll/PianoRollSvg.js"
-)) {
+foreach ($relFile in $RuntimeFiles) {
   $src = Join-Path $RepoRoot $relFile
   if (Test-Path $src) {
     $dst = Join-Path $DstDir $relFile
@@ -133,11 +127,7 @@ foreach ($relFile in @(
   }
 }
 
-foreach ($relDir in @(
-  "engine/third_party/wordnet_ja",
-  "engine/third_party/noto_sans_jp",
-  "shelves"
-)) {
+foreach ($relDir in ($RuntimeDirs + @("shelves"))) {
   $src = Join-Path $RepoRoot $relDir
   if (Test-Path $src) {
     Copy-Item -Recurse -Force $src (Join-Path $DstDir $relDir)
@@ -289,16 +279,14 @@ $EnqueueAuditTarget = {
   }
 }
 
-$BundledAeWorker = Join-Path $DstEngineOut "motolii_ae_worker.exe"
-foreach ($seed in @(
+$AuditSeeds = @(
   (Join-Path $DstDir "libmotolii.dll"),
-  (Join-Path $DstDir "motolii.exe"),
-  $BundledAeWorker,
-  (Join-Path $DstEngineOut "dawn.node"),
-  (Join-Path $DstEngineOut "angle.node"),
+  (Join-Path $DstDir "motolii.exe")
+) + @($AuxBins | ForEach-Object { Join-Path $DstEngineOut $_ }) + @(
   (Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin/ffmpeg.exe"),
   (Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin/ffprobe.exe")
-)) {
+)
+foreach ($seed in $AuditSeeds) {
   & $EnqueueAuditTarget $seed
 }
 $GstPluginDstDir = Join-Path $DstDir "gstreamer-1.0"
@@ -358,11 +346,10 @@ if ($env:MOTOLII_WIN_PFX -or $env:MOTOLII_WIN_CERT_THUMBPRINT) {
   if (-not $SignTool) {
     throw "signtool.exe not found on PATH or in Windows 10 SDK"
   }
-  $SignTargets = @(@(
+  $SignTargets = @((@(
     (Join-Path $DstDir "motolii.exe"),
-    (Join-Path $DstDir "libmotolii.dll"),
-    $BundledAeWorker
-  ) | Where-Object { Test-Path $_ })
+    (Join-Path $DstDir "libmotolii.dll")
+  ) + @($AuxBins | Where-Object { $_ -like "*.exe" } | ForEach-Object { Join-Path $DstEngineOut $_ })) | Where-Object { Test-Path $_ })
 
   Write-Host ("==> Authenticode signing {0} binaries via {1}" -f $SignTargets.Count, $SignTool)
   foreach ($bin in $SignTargets) {

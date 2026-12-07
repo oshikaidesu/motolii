@@ -7,6 +7,32 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ARCH="${MOTOLII_LINUX_ARCH:-x64}"
 SRC_DIR="${1:-$REPO_ROOT/app/build/linux/$ARCH/release/bundle}"
 DST_DIR="${2:-$REPO_ROOT/dist/motolii-linux}"
+MANIFEST="$REPO_ROOT/packaging/bundle_manifest.json"
+
+if [ ! -f "$MANIFEST" ]; then
+  echo "error: bundle manifest not found at $MANIFEST" >&2
+  exit 1
+fi
+
+manifest_lines() {
+  python3 - "$MANIFEST" "$@" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+m = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+key = sys.argv[2]
+if key == "gst_plugins":
+    os_name, prefix, suffix = sys.argv[3], sys.argv[4], sys.argv[5]
+    items = [f"{prefix}{s}{suffix}" for s in m["gstreamer_plugins"]["common"] + m["gstreamer_plugins"][os_name]]
+elif key == "workers":
+    items = [x["name"] if isinstance(x, dict) else x for x in m["workers_and_addons"][sys.argv[3]]]
+else:
+    items = m[key]
+for item in items:
+    print(item)
+PY
+}
 
 if [ ! -d "$SRC_DIR" ]; then
   echo "error: Flutter Linux release bundle not found at $SRC_DIR" >&2
@@ -35,12 +61,14 @@ for extra_so in "$ENGINE_OUT"/*.so "$ENGINE_OUT"/*.so.*; do
   cp -a "$extra_so" "$DST_DIR/lib/"
 done
 
-for bin_name in motolii_ae_worker motolii_mod2_worker angle.node dawn.node; do
+AUX_BINS="$(manifest_lines workers linux)"
+while IFS= read -r bin_name; do
+  [ -n "$bin_name" ] || continue
   if [ -f "$ENGINE_OUT/$bin_name" ]; then
     cp -f "$ENGINE_OUT/$bin_name" "$DST_DIR/engine/out/$bin_name"
     chmod 755 "$DST_DIR/engine/out/$bin_name"
   fi
-done
+done <<< "$AUX_BINS"
 
 # 2. Bundle Filament materials, IBL rooms, LGPL ffmpeg/ffprobe, runtime JS/data assets, AviUtl scripts, and shelves/
 FILAMATS=("$ENGINE_OUT"/filament_webgpu/*.filamat)
@@ -50,12 +78,13 @@ if [ "${#FILAMATS[@]}" -eq 0 ]; then
 fi
 cp -f "${FILAMATS[@]}" "$DST_DIR/engine/out/filament_webgpu/"
 
-for room in small_studio studio lightroom studio_small_02_2k \
-            graffiti_shelter_2k parking_garage_2k pillars_2k venetian_crossroads_2k; do
+IBL_ROOMS="$(manifest_lines ibl_rooms)"
+while IFS= read -r room; do
+  [ -n "$room" ] || continue
   if [ -d "$ENGINE_OUT/$room" ]; then
     cp -a "$ENGINE_OUT/$room" "$DST_DIR/engine/out/$room"
   fi
-done
+done <<< "$IBL_ROOMS"
 
 FFMPEG_BIN_SRC="$REPO_ROOT/engine/third_party/ffmpeg_lgpl/bin"
 FFMPEG_BIN_DST="$DST_DIR/engine/third_party/ffmpeg_lgpl/bin"
@@ -79,23 +108,23 @@ if [ -d "$ONNX_LIB_SRC" ]; then
   done
 fi
 
-for rel_file in \
-  engine/third_party/js/p5/p5.min.js \
-  engine/third_party/js/three/shader_chunks.json \
-  engine/third_party/anime/anime.umd.min.js \
-  engine/third_party/midi_roll/PianoRollSvg.js; do
+RUNTIME_FILES="$(manifest_lines runtime_files)"
+while IFS= read -r rel_file; do
+  [ -n "$rel_file" ] || continue
   if [ -f "$REPO_ROOT/$rel_file" ]; then
     mkdir -p "$DST_DIR/$(dirname "$rel_file")"
     cp -f "$REPO_ROOT/$rel_file" "$DST_DIR/$rel_file"
   fi
-done
+done <<< "$RUNTIME_FILES"
 
-for rel_dir in engine/third_party/wordnet_ja engine/third_party/noto_sans_jp; do
+RUNTIME_DIRS="$(manifest_lines runtime_dirs)"
+while IFS= read -r rel_dir; do
+  [ -n "$rel_dir" ] || continue
   if [ -d "$REPO_ROOT/$rel_dir" ]; then
     mkdir -p "$DST_DIR/$(dirname "$rel_dir")"
     cp -a "$REPO_ROOT/$rel_dir" "$DST_DIR/$rel_dir"
   fi
-done
+done <<< "$RUNTIME_DIRS"
 
 if [ ! -d "$REPO_ROOT/shelves" ] || [ -z "$(ls -A "$REPO_ROOT/shelves")" ]; then
   echo "error: expected non-empty shelves/ directory at $REPO_ROOT/shelves" >&2
@@ -140,33 +169,26 @@ fi
 GST_PLUGIN_DST="$DST_DIR/gstreamer-1.0"
 if [ -n "$GST_PLUGINS_SRC" ] && [ -d "$GST_PLUGINS_SRC" ]; then
   mkdir -p "$GST_PLUGIN_DST"
-  for plugin in \
-    libgstcoreelements.so libgstplayback.so libgsttypefindfunctions.so \
-    libgstisomp4.so libgstlibav.so libgstaudioconvert.so \
-    libgstaudioresample.so libgstvideoconvertscale.so libgstapp.so \
-    libgstwavparse.so libgstaudiofx.so libgstfreeverb.so \
-    libgstvolume.so libgstaudioparsers.so libgstaudiovisualizers.so \
-    libgstautodetect.so libgstpulseaudio.so libgstalsa.so libgstpipewire.so \
-    libgstmatroska.so libgstogg.so libgstvorbis.so libgstopus.so \
-    libgstpng.so libgstjpeg.so libgstvideoparsersbad.so \
-    libgstspectrum.so libgstlevel.so libgstmidi.so \
-    libgstequalizer.so libgstvideorate.so; do
+  GST_PLUGINS="$(manifest_lines gst_plugins linux libgst .so)"
+  while IFS= read -r plugin; do
+    [ -n "$plugin" ] || continue
     if [ -f "$GST_PLUGINS_SRC/$plugin" ]; then
       cp -fL "$GST_PLUGINS_SRC/$plugin" "$GST_PLUGIN_DST/$plugin"
       chmod 755 "$GST_PLUGIN_DST/$plugin"
     fi
-  done
+  done <<< "$GST_PLUGINS"
 fi
 
 # 4. Rewrite RPATHs to $ORIGIN / $ORIGIN/lib when patchelf is installed
 if command -v patchelf >/dev/null 2>&1; then
   echo "==> Patching ELF RPATHs via patchelf"
   patchelf --set-rpath '$ORIGIN:$ORIGIN/lib' "$DST_DIR/libmotolii.so"
-  for bin_name in motolii_ae_worker motolii_mod2_worker angle.node dawn.node; do
+  while IFS= read -r bin_name; do
+    [ -n "$bin_name" ] || continue
     if [ -f "$DST_DIR/engine/out/$bin_name" ]; then
       patchelf --set-rpath '$ORIGIN:$ORIGIN/../..:$ORIGIN/../../lib' "$DST_DIR/engine/out/$bin_name"
     fi
-  done
+  done <<< "$AUX_BINS"
   for ff_bin in ffmpeg ffprobe; do
     if [ -f "$FFMPEG_BIN_DST/$ff_bin" ]; then
       patchelf --set-rpath '$ORIGIN:$ORIGIN/../../../../lib' "$FFMPEG_BIN_DST/$ff_bin"

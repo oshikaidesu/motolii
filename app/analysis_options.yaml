@@ -22,3 +22,10 @@ dart_code_linter:
           - paths: ['lib/.*\.dart']
             deny: ['package:flutter/material.dart', 'package:flutter/cupertino.dart']
             message: 'Panels are built from package:flutter/widgets.dart and lib/widgets, not Material or Cupertino.'
+          - paths: ['lib/inspector/.*\.dart']
+            deny:
+              - 'package:motolii/storage/.*'
+              - 'package:motolii/bridge/.*'
+              - 'package:motolii/workspace/.*'
+              - 'package:motolii/widgets/custom_ui/.*'
+            message: 'lib/inspector/ is Layer 1 Pure UI; inject callbacks/data from workspace/inspector_feed instead of importing storage, bridge, workspace, or custom_ui.'

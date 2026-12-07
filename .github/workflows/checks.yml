@@ -1,5 +1,5 @@
 # Fast checks on every push and pull request: Dart formatting, static analysis,
-# architecture rules, and Flutter tests. The full macOS engine build is build.yml.
+# architecture rules, FFI ABI drift, and Flutter tests. The full macOS engine build is build.yml.
 name: checks
 on:
   push:
@@ -25,12 +25,32 @@ jobs:
       - run: dart pub global activate dart_code_linter 4.4.5
       - run: dart pub global run dart_code_linter:metrics analyze lib --fatal-warnings   # avoid-banned-imports: no Material or Cupertino
       - run: ./tool/test.sh --main   # exact same main test runner as local development
-  app-rules:
+  repo-guards:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - run: python3 .githooks/path_check.py --all
       - run: pipx install ast-grep-cli==0.45.3   # the version the rules were written with
       - run: ast-grep scan
         working-directory: app
-      - run: "! grep -rn 'ast-grep-ignore' app/lib"   # a bare comment also silences no-suppression, so a rule cannot see it
+      - run: ast-grep scan
+        working-directory: engine
+      - run: "! grep -rn --exclude-dir=third_party --exclude-dir=out --exclude-dir=rules 'ast-grep-ignore' app/lib engine/"   # a bare comment also silences no-suppression, so a rule cannot see it
+      - run: python3 -m json.tool packaging/bundle_manifest.json > /dev/null && bash -n packaging/macos/bundle_app.sh packaging/linux/bundle_linux.sh
+  ffigen-drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libclang-dev llvm
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.0
+          channel: stable
+      - run: flutter pub get
+      - run: dart run ffigen --config ffigen.yaml
+      - run: git diff --exit-code lib/bridge/motolii_bindings.dart

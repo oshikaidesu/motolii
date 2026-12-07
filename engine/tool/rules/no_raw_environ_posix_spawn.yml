@@ -1,0 +1,30 @@
+# Passing host `environ` to posix_spawn leaks tokens and loader variables into untrusted child processes.
+id: no-raw-environ-posix-spawn
+language: cpp
+severity: error
+message: Do not pass raw `environ` to posix_spawn/posix_spawnp; build a sanitized minimal envp instead.
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        any:
+          - {kind: identifier, regex: '^posix_spawnp?$'}
+          - kind: qualified_identifier
+            has:
+              field: name
+              kind: identifier
+              regex: '^posix_spawnp?$'
+    - has:
+        field: arguments
+        has:
+          any:
+            - {kind: identifier, regex: '^environ$'}
+            - kind: qualified_identifier
+              has:
+                field: name
+                kind: identifier
+                regex: '^environ$'
+ignores:
+  - third_party/**
+  - out/**

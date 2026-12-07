@@ -1,0 +1,31 @@
+# Engine drag lifecycle calls must go through LiveEdit so hold/update/commit/cancel stay paired and coalesced.
+id: live-edit-only
+language: dart
+severity: error
+message: Route engine dragStart/dragUpdate/dragEnd calls through LiveEdit (lib/workspace/state/live_edit.dart), not directly.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    any:
+      - kind: member_expression
+        has:
+          field: property
+          kind: identifier
+          regex: '^(dragStart|dragStartBars|dragUpdate|dragUpdateLater|dragUpdateWord|dragUpdateKeys|dragEnd)$'
+      - kind: null_aware_member_expression
+        has:
+          field: property
+          kind: identifier
+          regex: '^(dragStart|dragStartBars|dragUpdate|dragUpdateLater|dragUpdateWord|dragUpdateKeys|dragEnd)$'
+      - kind: identifier
+        regex: '^(dragStart|dragStartBars|dragUpdate|dragUpdateLater|dragUpdateWord|dragUpdateKeys|dragEnd)$'
+files:
+  - lib/**
+ignores:
+  - lib/bridge/**
+  - lib/workspace/state/live_edit.dart
+  # Stage-local gesture helpers that route engine writes through ws.live.
+  - lib/workspace/stage/camera_gestures.dart
+  - lib/workspace/stage/stage_drag.dart
+  - lib/workspace/stage/stage_pointer.dart

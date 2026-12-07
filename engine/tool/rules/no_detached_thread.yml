@@ -1,0 +1,31 @@
+# Detached threads outlive teardown and race static/engine state; own threads and join() them cleanly.
+# Delete a line from baseline when migrated; never add one.
+id: no-detached-thread
+language: cpp
+severity: error
+message: Do not call .detach() on threads; own the thread and join() it cleanly on teardown.
+rule:
+  any:
+    - pattern: std::thread($$$).detach()
+    # Match void-context .detach() / ->detach() statements only so SkPathBuilder::detach() (value-returning) never false-positives.
+    - kind: expression_statement
+      has:
+        kind: call_expression
+        all:
+          - has:
+              field: function
+              kind: field_expression
+              has:
+                field: field
+                kind: field_identifier
+                regex: '^detach$'
+          - has:
+              field: arguments
+              regex: '^\(\s*\)$'
+ignores:
+  - third_party/**
+  - out/**
+  - '**/*_test.cpp'
+  # baseline
+  - media/video_datamosh.cpp
+  - stage/canvas/canvas_cache.cpp

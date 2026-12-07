@@ -1,0 +1,28 @@
+# Raw wgpuTextureRelease skips texture_gen invalidation, leaving stale bind-group cache hits; use OwnedTexture or DawnHost::release_texture.
+# Delete a line from baseline when migrated; never add one.
+id: no-raw-wgpu-texture-release
+language: cpp
+severity: error
+message: 'Do not call wgpuTextureRelease directly; use OwnedTexture, DawnHost::release_texture, or release_wgpu_texture so texture_gen advances.'
+rule:
+  kind: call_expression
+  has:
+    field: function
+    any:
+      - {kind: identifier, regex: '^wgpuTextureRelease$'}
+      - kind: qualified_identifier
+        has:
+          field: name
+          kind: identifier
+          regex: '^wgpuTextureRelease$'
+ignores:
+  - gpu/dawn_host.h
+  - gpu/shared_image.cpp
+  - gpu/dawn_pass.cpp
+  - third_party/**
+  - out/**
+  - '**/*_test.cpp'
+  # baseline
+  - community/after_effects_plugin/ae_plugin_fx.cpp
+  - community/vision/vision_fx.cpp
+  - document/match/match_layers.cpp

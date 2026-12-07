@@ -26,6 +26,11 @@ macros:
     - 'MOTOLII_.*'   # (only the engine's own: not the limits stdint.h brings in)
 llvm-path:
   - /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib
+  - /usr/lib/llvm-19
+  - /usr/lib/llvm-18
+  - /usr/lib/llvm-17
+  - /usr/lib/llvm-16
+  - /usr/lib/x86_64-linux-gnu
 type-map:
   native-types:
     'char':

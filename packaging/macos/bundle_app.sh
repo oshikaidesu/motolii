@@ -10,6 +10,32 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC_APP="${1:-$REPO_ROOT/app/build/macos/Build/Products/Release/Motolii.app}"
 DST_APP="${2:-$REPO_ROOT/app/build/release/Motolii.app}"
+MANIFEST="$REPO_ROOT/packaging/bundle_manifest.json"
+
+if [ ! -f "$MANIFEST" ]; then
+  echo "error: bundle manifest not found at $MANIFEST" >&2
+  exit 1
+fi
+
+manifest_lines() {
+  python3 - "$MANIFEST" "$@" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+m = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+key = sys.argv[2]
+if key == "gst_plugins":
+    os_name, prefix, suffix = sys.argv[3], sys.argv[4], sys.argv[5]
+    items = [f"{prefix}{s}{suffix}" for s in m["gstreamer_plugins"]["common"] + m["gstreamer_plugins"][os_name]]
+elif key == "workers":
+    items = [x["name"] if isinstance(x, dict) else x for x in m["workers_and_addons"][sys.argv[3]]]
+else:
+    items = m[key]
+for item in items:
+    print(item)
+PY
+}
 
 if [ ! -d "$SRC_APP" ]; then
   echo "error: source app not found at $SRC_APP" >&2
@@ -29,22 +55,20 @@ ditto "$SRC_APP" "$DST_APP"
 
 FRAMEWORKS="$DST_APP/Contents/Frameworks"
 RESOURCES="$DST_APP/Contents/Resources"
-mkdir -p "$FRAMEWORKS" \
-         "$RESOURCES/engine/out" \
-         "$RESOURCES/engine/third_party/js/p5" \
-         "$RESOURCES/engine/third_party/js/three" \
-         "$RESOURCES/engine/third_party/anime"
+mkdir -p "$FRAMEWORKS" "$RESOURCES/engine/out"
 
 # 1. Stage native binaries before relocation (libmotolii, workers/addons, LGPL ffmpeg/ffprobe, GStreamer plugins)
 cp -f "$ENGINE_DYLIB" "$FRAMEWORKS/libmotolii.dylib"
 chmod 755 "$FRAMEWORKS/libmotolii.dylib"
 
-for aux_bin in motolii_ae_worker motolii_mod2_worker dawn.node angle.node; do
+AUX_BINS="$(manifest_lines workers macos)"
+while IFS= read -r aux_bin; do
+  [ -n "$aux_bin" ] || continue
   if [ -f "$REPO_ROOT/engine/out/$aux_bin" ]; then
     cp -f "$REPO_ROOT/engine/out/$aux_bin" "$RESOURCES/engine/out/$aux_bin"
     chmod 755 "$RESOURCES/engine/out/$aux_bin"
   fi
-done
+done <<< "$AUX_BINS"
 
 FFMPEG_BIN_DST="$RESOURCES/engine/third_party/ffmpeg_lgpl/bin"
 for ff_bin in ffmpeg ffprobe; do
@@ -65,25 +89,19 @@ done
 if [ -n "$GST_PLUGINS_SRC" ]; then
   mkdir -p "$RESOURCES/gstreamer-1.0"
   # Copy essential media plugins only (keeps bundle compact while supporting mp4/mov/mkv/ogg/wav/png/jpeg/midi)
-  for plugin in libgstcoreelements.dylib libgstplayback.dylib libgsttypefindfunctions.dylib \
-                libgstisomp4.dylib libgstlibav.dylib libgstaudioconvert.dylib \
-                libgstaudioresample.dylib libgstvideoconvertscale.dylib libgstapp.dylib \
-                libgstwavparse.dylib libgstapplemedia.dylib libgstaudiofx.dylib \
-                libgstfreeverb.dylib libgstosxaudio.dylib libgstautodetect.dylib \
-                libgstvolume.dylib libgstaudioparsers.dylib libgstaudiovisualizers.dylib \
-                libgstpng.dylib libgstjpeg.dylib libgstlevel.dylib libgstmatroska.dylib \
-                libgstogg.dylib libgstvorbis.dylib libgstopus.dylib \
-                libgstvideoparsersbad.dylib libgstspectrum.dylib libgstmidi.dylib \
-                libgstequalizer.dylib libgstvideorate.dylib; do
+  GST_PLUGINS="$(manifest_lines gst_plugins macos libgst .dylib)"
+  while IFS= read -r plugin; do
+    [ -n "$plugin" ] || continue
     if [ -f "$GST_PLUGINS_SRC/$plugin" ]; then
       cp -f "$GST_PLUGINS_SRC/$plugin" "$RESOURCES/gstreamer-1.0/$plugin"
       chmod 755 "$RESOURCES/gstreamer-1.0/$plugin"
     fi
-  done
+  done <<< "$GST_PLUGINS"
 fi
 
 # 2. Transitively collect & rewrite non-system dependencies for libmotolii, ffmpeg/ffprobe, and GStreamer plugins
-python3 - "$DST_APP" "$REPO_ROOT" "$GST_PLUGINS_SRC" <<'PY'
+python3 - "$DST_APP" "$REPO_ROOT" "$GST_PLUGINS_SRC" "$MANIFEST" <<'PY'
+import json
 import os
 import shutil
 import subprocess
@@ -93,6 +111,7 @@ from pathlib import Path
 dst_app = Path(sys.argv[1])
 repo_root = Path(sys.argv[2])
 gst_plugins_src = Path(sys.argv[3]) if sys.argv[3] else None
+manifest = json.loads(Path(sys.argv[4]).read_text(encoding="utf-8"))
 
 frameworks = dst_app / "Contents/Frameworks"
 resources = dst_app / "Contents/Resources"
@@ -166,15 +185,10 @@ queue: list[tuple[Path, Path, bool]] = [
 ]
 
 engine_out_dst = resources / "engine/out"
-for aux_bin, is_dylib in (
-    ("motolii_ae_worker", False),
-    ("motolii_mod2_worker", False),
-    ("dawn.node", True),
-    ("angle.node", True),
-):
-    cand = engine_out_dst / aux_bin
+for item in manifest["workers_and_addons"]["macos"]:
+    cand = engine_out_dst / item["name"]
     if cand.exists():
-        queue.append((cand, repo_root / "engine/out", is_dylib))
+        queue.append((cand, repo_root / "engine/out", bool(item["is_dylib"])))
 
 ffmpeg_bin_dir = resources / "engine/third_party/ffmpeg_lgpl/bin"
 for ff_bin in ("ffmpeg", "ffprobe"):
@@ -240,30 +254,34 @@ PY
 echo "==> Copying filament_webgpu, IBL rooms, and shelves/ into Resources"
 rm -rf "$RESOURCES/engine/out/filament_webgpu" "$RESOURCES/shelves"
 ditto "$REPO_ROOT/engine/out/filament_webgpu" "$RESOURCES/engine/out/filament_webgpu"
-for room_dir in small_studio studio lightroom studio_small_02_2k \
-                graffiti_shelter_2k parking_garage_2k pillars_2k venetian_crossroads_2k; do
+IBL_ROOMS="$(manifest_lines ibl_rooms)"
+while IFS= read -r room_dir; do
+  [ -n "$room_dir" ] || continue
   if [ -d "$REPO_ROOT/engine/out/$room_dir" ]; then
     rm -rf "$RESOURCES/engine/out/$room_dir"
     ditto "$REPO_ROOT/engine/out/$room_dir" "$RESOURCES/engine/out/$room_dir"
     chmod -R a+rX "$RESOURCES/engine/out/$room_dir"
   fi
-done
-[ -f "$REPO_ROOT/engine/third_party/js/p5/p5.min.js" ] && \
-  cp -f "$REPO_ROOT/engine/third_party/js/p5/p5.min.js" "$RESOURCES/engine/third_party/js/p5/p5.min.js"
-[ -f "$REPO_ROOT/engine/third_party/js/three/shader_chunks.json" ] && \
-  cp -f "$REPO_ROOT/engine/third_party/js/three/shader_chunks.json" "$RESOURCES/engine/third_party/js/three/shader_chunks.json"
-[ -f "$REPO_ROOT/engine/third_party/anime/anime.umd.min.js" ] && \
-  cp -f "$REPO_ROOT/engine/third_party/anime/anime.umd.min.js" "$RESOURCES/engine/third_party/anime/anime.umd.min.js"
-if [ -f "$REPO_ROOT/engine/third_party/midi_roll/PianoRollSvg.js" ]; then
-  mkdir -p "$RESOURCES/engine/third_party/midi_roll"
-  cp -f "$REPO_ROOT/engine/third_party/midi_roll/PianoRollSvg.js" "$RESOURCES/engine/third_party/midi_roll/PianoRollSvg.js"
-fi
-for data_dir in wordnet_ja noto_sans_jp; do
-  if [ -d "$REPO_ROOT/engine/third_party/$data_dir" ]; then
-    rm -rf "$RESOURCES/engine/third_party/$data_dir"
-    ditto "$REPO_ROOT/engine/third_party/$data_dir" "$RESOURCES/engine/third_party/$data_dir"
+done <<< "$IBL_ROOMS"
+
+RUNTIME_FILES="$(manifest_lines runtime_files)"
+while IFS= read -r rel_file; do
+  [ -n "$rel_file" ] || continue
+  if [ -f "$REPO_ROOT/$rel_file" ]; then
+    mkdir -p "$RESOURCES/$(dirname "$rel_file")"
+    cp -f "$REPO_ROOT/$rel_file" "$RESOURCES/$rel_file"
   fi
-done
+done <<< "$RUNTIME_FILES"
+
+RUNTIME_DIRS="$(manifest_lines runtime_dirs)"
+while IFS= read -r rel_dir; do
+  [ -n "$rel_dir" ] || continue
+  if [ -d "$REPO_ROOT/$rel_dir" ]; then
+    rm -rf "$RESOURCES/$rel_dir"
+    mkdir -p "$RESOURCES/$(dirname "$rel_dir")"
+    ditto "$REPO_ROOT/$rel_dir" "$RESOURCES/$rel_dir"
+  fi
+done <<< "$RUNTIME_DIRS"
 mkdir -p "$RESOURCES/engine/community/aviutl/compat"
 cp -f "$REPO_ROOT/engine/community/aviutl/"*.lua "$REPO_ROOT/engine/community/aviutl/"*.wgsl "$RESOURCES/engine/community/aviutl/"
 cp -f "$REPO_ROOT/engine/community/aviutl/compat/"*.lua "$RESOURCES/engine/community/aviutl/compat/"
@@ -465,11 +483,12 @@ if [ "${MOTOLII_SKIP_GST_AUDIT:-0}" != "1" ] && [ -d "$GST_PLUGIN_DST" ]; then
     GST_AUDIT_TMP="$(mktemp -d /tmp/motolii-gst-audit.XXXXXX)"
     TMP_REG="$GST_AUDIT_TMP/registry.bin"
     trap 'rm -rf "$GST_AUDIT_TMP"' EXIT
-    AUDIT_ELEMENTS=(
-      filesrc decodebin audioconvert audioresample audiocheblimit
-      audioecho audiodynamic freeverb equalizer-3bands volume osxaudiosink
-      wavescope appsink pngenc pngdec jpegdec level videorate midiparse
-    )
+    AUDIT_ELEMENTS=()
+    AUDIT_LINES="$(manifest_lines gstreamer_audit_elements)"
+    while IFS= read -r elem; do
+      [ -n "$elem" ] || continue
+      AUDIT_ELEMENTS+=("$elem")
+    done <<< "$AUDIT_LINES"
     MISSING_ELEMENTS=()
     for elem in "${AUDIT_ELEMENTS[@]}"; do
       # DYLD_LIBRARY_PATH + GST_REGISTRY_FORK=no keeps host gst-inspect-1.0 on the bundle's libgstreamer/GLib (avoids duplicate GType registration).

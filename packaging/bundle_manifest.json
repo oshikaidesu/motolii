@@ -1,0 +1,109 @@
+{
+  "gstreamer_plugins": {
+    "common": [
+      "coreelements",
+      "playback",
+      "typefindfunctions",
+      "isomp4",
+      "libav",
+      "audioconvert",
+      "audioresample",
+      "videoconvertscale",
+      "app",
+      "wavparse",
+      "audiofx",
+      "freeverb",
+      "autodetect",
+      "volume",
+      "audioparsers",
+      "audiovisualizers",
+      "png",
+      "jpeg",
+      "level",
+      "matroska",
+      "ogg",
+      "vorbis",
+      "opus",
+      "videoparsersbad",
+      "spectrum",
+      "midi",
+      "equalizer",
+      "videorate"
+    ],
+    "macos": [
+      "applemedia",
+      "osxaudio"
+    ],
+    "windows": [
+      "mediafoundation",
+      "wasapi",
+      "wasapi2",
+      "directsound"
+    ],
+    "linux": [
+      "pulseaudio",
+      "alsa",
+      "pipewire"
+    ]
+  },
+  "gstreamer_audit_elements": [
+    "filesrc",
+    "decodebin",
+    "audioconvert",
+    "audioresample",
+    "audiocheblimit",
+    "audioecho",
+    "audiodynamic",
+    "freeverb",
+    "equalizer-3bands",
+    "volume",
+    "osxaudiosink",
+    "wavescope",
+    "appsink",
+    "pngenc",
+    "pngdec",
+    "jpegdec",
+    "level",
+    "videorate",
+    "midiparse"
+  ],
+  "ibl_rooms": [
+    "small_studio",
+    "studio",
+    "lightroom",
+    "studio_small_02_2k",
+    "graffiti_shelter_2k",
+    "parking_garage_2k",
+    "pillars_2k",
+    "venetian_crossroads_2k"
+  ],
+  "runtime_files": [
+    "engine/third_party/js/p5/p5.min.js",
+    "engine/third_party/js/three/shader_chunks.json",
+    "engine/third_party/anime/anime.umd.min.js",
+    "engine/third_party/midi_roll/PianoRollSvg.js"
+  ],
+  "runtime_dirs": [
+    "engine/third_party/wordnet_ja",
+    "engine/third_party/noto_sans_jp"
+  ],
+  "workers_and_addons": {
+    "macos": [
+      {"name": "motolii_ae_worker", "is_dylib": false},
+      {"name": "motolii_mod2_worker", "is_dylib": false},
+      {"name": "dawn.node", "is_dylib": true},
+      {"name": "angle.node", "is_dylib": true}
+    ],
+    "windows": [
+      "motolii_ae_worker.exe",
+      "dawn.node",
+      "angle.node"
+    ],
+    "linux": [
+      "motolii_ae_worker",
+      "motolii_mod2_worker",
+      "dawn.node",
+      "angle.node"
+    ]
+  }
+}

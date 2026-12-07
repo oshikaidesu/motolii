@@ -1,0 +1,23 @@
+# homeFolder is nullable and produces literal './null/...' paths when interpolated; use userHomeFolder instead.
+# Delete a line from baseline when migrated to userHomeFolder; never add one.
+id: no-raw-home-folder
+language: dart
+severity: error
+message: Do not use nullable homeFolder directly; use userHomeFolder (or a host_platform.dart helper) so paths never expand to 'null/...'.
+rule:
+  any:
+    - {kind: identifier, regex: '^homeFolder$'}
+    - {kind: identifier_dollar_escaped, regex: '^homeFolder$'}
+files:
+  - lib/**
+ignores:
+  - lib/storage/host_platform.dart
+  # Legitimate nullable checks where fallback to temp dir would be wrong.
+  - lib/storage/open_in_host.dart
+  - lib/workspace/dock/media/folder_navigation.dart
+  - lib/workspace/window/home_sidebar.dart
+  # baseline
+  - lib/skin/theme.dart
+  - lib/storage/project_files.dart
+  - lib/workspace/state/extensions/tiles/effect_decks_store.dart
+  - lib/workspace/state/media/fonts_service.dart

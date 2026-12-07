@@ -1,0 +1,14 @@
+# Engine C FFI bindings must come from ffigen so signatures cannot drift from motolii.h.
+id: no-manual-lookup-function
+language: dart
+severity: error
+message: Do not hand-write lookupFunction FFI bindings; generate them with ffigen into lib/bridge/motolii_bindings.dart.
+rule:
+  kind: identifier
+  regex: '^lookupFunction$'
+files:
+  - lib/**
+ignores:
+  - lib/bridge/motolii_bindings.dart
+  # Win32 kernel32.dll GetDiskFreeSpaceExW (OS API outside motolii.h).
+  - lib/storage/free_space.dart
