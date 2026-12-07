@@ -572,13 +572,12 @@ abstract final class SignalGlyphs {
     c.drawCircle(const Offset(15.5, 6.5), 2.8, p);
   }
 
-  /// Impact: moving circle colliding with a vertical wall + 3 crisp impact rays.
+  /// Impact: moving circle colliding with a vertical wall + 2 crisp diagonal impact sparks.
   static void metricImpact(Canvas c, Paint p) {
-    c.drawLine(const Offset(15.2, 2.0), const Offset(15.2, 11.0), p);
-    c.drawCircle(const Offset(7.2, 6.5), 2.8, p);
-    c.drawLine(const Offset(11.4, 6.5), const Offset(13.6, 6.5), p);
-    c.drawLine(const Offset(11.6, 3.8), const Offset(13.4, 4.9), p);
-    c.drawLine(const Offset(11.6, 9.2), const Offset(13.4, 8.1), p);
+    c.drawLine(const Offset(16.2, 2.0), const Offset(16.2, 11.0), p);
+    c.drawCircle(const Offset(6.2, 6.5), 2.8, p);
+    c.drawLine(const Offset(11.4, 3.6), const Offset(13.8, 5.2), p);
+    c.drawLine(const Offset(11.4, 9.4), const Offset(13.8, 7.8), p);
   }
 
   /// World X: horizontal double-headed arrow.
@@ -828,7 +827,7 @@ abstract final class SignalGlyphs {
 
   // --- Utility Action Glyphs (14x14) ---
 
-  /// Unplug / disconnect: bold separated 2-prong plug silhouette (`─┤  ├─`).
+  /// Unplug / disconnect: unmistakably separated plug + open gap + diagonal break.
   static void unplug(Canvas c, Size s, Color color) {
     final p = Paint()
       ..color = color
@@ -837,27 +836,14 @@ abstract final class SignalGlyphs {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final w = s.width, h = s.height;
-    // Left plug body + wire
-    c.drawLine(Offset(w * 0.08, h * 0.5), Offset(w * 0.28, h * 0.5), p);
-    c.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTRB(w * 0.28, h * 0.26, w * 0.46, h * 0.74),
-        const Radius.circular(1.4),
-      ),
-      p,
-    );
-    // Two tiny prongs sticking out into the gap
-    c.drawLine(Offset(w * 0.46, h * 0.38), Offset(w * 0.58, h * 0.38), p);
-    c.drawLine(Offset(w * 0.46, h * 0.62), Offset(w * 0.58, h * 0.62), p);
-    // Right socket separated by a crisp open gap
-    c.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTRB(w * 0.68, h * 0.26, w * 0.84, h * 0.74),
-        const Radius.circular(1.4),
-      ),
-      p,
-    );
-    c.drawLine(Offset(w * 0.84, h * 0.5), Offset(w * 0.94, h * 0.5), p);
+    // Left wire + flat plug head
+    c.drawLine(Offset(w * 0.08, h * 0.5), Offset(w * 0.30, h * 0.5), p);
+    c.drawLine(Offset(w * 0.30, h * 0.25), Offset(w * 0.30, h * 0.75), p);
+    // Right socket + wire separated by a wide clear center gap
+    c.drawLine(Offset(w * 0.70, h * 0.25), Offset(w * 0.70, h * 0.75), p);
+    c.drawLine(Offset(w * 0.70, h * 0.5), Offset(w * 0.92, h * 0.5), p);
+    // Bold diagonal break across the wide center gap
+    c.drawLine(Offset(w * 0.42, h * 0.78), Offset(w * 0.58, h * 0.22), p);
   }
 
   /// Crisp 1-stroke vector close cross (`×`) so Greeking keeps close affordance clear.
@@ -1009,6 +995,245 @@ abstract final class SignalGlyphs {
     }
     c.drawPath(buildPathMorph(rect, shape: PathMorphShape.squircle), paint);
   }
+
+  /// Object-to-object morph mode glyphs (15x13).
+  static void morphPath(Canvas c, Paint p) {
+    // Circle morphing into star across a short continuous curve.
+    c.drawCircle(const Offset(3.2, 6.5), 2.3, p);
+    c.drawLine(const Offset(6.2, 6.5), const Offset(8.0, 6.5), p);
+    c.save();
+    c.translate(7.6, 2.5);
+    drawDiscreteTag(c, const Size(8, 8), 'star', p.color);
+    c.restore();
+  }
+
+  static void morphHero(Canvas c, Paint p) {
+    // Small frame flying along an arc to a larger frame (Container Transform / Magic Move).
+    c.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(1.5, 6.8, 3.8, 3.8),
+        const Radius.circular(1.0),
+      ),
+      p,
+    );
+    c.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(8.5, 2.2, 5.2, 5.2),
+        const Radius.circular(1.4),
+      ),
+      p,
+    );
+    c.drawPath(
+      Path()
+        ..moveTo(3.4, 6.0)
+        ..quadraticBezierTo(5.0, 2.0, 8.2, 3.8),
+      p,
+    );
+  }
+
+  static void morphShader(Canvas c, Paint p) {
+    // Dual cross-dissolving wave curtain.
+    for (final y0 in const [4.2, 8.8]) {
+      final path = Path()
+        ..moveTo(1.8, y0)
+        ..quadraticBezierTo(4.6, y0 - 2.1, 7.5, y0)
+        ..quadraticBezierTo(10.4, y0 + 2.1, 13.2, y0);
+      c.drawPath(path, p);
+    }
+  }
+
+  /// Samples a discrete shape token onto [n] uniform arc-length points aligned
+  /// at 12 o'clock (`-pi/2`) so any two shapes morph cleanly without twisting.
+  static List<Offset> sampleDiscreteContour(Size s, String tag, {int n = 60}) {
+    final t = tag.toLowerCase();
+    final rect = (Offset.zero & s).deflate(1.6);
+    final cx = rect.center.dx, cy = rect.center.dy;
+    final r = rect.shortestSide * 0.5;
+
+    List<Offset> polygonVertices() {
+      if (t.contains('star')) {
+        return [
+          for (var i = 0; i < 10; i++)
+            Offset(
+              cx +
+                  math.cos(-math.pi * 0.5 + i * math.pi / 5.0) *
+                      (i.isEven ? r : r * 0.46),
+              cy +
+                  math.sin(-math.pi * 0.5 + i * math.pi / 5.0) *
+                      (i.isEven ? r : r * 0.46),
+            ),
+        ];
+      }
+      if (t.contains('hex')) {
+        return [
+          for (var i = 0; i < 6; i++)
+            Offset(
+              cx + math.cos(-math.pi * 0.5 + i * math.pi / 3.0) * r,
+              cy + math.sin(-math.pi * 0.5 + i * math.pi / 3.0) * r,
+            ),
+        ];
+      }
+      if (t.contains('diamond')) {
+        return [
+          Offset(cx, cy - r),
+          Offset(cx + r * 0.85, cy),
+          Offset(cx, cy + r),
+          Offset(cx - r * 0.85, cy),
+        ];
+      }
+      if (t.contains('tri')) {
+        return [
+          Offset(cx, cy - r),
+          Offset(cx + r, cy + r * 0.82),
+          Offset(cx - r, cy + r * 0.82),
+        ];
+      }
+      if (t.contains('square') || t.contains('rect') || t.contains('box')) {
+        return [
+          Offset(cx, cy - r),
+          Offset(cx + r, cy - r),
+          Offset(cx + r, cy + r),
+          Offset(cx - r, cy + r),
+          Offset(cx - r, cy - r),
+        ];
+      }
+      return const [];
+    }
+
+    final verts = polygonVertices();
+    if (verts.isEmpty) {
+      return [
+        for (var i = 0; i < n; i++)
+          Offset(
+            cx + math.cos(-math.pi * 0.5 + (i / n) * math.pi * 2.0) * r,
+            cy + math.sin(-math.pi * 0.5 + (i / n) * math.pi * 2.0) * r,
+          ),
+      ];
+    }
+
+    final segLens = <double>[];
+    var total = 0.0;
+    for (var i = 0; i < verts.length; i++) {
+      final d = (verts[(i + 1) % verts.length] - verts[i]).distance;
+      segLens.add(d);
+      total += d;
+    }
+    if (total <= 1e-6) return List.filled(n, Offset(cx, cy));
+    final pts = <Offset>[];
+    for (var i = 0; i < n; i++) {
+      var target = (i / n) * total;
+      var seg = 0;
+      while (seg < verts.length - 1 && target > segLens[seg]) {
+        target -= segLens[seg];
+        seg++;
+      }
+      final a = verts[seg];
+      final b = verts[(seg + 1) % verts.length];
+      final u = segLens[seg] > 1e-6
+          ? (target / segLens[seg]).clamp(0.0, 1.0)
+          : 0.0;
+      pts.add(Offset.lerp(a, b, u)!);
+    }
+    return pts;
+  }
+
+  /// Draws the continuous morphed contour at fractional [value] across [tags].
+  static void drawMorphedDiscrete(
+    Canvas c,
+    Size s,
+    List<String> tags,
+    double value,
+    Color color, {
+    bool filled = false,
+  }) {
+    if (tags.isEmpty) return;
+    final clamped = value.clamp(0.0, (tags.length - 1).toDouble());
+    final i0 = clamped.floor().clamp(0, tags.length - 1);
+    final i1 = clamped.ceil().clamp(0, tags.length - 1);
+    final frac = clamped - i0;
+    final p0 = sampleDiscreteContour(s, tags[i0]);
+    final p1 = i0 == i1 ? p0 : sampleDiscreteContour(s, tags[i1]);
+    final path = Path();
+    for (var i = 0; i < p0.length; i++) {
+      final pt = Offset.lerp(p0[i], p1[i], frac)!;
+      if (i == 0) {
+        path.moveTo(pt.dx, pt.dy);
+      } else {
+        path.lineTo(pt.dx, pt.dy);
+      }
+    }
+    path.close();
+    final paint = Paint()
+      ..color = color
+      ..style = filled ? PaintingStyle.fill : PaintingStyle.stroke
+      ..strokeWidth = 1.35
+      ..strokeJoin = StrokeJoin.round;
+    c.drawPath(path, paint);
+  }
+}
+
+/// Live vector contour showing the continuous morphed shape at fractional [value].
+class MorphedShapeBadge extends StatelessWidget {
+  const MorphedShapeBadge({
+    super.key,
+    required this.tags,
+    required this.value,
+    required this.color,
+    this.size = 16,
+    this.filled = false,
+  });
+
+  final List<String> tags;
+  final double value;
+  final Color color;
+  final double size;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: Shape.z(size),
+      child: CustomPaint(
+        painter: _MorphedShapePainter(
+          tags: tags,
+          value: value,
+          color: color,
+          filled: filled,
+        ),
+      ),
+    );
+  }
+}
+
+class _MorphedShapePainter extends CustomPainter {
+  const _MorphedShapePainter({
+    required this.tags,
+    required this.value,
+    required this.color,
+    required this.filled,
+  });
+
+  final List<String> tags;
+  final double value;
+  final Color color;
+  final bool filled;
+
+  @override
+  void paint(Canvas canvas, Size size) => SignalGlyphs.drawMorphedDiscrete(
+    canvas,
+    size,
+    tags,
+    value,
+    color,
+    filled: filled,
+  );
+
+  @override
+  bool shouldRepaint(_MorphedShapePainter o) =>
+      o.tags != tags ||
+      (o.value - value).abs() > 1e-4 ||
+      o.color != color ||
+      o.filled != filled;
 }
 
 /// Miniature OP-1-style live oscilloscope strip drawn at the top of SignalPopoverCard.

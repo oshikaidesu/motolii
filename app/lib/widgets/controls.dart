@@ -518,15 +518,18 @@ class Chip extends StatelessWidget {
   }
 }
 
-/// A row of mutually exclusive text options. The option at [index] is selected.
-/// Quiet and dense at rest; while pressed, the touched segment springs slightly
-/// wider (neighbor-squeeze) and morphs its corner radius toward a soft pill.
+/// A row of detent options on a continuous rail.
+/// Click snaps to an integer detent; horizontal drag (when [onContinuousChanged]
+/// is supplied) slides smoothly between detents (`0.42`) while morphing corners.
 class Segmented extends StatefulWidget {
   const Segmented({
     super.key,
     required this.items,
     required this.index,
     required this.onChanged,
+    this.continuousValue,
+    this.onContinuousChanged,
+    this.depth,
     this.glyphs,
     this.glyphOnly = false,
     this.itemKeys,
@@ -538,6 +541,17 @@ class Segmented extends StatefulWidget {
   final List<String> items;
   final int index;
   final ValueChanged<int>? onChanged;
+
+  /// Optional continuous position in `[0, items.length - 1]`. When non-integer,
+  /// the sliding pill rests smoothly between detents (`Press = Point, Drag = Line`).
+  final double? continuousValue;
+
+  /// Enables horizontal drag scrubbing across detents on the continuous rail.
+  final ValueChanged<double>? onContinuousChanged;
+
+  /// Optional on-skin modulation depth span (in detent units, e.g. `+0.65`)
+  /// drawn directly along the bottom rail without opening any popup.
+  final double? depth;
 
   /// A picture for each option, drawn in a 16 x 14 box before its word with the given stroke, so the option reads
   /// by its shape (Transform's flat square, tilted card and cube for 2D, 2.5D and 3D).
@@ -567,20 +581,31 @@ class Segmented extends StatefulWidget {
 
 class _SegmentedState extends State<Segmented> {
   int? _pressed;
+  double? _dragValue;
 
   int? get _activePress => widget.previewPressedIndex ?? _pressed;
 
   @override
   Widget build(BuildContext context) {
     final items = widget.items;
-    final active = widget.onChanged != null;
+    final active =
+        widget.onChanged != null || widget.onContinuousChanged != null;
     final outerR = widget.compact ? 6.0 : WindowTokens.controlRadius;
     final innerR = widget.compact ? 4.0 : WindowTokens.innerRadius;
     final barH = Shape.z(widget.compact ? 20 : (widget.subtle ? 24 : 26));
     final pillR = (barH - Shape.s(4)) * 0.5;
     final sliding = widget.expand && items.length > 1;
-    final safeIdx = items.isEmpty ? 0 : widget.index.clamp(0, items.length - 1);
-    final pressedIdx = _activePress;
+    final maxIdx = items.isEmpty ? 0 : items.length - 1;
+    final safeIdx = items.isEmpty ? 0 : widget.index.clamp(0, maxIdx);
+    final rawContinuous =
+        (_dragValue ?? widget.continuousValue ?? safeIdx.toDouble()).clamp(
+          0.0,
+          maxIdx.toDouble(),
+        );
+    final nearestIdx = rawContinuous.round().clamp(0, maxIdx);
+    final betweenFrac = (rawContinuous - nearestIdx).abs();
+    final isMorphing = betweenFrac > 0.03;
+    final pressedIdx = isMorphing ? null : _activePress;
 
     // Subtle Pro-App neighbor-squeeze weights: quiet equal split at rest, gentle
     // 1.16× expansion on the pressed segment while neighbors compress symmetrically.
@@ -594,14 +619,23 @@ class _SegmentedState extends State<Segmented> {
           1.0 - (0.16 / (items.length - 1)),
     ];
     final totalW = weights.fold<double>(0.0, (a, b) => a + b);
-    final selStart = [for (var i = 0; i < safeIdx; i++) weights[i]]
-        .fold<double>(0.0, (a, b) => a + b);
-    final selWidthFrac = totalW > 0 ? weights[safeIdx] / totalW : 1.0;
-    final selCenterFrac = totalW > 0
-        ? (selStart + weights[safeIdx] * 0.5) / totalW
-        : 0.5;
-    final selPressed = pressedIdx == safeIdx;
-    final selRadius = selPressed ? pillR : innerR;
+    double centerFracOf(int idx) {
+      final start = [for (var i = 0; i < idx; i++) weights[i]]
+          .fold<double>(0.0, (a, b) => a + b);
+      return totalW > 0 ? (start + weights[idx] * 0.5) / totalW : 0.5;
+    }
+
+    final i0 = rawContinuous.floor().clamp(0, maxIdx);
+    final i1 = rawContinuous.ceil().clamp(0, maxIdx);
+    final tFrac = rawContinuous - i0;
+    final selWidthFrac = totalW > 0
+        ? (weights[i0] * (1.0 - tFrac) + weights[i1] * tFrac) / totalW
+        : 1.0;
+    final selCenterFrac =
+        centerFracOf(i0) * (1.0 - tFrac) + centerFracOf(i1) * tFrac;
+    final selPressed = pressedIdx == nearestIdx;
+    // Pill corners soften continuously while pressed or gliding between detents.
+    final selRadius = (selPressed || isMorphing) ? pillR : innerR;
 
     BoxDecoration pillDecor(double radius) => BoxDecoration(
       color: widget.subtle ? (Grey.light ? Grey.g13 : Grey.g26) : Accent.fill,
@@ -648,13 +682,18 @@ class _SegmentedState extends State<Segmented> {
         mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
         semanticLabel: items[i],
         builder: (context, st, _) {
-          final selected = i == safeIdx;
+          final proximity = (1.0 - (rawContinuous - i).abs()).clamp(0.0, 1.0);
+          final selected = !isMorphing && i == nearestIdx;
           final down =
               (active && st.isPressed) || widget.previewPressedIndex == i;
           final hot = active && !selected && (st.isHovered || st.isFocused);
-          final fg = selected
-              ? (widget.subtle ? Grey.g95 : Accent.on)
-              : (hot || down ? Grey.g95 : (Grey.light ? Grey.g76 : Grey.g63));
+          final baseFg = hot || down
+              ? Grey.g95
+              : (Grey.light ? Grey.g76 : Grey.g63);
+          final selFg = widget.subtle ? Grey.g95 : Accent.on;
+          final fg = isMorphing
+              ? Color.lerp(baseFg, selFg, proximity)!
+              : (selected ? selFg : baseFg);
           final segR = (selected && down)
               ? pillR
               : (down ? innerR + 2.0 : innerR);
@@ -727,52 +766,233 @@ class _SegmentedState extends State<Segmented> {
     );
 
     return NakedToggleGroup<int>(
-      selectedValue: safeIdx,
-      onChanged: widget.onChanged == null
+      selectedValue: nearestIdx,
+      onChanged:
+          (widget.onChanged == null && widget.onContinuousChanged == null)
           ? null
-          : (v) => v == null ? null : widget.onChanged!(v),
+          : (v) {
+              if (v == null) return;
+              widget.onChanged?.call(v);
+              widget.onContinuousChanged?.call(v.toDouble());
+            },
       child: Container(
         height: barH,
         padding: EdgeInsets.all(Shape.s(2)),
         decoration: BoxDecoration(
           color: Grey.light ? Grey.g15 : WindowTokens.well,
           borderRadius: Shape.round(outerR),
+          border:
+              (widget.compact &&
+                  widget.subtle &&
+                  widget.continuousValue != null)
+              ? Border.all(
+                  color: WindowTokens.hairline,
+                  width: 0.5,
+                  strokeAlign: BorderSide.strokeAlignInside,
+                )
+              : null,
         ),
         child: sliding
             ? LayoutBuilder(
                 builder: (_, box) {
                   final pillW = box.maxWidth * selWidthFrac;
-                  final pillLeft = (box.maxWidth * selCenterFrac - pillW * 0.5)
-                      .clamp(
+                  double valueAtDx(double dx) {
+                    if (items.length < 2 || box.maxWidth <= 0) return 0.0;
+                    final segW = box.maxWidth / items.length;
+                    return ((dx - segW * 0.5) / (box.maxWidth - segW)).clamp(
+                          0.0,
+                          1.0,
+                        ) *
+                        (items.length - 1);
+                  }
+
+                  final depth = widget.depth;
+                  final textMorph = isMorphing && !widget.glyphOnly;
+                  final glyphPillW = isMorphing && widget.glyphOnly
+                      ? pillW * 0.76
+                      : pillW;
+                  final glyphPillLeft =
+                      (box.maxWidth * selCenterFrac - glyphPillW * 0.5).clamp(
                         0.0,
-                        (box.maxWidth - pillW).clamp(0.0, double.infinity),
+                        (box.maxWidth - glyphPillW).clamp(0.0, double.infinity),
                       );
-                  return Stack(
+                  Widget content = Stack(
                     fit: StackFit.expand,
                     children: [
-                      // Spatial sliding selection pill tracks neighbor-squeeze width & morphs corners.
-                      AnimatedPositioned(
-                        left: pillLeft,
-                        top: 0,
-                        bottom: 0,
-                        width: pillW,
-                        duration: Motion.spatialDur,
-                        curve: Motion.spatialCurve,
-                        child: AnimatedContainer(
-                          duration: Motion.spatialFastDur,
+                      if (textMorph)
+                        // For text/paired detents, never slice a box across icon+label:
+                        // blend adjacent segments proportionally + draw a continuous bottom scrub dot.
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _TextMorphBlendPainter(
+                              count: items.length,
+                              value: rawContinuous,
+                              centerFrac: selCenterFrac,
+                              pillColor: widget.subtle
+                                  ? (Grey.light ? Grey.g13 : Grey.g26)
+                                  : Accent.fill,
+                              accent: Accent.ink,
+                              radius: innerR,
+                            ),
+                          ),
+                        )
+                      else
+                        // Spatial sliding selection pill tracks continuous detent & neighbor-squeeze.
+                        AnimatedPositioned(
+                          left: glyphPillLeft,
+                          top: 0,
+                          bottom: 0,
+                          width: glyphPillW,
+                          duration: _dragValue != null
+                              ? Duration.zero
+                              : Motion.spatialDur,
                           curve: Motion.spatialCurve,
-                          decoration: pillDecor(selRadius),
+                          child: AnimatedContainer(
+                            duration: Motion.spatialFastDur,
+                            curve: Motion.spatialCurve,
+                            decoration: pillDecor(selRadius),
+                          ),
                         ),
-                      ),
+                      if (depth != null && depth.abs() > 1e-3)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: 2.0,
+                          child: CustomPaint(
+                            painter: _DetentDepthPainter(
+                              baseFrac: selCenterFrac,
+                              depthFrac:
+                                  (depth / maxIdx.clamp(1, 999)) *
+                                  ((items.length - 1) / items.length),
+                              color: Accent.ink,
+                            ),
+                          ),
+                        ),
                       row,
                     ],
                   );
+
+                  if (widget.onContinuousChanged != null) {
+                    content = GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragStart: (d) {
+                        final v = valueAtDx(d.localPosition.dx);
+                        setState(() {
+                          _pressed = null;
+                          _dragValue = v;
+                        });
+                        widget.onContinuousChanged!(v);
+                      },
+                      onHorizontalDragUpdate: (d) {
+                        final v = valueAtDx(d.localPosition.dx);
+                        setState(() => _dragValue = v);
+                        widget.onContinuousChanged!(v);
+                      },
+                      onHorizontalDragEnd: (_) {
+                        final v = _dragValue;
+                        setState(() => _dragValue = null);
+                        if (v != null) {
+                          // Gentle magnetic detent within 8% of an integer stop.
+                          final snapped = (v - v.round()).abs() < 0.08
+                              ? v.roundToDouble()
+                              : v;
+                          widget.onContinuousChanged!(snapped);
+                          widget.onChanged?.call(snapped.round());
+                        }
+                      },
+                      onHorizontalDragCancel: () =>
+                          setState(() => _dragValue = null),
+                      child: content,
+                    );
+                  }
+                  return content;
                 },
               )
             : row,
       ),
     );
   }
+}
+
+class _DetentDepthPainter extends CustomPainter {
+  const _DetentDepthPainter({
+    required this.baseFrac,
+    required this.depthFrac,
+    required this.color,
+  });
+  final double baseFrac;
+  final double depthFrac;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final x0 = (baseFrac * size.width).clamp(2.0, size.width - 2.0);
+    final x1 = ((baseFrac + depthFrac) * size.width).clamp(
+      2.0,
+      size.width - 2.0,
+    );
+    final left = x0 < x1 ? x0 : x1;
+    final right = x0 < x1 ? x1 : x0;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(left, 0, right, size.height),
+        const Radius.circular(1),
+      ),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_DetentDepthPainter o) =>
+      o.baseFrac != baseFrac || o.depthFrac != depthFrac || o.color != color;
+}
+
+class _TextMorphBlendPainter extends CustomPainter {
+  const _TextMorphBlendPainter({
+    required this.count,
+    required this.value,
+    required this.centerFrac,
+    required this.pillColor,
+    required this.accent,
+    required this.radius,
+  });
+
+  final int count;
+  final double value;
+  final double centerFrac;
+  final Color pillColor;
+  final Color accent;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (count < 2 || size.width <= 0) return;
+    final segW = size.width / count;
+    for (var i = 0; i < count; i++) {
+      final weight = (1.0 - (value - i).abs()).clamp(0.0, 1.0);
+      if (weight <= 0.02) continue;
+      final rect = Rect.fromLTWH(i * segW + 1, 0, segW - 2, size.height);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(radius)),
+        Paint()..color = pillColor.withValues(alpha: weight),
+      );
+    }
+    // Crisp continuous blend cursor riding along the bottom track.
+    final cx = (centerFrac * size.width).clamp(4.0, size.width - 4.0);
+    canvas.drawCircle(
+      Offset(cx, size.height - 1.5),
+      2.2,
+      Paint()..color = accent,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TextMorphBlendPainter o) =>
+      o.count != count ||
+      (o.value - value).abs() > 1e-4 ||
+      o.pillColor != pillColor ||
+      o.accent != accent;
 }
 
 class _StrokeGlyph extends CustomPainter {

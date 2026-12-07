@@ -1,18 +1,23 @@
-// Inline signal port pill and floating tactile Signal Popover for ParameterTile.
+// On-skin signal knot, whisper-thin bidirectional jump strip (no Macro Popover),
+// and single-object WireInspectorCard for inspecting 1 selected Property or Object-Morph wire.
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/card_actions.dart' show MacroLayerChoice;
-import 'package:motolii/inspector/controls/parameter_inference.dart'
-    show Parameter, ParameterLook;
 import 'package:motolii/inspector/controls/signal_pipe_parser.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable, Segmented;
 import 'package:motolii/widgets/path_morph_shapes.dart'
-    show PathMorphBadge, PathMorphShape, SignalGlyphs, SignalScopeStrip;
+    show
+        MorphedShapeBadge,
+        PathMorphBadge,
+        PathMorphShape,
+        SignalGlyphs,
+        SignalScopeStrip;
 
-/// Compact inline pill drawn inside a signal-driven ParameterTile (or quiet hover dot when unconnected).
+/// Compact on-skin knot pill drawn inside a wired ParameterTile (or quiet hover dot when unwired).
 class SignalPortPill extends StatefulWidget {
   const SignalPortPill({
     super.key,
@@ -43,7 +48,7 @@ class _SignalPortPillState extends State<SignalPortPill> {
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: Pressable(
-          tip: 'Connect Signal (Beat / Layer / Wave / Audio / Field)',
+          tip: 'Drag to wire from any source',
           onTap: widget.onTap,
           builder: (_, hot) => SizedBox.square(
             dimension: Shape.z(18),
@@ -65,8 +70,8 @@ class _SignalPortPillState extends State<SignalPortPill> {
     final caption = p.pillLabel(layerNames: widget.layerNames);
     return Pressable(
       tip: muted
-          ? 'Signal muted ($caption) · Click to edit'
-          : 'Signal: $caption · Click to edit',
+          ? 'Wire muted ($caption) · Click for links'
+          : 'Wired: $caption · Click for links',
       onTap: widget.onTap,
       builder: (_, hot) => AnimatedContainer(
         duration: Motion.effectsDur,
@@ -119,66 +124,183 @@ class _SignalPortPillState extends State<SignalPortPill> {
   }
 }
 
-/// Floating tactile Signal instrument — prioritizes live curves and 1-stroke glyphs over text walls.
-class SignalPopoverCard extends StatefulWidget {
-  const SignalPopoverCard({
-    super.key,
-    required this.param,
-    required this.initial,
-    required this.onApply,
-    required this.onRemove,
-    required this.onClose,
-    this.layers = const [],
-    this.liveReadout,
-    this.previewPressedSource,
+/// One bidirectional link entry shown inside [WireLinksStrip].
+class WireLinkEntry {
+  const WireLinkEntry({
+    required this.label,
+    required this.shape,
+    this.muted = false,
+    this.onJump,
+    this.onToggleMute,
+    this.onUnplug,
   });
 
-  final Parameter param;
-  final SignalPipeSpec initial;
-  final ValueChanged<SignalPipeSpec> onApply;
-  final VoidCallback onRemove;
-  final VoidCallback onClose;
-  final List<MacroLayerChoice> layers;
-  final String? liveReadout;
-  final int? previewPressedSource;
-
-  @override
-  State<SignalPopoverCard> createState() => _SignalPopoverCardState();
+  final String label;
+  final PathMorphShape shape;
+  final bool muted;
+  final VoidCallback? onJump;
+  final VoidCallback? onToggleMute;
+  final VoidCallback? onUnplug;
 }
 
-class _SignalPopoverCardState extends State<SignalPopoverCard> {
+/// Whisper-thin bidirectional link jump strip (NOT a Macro Card: zero tabs, zero source forms).
+/// Shows only active wires on a knot so users can jump to the wire/source, mute, or unplug.
+class WireLinksStrip extends StatelessWidget {
+  const WireLinksStrip({super.key, required this.links});
+
+  final List<WireLinkEntry> links;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: Shape.z(216),
+      padding: EdgeInsets.symmetric(
+        horizontal: Shape.s(6),
+        vertical: Shape.s(5),
+      ),
+      decoration: BoxDecoration(
+        color: WindowTokens.card,
+        borderRadius: Shape.round(WindowTokens.modalRadius),
+        border: Border.all(
+          color: WindowTokens.hairline,
+          width: 0.75,
+          strokeAlign: BorderSide.strokeAlignInside,
+        ),
+        boxShadow: WindowTokens.lift,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < links.length; i++) ...[
+            if (i > 0)
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: Shape.s(3)),
+                child: Container(height: 1, color: Grey.g15),
+              ),
+            _WireLinkRow(links[i]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _WireLinkRow extends StatelessWidget {
+  const _WireLinkRow(this.entry);
+  final WireLinkEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Pressable(
+          tip: entry.muted ? 'Resume wire' : 'Mute wire',
+          tactile: true,
+          onTap: entry.onToggleMute,
+          builder: (_, h) => SizedBox.square(
+            dimension: Shape.z(18),
+            child: Center(
+              child: PathMorphBadge(
+                shape: entry.shape,
+                color: entry.muted ? Grey.g56 : Accent.ink,
+                size: 9.5,
+                active: !entry.muted,
+                hollow: entry.muted,
+              ),
+            ),
+          ),
+        ),
+        SizedBox(width: Shape.s(4)),
+        Expanded(
+          child: Pressable(
+            tip: 'Inspect wire / jump to source',
+            onTap: entry.onJump,
+            builder: (_, h) => Container(
+              height: Shape.z(20),
+              padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
+              alignment: Alignment.centerLeft,
+              decoration: BoxDecoration(
+                color: h ? Grey.g20 : null,
+                borderRadius: Shape.round(4),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      entry.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyles.micro(entry.muted ? Grey.g56 : Grey.g91)
+                          .copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  SizedBox(width: Shape.s(4)),
+                  CustomPaint(
+                    size: Size.square(Shape.z(10)),
+                    painter: _ActionGlyphPainter(
+                      _drawJumpArrow,
+                      h ? Accent.ink : Grey.g63,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SizedBox(width: Shape.s(2)),
+        Pressable(
+          tip: 'Unplug wire',
+          tactile: true,
+          onTap: entry.onUnplug,
+          builder: (_, h) => Container(
+            width: Shape.z(20),
+            height: Shape.z(20),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: h ? WindowTokens.alert.withValues(alpha: 0.14) : null,
+              borderRadius: Shape.round(4),
+            ),
+            child: CustomPaint(
+              size: Size.square(Shape.z(13)),
+              painter: _ActionGlyphPainter(
+                SignalGlyphs.unplug,
+                h ? WindowTokens.alert : Grey.g63,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Single-object Inspector card for ONE selected Property Wire (`Ball -> Rotation`).
+/// Lives directly inside the Inspector when a wire is selected — zero source-creation tabs.
+class PropertyWireCard extends StatefulWidget {
+  const PropertyWireCard({
+    super.key,
+    required this.sourceName,
+    required this.targetName,
+    required this.initial,
+    required this.onApply,
+    required this.onUnplug,
+    this.liveReadout,
+  });
+
+  final String sourceName;
+  final String targetName;
+  final SignalPipeSpec initial;
+  final ValueChanged<SignalPipeSpec> onApply;
+  final VoidCallback onUnplug;
+  final String? liveReadout;
+
+  @override
+  State<PropertyWireCard> createState() => _PropertyWireCardState();
+}
+
+class _PropertyWireCardState extends State<PropertyWireCard> {
   late SignalPipeSpec _spec;
-
-  static const _sources = SignalSourceKind.values;
-  static const _sourceNames = [
-    'Beat',
-    'Layer Motion',
-    'Wave LFO',
-    'Audio',
-    'Field Bus',
-  ];
-  static const _sourceGlyphs = [
-    SignalGlyphs.sourceBeat,
-    SignalGlyphs.sourceSolved,
-    SignalGlyphs.sourceWave,
-    SignalGlyphs.sourceAudio,
-    SignalGlyphs.sourceField,
-  ];
-
-  static const _beatShapes = [
-    ('pulse', 'Pulse', SignalGlyphs.beatPulse),
-    ('toggle', 'Toggle', SignalGlyphs.beatToggle),
-    ('trigger', 'Trigger', SignalGlyphs.beatTrigger),
-    ('step', 'Step', SignalGlyphs.beatStep),
-    ('hash', 'Hash', SignalGlyphs.beatHash),
-  ];
-  static const _beatDivs = [
-    ('1/16', '0.25'),
-    ('1/8', '0.5'),
-    ('1/4', '1'),
-    ('1/2', '2'),
-    ('1B', '4'),
-  ];
 
   static const _solvedMetrics = [
     ('Speed', 'speed', '0', '10', SignalGlyphs.metricSpeed),
@@ -189,25 +311,8 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
     ('Box Width', 'box_w', '0', '6', SignalGlyphs.metricBoxW),
   ];
 
-  static const _waveShapes = [
-    ('sin', 'Sine', SignalGlyphs.waveSin),
-    ('tri', 'Triangle / Zigzag', SignalGlyphs.waveTri),
-    ('saw', 'Sawtooth', SignalGlyphs.waveSaw),
-    ('noise', 'Noise', SignalGlyphs.waveNoise),
-  ];
-  static const _waveFreqs = ['0.5', '1', '2', '4'];
-
-  static const _audioBands = [
-    ('level', 'Level', SignalGlyphs.audioLevel),
-    ('bass', 'Bass', SignalGlyphs.audioBass),
-    ('mid', 'Mid', SignalGlyphs.audioMid),
-    ('high', 'High', SignalGlyphs.audioHigh),
-    ('onset', 'Onset', SignalGlyphs.audioOnset),
-  ];
-
-  static const _fieldPresets = ['matte', 'mask', 'glow', 'depth'];
   static const _ops = [
-    ('+', 'Add', SignalGlyphs.opAdd),
+    ('+', 'Add (Base + Depth)', SignalGlyphs.opAdd),
     ('*', 'Multiply', SignalGlyphs.opMul),
     ('=', 'Replace', SignalGlyphs.opSet),
   ];
@@ -223,378 +328,59 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
     widget.onApply(next);
   }
 
-  void _switchSource(int idx) {
-    final kind = _sources[idx.clamp(0, _sources.length - 1)];
-    if (kind == _spec.source) return;
-    final defaultLayer = widget.layers.isNotEmpty
-        ? widget.layers.first.id.toString()
-        : '1';
-    final nextArgs = switch (kind) {
-      SignalSourceKind.beat => ['pulse', '0.5'],
-      SignalSourceKind.solved => [defaultLayer, 'speed', '0', '10'],
-      SignalSourceKind.wave => ['sin', '1'],
-      SignalSourceKind.audio => [defaultLayer, 'bass'],
-      SignalSourceKind.field => ['matte'],
-    };
-    _commit(_spec.copyWith(source: kind, args: nextArgs));
-  }
-
   String _arg(int i, String fallback) =>
       i < _spec.args.length && _spec.args[i].isNotEmpty
       ? _spec.args[i]
       : fallback;
 
-  String get _scopeMode => switch (_spec.source) {
-    SignalSourceKind.beat => 'beat',
-    SignalSourceKind.solved => 'solved',
-    SignalSourceKind.wave => 'wave',
-    SignalSourceKind.audio => 'audio',
-    SignalSourceKind.field => 'field',
-  };
-
-  String get _scopeVariant => switch (_spec.source) {
-    SignalSourceKind.beat => _arg(0, 'pulse'),
-    SignalSourceKind.wave => _arg(0, 'sin'),
-    SignalSourceKind.audio => _arg(1, 'bass'),
-    SignalSourceKind.solved => _arg(1, 'speed'),
-    SignalSourceKind.field => _arg(0, 'matte'),
-  };
-
-  String? get _scopeReadout {
-    if (widget.liveReadout != null) return widget.liveReadout;
-    if (_spec.source == SignalSourceKind.beat) {
-      final div = _arg(1, '0.5');
-      return _beatDivs.where((d) => d.$2 == div).firstOrNull?.$1 ?? div;
-    }
-    if (_spec.source == SignalSourceKind.wave) return '${_arg(1, '1')}Hz';
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final srcIdx = _sources.indexOf(_spec.source).clamp(0, _sources.length - 1);
-    final isChoice =
-        widget.param.look == ParameterLook.choice &&
-        widget.param.options.length >= 2;
+    final isSolved = _spec.source == SignalSourceKind.solved;
+    final metric = isSolved ? _arg(1, 'speed') : '';
+    final inLo = isSolved ? _arg(2, '0') : '0';
+    final inHi = isSolved ? _arg(3, '12') : '1';
+    final loNum = double.tryParse(inLo) ?? 0.0;
+    final hiNum = double.tryParse(inHi) ?? 12.0;
+    final liveNum = widget.liveReadout != null
+        ? double.tryParse(widget.liveReadout!.split(RegExp(r'\s+')).first)
+        : null;
+    final liveFrac = (liveNum != null && (hiNum - loNum).abs() > 1e-6)
+        ? ((liveNum - loNum) / (hiNum - loNum)).clamp(0.05, 0.95)
+        : 0.42;
+
     return Container(
-      width: Shape.z(264),
       padding: EdgeInsets.all(Shape.s(10)),
       decoration: BoxDecoration(
         color: WindowTokens.card,
-        borderRadius: Shape.round(WindowTokens.modalRadius),
+        borderRadius: Shape.round(WindowTokens.radius),
         border: Border.all(
           color: WindowTokens.hairline,
           width: 0.75,
           strokeAlign: BorderSide.strokeAlignInside,
         ),
-        boxShadow: WindowTokens.lift,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header: PathMorphBadge + target name + solid Live/Mute toggle + Unplug + vector Close
-          Row(
-            children: [
-              PathMorphBadge(
-                shape: _spec.badgeShape,
-                color: _spec.muted ? Grey.g56 : Accent.ink,
-                size: 11,
-                active: !_spec.muted,
-                hollow: _spec.muted,
-              ),
-              SizedBox(width: Shape.s(6)),
-              Expanded(
-                child: Text(
-                  widget.param.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.name(Grey.g95),
-                ),
-              ),
-              Pressable(
-                tip: _spec.muted ? 'Resume signal' : 'Mute signal',
-                tactile: true,
-                onTap: () => _commit(_spec.copyWith(muted: !_spec.muted)),
-                builder: (_, h) => AnimatedContainer(
-                  duration: Motion.spatialFastDur,
-                  curve: Motion.spatialCurve,
-                  width: Shape.z(28),
-                  height: Shape.z(18),
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(3)),
-                  alignment: _spec.muted
-                      ? Alignment.centerLeft
-                      : Alignment.centerRight,
-                  decoration: BoxDecoration(
-                    color: _spec.muted
-                        ? (h ? Grey.g26 : WindowTokens.well)
-                        : Accent.fill,
-                    borderRadius: Shape.round(9),
-                    border: _spec.muted
-                        ? Border.all(
-                            color: Grey.g44,
-                            width: 0.75,
-                            strokeAlign: BorderSide.strokeAlignInside,
-                          )
-                        : null,
-                  ),
-                  child: PathMorphBadge(
-                    shape: PathMorphShape.bloatFlower,
-                    color: _spec.muted ? Grey.g63 : Accent.on,
-                    size: 10,
-                    active: !_spec.muted,
-                    hollow: _spec.muted,
-                  ),
-                ),
-              ),
-              SizedBox(width: Shape.s(4)),
-              Pressable(
-                tip: 'Disconnect Signal',
-                tactile: true,
-                onTap: () {
-                  widget.onRemove();
-                  widget.onClose();
-                },
-                builder: (_, h) => Container(
-                  width: Shape.z(22),
-                  height: Shape.z(20),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: h
-                        ? WindowTokens.alert.withValues(alpha: 0.14)
-                        : null,
-                    borderRadius: Shape.round(4),
-                  ),
-                  child: CustomPaint(
-                    size: Size.square(Shape.z(14)),
-                    painter: _ActionGlyphPainter(
-                      SignalGlyphs.unplug,
-                      h ? WindowTokens.alert : Grey.g63,
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(width: Shape.s(2)),
-              Pressable(
-                tip: 'Close',
-                onTap: widget.onClose,
-                builder: (_, h) => Container(
-                  width: Shape.z(20),
-                  height: Shape.z(20),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: h ? Grey.g20 : null,
-                    borderRadius: Shape.round(4),
-                  ),
-                  child: CustomPaint(
-                    size: Size.square(Shape.z(11)),
-                    painter: _ActionGlyphPainter(
-                      SignalGlyphs.closeCross,
-                      h ? Grey.g95 : Grey.g63,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: Shape.s(7)),
-
-          // Live miniature oscilloscope preview (OP-1 style geometric feedback)
-          SignalScopeStrip(
-            mode: _scopeMode,
-            variant: _scopeVariant,
+          _WireCardHeader(
+            shape: _spec.badgeShape,
+            from: widget.sourceName,
+            to: widget.targetName,
             muted: _spec.muted,
-            discrete: _spec.isDiscrete,
-            readout: _scopeReadout,
-            playhead: _spec.source == SignalSourceKind.solved ? 0.66 : 0.58,
+            onToggleMute: () => _commit(_spec.copyWith(muted: !_spec.muted)),
+            onUnplug: widget.onUnplug,
           ),
           SizedBox(height: Shape.s(7)),
-
-          // Source selector: 5 iconic 1-stroke glyphs with neighbor-squeeze & corner morph
-          Segmented(
-            items: _sourceNames,
-            glyphs: _sourceGlyphs,
-            glyphOnly: true,
-            index: srcIdx,
-            compact: true,
-            subtle: true,
-            previewPressedIndex: widget.previewPressedSource,
-            onChanged: _switchSource,
+          SignalScopeStrip(
+            mode: isSolved ? 'solved' : 'beat',
+            variant: isSolved ? metric : _arg(0, 'pulse'),
+            muted: _spec.muted,
+            readout: widget.liveReadout,
+            playhead: 0.66,
           ),
-          SizedBox(height: Shape.s(7)),
-
-          // Source-specific geometric controls (zero prose micro-headers)
-          _buildSourceControls(isChoice),
-
-          SizedBox(height: Shape.s(8)),
-          Container(height: 1, color: Grey.g15),
-          SizedBox(height: Shape.s(6)),
-
-          // Footer: vector math ops + 2-handle output range span (or discrete shape sequence)
-          Row(
-            children: [
-              if (_spec.isDiscrete)
-                Expanded(
-                  child: _DiscreteChainStrip(
-                    tags: _spec.discreteTags,
-                    activeIndex: 1,
-                  ),
-                )
-              else ...[
-                SizedBox(
-                  width: Shape.z(78),
-                  child: Segmented(
-                    items: [for (final o in _ops) o.$2],
-                    glyphs: [for (final o in _ops) o.$3],
-                    glyphOnly: true,
-                    index: _ops
-                        .indexWhere((o) => o.$1 == _spec.op)
-                        .clamp(0, _ops.length - 1),
-                    compact: true,
-                    subtle: true,
-                    onChanged: (i) => _commit(_spec.copyWith(op: _ops[i].$1)),
-                  ),
-                ),
-                SizedBox(width: Shape.s(8)),
-                Expanded(
-                  child: _MiniRangeReadout(
-                    lo: _fmt(_spec.outLo),
-                    hi: _fmt(_spec.outHi),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSourceControls(bool isChoice) {
-    switch (_spec.source) {
-      case SignalSourceKind.beat:
-        final shape = _arg(0, 'pulse');
-        final div = _arg(1, '0.5');
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 5 beat envelope waveforms as pure clickable vector glyphs
-            Segmented(
-              items: [for (final s in _beatShapes) s.$2],
-              glyphs: [for (final s in _beatShapes) s.$3],
-              glyphOnly: true,
-              index: _beatShapes
-                  .indexWhere((s) => s.$1 == shape)
-                  .clamp(0, _beatShapes.length - 1),
-              compact: true,
-              subtle: true,
-              onChanged: (i) =>
-                  _commit(_spec.copyWith(args: [_beatShapes[i].$1, div])),
-            ),
-            SizedBox(height: Shape.s(6)),
-            Row(
-              children: [
-                Expanded(
-                  child: Segmented(
-                    items: [for (final d in _beatDivs) d.$1],
-                    index: _beatDivs
-                        .indexWhere((d) => d.$2 == div)
-                        .clamp(0, _beatDivs.length - 1),
-                    compact: true,
-                    subtle: true,
-                    onChanged: (i) =>
-                        _commit(_spec.copyWith(args: [shape, _beatDivs[i].$2])),
-                  ),
-                ),
-                if (isChoice) ...[
-                  SizedBox(width: Shape.s(5)),
-                  Pressable(
-                    tip: _spec.isDiscrete
-                        ? 'Cycling options on beat'
-                        : 'Cycle options on beat',
-                    tactile: true,
-                    onTap: () => _commit(
-                      _spec.copyWith(
-                        op: _spec.isDiscrete ? '=' : '@',
-                        discreteTags: widget.param.options
-                            .map((e) => e.toLowerCase().replaceAll(' ', '_'))
-                            .toList(),
-                      ),
-                    ),
-                    builder: (_, h) => AnimatedContainer(
-                      duration: Motion.spatialFastDur,
-                      curve: Motion.spatialCurve,
-                      width: Shape.z(22),
-                      height: Shape.z(20),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _spec.isDiscrete
-                            ? (Grey.light ? Grey.g13 : Grey.g26)
-                            : (h ? Grey.g20 : WindowTokens.well),
-                        borderRadius: Shape.round(_spec.isDiscrete ? 7 : 5),
-                        border: _spec.isDiscrete
-                            ? Border.all(
-                                color: Accent.ink,
-                                width: 0.85,
-                                strokeAlign: BorderSide.strokeAlignInside,
-                              )
-                            : null,
-                      ),
-                      child: CustomPaint(
-                        size: Size.square(Shape.z(12)),
-                        painter: _ActionGlyphPainter(
-                          SignalGlyphs.cycleLoop,
-                          _spec.isDiscrete
-                              ? Accent.ink
-                              : (h ? Grey.g95 : Grey.g63),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        );
-
-      case SignalSourceKind.solved:
-        final layerId = _arg(
-          0,
-          widget.layers.isNotEmpty ? '${widget.layers.first.id}' : '1',
-        );
-        final metric = _arg(1, 'speed');
-        final inLo = _arg(2, '0');
-        final inHi = _arg(3, '10');
-        final loNum = double.tryParse(inLo) ?? 0.0;
-        final hiNum = double.tryParse(inHi) ?? 10.0;
-        final liveNum = widget.liveReadout != null
-            ? double.tryParse(widget.liveReadout!.split(RegExp(r'\s+')).first)
-            : null;
-        final liveFrac = (liveNum != null && (hiNum - loNum).abs() > 1e-6)
-            ? ((liveNum - loNum) / (hiNum - loNum)).clamp(0.05, 0.95)
-            : 0.42;
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.layers.isNotEmpty) ...[
-              Wrap(
-                spacing: Shape.s(4),
-                runSpacing: Shape.s(4),
-                children: [
-                  for (final l in widget.layers.take(5))
-                    _CalmLayerPill(
-                      name: l.name,
-                      selected: layerId == '${l.id}',
-                      onTap: () => _commit(
-                        _spec.copyWith(args: ['${l.id}', metric, inLo, inHi]),
-                      ),
-                    ),
-                ],
-              ),
-              SizedBox(height: Shape.s(6)),
-            ],
-            // 6 motion metrics as a single connected 1-stroke icon bar
+          if (isSolved) ...[
+            SizedBox(height: Shape.s(7)),
             Segmented(
               items: [for (final m in _solvedMetrics) m.$1],
               glyphs: [for (final m in _solvedMetrics) m.$5],
@@ -606,118 +392,46 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
               subtle: true,
               onChanged: (i) {
                 final m = _solvedMetrics[i];
-                _commit(_spec.copyWith(args: [layerId, m.$2, m.$3, m.$4]));
+                _commit(_spec.copyWith(args: [_arg(0, '2'), m.$2, m.$3, m.$4]));
               },
             ),
             SizedBox(height: Shape.s(6)),
-            // Visual input range bar + icon-only reset button
-            Row(
-              children: [
-                Expanded(
-                  child: _TactileRangeBar(
-                    loLabel: inLo,
-                    hiLabel: inHi,
-                    liveFrac: liveFrac,
-                    muted: _spec.muted,
-                  ),
-                ),
-                SizedBox(width: Shape.s(5)),
-                Pressable(
-                  tip: 'Reset input range',
-                  tactile: true,
-                  onTap: () {
-                    final preset = _solvedMetrics
-                        .where((m) => m.$2 == metric)
-                        .firstOrNull;
-                    if (preset != null) {
-                      _commit(
-                        _spec.copyWith(
-                          args: [layerId, metric, preset.$3, preset.$4],
-                        ),
-                      );
-                    }
-                  },
-                  builder: (_, h) => Container(
-                    width: Shape.z(20),
-                    height: Shape.z(20),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: h ? Grey.g20 : WindowTokens.well,
-                      borderRadius: Shape.round(5),
-                    ),
-                    child: CustomPaint(
-                      size: Size.square(Shape.z(12)),
-                      painter: _ActionGlyphPainter(
-                        SignalGlyphs.resetArc,
-                        h ? Grey.g95 : Grey.g63,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            _TactileRangeBar(
+              loLabel: inLo,
+              hiLabel: inHi,
+              liveFrac: liveFrac,
+              muted: _spec.muted,
             ),
           ],
-        );
-
-      case SignalSourceKind.wave:
-        final shape = _arg(0, 'sin');
-        final freq = _arg(1, '1');
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Segmented(
-              items: [for (final s in _waveShapes) s.$2],
-              glyphs: [for (final s in _waveShapes) s.$3],
-              glyphOnly: true,
-              index: _waveShapes
-                  .indexWhere((s) => s.$1 == shape)
-                  .clamp(0, _waveShapes.length - 1),
-              compact: true,
-              subtle: true,
-              onChanged: (i) =>
-                  _commit(_spec.copyWith(args: [_waveShapes[i].$1, freq])),
-            ),
-            SizedBox(height: Shape.s(6)),
-            Segmented(
-              items: [for (final f in _waveFreqs) '${f}Hz'],
-              index: _waveFreqs.indexOf(freq).clamp(0, _waveFreqs.length - 1),
-              compact: true,
-              subtle: true,
-              onChanged: (i) =>
-                  _commit(_spec.copyWith(args: [shape, _waveFreqs[i]])),
-            ),
-          ],
-        );
-
-      case SignalSourceKind.audio:
-        final layerId = _arg(
-          0,
-          widget.layers.isNotEmpty ? '${widget.layers.first.id}' : '1',
-        );
-        final band = _arg(1, 'bass');
-        return Segmented(
-          items: [for (final b in _audioBands) b.$2],
-          glyphs: [for (final b in _audioBands) b.$3],
-          glyphOnly: true,
-          index: _audioBands
-              .indexWhere((b) => b.$1 == band)
-              .clamp(0, _audioBands.length - 1),
-          compact: true,
-          subtle: true,
-          onChanged: (i) =>
-              _commit(_spec.copyWith(args: [layerId, _audioBands[i].$1])),
-        );
-
-      case SignalSourceKind.field:
-        final name = _arg(0, 'matte');
-        return Segmented(
-          items: _fieldPresets,
-          index: _fieldPresets.indexOf(name).clamp(0, _fieldPresets.length - 1),
-          compact: true,
-          subtle: true,
-          onChanged: (i) => _commit(_spec.copyWith(args: [_fieldPresets[i]])),
-        );
-    }
+          SizedBox(height: Shape.s(7)),
+          Row(
+            children: [
+              SizedBox(
+                width: Shape.z(78),
+                child: Segmented(
+                  items: [for (final o in _ops) o.$2],
+                  glyphs: [for (final o in _ops) o.$3],
+                  glyphOnly: true,
+                  index: _ops
+                      .indexWhere((o) => o.$1 == _spec.op)
+                      .clamp(0, _ops.length - 1),
+                  compact: true,
+                  subtle: true,
+                  onChanged: (i) => _commit(_spec.copyWith(op: _ops[i].$1)),
+                ),
+              ),
+              SizedBox(width: Shape.s(6)),
+              Expanded(
+                child: _MiniRangeSpan(
+                  lo: _fmt(_spec.outLo),
+                  hi: _fmt(_spec.outHi),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   String _fmt(double v) => v == v.roundToDouble()
@@ -725,55 +439,464 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
       : v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
-/// Visual sequence of miniature drawn shapes (`○ · ★ · ⬡ · ◇`) for discrete `@` cyclers.
-class _DiscreteChainStrip extends StatelessWidget {
-  const _DiscreteChainStrip({required this.tags, required this.activeIndex});
+/// Single-object Inspector card for ONE selected Object-to-Object Spatial Morph Wire
+/// (`Title A -> Logo B`), obeying the exact same single-rule Detent grammar.
+class ObjectMorphWireCard extends StatefulWidget {
+  const ObjectMorphWireCard({
+    super.key,
+    required this.fromLabel,
+    required this.toLabel,
+    this.initialMode = 0.0,
+    this.initialArc = 0.45,
+    this.initialSwap = 0.52,
+    this.progress = 0.46,
+    this.muted = false,
+    this.onUnplug,
+  });
 
-  final List<String> tags;
-  final int activeIndex;
+  final String fromLabel;
+  final String toLabel;
+
+  /// Continuous detent value across `0: Morph`, `1: Hero`, `2: Shader`.
+  final double initialMode;
+  final double initialArc;
+  final double initialSwap;
+  final double progress;
+  final bool muted;
+  final VoidCallback? onUnplug;
+
+  @override
+  State<ObjectMorphWireCard> createState() => _ObjectMorphWireCardState();
+}
+
+class _ObjectMorphWireCardState extends State<ObjectMorphWireCard> {
+  late double _mode;
+  late double _arc;
+  late double _swap;
+  late bool _muted;
+
+  static const _modes = [
+    ('Morph', SignalGlyphs.morphPath),
+    ('Hero', SignalGlyphs.morphHero),
+    ('Shader', SignalGlyphs.morphShader),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _mode = widget.initialMode;
+    _arc = widget.initialArc;
+    _swap = widget.initialSwap;
+    _muted = widget.muted;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.all(Shape.s(10)),
+      decoration: BoxDecoration(
+        color: WindowTokens.card,
+        borderRadius: Shape.round(WindowTokens.radius),
+        border: Border.all(
+          color: WindowTokens.hairline,
+          width: 0.75,
+          strokeAlign: BorderSide.strokeAlignInside,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _WireCardHeader(
+            shape: PathMorphShape.scallopCookie,
+            from: widget.fromLabel,
+            to: widget.toLabel,
+            muted: _muted,
+            onToggleMute: () => setState(() => _muted = !_muted),
+            onUnplug: widget.onUnplug ?? () {},
+          ),
+          SizedBox(height: Shape.s(7)),
+          // Live spatial flight preview: Box A -> Arc flight + mid-morph contour -> Box B
+          _SpatialMorphPreview(
+            arc: _arc,
+            swap: _swap,
+            progress: widget.progress,
+            muted: _muted,
+          ),
+          SizedBox(height: Shape.s(7)),
+          // Continuous detent blend mode strip: click snaps, drag blends between modes.
+          Segmented(
+            items: [for (final m in _modes) m.$1],
+            glyphs: [for (final m in _modes) m.$2],
+            index: _mode.round().clamp(0, _modes.length - 1),
+            continuousValue: _mode,
+            onContinuousChanged: (v) => setState(() => _mode = v),
+            onChanged: (i) => setState(() => _mode = i.toDouble()),
+            compact: true,
+            subtle: true,
+          ),
+          SizedBox(height: Shape.s(6)),
+          Row(
+            children: [
+              Expanded(
+                child: _IconRangeBar(
+                  drawIcon: _drawArcGlyph,
+                  frac: _arc,
+                  muted: _muted,
+                ),
+              ),
+              SizedBox(width: Shape.s(6)),
+              Expanded(
+                child: _IconRangeBar(
+                  drawIcon: _drawSwapGlyph,
+                  frac: _swap,
+                  muted: _muted,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WireCardHeader extends StatelessWidget {
+  const _WireCardHeader({
+    required this.shape,
+    required this.from,
+    required this.to,
+    required this.muted,
+    required this.onToggleMute,
+    required this.onUnplug,
+  });
+
+  final PathMorphShape shape;
+  final String from;
+  final String to;
+  final bool muted;
+  final VoidCallback onToggleMute;
+  final VoidCallback onUnplug;
 
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
-        for (var i = 0; i < tags.length && i < 6; i++) ...[
-          if (i > 0)
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: Shape.s(2.5)),
-              child: Container(width: Shape.z(4), height: 1.0, color: Grey.g44),
+        PathMorphBadge(
+          shape: shape,
+          color: muted ? Grey.g56 : Accent.ink,
+          size: 11,
+          active: !muted,
+          hollow: muted,
+        ),
+        SizedBox(width: Shape.s(6)),
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  from,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.name(Grey.g95),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
+                child: CustomPaint(
+                  size: Size(Shape.z(11), Shape.z(8)),
+                  painter: _ActionGlyphPainter(_drawWireArrow, Grey.g63),
+                ),
+              ),
+              Flexible(
+                child: Text(
+                  to,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.name(Grey.g95),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Pressable(
+          tip: muted ? 'Resume wire' : 'Mute wire',
+          tactile: true,
+          onTap: onToggleMute,
+          builder: (_, h) => AnimatedContainer(
+            duration: Motion.spatialFastDur,
+            curve: Motion.spatialCurve,
+            width: Shape.z(26),
+            height: Shape.z(17),
+            padding: EdgeInsets.symmetric(horizontal: Shape.s(2.5)),
+            alignment: muted ? Alignment.centerLeft : Alignment.centerRight,
+            decoration: BoxDecoration(
+              color: muted ? (h ? Grey.g26 : WindowTokens.well) : Accent.fill,
+              borderRadius: Shape.round(8.5),
+              border: muted
+                  ? Border.all(
+                      color: Grey.g44,
+                      width: 0.75,
+                      strokeAlign: BorderSide.strokeAlignInside,
+                    )
+                  : null,
             ),
-          Container(
+            child: PathMorphBadge(
+              shape: PathMorphShape.bloatFlower,
+              color: muted ? Grey.g63 : Accent.on,
+              size: 9.5,
+              active: !muted,
+              hollow: muted,
+            ),
+          ),
+        ),
+        SizedBox(width: Shape.s(4)),
+        Pressable(
+          tip: 'Unplug wire',
+          tactile: true,
+          onTap: onUnplug,
+          builder: (_, h) => Container(
             width: Shape.z(20),
-            height: Shape.z(20),
+            height: Shape.z(18),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: i == activeIndex
-                  ? (Grey.light ? Grey.g13 : Grey.g20)
-                  : WindowTokens.well,
-              borderRadius: Shape.round(i == activeIndex ? 7 : 5),
-              border: Border.all(
-                color: i == activeIndex ? Accent.ink : WindowTokens.hairline,
-                width: i == activeIndex ? 0.9 : 0.5,
-                strokeAlign: BorderSide.strokeAlignInside,
-              ),
+              color: h ? WindowTokens.alert.withValues(alpha: 0.14) : null,
+              borderRadius: Shape.round(4),
             ),
             child: CustomPaint(
-              size: Size.square(Shape.z(11)),
-              painter: _DiscreteTagPainter(
-                tags[i],
-                i == activeIndex ? Accent.ink : Grey.g76,
-                filled: i == activeIndex,
+              size: Size.square(Shape.z(13)),
+              painter: _ActionGlyphPainter(
+                SignalGlyphs.unplug,
+                h ? WindowTokens.alert : Grey.g63,
               ),
             ),
           ),
-        ],
+        ),
       ],
     );
   }
 }
 
-/// Visual horizontal input-range gauge showing min/max caps + live proportional marker.
+/// Visual stage preview of two spatial objects morphing across an Arc trajectory.
+class _SpatialMorphPreview extends StatelessWidget {
+  const _SpatialMorphPreview({
+    required this.arc,
+    required this.swap,
+    required this.progress,
+    required this.muted,
+  });
+
+  final double arc;
+  final double swap;
+  final double progress;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: Shape.z(52),
+      decoration: BoxDecoration(
+        color: Grey.light ? Grey.g15 : WindowTokens.well,
+        borderRadius: Shape.round(6),
+        border: Border.all(
+          color: WindowTokens.hairline,
+          width: 0.5,
+          strokeAlign: BorderSide.strokeAlignInside,
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (_, box) {
+          final w = box.maxWidth;
+          final h = box.maxHeight;
+          final p0 = Offset(w * 0.16, h * 0.68);
+          final p2 = Offset(w * 0.84, h * 0.34);
+          final ctrl = Offset(
+            (p0.dx + p2.dx) * 0.5,
+            math.min(p0.dy, p2.dy) - arc * h * 0.48,
+          );
+          final u = progress.clamp(0.0, 1.0);
+          final mid = Offset(
+            (1 - u) * (1 - u) * p0.dx +
+                2 * (1 - u) * u * ctrl.dx +
+                u * u * p2.dx,
+            (1 - u) * (1 - u) * p0.dy +
+                2 * (1 - u) * u * ctrl.dy +
+                u * u * p2.dy,
+          );
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _SpatialArcPainter(
+                    p0: p0,
+                    ctrl: ctrl,
+                    p2: p2,
+                    swap: swap,
+                    ink: muted ? Grey.g56 : Accent.ink,
+                    dim: Grey.light ? Grey.g63 : Grey.g56,
+                  ),
+                ),
+              ),
+              Positioned(
+                left: mid.dx - Shape.z(10),
+                top: mid.dy - Shape.z(10),
+                child: MorphedShapeBadge(
+                  tags: const ['circle', 'star'],
+                  value: u,
+                  color: muted ? Grey.g56 : Accent.ink,
+                  size: 20,
+                  filled: true,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SpatialArcPainter extends CustomPainter {
+  const _SpatialArcPainter({
+    required this.p0,
+    required this.ctrl,
+    required this.p2,
+    required this.swap,
+    required this.ink,
+    required this.dim,
+  });
+
+  final Offset p0;
+  final Offset ctrl;
+  final Offset p2;
+  final double swap;
+  final Color ink;
+  final Color dim;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final arcPath = Path()
+      ..moveTo(p0.dx, p0.dy)
+      ..quadraticBezierTo(ctrl.dx, ctrl.dy, p2.dx, p2.dy);
+    canvas.drawPath(
+      arcPath,
+      Paint()
+        ..color = ink.withValues(alpha: 0.72)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Endpoint A (small circle frame) & Endpoint B (larger star frame)
+    final boxPaint = Paint()
+      ..color = dim
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: p0, width: 16, height: 14),
+        const Radius.circular(3),
+      ),
+      boxPaint,
+    );
+    canvas.save();
+    canvas.translate(p0.dx - 4.5, p0.dy - 4.5);
+    SignalGlyphs.drawDiscreteTag(canvas, const Size(9, 9), 'circle', dim);
+    canvas.restore();
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: p2, width: 22, height: 18),
+        const Radius.circular(3.5),
+      ),
+      boxPaint,
+    );
+    canvas.save();
+    canvas.translate(p2.dx - 6, p2.dy - 6);
+    SignalGlyphs.drawDiscreteTag(canvas, const Size(12, 12), 'star', dim);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SpatialArcPainter o) =>
+      o.p0 != p0 || o.ctrl != ctrl || o.p2 != p2 || o.ink != ink;
+}
+
+class _IconRangeBar extends StatelessWidget {
+  const _IconRangeBar({
+    required this.drawIcon,
+    required this.frac,
+    required this.muted,
+  });
+
+  final void Function(Canvas c, Size s, Color color) drawIcon;
+  final double frac;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: Shape.z(20),
+      padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+      decoration: BoxDecoration(
+        color: Grey.light ? Grey.g15 : WindowTokens.well,
+        borderRadius: Shape.round(5),
+      ),
+      child: Row(
+        children: [
+          CustomPaint(
+            size: Size.square(Shape.z(11)),
+            painter: _ActionGlyphPainter(drawIcon, Grey.g63),
+          ),
+          SizedBox(width: Shape.s(6)),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (_, box) {
+                final w = box.maxWidth;
+                final pos = (w * frac.clamp(0.08, 0.92)).clamp(3.0, w - 3.0);
+                return SizedBox(
+                  height: Shape.z(10),
+                  child: Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [
+                      Container(
+                        height: 2.0,
+                        decoration: BoxDecoration(
+                          color: Grey.g26,
+                          borderRadius: Shape.round(1),
+                        ),
+                      ),
+                      Container(
+                        width: pos,
+                        height: 2.0,
+                        decoration: BoxDecoration(
+                          color: muted ? Grey.g56 : Accent.ink,
+                          borderRadius: Shape.round(1),
+                        ),
+                      ),
+                      Positioned(
+                        left: pos - 3.5,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: muted ? Grey.g56 : Accent.ink,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _TactileRangeBar extends StatelessWidget {
   const _TactileRangeBar({
     required this.loLabel,
@@ -849,72 +972,8 @@ class _TactileRangeBar extends StatelessWidget {
   }
 }
 
-/// Calm elevated layer-selector pill aligned with Segmented's surface language
-/// (no stark white/black inversion, dot shown only on active target).
-class _CalmLayerPill extends StatelessWidget {
-  const _CalmLayerPill({
-    required this.name,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String name;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Pressable(
-      tactile: true,
-      onTap: onTap,
-      builder: (_, h) => AnimatedContainer(
-        duration: Motion.effectsDur,
-        curve: Motion.effectsCurve,
-        height: Shape.z(20),
-        padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-        decoration: BoxDecoration(
-          color: selected
-              ? (Grey.light ? Grey.g13 : Grey.g26)
-              : (h ? Grey.g20 : (Grey.light ? Grey.g15 : WindowTokens.well)),
-          borderRadius: Shape.round(5),
-          border: selected
-              ? Border.all(
-                  color: Grey.light ? WindowTokens.segmentEdge : Grey.g38,
-                  width: 0.6,
-                  strokeAlign: BorderSide.strokeAlignInside,
-                )
-              : null,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (selected) ...[
-              Container(
-                width: Shape.z(5),
-                height: Shape.z(5),
-                decoration: BoxDecoration(
-                  color: Accent.ink,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              SizedBox(width: Shape.s(4.5)),
-            ],
-            Text(
-              name,
-              style: TextStyles.micro(selected ? Grey.g95 : Grey.g76).copyWith(
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Compact 2-handle output range span (`-45 [●━━━●] 45`) for popover footer.
-class _MiniRangeReadout extends StatelessWidget {
-  const _MiniRangeReadout({required this.lo, required this.hi});
+class _MiniRangeSpan extends StatelessWidget {
+  const _MiniRangeSpan({required this.lo, required this.hi});
   final String lo;
   final String hi;
 
@@ -980,6 +1039,103 @@ class _MiniRangeReadout extends StatelessWidget {
   }
 }
 
+void _drawJumpArrow(Canvas c, Size s, Color color) {
+  final p = Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.3
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  c.drawLine(
+    Offset(s.width * 0.2, s.height * 0.8),
+    Offset(s.width * 0.8, s.height * 0.2),
+    p,
+  );
+  c.drawPath(
+    Path()
+      ..moveTo(s.width * 0.38, s.height * 0.2)
+      ..lineTo(s.width * 0.8, s.height * 0.2)
+      ..lineTo(s.width * 0.8, s.height * 0.62),
+    p,
+  );
+}
+
+void _drawWireArrow(Canvas c, Size s, Color color) {
+  final p = Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.25
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  final y = s.height * 0.5;
+  c.drawLine(Offset(1, y), Offset(s.width - 1.5, y), p);
+  c.drawPath(
+    Path()
+      ..moveTo(s.width - 4.2, y - 2.6)
+      ..lineTo(s.width - 1.5, y)
+      ..lineTo(s.width - 4.2, y + 2.6),
+    p,
+  );
+}
+
+void _drawArcGlyph(Canvas c, Size s, Color color) {
+  final p = Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.3
+    ..strokeCap = StrokeCap.round;
+  c.drawPath(
+    Path()
+      ..moveTo(1.5, s.height * 0.78)
+      ..quadraticBezierTo(
+        s.width * 0.5,
+        s.height * 0.08,
+        s.width - 1.5,
+        s.height * 0.78,
+      ),
+    p,
+  );
+}
+
+void _drawSwapGlyph(Canvas c, Size s, Color color) {
+  // Crossfade X-curve (`A↘` crossing `↗B`) indicating swap/blend timing.
+  final p = Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.25
+    ..strokeCap = StrokeCap.round;
+  c.drawPath(
+    Path()
+      ..moveTo(1.5, s.height * 0.22)
+      ..cubicTo(
+        s.width * 0.48,
+        s.height * 0.22,
+        s.width * 0.52,
+        s.height * 0.78,
+        s.width - 1.5,
+        s.height * 0.78,
+      ),
+    p,
+  );
+  c.drawPath(
+    Path()
+      ..moveTo(1.5, s.height * 0.78)
+      ..cubicTo(
+        s.width * 0.48,
+        s.height * 0.78,
+        s.width * 0.52,
+        s.height * 0.22,
+        s.width - 1.5,
+        s.height * 0.22,
+      ),
+    Paint()
+      ..color = color.withValues(alpha: 0.55)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.25
+      ..strokeCap = StrokeCap.round,
+  );
+}
+
 class _ActionGlyphPainter extends CustomPainter {
   const _ActionGlyphPainter(this.draw, this.color);
   final void Function(Canvas c, Size s, Color color) draw;
@@ -993,75 +1149,56 @@ class _ActionGlyphPainter extends CustomPainter {
       o.draw != draw || o.color != color;
 }
 
-class _DiscreteTagPainter extends CustomPainter {
-  const _DiscreteTagPainter(this.tag, this.color, {required this.filled});
-  final String tag;
-  final Color color;
-  final bool filled;
-
-  @override
-  void paint(Canvas canvas, Size size) =>
-      SignalGlyphs.drawDiscreteTag(canvas, size, tag, color, filled: filled);
-
-  @override
-  bool shouldRepaint(_DiscreteTagPainter o) =>
-      o.tag != tag || o.color != color || o.filled != filled;
-}
-
-/// Shows [SignalPopoverCard] in the nearest [Overlay] anchored near [anchorContext].
-void showSignalPopover({
+/// Opens the whisper-thin bidirectional [WireLinksStrip] anchored to a parameter knot.
+void showWireLinksMenu({
   required BuildContext anchorContext,
-  required Parameter param,
-  required SignalPipeSpec? current,
-  required ValueChanged<SignalPipeSpec> onApply,
-  required VoidCallback onRemove,
-  List<MacroLayerChoice> layers = const [],
+  required List<WireLinkEntry> links,
 }) {
   final overlay = Overlay.maybeOf(anchorContext);
   final box = anchorContext.findRenderObject() as RenderBox?;
-  if (overlay == null || box == null || !box.hasSize) return;
+  if (overlay == null || box == null || !box.hasSize || links.isEmpty) return;
 
   final origin = box.localToGlobal(Offset.zero);
   final overlayBox = overlay.context.findRenderObject() as RenderBox?;
   final screen = overlayBox?.size ?? const Size(1280, 800);
-  final popW = Shape.z(264);
+  final popW = Shape.z(216);
   final left = (origin.dx - popW + box.size.width).clamp(
     8.0,
     screen.width - popW - 8.0,
   );
-  final top = (origin.dy + box.size.height + 6.0).clamp(
+  final top = (origin.dy + box.size.height + 5.0).clamp(
     8.0,
-    screen.height - 260.0,
+    screen.height - 140.0,
   );
-
-  final lo = param.min ?? 0.0;
-  final hi = param.max ?? (lo + 1.0);
-  final isChoice =
-      param.look == ParameterLook.choice && param.options.length >= 2;
-  final initial =
-      current ??
-      SignalPipeSpec(
-        prop: param.id,
-        op: isChoice ? '@' : '+',
-        outLo: lo,
-        outHi: hi,
-        source: SignalSourceKind.beat,
-        args: const ['pulse', '0.5'],
-        discreteTags: isChoice
-            ? param.options
-                  .map((e) => e.toLowerCase().replaceAll(' ', '_'))
-                  .toList()
-            : const [],
-      );
-  if (current == null) onApply(initial);
 
   late OverlayEntry entry;
   void close() {
     if (entry.mounted) entry.remove();
   }
 
+  final wrapped = [
+    for (final l in links)
+      WireLinkEntry(
+        label: l.label,
+        shape: l.shape,
+        muted: l.muted,
+        onJump: () {
+          close();
+          l.onJump?.call();
+        },
+        onToggleMute: () {
+          close();
+          l.onToggleMute?.call();
+        },
+        onUnplug: () {
+          close();
+          l.onUnplug?.call();
+        },
+      ),
+  ];
+
   entry = OverlayEntry(
-    builder: (ctx) => Stack(
+    builder: (_) => Stack(
       children: [
         Positioned.fill(
           child: GestureDetector(
@@ -1082,14 +1219,7 @@ void showSignalPopover({
               }
               return KeyEventResult.ignored;
             },
-            child: SignalPopoverCard(
-              param: param,
-              initial: initial,
-              layers: layers,
-              onApply: onApply,
-              onRemove: onRemove,
-              onClose: close,
-            ),
+            child: WireLinksStrip(links: wrapped),
           ),
         ),
       ],

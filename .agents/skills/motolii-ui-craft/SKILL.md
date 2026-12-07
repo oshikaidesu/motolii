@@ -48,6 +48,7 @@ LLM reviewers systematically over-reward explicit English text labels and under-
 4. **No `ALL CAPS` micro-headers with wide letter-spacing** (`GUIDE`, `TIPS`, `STATUS`).
 5. **No nested scrollboxes or floating overlays covering sliders** for Inspector guides — keep them as clean, full-bleed inline reading sections below the sliders.
 6. **No translucent neon-tinted alert washes** (`accent.withValues(alpha: 0.12)` banners). Keep surfaces flat and opaque (`WindowTokens` / `Grey`).
+7. **No Macro-card popovers** (multi-tab source/waveform/range forms floating off a parameter tile). Every button is a **detent** on a continuous rail; modulation lives **on the control's skin** (`Base + Depth`) or as a **selectable wire** in the single-object Inspector.
 
 ## 5. Review & verification loop
 

@@ -1,6 +1,10 @@
-// Golden: Pro-Dense x Cute Path-Morph UI (Dark & Light modes).
-// Renders PathMorphBadge, WavySignalRail, neighbor-squeeze Segmented, live
-// signal-driven ValuesCard, Temporal/Field Bus/Composite cards, and SignalPopoverCard.
+// Golden: Single-Rule Continuous Detent & Wire UX (Dark & Light modes + Greeking).
+// Showcases:
+//   Col 1: Path-Morph badges, On-Skin wavy rails, Continuous Detent Morphing (`0.42` ○↔★),
+//          On-Skin Depth rail, and whisper-thin WireLinksStrip (zero Macro Popover).
+//   Col 2: Single-Object ValuesCard Inspector (Pixel Glow, Temporal, Field Bus).
+//   Col 3: Single-Selection Wire Inspector (ObjectMorphWireCard + PropertyWireCard)
+//          and Number-Free Timeline X-Ray jumping over unrelated middle layers.
 // Run with:
 //   flutter test --dart-define=MOTOLII_RUN_EVERY_TEST=yes --update-goldens test/golden/path_morph_signal_cards_golden_test.dart
 import 'dart:io';
@@ -11,7 +15,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
-import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/signal_pipe_parser.dart';
 import 'package:motolii/inspector/controls/signal_port_popover.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
@@ -26,6 +29,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Segmented;
 import 'package:motolii/widgets/path_morph_shapes.dart';
+import 'package:motolii/workspace/timeline/timeline_xray_wires.dart';
 
 import '../main_tests_only.dart';
 
@@ -118,7 +122,7 @@ Widget _host(
 }
 
 Widget _sectionLabel(String text) => Padding(
-  padding: EdgeInsets.only(bottom: Shape.s(6), top: Shape.s(2)),
+  padding: EdgeInsets.only(bottom: Shape.s(5), top: Shape.s(2)),
   child: Text(
     text.toUpperCase(),
     style: TextStyles.micro(Grey.g63)
@@ -132,11 +136,16 @@ Widget _buildSheet(Shade shade) {
 
   final layers = const <MacroLayerChoice>[
     (id: 2, name: 'Ball', hasAudio: false),
-    (id: 3, name: 'Title', hasAudio: false),
-    (id: 4, name: 'Beat Track', hasAudio: true),
+    (id: 3, name: 'Title A', hasAudio: false),
+    (id: 4, name: 'Logo B', hasAudio: false),
   ];
-
   final cardActions = CardActions(layerChoices: () => layers);
+  const shapeTags = ['Circle', 'Star', 'Hexagon', 'Diamond'];
+  final shapeGlyphs = [
+    for (final o in shapeTags)
+      (Canvas c, Paint stroke) =>
+          SignalGlyphs.drawDiscreteTag(c, const Size(20, 13), o, stroke.color),
+  ];
 
   return Directionality(
     textDirection: TextDirection.ltr,
@@ -148,92 +157,137 @@ Widget _buildSheet(Shade shade) {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Column 1: Path-Morph Primitives & Neighbor-Squeeze Segmented
+            // Column 1: Press = Point, Drag = Line (Continuous Detents & Links Strip)
             SizedBox(
-              width: 300,
-              child: Container(
-                padding: EdgeInsets.all(Shape.s(12)),
-                decoration: BoxDecoration(
-                  color: WindowTokens.card,
-                  borderRadius: Shape.round(WindowTokens.radius),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _sectionLabel('Path-Morph Micro Badges'),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              width: 288,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: EdgeInsets.all(Shape.s(11)),
+                    decoration: BoxDecoration(
+                      color: WindowTokens.card,
+                      borderRadius: Shape.round(WindowTokens.radius),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _badgeCell(
-                          'Rest Dot',
-                          PathMorphShape.circle,
-                          active: false,
-                          hollow: true,
+                        _sectionLabel('Path-Morph Badges'),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _badgeCell(
+                              'Rest',
+                              PathMorphShape.circle,
+                              active: false,
+                              hollow: true,
+                            ),
+                            _badgeCell('Beat', PathMorphShape.bloatFlower),
+                            _badgeCell('Morph', PathMorphShape.scallopCookie),
+                            _badgeCell('Squircle', PathMorphShape.squircle),
+                            _badgeCell('Bus', PathMorphShape.wavyBus),
+                          ],
                         ),
-                        _badgeCell('Bloat 4', PathMorphShape.bloatFlower),
-                        _badgeCell('Scallop 8', PathMorphShape.scallopCookie),
-                        _badgeCell('Squircle', PathMorphShape.squircle),
-                        _badgeCell('Field Bus', PathMorphShape.wavyBus),
+                        SizedBox(height: Shape.s(11)),
+                        _sectionLabel('Continuous Detent · Press / Drag'),
+                        // Resting detent snap at Star (1.0)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Segmented(
+                                items: shapeTags,
+                                glyphs: shapeGlyphs,
+                                glyphOnly: true,
+                                index: 1,
+                                continuousValue: 1.0,
+                                subtle: true,
+                                compact: true,
+                                onChanged: (_) {},
+                              ),
+                            ),
+                            SizedBox(width: Shape.s(8)),
+                            _morphPreviewChip(shapeTags, 1.0),
+                          ],
+                        ),
+                        SizedBox(height: Shape.s(6)),
+                        // Mid-drag continuous morph at 0.42 between Circle and Star!
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Segmented(
+                                items: shapeTags,
+                                glyphs: shapeGlyphs,
+                                glyphOnly: true,
+                                index: 0,
+                                continuousValue: 0.42,
+                                subtle: true,
+                                compact: true,
+                                onContinuousChanged: (_) {},
+                                onChanged: (_) {},
+                              ),
+                            ),
+                            SizedBox(width: Shape.s(8)),
+                            _morphPreviewChip(shapeTags, 0.42, lit: true),
+                          ],
+                        ),
+                        SizedBox(height: Shape.s(6)),
+                        // Detent strip with On-Skin Depth range bar
+                        Segmented(
+                          items: const ['Stage', 'Bus'],
+                          glyphs: const [
+                            SignalGlyphs.stageAndBus,
+                            SignalGlyphs.busOnly,
+                          ],
+                          index: 0,
+                          continuousValue: 0.35,
+                          depth: 0.52,
+                          subtle: true,
+                          compact: true,
+                          onContinuousChanged: (_) {},
+                          onChanged: (_) {},
+                        ),
+                        SizedBox(height: Shape.s(11)),
+                        _sectionLabel('On-Skin Live Signal Rails'),
+                        _railRow('Pulse', WavyRailKind.pulse, Accent.ink),
+                        _railRow('Zigzag', WavyRailKind.zigzag, Accent.ink),
+                        _railRow('Wave', WavyRailKind.wave, Accent.ink),
+                        _railRow('Step', WavyRailKind.step, Accent.ink),
+                        _railRow(
+                          'Muted',
+                          WavyRailKind.wave,
+                          Accent.ink,
+                          muted: true,
+                        ),
                       ],
                     ),
-                    SizedBox(height: Shape.s(14)),
-                    _sectionLabel('Wavy / Zigzag Live Signal Rails'),
-                    _railRow('Pulse (Beat)', WavyRailKind.pulse, Accent.ink),
-                    _railRow(
-                      'Zigzag (Solved)',
-                      WavyRailKind.zigzag,
-                      Accent.ink,
+                  ),
+                  SizedBox(height: Shape.s(10)),
+                  _sectionLabel('Knot 1-Click Links (No Macro Form)'),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: WireLinksStrip(
+                      links: const [
+                        WireLinkEntry(
+                          label: '♩ 1/8 · Beat',
+                          shape: PathMorphShape.bloatFlower,
+                        ),
+                        WireLinkEntry(
+                          label: 'Ball · Speed',
+                          shape: PathMorphShape.scallopCookie,
+                        ),
+                      ],
                     ),
-                    _railRow(
-                      'Wave (LFO / Field)',
-                      WavyRailKind.wave,
-                      Accent.ink,
-                    ),
-                    _railRow(
-                      'Step (@ Discrete)',
-                      WavyRailKind.step,
-                      Accent.ink,
-                    ),
-                    _railRow(
-                      'Muted (!)',
-                      WavyRailKind.wave,
-                      Accent.ink,
-                      muted: true,
-                    ),
-                    SizedBox(height: Shape.s(14)),
-                    _sectionLabel('Segmented — Quiet Resting'),
-                    Segmented(
-                      items: const ['Auto', 'Field Bus', 'Layer'],
-                      index: 1,
-                      onChanged: (_) {},
-                    ),
-                    SizedBox(height: Shape.s(10)),
-                    _sectionLabel('Segmented — Pressed Neighbor Squeeze'),
-                    Segmented(
-                      items: const ['Auto', 'Field Bus', 'Layer'],
-                      index: 1,
-                      previewPressedIndex: 1,
-                      onChanged: (_) {},
-                    ),
-                    SizedBox(height: Shape.s(10)),
-                    _sectionLabel('Segmented — Pressed Neighbor (Right)'),
-                    Segmented(
-                      items: const ['Clip Result', 'Vary Strength'],
-                      index: 0,
-                      subtle: true,
-                      previewPressedIndex: 1,
-                      onChanged: (_) {},
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
             SizedBox(width: Shape.s(12)),
 
-            // Column 2: Real Nodeless ValuesCard Stack (Signals + Composite + Temporal + Field Bus)
+            // Column 2: Single-Object ValuesCard Inspector (Pixel Glow, Temporal, Field Bus)
             SizedBox(
-              width: 340,
+              width: 336,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -249,7 +303,7 @@ Widget _buildSheet(Shade shade) {
                     numbers: const {
                       'v_scale_x': 124,
                       'v_rotate': 18,
-                      'v_shape': 1,
+                      'v_shape': 0.42,
                       'v_opacity': 100,
                       'v_effect_mask': 5,
                       'v_effect_mask_apply': 1,
@@ -294,64 +348,97 @@ Widget _buildSheet(Shade shade) {
             ),
             SizedBox(width: Shape.s(12)),
 
-            // Column 3: Unified Floating Signal Popovers (Beat + Layer Solved)
+            // Column 3: Selected Wire in Single Inspector + Number-Free Timeline X-Ray
             SizedBox(
-              width: 280,
+              width: 304,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _sectionLabel('Signal Popover — Beat & Discrete @'),
-                  SignalPopoverCard(
-                    param: const Parameter(
-                      id: 'shape',
-                      label: 'Shape',
-                      look: ParameterLook.choice,
-                      min: 0,
-                      max: 3,
-                      def: 1,
-                      options: ['Circle', 'Star', 'Hexagon', 'Diamond'],
-                    ),
-                    initial: const SignalPipeSpec(
-                      prop: 'shape',
-                      op: '@',
-                      outLo: 0,
-                      outHi: 3,
-                      source: SignalSourceKind.beat,
-                      args: ['step', '0.5'],
-                      discreteTags: ['circle', 'star', 'hexagon', 'diamond'],
-                    ),
-                    layers: layers,
-                    previewPressedSource: 0,
-                    onApply: (_) {},
-                    onRemove: () {},
-                    onClose: () {},
+                  _sectionLabel('Selected Wire — Object Morph'),
+                  const ObjectMorphWireCard(
+                    fromLabel: 'Title A',
+                    toLabel: 'Logo B',
+                    initialMode: 0.0,
+                    initialArc: 0.48,
+                    initialSwap: 0.54,
+                    progress: 0.46,
                   ),
-                  SizedBox(height: Shape.s(14)),
-                  _sectionLabel('Signal Popover — Layer (Solved)'),
-                  SignalPopoverCard(
-                    param: const Parameter(
-                      id: 'rotate',
-                      label: 'Rotation',
-                      look: ParameterLook.angle,
-                      min: -360,
-                      max: 360,
-                      def: 0,
-                      unit: '°',
-                    ),
+                  SizedBox(height: Shape.s(10)),
+                  _sectionLabel('Selected Wire — Property Driver'),
+                  PropertyWireCard(
+                    sourceName: 'Ball',
+                    targetName: 'Rotation',
                     initial: const SignalPipeSpec(
                       prop: 'rotate',
-                      op: '=',
+                      op: '+',
                       outLo: -45,
                       outHi: 45,
                       source: SignalSourceKind.solved,
                       args: ['2', 'speed', '0', '12'],
                     ),
-                    layers: layers,
                     liveReadout: '4.82 u/s',
                     onApply: (_) {},
-                    onRemove: () {},
-                    onClose: () {},
+                    onUnplug: () {},
+                  ),
+                  SizedBox(height: Shape.s(10)),
+                  _sectionLabel('Timeline — Number-Free Curves & X-Ray Wires'),
+                  TimelineXRayPanel(
+                    tracks: [
+                      TimelineXRayTrack(
+                        name: 'Title A',
+                        tone: WindowTokens.toneText,
+                        startFrac: 0.04,
+                        endFrac: 0.44,
+                        knotEnd: true,
+                      ),
+                      TimelineXRayTrack(
+                        name: 'BG Video',
+                        tone: Grey.g56,
+                        startFrac: 0.0,
+                        endFrac: 1.0,
+                      ),
+                      TimelineXRayTrack(
+                        name: 'Particles',
+                        tone: WindowTokens.toneGroup,
+                        startFrac: 0.12,
+                        endFrac: 0.96,
+                      ),
+                      TimelineXRayTrack(
+                        name: 'Logo B',
+                        tone: WindowTokens.toneShape,
+                        startFrac: 0.36,
+                        endFrac: 0.94,
+                        selected: true,
+                        showShapeCurve: true,
+                        knotStart: true,
+                      ),
+                      TimelineXRayTrack(
+                        name: 'Glow',
+                        tone: WindowTokens.toneImage,
+                        startFrac: 0.22,
+                        endFrac: 0.88,
+                        knotEnd: true,
+                      ),
+                    ],
+                    wires: const [
+                      // Object-to-object morph wire jumping cleanly over BG Video & Particles
+                      TimelineXRayWire(
+                        fromTrack: 0,
+                        fromFrac: 0.44,
+                        toTrack: 3,
+                        toFrac: 0.36,
+                        selected: true,
+                      ),
+                      // Field Bus wire from Glow's output knot into Logo B
+                      TimelineXRayWire(
+                        fromTrack: 4,
+                        fromFrac: 0.88,
+                        toTrack: 3,
+                        toFrac: 0.84,
+                        dashed: true,
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -363,6 +450,31 @@ Widget _buildSheet(Shade shade) {
   );
 }
 
+Widget _morphPreviewChip(List<String> tags, double value, {bool lit = false}) =>
+    Container(
+      width: Shape.z(28),
+      height: Shape.z(22),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Grey.light ? Grey.g15 : WindowTokens.well,
+        borderRadius: Shape.round(6),
+        border: lit
+            ? Border.all(
+                color: Accent.ink,
+                width: 0.85,
+                strokeAlign: BorderSide.strokeAlignInside,
+              )
+            : null,
+      ),
+      child: MorphedShapeBadge(
+        tags: tags,
+        value: value,
+        color: lit ? Accent.ink : Grey.g91,
+        size: 15,
+        filled: lit,
+      ),
+    );
+
 Widget _badgeCell(
   String label,
   PathMorphShape shape, {
@@ -373,7 +485,7 @@ Widget _badgeCell(
   children: [
     Container(
       width: 44,
-      height: 36,
+      height: 32,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: WindowTokens.well,
@@ -382,12 +494,12 @@ Widget _badgeCell(
       child: PathMorphBadge(
         shape: shape,
         color: active ? Accent.ink : Grey.g56,
-        size: 16,
+        size: 15,
         active: active,
         hollow: hollow,
       ),
     ),
-    SizedBox(height: Shape.s(4)),
+    SizedBox(height: Shape.s(3)),
     Text(label, style: TextStyles.micro(Grey.g76)),
   ],
 );
@@ -398,16 +510,16 @@ Widget _railRow(
   Color color, {
   bool muted = false,
 }) => Padding(
-  padding: EdgeInsets.only(bottom: Shape.s(7)),
+  padding: EdgeInsets.only(bottom: Shape.s(6)),
   child: Row(
     children: [
       SizedBox(
-        width: 112,
+        width: 58,
         child: Text(label, style: TextStyles.micro(Grey.g76)),
       ),
       Expanded(
         child: Container(
-          height: 16,
+          height: 15,
           padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
           alignment: Alignment.center,
           decoration: BoxDecoration(
@@ -431,14 +543,14 @@ void main() {
 
   for (final shade in const [Shade.dark, Shade.light]) {
     testWidgets('path-morph signal cards (${shade.name})', (tester) async {
-      tester.view.physicalSize = const Size(980, 680);
+      tester.view.physicalSize = const Size(980, 700);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
         Align(
           alignment: Alignment.topLeft,
-          child: SizedBox(width: 980, height: 680, child: _buildSheet(shade)),
+          child: SizedBox(width: 980, height: 700, child: _buildSheet(shade)),
         ),
       );
       await tester.pumpAndSettle();
@@ -449,7 +561,7 @@ void main() {
         matchesGoldenFile('goldens/path_morph_signal_${shade.name}.png'),
       );
 
-      // Optional Anti-Text-Bias Greeking dump: masks every RenderParagraph / RenderEditable
+      // Anti-Text-Bias Greeking dump: masks every RenderParagraph / RenderEditable
       // with solid bars while keeping all vector paths, curves, and icons 100% sharp.
       if (const bool.fromEnvironment('MOTOLII_GREEKING_OUT')) {
         final rootBox = tester.renderObject<RenderBox>(rootFinder);
@@ -468,7 +580,7 @@ void main() {
             alignment: Alignment.topLeft,
             child: SizedBox(
               width: 980,
-              height: 680,
+              height: 700,
               child: RepaintBoundary(
                 key: boundaryKey,
                 child: Stack(
@@ -521,7 +633,6 @@ class _GreekingOverlayPainter extends CustomPainter {
     final bar = Paint()
       ..color = light ? const Color(0xFF9E9EA4) : const Color(0xFF56565C);
     for (final r in rects) {
-      // Mask the exact text run with a clean rounded typographic greeking bar.
       canvas.drawRect(r.inflate(0.5), bg);
       final h = (r.height * 0.56).clamp(4.0, 11.0);
       final dy = (r.height - h) * 0.5;
