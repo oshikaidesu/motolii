@@ -9,7 +9,8 @@ namespace motolii::core {
 namespace {
 
 bool is_dag_edge_prop(const std::string& name) {
-  return name == "shape" || name == "kind" ||
+  return name == "shape" || name == "kind" || name == "deposit_field" ||
+         name == "temporal_mode" || name == "temporal_field" ||
          name.find("effect_mask") != std::string::npos ||
          name.find("picture_ref") != std::string::npos;
 }

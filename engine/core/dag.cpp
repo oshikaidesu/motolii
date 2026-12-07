@@ -545,7 +545,9 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
         if (doc.property_is_animated(lid, maskLayerKey)) anyAnimEdgeRef = true;
         maskRef = (int)std::lround(evalEdgeNum(maskLayerKey));
       } else if (maskMode == "field") {
-        const std::string fName = doc.eval_word(lid, maskFieldKey, "");
+        std::string fName = doc.eval_word(lid, maskFieldKey, "");
+        if (fName.empty() && maskFieldKey != "effect_mask_field")
+          fName = doc.eval_word(lid, "effect_mask_field", "");
         if (const auto dIt = depositedByName.find(fName);
             dIt != depositedByName.end()) {
           for (const auto& [depLid, depImg] : dIt->second) {

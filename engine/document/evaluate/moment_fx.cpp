@@ -124,7 +124,12 @@ int resolve_effect_mask_layer(
     const std::unordered_map<int, int>* belowMap = nullptr) {
   const std::string mk =
       sid.empty() ? std::string("effect_mask") : sid + ":effect_mask";
-  const std::string mw = doc_word(d, layer, mk.c_str());
+  std::string mw = doc_word(d, layer, mk.c_str());
+  bool usedFallback = false;
+  if (mw.empty() && !sid.empty()) {
+    mw = doc_word(d, layer, "effect_mask");
+    usedFallback = !mw.empty();
+  }
   if (mw == "below") {
     if (belowMap) {
       const auto it = belowMap->find(layer);
@@ -133,9 +138,13 @@ int resolve_effect_mask_layer(
     return doc_layer_below(d, layer);
   }
   if (mw == "layer") {
-    const std::string lk = sid.empty() ? std::string("effect_mask_layer")
-                                       : sid + ":effect_mask_layer";
-    return (int)std::lround(doc_number(d, layer, lk.c_str(), now, 0));
+    const std::string lk =
+        (sid.empty() || usedFallback) ? std::string("effect_mask_layer")
+                                      : sid + ":effect_mask_layer";
+    int ref = (int)std::lround(doc_number(d, layer, lk.c_str(), now, 0));
+    if (ref <= 0 && !sid.empty() && !usedFallback)
+      ref = (int)std::lround(doc_number(d, layer, "effect_mask_layer", now, 0));
+    return ref;
   }
   return 0;
 }
@@ -418,7 +427,8 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
          doc_half(d, layer, &half, &deep) && deep == 0.f;
 }
 bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
-  if (doc_layer_has_temporal(d, layer) || doc_layer_has_deposit(d, layer))
+  if (doc_layer_has_temporal(d, layer) || doc_layer_has_deposit(d, layer) ||
+      doc_layer_reads_field(d, layer))
     return false;
   {
     std::string tmWord;

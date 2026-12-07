@@ -146,6 +146,7 @@ void screen_cache_off(Stage& s) {
   for (int k = 0; k < 2; ++k) cache->temporalPass[k].reset();
   cache->temporalDriverPass.reset();
   for (int k = 0; k < 2; ++k) cache->depositPass[k].reset();
+  cache->depthUnpackPass.reset();
   cache->backdropProject.reset();
   cache->workerScreens.clear();
   const DawnHost* dawn = s.dawn.get();
@@ -225,6 +226,31 @@ void screen_frame_begin(Stage& s) {
         it = cache.depths.erase(it);
       } else {
         ++it;
+      }
+    }
+    // Evict unused named deposited Field textures after 180 frames so renamed
+    // or deleted deposit emitters never leak VRAM.
+    bool droppedDeposit = false;
+    for (auto it = cache.depositedFields.begin();
+         it != cache.depositedFields.end();) {
+      if (it->second.lastUsedFrame < cutoff) {
+        if (s.engine) stage_destroy_texture(s, it->second.tex);
+        droppedDeposit = true;
+        ++it;
+      } else {
+        ++it;
+      }
+    }
+    if (droppedDeposit) {
+      filament_sync_submit(s);
+      for (auto it = cache.depositedFields.begin();
+           it != cache.depositedFields.end();) {
+        if (it->second.lastUsedFrame < cutoff) {
+          release_wgpu_texture(s.dawn.get(), it->second.wgpu);
+          it = cache.depositedFields.erase(it);
+        } else {
+          ++it;
+        }
       }
     }
   }
@@ -1044,7 +1070,8 @@ fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
           let mc = textureSampleLevel(maskTex, maskSamp, muv, 0.0);
           if (useLuma) {
             let lum = dot(max(mc.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
-            m = clamp(max(lum, mc.r * 0.0), 0.0, 1.0);
+            let hasRgb = max(mc.r, max(mc.g, mc.b)) > 1e-4;
+            m = clamp(select(mc.a, lum, hasRgb), 0.0, 1.0);
           } else {
             m = clamp(mc.a, 0.0, 1.0);
           }
@@ -1301,6 +1328,18 @@ bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
   return true;
 }
 
+void screen_release_temporal(Stage& s, ScreenStack& st) {
+  if (!st.temporalRing && !st.temporalPrevOut && !st.temporalPrevSrc) return;
+  release_wgpu_texture(s.dawn.get(), st.temporalRing);
+  release_wgpu_texture(s.dawn.get(), st.temporalPrevOut);
+  release_wgpu_texture(s.dawn.get(), st.temporalPrevSrc);
+  st.temporalW = st.temporalH = 0;
+  st.temporalHead = -1;
+  st.temporalFilled = 0;
+  st.temporalAllocMode = 0;
+  st.temporalLastTime = -1e9;
+}
+
 bool screen_apply_temporal(Stage& s, ScreenStack& st, Texture* curTex,
                            RenderTarget* outRt, uint32_t w, uint32_t h,
                            filament::Camera* cam) {
@@ -1315,6 +1354,7 @@ bool screen_apply_temporal(Stage& s, ScreenStack& st, Texture* curTex,
   static constexpr uint32_t kRingDepth = 24;
   StageFxCache& cache = screen_cache(s);
   const bool resized = (st.temporalW != w || st.temporalH != h);
+  const bool modeChanged = (st.temporalAllocMode != st.temporalMode);
   if (resized) {
     release_wgpu_texture(s.dawn.get(), st.temporalRing);
     release_wgpu_texture(s.dawn.get(), st.temporalPrevOut);
@@ -1323,7 +1363,16 @@ bool screen_apply_temporal(Stage& s, ScreenStack& st, Texture* curTex,
     st.temporalH = h;
     st.temporalHead = -1;
     st.temporalFilled = 0;
+  } else if (modeChanged) {
+    // Release buffers unused by the new temporal mode (e.g. 24-slice ring) and
+    // reset history so newly allocated textures are never sampled uninitialized.
+    if (st.temporalMode != 2) release_wgpu_texture(s.dawn.get(), st.temporalRing);
+    if (st.temporalMode != 1 && st.temporalMode != 3)
+      release_wgpu_texture(s.dawn.get(), st.temporalPrevSrc);
+    st.temporalHead = -1;
+    st.temporalFilled = 0;
   }
+  st.temporalAllocMode = st.temporalMode;
 
   const WGPUTextureUsage bufUsage =
       WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
@@ -1347,9 +1396,9 @@ bool screen_apply_temporal(Stage& s, ScreenStack& st, Texture* curTex,
 
   const double dt = s.now - st.temporalLastTime;
   const bool jumped =
-      (st.temporalLastTime > -1e8) && (dt < -1e-4 || dt > 0.25);
-  const bool shouldReset =
-      resized || st.temporalHead < 0 || (jumped && st.temporalSeek == 0);
+      (st.temporalLastTime > -1e8) && (dt < -1e-6 || dt > 0.25);
+  const bool shouldReset = resized || modeChanged || st.temporalHead < 0 ||
+                           (jumped && st.temporalSeek == 0);
 
   // Redraw at the identical timestamp without advancing history or decaying feedback.
   if (!shouldReset && std::fabs(dt) <= 1e-6) {
@@ -1522,8 +1571,14 @@ struct TempU {
 };
 @group(0) @binding(8) var<uniform> u: TempU;
 
+fn clean_rgba(c: vec4<f32>) -> vec4<f32> {
+  // Guard RGBA16F feedback buffers against NaN/Inf persistence across frames.
+  let safe = select(vec4<f32>(0.0), c, c == c);
+  return clamp(safe, vec4<f32>(-16.0), vec4<f32>(16.0));
+}
+
 fn drv_val(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> f32 {
-  let c = textureSampleLevel(t, s, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+  let c = clean_rgba(textureSampleLevel(t, s, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0));
   let lum = dot(max(c.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
   return pow(clamp(lum, 0.0, 1.0), 0.4545) * 0.75 + clamp(c.a, 0.0, 1.0) * 0.25;
 }
@@ -1535,8 +1590,8 @@ fn lk_flow(uv: vec2<f32>, texel: vec2<f32>, stride: f32) -> vec2<f32> {
   var sxt = 0.0;
   var syt = 0.0;
   let step = texel * stride;
-  for (var j = -2; j <= 2; j = j + 1) {
-    for (var i = -2; i <= 2; i = i + 1) {
+  for (var j = -1; j <= 1; j = j + 1) {
+    for (var i = -1; i <= 1; i = i + 1) {
       let q = uv + vec2<f32>(f32(i), f32(j)) * step;
       let iC = drv_val(drvCurTex, drvCurSamp, q);
       let iP = drv_val(drvPrevTex, drvPrevSamp, q);
@@ -1577,7 +1632,7 @@ fn lk_flow(uv: vec2<f32>, texel: vec2<f32>, stride: f32) -> vec2<f32> {
   let mode = i32(u.p.x + 0.5);
   let amount = clamp(u.p.y, 0.0, 1.0);
   let hasExt = u.p.z > 0.5;
-  let cur = textureSampleLevel(curTex, curSamp, uv, 0.0);
+  let cur = clean_rgba(textureSampleLevel(curTex, curSamp, uv, 0.0));
 
   if (mode == 1) {
     let baseDecay = mix(0.0, 0.96, amount);
@@ -1592,8 +1647,8 @@ fn lk_flow(uv: vec2<f32>, texel: vec2<f32>, stride: f32) -> vec2<f32> {
       offset = vec2<f32>(dx, dy) * texel * 10.0 * amount;
       localDecay = baseDecay * (0.40 + 0.60 * d0);
     }
-    let prev = textureSampleLevel(prevOutTex, prevOutSamp,
-                                  clamp(uv + offset, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+    let prev = clean_rgba(textureSampleLevel(prevOutTex, prevOutSamp,
+                                  clamp(uv + offset, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0));
     let hold = prev * localDecay;
     let overTrail = cur + hold * (1.0 - clamp(cur.a, 0.0, 1.0));
     let opaqueEcho = mix(cur, max(hold, cur * 0.5 + hold * 0.5), localDecay * 0.68);
@@ -1607,7 +1662,7 @@ fn lk_flow(uv: vec2<f32>, texel: vec2<f32>, stride: f32) -> vec2<f32> {
   let coarseFlow = lk_flow(blkUv, texel, 9.0);
   let flow = (fineFlow * 0.45 + coarseFlow * 0.85) * (0.8 + amount * 1.6);
   let advUv = clamp(uv - flow, vec2<f32>(0.0), vec2<f32>(1.0));
-  let adv = textureSampleLevel(prevOutTex, prevOutSamp, advUv, 0.0);
+  let adv = clean_rgba(textureSampleLevel(prevOutTex, prevOutSamp, advUv, 0.0));
   let motion = clamp(length(flow * dim) * 0.14, 0.0, 1.0);
   // High amount freezes the I-frame and lets motion vectors drag pixels across frames.
   let baseRefresh = mix(1.0, 0.015, pow(amount, 0.65));
@@ -1676,6 +1731,34 @@ struct DrvU {
                                         12 * sizeof(float));
 }
 
+bool screen_unpack_depth_to_wgpu(Stage& s, Texture* depthTex,
+                                 WGPUTexture dstWgpu) {
+  if (!s.dawn || !depthTex || !dstWgpu) return false;
+  WGPUTexture depthW = stage_wgpu_of(s, depthTex);
+  if (!depthW) return false;
+  StageFxCache& cache = screen_cache(s);
+  if (!cache.depthUnpackPass) {
+    static const char* const kDepthWgsl = R"(
+@group(0) @binding(0) var depthTex: texture_depth_2d;
+@group(0) @binding(1) var depthSamp: sampler_comparison;
+@fragment fn main(@builtin(position) frag: vec4<f32>,
+                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+  let dim = vec2<i32>(textureDimensions(depthTex, 0));
+  let p = clamp(vec2<i32>(uv * vec2<f32>(dim)), vec2<i32>(0), max(dim - vec2<i32>(1), vec2<i32>(0)));
+  let d = clamp(textureLoad(depthTex, p, 0), 0.0, 1.0);
+  return vec4<f32>(d, d, d, 1.0);
+}
+)";
+    DawnPassOptions opts{};
+    opts.depth_mask = 1u;
+    std::string why;
+    cache.depthUnpackPass = DawnPass::create(
+        *s.dawn, "depth_unpack_field", kDepthWgsl, 1, 0, opts, &why);
+    if (!cache.depthUnpackPass) return false;
+  }
+  return cache.depthUnpackPass->draw(*s.dawn, &depthW, 1, dstWgpu);
+}
+
 void screen_deposit_field(Stage& s, const std::string& name, Texture* srcTex,
                           uint8_t mode, uint8_t semantics, uint32_t w,
                           uint32_t h) {
@@ -1686,7 +1769,10 @@ void screen_deposit_field(Stage& s, const std::string& name, Texture* srcTex,
   StageFxCache& cache = screen_cache(s);
   DepositedField& df = cache.depositedFields[name];
   if (!df.wgpu || df.w != w || df.h != h) {
-    stage_destroy_texture(s, df.tex);
+    if (df.tex) {
+      stage_destroy_texture(s, df.tex);
+      filament_sync_submit(s);
+    }
     release_wgpu_texture(s.dawn.get(), df.wgpu);
     df.w = w;
     df.h = h;
@@ -1698,6 +1784,7 @@ void screen_deposit_field(Stage& s, const std::string& name, Texture* srcTex,
     df.tex = stage_import_texture(
         s, df.wgpu, Texture::InternalFormat::RGBA16F,
         Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+    df.hasWritten = false;
     df.writtenFrame = 0;
   }
   if (!df.wgpu) return;
@@ -1732,8 +1819,7 @@ fn lin_to_srgb(c: vec3<f32>) -> vec3<f32> {
     if (!cache.depositPass[0]) return;
   }
 
-  const bool firstThisFrame =
-      (df.writtenFrame != s.frameCount) || (s.frameCount == 0 && df.writtenFrame == 0);
+  const bool firstThisFrame = !df.hasWritten || df.writtenFrame != s.frameCount;
   float u[4] = {(float)semantics, 0.f, 0.f, 0.f};
 
   if (firstThisFrame || mode == 2) {
@@ -1793,20 +1879,30 @@ fn lin_to_srgb(c: vec3<f32>) -> vec3<f32> {
     cache.depositPass[0]->draw_ex(*s.dawn, &srcW, 1, df.wgpu, opts);
   }
   df.semantics = semantics;
-  df.writtenFrame = s.frameCount == 0 ? 1 : s.frameCount;
+  df.hasWritten = true;
+  df.writtenFrame = s.frameCount;
+  df.lastUsedFrame = s.frameCount;
 }
 
 WGPUTexture screen_read_deposited_field_wgpu(Stage& s,
                                              const std::string& name) {
   if (!s.fxCache || name.empty()) return nullptr;
   const auto it = s.fxCache->depositedFields.find(name);
-  return it != s.fxCache->depositedFields.end() ? it->second.wgpu : nullptr;
+  if (it == s.fxCache->depositedFields.end() || !it->second.hasWritten ||
+      it->second.writtenFrame != s.frameCount)
+    return nullptr;
+  it->second.lastUsedFrame = s.frameCount;
+  return it->second.wgpu;
 }
 
 Texture* screen_read_deposited_field_tex(Stage& s, const std::string& name) {
   if (!s.fxCache || name.empty()) return nullptr;
   const auto it = s.fxCache->depositedFields.find(name);
-  return it != s.fxCache->depositedFields.end() ? it->second.tex : nullptr;
+  if (it == s.fxCache->depositedFields.end() || !it->second.hasWritten ||
+      it->second.writtenFrame != s.frameCount)
+    return nullptr;
+  it->second.lastUsedFrame = s.frameCount;
+  return it->second.tex;
 }
 
 }  // namespace motolii

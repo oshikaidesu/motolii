@@ -259,6 +259,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                         const ScreenTextures& textures, ThingFx* owner) {
   if (owner && owner->culled) return;
   screen_frame_begin(s);
+  if (st.temporalMode == 0 && st.temporalAllocMode != 0)
+    screen_release_temporal(s, st);
   const bool useFlat =
       owner && owner->flatBypass && owner->flatTex && !st.rack.empty();
   thing_fx_textures(s, st, v, !useFlat);
@@ -327,10 +329,15 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     return !(comp ? comp->active(autoSelf) : autoSelf);
   }();
   uint64_t fullKey = 0;
+  const bool hasAnimatedMaskEdge = std::any_of(
+      st.stepComposites.begin(), st.stepComposites.end(), [](const StepComposite& c) {
+        return c.maskEdgeMode >= 2 || c.collapseMode != 0;
+      });
   const bool canCache =
       owner && owner->cacheEligible && st.allExternalCacheable() &&
       (!owner->cacheNeedsGeneratorHead || step0OpaqueGenerator) &&
       st.dualCollapseMode == 0 && st.temporalMode == 0 &&
+      st.depositField.empty() && !hasAnimatedMaskEdge &&
       st.between[0] && st.between[0]->getWidth() == w &&
       st.between[0]->getHeight() == h;
   if (canCache) {
@@ -383,6 +390,11 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       fnv1a64_mix(fullKey, &c.bgOpacity, sizeof(c.bgOpacity));
       fnv1a64_mix(fullKey, &c.blendMode, sizeof(c.blendMode));
       fnv1a64_mix(fullKey, &c.opacity, sizeof(c.opacity));
+      fnv1a64_mix(fullKey, &c.collapseMode, sizeof(c.collapseMode));
+      fnv1a64_mix(fullKey, &c.collapseScale, sizeof(c.collapseScale));
+      fnv1a64_mix(fullKey, &c.maskEdgeMode, sizeof(c.maskEdgeMode));
+      fnv1a64_mix(fullKey, &c.maskLift, sizeof(c.maskLift));
+      fnv1a64_mix(fullKey, c.maskFieldName.data(), c.maskFieldName.size());
       fnv1a64_mix(fullKey, &c.externalMask, sizeof(c.externalMask));
     }
     if (owner->cacheValid && st.seen == st.between[0] && owner->cacheW == w &&
@@ -434,11 +446,21 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       if (comp && comp->maskLift &&
           comp->resolvedMask(autoSelf) == StepComposite::MaskExternal &&
           fx->strengthField >= 0) {
-        extLift = true;
-        compActive =
-            comp->outputMode != StepComposite::OutputEffect ||
-            comp->bgOpacity > 1e-4f ||
-            comp->blendMode != StepComposite::BlendNormal;
+        uint32_t liftOff = 0, liftBytes = 0;
+        const bool hasLiftSource =
+            !comp->maskFieldName.empty()
+                ? (comp->maskFieldName == "depth" ||
+                   screen_read_deposited_field_wgpu(s, comp->maskFieldName) !=
+                       nullptr)
+                : (comp->externalMask != nullptr ||
+                   comp->externalMaskMesh != nullptr);
+        if (hasLiftSource && screen_lifted_pass(s, *fx, liftOff, liftBytes)) {
+          extLift = true;
+          compActive =
+              comp->outputMode != StepComposite::OutputEffect ||
+              comp->bgOpacity > 1e-4f ||
+              comp->blendMode != StepComposite::BlendNormal;
+        }
       }
       if (!extLift && weight >= 0.9999f && !compActive && is_bypassed(*fx))
         continue;
@@ -468,7 +490,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   // During causal timeline roll-up of intermediate frames (f < target), trailing
   // stateless effects after the last NEEDS_FEEDBACK step do not affect future
   // frames — skip them until the target frame renders (3x faster multi-stage chains).
-  if (!doDual && s.rollingUp && !s.backdropRead && !active.empty()) {
+  if (!doDual && s.rollingUp && !s.backdropRead && st.temporalMode == 0 &&
+      st.depositField.empty() && !active.empty()) {
     int lastFb = -1;
     for (int i = 0; i < (int)active.size(); ++i)
       if (active[(size_t)i].plugin &&
@@ -752,11 +775,16 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
             WGPUTexture extLiftW = nullptr;
             if (ec) {
               if (!ec->maskFieldName.empty()) {
-                if (ec->maskFieldName == "depth")
-                  extLiftW = stage_wgpu_of(s, layerDepth);
-                else
+                if (ec->maskFieldName == "depth") {
+                  extLiftTarget = screen_pool_acquire_target(s, w, h, true);
+                  if (extLiftTarget && extLiftTarget->wgpu &&
+                      screen_unpack_depth_to_wgpu(s, layerDepth,
+                                                  extLiftTarget->wgpu))
+                    extLiftW = extLiftTarget->wgpu;
+                } else {
                   extLiftW =
                       screen_read_deposited_field_wgpu(s, ec->maskFieldName);
+                }
               } else if (ec->externalMask) {
                 extLiftTarget = screen_pool_acquire_target(s, w, h, true);
                 if (extLiftTarget && extLiftTarget->wgpu &&
@@ -820,10 +848,17 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
             if (!maskTex && !comp.maskFieldName.empty() &&
                 comp.resolvedMask(step.autoSelf) ==
                     StepComposite::MaskExternal) {
-              maskTex = comp.maskFieldName == "depth"
-                            ? layerDepth
-                            : screen_read_deposited_field_tex(
-                                  s, comp.maskFieldName);
+              if (comp.maskFieldName == "depth") {
+                maskSlot = screen_pool_acquire_layer(s, w, h, false, true);
+                if (maskSlot &&
+                    screen_unpack_depth_to_wgpu(
+                        s, layerDepth, stage_wgpu_of(s, maskSlot->tex))) {
+                  maskTex = maskSlot->tex;
+                }
+              } else {
+                maskTex =
+                    screen_read_deposited_field_tex(s, comp.maskFieldName);
+              }
             }
             if (!maskTex && comp.externalMaskMesh &&
                 comp.resolvedMask(step.autoSelf) ==

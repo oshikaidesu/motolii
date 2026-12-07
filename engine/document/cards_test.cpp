@@ -1125,6 +1125,36 @@ TEST(Cards, PostSolverReadVelocityAndBoxMetrics) {
   doc.Say("kind", "shape", 3);
   doc.Say("signals", "x = 0 5 solved 3 speed 0 10", 3);
   EXPECT_TRUE(std::isfinite(doc_number(*doc.d, 3, "x", 0.5, 0.0)));
+
+  // M2: constant-velocity accel at t=0 must be ~0 (no 240*speed fake spike).
+  doc.Say("kind", "shape", 4);
+  doc.Say("signals", "y = -100 100 solved 1 accel -100 100", 4);
+  EXPECT_NEAR(doc_number(*doc.d, 4, "y", 0.0, 0.0), 0.0, 1e-2);
+
+  // H5: extreme beat div/cycle must stay finite without signed 64-bit overflow UB.
+  doc.Say("kind", "shape", 5);
+  doc.Say("signals", "x = 0 1 beat step 1e20 0 1e25", 5);
+  const double extremeBeat = doc_number(*doc.d, 5, "x", 10.0, 0.0);
+  EXPECT_TRUE(std::isfinite(extremeBeat));
+  EXPECT_GE(extremeBeat, 0.0);
+  EXPECT_LE(extremeBeat, 1.0);
+
+  // H1: adding `deposit_field` after an initial DAG sync bumps structure_version
+  // and reorders producer before consumer.
+  doc_core_sync(*doc.d, 0.0, 0);
+  const uint64_t verBefore = doc.d->core.structure_version();
+  EXPECT_TRUE(doc_say(*doc.d, 5, "deposit_field", "late_bus"));
+  doc.Say("fx", "a.fs", 4);
+  EXPECT_TRUE(doc_say(*doc.d, 4, "effect_mask", "field"));
+  EXPECT_TRUE(doc_say(*doc.d, 4, "effect_mask_field", "late_bus"));
+  doc_core_sync(*doc.d, 0.0, 0);
+  EXPECT_GT(doc.d->core.structure_version(), verBefore);
+  const auto& order2 = doc.d->dag_state.layer_fx_order;
+  const auto itProd = std::find(order2.begin(), order2.end(), 5);
+  const auto itCons = std::find(order2.begin(), order2.end(), 4);
+  ASSERT_NE(itProd, order2.end());
+  ASSERT_NE(itCons, order2.end());
+  EXPECT_LT(itProd, itCons);
 }
 
 }  // namespace

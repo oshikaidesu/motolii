@@ -287,7 +287,7 @@ struct StepComposite {
   bool active(bool autoSelf) const {
     return resolvedMask(autoSelf) != MaskNone || outputMode != OutputEffect ||
            bgOpacity > 1e-4f || blendMode != BlendNormal ||
-           opacity < 1.f - 1e-4f || maskEdgeMode > 0;
+           opacity < 1.f - 1e-4f;
   }
 };
 
@@ -376,6 +376,7 @@ struct ScreenStack {
   // Temporal Field (History / Feedback / Pixel Slit-Scan / Host Datamosh).
   // 0=none, 1=feedback, 2=slitscan (24-frame ring), 3=datamosh (GPU optical-flow advect).
   uint8_t temporalMode = 0;
+  uint8_t temporalAllocMode = 0;
   float temporalAmount = 0.85f;
   uint8_t temporalSeek = 0;  // 0=reset on seek/jump, 1=keep
   filament::Texture* temporalFieldTex = nullptr;

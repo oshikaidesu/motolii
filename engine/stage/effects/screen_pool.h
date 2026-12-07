@@ -105,7 +105,9 @@ struct SharedAudioLink {
 // Stage-shared named 2D GPU Field texture accumulated per frame by layers with
 // `deposit_field`, tagged with Display / Linear / Data semantics.
 struct DepositedField {
+  bool hasWritten = false;
   uint64_t writtenFrame = 0;
+  uint64_t lastUsedFrame = 0;
   uint32_t w = 0, h = 0;
   uint8_t semantics = 0;  // 0=display, 1=linear, 2=data
   WGPUTexture wgpu = nullptr;
@@ -126,6 +128,8 @@ struct StageFxCache {
   SharedAudioLink audioLink;
   std::unordered_map<std::string, DepositedField> depositedFields;
   std::unique_ptr<DawnPass> depositPass[2];
+  // Unpacks Depth32Float (texture_depth_2d) to RGBA16F for mask/lift sampling.
+  std::unique_ptr<DawnPass> depthUnpackPass;
   // Stage-shared flat 2D Canvas2D blit shaders ([0] = sRGB out, [1] = linear
   // out) for bypassing Filament's 3D View render on simple flat layers.
   std::unique_ptr<DawnPass> flatBlit[2];
@@ -286,6 +290,14 @@ filament::Texture* screen_read_deposited_field_tex(Stage& s,
 // (used by `effect_mask_apply = lift` to feed any external layer into Tint AST).
 bool screen_project_mask_to_wgpu(Stage& s, filament::Texture* srcTex,
                                  WGPUTexture dstWgpu, const float hMat[12]);
+
+// Unpacks a Depth32Float texture (`texture_depth_2d`) into an RGBA16F `dstWgpu`
+// target so `fx_composite` and lifted shaders can sample depth safely.
+bool screen_unpack_depth_to_wgpu(Stage& s, filament::Texture* depthTex,
+                                 WGPUTexture dstWgpu);
+
+// Releases GPU temporal buffers owned by `st` when temporal mode is disabled.
+void screen_release_temporal(Stage& s, ScreenStack& st);
 
 }  // namespace motolii
 

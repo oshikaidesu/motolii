@@ -235,7 +235,9 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
     int bestRank = 1000;
     float bestNeutral = 0.f;
     for (const ScriptParameter& sp : fx.parameters) {
-      if (sp.kind != "track" || !(sp.low >= 0.0 && sp.low < sp.high)) continue;
+      const bool nonNeg = (sp.low >= 0.0 && sp.low < sp.high);
+      const bool bipolar = (sp.low < 0.0 && sp.high > 0.0);
+      if (sp.kind != "track" || (!nonNeg && !bipolar)) continue;
       const int idx = find_param_field(sp.name.c_str());
       if (idx < 0) continue;
       const std::string lowName = lower_str(sp.name);
@@ -245,7 +247,7 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
           if (r < bestRank) {
             bestRank = r;
             bestField = idx;
-            bestNeutral = (float)sp.low;
+            bestNeutral = bipolar ? 0.f : (float)sp.low;
           }
           break;
         }

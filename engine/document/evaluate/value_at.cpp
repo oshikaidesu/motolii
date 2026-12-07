@@ -1009,6 +1009,35 @@ double eval_post_solver_metric(Doc& d, int target, const std::string& metric,
   if (metric == "angle")
     return spd > 1e-6 ? std::atan2(v.y, v.x) * 180.0 / M_PI : 0.0;
   if (metric == "accel") {
+    constexpr double kAccDt = 1.0 / 120.0;
+    if (tb.valid && host.body_telemetry) {
+      const double tA = std::max(0.0, ctx.time - kAccDt);
+      const double tB = ctx.time + kAccDt;
+      const double spanAcc = std::max(1e-6, tB - tA);
+      const DocEvalBodyTelemetry tbA =
+          host.body_telemetry(d, target, copyIdx, tA);
+      const DocEvalBodyTelemetry tbB =
+          host.body_telemetry(d, target, copyIdx, tB);
+      if (tbA.valid && tbB.valid) {
+        const double sA = std::sqrt(tbA.vx * tbA.vx + tbA.vy * tbA.vy +
+                                    tbA.vz * tbA.vz);
+        const double sB = std::sqrt(tbB.vx * tbB.vx + tbB.vy * tbB.vy +
+                                    tbB.vz * tbB.vz);
+        return (sB - sA) / spanAcc;
+      }
+      return 0.0;
+    }
+    if (ctx.time < kAccDt) {
+      filament::math::double3 pMid{0.0}, pNext{0.0};
+      filament::math::double2 d2{1.0};
+      sample_pos(ctx.time + kAccDt, pMid, d2);
+      sample_pos(ctx.time + 2.0 * kAccDt, pNext, d2);
+      const filament::math::double3 v0 = (pMid - pos) / kAccDt;
+      const filament::math::double3 v1 = (pNext - pMid) / kAccDt;
+      const double s0 = std::sqrt(v0.x * v0.x + v0.y * v0.y + v0.z * v0.z);
+      const double s1 = std::sqrt(v1.x * v1.x + v1.y * v1.y + v1.z * v1.z);
+      return (s1 - s0) / kAccDt;
+    }
     const double dtA = std::max(1e-6, ctx.time - t0);
     const double dtB = std::max(1e-6, t1 - ctx.time);
     const filament::math::double3 vPrev = (pos - p0) / dtA;
@@ -1118,17 +1147,21 @@ double eval_signal_source(Doc& d, int layer, const char* owner_prop,
       const double bpm =
           std::clamp(doc_number(d, 0, "bpm", ctx.time, 120.0), 1.0, 960.0);
       const double origin = doc_number(d, 0, "bpm_from", 0.0, 0.0);
-      const double div = std::max(1e-4, p.a);
-      const double beats = (ctx.time - origin) * (bpm / 60.0) * div + p.b;
+      const double div = std::clamp(p.a, 1e-4, 1e6);
+      const double phaseOff = std::clamp(p.b, -1e9, 1e9);
+      const double beats = (ctx.time - origin) * (bpm / 60.0) * div + phaseOff;
       if (!std::isfinite(beats)) return 0.0;
       const double fl = std::floor(beats);
       const double frac = beats - fl;
-      const int64_t bi = (int64_t)fl;
+      // Wrap large beat indices safely into int64 range to prevent float->int64 UB.
+      const double wrapped = std::fmod(fl, 1e12);
+      const int64_t bi = std::isfinite(wrapped) ? (int64_t)wrapped : 0;
       if (p.sub == "phase" || p.sub == "trigger") return clamp01(frac);
       if (p.sub == "toggle") return ((bi & 1LL) != 0) ? 1.0 : 0.0;
       if (p.sub == "hash") return clamp01(signal_hash01(bi));
       if (p.sub == "step" || p.sub == "count") {
-        const int64_t n = std::max<int64_t>(2, (int64_t)std::llround(p.c));
+        const int64_t n =
+            (int64_t)std::llround(std::clamp(p.c, 2.0, 1e6));
         const int64_t m = ((bi % n) + n) % n;
         return clamp01((double)m / (double)(n - 1));
       }
