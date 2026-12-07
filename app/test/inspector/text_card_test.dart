@@ -696,14 +696,25 @@ void main() {
       await tester.pump();
       expect(words.last['v_avoid_shape'], 'left');
 
-      // Add a tab stop (defaults to 8R:.) and cycle leader to '-'
+      // Add a tab stop (defaults to 8R:.), type exact position 11.5em, and cycle leader to '-'
       await tester.tap(find.byKey(const ValueKey('text:tabs:add')));
       await tester.pump();
       expect(words.last['v_tab_stops'], '8R:.');
 
+      await tester.tap(find.byKey(const ValueKey('text:tab:0:pos')));
+      await tester.pump();
+      final posField = find.descendant(
+        of: find.byKey(const ValueKey('text:tab:0:pos')),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(posField, '11.5');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(words.last['v_tab_stops'], '11.5R:.');
+
       await tester.tap(find.byKey(const ValueKey('text:tab:0:leader')));
       await tester.pump();
-      expect(words.last['v_tab_stops'], '8R:-');
+      expect(words.last['v_tab_stops'], '11.5R:-');
 
       // Switch alignment to Decimal ('.')
       await tester.tap(
@@ -713,7 +724,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(words.last['v_tab_stops'], '8D:-');
+      expect(words.last['v_tab_stops'], '11.5D:-');
 
       // Remove tab stop
       await tester.tap(find.byKey(const ValueKey('text:tab:0:remove')));
@@ -781,6 +792,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('text:backdrop:swatch:4')));
       await tester.pump();
       expect(words.last['v_text_bg'], '#B8E600E6');
+
+      // Colors ↗ link exists for full palette/alpha picking.
+      expect(
+        find.byKey(const ValueKey('text:backdrop:colors')),
+        findsOneWidget,
+      );
     },
   );
 

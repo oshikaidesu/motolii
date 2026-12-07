@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/text/text_marks.dart'
-    show drawRubyMark, drawTatechuyokoMark;
+    show drawEmphasisMark, drawRubyMark, drawTatechuyokoMark;
 import 'package:motolii/inspector/text/text_ranges.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -309,11 +309,16 @@ class _TextSelectionDecorStripState extends State<TextSelectionDecorStrip> {
               final next = emphasisCycle[(empIdx + 1) % emphasisCycle.length];
               widget.onEmphasis(next.$1);
             },
-            child: (ink) => Text(
-              empIdx == 0 ? '﹅' : emp.$2,
-              style: TextStyles.micro(empIdx == 0 ? Grey.g63 : ink)
-                  .copyWith(fontWeight: empIdx != 0 ? FontWeight.w600 : null),
-            ),
+            child: (ink) => empIdx == 0
+                ? CustomPaint(
+                    size: const Size(12, 12),
+                    painter: Draw((c, s) => drawEmphasisMark(c, s, ink), ink),
+                  )
+                : Text(
+                    emp.$2,
+                    style: TextStyles.micro(ink)
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
           ),
         ),
         if (widget.vertical) ...[
@@ -361,38 +366,31 @@ class _DecorIconPill extends StatelessWidget {
     onTap: onTap,
     tactile: true,
     builder: (_, hot) {
-      final activeBg = Grey.light
-          ? (hot ? Grey.g10 : Grey.g13)
-          : (hot ? Grey.g26 : WindowTokens.raised);
-      final ink = active ? Grey.g95 : (hot ? Grey.g95 : Grey.g63);
+      // Editable value pill: stays in a calm recessed well (matching Hex input)
+      // with an accent icon and crisp ink when populated.
+      final bg = hot ? Grey.g20 : InspectorSkin.well;
+      final iconInk = active ? Accent.ink : (hot ? Grey.g95 : Grey.g63);
+      final textInk = active ? Grey.g95 : (hot ? Grey.g95 : Grey.g63);
       return Container(
         height: Shape.z(22),
         padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
         decoration: BoxDecoration(
-          color: active ? activeBg : (hot ? Grey.g20 : InspectorSkin.well),
+          color: bg,
           borderRadius: Shape.round(5),
-          border: active
+          border: active || hot
               ? Border.all(
-                  color: WindowTokens.segmentEdge,
-                  width: 0.5,
-                  strokeAlign: BorderSide.strokeAlignInside,
+                  color: hot
+                      ? Grey.g38
+                      : (Grey.light ? WindowTokens.bezelEdge : Grey.g26),
+                  width: 0.75,
                 )
-              : null,
-          boxShadow: active && Grey.light
-              ? [
-                  BoxShadow(
-                    color: WindowTokens.segmentShadow,
-                    offset: const Offset(0, 1),
-                    blurRadius: 2,
-                  ),
-                ]
               : null,
         ),
         child: Row(
           children: [
             CustomPaint(
               size: const Size(11, 11),
-              painter: Draw((c, s) => icon(c, s, ink), (ink, active)),
+              painter: Draw((c, s) => icon(c, s, iconInk), (iconInk, active)),
             ),
             SizedBox(width: Shape.s(5)),
             Expanded(
@@ -400,8 +398,8 @@ class _DecorIconPill extends StatelessWidget {
                 text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyles.micro(ink)
-                    .copyWith(fontWeight: active ? FontWeight.w600 : null),
+                style: TextStyles.micro(textInk)
+                    .copyWith(fontWeight: active ? FontWeight.w500 : null),
               ),
             ),
           ],
@@ -428,32 +426,27 @@ class _DecorIconButton extends StatelessWidget {
     onTap: onTap,
     tactile: true,
     builder: (_, hot) {
-      final activeBg = Grey.light
-          ? (hot ? Grey.g10 : Grey.g13)
-          : (hot ? Grey.g26 : WindowTokens.raised);
-      final ink = active ? Grey.g95 : (hot ? Grey.g95 : Grey.g63);
+      final darkOn = active && !Grey.light;
+      final lightOn = active && Grey.light;
+      final bg = lightOn
+          ? (hot ? Grey.g100 : Grey.g91)
+          : darkOn
+          ? (hot ? Grey.g38 : Grey.g26)
+          : (hot ? Grey.g20 : InspectorSkin.well);
+      final ink = lightOn
+          ? Grey.g07
+          : darkOn
+          ? Accent.ink
+          : (hot ? Grey.g95 : Grey.g63);
       return Container(
         width: Shape.z(28),
         height: Shape.z(22),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: active ? activeBg : (hot ? Grey.g20 : InspectorSkin.well),
+          color: bg,
           borderRadius: Shape.round(5),
-          border: active
-              ? Border.all(
-                  color: WindowTokens.segmentEdge,
-                  width: 0.5,
-                  strokeAlign: BorderSide.strokeAlignInside,
-                )
-              : null,
-          boxShadow: active && Grey.light
-              ? [
-                  BoxShadow(
-                    color: WindowTokens.segmentShadow,
-                    offset: const Offset(0, 1),
-                    blurRadius: 2,
-                  ),
-                ]
+          border: darkOn
+              ? Border.all(color: WindowTokens.segmentEdge, width: 0.75)
               : null,
         ),
         child: child(ink),
@@ -462,7 +455,7 @@ class _DecorIconButton extends StatelessWidget {
   );
 }
 
-/// Compact icon-only dice button using Motolii's `ChipLook.tool` and `DicePainter`.
+/// Compact 1-click dice chip using Motolii's `ChipLook.tool` and `DicePainter` for playful Jitter.
 class JitterDiceButton extends StatelessWidget {
   const JitterDiceButton({required this.face, required this.onRoll, super.key});
 
@@ -475,21 +468,31 @@ class JitterDiceButton extends StatelessWidget {
     'Playful Jitter — roll tasteful per-character size & baseline rhythm',
     Chip(
       key: const ValueKey('text:jitter:roll'),
-      label: '',
+      label: 'Jitter',
       look: ChipLook.tool,
       onTap: onRoll,
-      glyph: (ink) => SizedBox(
-        width: Shape.z(12),
-        height: Shape.z(12),
-        child: FittedBox(
-          child: SizedBox(
-            width: Shape.z(16),
-            height: Shape.z(16),
-            child: CustomPaint(
-              painter: DicePainter(ink, face.clamp(1, 6), filled: true),
+      glyph: (ink) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: Shape.z(12),
+            height: Shape.z(12),
+            child: FittedBox(
+              child: SizedBox(
+                width: Shape.z(16),
+                height: Shape.z(16),
+                child: CustomPaint(
+                  painter: DicePainter(ink, face.clamp(1, 6), filled: true),
+                ),
+              ),
             ),
           ),
-        ),
+          SizedBox(width: Shape.s(4)),
+          Text(
+            'Jitter',
+            style: TextStyles.micro(ink).copyWith(fontWeight: FontWeight.w500),
+          ),
+        ],
       ),
     ),
   );

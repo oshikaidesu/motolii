@@ -1,10 +1,12 @@
-// Minimal Text footer (`Bg` toggle + active summary + Figma-style `⋯` Type Details
-// popover) and compact 2-row Backdrop strip. Moves low-frequency typography controls
-// (`Type`, `Flow`, `OpenType`, `Glyphs`) out of the primary card into one floating
-// popover with visual icons and shape silhouettes instead of walls of text labels.
+// Minimal Text footer (`Bg` toggle + clickable summary + Figma-style `⋯` Type Details
+// popover with auto flip) and compact 2-row Backdrop drawer. Balances minimal chrome
+// with immediate legibility: labeled 3x2 toggles, shape silhouettes, scrubbable `em`
+// tab stops, live OpenType previews, and unified `Colors ↗` backdrop linking.
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/controls/link_line.dart'
+    show LinkTo, openPanelLink;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/inspector_protocol.dart';
@@ -21,13 +23,14 @@ import 'package:motolii/widgets/controls.dart'
     show Chip, ChipLook, IconPress, Pressable, Segmented;
 import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 /// Available tabs inside the floating `Type Details` popover.
 enum TextDetailsTab { type, flow, openType, glyphs }
 
-/// Compact 2-row Backdrop strip shown inside the Text card ONLY while a backdrop
-/// fill is active: Row 1 has 4 swatches + custom hex; Row 2 has Block/Line icon
-/// switch + continuous scrub cells for Pad X / Pad Y / Radius (zero text labels).
+/// Compact 2-row Backdrop drawer shown directly below the `Bg` toggle while active:
+/// Row 1 has 4 quick swatches + editable Hex + `Colors ↗` panel link;
+/// Row 2 has Block/Line icons + continuous scrub cells for `↔` Pad X / `↕` Pad Y / `╭` Radius.
 class TextBackdropStrip extends StatelessWidget {
   const TextBackdropStrip({
     required this.doc,
@@ -83,13 +86,13 @@ class TextBackdropStrip extends StatelessWidget {
                     tactile: true,
                     builder: (_, hot) => Container(
                       width: Shape.z(22),
-                      height: Shape.z(20),
+                      height: Shape.z(22),
                       padding: selected
                           ? const EdgeInsets.all(1.5)
                           : EdgeInsets.zero,
                       decoration: BoxDecoration(
                         color: selected ? WindowTokens.card : null,
-                        borderRadius: Shape.round(4),
+                        borderRadius: Shape.round(5),
                         border: Border.all(
                           color: selected
                               ? Grey.g95
@@ -100,7 +103,7 @@ class TextBackdropStrip extends StatelessWidget {
                       child: Container(
                         decoration: BoxDecoration(
                           color: parsed ?? InspectorSkin.well,
-                          borderRadius: Shape.round(selected ? 2.5 : 3),
+                          borderRadius: Shape.round(selected ? 3 : 4),
                         ),
                       ),
                     ),
@@ -114,7 +117,28 @@ class TextBackdropStrip extends StatelessWidget {
                 fieldKey: const ValueKey('text:backdrop:hex'),
                 value: bgRaw,
                 hint: '#RRGGBBAA',
+                height: 22,
                 onDone: (v) => doc.str(bgKey, v),
+              ),
+            ),
+            SizedBox(width: Shape.s(4)),
+            maybeTip(
+              context,
+              'Pick backdrop color in Colors shelf',
+              Pressable(
+                key: const ValueKey('text:backdrop:colors'),
+                tactile: true,
+                onTap: () => openPanelLink(doc, bgKey, LinkTo.colors),
+                builder: (_, hot) => Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(3),
+                    vertical: Shape.s(2),
+                  ),
+                  child: Text(
+                    'Colors ↗',
+                    style: TextStyles.micro(hot ? Grey.g95 : Grey.g63),
+                  ),
+                ),
               ),
             ),
           ],
@@ -152,8 +176,8 @@ class TextBackdropStrip extends StatelessWidget {
 }
 
 /// Quiet 1-row footer at the bottom of the Text card:
-/// left = Backdrop (`Bg`) toggle, middle = quiet summary of active advanced settings,
-/// right = Figma-style `⋯` trigger opening the single floating `TextDetailsPopover`.
+/// left = Backdrop (`Bg`) toggle, middle+right = clickable summary & Figma-style `⋯`
+/// trigger opening the single floating `TextDetailsPopover` (auto-flipping above if near bottom).
 class TextDetailsFooter extends StatefulWidget {
   const TextDetailsFooter({
     required this.doc,
@@ -224,6 +248,14 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
     }
     final overlay = Overlay.maybeOf(context);
     if (overlay == null) return;
+    // Flip popover upward automatically when the Text card sits near the window bottom.
+    var openAbove = false;
+    final box = context.findRenderObject();
+    final mq = MediaQuery.maybeOf(context);
+    if (box is RenderBox && mq != null && box.hasSize) {
+      final bottomY = box.localToGlobal(Offset(0, box.size.height)).dy;
+      openAbove = (mq.size.height - bottomY) < 320.0 && bottomY > 320.0;
+    }
     _entry = OverlayEntry(
       builder: (_) => Stack(
         children: [
@@ -235,9 +267,13 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
           ),
           CompositedTransformFollower(
             link: _link,
-            targetAnchor: Alignment.bottomRight,
-            followerAnchor: Alignment.topRight,
-            offset: Offset(0, Shape.s(4)),
+            targetAnchor: openAbove
+                ? Alignment.topRight
+                : Alignment.bottomRight,
+            followerAnchor: openAbove
+                ? Alignment.bottomRight
+                : Alignment.topRight,
+            offset: Offset(0, openAbove ? -Shape.s(4) : Shape.s(4)),
             child: ListenableBuilder(
               listenable: widget.doc,
               builder: (_, _) => TextDetailsPopover(
@@ -291,6 +327,8 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
       if (feats.isNotEmpty) out.add(feats.take(3).join(' '));
       return out;
     }
+    final slant = doc.get(InspectorKey.value('italic')) ?? 0.0;
+    final split = (doc.get(InspectorKey.value('split')) ?? 0).round();
     final metrics = (doc.get(InspectorKey.value('metrics')) ?? 0).round();
     final kinsoku = (doc.get(InspectorKey.value('kinsoku')) ?? 0).round();
     final hanging = (doc.get(InspectorKey.value('hanging')) ?? 0) > 0.5;
@@ -307,6 +345,10 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
       doc.strings[InspectorKey.value('font_features')] ?? '',
     );
 
+    if (slant.abs() >= 0.1) out.add('${slant.round()}°');
+    if (layer.containsKey('split') && split > 0 && split < 4) {
+      out.add(const ['', 'Letters', 'Words', 'Lines'][split]);
+    }
     if (layer.containsKey('metrics') && metrics > 0 && metrics < 3) {
       out.add(const ['', 'palt', 'halt'][metrics]);
     }
@@ -362,104 +404,117 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
                   tactile: true,
                   onTap: () =>
                       doc.str(bgKey, bgOn ? '' : TextBackdropStrip.defaultHex),
-                  builder: (_, hot) => Container(
-                    height: Shape.z(20),
-                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                    decoration: BoxDecoration(
-                      color: bgOn
-                          ? _activeSurface(hot)
-                          : (hot ? Grey.g20 : null),
-                      borderRadius: Shape.round(4),
-                      border: bgOn
-                          ? Border.all(
-                              color: WindowTokens.segmentEdge,
-                              width: 0.5,
-                            )
-                          : null,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (bgColor != null)
-                          Container(
-                            width: Shape.z(8),
-                            height: Shape.z(8),
-                            decoration: BoxDecoration(
-                              color: bgColor,
-                              borderRadius: Shape.round(2),
-                              border: Border.all(color: Grey.g44, width: 0.5),
-                            ),
-                          )
-                        else
-                          CustomPaint(
-                            size: const Size(12, 12),
-                            painter: Draw(
-                              (c, s) => drawBackdropMark(
-                                c,
-                                s,
-                                hot ? Grey.g95 : Grey.g63,
+                  builder: (_, hot) {
+                    final bg = bgOn
+                        ? (hot ? Grey.g100 : Grey.g91)
+                        : (hot ? Grey.g20 : null);
+                    final ink = bgOn ? Grey.g07 : (hot ? Grey.g95 : Grey.g63);
+                    return Container(
+                      height: Shape.z(20),
+                      padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                      decoration: BoxDecoration(
+                        color: bg,
+                        borderRadius: Shape.round(4),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (bgColor != null)
+                            Container(
+                              width: Shape.z(8),
+                              height: Shape.z(8),
+                              decoration: BoxDecoration(
+                                color: bgColor,
+                                borderRadius: Shape.round(2),
+                                border: Border.all(
+                                  color: Grey.g07.withValues(alpha: 0.45),
+                                  width: 0.5,
+                                ),
                               ),
-                              hot,
+                            )
+                          else
+                            CustomPaint(
+                              size: const Size(12, 12),
+                              painter: Draw(
+                                (c, s) => drawBackdropMark(c, s, ink),
+                                ink,
+                              ),
+                            ),
+                          SizedBox(width: Shape.s(4)),
+                          Text(
+                            'Bg',
+                            style: TextStyles.micro(ink).copyWith(
+                              fontWeight: bgOn ? FontWeight.w600 : null,
                             ),
                           ),
-                        SizedBox(width: Shape.s(4)),
-                        Text(
-                          'Bg',
-                          style: TextStyles.micro(
-                            bgOn || hot ? Grey.g95 : Grey.g63,
-                          ).copyWith(fontWeight: bgOn ? FontWeight.w600 : null),
-                        ),
-                      ],
-                    ),
-                  ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
             SizedBox(width: Shape.s(6)),
             Expanded(
-              child: summary.isEmpty
-                  ? const SizedBox.shrink()
-                  : Text(
-                      summary.take(4).join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyles.micro(Grey.g63),
-                    ),
-            ),
-            SizedBox(width: Shape.s(4)),
-            CompositedTransformTarget(
-              link: _link,
-              child: maybeTip(
-                context,
-                'Type Details — Typesetting, Flow, OpenType & Glyphs',
-                Pressable(
-                  key: const ValueKey('text:details:open'),
-                  tactile: true,
-                  onTap: _toggle,
-                  builder: (_, hot) => Container(
-                    width: Shape.z(26),
-                    height: Shape.z(20),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: open
-                          ? _activeSurface(hot)
-                          : (hot ? Grey.g20 : null),
-                      borderRadius: Shape.round(4),
-                      border: open
-                          ? Border.all(
-                              color: WindowTokens.segmentEdge,
-                              width: 0.5,
-                            )
-                          : null,
-                    ),
-                    child: CustomPaint(
-                      size: const Size(14, 14),
-                      painter: Draw(
-                        (c, s) => drawMoreDots(
-                          c,
-                          s,
-                          open || hot ? Grey.g95 : Grey.g63,
-                        ),
-                        (open, hot),
+              child: CompositedTransformTarget(
+                link: _link,
+                child: maybeTip(
+                  context,
+                  widget.scoped
+                      ? 'OpenType & Glyphs for selection'
+                      : 'Type Details — Typesetting, Flow, OpenType & Glyphs',
+                  Pressable(
+                    key: const ValueKey('text:details:open'),
+                    tactile: true,
+                    onTap: _toggle,
+                    builder: (_, hot) => Container(
+                      height: Shape.z(20),
+                      padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
+                      decoration: BoxDecoration(
+                        color: open
+                            ? (hot ? Grey.g100 : Grey.g91)
+                            : (hot ? Grey.g20 : null),
+                        borderRadius: Shape.round(4),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: summary.isEmpty
+                                ? (widget.scoped
+                                      ? Text(
+                                          'OpenType · Glyphs',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyles.micro(
+                                            open
+                                                ? Grey.g07
+                                                : (hot ? Grey.g95 : Grey.g63),
+                                          ),
+                                        )
+                                      : const SizedBox.shrink())
+                                : Text(
+                                    summary.take(4).join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyles.micro(
+                                      open
+                                          ? Grey.g07
+                                          : (hot ? Grey.g95 : Grey.g63),
+                                    ),
+                                  ),
+                          ),
+                          SizedBox(width: Shape.s(4)),
+                          CustomPaint(
+                            size: const Size(14, 14),
+                            painter: Draw(
+                              (c, s) => drawMoreDots(
+                                c,
+                                s,
+                                open ? Grey.g07 : (hot ? Grey.g95 : Grey.g63),
+                              ),
+                              (open, hot),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -474,7 +529,7 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
 }
 
 /// Single Figma-style floating Type Details popover hosting all advanced typography
-/// controls in compact icon/silhouette-first tabs (`Type`, `Flow`, `OT`, `Glyphs`).
+/// controls in compact, clearly legible tabs (`Type`, `Flow`, `OT`/`OpenType`, `Glyphs`).
 class TextDetailsPopover extends StatefulWidget {
   const TextDetailsPopover({
     required this.doc,
@@ -584,10 +639,10 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
     super.dispose();
   }
 
-  static String _tabLabel(TextDetailsTab t) => switch (t) {
+  String _tabLabel(TextDetailsTab t, int count) => switch (t) {
     TextDetailsTab.type => 'Type',
     TextDetailsTab.flow => 'Flow',
-    TextDetailsTab.openType => 'OT',
+    TextDetailsTab.openType => count <= 2 ? 'OpenType' : 'OT',
     TextDetailsTab.glyphs => 'Glyphs',
   };
 
@@ -610,7 +665,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
       },
       child: Container(
         key: const ValueKey('text:details:popover'),
-        width: Shape.z(284),
+        width: Shape.z(288),
         padding: EdgeInsets.all(Shape.s(8)),
         decoration: BoxDecoration(
           color: WindowTokens.card,
@@ -627,7 +682,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
                 Expanded(
                   child: Segmented(
                     key: const ValueKey('text:details:tabs'),
-                    items: [for (final t in tabs) _tabLabel(t)],
+                    items: [for (final t in tabs) _tabLabel(t, tabs.length)],
                     itemKeys: [
                       for (final t in tabs)
                         ValueKey('text:details:tab:${t.name}'),
@@ -699,27 +754,18 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
         .round()
         .clamp(0, widget.palettes > 0 ? widget.palettes - 1 : 0);
 
-    final activeNotes = <String>[
-      if (hasMetrics && metrics != 0) const ['', 'palt', 'halt'][metrics],
-      if (hasKinsoku && kinsoku != 0)
-        const ['', 'Strict', 'Loose', 'No break'][kinsoku],
-      if (hasHanging && hanging) 'Hang',
-      if (hasHyphens && hyphens) 'Hyphen',
-      if (hasAutoFit && autoFit) 'Auto-fit',
-      if (smartType) 'Smart',
-    ];
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // 1. Visual icon bar (zero word labels; hover explains, 1-line summary confirms).
+        // 1. 3x2 icon + concise label/state toggles (readable without hover, clear ON/OFF).
         Row(
           children: [
             if (hasMetrics)
               Expanded(
-                child: _VisualToggleButton(
+                child: _LabeledToggleTile(
                   key: const ValueKey('text:metrics'),
+                  label: const ['Fixed', 'palt', 'halt'][metrics],
                   active: metrics != 0,
                   tip: const [
                     'Metrics: Fixed width (click for proportional palt)',
@@ -734,10 +780,16 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
                 ),
               ),
             if (hasKinsoku) ...[
-              SizedBox(width: Shape.s(3)),
+              SizedBox(width: Shape.s(4)),
               Expanded(
-                child: _VisualToggleButton(
+                child: _LabeledToggleTile(
                   key: const ValueKey('text:kinsoku'),
+                  label: const [
+                    'Kinsoku',
+                    'Strict',
+                    'Loose',
+                    'No brk',
+                  ][kinsoku],
                   active: kinsoku != 0,
                   tip: const [
                     'Line break (kinsoku): Normal',
@@ -754,10 +806,11 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
               ),
             ],
             if (hasHanging) ...[
-              SizedBox(width: Shape.s(3)),
+              SizedBox(width: Shape.s(4)),
               Expanded(
-                child: _VisualToggleButton(
+                child: _LabeledToggleTile(
                   key: const ValueKey('text:hanging'),
+                  label: 'Hang',
                   active: hanging,
                   tip: hanging
                       ? 'Hanging punctuation ON (、。 hang past margin)'
@@ -768,11 +821,16 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
                 ),
               ),
             ],
-            if (hasHyphens) ...[
-              SizedBox(width: Shape.s(3)),
+          ],
+        ),
+        SizedBox(height: Shape.s(4)),
+        Row(
+          children: [
+            if (hasHyphens)
               Expanded(
-                child: _VisualToggleButton(
+                child: _LabeledToggleTile(
                   key: const ValueKey('text:hyphens'),
+                  label: 'Hyphen',
                   active: hyphens,
                   tip: hyphens ? 'Auto hyphenation ON' : 'Auto hyphenation OFF',
                   painter: drawHyphenMark,
@@ -780,12 +838,12 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
                       doc.set(InspectorKey.value('hyphens'), hyphens ? 0 : 1),
                 ),
               ),
-            ],
             if (hasAutoFit) ...[
-              SizedBox(width: Shape.s(3)),
+              SizedBox(width: Shape.s(4)),
               Expanded(
-                child: _VisualToggleButton(
+                child: _LabeledToggleTile(
                   key: const ValueKey('text:auto_fit'),
+                  label: 'Auto-fit',
                   active: autoFit,
                   tip: autoFit
                       ? 'Auto-fit ON — shrinks to fit box'
@@ -796,10 +854,11 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
                 ),
               ),
             ],
-            SizedBox(width: Shape.s(3)),
+            SizedBox(width: Shape.s(4)),
             Expanded(
-              child: _VisualToggleButton(
+              child: _LabeledToggleTile(
                 key: const ValueKey('text:smart_type'),
+                label: 'Smart',
                 active: smartType,
                 tip: smartType
                     ? 'Smart typography ON (-> →, -- —, --> ⟶, ... …, 1/2 ½)'
@@ -810,55 +869,60 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
             ),
           ],
         ),
-        if (activeNotes.isNotEmpty) ...[
-          SizedBox(height: Shape.s(3)),
-          Text(
-            activeNotes.join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyles.micro(Grey.g63),
-          ),
+        if (widget.slantCell != null) ...[
+          SizedBox(height: Shape.s(6)),
+          widget.slantCell!,
         ],
-        if (widget.slantCell != null || hasSplit) ...[
+        if (hasSplit) ...[
           SizedBox(height: Shape.s(6)),
           Row(
             children: [
-              if (widget.slantCell != null) Expanded(child: widget.slantCell!),
-              if (widget.slantCell != null && hasSplit)
-                SizedBox(width: Shape.s(6)),
-              if (hasSplit)
-                Expanded(
-                  child: _IconBar(
-                    groupKey: const ValueKey('text:split'),
-                    itemKeyPrefix: 'text:split',
-                    index: split,
-                    tips: const [
-                      'Split: Whole text',
-                      'Split: Letters',
-                      'Split: Words',
-                      'Split: Lines',
-                    ],
-                    painters: [
-                      for (var i = 0; i < 4; i++)
-                        (c, s, ink) => drawSplitMark(c, s, ink, i),
-                    ],
-                    onChanged: (i) =>
-                        doc.set(InspectorKey.value('split'), i.toDouble()),
-                  ),
+              SizedBox(
+                width: Shape.z(40),
+                child: Text('Split', style: TextStyles.micro(Grey.g63)),
+              ),
+              Expanded(
+                child: _IconBar(
+                  groupKey: const ValueKey('text:split'),
+                  itemKeyPrefix: 'text:split',
+                  index: split,
+                  tips: const [
+                    'Split: Whole text',
+                    'Split: Letters',
+                    'Split: Words',
+                    'Split: Lines',
+                  ],
+                  painters: [
+                    for (var i = 0; i < 4; i++)
+                      (c, s, ink) => drawSplitMark(c, s, ink, i),
+                  ],
+                  onChanged: (i) =>
+                      doc.set(InspectorKey.value('split'), i.toDouble()),
                 ),
+              ),
             ],
           ),
         ],
         if (hasLocale) ...[
           SizedBox(height: Shape.s(6)),
-          Segmented(
-            key: const ValueKey('text:locale'),
-            items: const ['Auto', 'JP', 'SC', 'TC', 'KR', 'EN'],
-            index: locale,
-            subtle: true,
-            compact: true,
-            onChanged: (i) =>
-                doc.set(InspectorKey.value('text_locale'), i.toDouble()),
+          Row(
+            children: [
+              SizedBox(
+                width: Shape.z(40),
+                child: Text('Locale', style: TextStyles.micro(Grey.g63)),
+              ),
+              Expanded(
+                child: Segmented(
+                  key: const ValueKey('text:locale'),
+                  items: const ['Auto', 'JP', 'SC', 'TC', 'KR', 'EN'],
+                  index: locale,
+                  subtle: true,
+                  compact: true,
+                  onChanged: (i) =>
+                      doc.set(InspectorKey.value('text_locale'), i.toDouble()),
+                ),
+              ),
+            ],
           ),
         ],
         if (hasPalette) ...[
@@ -866,13 +930,13 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
           maybeTip(
             context,
             widget.colorKind.isEmpty
-                ? 'Color font palette (CPAL)'
+                ? 'Color font palette (OpenType CPAL)'
                 : 'Color font palette (${widget.colorKind.toUpperCase()} CPAL)',
             Row(
               children: [
                 SizedBox(
                   width: Shape.z(40),
-                  child: Text('CPAL', style: TextStyles.micro(Grey.g63)),
+                  child: Text('Palette', style: TextStyles.micro(Grey.g63)),
                 ),
                 Expanded(
                   child: Segmented(
@@ -895,7 +959,12 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
           ),
         ],
         if (widget.onApplyBalance != null || widget.onRollJitter != null) ...[
-          SizedBox(height: Shape.s(8)),
+          // Hairline separates persistent state toggles above from one-shot style commands below.
+          Container(
+            margin: EdgeInsets.symmetric(vertical: Shape.s(7)),
+            height: 1,
+            color: const InspectorHairline().rule,
+          ),
           Wrap(
             spacing: Shape.s(4),
             runSpacing: Shape.s(4),
@@ -944,7 +1013,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
 
   static String _leaderDisplay(String? ch) => switch (ch) {
     null || '' => '—',
-    '.' => '···',
+    '.' => '...',
     '-' => '---',
     '_' => '___',
     '・' => '・・・',
@@ -975,7 +1044,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
           Row(
             children: [
               SizedBox(
-                width: Shape.z(36),
+                width: Shape.z(40),
                 child: Text('Box', style: TextStyles.micro(Grey.g63)),
               ),
               Expanded(
@@ -1020,7 +1089,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
           Row(
             children: [
               SizedBox(
-                width: Shape.z(36),
+                width: Shape.z(40),
                 child: Text('Avoid', style: TextStyles.micro(Grey.g63)),
               ),
               Expanded(
@@ -1251,12 +1320,15 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
   }
 }
 
-Color _activeSurface(bool hot) => Grey.light
+Color _segmentedActiveBg(bool hot) => Grey.light
     ? (hot ? Grey.g10 : Grey.g13)
     : (hot ? Grey.g26 : WindowTokens.raised);
 
-class _VisualToggleButton extends StatelessWidget {
-  const _VisualToggleButton({
+/// Standalone toggle with icon + concise label/state, using monochrome inverted ON fill
+/// (matching `ChipLook.tool`) so active vs inactive is unmistakable in both Dark & Light modes.
+class _LabeledToggleTile extends StatelessWidget {
+  const _LabeledToggleTile({
+    required this.label,
     required this.active,
     required this.tip,
     required this.painter,
@@ -1264,6 +1336,7 @@ class _VisualToggleButton extends StatelessWidget {
     super.key,
   });
 
+  final String label;
   final bool active;
   final String tip;
   final void Function(Canvas, Size, Color) painter;
@@ -1277,35 +1350,54 @@ class _VisualToggleButton extends StatelessWidget {
       onTap: onTap,
       tactile: true,
       builder: (_, hot) {
-        final ink = active ? Grey.g95 : (hot ? Grey.g95 : Grey.g63);
+        final darkOn = active && !Grey.light;
+        final lightOn = active && Grey.light;
+        final bg = lightOn
+            ? (hot ? Grey.g100 : Grey.g91)
+            : darkOn
+            ? (hot ? Grey.g38 : Grey.g26)
+            : (hot ? Grey.g20 : InspectorSkin.well);
+        final iconInk = lightOn
+            ? Grey.g07
+            : darkOn
+            ? Accent.ink
+            : (hot ? Grey.g95 : Grey.g56);
+        final textInk = lightOn
+            ? Grey.g07
+            : darkOn
+            ? Grey.g95
+            : (hot ? Grey.g95 : Grey.g56);
         return Container(
-          height: Shape.z(24),
-          alignment: Alignment.center,
+          height: Shape.z(22),
+          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
           decoration: BoxDecoration(
-            color: active
-                ? _activeSurface(hot)
-                : (hot ? Grey.g20 : InspectorSkin.well),
+            color: bg,
             borderRadius: Shape.round(5),
-            border: active
-                ? Border.all(
-                    color: WindowTokens.segmentEdge,
-                    width: 0.5,
-                    strokeAlign: BorderSide.strokeAlignInside,
-                  )
-                : null,
-            boxShadow: active && Grey.light
-                ? [
-                    BoxShadow(
-                      color: WindowTokens.segmentShadow,
-                      offset: const Offset(0, 1),
-                      blurRadius: 2,
-                    ),
-                  ]
+            border: darkOn
+                ? Border.all(color: WindowTokens.segmentEdge, width: 0.75)
                 : null,
           ),
-          child: CustomPaint(
-            size: const Size(14, 14),
-            painter: Draw((c, s) => painter(c, s, ink), (ink, active)),
+          child: Row(
+            children: [
+              CustomPaint(
+                size: const Size(12, 12),
+                painter: Draw((c, s) => painter(c, s, iconInk), (
+                  iconInk,
+                  active,
+                )),
+              ),
+              SizedBox(width: Shape.s(4)),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.micro(textInk).copyWith(
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -1356,7 +1448,9 @@ class _IconBar extends StatelessWidget {
                   return Container(
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: on ? _activeSurface(hot) : (hot ? Grey.g20 : null),
+                      color: on
+                          ? _segmentedActiveBg(hot)
+                          : (hot ? Grey.g20 : null),
                       borderRadius: Shape.round(4),
                       border: on
                           ? Border.all(
@@ -1427,16 +1521,18 @@ class _InlineField extends StatelessWidget {
     required this.value,
     required this.hint,
     required this.onDone,
+    this.height = 20,
   });
 
   final Key fieldKey;
   final String value;
   final String hint;
+  final double height;
   final ValueChanged<String> onDone;
 
   @override
   Widget build(BuildContext context) => Container(
-    height: Shape.z(20),
+    height: Shape.z(height),
     padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
     decoration: BoxDecoration(
       color: InspectorSkin.well,
@@ -1485,6 +1581,100 @@ class _QuietAddRow extends StatelessWidget {
   );
 }
 
+/// Scrubbable + directly editable tab stop position (`8em`):
+/// drag horizontally for 0.5em precision or click to type an exact value.
+class _TabPosField extends StatefulWidget {
+  const _TabPosField({required this.posEm, required this.onChanged, super.key});
+
+  final double posEm;
+  final ValueChanged<double> onChanged;
+
+  @override
+  State<_TabPosField> createState() => _TabPosFieldState();
+}
+
+class _TabPosFieldState extends State<_TabPosField> {
+  bool _editing = false;
+  double _dragStart = 0;
+  double _dragAccum = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final numStr = widget.posEm == widget.posEm.roundToDouble()
+        ? '${widget.posEm.round()}'
+        : widget.posEm.toStringAsFixed(1);
+    if (_editing) {
+      return Container(
+        width: Shape.z(36),
+        height: Shape.z(20),
+        padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: InspectorSkin.well,
+          borderRadius: Shape.round(4),
+          border: Border.all(color: Accent.ink),
+        ),
+        child: TypedField(
+          text: numStr,
+          take: true,
+          standing: true,
+          align: TextAlign.center,
+          style: TextStyles.micro(Grey.g95),
+          cursor: Grey.g95,
+          backgroundCursor: Grey.g20,
+          selection: Role.selected.withValues(alpha: 0.4),
+          onDone: (said) {
+            if (said != null) {
+              final cleaned = said.trim().replaceAll(RegExp(r'[^0-9.]'), '');
+              final parsed = double.tryParse(cleaned);
+              if (parsed != null && parsed.isFinite) {
+                widget.onChanged(parsed.clamp(0.5, 60.0));
+              }
+            }
+            if (mounted) setState(() => _editing = false);
+          },
+        ),
+      );
+    }
+    return maybeTip(
+      context,
+      'Tab position in em — drag horizontally to scrub or click to type',
+      MouseRegion(
+        cursor: SystemMouseCursors.resizeLeftRight,
+        child: GestureDetector(
+          supportedDevices: pressingDevices,
+          onHorizontalDragStart: (_) {
+            _dragStart = widget.posEm;
+            _dragAccum = 0;
+          },
+          onHorizontalDragUpdate: (d) {
+            _dragAccum += d.delta.dx;
+            final stepped = ((_dragStart + _dragAccum * 0.08) * 2).round() / 2;
+            widget.onChanged(stepped.clamp(0.5, 60.0));
+          },
+          onHorizontalDragCancel: () => _dragAccum = 0,
+          onTap: () => setState(() => _editing = true),
+          child: Container(
+            width: Shape.z(36),
+            height: Shape.z(20),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: InspectorSkin.well,
+              borderRadius: Shape.round(4),
+            ),
+            child: Text(
+              '${numStr}em',
+              maxLines: 1,
+              overflow: TextOverflow.clip,
+              style: TextStyles.micro(Grey.g91),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TabStopRow extends StatelessWidget {
   const _TabStopRow({
     required this.index,
@@ -1510,36 +1700,13 @@ class _TabStopRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final alignIdx = _alignCodes.indexOf(stop.align).clamp(0, 3);
-    final posLabel = stop.posEm == stop.posEm.roundToDouble()
-        ? '${stop.posEm.round()}×'
-        : '${stop.posEm.toStringAsFixed(1)}×';
     final hasLeader = stop.leader != null;
     return Row(
       children: [
-        maybeTip(
-          context,
-          'Tab position in em — click to step (+2×)',
-          Pressable(
-            key: ValueKey('text:tab:$index:pos'),
-            tactile: true,
-            onTap: () {
-              final next = stop.posEm >= 48 ? 4.0 : stop.posEm + 2.0;
-              onPosChanged(next);
-            },
-            builder: (_, hot) => Container(
-              width: Shape.z(32),
-              height: Shape.z(20),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: hot ? Grey.g20 : InspectorSkin.well,
-                borderRadius: Shape.round(4),
-              ),
-              child: Text(
-                posLabel,
-                style: TextStyles.micro(hot ? Grey.g95 : Grey.g91),
-              ),
-            ),
-          ),
+        _TabPosField(
+          key: ValueKey('text:tab:$index:pos'),
+          posEm: stop.posEm,
+          onChanged: onPosChanged,
         ),
         SizedBox(width: Shape.s(4)),
         Expanded(
@@ -1555,37 +1722,43 @@ class _TabStopRow extends StatelessWidget {
         SizedBox(width: Shape.s(4)),
         maybeTip(
           context,
-          'Tab leader — click to cycle (None / ··· / --- / ___ / ・・・)',
+          'Tab leader — click to cycle (None / ... / --- / ___ / ・・・)',
           Pressable(
             key: ValueKey('text:tab:$index:leader'),
             onTap: onCycleLeader,
             tactile: true,
-            builder: (_, hot) => Container(
-              width: Shape.z(38),
-              height: Shape.z(20),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: hasLeader
-                    ? _activeSurface(hot)
-                    : (hot ? Grey.g20 : InspectorSkin.well),
-                borderRadius: Shape.round(4),
-                border: hasLeader
-                    ? Border.all(
-                        color: WindowTokens.segmentEdge,
-                        width: 0.5,
-                        strokeAlign: BorderSide.strokeAlignInside,
-                      )
-                    : null,
-              ),
-              child: Text(
-                leaderLabel,
-                maxLines: 1,
-                overflow: TextOverflow.clip,
-                style: TextStyles.micro(
-                  hasLeader ? Grey.g95 : (hot ? Grey.g95 : Grey.g63),
-                ).copyWith(fontWeight: hasLeader ? FontWeight.w600 : null),
-              ),
-            ),
+            builder: (_, hot) {
+              final darkOn = hasLeader && !Grey.light;
+              final lightOn = hasLeader && Grey.light;
+              return Container(
+                width: Shape.z(36),
+                height: Shape.z(20),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: lightOn
+                      ? (hot ? Grey.g100 : Grey.g91)
+                      : darkOn
+                      ? (hot ? Grey.g38 : Grey.g26)
+                      : (hot ? Grey.g20 : InspectorSkin.well),
+                  borderRadius: Shape.round(4),
+                  border: darkOn
+                      ? Border.all(color: WindowTokens.segmentEdge, width: 0.75)
+                      : null,
+                ),
+                child: Text(
+                  leaderLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.clip,
+                  style: TextStyles.micro(
+                    lightOn
+                        ? Grey.g07
+                        : darkOn
+                        ? Grey.g95
+                        : (hot ? Grey.g95 : Grey.g63),
+                  ).copyWith(fontWeight: hasLeader ? FontWeight.w600 : null),
+                ),
+              );
+            },
           ),
         ),
         SizedBox(width: Shape.s(2)),
@@ -1649,7 +1822,7 @@ class _FeatureCompareRow extends StatelessWidget {
         decoration: BoxDecoration(
           color: active
               ? (Grey.light
-                    ? (hot ? Grey.g10 : InspectorSkin.well)
+                    ? (hot ? Grey.g20 : InspectorSkin.well)
                     : (hot ? Grey.g26 : WindowTokens.raised))
               : (hot ? Grey.g20 : null),
           borderRadius: Shape.round(4),
@@ -1728,7 +1901,7 @@ class _FeatureCompareRow extends StatelessWidget {
                   ),
                 ),
               )
-            else
+            else if (active || hot)
               Text(
                 token ?? tag,
                 style: TextStyles.micro(active ? Accent.ink : Grey.g63),

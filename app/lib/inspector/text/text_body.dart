@@ -563,22 +563,6 @@ class _TextBodyState extends State<TextBody> {
                   axisCells.sublist(i, math.min(i + 3, axisCells.length)),
                 ),
               ],
-            if (!scoped) ...[
-              if ((doc.strings[InspectorKey.value('text_bg')] ?? '')
-                      .trim()
-                      .isNotEmpty &&
-                  (doc.strings[InspectorKey.value('text_bg')] ?? '').trim() !=
-                      'none') ...[
-                SizedBox(height: Shape.s(5)),
-                TextBackdropStrip(
-                  doc: doc,
-                  layer: layer,
-                  padXCell: padXCell,
-                  padYCell: padYCell,
-                  radiusCell: radiusCell,
-                ),
-              ],
-            ],
             TextDetailsFooter(
               doc: doc,
               layer: layer,
@@ -640,6 +624,21 @@ class _TextBodyState extends State<TextBody> {
                   ? null
                   : (gid) => _insertGlyph(doc, text, styles, gid, picked),
             ),
+            if (!scoped &&
+                (doc.strings[InspectorKey.value('text_bg')] ?? '')
+                    .trim()
+                    .isNotEmpty &&
+                (doc.strings[InspectorKey.value('text_bg')] ?? '').trim() !=
+                    'none') ...[
+              SizedBox(height: Shape.s(5)),
+              TextBackdropStrip(
+                doc: doc,
+                layer: layer,
+                padXCell: padXCell,
+                padYCell: padYCell,
+                radiusCell: radiusCell,
+              ),
+            ],
           ],
         );
       },

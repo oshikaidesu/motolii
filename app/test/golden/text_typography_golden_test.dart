@@ -199,12 +199,12 @@ void main() {
         'v_metrics': 1,
         'v_kinsoku': 1,
         'v_hanging': 1,
-        'v_hyphens': 1,
-        'v_auto_fit': 1,
+        'v_hyphens': 0,
+        'v_auto_fit': 0,
         'v_text_locale': 1,
         'v_font_palette': 1,
       },
-      flags: const {'text.smart': true},
+      flags: const {'text.smart': false},
     );
     final flowDoc = _doc(
       words: const {

@@ -293,46 +293,42 @@ void drawBackdropMode(Canvas c, Size s, Color ink, {required bool perLine}) {
   }
 }
 
-/// Horizontal padding icon (`|↔|`) whose bars respond to pad X.
+/// Horizontal padding arrow (`↔`) whose span responds subtly to pad X.
 void drawPadXMark(Canvas c, Size s, Color ink, double value) {
   final p = Paint()
     ..color = ink
     ..strokeWidth = 1.15
-    ..strokeCap = StrokeCap.round;
-  final inset = (1.2 + (value / 2.0).clamp(0.0, 1.0) * 1.4);
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  final cy = s.height * 0.5;
+  final inset = 1.0 + (1.0 - (value / 2.0).clamp(0.0, 1.0)) * 0.8;
+  final l = inset;
+  final r = s.width - inset;
   c
-    ..drawLine(Offset(1.0, 1.8), Offset(1.0, s.height - 1.8), p)
-    ..drawLine(
-      Offset(s.width - 1.0, 1.8),
-      Offset(s.width - 1.0, s.height - 1.8),
-      p,
-    )
-    ..drawLine(
-      Offset(inset + 1.4, s.height * 0.5),
-      Offset(s.width - inset - 1.4, s.height * 0.5),
-      p,
-    );
+    ..drawLine(Offset(l, cy), Offset(r, cy), p)
+    ..drawLine(Offset(l + 2.2, cy - 2.0), Offset(l, cy), p)
+    ..drawLine(Offset(l + 2.2, cy + 2.0), Offset(l, cy), p)
+    ..drawLine(Offset(r - 2.2, cy - 2.0), Offset(r, cy), p)
+    ..drawLine(Offset(r - 2.2, cy + 2.0), Offset(r, cy), p);
 }
 
-/// Vertical padding icon (`↕` between top/bottom bars) for pad Y.
+/// Vertical padding arrow (`↕`) whose span responds subtly to pad Y.
 void drawPadYMark(Canvas c, Size s, Color ink, double value) {
   final p = Paint()
     ..color = ink
     ..strokeWidth = 1.15
-    ..strokeCap = StrokeCap.round;
-  final inset = (1.2 + (value / 2.0).clamp(0.0, 1.0) * 1.4);
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  final cx = s.width * 0.5;
+  final inset = 1.0 + (1.0 - (value / 2.0).clamp(0.0, 1.0)) * 0.8;
+  final t = inset;
+  final b = s.height - inset;
   c
-    ..drawLine(Offset(1.8, 1.0), Offset(s.width - 1.8, 1.0), p)
-    ..drawLine(
-      Offset(1.8, s.height - 1.0),
-      Offset(s.width - 1.8, s.height - 1.0),
-      p,
-    )
-    ..drawLine(
-      Offset(s.width * 0.5, inset + 1.4),
-      Offset(s.width * 0.5, s.height - inset - 1.4),
-      p,
-    );
+    ..drawLine(Offset(cx, t), Offset(cx, b), p)
+    ..drawLine(Offset(cx - 2.0, t + 2.2), Offset(cx, t), p)
+    ..drawLine(Offset(cx + 2.0, t + 2.2), Offset(cx, t), p)
+    ..drawLine(Offset(cx - 2.0, b - 2.2), Offset(cx, b), p)
+    ..drawLine(Offset(cx + 2.0, b - 2.2), Offset(cx, b), p);
 }
 
 /// Corner radius arc (`╭`) bending live with radius value.
@@ -628,20 +624,48 @@ void drawRubyMark(Canvas c, Size s, Color ink) {
     );
 }
 
-/// Tatechuyoko mark: horizontal pair packed inside a vertical column guide.
+/// Emphasis mark: three sesame dots hovering above a character bar.
+void drawEmphasisMark(Canvas c, Size s, Color ink) {
+  final dot = Paint()..color = ink;
+  for (final fx in const [0.24, 0.50, 0.76]) {
+    c.drawCircle(Offset(s.width * fx, 2.5), 1.05, dot);
+  }
+  c.drawLine(
+    Offset(1.8, s.height - 2.6),
+    Offset(s.width - 1.8, s.height - 2.6),
+    Paint()
+      ..color = ink
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round,
+  );
+}
+
+/// Tatechuyoko mark: framed vertical cell containing two upright side-by-side strokes (`[||]`).
 void drawTatechuyokoMark(Canvas c, Size s, Color ink) {
+  final frame = Paint()
+    ..color = ink.withValues(alpha: 0.55)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.0;
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(1.2, 1.4, s.width - 2.4, s.height - 2.8),
+      const Radius.circular(1.8),
+    ),
+    frame,
+  );
   final p = Paint()
     ..color = ink
-    ..strokeWidth = 1.15
+    ..strokeWidth = 1.25
     ..strokeCap = StrokeCap.round;
-  final cx = s.width * 0.5;
   c
-    ..drawLine(Offset(cx, 1.2), Offset(cx, 2.8), p)
-    ..drawLine(Offset(cx, s.height - 2.8), Offset(cx, s.height - 1.2), p)
-    ..drawLine(Offset(2.0, s.height * 0.5), Offset(cx - 1.0, s.height * 0.5), p)
     ..drawLine(
-      Offset(cx + 1.0, s.height * 0.5),
-      Offset(s.width - 2.0, s.height * 0.5),
+      Offset(s.width * 0.36, 3.4),
+      Offset(s.width * 0.36, s.height - 3.4),
+      p,
+    )
+    ..drawLine(
+      Offset(s.width * 0.64, 3.4),
+      Offset(s.width * 0.64, s.height - 3.4),
       p,
     );
 }
