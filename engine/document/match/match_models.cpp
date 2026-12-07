@@ -184,12 +184,13 @@ ModelSurface model_surface(LayerBuild& build) {
 // Sets the glass material parameters from the document, with defaults
 // when they are not set.
 void glassy(Doc& d, int layer, MaterialInstance* look) {
-  look->setParameter("ior", (float)doc_number(d, layer, "ior", 0, 1.5)),
+  const double at = doc_stage_now(d);
+  look->setParameter("ior", (float)doc_number(d, layer, "ior", at, 1.5)),
       look->setParameter("split",
-                         (float)doc_number(d, layer, "dispersion", 0, 0.1));
-  look->setParameter("swim", (float)doc_number(d, layer, "swim", 0, 0.5)),
-      look->setParameter("dark", (float)doc_number(d, layer, "dark", 0, 4));
-  look->setParameter("vivid", (float)doc_number(d, layer, "vivid", 0, 1.3));
+                         (float)doc_number(d, layer, "dispersion", at, 0.1));
+  look->setParameter("swim", (float)doc_number(d, layer, "swim", at, 0.5)),
+      look->setParameter("dark", (float)doc_number(d, layer, "dark", at, 4));
+  look->setParameter("vivid", (float)doc_number(d, layer, "vivid", at, 1.3));
 }
 
 // Puts the mesh on the stage in `copies` copies, wearing the built-in material
@@ -199,18 +200,19 @@ MaterialInstance* with_material(LayerBuild& build, const ModelSurface& wear,
   Doc& d = build.d;
   Stage& s = build.s;
   const int layer = build.layer;
+  const double at = doc_stage_now(d);
   const std::string& material = wear.material;
   const bool coloured = wear.coloured;
   const float3 tone = wear.tone;
   return solid_wear(
       s, m, std::vector<mat4f>((size_t)std::max(1, copies), mat4f{}), material,
       material == "filament_glass" && !coloured ? float3{1.f} : tone,
-      (float)doc_number(d, layer, "ior", 0, 1.5),
-      (float)doc_number(d, layer, "dispersion", 0, 0.1),
-      (float)doc_number(d, layer, "swim", 0, 0.5),
-      (float)doc_number(d, layer, "dark", 0, 4),
-      (float)doc_number(d, layer, "vivid", 0, 1.3),
-      (float)doc_number(d, layer, "metallic", 0, 0.0));
+      (float)doc_number(d, layer, "ior", at, 1.5),
+      (float)doc_number(d, layer, "dispersion", at, 0.1),
+      (float)doc_number(d, layer, "swim", at, 0.5),
+      (float)doc_number(d, layer, "dark", at, 4),
+      (float)doc_number(d, layer, "vivid", at, 1.3),
+      (float)doc_number(d, layer, "metallic", at, 0.0));
 }
 
 // One of the built-in shapes: a gem, a cube, a ball, a ring, or the mesh a

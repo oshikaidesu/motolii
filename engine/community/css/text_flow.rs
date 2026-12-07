@@ -387,11 +387,91 @@ pub fn is_active_shape(spec: &str) -> bool {
     !s.is_empty() && !s.eq_ignore_ascii_case("none") && !s.eq_ignore_ascii_case("rect")
 }
 
+fn sample_polygon_uniform(poly: &Polygon, steps: usize) -> Polygon {
+    if poly.len() < 2 || steps == 0 {
+        return Vec::new();
+    }
+    let n = poly.len();
+    let mut cum = Vec::with_capacity(n + 1);
+    cum.push(0.0f32);
+    let mut total = 0.0f32;
+    for i in 0..n {
+        let (x0, y0) = poly[i];
+        let (x1, y1) = poly[(i + 1) % n];
+        total += (x1 - x0).hypot(y1 - y0);
+        cum.push(total);
+    }
+    if total <= 1e-6 {
+        return vec![poly[0]; steps];
+    }
+    // Rotate starting index to topmost point so rect <-> circle <-> diamond morphs stay untwisted.
+    let mut start_idx = 0usize;
+    let mut best_y = f32::INFINITY;
+    for (i, &(_, y)) in poly.iter().enumerate() {
+        if y < best_y {
+            best_y = y;
+            start_idx = i;
+        }
+    }
+    let start_d = cum[start_idx];
+    let mut out = Vec::with_capacity(steps);
+    for k in 0..steps {
+        let target = (start_d + (k as f32 / steps as f32) * total) % total;
+        let mut seg = 0usize;
+        while seg + 1 < n && cum[seg + 1] < target {
+            seg += 1;
+        }
+        let seg_len = (cum[seg + 1] - cum[seg]).max(1e-6);
+        let f = ((target - cum[seg]) / seg_len).clamp(0.0, 1.0);
+        let (x0, y0) = poly[seg];
+        let (x1, y1) = poly[(seg + 1) % n];
+        out.push((x0 + (x1 - x0) * f, y0 + (y1 - y0) * f));
+    }
+    out
+}
+
+fn shape_or_rect(spec: &str, box_w: f32, box_h: f32, is_avoid: bool) -> Vec<Polygon> {
+    let s = spec.trim();
+    if s.is_empty() || s.eq_ignore_ascii_case("rect") || s.eq_ignore_ascii_case("none") {
+        // Start at top-center clockwise so perimeter correspondence with diamond/circle/triangle is symmetric.
+        return vec![vec![
+            (box_w * 0.5, 0.0),
+            (box_w, 0.0),
+            (box_w, box_h),
+            (0.0, box_h),
+            (0.0, 0.0),
+        ]];
+    }
+    build_shape_polygons(s, box_w, box_h, is_avoid)
+}
+
 /// Builds closed polygon(s) in `[0, box_w] x [0, box_h]` from a preset name (`circle`, `diamond`,
-/// `arch`, `triangle`, `left`, `right`) or an arbitrary SVG path string (`M...`).
+/// `arch`, `triangle`, `left`, `right`), a continuous morph (`morph|<a>|<b>|<u>`), or an arbitrary SVG path (`M...`).
 pub fn build_shape_polygons(spec: &str, box_w: f32, box_h: f32, is_avoid: bool) -> Vec<Polygon> {
     let s = spec.trim();
     if !is_active_shape(s) || !box_w.is_finite() || !box_h.is_finite() || box_w <= 1.0 || box_h <= 1.0 {
+        return Vec::new();
+    }
+    if let Some(rest) = s.strip_prefix("morph|") {
+        let parts: Vec<&str> = rest.split('|').collect();
+        if parts.len() == 3
+            && let Ok(u) = parts[2].parse::<f32>()
+            && u.is_finite()
+        {
+            let u = u.clamp(0.0, 1.0);
+            let pa = shape_or_rect(parts[0], box_w, box_h, is_avoid);
+            let pb = shape_or_rect(parts[1], box_w, box_h, is_avoid);
+            if let (Some(a), Some(b)) = (pa.first(), pb.first()) {
+                let sa = sample_polygon_uniform(a, 48);
+                let sb = sample_polygon_uniform(b, 48);
+                let blended: Polygon = sa
+                    .iter()
+                    .zip(sb.iter())
+                    .map(|(&(ax, ay), &(bx, by))| (ax + (bx - ax) * u, ay + (by - ay) * u))
+                    .collect();
+                return vec![blended];
+            }
+        }
         return Vec::new();
     }
     match s.to_ascii_lowercase().as_str() {
@@ -655,4 +735,26 @@ pub fn band_intervals(
 
     allowed.retain(|&(a, b)| (b - a) >= min_slot_w);
     allowed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn morph_rect_to_diamond_is_symmetric() {
+        let polys = build_shape_polygons("morph|rect|diamond|0.5", 200.0, 200.0, false);
+        assert_eq!(polys.len(), 1);
+        let p = &polys[0];
+        assert_eq!(p.len(), 48);
+        // Top-center vertex must stay centered so the morph never twists.
+        assert!((p[0].0 - 100.0).abs() < 1e-3, "top x was {}", p[0].0);
+        assert!(p[0].1.abs() < 1e-3, "top y was {}", p[0].1);
+        // Left/right scanline hits near top must be symmetric around box_w/2.
+        let hits = scanline_hits(&polys, 40.0);
+        assert_eq!(hits.len(), 1);
+        let (x0, x1) = hits[0];
+        assert!(((x0 + x1) * 0.5 - 100.0).abs() < 1.0, "asymmetric hits: {hits:?}");
+        assert!(x0 > 10.0 && x1 < 190.0, "expected tapered width, got {hits:?}");
+    }
 }

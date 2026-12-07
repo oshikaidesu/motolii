@@ -1253,10 +1253,161 @@ DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
 
 double doc_stage_now(const Doc& d) { return d.stage ? d.stage->now : 0.0; }
 
+namespace {
+
+bool parse_hex_color(const std::string& raw, bool& has_hash, bool& has_alpha,
+                     double rgba[4]) {
+  size_t s = 0;
+  while (s < raw.size() && (raw[s] == ' ' || raw[s] == '\t')) ++s;
+  size_t e = raw.size();
+  while (e > s && (raw[e - 1] == ' ' || raw[e - 1] == '\t')) --e;
+  if (e <= s) return false;
+  has_hash = (raw[s] == '#');
+  if (has_hash) ++s;
+  const size_t len = e - s;
+  if (len != 6 && len != 8) return false;
+  for (size_t i = s; i < e; ++i) {
+    const char c = raw[i];
+    const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+                    (c >= 'A' && c <= 'F');
+    if (!ok) return false;
+  }
+  auto byte_at = [&](size_t off) -> double {
+    const auto hex = [](char c) -> int {
+      if (c >= '0' && c <= '9') return c - '0';
+      if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+      return 10 + (c - 'A');
+    };
+    return (double)(hex(raw[s + off]) * 16 + hex(raw[s + off + 1])) / 255.0;
+  };
+  rgba[0] = byte_at(0);
+  rgba[1] = byte_at(2);
+  rgba[2] = byte_at(4);
+  has_alpha = (len == 8);
+  rgba[3] = has_alpha ? byte_at(6) : 1.0;
+  return true;
+}
+
+double srgb_to_linear(double c) {
+  return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+}
+double linear_to_srgb(double c) {
+  c = std::clamp(c, 0.0, 1.0);
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * std::pow(c, 1.0 / 2.4) - 0.055;
+}
+
+void rgb_to_oklab(const double rgb[3], double lab[3]) {
+  const double r = srgb_to_linear(rgb[0]), g = srgb_to_linear(rgb[1]),
+               b = srgb_to_linear(rgb[2]);
+  const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g +
+                             0.0514459929 * b);
+  const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g +
+                             0.1073969566 * b);
+  const double s = std::cbrt(0.0883024619 * r + 0.2817188376 * g +
+                             0.6299787005 * b);
+  lab[0] = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  lab[1] = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  lab[2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+}
+
+void oklab_to_rgb(const double lab[3], double rgb[3]) {
+  const double l_ = lab[0] + 0.3963377774 * lab[1] + 0.2158037573 * lab[2];
+  const double m_ = lab[0] - 0.1055613458 * lab[1] - 0.0638541728 * lab[2];
+  const double s_ = lab[0] - 0.0894841775 * lab[1] - 1.2914855480 * lab[2];
+  const double l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
+  rgb[0] = linear_to_srgb(+4.0767416621 * l - 3.3077115913 * m +
+                          0.2309699292 * s);
+  rgb[1] = linear_to_srgb(-1.2684380046 * l + 2.6097574011 * m -
+                          0.3413193965 * s);
+  rgb[2] = linear_to_srgb(-0.0041960863 * l - 0.7034186147 * m +
+                          1.7076147010 * s);
+}
+
+bool morph_hex_color(const std::string& a, const std::string& b, double u,
+                     std::string& out) {
+  bool hashA = false, hashB = false, alphaA = false, alphaB = false;
+  double cA[4], cB[4];
+  if (!parse_hex_color(a, hashA, alphaA, cA) ||
+      !parse_hex_color(b, hashB, alphaB, cB))
+    return false;
+  double labA[3], labB[3], labM[3], rgbM[3];
+  rgb_to_oklab(cA, labA);
+  rgb_to_oklab(cB, labB);
+  for (int i = 0; i < 3; ++i) labM[i] = labA[i] + (labB[i] - labA[i]) * u;
+  oklab_to_rgb(labM, rgbM);
+  const double alpha = std::clamp(cA[3] + (cB[3] - cA[3]) * u, 0.0, 1.0);
+  auto to_u8 = [](double v) -> unsigned {
+    return (unsigned)std::clamp((int)std::lround(v * 255.0), 0, 255);
+  };
+  char buf[16];
+  const char* pfx = (hashA || hashB) ? "#" : "";
+  if (alphaA || alphaB)
+    std::snprintf(buf, sizeof(buf), "%s%02x%02x%02x%02x", pfx, to_u8(rgbM[0]),
+                  to_u8(rgbM[1]), to_u8(rgbM[2]), to_u8(alpha));
+  else
+    std::snprintf(buf, sizeof(buf), "%s%02x%02x%02x", pfx, to_u8(rgbM[0]),
+                  to_u8(rgbM[1]), to_u8(rgbM[2]));
+  out = buf;
+  return true;
+}
+
+std::vector<std::string> split_utf8_chars(const std::string& s) {
+  std::vector<std::string> out;
+  for (size_t i = 0; i < s.size();) {
+    const unsigned char c = (unsigned char)s[i];
+    size_t len = (c < 0x80) ? 1 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : 4;
+    if (i + len > s.size()) len = s.size() - i;
+    out.push_back(s.substr(i, len));
+    i += len;
+  }
+  return out;
+}
+
+std::string scramble_words(const std::string& a, const std::string& b,
+                           double u) {
+  const auto ca = split_utf8_chars(a);
+  const auto cb = split_utf8_chars(b);
+  const size_t n =
+      (size_t)std::lround((double)ca.size() +
+                          ((double)cb.size() - (double)ca.size()) * u);
+  const size_t split = (size_t)std::lround((double)n * u);
+  std::string out;
+  for (size_t i = 0; i < n; ++i) {
+    if (i < split) {
+      if (i < cb.size()) out += cb[i];
+    } else if (i < ca.size()) {
+      out += ca[i];
+    } else if (i < cb.size()) {
+      out += cb[i];
+    }
+  }
+  return out;
+}
+
+std::string resolve_sample_word(const char* name, const DocSample& s) {
+  if (!s.blending()) return s.word();
+  if (s.how == Transition::Scramble)
+    return scramble_words(s.a_word, s.b_word, s.u);
+  if (s.how != Transition::Step) {
+    std::string hex;
+    if (morph_hex_color(s.a_word, s.b_word, s.u, hex)) return hex;
+    if (name && (!std::strcmp(name, "box_shape") ||
+                 !std::strcmp(name, "avoid_shape")) &&
+        (s.how == Transition::Morph || s.how == Transition::Auto)) {
+      char buf[32];
+      std::snprintf(buf, sizeof(buf), "%.4f", s.u);
+      return "morph|" + s.a_word + "|" + s.b_word + "|" + buf;
+    }
+  }
+  return s.word();
+}
+
+}  // namespace
+
 std::string doc_word_at(Doc& d, int layer, const char* name, double at) {
   const DocSample s = doc_sample(d, layer, name, EvalCtx{at}, 0.0);
   if (s.is_word) {
-    const std::string& w = s.word();
+    const std::string w = resolve_sample_word(name, s);
     if (d.build_track.deps && d.build_track.pause == 0 && name && *name) {
       if (layer == d.build_track.layer)
         d.build_track.deps->words.try_emplace(name, w);

@@ -111,7 +111,8 @@ void look_material(LayerBuild& build) {
   for (const std::string& entry : doc_stroke_list(d, layer)) {
     const std::string id = fx_entry_id(entry);
     if (id.empty()) continue;
-    const std::string word = doc_word(d, layer, (id + ":stroke").c_str());
+    const std::string word =
+        doc_word_at(d, layer, (id + ":stroke").c_str(), build.s.now);
     std::vector<float4> rimRamp;
     std::vector<float> rimRampAt;
     long hex = -1;
@@ -137,15 +138,18 @@ void look_material(LayerBuild& build) {
       }
       rim.cap = which(d, layer, (id + ":cap").c_str(), "butt round square");
       rim.join = which(d, layer, (id + ":join").c_str(), "miter round bevel");
-      const std::string sa = doc_word(d, layer, (id + ":stroke_align").c_str());
+      const std::string sa =
+          doc_word_at(d, layer, (id + ":stroke_align").c_str(), build.s.now);
       rim.align = sa == "inside" ? -1 : sa == "outside" ? 1 : 0;
-      rim.dash =
-          (float)(doc_number(d, layer, (id + ":dash").c_str(), 0, 0) / units);
-      rim.gap = (float)(doc_number(d, layer, (id + ":dash_gap").c_str(), 0, 0) /
+      rim.dash = (float)(doc_number(d, layer, (id + ":dash").c_str(),
+                                    build.s.now, 0) /
+                         units);
+      rim.gap = (float)(doc_number(d, layer, (id + ":dash_gap").c_str(),
+                                   build.s.now, 0) /
                         units);
-      rim.dashFrom =
-          (float)(doc_number(d, layer, (id + ":dash_offset").c_str(), 0, 0) /
-                  units);
+      rim.dashFrom = (float)(doc_number(d, layer, (id + ":dash_offset").c_str(),
+                                        build.s.now, 0) /
+                             units);
       fx.rims.push_back(rim);
     }
   }

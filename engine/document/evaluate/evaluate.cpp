@@ -48,6 +48,20 @@ namespace {
 // cannot be shown in place. Returns true when it did: the stage is then already
 // rebuilt and the evaluation stops.
 bool rebuilt_changed_layer(Doc& d, double now) {
+  // Guard against doc_match -> doc_evaluate -> doc_match infinite recursion if
+  // a build-time dependency ever evaluates inconsistently.
+  static thread_local bool in_rebuild = false;
+  if (in_rebuild) return false;
+  struct Guard {
+    bool& flag;
+    explicit Guard(bool& f) : flag(f) { flag = true; }
+    ~Guard() { flag = false; }
+  };
+  auto match_once = [&]() {
+    Guard g(in_rebuild);
+    doc_match(d);
+    return true;
+  };
   Stage& s = *d.stage;
   // A text layer whose words change with time, such as the Timecode and Count
   // Up text effects of AbsentMotion, is updated in place with words_at. If the
@@ -61,29 +75,29 @@ bool rebuilt_changed_layer(Doc& d, double now) {
           if (t.drawn && words_at(s, t.drawn, w))
             t.words = w;
           else
-            return (void)doc_match(d), true;
+            return match_once();
         }
   // A text layer whose expression-driven text_styles changed is rebuilt.
   if (now == s.now)
     for (auto& [layer, t] : d.on_stage.shown)
       if (t.stylesMove && doc_text_styles_shown(d, layer, now) != t.styles)
-        return (void)doc_match(d), true;
+        return match_once();
   // A text layer whose keyframed typesetting numbers changed is rebuilt.
   if (now == s.now)
     for (auto& [layer, t] : d.on_stage.shown)
       if (t.textMove && doc_text_metrics_sig(d, layer, now) != t.textSig)
-        return (void)doc_match(d), true;
+        return match_once();
   // Any build-time dependency (numeric or discrete/word) whose evaluated value
   // changed at `now` (via keyframes or `signals`) triggers doc_match generically.
   if (now == s.now)
     for (auto& [layer, t] : d.on_stage.shown)
-      if (doc_deps_stale(d, layer, t, now)) return (void)doc_match(d), true;
+      if (doc_deps_stale(d, layer, t, now)) return match_once();
   // A cel layer whose keyframes now select a different drawing is rebuilt on
   // its own with doc_match.
   if (now == s.now)
     for (auto& [layer, t] : d.on_stage.shown)
       if (t.celMove && doc_cel(d, layer, now) != t.cel)
-        return (void)doc_match(d), true;
+        return match_once();
   return false;
 }
 

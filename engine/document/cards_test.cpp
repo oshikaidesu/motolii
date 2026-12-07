@@ -856,5 +856,35 @@ TEST(Cards, VstRackAggregatesPluginCapabilitiesUniformly) {
   EXPECT_FALSE(st.allExternalCacheable());
 }
 
+TEST(Cards, WordAtResolvesOklabScrambleAndShapeMorph) {
+  Layer doc("text");
+  // 1. OKLab color morph on fill (6-digit and 8-digit hex) + Step stays snapped.
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "fill", 0.0, "ff0000", "linear"));
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "fill", 1.0, "00ffff", "linear"));
+  const std::string mid_color = doc_word_at(*doc.d, 1, "fill", 0.5);
+  EXPECT_EQ(mid_color.size(), 6u);
+  EXPECT_NE(mid_color, "ff0000");
+  EXPECT_NE(mid_color, "00ffff");
+
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "text_bg", 0.0, "ff000040", "step"));
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "text_bg", 1.0, "0000ffcc", "step"));
+  EXPECT_EQ(doc_word_at(*doc.d, 1, "text_bg", 0.4), "ff000040");
+
+  // 2. UTF-8 Scramble word morph preserves valid multi-byte Japanese codepoints.
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "text", 0.0, "PHOTOSHOP", "scramble"));
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "text", 1.0, "MOTOLII動画", "scramble"));
+  const std::string mid_text = doc_word_at(*doc.d, 1, "text", 0.5);
+  EXPECT_NE(mid_text, "PHOTOSHOP");
+  EXPECT_NE(mid_text, "MOTOLII動画");
+  EXPECT_NE(mid_text.find("MOTO"), std::string::npos) << mid_text;
+  EXPECT_EQ(doc_word_at(*doc.d, 1, "text", 1.0), "MOTOLII動画");
+
+  // 3. box_shape emits morph|<a>|<b>|<u> while blending.
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "box_shape", 0.0, "rect", "morph"));
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "box_shape", 1.0, "diamond", "morph"));
+  EXPECT_EQ(doc_word_at(*doc.d, 1, "box_shape", 0.5),
+            "morph|rect|diamond|0.5000");
+}
+
 }  // namespace
 }  // namespace motolii

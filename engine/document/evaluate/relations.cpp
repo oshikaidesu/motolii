@@ -563,8 +563,8 @@ const std::vector<AbsentCopy>& doc_absent_copies(Doc& d, int layer,
 
 std::string doc_text_shown(Doc& d, int layer, double now, bool* moves) {
   doc_register_eval_host();
-  std::string result = doc_word(d, layer, "text");
-  if (moves) *moves = false;
+  std::string result = doc_word_at(d, layer, "text", now);
+  if (moves) *moves = doc_keys(d, layer, "text") > 0 || doc_has_signals(d, layer);
   // JS scripts/expressions defining `sourceText(t, k, value)` drive dynamic text.
   for (DocScript* sc : doc_expressions_on(d, layer)) {
     if (!sc || !sc->run || !sc->run->ok() || !sc->run->says_text()) continue;

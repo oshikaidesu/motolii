@@ -54,13 +54,14 @@ struct ShapeNumbers {
 };
 ShapeNumbers shape_numbers(Doc& d, int layer, const std::string& shape,
                            bool line, bool wave) {
+  const double at = doc_stage_now(d);
   float round = 0.f;
   {
     // `round` updates live via bend_at / cut_at.
     DocBuildTrackPause pause(d.build_track);
-    round = (float)doc_number(d, layer, "round", 0, 0);
+    round = (float)doc_number(d, layer, "round", at, 0);
   }
-  const double wide = doc_number(d, layer, "wide", 0,
+  const double wide = doc_number(d, layer, "wide", at,
                                  line   ? 25
                                  : wave ? 10
                                         : 1);
@@ -70,7 +71,7 @@ ShapeNumbers shape_numbers(Doc& d, int layer, const std::string& shape,
   const bool uses_inner =
       doc_among("wave spiral ring arc arrow chamfer cog star rect", shape);
   const float points =
-      uses_points ? (float)doc_number(d, layer, "points", 0,
+      uses_points ? (float)doc_number(d, layer, "points", at,
                                       shape == "star"       ? 5
                                       : shape == "rect"     ? 4
                                       : shape == "arc"      ? 270
@@ -81,7 +82,7 @@ ShapeNumbers shape_numbers(Doc& d, int layer, const std::string& shape,
                                                             : 6)
                   : 6.f;
   const float inner =
-      uses_inner ? (float)doc_number(d, layer, "inner", 0,
+      uses_inner ? (float)doc_number(d, layer, "inner", at,
                                      shape == "cog"       ? 0.2
                                      : shape == "arc"     ? 0.3
                                      : shape == "spiral"  ? 0.1
