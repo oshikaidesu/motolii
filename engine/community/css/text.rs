@@ -31,8 +31,13 @@ use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::tables::layout::FeatureParams;
 use skrifa::raw::TableProvider;
-use skrifa::raw::types::F2Dot14;
+use skrifa::raw::types::{F2Dot14, GlyphId};
 use skrifa::{FontRef, MetadataProvider, Tag};
+
+use crate::text_flow::{
+    TabStop, band_intervals, build_shape_polygons, insert_hyphen_opportunities, parse_tab_stops, resolve_line_tabs,
+};
+use crate::text_glyphs::{ColorLayer, SvgGlyph, extract_color_glyph, font_alternates, font_color_meta, font_glyphs};
 
 pub struct Text {
     verbs: Vec<u8>,
@@ -41,8 +46,31 @@ pub struct Text {
     letters: Vec<[f32; 5]>,
     letter_ys: Vec<[f32; 4]>,
     colors: Vec<[f32; 8]>,
+    color_layers: Vec<ColorLayer>,
+    svg_glyphs: Vec<SvgGlyph>,
     /// The layer's font's ascent above the baseline and descent below it, at the size.
     font: [f32; 2],
+}
+
+/// Optional extended layout controls shared across horizontal and vertical paths.
+#[derive(Clone, Copy, Default)]
+pub struct TextExtras<'a> {
+    pub hyphens: bool,
+    pub palette: u16,
+    pub tab_stops: &'a str,
+    pub box_shape: &'a str,
+    pub avoid_shape: &'a str,
+    pub avoid_pad: f32,
+}
+
+#[repr(C)]
+pub struct MotoliiTextExtras {
+    pub hyphens: i32,
+    pub palette: i32,
+    pub tab_stops: *const c_char,
+    pub box_shape: *const c_char,
+    pub avoid_shape: *const c_char,
+    pub avoid_pad: f32,
 }
 
 /// The div's own color, which no range is expected to set: letters drawn in it take the layer's fill.
@@ -812,6 +840,27 @@ fn parse_range_styles(words: &str, styles: &str, chars: &[char]) -> Vec<RangeSty
     class_ranges
 }
 
+/// Extracts explicit `glyph-id: <u32>` overrides per character index from `styles`.
+fn parse_glyph_id_overrides(words: &str, styles: &str) -> HashMap<usize, u32> {
+    let mut out = HashMap::new();
+    if styles.trim().is_empty() || !styles.contains("glyph-id") {
+        return out;
+    }
+    let chars: Vec<char> = words.chars().collect();
+    for r in parse_range_styles(words, styles, &chars) {
+        for (k, v) in &r.decls {
+            if k == "glyph-id"
+                && let Ok(gid) = v.trim().parse::<u32>()
+            {
+                for idx in r.start..r.end {
+                    out.insert(idx, gid);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The words as HTML: each run of characters that the same ranges cover, in a span with their declarations in order.
 fn spans(words: &str, styles: &str, fallback: &str) -> String {
     if styles.trim().is_empty() {
@@ -825,6 +874,7 @@ fn spans(words: &str, styles: &str, fallback: &str) -> String {
             let css: Vec<String> = r
                 .decls
                 .into_iter()
+                .filter(|(k, _)| k != "glyph-id")
                 .map(|(k, v)| {
                     if k == "font-family" {
                         format!("{k}: {v}, {fallback}")
@@ -1012,7 +1062,8 @@ fn line_break_mask(words: &str, kinsoku: &str) -> Vec<bool> {
 /// `vert`/`vrt2`/`vpal`/`vhal`) and Skrifa outlines/metrics, with kinsoku & hanging punctuation.
 #[allow(clippy::too_many_arguments)]
 fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, line: f32, tracking: f32, slant: f32,
-                wrap: f32, kinsoku: &str, hanging: bool, align: f32, features: &str) -> Option<Text> {
+                wrap: f32, kinsoku: &str, hanging: bool, align: f32, features: &str,
+                extras: TextExtras<'_>) -> Option<Text> {
     let first = FontRef::from_index(fonts.first()?.as_slice(), 0).ok()?;
     let m = first.metrics(Size::new(size), LocationRef::default());
     let chars: Vec<char> = words.chars().collect();
@@ -1050,6 +1101,8 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         Color([f32; 4]),
         FontIdx(usize),
         Variations(Vec<Variation>),
+        Features(Vec<([u8; 4], u32)>),
+        GlyphId(u32),
     }
     struct ParsedVerticalRange {
         start: usize,
@@ -1090,6 +1143,17 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                     "font-variation-settings" => {
                         decls.push(VerticalDecl::Variations(parse_variations(v)));
                     }
+                    "font-feature-settings" => {
+                        let parsed = parse_features(v);
+                        if !parsed.is_empty() {
+                            decls.push(VerticalDecl::Features(parsed));
+                        }
+                    }
+                    "glyph-id" => {
+                        if let Ok(gid) = v.trim().parse::<u32>() {
+                            decls.push(VerticalDecl::GlyphId(gid));
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1108,6 +1172,8 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         tracking_px: f32,
         color: Option<[f32; 4]>,
         variations: Vec<Variation>,
+        features: Vec<([u8; 4], u32)>,
+        glyph_id: Option<u32>,
     }
     let mut cstyles = Vec::with_capacity(n);
     for i in 0..n {
@@ -1116,6 +1182,8 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         let mut tr = tracking_em * size;
         let mut color = None;
         let mut vars = Vec::new();
+        let mut feats_override: Vec<([u8; 4], u32)> = Vec::new();
+        let mut glyph_id = None;
         for r in &parsed_ranges {
             if i < r.start || i >= r.end {
                 continue;
@@ -1128,12 +1196,22 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                     VerticalDecl::Color(c) => color = Some(*c),
                     VerticalDecl::FontIdx(idx) => font_idx = *idx,
                     VerticalDecl::Variations(v) => vars = v.clone(),
+                    VerticalDecl::Features(fs) => {
+                        for &(tag, val) in fs {
+                            if let Some(ex) = feats_override.iter_mut().find(|(t, _)| *t == tag) {
+                                ex.1 = val;
+                            } else {
+                                feats_override.push((tag, val));
+                            }
+                        }
+                    }
+                    VerticalDecl::GlyphId(gid) => glyph_id = Some(*gid),
                 }
             }
         }
-        // Fallback to a later font when the chosen font lacks this character.
+        // Fallback to a later font when the chosen font lacks this character (unless GID is explicit).
         let ch = chars[i];
-        if ch != '\n' && ch != '\r' {
+        if glyph_id.is_none() && ch != '\n' && ch != '\r' {
             let has_in = |idx: usize| faces[idx].as_ref().and_then(|f| f.charmap().map(ch)).is_some();
             if !has_in(font_idx) {
                 for alt in 0..faces.len() {
@@ -1144,7 +1222,15 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                 }
             }
         }
-        cstyles.push(CharStyle { font_idx, size: sz, tracking_px: tr, color, variations: vars });
+        cstyles.push(CharStyle {
+            font_idx,
+            size: sz,
+            tracking_px: tr,
+            color,
+            variations: vars,
+            features: feats_override,
+            glyph_id,
+        });
     }
 
     // Shape each character vertically with HarfRust to obtain glyph id, offsets, and advance.
@@ -1190,6 +1276,8 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             if cs.font_idx != cs0.font_idx
                 || cs.size.to_bits() != cs0.size.to_bits()
                 || cs.color != cs0.color
+                || cs.features != cs0.features
+                || cs.glyph_id != cs0.glyph_id
                 || cs.variations.len() != cs0.variations.len()
                 || cs.variations.iter().zip(&cs0.variations).any(|(a, b)| a.tag != b.tag || a.value.to_bits() != b.value.to_bits())
             {
@@ -1210,12 +1298,12 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         let shaper = shaper_data.shaper(face).instance(Some(&inst)).build();
         let gm = face.metrics(Size::new(cs0.size), LocationRef::new(&coords));
 
-        let mut feats = Vec::with_capacity(base_feats.len() + 2);
+        let mut feats = Vec::with_capacity(base_feats.len() + cs0.features.len() + 2);
         if !rot0 {
             feats.push(Feature::new(HbTag::new(b"vert"), 1, ..));
             feats.push(Feature::new(HbTag::new(b"vrt2"), 1, ..));
         }
-        for &(tag, val) in &base_feats {
+        for &(tag, val) in base_feats.iter().chain(cs0.features.iter()) {
             let mapped = if !rot0 {
                 match &tag {
                     b"palt" => *b"vpal",
@@ -1267,12 +1355,12 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
             };
             shaped_chars[idx].push(ShapedChar {
                 font_idx: cs.font_idx,
-                glyph_id: info.glyph_id,
+                glyph_id: cs.glyph_id.unwrap_or(info.glyph_id),
                 size: cs.size,
                 advance_y: (adv_y + if first_in_cluster { cs.tracking_px } else { 0.0 }).max(0.0),
                 x_offset: xo,
                 y_offset: yo,
-                rotate_cw: rot0,
+                rotate_cw: rot0 && cs.glyph_id.is_none(),
                 color: cs.color,
                 coords: coords.clone(),
             });
@@ -1352,6 +1440,8 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
         letters: vec![[0.0; 5]; n],
         letter_ys: vec![[0.0; 4]; n],
         colors: Vec::new(),
+        color_layers: Vec::new(),
+        svg_glyphs: Vec::new(),
         font: [m.ascent, -m.descent],
     };
 
@@ -1381,7 +1471,26 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
                     let gw = glyph_metrics.advance_width(sc.glyph_id.into()).unwrap_or(sc.size);
                     (cx - 0.5 * gw + sc.x_offset, y + gm.ascent + sc.y_offset)
                 };
-                if let Some(o) = outlines.get(sc.glyph_id.into()) {
+                let gid = GlyphId::new(sc.glyph_id);
+                let fg = sc.color.unwrap_or([1.0, 1.0, 1.0, 1.0]);
+                let is_color = extract_color_glyph(
+                    face,
+                    gid,
+                    sc.size,
+                    &sc.coords,
+                    (gx, gy),
+                    if sc.rotate_cw { 0.0 } else { slant_tan },
+                    sc.rotate_cw,
+                    extras.palette,
+                    fg,
+                    &mut out.color_layers,
+                    &mut out.svg_glyphs,
+                    &mut ink,
+                    &mut ink_y,
+                );
+                if !is_color
+                    && let Some(o) = outlines.get(gid)
+                {
                     let mut pen = Pen {
                         verbs: &mut out.verbs,
                         points: &mut out.points,
@@ -1424,32 +1533,169 @@ fn set_vertical(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], size: f32, li
     Some(out)
 }
 
-/// Extracts glyph outlines, line metrics, per-character boxes, and optional span colors from a Parley `Layout`.
+/// Per-line horizontal placement slot produced by shape-inside / shape-outside breaking.
+#[derive(Clone, Copy)]
+struct LineSlot {
+    x_start: f32,
+    slot_w: f32,
+    y_top: f32,
+}
+
+/// Breaks `laid` line-by-line across horizontal intervals carved by `box_shape` and `avoid_shape`.
+fn break_layout_in_shape<B: parley::Brush>(
+    laid: &mut Layout<B>,
+    wrap: f32,
+    size: f32,
+    line_mult: f32,
+    extras: TextExtras<'_>,
+) -> Vec<LineSlot> {
+    let box_w = if wrap > 0.0 { wrap } else { (size * 12.0).max(size * 2.0) };
+    let line_h = (size * line_mult.max(0.6)).max(1.0);
+    // Estimate box height: square by default for geometric shapes, taller for long copy.
+    let est_box_h = box_w.max(line_h * 4.0);
+    let box_polys = build_shape_polygons(extras.box_shape, box_w, est_box_h, false);
+    let avoid_polys = build_shape_polygons(extras.avoid_shape, box_w, est_box_h, true);
+    if box_polys.is_empty() && avoid_polys.is_empty() {
+        laid.break_all_lines(if wrap > 0.0 { Some(wrap) } else { None });
+        return Vec::new();
+    }
+
+    let avoid_pad_px = extras.avoid_pad.max(0.0) * size;
+    let min_slot = (size * 0.75).max(8.0);
+    let mut slots = Vec::new();
+    let mut breaker = laid.break_lines();
+    breaker.state_mut().set_layout_max_advance(f32::INFINITY);
+    let mut y = 0.0f32;
+    let max_y = est_box_h * 4.0 + line_h * 64.0;
+    let mut guard = 0usize;
+
+    while !breaker.is_done() && guard < 1024 {
+        guard += 1;
+        let intervals = if y < est_box_h {
+            band_intervals(y, y + line_h, box_w, &box_polys, &avoid_polys, avoid_pad_px, min_slot)
+        } else {
+            // Once past the shape's vertical extent, fall back to full box width so no text vanishes.
+            vec![(0.0, box_w)]
+        };
+        if intervals.is_empty() {
+            y += line_h * 0.5;
+            if y > max_y {
+                breaker.state_mut().set_line_max_advance(box_w);
+                breaker.state_mut().set_line_y(y as f64);
+                if breaker.break_next().is_some() {
+                    slots.push(LineSlot { x_start: 0.0, slot_w: box_w, y_top: y });
+                } else {
+                    break;
+                }
+                y += line_h;
+            }
+            continue;
+        }
+        let mut produced = false;
+        for (x0, x1) in intervals {
+            if breaker.is_done() {
+                break;
+            }
+            let sw = (x1 - x0).max(min_slot);
+            breaker.state_mut().set_line_max_advance(sw);
+            breaker.state_mut().set_line_y(y as f64);
+            if breaker.break_next().is_some() {
+                slots.push(LineSlot { x_start: x0, slot_w: sw, y_top: y });
+                produced = true;
+            }
+        }
+        if !produced {
+            break;
+        }
+        y += line_h;
+    }
+    breaker.finish();
+    slots
+}
+
+/// Inserts soft-hyphens when `hyphens` is enabled and returns `(shaped_words, orig_char_count, shaped_byte_to_orig_char)`.
+fn prepare_hyphenated(words: &str, hyphens: bool, wrap: f32) -> (String, usize, Vec<usize>) {
+    let orig_count = words.chars().count();
+    let shaped = if hyphens && wrap > 0.0 {
+        insert_hyphen_opportunities(words)
+    } else {
+        words.to_string()
+    };
+    let mut byte_to_orig = vec![usize::MAX; shaped.len() + 1];
+    let mut orig_iter = words.chars().enumerate().peekable();
+    for (bi, ch) in shaped.char_indices() {
+        if let Some(&(oi, oc)) = orig_iter.peek()
+            && oc == ch
+        {
+            byte_to_orig[bi] = oi;
+            orig_iter.next();
+        }
+    }
+    (shaped, orig_count, byte_to_orig)
+}
+
+/// Remaps positional `start count` lines in `styles` when soft-hyphens were inserted into `shaped_words`.
+fn remap_styles_for_hyphens(orig_words: &str, shaped_words: &str, styles: &str) -> String {
+    if styles.trim().is_empty() || orig_words == shaped_words {
+        return styles.to_string();
+    }
+    let mut orig_to_shaped = Vec::new();
+    let mut shaped_chars = shaped_words.chars().enumerate().peekable();
+    for oc in orig_words.chars() {
+        while let Some(&(si, sc)) = shaped_chars.peek() {
+            shaped_chars.next();
+            if sc == oc {
+                orig_to_shaped.push(si);
+                break;
+            }
+        }
+    }
+    let shaped_len = shaped_words.chars().count();
+    let mut out = Vec::new();
+    for line in styles.lines() {
+        if let Some(ParsedRule::Pos(start, count, decls)) = parse_rule_line(line) {
+            if let Some(&ns) = orig_to_shaped.get(start) {
+                let end_orig = start.saturating_add(count);
+                let ne = orig_to_shaped.get(end_orig).copied().unwrap_or(shaped_len);
+                let nc = ne.saturating_sub(ns).max(1);
+                out.push(format!("{ns} {nc} {decls}"));
+                continue;
+            }
+        }
+        out.push(line.to_string());
+    }
+    out.join("\n")
+}
+
+/// Extracts glyph outlines, color-font layers, line metrics, per-character boxes, and optional span colors from a Parley `Layout`.
+#[allow(clippy::too_many_arguments)]
 fn extract_layout_text<B: parley::Brush, F>(
-    words: &str,
+    shaped_words: &str,
+    orig_char_count: usize,
+    byte_to_orig: &[usize],
     laid: &Layout<B>,
     font_metrics: [f32; 2],
+    size: f32,
     align: f32,
     hanging: bool,
+    extras: TextExtras<'_>,
+    glyph_id_overrides: &HashMap<usize, u32>,
+    slots: &[LineSlot],
     mut brush_color: F,
 ) -> Text
 where
     F: FnMut(&B) -> Option<[f32; 4]>,
 {
-    // Each character's place by its first byte.
-    let mut char_at = vec![usize::MAX; words.len() + 1];
-    let mut char_count = 0usize;
-    for (i, (b, _)) in words.char_indices().enumerate() {
-        char_at[b] = i;
-        char_count = i + 1;
-    }
+    let tab_stops: Vec<TabStop> = parse_tab_stops(extras.tab_stops);
     let mut out = Text {
         verbs: Vec::new(),
         points: Vec::new(),
         lines: Vec::new(),
-        letters: vec![[0.0; 5]; char_count],
-        letter_ys: vec![[0.0; 4]; char_count],
+        letters: vec![[0.0; 5]; orig_char_count],
+        letter_ys: vec![[0.0; 4]; orig_char_count],
         colors: Vec::new(),
+        color_layers: Vec::new(),
+        svg_glyphs: Vec::new(),
         font: font_metrics,
     };
 
@@ -1461,7 +1707,7 @@ where
                 return 0.0;
             }
             let r = l.text_range();
-            let slice = words.get(r.start..r.end).unwrap_or("").trim_end_matches(['\n', '\r']);
+            let slice = shaped_words.get(r.start..r.end).unwrap_or("").trim_end_matches(['\n', '\r']);
             let Some(last_ch) = slice.chars().last() else { return 0.0 };
             if !is_hanging_punct(last_ch) {
                 return 0.0;
@@ -1488,11 +1734,54 @@ where
 
     for (k, l) in laid.lines().enumerate() {
         let lm = l.metrics();
-        let vis_adv = (lm.advance - line_hang[k]).max(0.0);
-        let shift = align * (widest - vis_adv);
+        let line_slice = shaped_words.get(l.text_range()).unwrap_or("");
+        let line_has_tabs = !tab_stops.is_empty() && line_slice.contains('\t');
+        let line_ends_soft_hyphen = line_slice.trim_end_matches(['\n', '\r']).ends_with('\u{00AD}');
+
+        // Pre-pass for tab stop resolution when the line contains tabs and custom tab stops exist.
+        let mut tab_cluster_xs: Vec<f32> = Vec::new();
+        let mut tab_leaders = Vec::new();
+        let mut tab_total_w = lm.advance;
+        if line_has_tabs {
+            let mut line_clusters: Vec<(char, f32)> = Vec::new();
+            let mut pre_read = HashMap::<usize, usize>::new();
+            for item in l.items() {
+                let PositionedLayoutItem::GlyphRun(g) = item else { continue };
+                let run = g.run();
+                let from = pre_read.entry(run.index()).or_insert(0);
+                let clusters: Vec<_> =
+                    run.visual_clusters().skip(*from).take_while(|c| c.style_index() == g.style_index()).collect();
+                *from += clusters.len();
+                for cl in clusters {
+                    let ch = shaped_words.get(cl.text_range()).and_then(|s| s.chars().next()).unwrap_or(' ');
+                    line_clusters.push((ch, cl.advance()));
+                }
+            }
+            let (xs, total_w, leaders) = resolve_line_tabs(&line_clusters, &tab_stops, size);
+            tab_cluster_xs = xs;
+            tab_total_w = total_w;
+            tab_leaders = leaders;
+        }
+
+        let vis_adv = (tab_total_w - line_hang[k]).max(0.0);
+        let (shift, baseline_delta) = if let Some(slot) = slots.get(k) {
+            let sx = slot.x_start + align * (slot.slot_w - vis_adv).max(0.0);
+            let line_ascent = (lm.baseline - lm.block_min_coord).max(font_metrics[0]);
+            let target_base = slot.y_top + line_ascent;
+            (sx, target_base - lm.baseline)
+        } else {
+            let ref_w = if line_has_tabs { widest.max(vis_adv) } else { widest };
+            (align * (ref_w - vis_adv).max(0.0), 0.0)
+        };
         let across = |x: f32| shift + x;
+        let line_baseline = lm.baseline + baseline_delta;
+
         let (mut up, mut down) = (0.0f32, 0.0f32);
         let mut read = HashMap::<usize, usize>::new();
+        let mut cluster_flat_idx = 0usize;
+        let mut last_run_font: Option<(parley::FontData, Vec<F2Dot14>, f32, f32, f32)> = None;
+        let mut line_end_x = 0.0f32;
+
         for item in l.items() {
             let PositionedLayoutItem::GlyphRun(g) = item else { continue };
             let run = g.run();
@@ -1504,22 +1793,63 @@ where
             let outlines = face.outline_glyphs();
             let settings = || DrawSettings::unhinted(Size::new(run.font_size()), LocationRef::new(&coords));
             let italic = run.synthesis().skew().map_or(0.0, |a| a.to_radians().tan());
+            let run_baseline = g.baseline() + baseline_delta;
+            let run_color = brush_color(&g.style().brush);
+            let fg_rgba = run_color.unwrap_or([1.0, 1.0, 1.0, 1.0]);
+            last_run_font = Some((font.clone(), coords.clone(), run.font_size(), italic, run_baseline));
+
             let mut x = g.offset();
             let start = x;
             let from = read.entry(run.index()).or_insert(0);
             let clusters: Vec<_> =
                 run.visual_clusters().skip(*from).take_while(|c| c.style_index() == g.style_index()).collect();
             *from += clusters.len();
+
             for cluster in clusters {
+                let cx_base = if line_has_tabs && cluster_flat_idx < tab_cluster_xs.len() {
+                    tab_cluster_xs[cluster_flat_idx]
+                } else {
+                    x
+                };
+                cluster_flat_idx += 1;
+
+                let cl_slice = shaped_words.get(cluster.text_range()).unwrap_or("");
+                let is_tab_or_shy = cl_slice == "\t" || cl_slice == "\u{00AD}";
+                let orig_idx = byte_to_orig.get(cluster.text_range().start).copied().unwrap_or(usize::MAX);
+                let gid_override = if orig_idx != usize::MAX {
+                    glyph_id_overrides.get(&orig_idx).copied()
+                } else {
+                    None
+                };
+
                 let mut ink = (f32::INFINITY, f32::NEG_INFINITY);
                 let mut ink_y = (f32::INFINITY, f32::NEG_INFINITY);
-                let mut gx = x;
-                for glyph in cluster.glyphs() {
-                    if let Some(o) = outlines.get(glyph.id.into()) {
+                let mut gx = cx_base;
+
+                if let Some(ogid) = gid_override {
+                    let gid = GlyphId::new(ogid);
+                    let is_color = extract_color_glyph(
+                        &face,
+                        gid,
+                        run.font_size(),
+                        &coords,
+                        (across(gx), run_baseline),
+                        italic,
+                        false,
+                        extras.palette,
+                        fg_rgba,
+                        &mut out.color_layers,
+                        &mut out.svg_glyphs,
+                        &mut ink,
+                        &mut ink_y,
+                    );
+                    if !is_color
+                        && let Some(o) = outlines.get(gid)
+                    {
                         let mut pen = Pen {
                             verbs: &mut out.verbs,
                             points: &mut out.points,
-                            at: (across(gx + glyph.x), g.baseline() + glyph.y),
+                            at: (across(gx), run_baseline),
                             italic,
                             rotate_cw: false,
                             ink,
@@ -1529,22 +1859,121 @@ where
                         ink = pen.ink;
                         ink_y = pen.ink_y;
                     }
-                    gx += glyph.advance;
+                    let gm = face.glyph_metrics(Size::new(run.font_size()), LocationRef::new(&coords));
+                    gx += gm.advance_width(gid).unwrap_or(cluster.advance());
+                } else if !is_tab_or_shy {
+                    for glyph in cluster.glyphs() {
+                        let gid = GlyphId::new(glyph.id);
+                        let at = (across(gx + glyph.x), run_baseline + glyph.y);
+                        let is_color = extract_color_glyph(
+                            &face,
+                            gid,
+                            run.font_size(),
+                            &coords,
+                            at,
+                            italic,
+                            false,
+                            extras.palette,
+                            fg_rgba,
+                            &mut out.color_layers,
+                            &mut out.svg_glyphs,
+                            &mut ink,
+                            &mut ink_y,
+                        );
+                        if !is_color
+                            && let Some(o) = outlines.get(gid)
+                        {
+                            let mut pen = Pen {
+                                verbs: &mut out.verbs,
+                                points: &mut out.points,
+                                at,
+                                italic,
+                                rotate_cw: false,
+                                ink,
+                                ink_y,
+                            };
+                            let _ = o.draw(settings(), &mut pen);
+                            ink = pen.ink;
+                            ink_y = pen.ink_y;
+                        }
+                        gx += glyph.advance;
+                    }
                 }
-                if let Some(&i) = char_at.get(cluster.text_range().start) && i != usize::MAX {
+
+                if orig_idx != usize::MAX && orig_idx < orig_char_count {
                     let (a, b) = if ink.0 <= ink.1 { ink } else { (0.0, 0.0) };
                     let (ya, yb) = if ink_y.0 <= ink_y.1 { ink_y } else { (0.0, 0.0) };
-                    out.letters[i] = [across(x), cluster.advance(), a, b, k as f32];
-                    out.letter_ys[i] = [lm.baseline - fm.ascent, fm.ascent + fm.descent, ya, yb];
+                    out.letters[orig_idx] = [across(cx_base), cluster.advance(), a, b, k as f32];
+                    out.letter_ys[orig_idx] = [line_baseline - fm.ascent, fm.ascent + fm.descent, ya, yb];
                 }
                 x += cluster.advance();
+                line_end_x = line_end_x.max(cx_base + cluster.advance());
             }
-            if let Some(c) = brush_color(&g.style().brush) {
-                let (top, bottom) = (lm.block_min_coord, lm.block_max_coord);
+            if let Some(c) = run_color {
+                let (top, bottom) = (lm.block_min_coord + baseline_delta, lm.block_max_coord + baseline_delta);
                 out.colors.push([across(start), top, x - start, bottom - top, c[0], c[1], c[2], c[3]]);
             }
         }
-        out.lines.push([lm.baseline, up, down, across(0.0), vis_adv]);
+
+        // Stamp tab leader glyphs across any tab gaps that requested a leader.
+        if !tab_leaders.is_empty()
+            && let Some((ref fdata, ref coords, fsize, italic, rbase)) = last_run_font
+            && let Ok(face) = FontRef::from_index(fdata.data.data(), fdata.index)
+        {
+            let outlines = face.outline_glyphs();
+            let gm = face.glyph_metrics(Size::new(fsize), LocationRef::new(coords));
+            for span in &tab_leaders {
+                let Some(gid) = face.charmap().map(span.ch) else { continue };
+                let Some(o) = outlines.get(gid) else { continue };
+                let glyph_adv = gm.advance_width(gid).unwrap_or(fsize * 0.35).max(fsize * 0.15);
+                let step = if matches!(span.ch, '.' | '·' | '•') {
+                    (glyph_adv * 1.4).max(fsize * 0.35)
+                } else {
+                    glyph_adv
+                };
+                let margin = fsize * 0.2;
+                let mut lx = span.x_start + margin;
+                let limit_x = span.x_end - margin - glyph_adv * 0.5;
+                while lx <= limit_x {
+                    let mut pen = Pen {
+                        verbs: &mut out.verbs,
+                        points: &mut out.points,
+                        at: (across(lx), rbase),
+                        italic,
+                        rotate_cw: false,
+                        ink: (f32::INFINITY, f32::NEG_INFINITY),
+                        ink_y: (f32::INFINITY, f32::NEG_INFINITY),
+                    };
+                    let _ = o.draw(DrawSettings::unhinted(Size::new(fsize), LocationRef::new(coords)), &mut pen);
+                    lx += step;
+                }
+            }
+        }
+
+        // Stamp a trailing '-' glyph when this line broke on a soft-hyphen (`\u{00AD}`).
+        let mut final_vis_adv = vis_adv;
+        if line_ends_soft_hyphen
+            && let Some((ref fdata, ref coords, fsize, italic, rbase)) = last_run_font
+            && let Ok(face) = FontRef::from_index(fdata.data.data(), fdata.index)
+            && let Some(gid) = face.charmap().map('-')
+            && let Some(o) = face.outline_glyphs().get(gid)
+        {
+            let gm = face.glyph_metrics(Size::new(fsize), LocationRef::new(coords));
+            let hadv = gm.advance_width(gid).unwrap_or(fsize * 0.35);
+            let mut pen = Pen {
+                verbs: &mut out.verbs,
+                points: &mut out.points,
+                at: (across(line_end_x), rbase),
+                italic,
+                rotate_cw: false,
+                ink: (f32::INFINITY, f32::NEG_INFINITY),
+                ink_y: (f32::INFINITY, f32::NEG_INFINITY),
+            };
+            let _ = o.draw(DrawSettings::unhinted(Size::new(fsize), LocationRef::new(coords)), &mut pen);
+            final_vis_adv += hadv;
+        }
+
+        out.lines.push([line_baseline, up, down, across(0.0), final_vis_adv]);
     }
     out
 }
@@ -1567,7 +1996,10 @@ fn set_horizontal_direct(
     kinsoku: &str,
     hanging: bool,
     parsed_feats: &[([u8; 4], u32)],
+    extras: TextExtras<'_>,
+    glyph_id_overrides: &HashMap<usize, u32>,
 ) -> Text {
+    let (shaped_words, orig_count, byte_to_orig) = prepare_hyphenated(words, extras.hyphens, wrap);
     let (lang, _) = detect_locale(words);
     let rtl = starts_rtl(words);
     let family_list: Vec<parley::style::FontFamilyName<'static>> = families
@@ -1589,7 +2021,8 @@ fn set_horizontal_direct(
         "none" | "anywhere" => parley::style::LineBreak::Anywhere,
         _ => parley::style::LineBreak::Normal,
     };
-    let text_wrap_mode = if wrap > 0.0 {
+    let has_shapes = !extras.box_shape.trim().is_empty() || !extras.avoid_shape.trim().is_empty();
+    let text_wrap_mode = if wrap > 0.0 || has_shapes {
         parley::style::TextWrapMode::Wrap
     } else {
         parley::style::TextWrapMode::NoWrap
@@ -1621,14 +2054,32 @@ fn set_horizontal_direct(
         let mut lcx = cell.borrow_mut();
         let mut builder = lcx.tree_builder(&mut ctx, 1.0, true, &parley_style);
         builder.set_base_direction(if rtl { BaseDirection::Rtl } else { BaseDirection::Ltr });
-        builder.push_text(words);
+        builder.push_text(&shaped_words);
         let (mut layout, _) = builder.build();
-        layout.break_all_lines(if wrap > 0.0 { Some(wrap) } else { None });
+        let slots = if has_shapes {
+            break_layout_in_shape(&mut layout, wrap, size, line, extras)
+        } else {
+            layout.break_all_lines(if wrap > 0.0 { Some(wrap) } else { None });
+            Vec::new()
+        };
         layout.align(
             parley::layout::Alignment::Start,
             AlignmentOptions { align_when_overflowing: false, last_line_alignment: None },
         );
-        extract_layout_text(words, &layout, font_metrics, align, hanging, |_| None)
+        extract_layout_text(
+            &shaped_words,
+            orig_count,
+            &byte_to_orig,
+            &layout,
+            font_metrics,
+            size,
+            align,
+            hanging,
+            extras,
+            glyph_id_overrides,
+            &slots,
+            |_| None,
+        )
     })
 }
 
@@ -1650,10 +2101,16 @@ fn set_horizontal_blitz(
     kinsoku: &str,
     hanging: bool,
     parsed_feats: &[([u8; 4], u32)],
+    extras: TextExtras<'_>,
+    glyph_id_overrides: &HashMap<usize, u32>,
 ) -> Option<Text> {
+    let (shaped_words, orig_count, byte_to_orig) = prepare_hyphenated(words, extras.hyphens, wrap);
+    let shaped_styles = remap_styles_for_hyphens(words, &shaped_words, styles);
     let quoted_families = families.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(", ");
-    let width = if wrap > 0.0 {
-        format!("width: {wrap}px; white-space: pre-wrap;")
+    let has_shapes = !extras.box_shape.trim().is_empty() || !extras.avoid_shape.trim().is_empty();
+    let effective_wrap = if wrap > 0.0 { wrap } else if has_shapes { size * 12.0 } else { 0.0 };
+    let width = if effective_wrap > 0.0 {
+        format!("width: {effective_wrap}px; white-space: pre-wrap;")
     } else {
         "width: max-content; white-space: pre;".into()
     };
@@ -1674,7 +2131,7 @@ fn set_horizontal_blitz(
     let dir_css = if rtl { "direction: rtl;" } else { "" };
     let page = format!(
         r#"<html lang="{lang}" dir="{dir_attr}"><body style="margin: 0"><div id="motolii-text" lang="{lang}" dir="{dir_attr}" style="font-family: {quoted_families}; font-size: {size}px; line-height: {line}; letter-spacing: {tracking}em; font-style: oblique {slant}deg; line-break: {lb}; color: {UNSET}; {dir_css} {width} {breaks} {feat_css}">{}</div></body></html>"#,
-        spans(words, styles, &quoted_families)
+        spans(&shaped_words, &shaped_styles, &quoted_families)
     );
     let config = DocumentConfig {
         viewport: Some(Viewport::new(1 << 15, 1 << 15, 1.0, ColorScheme::Light)),
@@ -1684,33 +2141,66 @@ fn set_horizontal_blitz(
     let mut doc = HtmlDocument::from_html(&page, config);
     doc.resolve(0.0);
     let div = doc.get_element_by_id("motolii-text")?;
+    let slots = if has_shapes {
+        let laid_mut = &mut doc.get_node_mut(div)?.element_data_mut()?.inline_layout_data.as_mut()?.layout;
+        let s = break_layout_in_shape(laid_mut, effective_wrap, size, line, extras);
+        laid_mut.align(
+            parley::layout::Alignment::Start,
+            AlignmentOptions { align_when_overflowing: false, last_line_alignment: None },
+        );
+        s
+    } else {
+        Vec::new()
+    };
     let laid = &doc.get_node(div)?.element_data()?.inline_layout_data.as_ref()?.layout;
-    Some(extract_layout_text(words, laid, font_metrics, align, hanging, |brush| {
-        let color = doc.get_node(brush.id).and_then(|n| n.primary_styles().map(|s| s.clone_color()))?;
-        let c = *color.to_color_space(style::color::ColorSpace::Srgb).raw_components();
-        if (c[0] - 1.0 / 255.0).abs() > 1e-3 || (c[3] - 0.0039).abs() > 1e-3 {
-            Some([c[0], c[1], c[2], c[3]])
-        } else {
-            None
-        }
-    }))
+    Some(extract_layout_text(
+        &shaped_words,
+        orig_count,
+        &byte_to_orig,
+        laid,
+        font_metrics,
+        size,
+        align,
+        hanging,
+        extras,
+        glyph_id_overrides,
+        &slots,
+        |brush| {
+            let color = doc.get_node(brush.id).and_then(|n| n.primary_styles().map(|s| s.clone_color()))?;
+            let c = *color.to_color_space(style::color::ColorSpace::Srgb).raw_components();
+            if (c[0] - 1.0 / 255.0).abs() > 1e-3 || (c[3] - 0.0039).abs() > 1e-3 {
+                Some([c[0], c[1], c[2], c[3]])
+            } else {
+                None
+            }
+        },
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn set(words: &str, styles: &str, fonts: &[Vec<u8>], size: f32, line: f32, tracking: f32, slant: f32,
            wrap: f32, break_all: bool, align: f32, vertical: bool, kinsoku: &str, hanging: bool,
            features: &str) -> Option<Text> {
+    set_ex(words, styles, fonts, size, line, tracking, slant, wrap, break_all, align, vertical, kinsoku, hanging,
+           features, TextExtras::default())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn set_ex(words: &str, styles: &str, fonts: &[Vec<u8>], size: f32, line: f32, tracking: f32, slant: f32,
+              wrap: f32, break_all: bool, align: f32, vertical: bool, kinsoku: &str, hanging: bool,
+              features: &str, extras: TextExtras<'_>) -> Option<Text> {
     let shared: Vec<Arc<Vec<u8>>> = fonts.iter().map(|b| Arc::new(b.clone())).collect();
     set_shared(words, styles, &shared, None, size, line, tracking, slant, wrap, if break_all { 1 } else { 0 }, align,
-               vertical, kinsoku, hanging, features)
+               vertical, kinsoku, hanging, features, extras)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], font_keys: Option<&[FontKey]>, size: f32, line: f32,
               tracking: f32, slant: f32, wrap: f32, break_mode: i32, align: f32, vertical: bool, kinsoku: &str,
-              hanging: bool, features: &str) -> Option<Text> {
+              hanging: bool, features: &str, extras: TextExtras<'_>) -> Option<Text> {
     if vertical {
-        return set_vertical(words, styles, fonts, size, line, tracking, slant, wrap, kinsoku, hanging, align, features);
+        return set_vertical(words, styles, fonts, size, line, tracking, slant, wrap, kinsoku, hanging, align, features,
+                            extras);
     }
     let first = FontRef::from_index(fonts.first()?.as_slice(), 0).ok()?;
     let m = first.metrics(Size::new(size), LocationRef::default());
@@ -1718,6 +2208,7 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], font_keys: Opti
     let range_files = range_fonts(styles);
     let (ctx, families) = acquire_font_context(font_keys, fonts, &range_files);
     let parsed_feats = parse_features(features);
+    let glyph_id_overrides = parse_glyph_id_overrides(words, styles);
 
     if styles.trim().is_empty() && !words.contains('\r') {
         return Some(set_horizontal_direct(
@@ -1735,6 +2226,8 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], font_keys: Opti
             kinsoku,
             hanging,
             &parsed_feats,
+            extras,
+            &glyph_id_overrides,
         ));
     }
     set_horizontal_blitz(
@@ -1753,6 +2246,8 @@ fn set_shared(words: &str, styles: &str, fonts: &[Arc<Vec<u8>>], font_keys: Opti
         kinsoku,
         hanging,
         &parsed_feats,
+        extras,
+        &glyph_id_overrides,
     )
 }
 
@@ -1822,6 +2317,13 @@ pub fn font_meta(bytes: &[u8]) -> Option<String> {
             axis.max_value()
         ));
     }
+    let (palettes, color_kind) = font_color_meta(&face);
+    if !color_kind.is_empty() {
+        out.push_str(&format!("\ncolor: {color_kind}"));
+    }
+    if palettes > 0 {
+        out.push_str(&format!("\npalettes: {palettes}"));
+    }
     Some(out)
 }
 
@@ -1835,8 +2337,48 @@ pub unsafe extern "C" fn motolii_text_new(words: *const c_char, styles: *const c
                                           size: f32, line: f32, tracking: f32, slant: f32, wrap: f32,
                                           break_mode: i32, align: f32, vertical: i32, kinsoku: *const c_char,
                                           hanging: i32, features: *const c_char) -> *mut Text {
+    unsafe {
+        motolii_text_new_ex(
+            words,
+            styles,
+            fonts,
+            size,
+            line,
+            tracking,
+            slant,
+            wrap,
+            break_mode,
+            align,
+            vertical,
+            kinsoku,
+            hanging,
+            features,
+            std::ptr::null(),
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn motolii_text_new_ex(words: *const c_char, styles: *const c_char, fonts: *const c_char,
+                                             size: f32, line: f32, tracking: f32, slant: f32, wrap: f32,
+                                             break_mode: i32, align: f32, vertical: i32, kinsoku: *const c_char,
+                                             hanging: i32, features: *const c_char,
+                                             extras_ptr: *const MotoliiTextExtras) -> *mut Text {
     let (words, styles, fonts, kinsoku, features) =
         unsafe { (text(words), text(styles), text(fonts), text(kinsoku), text(features)) };
+    let extras = if let Some(ex) = unsafe { extras_ptr.as_ref() } {
+        TextExtras {
+            hyphens: ex.hyphens != 0,
+            palette: ex.palette.max(0) as u16,
+            tab_stops: unsafe { text(ex.tab_stops) },
+            box_shape: unsafe { text(ex.box_shape) },
+            avoid_shape: unsafe { text(ex.avoid_shape) },
+            avoid_pad: ex.avoid_pad,
+        }
+    } else {
+        TextExtras::default()
+    };
     std::panic::catch_unwind(|| {
         let mut keys = Vec::new();
         let mut bytes = Vec::new();
@@ -1862,6 +2404,7 @@ pub unsafe extern "C" fn motolii_text_new(words: *const c_char, styles: *const c
             kinsoku,
             hanging != 0,
             features,
+            extras,
         )
     })
     .ok()
@@ -1973,6 +2516,44 @@ pub unsafe extern "C" fn motolii_font_meta_read(font_file: *const c_char, out: *
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_font_alternates_read(
+    font_file: *const c_char,
+    words: *const c_char,
+    out: *mut c_char,
+    cap: i32,
+) -> i32 {
+    let path = unsafe { text(font_file) };
+    let sample = unsafe { text(words) };
+    let Some(report) =
+        std::panic::catch_unwind(|| load_font_bytes(path).map(|b| font_alternates(&b, sample))).ok().flatten()
+    else {
+        return 0;
+    };
+    write_c_string(&report, out, cap)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_font_glyphs_read(
+    font_file: *const c_char,
+    offset: i32,
+    limit: i32,
+    unencoded_only: i32,
+    out: *mut c_char,
+    cap: i32,
+) -> i32 {
+    let path = unsafe { text(font_file) };
+    let off = offset.max(0) as u32;
+    let lim = limit.clamp(1, 256) as u32;
+    let unenc = unencoded_only != 0;
+    let Some(report) =
+        std::panic::catch_unwind(|| load_font_bytes(path).map(|b| font_glyphs(&b, off, lim, unenc))).ok().flatten()
+    else {
+        return 0;
+    };
+    write_c_string(&report, out, cap)
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn motolii_font_lacks_read(
     font_file: *const c_char,
     words: *const c_char,
@@ -2052,6 +2633,80 @@ pub unsafe extern "C" fn motolii_text_letter_ys(t: *const Text, out: *mut f32) -
 pub unsafe extern "C" fn motolii_text_colors(t: *const Text, out: *mut f32) -> i32 {
     let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
     unsafe { give(&t.colors, out) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_text_color_layer_count(t: *const Text) -> i32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
+    t.color_layers.len() as i32
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn motolii_text_color_layer_get(
+    t: *const Text,
+    index: i32,
+    verbs: *mut *const u8,
+    verb_count: *mut i32,
+    points: *mut *const f32,
+    point_count: *mut i32,
+    rgba4: *mut f32,
+    paint_kind: *mut i32,
+    grad_coords6: *mut f32,
+    extend: *mut i32,
+    stops5: *mut *const f32,
+    stop_count: *mut i32,
+) -> i32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
+    let Ok(idx) = usize::try_from(index) else { return 0 };
+    let Some(layer) = t.color_layers.get(idx) else { return 0 };
+    unsafe {
+        if !verbs.is_null() { *verbs = layer.verbs.as_ptr(); }
+        if !verb_count.is_null() { *verb_count = layer.verbs.len() as i32; }
+        if !points.is_null() { *points = layer.points.as_ptr(); }
+        if !point_count.is_null() { *point_count = (layer.points.len() / 2) as i32; }
+        if !rgba4.is_null() { std::ptr::copy_nonoverlapping(layer.rgba.as_ptr(), rgba4, 4); }
+        if !paint_kind.is_null() { *paint_kind = layer.paint_kind as i32; }
+        if !grad_coords6.is_null() { std::ptr::copy_nonoverlapping(layer.grad_coords.as_ptr(), grad_coords6, 6); }
+        if !extend.is_null() { *extend = layer.extend as i32; }
+        if !stops5.is_null() {
+            *stops5 = if layer.stops.is_empty() { std::ptr::null() } else { layer.stops.as_ptr() as *const f32 };
+        }
+        if !stop_count.is_null() { *stop_count = layer.stops.len() as i32; }
+    }
+    1
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn motolii_text_svg_glyph_count(t: *const Text) -> i32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
+    t.svg_glyphs.len() as i32
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn motolii_text_svg_glyph_get(
+    t: *const Text,
+    index: i32,
+    xml: *mut *const u8,
+    xml_len: *mut i32,
+    x: *mut f32,
+    y: *mut f32,
+    size: *mut f32,
+    upem: *mut f32,
+) -> i32 {
+    let Some(t) = (unsafe { t.as_ref() }) else { return 0 };
+    let Ok(idx) = usize::try_from(index) else { return 0 };
+    let Some(g) = t.svg_glyphs.get(idx) else { return 0 };
+    unsafe {
+        if !xml.is_null() { *xml = g.svg_xml.as_ptr(); }
+        if !xml_len.is_null() { *xml_len = g.svg_xml.len() as i32; }
+        if !x.is_null() { *x = g.x; }
+        if !y.is_null() { *y = g.y; }
+        if !size.is_null() { *size = g.size; }
+        if !upem.is_null() { *upem = g.upem; }
+    }
+    1
 }
 
 #[unsafe(no_mangle)]
@@ -2298,6 +2953,7 @@ mod tests {
             "normal",
             false,
             "",
+            super::TextExtras::default(),
         )
         .unwrap();
         // With keep-all at 550px, "かきくけこ" (500px) moves intact onto line 1 instead of splitting mid-word.
@@ -2370,14 +3026,15 @@ mod tests {
             let fm = [m.ascent, -m.descent];
             let parsed_feats = super::parse_features(features);
             let (ctx1, fam1) = super::acquire_font_context(None, fonts, &[]);
+            let empty_gids = std::collections::HashMap::new();
             let direct = super::set_horizontal_direct(
                 words, ctx1, &fam1, fm, size, line, tracking, slant, wrap, break_mode, align, kinsoku, hanging,
-                &parsed_feats,
+                &parsed_feats, super::TextExtras::default(), &empty_gids,
             );
             let (ctx2, fam2) = super::acquire_font_context(None, fonts, &[]);
             let blitz = super::set_horizontal_blitz(
                 words, "", ctx2, &fam2, fm, size, line, tracking, slant, wrap, break_mode, align, kinsoku, hanging,
-                &parsed_feats,
+                &parsed_feats, super::TextExtras::default(), &empty_gids,
             )
             .unwrap();
             assert_eq!(direct.verbs, blitz.verbs, "verbs mismatch for {words:?}");
@@ -2418,10 +3075,12 @@ mod tests {
         let bytes = [b1];
         let t1 = super::set_shared(
             "00:00:01", "", &bytes, Some(&keys), 100.0, 1.2, 0.0, 0.0, 0.0, 0, 0.0, false, "normal", false, "",
+            super::TextExtras::default(),
         )
         .unwrap();
         let t2 = super::set_shared(
             "00:00:02", "", &bytes, Some(&keys), 100.0, 1.2, 0.0, 0.0, 0.0, 0, 0.0, false, "normal", false, "",
+            super::TextExtras::default(),
         )
         .unwrap();
         assert_eq!(t1.letters.len(), 8);
@@ -2452,5 +3111,200 @@ mod tests {
             a_ranges.iter().map(|r| (r.start, r.end)).collect::<Vec<_>>(),
             vec![(8, 9), (15, 16), (19, 20)]
         );
+    }
+
+    #[test]
+    fn font_alternates_finds_opentype_variants_in_noto_jp() {
+        let jp = noto_jp();
+        // '辻' has distinct JIS90/JIS2004/NLC variants in NotoSansJP-Regular.otf.
+        let report = super::font_alternates(&jp, "辻");
+        assert!(report.starts_with("default\t0\t"), "{report}");
+        let lines: Vec<&str> = report.lines().collect();
+        assert!(lines.len() >= 2, "expected at least one alternate glyph for 辻: {report}");
+        assert!(lines[1].contains("\tM"), "expected SVG path outline: {}", lines[1]);
+    }
+
+    #[test]
+    fn font_glyphs_lists_unencoded_glyphs_and_direct_gid_override_draws_them() {
+        let jp = noto_jp();
+        let report = super::font_glyphs(&jp, 0, 16, true);
+        let mut lines = report.lines();
+        let header = lines.next().unwrap_or("");
+        assert!(header.starts_with("total\t"), "{header}");
+        let first_glyph = lines.next().expect("NotoSansJP has unencoded glyphs");
+        let cols: Vec<&str> = first_glyph.split('\t').collect();
+        assert_eq!(cols.len(), 3, "{first_glyph}");
+        let gid: u32 = cols[0].parse().unwrap();
+        assert!(cols[1].is_empty(), "unencoded glyph should have empty codepoint: {first_glyph}");
+        assert!(cols[2].starts_with('M'), "expected SVG path: {first_glyph}");
+
+        // Render unencoded glyph directly via `glyph-id: <gid>` in both horizontal & vertical.
+        let styles = format!("0 1 glyph-id: {gid}");
+        let h = set("◌", &styles, std::slice::from_ref(&jp), 100.0, 1.2, 0.0, 0.0, 0.0, false, 0.0, false, "normal",
+                    false, "")
+            .unwrap();
+        assert!(!h.verbs.is_empty(), "horizontal direct GID should emit outlines");
+        let v = set("◌", &styles, std::slice::from_ref(&jp), 100.0, 1.2, 0.0, 0.0, 0.0, false, 0.0, true, "normal",
+                    false, "")
+            .unwrap();
+        assert!(!v.verbs.is_empty(), "vertical direct GID should emit outlines");
+    }
+
+    #[test]
+    fn vertical_range_font_feature_settings_changes_glyph_outline() {
+        let jp = noto_jp();
+        let plain = set("辻あ", "", std::slice::from_ref(&jp), 100.0, 1.2, 0.0, 0.0, 0.0, false, 0.0, true, "normal",
+                        false, "")
+            .unwrap();
+        let alt = set("辻あ", "0 1 font-feature-settings: 'jp90' 1", std::slice::from_ref(&jp), 100.0, 1.2, 0.0, 0.0,
+                      0.0, false, 0.0, true, "normal", false, "")
+            .unwrap();
+        assert_ne!(plain.verbs, alt.verbs, "scoped vertical jp90 should alter glyph outline");
+    }
+
+    #[test]
+    fn hyphenation_breaks_long_english_word_with_hyphen() {
+        let jp = noto_jp();
+        let plain = set("internationalization", "", std::slice::from_ref(&jp), 100.0, 1.2, 0.0, 0.0, 500.0, false, 0.0,
+                        false, "normal", false, "")
+            .unwrap();
+        let hyph = super::set_ex(
+            "internationalization",
+            "",
+            std::slice::from_ref(&jp),
+            100.0,
+            1.2,
+            0.0,
+            0.0,
+            500.0,
+            false,
+            0.0,
+            false,
+            "normal",
+            false,
+            "",
+            super::TextExtras { hyphens: true, ..Default::default() },
+        )
+        .unwrap();
+        assert!(hyph.lines.len() >= 2, "expected hyphenated wrap into >=2 lines: {:?}", hyph.lines);
+        assert!(hyph.verbs.len() > plain.verbs.len(), "expected '-' glyph outline stamped on hyphenated break");
+        assert_eq!(hyph.letters.len(), "internationalization".len());
+    }
+
+    #[test]
+    fn tab_stops_align_segments_and_draw_leaders() {
+        let jp = noto_jp();
+        let no_leader = super::set_ex(
+            "Item\t12.50",
+            "",
+            std::slice::from_ref(&jp),
+            100.0,
+            1.2,
+            0.0,
+            0.0,
+            0.0,
+            false,
+            0.0,
+            false,
+            "normal",
+            false,
+            "",
+            super::TextExtras { tab_stops: "10R", ..Default::default() },
+        )
+        .unwrap();
+        let with_leader = super::set_ex(
+            "Item\t12.50",
+            "",
+            std::slice::from_ref(&jp),
+            100.0,
+            1.2,
+            0.0,
+            0.0,
+            0.0,
+            false,
+            0.0,
+            false,
+            "normal",
+            false,
+            "",
+            super::TextExtras { tab_stops: "10R:.", ..Default::default() },
+        )
+        .unwrap();
+        // Right-aligned "12.50" ends near 10em (1000px).
+        let last = no_leader.letters.last().unwrap();
+        assert!(((last[0] + last[1]) - 1000.0).abs() < 40.0, "last={last:?}");
+        // Leader dots add extra outline verbs across the tab gap.
+        assert!(with_leader.verbs.len() > no_leader.verbs.len() + 10, "expected dotted leader glyphs");
+    }
+
+    #[test]
+    fn freeform_box_shape_and_avoid_shape_sculpt_line_intervals() {
+        let jp = noto_jp();
+        let copy = "Motolii typography flows inside circles and wraps cleanly around obstacle shapes in every line.";
+        let circle = super::set_ex(
+            copy,
+            "",
+            std::slice::from_ref(&jp),
+            60.0,
+            1.2,
+            0.0,
+            0.0,
+            600.0,
+            false,
+            0.5,
+            false,
+            "normal",
+            false,
+            "",
+            super::TextExtras { box_shape: "circle", ..Default::default() },
+        )
+        .unwrap();
+        assert!(circle.lines.len() >= 3, "{:?}", circle.lines);
+        // Inside a circle, middle line is wider than top line.
+        let top_w = circle.lines[0][4];
+        let mid_w = circle.lines[circle.lines.len() / 2][4];
+        assert!(mid_w > top_w + 20.0, "circle top_w={top_w} mid_w={mid_w} lines={:?}", circle.lines);
+
+        // Obstacle on the left pushes top lines to the right (`start_x > 100`).
+        let avoid = super::set_ex(
+            copy,
+            "",
+            std::slice::from_ref(&jp),
+            60.0,
+            1.2,
+            0.0,
+            0.0,
+            600.0,
+            false,
+            0.0,
+            false,
+            "normal",
+            false,
+            "",
+            super::TextExtras { avoid_shape: "left", avoid_pad: 0.25, ..Default::default() },
+        )
+        .unwrap();
+        assert!(avoid.lines[0][3] > 150.0, "left obstacle should indent first line: {:?}", avoid.lines);
+
+        // Custom SVG diamond path flows cleanly too.
+        let custom = super::set_ex(
+            copy,
+            "",
+            std::slice::from_ref(&jp),
+            60.0,
+            1.2,
+            0.0,
+            0.0,
+            600.0,
+            false,
+            0.5,
+            false,
+            "normal",
+            false,
+            "",
+            super::TextExtras { box_shape: "M 50 0 L 100 50 L 50 100 L 0 50 Z", ..Default::default() },
+        )
+        .unwrap();
+        assert!(custom.lines.len() >= 3, "{:?}", custom.lines);
     }
 }

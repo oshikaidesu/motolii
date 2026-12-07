@@ -84,8 +84,17 @@ struct Canvas2DFx {
   std::string kinsoku;
   // Hang trailing punctuation (、。，．) outside the line/column measure.
   bool hanging = false;
+  // Auto hyphenation + Unicode soft-hyphen line breaks.
+  bool hyphens = false;
+  // CPAL color-font palette index (0 = default).
+  int fontPalette = 0;
   // OpenType font-feature-settings combined from metrics + user features.
   std::string fontFeatures;
+  // Tab stops (`4L 10R:. 14D:-`), freeform box shape, and wrap-around obstacle.
+  std::string tabStops;
+  std::string boxShape;
+  std::string avoidShape;
+  float avoidPad = 0.3f;
   // letters: thousandths of an em (css-inline-3). lines: CSS line-height.
   // italic: CSS oblique angle in degrees. wrapWidth: letter heights (0 = no
   // wrap).

@@ -219,10 +219,35 @@ extension MotoliiShelves on Motolii {
     return null;
   });
 
-  /// A font file's OpenType features (GSUB/GPOS) and visible variable-font axes (fvar), read via skrifa.
+  /// A font file's OpenType features (GSUB/GPOS), visible variable-font axes (fvar),
+  /// and CPAL/COLR/SVG color-font info, read via skrifa.
   String fontMeta(String path) => fontMetaCache[path] ??= withStrings([
     path,
   ], (s) => bindings.motolii_font_meta(s[0]).toDartString());
+
+  /// OpenType GSUB alternate glyphs for [words] in [path] (`tag\tindex\tgid\tsvg_path` lines).
+  String fontAlternates(String path, String words) =>
+      path.isEmpty || words.isEmpty
+      ? ''
+      : withStrings([
+          path,
+          words,
+        ], (s) => bindings.motolii_font_alternates(s[0], s[1]).toDartString());
+
+  /// Paginated glyph listing for [path] (optionally unencoded-only).
+  String fontGlyphs(
+    String path, {
+    int offset = 0,
+    int limit = 64,
+    bool unencodedOnly = false,
+  }) => path.isEmpty
+      ? ''
+      : withStrings(
+          [path],
+          (s) => bindings
+              .motolii_font_glyphs(s[0], offset, limit, unencodedOnly ? 1 : 0)
+              .toDartString(),
+        );
 
   /// Unicode character classes present in [words], detected by the engine via ICU4X.
   String textClasses(String words) => words.isEmpty

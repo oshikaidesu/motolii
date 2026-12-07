@@ -648,6 +648,53 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
       if (trimFx) fp.setPathEffect(trimFx);
       c.drawPath(v.path, fp);
     }
+
+    // COLRv0/v1 color-font layers and OpenType `SVG ` table glyphs.
+    for (const auto& cl : v.textColorLayers) {
+      SkPaint cp;
+      cp.setAntiAlias(true);
+      cp.setStyle(SkPaint::kFill_Style);
+      if (cl.paintKind != 0 && cl.stops.size() >= 2) {
+        std::vector<SkColor4f> cols;
+        std::vector<float> pos;
+        cols.reserve(cl.stops.size());
+        pos.reserve(cl.stops.size());
+        for (const auto& st : cl.stops) {
+          pos.push_back(st[0]);
+          cols.push_back({std::clamp(st[1], 0.f, 1.f),
+                          std::clamp(st[2], 0.f, 1.f),
+                          std::clamp(st[3], 0.f, 1.f),
+                          std::clamp(st[4], 0.f, 1.f)});
+        }
+        const SkTileMode tile = cl.extend == 1   ? SkTileMode::kRepeat
+                                : cl.extend == 2 ? SkTileMode::kMirror
+                                                 : SkTileMode::kClamp;
+        const SkGradient grad(SkGradient::Colors(cols, pos, tile), {});
+        if (cl.paintKind == 1) {
+          const SkPoint pts[2] = {{cl.gradCoords[0], cl.gradCoords[1]},
+                                  {cl.gradCoords[2], cl.gradCoords[3]}};
+          cp.setShader(SkShaders::LinearGradient(pts, grad));
+        } else if (cl.paintKind == 2) {
+          cp.setShader(SkShaders::TwoPointConicalGradient(
+              {cl.gradCoords[0], cl.gradCoords[1]}, cl.gradCoords[2],
+              {cl.gradCoords[3], cl.gradCoords[4]}, cl.gradCoords[5], grad));
+        }
+      } else {
+        cp.setColor4f({std::clamp(cl.rgba[0], 0.f, 1.f),
+                       std::clamp(cl.rgba[1], 0.f, 1.f),
+                       std::clamp(cl.rgba[2], 0.f, 1.f),
+                       std::clamp(cl.rgba[3], 0.f, 1.f)});
+      }
+      c.drawPath(cl.path, cp);
+    }
+    for (const auto& sg : v.textSvgGlyphs) {
+      if (!sg.dom) continue;
+      c.save();
+      c.translate(sg.x, sg.y);
+      c.scale(sg.scale, sg.scale);
+      sg.dom->render(&c);
+      c.restore();
+    }
   }
 
   // 3. Primary stroke (or openLine wave/spiral stroke) and open-end arrowheads.

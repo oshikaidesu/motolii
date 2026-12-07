@@ -10,6 +10,8 @@
 pub mod svg;
 pub mod sys_load;
 pub mod text;
+pub mod text_flow;
+pub mod text_glyphs;
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char};

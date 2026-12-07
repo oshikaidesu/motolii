@@ -804,6 +804,60 @@ class MotoliiBindings {
         )
       >();
 
+  ffi.Pointer<pkg_ffi.Utf8> motolii_font_alternates(
+    ffi.Pointer<pkg_ffi.Utf8> path,
+    ffi.Pointer<pkg_ffi.Utf8> words,
+  ) {
+    return _motolii_font_alternates(path, words);
+  }
+
+  late final _motolii_font_alternatesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<pkg_ffi.Utf8> Function(
+            ffi.Pointer<pkg_ffi.Utf8>,
+            ffi.Pointer<pkg_ffi.Utf8>,
+          )
+        >
+      >('motolii_font_alternates');
+  late final _motolii_font_alternates = _motolii_font_alternatesPtr
+      .asFunction<
+        ffi.Pointer<pkg_ffi.Utf8> Function(
+          ffi.Pointer<pkg_ffi.Utf8>,
+          ffi.Pointer<pkg_ffi.Utf8>,
+        )
+      >();
+
+  ffi.Pointer<pkg_ffi.Utf8> motolii_font_glyphs(
+    ffi.Pointer<pkg_ffi.Utf8> path,
+    int offset,
+    int limit,
+    int unencoded_only,
+  ) {
+    return _motolii_font_glyphs(path, offset, limit, unencoded_only);
+  }
+
+  late final _motolii_font_glyphsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<pkg_ffi.Utf8> Function(
+            ffi.Pointer<pkg_ffi.Utf8>,
+            ffi.Int,
+            ffi.Int,
+            ffi.Int,
+          )
+        >
+      >('motolii_font_glyphs');
+  late final _motolii_font_glyphs = _motolii_font_glyphsPtr
+      .asFunction<
+        ffi.Pointer<pkg_ffi.Utf8> Function(
+          ffi.Pointer<pkg_ffi.Utf8>,
+          int,
+          int,
+          int,
+        )
+      >();
+
   ffi.Pointer<pkg_ffi.Utf8> motolii_font_lacks(
     ffi.Pointer<pkg_ffi.Utf8> font,
     ffi.Pointer<pkg_ffi.Utf8> words,

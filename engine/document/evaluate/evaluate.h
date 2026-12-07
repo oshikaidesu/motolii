@@ -259,7 +259,8 @@ inline const char* const doc_making =
     "shadow_softness','contact_shadows','sheen','anisotropy','shading','"
     "thickness','light_group','script','copy_fill','gradient','gradient_angle',"
     "'gradient_scale','gradient_spread','wrap','wrap_at','writing','metrics',"
-    "'kinsoku','hanging','font_features','split','ior','"
+    "'kinsoku','hanging','hyphens','font_features','font_palette','tab_stops',"
+    "'box_shape','avoid_shape','avoid_pad','split','ior','"
     "dispersion','swim','dark','vivid','marker','mosh','mosh_with','mosh_at'";
 
 // Returns the unprefixed property name ("a1b2c3:stroke_width" -> "stroke_width").

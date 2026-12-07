@@ -155,9 +155,14 @@ const char* motolii_flashes(const char* video, const char* folder);
    bold light italic symbols ornaments, and the languages beyond Latin that it
    supports (japanese korean chinese russian greek arabic hebrew thai hindi). */
 const char* motolii_font_tags(const char* path);
-// Variable-font axes (fvar) and OpenType feature tags + UI names (GSUB/GPOS)
-// read via skrifa.
+// Variable-font axes (fvar), OpenType feature tags + UI names (GSUB/GPOS),
+// and CPAL/COLR/SVG color-font info read via skrifa.
 const char* motolii_font_meta(const char* path);
+// OpenType GSUB alternate glyphs for `words` in `path` (tag\tindex\tgid\tsvg).
+const char* motolii_font_alternates(const char* path, const char* words);
+// Paginated glyph listing for `path` (unencodedOnly != 0 filters unmapped GIDs).
+const char* motolii_font_glyphs(const char* path, int offset, int limit,
+                                int unencoded_only);
 // Unicode character classes present in `words`, detected via ICU4X.
 const char* motolii_text_classes(const char* words);
 // Custom JS panels (shelves/panels/*.js): lists available panels, evaluates

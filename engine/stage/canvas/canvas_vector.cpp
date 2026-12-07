@@ -590,7 +590,8 @@ bool vector_sync_color(Canvas2D* d, bool edge, float3 colour) {
     v.edgeRgba.xyz = colour;
   } else {
     if (v.hollow || !v.fx.media.empty() || v.fx.ramp.size() > 1 ||
-        !v.textColors.empty())
+        !v.textColors.empty() || !v.textColorLayers.empty() ||
+        !v.textSvgGlyphs.empty())
       return false;
     v.fillRgb = colour;
   }

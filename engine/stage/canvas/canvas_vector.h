@@ -36,6 +36,23 @@ Canvas2D* vector_shape(Stage& s, const char* form, float wide,
                        float points = 6.f, float inner = 0.5f,
                        float round = 0.f);
 
+// One vector paint layer extracted from a COLRv0/v1 color font glyph.
+struct VectorColorLayer {
+  std::vector<tvg::PathCommand> cmds;
+  std::vector<tvg::Point> pts;
+  std::array<float, 4> rgba{1.f, 1.f, 1.f, 1.f};
+  int paintKind = 0;  // 0=solid, 1=linear, 2=radial
+  std::array<float, 6> gradCoords{0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+  int extend = 0;     // 0=pad, 1=repeat, 2=reflect
+  std::vector<std::array<float, 5>> stops;
+};
+
+// One OpenType `SVG ` table glyph placed in logical canvas coordinates.
+struct VectorSvgGlyphSpec {
+  std::string xml;
+  float x = 0.f, y = 0.f, size = 0.f, upem = 1000.f;
+};
+
 // Descriptor built by `type()` (Blitz + Parley layout) and handed to
 // `vector_text()` for continuous Skia Graphite rasterization.
 struct VectorTextSpec {
@@ -50,6 +67,8 @@ struct VectorTextSpec {
   std::vector<tvg::PathCommand> cmds;
   std::vector<tvg::Point> pts;
   std::vector<std::array<float, 8>> colored;
+  std::vector<VectorColorLayer> colorLayers;
+  std::vector<VectorSvgGlyphSpec> svgGlyphs;
   std::vector<filament::math::float2> letters;
   std::vector<filament::math::float2> boxes;
   bool lettersDown = false;

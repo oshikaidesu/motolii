@@ -547,12 +547,23 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
   out.fonts = fonts;
   out.features = features;
   const std::string styles = doc_text_styles_shown(d, layer, now);
+  const std::string tabStops = doc_word(d, layer, "tab_stops");
+  const std::string boxShape = doc_word(d, layer, "box_shape");
+  const std::string avoidShape = doc_word(d, layer, "avoid_shape");
+  const MotoliiTextExtras extras{
+      doc_number(d, layer, "hyphens", now, 0.0) > 0.5 ? 1 : 0,
+      std::max(0, (int)std::lround(doc_number(d, layer, "font_palette", now, 0.0))),
+      tabStops.c_str(),
+      boxShape.c_str(),
+      avoidShape.c_str(),
+      std::max(0.f, (float)doc_number(d, layer, "avoid_pad", now, 0.3)),
+  };
 
-  out.text = motolii_text_new(
+  out.text = motolii_text_new_ex(
       out.words.c_str(), styles.c_str(), fonts.c_str(),
       fine * kPixelsPerPoint, lineSpacing, tracking, slant,
       wrapAt > 0.f ? wrapAt * fine : 0.f, breakMode, align, vertical,
-      out.kinsoku.c_str(), hanging, features.c_str());
+      out.kinsoku.c_str(), hanging, features.c_str(), &extras);
   if (!out.text) {
     d.error = "could not lay out text outlines";
     return false;

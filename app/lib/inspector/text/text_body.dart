@@ -20,6 +20,7 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
+import 'package:motolii/inspector/text/text_glyph_picker.dart';
 import 'package:motolii/inspector/text/text_marks.dart';
 import 'package:motolii/inspector/text/text_meta.dart';
 import 'package:motolii/inspector/text/text_notebook.dart';
@@ -52,7 +53,13 @@ class TextBody extends StatefulWidget {
     'metrics',
     'kinsoku',
     'hanging',
+    'hyphens',
     'font_features',
+    'font_palette',
+    'tab_stops',
+    'box_shape',
+    'avoid_shape',
+    'avoid_pad',
     'wrap',
     'wrap_at',
     'split',
@@ -94,7 +101,13 @@ class _TextBodyState extends State<TextBody> {
       return _metaBy[file] = parseFontMeta(raw);
     }
     if (_axesBy[file] case final a?) {
-      return (features: const {}, featureNames: const {}, axes: a);
+      return (
+        features: const {},
+        featureNames: const {},
+        axes: a,
+        palettes: 0,
+        colorKind: '',
+      );
     }
     _axesBy[file] = const [];
     fontFileAxes(file).then((a) {
@@ -358,7 +371,7 @@ class _TextBodyState extends State<TextBody> {
               },
             ),
 
-            // 2. Slim Font row (+ quiet missing-glyph notice when the active font lacks characters).
+            // 2. Slim Font row (+ quiet Glyph Palette trigger, alternate glyph strip, and missing-glyph notice).
             if (layer.containsKey('file')) ...[
               SizedBox(height: Shape.s(5)),
               InspectorScope(
@@ -370,8 +383,61 @@ class _TextBodyState extends State<TextBody> {
                       ? 'Mixed'
                       : cleanFontDisplayName(shownFont),
                   scoped: scoped,
+                  trailing:
+                      doc.actions.fontGlyphs != null &&
+                          (shownFont ?? '').isNotEmpty
+                      ? GlyphPaletteTrigger(
+                          fontFile: shownFont!,
+                          loadGlyphs: doc.actions.fontGlyphs!,
+                          onInsertGlyph: (gid) =>
+                              _insertGlyph(doc, text, styles, gid, picked),
+                        )
+                      : null,
                 ),
               ),
+              if (picked != null &&
+                  picked.count >= 1 &&
+                  picked.count <= 4 &&
+                  doc.actions.fontAlternates != null &&
+                  (shownFont ?? '').isNotEmpty) ...[
+                () {
+                  final slice = String.fromCharCodes(
+                    text.runes.skip(picked.start).take(picked.count),
+                  );
+                  final alts = parseFontAlternates(
+                    doc.actions.fontAlternates!(shownFont!, slice),
+                  );
+                  if (alts.length < 2) return const SizedBox.shrink();
+                  final curCss = rangeValue(
+                    styles,
+                    picked.start,
+                    picked.count,
+                    'font-feature-settings',
+                  );
+                  return Padding(
+                    padding: EdgeInsets.only(top: Shape.s(3)),
+                    child: TextAlternatesStrip(
+                      alternates: alts,
+                      activeCss: curCss,
+                      onPick: (alt) {
+                        final cssVal = alt.tag == 'default'
+                            ? null
+                            : "'${alt.tag}' ${alt.index}";
+                        doc.str(
+                          stylesKey,
+                          styleRange(
+                            styles,
+                            picked.start,
+                            picked.count,
+                            'font-feature-settings',
+                            cssVal,
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                }(),
+              ],
               if (lacksMsg.isNotEmpty) ...[
                 SizedBox(height: Shape.s(3)),
                 _MissingGlyphRow(
@@ -396,13 +462,60 @@ class _TextBodyState extends State<TextBody> {
                 ),
               ],
             if (!scoped)
-              TextTypesetFold(doc: doc, layer: layer, slantCell: slantCell),
-            if (!scoped && layer.containsKey('font_features'))
+              TextTypesetFold(
+                doc: doc,
+                layer: layer,
+                slantCell: slantCell,
+                palettes: meta.palettes,
+                colorKind: meta.colorKind,
+              ),
+            if (!scoped) TextFlowFold(doc: doc, layer: layer),
+            if (layer.containsKey('font_features'))
               TextFeaturesFold(
                 doc: doc,
                 supported: meta.features,
                 featureNames: meta.featureNames,
                 fontFamily: loadedFamily,
+                rawFeatures: scoped
+                    ? (activeClass != null
+                              ? classValue(
+                                  styles,
+                                  activeClass,
+                                  'font-feature-settings',
+                                )
+                              : rangeValue(
+                                  styles,
+                                  letters.start,
+                                  letters.count,
+                                  'font-feature-settings',
+                                )) ??
+                          ''
+                    : null,
+                scopeLabel: scoped
+                    ? (activeClass != null
+                          ? labelForClass(activeClass)
+                          : 'Selection')
+                    : null,
+                onWriteFeatures: scoped
+                    ? (nextTokens) {
+                        final cssVal = formatFeatureCss(nextTokens);
+                        final nextStyles = activeClass != null
+                            ? styleClass(
+                                styles,
+                                activeClass,
+                                'font-feature-settings',
+                                cssVal,
+                              )
+                            : styleRange(
+                                styles,
+                                letters.start,
+                                letters.count,
+                                'font-feature-settings',
+                                cssVal,
+                              );
+                        doc.str(stylesKey, nextStyles);
+                      }
+                    : null,
               ),
           ],
         );
@@ -605,6 +718,32 @@ class _TextBodyState extends State<TextBody> {
     doc.endGesture();
   }
 
+  void _insertGlyph(
+    InspectorValues doc,
+    String text,
+    String styles,
+    int gid,
+    _Letters? picked,
+  ) {
+    final runes = text.runes.toList();
+    final start = picked != null ? picked.start : runes.length;
+    final removeCount = picked != null ? picked.count : 0;
+    const placeholder =
+        0x25CC; // ◌ (Dotted Circle) placeholder carrying `glyph-id: <gid>`
+    final nextRunes = <int>[
+      ...runes.take(start),
+      placeholder,
+      ...runes.skip(start + removeCount),
+    ];
+    final nextText = String.fromCharCodes(nextRunes);
+    final shifted = shiftRanges(styles, start, removeCount, 1);
+    final nextStyles = styleRange(shifted, start, 1, 'glyph-id', '$gid');
+    doc.beginGesture();
+    doc.str(InspectorKey.value('text'), nextText);
+    doc.str(InspectorKey.value('text_styles'), nextStyles);
+    doc.endGesture();
+  }
+
   void _retype(InspectorValues doc, String was, String said) {
     final a = was.runes.toList(), b = said.runes.toList();
     var head = 0;
@@ -763,17 +902,19 @@ class _CompactRow extends StatelessWidget {
   }
 }
 
-/// Slim 28px Font link row.
+/// Slim 28px Font link row with optional trailing `Glyphs` popover trigger.
 class _FontRow extends StatelessWidget {
   const _FontRow({
     required this.label,
     required this.value,
     required this.scoped,
+    this.trailing,
   });
 
   final String label;
   final String value;
   final bool scoped;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -794,6 +935,7 @@ class _FontRow extends StatelessWidget {
             id: InspectorKey.value('file'),
           ),
         ),
+        if (trailing case final t?) ...[SizedBox(width: Shape.s(4)), t],
       ],
     ),
   );

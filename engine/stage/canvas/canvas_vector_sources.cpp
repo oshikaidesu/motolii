@@ -137,6 +137,27 @@ Canvas2D* vector_text(Stage& s, VectorTextSpec spec, const mat4f& place,
   v->textColors = std::move(spec.colored);
   v->textDx = spec.dx;
   v->textDy = spec.dy;
+  for (const VectorColorLayer& cl : spec.colorLayers) {
+    if (cl.cmds.empty() || cl.pts.empty()) continue;
+    VectorScene::SkColorLayer sl;
+    sl.path = vector_detail::build_sk_path(
+        cl.cmds.data(), (uint32_t)cl.cmds.size(), cl.pts.data(),
+        (uint32_t)cl.pts.size(), false);
+    sl.rgba = cl.rgba;
+    sl.paintKind = cl.paintKind;
+    sl.gradCoords = cl.gradCoords;
+    sl.extend = cl.extend;
+    sl.stops = cl.stops;
+    v->textColorLayers.push_back(std::move(sl));
+  }
+  for (const VectorSvgGlyphSpec& sg : spec.svgGlyphs) {
+    if (auto dom = parse_svg_dom(s, sg.xml)) {
+      const float scale = sg.upem > 0.f ? sg.size / sg.upem : 1.f;
+      dom->setContainerSize({sg.upem, sg.upem});
+      v->textSvgGlyphs.push_back(
+          VectorScene::SkSvgGlyph{std::move(dom), sg.x, sg.y, scale});
+    }
+  }
 
   tvg::Initializer::init(0);
   tvg::Shape* shape = tvg::Shape::gen();

@@ -12,6 +12,17 @@ extern "C" {
 
 struct MotoliiText;
 
+// Optional extended typography settings for `motolii_text_new_ex`.
+// Zero-initialized fields match the defaults of `motolii_text_new`.
+struct MotoliiTextExtras {
+  int32_t hyphens;         // 0 = off, 1 = auto hyphenation + soft-hyphen
+  int32_t palette;         // CPAL color-font palette index (0 = default)
+  const char* tabStops;    // e.g. "6R:. 12L 16D:-" (positions in em)
+  const char* boxShape;    // "" / "rect" / "circle" / "diamond" / "arch" / SVG "M..."
+  const char* avoidShape;  // "" / "circle" / "left" / "right" / SVG "M..."
+  float avoidPad;          // exclusion padding around avoidShape in em
+};
+
 // Sets `words`.
 // `styles` holds one range per line: "start count declarations".
 // `fonts` lists font files, one per line (layer font first, fallbacks after).
@@ -32,11 +43,28 @@ MotoliiText* motolii_text_new(const char* words, const char* styles,
                               const char* kinsoku, int32_t hanging,
                               const char* features);
 
-// Reads variable-font axes (fvar) and OpenType feature tags + UI names
-// (GSUB/GPOS) from `fontFile` via skrifa. Writes a UTF-8 text report into `out`
-// (up to `cap` bytes including NUL) and returns its byte length (excluding
-// NUL).
+MotoliiText* motolii_text_new_ex(const char* words, const char* styles,
+                                 const char* fonts, float size, float line,
+                                 float tracking, float slant, float wrap,
+                                 int32_t breakMode, float align,
+                                 int32_t vertical, const char* kinsoku,
+                                 int32_t hanging, const char* features,
+                                 const MotoliiTextExtras* extras);
+
+// Reads variable-font axes (fvar), OpenType feature tags + UI names
+// (GSUB/GPOS), and CPAL/COLR/SVG color-font info from `fontFile` via skrifa.
 int32_t motolii_font_meta_read(const char* fontFile, char* out, int32_t cap);
+
+// Enumerates OpenType GSUB alternate glyphs for `words` in `fontFile`.
+// Writes `<tag>\t<index>\t<gid>\t<svg_path>` lines into `out`.
+int32_t motolii_font_alternates_read(const char* fontFile, const char* words,
+                                     char* out, int32_t cap);
+
+// Enumerates glyphs in `fontFile` (optionally unencoded-only) with pagination.
+// Line 0: `total\t<N>\tunencoded\t<U>`; lines 1..: `<gid>\t<hex_or_empty>\t<svg_path>`.
+int32_t motolii_font_glyphs_read(const char* fontFile, int32_t offset,
+                                 int32_t limit, int32_t unencodedOnly,
+                                 char* out, int32_t cap);
 
 // Returns the deduplicated UTF-8 characters of `words` that `fontFile` has no
 // cmap glyph for (ignoring control/format codepoints), via skrifa.
@@ -69,6 +97,24 @@ int32_t motolii_text_letters(const MotoliiText* text, float* out);
 int32_t motolii_text_letter_ys(const MotoliiText* text, float* out);
 // How many coloured pieces. With `out`, 8 numbers each: x y w h r g b a.
 int32_t motolii_text_colors(const MotoliiText* text, float* out);
+// Number of COLRv0/v1 vector color layers extracted from color-font glyphs.
+int32_t motolii_text_color_layer_count(const MotoliiText* text);
+// Reads one COLR vector layer: outline verbs/points, RGBA, paint kind
+// (0=solid, 1=linear, 2=radial), 6 gradient coords, extend (0=pad,1=rep,2=ref),
+// and gradient stops (5 floats each: offset, r, g, b, a).
+int32_t motolii_text_color_layer_get(const MotoliiText* text, int32_t index,
+                                     const uint8_t** verbs, int32_t* verbCount,
+                                     const float** points, int32_t* pointCount,
+                                     float* rgba4, int32_t* paintKind,
+                                     float* gradCoords6, int32_t* extend,
+                                     const float** stops5, int32_t* stopCount);
+// Number of OpenType `SVG ` table glyphs extracted from color-font glyphs.
+int32_t motolii_text_svg_glyph_count(const MotoliiText* text);
+// Reads one OpenType `SVG ` glyph XML slice and its placement (x, y, size, upem).
+int32_t motolii_text_svg_glyph_get(const MotoliiText* text, int32_t index,
+                                   const uint8_t** xml, int32_t* xmlLen,
+                                   float* x, float* y, float* size,
+                                   float* upem);
 // The layer's font's ascent above the baseline and descent below it, at `size`.
 void motolii_text_font(const MotoliiText* text, float* ascent, float* descent);
 void motolii_text_free(MotoliiText* text);

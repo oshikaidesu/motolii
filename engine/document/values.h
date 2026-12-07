@@ -52,7 +52,13 @@ inline const DocShown doc_shown[] = {
     {"metrics", "", "", "Metrics", 0, 0, nullptr},
     {"kinsoku", "", "", "Kinsoku", 0, 0, nullptr},
     {"hanging", "onoff", "", "Hanging", 0, 1, nullptr},
+    {"hyphens", "onoff", "", "Hyphen", 0, 1, nullptr},
     {"font_features", "words", "", "Features", 0, 0, nullptr},
+    {"font_palette", "count", "", "Palette", 0, 16, nullptr},
+    {"tab_stops", "words", "", "Tab stops", 0, 0, nullptr},
+    {"box_shape", "words", "", "Box shape", 0, 0, nullptr},
+    {"avoid_shape", "words", "", "Avoid shape", 0, 0, nullptr},
+    {"avoid_pad", "", "×", "Avoid pad", 0, 2, nullptr},
     {"gradient", "", "", "Gradient", 0, 0, nullptr},
     // The gradient's own settings fold under it (Gradient), so the Fill card
     // groups them from this, not from a list named in the UI (match_look.cpp

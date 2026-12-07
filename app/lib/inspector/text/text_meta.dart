@@ -2,17 +2,21 @@
 import 'package:motolii/widgets/font_files.dart' show FontAxis;
 
 /// Parsed result of `motolii_font_meta`: supported GSUB/GPOS tags, optional font-provided
-/// UI names (`StylisticSet`/`CharacterVariant`), and visible fvar axes.
+/// UI names (`StylisticSet`/`CharacterVariant`), visible fvar axes, and CPAL/COLR/SVG color info.
 typedef FontMeta = ({
   Set<String> features,
   Map<String, String> featureNames,
   List<FontAxis> axes,
+  int palettes,
+  String colorKind,
 });
 
 const FontMeta emptyFontMeta = (
   features: <String>{},
   featureNames: <String, String>{},
   axes: <FontAxis>[],
+  palettes: 0,
+  colorKind: '',
 );
 
 /// Parses the plain-text report emitted by `motolii_font_meta` (see engine/community/css/text.rs).
@@ -21,6 +25,8 @@ FontMeta parseFontMeta(String raw) {
   final features = <String>{};
   final featureNames = <String, String>{};
   final axes = <FontAxis>[];
+  var palettes = 0;
+  var colorKind = '';
   for (final line in raw.split('\n')) {
     if (line.startsWith('features:')) {
       for (final tag in line.substring(9).trim().split(RegExp(r'\s+'))) {
@@ -48,9 +54,19 @@ FontMeta parseFontMeta(String raw) {
           ));
         }
       }
+    } else if (line.startsWith('palettes:')) {
+      palettes = int.tryParse(line.substring(9).trim()) ?? 0;
+    } else if (line.startsWith('color:')) {
+      colorKind = line.substring(6).trim();
     }
   }
-  return (features: features, featureNames: featureNames, axes: axes);
+  return (
+    features: features,
+    featureNames: featureNames,
+    axes: axes,
+    palettes: palettes,
+    colorKind: colorKind,
+  );
 }
 
 /// Metadata for an OpenType feature: human label, specimen text, and optional
@@ -268,4 +284,165 @@ String addFeatureToken(String raw, String entry) {
     tokens.add(p);
   }
   return tokens.join(' ');
+}
+
+/// Formats normalized feature tokens (`dlig -kern salt=2`) as CSS `font-feature-settings`
+/// (`'dlig' 1, 'kern' 0, 'salt' 2`) for range/class rules in `text_styles`, or null when empty.
+String? formatFeatureCss(String raw) {
+  final tokens = parseFeatureTokens(raw);
+  if (tokens.isEmpty) return null;
+  final parts = <String>[];
+  for (final tok in tokens) {
+    if (tok.startsWith('-')) {
+      parts.add("'${tok.substring(1)}' 0");
+    } else if (tok.contains('=')) {
+      final eq = tok.indexOf('=');
+      final tag = tok.substring(0, eq);
+      final val = int.tryParse(tok.substring(eq + 1)) ?? 1;
+      parts.add("'$tag' $val");
+    } else {
+      parts.add("'$tok' 1");
+    }
+  }
+  return parts.join(', ');
+}
+
+/// True when [tag] supports integer alternate indices > 1 (e.g. `salt`, `aalt`, `cv01`–`cv99`, `swsh`).
+bool isMultiVariantFeature(String tag) =>
+    tag == 'salt' ||
+    tag == 'aalt' ||
+    tag == 'swsh' ||
+    RegExp(r'^cv\d{2}$').hasMatch(tag);
+
+/// Steps a multi-variant OpenType token (`salt` -> `salt=2` -> `salt=3` -> ... -> off).
+String cycleFeatureVariant(String raw, String tag, {int maxIndex = 6}) {
+  final tokens = parseFeatureTokens(raw);
+  final idx = tokens.indexWhere((t) => featureTagOf(t) == tag);
+  if (idx < 0) {
+    tokens.add(tag);
+  } else {
+    final cur = tokens[idx];
+    final curVal = cur.startsWith('-')
+        ? 0
+        : (cur.contains('=')
+              ? (int.tryParse(cur.substring(cur.indexOf('=') + 1)) ?? 1)
+              : 1);
+    if (curVal >= maxIndex) {
+      tokens.removeAt(idx);
+    } else {
+      tokens[idx] = '$tag=${curVal + 1}';
+    }
+  }
+  return tokens.join(' ');
+}
+
+/// One OpenType alternate glyph candidate emitted by `motolii_font_alternates`.
+typedef FontAlternate = ({String tag, int index, int gid, String svgPath});
+
+/// Parses `<tag>\t<index>\t<gid>\t<svg_path>` lines from `motolii_font_alternates`.
+List<FontAlternate> parseFontAlternates(String raw) {
+  if (raw.isEmpty) return const [];
+  final out = <FontAlternate>[];
+  for (final line in raw.split('\n')) {
+    final parts = line.split('\t');
+    if (parts.length < 4) continue;
+    final tag = parts[0].trim();
+    final idx = int.tryParse(parts[1].trim());
+    final gid = int.tryParse(parts[2].trim());
+    final svg = parts[3].trim();
+    if (tag.isNotEmpty && idx != null && gid != null && svg.isNotEmpty) {
+      out.add((tag: tag, index: idx, gid: gid, svgPath: svg));
+    }
+  }
+  return out;
+}
+
+/// One glyph entry emitted by `motolii_font_glyphs`.
+typedef FontGlyphEntry = ({int gid, String? codepointHex, String svgPath});
+
+/// One paginated result emitted by `motolii_font_glyphs`.
+typedef FontGlyphPage = ({
+  int total,
+  int unencoded,
+  List<FontGlyphEntry> glyphs,
+});
+
+const FontGlyphPage emptyGlyphPage = (
+  total: 0,
+  unencoded: 0,
+  glyphs: <FontGlyphEntry>[],
+);
+
+/// Parses `total\t<N>\tunencoded\t<U>` + `<gid>\t<hex_or_empty>\t<svg_path>` lines.
+FontGlyphPage parseFontGlyphs(String raw) {
+  if (raw.isEmpty) return emptyGlyphPage;
+  final lines = raw.split('\n');
+  if (lines.isEmpty) return emptyGlyphPage;
+  var total = 0;
+  var unencoded = 0;
+  final head = lines.first.split('\t');
+  if (head.length >= 4 && head[0] == 'total') {
+    total = int.tryParse(head[1]) ?? 0;
+    unencoded = int.tryParse(head[3]) ?? 0;
+  }
+  final glyphs = <FontGlyphEntry>[];
+  for (var i = 1; i < lines.length; i++) {
+    final parts = lines[i].split('\t');
+    if (parts.length < 3) continue;
+    final gid = int.tryParse(parts[0].trim());
+    final hex = parts[1].trim();
+    final svg = parts[2].trim();
+    if (gid != null && svg.isNotEmpty) {
+      glyphs.add((
+        gid: gid,
+        codepointHex: hex.isEmpty ? null : hex,
+        svgPath: svg,
+      ));
+    }
+  }
+  return (total: total, unencoded: unencoded, glyphs: glyphs);
+}
+
+/// One parsed tab stop (`posEm` in em, `align` in `L|C|R|D`, optional single-char `leader`).
+typedef TabStopSpec = ({double posEm, String align, String? leader});
+
+/// Parses a `tab_stops` string (`4L 10R:. 14D:-`) into ordered [TabStopSpec] entries.
+List<TabStopSpec> parseTabStops(String raw) {
+  if (raw.trim().isEmpty) return const [];
+  final out = <TabStopSpec>[];
+  for (final tok in raw.trim().split(RegExp(r'[\s,;]+'))) {
+    if (tok.isEmpty) continue;
+    final colon = tok.indexOf(':');
+    final head = colon >= 0 ? tok.substring(0, colon) : tok;
+    final leaderRaw = colon >= 0 ? tok.substring(colon + 1) : '';
+    final leader = leaderRaw.isEmpty
+        ? null
+        : String.fromCharCode(leaderRaw.runes.first);
+    if (head.isEmpty) continue;
+    final last = head[head.length - 1].toUpperCase();
+    final hasAlign = last == 'L' || last == 'C' || last == 'R' || last == 'D';
+    final align = hasAlign ? last : 'L';
+    final numPart = hasAlign ? head.substring(0, head.length - 1) : head;
+    final pos = double.tryParse(numPart);
+    if (pos != null && pos.isFinite && pos > 0) {
+      out.add((posEm: pos, align: align, leader: leader));
+    }
+  }
+  return out;
+}
+
+/// Formats [stops] back into a compact `tab_stops` string (`4L 10R:. 14D:-`).
+String formatTabStops(List<TabStopSpec> stops) {
+  if (stops.isEmpty) return '';
+  final buf = <String>[];
+  for (final s in stops) {
+    final pos = s.posEm == s.posEm.roundToDouble()
+        ? s.posEm.round().toString()
+        : s.posEm.toStringAsFixed(1);
+    final tail = (s.leader != null && s.leader!.isNotEmpty)
+        ? ':${s.leader}'
+        : '';
+    buf.add('$pos${s.align}$tail');
+  }
+  return buf.join(' ');
 }

@@ -256,6 +256,12 @@ void look_text(LayerBuild& build) {
   if (build.word("writing") == "vertical") fx.column = true;
   fx.kinsoku = build.word("kinsoku");
   fx.hanging = build.number("hanging", 0) > 0.5;
+  fx.hyphens = build.number("hyphens", 0) > 0.5;
+  fx.fontPalette = std::max(0, (int)std::lround(build.number("font_palette", 0)));
+  fx.tabStops = build.word("tab_stops");
+  fx.boxShape = build.word("box_shape");
+  fx.avoidShape = build.word("avoid_shape");
+  fx.avoidPad = std::max(0.f, (float)doc_number(d, layer, "avoid_pad", at, 0.3));
   const std::string metrics = build.word("metrics");
   // OpenType CJK metrics presets; user `font_features` appends after so any
   // explicit tag (e.g. `-kern`) overrides the preset cleanly.

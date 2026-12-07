@@ -252,12 +252,19 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
        slant = fx.italic, wrap = fx.wrapWidth,
        breakMode = fx.wrap == 1 ? 1 : (fx.wrap == 2 ? 2 : 0),
        vertical = fx.column, kinsoku = fx.kinsoku, hanging = fx.hanging,
-       features = fx.fontFeatures](const char* some, float sized) {
-        return motolii_text_new(
+       hyphens = fx.hyphens, palette = fx.fontPalette,
+       features = fx.fontFeatures, tabStops = fx.tabStops,
+       boxShape = fx.boxShape, avoidShape = fx.avoidShape,
+       avoidPad = fx.avoidPad](const char* some, float sized) {
+        const MotoliiTextExtras extras{
+            hyphens ? 1 : 0, palette,          tabStops.c_str(),
+            boxShape.c_str(), avoidShape.c_str(), avoidPad,
+        };
+        return motolii_text_new_ex(
             some, ranges.c_str(), fonts.c_str(), sized * kPixelsPerPoint, lines,
             tracking, slant, wrap > 0.f ? wrap * fine : 0.f, breakMode, align,
             vertical ? 1 : 0, kinsoku.empty() ? "normal" : kinsoku.c_str(),
-            hanging ? 1 : 0, features.c_str());
+            hanging ? 1 : 0, features.c_str(), &extras);
       };
   // Plain single-color/stroked text uses libtess2 triangle meshes (same path as
   // flat_mesh shapes) so glyphs stay resolution-independent without bitmap blur
@@ -272,7 +279,10 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
   if (tryMesh) {
     layout = std::make_unique<Set>(set(words, fine));
     if (!layout->t) return nullptr;
-    if (layout->get<8>(motolii_text_colors).empty()) {
+    const bool hasColorGlyphs =
+        motolii_text_color_layer_count(layout->t) > 0 ||
+        motolii_text_svg_glyph_count(layout->t) > 0;
+    if (!hasColorGlyphs && layout->get<8>(motolii_text_colors).empty()) {
       const auto lined = layout->get<5>(motolii_text_lines);
       const uint8_t* verbs = nullptr;
       const float* points = nullptr;
@@ -381,9 +391,65 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
       const float base = lined[0][0] + spec.dy;
       spec.line = {(base - ascent) / spec.h, (base + descent) / spec.h};
       spec.colored = layout->get<8>(motolii_text_colors);
+      const int32_t colorLayerCount = motolii_text_color_layer_count(layout->t);
+      spec.colorLayers.reserve((size_t)std::max(0, colorLayerCount));
+      for (int32_t ci = 0; ci < colorLayerCount; ++ci) {
+        const uint8_t* lv = nullptr;
+        const float* lp = nullptr;
+        const float* lstops = nullptr;
+        int32_t lvc = 0, lpc = 0, lkind = 0, lext = 0, lsc = 0;
+        std::array<float, 4> rgba{1.f, 1.f, 1.f, 1.f};
+        std::array<float, 6> gcoords{0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+        if (motolii_text_color_layer_get(layout->t, ci, &lv, &lvc, &lp, &lpc,
+                                         rgba.data(), &lkind, gcoords.data(),
+                                         &lext, &lstops, &lsc) &&
+            lvc > 0 && lpc > 0) {
+          VectorColorLayer cl;
+          copy_text_path(lv, lvc, lp, lpc, spec.dx, spec.dy, cl.cmds, cl.pts);
+          cl.rgba = rgba;
+          cl.paintKind = lkind;
+          cl.gradCoords = gcoords;
+          if (lkind == 1) {
+            cl.gradCoords[0] += spec.dx;
+            cl.gradCoords[1] += spec.dy;
+            cl.gradCoords[2] += spec.dx;
+            cl.gradCoords[3] += spec.dy;
+          } else if (lkind == 2) {
+            cl.gradCoords[0] += spec.dx;
+            cl.gradCoords[1] += spec.dy;
+            cl.gradCoords[3] += spec.dx;
+            cl.gradCoords[4] += spec.dy;
+          }
+          cl.extend = lext;
+          if (lstops && lsc > 0) {
+            cl.stops.reserve((size_t)lsc);
+            for (int32_t si = 0; si < lsc; ++si) {
+              cl.stops.push_back({lstops[si * 5 + 0], lstops[si * 5 + 1],
+                                  lstops[si * 5 + 2], lstops[si * 5 + 3],
+                                  lstops[si * 5 + 4]});
+            }
+          }
+          spec.colorLayers.push_back(std::move(cl));
+        }
+      }
+      const int32_t svgGlyphCount = motolii_text_svg_glyph_count(layout->t);
+      spec.svgGlyphs.reserve((size_t)std::max(0, svgGlyphCount));
+      for (int32_t si = 0; si < svgGlyphCount; ++si) {
+        const uint8_t* xml = nullptr;
+        int32_t xmlLen = 0;
+        float gx = 0.f, gy = 0.f, gsz = 0.f, upem = 1000.f;
+        if (motolii_text_svg_glyph_get(layout->t, si, &xml, &xmlLen, &gx, &gy,
+                                       &gsz, &upem) &&
+            xml && xmlLen > 0) {
+          spec.svgGlyphs.push_back(VectorSvgGlyphSpec{
+              std::string(reinterpret_cast<const char*>(xml), (size_t)xmlLen),
+              gx + spec.dx, gy + spec.dy, gsz, upem});
+        }
+      }
 
       if (!fx.split && fx.wrapWidth <= 0.f && fx.rims.empty() &&
-          ranges.empty()) {
+          ranges.empty() && spec.colorLayers.empty() &&
+          spec.svgGlyphs.empty()) {
         spec.words = words;
         spec.fontFile = fontFile;
         spec.textWide = spec.w;

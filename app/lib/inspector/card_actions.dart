@@ -84,6 +84,8 @@ class CardActions {
     this.onCardPaste,
     this.shapeSvg,
     this.fontMeta,
+    this.fontAlternates,
+    this.fontGlyphs,
     this.textClasses,
     this.hasTextStyleExpr = false,
     this.onTextStyleExpr,
@@ -201,8 +203,20 @@ class CardActions {
   /// operators applied. Empty when the layer is not a drawable shape.
   final String Function()? shapeSvg;
 
-  /// OpenType features (GSUB/GPOS) and variable-font axes (fvar) reported by the engine for a font file path.
+  /// OpenType features (GSUB/GPOS), variable-font axes (fvar), and CPAL/COLR/SVG color info.
   final String Function(String path)? fontMeta;
+
+  /// OpenType GSUB alternate glyphs (`tag\tindex\tgid\tsvg_path` lines) for [words] in [path].
+  final String Function(String path, String words)? fontAlternates;
+
+  /// Paginated glyph list (`total\tN\tunencoded\tU` + `gid\thex\tsvg_path`) for [path].
+  final String Function(
+    String path, {
+    int offset,
+    int limit,
+    bool unencodedOnly,
+  })?
+  fontGlyphs;
 
   /// Unicode character classes present in a text string, detected by the engine via ICU4X (`id\tlabel\tname` lines).
   final String Function(String words)? textClasses;

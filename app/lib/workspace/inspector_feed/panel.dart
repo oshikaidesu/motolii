@@ -543,6 +543,20 @@ class _InspectorPanelState extends State<InspectorPane> {
                     pasteCardValues(ws, l.id, WorkspaceState.clipboard('card')),
           shapeSvg: l == null ? null : () => shapeSvgOf(ws, l.id),
           fontMeta: (path) => fontMetaOf(ws, path),
+          fontAlternates: (path, words) => fontAlternatesOf(ws, path, words),
+          fontGlyphs:
+              (
+                path, {
+                int offset = 0,
+                int limit = 64,
+                bool unencodedOnly = false,
+              }) => fontGlyphsOf(
+                ws,
+                path,
+                offset: offset,
+                limit: limit,
+                unencodedOnly: unencodedOnly,
+              ),
           textClasses: (words) => textClassesOf(ws, words),
           hasTextStyleExpr:
               l != null &&

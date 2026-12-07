@@ -48,8 +48,20 @@ struct Params {
   kinsoku: u32,
   /// @label(Hanging) @toggle @range(0, 1) @default(0)
   hanging: u32,
+  /// @label(Hyphen) @toggle @range(0, 1) @default(0)
+  hyphens: u32,
   /// @label(Features) @unit(words)
   font_features: vec3<f32>,
+  /// @label(Palette) @ui(count) @range(0, 16) @default(0)
+  font_palette: u32,
+  /// @label(Tab stops) @unit(words)
+  tab_stops: vec3<f32>,
+  /// @label(Box shape) @unit(words)
+  box_shape: vec3<f32>,
+  /// @label(Avoid shape) @unit(words)
+  avoid_shape: vec3<f32>,
+  /// @label(Avoid pad) @ui(bar) @range(0, 2) @unit(×) @default(0.3)
+  avoid_pad: f32,
   /// @label(Wrap) @enum(none, character, word, smart, ellipsis, vertical) @default(0)
   wrap: u32,
   /// @label(Wrap at) @ui(bar) @range(0, 40) @unit(×) @default(12)
@@ -72,11 +84,15 @@ void main() {
     String styles = '',
     String file = '',
     String fontMeta = '',
+    String Function(String, String)? fontAlternates,
+    String Function(String, {int offset, int limit, bool unencodedOnly})?
+    fontGlyphs,
     String lacks = '',
     String Function(String)? textClasses,
     bool hasTextStyleExpr = false,
     void Function(String?)? onTextStyleExpr,
     void Function(String)? onRoute,
+    bool withOverlay = false,
   }) async {
     numbers = [];
     words = [];
@@ -98,57 +114,61 @@ void main() {
           const {},
         ));
     addTearDown(live.dispose);
+    final host = MediaQuery(
+      data: const MediaQueryData(size: Size(372, 900)),
+      child: InspectorHost(
+        layer: InspectedLayer(
+          kind: Kind.text,
+          title: 'Hello',
+          cards: [
+            CardDeclaration(
+              'Text',
+              _text,
+              toneOf: () => const Color(0xFF9AA4B2),
+            ),
+          ],
+        ),
+        snapshot: InspectorSnapshot(
+          words: {
+            'v_text': text,
+            'v_text_styles': styles,
+            if (file.isNotEmpty) 'v_file': file,
+            if (lacks.isNotEmpty) 'lacks': lacks,
+          },
+        ),
+        actions: CardActions(
+          fontMeta: fontMeta.isEmpty ? null : (_) => fontMeta,
+          fontAlternates: fontAlternates,
+          fontGlyphs: fontGlyphs,
+          textClasses: textClasses,
+          hasTextStyleExpr: hasTextStyleExpr,
+          onTextStyleExpr: onTextStyleExpr,
+        ),
+        edits: InspectorEdits(
+          onValues: (changed, {required live}) => numbers.add(Map.of(changed)),
+          onDrop: () => drops++,
+          onKey: (_, _) {},
+          onWords: (changed, {required live}) {
+            words.add(Map.of(changed));
+            if (changed.containsKey('v_text_styles')) stylesLive.add(live);
+            if (changed.containsKey('v_text')) textLive.add(live);
+            return true;
+          },
+          onAnimateAll: (_) {},
+          together: (tells) => tells(),
+          onRoute: onRoute ?? (_) {},
+          onAim: (_) {},
+        ),
+        live: live,
+        child: const InspectorPanel(width: 372, height: 900),
+      ),
+    );
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: MediaQuery(
-          data: const MediaQueryData(size: Size(372, 900)),
-          child: InspectorHost(
-            layer: InspectedLayer(
-              kind: Kind.text,
-              title: 'Hello',
-              cards: [
-                CardDeclaration(
-                  'Text',
-                  _text,
-                  toneOf: () => const Color(0xFF9AA4B2),
-                ),
-              ],
-            ),
-            snapshot: InspectorSnapshot(
-              words: {
-                'v_text': text,
-                'v_text_styles': styles,
-                if (file.isNotEmpty) 'v_file': file,
-                if (lacks.isNotEmpty) 'lacks': lacks,
-              },
-            ),
-            actions: CardActions(
-              fontMeta: fontMeta.isEmpty ? null : (_) => fontMeta,
-              textClasses: textClasses,
-              hasTextStyleExpr: hasTextStyleExpr,
-              onTextStyleExpr: onTextStyleExpr,
-            ),
-            edits: InspectorEdits(
-              onValues: (changed, {required live}) =>
-                  numbers.add(Map.of(changed)),
-              onDrop: () => drops++,
-              onKey: (_, _) {},
-              onWords: (changed, {required live}) {
-                words.add(Map.of(changed));
-                if (changed.containsKey('v_text_styles')) stylesLive.add(live);
-                if (changed.containsKey('v_text')) textLive.add(live);
-                return true;
-              },
-              onAnimateAll: (_) {},
-              together: (tells) => tells(),
-              onRoute: onRoute ?? (_) {},
-              onAim: (_) {},
-            ),
-            live: live,
-            child: const InspectorPanel(width: 372, height: 900),
-          ),
-        ),
+        child: withOverlay
+            ? Overlay(initialEntries: [OverlayEntry(builder: (_) => host)])
+            : host,
       ),
     );
     await tester.pump();
@@ -546,6 +566,141 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('text:style:fx')));
       await tester.pump();
       expect(fxScopes, [r'/\d+/']);
+    },
+  );
+
+  testWidgets(
+    'scoped selection exposes OpenType discretionary ligatures and alternate glyph picker',
+    (tester) async {
+      await mount(
+        tester,
+        text: '辻fi',
+        file: '/fonts/NotoSansJP-Regular.otf',
+        fontMeta: 'features: dlig salt jp90',
+        fontAlternates: (_, sample) => sample == '辻'
+            ? 'default\t0\t100\tM100 100 L900 100 L900 900 L100 900 Z\n'
+                  'jp90\t1\t101\tM150 150 L850 150 L500 850 Z\n'
+                  'salt\t2\t102\tM500 100 L900 500 L500 900 L100 500 Z'
+            : '',
+      );
+      wordsPicked.value = (text: '辻fi', start: 0, end: 1);
+      await tester.pump();
+
+      // Inline alternate glyph picker renders and applies `'jp90' 1` to the selected character.
+      expect(find.byKey(const ValueKey('text:alternates')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('text:alt:jp90:1')));
+      await tester.pump();
+      expect(
+        words.last['v_text_styles'],
+        contains("0 1 font-feature-settings: 'jp90' 1"),
+      );
+
+      // Scoped OpenType fold writes discretionary ligatures into `text_styles`, not whole-layer `font_features`.
+      expect(find.text('OpenType · Selection'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('text:ot:toggle')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('text:ot:dlig')));
+      await tester.pump();
+      expect(
+        words.last['v_text_styles'],
+        contains("font-feature-settings: 'jp90' 1, 'dlig' 1"),
+      );
+    },
+  );
+
+  testWidgets(
+    'Glyph Palette popover browses unencoded glyphs and inserts direct glyph-id',
+    (tester) async {
+      await mount(
+        tester,
+        text: 'AB',
+        file: '/fonts/Test.otf',
+        withOverlay: true,
+        fontGlyphs:
+            (_, {int offset = 0, int limit = 64, bool unencodedOnly = false}) =>
+                'total\t2\tunencoded\t1\n'
+                '412\t\tM100 100 L900 100 L900 900 L100 900 Z',
+      );
+      await tester.tap(find.byKey(const ValueKey('text:glyphs:open')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('text:glyphs:popover')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('text:glyph:412')));
+      await tester.pump();
+      final textWrite = words.lastWhere((w) => w.containsKey('v_text'));
+      final stylesWrite = words.lastWhere(
+        (w) => w.containsKey('v_text_styles'),
+      );
+      expect(textWrite['v_text'], 'AB◌');
+      expect(stylesWrite['v_text_styles'], contains('2 1 glyph-id: 412'));
+    },
+  );
+
+  testWidgets(
+    'Typesetting exposes Hyphen toggle and color-font CPAL Palette only when font has palettes',
+    (tester) async {
+      await mount(
+        tester,
+        text: 'Hello',
+        file: '/fonts/ColorEmoji.ttf',
+        fontMeta: 'features: liga\ncolor: colr\npalettes: 3',
+      );
+      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('text:hyphens')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('text:hyphens')));
+      await tester.pump();
+      expect(numbers.last['v_hyphens'], 1.0);
+
+      expect(find.byKey(const ValueKey('text:palette')), findsOneWidget);
+      await tester.tap(find.text('2'));
+      await tester.pump();
+      expect(numbers.last['v_font_palette'], 1.0);
+    },
+  );
+
+  testWidgets(
+    'Flow & Tabs fold configures box shape, wrap-around obstacle, and tab stops with leaders',
+    (tester) async {
+      await mount(tester, text: 'Item\t12.50', file: '/fonts/Noto.otf');
+      await tester.tap(find.byKey(const ValueKey('text:flow:toggle')));
+      await tester.pump();
+
+      // Box shape -> Circle
+      await tester.tap(find.text('Circle').first);
+      await tester.pump();
+      expect(words.last['v_box_shape'], 'circle');
+
+      // Avoid shape -> Left + Pad cycle
+      await tester.tap(find.text('Left'));
+      await tester.pump();
+      expect(words.last['v_avoid_shape'], 'left');
+      expect(find.byKey(const ValueKey('text:avoid_pad')), findsOneWidget);
+
+      // Add a tab stop (defaults to 8R:.) and cycle leader to '-'
+      await tester.tap(find.byKey(const ValueKey('text:tabs:add')));
+      await tester.pump();
+      expect(words.last['v_tab_stops'], '8R:.');
+
+      await tester.tap(find.byKey(const ValueKey('text:tab:0:leader')));
+      await tester.pump();
+      expect(words.last['v_tab_stops'], '8R:-');
+
+      // Switch alignment to Decimal ('.')
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('text:tab:0:align')),
+          matching: find.text('.'),
+        ),
+      );
+      await tester.pump();
+      expect(words.last['v_tab_stops'], '8D:-');
+
+      // Remove tab stop
+      await tester.tap(find.byKey(const ValueKey('text:tab:0:remove')));
+      await tester.pump();
+      expect(words.last['v_tab_stops'], '');
     },
   );
 }

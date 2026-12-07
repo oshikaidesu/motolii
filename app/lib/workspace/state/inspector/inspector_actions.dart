@@ -41,9 +41,32 @@ double? workOutSum(WorkspaceController ws, String sum) =>
 String shapeSvgOf(WorkspaceController ws, int t) =>
     ws.inside?.shapeSvg(t) ?? '';
 
-/// OpenType features and variable-font axes of [path] (see Motolii.fontMeta).
+/// OpenType features, variable-font axes, and color-font info of [path] (see Motolii.fontMeta).
 String fontMetaOf(WorkspaceController ws, String path) =>
     path.isEmpty ? '' : (ws.inside?.fontMeta(path) ?? '');
+
+/// OpenType GSUB alternate glyphs for [words] in [path] (see Motolii.fontAlternates).
+String fontAlternatesOf(WorkspaceController ws, String path, String words) =>
+    path.isEmpty || words.isEmpty
+    ? ''
+    : (ws.inside?.fontAlternates(path, words) ?? '');
+
+/// Paginated font glyphs of [path] (see Motolii.fontGlyphs).
+String fontGlyphsOf(
+  WorkspaceController ws,
+  String path, {
+  int offset = 0,
+  int limit = 64,
+  bool unencodedOnly = false,
+}) => path.isEmpty
+    ? ''
+    : (ws.inside?.fontGlyphs(
+            path,
+            offset: offset,
+            limit: limit,
+            unencodedOnly: unencodedOnly,
+          ) ??
+          '');
 
 /// Unicode character classes present in [words] (see Motolii.textClasses).
 String textClassesOf(WorkspaceController ws, String words) =>

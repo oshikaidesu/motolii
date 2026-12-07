@@ -65,6 +65,20 @@ struct VectorScene {
   int defaultJoin = 0;  // 0=Miter (shapes), 1=Round (text)
   sk_sp<SkImage> mediaImage;
   std::vector<std::array<float, 8>> textColors;
+  struct SkColorLayer {
+    SkPath path;
+    std::array<float, 4> rgba{1.f, 1.f, 1.f, 1.f};
+    int paintKind = 0;
+    std::array<float, 6> gradCoords{0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+    int extend = 0;
+    std::vector<std::array<float, 5>> stops;
+  };
+  struct SkSvgGlyph {
+    sk_sp<SkSVGDOM> dom;
+    float x = 0.f, y = 0.f, scale = 1.f;
+  };
+  std::vector<SkColorLayer> textColorLayers;
+  std::vector<SkSvgGlyph> textSvgGlyphs;
   float textDx = 0.f, textDy = 0.f;
 
   // SVG-kind state (official SkSVGDOM).

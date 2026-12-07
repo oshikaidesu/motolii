@@ -310,7 +310,13 @@ inline const DocValue doc_values[] = {
     {"metrics", "text", 0, 0, false, "fixed proportional half_width"},
     {"kinsoku", "text", 0, 0, false, "normal strict loose none"},
     {"hanging", "text", 0, 1, false, nullptr},
+    {"hyphens", "text", 0, 1, false, nullptr},
     {"font_features", "text", 0, 0, false, ""},
+    {"font_palette", "text", 0, 32, false, nullptr},
+    {"tab_stops", "text", 0, 0, false, ""},
+    {"box_shape", "text", 0, 0, false, ""},
+    {"avoid_shape", "text", 0, 0, false, ""},
+    {"avoid_pad", "text", 0, 4, true, nullptr},
     {"split", "text", 0, 0, false, "none letters words lines"},
     // Thousandths of an em (css-inline-3 range).
     {"letter_spacing", "text", -1000, 10000, true, nullptr},
