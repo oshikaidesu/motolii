@@ -293,12 +293,27 @@ bool build_launch(const WorkerSpec& spec, const std::string& script_path,
     push_unique_paths(policy.allow_dylib, angle_dir);
 #ifdef __APPLE__
     // In standalone .app bundles, angle.node links relocated libEGL/libGLESv2 in Contents/Frameworks.
-    std::error_code fw_ec;
-    const auto bundle_fw =
-        std::filesystem::weakly_canonical(engine_out / "../../../Frameworks", fw_ec);
-    if (!fw_ec && std::filesystem::is_directory(bundle_fw, fw_ec)) {
-      push_unique_paths(policy.allow_read, bundle_fw);
-      push_unique_paths(policy.allow_dylib, bundle_fw);
+    if (!engine_out.empty()) {
+      std::error_code fw_ec;
+      const auto canon_out = std::filesystem::weakly_canonical(engine_out, fw_ec);
+      const auto engine_dir = canon_out.parent_path();
+      const auto res_dir = engine_dir.parent_path();
+      const auto contents_dir = res_dir.parent_path();
+      const auto app_dir = contents_dir.parent_path();
+      if (!fw_ec && canon_out.filename() == "out" &&
+          engine_dir.filename() == "engine" &&
+          res_dir.filename() == "Resources" &&
+          contents_dir.filename() == "Contents" &&
+          app_dir.extension() == ".app") {
+        const auto expected_fw = contents_dir / "Frameworks";
+        const auto bundle_fw =
+            std::filesystem::weakly_canonical(expected_fw, fw_ec);
+        if (!fw_ec && bundle_fw == expected_fw &&
+            std::filesystem::is_directory(bundle_fw, fw_ec)) {
+          push_unique_paths(policy.allow_read, bundle_fw);
+          push_unique_paths(policy.allow_dylib, bundle_fw);
+        }
+      }
     }
 #endif
     policy.env["MOTOLII_THREE_DIR"] = three_dir.generic_string();

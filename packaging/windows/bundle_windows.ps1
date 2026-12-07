@@ -68,6 +68,8 @@ $AngleDir = Join-Path $RepoRoot "engine/third_party/angle"
 if (Test-Path $AngleDir) {
   Get-ChildItem -Path $AngleDir -Filter "*.dll" | ForEach-Object {
     Copy-Item -Force $_.FullName $DstDir
+    # angle.node is loaded by external node.exe with LOAD_WITH_ALTERED_SEARCH_PATH from engine/out.
+    Copy-Item -Force $_.FullName $DstEngineOut
   }
 }
 
@@ -318,13 +320,16 @@ while ($AuditQueue.Count -gt 0) {
   } else {
     Split-Path $current -Leaf
   }
+  $isNodeAddon = $current.EndsWith(".node", [System.StringComparison]::OrdinalIgnoreCase)
   foreach ($imp in (Get-PeImportedDlls -Path $current)) {
     if (Test-IsWindowsSystemDll $imp) { continue }
+    # Node-API .node addons import symbols from the host node.exe process (/name:node.exe).
+    if ($isNodeAddon -and $imp.Equals("node.exe", [System.StringComparison]::OrdinalIgnoreCase)) { continue }
     $resolved = $null
     $sameDirCand = Join-Path $currentDir $imp
     if (Test-Path -LiteralPath $sameDirCand -PathType Leaf) {
       $resolved = [System.IO.Path]::GetFullPath($sameDirCand)
-    } elseif ($BundledDllPaths.ContainsKey($imp)) {
+    } elseif (-not $isNodeAddon -and $BundledDllPaths.ContainsKey($imp)) {
       $resolved = $BundledDllPaths[$imp]
     }
     if (-not $resolved) {

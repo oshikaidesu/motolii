@@ -351,6 +351,7 @@ python3 - "$DST_APP" "$IDENTITY" "$ENTITLEMENTS" <<'PY'
 import plistlib
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 dst_app = Path(sys.argv[1])
@@ -421,14 +422,32 @@ machos = sorted(
     key=lambda p: len(p.parts),
     reverse=True,
 )
-for binary in machos:
-    sign(binary)
-for bundle in nested_bundles:
-    sign(bundle)
+# Hardened Runtime child executables do not inherit outer .app entitlements; apply least-privilege per worker.
+worker_entitlement_specs = {
+    "motolii_ae_worker": {"com.apple.security.cs.disable-library-validation": True},
+    "motolii_mod2_worker": {"com.apple.security.cs.allow-unsigned-executable-memory": True},
+}
+with tempfile.TemporaryDirectory(prefix="motolii-ent-") as ent_tmp:
+    ent_files: dict[str, Path] = {}
+    for worker_name, spec in worker_entitlement_specs.items():
+        ep = Path(ent_tmp) / f"{worker_name}.entitlements"
+        with ep.open("wb") as fh:
+            plistlib.dump(spec, fh)
+        ent_files[worker_name] = ep
 
-# Preserve hardened-runtime entitlements (allow-jit for LuaJIT, disable-library-validation for plugins).
-app_extra = ["--entitlements", str(entitlements)] if entitlements.is_file() else []
-sign(dst_app, app_extra)
+    for binary in machos:
+        extra = (
+            ["--entitlements", str(ent_files[binary.name])]
+            if binary.name in ent_files
+            else None
+        )
+        sign(binary, extra)
+    for bundle in nested_bundles:
+        sign(bundle)
+
+    # Preserve hardened-runtime entitlements (allow-jit for LuaJIT, disable-library-validation for plugins).
+    app_extra = ["--entitlements", str(entitlements)] if entitlements.is_file() else []
+    sign(dst_app, app_extra)
 print(f"OK: inside-out signed {len(machos)} Mach-O binaries, {len(nested_bundles)} nested bundles, and {dst_app.name}.")
 PY
 
