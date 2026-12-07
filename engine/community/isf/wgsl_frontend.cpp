@@ -1589,6 +1589,12 @@ bool wgsl_emit_lifted_shader(const std::string& wgsl, int origTexCount,
       "  let dir = " +
       uniformVarName +
       "._m_lift.z;\n"
+      "  if (abs(dir) >= 1.5) {\n"
+      "    let hasCol = max(rgb.r, max(rgb.g, rgb.b)) > 1e-4;\n"
+      "    let rawM = clamp(select(alpha, dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) * alpha, hasCol), 0.0, 1.0);\n"
+      "    let wm = select(1.0 - rawM, rawM, dir > 0.0) * clamp(u, 0.0, 1.0);\n"
+      "    return mix(neutral, val, wm);\n"
+      "  }\n"
       "  let s = max(0.02, " +
       uniformVarName +
       "._m_lift.w);\n"

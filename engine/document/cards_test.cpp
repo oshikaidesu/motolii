@@ -1061,5 +1061,43 @@ TEST(Cards, TemporalFieldPropsAndDagOrdering) {
   EXPECT_LT(itDriver, itConsumer);
 }
 
+TEST(Cards, SharedFieldDepositAndExternalLiftDagOrdering) {
+  Layer doc("shape");
+  doc.Say("kind", "shape", 2);
+  doc.Say("kind", "shape", 3);
+  // Layer 2 and Layer 3 deposit into shared Field "heat" (linear/data).
+  EXPECT_TRUE(doc_say(*doc.d, 2, "deposit_field", "heat"));
+  EXPECT_TRUE(doc_say(*doc.d, 2, "deposit_mode", "add"));
+  EXPECT_TRUE(doc_say(*doc.d, 2, "deposit_semantics", "linear"));
+  EXPECT_TRUE(doc_set(*doc.d, 2, "deposit_hide", 1.0));
+  EXPECT_TRUE(doc_say(*doc.d, 3, "deposit_field", "heat"));
+  EXPECT_TRUE(doc_say(*doc.d, 3, "deposit_mode", "max"));
+  EXPECT_TRUE(doc_own_fx(*doc.d, 2));
+  EXPECT_TRUE(doc_own_fx(*doc.d, 3));
+
+  // Layer 1 reads Field "heat" to lift its effect and also supports solid/ising mask edge.
+  doc.Say("fx", "a.fs");
+  EXPECT_TRUE(doc_say(*doc.d, 1, "effect_mask", "field"));
+  EXPECT_TRUE(doc_say(*doc.d, 1, "effect_mask_field", "heat"));
+  EXPECT_TRUE(doc_say(*doc.d, 1, "effect_mask_mode", "ising"));
+  EXPECT_TRUE(doc_say(*doc.d, 1, "effect_mask_apply", "lift"));
+  EXPECT_EQ(doc_word(*doc.d, 1, "effect_mask"), "field");
+  EXPECT_EQ(doc_word(*doc.d, 1, "effect_mask_field"), "heat");
+  EXPECT_EQ(doc_word(*doc.d, 1, "effect_mask_mode"), "ising");
+  EXPECT_EQ(doc_word(*doc.d, 1, "effect_mask_apply"), "lift");
+
+  // DAG orders both depositors (2 and 3) before consumer (1).
+  doc_core_sync(*doc.d, 0.0, 0);
+  const auto& order = doc.d->dag_state.layer_fx_order;
+  const auto itDep2 = std::find(order.begin(), order.end(), 2);
+  const auto itDep3 = std::find(order.begin(), order.end(), 3);
+  const auto itCons = std::find(order.begin(), order.end(), 1);
+  ASSERT_NE(itDep2, order.end());
+  ASSERT_NE(itDep3, order.end());
+  ASSERT_NE(itCons, order.end());
+  EXPECT_LT(itDep2, itCons);
+  EXPECT_LT(itDep3, itCons);
+}
+
 }  // namespace
 }  // namespace motolii

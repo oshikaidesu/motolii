@@ -289,6 +289,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     } else {
       st.seen = st.shot;
     }
+    if (!st.depositField.empty() && st.seen)
+      screen_deposit_field(s, st.depositField, st.seen, st.depositMode,
+                           st.depositSemantics, w, h);
     if (owner) owner->cacheValid = false;
     return;
   }
@@ -410,6 +413,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     WGPUTexture liftField = nullptr;
     float liftU = 0.f;
     float liftDir = 1.f;
+    bool extLift = false;
   };
   std::vector<ActiveStep> active;
   active.reserve(st.rack.size());
@@ -425,8 +429,19 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     const bool autoSelf = step_auto_self(si, *plugin);
     bool compActive = comp ? comp->active(autoSelf) : autoSelf;
     float tailOpacity = 1.f;
+    bool extLift = false;
     if (ScreenFx* fx = plugin->gpuFx()) {
-      if (weight >= 0.9999f && !compActive && is_bypassed(*fx)) continue;
+      if (comp && comp->maskLift &&
+          comp->resolvedMask(autoSelf) == StepComposite::MaskExternal &&
+          fx->strengthField >= 0) {
+        extLift = true;
+        compActive =
+            comp->outputMode != StepComposite::OutputEffect ||
+            comp->bgOpacity > 1e-4f ||
+            comp->blendMode != StepComposite::BlendNormal;
+      }
+      if (!extLift && weight >= 0.9999f && !compActive && is_bypassed(*fx))
+        continue;
       if (weight < 0.9999f) {
         if (fx->strengthField < 0) {
           tailOpacity = weight;
@@ -443,7 +458,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       tailOpacity = weight;
       compActive = true;
     }
-    active.push_back({plugin, si, compActive, autoSelf, weight, tailOpacity});
+    active.push_back(
+        {plugin, si, compActive, autoSelf, weight, tailOpacity, nullptr, 0.f,
+         1.f, extLift});
   }
   const bool doDual =
       st.dualActive && st.dualU > 1e-4f && st.dualU < 1.f - 1e-4f &&
@@ -478,6 +495,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                               v ? &v->getCamera() : nullptr);
       }
       st.seen = st.between[0];
+      if (!st.depositField.empty() && st.seen)
+        screen_deposit_field(s, st.depositField, st.seen, st.depositMode,
+                             st.depositSemantics, w, h);
       if (owner) owner->cacheValid = false;
       return;
     }
@@ -489,6 +509,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       screen_place(s, st.shot, st.betweenTarget[0], w, h, nullptr);
     }
     st.seen = st.between[0];
+    if (!st.depositField.empty() && st.seen)
+      screen_deposit_field(s, st.depositField, st.seen, st.depositMode,
+                           st.depositSemantics, w, h);
     if (canCache) {
       owner->cacheValid = true;
       owner->cacheLastKey = fullKey;
@@ -511,6 +534,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     WGPUTexture liftField = nullptr;
     float liftU = 0.f;
     float liftDir = 1.f;
+    bool extLift = false;
   };
   const bool wantHdr = !st.hasExternalSteps();
   PooledLayerSlot* backdropSlot = nullptr;
@@ -551,13 +575,13 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     for (size_t i = 0; i < sub.size();) {
       if (ScreenFx* fx = sub[i].plugin->gpuFx();
           fx && !sub[i].compActive && sub[i].weight >= 0.9999f &&
-          !sub[i].liftField && fx->pointwise) {
+          !sub[i].liftField && !sub[i].extLift && fx->pointwise) {
         std::vector<ScreenFx*> nodes;
         size_t j = i;
         while (j < sub.size()) {
           ScreenFx* nextFx = sub[j].plugin->gpuFx();
           if (!nextFx || sub[j].compActive || sub[j].weight < 0.9999f ||
-              sub[j].liftField || !nextFx->pointwise)
+              sub[j].liftField || sub[j].extLift || !nextFx->pointwise)
             break;
           nodes.push_back(nextFx);
           ++j;
@@ -569,13 +593,13 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           if (atEnd) linearFolded = true;
           plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
                           atStart && !useFlat, atEnd, atStart && useFlat, 0,
-                          false, false, 1.f, 1.f, nullptr, 0.f, 1.f});
+                          false, false, 1.f, 1.f, nullptr, 0.f, 1.f, false});
         } else {
           for (size_t k = i; k < j; ++k)
             plan.push_back({PlanStep::Plugin, {}, sub[k].plugin, false, false,
                             false, sub[k].stepIdx, false, false, sub[k].weight,
                             sub[k].tailOpacity, sub[k].liftField, sub[k].liftU,
-                            sub[k].liftDir});
+                            sub[k].liftDir, sub[k].extLift});
         }
         i = j;
         continue;
@@ -583,7 +607,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       plan.push_back({PlanStep::Plugin, {}, sub[i].plugin, false, false, false,
                       sub[i].stepIdx, sub[i].compActive, sub[i].autoSelf,
                       sub[i].weight, sub[i].tailOpacity, sub[i].liftField,
-                      sub[i].liftU, sub[i].liftDir});
+                      sub[i].liftU, sub[i].liftDir, sub[i].extLift});
       ++i;
     }
     const bool headIsOpaqueGenerator =
@@ -717,10 +741,48 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           WGPUTexture prevLift = gpuFx ? gpuFx->liftFieldWgpu : nullptr;
           const float prevLiftU = gpuFx ? gpuFx->liftU : 0.f;
           const float prevLiftDir = gpuFx ? gpuFx->liftDir : 1.f;
+          PooledTarget* extLiftTarget = nullptr;
+          PooledLayerSlot* extLiftMeshSlot = nullptr;
           if (gpuFx && step.liftField && gpuFx->strengthField >= 0) {
             gpuFx->liftFieldWgpu = step.liftField;
             gpuFx->liftU = step.liftU;
             gpuFx->liftDir = step.liftDir;
+          } else if (gpuFx && step.extLift && gpuFx->strengthField >= 0) {
+            const StepComposite* ec = step_comp(step.stepIdx);
+            WGPUTexture extLiftW = nullptr;
+            if (ec) {
+              if (!ec->maskFieldName.empty()) {
+                if (ec->maskFieldName == "depth")
+                  extLiftW = stage_wgpu_of(s, layerDepth);
+                else
+                  extLiftW =
+                      screen_read_deposited_field_wgpu(s, ec->maskFieldName);
+              } else if (ec->externalMask) {
+                extLiftTarget = screen_pool_acquire_target(s, w, h, true);
+                if (extLiftTarget && extLiftTarget->wgpu &&
+                    screen_project_mask_to_wgpu(s, ec->externalMask,
+                                                extLiftTarget->wgpu,
+                                                ec->maskHomography)) {
+                  extLiftW = extLiftTarget->wgpu;
+                }
+              } else if (ec->externalMaskMesh && v) {
+                extLiftMeshSlot =
+                    screen_pool_acquire_layer(s, w, h, false, false);
+                if (extLiftMeshSlot &&
+                    screen_render_mesh_mask(s, ec->externalMaskMesh,
+                                            ec->externalMaskPlace,
+                                            &v->getCamera(),
+                                            extLiftMeshSlot->colorTarget, w,
+                                            h)) {
+                  extLiftW = stage_wgpu_of(s, extLiftMeshSlot->tex);
+                }
+              }
+              if (extLiftW) {
+                gpuFx->liftFieldWgpu = extLiftW;
+                gpuFx->liftU = ec->opacity * step.weight;
+                gpuFx->liftDir = ec->maskInvert ? -2.f : 2.f;
+              }
+            }
           } else if (gpuFx && step.weight < 0.9999f &&
                      gpuFx->strengthField >= 0) {
             gpuFx->strengthScale = step.weight;
@@ -731,12 +793,14 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
               owner ? owner->workerMesh : nullptr,
               owner ? owner->workerMeshModel : math::mat4{}, false, inSh,
               outSh});
+          if (extLiftTarget) screen_pool_release_target(s, extLiftTarget);
+          if (extLiftMeshSlot) screen_pool_release_layer(s, extLiftMeshSlot);
           if (gpuFx) {
             gpuFx->liftFieldWgpu = prevLift;
             gpuFx->liftU = prevLiftU;
             gpuFx->liftDir = prevLiftDir;
             if (step.weight < 0.9999f && gpuFx->strengthField >= 0 &&
-                !step.liftField) {
+                !step.liftField && !step.extLift) {
               gpuFx->strengthScale = prevScale;
               gpuFx->paramBufFrame = 0;
             }
@@ -745,9 +809,22 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
             static const StepComposite kDefaultComp;
             const StepComposite* c = step_comp(step.stepIdx);
             StepComposite comp = c ? *c : kDefaultComp;
+            if (step.extLift) {
+              comp.maskAuto = false;
+              comp.maskMode = StepComposite::MaskNone;
+              comp.opacity = 1.f;
+            }
             if (step.tailOpacity < 0.9999f) comp.opacity *= step.tailOpacity;
             PooledLayerSlot* maskSlot = nullptr;
             Texture* maskTex = comp.externalMask;
+            if (!maskTex && !comp.maskFieldName.empty() &&
+                comp.resolvedMask(step.autoSelf) ==
+                    StepComposite::MaskExternal) {
+              maskTex = comp.maskFieldName == "depth"
+                            ? layerDepth
+                            : screen_read_deposited_field_tex(
+                                  s, comp.maskFieldName);
+            }
             if (!maskTex && comp.externalMaskMesh &&
                 comp.resolvedMask(step.autoSelf) ==
                     StepComposite::MaskExternal &&
@@ -935,6 +1012,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   if (backdropSlot) screen_pool_release_layer(s, backdropSlot);
   if (!ok) return;
   st.seen = st.between[0];
+  if (!st.depositField.empty() && st.seen)
+    screen_deposit_field(s, st.depositField, st.seen, st.depositMode,
+                         st.depositSemantics, w, h);
   if (canCache) {
     owner->cacheValid = true;
     owner->cacheLastKey = fullKey;

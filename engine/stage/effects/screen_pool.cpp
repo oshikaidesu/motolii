@@ -145,6 +145,7 @@ void screen_cache_off(Stage& s) {
   cache->fxComposite.reset();
   for (int k = 0; k < 2; ++k) cache->temporalPass[k].reset();
   cache->temporalDriverPass.reset();
+  for (int k = 0; k < 2; ++k) cache->depositPass[k].reset();
   cache->backdropProject.reset();
   cache->workerScreens.clear();
   const DawnHost* dawn = s.dawn.get();
@@ -152,6 +153,11 @@ void screen_cache_off(Stage& s) {
   release_wgpu_texture(dawn, cache->probeClearTex);
   for (auto& [k, snd] : cache->sounds) release_wgpu_texture(dawn, snd.tex);
   release_wgpu_texture(dawn, cache->audioLink.tex);
+  for (auto& [k, df] : cache->depositedFields) {
+    if (s.engine) stage_destroy_texture(s, df.tex);
+    release_wgpu_texture(dawn, df.wgpu);
+  }
+  cache->depositedFields.clear();
   for (PooledTarget& t : cache->targets) destroy_target(s, t);
   if (s.engine) {
     for (utils::Entity e : cache->maskPool) {
@@ -1012,32 +1018,89 @@ fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
       return vec4<f32>(outRgb * outA, outA);
     }
   }
-  if (maskMode == 1) {
-    let sa = clamp(src.a, 0.0, 1.0);
-    if (!maskInvert) {
-      // Clip effect output to the object's shape without double-multiplying anti-aliased edges.
-      let scale = select(0.0, min(blended.a, sa) / max(blended.a, 1e-4), blended.a > 1e-4);
-      let clipped = blended * scale;
-      return mix(src, clipped, opacity);
-    }
-    return mix(src, blended, (1.0 - sa) * opacity);
-  }
-  if (maskMode == 2) {
-    let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
-    let lx = dot(u.h0.xyz, ndc);
-    let ly = dot(u.h1.xyz, ndc);
-    let lw = dot(u.h2.xyz, ndc);
+  if (maskMode == 1 || maskMode == 2) {
     var m = 0.0;
-    if (abs(lw) > 1e-6) {
-      let px = lx / lw;
-      let py = ly / lw;
-      let muv = vec2<f32>(px * 0.5 + 0.5, 0.5 - py * 0.5);
-      if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) {
-        m = clamp(textureSampleLevel(maskTex, maskSamp, muv, 0.0).a, 0.0, 1.0);
+    let maskEdge = (bits >> 2u) & 7u;
+    let useLuma = (bits & 32u) != 0u;
+    if (maskMode == 1) {
+      let sa = clamp(src.a, 0.0, 1.0);
+      if (maskEdge == 0u && !maskInvert) {
+        // Clip effect output to the object's shape without double-multiplying anti-aliased edges.
+        let scale = select(0.0, min(blended.a, sa) / max(blended.a, 1e-4), blended.a > 1e-4);
+        let clipped = blended * scale;
+        return mix(src, clipped, opacity);
       }
+      m = select(sa, 1.0 - sa, maskInvert);
+    } else {
+      let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
+      let lx = dot(u.h0.xyz, ndc);
+      let ly = dot(u.h1.xyz, ndc);
+      let lw = dot(u.h2.xyz, ndc);
+      if (abs(lw) > 1e-6) {
+        let px = lx / lw;
+        let py = ly / lw;
+        let muv = vec2<f32>(px * 0.5 + 0.5, 0.5 - py * 0.5);
+        if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) {
+          let mc = textureSampleLevel(maskTex, maskSamp, muv, 0.0);
+          if (useLuma) {
+            let lum = dot(max(mc.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+            m = clamp(max(lum, mc.r * 0.0), 0.0, 1.0);
+          } else {
+            m = clamp(mc.a, 0.0, 1.0);
+          }
+        }
+      }
+      if (maskInvert) { m = 1.0 - m; }
     }
-    if (maskInvert) { m = 1.0 - m; }
-    return mix(src, blended, m * opacity);
+    let p = clamp(m * opacity, 0.0, 1.0);
+    if (maskEdge == 1u) {
+      let thr = mix(1.001, 0.5, opacity);
+      return select(src, blended, m >= thr);
+    }
+    if (maskEdge == 2u) {
+      let conflict = clamp(length(src.rgb - blended.rgb) * 1.25 + abs(src.a - blended.a), 0.0, 1.0);
+      let tTick = floor(tNow * (3.0 + 18.0 * conflict));
+      let qpx = floor(frag.xy * (0.5 / cScale));
+      let probe = mix(c_stbn(qpx, tTick),
+                      c_vnoise(uv * 16.0 * cScale + vec2<f32>(tNow * 0.7, -tNow * 0.5)), 0.32);
+      return select(src, blended, probe < p);
+    }
+    if (maskEdge == 3u) {
+      let conflict = clamp(length(src.rgb - blended.rgb) * 1.25 + abs(src.a - blended.a), 0.0, 1.0);
+      let pUv = uv * vec2<f32>(1.777, 1.0) * 5.5 * cScale;
+      let q = vec2<f32>(
+        c_vnoise(pUv + vec2<f32>(tNow * 0.38, -tNow * 0.26)),
+        c_vnoise(pUv + vec2<f32>(-tNow * 0.31 + 3.1, tNow * 0.44 + 1.7))
+      );
+      let r = pUv * 1.25 + (q - 0.5) * (2.5 + conflict * 1.5);
+      let f = 0.46 * c_vnoise(r + vec2<f32>(tNow * 0.45, 0.0))
+            + 0.28 * c_vnoise(r * 2.15 + vec2<f32>(-tNow * 0.7, tNow * 0.5))
+            + 0.16 * c_vnoise(r * 4.5 + vec2<f32>(tNow * 1.15, -tNow * 0.85))
+            + 0.10 * c_vnoise(r * 9.4 + vec2<f32>(-tNow * 1.7, tNow * 1.3));
+      let wall = (c_stbn(floor(frag.xy * 0.5), floor(tNow * 15.0)) - 0.5) * 0.08;
+      let field = clamp((f - 0.5) * 1.65 + 0.5 + wall, 0.0, 1.0);
+      return select(src, blended, field < p);
+    }
+    if (maskEdge == 4u) {
+      let gp = uv * vec2<f32>(11.0, 6.5) * cScale;
+      let gi = floor(gp);
+      let gf = fract(gp);
+      var bestD = 99.0;
+      var bestId = gi;
+      for (var oy = -1; oy <= 1; oy++) {
+        for (var ox = -1; ox <= 1; ox++) {
+          let nb = vec2<f32>(f32(ox), f32(oy));
+          let cid = gi + nb;
+          let pt = nb + 0.5 + 0.42 * sin(tNow * 0.65 + 6.28318 * c_hash22(cid));
+          let d = length(pt - gf);
+          if (d < bestD) { bestD = d; bestId = cid; }
+        }
+      }
+      let cellTick = floor(tNow * (1.8 + 4.0 * c_hash21(bestId + 19.3)));
+      let cellR = c_hash21(bestId + vec2<f32>(cellTick * 0.37, cellTick * 0.71));
+      return select(src, blended, cellR < p);
+    }
+    return mix(src, blended, p);
   }
   return mix(src, blended, opacity);
 }
@@ -1051,7 +1114,9 @@ fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
   }
   const StepComposite::MaskMode effMask = comp.resolvedMask(autoSelf);
   const uint32_t bits =
-      (comp.maskInvert ? 1u : 0u) | (comp.outputInvert ? 2u : 0u);
+      (comp.maskInvert ? 1u : 0u) | (comp.outputInvert ? 2u : 0u) |
+      (((uint32_t)(comp.maskEdgeMode & 7u)) << 2u) |
+      (!comp.maskFieldName.empty() ? 32u : 0u);
   float u[24] = {
       (float)comp.outputMode,
       (float)effMask,
@@ -1570,6 +1635,178 @@ fn lk_flow(uv: vec2<f32>, texel: vec2<f32>, stride: f32) -> vec2<f32> {
   st.temporalLastTime = s.now;
   cleanup();
   return true;
+}
+
+bool screen_project_mask_to_wgpu(Stage& s, Texture* srcTex, WGPUTexture dstWgpu,
+                                 const float hMat[12]) {
+  if (!s.dawn || !srcTex || !dstWgpu) return false;
+  WGPUTexture extW = stage_wgpu_of(s, srcTex);
+  if (!extW) return false;
+  StageFxCache& cache = screen_cache(s);
+  if (!cache.temporalDriverPass) {
+    static const char* const kDrvWgsl = R"(
+@group(0) @binding(0) var srcTex: texture_2d<f32>;
+@group(0) @binding(1) var srcSamp: sampler;
+struct DrvU {
+  h0: vec4<f32>,
+  h1: vec4<f32>,
+  h2: vec4<f32>,
+};
+@group(0) @binding(2) var<uniform> u: DrvU;
+@fragment fn main(@builtin(position) frag: vec4<f32>,
+                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+  let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
+  let lx = dot(u.h0.xyz, ndc);
+  let ly = dot(u.h1.xyz, ndc);
+  let lw = dot(u.h2.xyz, ndc);
+  if (abs(lw) <= 1e-6) { return vec4<f32>(0.0); }
+  let muv = vec2<f32>((lx / lw) * 0.5 + 0.5, 0.5 - (ly / lw) * 0.5);
+  if (muv.x < 0.0 || muv.x > 1.0 || muv.y < 0.0 || muv.y > 1.0) {
+    return vec4<f32>(0.0);
+  }
+  return textureSampleLevel(srcTex, srcSamp, muv, 0.0);
+}
+)";
+    std::string why;
+    cache.temporalDriverPass = DawnPass::create(
+        *s.dawn, "temporal_driver", kDrvWgsl, 1, 48, {}, &why);
+    if (!cache.temporalDriverPass) return false;
+  }
+  return cache.temporalDriverPass->draw(*s.dawn, &extW, 1, dstWgpu, hMat,
+                                        12 * sizeof(float));
+}
+
+void screen_deposit_field(Stage& s, const std::string& name, Texture* srcTex,
+                          uint8_t mode, uint8_t semantics, uint32_t w,
+                          uint32_t h) {
+  if (!s.dawn || !s.engine || name.empty() || !srcTex || w == 0 || h == 0)
+    return;
+  WGPUTexture srcW = stage_wgpu_of(s, srcTex);
+  if (!srcW) return;
+  StageFxCache& cache = screen_cache(s);
+  DepositedField& df = cache.depositedFields[name];
+  if (!df.wgpu || df.w != w || df.h != h) {
+    stage_destroy_texture(s, df.tex);
+    release_wgpu_texture(s.dawn.get(), df.wgpu);
+    df.w = w;
+    df.h = h;
+    df.wgpu = s.dawn->create_texture(
+        w, h, WGPUTextureFormat_RGBA16Float,
+        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
+            WGPUTextureUsage_CopySrc,
+        ("deposit_" + name).c_str());
+    df.tex = stage_import_texture(
+        s, df.wgpu, Texture::InternalFormat::RGBA16F,
+        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
+    df.writtenFrame = 0;
+  }
+  if (!df.wgpu) return;
+
+  if (!cache.depositPass[0]) {
+    static const char* const kDepWgsl = R"(
+@group(0) @binding(0) var srcTex: texture_2d<f32>;
+@group(0) @binding(1) var srcSamp: sampler;
+struct DepU {
+  p: vec4<f32>, // x=semantics (0=display, 1=linear, 2=data)
+};
+@group(0) @binding(2) var<uniform> u: DepU;
+fn lin_to_srgb(c: vec3<f32>) -> vec3<f32> {
+  return select(1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055,
+                c * 12.92, c <= vec3<f32>(0.0031308));
+}
+@fragment fn main(@builtin(position) frag: vec4<f32>,
+                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+  let c = textureSampleLevel(srcTex, srcSamp, uv, 0.0);
+  let sem = i32(u.p.x + 0.5);
+  if (sem == 0) {
+    let a = clamp(c.a, 0.0, 1.0);
+    let rgb = select(vec3<f32>(0.0), c.rgb / max(a, 1e-4), a > 1e-4);
+    return vec4<f32>(lin_to_srgb(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0))) * a, a);
+  }
+  return c;
+}
+)";
+    std::string why;
+    cache.depositPass[0] = DawnPass::create(
+        *s.dawn, "deposit_field", kDepWgsl, 1, 16, {}, &why);
+    if (!cache.depositPass[0]) return;
+  }
+
+  const bool firstThisFrame =
+      (df.writtenFrame != s.frameCount) || (s.frameCount == 0 && df.writtenFrame == 0);
+  float u[4] = {(float)semantics, 0.f, 0.f, 0.f};
+
+  if (firstThisFrame || mode == 2) {
+    DawnDrawOptions opts{};
+    opts.uniform_data = u;
+    opts.uniform_bytes = sizeof u;
+    opts.clear_target = true;
+    opts.blend_override = (int)DawnBlend::Replace;
+    cache.depositPass[0]->draw_ex(*s.dawn, &srcW, 1, df.wgpu, opts);
+  } else if (mode == 1) {
+    // Max accumulation via transient copy of existing deposited Field.
+    if (!cache.depositPass[1]) {
+      static const char* const kMaxWgsl = R"(
+@group(0) @binding(0) var prevTex: texture_2d<f32>;
+@group(0) @binding(1) var prevSamp: sampler;
+@group(0) @binding(2) var srcTex: texture_2d<f32>;
+@group(0) @binding(3) var srcSamp: sampler;
+struct DepU {
+  p: vec4<f32>,
+};
+@group(0) @binding(4) var<uniform> u: DepU;
+fn lin_to_srgb(c: vec3<f32>) -> vec3<f32> {
+  return select(1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055,
+                c * 12.92, c <= vec3<f32>(0.0031308));
+}
+@fragment fn main(@builtin(position) frag: vec4<f32>,
+                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+  let p = textureSampleLevel(prevTex, prevSamp, uv, 0.0);
+  var c = textureSampleLevel(srcTex, srcSamp, uv, 0.0);
+  if (i32(u.p.x + 0.5) == 0) {
+    let a = clamp(c.a, 0.0, 1.0);
+    let rgb = select(vec3<f32>(0.0), c.rgb / max(a, 1e-4), a > 1e-4);
+    c = vec4<f32>(lin_to_srgb(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0))) * a, a);
+  }
+  return max(p, c);
+}
+)";
+      std::string why;
+      cache.depositPass[1] = DawnPass::create(
+          *s.dawn, "deposit_field_max", kMaxWgsl, 2, 16, {}, &why);
+    }
+    PooledTarget* prevCopy = screen_pool_acquire_target(s, w, h, true);
+    DawnPass* copyPass = screen_shared_copy(s);
+    if (prevCopy && prevCopy->wgpu && copyPass && cache.depositPass[1]) {
+      copyPass->draw(*s.dawn, &df.wgpu, 1, prevCopy->wgpu);
+      WGPUTexture ins[2] = {prevCopy->wgpu, srcW};
+      cache.depositPass[1]->draw(*s.dawn, ins, 2, df.wgpu, u, sizeof u);
+    }
+    if (prevCopy) screen_pool_release_target(s, prevCopy);
+  } else {
+    DawnDrawOptions opts{};
+    opts.uniform_data = u;
+    opts.uniform_bytes = sizeof u;
+    opts.clear_target = false;
+    opts.blend_override =
+        (int)(mode == 3 ? DawnBlend::AlphaOver : DawnBlend::Add);
+    cache.depositPass[0]->draw_ex(*s.dawn, &srcW, 1, df.wgpu, opts);
+  }
+  df.semantics = semantics;
+  df.writtenFrame = s.frameCount == 0 ? 1 : s.frameCount;
+}
+
+WGPUTexture screen_read_deposited_field_wgpu(Stage& s,
+                                             const std::string& name) {
+  if (!s.fxCache || name.empty()) return nullptr;
+  const auto it = s.fxCache->depositedFields.find(name);
+  return it != s.fxCache->depositedFields.end() ? it->second.wgpu : nullptr;
+}
+
+Texture* screen_read_deposited_field_tex(Stage& s, const std::string& name) {
+  if (!s.fxCache || name.empty()) return nullptr;
+  const auto it = s.fxCache->depositedFields.find(name);
+  return it != s.fxCache->depositedFields.end() ? it->second.tex : nullptr;
 }
 
 }  // namespace motolii

@@ -262,6 +262,12 @@ struct StepComposite {
   // 3 = Voronoi fault-line subtraction, 4 = orthogonal structure x chroma.
   uint8_t collapseMode = 0;
   float collapseScale = 1.f;
+  // External/self mask edge operator: 0=smooth, 1=solid, 2=quantum, 3=ising, 4=cell.
+  uint8_t maskEdgeMode = 0;
+  // When true, external mask drives Dawn Tint AST spatial lifting instead of output alpha mask.
+  bool maskLift = false;
+  // Optional stage-shared deposited Field name (or "depth") when effect_mask == "field".
+  std::string maskFieldName;
   filament::Texture* externalMask = nullptr;
   // Triangulated vector/text mesh fallback when the mask layer has no Canvas2D
   // texture (`Canvas2D::cut`), rendered directly into `e.camera` space.
@@ -273,14 +279,15 @@ struct StepComposite {
 
   MaskMode resolvedMask(bool autoSelf) const {
     if (maskAuto) return autoSelf ? MaskSelf : MaskNone;
-    if (maskMode == MaskExternal && !externalMask && !externalMaskMesh)
+    if (maskMode == MaskExternal && !externalMask && !externalMaskMesh &&
+        maskFieldName.empty())
       return MaskNone;
     return maskMode;
   }
   bool active(bool autoSelf) const {
     return resolvedMask(autoSelf) != MaskNone || outputMode != OutputEffect ||
            bgOpacity > 1e-4f || blendMode != BlendNormal ||
-           opacity < 1.f - 1e-4f;
+           opacity < 1.f - 1e-4f || maskEdgeMode > 0;
   }
 };
 
@@ -381,6 +388,11 @@ struct ScreenStack {
   uint32_t temporalW = 0, temporalH = 0;
   int temporalHead = -1, temporalFilled = 0;
   double temporalLastTime = -1e9;
+  // Shared Field Deposit bus target & semantics (0=display, 1=linear, 2=data).
+  std::string depositField;
+  uint8_t depositMode = 0;       // 0=add, 1=max, 2=replace, 3=alpha
+  uint8_t depositSemantics = 0;  // 0=display, 1=linear, 2=data
+  bool depositHide = false;
   bool hasExternalSteps() const {
     for (const auto& p : rack)
       if (p && !p->caps().gpuShader) return true;

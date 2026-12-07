@@ -477,9 +477,15 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
   // Pass 2: wire cross-layer edges (parent transforms, group->child image
   // composition, and external effect masks).
   std::unordered_map<int, std::vector<uint32_t>> groupChildImgs;
+  std::unordered_map<std::string, std::vector<std::pair<int, uint32_t>>>
+      depositedByName;
   for (const DagLayerCache& lc : nextLayers) {
     const Layer* l = doc.layer(lc.lid);
-    if (!l || l->parent <= 0 || l->parent == lc.lid) continue;
+    if (!l) continue;
+    const std::string dep = doc.eval_word(lc.lid, "deposit_field", "");
+    if (!dep.empty())
+      depositedByName[dep].push_back({lc.lid, lc.finalImgId});
+    if (l->parent <= 0 || l->parent == lc.lid) continue;
     const Layer* p = doc.layer(l->parent);
     if (p && p->kind == "shape" && doc.eval_word(l->parent, "shape", "") == "null") {
       groupChildImgs[l->parent].push_back(lc.finalImgId);
@@ -522,9 +528,11 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       std::string maskMode =
           doc.eval_word(lid, step.id + ":effect_mask", "");
       std::string maskLayerKey = step.id + ":effect_mask_layer";
+      std::string maskFieldKey = step.id + ":effect_mask_field";
       if (maskMode.empty()) {
         maskMode = doc.eval_word(lid, "effect_mask", "auto");
         maskLayerKey = "effect_mask_layer";
+        maskFieldKey = "effect_mask_field";
       }
       const auto evalEdgeNum = [&](const std::string& propName) {
         return evalNumber ? evalNumber(lid, propName, time, 0.0)
@@ -536,6 +544,14 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       } else if (maskMode == "layer") {
         if (doc.property_is_animated(lid, maskLayerKey)) anyAnimEdgeRef = true;
         maskRef = (int)std::lround(evalEdgeNum(maskLayerKey));
+      } else if (maskMode == "field") {
+        const std::string fName = doc.eval_word(lid, maskFieldKey, "");
+        if (const auto dIt = depositedByName.find(fName);
+            dIt != depositedByName.end()) {
+          for (const auto& [depLid, depImg] : dIt->second) {
+            if (depLid != lid) fInputs.push_back(depImg);
+          }
+        }
       }
       if (maskRef > 0 && maskRef != lid) {
         const auto mIt = finalImageNodes.find(maskRef);
