@@ -784,6 +784,55 @@ fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
   return b;
 }
 
+fn c_hash21(p: vec2<f32>) -> f32 {
+  var q = fract(p * vec2<f32>(123.34, 456.21));
+  q += dot(q, q + 45.32);
+  return fract(q.x * q.y);
+}
+fn c_hash22(p: vec2<f32>) -> vec2<f32> {
+  let k = vec2<f32>(dot(p, vec2<f32>(127.1, 311.7)), dot(p, vec2<f32>(269.5, 183.3)));
+  return fract(sin(k) * 43758.5453);
+}
+fn c_stbn(px: vec2<f32>, tFrame: f32) -> f32 {
+  let g = fract(tFrame * 0.61803398875);
+  let p = px + vec2<f32>(5.588238 * g * 64.0, 7.123456 * g * 64.0);
+  return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+fn c_vnoise(p: vec2<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let uu = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(c_hash21(i), c_hash21(i + vec2<f32>(1.0, 0.0)), uu.x),
+    mix(c_hash21(i + vec2<f32>(0.0, 1.0)), c_hash21(i + vec2<f32>(1.0, 1.0)), uu.x),
+    uu.y
+  );
+}
+fn c_lin_to_oklab(c: vec3<f32>) -> vec3<f32> {
+  let rgb = max(c, vec3<f32>(0.0));
+  let l = pow(max(0.4122214708 * rgb.r + 0.5363325363 * rgb.g + 0.0514459929 * rgb.b, 0.0), 1.0 / 3.0);
+  let m = pow(max(0.2119034982 * rgb.r + 0.6806995451 * rgb.g + 0.1073969566 * rgb.b, 0.0), 1.0 / 3.0);
+  let s = pow(max(0.0883024619 * rgb.r + 0.2817188376 * rgb.g + 0.6299787005 * rgb.b, 0.0), 1.0 / 3.0);
+  return vec3<f32>(
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+  );
+}
+fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
+  let l_ = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+  let m_ = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+  let s_ = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+  let l = l_ * l_ * l_;
+  let m = m_ * m_ * m_;
+  let s = s_ * s_ * s_;
+  return max(vec3<f32>(
+     4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+  ), vec3<f32>(0.0));
+}
+
 @fragment fn main(@builtin(position) frag: vec4<f32>,
                   @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
   let src = textureSampleLevel(srcTex, srcSamp, uv, 0.0);
@@ -836,8 +885,78 @@ fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
     blended = vec4<f32>(outRgb, outA);
   }
 
-  // Step 4: clip/mask and mix opacity.
+  // Step 4: clip/mask and mix opacity (or non-additive solid collapse / ortho multiply).
   let opacity = clamp(u.mixp.x, 0.0, 1.0);
+  let collapseMode = i32(u.mixp.y + 0.5);
+  let tNow = u.mixp.z;
+  let cScale = max(0.1, u.mixp.w);
+  if (collapseMode > 0 && maskMode == 0) {
+    let conflict = clamp(length(src.rgb - blended.rgb) * 1.25 + abs(src.a - blended.a), 0.0, 1.0);
+    if (collapseMode == 1) {
+      // Quantum STBN binary collapse: strict 0 or 1, conflict drives local instability rate.
+      let tTick = floor(tNow * (3.0 + 18.0 * conflict));
+      let qpx = floor(frag.xy * (0.5 / cScale));
+      let nBlue = c_stbn(qpx, tTick);
+      let nCluster = c_vnoise(uv * 16.0 * cScale + vec2<f32>(tNow * 0.7, -tNow * 0.5));
+      let probe = mix(nBlue, nCluster, 0.32);
+      return select(src, blended, probe < opacity);
+    }
+    if (collapseMode == 2) {
+      // Critical Ising / Spinodal fractal phase separation: solid domains pulled by edges.
+      let pUv = uv * vec2<f32>(1.777, 1.0) * 5.5 * cScale;
+      let q = vec2<f32>(
+        c_vnoise(pUv + vec2<f32>(tNow * 0.38, -tNow * 0.26)),
+        c_vnoise(pUv + vec2<f32>(-tNow * 0.31 + 3.1, tNow * 0.44 + 1.7))
+      );
+      let r = pUv * 1.25 + (q - 0.5) * (2.5 + conflict * 1.5) + vec2<f32>(conflict * 0.55, -conflict * 0.40);
+      var f = 0.46 * c_vnoise(r + vec2<f32>(tNow * 0.45, 0.0))
+            + 0.28 * c_vnoise(r * 2.15 + vec2<f32>(-tNow * 0.7, tNow * 0.5))
+            + 0.16 * c_vnoise(r * 4.5 + vec2<f32>(tNow * 1.15, -tNow * 0.85))
+            + 0.10 * c_vnoise(r * 9.4 + vec2<f32>(-tNow * 1.7, tNow * 1.3));
+      // Micro-fluctuation right on the critical domain wall (Ising Tc instability), zero-mean at p=0.5.
+      let wallNoise = (c_stbn(floor(frag.xy * 0.5), floor(tNow * 15.0)) - 0.5) * 0.08;
+      let field = clamp((f - 0.5) * 1.65 + 0.5 + wallNoise, 0.0, 1.0);
+      return select(src, blended, field < opacity);
+    }
+    if (collapseMode == 3) {
+      // Voronoi fault-line winner-takes-all solid subtraction.
+      let gp = uv * vec2<f32>(11.0, 6.5) * cScale;
+      let gi = floor(gp);
+      let gf = fract(gp);
+      var bestD = 99.0;
+      var bestId = gi;
+      for (var oy = -1; oy <= 1; oy++) {
+        for (var ox = -1; ox <= 1; ox++) {
+          let nb = vec2<f32>(f32(ox), f32(oy));
+          let cid = gi + nb;
+          let rnd = c_hash22(cid);
+          let pt = nb + 0.5 + 0.42 * sin(tNow * 0.65 + 6.28318 * rnd);
+          let d = length(pt - gf);
+          if (d < bestD) { bestD = d; bestId = cid; }
+        }
+      }
+      let cellTick = floor(tNow * (1.8 + 4.0 * c_hash21(bestId + 19.3)));
+      let cellR = c_hash21(bestId + vec2<f32>(cellTick * 0.37, cellTick * 0.71));
+      let lumDiff = (dot(blended.rgb, vec3<f32>(0.2126, 0.7152, 0.0722))
+                   - dot(src.rgb, vec3<f32>(0.2126, 0.7152, 0.0722))) * 0.25;
+      return select(src, blended, clamp(cellR - lumDiff, 0.0, 1.0) < opacity);
+    }
+    if (collapseMode == 4) {
+      // Orthogonal multiplication: A's structure/luminance x B's chroma + edge winner-takes-all.
+      let labA = c_lin_to_oklab(srcRgb);
+      let labB = c_lin_to_oklab(fxRgb);
+      let eA = length(dpdx(labA.x)) + length(dpdy(labA.x));
+      let eB = length(dpdx(labB.x)) + length(dpdy(labB.x));
+      let edgePickB = (eB * opacity) > (eA * (1.0 - opacity));
+      let jitter = c_stbn(floor(frag.xy * 0.5), floor(tNow * 12.0));
+      let swapRoles = jitter < opacity;
+      let L = select(labA.x, labB.x, edgePickB);
+      let ab = select(labB.yz, labA.yz, swapRoles && !edgePickB);
+      let outRgb = c_oklab_to_lin(vec3<f32>(L, ab.x, ab.y));
+      let outA = select(src.a, blended.a, edgePickB || (blended.a > src.a && opacity > 0.2));
+      return vec4<f32>(outRgb * outA, outA);
+    }
+  }
   if (maskMode == 1) {
     let sa = clamp(src.a, 0.0, 1.0);
     if (!maskInvert) {
@@ -888,9 +1007,9 @@ fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
       comp.bgColor[2],
       comp.bgOpacity,
       comp.opacity,
-      0.f,
-      0.f,
-      0.f,
+      (float)comp.collapseMode,
+      (float)s.now,
+      comp.collapseScale,
       comp.maskHomography[0],
       comp.maskHomography[1],
       comp.maskHomography[2],

@@ -545,6 +545,10 @@ Transition parse_transition_word(std::string_view s) {
   if (s == "morph") return Transition::Morph;
   if (s == "lag") return Transition::Lag;
   if (s == "scramble") return Transition::Scramble;
+  if (s == "quantum" || s == "stochastic") return Transition::Quantum;
+  if (s == "ising" || s == "spinodal") return Transition::Ising;
+  if (s == "cell" || s == "voronoi") return Transition::Cell;
+  if (s == "ortho" || s == "multiply_phase") return Transition::Ortho;
   return Transition::Auto;
 }
 

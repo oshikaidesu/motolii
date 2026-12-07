@@ -321,6 +321,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   const bool canCache =
       owner && owner->cacheEligible && st.allExternalCacheable() &&
       (!owner->cacheNeedsGeneratorHead || step0OpaqueGenerator) &&
+      st.dualCollapseMode == 0 &&
       st.between[0] && st.between[0]->getWidth() == w &&
       st.between[0]->getHeight() == h;
   if (canCache) {
@@ -751,6 +752,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
         blend.maskAuto = false;
         blend.maskMode = StepComposite::MaskNone;
         blend.opacity = st.dualU;
+        blend.collapseMode = st.dualCollapseMode;
         screen_composite(s, slotA->tex, slotB->tex, nullptr,
                          st.betweenTarget[0], w, h, blend, /*autoSelf=*/false);
         ok = true;

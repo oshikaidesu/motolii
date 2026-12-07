@@ -70,6 +70,10 @@ void parse_transition_easing(const std::string& raw, core::Transition& out_tr,
   else if (low == "morph") out_tr = core::Transition::Morph;
   else if (low == "lag") out_tr = core::Transition::Lag;
   else if (low == "scramble") out_tr = core::Transition::Scramble;
+  else if (low == "quantum" || low == "stochastic") out_tr = core::Transition::Quantum;
+  else if (low == "ising" || low == "spinodal") out_tr = core::Transition::Ising;
+  else if (low == "cell" || low == "voronoi") out_tr = core::Transition::Cell;
+  else if (low == "ortho" || low == "multiply_phase") out_tr = core::Transition::Ortho;
   if (out_tr != core::Transition::Auto) {
     while (e < raw.size() && (raw[e] == ' ' || raw[e] == '\t')) ++e;
     out_curve = raw.substr(e);

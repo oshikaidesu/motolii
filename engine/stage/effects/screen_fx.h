@@ -253,6 +253,11 @@ struct StepComposite {
   float bgOpacity = 0.f;
   BlendMode blendMode = BlendNormal;
   float opacity = 1.f;
+  // Non-additive solid subtraction / orthogonal multiplication operator:
+  // 0 = linear mix, 1 = quantum STBN collapse, 2 = critical Ising spinodal,
+  // 3 = Voronoi fault-line subtraction, 4 = orthogonal structure x chroma.
+  uint8_t collapseMode = 0;
+  float collapseScale = 1.f;
   filament::Texture* externalMask = nullptr;
   // Triangulated vector/text mesh fallback when the mask layer has no Canvas2D
   // texture (`Canvas2D::cut`), rendered directly into `e.camera` space.
@@ -350,11 +355,13 @@ struct ScreenStack {
   // Per-slot cascade weight in [0, 1] (empty = all 1.0). Drives each shader's
   // physical strength parameter from neutral to full for zero-ghost morphs.
   std::vector<float> stepWeights;
-  // Explicit parallel crossfade state (used only when Transition::Crossfade is
-  // explicitly chosen): blends `rack[0..dualSplit)` and `rack[dualSplit..end)`.
+  // Explicit parallel dual-state evaluation: `dualCollapseMode == 0` is linear
+  // alpha crossfade; `1..4` are solid subtractive / orthogonal collapse modes
+  // (Quantum STBN, Ising Spinodal, Voronoi Cell, Orthogonal Multiply).
   bool dualActive = false;
   size_t dualSplit = 0;
   float dualU = 0.f;
+  uint8_t dualCollapseMode = 0;
   bool hasExternalSteps() const {
     for (const auto& p : rack)
       if (p && !p->caps().gpuShader) return true;

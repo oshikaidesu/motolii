@@ -1379,6 +1379,7 @@ void doc_layers_fx(Doc& d) {
       e.st.dualActive = false;
       e.st.dualSplit = 0;
       e.st.dualU = 0.f;
+      e.st.dualCollapseMode = 0;
     } else if (dual.active) {
       std::vector<std::string> both = dual.a;
       both.insert(both.end(), dual.b.begin(), dual.b.end());
@@ -1387,12 +1388,14 @@ void doc_layers_fx(Doc& d) {
       e.st.dualActive = true;
       e.st.dualSplit = dual.a.size();
       e.st.dualU = (float)dual.u;
+      e.st.dualCollapseMode = dual.collapseMode;
     } else {
       thing_effects(s, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
       e.st.stepWeights.clear();
       e.st.dualActive = false;
       e.st.dualSplit = 0;
       e.st.dualU = 0.f;
+      e.st.dualCollapseMode = 0;
     }
     sync_layer_fx_grading(d, s, layer, e);
     sync_layer_fx_solid(d, s, layer, e);

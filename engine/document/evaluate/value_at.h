@@ -33,6 +33,10 @@ inline const char* transition_name(Transition t) {
     case Transition::Morph: return "morph";
     case Transition::Lag: return "lag";
     case Transition::Scramble: return "scramble";
+    case Transition::Quantum: return "quantum";
+    case Transition::Ising: return "ising";
+    case Transition::Cell: return "cell";
+    case Transition::Ortho: return "ortho";
     case Transition::Auto:
     default: return "auto";
   }

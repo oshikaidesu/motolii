@@ -919,13 +919,34 @@ TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
   EXPECT_NE(copy_fill, "00ffff");
   doc.d->copy_context = {};
 
-  // 2. Blend mode continuum packs kA | (kB << 5) | (uQ << 10) for any pair.
+  // 2. Blend mode continuum packs kA | (kB << 5) | (uQ << 10) | (mode << 18).
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "blend", 0.0, "multiply", "linear"));
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "blend", 1.0, "difference", "linear"));
   const int packed = (int)std::lround(doc_blend_way_sample(*doc.d, 1, 0.5));
   EXPECT_EQ(packed & 31, doc_blend_way_all("multiply"));
   EXPECT_EQ((packed >> 5) & 31, doc_blend_way_all("difference"));
-  EXPECT_NEAR((packed >> 10) / 1023.0, 0.5, 0.01);
+  EXPECT_NEAR(((packed >> 10) & 255) / 255.0, 0.5, 0.02);
+  EXPECT_EQ((packed >> 18) & 3, 0);
+
+  // Solid Ising spinodal collapse mode on blend packs mode == 2.
+  Layer isingBlend("shape");
+  EXPECT_TRUE(
+      doc_key_word(*isingBlend.d, 1, "blend", 0.0, "multiply", "ising"));
+  EXPECT_TRUE(
+      doc_key_word(*isingBlend.d, 1, "blend", 1.0, "difference", "ising"));
+  const int packedIsing =
+      (int)std::lround(doc_blend_way_sample(*isingBlend.d, 1, 0.5));
+  EXPECT_EQ((packedIsing >> 18) & 3, 2);
+
+  // Solid Quantum / Ising / Cell / Ortho collapse modes on fx.
+  Layer qFx("shape");
+  qFx.Say("fx", "a.fs");
+  qFx.Say("signals", "fx ~ ising b.fs 0.5 0.5 wave sine 0");
+  const DocFxDual qDual = doc_fx_dual_steps(*qFx.d, 1, 0.0);
+  EXPECT_TRUE(qDual.active);
+  EXPECT_FALSE(qDual.cascade);
+  EXPECT_EQ(qDual.collapseMode, 2u);
+  EXPECT_NEAR(qDual.u, 0.5, 1e-6);
 
   // 3. Explicit crossfade vs default structural cascade & sandwich homotopy.
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "fx", 0.0, "a.fs b.fs", "crossfade"));

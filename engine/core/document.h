@@ -29,6 +29,10 @@ enum class Transition : uint8_t {
   Morph = 3,
   Lag = 4,
   Scramble = 5,
+  Quantum = 6,  // Conflict-driven spatiotemporal blue-noise binary collapse
+  Ising = 7,    // Critical Ising / spinodal phase separation (fractal solid)
+  Cell = 8,     // Voronoi fault-line winner-takes-all solid subtraction
+  Ortho = 9,    // Orthogonal multiplication (structure/edge x chroma/tone)
 };
 
 struct Keyframe {
