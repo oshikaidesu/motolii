@@ -38,9 +38,9 @@ void stage_effects(Stage& s, ScreenStack& st, const std::string& files,
 // When `needShot` is false (flat 2D bypass), skips allocating `st.shot`.
 void thing_fx_textures(Stage& s, ScreenStack& st, filament::View* v,
                        bool needShot = true);
-// The layer's image after effects (or its own image if none).
+// The layer's image after effects or temporal processing (or its own image if none).
 inline filament::Texture* thing_fx_seen(const ScreenStack& st) {
-  return st.rack.empty() ? st.shot : st.between[0];
+  return (st.rack.empty() && st.temporalMode == 0) ? st.shot : st.between[0];
 }
 struct ThingFx;
 // Draws the layer alone, runs effects through alternating textures.

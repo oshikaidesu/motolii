@@ -23,6 +23,7 @@
 #include "community/isf/isf.h"
 #include "community/quickjs/panel_script.h"
 #include "shelf/shelf_folders.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/easings_put.h"
@@ -31,6 +32,7 @@
 #include "document/evaluate/camera.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
+#include "document/evaluate/moment_fx.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
@@ -1029,6 +1031,34 @@ TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
   // 3D sphere field radius=2 centered at (0,0,0): z=1 -> 1 - 1/2 = 0.5 -> 50.
   EXPECT_NEAR(doc_number(*beatDoc.d, 1, "x", EvalCtx{0.0, 0, 1, 0.0, 0.0, 1.0}, 0.0),
               50.0, 1e-5);
+}
+
+TEST(Cards, TemporalFieldPropsAndDagOrdering) {
+  Layer doc("shape");
+  const int driver = 2;
+  doc.Say("kind", "shape", driver);
+  EXPECT_FALSE(doc_own_fx(*doc.d, 1));
+
+  // Setting temporal_mode activates own FX pass even with an empty fx rack.
+  EXPECT_TRUE(doc_say(*doc.d, 1, "temporal_mode", "datamosh"));
+  EXPECT_TRUE(doc_set(*doc.d, 1, "temporal_amount", 0.92));
+  EXPECT_TRUE(doc_set(*doc.d, 1, "temporal_field", (double)driver));
+  EXPECT_TRUE(doc_say(*doc.d, 1, "temporal_seek", "keep"));
+  EXPECT_TRUE(doc_own_fx(*doc.d, 1));
+  EXPECT_EQ(doc_word(*doc.d, 1, "temporal_mode"), "datamosh");
+  EXPECT_NEAR(doc_number(*doc.d, 1, "temporal_amount", 0.0, 0.0), 0.92, 1e-6);
+  EXPECT_EQ((int)std::lround(doc_number(*doc.d, 1, "temporal_field", 0.0, 0.0)),
+            driver);
+  EXPECT_EQ(doc_word(*doc.d, 1, "temporal_seek"), "keep");
+
+  // DAG orders temporal_field producer (layer 2) before consumer (layer 1).
+  doc_core_sync(*doc.d, 0.0, 0);
+  const auto& order = doc.d->dag_state.layer_fx_order;
+  const auto itDriver = std::find(order.begin(), order.end(), driver);
+  const auto itConsumer = std::find(order.begin(), order.end(), 1);
+  ASSERT_NE(itDriver, order.end());
+  ASSERT_NE(itConsumer, order.end());
+  EXPECT_LT(itDriver, itConsumer);
 }
 
 }  // namespace

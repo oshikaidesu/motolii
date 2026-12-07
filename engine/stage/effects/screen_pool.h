@@ -119,6 +119,10 @@ struct StageFxCache {
   std::unique_ptr<DawnPass> flatBlit[2];
   // Stage-shared per-step compositing & masking shader (`screen_composite`).
   std::unique_ptr<DawnPass> fxComposite;
+  // Stage-shared temporal Field shaders ([0] feedback/datamosh, [1] 24-frame slit-scan).
+  std::unique_ptr<DawnPass> temporalPass[2];
+  // Stage-shared homography projection copy for external temporal driver fields.
+  std::unique_ptr<DawnPass> temporalDriverPass;
   // Stage-shared backdrop projection + linear->sRGB shader for standing-layer
   // transitions (`screen_project_backdrop`).
   std::unique_ptr<DawnPass> backdropProject;
@@ -248,6 +252,13 @@ bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
 // whose `strengthField` is modulated per-pixel by an appended 2D field texture.
 DawnPass* screen_lifted_pass(Stage& s, ScreenFx& fx, uint32_t& outLiftOffset,
                              uint32_t& outTotalBytes);
+
+// Applies layer-level Temporal Field processing (`feedback`, `slitscan`, or
+// GPU optical-flow `datamosh`) from `curTex` into `outRt`, maintaining ring
+// buffer and ping-pong GPU state on `st`.
+bool screen_apply_temporal(Stage& s, ScreenStack& st, filament::Texture* curTex,
+                           filament::RenderTarget* outRt, uint32_t w,
+                           uint32_t h, filament::Camera* cam = nullptr);
 
 }  // namespace motolii
 

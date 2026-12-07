@@ -306,7 +306,13 @@ bool doc_holds_fx(Doc& d, int layer) {
   if (doc_word(d, layer, "shape") != "null") return false;
   return doc_fx_any_screen(d, layer);
 }
+bool doc_layer_has_temporal(Doc& d, int layer) {
+  const std::string tm = doc_word(d, layer, "temporal_mode");
+  return !tm.empty() && tm != "none";
+}
+
 bool doc_own_fx(Doc& d, int layer) {
+  if (doc_layer_has_temporal(d, layer)) return true;
   {
     std::string tmWord;
     std::vector<std::string> told;
@@ -375,6 +381,7 @@ static std::string doc_fx_active_files(Doc& d, int layer, double now) {
   return doc_fx_join(doc_fx_steps_with_ids(d, layer));
 }
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
+  if (doc_layer_has_temporal(d, layer)) return false;
   {
     std::string tmWord;
     std::vector<std::string> told;
@@ -394,6 +401,7 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
          doc_half(d, layer, &half, &deep) && deep == 0.f;
 }
 bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
+  if (doc_layer_has_temporal(d, layer)) return false;
   {
     std::string tmWord;
     std::vector<std::string> told;
@@ -754,6 +762,39 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
         }
       }
     }
+    // Populate layer-level Temporal Field state (feedback / slitscan / datamosh).
+    const std::string tMode = doc_word(d, layer, "temporal_mode");
+    e.st.temporalMode = tMode == "feedback"   ? 1
+                        : tMode == "slitscan" ? 2
+                        : tMode == "datamosh" ? 3
+                                              : 0;
+    e.st.temporalAmount = (float)std::clamp(
+        doc_number(d, layer, "temporal_amount", now, 0.85), 0.0, 1.0);
+    e.st.temporalSeek = doc_word(d, layer, "temporal_seek") == "keep" ? 1 : 0;
+    e.st.temporalFieldTex = nullptr;
+    e.st.temporalFieldMesh = nullptr;
+    if (e.st.temporalMode > 0) {
+      const int tfRef =
+          (int)std::lround(doc_number(d, layer, "temporal_field", now, 0));
+      if (tfRef > 0 && tfRef != layer) {
+        const auto shIt = d.on_stage.shown.find(tfRef);
+        const bool refHasFx = d.effects.layerFx.count(tfRef) > 0;
+        if (!refHasFx && shIt != d.on_stage.shown.end() &&
+            shIt->second.drawn && shIt->second.drawn->cut &&
+            !shIt->second.drawn->texture && shIt->second.drawn->sheet &&
+            shIt->second.drawn->sheet->vb &&
+            shIt->second.drawn->sheet->ib) {
+          e.st.temporalFieldMesh = shIt->second.drawn->sheet;
+          e.st.temporalFieldPlace = mat4f(doc_shown_at(d, tfRef, now));
+          const float eye[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+          std::copy(eye, eye + 12, e.st.temporalFieldH);
+          hasExternalEffectMask = true;
+        } else if (doc_mask_homography(d, e, tfRef, now, e.st.temporalFieldTex,
+                                       e.st.temporalFieldH)) {
+          hasExternalEffectMask = true;
+        }
+      }
+    }
     const double start = doc_number(d, layer, "start", 0, 0),
                  lasts = doc_number(d, layer, "duration", 0, -1);
     e.cachedClipTime = d.stage->now - start;
@@ -864,8 +905,8 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const auto found = d.on_stage.shown.find(layer);
     const bool fxCacheable =
-        !e.st.rack.empty() && e.st.allExternalCacheable() &&
-        !e.st.readsBehind &&
+        !e.st.rack.empty() && e.st.temporalMode == 0 &&
+        e.st.allExternalCacheable() && !e.st.readsBehind &&
         std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* f) {
           if (!f || f->historyFrames != 0 || !f->others.empty())
             return false;
@@ -1378,6 +1419,12 @@ void doc_layers_fx(Doc& d) {
               d, otherLayer, doc_fx_values_id(d, entry), now,
               &aimCache->belowMap);
           if (ref > 0 && ref != otherLayer) aimCache->maskSources.insert(ref);
+        }
+        if (doc_layer_has_temporal(d, otherLayer)) {
+          const int tfRef = (int)std::lround(
+              doc_number(d, otherLayer, "temporal_field", now, 0));
+          if (tfRef > 0 && tfRef != otherLayer)
+            aimCache->maskSources.insert(tfRef);
         }
       }
     });

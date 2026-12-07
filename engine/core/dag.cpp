@@ -557,6 +557,24 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       graph.set_inputs(fc.fId, std::move(fInputs));
       prevImgId = fc.fId;
     }
+    // Wire layer-level `temporal_field` driver dependency so driver evaluates before consumer.
+    const std::string tMode = doc.eval_word(lid, "temporal_mode", "");
+    if (!tMode.empty() && tMode != "none") {
+      if (doc.property_is_animated(lid, "temporal_field")) anyAnimEdgeRef = true;
+      const int tfRef = (int)std::lround(
+          evalNumber ? evalNumber(lid, "temporal_field", time, 0.0)
+                     : doc.eval_number(lid, "temporal_field", time, 0.0));
+      if (tfRef > 0 && tfRef != lid) {
+        if (const auto mIt = finalImageNodes.find(tfRef);
+            mIt != finalImageNodes.end()) {
+          if (const DagNode* cur = graph.node(prevImgId)) {
+            std::vector<uint32_t> merged = cur->inputs;
+            merged.push_back(mIt->second);
+            graph.set_inputs(prevImgId, std::move(merged));
+          }
+        }
+      }
+    }
   }
 
   graph.prune_unused(liveKeys);

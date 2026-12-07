@@ -208,7 +208,7 @@ void thing_fx_textures(Stage& s, ScreenStack& st, View* v, bool needShot) {
   const Viewport vp = v->getViewport();
   const uint32_t w = (uint32_t)std::max(1, vp.left + (int)vp.width),
                  h = (uint32_t)std::max(1, vp.bottom + (int)vp.height);
-  const bool needOut = !st.rack.empty();
+  const bool needOut = !st.rack.empty() || st.temporalMode > 0;
   const bool wantShot = needShot || !needOut;
   // Use 16-bit Float HDR textures for pure GPU effect stacks; keep BGRA8 for
   // external runtime plugins that read 4B/px back.
@@ -282,7 +282,13 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
 
   if (st.rack.empty()) {
     renderLayer(st.target);
-    st.seen = st.shot;
+    if (st.temporalMode > 0 && st.betweenTarget[0] &&
+        screen_apply_temporal(s, st, st.shot, st.betweenTarget[0], w, h,
+                              v ? &v->getCamera() : nullptr)) {
+      st.seen = st.between[0];
+    } else {
+      st.seen = st.shot;
+    }
     if (owner) owner->cacheValid = false;
     return;
   }
@@ -321,7 +327,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   const bool canCache =
       owner && owner->cacheEligible && st.allExternalCacheable() &&
       (!owner->cacheNeedsGeneratorHead || step0OpaqueGenerator) &&
-      st.dualCollapseMode == 0 &&
+      st.dualCollapseMode == 0 && st.temporalMode == 0 &&
       st.between[0] && st.between[0]->getWidth() == w &&
       st.between[0]->getHeight() == h;
   if (canCache) {
@@ -455,6 +461,26 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       active.resize((size_t)lastFb + 1);
   }
   if (active.empty()) {
+    if (st.temporalMode > 0) {
+      if (useFlat) {
+        PooledLayerSlot* tmp =
+            screen_pool_acquire_layer(s, w, h, false, !st.hasExternalSteps());
+        if (tmp) {
+          screen_blit_flat(s, owner->flatTex, tmp->colorTarget, w, h,
+                           owner->flatRect, owner->flatWash, /*toLinear=*/true);
+          screen_apply_temporal(s, st, tmp->tex, st.betweenTarget[0], w, h,
+                                v ? &v->getCamera() : nullptr);
+          screen_pool_release_layer(s, tmp);
+        }
+      } else {
+        renderLayer(st.target);
+        screen_apply_temporal(s, st, st.shot, st.betweenTarget[0], w, h,
+                              v ? &v->getCamera() : nullptr);
+      }
+      st.seen = st.between[0];
+      if (owner) owner->cacheValid = false;
+      return;
+    }
     if (useFlat) {
       screen_blit_flat(s, owner->flatTex, st.betweenTarget[0], w, h,
                        owner->flatRect, owner->flatWash, /*toLinear=*/true);
@@ -749,6 +775,17 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     return true;
   };
 
+  PooledLayerSlot* temporalInSlot =
+      st.temporalMode > 0 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
+                          : nullptr;
+  RenderTarget* const chainFinalRt =
+      temporalInSlot ? temporalInSlot->colorTarget : st.betweenTarget[0];
+  Texture* const chainFinalTex =
+      temporalInSlot ? temporalInSlot->tex : st.between[0];
+  SharedImage* const chainFinalSh =
+      temporalInSlot ? temporalInSlot->shared.get()
+                     : (st.outSlot ? st.outSlot->shared.get() : nullptr);
+
   bool ok = false;
   if (doDual) {
     std::vector<ActiveStep> chainA, chainB;
@@ -762,7 +799,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     if (!useFlat) renderLayer(st.target);
     PooledLayerSlot* slotA = screen_pool_acquire_layer(s, w, h, false, wantHdr);
     PooledLayerSlot* slotB = screen_pool_acquire_layer(s, w, h, false, wantHdr);
-    if (slotA && slotB && st.betweenTarget[0]) {
+    if (slotA && slotB && chainFinalRt) {
       if (st.dualCollapseMode == 5) {
         // Host-Compiler Spatial Lifting: render A and B as spatial fields, then
         // cascade A_lifted(driven by B) -> B_lifted(driven by A) via Tint AST.
@@ -813,9 +850,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
             }
             lifted.push_back(step);
           }
-          ok = run_subchain(lifted, /*sourceReady=*/true, st.betweenTarget[0],
-                            st.between[0],
-                            st.outSlot ? st.outSlot->shared.get() : nullptr);
+          ok = run_subchain(lifted, /*sourceReady=*/true, chainFinalRt,
+                            chainFinalTex, chainFinalSh);
         }
       } else if (st.dualCollapseMode == 6) {
         // Host-Pipeline Non-Commutative Causal Inversion: evaluate both
@@ -856,9 +892,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           blend.maskMode = StepComposite::MaskNone;
           blend.opacity = 0.5f;
           blend.collapseMode = 2;
-          screen_composite(s, slotA->tex, slotB->tex, nullptr,
-                           st.betweenTarget[0], w, h, blend,
-                           /*autoSelf=*/false);
+          screen_composite(s, slotA->tex, slotB->tex, nullptr, chainFinalRt, w,
+                           h, blend, /*autoSelf=*/false);
           ok = true;
         }
       } else {
@@ -874,9 +909,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           blend.maskMode = StepComposite::MaskNone;
           blend.opacity = st.dualU;
           blend.collapseMode = st.dualCollapseMode;
-          screen_composite(s, slotA->tex, slotB->tex, nullptr,
-                           st.betweenTarget[0], w, h, blend,
-                           /*autoSelf=*/false);
+          screen_composite(s, slotA->tex, slotB->tex, nullptr, chainFinalRt, w,
+                           h, blend, /*autoSelf=*/false);
           ok = true;
         }
       }
@@ -884,9 +918,17 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     if (slotA) screen_pool_release_layer(s, slotA);
     if (slotB) screen_pool_release_layer(s, slotB);
   } else {
-    ok = run_subchain(active, /*sourceReady=*/false, st.betweenTarget[0],
-                      st.between[0],
-                      st.outSlot ? st.outSlot->shared.get() : nullptr);
+    ok = run_subchain(active, /*sourceReady=*/false, chainFinalRt,
+                      chainFinalTex, chainFinalSh);
+  }
+
+  if (temporalInSlot) {
+    if (ok && st.betweenTarget[0]) {
+      ok = screen_apply_temporal(s, st, temporalInSlot->tex,
+                                 st.betweenTarget[0], w, h,
+                                 v ? &v->getCamera() : nullptr);
+    }
+    screen_pool_release_layer(s, temporalInSlot);
   }
 
   st.backdropSrgb = nullptr;

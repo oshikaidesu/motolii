@@ -436,6 +436,13 @@ void screen_stack_off(Stage& s, ScreenStack& st) {
   st.built.clear();
   st.fx.clear();
   st.rack.clear();
+  release_wgpu_texture(s.dawn.get(), st.temporalRing);
+  release_wgpu_texture(s.dawn.get(), st.temporalPrevOut);
+  release_wgpu_texture(s.dawn.get(), st.temporalPrevSrc);
+  st.temporalW = st.temporalH = 0;
+  st.temporalHead = -1;
+  st.temporalFilled = 0;
+  st.temporalLastTime = -1e9;
   if (st.depthView) s.engine->destroy(st.depthView), st.depthView = nullptr;
   if (st.depthTarget)
     s.engine->destroy(st.depthTarget), st.depthTarget = nullptr;

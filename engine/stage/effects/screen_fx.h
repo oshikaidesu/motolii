@@ -366,6 +366,21 @@ struct ScreenStack {
   size_t dualSplit = 0;
   float dualU = 0.f;
   uint8_t dualCollapseMode = 0;
+  // Temporal Field (History / Feedback / Pixel Slit-Scan / Host Datamosh).
+  // 0=none, 1=feedback, 2=slitscan (24-frame ring), 3=datamosh (GPU optical-flow advect).
+  uint8_t temporalMode = 0;
+  float temporalAmount = 0.85f;
+  uint8_t temporalSeek = 0;  // 0=reset on seek/jump, 1=keep
+  filament::Texture* temporalFieldTex = nullptr;
+  const Mesh* temporalFieldMesh = nullptr;
+  filament::math::mat4f temporalFieldPlace{};
+  float temporalFieldH[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+  WGPUTexture temporalRing = nullptr;
+  WGPUTexture temporalPrevOut = nullptr;
+  WGPUTexture temporalPrevSrc = nullptr;
+  uint32_t temporalW = 0, temporalH = 0;
+  int temporalHead = -1, temporalFilled = 0;
+  double temporalLastTime = -1e9;
   bool hasExternalSteps() const {
     for (const auto& p : rack)
       if (p && !p->caps().gpuShader) return true;
