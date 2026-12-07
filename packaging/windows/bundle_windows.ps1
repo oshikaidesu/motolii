@@ -48,7 +48,8 @@ if ($env:GSTREAMER_1_0_ROOT_MSVC_X86_64) {
       "gstaudiofx.dll", "gstfreeverb.dll", "gstvolume.dll", "gstaudioparsers.dll",
       "gstaudiovisualizers.dll", "gstmatroska.dll", "gstogg.dll", "gstvorbis.dll",
       "gstopus.dll", "gstpng.dll", "gstjpeg.dll", "gstvideoparsersbad.dll",
-      "gstspectrum.dll", "gstlevel.dll", "gstmidi.dll"
+      "gstspectrum.dll", "gstlevel.dll", "gstmidi.dll",
+      "gstequalizer.dll", "gstvideorate.dll"
     )
     foreach ($plugin in $Plugins) {
       $src = Join-Path $GstPluginSrc $plugin
@@ -59,14 +60,22 @@ if ($env:GSTREAMER_1_0_ROOT_MSVC_X86_64) {
   }
 }
 
-# Copy libmotolii.dll + engine runtime DLLs beside motolii.exe
+# Copy libmotolii.dll + engine runtime DLLs + ANGLE DLLs beside motolii.exe
 Get-ChildItem -Path $EngineOut -Filter "*.dll" | ForEach-Object {
   Copy-Item -Force $_.FullName $DstDir
 }
+$AngleDir = Join-Path $RepoRoot "engine/third_party/angle"
+if (Test-Path $AngleDir) {
+  Get-ChildItem -Path $AngleDir -Filter "*.dll" | ForEach-Object {
+    Copy-Item -Force $_.FullName $DstDir
+  }
+}
 
-$AeWorkerExe = Join-Path $EngineOut "motolii_ae_worker.exe"
-if (Test-Path $AeWorkerExe) {
-  Copy-Item -Force $AeWorkerExe $DstEngineOut
+foreach ($auxBin in @("motolii_ae_worker.exe", "dawn.node", "angle.node")) {
+  $auxSrc = Join-Path $EngineOut $auxBin
+  if (Test-Path $auxSrc) {
+    Copy-Item -Force $auxSrc $DstEngineOut
+  }
 }
 
 # Copy MSVC runtime DLLs so users without the VC++ Redistributable can launch immediately
@@ -244,7 +253,8 @@ foreach ($sysDll in @(
   "powrprof.dll", "avrt.dll", "msvcrt.dll", "dsound.dll", "mmdevapi.dll",
   "ksuser.dll", "dnsapi.dll", "ncrypt.dll", "mswsock.dll", "msimg32.dll",
   "oleacc.dll", "uiautomationcore.dll", "d3d9.dll", "dxva2.dll",
-  "winhttp.dll", "normaliz.dll", "mpr.dll", "wtsapi32.dll", "gdiplus.dll"
+  "winhttp.dll", "normaliz.dll", "mpr.dll", "wtsapi32.dll", "gdiplus.dll",
+  "combase.dll"
 )) {
   $null = $SystemDllExact.Add($sysDll)
 }
@@ -282,6 +292,8 @@ foreach ($seed in @(
   (Join-Path $DstDir "libmotolii.dll"),
   (Join-Path $DstDir "motolii.exe"),
   $BundledAeWorker,
+  (Join-Path $DstEngineOut "dawn.node"),
+  (Join-Path $DstEngineOut "angle.node"),
   (Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin/ffmpeg.exe"),
   (Join-Path $DstDir "engine/third_party/ffmpeg_lgpl/bin/ffprobe.exe")
 )) {

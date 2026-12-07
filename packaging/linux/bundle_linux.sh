@@ -35,7 +35,7 @@ for extra_so in "$ENGINE_OUT"/*.so "$ENGINE_OUT"/*.so.*; do
   cp -a "$extra_so" "$DST_DIR/lib/"
 done
 
-for bin_name in motolii_ae_worker angle.node dawn.node; do
+for bin_name in motolii_ae_worker motolii_mod2_worker angle.node dawn.node; do
   if [ -f "$ENGINE_OUT/$bin_name" ]; then
     cp -f "$ENGINE_OUT/$bin_name" "$DST_DIR/engine/out/$bin_name"
     chmod 755 "$DST_DIR/engine/out/$bin_name"
@@ -149,7 +149,8 @@ if [ -n "$GST_PLUGINS_SRC" ] && [ -d "$GST_PLUGINS_SRC" ]; then
     libgstautodetect.so libgstpulseaudio.so libgstalsa.so libgstpipewire.so \
     libgstmatroska.so libgstogg.so libgstvorbis.so libgstopus.so \
     libgstpng.so libgstjpeg.so libgstvideoparsersbad.so \
-    libgstspectrum.so libgstlevel.so libgstmidi.so; do
+    libgstspectrum.so libgstlevel.so libgstmidi.so \
+    libgstequalizer.so libgstvideorate.so; do
     if [ -f "$GST_PLUGINS_SRC/$plugin" ]; then
       cp -fL "$GST_PLUGINS_SRC/$plugin" "$GST_PLUGIN_DST/$plugin"
       chmod 755 "$GST_PLUGIN_DST/$plugin"
@@ -161,7 +162,7 @@ fi
 if command -v patchelf >/dev/null 2>&1; then
   echo "==> Patching ELF RPATHs via patchelf"
   patchelf --set-rpath '$ORIGIN:$ORIGIN/lib' "$DST_DIR/libmotolii.so"
-  for bin_name in motolii_ae_worker angle.node dawn.node; do
+  for bin_name in motolii_ae_worker motolii_mod2_worker angle.node dawn.node; do
     if [ -f "$DST_DIR/engine/out/$bin_name" ]; then
       patchelf --set-rpath '$ORIGIN:$ORIGIN/../..:$ORIGIN/../../lib' "$DST_DIR/engine/out/$bin_name"
     fi

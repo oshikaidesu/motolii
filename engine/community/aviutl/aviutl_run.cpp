@@ -271,7 +271,8 @@ std::shared_ptr<AviutlRun> aviutl_open(
         "ffi.load = function(name) if (tostring(name):lower():gsub('%.dll$', "
         "'')) == 'kernel32' then return clock end error('needs Windows: ' .. "
         "tostring(name) .. '.dll, a Windows library', 2) end\n"
-        "package.loadlib, package.cpath = nil, ''\n";
+        "package.loadlib, package.cpath, package.searchpath = nil, '', nil\n"
+        "if package.loaders then package.loaders[3], package.loaders[4] = nil, nil end\n";
     // Opt-in zero-FFI mode for untrusted scripts (applied after aviutl_globals.lua
     // binds its internal rand bit-cast helper).
     const char* strictEnv = std::getenv("MOTOLII_AVIUTL_STRICT_SANDBOX");
@@ -302,6 +303,10 @@ std::shared_ptr<AviutlRun> aviutl_open(
         lua_setfield(L, LUA_REGISTRYINDEX, "motolii.lua_dirs");
         lua_pushcclosure(L, aviutl_lua_loader, 1);
         lua_rawseti(L, -2, 2);
+        // Strip LuaJIT's built-in C/dlopen loaders so scripts cannot load
+        // arbitrary native shared libraries via package.cpath.
+        lua_pushnil(L), lua_rawseti(L, -2, 3);
+        lua_pushnil(L), lua_rawseti(L, -2, 4);
       }
       lua_pop(L, 1);
     }
@@ -549,8 +554,13 @@ void aviutl_draw_step(Stage& s, AviutlRun& r, Texture* from, RenderTarget* to,
     lua_rawgeti(L, LUA_REGISTRYINDEX, r.obj), lua_setglobal(L, "obj");
     lua_pushlightuserdata(L, &r),
         lua_setfield(L, LUA_REGISTRYINDEX, "motolii.run");
-    lua_getglobal(L, "package"), lua_pushstring(L, r.path.c_str()),
-        lua_setfield(L, -2, "path"), lua_pop(L, 1);
+    lua_getglobal(L, "package");
+    if (lua_istable(L, -1)) {
+      lua_pushliteral(L, "path");
+      lua_pushstring(L, r.path.c_str());
+      lua_rawset(L, -3);
+    }
+    lua_pop(L, 1);
     // The current parameter values, as text. If they equal the values of a run
     // that was stopped for taking too long, the script is not run again.
     std::string with;

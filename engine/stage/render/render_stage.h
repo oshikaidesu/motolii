@@ -446,6 +446,7 @@ struct Stage {
     uint32_t w = 0, h = 0;
     double x = 0, y = 0, scale = 1;
     filament::math::mat4 was, wasCulled;
+    bool active = false;
   } desk;
   // Optional Filament depth pre-pass inside beginFrame/endFrame, set only when
   // a stage effect requires depth (nullptr otherwise).

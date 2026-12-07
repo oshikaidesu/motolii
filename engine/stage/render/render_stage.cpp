@@ -275,17 +275,18 @@ void stage_render_causal_rollup(Stage& s, int startFrame, int targetFrame,
                                 double fps, bool renderStageViz) {
   if (s.rollingUp || fps <= 0.0 || startFrame >= targetFrame) return;
   const double savedNow = s.now;
-  const bool hadDesk = s.desk.w > 0 && s.view && s.camera &&
-                       s.view->getViewport().width == s.desk.w &&
-                       s.view->getViewport().height == s.desk.h;
-  // Restore time, desk viewport, and re-entrancy guard even on early exit.
+  const bool hadDesk = s.desk.active;
+  // Restore time, desk viewport, and re-entrancy guard without throwing from dtor.
   struct RollupGuard {
     Stage& s;
     double savedNow;
     bool restoreDesk = false;
     ~RollupGuard() {
-      time_is(s, savedNow);
-      if (restoreDesk) desk_lay(s, true);
+      try {
+        time_is(s, savedNow);
+        if (restoreDesk) desk_lay(s, true);
+      } catch (...) {
+      }
       s.rollingUp = false;
     }
   };
@@ -330,6 +331,7 @@ void apply_scissor(Stage& s, MaterialInstance* look, const double* box,
 }
 
 void desk_lay(Stage& s, bool on) {
+  s.desk.active = on;
   const Viewport at = on ? Viewport{0, 0, s.desk.w, s.desk.h}
                          : Viewport{0, 0, (uint32_t)s.w, (uint32_t)s.h};
   // Only the swapchain-facing views resize to the desk panel; view_behind and

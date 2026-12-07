@@ -291,6 +291,16 @@ bool build_launch(const WorkerSpec& spec, const std::string& script_path,
     push_unique_paths(policy.allow_read, angle_dir);
     push_unique_paths(policy.allow_dylib, engine_out);
     push_unique_paths(policy.allow_dylib, angle_dir);
+#ifdef __APPLE__
+    // In standalone .app bundles, angle.node links relocated libEGL/libGLESv2 in Contents/Frameworks.
+    std::error_code fw_ec;
+    const auto bundle_fw =
+        std::filesystem::weakly_canonical(engine_out / "../../../Frameworks", fw_ec);
+    if (!fw_ec && std::filesystem::is_directory(bundle_fw, fw_ec)) {
+      push_unique_paths(policy.allow_read, bundle_fw);
+      push_unique_paths(policy.allow_dylib, bundle_fw);
+    }
+#endif
     policy.env["MOTOLII_THREE_DIR"] = three_dir.generic_string();
     policy.env["MOTOLII_DAWN_NODE"] = (engine_out / "dawn.node").generic_string();
     policy.env["MOTOLII_ANGLE_NODE"] = (engine_out / "angle.node").generic_string();

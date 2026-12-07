@@ -35,9 +35,16 @@ mkdir -p "$FRAMEWORKS" \
          "$RESOURCES/engine/third_party/js/three" \
          "$RESOURCES/engine/third_party/anime"
 
-# 1. Stage native binaries before relocation (libmotolii, LGPL ffmpeg/ffprobe, GStreamer plugins)
+# 1. Stage native binaries before relocation (libmotolii, workers/addons, LGPL ffmpeg/ffprobe, GStreamer plugins)
 cp -f "$ENGINE_DYLIB" "$FRAMEWORKS/libmotolii.dylib"
 chmod 755 "$FRAMEWORKS/libmotolii.dylib"
+
+for aux_bin in motolii_ae_worker motolii_mod2_worker dawn.node angle.node; do
+  if [ -f "$REPO_ROOT/engine/out/$aux_bin" ]; then
+    cp -f "$REPO_ROOT/engine/out/$aux_bin" "$RESOURCES/engine/out/$aux_bin"
+    chmod 755 "$RESOURCES/engine/out/$aux_bin"
+  fi
+done
 
 FFMPEG_BIN_DST="$RESOURCES/engine/third_party/ffmpeg_lgpl/bin"
 for ff_bin in ffmpeg ffprobe; do
@@ -66,7 +73,8 @@ if [ -n "$GST_PLUGINS_SRC" ]; then
                 libgstvolume.dylib libgstaudioparsers.dylib libgstaudiovisualizers.dylib \
                 libgstpng.dylib libgstjpeg.dylib libgstlevel.dylib libgstmatroska.dylib \
                 libgstogg.dylib libgstvorbis.dylib libgstopus.dylib \
-                libgstvideoparsersbad.dylib libgstspectrum.dylib libgstmidi.dylib; do
+                libgstvideoparsersbad.dylib libgstspectrum.dylib libgstmidi.dylib \
+                libgstequalizer.dylib libgstvideorate.dylib; do
     if [ -f "$GST_PLUGINS_SRC/$plugin" ]; then
       cp -f "$GST_PLUGINS_SRC/$plugin" "$RESOURCES/gstreamer-1.0/$plugin"
       chmod 755 "$RESOURCES/gstreamer-1.0/$plugin"
@@ -93,6 +101,7 @@ lgpl_ffmpeg_lib = repo_root / "engine/third_party/ffmpeg_lgpl/lib"
 search_dirs = [
     frameworks,
     repo_root / "engine/out",
+    repo_root / "engine/third_party/angle",
     repo_root / "engine/third_party/onnxruntime/lib",
     lgpl_ffmpeg_lib,
     Path("/opt/homebrew/lib"),
@@ -155,6 +164,17 @@ def list_deps(binary: Path, is_dylib: bool) -> list[str]:
 queue: list[tuple[Path, Path, bool]] = [
     (frameworks / "libmotolii.dylib", repo_root / "engine/out", True),
 ]
+
+engine_out_dst = resources / "engine/out"
+for aux_bin, is_dylib in (
+    ("motolii_ae_worker", False),
+    ("motolii_mod2_worker", False),
+    ("dawn.node", True),
+    ("angle.node", True),
+):
+    cand = engine_out_dst / aux_bin
+    if cand.exists():
+        queue.append((cand, repo_root / "engine/out", is_dylib))
 
 ffmpeg_bin_dir = resources / "engine/third_party/ffmpeg_lgpl/bin"
 for ff_bin in ("ffmpeg", "ffprobe"):
@@ -225,6 +245,7 @@ for room_dir in small_studio studio lightroom studio_small_02_2k \
   if [ -d "$REPO_ROOT/engine/out/$room_dir" ]; then
     rm -rf "$RESOURCES/engine/out/$room_dir"
     ditto "$REPO_ROOT/engine/out/$room_dir" "$RESOURCES/engine/out/$room_dir"
+    chmod -R a+rX "$RESOURCES/engine/out/$room_dir"
   fi
 done
 [ -f "$REPO_ROOT/engine/third_party/js/p5/p5.min.js" ] && \
@@ -279,6 +300,7 @@ def is_macho(path: Path) -> bool:
 scan_roots = [
     dst_app / "Contents/MacOS",
     dst_app / "Contents/Frameworks",
+    dst_app / "Contents/Resources/engine/out",
     dst_app / "Contents/Resources/gstreamer-1.0",
     dst_app / "Contents/Resources/engine/third_party/ffmpeg_lgpl/bin",
 ]
@@ -426,8 +448,8 @@ if [ "${MOTOLII_SKIP_GST_AUDIT:-0}" != "1" ] && [ -d "$GST_PLUGIN_DST" ]; then
     trap 'rm -rf "$GST_AUDIT_TMP"' EXIT
     AUDIT_ELEMENTS=(
       filesrc decodebin audioconvert audioresample audiocheblimit
-      audioecho audiodynamic freeverb volume osxaudiosink wavescope appsink
-      pngenc pngdec jpegdec level
+      audioecho audiodynamic freeverb equalizer-3bands volume osxaudiosink
+      wavescope appsink pngenc pngdec jpegdec level videorate midiparse
     )
     MISSING_ELEMENTS=()
     for elem in "${AUDIT_ELEMENTS[@]}"; do
