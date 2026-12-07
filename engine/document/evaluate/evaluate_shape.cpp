@@ -31,6 +31,7 @@
 #include "document/scripts/scripts.h"
 #include "stage/canvas/canvas_cache.h"
 #include "stage/canvas/canvas_flat.h"
+#include "stage/canvas/canvas_renderables.h"
 #include "stage/canvas/path_operations.h"
 #include "stage/render/render_stage.h"
 
@@ -299,6 +300,50 @@ void evaluate_cut_shape(Doc& d, int layer, DocShownLayer& t, double now) {
     morph = other_path(d, layer, t, now,
                        (int)doc_number(d, layer, "morph_to", 0, 0), false),
     morph.much = 1.f, morph.how = std::min(steps, 512);
+  // Continuous morph between shape presets / SVG paths via `shape` DocSample
+  // (keyframes or `signals`), reusing the exact flat_path + bend_at/cut_at core.
+  if (morph.at.empty() && t.drawn && t.drawn->plainHigh > 0.f) {
+    const DocSample shSample = doc_sample(d, layer, "shape", EvalCtx{now}, 0.0);
+    if (shSample.is_word && shSample.blending() &&
+        shSample.how != Transition::Step &&
+        shSample.a_word != shSample.b_word && !shSample.b_word.empty() &&
+        shSample.b_word != "null") {
+      const float w = t.drawn->cut ? t.drawn->cutW : t.drawn->canvasWide;
+      const float h = t.drawn->plainHigh;
+      const float inset = std::max(0.f, 0.5f * (std::min(w, h) - t.drawn->plainSide));
+      const std::string& bShape = shSample.b_word;
+      const float bPoints =
+          (float)doc_number(d, layer, "points", now,
+                            bShape == "star"       ? 5
+                            : bShape == "rect"     ? 4
+                            : bShape == "arc"      ? 270
+                            : bShape == "squircle" ? 4
+                            : bShape == "cog"      ? 12
+                            : bShape == "spiral"   ? 3
+                            : bShape == "wave"     ? 4
+                                                   : 6);
+      const float bInner =
+          (float)doc_number(d, layer, "inner", now,
+                            bShape == "cog"       ? 0.2
+                            : bShape == "arc"     ? 0.3
+                            : bShape == "spiral"  ? 0.1
+                            : bShape == "chamfer" ? 0.3
+                            : bShape == "rect"    ? 0.0
+                                                  : 0.5);
+      Canvas2D tmp;
+      tvg::Initializer::init(0);
+      if (tvg::Shape* tmpShape = tvg::Shape::gen()) {
+        flat_path(&tmp, tmpShape, bShape.c_str(), w, h, inset, bPoints, bInner,
+                  0.f, t.drawn->fine);
+        tvg::Paint::rel(tmpShape);
+      }
+      if (!tmp.plain.empty() && !tmp.plainAt.empty()) {
+        morph.by = std::move(tmp.plain);
+        morph.at = std::move(tmp.plainAt);
+        morph.much = (float)std::clamp(shSample.u, 0.0, 1.0);
+      }
+    }
+  }
   Canvas2D::Other trace = trail_of(d, layer, t, now);
   drawing_traced(d, layer, t, now, trace);
   if (isVectorShape) {

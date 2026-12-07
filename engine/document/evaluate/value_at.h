@@ -62,7 +62,10 @@ struct DocSample {
   Transition how = Transition::Auto;
 
   double number() const { return a_num + (b_num - a_num) * u; }
-  const std::string& word() const { return u >= 0.5 ? b_word : a_word; }
+  const std::string& word() const {
+    if (how == Transition::Step) return u >= 1.0 ? b_word : a_word;
+    return u >= 0.5 ? b_word : a_word;
+  }
   bool blending() const {
     return u > 1e-6 && u < 1.0 - 1e-6 &&
            (is_word ? (a_word != b_word) : (a_num != b_num));

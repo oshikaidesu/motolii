@@ -584,7 +584,8 @@ DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
       pipe.sub = "sine";
       pipe.a = 1.0;
       pipe.b = 0.0;
-      in >> pipe.sub >> pipe.a >> pipe.b;
+      pipe.c = 0.0;
+      in >> pipe.sub >> pipe.a >> pipe.b >> pipe.c;
     } else if (kind == "audio") {
       pipe.source = DocValueCache::SignalPipe::Source::Audio;
       pipe.ref = 0;
@@ -630,10 +631,23 @@ DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
       in >> pipe.sub >> pipe.a >> pipe.b;
     } else if (kind == "field") {
       pipe.source = DocValueCache::SignalPipe::Source::Field;
+      pipe.sub = "radial";
       pipe.a = 0.0;
       pipe.b = 0.0;
       pipe.c = 1.0;
-      in >> pipe.a >> pipe.b >> pipe.c;
+      std::string first;
+      if (in >> first) {
+        if (first == "linear_x" || first == "linear_y" || first == "radial") {
+          pipe.sub = first;
+          if (first == "radial")
+            in >> pipe.a >> pipe.b >> pipe.c;
+          else
+            in >> pipe.a >> pipe.b;
+        } else {
+          pipe.a = std::strtod(first.c_str(), nullptr);
+          in >> pipe.b >> pipe.c;
+        }
+      }
     } else {
       continue;
     }
@@ -868,7 +882,8 @@ double eval_signal_source(Doc& d, int layer, const char* owner_prop,
 
   switch (p.source) {
     case DocValueCache::SignalPipe::Source::Wave:
-      return clamp01(eval_wave_signal(p.sub, p.a, p.b, ctx.time));
+      return clamp01(eval_wave_signal(
+          p.sub, p.a, p.b + (double)ctx.index * p.c, ctx.time));
     case DocValueCache::SignalPipe::Source::Audio:
       return clamp01(eval_audio_signal(d, p.ref, p.a, p.b, ctx.time));
     case DocValueCache::SignalPipe::Source::Midi:
@@ -899,6 +914,12 @@ double eval_signal_source(Doc& d, int layer, const char* owner_prop,
       return clamp01((double)ctx.index / (double)(ctx.count - 1));
     }
     case DocValueCache::SignalPipe::Source::Field: {
+      if (p.sub == "linear_x" || p.sub == "linear_y") {
+        const double span = p.b - p.a;
+        if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
+        const double coord = (p.sub == "linear_x") ? ctx.x : ctx.y;
+        return clamp01((coord - p.a) / span);
+      }
       const double r = std::max(1e-6, p.c);
       const double dist = std::hypot(ctx.x - p.a, ctx.y - p.b);
       return clamp01(1.0 - dist / r);
@@ -1384,13 +1405,109 @@ std::string scramble_words(const std::string& a, const std::string& b,
   return out;
 }
 
+struct RampStop {
+  double pos = -1.0;
+  double lab[3] = {0.0, 0.0, 0.0};
+  double alpha = 1.0;
+  bool has_hash = false;
+  bool has_alpha = false;
+};
+
+bool parse_color_ramp(const std::string& raw, std::vector<RampStop>& out) {
+  out.clear();
+  std::istringstream in(raw);
+  std::string tok;
+  while (in >> tok) {
+    const size_t at = tok.find('@');
+    const std::string col = (at == std::string::npos) ? tok : tok.substr(0, at);
+    RampStop st;
+    double rgba[4];
+    if (!parse_hex_color(col, st.has_hash, st.has_alpha, rgba)) return false;
+    rgb_to_oklab(rgba, st.lab);
+    st.alpha = rgba[3];
+    if (at != std::string::npos) {
+      char* end = nullptr;
+      const double p = std::strtod(tok.c_str() + at + 1, &end);
+      if (end && end != tok.c_str() + at + 1 && std::isfinite(p))
+        st.pos = std::clamp(p, 0.0, 1.0);
+    }
+    out.push_back(st);
+  }
+  if (out.empty()) return false;
+  if (out.size() == 1) {
+    out[0].pos = 0.0;
+    return true;
+  }
+  for (size_t i = 0; i < out.size(); ++i) {
+    if (out[i].pos < 0.0) out[i].pos = (double)i / (double)(out.size() - 1);
+    if (i > 0) out[i].pos = std::max(out[i].pos, out[i - 1].pos);
+  }
+  return true;
+}
+
+void sample_ramp_oklab(const std::vector<RampStop>& stops, double pos,
+                       double lab[3], double& alpha) {
+  if (stops.size() == 1 || pos <= stops.front().pos) {
+    for (int i = 0; i < 3; ++i) lab[i] = stops.front().lab[i];
+    alpha = stops.front().alpha;
+    return;
+  }
+  if (pos >= stops.back().pos) {
+    for (int i = 0; i < 3; ++i) lab[i] = stops.back().lab[i];
+    alpha = stops.back().alpha;
+    return;
+  }
+  size_t i = 0;
+  while (i + 1 < stops.size() && stops[i + 1].pos < pos) ++i;
+  const double span = stops[i + 1].pos - stops[i].pos;
+  const double f = span > 1e-9 ? std::clamp((pos - stops[i].pos) / span, 0.0, 1.0) : 0.0;
+  for (int k = 0; k < 3; ++k)
+    lab[k] = stops[i].lab[k] + (stops[i + 1].lab[k] - stops[i].lab[k]) * f;
+  alpha = stops[i].alpha + (stops[i + 1].alpha - stops[i].alpha) * f;
+}
+
+bool morph_color_ramp(const std::string& a, const std::string& b, double u,
+                      std::string& out) {
+  std::vector<RampStop> ra, rb;
+  if (!parse_color_ramp(a, ra) || !parse_color_ramp(b, rb)) return false;
+  if (ra.size() == 1 && rb.size() == 1) return morph_hex_color(a, b, u, out);
+  const size_t n = std::clamp<size_t>(std::max(ra.size(), rb.size()), 2, 8);
+  bool any_hash = false, any_alpha = false;
+  for (const auto& s : ra) any_hash |= s.has_hash, any_alpha |= s.has_alpha;
+  for (const auto& s : rb) any_hash |= s.has_hash, any_alpha |= s.has_alpha;
+  auto to_u8 = [](double v) -> unsigned {
+    return (unsigned)std::clamp((int)std::lround(v * 255.0), 0, 255);
+  };
+  const char* pfx = any_hash ? "#" : "";
+  out.clear();
+  for (size_t i = 0; i < n; ++i) {
+    const double pos = (double)i / (double)(n - 1);
+    double labA[3], labB[3], labM[3], rgbM[3], alphaA = 1.0, alphaB = 1.0;
+    sample_ramp_oklab(ra, pos, labA, alphaA);
+    sample_ramp_oklab(rb, pos, labB, alphaB);
+    for (int k = 0; k < 3; ++k) labM[k] = labA[k] + (labB[k] - labA[k]) * u;
+    oklab_to_rgb(labM, rgbM);
+    const double alpha = std::clamp(alphaA + (alphaB - alphaA) * u, 0.0, 1.0);
+    char buf[32];
+    if (any_alpha)
+      std::snprintf(buf, sizeof(buf), "%s%02x%02x%02x%02x", pfx, to_u8(rgbM[0]),
+                    to_u8(rgbM[1]), to_u8(rgbM[2]), to_u8(alpha));
+    else
+      std::snprintf(buf, sizeof(buf), "%s%02x%02x%02x", pfx, to_u8(rgbM[0]),
+                    to_u8(rgbM[1]), to_u8(rgbM[2]));
+    if (i > 0) out += ' ';
+    out += buf;
+  }
+  return true;
+}
+
 std::string resolve_sample_word(const char* name, const DocSample& s) {
   if (!s.blending()) return s.word();
   if (s.how == Transition::Scramble)
     return scramble_words(s.a_word, s.b_word, s.u);
   if (s.how != Transition::Step) {
     std::string hex;
-    if (morph_hex_color(s.a_word, s.b_word, s.u, hex)) return hex;
+    if (morph_color_ramp(s.a_word, s.b_word, s.u, hex)) return hex;
     if (name && (!std::strcmp(name, "box_shape") ||
                  !std::strcmp(name, "avoid_shape")) &&
         (s.how == Transition::Morph || s.how == Transition::Auto)) {
@@ -1402,10 +1519,25 @@ std::string resolve_sample_word(const char* name, const DocSample& s) {
   return s.word();
 }
 
+EvalCtx doc_default_ctx(const Doc& d, double at) {
+  EvalCtx ctx;
+  ctx.time = at;
+  if (d.copy_context.n > 1) {
+    ctx.index = d.copy_context.copy;
+    ctx.count = d.copy_context.n;
+  }
+  if (d.copy_context.has_at) {
+    ctx.x = d.copy_context.at.x;
+    ctx.y = d.copy_context.at.y;
+    ctx.z = d.copy_context.at.z;
+  }
+  return ctx;
+}
+
 }  // namespace
 
 std::string doc_word_at(Doc& d, int layer, const char* name, double at) {
-  const DocSample s = doc_sample(d, layer, name, EvalCtx{at}, 0.0);
+  const DocSample s = doc_sample(d, layer, name, doc_default_ctx(d, at), 0.0);
   if (s.is_word) {
     const std::string w = resolve_sample_word(name, s);
     if (d.build_track.deps && d.build_track.pause == 0 && name && *name) {
@@ -1473,7 +1605,7 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
 
 double doc_number(Doc& d, int layer, const char* name, double at,
                   double otherwise) {
-  return doc_number(d, layer, name, EvalCtx{at}, otherwise);
+  return doc_number(d, layer, name, doc_default_ctx(d, at), otherwise);
 }
 
 double doc_cel(Doc& d, int layer, double at) {

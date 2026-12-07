@@ -120,6 +120,7 @@ struct CopyLooks {
   const double baseOpacity;
   const int pickBy;
   const bool fillCycle;
+  const bool hasSignals;
 };
 
 // Colors one copy in `own`, its own material.
@@ -174,6 +175,28 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
     const size_t i = std::min((size_t)along, ramp.size() - 2);
     own->setParameter("wash",
                       float4{mix(ramp[i], ramp[i + 1], along - (float)i), 1.f});
+  } else if (looks.hasSignals) {
+    // Signal-driven per-copy `fill` (e.g. index/field/wave OKLab morph).
+    const std::string fw = doc_word_at(d, looks.layer, "fill", now);
+    const size_t s = (!fw.empty() && fw[0] == '#') ? 1 : 0;
+    const size_t sp = fw.find(' ', s);
+    const std::string tok =
+        sp == std::string::npos ? fw.substr(s) : fw.substr(s, sp - s);
+    const bool isHex =
+        (tok.size() == 6 || tok.size() == 8) &&
+        tok.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
+    if (isHex) {
+      const long rgb = std::strtol(tok.substr(0, 6).c_str(), nullptr, 16);
+      own->setParameter(
+          "wash",
+          float4{Color::toLinear<ACCURATE>(sRGBColor{
+                     float3{(float)((rgb >> 16) & 255),
+                            (float)((rgb >> 8) & 255), (float)(rgb & 255)} /
+                     255.f}),
+                 1.f});
+    } else {
+      own->setParameter("wash", t.drawn ? t.drawn->wash : float4{0.f});
+    }
   } else
     own->setParameter("wash", t.drawn ? t.drawn->wash : float4{0.f});
 }
@@ -196,7 +219,11 @@ double copy_opacity(const CopyLooks& looks, const Stage::Renderable& made) {
           ? ownClear / std::max(looks.baseOpacity, 1e-6) *
                 doc_number(d, layer, "opacity",
                            now - doc_delay(d, layer, made.nth), 1)
-      : !clearEach ? ownClear
+      : !clearEach
+          ? (looks.hasSignals
+                 ? std::clamp(doc_number(d, layer, "opacity", now, ownClear),
+                              0.0, 1.0)
+                 : ownClear)
       : looks.clearByRelation
           ? std::clamp(doc_literal(d, layer, "opacity", now, 1), 0.0, 1.0)
           : std::clamp(
@@ -370,8 +397,9 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
     const bool clearLate = !sheetClear &&
                            doc_number(d, layer, "stagger", 0, 0) > 0.0 &&
                            doc_key_times(d, layer, "opacity").size() > 1;
+    const bool hasSignals = doc_has_signals(d, layer) && doc_members(d, layer) > 1;
     if (ramp.size() < 2 && letters.empty() && !clears && !scriptedColour &&
-        !clearEach && !pickEach && fadeTo == 1 && !clearLate)
+        !clearEach && !pickEach && fadeTo == 1 && !clearLate && !hasSignals)
       doc_copy_looks_off(d, m, main);
     else {
       auto& faces = s.engine->getRenderableManager();
@@ -389,9 +417,36 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
           d,          layer,           t,           now,
           ramp,       n,               clearEach,   pickEach,
           fadeTo,     clearLate,       ownClear,    clearBy,
-          clearByRelation, baseOpacity, pickBy,     fillCycle};
+          clearByRelation, baseOpacity, pickBy,     fillCycle,
+          hasSignals};
+      struct CopyCtxGuard {
+        Doc& doc;
+        int copy, n;
+        bool hasAt;
+        math::double3 at;
+        CopyCtxGuard(Doc& doc_, int idx, int cnt, const math::double3& p)
+            : doc(doc_),
+              copy(doc_.copy_context.copy),
+              n(doc_.copy_context.n),
+              hasAt(doc_.copy_context.has_at),
+              at(doc_.copy_context.at) {
+          doc.copy_context.copy = idx;
+          doc.copy_context.n = cnt;
+          doc.copy_context.has_at = true;
+          doc.copy_context.at = p;
+        }
+        ~CopyCtxGuard() {
+          doc.copy_context.copy = copy;
+          doc.copy_context.n = n;
+          doc.copy_context.has_at = hasAt;
+          doc.copy_context.at = at;
+        }
+      };
       for (const Stage::Renderable& made : s.renderables) {
         if (made.of != m || made.matte) continue;
+        CopyCtxGuard ctxGuard(
+            d, std::max(0, made.nth), n,
+            math::double3{made.place[3].x, made.place[3].y, made.place[3].z});
         MaterialInstance*& own = d.copy_materials.looks[made.thing.getId()];
         if (!own)
           own = MaterialInstance::duplicate(main),

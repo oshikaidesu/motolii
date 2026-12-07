@@ -15,6 +15,7 @@
 #include "community/isf/isf.h"
 #include "community/quickjs/script.h"
 #include "document/cards.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"
 #include "document/evaluate/evaluate.h"
@@ -163,7 +164,9 @@ std::vector<std::string> doc_fx_expand(const std::vector<std::string>& list) {
   return out;
 }
 
-std::vector<std::string> doc_fx_entries(Doc& d, int layer, bool off) {
+std::vector<std::string> doc_fx_entries_from_word(Doc& d, int layer,
+                                                  const std::string& fxWord,
+                                                  bool off) {
   std::vector<std::string> said, all;
   const std::string hidden =
       off ? std::string() : ";" + doc_word(d, layer, "fx_off") + ";";
@@ -171,7 +174,7 @@ std::vector<std::string> doc_fx_entries(Doc& d, int layer, bool off) {
     return hidden.size() <= 2 ||
            hidden.find(";" + doc_fx_title(w) + ";") == std::string::npos;
   };
-  for (const std::string& w : script_files(doc_word(d, layer, "fx")))
+  for (const std::string& w : script_files(fxWord))
     if (w != "none") said.push_back(w);
   for (const std::string& w : said)
     if (seen(w)) all.push_back(w);
@@ -185,6 +188,11 @@ std::vector<std::string> doc_fx_entries(Doc& d, int layer, bool off) {
         }))
       all.push_back(e->second);
   return all;
+}
+
+std::vector<std::string> doc_fx_entries(Doc& d, int layer, bool off) {
+  return doc_fx_entries_from_word(
+      d, layer, doc_word_at(d, layer, "fx", doc_stage_now(d)), off);
 }
 
 std::vector<std::string> doc_fx_list(Doc& d, int layer, bool off) {
@@ -215,7 +223,8 @@ bool doc_fx_files(const std::vector<std::string>& list) {
            k != FxKind::Json && k != FxKind::Material;
   });
 }
-std::vector<std::string> doc_fx_steps_with_ids(Doc& d, int layer) {
+std::vector<std::string> doc_fx_steps_from_entries(
+    Doc& d, const std::vector<std::string>& entries) {
   // An entry keeps its ID only where what draws it reads its values by it.
   std::vector<std::string> result;
   const auto push_step = [&](const std::string& id, std::string path) {
@@ -228,7 +237,7 @@ std::vector<std::string> doc_fx_steps_with_ids(Doc& d, int layer) {
                    .generic_string();
     result.push_back(id.empty() ? path : id + ":" + path);
   };
-  for (const std::string& w : doc_fx_entries(d, layer)) {
+  for (const std::string& w : entries) {
     const std::string id = doc_fx_values_id(d, w);
     const std::string path = fx_entry_path(w);
     if (const auto pack = doc_vism_pack(path)) {
@@ -238,6 +247,42 @@ std::vector<std::string> doc_fx_steps_with_ids(Doc& d, int layer) {
     }
   }
   return result;
+}
+
+std::vector<std::string> doc_fx_steps_with_ids(Doc& d, int layer) {
+  return doc_fx_steps_from_entries(d, doc_fx_entries(d, layer));
+}
+
+DocFxDual doc_fx_dual_steps(Doc& d, int layer, double now) {
+  DocFxDual out;
+  const DocSample s = doc_sample(d, layer, "fx", EvalCtx{now}, 0.0);
+  if (!s.is_word || !s.blending() || s.how == Transition::Step) return out;
+  out.a = doc_fx_steps_from_entries(
+      d, doc_fx_entries_from_word(d, layer, s.a_word, false));
+  out.b = doc_fx_steps_from_entries(
+      d, doc_fx_entries_from_word(d, layer, s.b_word, false));
+  if (out.a != out.b && (!out.a.empty() || !out.b.empty())) {
+    out.active = true;
+    out.u = std::clamp(s.u, 0.0, 1.0);
+  }
+  return out;
+}
+
+bool doc_fx_any_screen(Doc& d, int layer) {
+  if (doc_fx_files(doc_fx_steps(d, layer))) return true;
+  if (doc_fx_dual_steps(d, layer, doc_stage_now(d)).active) return true;
+  doc_core_refresh(d);
+  const core::Property* p = doc_core_prop(d, layer, "fx");
+  if (!p) return false;
+  for (const core::Keyframe& kf : p->keyframes) {
+    if (!kf.isWord || kf.word.empty()) continue;
+    std::vector<std::string> steps;
+    for (const std::string& w : doc_fx_steps_from_entries(
+             d, doc_fx_entries_from_word(d, layer, kf.word, false)))
+      steps.push_back(fx_entry_path(w));
+    if (doc_fx_files(steps)) return true;
+  }
+  return false;
 }
 
 std::vector<std::string> doc_fx_steps(Doc& d, int layer) {

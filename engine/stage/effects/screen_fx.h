@@ -342,6 +342,12 @@ struct ScreenStack {
   // per-frame compositing & masking controls.
   std::vector<std::string> stepIds;
   std::vector<StepComposite> stepComposites;
+  // Dual-chain crossfade state: when `dualActive` is true, `rack[0..dualSplit)`
+  // (Chain A) and `rack[dualSplit..end)` (Chain B) are evaluated independently
+  // from the same layer source and blended by `dualU` (0 = A, 1 = B).
+  bool dualActive = false;
+  size_t dualSplit = 0;
+  float dualU = 0.f;
   bool hasExternalSteps() const {
     for (const auto& p : rack)
       if (p && !p->caps().gpuShader) return true;

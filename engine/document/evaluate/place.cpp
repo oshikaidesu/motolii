@@ -309,9 +309,8 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
     // where the copy lies.
     shift += math::double3{laid.c.x, laid.c.y, laid.c.z};
     // Record the copy's position on the stage as the script places it. A
-    // falloff weighs copies by this position. It is recorded only for a
-    // connected layer; otherwise has_at stays false.
-    if (doc_connects(d, layer)) {
+    // falloff or `signals` field reads this position.
+    if (doc_connects(d, layer) || doc_has_signals(d, layer)) {
       d.copy_context.at =
           (doc_above(d, layer, now, deeper) *
            math::double4{doc_number(d, layer, "x", now, 0) + shift.x,

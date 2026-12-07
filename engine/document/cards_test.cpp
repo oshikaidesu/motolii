@@ -29,6 +29,7 @@
 #include "document/edit/layer_edit.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/fx_list.h"
+#include "document/evaluate/material.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
@@ -869,6 +870,8 @@ TEST(Cards, WordAtResolvesOklabScrambleAndShapeMorph) {
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "text_bg", 0.0, "ff000040", "step"));
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "text_bg", 1.0, "0000ffcc", "step"));
   EXPECT_EQ(doc_word_at(*doc.d, 1, "text_bg", 0.4), "ff000040");
+  EXPECT_EQ(doc_word_at(*doc.d, 1, "text_bg", 0.9), "ff000040");
+  EXPECT_EQ(doc_word_at(*doc.d, 1, "text_bg", 1.0), "0000ffcc");
 
   // 2. UTF-8 Scramble word morph preserves valid multi-byte Japanese codepoints.
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "text", 0.0, "PHOTOSHOP", "scramble"));
@@ -884,6 +887,56 @@ TEST(Cards, WordAtResolvesOklabScrambleAndShapeMorph) {
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "box_shape", 1.0, "diamond", "morph"));
   EXPECT_EQ(doc_word_at(*doc.d, 1, "box_shape", 0.5),
             "morph|rect|diamond|0.5000");
+
+  // 4. Solid-to-multi-stop gradient OKLab ramp morph produces N interpolated stops.
+  Layer rampDoc("shape");
+  EXPECT_TRUE(doc_key_word(*rampDoc.d, 1, "fill", 0.0, "101020", "linear"));
+  EXPECT_TRUE(
+      doc_key_word(*rampDoc.d, 1, "fill", 1.0, "ff2e63 08f7fe", "linear"));
+  const std::string mid_ramp = doc_word_at(*rampDoc.d, 1, "fill", 0.5);
+  EXPECT_NE(mid_ramp.find(' '), std::string::npos) << mid_ramp;
+  EXPECT_EQ(mid_ramp.size(), 13u) << mid_ramp;  // "rrggbb rrggbb"
+}
+
+TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
+  Layer doc("shape");
+  // 1. Copy context automatically feeds `EvalCtx(index, count, x, y)` into
+  //    doc_number/doc_word_at for wave phase-per-index and linear_x field.
+  doc.Say("signals",
+          "y + 0 1 wave tri 1 0 0.25\n"
+          "opacity = 0 1 field linear_x -1 1\n"
+          "fill ~ linear 00ffff 0 1 index");
+  doc.Say("fill", "ff0000");
+  doc.d->copy_context.copy = 2;
+  doc.d->copy_context.n = 5;
+  doc.d->copy_context.has_at = true;
+  doc.d->copy_context.at = {0.5, 0.0, 0.0};
+  EXPECT_NEAR(doc_number(*doc.d, 1, "y", 0.0, 0.0), 1.0, 1e-6);  // tri(0.5)=1
+  EXPECT_NEAR(doc_number(*doc.d, 1, "opacity", 0.0, 1.0), 0.75, 1e-6);
+  const std::string copy_fill = doc_word_at(*doc.d, 1, "fill", 0.0);
+  EXPECT_EQ(copy_fill.size(), 6u);
+  EXPECT_NE(copy_fill, "ff0000");
+  EXPECT_NE(copy_fill, "00ffff");
+  doc.d->copy_context = {};
+
+  // 2. Blend mode continuum packs kA | (kB << 5) | (uQ << 10) for any pair.
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "blend", 0.0, "multiply", "linear"));
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "blend", 1.0, "difference", "linear"));
+  const int packed = (int)std::lround(doc_blend_way_sample(*doc.d, 1, 0.5));
+  EXPECT_EQ(packed & 31, doc_blend_way_all("multiply"));
+  EXPECT_EQ((packed >> 5) & 31, doc_blend_way_all("difference"));
+  EXPECT_NEAR((packed >> 10) / 1023.0, 0.5, 0.01);
+
+  // 3. Dual-chain FX topology morph detects reordered chains (A;B <-> B;A).
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "fx", 0.0, "a.fs b.fs", "crossfade"));
+  EXPECT_TRUE(doc_key_word(*doc.d, 1, "fx", 1.0, "b.fs a.fs", "crossfade"));
+  const DocFxDual dual = doc_fx_dual_steps(*doc.d, 1, 0.25);
+  EXPECT_TRUE(dual.active);
+  EXPECT_NEAR(dual.u, 0.25, 1e-6);
+  ASSERT_EQ(dual.a.size(), 2u);
+  ASSERT_EQ(dual.b.size(), 2u);
+  EXPECT_EQ(dual.a[0], "a.fs");
+  EXPECT_EQ(dual.b[0], "b.fs");
 }
 
 }  // namespace

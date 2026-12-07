@@ -33,6 +33,12 @@ std::string doc_sheet_material(Doc& d, int layer);
 // implemented by After Effects and ThorVG. Returns 0 for the modes that the
 // GPU's own blending does: normal, add, multiply and screen.
 int doc_blend_way(const std::string& word);
+// Extended shader blend index covering all 25 modes (0=normal, 1..21=W3C,
+// 22=multiply, 23=screen, 24=add) for continuous blend-mode morphing.
+int doc_blend_way_all(const std::string& word);
+// Evaluates `blend` at `now` into blend_way.glsl's packed float (`kA | kB<<5 | uQ<<10`),
+// enabling zero-rebuild continuous morphing between any two blend modes.
+float doc_blend_way_sample(Doc& d, int layer, double now);
 // Calls `each` with every material instance of a layer on the stage: the one of
 // a sheet, the ones of a built-in shape (as many as it is drawn by), and every
 // face of a 3D file.

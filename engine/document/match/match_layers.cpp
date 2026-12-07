@@ -18,6 +18,7 @@
 
 #include "document/card_table.h"
 #include "document/document.h"
+#include "document/edit/keys_put.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
@@ -163,24 +164,40 @@ void take_layer_off(Doc& d, Stage& s,
 void layer_words(LayerBuild& build) {
   Doc& d = build.d;
   const int layer = build.layer;
+  const double now = doc_stage_now(d);
   build.kind = build.word("kind");
   build.file = build.word("file");
-  build.shape = build.word("shape");
+  {
+    // When `shape` is continuously morphing, build the base mesh from `a_word`
+    // and let `evaluate_cut_shape` morph toward `b_word` in-place every frame.
+    const DocSample shSample = doc_sample(d, layer, "shape", EvalCtx{now}, 0.0);
+    if (shSample.is_word && shSample.blending() &&
+        shSample.how != Transition::Step) {
+      build.shape = shSample.a_word;
+      if (build.d.build_track.deps && build.d.build_track.pause == 0)
+        build.d.build_track.deps->words["shape"] = shSample.a_word;
+    } else {
+      build.shape = build.word("shape");
+    }
+  }
   if (!doc_among("video image text solid shape", build.kind)) return;
   build.laid = build.word("blend");
   const std::string& laid = build.laid;
+  const bool blendMoves =
+      doc_keys(d, layer, "blend") > 1 || doc_has_signals(d, layer);
   // A layer with effect files of its own is drawn alone as normal. Its blend
   // mode is applied once the effects are on (screen_fx.h).
-  const bool effected = doc_fx_files(doc_fx_steps(d, layer));
+  const bool effected = doc_fx_any_screen(d, layer);
   // lay is the blend mode for the GPU, or null when the layer is drawn as
-  // normal. That is the case with effects, with no blend mode, or with a mode
-  // that reads the pixels underneath, which flat.mat mixes itself.
-  build.lay =
-      effected || laid.empty() || laid == "normal" || doc_blend_way(laid)
-          ? nullptr
-          : laid.c_str();
-  // Switching between blend modes that flat.mat mixes live needs no rebuild.
-  if (doc_blend_way(laid) && build.d.build_track.deps)
+  // normal. That is the case with effects, with no blend mode, with a mode
+  // that reads the pixels underneath, or when blend is animated/signaled so
+  // blend_way.glsl can morph smoothly between any pair of modes without rebuilds.
+  build.lay = effected || blendMoves || laid.empty() || laid == "normal" ||
+                      doc_blend_way(laid)
+                  ? nullptr
+                  : laid.c_str();
+  // Switching or morphing blend modes via blend_way.glsl needs no rebuild.
+  if ((blendMoves || doc_blend_way(laid)) && build.d.build_track.deps)
     build.d.build_track.deps->words.erase("blend");
 }
 
@@ -362,6 +379,16 @@ bool doc_deps_stale(Doc& d, int layer, const DocShownLayer& shown, double now) {
     if (std::fabs(cur - was) > 1e-9) return true;
   }
   for (const auto& [name, was] : shown.deps.words) {
+    if (name == "shape") {
+      const DocSample shSample = doc_sample(d, layer, "shape", EvalCtx{now}, 0.0);
+      const std::string base =
+          (shSample.is_word && shSample.blending() &&
+           shSample.how != Transition::Step)
+              ? shSample.a_word
+              : doc_word_at(d, layer, "shape", now);
+      if (base != was) return true;
+      continue;
+    }
     if (doc_word_at(d, layer, name.c_str(), now) != was) return true;
   }
   return false;

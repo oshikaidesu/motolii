@@ -359,6 +359,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       }
     }
     fnv1a64_mix(fullKey, &st.isAdjustmentLayer, sizeof(st.isAdjustmentLayer));
+    fnv1a64_mix(fullKey, &st.dualActive, sizeof(st.dualActive));
+    fnv1a64_mix(fullKey, &st.dualSplit, sizeof(st.dualSplit));
+    fnv1a64_mix(fullKey, &st.dualU, sizeof(st.dualU));
     for (const StepComposite& c : st.stepComposites) {
       fnv1a64_mix(fullKey, &c.maskMode, sizeof(c.maskMode));
       fnv1a64_mix(fullKey, &c.maskAuto, sizeof(c.maskAuto));
@@ -409,10 +412,13 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     }
     active.push_back({plugin, si, compActive, autoSelf});
   }
+  const bool doDual =
+      st.dualActive && st.dualU > 1e-4f && st.dualU < 1.f - 1e-4f &&
+      st.dualSplit <= st.rack.size();
   // During causal timeline roll-up of intermediate frames (f < target), trailing
   // stateless effects after the last NEEDS_FEEDBACK step do not affect future
   // frames — skip them until the target frame renders (3x faster multi-stage chains).
-  if (s.rollingUp && !s.backdropRead && !active.empty()) {
+  if (!doDual && s.rollingUp && !s.backdropRead && !active.empty()) {
     int lastFb = -1;
     for (int i = 0; i < (int)active.size(); ++i)
       if (active[(size_t)i].plugin &&
@@ -448,60 +454,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     bool compActive = false;
     bool autoSelf = false;
   };
-  std::vector<PlanStep> plan;
-  bool srgbFolded = false, linearFolded = false;
-  for (size_t i = 0; i < active.size();) {
-    if (ScreenFx* fx = active[i].plugin->gpuFx();
-        fx && !active[i].compActive && fx->pointwise) {
-      std::vector<ScreenFx*> nodes;
-      size_t j = i;
-      while (j < active.size()) {
-        ScreenFx* nextFx = active[j].plugin->gpuFx();
-        if (!nextFx || active[j].compActive || !nextFx->pointwise) break;
-        nodes.push_back(nextFx);
-        ++j;
-      }
-      const bool atStart = (i == 0);
-      const bool atEnd = (j == active.size());
-      if (atStart || atEnd || nodes.size() >= 2) {
-        if (atStart) srgbFolded = true;
-        if (atEnd) linearFolded = true;
-        plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
-                        atStart && !useFlat, atEnd, atStart && useFlat, 0,
-                        false, false});
-      } else {
-        for (size_t k = i; k < j; ++k)
-          plan.push_back({PlanStep::Plugin, {}, active[k].plugin, false, false,
-                          false, active[k].stepIdx, false, false});
-      }
-      i = j;
-      continue;
-    }
-    plan.push_back({PlanStep::Plugin, {}, active[i].plugin, false, false, false,
-                    active[i].stepIdx, active[i].compActive,
-                    active[i].autoSelf});
-    ++i;
-  }
-  const bool headIsOpaqueGenerator =
-      !active.empty() && !active[0].compActive &&
-      active[0].plugin->caps().opaqueGenerator;
-  if (!srgbFolded && !headIsOpaqueGenerator)
-    plan.insert(plan.begin(),
-                {useFlat ? PlanStep::FlatBlit : PlanStep::ToSrgb});
-  if (!linearFolded) plan.push_back({PlanStep::ToLinear});
-
-  const bool usesDirectDawn = std::any_of(
-      active.begin(), active.end(),
-      [](const ActiveStep& a) { return a.plugin->caps().wantsBottomLeft; });
-
-  if (!useFlat && !headIsOpaqueGenerator) {
-    // renderLayer() already calls filament_sync_submit(s) after rendering.
-    renderLayer(st.target);
-  }
   const bool wantHdr = !st.hasExternalSteps();
-  PooledLayerSlot* scratchSlot =
-      plan.size() > 1 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
-                      : nullptr;
   PooledLayerSlot* backdropSlot = nullptr;
   st.backdropSrgb = nullptr;
   if (st.backdropTex) {
@@ -521,151 +474,255 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       }
     }
   }
-
-  Texture* cur =
-      headIsOpaqueGenerator ? nullptr : (useFlat ? owner->flatTex : st.shot);
-  const size_t total = plan.size();
-  if (!st.between[0] || !st.betweenTarget[0] || (total > 1 && !scratchSlot)) {
-    st.backdropSrgb = nullptr;
-    if (backdropSlot) screen_pool_release_layer(s, backdropSlot);
-    if (scratchSlot) screen_pool_release_layer(s, scratchSlot);
-    return;
-  }
-  Texture* layerDepth = (!useFlat && !headIsOpaqueGenerator && st.shotSlot &&
-                         st.shotSlot->withDepth)
-                            ? screen_pool_depth(s, w, h)
-                            : s.behindDepth;
-  for (size_t k = 0; k < total; ++k) {
-    const bool toOut = ((total - k) % 2) == 1;
-    RenderTarget* destRt =
-        toOut ? st.betweenTarget[0] : scratchSlot->colorTarget;
-    Texture* destTex = toOut ? st.between[0] : scratchSlot->tex;
-    SharedImage* curSh = screen_pool_find_shared(s, cur);
-    SharedImage* destSh =
-        toOut ? (st.outSlot ? st.outSlot->shared.get() : nullptr)
-              : (scratchSlot ? scratchSlot->shared.get() : nullptr);
-    const bool nextWantsBL =
-        (k + 1 < total) && plan[k + 1].kind == PlanStep::Plugin &&
-        plan[k + 1].plugin && plan[k + 1].plugin->caps().wantsBottomLeft;
-    const PlanStep& step = plan[k];
-    switch (step.kind) {
-      case PlanStep::ToSrgb:
-        if (usesDirectDawn && curSh && destSh) {
-          screen_tone_shared(s, *curSh, *destSh, true,
-                             nextWantsBL ? SharedImageOrigin::BottomLeft
-                                         : SharedImageOrigin::TopLeft);
-        } else {
-          screen_tone(s, cur, destRt, w, h, true);
-        }
-        break;
-      case PlanStep::FlatBlit:
-        screen_blit_flat(s, cur, destRt, w, h, owner->flatRect, owner->flatWash,
-                         /*toLinear=*/false);
-        if (usesDirectDawn) filament_sync_submit(s);
-        break;
-      case PlanStep::ToLinear:
-        if (usesDirectDawn && curSh && destSh) {
-          screen_tone_shared(s, *curSh, *destSh, false,
-                             SharedImageOrigin::TopLeft);
-        } else {
-          screen_tone(s, cur, destRt, w, h, false);
-        }
-        break;
-      case PlanStep::Fused: {
-        const size_t n = step.fusedNodes.size();
-        if (!screen_draw_fused(s, st, step.fusedNodes.data(), n, step.foldSrgb,
-                               step.foldLinear, cur, destRt, numbers, w, h,
-                               false, step.foldFlat ? owner->flatRect : nullptr,
-                               step.foldFlat ? owner->flatWash : nullptr)) {
-          PooledLayerSlot* tmp =
-              screen_pool_acquire_layer(s, w, h, false, wantHdr);
-          Texture* fCur = cur;
-          const size_t subTotal = n +
-                                  ((step.foldSrgb || step.foldFlat) ? 1 : 0) +
-                                  (step.foldLinear ? 1 : 0);
-          size_t subIdx = 0;
-          const auto subDest = [&]() -> std::pair<RenderTarget*, Texture*> {
-            const bool landOnDest = ((subTotal - subIdx) % 2) == 1;
-            ++subIdx;
-            if (landOnDest && fCur != destTex) return {destRt, destTex};
-            if (tmp && fCur != tmp->tex) return {tmp->colorTarget, tmp->tex};
-            if (scratchSlot && fCur != scratchSlot->tex)
-              return {scratchSlot->colorTarget, scratchSlot->tex};
-            return {st.betweenTarget[0], st.between[0]};
-          };
-          if (step.foldFlat) {
-            auto [rt, tx] = subDest();
-            screen_blit_flat(s, fCur, rt, w, h, owner->flatRect,
-                             owner->flatWash, /*toLinear=*/false);
-            fCur = tx;
-          } else if (step.foldSrgb) {
-            auto [rt, tx] = subDest();
-            screen_tone(s, fCur, rt, w, h, true);
-            fCur = tx;
-          }
-          for (ScreenFx* node : step.fusedNodes) {
-            auto [rt, tx] = subDest();
-            node->othersNow.clear();
-            screen_draw(s, st, *node, fCur, rt, numbers, w, h);
-            fCur = tx;
-          }
-          if (step.foldLinear) {
-            auto [rt, tx] = subDest();
-            screen_tone(s, fCur, rt, w, h, false);
-            fCur = tx;
-          }
-          if (tmp) screen_pool_release_layer(s, tmp);
-        }
-        break;
+  const auto run_subchain = [&](const std::vector<ActiveStep>& sub,
+                                bool sourceReady, RenderTarget* finalRt,
+                                Texture* finalTex,
+                                SharedImage* finalSh) -> bool {
+    if (sub.empty()) {
+      if (useFlat) {
+        screen_blit_flat(s, owner->flatTex, finalRt, w, h, owner->flatRect,
+                         owner->flatWash, /*toLinear=*/true);
+      } else {
+        if (!sourceReady) renderLayer(st.target);
+        screen_place(s, st.shot, finalRt, w, h, nullptr);
       }
-      case PlanStep::Plugin: {
-        PooledLayerSlot* compSlot =
-            step.compActive
-                ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
-                : nullptr;
-        RenderTarget* stepDest = compSlot ? compSlot->colorTarget : destRt;
-        SharedImage* inSh = screen_pool_find_shared(s, cur);
-        SharedImage* outSh =
-            compSlot ? compSlot->shared.get()
-                     : (toOut ? (st.outSlot ? st.outSlot->shared.get() : nullptr)
-                              : (scratchSlot ? scratchSlot->shared.get()
-                                             : nullptr));
-        step.plugin->process(FxProcessContext{
-            s, st, cur, layerDepth, stepDest, w, h, numbers, textures,
-            owner ? owner->workerMesh : nullptr,
-            owner ? owner->workerMeshModel : math::mat4{}, false, inSh, outSh});
-        if (compSlot) {
-          static const StepComposite kDefaultComp;
-          const StepComposite* c = step_comp(step.stepIdx);
-          const StepComposite& comp = c ? *c : kDefaultComp;
-          PooledLayerSlot* maskSlot = nullptr;
-          Texture* maskTex = comp.externalMask;
-          if (!maskTex && comp.externalMaskMesh &&
-              comp.resolvedMask(step.autoSelf) ==
-                  StepComposite::MaskExternal &&
-              v) {
-            maskSlot = screen_pool_acquire_layer(s, w, h, false, false);
-            if (maskSlot &&
-                screen_render_mesh_mask(s, comp.externalMaskMesh,
-                                        comp.externalMaskPlace, &v->getCamera(),
-                                        maskSlot->colorTarget, w, h)) {
-              maskTex = maskSlot->tex;
-            }
-          }
-          screen_composite(s, cur, compSlot->tex, maskTex, destRt, w, h, comp,
-                           step.autoSelf);
-          if (maskSlot) screen_pool_release_layer(s, maskSlot);
-          screen_pool_release_layer(s, compSlot);
+      return true;
+    }
+    std::vector<PlanStep> plan;
+    bool srgbFolded = false, linearFolded = false;
+    for (size_t i = 0; i < sub.size();) {
+      if (ScreenFx* fx = sub[i].plugin->gpuFx();
+          fx && !sub[i].compActive && fx->pointwise) {
+        std::vector<ScreenFx*> nodes;
+        size_t j = i;
+        while (j < sub.size()) {
+          ScreenFx* nextFx = sub[j].plugin->gpuFx();
+          if (!nextFx || sub[j].compActive || !nextFx->pointwise) break;
+          nodes.push_back(nextFx);
+          ++j;
         }
-        break;
+        const bool atStart = (i == 0);
+        const bool atEnd = (j == sub.size());
+        if (atStart || atEnd || nodes.size() >= 2) {
+          if (atStart) srgbFolded = true;
+          if (atEnd) linearFolded = true;
+          plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
+                          atStart && !useFlat, atEnd, atStart && useFlat, 0,
+                          false, false});
+        } else {
+          for (size_t k = i; k < j; ++k)
+            plan.push_back({PlanStep::Plugin, {}, sub[k].plugin, false, false,
+                            false, sub[k].stepIdx, false, false});
+        }
+        i = j;
+        continue;
+      }
+      plan.push_back({PlanStep::Plugin, {}, sub[i].plugin, false, false, false,
+                      sub[i].stepIdx, sub[i].compActive, sub[i].autoSelf});
+      ++i;
+    }
+    const bool headIsOpaqueGenerator =
+        !sub.empty() && !sub[0].compActive &&
+        sub[0].plugin->caps().opaqueGenerator;
+    if (!srgbFolded && !headIsOpaqueGenerator)
+      plan.insert(plan.begin(),
+                  {useFlat ? PlanStep::FlatBlit : PlanStep::ToSrgb});
+    if (!linearFolded) plan.push_back({PlanStep::ToLinear});
+
+    const bool usesDirectDawn = std::any_of(
+        sub.begin(), sub.end(),
+        [](const ActiveStep& a) { return a.plugin->caps().wantsBottomLeft; });
+    if (!sourceReady && !useFlat && !headIsOpaqueGenerator) {
+      renderLayer(st.target);
+    }
+    PooledLayerSlot* scratchSlot =
+        plan.size() > 1 ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
+                        : nullptr;
+    Texture* cur =
+        headIsOpaqueGenerator ? nullptr : (useFlat ? owner->flatTex : st.shot);
+    const size_t total = plan.size();
+    if (!finalTex || !finalRt || (total > 1 && !scratchSlot)) {
+      if (scratchSlot) screen_pool_release_layer(s, scratchSlot);
+      return false;
+    }
+    Texture* layerDepth = (!useFlat && !headIsOpaqueGenerator && st.shotSlot &&
+                           st.shotSlot->withDepth)
+                              ? screen_pool_depth(s, w, h)
+                              : s.behindDepth;
+    for (size_t k = 0; k < total; ++k) {
+      const bool toOut = ((total - k) % 2) == 1;
+      RenderTarget* destRt = toOut ? finalRt : scratchSlot->colorTarget;
+      Texture* destTex = toOut ? finalTex : scratchSlot->tex;
+      SharedImage* curSh = screen_pool_find_shared(s, cur);
+      SharedImage* destSh =
+          toOut ? finalSh
+                : (scratchSlot ? scratchSlot->shared.get() : nullptr);
+      const bool nextWantsBL =
+          (k + 1 < total) && plan[k + 1].kind == PlanStep::Plugin &&
+          plan[k + 1].plugin && plan[k + 1].plugin->caps().wantsBottomLeft;
+      const PlanStep& step = plan[k];
+      switch (step.kind) {
+        case PlanStep::ToSrgb:
+          if (usesDirectDawn && curSh && destSh) {
+            screen_tone_shared(s, *curSh, *destSh, true,
+                               nextWantsBL ? SharedImageOrigin::BottomLeft
+                                           : SharedImageOrigin::TopLeft);
+          } else {
+            screen_tone(s, cur, destRt, w, h, true);
+          }
+          break;
+        case PlanStep::FlatBlit:
+          screen_blit_flat(s, cur, destRt, w, h, owner->flatRect,
+                           owner->flatWash, /*toLinear=*/false);
+          if (usesDirectDawn) filament_sync_submit(s);
+          break;
+        case PlanStep::ToLinear:
+          if (usesDirectDawn && curSh && destSh) {
+            screen_tone_shared(s, *curSh, *destSh, false,
+                               SharedImageOrigin::TopLeft);
+          } else {
+            screen_tone(s, cur, destRt, w, h, false);
+          }
+          break;
+        case PlanStep::Fused: {
+          const size_t n = step.fusedNodes.size();
+          if (!screen_draw_fused(
+                  s, st, step.fusedNodes.data(), n, step.foldSrgb,
+                  step.foldLinear, cur, destRt, numbers, w, h, false,
+                  step.foldFlat ? owner->flatRect : nullptr,
+                  step.foldFlat ? owner->flatWash : nullptr)) {
+            PooledLayerSlot* tmp =
+                screen_pool_acquire_layer(s, w, h, false, wantHdr);
+            Texture* fCur = cur;
+            const size_t subTotal =
+                n + ((step.foldSrgb || step.foldFlat) ? 1 : 0) +
+                (step.foldLinear ? 1 : 0);
+            size_t subIdx = 0;
+            const auto subDest = [&]() -> std::pair<RenderTarget*, Texture*> {
+              const bool landOnDest = ((subTotal - subIdx) % 2) == 1;
+              ++subIdx;
+              if (landOnDest && fCur != destTex) return {destRt, destTex};
+              if (tmp && fCur != tmp->tex) return {tmp->colorTarget, tmp->tex};
+              if (scratchSlot && fCur != scratchSlot->tex)
+                return {scratchSlot->colorTarget, scratchSlot->tex};
+              return {finalRt, finalTex};
+            };
+            if (step.foldFlat) {
+              auto [rt, tx] = subDest();
+              screen_blit_flat(s, fCur, rt, w, h, owner->flatRect,
+                               owner->flatWash, /*toLinear=*/false);
+              fCur = tx;
+            } else if (step.foldSrgb) {
+              auto [rt, tx] = subDest();
+              screen_tone(s, fCur, rt, w, h, true);
+              fCur = tx;
+            }
+            for (ScreenFx* node : step.fusedNodes) {
+              auto [rt, tx] = subDest();
+              node->othersNow.clear();
+              screen_draw(s, st, *node, fCur, rt, numbers, w, h);
+              fCur = tx;
+            }
+            if (step.foldLinear) {
+              auto [rt, tx] = subDest();
+              screen_tone(s, fCur, rt, w, h, false);
+              fCur = tx;
+            }
+            if (tmp) screen_pool_release_layer(s, tmp);
+          }
+          break;
+        }
+        case PlanStep::Plugin: {
+          PooledLayerSlot* compSlot =
+              step.compActive
+                  ? screen_pool_acquire_layer(s, w, h, false, wantHdr)
+                  : nullptr;
+          RenderTarget* stepDest = compSlot ? compSlot->colorTarget : destRt;
+          SharedImage* inSh = screen_pool_find_shared(s, cur);
+          SharedImage* outSh =
+              compSlot ? compSlot->shared.get()
+                       : (toOut ? finalSh
+                                : (scratchSlot ? scratchSlot->shared.get()
+                                               : nullptr));
+          step.plugin->process(FxProcessContext{
+              s, st, cur, layerDepth, stepDest, w, h, numbers, textures,
+              owner ? owner->workerMesh : nullptr,
+              owner ? owner->workerMeshModel : math::mat4{}, false, inSh,
+              outSh});
+          if (compSlot) {
+            static const StepComposite kDefaultComp;
+            const StepComposite* c = step_comp(step.stepIdx);
+            const StepComposite& comp = c ? *c : kDefaultComp;
+            PooledLayerSlot* maskSlot = nullptr;
+            Texture* maskTex = comp.externalMask;
+            if (!maskTex && comp.externalMaskMesh &&
+                comp.resolvedMask(step.autoSelf) ==
+                    StepComposite::MaskExternal &&
+                v) {
+              maskSlot = screen_pool_acquire_layer(s, w, h, false, false);
+              if (maskSlot &&
+                  screen_render_mesh_mask(s, comp.externalMaskMesh,
+                                          comp.externalMaskPlace,
+                                          &v->getCamera(),
+                                          maskSlot->colorTarget, w, h)) {
+                maskTex = maskSlot->tex;
+              }
+            }
+            screen_composite(s, cur, compSlot->tex, maskTex, destRt, w, h, comp,
+                             step.autoSelf);
+            if (maskSlot) screen_pool_release_layer(s, maskSlot);
+            screen_pool_release_layer(s, compSlot);
+          }
+          break;
+        }
+      }
+      cur = destTex;
+    }
+    if (scratchSlot) screen_pool_release_layer(s, scratchSlot);
+    return true;
+  };
+
+  bool ok = false;
+  if (doDual) {
+    std::vector<ActiveStep> chainA, chainB;
+    for (const ActiveStep& a : active) {
+      if (a.stepIdx < st.dualSplit)
+        chainA.push_back(a);
+      else
+        chainB.push_back(a);
+    }
+    // Render the layer source once so both chains read the identical input.
+    if (!useFlat) renderLayer(st.target);
+    PooledLayerSlot* slotA = screen_pool_acquire_layer(s, w, h, false, wantHdr);
+    PooledLayerSlot* slotB = screen_pool_acquire_layer(s, w, h, false, wantHdr);
+    if (slotA && slotB && st.betweenTarget[0]) {
+      const bool okA = run_subchain(chainA, /*sourceReady=*/true,
+                                    slotA->colorTarget, slotA->tex,
+                                    slotA->shared.get());
+      const bool okB = run_subchain(chainB, /*sourceReady=*/true,
+                                    slotB->colorTarget, slotB->tex,
+                                    slotB->shared.get());
+      if (okA && okB) {
+        StepComposite blend;
+        blend.maskAuto = false;
+        blend.maskMode = StepComposite::MaskNone;
+        blend.opacity = st.dualU;
+        screen_composite(s, slotA->tex, slotB->tex, nullptr,
+                         st.betweenTarget[0], w, h, blend, /*autoSelf=*/false);
+        ok = true;
       }
     }
-    cur = destTex;
+    if (slotA) screen_pool_release_layer(s, slotA);
+    if (slotB) screen_pool_release_layer(s, slotB);
+  } else {
+    ok = run_subchain(active, /*sourceReady=*/false, st.betweenTarget[0],
+                      st.between[0],
+                      st.outSlot ? st.outSlot->shared.get() : nullptr);
   }
 
   st.backdropSrgb = nullptr;
   if (backdropSlot) screen_pool_release_layer(s, backdropSlot);
-  if (scratchSlot) screen_pool_release_layer(s, scratchSlot);
+  if (!ok) return;
   st.seen = st.between[0];
   if (canCache) {
     owner->cacheValid = true;

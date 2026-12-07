@@ -519,8 +519,7 @@ double doc_literal(Doc& d, int layer, const char* literal, double at,
     return doc_given(d, by, d.copy_context.copy, d.copy_context.n, at, own,
                      d.copy_context.has_at ? &d.copy_context.at : nullptr);
   }
-  const DocKeys& k = doc_keys_of(d, layer, literal);
-  return doc_keys_at(d, k, doc_stepped(d, layer, k, at), otherwise);
+  return doc_number(d, layer, literal, at, otherwise);
 }
 
 const std::string& doc_literal_word(Doc& d, int layer, const char* literal) {

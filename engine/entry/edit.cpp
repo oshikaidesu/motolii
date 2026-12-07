@@ -159,13 +159,32 @@ static int edit_main(int argc, char** argv) {
             said.replace(at, 2, "\n");
         if (numbers) ok = motolii_say(m, n, w[2].c_str(), said.c_str());
       }
-      // key_word <layer> <name> <at> <word> [easing...]
+      // key_word <layer> <name> <at> <word...> [easing]
       else if (call == "key_word" && w.size() >= 5) {
         const int n = layer();
         const double at = number(3);
-        const std::string ea = w.size() > 5 ? rest(5) : "";
+        const auto is_word_easing = [](const std::string& tok) {
+          static const char* const kKnown[] = {
+              "auto",        "step",        "hold",     "linear",
+              "crossfade",   "morph",       "lag",      "scramble",
+              "ease",        "ease_in",     "ease_out", "ease_in_out",
+              "smooth",      "spring"};
+          for (const char* k : kKnown)
+            if (tok == k) return true;
+          return tok.find(':') != std::string::npos;
+        };
+        std::string word, ea;
+        size_t endIdx = w.size();
+        if (w.size() >= 6 && is_word_easing(w.back())) {
+          ea = w.back();
+          --endIdx;
+        }
+        for (size_t i = 4; i < endIdx; ++i) {
+          if (i > 4) word += ' ';
+          word += w[i];
+        }
         if (numbers)
-          ok = motolii_key_word(m, n, w[2].c_str(), at, w[4].c_str(),
+          ok = motolii_key_word(m, n, w[2].c_str(), at, word.c_str(),
                                 ea.empty() ? nullptr : ea.c_str());
       }
       // sample <layer> <name> <at>

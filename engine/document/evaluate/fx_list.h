@@ -73,6 +73,17 @@ std::vector<std::string> doc_fx_steps(Doc& d, int layer);
 // The same steps as their entries, each with its ID in front where it has one,
 // so that what draws them reads each one's own values.
 std::vector<std::string> doc_fx_steps_with_ids(Doc& d, int layer);
+// Dual-chain crossfade descriptor when `fx` is smoothly morphing between two
+// effect chains (different shaders or reordered topologies) at `now`.
+struct DocFxDual {
+  bool active = false;
+  std::vector<std::string> a;
+  std::vector<std::string> b;
+  double u = 0.0;
+};
+DocFxDual doc_fx_dual_steps(Doc& d, int layer, double now);
+// True when any keyframe or active signal on `fx` contains a screen effect.
+bool doc_fx_any_screen(Doc& d, int layer);
 // Returns the effect names joined with single spaces.
 std::string doc_fx_join(const std::vector<std::string>& list);
 // Returns the largest value a property takes: the maximum over its keyframes,

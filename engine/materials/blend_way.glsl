@@ -43,17 +43,31 @@ vec3 way(int k, vec3 b, vec3 s) {
     if (k == 19) return wayLum(s) > wayLum(b) ? s : b;   // (lighter color)
     if (k == 20) return b - s;   // (subtract)
     if (k == 21) return mix(b / max(s, vec3(1e-5)), vec3(1.0), step(s, vec3(0.0)));   // (divide)
+    if (k == 22) return b * s;   // (multiply — shader-side for continuous blend morphing)
+    if (k == 23) return vec3(1.0) - (vec3(1.0) - b) * (vec3(1.0) - s);   // (screen)
+    if (k == 24) return min(b + s, vec3(1.0));   // (add)
     return s;
 }
 vec3 toLight(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 toScreen(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 
+vec3 wayEval(int k, vec3 b, vec3 s) {
+    return k == 0 ? s : clamp(way(k, b, s), 0.0, 1.0);
+}
+
 // Laid on what is under by reading it: the way's colour where it is, as much of it as it is there. Where nothing is under,
 // as itself: the W3C's (1 - ab) Cs + ab B.
+// `blendWay` packs either a plain code (1..24) or two modes + 10-bit morph weight: kA | (kB << 5) | (uQ << 10).
 vec3 wayLaid(vec4 c) {
     vec4 below = textureLod(materialParams_backdrop, uvToRenderTargetUV(getNormalizedViewportCoord().xy), 0.0);
     vec3 under = toScreen(below.a > 1e-4 ? below.rgb / below.a : vec3(0.0));
     vec3 over = toScreen(c.rgb / c.a);
-    vec3 mixed = mix(over, clamp(way(int(materialParams.blendWay + 0.5), under, over), 0.0, 1.0), clamp(below.a, 0.0, 1.0));
+    int packed = int(materialParams.blendWay + 0.5);
+    int kA = packed & 31;
+    int kB = (packed >> 5) & 31;
+    int uQ = packed >> 10;
+    vec3 res = wayEval(kA, under, over);
+    if (uQ > 0) res = mix(res, wayEval(kB, under, over), clamp(float(uQ) / 1023.0, 0.0, 1.0));
+    vec3 mixed = mix(over, res, clamp(below.a, 0.0, 1.0));
     return toLight(mixed) * c.a;
 }

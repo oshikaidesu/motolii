@@ -304,7 +304,7 @@ Texture* doc_layer_picture_texture(Doc& d, int refLayer) {
 
 bool doc_holds_fx(Doc& d, int layer) {
   if (doc_word(d, layer, "shape") != "null") return false;
-  return doc_fx_files(doc_fx_steps(d, layer));
+  return doc_fx_any_screen(d, layer);
 }
 bool doc_own_fx(Doc& d, int layer) {
   {
@@ -322,7 +322,7 @@ bool doc_own_fx(Doc& d, int layer) {
     // effects (pixel shaders or solid_is overrides) need an offscreen pass.
     for (const std::string& w : steps)
       if (!points_is(w) && doc_fx_files({w})) return true;
-  } else if (doc_fx_files(steps)) {
+  } else if (doc_fx_any_screen(d, layer)) {
     return true;
   }
   // A 3D solid or extruded layer placed in `2d` space renders in its own
@@ -1372,7 +1372,20 @@ void doc_layers_fx(Doc& d) {
   pending.passes.reserve(order.size());
   for (const auto& [deep, layer] : order) {
     ThingFx& e = d.effects.layerFx.at(layer);
-    thing_effects(s, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
+    const DocFxDual dual = doc_fx_dual_steps(d, layer, s.now);
+    if (dual.active) {
+      std::vector<std::string> both = dual.a;
+      both.insert(both.end(), dual.b.begin(), dual.b.end());
+      thing_effects(s, e.st, doc_fx_join(both));
+      e.st.dualActive = true;
+      e.st.dualSplit = dual.a.size();
+      e.st.dualU = (float)dual.u;
+    } else {
+      thing_effects(s, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
+      e.st.dualActive = false;
+      e.st.dualSplit = 0;
+      e.st.dualU = 0.f;
+    }
     sync_layer_fx_grading(d, s, layer, e);
     sync_layer_fx_solid(d, s, layer, e);
     e.st.sounds = [&d, layer = layer](const std::string& file,
@@ -1426,7 +1439,7 @@ void doc_layers_read(Doc& d,
     const auto fxIt = d.effects.layerFx.find(layer);
     const bool fxBehind =
         fxIt != d.effects.layerFx.end() && fxIt->second.st.readsBehind;
-    return fxBehind || doc_blend_way(doc_word(d, layer, "blend")) ||
+    return fxBehind || doc_blend_way_sample(d, layer, s.now) > 0.5f ||
            doc_word(d, layer, "fill") == "behind" ||
            doc_sheet_material(d, layer) == "glass";
   };
@@ -1555,7 +1568,7 @@ void doc_layers_read(Doc& d,
                      .build(*s.engine);
         r.into = stage_make_rt(s, r.seen, r.deep);
       }
-      const float way = (float)doc_blend_way(doc_word(d, layer, "blend"));
+      const float way = doc_blend_way_sample(d, layer, s.now);
       if (const auto fxIt = d.effects.layerFx.find(layer);
           fxIt != d.effects.layerFx.end())
         fxIt->second.st.backdropTex = r.seen;
