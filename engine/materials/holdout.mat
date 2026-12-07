@@ -1,0 +1,18 @@
+// holdout.mat: writes 3D depth without color so passing 3D objects are occluded cleanly behind real-world geometry.
+material {
+    name : holdout,
+    shadingModel : unlit,
+    blending : opaque,
+    colorWrite : false,
+    depthWrite : true,
+    depthCulling : true,
+    doubleSided : true,
+    variantFilter : [ shadowReceiver ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(0.0);
+    }
+}

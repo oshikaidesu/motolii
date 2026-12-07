@@ -3,6 +3,7 @@
 #include <filament/Engine.h>
 #include <filament/Material.h>
 #include <filament/MaterialInstance.h>
+#include <filament/RenderableManager.h>
 #include <filament/TextureSampler.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
@@ -176,7 +177,10 @@ ModelSurface model_surface(LayerBuild& build) {
   // True when the material is one of the built-in ones rather than
   // Filament's lit surface. It is applied by solid_wear.
   const bool own = doc_among("filament_glass lacquer bubble", material);
-  const float3 tone = coloured ? colour : float3{0xd9, 0xd2, 0xc3} / 255.f;
+  const float3 tone = coloured ? colour
+                      : shading == "shadow_catcher"
+                          ? float3{0.f}
+                          : float3{0xd9, 0xd2, 0xc3} / 255.f;
   return ModelSurface{material, glass, coloured, surface,
                       shading,  model, own,      tone};
 }
@@ -254,11 +258,7 @@ void built_in_model(LayerBuild& build, const ModelSurface& wear) {
     delete made.shape;
     made.shape = nullptr;
   } else if (!glass && !(own && !made.sketch))
-    plain(look,
-          coloured      ? colour
-          : made.sketch ? float3{1.f}
-                        : float3{0xd9, 0xd2, 0xc3} / 255.f,
-          surface);
+    plain(look, made.sketch && !coloured ? float3{1.f} : wear.tone, surface);
 }
 
 // A point cloud: its grains are drawn from one buffer (point_cloud.h).
@@ -389,9 +389,18 @@ void match_model(LayerBuild& build) {
   else if ((made.solid = solid(s, file.c_str(), mat4f{}, 1.f,
                                (int)build.number("copies", 1))) &&
            (rgb >= 0 || !shading.empty() || !customMatKey.empty()))
-    solid_fill(s, made.solid,
-               coloured ? colour : float3{0xd9, 0xd2, 0xc3} / 255.f, surface,
-               model);
+    solid_fill(s, made.solid, wear.tone, surface, model);
+  // Shadow catchers receive shadows without casting them; holdouts neither cast
+  // nor receive shadows so invisible proxies never shadow the stage.
+  if (shading == "shadow_catcher" || shading == "holdout") {
+    const bool recv = shading == "shadow_catcher";
+    doc_parts(s, made,
+              [recv](filament::RenderableManager& rm,
+                     filament::RenderableManager::Instance inst) {
+                rm.setCastShadows(inst, false);
+                rm.setReceiveShadows(inst, recv);
+              });
+  }
   // The document sets its time.
   if (made.solid) s.playing.erase(made.solid);
 }

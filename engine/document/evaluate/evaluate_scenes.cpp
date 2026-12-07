@@ -164,9 +164,14 @@ void layer_into_scene(const Evaluation& evaluation, size_t i) {
   // Copy the stage's lights and this layer's entities into the effects view,
   // then continue with the enclosing scene.
   if (shows) {
-    s.scene->forEach([&, film = into](utils::Entity e) {
-      if (s.engine->getLightManager().hasComponent(e)) film->addEntity(e);
-    });
+    const bool useLights =
+        doc_number(d, lies[i].layer, "use_scene_lights", d.stage->now, 1.0) >=
+        0.5;
+    if (useLights) {
+      s.scene->forEach([&, film = into](utils::Entity e) {
+        if (s.engine->getLightManager().hasComponent(e)) film->addEntity(e);
+      });
+    }
     doc_entities(s, t, [film = into](utils::Entity e) { film->addEntity(e); });
     into = above;
   }

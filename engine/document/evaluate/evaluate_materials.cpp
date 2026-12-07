@@ -167,6 +167,7 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
       set_if("swim", "swim", 0.5);
       set_if("dark", "dark", 4.0);
       set_if("vivid", "vivid", 1.3);
+      set_if("opacity", "opacity", 1.0);
       if (!t.customMatFile.empty()) {
         if (mat->hasParameter("time")) look->setParameter("time", (float)now);
         if (DocScript* sc = doc_script_of(d, t.customMatFile, false)) {

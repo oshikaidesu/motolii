@@ -259,8 +259,10 @@ void plain(MaterialInstance* look, float3 colour, const Surface& is) {
   const auto put = [&](const char* name, float v) {
     if (look->getMaterial()->hasParameter(name)) look->setParameter(name, v);
   };
-  look->setParameter("color",
-                     float4{Color::toLinear<ACCURATE>(sRGBColor{colour}), 1.f});
+  if (look->getMaterial()->hasParameter("color"))
+    look->setParameter("color",
+                       float4{Color::toLinear<ACCURATE>(sRGBColor{colour}), 1.f});
+  put("opacity", 1.f);
   put("roughness", is.roughness);
   put("metalOff", is.metallic - 0.08f);
   put("reflectanceOff", is.reflectance - 0.5f);

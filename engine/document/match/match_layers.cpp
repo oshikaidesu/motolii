@@ -86,6 +86,13 @@ void take_layer_off(Doc& d, Stage& s,
   if (it->second.scene && it->second.scene != s.scene)
     doc_entities(s, it->second,
                  [&](utils::Entity e) { it->second.scene->remove(e); });
+  if (const auto fxIt = d.effects.layerFx.find(it->first);
+      fxIt != d.effects.layerFx.end() && fxIt->second.view &&
+      fxIt->second.view->getScene() &&
+      fxIt->second.view->getScene() != it->second.scene)
+    doc_entities(s, it->second, [&](utils::Entity e) {
+      fxIt->second.view->getScene()->remove(e);
+    });
   // Give the copies back their own materials first, while the copies are
   // still known.
   if (const Mesh* m = it->second.video   ? it->second.video->sheet

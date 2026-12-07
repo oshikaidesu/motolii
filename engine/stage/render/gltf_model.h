@@ -74,9 +74,11 @@ struct Surface {
         thickness = 0.5f;
 };
 inline const char* surface_model(const std::string& shading) {
-  return shading == "cloth"        ? "solid_cloth.filamat"
-         : shading == "subsurface" ? "solid_subsurface.filamat"
-                                   : "floor_lit.filamat";
+  return shading == "cloth"            ? "solid_cloth.filamat"
+         : shading == "subsurface"     ? "solid_subsurface.filamat"
+         : shading == "shadow_catcher" ? "shadow_catcher.filamat"
+         : shading == "holdout"        ? "holdout.filamat"
+                                       : "floor_lit.filamat";
 }
 // Sets the parameters of a material instance for a flat `colour` (sRGB) and the
 // given surface. The material stores metallic and reflectance as offsets from

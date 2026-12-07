@@ -340,8 +340,19 @@ bool doc_layer_reads_field(Doc& d, int layer) {
   return false;
 }
 
+bool doc_layer_own_lighting(Doc& d, int layer) {
+  if (doc_word(d, layer, "kind") == "environment") return false;
+  if (!doc_word(d, layer, "hdr_file").empty() ||
+      !doc_word(d, layer, "room").empty())
+    return true;
+  const double now = d.stage ? d.stage->now : 0.0;
+  if (doc_number(d, layer, "use_scene_lights", now, 1.0) < 0.5) return true;
+  return false;
+}
+
 bool doc_own_fx(Doc& d, int layer) {
-  if (doc_layer_has_temporal(d, layer) || doc_layer_has_deposit(d, layer))
+  if (doc_layer_has_temporal(d, layer) || doc_layer_has_deposit(d, layer) ||
+      doc_layer_own_lighting(d, layer))
     return true;
   {
     std::string tmWord;
@@ -412,7 +423,8 @@ static std::string doc_fx_active_files(Doc& d, int layer, double now) {
 }
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
   if (doc_layer_has_temporal(d, layer) || doc_layer_has_deposit(d, layer) ||
-      doc_layer_reads_field(d, layer))
+      doc_layer_reads_field(d, layer) || doc_layer_own_lighting(d, layer) ||
+      doc_word(d, layer, "depth_composite") == "z_merge")
     return false;
   {
     std::string tmWord;
@@ -436,21 +448,30 @@ bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
   if (doc_layer_has_temporal(d, layer) || doc_layer_has_deposit(d, layer) ||
       doc_layer_reads_field(d, layer))
     return false;
+  const std::string dc = doc_word(d, layer, "depth_composite");
+  if (dc == "layer") return false;
+  const bool zMerge = (dc == "z_merge");
+  const bool ownLight = doc_layer_own_lighting(d, layer);
   {
     std::string tmWord;
     std::vector<std::string> told;
-    if (doc_layer_grade_spec(d, layer, tmWord, told)) return false;
+    if (!zMerge && !ownLight && doc_layer_grade_spec(d, layer, tmWord, told))
+      return false;
   }
   thing_effects(*d.stage, e.st, doc_fx_active_files(d, layer, d.stage->now));
   for (const std::string& w : doc_fx_list(d, layer))
-    if (solid_is(w) || points_is(w)) return false;
+    if (solid_is(w)) return false;
   const auto shown = d.on_stage.shown.find(layer);
   float2 half{0.f};
   float deep = 0.f;
-  return shown != d.on_stage.shown.end() && shown->second.space != 2 &&
-         !e.st.readsBehind && !e.st.wide && !e.st.hasExternalSteps() &&
-         (shown->second.solid ||
-          (doc_half(d, layer, &half, &deep) && deep > 0.f));
+  const bool is3dMesh =
+      shown != d.on_stage.shown.end() &&
+      (shown->second.solid ||
+       (shown->second.shape && !shown->second.grains &&
+        !shown->second.sketch) ||
+       (doc_half(d, layer, &half, &deep) && deep > 0.f));
+  return is3dMesh && shown->second.space != 2 && !e.st.readsBehind &&
+         !e.st.wide && !e.st.hasExternalSteps();
 }
 
 namespace {

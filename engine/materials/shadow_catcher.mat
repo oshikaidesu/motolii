@@ -1,0 +1,19 @@
+// shadow_catcher.mat: invisible surface that catches real directional/spot shadows onto whatever lies behind it.
+material {
+    name : shadow_catcher,
+    shadingModel : unlit,
+    blending : transparent,
+    shadowMultiplier : true,
+    depthWrite : false,
+    parameters : [
+        { type : float4, name : color },
+        { type : float, name : opacity }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.color.rgb, clamp(materialParams.opacity, 0.0, 1.0));
+    }
+}

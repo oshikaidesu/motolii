@@ -156,12 +156,21 @@ void evaluate_lights(const Evaluation& evaluation) {
   const double now = evaluation.now;
   const std::vector<EvaluatedLayer>& lies = evaluation.lies;
   // Each offscreen layer/group scene can either declare its own environment map
-  // (`hdr_file` or `room`) or inherit the stage's IBL.
+  // (`hdr_file` or `room`) or inherit the stage's IBL, and opt in/out of
+  // stage directional/point/spot lights via `use_scene_lights`.
+  std::vector<utils::Entity> stageLights;
+  s.scene->forEach([&](utils::Entity e) {
+    if (s.engine->getLightManager().hasComponent(e)) stageLights.push_back(e);
+  });
   for (const auto& [layer, fx] : d.effects.layerFx) {
     if (!fx.view || !fx.view->getScene()) continue;
+    Scene* sc = fx.view->getScene();
     IndirectLight* ownIbl = layer_own_environment(d, s, layer, now);
-    fx.view->getScene()->setIndirectLight(
-        ownIbl ? ownIbl : s.scene->getIndirectLight());
+    sc->setIndirectLight(ownIbl ? ownIbl : s.scene->getIndirectLight());
+    const bool share =
+        doc_number(d, layer, "use_scene_lights", now, 1.0) >= 0.5;
+    for (utils::Entity le : stageLights)
+      share ? (sc->hasEntity(le) ? void() : sc->addEntity(le)) : sc->remove(le);
   }
   for (const EvaluatedLayer& one : lies) {
     const utils::Entity e = one.shown->light;

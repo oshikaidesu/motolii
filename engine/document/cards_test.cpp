@@ -38,6 +38,7 @@
 #include "document/evaluate/value_at.h"
 #include "stage/effects/fx_plugin.h"
 #include "stage/effects/screen_fx.h"
+#include "stage/render/gltf_model.h"
 #include "stage/layer_effects/fx_kind.h"
 #include "document/scripts/expressions.h"
 
@@ -1171,6 +1172,32 @@ TEST(Cards, DirectShaderFieldRefAndLinearDirectives) {
   ASSERT_NE(itDep, order.end());
   ASSERT_NE(itCons, order.end());
   EXPECT_LT(itDep, itCons);
+}
+
+TEST(Cards, ThreeDCompositingShadingIblAndDepthComposite) {
+  Layer doc("solid");
+  // Shadow catcher and holdout shading modes accept on solids and map to native .filamat files.
+  EXPECT_TRUE(doc_say(*doc.d, 1, "shading", "shadow_catcher"));
+  EXPECT_EQ(doc_word(*doc.d, 1, "shading"), "shadow_catcher");
+  EXPECT_STREQ(surface_model("shadow_catcher"), "shadow_catcher.filamat");
+  EXPECT_TRUE(doc_say(*doc.d, 1, "shading", "holdout"));
+  EXPECT_EQ(doc_word(*doc.d, 1, "shading"), "holdout");
+  EXPECT_STREQ(surface_model("holdout"), "holdout.filamat");
+
+  // Per-layer IBL (`room`, `hdr_file`, `environment`, `environment_rotate`) and
+  // light isolation (`use_scene_lights`) + `depth_composite` are valid on solids
+  // and activate isolated offscreen rendering via `doc_own_fx`.
+  doc.Say("kind", "solid", 2);
+  EXPECT_FALSE(doc_own_fx(*doc.d, 2));
+  EXPECT_TRUE(doc_say(*doc.d, 2, "room", "graffiti_shelter_2k"));
+  EXPECT_TRUE(doc_set(*doc.d, 2, "environment", 1.5));
+  EXPECT_TRUE(doc_set(*doc.d, 2, "environment_rotate", 45.0));
+  EXPECT_TRUE(doc_set(*doc.d, 2, "use_scene_lights", 0.0));
+  EXPECT_TRUE(doc_say(*doc.d, 2, "depth_composite", "z_merge"));
+  EXPECT_TRUE(doc_own_fx(*doc.d, 2));
+  EXPECT_EQ(doc_word(*doc.d, 2, "depth_composite"), "z_merge");
+  EXPECT_TRUE(doc_say(*doc.d, 2, "depth_composite", "layer"));
+  EXPECT_EQ(doc_word(*doc.d, 2, "depth_composite"), "layer");
 }
 
 }  // namespace

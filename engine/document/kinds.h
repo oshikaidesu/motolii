@@ -387,7 +387,8 @@ inline const DocValue doc_values[] = {
     // Filament shading models. thick_glass/lacquer/bubble are custom .mat
     // files.
     {"shading", doc_visible_kinds, 0, 0, false,
-     "lit cloth subsurface glass filament_glass lacquer bubble"},
+     "lit cloth subsurface glass filament_glass lacquer bubble shadow_catcher "
+     "holdout"},
     {"thickness", doc_visible_kinds, 0, 1, true, nullptr},
     // Negative = opposite direction.
     {"anisotropy", doc_visible_kinds, -1, 1, true, nullptr},
@@ -405,14 +406,21 @@ inline const DocValue doc_values[] = {
     {"render_mbps", "stage", 0, 500, false, nullptr},
     {"render_blur", "stage", 0, 64, false, nullptr},
     {"render_alpha", "stage", 0, 1, false, nullptr},
-    {"room", "stage environment", 0, 0, false,
+    {"room", "stage environment video image text solid shape", 0, 0, false,
      "small_studio studio_small_02_2k lightroom venetian_crossroads_2k "
      "graffiti_shelter_2k parking_garage_2k pillars_2k"},
     {"tone_mapping", "stage environment video image text solid shape", 0, 0,
      false, "pbr_neutral agx agx_punchy aces linear"},
-    {"hdr_file", "stage environment", 0, 0, false, ""},
-    {"environment", "stage environment", 0, 10, true, nullptr},
-    {"environment_rotate", "stage environment", -1e6, 1e6, true, nullptr},
+    {"hdr_file", "stage environment video image text solid shape", 0, 0, false,
+     ""},
+    {"environment", "stage environment video image text solid shape", 0, 10,
+     true, nullptr},
+    {"environment_rotate", "stage environment video image text solid shape",
+     -1e6, 1e6, true, nullptr},
+    // Per-layer lighting isolation (0 = own IBL only, 1 = inherit scene lights)
+    // and offscreen 3D depth compositing mode (z_merge = depth-intersect stage).
+    {"use_scene_lights", doc_visible_kinds, 0, 1, true, nullptr},
+    {"depth_composite", doc_visible_kinds, 0, 0, false, "z_merge layer"},
     {"behind", "stage environment", 0, 0, false, "colour image hdr"},
     {"background", "stage environment", 0, 0, false, ""},
     {"background_gradient", "stage environment", 0, 0, false, "linear radial"},
