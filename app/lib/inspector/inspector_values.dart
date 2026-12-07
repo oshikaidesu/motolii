@@ -60,9 +60,6 @@ class InspectorValues extends ChangeNotifier {
   CardActions actions = const CardActions();
   bool animateAll = false;
 
-  /// Macro slot (1..8) currently being dragged from its plug or click-armed to connect to a field.
-  final ValueNotifier<int?> macroDrag = ValueNotifier<int?>(null);
-
   bool _disposed = false;
 
   /// True after [dispose] has run so late async callbacks never touch disposed notifiers.
@@ -72,7 +69,6 @@ class InspectorValues extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    macroDrag.dispose();
     for (final w in _watched.values) {
       w.dispose();
     }

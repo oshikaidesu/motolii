@@ -11,14 +11,12 @@ import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
-import 'package:motolii/inspector/macros/macro_model.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/context_menu.dart'
     show ContextMenu, ContextMenuItem, ContextMenuState;
 import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/number_field.dart';
 import 'package:motolii/widgets/number_format.dart';
 
@@ -118,11 +116,6 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
       _keyWatch?.removeListener(_retold);
       _keyWatch = k..addListener(_retold);
     }
-    final drag = doc.macroDrag;
-    if (drag != _dragWatch) {
-      _dragWatch?.removeListener(_retold);
-      _dragWatch = drag..addListener(_retold);
-    }
   }
 
   @override
@@ -134,64 +127,21 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
   @override
   void didUpdateWidget(InspectorNumberField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.id != widget.id) {
-      _syncWatches();
-      _syncMacroWatch(_x.doc);
-    }
+    if (oldWidget.id != widget.id) _syncWatches();
   }
-
-  static final _macroMapKey = InspectorKey.value('macro_map');
 
   String? get _propName {
     final name = InspectorKey.stripValue(widget.id);
-    if (name == null ||
-        name.startsWith(InspectorKey.macroPrefix) ||
-        name.contains('.')) {
-      return null;
-    }
+    if (name == null || name.contains('.')) return null;
     return name;
   }
 
-  MacroBinding? _bindingOf(InspectorValues doc) {
-    final prop = _propName;
-    if (prop == null) return null;
-    return macroBindingOf(doc.strings[_macroMapKey] ?? '', prop);
-  }
-
   ValueListenable<int>? _keyWatch;
-  ValueListenable<int>? _macroWatch;
-  ValueListenable<int?>? _dragWatch;
-
-  void _syncMacroWatch(InspectorValues doc) {
-    final b = _bindingOf(doc);
-    final next = b == null ? null : doc.watch(InspectorKey.macro(b.slot));
-    if (next != _macroWatch) {
-      _macroWatch?.removeListener(_retold);
-      _macroWatch = next?..addListener(_retold);
-    }
-  }
-
-  void _connectToSlot(InspectorValues doc, int slot) {
-    final prop = _propName;
-    if (prop == null) return;
-    final raw = doc.strings[_macroMapKey] ?? '';
-    final (lo, hi) = defaultMacroRange(doc, prop);
-    doc.str(
-      _macroMapKey,
-      upsertMacroBinding(raw, (slot: slot, prop: prop, min: lo, max: hi)),
-    );
-    // Keep the slot armed while Map mode is on so multiple stacked FX can be bound in a row.
-    if (!(doc.flags['macros.map'] ?? false) && doc.macroDrag.value == slot) {
-      doc.macroDrag.value = null;
-    }
-  }
 
   @override
   void dispose() {
     _watch?.removeListener(_retold);
     _keyWatch?.removeListener(_retold);
-    _macroWatch?.removeListener(_retold);
-    _dragWatch?.removeListener(_retold);
     super.dispose();
   }
 
@@ -281,34 +231,6 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
           () => doc.setKey(id, KeyframeState.off),
         ),
       if (_propName case final prop?) ...[
-        if (_bindingOf(doc) case final b?)
-          (
-            'macro-unmap',
-            'Unmap from Macro ${b.slot}',
-            () => doc.str(
-              _macroMapKey,
-              removeMacroBinding(doc.strings[_macroMapKey] ?? '', prop),
-            ),
-          )
-        else
-          (
-            'macro-map',
-            'Map to Macro ${nextFreeMacroSlot(doc.strings[_macroMapKey] ?? '')}',
-            () {
-              final raw = doc.strings[_macroMapKey] ?? '';
-              final slot = nextFreeMacroSlot(raw);
-              final (lo, hi) = defaultMacroRange(doc, prop);
-              doc.str(
-                _macroMapKey,
-                upsertMacroBinding(raw, (
-                  slot: slot,
-                  prop: prop,
-                  min: lo,
-                  max: hi,
-                )),
-              );
-            },
-          ),
         if (doc.actions.drivenBy?.call(prop) case final driver?) ...[
           (
             'behav-select',
@@ -395,13 +317,6 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
       ]);
       return true;
     }
-    // Click-armed plug connection: clicking any mappable field connects it immediately.
-    if (e.buttons == kPrimaryButton &&
-        _x.doc.macroDrag.value != null &&
-        _propName != null) {
-      _connectToSlot(_x.doc, _x.doc.macroDrag.value!);
-      return true;
-    }
     final inKeyZone =
         e.localPosition.dx >= w - _pad - Shape.z(14) &&
         (widget.compact || e.localPosition.dy >= _height - Shape.z(20));
@@ -462,28 +377,18 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
   @override
   Widget build(BuildContext context) {
     final x = InspectorScope.of(context);
-    _syncMacroWatch(x.doc);
-    final binding = _bindingOf(x.doc);
-    final dragSlot = _propName != null ? x.doc.macroDrag.value : null;
     // Dim dot = animated, lit dot = keyframe at playhead, hollow = can be keyed but has none.
     final ks = _keys = x.doc.keys[widget.id] ?? RowInfo.of(context).keys;
     _marked = ks != KeyframeState.off || x.doc.keys.containsKey(widget.id);
-    final curVal = binding != null
-        ? evaluateBoundShown(x.doc, binding)
-        : x.doc.get(widget.id);
+    final curVal = x.doc.get(widget.id);
     final isModified =
-        !widget.compact &&
-        binding == null &&
-        curVal != null &&
-        (curVal - _p.def).abs() > 1e-4;
+        !widget.compact && curVal != null && (curVal - _p.def).abs() > 1e-4;
     final field = ContextMenu(
       key: _menu,
       child: NumberField(
         // Strip the value prefix so the field shows the engine's name.
         name: InspectorKey.rawName(widget.id),
-        value: () => binding != null
-            ? evaluateBoundShown(x.doc, binding)
-            : _x.doc.get(widget.id),
+        value: () => _x.doc.get(widget.id),
         text: (v, w) => formatNumber(v, _p.dec, tight: w < decimalsMinWidth),
         // A compact field's row names the unit once, before its cells.
         unit: (v, w) => w < unitMinWidth || widget.compact
@@ -539,7 +444,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final revertRight = widget.glyph != null
         ? InspectorSkin.glyph + _pad
         : _pad - 3;
-    final withRevert = !isModified
+    return !isModified
         ? field
         : Stack(
             children: [
@@ -555,170 +460,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
               ),
             ],
           );
-    if (_propName == null) return withRevert;
-    final dotColor = binding != null ? macroSlotColor(binding.slot) : null;
-    final dragTone = dragSlot != null ? macroSlotColor(dragSlot) : null;
-    final mNorm = binding != null
-        ? ((x.doc.get(InspectorKey.macro(binding.slot)) ?? 0.0) / 100.0).clamp(
-            0.0,
-            1.0,
-          )
-        : 0.0;
-    final shownLo = binding != null
-        ? macroToShown(x.doc, binding.prop, binding.min)
-        : 0.0;
-    final shownHi = binding != null
-        ? macroToShown(x.doc, binding.prop, binding.max)
-        : 0.0;
-    final shownNow = binding != null ? evaluateBoundShown(x.doc, binding) : 0.0;
-
-    return DragTarget<int>(
-      onWillAcceptWithDetails: (d) => d.data >= 1 && d.data <= macroSlotCount,
-      onAcceptWithDetails: (d) => _connectToSlot(x.doc, d.data),
-      builder: (context, candidates, _) {
-        final hovered = candidates.isNotEmpty;
-        final hoverTone = hovered
-            ? macroSlotColor(candidates.first!)
-            : dragTone;
-        return Stack(
-          children: [
-            withRevert,
-            if (hoverTone != null) ...[
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: hoverTone.withValues(alpha: hovered ? 0.18 : 0.07),
-                      borderRadius: Shape.round(6),
-                      border: Border.all(
-                        color: hoverTone.withValues(
-                          alpha: hovered ? 0.90 : 0.45,
-                        ),
-                        width: hovered ? 1.5 : 1.0,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (dragSlot != null)
-                Positioned(
-                  right: 4,
-                  top: 2,
-                  child: IgnorePointer(
-                    child: Text(
-                      'M$dragSlot',
-                      style: TextStyles.micro(
-                        hoverTone.withValues(alpha: hovered ? 1.0 : 0.72),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-            if (dotColor != null) ...[
-              Positioned(
-                left: 3,
-                top: 3,
-                child: IgnorePointer(
-                  child: Container(
-                    key: ValueKey('macro-dot:${widget.id}'),
-                    width: 5,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: dotColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 4,
-                right: 4,
-                bottom: 2,
-                height: 4,
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    key: ValueKey('macro-range:${widget.id}'),
-                    painter: Draw(
-                      (c, s) => _drawMacroRangeBand(
-                        c,
-                        s,
-                        dotColor,
-                        pMin: _p.min,
-                        pMax: _p.max,
-                        lo: shownLo,
-                        hi: shownHi,
-                        now: shownNow,
-                        mNorm: mNorm,
-                      ),
-                      (
-                        dotColor,
-                        _p.min,
-                        _p.max,
-                        shownLo,
-                        shownHi,
-                        shownNow,
-                        mNorm,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        );
-      },
-    );
   }
-}
-
-/// Paints an inline Bitwig/Serum-style modulation range band along the bottom of a field.
-void _drawMacroRangeBand(
-  Canvas c,
-  Size s,
-  Color col, {
-  required double? pMin,
-  required double? pMax,
-  required double lo,
-  required double hi,
-  required double now,
-  required double mNorm,
-}) {
-  final cy = s.height * 0.5;
-  final bounded = pMin != null && pMax != null && pMax > pMin;
-  if (!bounded) {
-    final fillW = s.width * mNorm.clamp(0.0, 1.0);
-    c.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, cy - 1, fillW, 2),
-        const Radius.circular(1),
-      ),
-      Paint()..color = col.withValues(alpha: 0.75),
-    );
-    return;
-  }
-  final span = pMax - pMin;
-  final uLo = ((lo - pMin) / span).clamp(0.0, 1.0);
-  final uHi = ((hi - pMin) / span).clamp(0.0, 1.0);
-  final uNow = ((now - pMin) / span).clamp(0.0, 1.0);
-  final x0 = (uLo < uHi ? uLo : uHi) * s.width;
-  final x1 = (uLo < uHi ? uHi : uLo) * s.width;
-
-  // Active modulation range band.
-  c.drawRRect(
-    RRect.fromRectAndRadius(
-      Rect.fromLTRB(x0, cy - 1, x1, cy + 1),
-      const Radius.circular(1),
-    ),
-    Paint()..color = col.withValues(alpha: 0.45),
-  );
-  // Min & Max endpoint ticks.
-  final tickPaint = Paint()
-    ..color = col.withValues(alpha: 0.85)
-    ..strokeWidth = 1.2;
-  c.drawLine(Offset(x0, 0), Offset(x0, s.height), tickPaint);
-  c.drawLine(Offset(x1, 0), Offset(x1, s.height), tickPaint);
-  // Live value pip.
-  c.drawCircle(Offset(uNow * s.width, cy), 1.9, Paint()..color = col);
 }
 
 /// Quiet modified-value indicator in the corner of a property block; 1 click reverts to default.

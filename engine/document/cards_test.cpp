@@ -45,11 +45,19 @@ class Layer {
   Layer(const char* kind)
       : d(new Doc) {  // (not freed, as the engine never frees one either)
     sqlite3_open(":memory:", &d->file);
-    sqlite3_exec(d->file,
-                 "create table keyframe(layer integer, name text, at numeric, "
-                 "value, easing text, primary key(layer, name, at)) "
-                 "without rowid;",
-                 nullptr, nullptr, nullptr);
+    sqlite3_exec(
+        d->file,
+        "create table keyframe(layer integer, name text, at numeric, "
+        "value, easing text, primary key(layer, name, at)) without rowid;"
+        "create table easing(name text primary key, expression text) without "
+        "rowid;"
+        "create table undo_step(n integer primary key, change blob, undone "
+        "integer default 0, made real);"
+        "create table history_step(n integer primary key, made real, summary "
+        "text, changes text);"
+        "create table layer(id integer primary key autoincrement);"
+        "create table setting(name text primary key, value text) without rowid;",
+        nullptr, nullptr, nullptr);
     Say("kind", kind);
   }
   void Say(const char* name, const char* word, int id = 1) {
@@ -203,49 +211,111 @@ TEST(Cards, VideoShowsAudioCardWithoutTimelineControls) {
     EXPECT_EQ(line.find(moved), std::string::npos) << line;
 }
 
-TEST(Cards, MacrosCardAppearsWhenMappedAndDrivesTargets) {
+TEST(Cards, SignalsPipeDrivesNumbersRelativelyAndStacksWithoutMacrosCard) {
   Layer shape("shape");
   EXPECT_FALSE(Has(shape.Cards(), "Macros"));
-  EXPECT_TRUE(Has(shape.more, "Macros")) << shape.more;
-  shape.Say("macro_map", "1 rotate -45 45\n1 scale_x 0.5 1.5");
-  EXPECT_TRUE(Has(shape.Cards(), "Macros"));
-  shape.Put("macro_1", 0.5);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "rotate", 0, 0), 0.0, 1e-6);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "scale_x", 0, 1), 1.0, 1e-6);
-  shape.Put("macro_1", 1.0);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "rotate", 0, 0), 45.0, 1e-6);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "scale_x", 0, 1), 1.5, 1e-6);
-  // Inverted range (lo > hi) works like Ableton's Invert Range.
-  shape.Say("macro_map", "2 opacity 1.0 0.0");
-  shape.Put("macro_2", 0.75);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "opacity", 0, 1), 0.25, 1e-6);
+  EXPECT_FALSE(Has(shape.more, "Macros")) << shape.more;
 
-  // Wave signal source drives targets over time without keyframes.
-  shape.Say("macro_sources", "1 wave sine 1.0 0.0\n2 wave square 2.0 0.0");
-  shape.Say("macro_map", "1 rotate 0 100\n2 opacity 0.2 0.8");
-  EXPECT_NEAR(doc_number(*shape.d, 1, "rotate", 0.0, 0), 50.0, 1e-5);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "rotate", 0.25, 0), 100.0, 1e-5);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "rotate", 0.75, 0), 0.0, 1e-5);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "macro_1", 0.25, 0), 1.0, 1e-5);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "opacity", 0.1, 1), 0.8, 1e-5);
-  EXPECT_NEAR(doc_number(*shape.d, 1, "opacity", 0.35, 1), 0.2, 1e-5);
+  // Relative `+` pipe adds on top of keyframes (Base + Wave) without clobbering.
+  ASSERT_TRUE(doc_key(*shape.d, 1, "rotate", 0.0, 10.0));
+  ASSERT_TRUE(doc_key(*shape.d, 1, "rotate", 1.0, 50.0));
+  shape.Say("signals",
+            "rotate + -20 20 wave sine 1.0 0.0\n"
+            "opacity = 1.0 0.0 wave square 2.0 0.0");
+  // At t=0.0: base=10, sin(0)=0 -> wave=0.5 -> mapped=0 -> 10.
+  EXPECT_NEAR(doc_number(*shape.d, 1, "rotate", 0.0, 0), 10.0, 1e-5);
+  // At t=0.25: base=20, sin(pi/2)=1 -> wave=1.0 -> mapped=+20 -> 40.
+  EXPECT_NEAR(doc_number(*shape.d, 1, "rotate", 0.25, 0), 40.0, 1e-5);
+  // Inverted range on `=`: square is 1 at t=0.1 -> 0.0, 0 at t=0.35 -> 1.0.
+  EXPECT_NEAR(doc_number(*shape.d, 1, "opacity", 0.1, 1), 0.0, 1e-5);
+  EXPECT_NEAR(doc_number(*shape.d, 1, "opacity", 0.35, 1), 1.0, 1e-5);
+
+  // Stacked pipes (`+` then `*`) and `!` mute flag.
+  shape.Say("signals",
+            "scale_x + 0 1 wave sine 1.0 0.0\n"
+            "scale_x !+ 0 100 wave sine 1.0 0.0\n"
+            "scale_x * 2 2 wave sine 1.0 0.0");
+  shape.Put("scale_x", 1.0);
+  // Base 1.0 + 1.0 (at t=0.25, muted +100 skipped) * 2.0 = 4.0.
+  EXPECT_NEAR(doc_number(*shape.d, 1, "scale_x", 0.25, 1), 4.0, 1e-5);
+
+  // Same-layer & cross-layer `ref` linking + cycle guard.
+  shape.Say("kind", "shape", 2);
+  shape.Put("rotate", 90.0, 1);
+  shape.Say("signals", "", 1);
+  shape.Say("signals", "scale_x = 1.0 3.0 ref 1 rotate 0 180", 2);
+  EXPECT_NEAR(doc_number(*shape.d, 2, "scale_x", 0, 1), 2.0, 1e-5);
+  shape.Say("signals", "rotate = 0 180 ref 2 scale_x 1 3", 1);
+  EXPECT_TRUE(std::isfinite(doc_number(*shape.d, 2, "scale_x", 0, 1)));
 }
 
-TEST(Cards, MacroLayerSourceLinksLayersAndGuardsCycles) {
-  Layer doc("shape");
-  doc.Say("kind", "shape", 2);
-  doc.Put("rotate", 90.0, 1);
-  // Layer 2 slot 1 reads layer 1's rotate in [0, 180] -> [0, 1] -> scale_x [1, 3].
-  doc.Say("macro_sources", "1 layer 1 rotate 0 180", 2);
-  doc.Say("macro_map", "1 scale_x 1.0 3.0", 2);
-  EXPECT_NEAR(doc_number(*doc.d, 2, "macro_1", 0, 0), 0.5, 1e-5);
-  EXPECT_NEAR(doc_number(*doc.d, 2, "scale_x", 0, 1), 2.0, 1e-5);
+TEST(Cards, DiscreteWordKeyframesAndMorphPipesUnifyWithEvalCtx) {
+  Layer doc("text");
+  doc.Say("text", "Motolii");
+  ASSERT_TRUE(doc_key_word(*doc.d, 1, "blend", 0.0, "multiply", "crossfade"));
+  ASSERT_TRUE(doc_key_word(*doc.d, 1, "blend", 1.0, "screen"));
+  EXPECT_EQ(doc_keys(*doc.d, 1, "blend"), 2);
 
-  // Mutual cycle (layer 1 reads layer 2's scale_x) must terminate safely.
-  doc.Say("macro_sources", "1 layer 2 scale_x 1 3", 1);
-  doc.Say("macro_map", "1 rotate 0 180", 1);
-  const double v = doc_number(*doc.d, 2, "scale_x", 0, 1);
-  EXPECT_TRUE(std::isfinite(v));
+  // Endpoints stay single-eval (blending() == false).
+  const DocSample s0 = doc_sample(*doc.d, 1, "blend", 0.0);
+  EXPECT_TRUE(s0.is_word);
+  EXPECT_EQ(s0.word(), "multiply");
+  EXPECT_FALSE(s0.blending());
+
+  // Mid-segment carries (a, b, u, how) for dual-eval Crossfade.
+  const DocSample sMid = doc_sample(*doc.d, 1, "blend", 0.25);
+  EXPECT_TRUE(sMid.is_word);
+  EXPECT_EQ(sMid.a_word, "multiply");
+  EXPECT_EQ(sMid.b_word, "screen");
+  EXPECT_NEAR(sMid.u, 0.25, 1e-6);
+  EXPECT_EQ(sMid.how, Transition::Crossfade);
+  EXPECT_TRUE(sMid.blending());
+  EXPECT_EQ(sMid.word(), "multiply");
+  EXPECT_EQ(doc_word_at(*doc.d, 1, "blend", 0.75), "screen");
+
+  // Discrete morph pipe `~` works with zero keyframes, driven by EvalCtx index & field.
+  doc.Say("box_shape", "rect");
+  doc.Say("signals",
+          "box_shape ~ morph circle 0 1 index linear 0 1\n"
+          "opacity = 0 1 field 0 0 100");
+  EvalCtx ctxIdx;
+  ctxIdx.index = 1;
+  ctxIdx.count = 5;  // 1 / 4 = 0.25
+  const DocSample m = doc_sample(*doc.d, 1, "box_shape", ctxIdx);
+  EXPECT_TRUE(m.is_word);
+  EXPECT_EQ(m.a_word, "rect");
+  EXPECT_EQ(m.b_word, "circle");
+  EXPECT_NEAR(m.u, 0.25, 1e-6);
+  EXPECT_EQ(m.how, Transition::Morph);
+  EXPECT_TRUE(m.blending());
+
+  EvalCtx ctxField;
+  ctxField.x = 60.0;
+  ctxField.y = 80.0;  // dist = 100 -> falloff 0.0
+  EXPECT_NEAR(doc_number(*doc.d, 1, "opacity", ctxField, 1.0), 0.0, 1e-6);
+  ctxField.x = 30.0;
+  ctxField.y = 40.0;  // dist = 50 -> falloff 0.5
+  EXPECT_NEAR(doc_number(*doc.d, 1, "opacity", ctxField, 1.0), 0.5, 1e-6);
+
+  // Full SQLite reload round-trip preserves discrete word keyframes & transitions.
+  doc_forget(*doc.d);
+  const DocSample afterReload = doc_sample(*doc.d, 1, "blend", 0.25);
+  EXPECT_TRUE(afterReload.is_word);
+  EXPECT_EQ(afterReload.a_word, "multiply");
+  EXPECT_EQ(afterReload.b_word, "screen");
+  EXPECT_NEAR(afterReload.u, 0.25, 1e-6);
+  EXPECT_EQ(afterReload.how, Transition::Crossfade);
+
+  // Hardening: nullptr word rejects numeric/enum/locked bypass, NaN/Inf and
+  // fanout self-cycles terminate safely in O(1).
+  EXPECT_FALSE(doc_key_word(*doc.d, 1, "opacity", 0.0, nullptr));
+  EXPECT_FALSE(doc_key_word(*doc.d, 1, "blend", 0.0, nullptr));
+  std::string fanout;
+  for (int k = 0; k < 16; ++k) fanout += "rotate + 0 1 ref 1 rotate 0 1\n";
+  fanout += "rotate + nan inf wave noise 1e20 0\n";
+  doc.Say("signals", fanout.c_str());
+  const double safe = doc_number(*doc.d, 1, "rotate", 1.0, 0.0);
+  EXPECT_TRUE(std::isfinite(safe));
 }
 
 TEST(Cards, CameraFrameCenteredAndZTargetInterpolation) {

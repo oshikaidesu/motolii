@@ -305,14 +305,8 @@ Map<String, String> inspectorWords(WorkspaceController ws, int? id) {
     if (m.word(t, 'kind') == 'text') 'lacks': _lacks(ws, t),
     // The shape type (rect, polygon, star, …) so the Paths preview matches the engine's rendering.
     'shape': m.word(t, 'shape'),
-    // Macro mappings & labels are read even before the Macros card is open so
-    // any number field's right-click menu can map/unmap directly.
-    if (t > 0) ...{
-      InspectorKey.value('macro_map'): m.word(t, 'macro_map'),
-      InspectorKey.value('macro_sources'): m.word(t, 'macro_sources'),
-      InspectorKey.value('macro_names'): m.word(t, 'macro_names'),
-      InspectorKey.value('macro_vars'): m.word(t, 'macro_vars'),
-    },
+    // Universal per-property signal pipes for this layer.
+    if (t > 0) InspectorKey.value('signals'): m.word(t, 'signals'),
   };
 }
 

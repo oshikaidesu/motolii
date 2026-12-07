@@ -190,6 +190,10 @@ int motolii_say(Motolii* m, int layer, const char* name, const char* word);
 /* Sets a keyframe of a property at a time. */
 int motolii_key(Motolii* m, int layer, const char* name, double at,
                 double number);
+/* Sets a discrete/word keyframe of a property at a time, with optional
+   transition/easing (e.g. "step", "crossfade", "morph smooth", "lag"). */
+int motolii_key_word(Motolii* m, int layer, const char* name, double at,
+                     const char* word, const char* easing);
 /* Creates keyframes of a property from the notes of a MIDI file, held (not
    interpolated), as om_midi does. `kind` selects what each note keys: velocity
    (0 to 1), pitch, count, on (1 or 0), or bool. channel -1 means any channel.
@@ -251,6 +255,11 @@ int motolii_shows(Motolii* m, int layer, const char* name, double at,
    a property, and none if the property has none. */
 int motolii_layers(Motolii* m, int* layers, int room);
 const char* motolii_word(Motolii* m, int layer, const char* name);
+/* Returns a property's discrete/word value evaluated at time `at`. */
+const char* motolii_word_at(Motolii* m, int layer, const char* name, double at);
+/* Returns the unified Sample of ANY property at time `at` as a single TSV line:
+   "word\t<a>\t<b>\t<u>\t<how>" or "num\t<a>\t<b>\t<u>\t<how>". */
+const char* motolii_sample(Motolii* m, int layer, const char* name, double at);
 /* The SVG path of a shape layer's outline at the current time, with all path
    operators (round, bloat, zigzag, offset) applied. Coordinates are centred at
    the origin, 1 unit high (-0.5..+0.5 in y, -0.5*wide..+0.5*wide in x). Returns

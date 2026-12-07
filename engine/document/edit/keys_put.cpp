@@ -22,6 +22,30 @@ bool doc_key(Doc& d, int layer, const char* name, double at, double is) {
   const bool stayed = !doc_keys(d, layer, name, -1.0) && at != 0.0;
   return doc_write_key(d, layer, name, at, is, nullptr, stayed);
 }
+bool doc_key_word(Doc& d, int layer, const char* name, double at,
+                  const char* word, const char* easing) {
+  if (!(at >= 0.0 && at <= 1e6))
+    return d.error =
+               "a key is at a moment of the stage: from 0 to 1000000 seconds",
+           false;
+  const char* w = word ? word : "";
+  if (!doc_knows(d, layer, name, nullptr, w, false)) return false;
+  const bool stayed = !doc_keys(d, layer, name, -1.0) && at != 0.0;
+  return doc_write_word_key(d, layer, name, at, w, easing, stayed);
+}
+bool doc_put_word(Doc& d, int layer, const char* name, double at,
+                  const char* word) {
+  const char* w = word ? word : "";
+  if (!doc_knows(d, layer, name, nullptr, w)) return false;
+  if (doc_keys(d, layer, name) > 0 || (d.keying.on && at <= d.keying.from))
+    return doc_key_word(d, layer, name, at, w);
+  if (!d.keying.on) return doc_say(d, layer, name, w);
+  const std::string was = doc_word_at(d, layer, name, d.keying.from);
+  doc_act(d);
+  doc_key_word(d, layer, name, d.keying.from, was.c_str());
+  doc_key_word(d, layer, name, at, w);
+  return doc_acted(d);
+}
 bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
                   const double* is, const char* easing) {
   for (int i = 0; i < n; ++i) {
@@ -41,7 +65,7 @@ bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
 int doc_keys(Doc& d, int layer, const char* name, double at) {
   if (!name) return 0;
   const core::Property* p = doc_core_prop(d, layer, std::string_view(name));
-  if (!p || !p->hasNumeric) return 0;
+  if (!p || (!p->hasNumeric && !p->hasWord)) return 0;
   const size_t count = p->key_count();
   if (at < 0.0) return doc_core_is_keyed(*p) ? (int)count : 0;
   int n = 0;

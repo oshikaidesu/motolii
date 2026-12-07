@@ -54,18 +54,55 @@ void clear_numeric(core::Property& p) {
   p.keyframes.clear();
 }
 
+void parse_transition_easing(const std::string& raw, core::Transition& out_tr,
+                             std::string& out_curve) {
+  out_tr = core::Transition::Auto;
+  size_t s = 0;
+  while (s < raw.size() && (raw[s] == ' ' || raw[s] == '\t')) ++s;
+  size_t e = s;
+  while (e < raw.size() && raw[e] != ' ' && raw[e] != '\t') ++e;
+  std::string head = raw.substr(s, e - s);
+  std::string low = head;
+  for (char& ch : low)
+    if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+  if (low == "step") out_tr = core::Transition::Step;
+  else if (low == "crossfade") out_tr = core::Transition::Crossfade;
+  else if (low == "morph") out_tr = core::Transition::Morph;
+  else if (low == "lag") out_tr = core::Transition::Lag;
+  else if (low == "scramble") out_tr = core::Transition::Scramble;
+  if (out_tr != core::Transition::Auto) {
+    while (e < raw.size() && (raw[e] == ' ' || raw[e] == '\t')) ++e;
+    out_curve = raw.substr(e);
+  } else {
+    out_curve = raw;
+  }
+}
+
 core::Keyframe make_core_keyframe(double at, double val,
                                   const std::string& easing) {
+  core::Transition tr = core::Transition::Auto;
+  std::string curve;
+  parse_transition_easing(easing, tr, curve);
   Interp kind;
   const bool builtin =
-      interp_said(easing.empty() ? "Linear" : easing, &kind) == 0;
+      interp_said(curve.empty() ? "Linear" : curve, &kind) == 0;
   core::Keyframe kf;
   kf.time = at;
   kf.value = val;
+  kf.isWord = false;
   kf.easing = easing;
+  kf.transition = tr;
   kf.interpKind = static_cast<uint8_t>(kind.kind);
   for (int i = 0; i < 8; ++i) kf.interpParams[(size_t)i] = kind.p[i];
-  if (!builtin) kf.ownEasing = easing;
+  if (!builtin) kf.ownEasing = curve;
+  return kf;
+}
+
+core::Keyframe make_core_word_keyframe(double at, const std::string& word,
+                                       const std::string& easing) {
+  core::Keyframe kf = make_core_keyframe(at, 0.0, easing);
+  kf.isWord = true;
+  kf.word = word;
   return kf;
 }
 
@@ -92,9 +129,8 @@ void ingest_row_into_props(sqlite3_stmt* st, core::PropertyMap& props) {
     prop.hasWord = true;
     prop.isWord = true;
     prop.word = vc ? vc : "";
-    // Preserve numeric fallback for text rows carrying easing/time metadata.
-    if (etype != SQLITE_NULL || at != 0.0)
-      pushKey(prop, sqlite3_column_double(st, 3));
+    prop.keyframes.push_back(make_core_word_keyframe(at, prop.word, easing));
+    if (etype != SQLITE_NULL) prop.hasExplicitEasing = true;
   } else if (vtype == SQLITE_INTEGER || vtype == SQLITE_FLOAT) {
     pushKey(props[name], sqlite3_column_double(st, 3));
   }
@@ -103,22 +139,35 @@ void ingest_row_into_props(sqlite3_stmt* st, core::PropertyMap& props) {
 void finalize_single_prop(const core::PropertyMap& props,
                           const std::string& name, core::Property& prop) {
   prop.loop.clear();
-  if (prop.hasNumeric) {
-    if (prop.keyframes.size() == 1 && prop.keyframes[0].time == 0.0 &&
-        !prop.hasExplicitEasing) {
+  if (prop.keyframes.size() == 1 && prop.keyframes[0].time == 0.0 &&
+      !prop.hasExplicitEasing) {
+    if (prop.keyframes[0].isWord) {
+      prop.word = prop.keyframes[0].word;
+    } else {
       prop.number = prop.keyframes[0].value;
-      prop.keyframes.clear();
-    } else if (!prop.keyframes.empty()) {
-      std::sort(prop.keyframes.begin(), prop.keyframes.end(),
-                [](const core::Keyframe& a, const core::Keyframe& b) {
-                  return a.time < b.time;
-                });
-      prop.number = prop.keyframes.front().value;
-      if (prop.keyframes.size() > 1) {
-        if (const auto lit = props.find(name + "_loop");
-            lit != props.end() && lit->second.hasWord)
-          prop.loop = lit->second.word;
+    }
+    prop.keyframes.clear();
+  } else if (!prop.keyframes.empty()) {
+    std::sort(prop.keyframes.begin(), prop.keyframes.end(),
+              [](const core::Keyframe& a, const core::Keyframe& b) {
+                return a.time < b.time;
+              });
+    for (const core::Keyframe& kf : prop.keyframes) {
+      if (!kf.isWord) {
+        prop.number = kf.value;
+        break;
       }
+    }
+    for (const core::Keyframe& kf : prop.keyframes) {
+      if (kf.isWord) {
+        prop.word = kf.word;
+        break;
+      }
+    }
+    if (prop.keyframes.size() > 1) {
+      if (const auto lit = props.find(name + "_loop");
+          lit != props.end() && lit->second.hasWord)
+        prop.loop = lit->second.word;
     }
   }
   prop.isWord = prop.hasWord;
@@ -357,6 +406,8 @@ void apply_hold_overlay_to_props(const DocHeld& held, int lid, double fps,
       prop.isWord = true;
       prop.hasWord = true;
       prop.word = w;
+      prop.keyframes.clear();
+      prop.hasExplicitEasing = false;
     }
   };
   if (held.layer == lid) overlayHeld(held.tried, held.said);
@@ -370,7 +421,7 @@ void apply_hold_overlay_to_props(const DocHeld& held, int lid, double fps,
       kit != held.key_moves.end() && !kit->second.empty()) {
     const double tol = 0.49 / std::max(1.0, fps);
     for (auto& [pname, prop] : props) {
-      if (!prop.hasNumeric) continue;
+      if (!prop.hasNumeric && !prop.hasWord) continue;
       const size_t n = prop.key_count();
       if (n == 0) continue;
       bool any = false;
@@ -385,8 +436,12 @@ void apply_hold_overlay_to_props(const DocHeld& held, int lid, double fps,
         if (any) break;
       }
       if (!any) continue;
-      if (prop.keyframes.empty())
-        prop.keyframes.push_back(make_core_keyframe(0.0, prop.number, ""));
+      if (prop.keyframes.empty()) {
+        if (prop.hasWord && !prop.hasNumeric)
+          prop.keyframes.push_back(make_core_word_keyframe(0.0, prop.word, ""));
+        else
+          prop.keyframes.push_back(make_core_keyframe(0.0, prop.number, ""));
+      }
       std::vector<double> next_at(prop.keyframes.size());
       for (size_t i = 0; i < prop.keyframes.size(); ++i) {
         const double curT = prop.keyframes[i].time;
@@ -409,7 +464,10 @@ void apply_hold_overlay_to_props(const DocHeld& held, int lid, double fps,
                        [](const core::Keyframe& a, const core::Keyframe& b) {
                          return a.time < b.time;
                        });
-      prop.number = prop.keyframes.front().value;
+      if (prop.keyframes.front().isWord)
+        prop.word = prop.keyframes.front().word;
+      else
+        prop.number = prop.keyframes.front().value;
     }
   }
 }
@@ -440,30 +498,34 @@ bool insert_property_rows(sqlite3* db, int layer, const std::string& name,
       sqlite3_bind_text(ins.st, 5, easing.c_str(), -1, SQLITE_TRANSIENT);
   };
 
-  if (prop.hasNumeric) {
-    if (prop.keyframes.empty()) {
+  if (!prop.keyframes.empty()) {
+    bool wroteWord = false;
+    for (const core::Keyframe& kf : prop.keyframes) {
+      bindRow(kf.time, kf.easing);
+      if (kf.isWord) {
+        sqlite3_bind_text(ins.st, 4, kf.word.c_str(), -1, SQLITE_TRANSIENT);
+        wroteWord = true;
+      } else {
+        sqlite3_bind_double(ins.st, 4, kf.value);
+      }
+      if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
+    }
+    if (prop.hasWord && !wroteWord) {
+      bindRow(0.0, "");
+      sqlite3_bind_text(ins.st, 4, prop.word.c_str(), -1, SQLITE_TRANSIENT);
+      if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
+    }
+  } else {
+    if (prop.hasNumeric) {
       bindRow(0.0, "");
       sqlite3_bind_double(ins.st, 4, prop.number);
       if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
-    } else {
-      for (const core::Keyframe& kf : prop.keyframes) {
-        bindRow(kf.time, kf.easing);
-        sqlite3_bind_double(ins.st, 4, kf.value);
-        if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
-      }
     }
-  }
-  if (prop.hasWord) {
-    std::string wordEasing;
-    for (const core::Keyframe& kf : prop.keyframes) {
-      if (kf.time == 0.0) {
-        wordEasing = kf.easing;
-        break;
-      }
+    if (prop.hasWord) {
+      bindRow(0.0, "");
+      sqlite3_bind_text(ins.st, 4, prop.word.c_str(), -1, SQLITE_TRANSIENT);
+      if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
     }
-    bindRow(0.0, wordEasing);
-    sqlite3_bind_text(ins.st, 4, prop.word.c_str(), -1, SQLITE_TRANSIENT);
-    if (sqlite3_step(ins.st) != SQLITE_DONE) return false;
   }
   return true;
 }
@@ -521,8 +583,24 @@ const core::Property* find_layer_prop(const core::CoreDocument& core, int layer,
   return it == l->properties.end() ? nullptr : &it->second;
 }
 
+void recompute_prop_flags(core::Property& p) {
+  if (p.keyframes.empty()) return;
+  p.hasNumeric = std::any_of(
+      p.keyframes.begin(), p.keyframes.end(),
+      [](const core::Keyframe& k) { return !k.isWord; });
+  p.hasWord = std::any_of(
+      p.keyframes.begin(), p.keyframes.end(),
+      [](const core::Keyframe& k) { return k.isWord; });
+  p.isWord = p.hasWord;
+  if (!p.hasWord) p.word.clear();
+  p.hasExplicitEasing = std::any_of(
+      p.keyframes.begin(), p.keyframes.end(),
+      [](const core::Keyframe& k) { return !k.easing.empty(); });
+}
+
 void apply_key_upsert(core::Property& p, double at, double value,
                       const char* explicit_easing, bool replace_stayed) {
+  if (explicit_easing && !*explicit_easing) explicit_easing = nullptr;
   if (replace_stayed) p = core::Property{};
   if (p.hasNumeric && p.keyframes.empty())
     p.keyframes.push_back(make_core_keyframe(0.0, p.number, ""));
@@ -533,25 +611,44 @@ void apply_key_upsert(core::Property& p, double at, double value,
   bool found = false;
   for (core::Keyframe& kf : p.keyframes) {
     if (kf.time == at) {
+      kf.isWord = false;
+      kf.word.clear();
       kf.value = value;
-      if (kf.easing.empty() && newHasEasing) {
+      if (explicit_easing != nullptr || (kf.easing.empty() && newHasEasing))
         kf = make_core_keyframe(at, value, newEasing);
-        p.hasExplicitEasing = true;
-      }
       found = true;
       break;
     }
   }
-  if (!found) {
-    p.keyframes.push_back(make_core_keyframe(at, value, newEasing));
-    if (newHasEasing) p.hasExplicitEasing = true;
+  if (!found) p.keyframes.push_back(make_core_keyframe(at, value, newEasing));
+  recompute_prop_flags(p);
+}
+
+void apply_word_key_upsert(core::Property& p, double at, const std::string& w,
+                           const char* explicit_easing, bool replace_stayed) {
+  if (explicit_easing && !*explicit_easing) explicit_easing = nullptr;
+  if (replace_stayed) p = core::Property{};
+  if (p.hasWord && p.keyframes.empty())
+    p.keyframes.push_back(make_core_word_keyframe(0.0, p.word, ""));
+  const bool newHasEasing = (explicit_easing != nullptr || at == 0.0);
+  const std::string newEasing =
+      explicit_easing ? std::string(explicit_easing)
+                      : (at == 0.0 ? std::string("Linear") : std::string());
+  bool found = false;
+  for (core::Keyframe& kf : p.keyframes) {
+    if (kf.time == at) {
+      kf.isWord = true;
+      kf.word = w;
+      if (explicit_easing != nullptr || (kf.easing.empty() && newHasEasing))
+        kf = make_core_word_keyframe(at, w, newEasing);
+      found = true;
+      break;
+    }
   }
-  p.hasNumeric = true;
-  if (p.hasWord && at == 0.0) {
-    p.hasWord = false;
-    p.isWord = false;
-    p.word.clear();
-  }
+  if (!found)
+    p.keyframes.push_back(make_core_word_keyframe(at, w, newEasing));
+  recompute_prop_flags(p);
+  if (p.word.empty() || at == 0.0) p.word = w;
 }
 
 template <typename Fn>
@@ -902,17 +999,38 @@ bool doc_write_word(Doc& d, int layer, const char* name, const char* word) {
         p.hasWord = true;
         p.isWord = true;
         p.word = w;
-        if (p.hasNumeric && p.keyframes.empty() && !p.hasExplicitEasing) {
-          clear_numeric(p);
-        } else if (p.hasNumeric && !p.keyframes.empty()) {
+        if (!p.keyframes.empty()) {
           p.keyframes.erase(
               std::remove_if(p.keyframes.begin(), p.keyframes.end(),
                              [](const core::Keyframe& kf) {
-                               return kf.time == 0.0 && kf.easing.empty();
+                               return kf.isWord || kf.time == 0.0;
                              }),
               p.keyframes.end());
-          if (p.keyframes.empty()) clear_numeric(p);
         }
+        if (p.keyframes.empty()) {
+          clear_numeric(p);
+          p.hasExplicitEasing = false;
+        } else {
+          p.hasNumeric = std::any_of(
+              p.keyframes.begin(), p.keyframes.end(),
+              [](const core::Keyframe& k) { return !k.isWord; });
+          p.hasExplicitEasing = std::any_of(
+              p.keyframes.begin(), p.keyframes.end(),
+              [](const core::Keyframe& k) { return !k.easing.empty(); });
+        }
+        return true;
+      });
+}
+
+bool doc_write_word_key(Doc& d, int layer, const char* name, double at,
+                        const char* word, const char* explicit_easing,
+                        bool replace_stayed) {
+  const std::string w = word ? word : "";
+  return doc_mutate_prop(
+      d, layer, name,
+      [&](core::PropertyMap& props, const std::string& key) {
+        apply_word_key_upsert(props[key], at, w, explicit_easing,
+                              replace_stayed);
         return true;
       });
 }
@@ -982,19 +1100,24 @@ bool doc_write_key_easing(Doc& d, int layer, const char* name, double at,
       d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         auto it = props.find(key);
-        if (it == props.end() || !it->second.hasNumeric) return false;
+        if (it == props.end() || (!it->second.hasNumeric && !it->second.hasWord))
+          return false;
         core::Property& p = it->second;
         const std::string eStr = easing ? easing : "";
         if (p.keyframes.empty()) {
           if (at != 0.0) return false;
-          p.keyframes.push_back(make_core_keyframe(0.0, p.number, eStr));
+          if (p.hasWord && !p.hasNumeric)
+            p.keyframes.push_back(make_core_word_keyframe(0.0, p.word, eStr));
+          else
+            p.keyframes.push_back(make_core_keyframe(0.0, p.number, eStr));
           p.hasExplicitEasing = !eStr.empty();
           return true;
         }
         bool found = false;
         for (core::Keyframe& kf : p.keyframes) {
           if (kf.time == at) {
-            kf = make_core_keyframe(kf.time, kf.value, eStr);
+            kf = kf.isWord ? make_core_word_keyframe(kf.time, kf.word, eStr)
+                           : make_core_keyframe(kf.time, kf.value, eStr);
             found = true;
             break;
           }
@@ -1057,12 +1180,12 @@ bool doc_erase_key(Doc& d, int layer, const char* name, double at, bool) {
       d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
         auto it = props.find(key);
-        if (it == props.end() || !it->second.hasNumeric) return false;
+        if (it == props.end() || (!it->second.hasNumeric && !it->second.hasWord))
+          return false;
         core::Property& p = it->second;
         if (p.keyframes.empty()) {
           if (at != 0.0) return false;
-          clear_numeric(p);
-          if (!p.hasWord) props.erase(it);
+          props.erase(it);
           return true;
         }
         const size_t before = p.keyframes.size();
@@ -1072,9 +1195,16 @@ bool doc_erase_key(Doc& d, int layer, const char* name, double at, bool) {
             p.keyframes.end());
         if (p.keyframes.size() == before) return false;
         if (p.keyframes.empty()) {
-          clear_numeric(p);
-          if (!p.hasWord) props.erase(it);
+          props.erase(it);
         } else {
+          p.hasNumeric = std::any_of(
+              p.keyframes.begin(), p.keyframes.end(),
+              [](const core::Keyframe& k) { return !k.isWord; });
+          p.hasWord = std::any_of(
+              p.keyframes.begin(), p.keyframes.end(),
+              [](const core::Keyframe& k) { return k.isWord; });
+          p.isWord = p.hasWord;
+          if (!p.hasWord) p.word.clear();
           p.hasExplicitEasing = std::any_of(
               p.keyframes.begin(), p.keyframes.end(),
               [](const core::Keyframe& k) { return !k.easing.empty(); });

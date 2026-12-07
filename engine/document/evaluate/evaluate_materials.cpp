@@ -183,13 +183,13 @@ void evaluate_lit_surface(Doc& d, int layer, DocShownLayer& t, double now) {
     };
     doc_material_instances(s, t, apply);
   }
-  // Drive glTF morph target (BlendShape) weights directly from macro_1..macro_8
-  // whenever any macro is active or keyed on a glTF solid layer.
+  // Drive glTF morph target (BlendShape) weights from morph_1..morph_8
+  // whenever any weight is active or keyed on a glTF solid layer.
   if (t.solid && t.solid->asset) {
     std::vector<float> weights(8, 0.f);
     bool anyMorph = false;
     for (int i = 0; i < 8; ++i) {
-      const std::string key = "macro_" + std::to_string(i + 1);
+      const std::string key = "morph_" + std::to_string(i + 1);
       const float v = (float)doc_number(d, layer, key.c_str(), now, 0.0);
       weights[(size_t)i] = v;
       if (v != 0.f || !doc_keys_of(d, layer, key.c_str()).at.empty())

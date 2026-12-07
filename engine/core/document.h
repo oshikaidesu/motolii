@@ -21,10 +21,23 @@ enum class LayerSpace : uint8_t {
   World3D = 2,
 };
 
+// Transition mode between two keyframed or signal-morphed states.
+enum class Transition : uint8_t {
+  Auto = 0,
+  Step = 1,
+  Crossfade = 2,
+  Morph = 3,
+  Lag = 4,
+  Scramble = 5,
+};
+
 struct Keyframe {
   double time = 0.0;
   double value = 0.0;
+  std::string word;
+  bool isWord = false;
   std::string easing;
+  Transition transition = Transition::Auto;
   // Cached built-in Interp::Kind (1 = Linear) + 8 parameters and custom easing
   // text so hot-path readers stay O(1) without coupling motolii_core to
   // motolii_motion.
@@ -46,13 +59,13 @@ struct Property {
   std::string loop;
 
   bool is_keyed() const {
-    return hasNumeric &&
+    return (hasNumeric || hasWord) &&
            (keyframes.size() > 1 ||
             (!keyframes.empty() && keyframes.back().time != 0.0) ||
             hasExplicitEasing);
   }
   size_t key_count() const {
-    if (!hasNumeric) return 0;
+    if (!hasNumeric && !hasWord) return 0;
     return keyframes.empty() ? 1u : keyframes.size();
   }
   double key_time(size_t i) const {
@@ -60,6 +73,9 @@ struct Property {
   }
   double key_value(size_t i) const {
     return keyframes.empty() ? number : keyframes[i].value;
+  }
+  const std::string& key_word(size_t i) const {
+    return keyframes.empty() ? word : keyframes[i].word;
   }
 };
 

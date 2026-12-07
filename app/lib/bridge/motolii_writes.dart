@@ -102,6 +102,43 @@ extension MotoliiWrites on Motolii {
             0,
       );
 
+  bool keyWord(
+    int layer,
+    String name,
+    double at,
+    String word, {
+    String easing = '',
+  }) =>
+      !isClosed &&
+      tookSnapshots(
+        withStrings(
+              [name, word, easing],
+              (s) => bindings.motolii_key_word(
+                handle,
+                layer,
+                s[0],
+                at,
+                s[1],
+                easing.isEmpty ? nullptr : s[2],
+              ),
+            ) !=
+            0,
+      );
+
+  String wordAt(int layer, String name, double at) => isClosed
+      ? ''
+      : withStrings([name], (s) {
+          final p = bindings.motolii_word_at(handle, layer, s[0], at);
+          return p == nullptr ? '' : p.toDartString();
+        });
+
+  String sample(int layer, String name, double at) => isClosed
+      ? ''
+      : withStrings([name], (s) {
+          final p = bindings.motolii_sample(handle, layer, s[0], at);
+          return p == nullptr ? '' : p.toDartString();
+        });
+
   /// While on, every changed value gets a keyframe at the current time.
   void keying(bool on) {
     if (!isClosed) bindings.motolii_keying(handle, on ? 1 : 0);

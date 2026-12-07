@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/document.h"
 #include "motion/easing_curves.h"
 
 struct sqlite3_stmt;
@@ -22,6 +23,51 @@ struct sqlite3_stmt;
 namespace motolii {
 
 struct Doc;
+
+using core::Transition;
+
+inline const char* transition_name(Transition t) {
+  switch (t) {
+    case Transition::Step: return "step";
+    case Transition::Crossfade: return "crossfade";
+    case Transition::Morph: return "morph";
+    case Transition::Lag: return "lag";
+    case Transition::Scramble: return "scramble";
+    case Transition::Auto:
+    default: return "auto";
+  }
+}
+
+// Unified evaluation context: time (1D), element index (text split / copies),
+// and spatial coordinates (field falloff).
+struct EvalCtx {
+  double time = 0.0;
+  int index = 0;
+  int count = 1;
+  double x = 0.0;
+  double y = 0.0;
+  double z = 0.0;
+};
+
+// Unified sample of ANY property (numeric or discrete/word) as two endpoints
+// `a -> b` and progress `u` in [0, 1] with an explicit transition mode.
+// Static constants return `a == b, u == 0` so consumers pay zero dual-eval cost.
+struct DocSample {
+  bool is_word = false;
+  double a_num = 0.0;
+  double b_num = 0.0;
+  std::string a_word;
+  std::string b_word;
+  double u = 0.0;
+  Transition how = Transition::Auto;
+
+  double number() const { return a_num + (b_num - a_num) * u; }
+  const std::string& word() const { return u >= 0.5 ? b_word : a_word; }
+  bool blending() const {
+    return u > 1e-6 && u < 1.0 - 1e-6 &&
+           (is_word ? (a_word != b_word) : (a_num != b_num));
+  }
+};
 
 // The keyframes of one value. at, value and interp: the time, value and
 // easing of each keyframe. own: an easing defined in the project, used where
@@ -35,39 +81,46 @@ struct DocKeys {
   bool has_explicit_easing = false;
 };
 
-// Lightweight derived caches (parsed macro maps and signal input sources).
-// Primary layer/property/keyframe/easing reads live in CoreDocument (`d.core`)
-// and auto-refresh on SQLite generation changes.
+// Lightweight derived cache of per-layer signal pipes parsed from the `signals`
+// word property. Primary layer/property/keyframe/easing reads live in
+// CoreDocument (`d.core`) and auto-refresh on SQLite generation changes.
 struct DocValueCache {
-  // Hash that lets a map be searched with a std::string_view without building a
-  // std::string.
   struct NameHash {
     using is_transparent = void;
     size_t operator()(std::string_view n) const {
       return std::hash<std::string_view>{}(n);
     }
   };
-  // Parsed user macro mappings (`macro_map` word property) per layer:
-  // prop_name -> {macro slot 1..8, doc-unit min, doc-unit max}.
-  struct MacroTarget {
-    int slot = 0;
+  // One stage in a property's Unix signal pipe:
+  //   `<prop> [!]<+|*|=|~ [how to_word]> <lo> <hi> <source> [args...]`
+  struct SignalPipe {
+    enum class Op : uint8_t { Add, Multiply, Replace, Morph } op = Op::Add;
+    enum class Source : uint8_t {
+      Wave,
+      Audio,
+      Midi,
+      Osc,
+      Lipsync,
+      Ref,
+      Index,
+      Field
+    } source = Source::Wave;
+    bool muted = false;
+    Transition how = Transition::Auto;
+    std::string to_word;
     double lo = 0.0;
     double hi = 1.0;
+    std::string sub;   // wave shape, midi mode, vowel, ref prop, or index mode
+    std::string path;  // midi file path ("live") or OSC address
+    int ref = 0;       // source layer id (0 = same layer for Ref, auto for Audio)
+    double a = 1.0;    // hz / gain / in_min / stagger / field_cx
+    double b = 0.0;    // phase / smooth / in_max / duration / field_cy
+    double c = 1.0;    // field_radius
   };
-  std::unordered_map<int, std::unordered_map<std::string, MacroTarget, NameHash,
-                                             std::equal_to<>>>
-      macro_maps;
-  // Parsed signal input sources (`macro_sources` word property) per layer.
-  struct MacroSource {
-    enum Kind { kKnob, kWave, kAudio, kMidi, kLayer, kOsc, kLipsync } kind =
-        kKnob;
-    std::string sub;   // wave shape, midi mode, vowel, or source layer prop
-    std::string path;  // midi file path ("live" for live CoreMIDI) or OSC addr
-    int ref = 0;       // source layer id (audio/lipsync/layer) or midi channel
-    double a = 1.0;    // wave hz, audio/lipsync gain, or layer/osc input min
-    double b = 0.0;    // wave phase, audio smooth (s), or layer/osc input max
-  };
-  std::unordered_map<int, std::array<MacroSource, 8>> macro_sources;
+  using LayerPipes =
+      std::unordered_map<std::string, std::vector<SignalPipe>, NameHash,
+                         std::equal_to<>>;
+  std::unordered_map<int, LayerPipes> signal_pipes;
 };
 
 // Single source of truth for whether a property track is keyframed (>1 key,
@@ -139,8 +192,22 @@ double doc_element_now(Doc& d, int layer, double at);
 // time is first mapped by doc_element_now. Returns the time to read the
 // keyframes `k` at.
 double doc_stepped(Doc& d, int layer, const DocKeys& k, double at);
-// Returns the numeric property `name` of `layer` at time `at`, or `otherwise`
-// if it is not set. A value being dragged by the user overrides the stored one.
+// Evaluates ANY property (numeric or discrete/word) under context `ctx`
+// (time, element index, spatial position), applying keyframes + signal pipes.
+DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
+                     double otherwise = 0.0);
+inline DocSample doc_sample(Doc& d, int layer, const char* name, double at,
+                            double otherwise = 0.0) {
+  return doc_sample(d, layer, name, EvalCtx{at}, otherwise);
+}
+// Returns the discrete/word value of `name` at time `at` (step fallback at 0.5).
+std::string doc_word_at(Doc& d, int layer, const char* name, double at);
+// Returns true when `layer` has at least one active signal pipe.
+bool doc_has_signals(Doc& d, int layer);
+// Returns the numeric property `name` of `layer` under `ctx` (or `at`), or
+// `otherwise` if it is not set. A value being dragged overrides the stored one.
+double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
+                  double otherwise);
 double doc_number(Doc& d, int layer, const char* name, double at,
                   double otherwise);
 // Returns the script's own time in seconds at stage time `at`. `by` is the time

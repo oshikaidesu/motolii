@@ -74,6 +74,7 @@ inline Interp doc_core_key_interp(const core::Keyframe& kf) {
 inline std::string doc_core_easing_word(const core::Property& p, size_t idx) {
   if (idx < p.keyframes.size()) {
     const core::Keyframe& kf = p.keyframes[idx];
+    if (!kf.easing.empty()) return kf.easing;
     if (!kf.ownEasing.empty()) return kf.ownEasing;
     return interp_words(doc_core_key_interp(kf));
   }
@@ -101,6 +102,9 @@ bool doc_write_number(Doc& d, int layer, const char* name, double value);
 bool doc_write_key(Doc& d, int layer, const char* name, double at, double value,
                    const char* explicit_easing = nullptr,
                    bool replace_stayed = false, bool = false);
+bool doc_write_word_key(Doc& d, int layer, const char* name, double at,
+                        const char* word, const char* explicit_easing = nullptr,
+                        bool replace_stayed = false);
 bool doc_write_keys_batch(Doc& d, int layer, const char* name, int n,
                           const double* at, const double* value,
                           const char* easing = nullptr,

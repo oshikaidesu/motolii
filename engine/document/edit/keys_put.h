@@ -25,6 +25,14 @@ struct DocKeying {
 // Sets a keyframe of a property at time `at` to the value `is`. Returns false
 // and sets d.error if `at` is out of range or the property rejects the value.
 bool doc_key(Doc& d, int layer, const char* name, double at, double is);
+// Sets a discrete/word keyframe at time `at` with optional transition/easing
+// (e.g. "step", "crossfade", "morph smooth", "lag", "scramble").
+bool doc_key_word(Doc& d, int layer, const char* name, double at,
+                  const char* word, const char* easing = nullptr);
+// Changes a word/discrete property following the same rule as doc_put: keys at
+// `at` when already keyed or auto-keying is active, else sets a static word.
+bool doc_put_word(Doc& d, int layer, const char* name, double at,
+                  const char* word);
 // Sets many keyframes of one property at once: n keyframes at times at[i] with
 // values is[i]. The rule is the one of doc_key, applied once for all keyframes,
 // so the value that stayed is deleted when keyframes arrive. One prepared

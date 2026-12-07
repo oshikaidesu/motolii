@@ -47,8 +47,7 @@ bool doc_rows(Doc& d, char* ask,
 void doc_clear_derived_caches(Doc& d, bool include_place_layout) {
   d.place_cache.scripted.clear();
   d.place_cache.tracks.clear();
-  d.value_cache.macro_maps.clear();
-  d.value_cache.macro_sources.clear();
+  d.value_cache.signal_pipes.clear();
   d.relations.drivers.clear();
   d.relations.connects.clear();
   d.relations.relationsOf.clear();
@@ -67,8 +66,7 @@ void doc_forget(Doc& d) {
 
 void doc_forget_keys(Doc& d, int layer) {
   doc_core_reload_layer(d, layer);
-  d.value_cache.macro_maps.erase(layer);
-  d.value_cache.macro_sources.erase(layer);
+  d.value_cache.signal_pipes.erase(layer);
   // Invalidate scripted caches only for `layer`, its ancestor chain (so parent
   // CSS/flex layouts reflow live), and layers whose scripts read other layers.
   if (!d.place_cache.scripted.empty()) {
@@ -540,106 +538,148 @@ double doc_stepped(Doc& d, int layer, const DocKeys& k, double at) {
 }
 
 namespace {
-// Returns the macro target driving `name` on `layer` from its `macro_map` word
-// ("<slot> <prop> <lo> <hi>" per line), or nullptr when unmapped.
-const DocValueCache::MacroTarget* doc_macro_target(Doc& d, int layer,
-                                                   const char* name) {
-  if (layer <= 0 || !name || std::strncmp(name, "macro_", 6) == 0)
-    return nullptr;
-  auto it = d.value_cache.macro_maps.find(layer);
-  if (it == d.value_cache.macro_maps.end()) {
-    std::unordered_map<std::string, DocValueCache::MacroTarget,
-                       DocValueCache::NameHash, std::equal_to<>>
-        parsed;
-    const std::string raw = doc_word(d, layer, "macro_map");
-    if (!raw.empty()) {
-      std::istringstream lines(raw);
-      for (std::string line; std::getline(lines, line);) {
-        std::istringstream in(line);
-        int slot = 0;
-        std::string prop;
-        double lo = 0.0, hi = 1.0;
-        if ((in >> slot >> prop >> lo >> hi) && slot >= 1 && slot <= 8 &&
-            !prop.empty() && prop.rfind("macro_", 0) != 0) {
-          parsed[std::move(prop)] = {slot, lo, hi};
-        }
-      }
-    }
-    it = d.value_cache.macro_maps.emplace(layer, std::move(parsed)).first;
-  }
-  const auto found = it->second.find(std::string_view(name));
-  return found == it->second.end() ? nullptr : &found->second;
+
+Transition parse_transition_word(std::string_view s) {
+  if (s == "step") return Transition::Step;
+  if (s == "crossfade") return Transition::Crossfade;
+  if (s == "morph") return Transition::Morph;
+  if (s == "lag") return Transition::Lag;
+  if (s == "scramble") return Transition::Scramble;
+  return Transition::Auto;
 }
 
-// Parses `macro_sources` word property once per layer into 8 slot descriptors.
-const DocValueCache::MacroSource& doc_macro_source(Doc& d, int layer,
-                                                   int slot) {
-  static const DocValueCache::MacroSource kDefault{};
-  if (layer <= 0 || slot < 1 || slot > 8) return kDefault;
-  auto it = d.value_cache.macro_sources.find(layer);
-  if (it == d.value_cache.macro_sources.end()) {
-    std::array<DocValueCache::MacroSource, 8> parsed{};
-    const std::string raw = doc_word(d, layer, "macro_sources");
-    if (!raw.empty()) {
-      std::istringstream lines(raw);
-      for (std::string line; std::getline(lines, line);) {
-        std::istringstream in(line);
-        int s = 0;
-        std::string kind;
-        if (!(in >> s >> kind) || s < 1 || s > 8) continue;
-        DocValueCache::MacroSource src;
-        if (kind == "wave") {
-          src.kind = DocValueCache::MacroSource::kWave;
-          src.sub = "sine";
-          src.a = 1.0;
-          src.b = 0.0;
-          in >> src.sub >> src.a >> src.b;
-        } else if (kind == "audio") {
-          src.kind = DocValueCache::MacroSource::kAudio;
-          src.ref = 0;
-          src.a = 1.5;
-          src.b = 0.05;
-          in >> src.ref >> src.a >> src.b;
-        } else if (kind == "midi") {
-          src.kind = DocValueCache::MacroSource::kMidi;
-          src.sub = "vel";
-          src.ref = -1;
-          in >> src.sub >> src.ref;
-          std::string rest;
-          std::getline(in, rest);
-          const size_t first = rest.find_first_not_of(" \t\r");
-          if (first != std::string::npos) src.path = rest.substr(first);
-        } else if (kind == "layer") {
-          src.kind = DocValueCache::MacroSource::kLayer;
-          src.ref = 0;
-          src.sub = "rotate";
-          src.a = 0.0;
-          src.b = 1.0;
-          in >> src.ref >> src.sub >> src.a >> src.b;
-        } else if (kind == "osc") {
-          src.kind = DocValueCache::MacroSource::kOsc;
-          src.path = "/slider/1";
-          src.a = 0.0;
-          src.b = 1.0;
-          in >> src.path >> src.a >> src.b;
-        } else if (kind == "lipsync") {
-          src.kind = DocValueCache::MacroSource::kLipsync;
-          src.ref = 0;
-          src.sub = "open";
-          src.a = 1.5;
-          in >> src.ref >> src.sub >> src.a;
-        } else {
-          src.kind = DocValueCache::MacroSource::kKnob;
-        }
-        parsed[(size_t)(s - 1)] = std::move(src);
-      }
+// Parses a layer's `signals` word property once per cache revision:
+//   <prop> [!]<+|*|=> <lo> <hi> <source> [args...]
+//   <prop> [!]~ <how> <to_word> <lo> <hi> <source> [args...]
+DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
+  DocValueCache::LayerPipes parsed;
+  if (raw.empty()) return parsed;
+  std::istringstream lines(raw);
+  for (std::string line; std::getline(lines, line);) {
+    std::istringstream in(line);
+    std::string prop, opTok;
+    if (!(in >> prop >> opTok) || prop.empty() || prop[0] == '#' ||
+        prop == "signals")
+      continue;
+    DocValueCache::SignalPipe pipe;
+    if (!opTok.empty() && opTok[0] == '!') {
+      pipe.muted = true;
+      opTok.erase(0, 1);
     }
-    it = d.value_cache.macro_sources.emplace(layer, std::move(parsed)).first;
+    if (opTok == "+") pipe.op = DocValueCache::SignalPipe::Op::Add;
+    else if (opTok == "*") pipe.op = DocValueCache::SignalPipe::Op::Multiply;
+    else if (opTok == "=") pipe.op = DocValueCache::SignalPipe::Op::Replace;
+    else if (opTok == "~") {
+      pipe.op = DocValueCache::SignalPipe::Op::Morph;
+      std::string howTok;
+      if (!(in >> howTok >> pipe.to_word)) continue;
+      pipe.how = parse_transition_word(howTok);
+    } else {
+      continue;
+    }
+    std::string kind;
+    if (!(in >> pipe.lo >> pipe.hi >> kind)) continue;
+    if (kind == "wave") {
+      pipe.source = DocValueCache::SignalPipe::Source::Wave;
+      pipe.sub = "sine";
+      pipe.a = 1.0;
+      pipe.b = 0.0;
+      in >> pipe.sub >> pipe.a >> pipe.b;
+    } else if (kind == "audio") {
+      pipe.source = DocValueCache::SignalPipe::Source::Audio;
+      pipe.ref = 0;
+      pipe.a = 1.5;
+      pipe.b = 0.05;
+      in >> pipe.ref >> pipe.a >> pipe.b;
+    } else if (kind == "midi") {
+      pipe.source = DocValueCache::SignalPipe::Source::Midi;
+      pipe.sub = "vel";
+      pipe.ref = -1;
+      in >> pipe.sub >> pipe.ref;
+      std::string rest;
+      std::getline(in, rest);
+      const size_t first = rest.find_first_not_of(" \t\r");
+      const size_t last = rest.find_last_not_of(" \t\r");
+      if (first != std::string::npos && last != std::string::npos &&
+          last >= first)
+        pipe.path = rest.substr(first, last - first + 1);
+    } else if (kind == "osc") {
+      pipe.source = DocValueCache::SignalPipe::Source::Osc;
+      pipe.path = "/slider/1";
+      pipe.a = 0.0;
+      pipe.b = 1.0;
+      in >> pipe.path >> pipe.a >> pipe.b;
+    } else if (kind == "lipsync") {
+      pipe.source = DocValueCache::SignalPipe::Source::Lipsync;
+      pipe.ref = 0;
+      pipe.sub = "open";
+      pipe.a = 1.5;
+      in >> pipe.ref >> pipe.sub >> pipe.a;
+    } else if (kind == "ref") {
+      pipe.source = DocValueCache::SignalPipe::Source::Ref;
+      pipe.ref = 0;
+      pipe.sub = "rotate";
+      pipe.a = 0.0;
+      pipe.b = 1.0;
+      in >> pipe.ref >> pipe.sub >> pipe.a >> pipe.b;
+    } else if (kind == "index") {
+      pipe.source = DocValueCache::SignalPipe::Source::Index;
+      pipe.sub = "linear";
+      pipe.a = 0.1;
+      pipe.b = 1.0;
+      in >> pipe.sub >> pipe.a >> pipe.b;
+    } else if (kind == "field") {
+      pipe.source = DocValueCache::SignalPipe::Source::Field;
+      pipe.a = 0.0;
+      pipe.b = 0.0;
+      pipe.c = 1.0;
+      in >> pipe.a >> pipe.b >> pipe.c;
+    } else {
+      continue;
+    }
+    if (!std::isfinite(pipe.lo) || !std::isfinite(pipe.hi) ||
+        !std::isfinite(pipe.a) || !std::isfinite(pipe.b) ||
+        !std::isfinite(pipe.c))
+      continue;
+    auto& dst = parsed[std::move(prop)];
+    if (dst.size() < 32) dst.push_back(std::move(pipe));
   }
-  return it->second[(size_t)(slot - 1)];
+  return parsed;
 }
 
-double macro_hash01(int64_t n) {
+const DocValueCache::LayerPipes& doc_layer_pipes(Doc& d, int layer) {
+  static const DocValueCache::LayerPipes kEmpty;
+  if (layer <= 0) return kEmpty;
+  doc_core_refresh(d);
+  auto it = d.value_cache.signal_pipes.find(layer);
+  if (it != d.value_cache.signal_pipes.end()) return it->second;
+  DocValueCache::LayerPipes parsed =
+      parse_signals_word(doc_word(d, layer, "signals"));
+  it = d.value_cache.signal_pipes.emplace(layer, std::move(parsed)).first;
+  return it->second;
+}
+
+// Returns a value-copy of pipes for `(layer, name)` so downstream evaluation
+// cannot dangle if a recursive read refreshes caches; honors live `held.said`.
+std::vector<DocValueCache::SignalPipe> doc_pipes_copy(Doc& d, int layer,
+                                                      const char* name) {
+  if (layer <= 0 || !name || !*name || !std::strcmp(name, "signals")) return {};
+  if (const auto* sd = d.held.said_for(layer)) {
+    if (const auto sit = sd->find("signals"); sit != sd->end()) {
+      const DocValueCache::LayerPipes live = parse_signals_word(sit->second);
+      const auto found = live.find(std::string_view(name));
+      return found == live.end() ? std::vector<DocValueCache::SignalPipe>{}
+                                 : found->second;
+    }
+  }
+  const auto& lp = doc_layer_pipes(d, layer);
+  if (lp.empty()) return {};
+  const auto found = lp.find(std::string_view(name));
+  return found == lp.end() ? std::vector<DocValueCache::SignalPipe>{}
+                           : found->second;
+}
+
+double signal_hash01(int64_t n) {
   uint64_t x = (uint64_t)n * 0x9e3779b97f4a7c15ULL;
   x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
   x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
@@ -650,17 +690,21 @@ double macro_hash01(int64_t n) {
 double eval_wave_signal(const std::string& shape, double hz, double phase,
                         double at) {
   const double t = at * hz + phase;
-  const double f = t - std::floor(t);
+  if (!std::isfinite(t)) return 0.0;
+  const double fl = std::floor(t);
+  const double f = t - fl;
   if (shape == "tri") return 1.0 - std::fabs(2.0 * f - 1.0);
   if (shape == "saw") return f;
   if (shape == "square") return f < 0.5 ? 1.0 : 0.0;
   if (shape == "noise") {
-    const int64_t i = (int64_t)std::floor(t);
+    constexpr double kWrap = 4294967296.0;
+    const double wrapped = std::fmod(fl, kWrap);
+    const int64_t i = (int64_t)(wrapped < 0.0 ? wrapped + kWrap : wrapped);
     const double u = f * f * (3.0 - 2.0 * f);
-    return macro_hash01(i) * (1.0 - u) + macro_hash01(i + 1) * u;
+    return signal_hash01(i) * (1.0 - u) + signal_hash01(i + 1) * u;
   }
   constexpr double kTwoPi = 6.28318530717958647692;
-  return 0.5 + 0.5 * std::sin(kTwoPi * t);
+  return 0.5 + 0.5 * std::sin(kTwoPi * f);
 }
 
 double eval_audio_layer_rms(Doc& d, int src_layer, double at, double smooth) {
@@ -675,9 +719,10 @@ double eval_audio_layer_rms(Doc& d, int src_layer, double at, double smooth) {
                speed = doc_number(d, src_layer, "speed", 0, 1),
                vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));
   if (vol <= 0.0) return 0.0;
+  const double safe_smooth =
+      std::clamp(std::isfinite(smooth) ? smooth : 0.05, 0.02, 1.0);
   const int n =
-      std::clamp((int)std::lround(std::max(0.02, smooth) * sound_rate), 512,
-                 16384);
+      std::clamp((int)std::lround(safe_smooth * sound_rate), 512, 16384);
   std::vector<float> wave((size_t)n, 0.f);
   sound_wave(read, begin + (at - start) * speed, wave.data(), n);
   double sq = 0.0;
@@ -771,65 +816,302 @@ double eval_midi_signal(Doc& d, int layer, const std::string& mode, int channel,
   return std::clamp((double)active->velocity / 127.0, 0.0, 1.0);
 }
 
-int macro_slot_of(const char* name) {
-  if (!name || std::strncmp(name, "macro_", 6) != 0) return 0;
-  if (name[6] >= '1' && name[6] <= '8' && name[7] == '\0')
-    return name[6] - '0';
-  return 0;
+struct SignalEvalStack {
+  static constexpr int kMaxDepth = 8;
+  static constexpr int kMaxCalls = 256;
+  struct Frame {
+    int layer = 0;
+    std::string prop;
+  };
+  std::array<Frame, kMaxDepth> frames{};
+  int depth = 0;
+  int calls = 0;
+
+  bool contains(int layer, std::string_view prop) const {
+    for (int i = 0; i < depth; ++i)
+      if (frames[(size_t)i].layer == layer && frames[(size_t)i].prop == prop)
+        return true;
+    return false;
+  }
+};
+
+// Evaluates one normalized 0..1 signal source under `ctx`, cycle- and DoS-guarded.
+double eval_signal_source(Doc& d, int layer, const char* owner_prop,
+                          const DocValueCache::SignalPipe& p,
+                          const EvalCtx& ctx) {
+  static thread_local SignalEvalStack st;
+  if (st.depth >= SignalEvalStack::kMaxDepth ||
+      st.calls >= SignalEvalStack::kMaxCalls)
+    return 0.0;
+  const std::string_view owner = owner_prop ? std::string_view(owner_prop) : "";
+  if (!owner.empty() && st.contains(layer, owner)) return 0.0;
+  struct Guard {
+    SignalEvalStack& s;
+    const bool root;
+    Guard(SignalEvalStack& stack, int lid, std::string_view prop)
+        : s(stack), root(stack.depth == 0) {
+      if (root) s.calls = 0;
+      ++s.calls;
+      s.frames[(size_t)s.depth].layer = lid;
+      s.frames[(size_t)s.depth].prop.assign(prop.data(), prop.size());
+      ++s.depth;
+    }
+    ~Guard() {
+      --s.depth;
+      if (root) s.calls = 0;
+    }
+  } guard(st, layer, owner);
+
+  const auto clamp01 = [](double v) {
+    return std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0;
+  };
+
+  switch (p.source) {
+    case DocValueCache::SignalPipe::Source::Wave:
+      return clamp01(eval_wave_signal(p.sub, p.a, p.b, ctx.time));
+    case DocValueCache::SignalPipe::Source::Audio:
+      return clamp01(eval_audio_signal(d, p.ref, p.a, p.b, ctx.time));
+    case DocValueCache::SignalPipe::Source::Midi:
+      return clamp01(eval_midi_signal(d, layer, p.sub, p.ref, p.path, ctx.time));
+    case DocValueCache::SignalPipe::Source::Osc: {
+      osc_ensure_started();
+      const double span = p.b - p.a;
+      if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
+      return clamp01((osc_get(p.path, p.a) - p.a) / span);
+    }
+    case DocValueCache::SignalPipe::Source::Lipsync:
+      return clamp01(eval_lipsync_signal(d, p.ref, p.sub, p.a, ctx.time));
+    case DocValueCache::SignalPipe::Source::Ref: {
+      if (p.sub.empty()) return 0.0;
+      const int target = p.ref > 0 ? p.ref : layer;
+      if (target <= 0 || st.contains(target, p.sub)) return 0.0;
+      const double span = p.b - p.a;
+      if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
+      const double v = doc_number(d, target, p.sub.c_str(), ctx, p.a);
+      return clamp01((v - p.a) / span);
+    }
+    case DocValueCache::SignalPipe::Source::Index: {
+      if (p.sub == "stagger") {
+        const double dur = std::max(1e-6, p.b);
+        return clamp01((ctx.time - (double)ctx.index * p.a) / dur);
+      }
+      if (ctx.count <= 1) return 0.0;
+      return clamp01((double)ctx.index / (double)(ctx.count - 1));
+    }
+    case DocValueCache::SignalPipe::Source::Field: {
+      const double r = std::max(1e-6, p.c);
+      const double dist = std::hypot(ctx.x - p.a, ctx.y - p.b);
+      return clamp01(1.0 - dist / r);
+    }
+  }
+  return 0.0;
 }
 
-// Evaluates a macro slot's normalized 0..1 signal at time `at`.
-// Cycle-guarded so cross-layer bindings cannot recurse infinitely.
-// 詳細: docs/design/macros.md
-double doc_macro_signal(Doc& d, int layer, int slot, double at) {
-  thread_local int macro_depth = 0;
-  if (macro_depth >= 8 || slot < 1 || slot > 8) return 0.0;
-  struct Guard {
-    int& depth;
-    Guard(int& v) : depth(v) { ++depth; }
-    ~Guard() { --depth; }
-  } guard(macro_depth);
+// Evaluates a Property's base keyframe curve (numeric or word) into a unified
+// DocSample before signal pipes are applied.
+DocSample doc_prop_sample(Doc& d, const core::Property& p, double at,
+                          double otherwise) {
+  DocSample out;
+  if (p.hasWord && !p.hasNumeric) {
+    out.is_word = true;
+    if (p.keyframes.empty()) {
+      out.a_word = out.b_word = p.word;
+      return out;
+    }
+    const auto& kfs = p.keyframes;
+    if (!std::isfinite(at) || kfs.size() == 1 || at <= kfs.front().time) {
+      out.a_word = out.b_word = kfs.front().word;
+      return out;
+    }
+    if (at > kfs.back().time &&
+        (p.loop == "cycle" || p.loop == "pingpong")) {
+      const double span = kfs.back().time - kfs.front().time;
+      if (span > 1e-9) {
+        const double rounds = std::floor((at - kfs.front().time) / span),
+                     left = at - kfs.front().time - rounds * span;
+        at = p.loop == "pingpong" && std::fmod(rounds, 2.0) != 0.0
+                 ? kfs.back().time - left
+                 : kfs.front().time + left;
+      }
+    }
+    if (!std::isfinite(at) || at <= kfs.front().time) {
+      out.a_word = out.b_word = kfs.front().word;
+      return out;
+    }
+    if (at >= kfs.back().time) {
+      out.a_word = out.b_word = kfs.back().word;
+      return out;
+    }
+    const auto upper = std::upper_bound(
+        kfs.begin(), kfs.end(), at,
+        [](double t, const core::Keyframe& kf) { return t < kf.time; });
+    if (upper == kfs.begin()) {
+      out.a_word = out.b_word = kfs.front().word;
+      return out;
+    }
+    if (upper == kfs.end()) {
+      out.a_word = out.b_word = kfs.back().word;
+      return out;
+    }
+    const size_t i = (size_t)(upper - kfs.begin()) - 1;
+    const core::Keyframe& a = kfs[i];
+    const core::Keyframe& b = kfs[i + 1];
+    const double span = b.time - a.time;
+    const double raw_u = span > 0.0 ? (at - a.time) / span : 0.0;
+    const double eased =
+        a.ownEasing.empty()
+            ? interp_ease(doc_core_key_interp(a), raw_u)
+            : doc_went_by(d, a.ownEasing, raw_u, at - a.time, span, 0.0, 1.0);
+    out.a_word = a.word;
+    out.b_word = b.word;
+    out.u = std::isfinite(eased) ? std::clamp(eased, 0.0, 1.0) : 0.0;
+    out.how = a.transition;
+    return out;
+  }
+  if (!p.hasNumeric) {
+    out.a_num = out.b_num = otherwise;
+    return out;
+  }
+  const double v = doc_prop_at(d, p, at, otherwise);
+  out.a_num = out.b_num = v;
+  return out;
+}
 
-  const auto& src = doc_macro_source(d, layer, slot);
-  switch (src.kind) {
-    case DocValueCache::MacroSource::kWave:
-      return std::clamp(eval_wave_signal(src.sub, src.a, src.b, at), 0.0, 1.0);
-    case DocValueCache::MacroSource::kAudio:
-      return eval_audio_signal(d, src.ref, src.a, src.b, at);
-    case DocValueCache::MacroSource::kMidi:
-      return eval_midi_signal(d, layer, src.sub, src.ref, src.path, at);
-    case DocValueCache::MacroSource::kOsc: {
-      osc_ensure_started();
-      const double span = src.b - src.a;
-      if (std::fabs(span) < 1e-12) return 0.0;
-      const double v = osc_get(src.path, src.a);
-      return std::clamp((v - src.a) / span, 0.0, 1.0);
+double doc_eval_held_prop(Doc& d, int layer, const char* name,
+                          const core::Property* p, double at, double otherwise);
+
+DocSample doc_eval_held_sample(Doc& d, int layer, const char* name,
+                               const core::Property* p, double at,
+                               double otherwise) {
+  if (!p) {
+    DocSample s;
+    s.a_num = s.b_num = otherwise;
+    return s;
+  }
+  if (!p->hasWord || p->hasNumeric) {
+    DocSample s;
+    s.a_num = s.b_num = doc_eval_held_prop(d, layer, name, p, at, otherwise);
+    return s;
+  }
+  const size_t n = p->key_count();
+  if (d.held.bar_from_start.empty() && d.held.key_moves.empty())
+    return doc_prop_sample(d, *p, doc_stepped_count(d, layer, n, at), otherwise);
+  if (d.held.bar_shift != 0.0 && d.held.bar_from_start.count(layer) != 0 &&
+      strcmp(name, "start") && strcmp(name, "duration") &&
+      strcmp(name, "order") && strcmp(name, "parent")) {
+    const bool animated =
+        p->keyframes.size() > 1 ||
+        (p->keyframes.size() == 1 && p->keyframes[0].time != 0.0);
+    if (animated)
+      return doc_prop_sample(
+          d, *p, doc_stepped_count(d, layer, n, at) - d.held.bar_shift,
+          otherwise);
+  }
+  if (!d.held.key_moves.empty() && n > 0) {
+    if (const auto it = d.held.key_moves.find(layer);
+        it != d.held.key_moves.end() && !it->second.empty()) {
+      const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
+      const double tol = 0.49 / fps;
+      bool any = false;
+      for (const auto& mv : it->second) {
+        if (!mv.property.empty() && mv.property != name) continue;
+        for (size_t i = 0; i < n; ++i) {
+          if (std::fabs(p->key_time(i) - mv.from) <= tol) {
+            any = true;
+            break;
+          }
+        }
+        if (any) break;
+      }
+      if (any) {
+        std::vector<double> next_at(n);
+        for (size_t i = 0; i < n; ++i) {
+          const double curT = p->key_time(i);
+          next_at[i] = curT;
+          double best_d = tol;
+          const DocHeld::KeyMove* best = nullptr;
+          for (const auto& mv : it->second) {
+            if (!mv.property.empty() && mv.property != name) continue;
+            const double dist = std::fabs(curT - mv.from);
+            if (dist <= best_d) {
+              best_d = dist;
+              best = &mv;
+            }
+          }
+          if (best) next_at[i] = best->to;
+        }
+        std::vector<size_t> idx(n);
+        for (size_t i = 0; i < n; ++i) idx[i] = i;
+        std::stable_sort(idx.begin(), idx.end(),
+                         [&](size_t a, size_t b) { return next_at[a] < next_at[b]; });
+        core::Property shifted;
+        shifted.hasWord = true;
+        shifted.isWord = true;
+        shifted.word = p->word;
+        shifted.loop = p->loop;
+        shifted.keyframes.reserve(n);
+        for (const size_t j : idx) {
+          core::Keyframe kf = p->keyframes.empty() ? core::Keyframe{} : p->keyframes[j];
+          kf.isWord = true;
+          if (p->keyframes.empty()) kf.word = p->word;
+          kf.time = next_at[j];
+          shifted.keyframes.push_back(std::move(kf));
+        }
+        return doc_prop_sample(d, shifted, doc_stepped_count(d, layer, n, at),
+                               otherwise);
+      }
     }
-    case DocValueCache::MacroSource::kLipsync:
-      return eval_lipsync_signal(d, src.ref, src.sub, src.a, at);
-    case DocValueCache::MacroSource::kLayer: {
-      if (src.ref <= 0 || src.sub.empty()) return 0.0;
-      const double span = src.b - src.a;
-      if (std::fabs(span) < 1e-12) return 0.0;
-      const double v = doc_number(d, src.ref, src.sub.c_str(), at, src.a);
-      return std::clamp((v - src.a) / span, 0.0, 1.0);
-    }
-    case DocValueCache::MacroSource::kKnob:
-    default: {
-      static constexpr const char* kMacros[8] = {"macro_1", "macro_2",
-                                                 "macro_3", "macro_4",
-                                                 "macro_5", "macro_6",
-                                                 "macro_7", "macro_8"};
-      const char* name = kMacros[slot - 1];
-      if (const auto* tr = d.held.tried_for(layer))
-        if (const auto tried = tr->find(name); tried != tr->end())
-          return std::clamp(tried->second, 0.0, 1.0);
-      const core::Property* p = doc_prop_of(d, layer, name);
-      if (!p || !p->hasNumeric) return 0.0;
-      return std::clamp(
-          doc_prop_at(d, *p, doc_stepped_count(d, layer, p->key_count(), at),
-                      0.0),
-          0.0, 1.0);
+  }
+  return doc_prop_sample(d, *p, doc_stepped_count(d, layer, n, at), otherwise);
+}
+
+void apply_pipes_to_sample(Doc& d, int layer, const char* prop_name,
+                           const std::vector<DocValueCache::SignalPipe>& pipes,
+                           const EvalCtx& ctx, DocSample& s) {
+  for (const auto& pipe : pipes) {
+    if (pipe.muted) continue;
+    const double sig = eval_signal_source(d, layer, prop_name, pipe, ctx);
+    const double mapped = pipe.lo + (pipe.hi - pipe.lo) * sig;
+    if (!std::isfinite(mapped)) continue;
+    if (s.is_word) {
+      switch (pipe.op) {
+        case DocValueCache::SignalPipe::Op::Add:
+          s.u = std::clamp(s.u + mapped, 0.0, 1.0);
+          break;
+        case DocValueCache::SignalPipe::Op::Multiply:
+          s.u = std::clamp(s.u * mapped, 0.0, 1.0);
+          break;
+        case DocValueCache::SignalPipe::Op::Replace:
+          s.u = std::clamp(mapped, 0.0, 1.0);
+          break;
+        case DocValueCache::SignalPipe::Op::Morph:
+          s.a_word = s.word();
+          s.b_word = pipe.to_word;
+          s.how = pipe.how;
+          s.u = std::clamp(mapped, 0.0, 1.0);
+          break;
+      }
+    } else {
+      double cur = s.number();
+      switch (pipe.op) {
+        case DocValueCache::SignalPipe::Op::Add:
+          cur += mapped;
+          break;
+        case DocValueCache::SignalPipe::Op::Multiply:
+          cur *= mapped;
+          break;
+        case DocValueCache::SignalPipe::Op::Replace:
+          cur = mapped;
+          break;
+        case DocValueCache::SignalPipe::Op::Morph:
+          s.how = pipe.how;
+          s.u = std::clamp(mapped, 0.0, 1.0);
+          continue;
+      }
+      if (std::isfinite(cur)) {
+        s.a_num = s.b_num = cur;
+        s.u = 0.0;
+      }
     }
   }
 }
@@ -919,8 +1201,64 @@ double doc_eval_held_prop(Doc& d, int layer, const char* name,
 
 }  // namespace
 
-double doc_number(Doc& d, int layer, const char* name, double at,
+bool doc_has_signals(Doc& d, int layer) {
+  const auto& lp = doc_layer_pipes(d, layer);
+  for (const auto& [_, list] : lp) {
+    for (const auto& pipe : list)
+      if (!pipe.muted) return true;
+  }
+  return false;
+}
+
+DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
+                     double otherwise) {
+  doc_note_used(d.build_track, layer, name);
+  DocSample s;
+  if (!name || !*name) {
+    s.a_num = s.b_num = otherwise;
+    return s;
+  }
+  if (!d.held.bar_from_start.empty() && !strcmp(name, "start")) {
+    if (const auto it = d.held.bar_from_start.find(layer);
+        it != d.held.bar_from_start.end()) {
+      s.a_num = s.b_num = std::max(0.0, it->second + d.held.bar_shift);
+      return s;
+    }
+  }
+  if (const auto* sd = d.held.said_for(layer)) {
+    if (const auto said = sd->find(name); said != sd->end()) {
+      s.is_word = true;
+      s.a_word = s.b_word = said->second;
+      const auto pipes = doc_pipes_copy(d, layer, name);
+      if (!pipes.empty())
+        apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+      return s;
+    }
+  }
+  if (const auto* tr = d.held.tried_for(layer)) {
+    if (const auto tried = tr->find(name); tried != tr->end()) {
+      s.a_num = s.b_num = tried->second;
+      const auto pipes = doc_pipes_copy(d, layer, name);
+      if (!pipes.empty())
+        apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+      return s;
+    }
+  }
+  const core::Property* p = doc_prop_of(d, layer, name);
+  s = doc_eval_held_sample(d, layer, name, p, ctx.time, otherwise);
+  const auto pipes = doc_pipes_copy(d, layer, name);
+  if (!pipes.empty()) apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+  return s;
+}
+
+std::string doc_word_at(Doc& d, int layer, const char* name, double at) {
+  const DocSample s = doc_sample(d, layer, name, EvalCtx{at}, 0.0);
+  return s.is_word ? s.word() : doc_word(d, layer, name);
+}
+
+double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
                   double otherwise) {
+  const double at = ctx.time;
   doc_note_used(d.build_track, layer, name);
   const auto record = [&](double v) {
     if (d.build_track.deps && d.build_track.pause == 0 && name && *name) {
@@ -936,17 +1274,18 @@ double doc_number(Doc& d, int layer, const char* name, double at,
         it != d.held.bar_from_start.end())
       return record(std::max(0.0, it->second + d.held.bar_shift));
   }
-  if (const auto* tr = d.held.tried_for(layer))
-    if (const auto tried = tr->find(name); tried != tr->end())
-      return record(tried->second);
-  if (const int slot = macro_slot_of(name); slot > 0) {
-    if (doc_macro_source(d, layer, slot).kind !=
-        DocValueCache::MacroSource::kKnob)
-      return record(doc_macro_signal(d, layer, slot, at));
-  }
-  if (const auto* target = doc_macro_target(d, layer, name)) {
-    const double m = doc_macro_signal(d, layer, target->slot, at);
-    return record(target->lo + (target->hi - target->lo) * m);
+  if (const auto* tr = d.held.tried_for(layer)) {
+    if (const auto tried = tr->find(name); tried != tr->end()) {
+      double v = tried->second;
+      const auto pipes = doc_pipes_copy(d, layer, name);
+      if (!pipes.empty()) {
+        DocSample s;
+        s.a_num = s.b_num = v;
+        apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+        v = s.number();
+      }
+      return record(v);
+    }
   }
   const core::Property* p = doc_prop_of(d, layer, name);
   if (!strcmp(name, "target")) {
@@ -958,7 +1297,20 @@ double doc_number(Doc& d, int layer, const char* name, double at,
       held = p->key_value(i);
     return record((double)std::llround(held));
   }
-  return record(doc_eval_held_prop(d, layer, name, p, at, otherwise));
+  double val = doc_eval_held_prop(d, layer, name, p, at, otherwise);
+  const auto pipes = doc_pipes_copy(d, layer, name);
+  if (!pipes.empty()) {
+    DocSample s;
+    s.a_num = s.b_num = val;
+    apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+    val = s.number();
+  }
+  return record(val);
+}
+
+double doc_number(Doc& d, int layer, const char* name, double at,
+                  double otherwise) {
+  return doc_number(d, layer, name, EvalCtx{at}, otherwise);
 }
 
 double doc_cel(Doc& d, int layer, double at) {

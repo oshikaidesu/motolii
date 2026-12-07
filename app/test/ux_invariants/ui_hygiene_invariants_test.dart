@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
-import 'package:motolii/inspector/macros/macro_model.dart';
 import 'package:motolii/workspace/agent/agent_media.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
@@ -130,14 +129,5 @@ void main() {
         expect(doc.flags['fold.Glow'], isTrue);
       },
     );
-
-    test('parseMacroMap caches identical raw strings and looks up in O(1)', () {
-      const raw = '1 opacity 0 1\n2 rotate -180 180';
-      final first = parseMacroMap(raw);
-      final second = parseMacroMap(raw);
-      expect(identical(first, second), isTrue);
-      expect(macroBindingOf(raw, 'rotate')?.slot, 2);
-      expect(macroBindingOf(raw, 'missing'), isNull);
-    });
   });
 }

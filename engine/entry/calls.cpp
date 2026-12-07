@@ -80,6 +80,13 @@ int motolii_key(Motolii* m, int layer, const char* name, double at,
                          doc_macro_own(doc(m), layer, name, at, number))));
   });
 }
+int motolii_key_word(Motolii* m, int layer, const char* name, double at,
+                     const char* word, const char* easing) {
+  return on_render_thread(m, [=] {
+    return changes(
+        m, (int)(doc_key_word(doc(m), layer, name, at, word, easing)));
+  });
+}
 // Turns the notes of a MIDI file into keyframes (midi_notes.h, midi_keys).
 // Every keyframe uses Hold easing.
 int motolii_midi(Motolii* m, int layer, const char* name, const char* file,
@@ -162,6 +169,46 @@ const char* motolii_word(Motolii* m, int layer, const char* name) {
     if (w.empty()) w = doc_script_default_word(*m->d, layer, name);
     return (said_word() = std::move(w)).c_str();
   });
+}
+const char* motolii_word_at(Motolii* m, int layer, const char* name,
+                            double at) {
+  if (!name) return "";
+  const char* r = by_look(m, [=] {
+    std::string w = doc_word_at(*m->d, layer, name, at);
+    if (w.empty()) w = doc_script_default_word(*m->d, layer, name);
+    return (said_word() = std::move(w)).c_str();
+  });
+  return r ? r : "";
+}
+static std::string escape_tsv_field(const std::string& s) {
+  std::string out;
+  out.reserve(s.size());
+  for (char ch : s) {
+    if (ch == '\\') out += "\\\\";
+    else if (ch == '\t') out += "\\t";
+    else if (ch == '\n') out += "\\n";
+    else if (ch == '\r') out += "\\r";
+    else out.push_back(ch);
+  }
+  return out;
+}
+const char* motolii_sample(Motolii* m, int layer, const char* name, double at) {
+  if (!name) return "";
+  const char* r = by_look(m, [=] {
+    const DocSample s = doc_sample(*m->d, layer, name, at, 0.0);
+    char buf[128];
+    if (s.is_word) {
+      std::snprintf(buf, sizeof(buf), "\t%.6f\t%s", s.u,
+                    transition_name(s.how));
+      return (said_word() = "word\t" + escape_tsv_field(s.a_word) + "\t" +
+                            escape_tsv_field(s.b_word) + buf)
+          .c_str();
+    }
+    std::snprintf(buf, sizeof(buf), "num\t%.17g\t%.17g\t%.6f\t%s", s.a_num,
+                  s.b_num, s.u, transition_name(s.how));
+    return (said_word() = buf).c_str();
+  });
+  return r ? r : "";
 }
 double motolii_lasts(Motolii* m, int layer) {
   return by_look(m, [=] { return doc_lasts(*m->d, layer); });

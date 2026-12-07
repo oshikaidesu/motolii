@@ -8,9 +8,6 @@ abstract final class InspectorKey {
   /// Prefix for keyframe-mark watcher keys (`key:<inspectorKey>`).
   static const String keyedPrefix = 'key:';
 
-  /// Prefix for macro slot property names (`macro_1` .. `macro_8`).
-  static const String macroPrefix = 'macro_';
-
   /// Encodes an engine property name (e.g. `opacity`) as an Inspector key (`v_opacity`).
   static String value(String name) => '$valuePrefix$name';
 
@@ -22,9 +19,6 @@ abstract final class InspectorKey {
 
   /// Encodes a 2D sub-axis value key (e.g. `v_center.x`).
   static String subValue(String name, String axis) => '$valuePrefix$name.$axis';
-
-  /// Encodes a macro channel value key (`v_macro_<slot>`).
-  static String macro(int slot) => '$valuePrefix$macroPrefix$slot';
 
   /// True when [key] carries the Inspector value prefix (`v_`).
   static bool isValue(String key) => key.startsWith(valuePrefix);

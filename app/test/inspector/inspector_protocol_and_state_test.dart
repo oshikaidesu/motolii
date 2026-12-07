@@ -50,7 +50,6 @@ void main() {
       expect(InspectorKey.keyed('v_opacity'), 'key:v_opacity');
       expect(InspectorKey.keyedValue('opacity'), 'key:v_opacity');
       expect(InspectorKey.subValue('center', 'x'), 'v_center.x');
-      expect(InspectorKey.macro(3), 'v_macro_3');
 
       expect(InspectorKey.isValue('v_opacity'), isTrue);
       expect(InspectorKey.isValue('opacity'), isFalse);

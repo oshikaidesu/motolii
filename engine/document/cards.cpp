@@ -333,7 +333,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
     // Document/UI-driven cards are not read inside single-frame stage render.
     const bool stage_driven =
         shown != nullptr &&
-        !doc_among("Macros Audio Connect Element Datamosh Parent Drawing Room "
+        !doc_among("Audio Connect Element Datamosh Parent Drawing Room "
                    "Relation Behaviour Falloff",
                    card.title);
     bool said = (!card.added && !optional_for_kind) || layer == 0;

@@ -120,20 +120,17 @@ inline const DocValue doc_values[] = {
     {"data_file", "video image text solid shape stage", 0, 0, false, ""},
     {"data_row", "video image text solid shape stage", 0, 1e6, true, nullptr,
      true},
-    // Ableton-style layer macros: 8 keyframeable 0..1 knobs plus mapping table
-    // ("slot prop lo hi" per line), custom knob names, and saved variations.
-    {"macro_1", doc_visible_kinds, 0, 1, true, nullptr},
-    {"macro_2", doc_visible_kinds, 0, 1, true, nullptr},
-    {"macro_3", doc_visible_kinds, 0, 1, true, nullptr},
-    {"macro_4", doc_visible_kinds, 0, 1, true, nullptr},
-    {"macro_5", doc_visible_kinds, 0, 1, true, nullptr},
-    {"macro_6", doc_visible_kinds, 0, 1, true, nullptr},
-    {"macro_7", doc_visible_kinds, 0, 1, true, nullptr},
-    {"macro_8", doc_visible_kinds, 0, 1, true, nullptr},
-    {"macro_map", doc_visible_kinds, 0, 0, false, ""},
-    {"macro_sources", doc_visible_kinds, 0, 0, false, ""},
-    {"macro_names", doc_visible_kinds, 0, 0, false, ""},
-    {"macro_vars", doc_visible_kinds, 0, 0, false, ""},
+    // Universal per-property signal pipe stack (docs/design/signals.md).
+    {"signals", doc_visible_kinds, 0, 0, false, ""},
+    // glTF BlendShape weights (0..1) on 3D solid layers.
+    {"morph_1", "solid", 0, 1, true, nullptr},
+    {"morph_2", "solid", 0, 1, true, nullptr},
+    {"morph_3", "solid", 0, 1, true, nullptr},
+    {"morph_4", "solid", 0, 1, true, nullptr},
+    {"morph_5", "solid", 0, 1, true, nullptr},
+    {"morph_6", "solid", 0, 1, true, nullptr},
+    {"morph_7", "solid", 0, 1, true, nullptr},
+    {"morph_8", "solid", 0, 1, true, nullptr},
     {"blend", doc_visible_kinds, 0, 0, false,
      "normal add multiply screen darken lighten overlay soft_light hard_light "
      "color_dodge color_burn difference exclusion hue saturation color "
