@@ -324,7 +324,7 @@ void look_text(LayerBuild& build) {
 // Returns which of the space-separated `words` the layer's property `name` is,
 // counted from 0, or -1 when it is not set or is none of them.
 int which(Doc& d, int layer, const char* name, const char* words) {
-  const std::string w = doc_word(d, layer, name);
+  const std::string w = doc_word_at(d, layer, name, doc_stage_now(d));
   if (w.empty()) return -1;
   int n = 0;
   for (const char* at = words; *at; ++n) {

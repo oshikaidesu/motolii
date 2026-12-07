@@ -202,6 +202,8 @@ inline DocSample doc_sample(Doc& d, int layer, const char* name, double at,
 }
 // Returns the discrete/word value of `name` at time `at` (step fallback at 0.5).
 std::string doc_word_at(Doc& d, int layer, const char* name, double at);
+// Returns the stage's current evaluation time, or 0.0 when no stage is bound.
+double doc_stage_now(const Doc& d);
 // Returns true when `layer` has at least one active signal pipe.
 bool doc_has_signals(Doc& d, int layer);
 // Returns the numeric property `name` of `layer` under `ctx` (or `at`), or

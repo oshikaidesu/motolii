@@ -154,10 +154,26 @@ static int edit_main(int argc, char** argv) {
       else if (call == "say" && w.size() >= 3) {
         const int n = layer();
         std::string said = w.size() > 3 ? rest(3) : "";
-        if (w[2] == "text" || w[2] == "text_styles")
+        if (w[2] == "text" || w[2] == "text_styles" || w[2] == "signals")
           for (size_t at = 0; (at = said.find("\\n", at)) != std::string::npos;)
             said.replace(at, 2, "\n");
         if (numbers) ok = motolii_say(m, n, w[2].c_str(), said.c_str());
+      }
+      // key_word <layer> <name> <at> <word> [easing...]
+      else if (call == "key_word" && w.size() >= 5) {
+        const int n = layer();
+        const double at = number(3);
+        const std::string ea = w.size() > 5 ? rest(5) : "";
+        if (numbers)
+          ok = motolii_key_word(m, n, w[2].c_str(), at, w[4].c_str(),
+                                ea.empty() ? nullptr : ea.c_str());
+      }
+      // sample <layer> <name> <at>
+      else if (call == "sample" && w.size() == 4) {
+        const int n = layer();
+        const double at = number(3);
+        if (numbers) std::printf("  %s\n", motolii_sample(m, n, w[2].c_str(), at));
+        continue;
       }
       // midi <layer> <name> <kind> <channel, -1 for any> <bpm, 0 for the file's
       // own> <file.mid>

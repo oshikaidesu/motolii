@@ -351,31 +351,32 @@ void build_layer(Rebuild& rebuild, int layer, const std::string& of) {
   }
 }
 
+}  // namespace
+
 // True when any property recorded during build_layer has changed from the
-// value it had when the layer was built (including in-memory drag overrides).
-bool deps_stale(Doc& d, int layer, const DocShownLayer& shown) {
-  const double now = d.stage ? d.stage->now : 0.0;
+// value it had when the layer was built (including keyframes, `signals` pipes,
+// and in-memory drag overrides).
+bool doc_deps_stale(Doc& d, int layer, const DocShownLayer& shown, double now) {
   for (const auto& [name, was] : shown.deps.nums) {
     const double cur = doc_number(d, layer, name.c_str(), now, was);
     if (std::fabs(cur - was) > 1e-9) return true;
   }
   for (const auto& [name, was] : shown.deps.words) {
-    if (doc_word(d, layer, name.c_str()) != was) return true;
+    if (doc_word_at(d, layer, name.c_str(), now) != was) return true;
   }
   return false;
 }
 
-}  // namespace
-
 void match_tear_down_changed(Rebuild& rebuild) {
   Doc& d = rebuild.d;
   Stage& s = rebuild.s;
+  const double now = doc_stage_now(d);
   const std::map<int, std::string>& told = rebuild.told;
   for (auto it = d.on_stage.shown.begin(); it != d.on_stage.shown.end();) {
     const auto still = told.find(it->first);
     // A text whose words came out wider than its image is always rebuilt.
     if (still != told.end() && still->second == it->second.of &&
-        !deps_stale(d, it->first, it->second) &&
+        !doc_deps_stale(d, it->first, it->second, now) &&
         !(it->second.drawn && it->second.drawn->outgrown)) {
       ++it;
       continue;

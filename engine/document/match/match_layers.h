@@ -5,7 +5,13 @@
 
 namespace motolii {
 
+struct Doc;
+struct DocShownLayer;
 struct Rebuild;
+
+// Returns true when any build-time dependency (numeric or discrete/word) recorded
+// for `shown` evaluates to a different value at time `now`.
+bool doc_deps_stale(Doc& d, int layer, const DocShownLayer& shown, double now);
 
 // Takes off the stage every layer that is gone from the project or whose text
 // in `told` is no longer the one it was made of, with everything that was made

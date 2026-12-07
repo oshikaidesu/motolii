@@ -1251,9 +1251,21 @@ DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
   return s;
 }
 
+double doc_stage_now(const Doc& d) { return d.stage ? d.stage->now : 0.0; }
+
 std::string doc_word_at(Doc& d, int layer, const char* name, double at) {
   const DocSample s = doc_sample(d, layer, name, EvalCtx{at}, 0.0);
-  return s.is_word ? s.word() : doc_word(d, layer, name);
+  if (s.is_word) {
+    const std::string& w = s.word();
+    if (d.build_track.deps && d.build_track.pause == 0 && name && *name) {
+      if (layer == d.build_track.layer)
+        d.build_track.deps->words.try_emplace(name, w);
+      else
+        d.build_track.deps->cross[layer].insert(name);
+    }
+    return w;
+  }
+  return doc_word(d, layer, name);
 }
 
 double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,

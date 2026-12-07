@@ -74,12 +74,14 @@ struct LayerBuild {
   Canvas2DFx fx;
   bool fxOk = false;
 
-  // The layer's number `name` now (at time 0, as the stage is built for the
-  // moment it shows), or `fallback` when it has none; and its word.
+  // The layer's number or word at the stage's current time (honoring keyframes
+  // and `signals` pipes automatically across every layer builder).
   double number(const char* name, double fallback) const {
-    return doc_number(d, layer, name, 0, fallback);
+    return doc_number(d, layer, name, doc_stage_now(d), fallback);
   }
-  std::string word(const char* name) const { return doc_word(d, layer, name); }
+  std::string word(const char* name) const {
+    return doc_word_at(d, layer, name, doc_stage_now(d));
+  }
 };
 
 }  // namespace motolii
