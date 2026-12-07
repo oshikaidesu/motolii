@@ -3,6 +3,10 @@
 // signal-driven ValuesCard, Temporal/Field Bus/Composite cards, and SignalPopoverCard.
 // Run with:
 //   flutter test --dart-define=MOTOLII_RUN_EVERY_TEST=yes --update-goldens test/golden/path_morph_signal_cards_golden_test.dart
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_actions.dart';
@@ -62,7 +66,7 @@ const _fieldBus = '''
 struct Params {
   /// @label(Bus name) @unit(words)
   deposit_field: vec3<f32>,
-  /// @label(Bus only) @ui(onoff) @range(0, 1) @default(1)
+  /// @label(Output) @ui(onoff) @range(0, 1) @default(1)
   deposit_hide: f32,
   /// @label(Blend) @enum(Add, Max, Replace, Alpha) @default(1)
   deposit_mode: u32,
@@ -439,10 +443,98 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final rootFinder = find.byKey(ValueKey('path-morph-root-${shade.name}'));
       await expectLater(
-        find.byKey(ValueKey('path-morph-root-${shade.name}')),
+        rootFinder,
         matchesGoldenFile('goldens/path_morph_signal_${shade.name}.png'),
       );
+
+      // Optional Anti-Text-Bias Greeking dump: masks every RenderParagraph / RenderEditable
+      // with solid bars while keeping all vector paths, curves, and icons 100% sharp.
+      if (const bool.fromEnvironment('MOTOLII_GREEKING_OUT')) {
+        final rootBox = tester.renderObject<RenderBox>(rootFinder);
+        final textRects = <Rect>[];
+        for (final ro in tester.allRenderObjects) {
+          if (ro is RenderParagraph || ro is RenderEditable) {
+            final box = ro as RenderBox;
+            if (!box.hasSize || box.size.isEmpty) continue;
+            final topLeft = box.localToGlobal(Offset.zero, ancestor: rootBox);
+            textRects.add(topLeft & box.size);
+          }
+        }
+        final boundaryKey = GlobalKey();
+        await tester.pumpWidget(
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 980,
+              height: 680,
+              child: RepaintBoundary(
+                key: boundaryKey,
+                child: Stack(
+                  fit: StackFit.expand,
+                  textDirection: TextDirection.ltr,
+                  children: [
+                    _buildSheet(shade),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: _GreekingOverlayPainter(
+                            textRects,
+                            light: shade == Shade.light,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final boundary =
+            boundaryKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final img = await boundary.toImage(pixelRatio: 1.0);
+          final data = await img.toByteData(format: ui.ImageByteFormat.png);
+          final outDir = Directory('../engine/out/devlog_p1_tactile_ui');
+          outDir.createSync(recursive: true);
+          File('${outDir.path}/greeking_${shade.name}.png')
+              .writeAsBytesSync(data!.buffer.asUint8List());
+        });
+      }
     });
   }
+}
+
+class _GreekingOverlayPainter extends CustomPainter {
+  const _GreekingOverlayPainter(this.rects, {required this.light});
+  final List<Rect> rects;
+  final bool light;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bg = Paint()
+      ..color = light ? const Color(0xFFE6E6E8) : const Color(0xFF1F1F22);
+    final bar = Paint()
+      ..color = light ? const Color(0xFF9E9EA4) : const Color(0xFF56565C);
+    for (final r in rects) {
+      // Mask the exact text run with a clean rounded typographic greeking bar.
+      canvas.drawRect(r.inflate(0.5), bg);
+      final h = (r.height * 0.56).clamp(4.0, 11.0);
+      final dy = (r.height - h) * 0.5;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(r.left, r.top + dy, r.width, h),
+          Radius.circular(h * 0.45),
+        ),
+        bar,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GreekingOverlayPainter o) => false;
 }

@@ -26,7 +26,7 @@ import 'package:motolii/widgets/controls.dart';
 import 'package:motolii/widgets/forms/forms.dart' show Forms, SwitchSpec;
 import 'package:motolii/widgets/number_field_state.dart' show dragRate;
 import 'package:motolii/widgets/path_morph_shapes.dart'
-    show PathMorphBadge, PathMorphShape, WavySignalRail;
+    show SignalGlyphs, WavySignalRail;
 import 'package:motolii/widgets/two_finger_gestures.dart';
 
 /// One parameter as a block: the name on top, the number large under it, a picture of the value in the top-right corner.
@@ -214,14 +214,6 @@ class ParameterTile extends StatelessWidget {
         final b = (v ?? 0) > 0;
         final isBusOnly = p.id == 'deposit_hide';
         return shell(
-          glyph: isBusOnly
-              ? PathMorphBadge(
-                  shape: PathMorphShape.wavyBus,
-                  color: b ? Accent.ink : Grey.g56,
-                  size: 13,
-                  active: b,
-                )
-              : null,
           Padding(
             padding: EdgeInsets.only(bottom: Shape.s(3)),
             child: KeyedSubtree(
@@ -229,7 +221,11 @@ class ParameterTile extends StatelessWidget {
               key: ValueKey('toggle:$id'),
               child: isBusOnly
                   ? Segmented(
-                      items: const ['Stage + Bus', 'Bus Only'],
+                      items: const ['Stage', 'Bus'],
+                      glyphs: const [
+                        SignalGlyphs.stageAndBus,
+                        SignalGlyphs.busOnly,
+                      ],
                       index: b ? 1 : 0,
                       compact: true,
                       subtle: true,
@@ -246,16 +242,25 @@ class ParameterTile extends StatelessWidget {
           ),
         );
       case ParameterLook.choice:
+        final choiceGlyphs = _choiceGlyphsFor(p);
+        final glyphOnlyChoice =
+            choiceGlyphs != null &&
+            p.id != 'effect_mask_apply' &&
+            p.id != 'temporal_mode' &&
+            p.id != 'temporal_seek' &&
+            p.id != 'deposit_mode';
         return shell(
           Padding(
-            padding: EdgeInsets.only(bottom: hasSignal ? Shape.s(5) : 0),
+            padding: EdgeInsets.only(bottom: hasSignal ? Shape.s(6.5) : 0),
             child: SizedBox(
-              height: Shape.z(hasSignal ? 18 : 22),
+              height: Shape.z(hasSignal ? 17 : 22),
               child: p.options.length <= 4
                   ? Segmented(
                       // Tests find it by the parameter id, as they do the menu used for more options.
                       key: ValueKey('choice:$id'),
                       items: p.options,
+                      glyphs: choiceGlyphs,
+                      glyphOnly: glyphOnlyChoice,
                       index: (v ?? 0).round().clamp(0, p.options.length - 1),
                       compact: hasSignal,
                       subtle: true,
@@ -597,6 +602,61 @@ class _BarsPainter extends CustomPainter {
   bool shouldRepaint(_BarsPainter o) => o.v != v || o.top != top;
 }
 
+const _canonicalShapeTokens = {
+  'circle',
+  'star',
+  'hexagon',
+  'diamond',
+  'square',
+  'triangle',
+};
+
+/// True when [p] is a 2–4 option choice whose options are canonical geometric shapes
+/// rendered as glyph-only icons (`○ ★ ⬡ ◇`) rather than wide text pills.
+bool isGlyphOnlyShapeChoice(Parameter p) =>
+    p.options.length >= 2 &&
+    p.options.length <= 4 &&
+    p.options.every((o) => _canonicalShapeTokens.contains(o.toLowerCase()));
+
+/// Returns 1-stroke vector glyphs for choices whose options have canonical geometry
+/// (mask apply, temporal modes, field bus blend, or geometric shape selectors).
+List<void Function(Canvas c, Paint stroke)>? _choiceGlyphsFor(Parameter p) {
+  if (p.id == 'effect_mask_apply' && p.options.length == 2) {
+    return const [SignalGlyphs.clipResult, SignalGlyphs.varyStrength];
+  }
+  if (p.id == 'temporal_mode' && p.options.length == 4) {
+    return const [
+      SignalGlyphs.tempOff,
+      SignalGlyphs.tempFeedback,
+      SignalGlyphs.tempSlitscan,
+      SignalGlyphs.tempDatamosh,
+    ];
+  }
+  if (p.id == 'temporal_seek' && p.options.length == 2) {
+    return const [SignalGlyphs.seekReset, SignalGlyphs.seekKeep];
+  }
+  if (p.id == 'deposit_mode' && p.options.length == 4) {
+    return const [
+      SignalGlyphs.blendAdd,
+      SignalGlyphs.blendMax,
+      SignalGlyphs.blendReplace,
+      SignalGlyphs.blendAlpha,
+    ];
+  }
+  if (isGlyphOnlyShapeChoice(p)) {
+    return [
+      for (final o in p.options)
+        (Canvas c, Paint stroke) => SignalGlyphs.drawDiscreteTag(
+          c,
+          const Size(20, 13),
+          o,
+          stroke.color,
+        ),
+    ];
+  }
+  return null;
+}
+
 /// Attaches a quiet hover signal port and, when signal-driven, an inline pill + wavy rail
 /// to any numeric or choice [ParameterTile]. Renders with zero extra pixels at rest.
 class _SignalTileOverlay extends StatefulWidget {
@@ -648,13 +708,14 @@ class _SignalTileOverlayState extends State<_SignalTileOverlay> {
             Positioned(
               left: Shape.s(6),
               right: Shape.s(6),
-              bottom: Shape.s(1.5),
+              bottom: Shape.s(1.0),
               child: IgnorePointer(
                 child: WavySignalRail(
                   key: ValueKey('signal-rail:${widget.param.id}'),
                   kind: pipe.railKind,
                   color: Accent.ink,
                   muted: pipe.muted,
+                  height: 3.5,
                 ),
               ),
             ),

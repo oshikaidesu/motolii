@@ -528,6 +528,7 @@ class Segmented extends StatefulWidget {
     required this.index,
     required this.onChanged,
     this.glyphs,
+    this.glyphOnly = false,
     this.itemKeys,
     this.subtle = false,
     this.compact = false,
@@ -541,6 +542,9 @@ class Segmented extends StatefulWidget {
   /// A picture for each option, drawn in a 16 x 14 box before its word with the given stroke, so the option reads
   /// by its shape (Transform's flat square, tilted card and cube for 2D, 2.5D and 3D).
   final List<void Function(Canvas c, Paint stroke)>? glyphs;
+
+  /// Draw only [glyphs] inside each segment and move [items] into tooltips and semantics.
+  final bool glyphOnly;
 
   /// Optional per-segment keys (for widget tests targeting individual choices).
   final List<Key?>? itemKeys;
@@ -600,10 +604,10 @@ class _SegmentedState extends State<Segmented> {
     final selRadius = selPressed ? pillR : innerR;
 
     BoxDecoration pillDecor(double radius) => BoxDecoration(
-      color: widget.subtle ? (Grey.light ? Grey.g13 : Grey.g20) : Accent.fill,
+      color: widget.subtle ? (Grey.light ? Grey.g13 : Grey.g26) : Accent.fill,
       border: widget.subtle
           ? Border.all(
-              color: WindowTokens.segmentEdge,
+              color: Grey.light ? WindowTokens.segmentEdge : Grey.g38,
               width: 0.5,
               strokeAlign: BorderSide.strokeAlignInside,
             )
@@ -651,11 +655,16 @@ class _SegmentedState extends State<Segmented> {
           final fg = selected
               ? (widget.subtle ? Grey.g95 : Accent.on)
               : (hot || down ? Grey.g95 : (Grey.light ? Grey.g76 : Grey.g63));
-          final segR = down ? pillR : innerR;
+          final segR = (selected && down)
+              ? pillR
+              : (down ? innerR + 2.0 : innerR);
           final keepCase = widget.subtle || widget.compact || items.length >= 4;
           final padH = items.length >= 4
               ? Shape.s(4)
               : Shape.s(widget.compact ? 6 : 8);
+          final g = widget.glyphs?.elementAtOrNull(i);
+          final showText =
+              !(widget.glyphOnly && g != null) && items[i].isNotEmpty;
           final tile = AnimatedContainer(
             duration: Motion.spatialFastDur,
             curve: Motion.spatialCurve,
@@ -674,27 +683,34 @@ class _SegmentedState extends State<Segmented> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (widget.glyphs?.elementAtOrNull(i) case final g?) ...[
+                  if (g != null) ...[
                     CustomPaint(
-                      size: const Size(16, 14),
+                      size: widget.glyphOnly
+                          ? const Size(20, 13)
+                          : const Size(15, 13),
                       painter: _StrokeGlyph(g, fg),
                     ),
-                    SizedBox(width: Shape.s(6)),
+                    if (showText) SizedBox(width: Shape.s(5)),
                   ],
-                  Text(
-                    keepCase ? items[i] : items[i].toUpperCase(),
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyles.micro(fg).copyWith(
-                      letterSpacing: keepCase ? 0 : .35,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  if (showText)
+                    Text(
+                      keepCase ? items[i] : items[i].toUpperCase(),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyles.micro(fg).copyWith(
+                        letterSpacing: keepCase ? 0 : .35,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
           );
-          return tile;
+          return (widget.glyphOnly && g != null && items[i].isNotEmpty)
+              ? Tip(items[i], child: tile)
+              : tile;
         },
       ),
     );

@@ -276,7 +276,7 @@ inline const DocShown doc_shown[] = {
     {"temporal_seek", "", "", "On seek", 0, 0, nullptr},
     {"deposit_field", "words", "", "Bus name", 0, 0, nullptr},
     {"deposit_mode", "", "", "Blend", 0, 0, nullptr},
-    {"deposit_hide", "onoff", "", "Bus only", 0, 1, nullptr},
+    {"deposit_hide", "onoff", "", "Output", 0, 1, nullptr},
     {"deposit_semantics", "", "", "Color space", 0, 0, nullptr},
     {"use_scene_lights", "onoff", "", "Scene lights", 0, 1, nullptr},
     {"depth_composite", "", "", "Depth", 0, 0, nullptr},

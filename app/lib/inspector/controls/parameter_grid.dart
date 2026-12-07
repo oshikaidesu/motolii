@@ -21,7 +21,13 @@ class ParameterGrid extends StatelessWidget {
 
   /// How many columns the block for [p] takes.
   static int span(Parameter p) => switch (p.look) {
-    ParameterLook.point || ParameterLook.size || ParameterLook.choice => 2,
+    ParameterLook.point || ParameterLook.size => 2,
+    ParameterLook.choice =>
+      p.options.length == 4 &&
+              !isGlyphOnlyShapeChoice(p) &&
+              p.options.fold<int>(0, (a, s) => a + s.length) >= 22
+          ? 3
+          : 2,
     _ => 1,
   };
 

@@ -32,7 +32,15 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
 - **One accent, spent sparingly.** Reserve lime (`WindowTokens.accent`) for at most 1–2 focal elements per view (`buttons.md › Style`). Secondary controls stay monochromatic with clear hover and **pressed** states (`buttons.md › Best practices`).
 - **Same role, one primitive.** Never hand-roll one-off button/chip containers inside cards or panels; use `app/lib/widgets/controls.dart`.
 
-## 3. AI Slop Ban List (reject on sight)
+## 3. Non-verbal shape craft & anti-text-bias
+
+LLM reviewers systematically over-reward explicit English text labels and under-value visual affordance. Before designing or critiquing signal controls, popovers, or custom inspector cards, read [references/tactile-shape-craft.md](references/tactile-shape-craft.md) (distilling WWDC *Fluid Interfaces* / *Animate with springs*, *Material 3 Expressive* shape morphing, and Teenage Engineering / direct-manipulation principles):
+
+- **Draw the math, don't name the math:** Replace word-pill walls (waveforms, beat envelopes, math ops, routing modes, shape lists) with 1-stroke vector glyphs, live mini-curves, and interactive bars; keep full names in tooltips and `semanticLabel`.
+- **No redundant micro-headers:** Do not stack prose labels (`Shape`, `Motion Metric`, `Cycle Options`, `Reset Range`) above controls whose visual geometry already explains them.
+- **Greeking check:** For non-trivial UI reviews, inspect a **text-masked (Greeking) Golden PNG** first so reviewers judge silhouette, affordance, and tactile geometry without reading words.
+
+## 4. AI Slop Ban List (reject on sight)
 
 1. **No left-colored-stripe callout banners** (`border-left: 2-3px solid warning/accent` inside a rounded dark box).
 2. **No box-in-box-in-box nesting.** Separate with negative space, a single `1px` hairline, or a floating **Popover**.
@@ -41,8 +49,8 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
 5. **No nested scrollboxes or floating overlays covering sliders** for Inspector guides — keep them as clean, full-bleed inline reading sections below the sliders.
 6. **No translucent neon-tinted alert washes** (`accent.withValues(alpha: 0.12)` banners). Keep surfaces flat and opaque (`WindowTokens` / `Grey`).
 
-## 4. Review & verification loop
+## 5. Review & verification loop
 
 1. **Measure, don't hand-wave.** Verify contrast (≥ 4.5:1 normal, target ≥ 7:1 for small dark-mode text per Apple HIG dark-mode guidelines) and Light/Dark parity via `Grey` tokens.
-2. **Look for one thing to remove.** Before finishing any UI change, strip at least one unnecessary border, label, icon, or container.
-3. **Inspect real Flutter goldens.** Run `app/test/golden/` and visually inspect the PNG with `read_file`.
+2. **Look for one thing to remove.** Before finishing any UI change, strip at least one unnecessary border, label, icon, or container — especially redundant text labels.
+3. **Inspect real Flutter goldens (Greeking + Dark/Light).** Run `app/test/golden/` and visually inspect the PNGs with `read_file`.
