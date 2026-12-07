@@ -192,6 +192,9 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
   fx.spillCap = 0.f;
   fx.bypassField = -1;
   fx.bypassBelow = 0.f;
+  fx.strengthField = -1;
+  fx.strengthNeutral = 0.f;
+  fx.strengthScale = 1.f;
   fx.sampleExpr.clear();
 
   if (parsed) {
@@ -211,6 +214,47 @@ void screen_analyze_pointwise(ScreenFx& fx, const std::string& wgsl,
   if (!fx.bypassParam.empty()) {
     const int idx = find_param_field(fx.bypassParam.c_str());
     if (idx >= 0) fx.bypassField = idx, fx.bypassBelow = 0.f;
+  }
+  // Auto-resolve primary physical strength field & neutral value from shader
+  // metadata (`// --bypass:` or `@range` min) for zero-ghost serial cascades.
+  if (fx.bypassField >= 0) {
+    fx.strengthField = fx.bypassField;
+    fx.strengthNeutral = fx.bypassBelow;
+  } else {
+    auto lower_str = [](std::string s) {
+      for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+      return s;
+    };
+    static const char* const kStrengthHints[] = {
+        "amount",    "strength", "intensity", "radius",  "blocksize",
+        "size",      "cell",     "segments",  "blur",    "scale",
+        "spread",    "distance", "amplitude", "distort", "warp",
+        "mix",       "factor",   "power",     "width",   "weight"};
+    int bestField = -1;
+    int bestRank = 1000;
+    float bestNeutral = 0.f;
+    for (const ScriptParameter& sp : fx.parameters) {
+      if (sp.kind != "track" || !(sp.low >= 0.0 && sp.low < sp.high)) continue;
+      const int idx = find_param_field(sp.name.c_str());
+      if (idx < 0) continue;
+      const std::string lowName = lower_str(sp.name);
+      for (int r = 0; r < (int)(sizeof(kStrengthHints) / sizeof(kStrengthHints[0]));
+           ++r) {
+        if (lowName.find(kStrengthHints[r]) != std::string::npos) {
+          if (r < bestRank) {
+            bestRank = r;
+            bestField = idx;
+            bestNeutral = (float)sp.low;
+          }
+          break;
+        }
+      }
+    }
+    if (bestField >= 0) {
+      fx.strengthField = bestField;
+      fx.strengthNeutral = bestNeutral;
+    }
   }
   if (!fx.padSpec.empty()) {
     // Supported forms: "0", "<px>", "<param>", "<param>*<scale>+<base>:<cap>"

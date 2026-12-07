@@ -127,7 +127,8 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
   const double w = (pw > 0 ? pw : s.w) * (fx.hasFrameRect ? fx.pass[2] : 1.0),
                h = (ph > 0 ? ph : s.h) * (fx.hasFrameRect ? fx.pass[3] : 1.0);
   const std::string& key = fx.numbers_key();
-  for (const ScreenFx::Field& f : fx.fields) {
+  for (size_t fieldIdx = 0; fieldIdx < fx.fields.size(); ++fieldIdx) {
+    const ScreenFx::Field& f = fx.fields[fieldIdx];
     float v[4] = {0, 0, 0, 0};
     using K = ScreenFx::FieldKind;
     switch (f.kind) {
@@ -218,6 +219,10 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
         } else {
           for (uint32_t i = 0; i < f.floats && i < 4; ++i)
             v[i] = (float)numbers(key, f.paramNames[i], f.usual[i]);
+        }
+        if (fx.strengthScale < 0.9999f && (int)fieldIdx == fx.strengthField &&
+            f.floats == 1) {
+          v[0] = fx.strengthNeutral + (v[0] - fx.strengthNeutral) * fx.strengthScale;
         }
         break;
     }

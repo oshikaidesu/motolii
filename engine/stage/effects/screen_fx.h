@@ -124,6 +124,11 @@ struct ScreenFx {
   // Field index whose value <= `bypassBelow` makes this effect a no-op.
   int bypassField = -1;
   float bypassBelow = 0.f;
+  // Auto-detected primary physical strength field & identity (neutral) value
+  // for zero-ghost serial cascade (`src | A(1-u) | B(u)`) & sandwich homotopy.
+  int strengthField = -1;
+  float strengthNeutral = 0.f;
+  float strengthScale = 1.f;
   std::string wgsl, uniformStruct, uniformVar, sampleExpr;
   std::vector<float> paramBuf;
   uint64_t paramValsFrame = 0;
@@ -342,9 +347,11 @@ struct ScreenStack {
   // per-frame compositing & masking controls.
   std::vector<std::string> stepIds;
   std::vector<StepComposite> stepComposites;
-  // Dual-chain crossfade state: when `dualActive` is true, `rack[0..dualSplit)`
-  // (Chain A) and `rack[dualSplit..end)` (Chain B) are evaluated independently
-  // from the same layer source and blended by `dualU` (0 = A, 1 = B).
+  // Per-slot cascade weight in [0, 1] (empty = all 1.0). Drives each shader's
+  // physical strength parameter from neutral to full for zero-ghost morphs.
+  std::vector<float> stepWeights;
+  // Explicit parallel crossfade state (used only when Transition::Crossfade is
+  // explicitly chosen): blends `rack[0..dualSplit)` and `rack[dualSplit..end)`.
   bool dualActive = false;
   size_t dualSplit = 0;
   float dualU = 0.f;

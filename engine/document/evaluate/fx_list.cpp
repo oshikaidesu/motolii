@@ -264,6 +264,54 @@ DocFxDual doc_fx_dual_steps(Doc& d, int layer, double now) {
   if (out.a != out.b && (!out.a.empty() || !out.b.empty())) {
     out.active = true;
     out.u = std::clamp(s.u, 0.0, 1.0);
+    if (s.how == Transition::Crossfade) {
+      out.cascade = false;
+      return out;
+    }
+    // Zero-ghost structural cascade (default for Auto / Morph):
+    // Keep common prefix/suffix at weight 1.0; detect 2-op order swap (X|Y <-> Y|X)
+    // and emit a sandwich homotopy `X(1-u) | Y(1) | X(u)`; otherwise emit the
+    // serial pipe `midA(1-u) | midB(u)`.
+    out.cascade = true;
+    size_t pre = 0;
+    while (pre < out.a.size() && pre < out.b.size() && out.a[pre] == out.b[pre])
+      ++pre;
+    size_t suf = 0;
+    while (suf + pre < out.a.size() && suf + pre < out.b.size() &&
+           out.a[out.a.size() - 1 - suf] == out.b[out.b.size() - 1 - suf])
+      ++suf;
+    const size_t midAEnd = out.a.size() - suf;
+    const size_t midBEnd = out.b.size() - suf;
+    const size_t midALen = midAEnd - pre;
+    const size_t midBLen = midBEnd - pre;
+    const float wA = (float)(1.0 - out.u);
+    const float wB = (float)out.u;
+    for (size_t i = 0; i < pre; ++i) {
+      out.steps.push_back(out.a[i]);
+      out.weights.push_back(1.f);
+    }
+    if (midALen == 2 && midBLen == 2 && out.a[pre] == out.b[pre + 1] &&
+        out.a[pre + 1] == out.b[pre]) {
+      out.steps.push_back(out.a[pre]);
+      out.weights.push_back(wA);
+      out.steps.push_back(out.a[pre + 1]);
+      out.weights.push_back(1.f);
+      out.steps.push_back(out.a[pre]);
+      out.weights.push_back(wB);
+    } else {
+      for (size_t i = pre; i < midAEnd; ++i) {
+        out.steps.push_back(out.a[i]);
+        out.weights.push_back(wA);
+      }
+      for (size_t i = pre; i < midBEnd; ++i) {
+        out.steps.push_back(out.b[i]);
+        out.weights.push_back(wB);
+      }
+    }
+    for (size_t i = midAEnd; i < out.a.size(); ++i) {
+      out.steps.push_back(out.a[i]);
+      out.weights.push_back(1.f);
+    }
   }
   return out;
 }

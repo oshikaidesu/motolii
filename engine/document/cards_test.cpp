@@ -927,16 +927,46 @@ TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
   EXPECT_EQ((packed >> 5) & 31, doc_blend_way_all("difference"));
   EXPECT_NEAR((packed >> 10) / 1023.0, 0.5, 0.01);
 
-  // 3. Dual-chain FX topology morph detects reordered chains (A;B <-> B;A).
+  // 3. Explicit crossfade vs default structural cascade & sandwich homotopy.
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "fx", 0.0, "a.fs b.fs", "crossfade"));
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "fx", 1.0, "b.fs a.fs", "crossfade"));
   const DocFxDual dual = doc_fx_dual_steps(*doc.d, 1, 0.25);
   EXPECT_TRUE(dual.active);
+  EXPECT_FALSE(dual.cascade);
   EXPECT_NEAR(dual.u, 0.25, 1e-6);
   ASSERT_EQ(dual.a.size(), 2u);
   ASSERT_EQ(dual.b.size(), 2u);
   EXPECT_EQ(dual.a[0], "a.fs");
   EXPECT_EQ(dual.b[0], "b.fs");
+
+  Layer cascadeDoc("shape");
+  // Default morph on swapped 2-op order emits sandwich homotopy: A(1-u) | B(1) | A(u).
+  EXPECT_TRUE(doc_key_word(*cascadeDoc.d, 1, "fx", 0.0, "a.fs b.fs", "morph"));
+  EXPECT_TRUE(doc_key_word(*cascadeDoc.d, 1, "fx", 1.0, "b.fs a.fs", "morph"));
+  const DocFxDual sand = doc_fx_dual_steps(*cascadeDoc.d, 1, 0.3);
+  EXPECT_TRUE(sand.active);
+  EXPECT_TRUE(sand.cascade);
+  ASSERT_EQ(sand.steps.size(), 3u);
+  ASSERT_EQ(sand.weights.size(), 3u);
+  EXPECT_EQ(sand.steps[0], "a.fs");
+  EXPECT_EQ(sand.steps[1], "b.fs");
+  EXPECT_EQ(sand.steps[2], "a.fs");
+  EXPECT_NEAR(sand.weights[0], 0.7f, 1e-5f);
+  EXPECT_NEAR(sand.weights[1], 1.0f, 1e-5f);
+  EXPECT_NEAR(sand.weights[2], 0.3f, 1e-5f);
+
+  // Heterogeneous morph emits serial pipe: midA(1-u) | midB(u).
+  Layer serialDoc("shape");
+  EXPECT_TRUE(doc_key_word(*serialDoc.d, 1, "fx", 0.0, "a.fs", "morph"));
+  EXPECT_TRUE(doc_key_word(*serialDoc.d, 1, "fx", 1.0, "b.fs", "morph"));
+  const DocFxDual ser = doc_fx_dual_steps(*serialDoc.d, 1, 0.4);
+  EXPECT_TRUE(ser.active);
+  EXPECT_TRUE(ser.cascade);
+  ASSERT_EQ(ser.steps.size(), 2u);
+  EXPECT_EQ(ser.steps[0], "a.fs");
+  EXPECT_EQ(ser.steps[1], "b.fs");
+  EXPECT_NEAR(ser.weights[0], 0.6f, 1e-5f);
+  EXPECT_NEAR(ser.weights[1], 0.4f, 1e-5f);
 }
 
 }  // namespace

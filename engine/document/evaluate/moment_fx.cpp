@@ -1373,15 +1373,23 @@ void doc_layers_fx(Doc& d) {
   for (const auto& [deep, layer] : order) {
     ThingFx& e = d.effects.layerFx.at(layer);
     const DocFxDual dual = doc_fx_dual_steps(d, layer, s.now);
-    if (dual.active) {
+    if (dual.active && dual.cascade) {
+      thing_effects(s, e.st, doc_fx_join(dual.steps));
+      e.st.stepWeights = dual.weights;
+      e.st.dualActive = false;
+      e.st.dualSplit = 0;
+      e.st.dualU = 0.f;
+    } else if (dual.active) {
       std::vector<std::string> both = dual.a;
       both.insert(both.end(), dual.b.begin(), dual.b.end());
       thing_effects(s, e.st, doc_fx_join(both));
+      e.st.stepWeights.clear();
       e.st.dualActive = true;
       e.st.dualSplit = dual.a.size();
       e.st.dualU = (float)dual.u;
     } else {
       thing_effects(s, e.st, doc_fx_join(doc_fx_steps_with_ids(d, layer)));
+      e.st.stepWeights.clear();
       e.st.dualActive = false;
       e.st.dualSplit = 0;
       e.st.dualU = 0.f;

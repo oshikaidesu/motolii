@@ -295,6 +295,9 @@ void sync_from_shared(Stage& s, ScreenFx& fx, SharedScreen& sh) {
   fx.bypassParam = sh.proto.bypassParam;
   fx.bypassField = sh.proto.bypassField;
   fx.bypassBelow = sh.proto.bypassBelow;
+  fx.strengthField = sh.proto.strengthField;
+  fx.strengthNeutral = sh.proto.strengthNeutral;
+  fx.strengthScale = 1.f;
   // Precompute document parameter keys ("js_<stem>_<param>" with optional
   // instance prefix) once so per-frame evaluation never parses paths.
   std::string stem = std::filesystem::path(fx.file).stem().generic_string();

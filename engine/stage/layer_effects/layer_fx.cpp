@@ -362,6 +362,7 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     fnv1a64_mix(fullKey, &st.dualActive, sizeof(st.dualActive));
     fnv1a64_mix(fullKey, &st.dualSplit, sizeof(st.dualSplit));
     fnv1a64_mix(fullKey, &st.dualU, sizeof(st.dualU));
+    for (float sw : st.stepWeights) fnv1a64_mix(fullKey, &sw, sizeof(sw));
     for (const StepComposite& c : st.stepComposites) {
       fnv1a64_mix(fullKey, &c.maskMode, sizeof(c.maskMode));
       fnv1a64_mix(fullKey, &c.maskAuto, sizeof(c.maskAuto));
@@ -397,20 +398,42 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     size_t stepIdx = 0;
     bool compActive = false;
     bool autoSelf = false;
+    float weight = 1.f;
+    float tailOpacity = 1.f;
   };
   std::vector<ActiveStep> active;
   active.reserve(st.rack.size());
   for (size_t si = 0; si < st.rack.size(); ++si) {
     FxPlugin* plugin = st.rack[si].get();
     if (!plugin) continue;
+    const float weight =
+        si < st.stepWeights.size() ? std::clamp(st.stepWeights[si], 0.f, 1.f)
+                                   : 1.f;
+    if (weight <= 1e-4f) continue;
     const StepComposite* comp = step_comp(si);
     if (comp && comp->opacity <= 1e-4f) continue;
     const bool autoSelf = step_auto_self(si, *plugin);
-    const bool compActive = comp ? comp->active(autoSelf) : autoSelf;
+    bool compActive = comp ? comp->active(autoSelf) : autoSelf;
+    float tailOpacity = 1.f;
     if (ScreenFx* fx = plugin->gpuFx()) {
-      if (!compActive && is_bypassed(*fx)) continue;
+      if (weight >= 0.9999f && !compActive && is_bypassed(*fx)) continue;
+      if (weight < 0.9999f) {
+        if (fx->strengthField < 0) {
+          tailOpacity = weight;
+          compActive = true;
+        } else if (fx->bypassField < 0 && fx->strengthNeutral > 0.f &&
+                   weight < 0.12f) {
+          // Smooth micro-landing only in the final 12% for shaders whose
+          // parameter minimum is non-zero (e.g. halftone cell=2).
+          tailOpacity = weight / 0.12f;
+          compActive = true;
+        }
+      }
+    } else if (weight < 0.9999f) {
+      tailOpacity = weight;
+      compActive = true;
     }
-    active.push_back({plugin, si, compActive, autoSelf});
+    active.push_back({plugin, si, compActive, autoSelf, weight, tailOpacity});
   }
   const bool doDual =
       st.dualActive && st.dualU > 1e-4f && st.dualU < 1.f - 1e-4f &&
@@ -453,6 +476,8 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     size_t stepIdx = 0;
     bool compActive = false;
     bool autoSelf = false;
+    float weight = 1.f;
+    float tailOpacity = 1.f;
   };
   const bool wantHdr = !st.hasExternalSteps();
   PooledLayerSlot* backdropSlot = nullptr;
@@ -492,12 +517,15 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     bool srgbFolded = false, linearFolded = false;
     for (size_t i = 0; i < sub.size();) {
       if (ScreenFx* fx = sub[i].plugin->gpuFx();
-          fx && !sub[i].compActive && fx->pointwise) {
+          fx && !sub[i].compActive && sub[i].weight >= 0.9999f &&
+          fx->pointwise) {
         std::vector<ScreenFx*> nodes;
         size_t j = i;
         while (j < sub.size()) {
           ScreenFx* nextFx = sub[j].plugin->gpuFx();
-          if (!nextFx || sub[j].compActive || !nextFx->pointwise) break;
+          if (!nextFx || sub[j].compActive || sub[j].weight < 0.9999f ||
+              !nextFx->pointwise)
+            break;
           nodes.push_back(nextFx);
           ++j;
         }
@@ -508,17 +536,19 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           if (atEnd) linearFolded = true;
           plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
                           atStart && !useFlat, atEnd, atStart && useFlat, 0,
-                          false, false});
+                          false, false, 1.f, 1.f});
         } else {
           for (size_t k = i; k < j; ++k)
             plan.push_back({PlanStep::Plugin, {}, sub[k].plugin, false, false,
-                            false, sub[k].stepIdx, false, false});
+                            false, sub[k].stepIdx, false, false, sub[k].weight,
+                            sub[k].tailOpacity});
         }
         i = j;
         continue;
       }
       plan.push_back({PlanStep::Plugin, {}, sub[i].plugin, false, false, false,
-                      sub[i].stepIdx, sub[i].compActive, sub[i].autoSelf});
+                      sub[i].stepIdx, sub[i].compActive, sub[i].autoSelf,
+                      sub[i].weight, sub[i].tailOpacity});
       ++i;
     }
     const bool headIsOpaqueGenerator =
@@ -644,15 +674,29 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
                        : (toOut ? finalSh
                                 : (scratchSlot ? scratchSlot->shared.get()
                                                : nullptr));
+          // Apply per-step physical strength scaling (zero-ghost serial cascade /
+          // sandwich homotopy) and force uniform refill when two slots share one
+          // compiled ScreenFx instance at different weights (e.g. A(1-u)|B|A(u)).
+          ScreenFx* gpuFx = step.plugin->gpuFx();
+          const float prevScale = gpuFx ? gpuFx->strengthScale : 1.f;
+          if (gpuFx && step.weight < 0.9999f && gpuFx->strengthField >= 0) {
+            gpuFx->strengthScale = step.weight;
+            gpuFx->paramBufFrame = 0;
+          }
           step.plugin->process(FxProcessContext{
               s, st, cur, layerDepth, stepDest, w, h, numbers, textures,
               owner ? owner->workerMesh : nullptr,
               owner ? owner->workerMeshModel : math::mat4{}, false, inSh,
               outSh});
+          if (gpuFx && step.weight < 0.9999f && gpuFx->strengthField >= 0) {
+            gpuFx->strengthScale = prevScale;
+            gpuFx->paramBufFrame = 0;
+          }
           if (compSlot) {
             static const StepComposite kDefaultComp;
             const StepComposite* c = step_comp(step.stepIdx);
-            const StepComposite& comp = c ? *c : kDefaultComp;
+            StepComposite comp = c ? *c : kDefaultComp;
+            if (step.tailOpacity < 0.9999f) comp.opacity *= step.tailOpacity;
             PooledLayerSlot* maskSlot = nullptr;
             Texture* maskTex = comp.externalMask;
             if (!maskTex && comp.externalMaskMesh &&

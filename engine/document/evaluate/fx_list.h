@@ -73,12 +73,17 @@ std::vector<std::string> doc_fx_steps(Doc& d, int layer);
 // The same steps as their entries, each with its ID in front where it has one,
 // so that what draws them reads each one's own values.
 std::vector<std::string> doc_fx_steps_with_ids(Doc& d, int layer);
-// Dual-chain crossfade descriptor when `fx` is smoothly morphing between two
-// effect chains (different shaders or reordered topologies) at `now`.
+// Morph descriptor when `fx` is continuously transitioning between two effect
+// chains at `now`. Default (`cascade = true`) builds a zero-ghost serial pipe
+// (`A(1-u) | B(u)`) or sandwich homotopy (`A(1-u) | B(1) | A(u)` for swapped
+// order); explicit `Transition::Crossfade` selects parallel alpha crossfade.
 struct DocFxDual {
   bool active = false;
+  bool cascade = false;
   std::vector<std::string> a;
   std::vector<std::string> b;
+  std::vector<std::string> steps;
+  std::vector<float> weights;
   double u = 0.0;
 };
 DocFxDual doc_fx_dual_steps(Doc& d, int layer, double now);
