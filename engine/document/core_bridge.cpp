@@ -74,6 +74,8 @@ void parse_transition_easing(const std::string& raw, core::Transition& out_tr,
   else if (low == "ising" || low == "spinodal") out_tr = core::Transition::Ising;
   else if (low == "cell" || low == "voronoi") out_tr = core::Transition::Cell;
   else if (low == "ortho" || low == "multiply_phase") out_tr = core::Transition::Ortho;
+  else if (low == "lift" || low == "spatial") out_tr = core::Transition::Lift;
+  else if (low == "causal" || low == "commutator") out_tr = core::Transition::Causal;
   if (out_tr != core::Transition::Auto) {
     while (e < raw.size() && (raw[e] == ' ' || raw[e] == '\t')) ++e;
     out_curve = raw.substr(e);

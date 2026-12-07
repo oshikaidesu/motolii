@@ -129,6 +129,10 @@ struct ScreenFx {
   int strengthField = -1;
   float strengthNeutral = 0.f;
   float strengthScale = 1.f;
+  // Transient per-draw Compiler Spatial Lifting state (set by layer_fx.cpp).
+  WGPUTexture liftFieldWgpu = nullptr;
+  float liftU = 0.f;
+  float liftDir = 1.f;
   std::string wgsl, uniformStruct, uniformVar, sampleExpr;
   std::vector<float> paramBuf;
   uint64_t paramValsFrame = 0;

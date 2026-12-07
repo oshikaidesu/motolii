@@ -1399,6 +1399,207 @@ bool wgsl_reflect(const std::string& wgsl, WgslReflection& out,
   return true;
 }
 
+bool wgsl_emit_lifted_shader(const std::string& wgsl, int origTexCount,
+                             const std::string& fieldName, std::string& outWgsl,
+                             uint32_t& outLiftOffset, uint32_t& outTotalBytes) {
+  outWgsl.clear();
+  outLiftOffset = 0;
+  outTotalBytes = 0;
+  if (origTexCount < 1 || fieldName.empty()) return false;
+  tint::Source::File file("shader.wgsl", wgsl);
+  tint::Program prog = tint::wgsl::reader::Parse(&file);
+  if (!prog.IsValid()) return false;
+  const LineIndex idx(wgsl);
+
+  // Locate the single uniform struct global variable and its AST struct.
+  const tint::ast::Variable* uniformAst = nullptr;
+  const tint::sem::GlobalVariable* uniformGv = nullptr;
+  const tint::core::type::Struct* uniformSemSt = nullptr;
+  for (const auto* var : prog.AST().GlobalVariables()) {
+    const auto* gv = prog.Sem().Get<tint::sem::GlobalVariable>(var);
+    if (!gv || gv->AddressSpace() != tint::core::AddressSpace::kUniform)
+      continue;
+    const auto* st = gv->Type()->UnwrapRef()->As<tint::core::type::Struct>();
+    if (!st) continue;
+    uniformAst = var;
+    uniformGv = gv;
+    uniformSemSt = st;
+    break;
+  }
+  if (!uniformAst || !uniformGv || !uniformSemSt) return false;
+  const std::string uniformVarName = uniformAst->name->symbol.Name();
+
+  const tint::ast::Struct* uniformAstSt = nullptr;
+  for (const auto* td : prog.AST().TypeDecls()) {
+    if (const auto* s = td->As<tint::ast::Struct>()) {
+      if (s->name->symbol == uniformSemSt->Name()) {
+        uniformAstSt = s;
+        break;
+      }
+    }
+  }
+  if (!uniformAstSt) return false;
+
+  // Find the fragment entry point and build the per-fragment UV initializer.
+  const tint::ast::Function* fragFn = nullptr;
+  std::string uvInit;
+  for (const auto* fn : prog.AST().Functions()) {
+    if (fn->PipelineStage() != tint::ast::PipelineStage::kFragment) continue;
+    fragFn = fn;
+    for (const auto* p : fn->params) {
+      const std::string pname = p->name->symbol.Name();
+      for (const auto* a : p->attributes) {
+        if (is_location_zero(a)) {
+          uvInit = "_m_lift_uv = " + pname + ";";
+          break;
+        }
+        if (is_builtin_position(a) && uvInit.empty()) {
+          uvInit =
+              "_m_lift_uv = " + pname +
+              ".xy / max(vec2<f32>(textureDimensions(_m_lift_tex, 0)), "
+              "vec2<f32>(1.0));";
+        }
+      }
+      if (!uvInit.empty() && uvInit.find("textureDimensions") == std::string::npos)
+        break;
+      if (const auto* sp = prog.Sem().Get(p)) {
+        if (const auto* pst = sp->Type()->As<tint::core::type::Struct>()) {
+          for (const auto* td : prog.AST().TypeDecls()) {
+            const auto* astPst = td->As<tint::ast::Struct>();
+            if (!astPst || astPst->name->symbol != pst->Name()) continue;
+            for (const auto* m : astPst->members) {
+              const std::string mname = m->name->symbol.Name();
+              for (const auto* ma : m->attributes) {
+                if (is_location_zero(ma)) {
+                  uvInit = "_m_lift_uv = " + pname + "." + mname + ";";
+                  break;
+                }
+                if (is_builtin_position(ma) && uvInit.empty()) {
+                  uvInit =
+                      "_m_lift_uv = " + pname + "." + mname +
+                      ".xy / max(vec2<f32>(textureDimensions(_m_lift_tex, 0)), "
+                      "vec2<f32>(1.0));";
+                }
+              }
+            }
+            break;
+          }
+        }
+      }
+    }
+    break;
+  }
+  if (!fragFn || !fragFn->body || uvInit.empty()) return false;
+
+  std::vector<Edit> edits;
+
+  // 1. Shift uniform @binding from 2*origTexCount to 2*(origTexCount + 1).
+  bool shiftedBinding = false;
+  for (const auto* attr : uniformAst->attributes) {
+    if (attr->Is<tint::ast::BindingAttribute>()) {
+      auto [ab, ae] = attr_span(wgsl, idx, attr);
+      edits.push_back(
+          {ab, ae, "@binding(" + std::to_string((origTexCount + 1) * 2) + ") "});
+      shiftedBinding = true;
+      break;
+    }
+  }
+  if (!shiftedBinding) return false;
+
+  // 2. Append `@align(16) _m_lift: vec4<f32>` to the uniform struct.
+  auto [sb, se] = idx.span(uniformAstSt->source.range);
+  size_t closeBrace = wgsl.rfind('}', se < wgsl.size() ? se : wgsl.size() - 1);
+  if (closeBrace == std::string::npos || closeBrace < sb) return false;
+  size_t prevNonWs = closeBrace;
+  while (prevNonWs > sb &&
+         std::isspace((unsigned char)wgsl[prevNonWs - 1]))
+    --prevNonWs;
+  const bool needComma = prevNonWs > sb && wgsl[prevNonWs - 1] != ',' &&
+                         wgsl[prevNonWs - 1] != '{';
+  edits.push_back({closeBrace, closeBrace,
+                   std::string(needComma ? "," : "") +
+                       "\n  @align(16) _m_lift: vec4<f32>,\n"});
+
+  // 3. Record raw fragment UV right at the top of the fragment entry body.
+  const size_t bodyStart = idx.offset(fragFn->body->source.range.begin);
+  const size_t openBrace = wgsl.find('{', bodyStart);
+  if (openBrace == std::string::npos) return false;
+  edits.push_back({openBrace + 1, openBrace + 1, "\n  " + uvInit + "\n"});
+
+  // 4. Lift every semantic read of `uniformVar.<fieldName>` into `_m_lift_f32`.
+  int replaced = 0;
+  for (const auto* node : prog.ASTNodes().Objects()) {
+    const auto* ma = node->As<tint::ast::MemberAccessorExpression>();
+    if (!ma || !ma->member || ma->member->symbol.Name() != fieldName) continue;
+    const auto* objVal = prog.Sem().GetVal(ma->object);
+    const auto* vu =
+        objVal ? objVal->UnwrapLoad()->As<tint::sem::VariableUser>() : nullptr;
+    if (!vu || vu->Variable() != uniformGv) continue;
+    const auto* maVal = prog.Sem().Get(ma);
+    if (!maVal) continue;
+    const auto* ty = maVal->Type()->UnwrapRef();
+    auto [mb, me] = idx.span(ma->source.range);
+    if (mb >= me || me > wgsl.size()) continue;
+    const std::string expr = wgsl.substr(mb, me - mb);
+    if (ty->Is<tint::core::type::F32>()) {
+      edits.push_back({mb, me, "_m_lift_f32(" + expr + ")"});
+      ++replaced;
+    } else if (ty->Is<tint::core::type::I32>()) {
+      edits.push_back({mb, me, "i32(round(_m_lift_f32(f32(" + expr + "))))"});
+      ++replaced;
+    } else if (ty->Is<tint::core::type::U32>()) {
+      edits.push_back(
+          {mb, me, "u32(max(0.0, round(_m_lift_f32(f32(" + expr + ")))))"});
+      ++replaced;
+    }
+  }
+  if (replaced == 0) return false;
+
+  outLiftOffset = (uint32_t)((uniformSemSt->Size() + 15u) & ~15u);
+  outTotalBytes = outLiftOffset + 16u;
+  outWgsl = apply_edits(wgsl, std::move(edits));
+  const int liftTexBind = origTexCount * 2;
+  outWgsl +=
+      "\n@group(0) @binding(" + std::to_string(liftTexBind) +
+      ") var _m_lift_tex: texture_2d<f32>;\n"
+      "@group(0) @binding(" +
+      std::to_string(liftTexBind + 1) +
+      ") var _m_lift_samp: sampler;\n"
+      "var<private> _m_lift_uv: vec2<f32>;\n"
+      "fn _m_lift_f32(val: f32) -> f32 {\n"
+      "  let dims = vec2<f32>(textureDimensions(_m_lift_tex, 0));\n"
+      "  let stp = vec2<f32>(2.0) / max(dims, vec2<f32>(1.0));\n"
+      "  let c = textureSampleLevel(_m_lift_tex, _m_lift_samp, _m_lift_uv, 0.0);\n"
+      "  let cx = textureSampleLevel(_m_lift_tex, _m_lift_samp, _m_lift_uv + vec2<f32>(stp.x, 0.0), 0.0);\n"
+      "  let cy = textureSampleLevel(_m_lift_tex, _m_lift_samp, _m_lift_uv + vec2<f32>(0.0, stp.y), 0.0);\n"
+      "  let alpha = clamp(c.a, 0.0, 1.0);\n"
+      "  let rgb = select(vec3<f32>(0.0), clamp(c.rgb / max(alpha, 1e-4), vec3<f32>(0.0), vec3<f32>(1.0)), alpha > 1e-3);\n"
+      "  let luma = sqrt(max(dot(rgb, vec3<f32>(0.299, 0.587, 0.114)), 0.0));\n"
+      "  let sat = max(rgb.r, max(rgb.g, rgb.b)) - min(rgb.r, min(rgb.g, rgb.b));\n"
+      "  let edge = clamp(sqrt(max(length(cx.rgb - c.rgb) + length(cy.rgb - c.rgb) + abs(cx.a - c.a) + abs(cy.a - c.a), 0.0)) * 1.6, 0.0, 1.0);\n"
+      "  let p = _m_lift_uv * vec2<f32>(5.0, 3.2);\n"
+      "  let wave = 0.5 + 0.35 * sin(p.x + 1.4 * sin(p.y + luma * 3.14159)) * cos(p.y * 1.1 - sat * 2.5);\n"
+      "  let f = clamp(mix(wave, clamp(luma * 0.45 + sat * 0.35 + edge * 0.70, 0.0, 1.0), 0.35 + 0.65 * alpha), 0.0, 1.0);\n"
+      "  let u = " +
+      uniformVarName +
+      "._m_lift.x;\n"
+      "  let neutral = " +
+      uniformVarName +
+      "._m_lift.y;\n"
+      "  let dir = " +
+      uniformVarName +
+      "._m_lift.z;\n"
+      "  let s = max(0.02, " +
+      uniformVarName +
+      "._m_lift.w);\n"
+      "  let thresh = mix(-s, 1.0 + s, u);\n"
+      "  let g = smoothstep(1.0 - f - s, 1.0 - f + s, thresh);\n"
+      "  let w = select(1.0 - g, g, dir >= 0.0);\n"
+      "  return mix(neutral, val, w);\n"
+      "}\n";
+  return true;
+}
+
 bool wgsl_reflect_and_analyze(const std::string& wgsl, WgslReflection& reflOut,
                               std::string& why, bool isSource, bool hasSpill,
                               bool hasAlpha, int passesCount,

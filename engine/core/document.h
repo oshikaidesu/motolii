@@ -33,6 +33,8 @@ enum class Transition : uint8_t {
   Ising = 7,    // Critical Ising / spinodal phase separation (fractal solid)
   Cell = 8,     // Voronoi fault-line winner-takes-all solid subtraction
   Ortho = 9,    // Orthogonal multiplication (structure/edge x chroma/tone)
+  Lift = 10,    // Compiler Spatial Lifting: A's GPU field drives B's scalar params per-pixel
+  Causal = 11,  // Non-commutative causal inversion: (A->B) vs (B->A) commutator phase split
 };
 
 struct Keyframe {

@@ -549,6 +549,8 @@ Transition parse_transition_word(std::string_view s) {
   if (s == "ising" || s == "spinodal") return Transition::Ising;
   if (s == "cell" || s == "voronoi") return Transition::Cell;
   if (s == "ortho" || s == "multiply_phase") return Transition::Ortho;
+  if (s == "lift" || s == "spatial") return Transition::Lift;
+  if (s == "causal" || s == "commutator") return Transition::Causal;
   return Transition::Auto;
 }
 

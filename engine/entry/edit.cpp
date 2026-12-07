@@ -168,6 +168,7 @@ static int edit_main(int argc, char** argv) {
               "auto",        "step",        "hold",     "linear",
               "crossfade",   "morph",       "lag",      "scramble",
               "quantum",     "ising",       "cell",     "ortho",
+              "lift",        "causal",
               "ease",        "ease_in",     "ease_out", "ease_in_out",
               "smooth",      "spring"};
           for (const char* k : kKnown)

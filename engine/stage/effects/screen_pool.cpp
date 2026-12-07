@@ -115,6 +115,10 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   }
   sh.computeProg.reset();
   sh.pass = std::move(built);
+  sh.liftedPass.reset();
+  sh.liftedField.clear();
+  sh.liftedOffset = sh.liftedBytes = 0;
+  sh.liftedFailed = false;
   sh.alphaProbe = std::make_shared<std::atomic<int>>(-1);
   next.wgsl = std::move(code);
   screen_analyze_pointwise(next, next.wgsl, hasAnalysis ? &analysis : nullptr);
@@ -240,6 +244,55 @@ SharedScreen& screen_shared(Stage& s, const std::string& file) {
     }
   }
   return sh;
+}
+
+DawnPass* screen_lifted_pass(Stage& s, ScreenFx& fx, uint32_t& outLiftOffset,
+                             uint32_t& outTotalBytes) {
+  outLiftOffset = 0;
+  outTotalBytes = 0;
+  if (!s.dawn || fx.isCompute || !fx.shared || fx.strengthField < 0 ||
+      (size_t)fx.strengthField >= fx.fields.size() || fx.wgsl.empty())
+    return nullptr;
+  SharedScreen& sh = *fx.shared;
+  const std::string& fieldName = fx.fields[(size_t)fx.strengthField].name;
+  if (fieldName.empty()) return nullptr;
+  if (sh.liftedField == fieldName) {
+    if (sh.liftedPass) {
+      outLiftOffset = sh.liftedOffset;
+      outTotalBytes = sh.liftedBytes;
+      return sh.liftedPass.get();
+    }
+    if (sh.liftedFailed) return nullptr;
+  }
+  sh.liftedField = fieldName;
+  sh.liftedPass.reset();
+  sh.liftedFailed = false;
+  std::string liftedWgsl;
+  uint32_t liftOff = 0, totalBytes = 0;
+  if (!wgsl_emit_lifted_shader(fx.wgsl, fx.textureCount, fieldName, liftedWgsl,
+                               liftOff, totalBytes)) {
+    sh.liftedFailed = true;
+    return nullptr;
+  }
+  DawnPassOptions opts{};
+  opts.layered_mask = fx.layered;
+  opts.depth_mask = fx.depthMask;
+  std::string why;
+  auto built = DawnPass::create(*s.dawn, (fx.file + "@lift").c_str(),
+                                liftedWgsl.c_str(), fx.textureCount + 1,
+                                totalBytes, opts, &why);
+  if (!built) {
+    std::fprintf(stderr, "lifted fx fallback (%s.%s): %s\n", fx.file.c_str(),
+                 fieldName.c_str(), why.c_str());
+    sh.liftedFailed = true;
+    return nullptr;
+  }
+  sh.liftedPass = std::move(built);
+  sh.liftedOffset = liftOff;
+  sh.liftedBytes = totalBytes;
+  outLiftOffset = liftOff;
+  outTotalBytes = totalBytes;
+  return sh.liftedPass.get();
 }
 
 DawnPass* screen_shared_copy(Stage& s) {

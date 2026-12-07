@@ -37,6 +37,8 @@ inline const char* transition_name(Transition t) {
     case Transition::Ising: return "ising";
     case Transition::Cell: return "cell";
     case Transition::Ortho: return "ortho";
+    case Transition::Lift: return "lift";
+    case Transition::Causal: return "causal";
     case Transition::Auto:
     default: return "auto";
   }

@@ -401,6 +401,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     bool autoSelf = false;
     float weight = 1.f;
     float tailOpacity = 1.f;
+    WGPUTexture liftField = nullptr;
+    float liftU = 0.f;
+    float liftDir = 1.f;
   };
   std::vector<ActiveStep> active;
   active.reserve(st.rack.size());
@@ -479,6 +482,9 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     bool autoSelf = false;
     float weight = 1.f;
     float tailOpacity = 1.f;
+    WGPUTexture liftField = nullptr;
+    float liftU = 0.f;
+    float liftDir = 1.f;
   };
   const bool wantHdr = !st.hasExternalSteps();
   PooledLayerSlot* backdropSlot = nullptr;
@@ -519,13 +525,13 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     for (size_t i = 0; i < sub.size();) {
       if (ScreenFx* fx = sub[i].plugin->gpuFx();
           fx && !sub[i].compActive && sub[i].weight >= 0.9999f &&
-          fx->pointwise) {
+          !sub[i].liftField && fx->pointwise) {
         std::vector<ScreenFx*> nodes;
         size_t j = i;
         while (j < sub.size()) {
           ScreenFx* nextFx = sub[j].plugin->gpuFx();
           if (!nextFx || sub[j].compActive || sub[j].weight < 0.9999f ||
-              !nextFx->pointwise)
+              sub[j].liftField || !nextFx->pointwise)
             break;
           nodes.push_back(nextFx);
           ++j;
@@ -537,19 +543,21 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           if (atEnd) linearFolded = true;
           plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
                           atStart && !useFlat, atEnd, atStart && useFlat, 0,
-                          false, false, 1.f, 1.f});
+                          false, false, 1.f, 1.f, nullptr, 0.f, 1.f});
         } else {
           for (size_t k = i; k < j; ++k)
             plan.push_back({PlanStep::Plugin, {}, sub[k].plugin, false, false,
                             false, sub[k].stepIdx, false, false, sub[k].weight,
-                            sub[k].tailOpacity});
+                            sub[k].tailOpacity, sub[k].liftField, sub[k].liftU,
+                            sub[k].liftDir});
         }
         i = j;
         continue;
       }
       plan.push_back({PlanStep::Plugin, {}, sub[i].plugin, false, false, false,
                       sub[i].stepIdx, sub[i].compActive, sub[i].autoSelf,
-                      sub[i].weight, sub[i].tailOpacity});
+                      sub[i].weight, sub[i].tailOpacity, sub[i].liftField,
+                      sub[i].liftU, sub[i].liftDir});
       ++i;
     }
     const bool headIsOpaqueGenerator =
@@ -680,7 +688,15 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
           // compiled ScreenFx instance at different weights (e.g. A(1-u)|B|A(u)).
           ScreenFx* gpuFx = step.plugin->gpuFx();
           const float prevScale = gpuFx ? gpuFx->strengthScale : 1.f;
-          if (gpuFx && step.weight < 0.9999f && gpuFx->strengthField >= 0) {
+          WGPUTexture prevLift = gpuFx ? gpuFx->liftFieldWgpu : nullptr;
+          const float prevLiftU = gpuFx ? gpuFx->liftU : 0.f;
+          const float prevLiftDir = gpuFx ? gpuFx->liftDir : 1.f;
+          if (gpuFx && step.liftField && gpuFx->strengthField >= 0) {
+            gpuFx->liftFieldWgpu = step.liftField;
+            gpuFx->liftU = step.liftU;
+            gpuFx->liftDir = step.liftDir;
+          } else if (gpuFx && step.weight < 0.9999f &&
+                     gpuFx->strengthField >= 0) {
             gpuFx->strengthScale = step.weight;
             gpuFx->paramBufFrame = 0;
           }
@@ -689,9 +705,15 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
               owner ? owner->workerMesh : nullptr,
               owner ? owner->workerMeshModel : math::mat4{}, false, inSh,
               outSh});
-          if (gpuFx && step.weight < 0.9999f && gpuFx->strengthField >= 0) {
-            gpuFx->strengthScale = prevScale;
-            gpuFx->paramBufFrame = 0;
+          if (gpuFx) {
+            gpuFx->liftFieldWgpu = prevLift;
+            gpuFx->liftU = prevLiftU;
+            gpuFx->liftDir = prevLiftDir;
+            if (step.weight < 0.9999f && gpuFx->strengthField >= 0 &&
+                !step.liftField) {
+              gpuFx->strengthScale = prevScale;
+              gpuFx->paramBufFrame = 0;
+            }
           }
           if (compSlot) {
             static const StepComposite kDefaultComp;
@@ -741,21 +763,122 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
     PooledLayerSlot* slotA = screen_pool_acquire_layer(s, w, h, false, wantHdr);
     PooledLayerSlot* slotB = screen_pool_acquire_layer(s, w, h, false, wantHdr);
     if (slotA && slotB && st.betweenTarget[0]) {
-      const bool okA = run_subchain(chainA, /*sourceReady=*/true,
-                                    slotA->colorTarget, slotA->tex,
-                                    slotA->shared.get());
-      const bool okB = run_subchain(chainB, /*sourceReady=*/true,
-                                    slotB->colorTarget, slotB->tex,
-                                    slotB->shared.get());
-      if (okA && okB) {
-        StepComposite blend;
-        blend.maskAuto = false;
-        blend.maskMode = StepComposite::MaskNone;
-        blend.opacity = st.dualU;
-        blend.collapseMode = st.dualCollapseMode;
-        screen_composite(s, slotA->tex, slotB->tex, nullptr,
-                         st.betweenTarget[0], w, h, blend, /*autoSelf=*/false);
-        ok = true;
+      if (st.dualCollapseMode == 5) {
+        // Host-Compiler Spatial Lifting: render A and B as spatial fields, then
+        // cascade A_lifted(driven by B) -> B_lifted(driven by A) via Tint AST.
+        const bool okA = run_subchain(chainA, /*sourceReady=*/true,
+                                      slotA->colorTarget, slotA->tex,
+                                      slotA->shared.get());
+        const bool okB = run_subchain(chainB, /*sourceReady=*/true,
+                                      slotB->colorTarget, slotB->tex,
+                                      slotB->shared.get());
+        if (okA && okB) {
+          WGPUTexture fieldA = stage_wgpu_of(s, slotA->tex);
+          WGPUTexture fieldB = stage_wgpu_of(s, slotB->tex);
+          std::vector<ActiveStep> lifted;
+          lifted.reserve(chainA.size() + chainB.size());
+          for (ActiveStep step : chainA) {
+            ScreenFx* fx = step.plugin ? step.plugin->gpuFx() : nullptr;
+            if (fx && fx->strengthField >= 0 && fieldB) {
+              step.liftField = fieldB;
+              step.liftU = st.dualU;
+              step.liftDir = -1.f;
+              if (fx->bypassField < 0 && fx->strengthNeutral > 1.01f &&
+                  st.dualU > 0.90f) {
+                step.tailOpacity = (1.f - st.dualU) / 0.10f;
+                step.compActive = true;
+              }
+            } else {
+              step.weight = 1.f - st.dualU;
+              step.tailOpacity = 1.f - st.dualU;
+              step.compActive = true;
+            }
+            lifted.push_back(step);
+          }
+          for (ActiveStep step : chainB) {
+            ScreenFx* fx = step.plugin ? step.plugin->gpuFx() : nullptr;
+            if (fx && fx->strengthField >= 0 && fieldA) {
+              step.liftField = fieldA;
+              step.liftU = st.dualU;
+              step.liftDir = 1.f;
+              if (fx->bypassField < 0 && fx->strengthNeutral > 1.01f &&
+                  st.dualU < 0.10f) {
+                step.tailOpacity = st.dualU / 0.10f;
+                step.compActive = true;
+              }
+            } else {
+              step.weight = st.dualU;
+              step.tailOpacity = st.dualU;
+              step.compActive = true;
+            }
+            lifted.push_back(step);
+          }
+          ok = run_subchain(lifted, /*sourceReady=*/true, st.betweenTarget[0],
+                            st.between[0],
+                            st.outSlot ? st.outSlot->shared.get() : nullptr);
+        }
+      } else if (st.dualCollapseMode == 6) {
+        // Host-Pipeline Non-Commutative Causal Inversion: evaluate both
+        // A(1-u)->B(u) and B(u)->A(1-u) and split on their commutator via Ising.
+        const auto apply_weight = [](ActiveStep step, float wVal) {
+          step.weight = wVal;
+          ScreenFx* fx = step.plugin ? step.plugin->gpuFx() : nullptr;
+          if (!fx || fx->strengthField < 0) {
+            step.tailOpacity = wVal;
+            step.compActive = true;
+          } else if (fx->bypassField < 0 && fx->strengthNeutral > 0.f &&
+                     wVal < 0.12f) {
+            step.tailOpacity = wVal / 0.12f;
+            step.compActive = true;
+          }
+          return step;
+        };
+        std::vector<ActiveStep> chainAB, chainBA;
+        chainAB.reserve(chainA.size() + chainB.size());
+        chainBA.reserve(chainA.size() + chainB.size());
+        for (const ActiveStep& a : chainA)
+          chainAB.push_back(apply_weight(a, 1.f - st.dualU));
+        for (const ActiveStep& b : chainB)
+          chainAB.push_back(apply_weight(b, st.dualU));
+        for (const ActiveStep& b : chainB)
+          chainBA.push_back(apply_weight(b, st.dualU));
+        for (const ActiveStep& a : chainA)
+          chainBA.push_back(apply_weight(a, 1.f - st.dualU));
+        const bool okAB = run_subchain(chainAB, /*sourceReady=*/true,
+                                       slotA->colorTarget, slotA->tex,
+                                       slotA->shared.get());
+        const bool okBA = run_subchain(chainBA, /*sourceReady=*/true,
+                                       slotB->colorTarget, slotB->tex,
+                                       slotB->shared.get());
+        if (okAB && okBA) {
+          StepComposite blend;
+          blend.maskAuto = false;
+          blend.maskMode = StepComposite::MaskNone;
+          blend.opacity = 0.5f;
+          blend.collapseMode = 2;
+          screen_composite(s, slotA->tex, slotB->tex, nullptr,
+                           st.betweenTarget[0], w, h, blend,
+                           /*autoSelf=*/false);
+          ok = true;
+        }
+      } else {
+        const bool okA = run_subchain(chainA, /*sourceReady=*/true,
+                                      slotA->colorTarget, slotA->tex,
+                                      slotA->shared.get());
+        const bool okB = run_subchain(chainB, /*sourceReady=*/true,
+                                      slotB->colorTarget, slotB->tex,
+                                      slotB->shared.get());
+        if (okA && okB) {
+          StepComposite blend;
+          blend.maskAuto = false;
+          blend.maskMode = StepComposite::MaskNone;
+          blend.opacity = st.dualU;
+          blend.collapseMode = st.dualCollapseMode;
+          screen_composite(s, slotA->tex, slotB->tex, nullptr,
+                           st.betweenTarget[0], w, h, blend,
+                           /*autoSelf=*/false);
+          ok = true;
+        }
       }
     }
     if (slotA) screen_pool_release_layer(s, slotA);

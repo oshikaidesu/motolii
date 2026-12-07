@@ -53,6 +53,13 @@ bool wgsl_emit_fused_node(const std::string& wgsl, size_t k, bool pointwiseSksl,
                           uint32_t uniformBytes, std::string& outBody,
                           std::string& outStructType);
 
+// Compiler Spatial Lifting: rewrites any WGSL fragment shader via Dawn Tint AST
+// so reads of `uniform.<fieldName>` are lifted from a uniform scalar into a
+// per-pixel 2D spatial field driven by an appended partner-effect texture.
+bool wgsl_emit_lifted_shader(const std::string& wgsl, int origTexCount,
+                             const std::string& fieldName, std::string& outWgsl,
+                             uint32_t& outLiftOffset, uint32_t& outTotalBytes);
+
 // Static Tint AST/Sem analysis for pointwise fusion, zero-alpha preservation,
 // dead-time detection, and opaque-alpha fill detection.
 bool wgsl_analyze_shader(const std::string& wgsl, bool isSource, bool hasSpill,

@@ -32,6 +32,10 @@ struct SharedScreen {
   std::filesystem::file_time_type stamp{};
   int seen = -1;
   std::unique_ptr<DawnPass> pass;
+  std::unique_ptr<DawnPass> liftedPass;
+  std::string liftedField;
+  uint32_t liftedOffset = 0, liftedBytes = 0;
+  bool liftedFailed = false;
   std::shared_ptr<struct ComputeProgram> computeProg;
   // Async 4x4 transparent-black GPU probe result: -1 unprobed, -2 in flight,
   // 0 preserves transparent input, 1 paints opaque alpha over transparent areas.
@@ -239,6 +243,11 @@ bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
                        const ScreenNumbers& numbers, uint32_t w, uint32_t h,
                        bool over = false, const float* flatRect = nullptr,
                        const float* flatWash = nullptr);
+
+// Compiles (once) and caches a Dawn Tint AST spatially-lifted variant of `fx`
+// whose `strengthField` is modulated per-pixel by an appended 2D field texture.
+DawnPass* screen_lifted_pass(Stage& s, ScreenFx& fx, uint32_t& outLiftOffset,
+                             uint32_t& outTotalBytes);
 
 }  // namespace motolii
 

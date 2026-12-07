@@ -181,14 +181,40 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
               read[k] == fromW || (st.backdropSrgb && resolved == st.backdropSrgb);
     }
   };
+  uint32_t liftOff = 0, liftBytes = 0;
+  DawnPass* liftedPass =
+      (fx.liftFieldWgpu && fx.strengthField >= 0)
+          ? screen_lifted_pass(s, fx, liftOff, liftBytes)
+          : nullptr;
+  std::vector<float> liftUniformBuf;
   const auto drawPass = [&](WGPUTexture dst, bool blendOver) {
     DawnDrawOptions opts{};
-    opts.uniform_data = fx.paramBuf.empty() ? nullptr : fx.paramBuf.data();
-    opts.uniform_bytes = fx.bytes;
     opts.blend_override =
         (int)(blendOver ? DawnBlend::AlphaOver : DawnBlend::Replace);
     opts.clear_target = !blendOver;
     opts.sampler_mode = fx.sampler;
+    if (liftedPass && liftBytes >= liftOff + 16u) {
+      liftUniformBuf.assign(liftBytes / 4u, 0.f);
+      if (!fx.paramBuf.empty()) {
+        const size_t copyBytes =
+            std::min<size_t>(fx.paramBuf.size() * sizeof(float), liftOff);
+        std::memcpy(liftUniformBuf.data(), fx.paramBuf.data(), copyBytes);
+      }
+      const size_t base = liftOff / 4u;
+      liftUniformBuf[base + 0] = fx.liftU;
+      liftUniformBuf[base + 1] = fx.strengthNeutral;
+      liftUniformBuf[base + 2] = fx.liftDir;
+      liftUniformBuf[base + 3] = 0.20f;
+      opts.uniform_data = liftUniformBuf.data();
+      opts.uniform_bytes = liftBytes;
+      std::vector<WGPUTexture> liftedRead = read;
+      liftedRead.push_back(fx.liftFieldWgpu);
+      liftedPass->draw_ex(*s.dawn, liftedRead.data(), (int)liftedRead.size(),
+                          dst, opts);
+      return;
+    }
+    opts.uniform_data = fx.paramBuf.empty() ? nullptr : fx.paramBuf.data();
+    opts.uniform_bytes = fx.bytes;
     fx.gpuPass->draw_ex(*s.dawn, read.data(), (int)read.size(), dst, opts);
   };
   if (fx.passes.empty()) {

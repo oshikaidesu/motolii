@@ -988,6 +988,23 @@ TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
   EXPECT_EQ(ser.steps[1], "b.fs");
   EXPECT_NEAR(ser.weights[0], 0.6f, 1e-5f);
   EXPECT_NEAR(ser.weights[1], 0.4f, 1e-5f);
+
+  // Host-only Spatial Lifting (`lift`) and Non-Commutative Causal Inversion (`causal`).
+  Layer hostDoc("shape");
+  EXPECT_TRUE(doc_key_word(*hostDoc.d, 1, "fx", 0.0, "a.fs", "lift"));
+  EXPECT_TRUE(doc_key_word(*hostDoc.d, 1, "fx", 1.0, "b.fs", "lift"));
+  const DocFxDual lifted = doc_fx_dual_steps(*hostDoc.d, 1, 0.5);
+  EXPECT_TRUE(lifted.active);
+  EXPECT_FALSE(lifted.cascade);
+  EXPECT_EQ(lifted.collapseMode, 5u);
+
+  Layer causalDoc("shape");
+  EXPECT_TRUE(doc_key_word(*causalDoc.d, 1, "fx", 0.0, "a.fs", "causal"));
+  EXPECT_TRUE(doc_key_word(*causalDoc.d, 1, "fx", 1.0, "b.fs", "causal"));
+  const DocFxDual causal = doc_fx_dual_steps(*causalDoc.d, 1, 0.5);
+  EXPECT_TRUE(causal.active);
+  EXPECT_FALSE(causal.cascade);
+  EXPECT_EQ(causal.collapseMode, 6u);
 }
 
 }  // namespace
