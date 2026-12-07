@@ -76,9 +76,14 @@ void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
   float minX = 0.f, minY = 0.f, maxX = v.logicalW, maxY = v.logicalH;
   SkRect tightBounds = SkRect::MakeEmpty();
   float strokeVisualOut = 0.f;
-  const bool hasPathBounds =
+  const bool hasMainPath =
       v.kind == VectorScene::Kind::Path && !v.path.isEmpty();
-  if (hasPathBounds) {
+  const bool hasExtraText =
+      v.kind == VectorScene::Kind::Path &&
+      (!v.textColorLayers.empty() || !v.textSvgGlyphs.empty() ||
+       (v.textBgColor[3] > 0.f && !v.textBgRects.empty()));
+  const bool hasPathBounds = hasMainPath || hasExtraText;
+  if (hasMainPath) {
     tightBounds = v.path.computeTightBounds();
     float maxOut = 0.f;
     bool hasMiter = false;
@@ -89,6 +94,31 @@ void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
     minY = std::min(minY, tightBounds.top() - reach);
     maxX = std::max(maxX, tightBounds.right() + reach);
     maxY = std::max(maxY, tightBounds.bottom() + reach);
+  }
+  if (hasExtraText) {
+    auto join_rect = [&](const SkRect& r) {
+      if (r.isEmpty()) return;
+      if (tightBounds.isEmpty())
+        tightBounds = r;
+      else
+        tightBounds.join(r);
+      minX = std::min(minX, r.left());
+      minY = std::min(minY, r.top());
+      maxX = std::max(maxX, r.right());
+      maxY = std::max(maxY, r.bottom());
+    };
+    if (v.textBgColor[3] > 0.f) {
+      for (const auto& br : v.textBgRects)
+        join_rect(SkRect::MakeXYWH(br[0], br[1], br[2], br[3]));
+    }
+    for (const auto& cl : v.textColorLayers) {
+      if (!cl.path.isEmpty()) join_rect(cl.path.computeTightBounds());
+    }
+    for (const auto& sg : v.textSvgGlyphs) {
+      if (sg.size > 0.f)
+        join_rect(SkRect::MakeLTRB(sg.x, sg.y - sg.size, sg.x + sg.size,
+                                   sg.y + 0.25f * sg.size));
+    }
   }
   // Expand with a 20% margin when bounds overflow so small animated path
   // changes stay inside the quad and avoid per-frame reshape() rebuilds.
@@ -120,7 +150,7 @@ void update_sheet_bounds(Stage& s, Canvas2D* d, VectorScene& v) {
     if (d->sheet->vb)
       reshape(s, d->sheet, {(uint32_t)d->sheet->idx.size()}, kMeshPos);
   }
-  if (hasPathBounds) {
+  if (hasPathBounds && !tightBounds.isEmpty()) {
     // Include outer stroke width in visual bounds so stroked shapes (whose
     // built-in paths are inset by half the center stroke) report exact outer
     // extents in shown.cpp / arrange.cpp.

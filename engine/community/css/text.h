@@ -21,6 +21,8 @@ struct MotoliiTextExtras {
   const char* boxShape;    // "" / "rect" / "circle" / "diamond" / "arch" / SVG "M..."
   const char* avoidShape;  // "" / "circle" / "left" / "right" / SVG "M..."
   float avoidPad;          // exclusion padding around avoidShape in em
+  int32_t autoFit;         // 0 = off, 1 = shrink font size to fit wrap/box height
+  const char* locale;      // "" / "auto" / "ja" / "zh-Hans" / "zh-Hant" / "ko" / "en"
 };
 
 // Sets `words`.

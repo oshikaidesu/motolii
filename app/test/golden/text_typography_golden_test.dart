@@ -11,7 +11,6 @@ import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
-import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/values_card.dart';
@@ -47,6 +46,10 @@ struct Params {
   hanging: u32,
   /// @label(Hyphen) @toggle @range(0, 1) @default(0)
   hyphens: u32,
+  /// @label(Auto fit) @toggle @range(0, 1) @default(0)
+  auto_fit: u32,
+  /// @label(Locale) @enum(auto, ja, zh_hans, zh_hant, ko, en) @default(0)
+  text_locale: u32,
   /// @label(Features) @unit(words)
   font_features: vec3<f32>,
   /// @label(Palette) @ui(count) @range(0, 16) @default(0)
@@ -59,6 +62,16 @@ struct Params {
   avoid_shape: vec3<f32>,
   /// @label(Avoid pad) @ui(bar) @range(0, 2) @unit(×) @default(0.3)
   avoid_pad: f32,
+  /// @label(Backdrop) @unit(words)
+  text_bg: vec3<f32>,
+  /// @label(Backdrop mode) @enum(block, line) @default(0)
+  text_bg_mode: u32,
+  /// @label(Pad X) @ui(bar) @range(0, 2) @unit(×) @default(0.35)
+  text_bg_pad_x: f32,
+  /// @label(Pad Y) @ui(bar) @range(0, 2) @unit(×) @default(0.18)
+  text_bg_pad_y: f32,
+  /// @label(Radius) @ui(bar) @range(0, 1) @unit(×) @default(0.2)
+  text_bg_radius: f32,
   /// @label(Wrap) @enum(none, character, word, smart, ellipsis, vertical) @default(0)
   wrap: u32,
   /// @label(Wrap at) @ui(bar) @range(0, 40) @unit(×) @default(12)
@@ -123,7 +136,9 @@ void main() {
     await loadFontFile('assets/Inter-SemiBold.ttf');
   });
 
-  testWidgets('text typography UI golden contact sheet (dark)', (tester) async {
+  Future<void> pumpSheet(WidgetTester tester, Shade shade) async {
+    Grey.shade.value = shade;
+    addTearDown(() => Grey.shade.value = Shade.dark);
     wordsPicked.value = (text: '辻fi 組版', start: 0, end: 1);
     addTearDown(() => wordsPicked.value = null);
     final live =
@@ -133,26 +148,25 @@ void main() {
         ));
     addTearDown(live.dispose);
 
-    tester.view.physicalSize = const Size(1084, 720);
+    tester.view.physicalSize = const Size(1440, 820);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final sharedGlyphs =
-        (
-          String _, {
-          int offset = 0,
-          int limit = 64,
-          bool unencodedOnly = false,
-        }) =>
-            'total\t12\tunencoded\t8\n'
-            '401\t\t$_glyphStar\n'
-            '402\t\t$_glyphDiamond\n'
-            '403\t\t$_glyphA\n'
-            '404\t\t$_glyphRing\n'
-            '405\t\t$_glyphStar\n'
-            '406\t\t$_glyphDiamond\n'
-            '407\t\t$_glyphA\n'
-            '408\t\t$_glyphRing';
+    String sharedGlyphs(
+      String _, {
+      int offset = 0,
+      int limit = 64,
+      bool unencodedOnly = false,
+    }) =>
+        'total\t12\tunencoded\t8\n'
+        '401\t\t$_glyphStar\n'
+        '402\t\t$_glyphDiamond\n'
+        '403\t\t$_glyphA\n'
+        '404\t\t$_glyphRing\n'
+        '405\t\t$_glyphStar\n'
+        '406\t\t$_glyphDiamond\n'
+        '407\t\t$_glyphA\n'
+        '408\t\t$_glyphRing';
 
     await tester.pumpWidget(
       Directionality(
@@ -161,7 +175,7 @@ void main() {
           initialEntries: [
             OverlayEntry(
               builder: (_) => MediaQuery(
-                data: const MediaQueryData(size: Size(1084, 720)),
+                data: const MediaQueryData(size: Size(1440, 820)),
                 child: RepaintBoundary(
                   key: const ValueKey('typo-golden-root'),
                   child: Container(
@@ -170,7 +184,7 @@ void main() {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // 1. Typesetting + CPAL Palette + Flow & Tabs expanded
+                        // 1. Typesetting (Locale / Auto-fit / Smart / Balance / Jitter / CPAL) + Backdrop
                         _card(
                           live: live,
                           numbers: const {
@@ -179,21 +193,24 @@ void main() {
                             'v_kinsoku': 1,
                             'v_hanging': 1,
                             'v_hyphens': 1,
+                            'v_auto_fit': 1,
+                            'v_text_locale': 1,
                             'v_font_palette': 1,
-                            'v_avoid_pad': 0.3,
+                            'v_text_bg_mode': 1,
+                            'v_text_bg_pad_x': 0.35,
+                            'v_text_bg_pad_y': 0.18,
+                            'v_text_bg_radius': 0.3,
                           },
                           words: const {
-                            'v_text':
-                                'Chapter 1\t12.50\nTypography flows cleanly.',
+                            'v_text': '｜東京《とうきょう》¥1,980',
                             'v_text_styles': '',
                             'v_file': 'fonts/NotoColor.otf',
-                            'v_box_shape': 'circle',
-                            'v_avoid_shape': 'left',
-                            'v_tab_stops': '8R:. 14D:-',
+                            'v_text_bg': '#B8E600E6',
                           },
                           flags: const {
                             'text.typeset': true,
-                            'text.flow': true,
+                            'text.backdrop': true,
+                            'text.smart': true,
                           },
                           actions: CardActions(
                             fontMeta: (_) =>
@@ -204,14 +221,17 @@ void main() {
                           ),
                         ),
                         const SizedBox(width: 16),
-                        // 2. Scoped selection: Alternate Glyph Picker + Scoped OpenType
+                        // 2. Scoped selection: Alternate Glyph Picker + Ruby/Emphasis/TCY + Scoped OpenType
                         _card(
                           live: live,
-                          numbers: const {'v_align': 0.5, 'v_metrics': 1},
+                          numbers: const {
+                            'v_align': 0.5,
+                            'v_metrics': 1,
+                            'v_writing': 1,
+                          },
                           words: const {
                             'v_text': '辻fi 組版',
-                            'v_text_styles':
-                                "0 1 font-feature-settings: 'jp90' 1, 'salt' 2",
+                            'v_text_styles': "0 1 font-feature-settings: 'jp90' 1, 'salt' 2; ruby: つじ; emphasis: sesame; tatechuyoko: 1",
                             'v_file': 'fonts/NotoSansJP-Regular.otf',
                           },
                           flags: const {'text.ot': true},
@@ -226,7 +246,27 @@ void main() {
                           ),
                         ),
                         const SizedBox(width: 16),
-                        // 3. Glyph Palette Popover open (tapped below)
+                        // 3. Flow & Tabs (Freeform Circle Box + Avoid Left + Pad + Tab Stops & Leaders)
+                        _card(
+                          live: live,
+                          numbers: const {'v_align': 0.0, 'v_avoid_pad': 0.3},
+                          words: const {
+                            'v_text':
+                                'Chapter 1\t12.50\nTypography flows cleanly.',
+                            'v_text_styles': '',
+                            'v_file': 'fonts/Inter-Regular.ttf',
+                            'v_box_shape': 'circle',
+                            'v_avoid_shape': 'left',
+                            'v_tab_stops': '8R:. 14D:-',
+                          },
+                          flags: const {'text.flow': true},
+                          actions: CardActions(
+                            fontMeta: (_) => 'features: liga dlig tnum',
+                            fontGlyphs: sharedGlyphs,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        // 4. Glyph Palette Popover open (tapped below)
                         _card(
                           live: live,
                           numbers: const {'v_align': 0.5},
@@ -253,13 +293,26 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Open the Glyph Palette popover on the 3rd card so the visual sheet verifies it too.
+    // Open the Glyph Palette popover on the 4th card so the visual sheet verifies it too.
     await tester.tap(find.byKey(const ValueKey('text:glyphs:open')).last);
     await tester.pumpAndSettle();
+  }
 
+  testWidgets('text typography UI golden contact sheet (dark)', (tester) async {
+    await pumpSheet(tester, Shade.dark);
     await expectLater(
       find.byType(Overlay),
       matchesGoldenFile('goldens/text_typography_ui.png'),
+    );
+  });
+
+  testWidgets('text typography UI golden contact sheet (light)', (
+    tester,
+  ) async {
+    await pumpSheet(tester, Shade.light);
+    await expectLater(
+      find.byType(Overlay),
+      matchesGoldenFile('goldens/text_typography_ui_light.png'),
     );
   });
 }

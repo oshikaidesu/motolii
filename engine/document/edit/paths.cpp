@@ -550,6 +550,7 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
   const std::string tabStops = doc_word(d, layer, "tab_stops");
   const std::string boxShape = doc_word(d, layer, "box_shape");
   const std::string avoidShape = doc_word(d, layer, "avoid_shape");
+  const std::string textLocale = doc_word(d, layer, "text_locale");
   const MotoliiTextExtras extras{
       doc_number(d, layer, "hyphens", now, 0.0) > 0.5 ? 1 : 0,
       std::max(0, (int)std::lround(doc_number(d, layer, "font_palette", now, 0.0))),
@@ -557,6 +558,8 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
       boxShape.c_str(),
       avoidShape.c_str(),
       std::max(0.f, (float)doc_number(d, layer, "avoid_pad", now, 0.3)),
+      doc_number(d, layer, "auto_fit", now, 0.0) > 0.5 ? 1 : 0,
+      textLocale.c_str(),
   };
 
   out.text = motolii_text_new_ex(

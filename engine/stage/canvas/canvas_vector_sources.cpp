@@ -135,6 +135,8 @@ Canvas2D* vector_text(Stage& s, VectorTextSpec spec, const mat4f& place,
   for (const Canvas2DFx::Rim& r : fx.rims)
     v->liveRimW.push_back(std::max(0.f, r.color.w * spec.tall));
   v->textColors = std::move(spec.colored);
+  v->textBgRects = std::move(spec.bgRects);
+  v->textBgColor = spec.bgColor;
   v->textDx = spec.dx;
   v->textDy = spec.dy;
   for (const VectorColorLayer& cl : spec.colorLayers) {
@@ -151,11 +153,26 @@ Canvas2D* vector_text(Stage& s, VectorTextSpec spec, const mat4f& place,
     v->textColorLayers.push_back(std::move(sl));
   }
   for (const VectorSvgGlyphSpec& sg : spec.svgGlyphs) {
-    if (auto dom = parse_svg_dom(s, sg.xml)) {
+    // OpenType SVG glyphs draw above the baseline (y < 0); ensure root `<svg>`
+    // does not clip negative Y when no explicit `overflow` attribute exists.
+    std::string xml = sg.xml;
+    const size_t svgPos = xml.find("<svg");
+    if (svgPos != std::string::npos) {
+      const char after = svgPos + 4 < xml.size() ? xml[svgPos + 4] : '\0';
+      const bool plainSvgTag =
+          after == '>' || after == ' ' || after == '\t' || after == '\n' ||
+          after == '\r';
+      const size_t tagEnd = xml.find('>', svgPos);
+      if (plainSvgTag && tagEnd != std::string::npos &&
+          xml.find("overflow=", svgPos) > tagEnd) {
+        xml.insert(svgPos + 4, " overflow=\"visible\"");
+      }
+    }
+    if (auto dom = parse_svg_dom(s, xml)) {
       const float scale = sg.upem > 0.f ? sg.size / sg.upem : 1.f;
       dom->setContainerSize({sg.upem, sg.upem});
       v->textSvgGlyphs.push_back(
-          VectorScene::SkSvgGlyph{std::move(dom), sg.x, sg.y, scale});
+          VectorScene::SkSvgGlyph{std::move(dom), sg.x, sg.y, scale, sg.size});
     }
   }
 

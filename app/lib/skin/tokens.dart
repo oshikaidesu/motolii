@@ -175,7 +175,7 @@ abstract final class Accent {
     final h = HSLColor.fromColor(fill);
     return ColorTheme.of(
       'ChosenInk',
-      h.withLightness(h.lightness.clamp(0, .34)).toColor(),
+      h.withLightness(h.lightness.clamp(0, .28)).toColor(),
     );
   }
 }

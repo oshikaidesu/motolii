@@ -75,10 +75,12 @@ struct VectorScene {
   };
   struct SkSvgGlyph {
     sk_sp<SkSVGDOM> dom;
-    float x = 0.f, y = 0.f, scale = 1.f;
+    float x = 0.f, y = 0.f, scale = 1.f, size = 0.f;
   };
   std::vector<SkColorLayer> textColorLayers;
   std::vector<SkSvgGlyph> textSvgGlyphs;
+  std::vector<std::array<float, 5>> textBgRects;
+  std::array<float, 4> textBgColor{0.f, 0.f, 0.f, 0.f};
   float textDx = 0.f, textDy = 0.f;
 
   // SVG-kind state (official SkSVGDOM).

@@ -6,6 +6,111 @@
 
 use svgtypes::{PathParser, PathSegment};
 
+/// One ruby (furigana) annotation bound to a parent character range `[start, end)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RubySpan {
+    pub start: usize,
+    pub end: usize,
+    pub reading: String,
+}
+
+/// Strips inline Aozora-bunko ruby markup (`｜親文字《ふりがな》` or `漢字《かんじ》`) from `words`,
+/// returning `(clean_words, extracted_ruby_spans, orig_to_clean_char_index)`.
+/// Leaves plain text untouched when no `《` exists.
+pub fn extract_inline_ruby(words: &str) -> (String, Vec<RubySpan>, Vec<Option<usize>>) {
+    let orig_len = words.chars().count();
+    if !words.contains('《') || !words.contains('》') {
+        return (words.to_string(), Vec::new(), (0..orig_len).map(Some).collect());
+    }
+    let chars: Vec<char> = words.chars().collect();
+    let n = chars.len();
+    let mut clean = String::with_capacity(words.len());
+    let mut clean_chars: Vec<char> = Vec::with_capacity(n);
+    let mut orig_to_clean: Vec<Option<usize>> = vec![None; n];
+    let mut rubies: Vec<RubySpan> = Vec::new();
+    let mut i = 0usize;
+
+    while i < n {
+        // Explicit anchor `｜親文字《ルビ》` (abort if another pipe/close bracket appears before `《`)
+        if (chars[i] == '｜' || chars[i] == '|')
+            && let Some(open) = (i + 1..n).find(|&k| matches!(chars[k], '《' | '\n' | '｜' | '|' | '》'))
+            && chars[open] == '《'
+            && let Some(close) = (open + 1..n).find(|&k| matches!(chars[k], '》' | '\n' | '《'))
+            && chars[close] == '》'
+            && open > i + 1
+            && close > open + 1
+        {
+            let start = clean_chars.len();
+            for k in (i + 1)..open {
+                let c = chars[k];
+                orig_to_clean[k] = Some(clean_chars.len());
+                clean.push(c);
+                clean_chars.push(c);
+            }
+            let reading: String = chars[open + 1..close].iter().collect();
+            rubies.push(RubySpan { start, end: clean_chars.len(), reading });
+            i = close + 1;
+            continue;
+        }
+        // Implicit kanji/base run before `《ルビ》` (stop at previous ruby end to avoid encroachment)
+        if chars[i] == '《'
+            && let Some(close) = (i + 1..n).find(|&k| matches!(chars[k], '》' | '\n' | '《'))
+            && chars[close] == '》'
+            && close > i + 1
+            && !clean_chars.is_empty()
+        {
+            let min_start = rubies.last().map_or(0, |r| r.end);
+            let mut start = clean_chars.len();
+            while start > min_start {
+                let prev = clean_chars[start - 1];
+                if prev.is_whitespace() || matches!(prev, '、' | '。' | '「' | '」' | '（' | '）' | '！' | '？' | ',' | '.') {
+                    break;
+                }
+                start -= 1;
+                if start > min_start && is_cjk_ideograph(prev) != is_cjk_ideograph(clean_chars[start - 1]) {
+                    break;
+                }
+            }
+            if start < clean_chars.len() {
+                let reading: String = chars[i + 1..close].iter().collect();
+                rubies.push(RubySpan { start, end: clean_chars.len(), reading });
+                i = close + 1;
+                continue;
+            }
+        }
+        orig_to_clean[i] = Some(clean_chars.len());
+        clean.push(chars[i]);
+        clean_chars.push(chars[i]);
+        i += 1;
+    }
+
+    (clean, rubies, orig_to_clean)
+}
+
+fn is_cjk_ideograph(c: char) -> bool {
+    let u = c as u32;
+    (0x4E00..=0x9FFF).contains(&u) || (0x3400..=0x4DBF).contains(&u) || c == '々'
+}
+
+/// Resolves an emphasis-mark keyword (`sesame`, `dot`, `circle`, `double-circle`, `triangle`)
+/// or single character into the Unicode mark to stamp above/beside each character.
+pub fn emphasis_char(spec: &str) -> Option<char> {
+    let s = spec.trim();
+    if s.is_empty() || s.eq_ignore_ascii_case("none") || s.eq_ignore_ascii_case("off") {
+        return None;
+    }
+    match s.to_ascii_lowercase().as_str() {
+        "sesame" | "filled-sesame" | "goma" => Some('﹅'),
+        "open-sesame" => Some('﹆'),
+        "dot" | "filled-dot" | "bullet" => Some('•'),
+        "circle" | "open-circle" => Some('○'),
+        "filled-circle" => Some('●'),
+        "double-circle" => Some('◎'),
+        "triangle" => Some('▲'),
+        _ => s.chars().next(),
+    }
+}
+
 /// Alignment mode for a single tab stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabAlign {
@@ -276,12 +381,17 @@ fn english_hyphen_points(word: &str) -> Vec<bool> {
 /// A closed 2D polygon used for scanline shape-inside / shape-outside interval solving.
 pub type Polygon = Vec<(f32, f32)>;
 
+/// True when `spec` names an active shape preset or SVG path (excludes empty / `none` / `rect`).
+pub fn is_active_shape(spec: &str) -> bool {
+    let s = spec.trim();
+    !s.is_empty() && !s.eq_ignore_ascii_case("none") && !s.eq_ignore_ascii_case("rect")
+}
+
 /// Builds closed polygon(s) in `[0, box_w] x [0, box_h]` from a preset name (`circle`, `diamond`,
 /// `arch`, `triangle`, `left`, `right`) or an arbitrary SVG path string (`M...`).
 pub fn build_shape_polygons(spec: &str, box_w: f32, box_h: f32, is_avoid: bool) -> Vec<Polygon> {
     let s = spec.trim();
-    if s.is_empty() || s.eq_ignore_ascii_case("none") || s.eq_ignore_ascii_case("rect") || box_w <= 1.0 || box_h <= 1.0
-    {
+    if !is_active_shape(s) || !box_w.is_finite() || !box_h.is_finite() || box_w <= 1.0 || box_h <= 1.0 {
         return Vec::new();
     }
     match s.to_ascii_lowercase().as_str() {
@@ -427,14 +537,20 @@ fn parse_svg_path_polygons(svg_d: &str, box_w: f32, box_h: f32) -> Vec<Polygon> 
     let (mut min_x, mut max_x, mut min_y, mut max_y) = (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY);
     for poly in &polys {
         for &(x, y) in poly {
+            if !x.is_finite() || !y.is_finite() {
+                return Vec::new();
+            }
             min_x = min_x.min(x);
             max_x = max_x.max(x);
             min_y = min_y.min(y);
             max_y = max_y.max(y);
         }
     }
-    let pw = (max_x - min_x).max(1e-4);
-    let ph = (max_y - min_y).max(1e-4);
+    let pw = max_x - min_x;
+    let ph = max_y - min_y;
+    if !pw.is_finite() || !ph.is_finite() || pw <= 1e-4 || ph <= 1e-4 {
+        return Vec::new();
+    }
     for poly in &mut polys {
         for p in poly {
             p.0 = (p.0 - min_x) / pw * box_w;

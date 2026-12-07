@@ -100,17 +100,49 @@ struct TextBounds {
 
 bool measure_text_bounds(const std::vector<std::array<float, 5>>& lined,
                          const float* points, int32_t pointCount,
-                         TextBounds& out) {
+                         const MotoliiText* text, TextBounds& out) {
   if (lined.empty()) return false;
   float x0 = lined[0][3], x1 = x0;
   float y0 = lined[0][0] - lined[0][1];
-  float y1 = lined.back()[0] + lined.back()[2];
-  for (const auto& l : lined)
+  float y1 = lined[0][0] + lined[0][2];
+  for (const auto& l : lined) {
     x0 = std::min(x0, l[3]), x1 = std::max(x1, l[3] + l[4]);
+    y0 = std::min(y0, l[0] - l[1]), y1 = std::max(y1, l[0] + l[2]);
+  }
   for (int32_t i = 0; i < pointCount; ++i) {
     const float px = points[2 * i], py = points[2 * i + 1];
     x0 = std::min(x0, px), x1 = std::max(x1, px);
     y0 = std::min(y0, py), y1 = std::max(y1, py);
+  }
+  if (text) {
+    const int32_t clCount = motolii_text_color_layer_count(text);
+    for (int32_t ci = 0; ci < clCount; ++ci) {
+      const uint8_t* lv = nullptr;
+      const float* lp = nullptr;
+      const float* lstops = nullptr;
+      int32_t lvc = 0, lpc = 0, lkind = 0, lext = 0, lsc = 0;
+      float rgba[4] = {}, gcoords[6] = {};
+      if (motolii_text_color_layer_get(text, ci, &lv, &lvc, &lp, &lpc, rgba,
+                                       &lkind, gcoords, &lext, &lstops, &lsc) &&
+          lp && lpc > 0) {
+        for (int32_t i = 0; i < lpc; ++i) {
+          x0 = std::min(x0, lp[2 * i]), x1 = std::max(x1, lp[2 * i]);
+          y0 = std::min(y0, lp[2 * i + 1]), y1 = std::max(y1, lp[2 * i + 1]);
+        }
+      }
+    }
+    const int32_t svgCount = motolii_text_svg_glyph_count(text);
+    for (int32_t si = 0; si < svgCount; ++si) {
+      const uint8_t* xml = nullptr;
+      int32_t xmlLen = 0;
+      float gx = 0.f, gy = 0.f, gsz = 0.f, upem = 1000.f;
+      if (motolii_text_svg_glyph_get(text, si, &xml, &xmlLen, &gx, &gy, &gsz,
+                                     &upem) &&
+          gsz > 0.f) {
+        x0 = std::min(x0, gx), x1 = std::max(x1, gx + gsz);
+        y0 = std::min(y0, gy - gsz), y1 = std::max(y1, gy + 0.25f * gsz);
+      }
+    }
   }
   out = {x0, y0, x1 - x0, y1 - y0};
   return out.wide > 0.f && out.tall > 0.f;
@@ -252,13 +284,15 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
        slant = fx.italic, wrap = fx.wrapWidth,
        breakMode = fx.wrap == 1 ? 1 : (fx.wrap == 2 ? 2 : 0),
        vertical = fx.column, kinsoku = fx.kinsoku, hanging = fx.hanging,
-       hyphens = fx.hyphens, palette = fx.fontPalette,
+       hyphens = fx.hyphens, autoFit = fx.autoFit,
+       textLocale = fx.textLocale, palette = fx.fontPalette,
        features = fx.fontFeatures, tabStops = fx.tabStops,
        boxShape = fx.boxShape, avoidShape = fx.avoidShape,
        avoidPad = fx.avoidPad](const char* some, float sized) {
         const MotoliiTextExtras extras{
-            hyphens ? 1 : 0, palette,          tabStops.c_str(),
+            hyphens ? 1 : 0, palette,           tabStops.c_str(),
             boxShape.c_str(), avoidShape.c_str(), avoidPad,
+            autoFit ? 1 : 0, textLocale.c_str(),
         };
         return motolii_text_new_ex(
             some, ranges.c_str(), fonts.c_str(), sized * kPixelsPerPoint, lines,
@@ -272,9 +306,9 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
   // Animated words (`fx.wordsMove`) bypass static cut meshes so `vector_text`
   // can update glyph paths in place via `retype` without full `doc_match`.
   const bool tryMesh = !fx.wordsMove && !fx.thick && !fx.bevel && !fx.split &&
-                       fx.media.empty() && fx.ramp.size() < 2 &&
-                       fx.edgeRamp.size() < 2 && fx.rims.empty() &&
-                       fx.edgeAlign == 0 && ranges.empty();
+                       !fx.hasTextBg && fx.media.empty() &&
+                       fx.ramp.size() < 2 && fx.edgeRamp.size() < 2 &&
+                       fx.rims.empty() && fx.edgeAlign == 0 && ranges.empty();
   std::unique_ptr<Set> layout;
   if (tryMesh) {
     layout = std::make_unique<Set>(set(words, fine));
@@ -290,7 +324,7 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
       motolii_text_path(layout->t, &verbs, &verbCount, &points, &pointCount);
       TextBounds tb;
       if (verbCount > 0 && pointCount > 0 &&
-          measure_text_bounds(lined, points, pointCount, tb)) {
+          measure_text_bounds(lined, points, pointCount, nullptr, tb)) {
         float ascent = 0.f, descent = 0.f;
         motolii_text_font(layout->t, &ascent, &descent);
         const float tallBy =
@@ -368,11 +402,16 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
     motolii_text_path(layout->t, &verbs, &verbCount, &points, &pointCount);
     const auto lined = layout->get<5>(motolii_text_lines);
     TextBounds tb;
-    if (measure_text_bounds(lined, points, pointCount, tb)) {
+    if (measure_text_bounds(lined, points, pointCount, layout->t, tb)) {
       VectorTextSpec spec;
       float ascent = 0.f, descent = 0.f;
       motolii_text_font(layout->t, &ascent, &descent);
-      if (ascent + descent > 0.f) spec.tallBy = tb.tall / (ascent + descent);
+      const float emPx = sized * kPixelsPerPoint;
+      const float bgPadX = fx.hasTextBg ? fx.textBgPadX * emPx : 0.f;
+      const float bgPadY = fx.hasTextBg ? fx.textBgPadY * emPx : 0.f;
+      const float bgRad = fx.hasTextBg ? fx.textBgRadius * emPx : 0.f;
+      if (ascent + descent > 0.f)
+        spec.tallBy = (tb.tall + 2.f * bgPadY) / (ascent + descent);
       spec.tall = tb.tall;
       spec.stroke = std::max(0.f, edge.w * tb.tall);
       float outline = fx.edgeAlign > 0   ? 2.f * spec.stroke
@@ -380,10 +419,28 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
                                          : spec.stroke;
       for (const Canvas2DFx::Rim& rim : fx.rims)
         if (rim.align >= 0) outline += 2.f * std::max(0.f, rim.color.w) * tb.tall;
-      spec.dx = -tb.x0 + 0.5f * outline;
-      spec.dy = -tb.y0 + 0.5f * outline;
-      spec.w = std::max(2.f, tb.wide + outline);
-      spec.h = std::max(2.f, tb.tall + outline);
+      spec.dx = -tb.x0 + 0.5f * outline + bgPadX;
+      spec.dy = -tb.y0 + 0.5f * outline + bgPadY;
+      spec.w = std::max(2.f, tb.wide + outline + 2.f * bgPadX);
+      spec.h = std::max(2.f, tb.tall + outline + 2.f * bgPadY);
+      if (fx.hasTextBg) {
+        spec.bgColor = {fx.textBgColor.x, fx.textBgColor.y, fx.textBgColor.z,
+                        fx.textBgColor.w};
+        if (fx.textBgMode == 1 && !lined.empty() && !fx.column) {
+          // Per-line backdrop (each non-empty line wrapped tightly with independent X/Y pad).
+          for (const auto& l : lined) {
+            if (l[4] <= 0.f) continue;
+            const float lx = l[3] + spec.dx - bgPadX;
+            const float ly = (l[0] - l[1]) + spec.dy - bgPadY;
+            const float lw = std::max(2.f, l[4] + 2.f * bgPadX);
+            const float lh = std::max(2.f, (l[1] + l[2]) + 2.f * bgPadY);
+            spec.bgRects.push_back({lx, ly, lw, lh, bgRad});
+          }
+        } else {
+          // Unified optical-bounds block backdrop.
+          spec.bgRects.push_back({0.f, 0.f, spec.w, spec.h, bgRad});
+        }
+      }
       copy_text_path(verbs, verbCount, points, pointCount, spec.dx, spec.dy,
                      spec.cmds, spec.pts);
       spec.em = sized * kPixelsPerPoint / spec.h;
@@ -447,7 +504,7 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
         }
       }
 
-      if (!fx.split && fx.wrapWidth <= 0.f && fx.rims.empty() &&
+      if (!fx.split && !fx.hasTextBg && fx.wrapWidth <= 0.f && fx.rims.empty() &&
           ranges.empty() && spec.colorLayers.empty() &&
           spec.svgGlyphs.empty()) {
         spec.words = words;
@@ -461,6 +518,11 @@ Canvas2D* type(Stage& s, const char* words, const char* fontFile,
                           Canvas2D* d, const std::string& now) {
           const Set again(set(now.c_str(), sized));
           if (!again.t || !d->shape) return;
+          if (motolii_text_color_layer_count(again.t) > 0 ||
+              motolii_text_svg_glyph_count(again.t) > 0) {
+            d->outgrown = true;
+            return;
+          }
           const uint8_t* rv = nullptr;
           const float* rp = nullptr;
           int32_t rvc = 0, rpc = 0;

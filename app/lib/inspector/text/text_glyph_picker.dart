@@ -1,14 +1,16 @@
 // Alternate glyph picker strip & floating Glyph Palette popover for the Text card.
 // Renders real font outlines (`skrifa` normalized SVG paths) identically across
 // macOS, Windows, and Linux — including unencoded glyphs with no Unicode codepoint.
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/text/text_meta.dart';
-import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable, Segmented;
+import 'package:motolii/widgets/controls.dart'
+    show IconPress, Pressable, Segmented;
+import 'package:motolii/widgets/disclosure_triangle.dart';
 
 /// Parses a normalized `[0, 1000]` `M / L / Q / C / Z` SVG outline emitted by
 /// `engine/community/css/text_glyphs.rs` into a Flutter [Path].
@@ -88,36 +90,31 @@ class TextAlternatesStrip extends StatelessWidget {
 
   bool _isSelected(FontAlternate alt) {
     final css = activeCss ?? '';
-    if (alt.tag == 'default') return css.trim().isEmpty;
     final tokens = parseFeatureTokens(css);
+    if (alt.tag == 'default') {
+      final altTags = {
+        for (final a in alternates)
+          if (a.tag != 'default') a.tag,
+      };
+      return tokens.every((t) => !altTags.contains(featureTagOf(t)));
+    }
     final want = alt.index <= 1 ? alt.tag : '${alt.tag}=${alt.index}';
     return tokens.contains(want) ||
         (alt.index == 1 && tokens.contains('${alt.tag}=1'));
   }
 
-  String _chipLabel(FontAlternate alt) {
-    if (alt.tag == 'default') return 'Def';
-    return alt.index > 1 ? '${alt.tag}${alt.index}' : alt.tag;
-  }
-
   @override
   Widget build(BuildContext context) {
     if (alternates.length < 2) return const SizedBox.shrink();
-    return Container(
+    return SizedBox(
       key: const ValueKey('text:alternates'),
-      height: Shape.z(40),
-      padding: EdgeInsets.symmetric(
-        horizontal: Shape.s(6),
-        vertical: Shape.s(3),
-      ),
-      decoration: BoxDecoration(
-        color: InspectorSkin.well,
-        borderRadius: Shape.round(6),
-      ),
+      height: Shape.z(30),
       child: Row(
         children: [
-          Text('Alt', style: TextStyles.micro(Grey.g56)),
-          SizedBox(width: Shape.s(6)),
+          SizedBox(
+            width: Shape.z(24),
+            child: Text('Alt', style: TextStyles.micro(Grey.g63)),
+          ),
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -127,7 +124,6 @@ class TextAlternatesStrip extends StatelessWidget {
                     if (i > 0) SizedBox(width: Shape.s(3)),
                     _AlternateTile(
                       alt: alternates[i],
-                      label: _chipLabel(alternates[i]),
                       selected: _isSelected(alternates[i]),
                       onTap: () => onPick(alternates[i]),
                     ),
@@ -145,13 +141,11 @@ class TextAlternatesStrip extends StatelessWidget {
 class _AlternateTile extends StatelessWidget {
   const _AlternateTile({
     required this.alt,
-    required this.label,
     required this.selected,
     required this.onTap,
   });
 
   final FontAlternate alt;
-  final String label;
   final bool selected;
   final VoidCallback onTap;
 
@@ -166,42 +160,27 @@ class _AlternateTile extends StatelessWidget {
       Pressable(
         key: ValueKey('text:alt:${alt.tag}:${alt.index}'),
         onTap: onTap,
+        tactile: true,
         builder: (_, hot) => Container(
-          width: Shape.z(32),
-          height: Shape.z(34),
-          padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
+          width: Shape.z(28),
+          height: Shape.z(28),
+          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected
-                ? WindowTokens.raised
-                : (hot ? Grey.g20 : WindowTokens.card),
-            borderRadius: Shape.round(4),
-            border: Border.all(
-              color: selected
-                  ? Accent.fill.withValues(alpha: 0.75)
-                  : Grey.g20.withValues(alpha: 0.5),
-            ),
+                ? (Grey.light ? Grey.g13 : WindowTokens.raised)
+                : (hot ? Grey.g20 : null),
+            borderRadius: Shape.round(5),
+            border: selected ? Border.all(color: Accent.ink) : null,
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: Shape.z(18),
-                height: Shape.z(18),
-                child: CustomPaint(
-                  painter: SvgGlyphPainter(
-                    alt.svgPath,
-                    selected ? Accent.fill : (hot ? Grey.g100 : Grey.g91),
-                  ),
-                ),
+          child: SizedBox(
+            width: Shape.z(20),
+            height: Shape.z(20),
+            child: CustomPaint(
+              painter: SvgGlyphPainter(
+                alt.svgPath,
+                selected ? Grey.g100 : (hot ? Grey.g100 : Grey.g76),
               ),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.clip,
-                style: TextStyles.micro(selected ? Accent.fill : Grey.g56)
-                    .copyWith(fontSize: 8.5, height: 1.0),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -238,8 +217,10 @@ class _GlyphPaletteTriggerState extends State<GlyphPaletteTrigger> {
   OverlayEntry? _entry;
 
   void _close() {
+    if (_entry == null) return;
     _entry?.remove();
     _entry = null;
+    if (mounted) setState(() {});
   }
 
   void _toggle() {
@@ -277,11 +258,19 @@ class _GlyphPaletteTriggerState extends State<GlyphPaletteTrigger> {
       ),
     );
     overlay.insert(_entry!);
+    setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(covariant GlyphPaletteTrigger oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fontFile != widget.fontFile) _close();
   }
 
   @override
   void dispose() {
-    _close();
+    _entry?.remove();
+    _entry = null;
     super.dispose();
   }
 
@@ -294,14 +283,27 @@ class _GlyphPaletteTriggerState extends State<GlyphPaletteTrigger> {
       Pressable(
         key: const ValueKey('text:glyphs:open'),
         onTap: _toggle,
+        tactile: true,
         builder: (_, hot) => Padding(
           padding: EdgeInsets.symmetric(
             horizontal: Shape.s(4),
             vertical: Shape.s(2),
           ),
-          child: Text(
-            'Glyphs',
-            style: TextStyles.micro(hot ? Grey.g95 : Grey.g63),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Glyphs',
+                style: TextStyles.micro(
+                  hot || _entry != null ? Grey.g95 : Grey.g63,
+                ),
+              ),
+              SizedBox(width: Shape.s(2)),
+              DisclosureTriangle(
+                open: _entry != null,
+                hot: hot || _entry != null,
+              ),
+            ],
           ),
         ),
       ),
@@ -334,8 +336,29 @@ class _GlyphPalettePopover extends StatefulWidget {
 
 class _GlyphPalettePopoverState extends State<_GlyphPalettePopover> {
   static const _pageSize = 36;
+  final _focus = FocusNode();
   bool _unencodedOnly = true;
   int _offset = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _GlyphPalettePopover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fontFile != widget.fontFile) _offset = 0;
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
 
   FontGlyphPage _readPage() => parseFontGlyphs(
     widget.loadGlyphs(
@@ -351,147 +374,166 @@ class _GlyphPalettePopoverState extends State<_GlyphPalettePopover> {
     final page = _readPage();
     final hasPrev = _offset > 0;
     final hasNext = _offset + _pageSize < page.total;
-    return Container(
-      key: const ValueKey('text:glyphs:popover'),
-      width: Shape.z(244),
-      padding: EdgeInsets.all(Shape.s(8)),
-      decoration: BoxDecoration(
-        color: WindowTokens.card,
-        borderRadius: Shape.round(8),
-        border: Border.all(color: Grey.g26),
-        boxShadow: [
-          BoxShadow(
-            color: Grey.g00.withValues(alpha: 0.4),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Segmented(
-                  key: const ValueKey('text:glyphs:mode'),
-                  items: ['Unencoded (${page.unencoded})', 'All'],
-                  index: _unencodedOnly ? 0 : 1,
-                  subtle: true,
-                  compact: true,
-                  onChanged: (i) => setState(() {
-                    _unencodedOnly = i == 0;
-                    _offset = 0;
-                  }),
-                ),
-              ),
-              SizedBox(width: Shape.s(6)),
-              Pressable(
-                key: const ValueKey('text:glyphs:close'),
-                onTap: widget.onClose,
-                builder: (_, hot) => Text(
-                  '×',
-                  style: TextStyles.name(hot ? Grey.g95 : Grey.g56),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: Shape.s(6)),
-          if (page.glyphs.isEmpty)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: Shape.s(18)),
-              child: Text(
-                _unencodedOnly
-                    ? 'No unencoded glyphs in this font'
-                    : 'No drawable glyphs found',
-                textAlign: TextAlign.center,
-                style: TextStyles.micro(Grey.g56),
-              ),
-            )
-          else
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: Shape.z(196)),
-              child: GridView.builder(
-                padding: EdgeInsets.zero,
-                shrinkWrap: true,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 6,
-                  mainAxisSpacing: 3,
-                  crossAxisSpacing: 3,
-                ),
-                itemCount: page.glyphs.length,
-                itemBuilder: (_, i) {
-                  final g = page.glyphs[i];
-                  final tip = g.codepointHex != null
-                      ? 'U+${g.codepointHex} · GID #${g.gid}'
-                      : 'Unencoded · GID #${g.gid}';
-                  return maybeTip(
-                    context,
-                    tip,
-                    Pressable(
-                      key: ValueKey('text:glyph:${g.gid}'),
-                      onTap: () => widget.onSelect(g.gid),
-                      builder: (_, hot) => Container(
-                        padding: EdgeInsets.all(Shape.s(3)),
-                        decoration: BoxDecoration(
-                          color: hot ? WindowTokens.raised : InspectorSkin.well,
-                          borderRadius: Shape.round(4),
-                        ),
-                        child: CustomPaint(
-                          painter: SvgGlyphPainter(
-                            g.svgPath,
-                            hot ? Accent.fill : Grey.g91,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          if (hasPrev || hasNext) ...[
-            SizedBox(height: Shape.s(6)),
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          widget.onClose();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Container(
+        key: const ValueKey('text:glyphs:popover'),
+        width: Shape.z(248),
+        padding: EdgeInsets.all(Shape.s(8)),
+        decoration: BoxDecoration(
+          color: WindowTokens.card,
+          borderRadius: Shape.round(8),
+          border: Border.all(color: Grey.g26),
+          boxShadow: WindowTokens.lift,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Pressable(
-                  key: const ValueKey('text:glyphs:prev'),
-                  onTap: hasPrev
-                      ? () => setState(
-                          () => _offset = (_offset - _pageSize).clamp(
-                            0,
-                            page.total,
-                          ),
-                        )
-                      : null,
-                  builder: (_, hot) => Text(
-                    '← Prev',
-                    style: TextStyles.micro(
-                      hasPrev ? (hot ? Grey.g95 : Grey.g63) : Grey.g38,
-                    ),
+                Expanded(
+                  child: Segmented(
+                    key: const ValueKey('text:glyphs:mode'),
+                    items: ['Unencoded (${page.unencoded})', 'All'],
+                    index: _unencodedOnly ? 0 : 1,
+                    subtle: true,
+                    compact: true,
+                    onChanged: (i) => setState(() {
+                      _unencodedOnly = i == 0;
+                      _offset = 0;
+                    }),
                   ),
                 ),
-                Text(
-                  '${_offset + 1}–${(_offset + page.glyphs.length).clamp(0, page.total)} / ${page.total}',
-                  style: TextStyles.micro(Grey.g56),
-                ),
-                Pressable(
-                  key: const ValueKey('text:glyphs:next'),
-                  onTap: hasNext
-                      ? () => setState(() => _offset += _pageSize)
-                      : null,
-                  builder: (_, hot) => Text(
-                    'Next →',
-                    style: TextStyles.micro(
-                      hasNext ? (hot ? Grey.g95 : Grey.g63) : Grey.g38,
-                    ),
-                  ),
+                SizedBox(width: Shape.s(4)),
+                IconPress(
+                  (ink) => Text('×', style: TextStyles.name(ink)),
+                  key: const ValueKey('text:glyphs:close'),
+                  onTap: widget.onClose,
+                  tip: 'Close (Esc)',
                 ),
               ],
             ),
+            SizedBox(height: Shape.s(6)),
+            if (page.glyphs.isEmpty)
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: Shape.s(18)),
+                child: Text(
+                  _unencodedOnly
+                      ? 'No unencoded glyphs in this font'
+                      : 'No drawable glyphs found',
+                  textAlign: TextAlign.center,
+                  style: TextStyles.micro(Grey.g63),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: Shape.z(200)),
+                child: GridView.builder(
+                  padding: EdgeInsets.zero,
+                  shrinkWrap: true,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 6,
+                    mainAxisSpacing: 2,
+                    crossAxisSpacing: 2,
+                  ),
+                  itemCount: page.glyphs.length,
+                  itemBuilder: (_, i) {
+                    final g = page.glyphs[i];
+                    final tip = g.codepointHex != null
+                        ? 'U+${g.codepointHex} · GID #${g.gid}'
+                        : 'Unencoded · GID #${g.gid}';
+                    return maybeTip(
+                      context,
+                      tip,
+                      Pressable(
+                        key: ValueKey('text:glyph:${g.gid}'),
+                        onTap: () => widget.onSelect(g.gid),
+                        tactile: true,
+                        builder: (_, hot) => Container(
+                          padding: EdgeInsets.all(Shape.s(5)),
+                          decoration: BoxDecoration(
+                            color: hot ? WindowTokens.raised : null,
+                            borderRadius: Shape.round(4),
+                          ),
+                          child: CustomPaint(
+                            painter: SvgGlyphPainter(
+                              g.svgPath,
+                              hot ? Grey.g100 : Grey.g91,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            if (hasPrev || hasNext) ...[
+              SizedBox(height: Shape.s(6)),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Pressable(
+                    key: const ValueKey('text:glyphs:prev'),
+                    tactile: true,
+                    onTap: hasPrev
+                        ? () => setState(
+                            () => _offset = (_offset - _pageSize).clamp(
+                              0,
+                              page.total,
+                            ),
+                          )
+                        : null,
+                    builder: (_, hot) => Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(6),
+                        vertical: Shape.s(3),
+                      ),
+                      child: Text(
+                        '← Prev',
+                        style: TextStyles.micro(
+                          hasPrev ? (hot ? Grey.g95 : Grey.g63) : Grey.g44,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${_offset + 1}–${(_offset + page.glyphs.length).clamp(0, page.total)} / ${page.total}',
+                    style: TextStyles.micro(Grey.g63),
+                  ),
+                  Pressable(
+                    key: const ValueKey('text:glyphs:next'),
+                    tactile: true,
+                    onTap: hasNext
+                        ? () => setState(() => _offset += _pageSize)
+                        : null,
+                    builder: (_, hot) => Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(6),
+                        vertical: Shape.s(3),
+                      ),
+                      child: Text(
+                        'Next →',
+                        style: TextStyles.micro(
+                          hasNext ? (hot ? Grey.g95 : Grey.g63) : Grey.g44,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

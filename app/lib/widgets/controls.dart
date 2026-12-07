@@ -14,6 +14,7 @@ class Pressable extends StatelessWidget {
     this.cursor = SystemMouseCursors.click,
     this.onTap,
     this.onPressChange,
+    this.tactile = false,
     this.tip = '',
     this.keys = '',
   });
@@ -24,6 +25,9 @@ class Pressable extends StatelessWidget {
   /// Builds the child. The bool is true while hovered or keyboard-focused.
   final Widget Function(BuildContext, bool) builder;
   final MouseCursor cursor;
+
+  /// When true, applies a subtle `Motion.pressScale` compression while pressed.
+  final bool tactile;
 
   final VoidCallback? onTap;
   final ValueChanged<bool>? onPressChange;
@@ -39,10 +43,19 @@ class Pressable extends StatelessWidget {
         onPressChange: onPressChange,
         mouseCursor: active ? cursor : MouseCursor.defer,
         enableFeedback: false,
-        builder: (context, st, _) => builder(
-          context,
-          active && (st.isHovered || st.isFocused || st.isPressed),
-        ),
+        builder: (context, st, _) {
+          final body = builder(
+            context,
+            active && (st.isHovered || st.isFocused || st.isPressed),
+          );
+          if (!tactile || !active) return body;
+          return AnimatedScale(
+            scale: st.isPressed ? Motion.pressScale : 1.0,
+            duration: Motion.spatialFastDur,
+            curve: Motion.spatialCurve,
+            child: body,
+          );
+        },
       ),
     );
   }

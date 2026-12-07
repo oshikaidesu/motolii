@@ -57,8 +57,7 @@ pub fn glyph_to_svg_path(face: &FontRef<'_>, gid: GlyphId) -> String {
     let Some(outline) = outlines.get(gid) else {
         return String::new();
     };
-    let upem = face.metrics(Size::new(1000.0), LocationRef::default()).units_per_em as f32;
-    let size = if upem > 0.0 { 1000.0 } else { 1000.0 };
+    let size = 1000.0f32;
     let gm = face.glyph_metrics(Size::new(size), LocationRef::default());
     let adv = gm.advance_width(gid).unwrap_or(1000.0).max(1.0);
     let m = face.metrics(Size::new(size), LocationRef::default());
@@ -201,14 +200,8 @@ pub fn font_alternates(bytes: &[u8], sample: &str) -> String {
             if !seen_gids.insert(gids.clone()) {
                 continue;
             }
-            // Only render single-glyph or ligature-collapsed single-glyph alternates cleanly.
             let primary_gid = gids[0];
-            let svg = if gids.len() == 1 {
-                glyph_to_svg_path(&face, GlyphId::new(primary_gid))
-            } else {
-                // Combine side-by-side glyphs into one normalized path.
-                glyph_to_svg_path(&face, GlyphId::new(primary_gid))
-            };
+            let svg = glyph_to_svg_path(&face, GlyphId::new(primary_gid));
             if svg.is_empty() {
                 continue;
             }
@@ -334,7 +327,7 @@ pub fn extract_color_glyph(
             italic: f32,
             rotate_cw: bool,
             transforms: Vec<Transform>,
-            clip_glyphs: Vec<Option<GlyphId>>,
+            clip_glyphs: Vec<Option<(GlyphId, Transform)>>,
             out: &'a mut Vec<ColorLayer>,
             ink_x: &'a mut (f32, f32),
             ink_y: &'a mut (f32, f32),
@@ -370,16 +363,19 @@ pub fn extract_color_glyph(
                 [base[0], base[1], base[2], (base[3] * alpha).clamp(0.0, 1.0)]
             }
 
-            fn emit_glyph_fill(&mut self, glyph_id: GlyphId, brush_transform: Option<Transform>, brush: Brush<'_>) {
+            fn emit_glyph_fill(
+                &mut self,
+                glyph_id: GlyphId,
+                glyph_transform: Transform,
+                brush_transform: Transform,
+                brush: Brush<'_>,
+            ) {
                 let outlines = self.face.outline_glyphs();
                 let Some(outline) = outlines.get(glyph_id) else {
                     return;
                 };
-                let t = self.current_transform();
-                let bt = match brush_transform {
-                    Some(b) => concat_transform(t, b),
-                    None => t,
-                };
+                let t = glyph_transform;
+                let bt = brush_transform;
                 let mut verbs = Vec::new();
                 let mut points = Vec::new();
                 struct LayerPen<'a> {
@@ -424,6 +420,10 @@ pub fn extract_color_glyph(
                         self.put(x, y);
                     }
                     fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+                        if self.points.len() < 2 {
+                            self.move_to(x, y);
+                            return;
+                        }
                         let n = self.points.len();
                         let (sx, sy) = (self.points[n - 2], self.points[n - 1]);
                         let (qx, qy) = self.map(cx, cy);
@@ -548,7 +548,8 @@ pub fn extract_color_glyph(
                 self.transforms.pop();
             }
             fn push_clip_glyph(&mut self, glyph_id: GlyphId) {
-                self.clip_glyphs.push(Some(glyph_id));
+                let t = self.current_transform();
+                self.clip_glyphs.push(Some((glyph_id, t)));
             }
             fn push_clip_box(&mut self, _clip_box: BoundingBox<f32>) {
                 self.clip_glyphs.push(None);
@@ -557,12 +558,18 @@ pub fn extract_color_glyph(
                 self.clip_glyphs.pop();
             }
             fn fill(&mut self, brush: Brush<'_>) {
-                if let Some(Some(gid)) = self.clip_glyphs.iter().rev().find(|c| c.is_some()).copied() {
-                    self.emit_glyph_fill(gid, None, brush);
+                if let Some(Some((gid, gt))) = self.clip_glyphs.iter().rev().find(|c| c.is_some()).copied() {
+                    let bt = self.current_transform();
+                    self.emit_glyph_fill(gid, gt, bt, brush);
                 }
             }
             fn fill_glyph(&mut self, glyph_id: GlyphId, brush_transform: Option<Transform>, brush: Brush<'_>) {
-                self.emit_glyph_fill(glyph_id, brush_transform, brush);
+                let gt = self.current_transform();
+                let bt = match brush_transform {
+                    Some(b) => concat_transform(gt, b),
+                    None => gt,
+                };
+                self.emit_glyph_fill(glyph_id, gt, bt, brush);
             }
             fn push_layer(&mut self, _composite_mode: CompositeMode) {}
             fn pop_layer(&mut self) {}
@@ -590,11 +597,16 @@ pub fn extract_color_glyph(
     }
 
     // 2. OpenType `SVG ` table glyph extraction (rendered natively by Skia SkSVGDOM).
+    // Skip multi-glyph shared SVG documents (with >1 `#glyph` IDs) so they cleanly fall back to outlines.
     if let Ok(svg_tbl) = face.svg()
         && let Ok(Some(raw)) = svg_tbl.glyph_data(gid)
+        && !raw.is_empty()
+        && !(raw.len() >= 2 && raw[0] == 0x1F && raw[1] == 0x8B)
     {
-        // Only pass uncompressed UTF-8 SVG documents cleanly (gzip starts with 0x1F 0x8B).
-        if !raw.is_empty() && !(raw.len() >= 2 && raw[0] == 0x1F && raw[1] == 0x8B) {
+        let multi_glyph_doc = std::str::from_utf8(raw)
+            .map(|s| s.matches("id=\"glyph").count() + s.matches("id='glyph").count() > 1)
+            .unwrap_or(false);
+        if !multi_glyph_doc {
             let upem = face.metrics(Size::new(size), LocationRef::new(coords)).units_per_em as f32;
             let gm = face.glyph_metrics(Size::new(size), LocationRef::new(coords));
             let adv = gm.advance_width(gid).unwrap_or(size);
@@ -648,8 +660,9 @@ fn load_palette(face: &FontRef<'_>, palette_idx: u16) -> Vec<[f32; 4]> {
     let Some(records) = records else {
         return Vec::new();
     };
-    let end = (first + num_entries).min(records.len());
-    records[first..end]
+    let start = first.min(records.len());
+    let end = start.saturating_add(num_entries).min(records.len());
+    records[start..end]
         .iter()
         .map(|r| {
             [

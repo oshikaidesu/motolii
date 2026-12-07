@@ -10,6 +10,7 @@
 #include <include/core/SkPathBuilder.h>
 #include <include/core/SkPathEffect.h>
 #include <include/core/SkPathUtils.h>
+#include <include/core/SkRRect.h>
 #include <include/core/SkSamplingOptions.h>
 #include <include/core/SkStrokeRec.h>
 #include <include/effects/SkDashPathEffect.h>
@@ -559,7 +560,28 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
                    std::clamp(v.ground.z, 0.f, 1.f), 1.f});
     c.drawRect(SkRect::MakeWH(v.logicalW, v.logicalH), bg);
   }
-  if (v.isNull || v.path.isEmpty()) return;
+  if (v.isNull || (v.path.isEmpty() && v.textColorLayers.empty() &&
+                   v.textSvgGlyphs.empty()))
+    return;
+
+  // 0. Non-destructive auto-sizing text backdrop (座布団: block or per-line).
+  if (!v.textBgRects.empty() && v.textBgColor[3] > 0.f) {
+    SkPaint bp;
+    bp.setAntiAlias(true);
+    bp.setStyle(SkPaint::kFill_Style);
+    bp.setColor4f({std::clamp(v.textBgColor[0], 0.f, 1.f),
+                   std::clamp(v.textBgColor[1], 0.f, 1.f),
+                   std::clamp(v.textBgColor[2], 0.f, 1.f),
+                   std::clamp(v.textBgColor[3], 0.f, 1.f)});
+    for (const auto& r : v.textBgRects) {
+      const SkRect rect = SkRect::MakeXYWH(r[0], r[1], r[2], r[3]);
+      if (r[4] > 0.5f) {
+        c.drawRRect(SkRRect::MakeRectXY(rect, r[4], r[4]), bp);
+      } else {
+        c.drawRect(rect, bp);
+      }
+    }
+  }
 
   bool trimEmpty = false;
   sk_sp<SkPathEffect> trimFx = sk_trim_effect(v.trim, trimEmpty);
@@ -654,13 +676,19 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
       SkPaint cp;
       cp.setAntiAlias(true);
       cp.setStyle(SkPaint::kFill_Style);
+      cp.setColor4f({std::clamp(cl.rgba[0], 0.f, 1.f),
+                     std::clamp(cl.rgba[1], 0.f, 1.f),
+                     std::clamp(cl.rgba[2], 0.f, 1.f),
+                     std::clamp(cl.rgba[3], 0.f, 1.f)});
       if (cl.paintKind != 0 && cl.stops.size() >= 2) {
         std::vector<SkColor4f> cols;
         std::vector<float> pos;
         cols.reserve(cl.stops.size());
         pos.reserve(cl.stops.size());
         for (const auto& st : cl.stops) {
-          pos.push_back(st[0]);
+          float p = std::isfinite(st[0]) ? std::clamp(st[0], 0.f, 1.f) : 0.f;
+          if (!pos.empty() && p < pos.back()) p = pos.back();
+          pos.push_back(p);
           cols.push_back({std::clamp(st[1], 0.f, 1.f),
                           std::clamp(st[2], 0.f, 1.f),
                           std::clamp(st[3], 0.f, 1.f),
@@ -670,20 +698,17 @@ void draw_vector_path_scene(SkCanvas& c, const VectorScene& v) {
                                 : cl.extend == 2 ? SkTileMode::kMirror
                                                  : SkTileMode::kClamp;
         const SkGradient grad(SkGradient::Colors(cols, pos, tile), {});
+        sk_sp<SkShader> sh;
         if (cl.paintKind == 1) {
           const SkPoint pts[2] = {{cl.gradCoords[0], cl.gradCoords[1]},
                                   {cl.gradCoords[2], cl.gradCoords[3]}};
-          cp.setShader(SkShaders::LinearGradient(pts, grad));
+          sh = SkShaders::LinearGradient(pts, grad);
         } else if (cl.paintKind == 2) {
-          cp.setShader(SkShaders::TwoPointConicalGradient(
+          sh = SkShaders::TwoPointConicalGradient(
               {cl.gradCoords[0], cl.gradCoords[1]}, cl.gradCoords[2],
-              {cl.gradCoords[3], cl.gradCoords[4]}, cl.gradCoords[5], grad));
+              {cl.gradCoords[3], cl.gradCoords[4]}, cl.gradCoords[5], grad);
         }
-      } else {
-        cp.setColor4f({std::clamp(cl.rgba[0], 0.f, 1.f),
-                       std::clamp(cl.rgba[1], 0.f, 1.f),
-                       std::clamp(cl.rgba[2], 0.f, 1.f),
-                       std::clamp(cl.rgba[3], 0.f, 1.f)});
+        if (sh) cp.setShader(std::move(sh));
       }
       c.drawPath(cl.path, cp);
     }
@@ -736,7 +761,11 @@ bool vector_hit_test(const Canvas2D* d, float localX, float localY,
   if (!d || !d->vector || d->vector->kind != VectorScene::Kind::Path)
     return false;
   const VectorScene& v = *d->vector;
-  if (v.isNull || v.path.isEmpty() || v.sheetHigh <= 0.f || v.logicalH <= 0.f)
+  const bool hasExtraText = !v.textColorLayers.empty() ||
+                            !v.textSvgGlyphs.empty() ||
+                            !v.textBgRects.empty();
+  if (v.isNull || (v.path.isEmpty() && !hasExtraText) || v.sheetHigh <= 0.f ||
+      v.logicalH <= 0.f)
     return true;
   bool trimEmpty = false;
   sk_sp<SkPathEffect> trimFx = sk_trim_effect(v.trim, trimEmpty);
@@ -746,6 +775,35 @@ bool vector_hit_test(const Canvas2D* d, float localX, float localY,
   const float px = 0.5f * v.logicalW + localX * scale;
   const float py = 0.5f * v.logicalH - localY * scale;
   const float slop = std::max(0.f, slopLocal * scale);
+
+  // Backdrop boxes, COLR layers, and SVG glyphs are clickable even when the
+  // monochrome outline path is empty (pure color-font text).
+  if (v.textBgColor[3] > 0.f) {
+    for (const auto& br : v.textBgRects) {
+      if (px >= br[0] - slop && px <= br[0] + br[2] + slop &&
+          py >= br[1] - slop && py <= br[1] + br[3] + slop) {
+        exact = true;
+        dist2Local = 0.f;
+        return true;
+      }
+    }
+  }
+  for (const auto& cl : v.textColorLayers) {
+    if (cl.path.contains(px, py)) {
+      exact = true;
+      dist2Local = 0.f;
+      return true;
+    }
+  }
+  for (const auto& sg : v.textSvgGlyphs) {
+    if (sg.size > 0.f && px >= sg.x - slop && px <= sg.x + sg.size + slop &&
+        py >= sg.y - sg.size - slop && py <= sg.y + 0.25f * sg.size + slop) {
+      exact = true;
+      dist2Local = 0.f;
+      return true;
+    }
+  }
+  if (v.path.isEmpty() || trimEmpty) return true;
 
   const StrokeStack strokes = vector_detail::compute_stroke_stack(v);
   const float reach =

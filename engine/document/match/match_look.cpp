@@ -47,7 +47,8 @@ int which(Doc& d, int layer, const char* name, const char* words);
 // clear. Each colour may also carry a position, @ followed by a fraction of
 // the way, as in CSS colour stop positions: ff3366@0.35.
 void fill_colours(const std::string& fill, std::vector<float4>& ramp,
-                  std::vector<float>& rampAt, long& rgb) {
+                  std::vector<float>& rampAt, long& rgb,
+                  bool allowSingleAlpha = false) {
   std::istringstream said(fill);
   for (std::string word; said >> word;) {
     const size_t mark = word.find('@');
@@ -76,8 +77,9 @@ void fill_colours(const std::string& fill, std::vector<float4>& ramp,
                           (float)(c & 255) / 255.f, there});
   }
   // Eight digits (with alpha) are accepted only in a ramp of two colours or
-  // more.
-  if (ramp.size() == 1 && ramp[0].w < 1.f) ramp.clear(), rgb = -1;
+  // more, unless the caller opts in (e.g. translucent text backdrops).
+  if (!allowSingleAlpha && ramp.size() == 1 && ramp[0].w < 1.f)
+    ramp.clear(), rgb = -1;
 }
 
 // Normalizes optional CSS-style stop positions onto [0, 1] in monotonic order.
@@ -257,11 +259,37 @@ void look_text(LayerBuild& build) {
   fx.kinsoku = build.word("kinsoku");
   fx.hanging = build.number("hanging", 0) > 0.5;
   fx.hyphens = build.number("hyphens", 0) > 0.5;
-  fx.fontPalette = std::max(0, (int)std::lround(build.number("font_palette", 0)));
+  fx.autoFit = build.number("auto_fit", 0) > 0.5;
+  fx.textLocale = build.word("text_locale");
+  fx.fontPalette = (int)std::lround(
+      std::clamp(build.number("font_palette", 0), 0.0, 65535.0));
   fx.tabStops = build.word("tab_stops");
   fx.boxShape = build.word("box_shape");
   fx.avoidShape = build.word("avoid_shape");
   fx.avoidPad = std::max(0.f, (float)doc_number(d, layer, "avoid_pad", at, 0.3));
+  const std::string bgWord = build.word("text_bg");
+  if (!bgWord.empty() && bgWord != "none") {
+    std::string clean = bgWord;
+    const size_t first = clean.find_first_not_of(" \t\r\n");
+    const size_t last = clean.find_last_not_of(" \t\r\n");
+    clean = first == std::string::npos ? "" : clean.substr(first, last - first + 1);
+    if (!clean.empty() && clean[0] == '#') clean.erase(clean.begin());
+    std::vector<float4> bgRamp;
+    std::vector<float> bgAt;
+    long bgRgb = -1;
+    fill_colours(clean, bgRamp, bgAt, bgRgb, true);
+    if (!bgRamp.empty() && bgRamp[0].w > 0.f) {
+      fx.hasTextBg = true;
+      fx.textBgColor = bgRamp[0];
+    }
+  }
+  fx.textBgMode = build.word("text_bg_mode") == "line" ? 1 : 0;
+  fx.textBgPadX =
+      std::max(0.f, (float)doc_number(d, layer, "text_bg_pad_x", at, 0.35));
+  fx.textBgPadY =
+      std::max(0.f, (float)doc_number(d, layer, "text_bg_pad_y", at, 0.18));
+  fx.textBgRadius =
+      std::max(0.f, (float)doc_number(d, layer, "text_bg_radius", at, 0.20));
   const std::string metrics = build.word("metrics");
   // OpenType CJK metrics presets; user `font_features` appends after so any
   // explicit tag (e.g. `-kern`) overrides the preset cleanly.

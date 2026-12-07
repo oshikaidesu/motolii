@@ -62,6 +62,7 @@ class TypedField extends StatefulWidget {
     this.takeNonce = 0,
     this.hold,
     this.onPick,
+    this.transform,
     this.styled,
     this.focusNode,
     this.placeholder = '',
@@ -91,6 +92,11 @@ class TypedField extends StatefulWidget {
   /// Called while the field has focus with its text and selection.
   final ValueChanged<TextEditingValue>? onPick;
 
+  /// Optional live text transformer (e.g. opt-in Smart Typography) applied while
+  /// focused and outside IME composition so the controller stays in sync.
+  final TextEditingValue Function(TextEditingValue prev, TextEditingValue next)?
+  transform;
+
   /// Sets the text in spans of their own styles, as a rich text box does; the text typed stays plain.
   /// With it, Return starts a new line and only leaving the field reports the text.
   final InlineSpan Function(String text, TextStyle style)? styled;
@@ -109,16 +115,36 @@ class TypedField extends StatefulWidget {
 
 class TypedFieldState extends State<TypedField> {
   late final TextEditingController _c = _Styled(this, widget.text)
-    ..addListener(() => _f.hasFocus ? widget.onPick?.call(_c.value) : null);
+    ..addListener(_onControllerChanged);
   late final _ime = ImeGuard(controller: _c);
   late final FocusNode _f = (widget.focusNode ?? FocusNode())
     ..addListener(_moved);
+  late TextEditingValue _lastVal = TextEditingValue(text: widget.text);
+  bool _transforming = false;
   // The text when the user entered the field. Null while the field is not focused.
   String? _was;
   bool _took = false;
   int _lastTakeNonce = 0;
   // How the user is leaving: true for Return, false for Esc.
   bool? _end;
+
+  void _onControllerChanged() {
+    if (_transforming) return;
+    final cur = _c.value;
+    if (_f.hasFocus && !_ime.isActive && widget.transform != null) {
+      final next = widget.transform!(_lastVal, cur);
+      if (next != cur) {
+        _transforming = true;
+        _lastVal = next;
+        _c.value = next;
+        _transforming = false;
+        widget.onPick?.call(next);
+        return;
+      }
+    }
+    _lastVal = cur;
+    if (_f.hasFocus) widget.onPick?.call(cur);
+  }
 
   /// Replaces the text. For the caller to use while the field stays shown.
   void put(String text) => _c.text = text;

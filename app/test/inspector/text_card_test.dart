@@ -50,6 +50,10 @@ struct Params {
   hanging: u32,
   /// @label(Hyphen) @toggle @range(0, 1) @default(0)
   hyphens: u32,
+  /// @label(Auto fit) @toggle @range(0, 1) @default(0)
+  auto_fit: u32,
+  /// @label(Locale) @enum(auto, ja, zh_hans, zh_hant, ko, en) @default(0)
+  text_locale: u32,
   /// @label(Features) @unit(words)
   font_features: vec3<f32>,
   /// @label(Palette) @ui(count) @range(0, 16) @default(0)
@@ -62,6 +66,16 @@ struct Params {
   avoid_shape: vec3<f32>,
   /// @label(Avoid pad) @ui(bar) @range(0, 2) @unit(×) @default(0.3)
   avoid_pad: f32,
+  /// @label(Backdrop) @unit(words)
+  text_bg: vec3<f32>,
+  /// @label(Backdrop mode) @enum(block, line) @default(0)
+  text_bg_mode: u32,
+  /// @label(Pad X) @ui(bar) @range(0, 2) @unit(×) @default(0.35)
+  text_bg_pad_x: f32,
+  /// @label(Pad Y) @ui(bar) @range(0, 2) @unit(×) @default(0.18)
+  text_bg_pad_y: f32,
+  /// @label(Radius) @ui(bar) @range(0, 1) @unit(×) @default(0.2)
+  text_bg_radius: f32,
   /// @label(Wrap) @enum(none, character, word, smart, ellipsis, vertical) @default(0)
   wrap: u32,
   /// @label(Wrap at) @ui(bar) @range(0, 40) @unit(×) @default(12)
@@ -701,6 +715,193 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('text:tab:0:remove')));
       await tester.pump();
       expect(words.last['v_tab_stops'], '');
+    },
+  );
+
+  testWidgets(
+    'scoped selection exposes Ruby input, Emphasis dots cycle, and vertical Tatechuyoko',
+    (tester) async {
+      await mount(tester, text: '東京26', file: '/fonts/NotoSansJP-Regular.otf');
+      // Switch to vertical mode so TCY also appears.
+      await tester.tap(find.byKey(const ValueKey('text:writing')));
+      await tester.pump();
+
+      wordsPicked.value = (text: '東京26', start: 0, end: 2);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('text:decor:strip')), findsOneWidget);
+
+      // Enter Ruby reading -> writes `0 2 ruby: とうきょう`
+      await tester.tap(find.byKey(const ValueKey('text:ruby:btn')));
+      await tester.pump();
+      final rubyField = find.descendant(
+        of: find.byKey(const ValueKey('text:ruby:input')),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(rubyField, 'とうきょう');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(words.last['v_text_styles'], contains('0 2 ruby: とうきょう'));
+
+      // Cycle Emphasis dots -> sesame
+      await tester.tap(find.byKey(const ValueKey('text:emphasis:btn')));
+      await tester.pump();
+      expect(words.last['v_text_styles'], contains('emphasis: sesame'));
+
+      // Toggle Tatechuyoko in vertical mode
+      await tester.tap(find.byKey(const ValueKey('text:tcy:btn')));
+      await tester.pump();
+      expect(words.last['v_text_styles'], contains('tatechuyoko: 1'));
+    },
+  );
+
+  testWidgets(
+    'Backdrop fold configures TextBox-style color, Block/Line mode, and independent Pad X / Pad Y',
+    (tester) async {
+      await mount(tester, text: 'Telop', file: '/fonts/Noto.otf');
+      await tester.tap(find.byKey(const ValueKey('text:backdrop:toggle')));
+      await tester.pump();
+
+      // Unset text_bg starts cleanly Off (no #FFFFFF default leak).
+      expect(find.byKey(const ValueKey('text:backdrop:mode')), findsNothing);
+
+      // Enable Ink swatch -> shows Hex / Mode / Pad X / Pad Y / Round
+      await tester.tap(find.byKey(const ValueKey('text:backdrop:swatch:1')));
+      await tester.pump();
+      expect(words.last['v_text_bg'], '#16181DE6');
+      expect(find.byKey(const ValueKey('text:backdrop:hex')), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('text:backdrop:mode')),
+          matching: find.text('Line'),
+        ),
+      );
+      await tester.pump();
+      expect(numbers.last['v_text_bg_mode'], 1.0);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('text:backdrop:padx')),
+          matching: find.text('0.6×'),
+        ),
+      );
+      await tester.pump();
+      expect(numbers.last['v_text_bg_pad_x'], 0.6);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('text:backdrop:pady')),
+          matching: find.text('0.35×'),
+        ),
+      );
+      await tester.pump();
+      expect(numbers.last['v_text_bg_pad_y'], 0.35);
+    },
+  );
+
+  testWidgets(
+    'Typesetting Quick Polish applies Editorial balance, Jitter dice, Auto-fit, and Locale',
+    (tester) async {
+      await mount(tester, text: 'かな漢字', file: '/fonts/Noto.otf');
+      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('text:auto_fit')));
+      await tester.pump();
+      expect(numbers.last['v_auto_fit'], 1.0);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('text:locale')),
+          matching: find.text('JP'),
+        ),
+      );
+      await tester.pump();
+      expect(numbers.last['v_text_locale'], 1.0);
+
+      await tester.tap(find.byKey(const ValueKey('text:balance:editorial')));
+      await tester.pump();
+      expect(words.last['v_text_styles'], contains('@hiragana font-size: 90%'));
+
+      await tester.tap(find.byKey(const ValueKey('text:jitter:roll')));
+      await tester.pump();
+      expect(words.last['v_text_styles'], contains('font-size:'));
+    },
+  );
+
+  testWidgets(
+    'picking an alternate glyph preserves unrelated OpenType features on the selection',
+    (tester) async {
+      await mount(
+        tester,
+        text: '辻10',
+        styles: "0 1 font-feature-settings: 'tnum' 1",
+        file: '/fonts/NotoSansJP-Regular.otf',
+        fontAlternates: (_, _) =>
+            'default\t0\t100\tM0 0 L100 100 Z\n'
+            'jp90\t1\t101\tM0 0 L200 200 Z',
+      );
+      wordsPicked.value = (text: '辻10', start: 0, end: 1);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('text:alt:jp90:1')));
+      await tester.pump();
+      expect(
+        words.last['v_text_styles'],
+        contains("font-feature-settings: 'tnum' 1, 'jp90' 1"),
+      );
+
+      // Picking Default removes only the alternate group, keeping `tnum`.
+      await tester.tap(find.byKey(const ValueKey('text:alt:default:0')));
+      await tester.pump();
+      expect(
+        words.last['v_text_styles'],
+        contains("font-feature-settings: 'tnum' 1"),
+      );
+      expect(words.last['v_text_styles'], isNot(contains('jp90')));
+    },
+  );
+
+  testWidgets(
+    'Smart Typography converts repeated tokens live in the editor and keeps them on blur',
+    (tester) async {
+      await mount(tester, text: '', file: '/fonts/Inter-Regular.ttf');
+      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('text:smart_type')));
+      await tester.pump();
+
+      final box = find.descendant(
+        of: find.byKey(const ValueKey('text:box')),
+        matching: find.byType(EditableText),
+      );
+      await tester.tap(box);
+      await tester.pump();
+      await tester.enterText(box, 'A -');
+      await tester.pump();
+      await tester.enterText(box, 'A ->');
+      await tester.pump();
+      expect(words.last['v_text'], 'A →');
+      await tester.enterText(box, 'A → B -');
+      await tester.pump();
+      await tester.enterText(box, 'A → B ->');
+      await tester.pump();
+      expect(words.last['v_text'], 'A → B →');
+
+      // Multi-keystroke long arrows (`--` -> `—`, then `>` -> `⟶`).
+      await tester.enterText(box, 'A → B → -');
+      await tester.pump();
+      await tester.enterText(box, 'A → B → --');
+      await tester.pump();
+      expect(words.last['v_text'], 'A → B → —');
+      await tester.enterText(box, 'A → B → —>');
+      await tester.pump();
+      expect(words.last['v_text'], 'A → B → ⟶');
+
+      // Leaving focus must NOT revert smart-replaced text back to raw ASCII.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(words.last['v_text'], 'A → B → ⟶');
     },
   );
 }

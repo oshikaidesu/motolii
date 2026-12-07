@@ -69,6 +69,9 @@ struct VectorTextSpec {
   std::vector<std::array<float, 8>> colored;
   std::vector<VectorColorLayer> colorLayers;
   std::vector<VectorSvgGlyphSpec> svgGlyphs;
+  // Auto-sizing text backdrop rects `[x, y, w, h, radius]` + RGBA color.
+  std::vector<std::array<float, 5>> bgRects;
+  std::array<float, 4> bgColor{0.f, 0.f, 0.f, 0.f};
   std::vector<filament::math::float2> letters;
   std::vector<filament::math::float2> boxes;
   bool lettersDown = false;

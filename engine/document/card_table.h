@@ -69,8 +69,10 @@ inline const DocCard doc_cards[] = {
     // Paragraph panels do.
     {"Text",
      "text text_styles file size letter_spacing line_spacing align split "
-     "italic writing metrics kinsoku hanging hyphens font_features "
-     "font_palette tab_stops box_shape avoid_shape avoid_pad wrap wrap_at",
+     "italic writing metrics kinsoku hanging hyphens auto_fit text_locale "
+     "font_features font_palette tab_stops box_shape avoid_shape avoid_pad "
+     "text_bg text_bg_mode text_bg_pad_x text_bg_pad_y text_bg_radius "
+     "wrap wrap_at",
      "kind", "text"},
     // After Effects' Fill and Stroke and Cavalry's Fill and Stroke: a color,
     // colors along a

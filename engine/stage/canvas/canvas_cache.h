@@ -86,6 +86,10 @@ struct Canvas2DFx {
   bool hanging = false;
   // Auto hyphenation + Unicode soft-hyphen line breaks.
   bool hyphens = false;
+  // Shrink font size automatically to fit wrap/box height without squashing.
+  bool autoFit = false;
+  // Explicit BCP-47 locale override ("ja", "zh-Hans", "zh-Hant", "ko", "en") or "".
+  std::string textLocale;
   // CPAL color-font palette index (0 = default).
   int fontPalette = 0;
   // OpenType font-feature-settings combined from metrics + user features.
@@ -95,6 +99,13 @@ struct Canvas2DFx {
   std::string boxShape;
   std::string avoidShape;
   float avoidPad = 0.3f;
+  // Non-destructive auto-sizing text backdrop (座布団: block or per-line).
+  bool hasTextBg = false;
+  filament::math::float4 textBgColor{0.f, 0.f, 0.f, 0.85f};
+  int textBgMode = 0;  // 0 = block, 1 = per-line
+  float textBgPadX = 0.35f;
+  float textBgPadY = 0.18f;
+  float textBgRadius = 0.20f;
   // letters: thousandths of an em (css-inline-3). lines: CSS line-height.
   // italic: CSS oblique angle in degrees. wrapWidth: letter heights (0 = no
   // wrap).

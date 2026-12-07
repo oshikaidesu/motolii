@@ -20,6 +20,7 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
+import 'package:motolii/inspector/text/text_craft.dart';
 import 'package:motolii/inspector/text/text_glyph_picker.dart';
 import 'package:motolii/inspector/text/text_marks.dart';
 import 'package:motolii/inspector/text/text_meta.dart';
@@ -54,12 +55,19 @@ class TextBody extends StatefulWidget {
     'kinsoku',
     'hanging',
     'hyphens',
+    'auto_fit',
+    'text_locale',
     'font_features',
     'font_palette',
     'tab_stops',
     'box_shape',
     'avoid_shape',
     'avoid_pad',
+    'text_bg',
+    'text_bg_mode',
+    'text_bg_pad_x',
+    'text_bg_pad_y',
+    'text_bg_radius',
     'wrap',
     'wrap_at',
     'split',
@@ -420,9 +428,29 @@ class _TextBodyState extends State<TextBody> {
                       alternates: alts,
                       activeCss: curCss,
                       onPick: (alt) {
-                        final cssVal = alt.tag == 'default'
-                            ? null
-                            : "'${alt.tag}' ${alt.index}";
+                        // Default clears alternate tags while keeping unrelated OpenType features;
+                        // picking a specific alternate replaces only its own tag so multiple
+                        // orthogonal alternates (e.g. `jp90` + `salt=2`) compose cleanly.
+                        final tokens = parseFeatureTokens(curCss ?? '');
+                        final List<String> kept;
+                        if (alt.tag == 'default') {
+                          final altTags = {
+                            for (final a in alts)
+                              if (a.tag != 'default') a.tag,
+                          };
+                          kept = tokens
+                              .where((t) => !altTags.contains(featureTagOf(t)))
+                              .toList();
+                        } else {
+                          kept = tokens
+                              .where((t) => featureTagOf(t) != alt.tag)
+                              .toList();
+                          kept.add(
+                            alt.index <= 1
+                                ? alt.tag
+                                : '${alt.tag}=${alt.index}',
+                          );
+                        }
                         doc.str(
                           stylesKey,
                           styleRange(
@@ -430,7 +458,7 @@ class _TextBodyState extends State<TextBody> {
                             picked.start,
                             picked.count,
                             'font-feature-settings',
-                            cssVal,
+                            formatFeatureCss(kept.join(' ')),
                           ),
                         );
                       },
@@ -454,6 +482,60 @@ class _TextBodyState extends State<TextBody> {
               SizedBox(height: InspectorSkin.tileGap),
               _CompactRow(flowRow),
             ],
+            if (picked != null) ...[
+              SizedBox(height: Shape.s(4)),
+              TextSelectionDecorStrip(
+                ruby: rangeValue(styles, picked.start, picked.count, 'ruby'),
+                emphasis: rangeValue(
+                  styles,
+                  picked.start,
+                  picked.count,
+                  'emphasis',
+                ),
+                tatechuyoko:
+                    (rangeValue(
+                              styles,
+                              picked.start,
+                              picked.count,
+                              'tatechuyoko',
+                            ) ??
+                            '')
+                        .trim() ==
+                    '1',
+                vertical:
+                    (doc.get(InspectorKey.value('writing')) ?? 0).round() == 1,
+                onRuby: (reading) => doc.str(
+                  stylesKey,
+                  styleRange(
+                    styles,
+                    picked.start,
+                    picked.count,
+                    'ruby',
+                    reading,
+                  ),
+                ),
+                onEmphasis: (kind) => doc.str(
+                  stylesKey,
+                  styleRange(
+                    styles,
+                    picked.start,
+                    picked.count,
+                    'emphasis',
+                    kind,
+                  ),
+                ),
+                onTatechuyoko: (on) => doc.str(
+                  stylesKey,
+                  styleRange(
+                    styles,
+                    picked.start,
+                    picked.count,
+                    'tatechuyoko',
+                    on ? '1' : null,
+                  ),
+                ),
+              ),
+            ],
             if (axisCells.isNotEmpty)
               for (var i = 0; i < axisCells.length; i += 3) ...[
                 SizedBox(height: InspectorSkin.tileGap),
@@ -468,7 +550,12 @@ class _TextBodyState extends State<TextBody> {
                 slantCell: slantCell,
                 palettes: meta.palettes,
                 colorKind: meta.colorKind,
+                onApplyBalance: (recipe) =>
+                    doc.str(stylesKey, applyBalanceRecipe(styles, recipe)),
+                onRollJitter: (seed) =>
+                    doc.str(stylesKey, applyPlayfulJitter(text, styles, seed)),
               ),
+            if (!scoped) TextBackdropFold(doc: doc, layer: layer),
             if (!scoped) TextFlowFold(doc: doc, layer: layer),
             if (layer.containsKey('font_features'))
               TextFeaturesFold(
@@ -832,7 +919,7 @@ class _CompactNumberCell extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyles.micro(Grey.g56),
+                    style: TextStyles.micro(Grey.g63),
                   ),
                 ],
               ),
@@ -926,7 +1013,7 @@ class _FontRow extends StatelessWidget {
     ),
     child: Row(
       children: [
-        Text(label, style: TextStyles.micro(scoped ? Accent.fill : Grey.g63)),
+        Text(label, style: TextStyles.micro(scoped ? Accent.ink : Grey.g63)),
         SizedBox(width: Shape.s(8)),
         Expanded(
           child: LinkLine(
@@ -935,7 +1022,13 @@ class _FontRow extends StatelessWidget {
             id: InspectorKey.value('file'),
           ),
         ),
-        if (trailing case final t?) ...[SizedBox(width: Shape.s(4)), t],
+        if (trailing case final t?) ...[
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
+            child: Text('·', style: TextStyles.micro(Grey.g38)),
+          ),
+          t,
+        ],
       ],
     ),
   );
@@ -955,27 +1048,33 @@ class _MissingGlyphRow extends StatelessWidget {
     builder: (_, hot) => Container(
       padding: EdgeInsets.symmetric(
         horizontal: Shape.s(7),
-        vertical: Shape.s(3),
+        vertical: Shape.s(4),
       ),
       decoration: BoxDecoration(
-        color: hot
-            ? Role.warning.withValues(alpha: 0.16)
-            : Role.warning.withValues(alpha: 0.10),
+        color: hot ? Grey.g20 : InspectorSkin.well,
         borderRadius: Shape.round(5),
-        border: Border.all(color: Role.warning.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
+          Container(
+            width: Shape.z(5),
+            height: Shape.z(5),
+            decoration: const BoxDecoration(
+              color: Role.warning,
+              shape: BoxShape.circle,
+            ),
+          ),
+          SizedBox(width: Shape.s(6)),
           Expanded(
             child: Text(
               message,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyles.micro(Role.warning),
+              style: TextStyles.micro(Grey.g91),
             ),
           ),
           SizedBox(width: Shape.s(4)),
-          Text('Fonts ↗', style: TextStyles.micro(Grey.g76)),
+          Text('Fonts ↗', style: TextStyles.micro(hot ? Grey.g95 : Grey.g63)),
         ],
       ),
     ),

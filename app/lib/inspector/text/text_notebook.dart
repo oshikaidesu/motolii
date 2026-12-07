@@ -14,6 +14,8 @@ import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_values.dart';
+import 'package:motolii/inspector/text/text_craft.dart'
+    show applySmartTypographyValue;
 import 'package:motolii/inspector/text/text_ranges.dart'
     show
         TextCharClass,
@@ -374,6 +376,9 @@ class _TextNotebookState extends State<TextNotebook> {
                               backgroundCursor: Grey.g20,
                               selection: Role.selected.withValues(alpha: .4),
                               styled: widget.styled,
+                              transform: (doc.flags['text.smart'] ?? false)
+                                  ? applySmartTypographyValue
+                                  : null,
                               onDone: widget.onDone,
                               onPick: (v) {
                                 if (v.selection.isValid) {
@@ -449,8 +454,8 @@ class _TextNotebookState extends State<TextNotebook> {
                                       c,
                                       s,
                                       hanging
-                                          ? Accent.fill
-                                          : (hot ? Grey.g91 : Grey.g56),
+                                          ? Accent.ink
+                                          : (hot ? Grey.g91 : Grey.g63),
                                       filled: hot,
                                     ),
                                     (hanging, hot),
@@ -576,8 +581,8 @@ class _ClassScopeFooterState extends State<_ClassScopeFooter> {
           onTap: () => widget.onSelect(selected && id != null ? null : id),
           builder: (_, hot) {
             final col = selected
-                ? Accent.fill
-                : (hot ? Grey.g95 : (hasRule ? Grey.g76 : Grey.g56));
+                ? Accent.ink
+                : (hot ? Grey.g95 : (hasRule ? Grey.g76 : Grey.g63));
             final style = mono
                 ? TextStyles.micro(col).copyWith(fontFamily: TextStyles.mono)
                 : TextStyles.micro(col);
@@ -684,7 +689,7 @@ class _ClassScopeFooterState extends State<_ClassScopeFooter> {
                   ),
                   child: Text(
                     '+ /…/',
-                    style: TextStyles.micro(hot ? Grey.g95 : Grey.g56)
+                    style: TextStyles.micro(hot ? Grey.g95 : Grey.g63)
                         .copyWith(fontFamily: TextStyles.mono),
                   ),
                 ),
@@ -703,8 +708,8 @@ class _ClassScopeFooterState extends State<_ClassScopeFooter> {
                 onTap: widget.onStyleExpr,
                 builder: (_, hot) {
                   final col = widget.hasStyleExpr
-                      ? Accent.fill
-                      : (hot ? Grey.g95 : Grey.g56);
+                      ? Accent.ink
+                      : (hot ? Grey.g95 : Grey.g63);
                   return Padding(
                     padding: EdgeInsets.symmetric(
                       horizontal: Shape.s(3),
@@ -818,6 +823,7 @@ class _NotebookRuler extends StatelessWidget {
               'Click to return to whole layer',
               Pressable(
                 key: const ValueKey('text:scope:exit'),
+                tactile: true,
                 onTap: onExitScope,
                 builder: (_, hot) => Container(
                   key: const ValueKey('text:scope'),
@@ -826,20 +832,27 @@ class _NotebookRuler extends StatelessWidget {
                     vertical: Shape.s(1),
                   ),
                   decoration: BoxDecoration(
-                    color: Accent.fill.withValues(alpha: hot ? 0.26 : 0.16),
+                    color: Grey.light
+                        ? (hot ? Grey.g20 : Grey.g13)
+                        : (hot ? Grey.g26 : WindowTokens.raised),
                     borderRadius: Shape.round(3),
+                    border: Border.all(
+                      color: WindowTokens.segmentEdge,
+                      width: 0.5,
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         scopeLabel!,
-                        style: TextStyles.micro(hot ? Grey.g95 : Accent.fill),
+                        style: TextStyles.micro(hot ? Grey.g95 : Accent.ink)
+                            .copyWith(fontWeight: FontWeight.w600),
                       ),
                       SizedBox(width: Shape.s(3)),
                       Text(
                         '×',
-                        style: TextStyles.micro(hot ? Grey.g95 : Accent.fill),
+                        style: TextStyles.micro(hot ? Grey.g95 : Accent.ink),
                       ),
                     ],
                   ),
@@ -898,7 +911,7 @@ class _RulerMark extends StatelessWidget {
     Pressable(
       onTap: onTap,
       builder: (_, hot) {
-        final col = active ? Accent.fill : (hot ? Grey.g95 : Grey.g56);
+        final col = active ? Accent.ink : (hot ? Grey.g95 : Grey.g63);
         return Padding(
           padding: EdgeInsets.symmetric(
             horizontal: Shape.s(2),
@@ -956,7 +969,7 @@ class _AlignRuler extends StatelessWidget {
             onTap: () => onSelect(i),
             builder: (_, hot) {
               final on = i == alignIdx;
-              final col = on ? Accent.fill : (hot ? Grey.g91 : Grey.g44);
+              final col = on ? Accent.ink : (hot ? Grey.g91 : Grey.g63);
               return SizedBox(
                 width: Shape.z(14),
                 height: Shape.z(16),
