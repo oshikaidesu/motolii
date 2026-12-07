@@ -164,6 +164,8 @@ struct ScreenFx {
   bool spill = false;
   // `// --alpha`: the effect's own alpha replaces the layer's shape.
   bool alpha = false;
+  // `// --linear`: operate directly in RGBA16F linear space (skip sRGB round-trip).
+  bool linearSpace = false;
   // `// --sampler:nearest|repeat|mirror`: sampler mode passed to interop::draw.
   int sampler = 0;
   // ISF pass targets. Double-buffered; persistent ones keep their image across

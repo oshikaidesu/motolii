@@ -105,11 +105,15 @@ bool CoreDocument::apply_layer_diff(
     dst.effects = std::move(nextEffects);
   }
 
+  const auto is_field_ref = [](const Property& p) {
+    return p.hasWord && p.word.rfind("field:", 0) == 0;
+  };
   bool propsChanged = (properties.size() != prev.properties.size());
-  for (const auto& [k, _] : prev.properties) {
+  for (const auto& [k, oldProp] : prev.properties) {
     if (properties.find(k) == properties.end()) {
       propsChanged = true;
-      if (explicitId > 0 && is_dag_edge_prop(k)) structChanged = true;
+      if (explicitId > 0 && (is_dag_edge_prop(k) || is_field_ref(oldProp)))
+        structChanged = true;
     }
   }
   PropertyMap nextProps = properties;
@@ -120,7 +124,10 @@ bool CoreDocument::apply_layer_diff(
     } else {
       prop.version = ++versionClock_;
       propsChanged = true;
-      if (explicitId > 0 && is_dag_edge_prop(k)) structChanged = true;
+      if (explicitId > 0 &&
+          (is_dag_edge_prop(k) || is_field_ref(prop) ||
+           (oldIt != prev.properties.end() && is_field_ref(oldIt->second))))
+        structChanged = true;
     }
   }
   if (propsChanged) {

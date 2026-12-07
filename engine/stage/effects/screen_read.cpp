@@ -33,6 +33,8 @@ namespace {
 bool parse_common_directive(ScreenFx& fx, const std::string& line) {
   bool matched = false;
   if (line.find("--alpha") != std::string::npos) fx.alpha = true, matched = true;
+  if (line.find("--linear") != std::string::npos)
+    fx.linearSpace = true, matched = true;
   if (line.find("--spill") != std::string::npos) fx.spill = true, matched = true;
   if (const size_t sp = line.find("--sampler:"); sp != std::string::npos) {
     std::string mode = line.substr(sp + 10);
@@ -228,6 +230,17 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
       fx.images.push_back(
           (std::filesystem::path(file).parent_path() / line.substr(colon + 1))
               .generic_string());
+      continue;
+    }
+    if (const size_t f = line.find("--field@"); f != std::string::npos) {
+      std::string fname = line.substr(f + 8);
+      while (!fname.empty() && std::isspace((unsigned char)fname.back()))
+        fname.pop_back();
+      if (!fname.empty()) {
+        fx.others.push_back("field:" + fname);
+        fx.sounds.push_back({});
+        fx.images.push_back("");
+      }
       continue;
     }
     if (line.find("--depth") != std::string::npos) {

@@ -563,10 +563,12 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
   PooledLayerSlot* backdropSlot = nullptr;
   st.backdropSrgb = nullptr;
   if (st.backdropTex) {
-    const bool needsEndBackdrop = std::any_of(
-        active.begin(), active.end(),
-        [](const ActiveStep& a) { return a.plugin->caps().hasEndImage; });
-    if (needsEndBackdrop) {
+    const bool needsBackdrop = std::any_of(
+        active.begin(), active.end(), [](const ActiveStep& a) {
+          return a.plugin->caps().hasEndImage ||
+                 a.plugin->caps().readsBackdropDirect;
+        });
+    if (needsBackdrop) {
       backdropSlot = screen_pool_acquire_layer(s, w, h, false, wantHdr);
       if (backdropSlot) {
         static const float kIdentityH[12] = {1, 0, 0, 0, 0, 1,
@@ -593,53 +595,85 @@ void thing_effects_draw(Stage& s, ScreenStack& st, View* v,
       }
       return true;
     }
-    std::vector<PlanStep> plan;
-    bool srgbFolded = false, linearFolded = false;
-    for (size_t i = 0; i < sub.size();) {
-      if (ScreenFx* fx = sub[i].plugin->gpuFx();
-          fx && !sub[i].compActive && sub[i].weight >= 0.9999f &&
-          !sub[i].liftField && !sub[i].extLift && fx->pointwise) {
-        std::vector<ScreenFx*> nodes;
-        size_t j = i;
-        while (j < sub.size()) {
-          ScreenFx* nextFx = sub[j].plugin->gpuFx();
-          if (!nextFx || sub[j].compActive || sub[j].weight < 0.9999f ||
-              sub[j].liftField || sub[j].extLift || !nextFx->pointwise)
-            break;
-          nodes.push_back(nextFx);
-          ++j;
-        }
-        const bool atStart = (i == 0);
-        const bool atEnd = (j == sub.size());
-        if (atStart || atEnd || nodes.size() >= 2) {
-          if (atStart) srgbFolded = true;
-          if (atEnd) linearFolded = true;
-          plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
-                          atStart && !useFlat, atEnd, atStart && useFlat, 0,
-                          false, false, 1.f, 1.f, nullptr, 0.f, 1.f, false});
-        } else {
-          for (size_t k = i; k < j; ++k)
-            plan.push_back({PlanStep::Plugin, {}, sub[k].plugin, false, false,
-                            false, sub[k].stepIdx, false, false, sub[k].weight,
-                            sub[k].tailOpacity, sub[k].liftField, sub[k].liftU,
-                            sub[k].liftDir, sub[k].extLift});
-        }
-        i = j;
-        continue;
-      }
-      plan.push_back({PlanStep::Plugin, {}, sub[i].plugin, false, false, false,
-                      sub[i].stepIdx, sub[i].compActive, sub[i].autoSelf,
-                      sub[i].weight, sub[i].tailOpacity, sub[i].liftField,
-                      sub[i].liftU, sub[i].liftDir, sub[i].extLift});
-      ++i;
-    }
     const bool headIsOpaqueGenerator =
         !sub.empty() && !sub[0].compActive &&
         sub[0].plugin->caps().opaqueGenerator;
-    if (!srgbFolded && !headIsOpaqueGenerator)
-      plan.insert(plan.begin(),
-                  {useFlat ? PlanStep::FlatBlit : PlanStep::ToSrgb});
-    if (!linearFolded) plan.push_back({PlanStep::ToLinear});
+    const bool anyLinear = std::any_of(sub.begin(), sub.end(), [](const ActiveStep& a) {
+      const ScreenFx* fx = a.plugin ? a.plugin->gpuFx() : nullptr;
+      return fx && fx->linearSpace;
+    });
+    std::vector<PlanStep> plan;
+    if (anyLinear) {
+      bool inLinear = !useFlat;
+      if (useFlat && !headIsOpaqueGenerator) {
+        plan.push_back({PlanStep::FlatBlit});
+        inLinear = false;
+      }
+      for (size_t i = 0; i < sub.size(); ++i) {
+        const ScreenFx* fx = sub[i].plugin ? sub[i].plugin->gpuFx() : nullptr;
+        const bool wantsLin = fx && fx->linearSpace;
+        if (!(i == 0 && headIsOpaqueGenerator)) {
+          if (wantsLin && !inLinear) {
+            plan.push_back({PlanStep::ToLinear});
+            inLinear = true;
+          } else if (!wantsLin && inLinear) {
+            plan.push_back({PlanStep::ToSrgb});
+            inLinear = false;
+          }
+        }
+        plan.push_back({PlanStep::Plugin, {}, sub[i].plugin, false, false,
+                        false, sub[i].stepIdx, sub[i].compActive,
+                        sub[i].autoSelf, sub[i].weight, sub[i].tailOpacity,
+                        sub[i].liftField, sub[i].liftU, sub[i].liftDir,
+                        sub[i].extLift});
+        inLinear = wantsLin;
+      }
+      if (!inLinear) plan.push_back({PlanStep::ToLinear});
+    } else {
+      bool srgbFolded = false, linearFolded = false;
+      for (size_t i = 0; i < sub.size();) {
+        if (ScreenFx* fx = sub[i].plugin->gpuFx();
+            fx && !sub[i].compActive && sub[i].weight >= 0.9999f &&
+            !sub[i].liftField && !sub[i].extLift && fx->pointwise) {
+          std::vector<ScreenFx*> nodes;
+          size_t j = i;
+          while (j < sub.size()) {
+            ScreenFx* nextFx = sub[j].plugin->gpuFx();
+            if (!nextFx || sub[j].compActive || sub[j].weight < 0.9999f ||
+                sub[j].liftField || sub[j].extLift || !nextFx->pointwise)
+              break;
+            nodes.push_back(nextFx);
+            ++j;
+          }
+          const bool atStart = (i == 0);
+          const bool atEnd = (j == sub.size());
+          if (atStart || atEnd || nodes.size() >= 2) {
+            if (atStart) srgbFolded = true;
+            if (atEnd) linearFolded = true;
+            plan.push_back({PlanStep::Fused, std::move(nodes), nullptr,
+                            atStart && !useFlat, atEnd, atStart && useFlat, 0,
+                            false, false, 1.f, 1.f, nullptr, 0.f, 1.f, false});
+          } else {
+            for (size_t k = i; k < j; ++k)
+              plan.push_back({PlanStep::Plugin, {}, sub[k].plugin, false, false,
+                              false, sub[k].stepIdx, false, false, sub[k].weight,
+                              sub[k].tailOpacity, sub[k].liftField, sub[k].liftU,
+                              sub[k].liftDir, sub[k].extLift});
+          }
+          i = j;
+          continue;
+        }
+        plan.push_back({PlanStep::Plugin, {}, sub[i].plugin, false, false, false,
+                        sub[i].stepIdx, sub[i].compActive, sub[i].autoSelf,
+                        sub[i].weight, sub[i].tailOpacity, sub[i].liftField,
+                        sub[i].liftU, sub[i].liftDir, sub[i].extLift});
+        ++i;
+      }
+      if (!srgbFolded && !headIsOpaqueGenerator)
+        plan.insert(plan.begin(),
+                    {useFlat ? PlanStep::FlatBlit : PlanStep::ToSrgb});
+      if (!linearFolded) plan.push_back({PlanStep::ToLinear});
+    }
 
     const bool usesDirectDawn = std::any_of(
         sub.begin(), sub.end(),

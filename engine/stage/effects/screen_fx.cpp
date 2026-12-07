@@ -157,9 +157,23 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
     }
     for (size_t k = own; k < read.size(); ++k) {
       const size_t oi = k - own;
-      if (fx.others[oi] == "backdrop" && s.behindWgpu) {
-        read[k] = s.behindWgpu;
-        continue;
+      if (fx.others[oi] == "backdrop") {
+        if (fx.linearSpace && st.backdropTex) {
+          if (WGPUTexture bw = stage_wgpu_of(s, st.backdropTex)) {
+            read[k] = bw;
+            continue;
+          }
+        }
+        if (st.backdropSrgb) {
+          if (WGPUTexture bw = stage_wgpu_of(s, st.backdropSrgb)) {
+            read[k] = bw;
+            continue;
+          }
+        }
+        if (s.behindWgpu) {
+          read[k] = s.behindWgpu;
+          continue;
+        }
       }
       if (oi < fx.othersWgpu.size() && fx.othersWgpu[oi]) {
         read[k] = fx.othersWgpu[oi];

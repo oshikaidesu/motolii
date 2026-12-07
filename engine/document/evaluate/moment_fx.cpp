@@ -34,6 +34,7 @@
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_edge.h"
 #include "stage/canvas/canvas_extrude.h"
+#include "stage/effects/screen_pool.h"
 #include "stage/effects/viewer_settings.h"
 #include "stage/render/render_draw.h"
 #include "stage/render/render_layers.h"
@@ -330,6 +331,11 @@ bool doc_layer_reads_field(Doc& d, int layer) {
     const std::string id = doc_fx_values_id(d, entry);
     if (!id.empty() && doc_word(d, layer, (id + ":effect_mask").c_str()) == "field")
       return true;
+  }
+  if (const core::Layer* cl = d.core.layer(layer)) {
+    for (const auto& [pname, prop] : cl->properties) {
+      if (prop.hasWord && prop.word.rfind("field:", 0) == 0) return true;
+    }
   }
   return false;
 }
@@ -1420,7 +1426,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
   aim_layer_fx_cache_and_sheet(d, s, layer, e, hasExternalEffectMask);
 }
 
-// Resolves `// --picture@<name>` inputs (and `// --sdf` layer SDF) to GPU textures.
+// Resolves `// --picture@<name>`, `// --field@<name>`, and `// --sdf` inputs.
 ScreenTextures make_layer_fx_textures(Doc& d, int layer, ThingFx& e) {
   return [&d, layer = layer, &e = e](
                                     const std::string& file,
@@ -1432,11 +1438,16 @@ ScreenTextures make_layer_fx_textures(Doc& d, int layer, ThingFx& e) {
       return shIt->second.drawn->edge[2];
     return nullptr;
   }
-  const int ref = (int)std::lround(doc_number(
-      d, layer,
-      doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file))
-          .c_str(),
-      d.stage->now, 0));
+  if (name.rfind("field:", 0) == 0)
+    return screen_read_deposited_field_tex(*d.stage, name.substr(6));
+  const std::string paramKey =
+      doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file));
+  if (const std::string wordRef = doc_word(d, layer, paramKey.c_str());
+      wordRef.rfind("field:", 0) == 0) {
+    return screen_read_deposited_field_tex(*d.stage, wordRef.substr(6));
+  }
+  const int ref = (int)std::lround(
+      doc_number(d, layer, paramKey.c_str(), d.stage->now, 0));
   if (name == "endImage" && ref < 0)
     return screen_clear_texture(*d.stage, e.st);
   return doc_layer_picture_texture(d, ref);

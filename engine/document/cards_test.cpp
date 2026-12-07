@@ -1157,5 +1157,21 @@ TEST(Cards, PostSolverReadVelocityAndBoxMetrics) {
   EXPECT_LT(itProd, itCons);
 }
 
+TEST(Cards, DirectShaderFieldRefAndLinearDirectives) {
+  Layer doc("shape");
+  doc.Say("kind", "shape", 2);
+  EXPECT_TRUE(doc_say(*doc.d, 2, "deposit_field", "core_matte"));
+  doc.Say("fx", "shelves/effects/key/matte_merge.wgsl", 1);
+  // Setting a picture input parameter to "field:<name>" succeeds and orders depositor before consumer.
+  EXPECT_TRUE(doc_say(*doc.d, 1, "js_matte_merge_matte", "field:core_matte"));
+  doc_core_sync(*doc.d, 0.0, 0);
+  const auto& order = doc.d->dag_state.layer_fx_order;
+  const auto itDep = std::find(order.begin(), order.end(), 2);
+  const auto itCons = std::find(order.begin(), order.end(), 1);
+  ASSERT_NE(itDep, order.end());
+  ASSERT_NE(itCons, order.end());
+  EXPECT_LT(itDep, itCons);
+}
+
 }  // namespace
 }  // namespace motolii

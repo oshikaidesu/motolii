@@ -559,10 +559,22 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
         const auto mIt = finalImageNodes.find(maskRef);
         if (mIt != finalImageNodes.end()) fInputs.push_back(mIt->second);
       }
-      // Also wire explicit `picture_ref:<n>` external texture references (e.g.
-      // `// --picture@endImage`) so producers evaluate before consumers.
+      // Also wire explicit `picture_ref:<n>` and `field:<name>` external texture
+      // references so producers evaluate before consumers.
       for (const auto& [pname, prop] : l->properties) {
-        if (!is_effect_prop_for(pname, step.id)) continue;
+        const bool matchStep =
+            is_effect_prop_for(pname, step.id) ||
+            (pname.find(':') == std::string::npos && pname.rfind("js_", 0) == 0);
+        if (!matchStep) continue;
+        if (prop.hasWord && prop.word.rfind("field:", 0) == 0) {
+          const std::string fName = prop.word.substr(6);
+          if (const auto dIt = depositedByName.find(fName);
+              dIt != depositedByName.end()) {
+            for (const auto& [depLid, depImg] : dIt->second)
+              if (depLid != lid) fInputs.push_back(depImg);
+          }
+          continue;
+        }
         if (pname.find("picture_ref") == std::string::npos) continue;
         if (prop.keyframes.size() > 1 || !prop.expression.empty())
           anyAnimEdgeRef = true;
