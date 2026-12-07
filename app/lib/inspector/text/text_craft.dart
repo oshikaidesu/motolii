@@ -10,12 +10,15 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+import 'package:motolii/inspector/text/text_marks.dart'
+    show drawRubyMark, drawTatechuyokoMark;
 import 'package:motolii/inspector/text/text_ranges.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/dice_painter.dart' show DicePainter;
+import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 
 /// Curated witty & stress-testing typography specimens (JP + EN).
@@ -251,7 +254,6 @@ class _TextSelectionDecorStripState extends State<TextSelectionDecorStrip> {
       key: const ValueKey('text:decor:strip'),
       children: [
         Expanded(
-          flex: 2,
           child: _editingRuby
               ? Container(
                   height: Shape.z(22),
@@ -287,46 +289,50 @@ class _TextSelectionDecorStripState extends State<TextSelectionDecorStrip> {
                   hasRuby
                       ? 'Ruby reading: ${widget.ruby} — click to edit or clear'
                       : 'Add Ruby (furigana) above/beside selected characters',
-                  _DecorPill(
+                  _DecorIconPill(
                     key: const ValueKey('text:ruby:btn'),
-                    label: 'Ruby',
-                    value: hasRuby ? widget.ruby! : '+ Add',
+                    icon: drawRubyMark,
+                    text: hasRuby ? widget.ruby! : 'Ruby',
                     active: hasRuby,
                     onTap: () => setState(() => _editingRuby = true),
                   ),
                 ),
         ),
         SizedBox(width: Shape.s(4)),
-        Expanded(
-          child: maybeTip(
-            context,
-            emp.$3,
-            _DecorPill(
-              key: const ValueKey('text:emphasis:btn'),
-              label: 'Dots',
-              value: emp.$2,
-              active: empIdx != 0,
-              onTap: () {
-                final next = emphasisCycle[(empIdx + 1) % emphasisCycle.length];
-                widget.onEmphasis(next.$1);
-              },
+        maybeTip(
+          context,
+          emp.$3,
+          _DecorIconButton(
+            key: const ValueKey('text:emphasis:btn'),
+            active: empIdx != 0,
+            onTap: () {
+              final next = emphasisCycle[(empIdx + 1) % emphasisCycle.length];
+              widget.onEmphasis(next.$1);
+            },
+            child: (ink) => Text(
+              empIdx == 0 ? '﹅' : emp.$2,
+              style: TextStyles.micro(empIdx == 0 ? Grey.g63 : ink)
+                  .copyWith(fontWeight: empIdx != 0 ? FontWeight.w600 : null),
             ),
           ),
         ),
         if (widget.vertical) ...[
           SizedBox(width: Shape.s(4)),
-          Expanded(
-            child: maybeTip(
-              context,
-              widget.tatechuyoko
-                  ? 'Tatechuyoko ON (horizontal in vertical) — click to disable'
-                  : 'Tatechuyoko (縦中横) — set selected 1–4 chars horizontally',
-              _DecorPill(
-                key: const ValueKey('text:tcy:btn'),
-                label: '縦中横',
-                value: widget.tatechuyoko ? 'On' : 'Off',
-                active: widget.tatechuyoko,
-                onTap: () => widget.onTatechuyoko(!widget.tatechuyoko),
+          maybeTip(
+            context,
+            widget.tatechuyoko
+                ? 'Tatechuyoko ON (縦中横) — click to disable'
+                : 'Tatechuyoko (縦中横) — set 1–4 selected chars horizontally',
+            _DecorIconButton(
+              key: const ValueKey('text:tcy:btn'),
+              active: widget.tatechuyoko,
+              onTap: () => widget.onTatechuyoko(!widget.tatechuyoko),
+              child: (ink) => CustomPaint(
+                size: const Size(12, 12),
+                painter: Draw((c, s) => drawTatechuyokoMark(c, s, ink), (
+                  ink,
+                  widget.tatechuyoko,
+                )),
               ),
             ),
           ),
@@ -336,17 +342,17 @@ class _TextSelectionDecorStripState extends State<TextSelectionDecorStrip> {
   }
 }
 
-class _DecorPill extends StatelessWidget {
-  const _DecorPill({
-    required this.label,
-    required this.value,
+class _DecorIconPill extends StatelessWidget {
+  const _DecorIconPill({
+    required this.icon,
+    required this.text,
     required this.active,
     required this.onTap,
     super.key,
   });
 
-  final String label;
-  final String value;
+  final void Function(Canvas, Size, Color) icon;
+  final String text;
   final bool active;
   final VoidCallback onTap;
 
@@ -358,6 +364,7 @@ class _DecorPill extends StatelessWidget {
       final activeBg = Grey.light
           ? (hot ? Grey.g10 : Grey.g13)
           : (hot ? Grey.g26 : WindowTokens.raised);
+      final ink = active ? Grey.g95 : (hot ? Grey.g95 : Grey.g63);
       return Container(
         height: Shape.z(22),
         padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
@@ -382,18 +389,19 @@ class _DecorPill extends StatelessWidget {
               : null,
         ),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: TextStyles.micro(Grey.g63)),
-            SizedBox(width: Shape.s(4)),
-            Flexible(
+            CustomPaint(
+              size: const Size(11, 11),
+              painter: Draw((c, s) => icon(c, s, ink), (ink, active)),
+            ),
+            SizedBox(width: Shape.s(5)),
+            Expanded(
               child: Text(
-                value,
+                text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyles.micro(
-                  active ? Grey.g95 : (hot ? Grey.g95 : Grey.g76),
-                ).copyWith(fontWeight: active ? FontWeight.w600 : null),
+                style: TextStyles.micro(ink)
+                    .copyWith(fontWeight: active ? FontWeight.w600 : null),
               ),
             ),
           ],
@@ -403,7 +411,58 @@ class _DecorPill extends StatelessWidget {
   );
 }
 
-/// Compact 1-click dice chip using Motolii's `ChipLook.tool` and `DicePainter` for playful Jitter re-rolling.
+class _DecorIconButton extends StatelessWidget {
+  const _DecorIconButton({
+    required this.active,
+    required this.onTap,
+    required this.child,
+    super.key,
+  });
+
+  final bool active;
+  final VoidCallback onTap;
+  final Widget Function(Color ink) child;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    onTap: onTap,
+    tactile: true,
+    builder: (_, hot) {
+      final activeBg = Grey.light
+          ? (hot ? Grey.g10 : Grey.g13)
+          : (hot ? Grey.g26 : WindowTokens.raised);
+      final ink = active ? Grey.g95 : (hot ? Grey.g95 : Grey.g63);
+      return Container(
+        width: Shape.z(28),
+        height: Shape.z(22),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: active ? activeBg : (hot ? Grey.g20 : InspectorSkin.well),
+          borderRadius: Shape.round(5),
+          border: active
+              ? Border.all(
+                  color: WindowTokens.segmentEdge,
+                  width: 0.5,
+                  strokeAlign: BorderSide.strokeAlignInside,
+                )
+              : null,
+          boxShadow: active && Grey.light
+              ? [
+                  BoxShadow(
+                    color: WindowTokens.segmentShadow,
+                    offset: const Offset(0, 1),
+                    blurRadius: 2,
+                  ),
+                ]
+              : null,
+        ),
+        child: child(ink),
+      );
+    },
+  );
+}
+
+/// Compact icon-only dice button using Motolii's `ChipLook.tool` and `DicePainter`.
 class JitterDiceButton extends StatelessWidget {
   const JitterDiceButton({required this.face, required this.onRoll, super.key});
 
@@ -416,31 +475,21 @@ class JitterDiceButton extends StatelessWidget {
     'Playful Jitter — roll tasteful per-character size & baseline rhythm',
     Chip(
       key: const ValueKey('text:jitter:roll'),
-      label: 'Jitter',
+      label: '',
       look: ChipLook.tool,
       onTap: onRoll,
-      glyph: (ink) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: Shape.z(12),
-            height: Shape.z(12),
-            child: FittedBox(
-              child: SizedBox(
-                width: Shape.z(16),
-                height: Shape.z(16),
-                child: CustomPaint(
-                  painter: DicePainter(ink, face.clamp(1, 6), filled: true),
-                ),
-              ),
+      glyph: (ink) => SizedBox(
+        width: Shape.z(12),
+        height: Shape.z(12),
+        child: FittedBox(
+          child: SizedBox(
+            width: Shape.z(16),
+            height: Shape.z(16),
+            child: CustomPaint(
+              painter: DicePainter(ink, face.clamp(1, 6), filled: true),
             ),
           ),
-          SizedBox(width: Shape.s(4)),
-          Text(
-            'Jitter',
-            style: TextStyles.micro(ink).copyWith(fontWeight: FontWeight.w500),
-          ),
-        ],
+        ),
       ),
     ),
   );

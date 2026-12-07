@@ -273,6 +273,36 @@ class _TextBodyState extends State<TextBody> {
         final slantCell = !scoped && layer['italic'] != null
             ? numCell(doc, layer['italic']!, mark: drawTextSlant)
             : null;
+        final avoidPadCell = !scoped && layer['avoid_pad'] != null
+            ? numCell(doc, layer['avoid_pad']!, label: 'Pad')
+            : null;
+        final padXCell = !scoped && layer['text_bg_pad_x'] != null
+            ? numCell(
+                doc,
+                layer['text_bg_pad_x']!,
+                label: '',
+                tip: 'Horizontal backdrop padding (× em)',
+                mark: drawPadXMark,
+              )
+            : null;
+        final padYCell = !scoped && layer['text_bg_pad_y'] != null
+            ? numCell(
+                doc,
+                layer['text_bg_pad_y']!,
+                label: '',
+                tip: 'Vertical backdrop padding (× em)',
+                mark: drawPadYMark,
+              )
+            : null;
+        final radiusCell = !scoped && layer['text_bg_radius'] != null
+            ? numCell(
+                doc,
+                layer['text_bg_radius']!,
+                label: '',
+                tip: 'Backdrop corner radius (× em)',
+                mark: drawRadiusMark,
+              )
+            : null;
 
         final axisCells = <Widget>[
           for (final a in axes)
@@ -391,16 +421,6 @@ class _TextBodyState extends State<TextBody> {
                       ? 'Mixed'
                       : cleanFontDisplayName(shownFont),
                   scoped: scoped,
-                  trailing:
-                      doc.actions.fontGlyphs != null &&
-                          (shownFont ?? '').isNotEmpty
-                      ? GlyphPaletteTrigger(
-                          fontFile: shownFont!,
-                          loadGlyphs: doc.actions.fontGlyphs!,
-                          onInsertGlyph: (gid) =>
-                              _insertGlyph(doc, text, styles, gid, picked),
-                        )
-                      : null,
                 ),
               ),
               if (picked != null &&
@@ -543,67 +563,83 @@ class _TextBodyState extends State<TextBody> {
                   axisCells.sublist(i, math.min(i + 3, axisCells.length)),
                 ),
               ],
-            if (!scoped)
-              TextTypesetFold(
-                doc: doc,
-                layer: layer,
-                slantCell: slantCell,
-                palettes: meta.palettes,
-                colorKind: meta.colorKind,
-                onApplyBalance: (recipe) =>
-                    doc.str(stylesKey, applyBalanceRecipe(styles, recipe)),
-                onRollJitter: (seed) =>
-                    doc.str(stylesKey, applyPlayfulJitter(text, styles, seed)),
-              ),
-            if (!scoped) TextBackdropFold(doc: doc, layer: layer),
-            if (!scoped) TextFlowFold(doc: doc, layer: layer),
-            if (layer.containsKey('font_features'))
-              TextFeaturesFold(
-                doc: doc,
-                supported: meta.features,
-                featureNames: meta.featureNames,
-                fontFamily: loadedFamily,
-                rawFeatures: scoped
-                    ? (activeClass != null
-                              ? classValue(
-                                  styles,
-                                  activeClass,
-                                  'font-feature-settings',
-                                )
-                              : rangeValue(
-                                  styles,
-                                  letters.start,
-                                  letters.count,
-                                  'font-feature-settings',
-                                )) ??
-                          ''
-                    : null,
-                scopeLabel: scoped
-                    ? (activeClass != null
-                          ? labelForClass(activeClass)
-                          : 'Selection')
-                    : null,
-                onWriteFeatures: scoped
-                    ? (nextTokens) {
-                        final cssVal = formatFeatureCss(nextTokens);
-                        final nextStyles = activeClass != null
-                            ? styleClass(
+            if (!scoped) ...[
+              if ((doc.strings[InspectorKey.value('text_bg')] ?? '')
+                      .trim()
+                      .isNotEmpty &&
+                  (doc.strings[InspectorKey.value('text_bg')] ?? '').trim() !=
+                      'none') ...[
+                SizedBox(height: Shape.s(5)),
+                TextBackdropStrip(
+                  doc: doc,
+                  layer: layer,
+                  padXCell: padXCell,
+                  padYCell: padYCell,
+                  radiusCell: radiusCell,
+                ),
+              ],
+            ],
+            TextDetailsFooter(
+              doc: doc,
+              layer: layer,
+              scoped: scoped,
+              supportedFeatures: meta.features,
+              featureNames: meta.featureNames,
+              fontFamily: loadedFamily,
+              fontFile: shownFont ?? '',
+              slantCell: slantCell,
+              avoidPadCell: avoidPadCell,
+              palettes: meta.palettes,
+              colorKind: meta.colorKind,
+              rawFeatures: scoped
+                  ? (activeClass != null
+                            ? classValue(
                                 styles,
                                 activeClass,
                                 'font-feature-settings',
-                                cssVal,
                               )
-                            : styleRange(
+                            : rangeValue(
                                 styles,
                                 letters.start,
                                 letters.count,
                                 'font-feature-settings',
-                                cssVal,
-                              );
-                        doc.str(stylesKey, nextStyles);
-                      }
-                    : null,
-              ),
+                              )) ??
+                        ''
+                  : null,
+              scopeLabel: scoped
+                  ? (activeClass != null
+                        ? labelForClass(activeClass)
+                        : 'Selection')
+                  : null,
+              onWriteFeatures: scoped
+                  ? (nextTokens) {
+                      final cssVal = formatFeatureCss(nextTokens);
+                      final nextStyles = activeClass != null
+                          ? styleClass(
+                              styles,
+                              activeClass,
+                              'font-feature-settings',
+                              cssVal,
+                            )
+                          : styleRange(
+                              styles,
+                              letters.start,
+                              letters.count,
+                              'font-feature-settings',
+                              cssVal,
+                            );
+                      doc.str(stylesKey, nextStyles);
+                    }
+                  : null,
+              onApplyBalance: (recipe) =>
+                  doc.str(stylesKey, applyBalanceRecipe(styles, recipe)),
+              onRollJitter: (seed) =>
+                  doc.str(stylesKey, applyPlayfulJitter(text, styles, seed)),
+              loadGlyphs: doc.actions.fontGlyphs,
+              onInsertGlyph: doc.actions.fontGlyphs == null
+                  ? null
+                  : (gid) => _insertGlyph(doc, text, styles, gid, picked),
+            ),
           ],
         );
       },
@@ -913,14 +949,15 @@ class _CompactNumberCell extends StatelessWidget {
                         );
                       },
                     ),
-                    SizedBox(width: Shape.s(3)),
+                    if (label.isNotEmpty) SizedBox(width: Shape.s(3)),
                   ],
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyles.micro(Grey.g63),
-                  ),
+                  if (label.isNotEmpty)
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyles.micro(Grey.g63),
+                    ),
                 ],
               ),
             ),
@@ -989,19 +1026,17 @@ class _CompactRow extends StatelessWidget {
   }
 }
 
-/// Slim 28px Font link row with optional trailing `Glyphs` popover trigger.
+/// Slim 28px Font link row.
 class _FontRow extends StatelessWidget {
   const _FontRow({
     required this.label,
     required this.value,
     required this.scoped,
-    this.trailing,
   });
 
   final String label;
   final String value;
   final bool scoped;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1022,13 +1057,6 @@ class _FontRow extends StatelessWidget {
             id: InspectorKey.value('file'),
           ),
         ),
-        if (trailing case final t?) ...[
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
-            child: Text('·', style: TextStyles.micro(Grey.g38)),
-          ),
-          t,
-        ],
       ],
     ),
   );

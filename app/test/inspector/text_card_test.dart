@@ -106,7 +106,7 @@ void main() {
     bool hasTextStyleExpr = false,
     void Function(String?)? onTextStyleExpr,
     void Function(String)? onRoute,
-    bool withOverlay = false,
+    bool withOverlay = true,
   }) async {
     numbers = [];
     words = [];
@@ -306,18 +306,16 @@ void main() {
       expect(numbers.last['v_wrap'], 2);
       expect(find.text('Wrap at'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
+      await tester.tap(find.byKey(const ValueKey('text:details:open')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('text:metrics')));
       await tester.pump();
       expect(numbers.last['v_metrics'], 1);
-      expect(find.text('palt'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('text:kinsoku')));
       await tester.pump();
       expect(numbers.last['v_kinsoku'], 1);
-      expect(find.text('Strict'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('text:hanging')));
       await tester.pump();
@@ -369,11 +367,13 @@ void main() {
         fontMeta: 'features: kern liga palt tnum jp04 vert\naxis: wght\tWeight\t100\t400\t900',
       );
       expect(find.text('Weight'), findsOneWidget);
-      expect(find.byKey(const ValueKey('text:ot:toggle')), findsOneWidget);
+      expect(find.byKey(const ValueKey('text:details:open')), findsOneWidget);
       expect(find.byKey(const ValueKey('text:ot:tnum')), findsNothing);
 
-      // Expand the OpenType fold to show live before/after glyph comparisons.
-      await tester.tap(find.byKey(const ValueKey('text:ot:toggle')));
+      // Open the Type Details popover and switch to the OpenType (`OT`) tab.
+      await tester.tap(find.byKey(const ValueKey('text:details:open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('text:details:tab:openType')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('text:ot:tnum')), findsOneWidget);
       expect(find.byKey(const ValueKey('text:ot:jp04')), findsOneWidget);
@@ -476,7 +476,9 @@ void main() {
             'feature: cv12\tSingle-story a\n'
             'axis: wght\tWeight\t100\t400\t900',
       );
-      await tester.tap(find.byKey(const ValueKey('text:ot:toggle')));
+      await tester.tap(find.byKey(const ValueKey('text:details:open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('text:details:tab:openType')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('text:ot:frac')), findsOneWidget);
@@ -609,10 +611,9 @@ void main() {
         contains("0 1 font-feature-settings: 'jp90' 1"),
       );
 
-      // Scoped OpenType fold writes discretionary ligatures into `text_styles`, not whole-layer `font_features`.
-      expect(find.text('OpenType · Selection'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('text:ot:toggle')));
-      await tester.pump();
+      // Scoped OpenType inside `⋯` popover writes discretionary ligatures into `text_styles`, not `font_features`.
+      await tester.tap(find.byKey(const ValueKey('text:details:open')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('text:ot:dlig')));
       await tester.pump();
       expect(
@@ -623,7 +624,7 @@ void main() {
   );
 
   testWidgets(
-    'Glyph Palette popover browses unencoded glyphs and inserts direct glyph-id',
+    'Glyph Palette tab in Type Details popover browses unencoded glyphs and inserts direct glyph-id',
     (tester) async {
       await mount(
         tester,
@@ -635,9 +636,11 @@ void main() {
                 'total\t2\tunencoded\t1\n'
                 '412\t\tM100 100 L900 100 L900 900 L100 900 Z',
       );
-      await tester.tap(find.byKey(const ValueKey('text:glyphs:open')));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('text:glyphs:popover')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('text:details:open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('text:details:tab:glyphs')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('text:glyphs:body')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('text:glyph:412')));
       await tester.pump();
@@ -651,7 +654,7 @@ void main() {
   );
 
   testWidgets(
-    'Typesetting exposes Hyphen toggle and color-font CPAL Palette only when font has palettes',
+    'Type Details popover exposes Hyphen toggle and color-font CPAL Palette only when font has palettes',
     (tester) async {
       await mount(
         tester,
@@ -659,8 +662,8 @@ void main() {
         file: '/fonts/ColorEmoji.ttf',
         fontMeta: 'features: liga\ncolor: colr\npalettes: 3',
       );
-      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
-      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('text:details:open')));
+      await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('text:hyphens')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('text:hyphens')));
@@ -675,22 +678,23 @@ void main() {
   );
 
   testWidgets(
-    'Flow & Tabs fold configures box shape, wrap-around obstacle, and tab stops with leaders',
+    'Flow tab configures box shape silhouettes, wrap-around obstacles, and tab stops with leaders',
     (tester) async {
       await mount(tester, text: 'Item\t12.50', file: '/fonts/Noto.otf');
-      await tester.tap(find.byKey(const ValueKey('text:flow:toggle')));
-      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('text:details:open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('text:details:tab:flow')));
+      await tester.pumpAndSettle();
 
-      // Box shape -> Circle
-      await tester.tap(find.text('Circle').first);
+      // Box shape -> Circle (index 1 silhouette)
+      await tester.tap(find.byKey(const ValueKey('text:box_shape:1')));
       await tester.pump();
       expect(words.last['v_box_shape'], 'circle');
 
-      // Avoid shape -> Left + Pad cycle
-      await tester.tap(find.text('Left'));
+      // Avoid shape -> Left (index 2 silhouette)
+      await tester.tap(find.byKey(const ValueKey('text:avoid_shape:2')));
       await tester.pump();
       expect(words.last['v_avoid_shape'], 'left');
-      expect(find.byKey(const ValueKey('text:avoid_pad')), findsOneWidget);
 
       // Add a tab stop (defaults to 8R:.) and cycle leader to '-'
       await tester.tap(find.byKey(const ValueKey('text:tabs:add')));
@@ -755,56 +759,37 @@ void main() {
   );
 
   testWidgets(
-    'Backdrop fold configures TextBox-style color, Block/Line mode, and independent Pad X / Pad Y',
+    'Backdrop strip toggles from footer Bg button and edits color & Block/Line mode',
     (tester) async {
       await mount(tester, text: 'Telop', file: '/fonts/Noto.otf');
+      // Unset text_bg starts cleanly Off (no strip, no #FFFFFF leak).
+      expect(find.byKey(const ValueKey('text:backdrop:strip')), findsNothing);
+
+      // Click footer `Bg` toggle -> turns on Ink backdrop and reveals 2-row strip.
       await tester.tap(find.byKey(const ValueKey('text:backdrop:toggle')));
       await tester.pump();
-
-      // Unset text_bg starts cleanly Off (no #FFFFFF default leak).
-      expect(find.byKey(const ValueKey('text:backdrop:mode')), findsNothing);
-
-      // Enable Ink swatch -> shows Hex / Mode / Pad X / Pad Y / Round
-      await tester.tap(find.byKey(const ValueKey('text:backdrop:swatch:1')));
-      await tester.pump();
       expect(words.last['v_text_bg'], '#16181DE6');
+      expect(find.byKey(const ValueKey('text:backdrop:strip')), findsOneWidget);
       expect(find.byKey(const ValueKey('text:backdrop:hex')), findsOneWidget);
 
-      await tester.tap(
-        find.descendant(
-          of: find.byKey(const ValueKey('text:backdrop:mode')),
-          matching: find.text('Line'),
-        ),
-      );
+      // Switch to Per-line mode (index 1 icon).
+      await tester.tap(find.byKey(const ValueKey('text:backdrop:mode:1')));
       await tester.pump();
       expect(numbers.last['v_text_bg_mode'], 1.0);
 
-      await tester.tap(
-        find.descendant(
-          of: find.byKey(const ValueKey('text:backdrop:padx')),
-          matching: find.text('0.6×'),
-        ),
-      );
+      // Click Lime swatch (index 4).
+      await tester.tap(find.byKey(const ValueKey('text:backdrop:swatch:4')));
       await tester.pump();
-      expect(numbers.last['v_text_bg_pad_x'], 0.6);
-
-      await tester.tap(
-        find.descendant(
-          of: find.byKey(const ValueKey('text:backdrop:pady')),
-          matching: find.text('0.35×'),
-        ),
-      );
-      await tester.pump();
-      expect(numbers.last['v_text_bg_pad_y'], 0.35);
+      expect(words.last['v_text_bg'], '#B8E600E6');
     },
   );
 
   testWidgets(
-    'Typesetting Quick Polish applies Editorial balance, Jitter dice, Auto-fit, and Locale',
+    'Type Details popover applies Editorial balance, Jitter dice, Auto-fit, and Locale',
     (tester) async {
       await mount(tester, text: 'かな漢字', file: '/fonts/Noto.otf');
-      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
-      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('text:details:open')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('text:auto_fit')));
       await tester.pump();
@@ -866,10 +851,12 @@ void main() {
     'Smart Typography converts repeated tokens live in the editor and keeps them on blur',
     (tester) async {
       await mount(tester, text: '', file: '/fonts/Inter-Regular.ttf');
-      await tester.tap(find.byKey(const ValueKey('text:typesetting:toggle')));
-      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('text:details:open')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('text:smart_type')));
       await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('text:details:close')));
+      await tester.pumpAndSettle();
 
       final box = find.descendant(
         of: find.byKey(const ValueKey('text:box')),

@@ -1,9 +1,9 @@
-// Golden: advanced typography UI on the Text card at real inspector width (340px).
-// Shows side by side:
-// 1. Typesetting (Metrics / Kinsoku / Hanging / Hyphen / CPAL Palette) + Flow & Tabs
-//    (Freeform Box Shape, Wrap-Around Obstacle + Pad, Tab Stops + Leaders)
-// 2. Scoped selection with inline Alternate Glyph Picker & Scoped OpenType (dlig / salt)
-// 3. Floating Glyph Palette Popover browsing unencoded glyphs by GID
+// Golden: minimalist Text card + Figma-style `⋯` Type Details popover (Dark & Light).
+// Shows 4 columns side by side at real inspector width (340px):
+// 1. Minimal default Text card + compact 2-row Backdrop card underneath
+// 2. Scoped selection (20x20 vector Alternates + minimal icon decor) + `OT` popover
+// 3. `Type` tab popover (6-icon bar + Slant/Split icons + Locale + CPAL + Balance/Dice)
+// 4. `Flow` tab popover (shape silhouettes + Tabs) + `Glyphs` tab popover below
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_actions.dart';
@@ -13,6 +13,8 @@ import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
+import 'package:motolii/inspector/inspector_values.dart';
+import 'package:motolii/inspector/text/text_typeset_bar.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/font_files.dart' show loadFontFile;
@@ -81,7 +83,6 @@ struct Params {
 }
 ''';
 
-// Sample vector outlines in normalized [0..1000] box for crisp cross-platform previews.
 const _glyphStar =
     'M500 80 L610 380 L920 380 L670 570 L760 880 L500 690 L240 880 L330 570 L80 380 L390 380 Z';
 const _glyphDiamond = 'M500 90 L880 500 L500 910 L120 500 Z';
@@ -129,6 +130,24 @@ Widget _card({
   );
 }
 
+InspectorValues _doc({
+  Map<String, double> numbers = const {},
+  Map<String, String> words = const {},
+  Map<String, bool> flags = const {},
+}) {
+  final d = InspectorValues(Kind.text);
+  for (final e in numbers.entries) {
+    d.set(e.key, e.value);
+  }
+  for (final e in words.entries) {
+    d.strings[e.key] = e.value;
+  }
+  for (final e in flags.entries) {
+    d.flags[e.key] = e.value;
+  }
+  return d;
+}
+
 void main() {
   setUpAll(() async {
     await loadFontFile('assets/Inter-Regular.ttf');
@@ -148,7 +167,14 @@ void main() {
         ));
     addTearDown(live.dispose);
 
-    tester.view.physicalSize = const Size(1440, 820);
+    final cardDecl = CardDeclaration(
+      'Text',
+      _text,
+      toneOf: () => const Color(0xFF9AA4B2),
+    );
+    final layer = {for (final p in cardDecl.params) p.id: p};
+
+    tester.view.physicalSize = const Size(1400, 620);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -168,6 +194,27 @@ void main() {
         '407\t\t$_glyphA\n'
         '408\t\t$_glyphRing';
 
+    final typeDoc = _doc(
+      numbers: const {
+        'v_metrics': 1,
+        'v_kinsoku': 1,
+        'v_hanging': 1,
+        'v_hyphens': 1,
+        'v_auto_fit': 1,
+        'v_text_locale': 1,
+        'v_font_palette': 1,
+      },
+      flags: const {'text.smart': true},
+    );
+    final flowDoc = _doc(
+      words: const {
+        'v_box_shape': 'circle',
+        'v_avoid_shape': 'left',
+        'v_tab_stops': '8R:. 14D:-',
+      },
+    );
+    final otDoc = _doc();
+
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -175,7 +222,7 @@ void main() {
           initialEntries: [
             OverlayEntry(
               builder: (_) => MediaQuery(
-                data: const MediaQueryData(size: Size(1440, 820)),
+                data: const MediaQueryData(size: Size(1400, 620)),
                 child: RepaintBoundary(
                   key: const ValueKey('typo-golden-root'),
                   child: Container(
@@ -184,102 +231,155 @@ void main() {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // 1. Typesetting (Locale / Auto-fit / Smart / Balance / Jitter / CPAL) + Backdrop
-                        _card(
-                          live: live,
-                          numbers: const {
-                            'v_align': 0.0,
-                            'v_metrics': 1,
-                            'v_kinsoku': 1,
-                            'v_hanging': 1,
-                            'v_hyphens': 1,
-                            'v_auto_fit': 1,
-                            'v_text_locale': 1,
-                            'v_font_palette': 1,
-                            'v_text_bg_mode': 1,
-                            'v_text_bg_pad_x': 0.35,
-                            'v_text_bg_pad_y': 0.18,
-                            'v_text_bg_radius': 0.3,
-                          },
-                          words: const {
-                            'v_text': '｜東京《とうきょう》¥1,980',
-                            'v_text_styles': '',
-                            'v_file': 'fonts/NotoColor.otf',
-                            'v_text_bg': '#B8E600E6',
-                          },
-                          flags: const {
-                            'text.typeset': true,
-                            'text.backdrop': true,
-                            'text.smart': true,
-                          },
-                          actions: CardActions(
-                            fontMeta: (_) =>
-                                'features: kern liga dlig salt palt jp90\n'
-                                'color: colr\n'
-                                'palettes: 4',
-                            fontGlyphs: sharedGlyphs,
-                          ),
+                        // Col 1: Ultra-minimal default Text card + 2-row Backdrop card below
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _card(
+                              live: live,
+                              numbers: const {'v_align': 0.0, 'v_metrics': 1},
+                              words: const {
+                                'v_text': '｜東京《とうきょう》の組版。',
+                                'v_text_styles': '',
+                                'v_file': 'fonts/NotoSansJP-Regular.otf',
+                              },
+                              flags: const {},
+                              actions: CardActions(
+                                fontMeta: (_) => 'features: liga dlig jp90',
+                                fontGlyphs: sharedGlyphs,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            _card(
+                              live: live,
+                              numbers: const {
+                                'v_align': 0.0,
+                                'v_text_bg_mode': 1,
+                                'v_text_bg_pad_x': 0.35,
+                                'v_text_bg_pad_y': 0.18,
+                                'v_text_bg_radius': 0.3,
+                              },
+                              words: const {
+                                'v_text': '¥1,980 自動座布団',
+                                'v_text_styles': '',
+                                'v_file': 'fonts/NotoColor.otf',
+                                'v_text_bg': '#B8E600E6',
+                              },
+                              flags: const {},
+                              actions: CardActions(
+                                fontMeta: (_) => 'features: liga dlig\ncolor: colr\npalettes: 4',
+                                fontGlyphs: sharedGlyphs,
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(width: 16),
-                        // 2. Scoped selection: Alternate Glyph Picker + Ruby/Emphasis/TCY + Scoped OpenType
-                        _card(
-                          live: live,
-                          numbers: const {
-                            'v_align': 0.5,
-                            'v_metrics': 1,
-                            'v_writing': 1,
-                          },
-                          words: const {
-                            'v_text': '辻fi 組版',
-                            'v_text_styles': "0 1 font-feature-settings: 'jp90' 1, 'salt' 2; ruby: つじ; emphasis: sesame; tatechuyoko: 1",
-                            'v_file': 'fonts/NotoSansJP-Regular.otf',
-                          },
-                          flags: const {'text.ot': true},
-                          actions: CardActions(
-                            fontMeta: (_) => 'features: liga dlig calt salt jp04 jp90 trad tnum',
-                            fontAlternates: (_, _) =>
-                                'default\t0\t100\t$_glyphA\n'
-                                'jp90\t1\t101\t$_glyphDiamond\n'
-                                'salt\t2\t102\t$_glyphStar\n'
-                                'trad\t1\t103\t$_glyphRing',
-                            fontGlyphs: sharedGlyphs,
-                          ),
+                        // Col 2: Scoped selection card (Alt + icon decor) + `OT` popover
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            _card(
+                              live: live,
+                              numbers: const {
+                                'v_align': 0.5,
+                                'v_metrics': 1,
+                                'v_writing': 1,
+                              },
+                              words: const {
+                                'v_text': '辻fi 組版',
+                                'v_text_styles': "0 1 font-feature-settings: 'jp90' 1, 'salt' 2; ruby: つじ; emphasis: sesame; tatechuyoko: 1",
+                                'v_file': 'fonts/NotoSansJP-Regular.otf',
+                              },
+                              flags: const {},
+                              actions: CardActions(
+                                fontMeta: (_) => 'features: liga dlig calt salt jp04 jp90 trad tnum',
+                                fontAlternates: (_, _) =>
+                                    'default\t0\t100\t$_glyphA\n'
+                                    'jp90\t1\t101\t$_glyphDiamond\n'
+                                    'salt\t2\t102\t$_glyphStar\n'
+                                    'trad\t1\t103\t$_glyphRing',
+                                fontGlyphs: sharedGlyphs,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextDetailsPopover(
+                              doc: otDoc,
+                              layer: layer,
+                              scoped: true,
+                              initialTab: TextDetailsTab.openType,
+                              supportedFeatures: const {
+                                'liga',
+                                'dlig',
+                                'calt',
+                                'salt',
+                                'tnum',
+                                'jp04',
+                                'jp90',
+                                'trad',
+                              },
+                              featureNames: const {},
+                              fontFamily: 'Inter',
+                              fontFile: 'fonts/NotoSansJP-Regular.otf',
+                              rawFeatures: "'jp90' 1, 'salt' 2",
+                              scopeLabel: 'Selection',
+                              loadGlyphs: sharedGlyphs,
+                              onInsertGlyph: (_) {},
+                              onClose: () {},
+                            ),
+                          ],
                         ),
                         const SizedBox(width: 16),
-                        // 3. Flow & Tabs (Freeform Circle Box + Avoid Left + Pad + Tab Stops & Leaders)
-                        _card(
-                          live: live,
-                          numbers: const {'v_align': 0.0, 'v_avoid_pad': 0.3},
-                          words: const {
-                            'v_text':
-                                'Chapter 1\t12.50\nTypography flows cleanly.',
-                            'v_text_styles': '',
-                            'v_file': 'fonts/Inter-Regular.ttf',
-                            'v_box_shape': 'circle',
-                            'v_avoid_shape': 'left',
-                            'v_tab_stops': '8R:. 14D:-',
-                          },
-                          flags: const {'text.flow': true},
-                          actions: CardActions(
-                            fontMeta: (_) => 'features: liga dlig tnum',
-                            fontGlyphs: sharedGlyphs,
-                          ),
+                        // Col 3: `⋯` Type Details popover (`Type` tab + `Glyphs` tab below)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextDetailsPopover(
+                              doc: typeDoc,
+                              layer: layer,
+                              scoped: false,
+                              initialTab: TextDetailsTab.type,
+                              supportedFeatures: const {'liga', 'dlig'},
+                              featureNames: const {},
+                              fontFamily: 'Inter',
+                              fontFile: 'fonts/NotoColor.otf',
+                              palettes: 4,
+                              colorKind: 'colr',
+                              onApplyBalance: (_) {},
+                              onRollJitter: (_) {},
+                              loadGlyphs: sharedGlyphs,
+                              onInsertGlyph: (_) {},
+                              onClose: () {},
+                            ),
+                            const SizedBox(height: 16),
+                            TextDetailsPopover(
+                              doc: typeDoc,
+                              layer: layer,
+                              scoped: false,
+                              initialTab: TextDetailsTab.glyphs,
+                              supportedFeatures: const {'liga', 'dlig'},
+                              featureNames: const {},
+                              fontFamily: 'Inter',
+                              fontFile: 'fonts/OrnamentPro.otf',
+                              loadGlyphs: sharedGlyphs,
+                              onInsertGlyph: (_) {},
+                              onClose: () {},
+                            ),
+                          ],
                         ),
                         const SizedBox(width: 16),
-                        // 4. Glyph Palette Popover open (tapped below)
-                        _card(
-                          live: live,
-                          numbers: const {'v_align': 0.5},
-                          words: const {
-                            'v_text': 'Ornament ◌',
-                            'v_text_styles': '9 1 glyph-id: 401',
-                            'v_file': 'fonts/OrnamentPro.otf',
-                          },
-                          flags: const {},
-                          actions: CardActions(
-                            fontMeta: (_) => 'features: liga dlig ss01',
-                            fontGlyphs: sharedGlyphs,
-                          ),
+                        // Col 4: `⋯` Type Details popover (`Flow` tab: shape silhouettes & tabs)
+                        TextDetailsPopover(
+                          doc: flowDoc,
+                          layer: layer,
+                          scoped: false,
+                          initialTab: TextDetailsTab.flow,
+                          supportedFeatures: const {'liga', 'dlig'},
+                          featureNames: const {},
+                          fontFamily: 'Inter',
+                          fontFile: 'fonts/Inter-Regular.ttf',
+                          loadGlyphs: sharedGlyphs,
+                          onInsertGlyph: (_) {},
+                          onClose: () {},
                         ),
                       ],
                     ),
@@ -292,16 +392,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-
-    // Open the Glyph Palette popover on the 4th card so the visual sheet verifies it too.
-    await tester.tap(find.byKey(const ValueKey('text:glyphs:open')).last);
-    await tester.pumpAndSettle();
   }
 
   testWidgets('text typography UI golden contact sheet (dark)', (tester) async {
     await pumpSheet(tester, Shade.dark);
     await expectLater(
-      find.byType(Overlay),
+      find.byKey(const ValueKey('typo-golden-root')),
       matchesGoldenFile('goldens/text_typography_ui.png'),
     );
   });
@@ -311,7 +407,7 @@ void main() {
   ) async {
     await pumpSheet(tester, Shade.light);
     await expectLater(
-      find.byType(Overlay),
+      find.byKey(const ValueKey('typo-golden-root')),
       matchesGoldenFile('goldens/text_typography_ui_light.png'),
     );
   });

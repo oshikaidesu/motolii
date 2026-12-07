@@ -1,14 +1,17 @@
-// Collapsible Typesetting (`Slant`, `Split`, `Metrics`, `Kinsoku`, `Hanging`) and OpenType
-// feature (`v_font_features`) folds for the Text card so secondary typography controls stay
-// tucked behind quiet 1-line summaries until needed.
+// Minimal Text footer (`Bg` toggle + active summary + Figma-style `⋯` Type Details
+// popover) and compact 2-row Backdrop strip. Moves low-frequency typography controls
+// (`Type`, `Flow`, `OpenType`, `Glyphs`) out of the primary card into one floating
+// popover with visual icons and shape silhouettes instead of walls of text labels.
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/text/text_craft.dart';
+import 'package:motolii/inspector/text/text_glyph_picker.dart';
+import 'package:motolii/inspector/text/text_marks.dart';
 import 'package:motolii/inspector/text/text_meta.dart';
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -16,44 +19,652 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart'
     show Chip, ChipLook, IconPress, Pressable, Segmented;
+import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 
-/// Unified left label column width across all segmented / swatch rows in Text folds.
-double get _foldLabelWidth => Shape.z(44);
+/// Available tabs inside the floating `Type Details` popover.
+enum TextDetailsTab { type, flow, openType, glyphs }
 
-/// Collapsible `Typesetting` fold holding secondary typography parameters (`Slant`, `Split`,
-/// `Metrics`, `Kinsoku`, `Hanging`, `Hyphen`, `Auto-fit`, `Locale`, color-font `Palette`,
-/// and 1-click optical Balance / playful Jitter / Specimen polish) so the primary Text card
-/// stays calm across all scripts.
-class TextTypesetFold extends StatefulWidget {
-  const TextTypesetFold({
+/// Compact 2-row Backdrop strip shown inside the Text card ONLY while a backdrop
+/// fill is active: Row 1 has 4 swatches + custom hex; Row 2 has Block/Line icon
+/// switch + continuous scrub cells for Pad X / Pad Y / Radius (zero text labels).
+class TextBackdropStrip extends StatelessWidget {
+  const TextBackdropStrip({
     required this.doc,
     required this.layer,
-    this.slantCell,
-    this.palettes = 0,
-    this.colorKind = '',
-    this.onApplyBalance,
-    this.onRollJitter,
+    this.padXCell,
+    this.padYCell,
+    this.radiusCell,
     super.key,
   });
 
   final InspectorValues doc;
   final Map<String, Parameter> layer;
-  final Widget? slantCell;
-  final int palettes;
-  final String colorKind;
-  final ValueChanged<BalanceRecipe>? onApplyBalance;
-  final ValueChanged<int>? onRollJitter;
+  final Widget? padXCell;
+  final Widget? padYCell;
+  final Widget? radiusCell;
 
-  @override
-  State<TextTypesetFold> createState() => _TextTypesetFoldState();
-}
-
-class _TextTypesetFoldState extends State<TextTypesetFold> {
-  int _jitterSeed = 5;
+  static const defaultHex = '#16181DE6';
+  static const swatches = <(String label, String hex)>[
+    ('Ink', '#16181DE6'),
+    ('Paper', '#F5F6F8F2'),
+    ('Crimson', '#C9364AE6'),
+    ('Lime', '#B8E600E6'),
+  ];
 
   @override
   Widget build(BuildContext context) {
+    if (!layer.containsKey('text_bg')) return const SizedBox.shrink();
+    final bgKey = InspectorKey.value('text_bg');
+    final modeKey = InspectorKey.value('text_bg_mode');
+    final bgRaw = (doc.strings[bgKey] ?? '').trim();
+    if (bgRaw.isEmpty || bgRaw == 'none') return const SizedBox.shrink();
+    final mode = (doc.get(modeKey) ?? 0).round().clamp(0, 1);
+
+    return Column(
+      key: const ValueKey('text:backdrop:strip'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            for (var i = 0; i < swatches.length; i++) ...[
+              if (i > 0) SizedBox(width: Shape.s(4)),
+              () {
+                final (label, hex) = swatches[i];
+                final selected = bgRaw.toUpperCase() == hex.toUpperCase();
+                final parsed = colorOfHex(hex);
+                return maybeTip(
+                  context,
+                  '$label ($hex)',
+                  Pressable(
+                    key: ValueKey('text:backdrop:swatch:${i + 1}'),
+                    onTap: () => doc.str(bgKey, hex),
+                    tactile: true,
+                    builder: (_, hot) => Container(
+                      width: Shape.z(22),
+                      height: Shape.z(20),
+                      padding: selected
+                          ? const EdgeInsets.all(1.5)
+                          : EdgeInsets.zero,
+                      decoration: BoxDecoration(
+                        color: selected ? WindowTokens.card : null,
+                        borderRadius: Shape.round(4),
+                        border: Border.all(
+                          color: selected
+                              ? Grey.g95
+                              : (hot ? Grey.g44 : Grey.g26),
+                          width: selected ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: parsed ?? InspectorSkin.well,
+                          borderRadius: Shape.round(selected ? 2.5 : 3),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }(),
+            ],
+            SizedBox(width: Shape.s(6)),
+            Expanded(
+              child: _InlineField(
+                fieldKey: const ValueKey('text:backdrop:hex'),
+                value: bgRaw,
+                hint: '#RRGGBBAA',
+                onDone: (v) => doc.str(bgKey, v),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: Shape.s(4)),
+        Row(
+          children: [
+            _IconTogglePair(
+              groupKey: const ValueKey('text:backdrop:mode'),
+              index: mode,
+              tips: const ['Unified block backdrop', 'Per-line backdrop'],
+              painters: [
+                (c, s, ink) => drawBackdropMode(c, s, ink, perLine: false),
+                (c, s, ink) => drawBackdropMode(c, s, ink, perLine: true),
+              ],
+              onChanged: (i) => doc.set(modeKey, i.toDouble()),
+            ),
+            if (padXCell != null) ...[
+              SizedBox(width: Shape.s(4)),
+              Expanded(child: padXCell!),
+            ],
+            if (padYCell != null) ...[
+              SizedBox(width: Shape.s(4)),
+              Expanded(child: padYCell!),
+            ],
+            if (radiusCell != null) ...[
+              SizedBox(width: Shape.s(4)),
+              Expanded(child: radiusCell!),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Quiet 1-row footer at the bottom of the Text card:
+/// left = Backdrop (`Bg`) toggle, middle = quiet summary of active advanced settings,
+/// right = Figma-style `⋯` trigger opening the single floating `TextDetailsPopover`.
+class TextDetailsFooter extends StatefulWidget {
+  const TextDetailsFooter({
+    required this.doc,
+    required this.layer,
+    required this.scoped,
+    required this.supportedFeatures,
+    required this.featureNames,
+    required this.fontFamily,
+    required this.fontFile,
+    this.slantCell,
+    this.avoidPadCell,
+    this.palettes = 0,
+    this.colorKind = '',
+    this.rawFeatures,
+    this.scopeLabel,
+    this.onWriteFeatures,
+    this.onApplyBalance,
+    this.onRollJitter,
+    this.loadGlyphs,
+    this.onInsertGlyph,
+    super.key,
+  });
+
+  final InspectorValues doc;
+  final Map<String, Parameter> layer;
+  final bool scoped;
+  final Set<String> supportedFeatures;
+  final Map<String, String> featureNames;
+  final String? fontFamily;
+  final String fontFile;
+  final Widget? slantCell;
+  final Widget? avoidPadCell;
+  final int palettes;
+  final String colorKind;
+  final String? rawFeatures;
+  final String? scopeLabel;
+  final ValueChanged<String>? onWriteFeatures;
+  final ValueChanged<BalanceRecipe>? onApplyBalance;
+  final ValueChanged<int>? onRollJitter;
+  final String Function(
+    String path, {
+    int offset,
+    int limit,
+    bool unencodedOnly,
+  })?
+  loadGlyphs;
+  final ValueChanged<int>? onInsertGlyph;
+
+  @override
+  State<TextDetailsFooter> createState() => _TextDetailsFooterState();
+}
+
+class _TextDetailsFooterState extends State<TextDetailsFooter> {
+  final _link = LayerLink();
+  OverlayEntry? _entry;
+
+  void _close() {
+    if (_entry == null) return;
+    _entry?.remove();
+    _entry = null;
+    if (mounted) setState(() {});
+  }
+
+  void _toggle() {
+    if (_entry != null) {
+      _close();
+      return;
+    }
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+    _entry = OverlayEntry(
+      builder: (_) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _close,
+            ),
+          ),
+          CompositedTransformFollower(
+            link: _link,
+            targetAnchor: Alignment.bottomRight,
+            followerAnchor: Alignment.topRight,
+            offset: Offset(0, Shape.s(4)),
+            child: ListenableBuilder(
+              listenable: widget.doc,
+              builder: (_, _) => TextDetailsPopover(
+                doc: widget.doc,
+                layer: widget.layer,
+                scoped: widget.scoped,
+                supportedFeatures: widget.supportedFeatures,
+                featureNames: widget.featureNames,
+                fontFamily: widget.fontFamily,
+                fontFile: widget.fontFile,
+                slantCell: widget.slantCell,
+                avoidPadCell: widget.avoidPadCell,
+                palettes: widget.palettes,
+                colorKind: widget.colorKind,
+                rawFeatures: widget.rawFeatures,
+                scopeLabel: widget.scopeLabel,
+                onWriteFeatures: widget.onWriteFeatures,
+                onApplyBalance: widget.onApplyBalance,
+                onRollJitter: widget.onRollJitter,
+                loadGlyphs: widget.loadGlyphs,
+                onInsertGlyph: widget.onInsertGlyph == null
+                    ? null
+                    : (gid) {
+                        widget.onInsertGlyph!(gid);
+                        _close();
+                      },
+                onClose: _close,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    overlay.insert(_entry!);
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _entry?.remove();
+    _entry = null;
+    super.dispose();
+  }
+
+  List<String> _activeSummary() {
+    final doc = widget.doc;
+    final layer = widget.layer;
+    final out = <String>[];
+    if (widget.scoped) {
+      final feats = parseFeatureTokens(widget.rawFeatures ?? '');
+      if (feats.isNotEmpty) out.add(feats.take(3).join(' '));
+      return out;
+    }
+    final metrics = (doc.get(InspectorKey.value('metrics')) ?? 0).round();
+    final kinsoku = (doc.get(InspectorKey.value('kinsoku')) ?? 0).round();
+    final hanging = (doc.get(InspectorKey.value('hanging')) ?? 0) > 0.5;
+    final hyphens = (doc.get(InspectorKey.value('hyphens')) ?? 0) > 0.5;
+    final autoFit = (doc.get(InspectorKey.value('auto_fit')) ?? 0) > 0.5;
+    final locale = (doc.get(InspectorKey.value('text_locale')) ?? 0).round();
+    final boxRaw = (doc.strings[InspectorKey.value('box_shape')] ?? '').trim();
+    final avoidRaw = (doc.strings[InspectorKey.value('avoid_shape')] ?? '')
+        .trim();
+    final tabs = parseTabStops(
+      doc.strings[InspectorKey.value('tab_stops')] ?? '',
+    );
+    final feats = parseFeatureTokens(
+      doc.strings[InspectorKey.value('font_features')] ?? '',
+    );
+
+    if (layer.containsKey('metrics') && metrics > 0 && metrics < 3) {
+      out.add(const ['', 'palt', 'halt'][metrics]);
+    }
+    if (layer.containsKey('kinsoku') && kinsoku > 0 && kinsoku < 4) {
+      out.add(const ['', 'Strict', 'Loose', 'No break'][kinsoku]);
+    }
+    if (layer.containsKey('hanging') && hanging) out.add('Hang');
+    if (layer.containsKey('hyphens') && hyphens) out.add('Hyphen');
+    if (layer.containsKey('auto_fit') && autoFit) out.add('Fit');
+    if (layer.containsKey('text_locale') && locale > 0 && locale < 6) {
+      out.add(const ['Auto', 'JP', 'SC', 'TC', 'KR', 'EN'][locale]);
+    }
+    if (boxRaw.isNotEmpty && boxRaw != 'rect' && boxRaw != 'none') {
+      out.add(boxRaw.length <= 8 ? boxRaw : 'Path');
+    }
+    if (avoidRaw.isNotEmpty && avoidRaw != 'none') out.add('Avoid');
+    if (tabs.isNotEmpty) out.add('${tabs.length}T');
+    if (feats.isNotEmpty) out.add(feats.first);
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = widget.doc;
+    final hasBg = !widget.scoped && widget.layer.containsKey('text_bg');
+    final bgKey = InspectorKey.value('text_bg');
+    final bgRaw = (doc.strings[bgKey] ?? '').trim();
+    final bgOn = hasBg && bgRaw.isNotEmpty && bgRaw != 'none';
+    final bgColor = bgOn ? colorOfHex(bgRaw) : null;
+    final summary = _activeSummary();
+    final open = _entry != null;
+
+    return Padding(
+      padding: EdgeInsets.only(top: Shape.s(5)),
+      child: Container(
+        height: Shape.z(24),
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: const InspectorHairline().rule),
+          ),
+        ),
+        padding: EdgeInsets.only(top: Shape.s(3)),
+        child: Row(
+          children: [
+            if (hasBg)
+              maybeTip(
+                context,
+                bgOn
+                    ? 'Backdrop ON ($bgRaw) — click to turn off'
+                    : 'Add auto-sizing Backdrop box behind text',
+                Pressable(
+                  key: const ValueKey('text:backdrop:toggle'),
+                  tactile: true,
+                  onTap: () =>
+                      doc.str(bgKey, bgOn ? '' : TextBackdropStrip.defaultHex),
+                  builder: (_, hot) => Container(
+                    height: Shape.z(20),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                    decoration: BoxDecoration(
+                      color: bgOn
+                          ? _activeSurface(hot)
+                          : (hot ? Grey.g20 : null),
+                      borderRadius: Shape.round(4),
+                      border: bgOn
+                          ? Border.all(
+                              color: WindowTokens.segmentEdge,
+                              width: 0.5,
+                            )
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (bgColor != null)
+                          Container(
+                            width: Shape.z(8),
+                            height: Shape.z(8),
+                            decoration: BoxDecoration(
+                              color: bgColor,
+                              borderRadius: Shape.round(2),
+                              border: Border.all(color: Grey.g44, width: 0.5),
+                            ),
+                          )
+                        else
+                          CustomPaint(
+                            size: const Size(12, 12),
+                            painter: Draw(
+                              (c, s) => drawBackdropMark(
+                                c,
+                                s,
+                                hot ? Grey.g95 : Grey.g63,
+                              ),
+                              hot,
+                            ),
+                          ),
+                        SizedBox(width: Shape.s(4)),
+                        Text(
+                          'Bg',
+                          style: TextStyles.micro(
+                            bgOn || hot ? Grey.g95 : Grey.g63,
+                          ).copyWith(fontWeight: bgOn ? FontWeight.w600 : null),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            SizedBox(width: Shape.s(6)),
+            Expanded(
+              child: summary.isEmpty
+                  ? const SizedBox.shrink()
+                  : Text(
+                      summary.take(4).join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyles.micro(Grey.g63),
+                    ),
+            ),
+            SizedBox(width: Shape.s(4)),
+            CompositedTransformTarget(
+              link: _link,
+              child: maybeTip(
+                context,
+                'Type Details — Typesetting, Flow, OpenType & Glyphs',
+                Pressable(
+                  key: const ValueKey('text:details:open'),
+                  tactile: true,
+                  onTap: _toggle,
+                  builder: (_, hot) => Container(
+                    width: Shape.z(26),
+                    height: Shape.z(20),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: open
+                          ? _activeSurface(hot)
+                          : (hot ? Grey.g20 : null),
+                      borderRadius: Shape.round(4),
+                      border: open
+                          ? Border.all(
+                              color: WindowTokens.segmentEdge,
+                              width: 0.5,
+                            )
+                          : null,
+                    ),
+                    child: CustomPaint(
+                      size: const Size(14, 14),
+                      painter: Draw(
+                        (c, s) => drawMoreDots(
+                          c,
+                          s,
+                          open || hot ? Grey.g95 : Grey.g63,
+                        ),
+                        (open, hot),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Single Figma-style floating Type Details popover hosting all advanced typography
+/// controls in compact icon/silhouette-first tabs (`Type`, `Flow`, `OT`, `Glyphs`).
+class TextDetailsPopover extends StatefulWidget {
+  const TextDetailsPopover({
+    required this.doc,
+    required this.layer,
+    required this.scoped,
+    required this.supportedFeatures,
+    required this.featureNames,
+    required this.fontFamily,
+    required this.fontFile,
+    required this.onClose,
+    this.initialTab,
+    this.slantCell,
+    this.avoidPadCell,
+    this.palettes = 0,
+    this.colorKind = '',
+    this.rawFeatures,
+    this.scopeLabel,
+    this.onWriteFeatures,
+    this.onApplyBalance,
+    this.onRollJitter,
+    this.loadGlyphs,
+    this.onInsertGlyph,
+    super.key,
+  });
+
+  final InspectorValues doc;
+  final Map<String, Parameter> layer;
+  final bool scoped;
+  final Set<String> supportedFeatures;
+  final Map<String, String> featureNames;
+  final String? fontFamily;
+  final String fontFile;
+  final VoidCallback onClose;
+  final TextDetailsTab? initialTab;
+  final Widget? slantCell;
+  final Widget? avoidPadCell;
+  final int palettes;
+  final String colorKind;
+  final String? rawFeatures;
+  final String? scopeLabel;
+  final ValueChanged<String>? onWriteFeatures;
+  final ValueChanged<BalanceRecipe>? onApplyBalance;
+  final ValueChanged<int>? onRollJitter;
+  final String Function(
+    String path, {
+    int offset,
+    int limit,
+    bool unencodedOnly,
+  })?
+  loadGlyphs;
+  final ValueChanged<int>? onInsertGlyph;
+
+  @override
+  State<TextDetailsPopover> createState() => _TextDetailsPopoverState();
+}
+
+class _TextDetailsPopoverState extends State<TextDetailsPopover> {
+  final _focus = FocusNode();
+  int _jitterSeed = 5;
+  bool _addingTag = false;
+  late TextDetailsTab _tab;
+
+  List<TextDetailsTab> _tabs() {
+    final hasOt =
+        widget.layer.containsKey('font_features') &&
+        (exposedOpenTypeTags(widget.supportedFeatures).isNotEmpty ||
+            parseFeatureTokens(
+              widget.rawFeatures ??
+                  widget.doc.strings[InspectorKey.value('font_features')] ??
+                  '',
+            ).isNotEmpty);
+    final hasGlyphs =
+        widget.loadGlyphs != null &&
+        widget.onInsertGlyph != null &&
+        widget.fontFile.isNotEmpty;
+    if (widget.scoped) {
+      return [
+        if (hasOt) TextDetailsTab.openType,
+        if (hasGlyphs) TextDetailsTab.glyphs,
+        if (!hasOt && !hasGlyphs) TextDetailsTab.openType,
+      ];
+    }
+    return [
+      TextDetailsTab.type,
+      TextDetailsTab.flow,
+      if (hasOt || widget.layer.containsKey('font_features'))
+        TextDetailsTab.openType,
+      if (hasGlyphs) TextDetailsTab.glyphs,
+    ];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final tabs = _tabs();
+    _tab = widget.initialTab != null && tabs.contains(widget.initialTab)
+        ? widget.initialTab!
+        : tabs.first;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  static String _tabLabel(TextDetailsTab t) => switch (t) {
+    TextDetailsTab.type => 'Type',
+    TextDetailsTab.flow => 'Flow',
+    TextDetailsTab.openType => 'OT',
+    TextDetailsTab.glyphs => 'Glyphs',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final tabs = _tabs();
+    if (!tabs.contains(_tab)) _tab = tabs.first;
+    final tabIdx = tabs.indexOf(_tab);
+
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          widget.onClose();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Container(
+        key: const ValueKey('text:details:popover'),
+        width: Shape.z(284),
+        padding: EdgeInsets.all(Shape.s(8)),
+        decoration: BoxDecoration(
+          color: WindowTokens.card,
+          borderRadius: Shape.round(8),
+          border: Border.all(color: Grey.g26),
+          boxShadow: WindowTokens.lift,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Segmented(
+                    key: const ValueKey('text:details:tabs'),
+                    items: [for (final t in tabs) _tabLabel(t)],
+                    itemKeys: [
+                      for (final t in tabs)
+                        ValueKey('text:details:tab:${t.name}'),
+                    ],
+                    index: tabIdx,
+                    subtle: true,
+                    compact: true,
+                    onChanged: (i) => setState(() => _tab = tabs[i]),
+                  ),
+                ),
+                SizedBox(width: Shape.s(4)),
+                IconPress(
+                  (ink) => Text('×', style: TextStyles.name(ink)),
+                  key: const ValueKey('text:details:close'),
+                  onTap: widget.onClose,
+                  tip: 'Close (Esc)',
+                ),
+              ],
+            ),
+            SizedBox(height: Shape.s(8)),
+            switch (_tab) {
+              TextDetailsTab.type => _buildTypeTab(context),
+              TextDetailsTab.flow => _buildFlowTab(context),
+              TextDetailsTab.openType => _buildOpenTypeTab(context),
+              TextDetailsTab.glyphs => GlyphPaletteBody(
+                fontFile: widget.fontFile,
+                loadGlyphs: widget.loadGlyphs!,
+                onSelect: widget.onInsertGlyph!,
+              ),
+            },
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTypeTab(BuildContext context) {
     final doc = widget.doc;
     final layer = widget.layer;
     final hasMetrics = layer.containsKey('metrics');
@@ -62,24 +673,9 @@ class _TextTypesetFoldState extends State<TextTypesetFold> {
     final hasHyphens = layer.containsKey('hyphens');
     final hasAutoFit = layer.containsKey('auto_fit');
     final hasLocale = layer.containsKey('text_locale');
-    final hasPalette = widget.palettes > 1 && layer.containsKey('font_palette');
     final hasSplit = layer.containsKey('split');
-    final hasPolish =
-        widget.onApplyBalance != null || widget.onRollJitter != null;
-    if (widget.slantCell == null &&
-        !hasMetrics &&
-        !hasKinsoku &&
-        !hasHanging &&
-        !hasHyphens &&
-        !hasAutoFit &&
-        !hasLocale &&
-        !hasPalette &&
-        !hasSplit &&
-        !hasPolish) {
-      return const SizedBox.shrink();
-    }
+    final hasPalette = widget.palettes > 1 && layer.containsKey('font_palette');
 
-    final slant = doc.get(InspectorKey.value('italic')) ?? 0.0;
     final metrics = (doc.get(InspectorKey.value('metrics')) ?? 0).round().clamp(
       0,
       2,
@@ -92,476 +688,249 @@ class _TextTypesetFoldState extends State<TextTypesetFold> {
     final hyphens = (doc.get(InspectorKey.value('hyphens')) ?? 0) > 0.5;
     final autoFit = (doc.get(InspectorKey.value('auto_fit')) ?? 0) > 0.5;
     final smartType = doc.flags['text.smart'] ?? false;
+    final split = (doc.get(InspectorKey.value('split')) ?? 0).round().clamp(
+      0,
+      3,
+    );
     final locale = (doc.get(InspectorKey.value('text_locale')) ?? 0)
         .round()
         .clamp(0, 5);
     final palette = (doc.get(InspectorKey.value('font_palette')) ?? 0)
         .round()
         .clamp(0, widget.palettes > 0 ? widget.palettes - 1 : 0);
-    final split = (doc.get(InspectorKey.value('split')) ?? 0).round().clamp(
-      0,
-      3,
-    );
 
-    const localeLabels = ['Auto', 'JP', 'SC', 'TC', 'KR', 'EN'];
-    final summary = <String>[
-      if (slant.abs() >= 0.1)
-        'Slant ${slant.toStringAsFixed(slant == slant.roundToDouble() ? 0 : 1)}°',
-      if (hasSplit && split != 0)
-        const ['', 'Letters', 'Words', 'Lines'][split],
+    final activeNotes = <String>[
       if (hasMetrics && metrics != 0) const ['', 'palt', 'halt'][metrics],
       if (hasKinsoku && kinsoku != 0)
-        const ['', 'Strict', 'Loose', 'No kinsoku'][kinsoku],
-      if (hasHanging && hanging) 'Hanging',
+        const ['', 'Strict', 'Loose', 'No break'][kinsoku],
+      if (hasHanging && hanging) 'Hang',
       if (hasHyphens && hyphens) 'Hyphen',
       if (hasAutoFit && autoFit) 'Auto-fit',
       if (smartType) 'Smart',
-      if (hasLocale && locale != 0) localeLabels[locale],
-      if (hasPalette && palette > 0) 'Palette ${palette + 1}',
     ];
 
-    final open = doc.flags['text.typeset'] ?? false;
-
-    return InspectorFold(
-      triggerKey: const ValueKey('text:typesetting:toggle'),
-      label: 'Typesetting',
-      summary: summary.isNotEmpty ? summary.join(' · ') : null,
-      open: open,
-      onChanged: (v) => doc.flag('text.typeset', v),
-      panel: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (widget.slantCell != null) ...[
-            widget.slantCell!,
-            SizedBox(height: Shape.s(4)),
-          ],
-          if (hasSplit) ...[
-            _LabeledSegmentRow(
-              label: 'Split',
-              segmentKey: const ValueKey('text:split'),
-              itemKeys: const [
-                ValueKey('text:split:0'),
-                ValueKey('text:split:1'),
-                ValueKey('text:split:2'),
-                ValueKey('text:split:3'),
-              ],
-              items: const ['None', 'Letters', 'Words', 'Lines'],
-              index: split,
-              onChanged: (i) =>
-                  doc.set(InspectorKey.value('split'), i.toDouble()),
-            ),
-            SizedBox(height: Shape.s(4)),
-          ],
-          if (hasMetrics || hasKinsoku)
-            Row(
-              children: [
-                if (hasMetrics)
-                  Expanded(
-                    child: _FoldCyclePill(
-                      key: const ValueKey('text:metrics'),
-                      label: 'Metrics',
-                      value: const ['Fixed', 'palt', 'halt'][metrics],
-                      active: metrics != 0,
-                      tip: const [
-                        'Fixed width (full-width monospace grid)',
-                        'Proportional metrics (palt + kern)',
-                        'Half-width punctuation (halt)',
-                      ][metrics],
-                      onTap: () => doc.set(
-                        InspectorKey.value('metrics'),
-                        ((metrics + 1) % 3).toDouble(),
-                      ),
-                    ),
-                  ),
-                if (hasMetrics && hasKinsoku) SizedBox(width: Shape.s(4)),
-                if (hasKinsoku)
-                  Expanded(
-                    child: _FoldCyclePill(
-                      key: const ValueKey('text:kinsoku'),
-                      label: 'Break',
-                      value: const ['Auto', 'Strict', 'Loose', 'Off'][kinsoku],
-                      active: kinsoku != 0,
-                      tip: const [
-                        'Line break (kinsoku): Normal',
-                        'Line break (kinsoku): Strict',
-                        'Line break (kinsoku): Loose',
-                        'Line break (kinsoku): Off',
-                      ][kinsoku],
-                      onTap: () => doc.set(
-                        InspectorKey.value('kinsoku'),
-                        ((kinsoku + 1) % 4).toDouble(),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          if (hasHanging || hasHyphens) ...[
-            SizedBox(height: Shape.s(4)),
-            Row(
-              children: [
-                if (hasHanging)
-                  Expanded(
-                    child: _FoldCyclePill(
-                      key: const ValueKey('text:hanging'),
-                      label: 'Hang',
-                      value: hanging ? 'On' : 'Off',
-                      active: hanging,
-                      tip: hanging
-                          ? 'Hanging punctuation ON (、。，． hang past margin)'
-                          : 'Hanging punctuation OFF — click to hang 、。，． past margin',
-                      onTap: () => doc.set(
-                        InspectorKey.value('hanging'),
-                        hanging ? 0 : 1,
-                      ),
-                    ),
-                  ),
-                if (hasHanging && hasHyphens) SizedBox(width: Shape.s(4)),
-                if (hasHyphens)
-                  Expanded(
-                    child: _FoldCyclePill(
-                      key: const ValueKey('text:hyphens'),
-                      label: 'Hyphen',
-                      value: hyphens ? 'On' : 'Off',
-                      active: hyphens,
-                      tip: hyphens
-                          ? 'Auto hyphenation ON (breaks long Latin words with -)'
-                          : 'Auto hyphenation OFF — click to enable hyphenation',
-                      onTap: () => doc.set(
-                        InspectorKey.value('hyphens'),
-                        hyphens ? 0 : 1,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          SizedBox(height: Shape.s(4)),
-          Row(
-            children: [
-              if (hasAutoFit)
-                Expanded(
-                  child: _FoldCyclePill(
-                    key: const ValueKey('text:auto_fit'),
-                    label: 'Fit',
-                    value: autoFit ? 'Shrink' : 'Off',
-                    active: autoFit,
-                    tip: autoFit
-                        ? 'Auto-fit ON — shrinks font size to stay inside box'
-                        : 'Auto-fit OFF — click to shrink overflowing text into box',
-                    onTap: () => doc.set(
-                      InspectorKey.value('auto_fit'),
-                      autoFit ? 0 : 1,
-                    ),
-                  ),
-                ),
-              if (hasAutoFit) SizedBox(width: Shape.s(4)),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 1. Visual icon bar (zero word labels; hover explains, 1-line summary confirms).
+        Row(
+          children: [
+            if (hasMetrics)
               Expanded(
-                child: _FoldCyclePill(
-                  key: const ValueKey('text:smart_type'),
-                  label: 'Smart',
-                  value: smartType ? '→ —' : 'Off',
-                  active: smartType,
-                  tip: smartType
-                      ? 'Smart typography ON (-> →, -- —, --> ⟶, ... …, 1/2 ½)'
-                      : 'Smart typography OFF — click to convert ->, --, ..., 1/2 while typing',
-                  onTap: () => doc.flag('text.smart', !smartType),
+                child: _VisualToggleButton(
+                  key: const ValueKey('text:metrics'),
+                  active: metrics != 0,
+                  tip: const [
+                    'Metrics: Fixed width (click for proportional palt)',
+                    'Metrics: Proportional palt (click for half-width halt)',
+                    'Metrics: Half-width halt (click for fixed)',
+                  ][metrics],
+                  painter: (c, s, ink) => drawMetricsMark(c, s, ink, metrics),
+                  onTap: () => doc.set(
+                    InspectorKey.value('metrics'),
+                    ((metrics + 1) % 3).toDouble(),
+                  ),
+                ),
+              ),
+            if (hasKinsoku) ...[
+              SizedBox(width: Shape.s(3)),
+              Expanded(
+                child: _VisualToggleButton(
+                  key: const ValueKey('text:kinsoku'),
+                  active: kinsoku != 0,
+                  tip: const [
+                    'Line break (kinsoku): Normal',
+                    'Line break (kinsoku): Strict',
+                    'Line break (kinsoku): Loose',
+                    'Line break (kinsoku): Off',
+                  ][kinsoku],
+                  painter: drawKinsokuMark,
+                  onTap: () => doc.set(
+                    InspectorKey.value('kinsoku'),
+                    ((kinsoku + 1) % 4).toDouble(),
+                  ),
                 ),
               ),
             ],
-          ),
-          if (hasLocale) ...[
-            SizedBox(height: Shape.s(4)),
-            _LabeledSegmentRow(
-              label: 'Locale',
-              segmentKey: const ValueKey('text:locale'),
-              items: localeLabels,
-              index: locale,
-              onChanged: (i) =>
-                  doc.set(InspectorKey.value('text_locale'), i.toDouble()),
-            ),
-          ],
-          if (hasPalette) ...[
-            SizedBox(height: Shape.s(4)),
-            maybeTip(
-              context,
-              widget.colorKind.isEmpty
-                  ? 'Color font palette (CPAL)'
-                  : 'Color font palette (${widget.colorKind.toUpperCase()} CPAL)',
-              Row(
-                children: [
-                  SizedBox(
-                    width: _foldLabelWidth,
-                    child: Text('Palette', style: TextStyles.micro(Grey.g63)),
-                  ),
-                  Expanded(
-                    child: widget.palettes <= 5
-                        ? Segmented(
-                            key: const ValueKey('text:palette'),
-                            items: [
-                              for (var i = 0; i < widget.palettes; i++)
-                                '${i + 1}',
-                            ],
-                            index: palette,
-                            subtle: true,
-                            compact: true,
-                            onChanged: (i) => doc.set(
-                              InspectorKey.value('font_palette'),
-                              i.toDouble(),
-                            ),
-                          )
-                        : _FoldCyclePill(
-                            key: const ValueKey('text:palette'),
-                            label: 'CPAL',
-                            value: '${palette + 1} / ${widget.palettes}',
-                            active: palette != 0,
-                            tip: 'Cycle OpenType CPAL color palette',
-                            onTap: () => doc.set(
-                              InspectorKey.value('font_palette'),
-                              ((palette + 1) % widget.palettes).toDouble(),
-                            ),
-                          ),
-                  ),
-                ],
+            if (hasHanging) ...[
+              SizedBox(width: Shape.s(3)),
+              Expanded(
+                child: _VisualToggleButton(
+                  key: const ValueKey('text:hanging'),
+                  active: hanging,
+                  tip: hanging
+                      ? 'Hanging punctuation ON (、。 hang past margin)'
+                      : 'Hanging punctuation OFF',
+                  painter: drawHangingMark,
+                  onTap: () =>
+                      doc.set(InspectorKey.value('hanging'), hanging ? 0 : 1),
+                ),
+              ),
+            ],
+            if (hasHyphens) ...[
+              SizedBox(width: Shape.s(3)),
+              Expanded(
+                child: _VisualToggleButton(
+                  key: const ValueKey('text:hyphens'),
+                  active: hyphens,
+                  tip: hyphens ? 'Auto hyphenation ON' : 'Auto hyphenation OFF',
+                  painter: drawHyphenMark,
+                  onTap: () =>
+                      doc.set(InspectorKey.value('hyphens'), hyphens ? 0 : 1),
+                ),
+              ),
+            ],
+            if (hasAutoFit) ...[
+              SizedBox(width: Shape.s(3)),
+              Expanded(
+                child: _VisualToggleButton(
+                  key: const ValueKey('text:auto_fit'),
+                  active: autoFit,
+                  tip: autoFit
+                      ? 'Auto-fit ON — shrinks to fit box'
+                      : 'Auto-fit OFF — shrink overflowing text to fit box',
+                  painter: drawAutoFitMark,
+                  onTap: () =>
+                      doc.set(InspectorKey.value('auto_fit'), autoFit ? 0 : 1),
+                ),
+              ),
+            ],
+            SizedBox(width: Shape.s(3)),
+            Expanded(
+              child: _VisualToggleButton(
+                key: const ValueKey('text:smart_type'),
+                active: smartType,
+                tip: smartType
+                    ? 'Smart typography ON (-> →, -- —, --> ⟶, ... …, 1/2 ½)'
+                    : 'Smart typography OFF — convert ->, --, ..., 1/2 while typing',
+                painter: drawSmartArrowMark,
+                onTap: () => doc.flag('text.smart', !smartType),
               ),
             ),
           ],
-          if (hasPolish) ...[
-            SizedBox(height: Shape.s(6)),
-            Wrap(
-              spacing: Shape.s(4),
-              runSpacing: Shape.s(4),
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (widget.onApplyBalance case final onBal?)
-                  for (final r in balanceRecipes)
-                    maybeTip(
-                      context,
-                      r.tip,
-                      Chip(
-                        key: ValueKey('text:balance:${r.id}'),
-                        label: r.label,
-                        look: ChipLook.tool,
-                        onTap: () => onBal(r),
-                      ),
-                    ),
-                if (widget.onRollJitter case final onJit?)
-                  JitterDiceButton(
-                    face: ((_jitterSeed - 1) % 6) + 1,
-                    onRoll: () {
-                      final next = _jitterSeed + 1;
-                      setState(() => _jitterSeed = next);
-                      onJit(next);
-                    },
-                  ),
-              ],
-            ),
-          ],
+        ),
+        if (activeNotes.isNotEmpty) ...[
+          SizedBox(height: Shape.s(3)),
+          Text(
+            activeNotes.join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyles.micro(Grey.g63),
+          ),
         ],
-      ),
-    );
-  }
-}
-
-/// Collapsible `Backdrop` fold providing non-destructive auto-sizing text boxes
-/// (座布団: unified block or per-line, with independent Pad X / Pad Y and corner Radius).
-class TextBackdropFold extends StatelessWidget {
-  const TextBackdropFold({required this.doc, required this.layer, super.key});
-
-  final InspectorValues doc;
-  final Map<String, Parameter> layer;
-
-  static const _swatches = <(String label, String hex)>[
-    ('Off', ''),
-    ('Ink', '#16181DE6'),
-    ('Paper', '#F5F6F8F2'),
-    ('Crimson', '#C9364AE6'),
-    ('Lime', '#B8E600E6'),
-  ];
-  static const _padXSteps = [0.15, 0.35, 0.6, 1.0];
-  static const _padYSteps = [0.08, 0.18, 0.35, 0.6];
-  static const _radSteps = [0.0, 0.15, 0.3, 0.8];
-
-  static int _closest(double v, List<double> steps) {
-    var best = 0;
-    var dist = (v - steps[0]).abs();
-    for (var i = 1; i < steps.length; i++) {
-      final d = (v - steps[i]).abs();
-      if (d < dist) {
-        best = i;
-        dist = d;
-      }
-    }
-    return best;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!layer.containsKey('text_bg')) return const SizedBox.shrink();
-    final bgKey = InspectorKey.value('text_bg');
-    final modeKey = InspectorKey.value('text_bg_mode');
-    final padXKey = InspectorKey.value('text_bg_pad_x');
-    final padYKey = InspectorKey.value('text_bg_pad_y');
-    final radKey = InspectorKey.value('text_bg_radius');
-
-    final bgRaw = (doc.strings[bgKey] ?? '').trim();
-    final enabled = bgRaw.isNotEmpty && bgRaw != 'none';
-    final mode = (doc.get(modeKey) ?? 0).round().clamp(0, 1);
-    final padX = (doc.get(padXKey) ?? 0.35).clamp(0.0, 3.0);
-    final padY = (doc.get(padYKey) ?? 0.18).clamp(0.0, 3.0);
-    final rad = (doc.get(radKey) ?? 0.20).clamp(0.0, 2.0);
-    final open = doc.flags['text.backdrop'] ?? false;
-
-    final summary = enabled
-        ? '${mode == 1 ? 'Line' : 'Block'} · ${bgRaw.toUpperCase()}'
-        : null;
-
-    return InspectorFold(
-      triggerKey: const ValueKey('text:backdrop:toggle'),
-      label: 'Backdrop',
-      summary: summary,
-      open: open,
-      onChanged: (v) => doc.flag('text.backdrop', v),
-      panel: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
+        if (widget.slantCell != null || hasSplit) ...[
+          SizedBox(height: Shape.s(6)),
           Row(
             children: [
-              SizedBox(
-                width: _foldLabelWidth,
-                child: Text('Fill', style: TextStyles.micro(Grey.g63)),
-              ),
-              for (var i = 0; i < _swatches.length; i++) ...[
-                if (i > 0) SizedBox(width: Shape.s(4)),
+              if (widget.slantCell != null) Expanded(child: widget.slantCell!),
+              if (widget.slantCell != null && hasSplit)
+                SizedBox(width: Shape.s(6)),
+              if (hasSplit)
                 Expanded(
-                  child: () {
-                    final (label, hex) = _swatches[i];
-                    final selected = hex.isEmpty
-                        ? !enabled
-                        : bgRaw.toUpperCase() == hex.toUpperCase();
-                    final parsed = hex.isEmpty ? null : colorOfHex(hex);
-                    return maybeTip(
-                      context,
-                      hex.isEmpty ? 'No backdrop' : '$label ($hex)',
-                      Pressable(
-                        key: ValueKey('text:backdrop:swatch:$i'),
-                        onTap: () => doc.str(bgKey, hex),
-                        tactile: true,
-                        builder: (_, hot) => Container(
-                          height: Shape.z(20),
-                          padding: selected
-                              ? const EdgeInsets.all(1.5)
-                              : EdgeInsets.zero,
-                          decoration: BoxDecoration(
-                            color: selected ? WindowTokens.card : null,
-                            borderRadius: Shape.round(4),
-                            border: Border.all(
-                              color: selected
-                                  ? Grey.g95
-                                  : (hot ? Grey.g44 : Grey.g26),
-                              width: selected ? 1.5 : 1,
-                            ),
-                          ),
-                          child: Container(
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color:
-                                  parsed ??
-                                  (hot ? Grey.g20 : InspectorSkin.well),
-                              borderRadius: Shape.round(selected ? 2.5 : 3),
-                            ),
-                            child: hex.isEmpty
-                                ? Text(
-                                    'Off',
-                                    style:
-                                        TextStyles.micro(
-                                          selected ? Grey.g95 : Grey.g63,
-                                        ).copyWith(
-                                          fontWeight: selected
-                                              ? FontWeight.w600
-                                              : null,
-                                        ),
-                                  )
-                                : null,
-                          ),
-                        ),
-                      ),
-                    );
-                  }(),
+                  child: _IconBar(
+                    groupKey: const ValueKey('text:split'),
+                    itemKeyPrefix: 'text:split',
+                    index: split,
+                    tips: const [
+                      'Split: Whole text',
+                      'Split: Letters',
+                      'Split: Words',
+                      'Split: Lines',
+                    ],
+                    painters: [
+                      for (var i = 0; i < 4; i++)
+                        (c, s, ink) => drawSplitMark(c, s, ink, i),
+                    ],
+                    onChanged: (i) =>
+                        doc.set(InspectorKey.value('split'), i.toDouble()),
+                  ),
                 ),
-              ],
             ],
           ),
-          if (enabled) ...[
-            SizedBox(height: Shape.s(4)),
+        ],
+        if (hasLocale) ...[
+          SizedBox(height: Shape.s(6)),
+          Segmented(
+            key: const ValueKey('text:locale'),
+            items: const ['Auto', 'JP', 'SC', 'TC', 'KR', 'EN'],
+            index: locale,
+            subtle: true,
+            compact: true,
+            onChanged: (i) =>
+                doc.set(InspectorKey.value('text_locale'), i.toDouble()),
+          ),
+        ],
+        if (hasPalette) ...[
+          SizedBox(height: Shape.s(6)),
+          maybeTip(
+            context,
+            widget.colorKind.isEmpty
+                ? 'Color font palette (CPAL)'
+                : 'Color font palette (${widget.colorKind.toUpperCase()} CPAL)',
             Row(
               children: [
                 SizedBox(
-                  width: _foldLabelWidth,
-                  child: Text('Hex', style: TextStyles.micro(Grey.g63)),
+                  width: Shape.z(40),
+                  child: Text('CPAL', style: TextStyles.micro(Grey.g63)),
                 ),
                 Expanded(
-                  child: _InlinePathField(
-                    fieldKey: const ValueKey('text:backdrop:hex'),
-                    value: bgRaw,
-                    hint: '#RRGGBBAA',
-                    onDone: (v) => doc.str(bgKey, v),
+                  child: Segmented(
+                    key: const ValueKey('text:palette'),
+                    items: [
+                      for (var i = 0; i < widget.palettes.clamp(2, 6); i++)
+                        '${i + 1}',
+                    ],
+                    index: palette.clamp(0, widget.palettes.clamp(2, 6) - 1),
+                    subtle: true,
+                    compact: true,
+                    onChanged: (i) => doc.set(
+                      InspectorKey.value('font_palette'),
+                      i.toDouble(),
+                    ),
                   ),
                 ),
               ],
             ),
-            SizedBox(height: Shape.s(4)),
-            _LabeledSegmentRow(
-              label: 'Mode',
-              segmentKey: const ValueKey('text:backdrop:mode'),
-              items: const ['Block', 'Line'],
-              index: mode,
-              onChanged: (i) => doc.set(modeKey, i.toDouble()),
-            ),
-            SizedBox(height: Shape.s(4)),
-            _LabeledSegmentRow(
-              label: 'Pad X',
-              segmentKey: const ValueKey('text:backdrop:padx'),
-              items: const ['0.15×', '0.35×', '0.6×', '1×'],
-              index: _closest(padX, _padXSteps),
-              onChanged: (i) => doc.set(padXKey, _padXSteps[i]),
-            ),
-            SizedBox(height: Shape.s(4)),
-            _LabeledSegmentRow(
-              label: 'Pad Y',
-              segmentKey: const ValueKey('text:backdrop:pady'),
-              items: const ['0.08×', '0.18×', '0.35×', '0.6×'],
-              index: _closest(padY, _padYSteps),
-              onChanged: (i) => doc.set(padYKey, _padYSteps[i]),
-            ),
-            SizedBox(height: Shape.s(4)),
-            _LabeledSegmentRow(
-              label: 'Round',
-              segmentKey: const ValueKey('text:backdrop:radius'),
-              items: const ['0', '0.15×', '0.3×', 'Pill'],
-              index: _closest(rad, _radSteps),
-              onChanged: (i) => doc.set(radKey, _radSteps[i]),
-            ),
-          ],
+          ),
         ],
-      ),
+        if (widget.onApplyBalance != null || widget.onRollJitter != null) ...[
+          SizedBox(height: Shape.s(8)),
+          Wrap(
+            spacing: Shape.s(4),
+            runSpacing: Shape.s(4),
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (widget.onApplyBalance case final onBal?)
+                for (final r in balanceRecipes)
+                  maybeTip(
+                    context,
+                    r.tip,
+                    Chip(
+                      key: ValueKey('text:balance:${r.id}'),
+                      label: r.label,
+                      look: ChipLook.tool,
+                      onTap: () => onBal(r),
+                    ),
+                  ),
+              if (widget.onRollJitter case final onJit?)
+                JitterDiceButton(
+                  face: ((_jitterSeed - 1) % 6) + 1,
+                  onRoll: () {
+                    final next = _jitterSeed + 1;
+                    setState(() => _jitterSeed = next);
+                    onJit(next);
+                  },
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
-}
-
-/// Collapsible `Flow & Tabs` fold for freeform text box shapes (`box_shape`),
-/// wrap-around obstacles (`avoid_shape` + `avoid_pad`), and tab stops + leaders (`tab_stops`).
-class TextFlowFold extends StatelessWidget {
-  const TextFlowFold({required this.doc, required this.layer, super.key});
-
-  final InspectorValues doc;
-  final Map<String, Parameter> layer;
 
   static const _boxPresets = ['', 'circle', 'diamond', 'arch'];
-  static const _boxLabels = ['Rect', 'Circle', 'Diamond', 'Arch', 'Path'];
   static const _avoidPresets = ['', 'circle', 'left', 'right'];
-  static const _avoidLabels = ['Off', 'Circle', 'Left', 'Right', 'Path'];
   static const _leaderCycle = <String?>[null, '.', '-', '_', '・'];
 
   static int _presetIndex(String raw, List<String> presets) {
@@ -574,7 +943,7 @@ class TextFlowFold extends StatelessWidget {
   }
 
   static String _leaderDisplay(String? ch) => switch (ch) {
-    null || '' => 'None',
+    null || '' => '—',
     '.' => '···',
     '-' => '---',
     '_' => '___',
@@ -582,225 +951,478 @@ class TextFlowFold extends StatelessWidget {
     final c => '$c$c$c',
   };
 
-  @override
-  Widget build(BuildContext context) {
-    final hasBox = layer.containsKey('box_shape');
-    final hasAvoid = layer.containsKey('avoid_shape');
-    final hasTabs = layer.containsKey('tab_stops');
-    if (!hasBox && !hasAvoid && !hasTabs) return const SizedBox.shrink();
-
+  Widget _buildFlowTab(BuildContext context) {
+    final doc = widget.doc;
+    final layer = widget.layer;
     final boxKey = InspectorKey.value('box_shape');
     final avoidKey = InspectorKey.value('avoid_shape');
-    final padKey = InspectorKey.value('avoid_pad');
     final tabsKey = InspectorKey.value('tab_stops');
 
     final boxRaw = doc.strings[boxKey] ?? '';
     final avoidRaw = doc.strings[avoidKey] ?? '';
-    final padVal = (doc.get(padKey) ?? 0.3).clamp(0.0, 4.0);
-    final tabsRaw = doc.strings[tabsKey] ?? '';
-    final stops = parseTabStops(tabsRaw);
-
+    final stops = parseTabStops(doc.strings[tabsKey] ?? '');
     final boxIdx = _presetIndex(boxRaw, _boxPresets);
     final avoidIdx = _presetIndex(avoidRaw, _avoidPresets);
-
-    final summary = <String>[
-      if (hasBox && boxIdx != 0) _boxLabels[boxIdx],
-      if (hasAvoid && avoidIdx != 0) 'Avoid ${_avoidLabels[avoidIdx]}',
-      if (hasTabs && stops.isNotEmpty)
-        '${stops.length} ${stops.length == 1 ? 'tab' : 'tabs'}',
-    ];
-    final open = doc.flags['text.flow'] ?? false;
 
     void writeStops(List<TabStopSpec> next) =>
         doc.str(tabsKey, formatTabStops(next));
 
-    return InspectorFold(
-      triggerKey: const ValueKey('text:flow:toggle'),
-      label: 'Flow & Tabs',
-      summary: summary.isNotEmpty ? summary.join(' · ') : null,
-      open: open,
-      onChanged: (v) => doc.flag('text.flow', v),
-      panel: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (hasBox) ...[
-            _LabeledSegmentRow(
-              label: 'Box',
-              segmentKey: const ValueKey('text:box_shape'),
-              items: _boxLabels,
-              index: boxIdx,
-              onChanged: (i) {
-                if (i < _boxPresets.length) {
-                  doc.str(boxKey, _boxPresets[i]);
-                } else if (boxIdx < _boxPresets.length) {
-                  doc.str(boxKey, 'M 50 0 L 100 50 L 50 100 L 0 50 Z');
-                }
-              },
-            ),
-            if (boxIdx == _boxPresets.length) ...[
-              SizedBox(height: Shape.s(3)),
-              _InlinePathField(
-                fieldKey: const ValueKey('text:box_shape:path'),
-                value: boxRaw,
-                hint: 'SVG path (M... Z)',
-                onDone: (v) => doc.str(boxKey, v),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (layer.containsKey('box_shape')) ...[
+          Row(
+            children: [
+              SizedBox(
+                width: Shape.z(36),
+                child: Text('Box', style: TextStyles.micro(Grey.g63)),
+              ),
+              Expanded(
+                child: _IconBar(
+                  groupKey: const ValueKey('text:box_shape'),
+                  itemKeyPrefix: 'text:box_shape',
+                  index: boxIdx,
+                  tips: const [
+                    'Rectangle box',
+                    'Circle box',
+                    'Diamond box',
+                    'Arch box',
+                    'Custom SVG path box',
+                  ],
+                  painters: [
+                    for (var i = 0; i < 5; i++)
+                      (c, s, ink) => drawBoxShapeMark(c, s, ink, i),
+                  ],
+                  onChanged: (i) {
+                    if (i < _boxPresets.length) {
+                      doc.str(boxKey, _boxPresets[i]);
+                    } else if (boxIdx < _boxPresets.length) {
+                      doc.str(boxKey, 'M 50 0 L 100 50 L 50 100 L 0 50 Z');
+                    }
+                  },
+                ),
               ),
             ],
+          ),
+          if (boxIdx == _boxPresets.length) ...[
             SizedBox(height: Shape.s(4)),
-          ],
-          if (hasAvoid) ...[
-            _LabeledSegmentRow(
-              label: 'Avoid',
-              segmentKey: const ValueKey('text:avoid_shape'),
-              items: _avoidLabels,
-              index: avoidIdx,
-              onChanged: (i) {
-                if (i < _avoidPresets.length) {
-                  doc.str(avoidKey, _avoidPresets[i]);
-                } else if (avoidIdx < _avoidPresets.length) {
-                  doc.str(avoidKey, 'M 30 20 L 70 20 L 70 60 L 30 60 Z');
-                }
-              },
-            ),
-            if (avoidIdx == _avoidPresets.length) ...[
-              SizedBox(height: Shape.s(3)),
-              _InlinePathField(
-                fieldKey: const ValueKey('text:avoid_shape:path'),
-                value: avoidRaw,
-                hint: 'Exclusion SVG path (M... Z)',
-                onDone: (v) => doc.str(avoidKey, v),
-              ),
-            ],
-            if (avoidIdx != 0 && layer.containsKey('avoid_pad')) ...[
-              SizedBox(height: Shape.s(4)),
-              () {
-                const steps = [0.0, 0.15, 0.3, 0.6, 1.0];
-                var best = 0;
-                var bestDist = (padVal - steps[0]).abs();
-                for (var i = 1; i < steps.length; i++) {
-                  final d = (padVal - steps[i]).abs();
-                  if (d < bestDist) {
-                    best = i;
-                    bestDist = d;
-                  }
-                }
-                return _LabeledSegmentRow(
-                  label: 'Pad',
-                  segmentKey: const ValueKey('text:avoid_pad'),
-                  items: const ['0', '0.15×', '0.3×', '0.6×', '1×'],
-                  index: best,
-                  onChanged: (i) => doc.set(padKey, steps[i]),
-                );
-              }(),
-            ],
-            if (hasTabs) SizedBox(height: Shape.s(6)),
-          ],
-          if (hasTabs) ...[
-            for (var i = 0; i < stops.length; i++) ...[
-              if (i > 0) SizedBox(height: Shape.s(3)),
-              _TabStopRow(
-                index: i,
-                stop: stops[i],
-                leaderLabel: _leaderDisplay(stops[i].leader),
-                onPosChanged: (pos) {
-                  final next = List<TabStopSpec>.of(stops);
-                  next[i] = (
-                    posEm: pos,
-                    align: stops[i].align,
-                    leader: stops[i].leader,
-                  );
-                  writeStops(next);
-                },
-                onAlignChanged: (align) {
-                  final next = List<TabStopSpec>.of(stops);
-                  next[i] = (
-                    posEm: stops[i].posEm,
-                    align: align,
-                    leader: stops[i].leader,
-                  );
-                  writeStops(next);
-                },
-                onCycleLeader: () {
-                  final cur = _leaderCycle.indexOf(stops[i].leader);
-                  final nextLeader =
-                      _leaderCycle[(cur + 1) % _leaderCycle.length];
-                  final next = List<TabStopSpec>.of(stops);
-                  next[i] = (
-                    posEm: stops[i].posEm,
-                    align: stops[i].align,
-                    leader: nextLeader,
-                  );
-                  writeStops(next);
-                },
-                onRemove: () {
-                  final next = List<TabStopSpec>.of(stops)..removeAt(i);
-                  writeStops(next);
-                },
-              ),
-            ],
-            SizedBox(height: Shape.s(3)),
-            _QuietAddRow(
-              key: const ValueKey('text:tabs:add'),
-              label: '+ Add tab stop',
-              onTap: () {
-                final nextPos = stops.isEmpty
-                    ? 8.0
-                    : (stops.last.posEm + 4.0).clamp(1.0, 60.0);
-                writeStops([
-                  ...stops,
-                  (posEm: nextPos, align: 'R', leader: '.'),
-                ]);
-              },
+            _InlineField(
+              fieldKey: const ValueKey('text:box_shape:path'),
+              value: boxRaw,
+              hint: 'SVG path (M... Z)',
+              onDone: (v) => doc.str(boxKey, v),
             ),
           ],
+          SizedBox(height: Shape.s(6)),
         ],
-      ),
+        if (layer.containsKey('avoid_shape')) ...[
+          Row(
+            children: [
+              SizedBox(
+                width: Shape.z(36),
+                child: Text('Avoid', style: TextStyles.micro(Grey.g63)),
+              ),
+              Expanded(
+                child: _IconBar(
+                  groupKey: const ValueKey('text:avoid_shape'),
+                  itemKeyPrefix: 'text:avoid_shape',
+                  index: avoidIdx,
+                  tips: const [
+                    'No obstacle',
+                    'Center circle obstacle',
+                    'Left margin obstacle',
+                    'Right margin obstacle',
+                    'Custom SVG exclusion path',
+                  ],
+                  painters: [
+                    for (var i = 0; i < 5; i++)
+                      (c, s, ink) => drawAvoidShapeMark(c, s, ink, i),
+                  ],
+                  onChanged: (i) {
+                    if (i < _avoidPresets.length) {
+                      doc.str(avoidKey, _avoidPresets[i]);
+                    } else if (avoidIdx < _avoidPresets.length) {
+                      doc.str(avoidKey, 'M 30 20 L 70 20 L 70 60 L 30 60 Z');
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+          if (avoidIdx == _avoidPresets.length) ...[
+            SizedBox(height: Shape.s(4)),
+            _InlineField(
+              fieldKey: const ValueKey('text:avoid_shape:path'),
+              value: avoidRaw,
+              hint: 'Exclusion SVG path (M... Z)',
+              onDone: (v) => doc.str(avoidKey, v),
+            ),
+          ],
+          if (avoidIdx != 0 && widget.avoidPadCell != null) ...[
+            SizedBox(height: Shape.s(4)),
+            widget.avoidPadCell!,
+          ],
+          SizedBox(height: Shape.s(8)),
+        ],
+        if (layer.containsKey('tab_stops')) ...[
+          for (var i = 0; i < stops.length; i++) ...[
+            if (i > 0) SizedBox(height: Shape.s(3)),
+            _TabStopRow(
+              index: i,
+              stop: stops[i],
+              leaderLabel: _leaderDisplay(stops[i].leader),
+              onPosChanged: (pos) {
+                final next = List<TabStopSpec>.of(stops);
+                next[i] = (
+                  posEm: pos,
+                  align: stops[i].align,
+                  leader: stops[i].leader,
+                );
+                writeStops(next);
+              },
+              onAlignChanged: (align) {
+                final next = List<TabStopSpec>.of(stops);
+                next[i] = (
+                  posEm: stops[i].posEm,
+                  align: align,
+                  leader: stops[i].leader,
+                );
+                writeStops(next);
+              },
+              onCycleLeader: () {
+                final cur = _leaderCycle.indexOf(stops[i].leader);
+                final nextLeader =
+                    _leaderCycle[(cur + 1) % _leaderCycle.length];
+                final next = List<TabStopSpec>.of(stops);
+                next[i] = (
+                  posEm: stops[i].posEm,
+                  align: stops[i].align,
+                  leader: nextLeader,
+                );
+                writeStops(next);
+              },
+              onRemove: () {
+                final next = List<TabStopSpec>.of(stops)..removeAt(i);
+                writeStops(next);
+              },
+            ),
+          ],
+          SizedBox(height: Shape.s(4)),
+          _QuietAddRow(
+            key: const ValueKey('text:tabs:add'),
+            label: '+ Tab',
+            onTap: () {
+              final nextPos = stops.isEmpty
+                  ? 8.0
+                  : (stops.last.posEm + 4.0).clamp(1.0, 60.0);
+              writeStops([...stops, (posEm: nextPos, align: 'R', leader: '.')]);
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildOpenTypeTab(BuildContext context) {
+    final doc = widget.doc;
+    final fontFeaturesKey = InspectorKey.value('font_features');
+    final raw = widget.rawFeatures ?? doc.strings[fontFeaturesKey] ?? '';
+    void write(String next) {
+      if (widget.onWriteFeatures case final cb?) {
+        cb(next);
+      } else {
+        doc.str(fontFeaturesKey, next);
+      }
+    }
+
+    final activeTokens = parseFeatureTokens(raw);
+    final activeByTag = {for (final t in activeTokens) featureTagOf(t): t};
+    final exposed = exposedOpenTypeTags(widget.supportedFeatures);
+    final custom = [
+      for (final t in activeTokens)
+        if (!exposed.contains(featureTagOf(t))) t,
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.scopeLabel != null) ...[
+          Text(
+            widget.scopeLabel!,
+            style: TextStyles.micro(Accent.ink)
+                .copyWith(fontWeight: FontWeight.w600),
+          ),
+          SizedBox(height: Shape.s(4)),
+        ],
+        if (exposed.isEmpty && custom.isEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: Shape.s(10)),
+            child: Text(
+              'No OpenType features in this font',
+              textAlign: TextAlign.center,
+              style: TextStyles.micro(Grey.g63),
+            ),
+          )
+        else
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: Shape.z(220)),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final tag in exposed)
+                    _FeatureCompareRow(
+                      key: ValueKey('text:ot:$tag'),
+                      tag: tag,
+                      token: activeByTag[tag],
+                      spec: resolveOtFeatureSpec(tag, widget.featureNames),
+                      fontFamily: widget.fontFamily,
+                      onTap: () => write(toggleFeatureToken(raw, tag)),
+                      onCycleVariant: isMultiVariantFeature(tag)
+                          ? () => write(cycleFeatureVariant(raw, tag))
+                          : null,
+                    ),
+                  for (final tok in custom)
+                    _FeatureCompareRow(
+                      key: ValueKey('text:ot:${featureTagOf(tok)}'),
+                      tag: featureTagOf(tok),
+                      token: tok,
+                      spec: resolveOtFeatureSpec(
+                        featureTagOf(tok),
+                        widget.featureNames,
+                      ),
+                      fontFamily: widget.fontFamily,
+                      onTap: () =>
+                          write(toggleFeatureToken(raw, featureTagOf(tok))),
+                      onCycleVariant: isMultiVariantFeature(featureTagOf(tok))
+                          ? () => write(
+                              cycleFeatureVariant(raw, featureTagOf(tok)),
+                            )
+                          : null,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        SizedBox(height: Shape.s(4)),
+        if (_addingTag)
+          Container(
+            height: Shape.z(22),
+            padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+            decoration: BoxDecoration(
+              color: InspectorSkin.well,
+              borderRadius: Shape.round(4),
+              border: Border.all(color: Accent.ink),
+            ),
+            alignment: Alignment.centerLeft,
+            child: TypedField(
+              key: const ValueKey('text:ot:input'),
+              text: '',
+              take: true,
+              standing: true,
+              placeholder: 'ss05, -kern, salt=2',
+              placeholderStyle: TextStyles.micro(Grey.g63),
+              style: TextStyles.micro(Grey.g95),
+              cursor: Grey.g95,
+              backgroundCursor: Grey.g20,
+              selection: Role.selected.withValues(alpha: 0.4),
+              onDone: (said) {
+                if (said != null && said.trim().isNotEmpty) {
+                  write(addFeatureToken(raw, said));
+                }
+                if (mounted) setState(() => _addingTag = false);
+              },
+            ),
+          )
+        else
+          maybeTip(
+            context,
+            'Add any OpenType tag (e.g. ss05, -kern, cv01=2, salt=3)',
+            _QuietAddRow(
+              key: const ValueKey('text:ot:add'),
+              label: '+ Tag',
+              onTap: () => setState(() => _addingTag = true),
+            ),
+          ),
+      ],
     );
   }
 }
 
-class _LabeledSegmentRow extends StatelessWidget {
-  const _LabeledSegmentRow({
-    required this.label,
-    required this.segmentKey,
-    required this.items,
-    required this.index,
-    required this.onChanged,
-    this.itemKeys,
+Color _activeSurface(bool hot) => Grey.light
+    ? (hot ? Grey.g10 : Grey.g13)
+    : (hot ? Grey.g26 : WindowTokens.raised);
+
+class _VisualToggleButton extends StatelessWidget {
+  const _VisualToggleButton({
+    required this.active,
+    required this.tip,
+    required this.painter,
+    required this.onTap,
+    super.key,
   });
 
-  final String label;
-  final Key segmentKey;
-  final List<String> items;
-  final List<Key>? itemKeys;
-  final int index;
-  final ValueChanged<int> onChanged;
+  final bool active;
+  final String tip;
+  final void Function(Canvas, Size, Color) painter;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      SizedBox(
-        width: _foldLabelWidth,
-        child: Text(label, style: TextStyles.micro(Grey.g63)),
-      ),
-      Expanded(
-        child: Segmented(
-          key: segmentKey,
-          items: items,
-          itemKeys: itemKeys,
-          index: index,
-          subtle: true,
-          compact: true,
-          onChanged: onChanged,
-        ),
-      ),
-    ],
+  Widget build(BuildContext context) => maybeTip(
+    context,
+    tip,
+    Pressable(
+      onTap: onTap,
+      tactile: true,
+      builder: (_, hot) {
+        final ink = active ? Grey.g95 : (hot ? Grey.g95 : Grey.g63);
+        return Container(
+          height: Shape.z(24),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active
+                ? _activeSurface(hot)
+                : (hot ? Grey.g20 : InspectorSkin.well),
+            borderRadius: Shape.round(5),
+            border: active
+                ? Border.all(
+                    color: WindowTokens.segmentEdge,
+                    width: 0.5,
+                    strokeAlign: BorderSide.strokeAlignInside,
+                  )
+                : null,
+            boxShadow: active && Grey.light
+                ? [
+                    BoxShadow(
+                      color: WindowTokens.segmentShadow,
+                      offset: const Offset(0, 1),
+                      blurRadius: 2,
+                    ),
+                  ]
+                : null,
+          ),
+          child: CustomPaint(
+            size: const Size(14, 14),
+            painter: Draw((c, s) => painter(c, s, ink), (ink, active)),
+          ),
+        );
+      },
+    ),
   );
 }
 
-class _InlinePathField extends StatelessWidget {
-  const _InlinePathField({
+class _IconBar extends StatelessWidget {
+  const _IconBar({
+    required this.groupKey,
+    required this.itemKeyPrefix,
+    required this.index,
+    required this.tips,
+    required this.painters,
+    required this.onChanged,
+  });
+
+  final Key groupKey;
+  final String itemKeyPrefix;
+  final int index;
+  final List<String> tips;
+  final List<void Function(Canvas, Size, Color)> painters;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: groupKey,
+    height: Shape.z(24),
+    padding: const EdgeInsets.all(2),
+    decoration: BoxDecoration(
+      color: InspectorSkin.well,
+      borderRadius: Shape.round(6),
+    ),
+    child: Row(
+      children: [
+        for (var i = 0; i < painters.length; i++)
+          Expanded(
+            child: maybeTip(
+              context,
+              tips[i],
+              Pressable(
+                key: ValueKey('$itemKeyPrefix:$i'),
+                tactile: true,
+                onTap: () => onChanged(i),
+                builder: (_, hot) {
+                  final on = i == index;
+                  final ink = on ? Grey.g95 : (hot ? Grey.g95 : Grey.g63);
+                  return Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: on ? _activeSurface(hot) : (hot ? Grey.g20 : null),
+                      borderRadius: Shape.round(4),
+                      border: on
+                          ? Border.all(
+                              color: WindowTokens.segmentEdge,
+                              width: 0.5,
+                              strokeAlign: BorderSide.strokeAlignInside,
+                            )
+                          : null,
+                      boxShadow: on && Grey.light
+                          ? [
+                              BoxShadow(
+                                color: WindowTokens.segmentShadow,
+                                offset: const Offset(0, 1),
+                                blurRadius: 2,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: CustomPaint(
+                      size: const Size(13, 13),
+                      painter: Draw((c, s) => painters[i](c, s, ink), (
+                        ink,
+                        on,
+                      )),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _IconTogglePair extends StatelessWidget {
+  const _IconTogglePair({
+    required this.groupKey,
+    required this.index,
+    required this.tips,
+    required this.painters,
+    required this.onChanged,
+  });
+
+  final Key groupKey;
+  final int index;
+  final List<String> tips;
+  final List<void Function(Canvas, Size, Color)> painters;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: Shape.z(48),
+    child: _IconBar(
+      groupKey: groupKey,
+      itemKeyPrefix: 'text:backdrop:mode',
+      index: index,
+      tips: tips,
+      painters: painters,
+      onChanged: onChanged,
+    ),
+  );
+}
+
+class _InlineField extends StatelessWidget {
+  const _InlineField({
     required this.fieldKey,
     required this.value,
     required this.hint,
@@ -814,7 +1436,7 @@ class _InlinePathField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    height: Shape.z(22),
+    height: Shape.z(20),
     padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
     decoration: BoxDecoration(
       color: InspectorSkin.well,
@@ -905,7 +1527,7 @@ class _TabStopRow extends StatelessWidget {
               onPosChanged(next);
             },
             builder: (_, hot) => Container(
-              width: _foldLabelWidth - Shape.s(4),
+              width: Shape.z(32),
               height: Shape.z(20),
               alignment: Alignment.center,
               decoration: BoxDecoration(
@@ -939,14 +1561,12 @@ class _TabStopRow extends StatelessWidget {
             onTap: onCycleLeader,
             tactile: true,
             builder: (_, hot) => Container(
-              width: Shape.z(44),
+              width: Shape.z(38),
               height: Shape.z(20),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: hasLeader
-                    ? (Grey.light
-                          ? (hot ? Grey.g10 : Grey.g13)
-                          : (hot ? Grey.g26 : WindowTokens.raised))
+                    ? _activeSurface(hot)
                     : (hot ? Grey.g20 : InspectorSkin.well),
                 borderRadius: Shape.round(4),
                 border: hasLeader
@@ -955,15 +1575,6 @@ class _TabStopRow extends StatelessWidget {
                         width: 0.5,
                         strokeAlign: BorderSide.strokeAlignInside,
                       )
-                    : null,
-                boxShadow: hasLeader && Grey.light
-                    ? [
-                        BoxShadow(
-                          color: WindowTokens.segmentShadow,
-                          offset: const Offset(0, 1),
-                          blurRadius: 2,
-                        ),
-                      ]
                     : null,
               ),
               child: Text(
@@ -989,236 +1600,6 @@ class _TabStopRow extends StatelessWidget {
   }
 }
 
-class _FoldCyclePill extends StatelessWidget {
-  const _FoldCyclePill({
-    required this.label,
-    required this.value,
-    required this.active,
-    required this.tip,
-    required this.onTap,
-    super.key,
-  });
-
-  final String label;
-  final String value;
-  final bool active;
-  final String tip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => maybeTip(
-    context,
-    tip,
-    Pressable(
-      onTap: onTap,
-      tactile: true,
-      builder: (_, hot) {
-        final activeBg = Grey.light
-            ? (hot ? Grey.g10 : Grey.g13)
-            : (hot ? Grey.g26 : WindowTokens.raised);
-        return Container(
-          height: Shape.z(24),
-          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-          decoration: BoxDecoration(
-            color: active ? activeBg : (hot ? Grey.g20 : InspectorSkin.well),
-            borderRadius: Shape.round(6),
-            border: active
-                ? Border.all(
-                    color: WindowTokens.segmentEdge,
-                    width: 0.5,
-                    strokeAlign: BorderSide.strokeAlignInside,
-                  )
-                : null,
-            boxShadow: active && Grey.light
-                ? [
-                    BoxShadow(
-                      color: WindowTokens.segmentShadow,
-                      offset: const Offset(0, 1),
-                      blurRadius: 2,
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(label, style: TextStyles.micro(Grey.g63)),
-              SizedBox(width: Shape.s(4)),
-              Flexible(
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.micro(
-                    active ? Grey.g95 : (hot ? Grey.g95 : Grey.g76),
-                  ).copyWith(fontWeight: active ? FontWeight.w600 : null),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
-}
-
-/// Collapsible `OpenType` section showing live before/after glyph comparisons
-/// for every user-facing feature in the active font, plus arbitrary tag entry.
-/// Works for both whole-layer `font_features` and scoped selection/`@class` CSS rules.
-class TextFeaturesFold extends StatefulWidget {
-  const TextFeaturesFold({
-    required this.doc,
-    required this.supported,
-    required this.featureNames,
-    required this.fontFamily,
-    this.rawFeatures,
-    this.onWriteFeatures,
-    this.scopeLabel,
-    super.key,
-  });
-
-  final InspectorValues doc;
-  final Set<String> supported;
-  final Map<String, String> featureNames;
-  final String? fontFamily;
-  final String? rawFeatures;
-  final ValueChanged<String>? onWriteFeatures;
-  final String? scopeLabel;
-
-  @override
-  State<TextFeaturesFold> createState() => _TextFeaturesFoldState();
-}
-
-class _TextFeaturesFoldState extends State<TextFeaturesFold> {
-  bool _adding = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final doc = widget.doc;
-    final fontFeaturesKey = InspectorKey.value('font_features');
-    final raw = widget.rawFeatures ?? doc.strings[fontFeaturesKey] ?? '';
-    void write(String next) {
-      if (widget.onWriteFeatures case final cb?) {
-        cb(next);
-      } else {
-        doc.str(fontFeaturesKey, next);
-      }
-    }
-
-    final activeTokens = parseFeatureTokens(raw);
-    final activeByTag = {for (final t in activeTokens) featureTagOf(t): t};
-    final exposed = exposedOpenTypeTags(widget.supported);
-    final custom = [
-      for (final t in activeTokens)
-        if (!exposed.contains(featureTagOf(t))) t,
-    ];
-    if (exposed.isEmpty && custom.isEmpty && !_adding) {
-      return const SizedBox.shrink();
-    }
-    final open = doc.flags['text.ot'] ?? false;
-    final label = widget.scopeLabel == null
-        ? 'OpenType'
-        : 'OpenType · ${widget.scopeLabel}';
-
-    return InspectorFold(
-      triggerKey: const ValueKey('text:ot:toggle'),
-      label: label,
-      summary: activeTokens.isNotEmpty ? activeTokens.join('  ') : null,
-      open: open,
-      onChanged: (v) => doc.flag('text.ot', v),
-      panel: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: Shape.z(240)),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final tag in exposed)
-                    _FeatureCompareRow(
-                      key: ValueKey('text:ot:$tag'),
-                      tag: tag,
-                      token: activeByTag[tag],
-                      spec: resolveOtFeatureSpec(tag, widget.featureNames),
-                      fontFamily: widget.fontFamily,
-                      onTap: () => write(toggleFeatureToken(raw, tag)),
-                      onCycleVariant: isMultiVariantFeature(tag)
-                          ? () => write(cycleFeatureVariant(raw, tag))
-                          : null,
-                    ),
-                  for (final tok in custom)
-                    _FeatureCompareRow(
-                      key: ValueKey('text:ot:${featureTagOf(tok)}'),
-                      tag: featureTagOf(tok),
-                      token: tok,
-                      spec: resolveOtFeatureSpec(
-                        featureTagOf(tok),
-                        widget.featureNames,
-                      ),
-                      fontFamily: widget.fontFamily,
-                      onTap: () =>
-                          write(toggleFeatureToken(raw, featureTagOf(tok))),
-                      onCycleVariant: isMultiVariantFeature(featureTagOf(tok))
-                          ? () => write(
-                              cycleFeatureVariant(raw, featureTagOf(tok)),
-                            )
-                          : null,
-                    ),
-                ],
-              ),
-            ),
-          ),
-          SizedBox(height: Shape.s(3)),
-          if (_adding)
-            Container(
-              height: Shape.z(22),
-              padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-              decoration: BoxDecoration(
-                color: InspectorSkin.well,
-                borderRadius: Shape.round(4),
-                border: Border.all(color: Accent.ink),
-              ),
-              alignment: Alignment.centerLeft,
-              child: TypedField(
-                key: const ValueKey('text:ot:input'),
-                text: '',
-                take: true,
-                standing: true,
-                placeholder: 'ss05, -kern, salt=2',
-                placeholderStyle: TextStyles.micro(Grey.g63),
-                style: TextStyles.micro(Grey.g95),
-                cursor: Grey.g95,
-                backgroundCursor: Grey.g20,
-                selection: Role.selected.withValues(alpha: 0.4),
-                onDone: (said) {
-                  if (said != null && said.trim().isNotEmpty) {
-                    write(addFeatureToken(raw, said));
-                  }
-                  if (mounted) setState(() => _adding = false);
-                },
-              ),
-            )
-          else
-            maybeTip(
-              context,
-              'Add any OpenType tag (e.g. ss05, -kern, cv01=2, salt=3)',
-              _QuietAddRow(
-                key: const ValueKey('text:ot:add'),
-                label: '+ Add tag',
-                onTap: () => setState(() => _adding = true),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One OpenType feature row showing a live `OFF → ON` specimen rendered in the
-/// active font so the glyph change is visible by direct comparison.
 class _FeatureCompareRow extends StatelessWidget {
   const _FeatureCompareRow({
     required this.tag,
@@ -1275,9 +1656,8 @@ class _FeatureCompareRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            // Direct before -> after specimen in the real font (scale-clamped against overflow).
             SizedBox(
-              width: Shape.z(64),
+              width: Shape.z(56),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
@@ -1292,7 +1672,7 @@ class _FeatureCompareRow extends StatelessWidget {
                       ),
                     ),
                     Padding(
-                      padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
+                      padding: EdgeInsets.symmetric(horizontal: Shape.s(3)),
                       child: Text('→', style: TextStyles.micro(Grey.g63)),
                     ),
                     Text(
@@ -1318,7 +1698,7 @@ class _FeatureCompareRow extends StatelessWidget {
                 ).copyWith(fontWeight: active ? FontWeight.w600 : null),
               ),
             ),
-            if (active && onCycleVariant != null) ...[
+            if (active && onCycleVariant != null)
               maybeTip(
                 context,
                 'Step alternate variant index (1 → 2 → 3…)',
@@ -1347,8 +1727,8 @@ class _FeatureCompareRow extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-            ] else
+              )
+            else
               Text(
                 token ?? tag,
                 style: TextStyles.micro(active ? Accent.ink : Grey.g63),
