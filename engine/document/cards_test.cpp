@@ -1099,5 +1099,33 @@ TEST(Cards, SharedFieldDepositAndExternalLiftDagOrdering) {
   EXPECT_LT(itDep3, itCons);
 }
 
+TEST(Cards, PostSolverReadVelocityAndBoxMetrics) {
+  Layer doc("shape");
+  // Layer 1 moves along x from 0 to 4 over 1 second (vx = +4, speed = 4, angle = 0),
+  // and scales from 1 to 2 (box_w = 1.0 -> 2.0, box_right = x + 0.5 * box_w).
+  EXPECT_TRUE(doc_key(*doc.d, 1, "x", 0.0, 0.0));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "x", 1.0, 4.0));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "scale_x", 0.0, 1.0));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "scale_x", 1.0, 2.0));
+
+  // Layer 2 reacts to Layer 1's Post-Solver speed, box_right, and angle via `solved` and `ref`.
+  doc.Say("kind", "shape", 2);
+  doc.Say("signals",
+          "scale_x = 1 2 solved 1 speed 0 8\n"
+          "x = 0 10 solved 1 box_right 0 10\n"
+          "rotate = -180 180 ref 1 angle -180 180",
+          2);
+
+  // At t=0.5: x=2.0, scale_x=1.5 -> box_w=1.5, box_right=2.75; vx=4.0, speed=4.0 -> norm 0.5 -> scale_x=1.5.
+  EXPECT_NEAR(doc_number(*doc.d, 2, "scale_x", 0.5, 1.0), 1.5, 1e-2);
+  EXPECT_NEAR(doc_number(*doc.d, 2, "x", 0.5, 0.0), 2.75, 1e-2);
+  EXPECT_NEAR(doc_number(*doc.d, 2, "rotate", 0.5, 0.0), 0.0, 1e-2);
+
+  // Self-cycle guard: layer reading its own speed on x must not recurse infinitely.
+  doc.Say("kind", "shape", 3);
+  doc.Say("signals", "x = 0 5 solved 3 speed 0 10", 3);
+  EXPECT_TRUE(std::isfinite(doc_number(*doc.d, 3, "x", 0.5, 0.0)));
+}
+
 }  // namespace
 }  // namespace motolii

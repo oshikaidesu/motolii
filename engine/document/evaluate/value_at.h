@@ -114,7 +114,8 @@ struct DocValueCache {
       Ref,
       Index,
       Field,
-      Beat
+      Beat,
+      Solved
     } source = Source::Wave;
     bool muted = false;
     Transition how = Transition::Auto;

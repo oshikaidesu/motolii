@@ -21,6 +21,7 @@
 
 #include "community/quickjs/script.h"
 #include "document/document.h"
+#include "document/scripts/script_reads.h"
 #include "document/scripts/scripts.h"
 #include "media/live_input.h"
 #include "media/midi_notes.h"
@@ -670,6 +671,13 @@ DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
       pipe.b = 0.0;  // phase offset in beats
       pipe.c = 4.0;  // cycle count for step mode
       in >> pipe.sub >> pipe.a >> pipe.b >> pipe.c;
+    } else if (kind == "solved") {
+      pipe.source = DocValueCache::SignalPipe::Source::Solved;
+      pipe.ref = 0;
+      pipe.sub = "speed";
+      pipe.a = 0.0;
+      pipe.b = 1.0;
+      in >> pipe.ref >> pipe.sub >> pipe.a >> pipe.b;
     } else {
       continue;
     }
@@ -894,6 +902,126 @@ struct SignalEvalStack {
   }
 };
 
+// Returns true if `metric` names a Post-Solver Read quantity (world position,
+// bounding box, resolved velocity/speed/accel/angle, or physics impact/omega).
+bool is_post_solver_metric(std::string_view m) {
+  return m == "world_x" || m == "world_y" || m == "world_z" ||
+         m == "box_x" || m == "box_y" || m == "box_w" || m == "box_h" ||
+         m == "box_right" || m == "box_top" || m == "vx" || m == "vy" ||
+         m == "vz" || m == "speed" || m == "accel" || m == "angle" ||
+         m == "impact" || m == "omega";
+}
+
+// Evaluates resolved post-layout / post-parent / post-physics world pose,
+// bounding box, and finite-difference (or Jolt) velocity for `target`.
+double eval_post_solver_metric(Doc& d, int target, const std::string& metric,
+                               const EvalCtx& ctx) {
+  static thread_local std::array<int, 8> activeLayers{};
+  static thread_local int activeDepth = 0;
+  for (int i = 0; i < activeDepth; ++i)
+    if (activeLayers[(size_t)i] == target) return 0.0;
+  if (activeDepth >= (int)activeLayers.size()) return 0.0;
+  struct ActiveGuard {
+    int& depth;
+    ActiveGuard(int& dep, int lid) : depth(dep) {
+      activeLayers[(size_t)depth++] = lid;
+    }
+    ~ActiveGuard() { --depth; }
+  } guard(activeDepth, target);
+
+  const DocEvalHost& host = doc_eval_host();
+  const int copyIdx = ctx.count > 1 ? ctx.index : 0;
+  const bool isMember = ctx.count > 1;
+  const auto sample_pos = [&](double t, filament::math::double3& pos,
+                              filament::math::double2& scale) {
+    if (host.place) {
+      const filament::math::mat4 m =
+          host.place(d, target, t, 0, copyIdx, isMember);
+      pos = m[3].xyz;
+      scale = {std::sqrt(m[0].x * m[0].x + m[0].y * m[0].y + m[0].z * m[0].z),
+               std::sqrt(m[1].x * m[1].x + m[1].y * m[1].y + m[1].z * m[1].z)};
+      return;
+    }
+    pos = {doc_number(d, target, "x", t, 0.0),
+           doc_number(d, target, "y", t, 0.0),
+           doc_number(d, target, "z", t, 0.0)};
+    scale = {std::fabs(doc_number(d, target, "scale_x", t, 1.0)),
+             std::fabs(doc_number(d, target, "scale_y", t, 1.0))};
+  };
+
+  DocEvalBodyTelemetry tb{};
+  if (host.body_telemetry) tb = host.body_telemetry(d, target, copyIdx, ctx.time);
+  if (metric == "impact") return tb.valid ? tb.impact : 0.0;
+  if (metric == "omega") return tb.valid ? tb.omega : 0.0;
+
+  filament::math::double3 pos{0.0};
+  filament::math::double2 sc{1.0};
+  if (tb.valid && (metric == "world_x" || metric == "world_y" ||
+                   metric == "world_z" || metric == "vx" || metric == "vy" ||
+                   metric == "vz" || metric == "speed" || metric == "angle")) {
+    pos = {tb.x, tb.y, tb.z};
+    if (metric == "world_x") return pos.x;
+    if (metric == "world_y") return pos.y;
+    if (metric == "world_z") return pos.z;
+    if (metric == "vx") return tb.vx;
+    if (metric == "vy") return tb.vy;
+    if (metric == "vz") return tb.vz;
+    if (metric == "speed")
+      return std::sqrt(tb.vx * tb.vx + tb.vy * tb.vy + tb.vz * tb.vz);
+    if (metric == "angle") return std::atan2(tb.vy, tb.vx) * 180.0 / M_PI;
+  }
+
+  sample_pos(ctx.time, pos, sc);
+  if (tb.valid) pos = {tb.x, tb.y, tb.z};
+  if (metric == "world_x") return pos.x;
+  if (metric == "world_y") return pos.y;
+  if (metric == "world_z") return pos.z;
+
+  if (metric == "box_w" || metric == "box_h" || metric == "box_x" ||
+      metric == "box_y" || metric == "box_right" || metric == "box_top") {
+    filament::math::float2 half{0.5f, 0.5f};
+    if (host.half) host.half(d, target, &half, nullptr);
+    const double bw = 2.0 * (double)half.x * sc.x;
+    const double bh = 2.0 * (double)half.y * sc.y;
+    if (metric == "box_w") return bw;
+    if (metric == "box_h") return bh;
+    if (metric == "box_x") return pos.x - 0.5 * bw;
+    if (metric == "box_y") return pos.y - 0.5 * bh;
+    if (metric == "box_right") return pos.x + 0.5 * bw;
+    return pos.y + 0.5 * bh;
+  }
+
+  // Scrub-deterministic central-difference velocity and acceleration.
+  constexpr double kDt = 1.0 / 120.0;
+  const double t0 = std::max(0.0, ctx.time - kDt);
+  const double t1 = ctx.time + kDt;
+  const double span = std::max(1e-6, t1 - t0);
+  filament::math::double3 p0{0.0}, p1{0.0};
+  filament::math::double2 dummy{1.0};
+  sample_pos(t0, p0, dummy);
+  sample_pos(t1, p1, dummy);
+  const filament::math::double3 v = (p1 - p0) / span;
+  if (metric == "vx") return v.x;
+  if (metric == "vy") return v.y;
+  if (metric == "vz") return v.z;
+  const double spd = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+  if (metric == "speed") return spd;
+  if (metric == "angle")
+    return spd > 1e-6 ? std::atan2(v.y, v.x) * 180.0 / M_PI : 0.0;
+  if (metric == "accel") {
+    const double dtA = std::max(1e-6, ctx.time - t0);
+    const double dtB = std::max(1e-6, t1 - ctx.time);
+    const filament::math::double3 vPrev = (pos - p0) / dtA;
+    const filament::math::double3 vNext = (p1 - pos) / dtB;
+    const double sPrev =
+        std::sqrt(vPrev.x * vPrev.x + vPrev.y * vPrev.y + vPrev.z * vPrev.z);
+    const double sNext =
+        std::sqrt(vNext.x * vNext.x + vNext.y * vNext.y + vNext.z * vNext.z);
+    return (sNext - sPrev) / (0.5 * (dtA + dtB));
+  }
+  return 0.0;
+}
+
 // Evaluates one normalized 0..1 signal source under `ctx`, cycle- and DoS-guarded.
 double eval_signal_source(Doc& d, int layer, const char* owner_prop,
                           const DocValueCache::SignalPipe& p,
@@ -947,7 +1075,18 @@ double eval_signal_source(Doc& d, int layer, const char* owner_prop,
       if (target <= 0 || st.contains(target, p.sub)) return 0.0;
       const double span = p.b - p.a;
       if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
-      const double v = doc_number(d, target, p.sub.c_str(), ctx, p.a);
+      const double v = is_post_solver_metric(p.sub)
+                           ? eval_post_solver_metric(d, target, p.sub, ctx)
+                           : doc_number(d, target, p.sub.c_str(), ctx, p.a);
+      return clamp01((v - p.a) / span);
+    }
+    case DocValueCache::SignalPipe::Source::Solved: {
+      if (p.sub.empty()) return 0.0;
+      const int target = p.ref > 0 ? p.ref : layer;
+      if (target <= 0 || st.contains(target, p.sub)) return 0.0;
+      const double span = p.b - p.a;
+      if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
+      const double v = eval_post_solver_metric(d, target, p.sub, ctx);
       return clamp01((v - p.a) / span);
     }
     case DocValueCache::SignalPipe::Source::Index: {
