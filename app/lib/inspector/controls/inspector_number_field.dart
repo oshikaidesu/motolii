@@ -12,8 +12,10 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
+import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/context_menu.dart'
     show ContextMenu, ContextMenuItem, ContextMenuState;
 import 'package:motolii/widgets/controls.dart' show Pressable;
@@ -304,6 +306,217 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
       p.dx > w - InspectorSkin.glyph - InspectorSkin.tilePad &&
       (widget.glyphTall || p.dy < InspectorSkin.glyph + InspectorSkin.tilePad);
 
+  bool _inSignalDot(Offset p) =>
+      !widget.compact &&
+      _propName != null &&
+      p.dx <= Shape.z(10) &&
+      p.dy <= Shape.z(18);
+
+  bool _ownsPointer(Offset p, double w) => _inGlyph(p, w) || _inSignalDot(p);
+
+  List<SignalLine> _signalLines(InspectorValues doc, String prop) => [
+    for (final line in parseSignalLines(
+      doc.strings[InspectorKey.value('signals')] ?? '',
+    ))
+      if (line.pipe?.prop == prop) line,
+  ];
+
+  void _commitSignals(InspectorValues doc, String next) {
+    doc.actions.onPreviewSignals?.call(null);
+    doc.str(InspectorKey.value('signals'), next);
+  }
+
+  void _quickConnectLastSignal(InspectorValues doc, String prop) {
+    final layers = doc.actions.layerChoices?.call() ?? const [];
+    final raw = doc.strings[InspectorKey.value('signals')] ?? '';
+    final last = SignalPipeMemory.last;
+    final (lo, hi) = defaultSignalRange(
+      min: _p.min,
+      max: _p.max,
+      current: doc.get(widget.id),
+      op: last?.op ?? '+',
+    );
+    final SignalPipe pipe;
+    final String label;
+    if (last != null) {
+      pipe = SignalPipe(
+        prop: prop,
+        muted: false,
+        op: last.op,
+        lo: lo,
+        hi: hi,
+        source: last.source,
+        args: last.args,
+      );
+      label = last.label;
+    } else {
+      final first = signalPresetsFor(
+        min: _p.min,
+        max: _p.max,
+        current: doc.get(widget.id),
+        layers: layers,
+      ).first;
+      pipe = SignalPipe(
+        prop: prop,
+        muted: false,
+        op: first.op,
+        lo: first.lo,
+        hi: first.hi,
+        source: first.source,
+        args: first.args,
+      );
+      label = first.label;
+    }
+    SignalPipeMemory.remember(label, pipe);
+    _commitSignals(doc, appendSignalPipe(raw, pipe));
+  }
+
+  void _openSignalMenu(Offset at) {
+    final prop = _propName;
+    if (prop == null) return;
+    final doc = _x.doc;
+    final raw = doc.strings[InspectorKey.value('signals')] ?? '';
+    final lines = _signalLines(doc, prop);
+    final layers = doc.actions.layerChoices?.call() ?? const [];
+    final layerNames = {for (final l in layers) l.id: l.name};
+    final existingIds = layerNames.keys.toSet();
+    final preview = doc.actions.onPreviewSignals;
+
+    ContextMenuItem previewItem(
+      String id,
+      String label,
+      String candidate,
+      VoidCallback commit, {
+      String keys = '',
+    }) => ContextMenuItem(
+      label,
+      commit,
+      id: id,
+      keys: keys,
+      onHover: preview == null ? null : (on) => preview(on ? candidate : null),
+    );
+
+    final items = <ContextMenuItem>[];
+    for (final line in lines) {
+      final pipe = line.pipe!;
+      final src = pipe.shortSource(layerNames);
+      final broken = pipe.isBroken(existingIds);
+      if (broken && layers.isNotEmpty) {
+        final brokenId = pipe.refLayerId!;
+        for (final other in layers.take(3)) {
+          final repaired = repairSignalLayerRef(raw, brokenId, other.id);
+          items.add(
+            previewItem(
+              'sig-fix-${line.index}-${other.id}',
+              'Fix missing ref → ${other.name}',
+              repaired,
+              () => _commitSignals(doc, repaired),
+            ),
+          );
+        }
+      }
+      final toggled = updateSignalLine(
+        raw,
+        line.index,
+        pipe.copyWith(muted: !pipe.muted),
+      );
+      items.add(
+        previewItem(
+          'sig-mute-${line.index}',
+          '${pipe.muted ? 'Unmute' : 'Mute'} ${pipe.op} $src',
+          toggled,
+          () => _commitSignals(doc, toggled),
+          keys: '${pipe.formatNumber(pipe.lo)}..${pipe.formatNumber(pipe.hi)}',
+        ),
+      );
+      if (pipe.isNumeric) {
+        final nextOp = nextSignalOp(pipe.op);
+        final cycled = updateSignalLine(
+          raw,
+          line.index,
+          pipe.copyWith(op: nextOp),
+        );
+        items.add(
+          previewItem(
+            'sig-op-${line.index}',
+            'Mode: ${pipe.op} → $nextOp ($src)',
+            cycled,
+            () => _commitSignals(doc, cycled),
+          ),
+        );
+      }
+      final removed = updateSignalLine(raw, line.index, null);
+      items.add(
+        previewItem(
+          'sig-del-${line.index}',
+          'Remove $src',
+          removed,
+          () => _commitSignals(doc, removed),
+        ),
+      );
+    }
+
+    if (lines.isNotEmpty) items.add(const ContextMenuItem.rule());
+
+    final last = SignalPipeMemory.last;
+    if (last != null) {
+      final (lo, hi) = defaultSignalRange(
+        min: _p.min,
+        max: _p.max,
+        current: doc.get(widget.id),
+        op: last.op,
+      );
+      final pipe = SignalPipe(
+        prop: prop,
+        muted: false,
+        op: last.op,
+        lo: lo,
+        hi: hi,
+        source: last.source,
+        args: last.args,
+      );
+      final next = appendSignalPipe(raw, pipe);
+      items.add(
+        previewItem('sig-last:$prop', 'Last used · ${last.label}', next, () {
+          SignalPipeMemory.remember(last.label, pipe);
+          _commitSignals(doc, next);
+        }, keys: '⌥Click'),
+      );
+      items.add(const ContextMenuItem.rule());
+    }
+
+    for (final preset in signalPresetsFor(
+      min: _p.min,
+      max: _p.max,
+      current: doc.get(widget.id),
+      layers: layers,
+    )) {
+      final pipe = SignalPipe(
+        prop: prop,
+        muted: false,
+        op: preset.op,
+        lo: preset.lo,
+        hi: preset.hi,
+        source: preset.source,
+        args: preset.args,
+      );
+      final next = appendSignalPipe(raw, pipe);
+      items.add(
+        previewItem(
+          'sig-add-${preset.id}:$prop',
+          '+ ${preset.label}',
+          next,
+          () {
+            SignalPipeMemory.remember(preset.label, pipe);
+            _commitSignals(doc, next);
+          },
+        ),
+      );
+    }
+
+    _menu.currentState?.show(at, items, onClose: () => preview?.call(null));
+  }
+
   // Whether the keyframe mark is drawn, and its state.
   bool _marked = false;
   KeyframeState _keys = KeyframeState.off;
@@ -328,6 +541,14 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         widget.id,
         now == KeyframeState.at ? KeyframeState.anim : KeyframeState.at,
       );
+      return true;
+    }
+    if (e.buttons == kPrimaryButton && _inSignalDot(e.localPosition)) {
+      if (HardwareKeyboard.instance.isAltPressed && _propName != null) {
+        _quickConnectLastSignal(_x.doc, _propName!);
+      } else {
+        _openSignalMenu(Offset(Shape.z(8), Shape.z(22)));
+      }
       return true;
     }
     if (_inGlyph(e.localPosition, w) || e.buttons != kPrimaryButton) {
@@ -383,6 +604,25 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final curVal = x.doc.get(widget.id);
     final isModified =
         !widget.compact && curVal != null && (curVal - _p.def).abs() > 1e-4;
+    final propName = _propName;
+    final sigLines = propName == null
+        ? const <SignalLine>[]
+        : _signalLines(x.doc, propName);
+    final hasActiveNumericSignal = sigLines.any(
+      (l) => l.pipe != null && !l.pipe!.muted && l.pipe!.isNumeric,
+    );
+    final hasAnyActiveSignal = sigLines.any(
+      (l) => l.pipe != null && !l.pipe!.muted,
+    );
+    final existingLayerIds = sigLines.isEmpty
+        ? const <int>{}
+        : <int>{
+            for (final other in x.doc.actions.layerChoices?.call() ?? const [])
+              other.id,
+          };
+    final hasBrokenSignal = sigLines.any(
+      (l) => l.pipe?.isBroken(existingLayerIds) ?? false,
+    );
     final field = ContextMenu(
       key: _menu,
       child: NumberField(
@@ -417,11 +657,15 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         onDrop: () => _x.doc.endGesture(),
         onReset: _reset,
         onPress: _press,
-        ownsPress: _inGlyph,
+        ownsPress: _ownsPointer,
         onKey: _key,
         past: _past,
         min: _p.min,
         max: _p.max,
+        baseValue: hasActiveNumericSignal && propName != null
+            ? () => _x.doc.actions.baseValueOf?.call(propName)
+            : null,
+        modColor: WindowTokens.accent,
         bipolar: _p.look == ParameterLook.bipolar,
         caption: widget.compact ? null : widget.caption,
         inline: widget.compact,
@@ -444,22 +688,112 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final revertRight = widget.glyph != null
         ? InspectorSkin.glyph + _pad
         : _pad - 3;
-    return !isModified
-        ? field
-        : Stack(
-            children: [
-              field,
-              Positioned(
-                top: 4,
-                right: revertRight,
-                child: _RevertDot(
-                  key: ValueKey('revert:${widget.id}'),
-                  defaultLabel: formatNumber(_p.def, _p.dec),
-                  onReset: _reset,
-                ),
-              ),
-            ],
+    final showSignalDot = !widget.compact && propName != null;
+    if (!isModified && !showSignalDot) return field;
+    return Stack(
+      children: [
+        field,
+        if (showSignalDot)
+          Positioned(
+            top: Shape.s(4),
+            left: 0.5,
+            child: _SignalSocketDot(
+              key: ValueKey('signal-dot:${widget.id}'),
+              count: sigLines.length,
+              active: hasAnyActiveSignal,
+              broken: hasBrokenSignal,
+              onTap: () {
+                if (HardwareKeyboard.instance.isAltPressed) {
+                  _quickConnectLastSignal(_x.doc, propName);
+                } else {
+                  _openSignalMenu(Offset(Shape.z(8), Shape.z(22)));
+                }
+              },
+            ),
+          ),
+        if (isModified)
+          Positioned(
+            top: 4,
+            right: revertRight,
+            child: _RevertDot(
+              key: ValueKey('revert:${widget.id}'),
+              defaultLabel: formatNumber(_p.def, _p.dec),
+              onReset: _reset,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Quiet left-edge signal socket inside the 8px tile margin; never overlaps caption or right-edge marks.
+class _SignalSocketDot extends StatelessWidget {
+  const _SignalSocketDot({
+    super.key,
+    required this.count,
+    required this.active,
+    required this.broken,
+    required this.onTap,
+  });
+
+  final int count;
+  final bool active;
+  final bool broken;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tip = broken
+        ? 'Broken signal reference · Click to fix'
+        : count == 0
+        ? 'Connect signal · ⌥Click for last used'
+        : active
+        ? '$count active signal${count > 1 ? 's' : ''} · Click to edit'
+        : '$count muted signal${count > 1 ? 's' : ''} · Click to edit';
+    return Pressable(
+      tip: tip,
+      onTap: onTap,
+      builder: (_, hot) {
+        final d = Shape.z(hot ? 5.0 : (count > 0 ? 4.0 : 3.5));
+        final Color fill;
+        final Border? border;
+        if (broken) {
+          fill = DarkGrey.transparent;
+          border = Border.all(color: Role.warning, width: 1.3);
+        } else if (active) {
+          fill = WindowTokens.accent;
+          border = count > 1
+              ? Border.all(color: Grey.g95.withValues(alpha: .75), width: 1)
+              : null;
+        } else if (count > 0) {
+          fill = DarkGrey.transparent;
+          border = Border.all(color: hot ? Grey.g95 : Grey.g56, width: 1.1);
+        } else {
+          // Faint hollow ring when unconnected so the entry point stays discoverable without visual noise.
+          fill = DarkGrey.transparent;
+          border = Border.all(
+            color: hot ? WindowTokens.accent : Grey.g56.withValues(alpha: .22),
+            width: 1.0,
           );
+        }
+        return SizedBox(
+          width: Shape.z(7),
+          height: Shape.z(14),
+          child: Center(
+            child: AnimatedContainer(
+              duration: Motion.effectsDur,
+              width: d,
+              height: d,
+              decoration: BoxDecoration(
+                color: fill,
+                border: border,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

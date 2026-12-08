@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/agent_code_badge.dart';
@@ -12,17 +13,23 @@ import 'package:motolii/inspector/controls/parameter_inference.dart'
     show Parameter;
 import 'package:motolii/inspector/effect_drag_ghost.dart';
 import 'package:motolii/inspector/host_cards.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/section.dart';
+import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/context_menu.dart'
+    show ContextMenu, ContextMenuItem, ContextMenuState;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
+import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
 
 /// Draws every card of the panel the same way: one field per Parameter of its declaration, keyed `v_` plus the param name.
 class ValuesCard extends StatefulWidget {
@@ -89,6 +96,27 @@ class _ValuesCardState extends State<ValuesCard> {
     // The index of this card among the movable effects, or -1. Effects can be dragged up or down their stack
     final at = doc.layer.movable.indexOf(card.name);
     final bypassed = at >= 0 && doc.layer.cardsOff.contains(card.name);
+    final rawSignals = doc.strings[InspectorKey.value('signals')] ?? '';
+    final cardProps = <String, Parameter>{
+      for (final p in card.params) ...{
+        p.id: p,
+        for (final vid in paramDefaults(p).keys)
+          ?InspectorKey.stripValue(vid): p,
+      },
+    };
+    final cardSignals = [
+      for (final line in parseSignalLines(rawSignals))
+        if (line.pipe != null && cardProps.containsKey(line.pipe!.prop)) line,
+    ];
+    final hasSignals = cardSignals.isNotEmpty;
+    final hasActiveSignals = cardSignals.any((l) => !l.pipe!.muted);
+    final signalLayers = hasSignals
+        ? (doc.actions.layerChoices?.call() ?? const <MacroLayerChoice>[])
+        : const <MacroLayerChoice>[];
+    final signalLayerIds = {for (final l in signalLayers) l.id};
+    final hasBrokenSignals = cardSignals.any(
+      (l) => l.pipe!.isBroken(signalLayerIds),
+    );
     final sect = Section(
       title: card.name,
       tone: card.tone,
@@ -96,7 +124,8 @@ class _ValuesCardState extends State<ValuesCard> {
       leading: doc.actions.cardPreview?.call(card.name, paramIds),
       bypassed: bypassed,
       trailing:
-          temp == null &&
+          !hasSignals &&
+              temp == null &&
               editCode == null &&
               !canInlineGuide &&
               openGuide == null &&
@@ -107,6 +136,33 @@ class _ValuesCardState extends State<ValuesCard> {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (hasSignals)
+                  Padding(
+                    padding: EdgeInsets.only(right: Shape.s(6)),
+                    child: Pressable(
+                      tip: hasBrokenSignals
+                          ? 'Broken signal reference in ${card.name}'
+                          : '${cardSignals.length} signal pipe${cardSignals.length > 1 ? 's' : ''}',
+                      builder: (_, _) => Container(
+                        key: ValueKey('card-signal-dot:${card.name}'),
+                        width: Shape.z(5),
+                        height: Shape.z(5),
+                        decoration: BoxDecoration(
+                          color: hasBrokenSignals
+                              ? DarkGrey.transparent
+                              : (hasActiveSignals
+                                    ? WindowTokens.accent
+                                    : DarkGrey.transparent),
+                          border: hasBrokenSignals
+                              ? Border.all(color: Role.warning, width: 1.2)
+                              : (!hasActiveSignals
+                                    ? Border.all(color: Grey.g56, width: 1)
+                                    : null),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ),
                 if (canInlineGuide || openGuide != null)
                   Pressable(
                     key: ValueKey('card-guide:${card.name}'),
@@ -391,6 +447,15 @@ class _ValuesCardState extends State<ValuesCard> {
               ),
           ];
         }(),
+        if (hasSignals)
+          _CardSignalFooter(
+            key: ValueKey('card-signals:${card.name}'),
+            rawSignals: rawSignals,
+            lines: cardSignals,
+            paramsById: cardProps,
+            layers: signalLayers,
+            doc: doc,
+          ),
       ],
     );
     final shown = PastRange(flag: '$k.past', child: sect);
@@ -617,6 +682,264 @@ class _CardHintBar extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Quiet 1-line hairline signal summary at the bottom of a card when 1+ pipes target its parameters.
+/// Click toggles `!` mute (or opens Fix for broken layer refs); horizontal drag scrubs amplitude live; right-click edits/removes.
+class _CardSignalFooter extends StatefulWidget {
+  const _CardSignalFooter({
+    super.key,
+    required this.rawSignals,
+    required this.lines,
+    required this.paramsById,
+    required this.layers,
+    required this.doc,
+  });
+
+  final String rawSignals;
+  final List<SignalLine> lines;
+  final Map<String, Parameter> paramsById;
+  final List<MacroLayerChoice> layers;
+  final InspectorValues doc;
+
+  @override
+  State<_CardSignalFooter> createState() => _CardSignalFooterState();
+}
+
+class _CardSignalFooterState extends State<_CardSignalFooter> {
+  final _menu = GlobalKey<ContextMenuState>();
+  String? _draft;
+  int? _draggingLine;
+  double _dragHi = 0;
+
+  void _commit(String next) {
+    widget.doc.actions.onPreviewSignals?.call(null);
+    widget.doc.str(InspectorKey.value('signals'), next);
+  }
+
+  void _openLineMenu(Offset at, SignalLine line, Map<int, String> layerNames) {
+    final pipe = line.pipe!;
+    final raw = widget.rawSignals;
+    final preview = widget.doc.actions.onPreviewSignals;
+    final existingIds = layerNames.keys.toSet();
+    final broken = pipe.isBroken(existingIds);
+
+    ContextMenuItem item(
+      String id,
+      String label,
+      String candidate,
+      VoidCallback run,
+    ) => ContextMenuItem(
+      label,
+      run,
+      id: id,
+      onHover: preview == null ? null : (on) => preview(on ? candidate : null),
+    );
+
+    final items = <ContextMenuItem>[];
+    if (broken && widget.layers.isNotEmpty) {
+      final brokenId = pipe.refLayerId!;
+      for (final other in widget.layers.take(4)) {
+        final repaired = repairSignalLayerRef(raw, brokenId, other.id);
+        items.add(
+          item(
+            'footer-fix-${line.index}-${other.id}',
+            'Fix missing ref → ${other.name}',
+            repaired,
+            () => _commit(repaired),
+          ),
+        );
+      }
+      items.add(const ContextMenuItem.rule());
+    }
+    final toggled = updateSignalLine(
+      raw,
+      line.index,
+      pipe.copyWith(muted: !pipe.muted),
+    );
+    items.add(
+      item(
+        'footer-mute-${line.index}',
+        pipe.muted ? 'Unmute' : 'Mute (!)',
+        toggled,
+        () => _commit(toggled),
+      ),
+    );
+    if (pipe.isNumeric) {
+      final nextOp = nextSignalOp(pipe.op);
+      final cycled = updateSignalLine(
+        raw,
+        line.index,
+        pipe.copyWith(op: nextOp),
+      );
+      items.add(
+        item(
+          'footer-op-${line.index}',
+          'Mode: ${pipe.op} → $nextOp',
+          cycled,
+          () => _commit(cycled),
+        ),
+      );
+    }
+    final removed = updateSignalLine(raw, line.index, null);
+    items.add(
+      item(
+        'footer-del-${line.index}',
+        'Remove signal',
+        removed,
+        () => _commit(removed),
+      ),
+    );
+    _menu.currentState?.show(at, items, onClose: () => preview?.call(null));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final layerNames = {for (final l in widget.layers) l.id: l.name};
+    final existingIds = layerNames.keys.toSet();
+    return ContextMenu(
+      key: _menu,
+      child: Container(
+        margin: EdgeInsets.only(top: Shape.s(4)),
+        padding: EdgeInsets.fromLTRB(
+          InspectorSkin.inset,
+          Shape.s(5),
+          InspectorSkin.inset,
+          Shape.s(6),
+        ),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: Grey.g20)),
+        ),
+        child: Wrap(
+          spacing: Shape.s(8),
+          runSpacing: Shape.s(3),
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final line in widget.lines)
+              _buildChip(line, layerNames, existingIds),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChip(
+    SignalLine line,
+    Map<int, String> layerNames,
+    Set<int> existingIds,
+  ) {
+    final pipe = line.pipe!;
+    final param = widget.paramsById[pipe.prop];
+    final propLabel = param?.label ?? pipe.prop;
+    final broken = pipe.isBroken(existingIds);
+    final isDragging = _draggingLine == line.index;
+    final shownHi = isDragging ? _dragHi : pipe.hi;
+    final src = pipe.shortSource(layerNames);
+    final range =
+        '${pipe.formatNumber(pipe.lo)}..${pipe.formatNumber(shownHi)}';
+    final label = broken
+        ? '⚠ $propLabel · $src (Fix)'
+        : '${pipe.muted ? '!' : ''}$propLabel ${pipe.op}$src $range';
+
+    return Listener(
+      onPointerDown: (e) {
+        if (e.buttons == kSecondaryButton) {
+          final box = _menu.currentContext?.findRenderObject() as RenderBox?;
+          final local = box?.globalToLocal(e.position) ?? Offset.zero;
+          _openLineMenu(local, line, layerNames);
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        supportedDevices: pressingDevices,
+        onTap: () {
+          if (broken) {
+            _openLineMenu(Offset(Shape.s(8), Shape.s(18)), line, layerNames);
+            return;
+          }
+          _commit(
+            updateSignalLine(
+              widget.rawSignals,
+              line.index,
+              pipe.copyWith(muted: !pipe.muted),
+            ),
+          );
+        },
+        onHorizontalDragStart: !pipe.isNumeric || broken
+            ? null
+            : (_) {
+                setState(() {
+                  _draggingLine = line.index;
+                  _dragHi = pipe.hi;
+                  _draft = widget.rawSignals;
+                });
+              },
+        onHorizontalDragUpdate: !pipe.isNumeric || broken
+            ? null
+            : (d) {
+                final step = param?.perPx ?? 0.5;
+                final nextHi = _dragHi + d.delta.dx * step;
+                final rounded = ((nextHi * 100).roundToDouble() / 100) + 0;
+                final nextText = updateSignalLine(
+                  widget.rawSignals,
+                  line.index,
+                  pipe.copyWith(hi: rounded),
+                );
+                setState(() {
+                  _dragHi = rounded;
+                  _draft = nextText;
+                });
+                widget.doc.actions.onPreviewSignals?.call(nextText);
+              },
+        onHorizontalDragEnd: !pipe.isNumeric || broken
+            ? null
+            : (_) {
+                final done = _draft;
+                setState(() {
+                  _draggingLine = null;
+                  _draft = null;
+                });
+                if (done != null && done != widget.rawSignals) {
+                  _commit(done);
+                } else {
+                  widget.doc.actions.onPreviewSignals?.call(null);
+                }
+              },
+        onHorizontalDragCancel: !pipe.isNumeric || broken
+            ? null
+            : () {
+                setState(() {
+                  _draggingLine = null;
+                  _draft = null;
+                });
+                widget.doc.actions.onPreviewSignals?.call(null);
+              },
+        child: Pressable(
+          cursor: pipe.isNumeric && !broken
+              ? SystemMouseCursors.resizeLeftRight
+              : SystemMouseCursors.click,
+          tip: broken
+              ? 'Referenced layer missing · Click to fix'
+              : 'Click: ${pipe.muted ? 'Unmute' : 'Mute'} · Drag: amplitude · Right-click: edit',
+          builder: (_, hot) => Text(
+            label,
+            key: ValueKey('card-signal-chip:${pipe.prop}:${line.index}'),
+            style:
+                TextStyles.micro(
+                  broken
+                      ? Role.warning
+                      : pipe.muted
+                      ? (hot ? Grey.g76 : Grey.g44)
+                      : (hot ? Grey.g95 : WindowTokens.accentInk),
+                ).copyWith(
+                  decoration: pipe.muted ? TextDecoration.lineThrough : null,
+                  fontWeight: broken || isDragging ? FontWeight.w600 : null,
+                ),
+          ),
+        ),
       ),
     );
   }

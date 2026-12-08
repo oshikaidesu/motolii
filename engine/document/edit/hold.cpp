@@ -694,9 +694,10 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     // `by` is the name of a property. Save its original value first, so that it
     // can be restored when the drag is discarded.
     const double before = was(by);
-    // `a` is the value the user sees. A value turned by a macro includes the
-    // macro's contribution, so subtract it; see expressions.h.
-    const double nextVal = doc_macro_own(d, h.layer, by, now, a);
+    // `a` is the value the user sees. Subtract macro and signal pipe
+    // contributions so dragging edits Base(t) without double-applying them.
+    const double nextVal = doc_signal_own(
+        d, h.layer, by, now, doc_macro_own(d, h.layer, by, now, a));
     ok = tries(by, nextVal);
     // Rebuild automatically whenever the layer's recorded build dependencies
     // read this property (or when a mesh shape toggles stroke_width 0 <-> >0).

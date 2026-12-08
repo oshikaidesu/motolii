@@ -21,6 +21,8 @@ class NumberSpec {
     this.glyph,
     this.caption,
     this.fill,
+    this.baseFill,
+    this.modColor,
     this.zeroAt = 0,
     this.bipolar = false,
     this.editing = false,
@@ -46,9 +48,12 @@ class NumberSpec {
 
   /// Position of the range mark from 0 to 1 along a bounded field. Null means the field has no range, so no mark is drawn.
   final double? fill;
+
+  /// Pre-signal Base(t) position from 0 to 1 when a signal pipe modulates this field.
+  final double? baseFill;
   final bool bipolar, editing, glyphTall, on, hot, live;
   final Color fillColor, borderColor, rangeColor;
-  final Color? keyDot;
+  final Color? keyDot, modColor;
 
   /// Draws the keyframe mark hollow: the property can be keyframed but has no keyframe here.
   /// This follows Alight Motion's empty diamond beside a value.
@@ -98,7 +103,42 @@ Widget usualNumber(BuildContext context, NumberSpec n) {
       borderRadius: Shape.round(5),
       child: Stack(
         children: [
-          if (n.fill != null && n.bipolar)
+          if (n.fill != null && n.baseFill != null) ...[
+            // Quiet two-layer track: steady Base(t) fill + live ΣMod excursion + 4px Base tick.
+            Positioned(
+              left: n.bipolar
+                  ? (n.width - 2) *
+                        (n.baseFill! < n.zeroAt ? n.baseFill! : n.zeroAt)
+                  : 0,
+              bottom: 0,
+              height: Shape.z(2),
+              width: n.bipolar
+                  ? math.max(1, (n.width - 2) * (n.baseFill! - n.zeroAt).abs())
+                  : (n.width - 2) * n.baseFill!,
+              child: ColoredBox(color: n.rangeColor),
+            ),
+            if ((n.fill! - n.baseFill!).abs() > 1e-4)
+              Positioned(
+                left: (n.width - 2) * math.min(n.baseFill!, n.fill!),
+                bottom: 0,
+                height: Shape.z(2),
+                width: math.max(
+                  1.5,
+                  (n.width - 2) * (n.fill! - n.baseFill!).abs(),
+                ),
+                child: ColoredBox(color: n.modColor ?? Accent.fill),
+              ),
+            Positioned(
+              left: ((n.width - 2) * n.baseFill! - 0.75).clamp(
+                0.0,
+                math.max(0.0, n.width - 3.5),
+              ),
+              bottom: 0,
+              width: 1.5,
+              height: Shape.z(4),
+              child: ColoredBox(color: Grey.g95),
+            ),
+          ] else if (n.fill != null && n.bipolar)
             Positioned(
               left: (n.width - 2) * (n.fill! < n.zeroAt ? n.fill! : n.zeroAt),
               bottom: 0,

@@ -25,6 +25,7 @@ class ContextMenuItem {
     this.keys = '',
     this.why = '',
     this.id,
+    this.onHover,
   }) : colors = const [],
        picked = -1,
        pick = null;
@@ -34,6 +35,7 @@ class ContextMenuItem {
       keys = '',
       why = '',
       id = null,
+      onHover = null,
       colors = const [],
       picked = -1,
       pick = null;
@@ -44,11 +46,13 @@ class ContextMenuItem {
       go = null,
       keys = '',
       why = '',
-      id = null;
+      id = null,
+      onHover = null;
   final String label, keys, why;
 
   final String? id;
   final VoidCallback? go;
+  final ValueChanged<bool>? onHover;
   final List<Color> colors;
   final int picked;
   final void Function(int)? pick;
@@ -125,67 +129,71 @@ class ContextMenuList extends StatelessWidget {
           // A right press held down and let go here runs the row (ContextMenuState._let).
           metaData: it,
           behavior: HitTestBehavior.translucent,
-          child: NakedMenuItem<ContextMenuItem>(
-            key: ValueKey(it.id ?? 'ws-menu-${it.label}'),
-            value: it,
-            enabled: it.go != null,
-            semanticLabel: it.label,
-            builder: (_, st, _) {
-              final h = (st.isHovered || st.isFocused) && it.go != null;
-              final showWhy = it.go == null && it.why.isNotEmpty;
-              return ConstrainedBox(
-                constraints: BoxConstraints(minHeight: _row),
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: Shape.s(8),
-                    vertical: showWhy ? Shape.s(4) : 0,
-                  ),
-                  decoration: BoxDecoration(
-                    color: h ? Grey.g20 : null,
-                    borderRadius: Shape.round(4),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              it.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyles.name(
-                                it.go != null ? Grey.g91 : Grey.g56,
+          child: MouseRegion(
+            onEnter: it.onHover == null ? null : (_) => it.onHover!(true),
+            onExit: it.onHover == null ? null : (_) => it.onHover!(false),
+            child: NakedMenuItem<ContextMenuItem>(
+              key: ValueKey(it.id ?? 'ws-menu-${it.label}'),
+              value: it,
+              enabled: it.go != null,
+              semanticLabel: it.label,
+              builder: (_, st, _) {
+                final h = (st.isHovered || st.isFocused) && it.go != null;
+                final showWhy = it.go == null && it.why.isNotEmpty;
+                return ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: _row),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: Shape.s(8),
+                      vertical: showWhy ? Shape.s(4) : 0,
+                    ),
+                    decoration: BoxDecoration(
+                      color: h ? Grey.g20 : null,
+                      borderRadius: Shape.round(4),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                it.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyles.name(
+                                  it.go != null ? Grey.g91 : Grey.g56,
+                                ),
                               ),
                             ),
-                          ),
-                          if (it.keys.isNotEmpty) ...[
-                            SizedBox(width: Shape.s(8)),
-                            Text(
-                              it.keys,
-                              maxLines: 1,
-                              style: TextStyles.label(Grey.g56),
-                            ),
+                            if (it.keys.isNotEmpty) ...[
+                              SizedBox(width: Shape.s(8)),
+                              Text(
+                                it.keys,
+                                maxLines: 1,
+                                style: TextStyles.label(Grey.g56),
+                              ),
+                            ],
                           ],
-                        ],
-                      ),
-                      if (showWhy)
-                        Padding(
-                          padding: EdgeInsets.only(top: Shape.s(1)),
-                          child: Text(
-                            it.why,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyles.micro(Grey.g44),
-                          ),
                         ),
-                    ],
+                        if (showWhy)
+                          Padding(
+                            padding: EdgeInsets.only(top: Shape.s(1)),
+                            child: Text(
+                              it.why,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyles.micro(Grey.g44),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         );
 
@@ -337,6 +345,7 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
   List<ContextMenuItem> _items = const [];
   Offset? _from;
   bool _listening = false;
+  VoidCallback? _onClose;
 
   void _stopListening() {
     if (_listening) {
@@ -345,8 +354,17 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
     _listening = false;
   }
 
+  void _finishClose() {
+    _stopListening();
+    final cb = _onClose;
+    _onClose = null;
+    cb?.call();
+  }
+
   /// Opens the menu with [items] at [at]. Only one menu at a time.
-  void show(Offset at, List<ContextMenuItem> items) {
+  void show(Offset at, List<ContextMenuItem> items, {VoidCallback? onClose}) {
+    _onClose?.call();
+    _onClose = onClose;
     setState(() {
       _items = items;
       _at = at;
@@ -391,7 +409,7 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
   void dispose() {
     MenuHost.releaseActive(_m);
     WidgetsBinding.instance.removeObserver(this);
-    _stopListening();
+    _finishClose();
     super.dispose();
   }
 
@@ -399,7 +417,7 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
-      _stopListening();
+      _finishClose();
       if (_m.isOpen) _m.close();
     }
   }
@@ -430,7 +448,7 @@ class ContextMenuState extends State<ContextMenu> with WidgetsBindingObserver {
                 items: _items,
                 width: Shape.z(Gestures.menuWidth),
                 useRootOverlay: true,
-                onClose: _stopListening,
+                onClose: _finishClose,
                 child: const SizedBox.shrink(),
               ),
             ),

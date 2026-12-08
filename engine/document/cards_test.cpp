@@ -254,6 +254,40 @@ TEST(Cards, SignalsPipeDrivesNumbersRelativelyAndStacksWithoutMacrosCard) {
   EXPECT_TRUE(std::isfinite(doc_number(*shape.d, 2, "scale_x", 0, 1)));
 }
 
+TEST(Cards, SignalBaseAndOwnInversionAndLiveHoverPreview) {
+  Layer shape("shape");
+  ASSERT_TRUE(doc_key(*shape.d, 1, "rotate", 0.0, 10.0));
+  ASSERT_TRUE(doc_key(*shape.d, 1, "rotate", 1.0, 50.0));
+  // Stacked `+` then `*`: at t=0.25, base=20, wave=1.0 -> (base + 20) * 2 = 80.
+  shape.Say("signals",
+            "rotate + -20 20 wave sine 1.0 0.0\n"
+            "rotate * 2 2 wave sine 1.0 0.0\n"
+            "opacity = 0.2 0.8 wave sine 1.0 0.0");
+
+  double base = 0.0;
+  ASSERT_TRUE(doc_signal_base(*shape.d, 1, "rotate", 0.25, 0.0, &base));
+  EXPECT_NEAR(base, 20.0, 1e-5);
+  EXPECT_NEAR(doc_number(*shape.d, 1, "rotate", 0.25, 0.0), 80.0, 1e-5);
+
+  // Dragging effective display value 90 -> exact inverted Base = (90 / 2) - 20 = 25.
+  EXPECT_NEAR(doc_signal_own(*shape.d, 1, "rotate", 0.25, 90.0), 25.0, 1e-5);
+  // Replace (`=`) has zero slope in Base; returns shown value safely without NaN/div0.
+  EXPECT_NEAR(doc_signal_own(*shape.d, 1, "opacity", 0.25, 0.4), 0.4, 1e-5);
+
+  // Unmodulated property reports false for doc_signal_base.
+  EXPECT_FALSE(doc_signal_base(*shape.d, 1, "x", 0.25, 0.0, &base));
+
+  // Live hover overlay (`d.held.said`) activates doc_has_signals without committing to SQLite.
+  shape.Say("signals", "");
+  EXPECT_FALSE(doc_has_signals(*shape.d, 1));
+  shape.d->held.layer = 1;
+  shape.d->held.said["signals"] = "rotate + 0 10 wave sine 1.0 0.0";
+  EXPECT_TRUE(doc_has_signals(*shape.d, 1));
+  shape.d->held.said.clear();
+  shape.d->held.layer = 0;
+  EXPECT_FALSE(doc_has_signals(*shape.d, 1));
+}
+
 TEST(Cards, DiscreteWordKeyframesAndMorphPipesUnifyWithEvalCtx) {
   Layer doc("text");
   doc.Say("text", "Motolii");

@@ -219,6 +219,14 @@ std::string doc_word_at(Doc& d, int layer, const char* name, double at);
 double doc_stage_now(const Doc& d);
 // Returns true when `layer` has at least one active signal pipe.
 bool doc_has_signals(Doc& d, int layer);
+// When `(layer, name)` has at least one active numeric signal pipe, writes the
+// pre-pipe Base(t) value into `base_out` and returns true.
+bool doc_signal_base(Doc& d, int layer, const char* name, double at,
+                     double otherwise, double* base_out);
+// Inverts active additive/multiplicative signal pipes so dragging a modulated
+// display value edits its underlying Base(t) without double-applying the signal.
+double doc_signal_own(Doc& d, int layer, const char* name, double at,
+                      double shown);
 // Returns the numeric property `name` of `layer` under `ctx` (or `at`), or
 // `otherwise` if it is not set. A value being dragged overrides the stored one.
 double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,

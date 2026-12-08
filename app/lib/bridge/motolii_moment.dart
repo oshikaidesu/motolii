@@ -79,6 +79,20 @@ extension MotoliiMoment on Motolii {
     return _unasked('value', layer, name, at);
   }
 
+  /// Pre-signal Base(t) value for a property driven by active numeric `signals` pipes, or null.
+  double? baseValue(int layer, String name, double at) {
+    if (_isNow(at)) {
+      if ((_momentOf(layer)?['base'] as Map<String, dynamic>?)?[name]
+          case final num v) {
+        return v.toDouble();
+      }
+    }
+    if ((partOf(layer, 'base', name) as num?) case final num v) {
+      return v.toDouble();
+    }
+    return null;
+  }
+
   /// Like [value], but never returns null for an animated, unselected layer:
   /// falls back to the binary time snapshot ([shows]) and keyframe interpolation
   /// so MCP `get_scene` / `read_layer_cards` always report real live transforms.

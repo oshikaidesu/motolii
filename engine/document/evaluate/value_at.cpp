@@ -1484,12 +1484,48 @@ double doc_eval_held_prop(Doc& d, int layer, const char* name,
 }  // namespace
 
 bool doc_has_signals(Doc& d, int layer) {
+  if (layer <= 0) return false;
+  if (const auto* sd = d.held.said_for(layer)) {
+    if (const auto sit = sd->find("signals"); sit != sd->end()) {
+      const DocValueCache::LayerPipes live = parse_signals_word(sit->second);
+      for (const auto& [_, list] : live) {
+        for (const auto& pipe : list)
+          if (!pipe.muted) return true;
+      }
+      return false;
+    }
+  }
   const auto& lp = doc_layer_pipes(d, layer);
   for (const auto& [_, list] : lp) {
     for (const auto& pipe : list)
       if (!pipe.muted) return true;
   }
   return false;
+}
+
+bool doc_signal_base(Doc& d, int layer, const char* name, double at,
+                     double otherwise, double* base_out) {
+  if (!base_out || layer <= 0 || !name || !*name) return false;
+  const auto pipes = doc_pipes_copy(d, layer, name);
+  bool has_active_num = false;
+  for (const auto& p : pipes) {
+    if (!p.muted && (p.op == DocValueCache::SignalPipe::Op::Add ||
+                     p.op == DocValueCache::SignalPipe::Op::Multiply ||
+                     p.op == DocValueCache::SignalPipe::Op::Replace)) {
+      has_active_num = true;
+      break;
+    }
+  }
+  if (!has_active_num) return false;
+  if (const auto* tr = d.held.tried_for(layer)) {
+    if (const auto tried = tr->find(name); tried != tr->end()) {
+      *base_out = tried->second;
+      return true;
+    }
+  }
+  const core::Property* p = doc_prop_of(d, layer, name);
+  *base_out = doc_eval_held_prop(d, layer, name, p, at, otherwise);
+  return true;
 }
 
 DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
@@ -1867,6 +1903,37 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
 double doc_number(Doc& d, int layer, const char* name, double at,
                   double otherwise) {
   return doc_number(d, layer, name, doc_default_ctx(d, at), otherwise);
+}
+
+double doc_signal_own(Doc& d, int layer, const char* name, double at,
+                      double shown) {
+  if (layer <= 0 || !name || !*name) return shown;
+  const auto pipes = doc_pipes_copy(d, layer, name);
+  if (pipes.empty()) return shown;
+  bool has_active_num = false;
+  for (const auto& p : pipes) {
+    if (!p.muted && (p.op == DocValueCache::SignalPipe::Op::Add ||
+                     p.op == DocValueCache::SignalPipe::Op::Multiply ||
+                     p.op == DocValueCache::SignalPipe::Op::Replace)) {
+      has_active_num = true;
+      break;
+    }
+  }
+  if (!has_active_num) return shown;
+  // Numeric `+` / `*` pipe stacks are affine in Base: evaluate at 0 and 1 to invert exactly.
+  const EvalCtx ctx = doc_default_ctx(d, at);
+  DocSample s0;
+  s0.a_num = s0.b_num = 0.0;
+  apply_pipes_to_sample(d, layer, name, pipes, ctx, s0);
+  DocSample s1;
+  s1.a_num = s1.b_num = 1.0;
+  apply_pipes_to_sample(d, layer, name, pipes, ctx, s1);
+  const double offset = s0.number();
+  const double slope = s1.number() - offset;
+  if (!std::isfinite(offset) || !std::isfinite(slope) || std::abs(slope) < 1e-6)
+    return shown;
+  const double base = (shown - offset) / slope;
+  return std::isfinite(base) ? base : shown;
 }
 
 double doc_cel(Doc& d, int layer, double at) {

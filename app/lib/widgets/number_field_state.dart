@@ -509,6 +509,14 @@ class NumberFieldState extends State<NumberField> {
                         1.0,
                       )
                     : null,
+                baseFill: () {
+                  if (!_bounded) return null;
+                  final bv = widget.baseValue?.call();
+                  if (bv == null) return null;
+                  return ((bv - widget.min!) / (widget.max! - widget.min!))
+                      .clamp(0.0, 1.0);
+                }(),
+                modColor: widget.modColor,
                 zeroAt: _zeroAt,
                 bipolar: _bounded && widget.bipolar,
                 editing: _editing,

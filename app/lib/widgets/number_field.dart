@@ -81,6 +81,8 @@ class NumberField extends StatefulWidget {
     this.pad,
     this.style,
     this.accent,
+    this.baseValue,
+    this.modColor,
     this.editorKey,
     this.paint,
     this.name,
@@ -141,7 +143,10 @@ class NumberField extends StatefulWidget {
   final double? min, max, glyphBox, height, pad;
 
   /// [keyDot]: key mark colour. [accent]: range mark and caret colour.
-  final Color? keyDot, accent;
+  final Color? keyDot, accent, modColor;
+
+  /// Pre-signal Base(t) value for rendering a two-layer modulated range bar, or null when unmodulated.
+  final double? Function()? baseValue;
   final TextStyle? style;
 
   /// Key for the editor while typing.

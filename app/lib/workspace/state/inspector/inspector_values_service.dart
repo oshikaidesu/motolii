@@ -293,6 +293,14 @@ void tellRefusal(WorkspaceController ws, String? why) {
   }
 }
 
+/// Pre-signal Base(t) value in inspector display units for a property modulated by active numeric `signals` pipes, or null.
+double? signalBaseOf(WorkspaceController ws, int layer, String prop) {
+  final m = ws.inside;
+  if (m == null) return null;
+  final raw = m.baseValue(layer, prop, drawnTime(ws));
+  return raw == null ? null : shownNumber(ws, layer, prop, raw);
+}
+
 /// The selected layer's word values in the inspector's ids.
 Map<String, String> inspectorWords(WorkspaceController ws, int? id) {
   final m = ws.inside, t = id ?? 0;

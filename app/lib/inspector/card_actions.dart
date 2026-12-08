@@ -105,6 +105,8 @@ class CardActions {
     this.detachingAudio,
     this.onUnlock,
     this.onShow,
+    this.onPreviewSignals,
+    this.baseValueOf,
   });
 
   /// Moves a card that can move (see [InspectedLayer.movable]) by that many places in its stack.
@@ -269,4 +271,10 @@ class CardActions {
 
   /// Makes a hidden inspected layer visible on stage again.
   final VoidCallback? onShow;
+
+  /// Live-previews a candidate `signals` string on hover without writing to SQLite; null ends preview.
+  final void Function(String? previewSignals)? onPreviewSignals;
+
+  /// Returns the pre-signal Base(t) value in inspector display units when [prop] has an active numeric signal pipe.
+  final double? Function(String prop)? baseValueOf;
 }

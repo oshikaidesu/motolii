@@ -187,6 +187,16 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
           w.Double(v);
     }
   w.EndObject();
+  if (doc_has_signals(d, layer)) {
+    w.Key("base"), w.StartObject();
+    for (const std::string& n : names) {
+      double base = 0;
+      if (doc_signal_base(d, layer, n.c_str(), 0,
+                          doc_usual_on(d, layer, n.c_str()), &base))
+        w.Key(n.c_str()), w.Double(base);
+    }
+    w.EndObject();
+  }
   if (!numbers_only) {
     w.Key("range"), w.StartObject();
     for (const std::string& n : names)
@@ -548,12 +558,23 @@ void snapshot_time(Motolii* m, uint64_t deferSyncSeq) {
     if (const std::string g = doc_gizmo(d, t, at); !g.empty())
       w.Key("gizmo"), w.String(g.c_str());
     if (picked || watched) {
+      const auto moving = snapshot_words(motolii_moving(m, t));
       w.Key("value"), w.StartObject();
-      for (const std::string& name : snapshot_words(motolii_moving(m, t)))
+      for (const std::string& name : moving)
         if (double v = 0; doc_value(d, t, name.c_str(), at, &v))
           doc_macro_over(d, t, name.c_str(), at, &v), w.Key(name.c_str()),
               w.Double(v);
       w.EndObject();
+      if (doc_has_signals(d, t)) {
+        w.Key("base"), w.StartObject();
+        for (const std::string& name : moving) {
+          double base = 0;
+          if (doc_signal_base(d, t, name.c_str(), at,
+                              doc_usual_on(d, t, name.c_str()), &base))
+            w.Key(name.c_str()), w.Double(base);
+        }
+        w.EndObject();
+      }
     }
     if (picked) {
       std::vector<double> xy(512), of(512);

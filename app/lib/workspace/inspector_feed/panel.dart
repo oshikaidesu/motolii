@@ -662,6 +662,19 @@ class _InspectorPanelState extends State<InspectorPane> {
                     }
                   }
                 },
+          onPreviewSignals: !own || l == null
+              ? null
+              : (preview) {
+                  if (preview == null) {
+                    ws.live.endHover();
+                  } else {
+                    ws.live.holdHover(l.id);
+                    ws.live.updateHover('say:signals', word: preview);
+                  }
+                },
+          baseValueOf: l == null
+              ? null
+              : (prop) => signalBaseOf(ws, l.id, prop),
         ),
         snapshot: InspectorSnapshot(
           numbers: WorkspaceController.timed(
