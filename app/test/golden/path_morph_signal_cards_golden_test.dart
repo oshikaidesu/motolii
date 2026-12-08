@@ -1,10 +1,5 @@
-// Golden: Single-Rule Continuous Detent & Wire UX (Dark & Light modes + Greeking).
-// Showcases:
-//   Col 1: Path-Morph badges, On-Skin wavy rails, Continuous Detent Morphing (`0.42` ○↔★),
-//          On-Skin Depth rail, and whisper-thin WireLinksStrip (zero Macro Popover).
-//   Col 2: Single-Object ValuesCard Inspector (Pixel Glow, Temporal, Field Bus).
-//   Col 3: Single-Selection Wire Inspector (ObjectMorphWireCard + PropertyWireCard)
-//          and Number-Free Timeline X-Ray jumping over unrelated middle layers.
+// Golden: Clean Responsibility Separation — Pure Effect Inspector (`ValuesCard`)
+// vs. Selected Wire/Morph Inspector vs. Number-Free Directional Timeline X-Ray.
 // Run with:
 //   flutter test --dart-define=MOTOLII_RUN_EVERY_TEST=yes --update-goldens test/golden/path_morph_signal_cards_golden_test.dart
 import 'dart:io';
@@ -140,12 +135,6 @@ Widget _buildSheet(Shade shade) {
     (id: 4, name: 'Logo B', hasAudio: false),
   ];
   final cardActions = CardActions(layerChoices: () => layers);
-  const shapeTags = ['Circle', 'Star', 'Hexagon', 'Diamond'];
-  final shapeGlyphs = [
-    for (final o in shapeTags)
-      (Canvas c, Paint stroke) =>
-          SignalGlyphs.drawDiscreteTag(c, const Size(20, 13), o, stroke.color),
-  ];
 
   return Directionality(
     textDirection: TextDirection.ltr,
@@ -157,7 +146,7 @@ Widget _buildSheet(Shade shade) {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Column 1: Press = Point, Drag = Line (Continuous Detents & Links Strip)
+            // Column 1: Tactile Press Primitives, Read-Only Live Sparklines & Pill Links Strip
             SizedBox(
               width: 288,
               child: Column(
@@ -174,7 +163,7 @@ Widget _buildSheet(Shade shade) {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _sectionLabel('Path-Morph Badges'),
+                        _sectionLabel('Path-Morph Status Badges'),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -191,65 +180,21 @@ Widget _buildSheet(Shade shade) {
                           ],
                         ),
                         SizedBox(height: Shape.s(11)),
-                        _sectionLabel('Continuous Detent · Press / Drag'),
-                        // Resting detent snap at Star (1.0)
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Segmented(
-                                items: shapeTags,
-                                glyphs: shapeGlyphs,
-                                glyphOnly: true,
-                                index: 1,
-                                continuousValue: 1.0,
-                                subtle: true,
-                                compact: true,
-                                onChanged: (_) {},
-                              ),
-                            ),
-                            SizedBox(width: Shape.s(8)),
-                            _morphPreviewChip(shapeTags, 1.0),
-                          ],
-                        ),
-                        SizedBox(height: Shape.s(6)),
-                        // Mid-drag continuous morph at 0.42 between Circle and Star!
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Segmented(
-                                items: shapeTags,
-                                glyphs: shapeGlyphs,
-                                glyphOnly: true,
-                                index: 0,
-                                continuousValue: 0.42,
-                                subtle: true,
-                                compact: true,
-                                onContinuousChanged: (_) {},
-                                onChanged: (_) {},
-                              ),
-                            ),
-                            SizedBox(width: Shape.s(8)),
-                            _morphPreviewChip(shapeTags, 0.42, lit: true),
-                          ],
-                        ),
-                        SizedBox(height: Shape.s(6)),
-                        // Detent strip with On-Skin Depth range bar
+                        _sectionLabel('Tactile Press Squeeze (Discrete Only)'),
                         Segmented(
-                          items: const ['Stage', 'Bus'],
-                          glyphs: const [
-                            SignalGlyphs.stageAndBus,
-                            SignalGlyphs.busOnly,
-                          ],
-                          index: 0,
-                          continuousValue: 0.35,
-                          depth: 0.52,
-                          subtle: true,
-                          compact: true,
-                          onContinuousChanged: (_) {},
+                          items: const ['Auto', 'Field Bus', 'Layer'],
+                          index: 1,
+                          onChanged: (_) {},
+                        ),
+                        SizedBox(height: Shape.s(6)),
+                        Segmented(
+                          items: const ['Auto', 'Field Bus', 'Layer'],
+                          index: 1,
+                          previewPressedIndex: 1,
                           onChanged: (_) {},
                         ),
                         SizedBox(height: Shape.s(11)),
-                        _sectionLabel('On-Skin Live Signal Rails'),
+                        _sectionLabel('Read-Only Driven Sparklines'),
                         _railRow('Pulse', WavyRailKind.pulse, Accent.ink),
                         _railRow('Zigzag', WavyRailKind.zigzag, Accent.ink),
                         _railRow('Wave', WavyRailKind.wave, Accent.ink),
@@ -264,17 +209,19 @@ Widget _buildSheet(Shade shade) {
                     ),
                   ),
                   SizedBox(height: Shape.s(10)),
-                  _sectionLabel('Knot 1-Click Links (No Macro Form)'),
+                  _sectionLabel('Wire Pill Click (Inspect · Mute · Remove)'),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: WireLinksStrip(
                       links: const [
                         WireLinkEntry(
                           label: '♩ 1/8 · Beat',
+                          amountLabel: '+60%',
                           shape: PathMorphShape.bloatFlower,
                         ),
                         WireLinkEntry(
                           label: 'Ball · Speed',
+                          amountLabel: '±45°',
                           shape: PathMorphShape.scallopCookie,
                         ),
                       ],
@@ -285,7 +232,7 @@ Widget _buildSheet(Shade shade) {
             ),
             SizedBox(width: Shape.s(12)),
 
-            // Column 2: Single-Object ValuesCard Inspector (Pixel Glow, Temporal, Field Bus)
+            // Column 2: Pure Effect Inspector (ValuesCard — ZERO morphing responsibility!)
             SizedBox(
               width: 336,
               child: Column(
@@ -303,7 +250,7 @@ Widget _buildSheet(Shade shade) {
                     numbers: const {
                       'v_scale_x': 124,
                       'v_rotate': 18,
-                      'v_shape': 0.42,
+                      'v_shape': 1,
                       'v_opacity': 100,
                       'v_effect_mask': 5,
                       'v_effect_mask_apply': 1,
@@ -348,24 +295,23 @@ Widget _buildSheet(Shade shade) {
             ),
             SizedBox(width: Shape.s(12)),
 
-            // Column 3: Selected Wire in Single Inspector + Number-Free Timeline X-Ray
+            // Column 3: Sole Owner of Morphing & Wires + Number-Free Directional Timeline X-Ray
             SizedBox(
               width: 304,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _sectionLabel('Selected Wire — Object Morph'),
+                  _sectionLabel('Selected Morph Wire (Drag Handle Directly)'),
                   const ObjectMorphWireCard(
                     fromLabel: 'Title A',
                     toLabel: 'Logo B',
-                    initialMode: 0.0,
+                    initialMode: 0,
                     initialArc: 0.48,
                     initialSwap: 0.54,
-                    progress: 0.46,
                   ),
                   SizedBox(height: Shape.s(10)),
-                  _sectionLabel('Selected Wire — Property Driver'),
+                  _sectionLabel('Selected Driver Wire'),
                   PropertyWireCard(
                     sourceName: 'Ball',
                     targetName: 'Rotation',
@@ -382,7 +328,7 @@ Widget _buildSheet(Shade shade) {
                     onUnplug: () {},
                   ),
                   SizedBox(height: Shape.s(10)),
-                  _sectionLabel('Timeline — Number-Free Curves & X-Ray Wires'),
+                  _sectionLabel('Timeline — Curves & Directional X-Ray Wires'),
                   TimelineXRayPanel(
                     tracks: [
                       TimelineXRayTrack(
@@ -422,7 +368,7 @@ Widget _buildSheet(Shade shade) {
                       ),
                     ],
                     wires: const [
-                      // Object-to-object morph wire jumping cleanly over BG Video & Particles
+                      // Morph wire: Title A -> Logo B (directional arrow, clean jump over BG & Particles)
                       TimelineXRayWire(
                         fromTrack: 0,
                         fromFrac: 0.44,
@@ -430,7 +376,7 @@ Widget _buildSheet(Shade shade) {
                         toFrac: 0.36,
                         selected: true,
                       ),
-                      // Field Bus wire from Glow's output knot into Logo B
+                      // Field Bus wire: Glow -> Logo B (directional dashed arrow)
                       TimelineXRayWire(
                         fromTrack: 4,
                         fromFrac: 0.88,
@@ -449,31 +395,6 @@ Widget _buildSheet(Shade shade) {
     ),
   );
 }
-
-Widget _morphPreviewChip(List<String> tags, double value, {bool lit = false}) =>
-    Container(
-      width: Shape.z(28),
-      height: Shape.z(22),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Grey.light ? Grey.g15 : WindowTokens.well,
-        borderRadius: Shape.round(6),
-        border: lit
-            ? Border.all(
-                color: Accent.ink,
-                width: 0.85,
-                strokeAlign: BorderSide.strokeAlignInside,
-              )
-            : null,
-      ),
-      child: MorphedShapeBadge(
-        tags: tags,
-        value: value,
-        color: lit ? Accent.ink : Grey.g91,
-        size: 15,
-        filled: lit,
-      ),
-    );
 
 Widget _badgeCell(
   String label,

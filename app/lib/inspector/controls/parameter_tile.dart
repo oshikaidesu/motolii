@@ -211,8 +211,7 @@ class ParameterTile extends StatelessWidget {
 
     switch (p.look) {
       case ParameterLook.toggle:
-        final rawToggle = (v ?? 0).clamp(0.0, 1.0);
-        final b = rawToggle >= 0.5;
+        final b = (v ?? 0) > 0;
         final isBusOnly = p.id == 'deposit_hide';
         return shell(
           Padding(
@@ -228,8 +227,6 @@ class ParameterTile extends StatelessWidget {
                         SignalGlyphs.busOnly,
                       ],
                       index: b ? 1 : 0,
-                      continuousValue: rawToggle,
-                      onContinuousChanged: (next) => doc.set(id, next),
                       compact: true,
                       subtle: true,
                       onChanged: (i) => doc.set(id, i.toDouble()),
@@ -252,10 +249,6 @@ class ParameterTile extends StatelessWidget {
             p.id != 'temporal_mode' &&
             p.id != 'temporal_seek' &&
             p.id != 'deposit_mode';
-        final rawChoice = (v ?? 0).clamp(
-          0.0,
-          math.max(0, p.options.length - 1).toDouble(),
-        );
         return shell(
           Padding(
             padding: EdgeInsets.only(bottom: hasSignal ? Shape.s(6.5) : 0),
@@ -268,9 +261,7 @@ class ParameterTile extends StatelessWidget {
                       items: p.options,
                       glyphs: choiceGlyphs,
                       glyphOnly: glyphOnlyChoice,
-                      index: rawChoice.round().clamp(0, p.options.length - 1),
-                      continuousValue: rawChoice,
-                      onContinuousChanged: (next) => doc.set(id, next),
+                      index: (v ?? 0).round().clamp(0, p.options.length - 1),
                       compact: hasSignal,
                       subtle: true,
                       onChanged: (i) => doc.set(id, i.toDouble()),
@@ -726,23 +717,7 @@ class _SignalTileOverlayState extends State<_SignalTileOverlay> {
               left: Shape.s(6),
               right: Shape.s(6),
               bottom: Shape.s(1.0),
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                // Direct On-Skin Depth drag: pulling the wave rail adjusts modulation span.
-                onHorizontalDragUpdate: (d) {
-                  final span =
-                      ((widget.param.max ?? 100.0) - (widget.param.min ?? 0.0))
-                          .abs();
-                  final delta = d.delta.dx * (span * 0.005);
-                  final latest = doc.strings[sigKey] ?? '';
-                  doc.str(
-                    sigKey,
-                    upsertSignalPipe(
-                      latest,
-                      pipe.copyWith(outHi: pipe.outHi + delta),
-                    ),
-                  );
-                },
+              child: IgnorePointer(
                 child: WavySignalRail(
                   key: ValueKey('signal-rail:${widget.param.id}'),
                   kind: pipe.railKind,

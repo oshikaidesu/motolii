@@ -437,50 +437,74 @@ class _TimelineWiresPainter extends CustomPainter {
         w.fromFrac * size.width,
         rowTops[w.fromTrack] + rowHeights[w.fromTrack] * 0.5,
       );
+      final goingDown = w.toTrack >= w.fromTrack;
+      // Land upward secondary wires cleanly on the destination bar's bottom edge
+      // so the arrowhead never collides with interior curves.
       final p1 = Offset(
         w.toFrac * size.width,
-        rowTops[w.toTrack] + rowHeights[w.toTrack] * 0.5,
+        w.dashed && !goingDown
+            ? rowTops[w.toTrack] + rowHeights[w.toTrack] - 2.0
+            : rowTops[w.toTrack] + rowHeights[w.toTrack] * 0.5,
       );
-      final bend = math.max(18.0, (p1.dy - p0.dy).abs() * 0.25);
+      final bend = math.max(20.0, (p1.dy - p0.dy).abs() * 0.28);
       final c1 = Offset(p0.dx + bend, p0.dy);
-      final c2 = Offset(p1.dx - bend, p1.dy);
+      final c2 = w.dashed && !goingDown
+          ? Offset(p1.dx, p1.dy + 12.0)
+          : Offset(p1.dx - bend, p1.dy);
       final path = Path()
         ..moveTo(p0.dx, p0.dy)
         ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p1.dx, p1.dy);
 
-      final color = w.selected ? accent : secondary;
+      final color = w.selected ? accent : (Grey.light ? Grey.g76 : Grey.g91);
       final paint = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = w.selected ? 1.8 : 1.15
+        ..strokeWidth = w.selected ? 1.85 : 1.4
         ..strokeCap = StrokeCap.round;
 
       if (w.dashed) {
         for (final m in path.computeMetrics()) {
           var d = 0.0;
-          while (d < m.length) {
-            final end = math.min(d + 4.0, m.length);
+          while (d < m.length - 5.0) {
+            final end = math.min(d + 4.0, m.length - 5.0);
             canvas.drawPath(m.extractPath(d, end), paint);
             d += 7.0;
           }
         }
-        // Anchor dots on both ends so unselected dashed wires never appear floating.
-        final dot = Paint()..color = color;
-        canvas.drawCircle(p0, 2.4, dot);
-        canvas.drawCircle(p1, 2.4, dot);
+        // Source anchor dot so origin is unmistakable.
+        canvas.drawCircle(p0, 2.5, Paint()..color = color);
       } else {
         canvas.drawPath(path, paint);
+        canvas.drawCircle(p0, 2.8, Paint()..color = color);
       }
 
-      // Selectable midpoint bead on the active wire.
-      if (w.selected) {
-        for (final m in path.computeMetrics()) {
-          final mid = m.getTangentForOffset(m.length * 0.5)?.position;
-          if (mid != null) {
-            canvas.drawCircle(mid, 4.0, Paint()..color = accent);
-            canvas.drawCircle(mid, 1.8, Paint()..color = Accent.on);
-          }
-        }
+      // Directional arrowhead at destination (`p1`) so flow direction is never ambiguous.
+      final metrics = path.computeMetrics().toList();
+      if (metrics.isNotEmpty) {
+        final m = metrics.last;
+        final tangent = m.getTangentForOffset(math.max(0.0, m.length - 1.5));
+        final angle = tangent != null
+            ? math.atan2(tangent.vector.dy, tangent.vector.dx)
+            : (goingDown ? math.pi * 0.5 : -math.pi * 0.5);
+        const headLen = 6.2;
+        const spread = 0.48;
+        final tip = p1;
+        final left = Offset(
+          tip.dx - headLen * math.cos(angle - spread),
+          tip.dy - headLen * math.sin(angle - spread),
+        );
+        final right = Offset(
+          tip.dx - headLen * math.cos(angle + spread),
+          tip.dy - headLen * math.sin(angle + spread),
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(tip.dx, tip.dy)
+            ..lineTo(left.dx, left.dy)
+            ..lineTo(right.dx, right.dy)
+            ..close(),
+          Paint()..color = color,
+        );
       }
     }
   }

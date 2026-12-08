@@ -4,14 +4,15 @@ Creative instruments fail when agents turn them into English-labeled SaaS forms.
 
 ## 1. Primary Design Principles
 
-> **Golden Rule:** *"Every button is a detent on a continuous rail; every wire/driver lives on the control's skin or as a selectable wire — never in a 5-tab Macro Popover."*
-> **Interaction Grammar:** **Press = Point (discrete detent snap). Drag = Line (continuous morph / range / wire connection).**
+> **Responsibility Boundary:**
+> - **Effect Inspector (`ValuesCard`)** edits ONLY this effect's current values (crisp discrete buttons + tactile press bounce; **never** morphing between button options, **never** hidden 3px border drags, **never** 5-tab Macro Popovers).
+> - **Selected Wire / Transition Inspector** is the **sole** owner of morphing & connection parameters (direct-manipulation stage preview for Arc/Swap, clear units & labels for non-iconic metrics).
+> - **Timeline** owns time & directional X-Ray wires (**zero** permanent numeric fields).
 
-### Continuous Detents & Macro-less On-Skin Modulation (Bitwig · Vital · Phase Plant · Rive · HCI *Tagged Handles*)
-- **Buttons are detents, not discrete walls:** Clicking a `Segmented` option snaps cleanly to its integer detent (`0, 1, 2...`) to preserve pro-dense 1-click speed; dragging across segments (or driving continuously) slides fluidly between detents (`0.42`), morphing the pill and vector contour live.
-- **No 5-tab Macro Popovers:** Never stuff source tabs, waveform forms, target pickers, and range forms into a floating popup on a target parameter. Keep **Inspector single-object** (1 layer, 1 overlap, or 1 selected wire) and **Timeline number-free** (curves + X-Ray wires only).
-- **3-Layer X-Ray (0px at rest):** Hover illuminates counterpart + temporary beam; 1-click on a knot opens a whisper-thin bidirectional jump/mute/unplug list (zero forms); Timeline X-Ray reveals cross-layer wires on demand.
-- **Preferred vocabulary:** `Detent` (user-facing: `Snap`), `On-Skin` / `Depth`, `1D/2D Blend`, `Morph / Crossfade / Lag / Step`, `Driver` / `Link` / `Wire`. **Banned trap words:** `Macro`, `Popover Form`, `Modulation Matrix`, `Enum`, `Dropdown`.
+### Clean Tactile Craft Without Mystery-Meat Cryptography
+- **Draw what is universal; label what is abstract:** Canonical shapes (`○ ★ ⬡ ◇`), waveforms, `+ × =`, and direct-manipulation stage previews work wordlessly. Abstract metrics (`Speed / Accel / Impact`), units (`u/s`, `°`), and destructive actions (`Disconnect / ×`) MUST never be hidden behind cryptic 12px glyphs.
+- **No invisible gestures:** Never hide interactive dragging inside a 3px decorative sparkline or make a discrete segmented bar look half-shifted like a layout bug. If a user can drag it, give it an obvious handle on the picture itself (e.g., dragging the morphed object directly along its flight Arc).
+- **3-Layer Navigation (0px clutter at rest):** Hover illuminates counterparts; clicking a parameter's top-right wire pill opens a whisper-thin link strip (inspect wire / mute / disconnect); Timeline X-Ray draws directional arrows routed cleanly clear of unrelated rows.
 
 ### Apple WWDC (`Designing Fluid Interfaces` WWDC18 · `Animate with springs` WWDC23)
 - **Feedback belongs to the press, not the release:** Respond immediately on pointer-down (corner morph, neighbor squeeze, subtle detent) so the surface feels physically coupled to the pointer.
