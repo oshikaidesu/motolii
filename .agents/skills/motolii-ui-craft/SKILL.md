@@ -48,8 +48,8 @@ LLM reviewers systematically over-reward explicit English text labels and under-
 4. **No `ALL CAPS` micro-headers with wide letter-spacing** (`GUIDE`, `TIPS`, `STATUS`).
 5. **No nested scrollboxes or floating overlays covering sliders** for Inspector guides — keep them as clean, full-bleed inline reading sections below the sliders.
 6. **No translucent neon-tinted alert washes** (`accent.withValues(alpha: 0.12)` banners). Keep surfaces flat and opaque (`WindowTokens` / `Grey`).
-7. **No Macro-card popovers and no morphing responsibility on Effect Inspectors.** Keep `ValuesCard` pure for editing current parameter values (clean discrete buttons + tactile press bounce, zero hidden 3px border drags); put morphing & wire parameters exclusively on the selected Wire / Transition Inspector.
-8. **No Mystery-Meat abstract icons.** Keep universal geometry wordless (`○ ★ ⬡ ◇`, waveforms, `+ × =`, direct-manipulation previews), but always pair abstract metrics (`Speed / Accel / Impact`), units (`u/s`, `°`), and disconnect actions with unmistakable labels or standard `×`/unlink glyphs.
+7. **No Macro-card popovers or special-purpose wire/morph panels.** Keep `ValuesCard` + `Keyframe / ease` as the universal surface (clean discrete buttons + tactile press bounce, zero hidden border drags).
+8. **No Mystery-Meat abstract icons.** Keep universal geometry wordless (`host_cards.dart` previews, canonical shapes), but always pair abstract metrics, units, and destructive actions with clear labels or standard Motolii glyphs.
 
 ## 5. Review & verification loop
 

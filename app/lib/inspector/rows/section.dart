@@ -24,7 +24,6 @@ class Section extends StatelessWidget {
     required this.tone,
     this.surface,
     this.leading,
-    this.collapsedSummary,
     this.bypassed = false,
   });
 
@@ -46,10 +45,6 @@ class Section extends StatelessWidget {
   /// Optional leading visual (e.g. an 18x18 hover-playing effect thumbnail)
   /// shown in place of the generic layer badge dot.
   final Widget Function(bool hover)? leading;
-
-  /// Optional compact patch summary shown ONLY while this card is collapsed,
-  /// avoiding duplication with open parameter tiles.
-  final Widget? collapsedSummary;
 
   /// When true (effect bypassed via eye toggle), dims title and body for instant 0.1s clarity.
   final bool bypassed;
@@ -109,9 +104,7 @@ class Section extends StatelessWidget {
       ),
     );
     final head = Pressable(onTap: toggle, builder: (_, h) => headRow(h));
-    final body = open
-        ? children
-        : (collapsedSummary != null ? [collapsedSummary!] : const <Widget>[]);
+    final body = open ? children : const <Widget>[];
     final pad =
         surf?.resolvePadding() ??
         EdgeInsets.symmetric(

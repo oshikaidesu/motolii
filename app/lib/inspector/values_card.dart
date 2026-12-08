@@ -10,10 +10,8 @@ import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart'
     show Parameter;
-import 'package:motolii/inspector/controls/signal_pipe_parser.dart';
 import 'package:motolii/inspector/effect_drag_ghost.dart';
 import 'package:motolii/inspector/host_cards.dart';
-import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -24,8 +22,6 @@ import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
-import 'package:motolii/widgets/path_morph_shapes.dart'
-    show PathMorphBadge, PathMorphShape;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 
 /// Draws every card of the panel the same way: one field per Parameter of its declaration, keyed `v_` plus the param name.
@@ -58,34 +54,6 @@ class _ValuesCardState extends State<ValuesCard> {
     final hint = doc.actions.cardHint?.call(card.name, paramIds);
     final ioSummary =
         doc.actions.cardIoSummary?.call(card.name, paramIds) ?? '';
-    // Tactile 1-line visual patch strip shown only when this card owns active
-    // signals, Temporal memory, or a Field Bus deposit (0px at rest).
-    final rawSig = doc.strings[InspectorKey.value('signals')] ?? '';
-    final cardPipes = [
-      for (final p in parseSignalPipes(rawSig))
-        if (paramIds.contains(p.prop)) p,
-    ];
-    final depField = card.name == 'Field Bus'
-        ? (doc.strings[InspectorKey.value('deposit_field')] ?? '')
-        : '';
-    final depHide =
-        card.name == 'Field Bus' &&
-        (doc.get(InspectorKey.value('deposit_hide')) ?? 0) > 0.5;
-    final tmpMode = card.name == 'Temporal'
-        ? () {
-            final idx = (doc.get(InspectorKey.value('temporal_mode')) ?? 0)
-                .round();
-            const modes = ['', 'Feedback', 'Slitscan', 'Datamosh'];
-            return (idx >= 0 && idx < modes.length) ? modes[idx] : '';
-          }()
-        : '';
-    final cleanDepField = depField == '—' ? '' : depField;
-    final hasFlow =
-        cardPipes.isNotEmpty || cleanDepField.isNotEmpty || tmpMode.isNotEmpty;
-    final flowLayerNames = <int, String>{
-      for (final c in doc.actions.layerChoices?.call() ?? const [])
-        c.id: c.name,
-    };
     if (temp == null && _savingTemp) _savingTemp = false;
     if (!canInlineGuide && _guideOpen) _guideOpen = false;
     // A card the window draws itself shows its picture first; its values the picture does not hold stay blocks.
@@ -126,24 +94,6 @@ class _ValuesCardState extends State<ValuesCard> {
       tone: card.tone,
       surface: customContent?.surface,
       leading: doc.actions.cardPreview?.call(card.name, paramIds),
-      collapsedSummary: hasFlow
-          ? Padding(
-              padding: EdgeInsets.fromLTRB(
-                InspectorSkin.inset,
-                0,
-                InspectorSkin.inset,
-                Shape.s(5),
-              ),
-              child: _CardFlowStrip(
-                key: ValueKey('card-flow:${card.name}'),
-                pipes: cardPipes,
-                layerNames: flowLayerNames,
-                temporalMode: tmpMode,
-                depositField: cleanDepField,
-                depositHide: depHide,
-              ),
-            )
-          : null,
       bypassed: bypassed,
       trailing:
           temp == null &&
@@ -668,96 +618,6 @@ class _CardHintBar extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Compact non-verbal patch strip shown under card headers only when signals,
-/// temporal memory, or Field Bus routing are active.
-class _CardFlowStrip extends StatelessWidget {
-  const _CardFlowStrip({
-    super.key,
-    required this.pipes,
-    required this.layerNames,
-    required this.temporalMode,
-    required this.depositField,
-    required this.depositHide,
-  });
-
-  final List<SignalPipeSpec> pipes;
-  final Map<int, String> layerNames;
-  final String temporalMode;
-  final String depositField;
-  final bool depositHide;
-
-  @override
-  Widget build(BuildContext context) {
-    final items = <Widget>[];
-    for (final p in pipes.take(3)) {
-      final token = p.pillLabel(layerNames: layerNames);
-      items.add(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PathMorphBadge(
-              shape: p.badgeShape,
-              color: p.muted ? Grey.g56 : Accent.ink,
-              size: 8.5,
-              active: !p.muted,
-              hollow: p.muted,
-            ),
-            SizedBox(width: Shape.s(3.5)),
-            Text(token, style: TextStyles.micro(p.muted ? Grey.g56 : Grey.g76)),
-          ],
-        ),
-      );
-    }
-    if (pipes.length > 3) {
-      items.add(
-        Text('+${pipes.length - 3}', style: TextStyles.micro(Grey.g63)),
-      );
-    }
-    if (temporalMode.isNotEmpty) {
-      items.add(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PathMorphBadge(
-              shape: PathMorphShape.squircle,
-              color: Accent.ink,
-              size: 8.5,
-            ),
-            SizedBox(width: Shape.s(4)),
-            Text(temporalMode, style: TextStyles.micro(Grey.g76)),
-          ],
-        ),
-      );
-    }
-    if (depositField.isNotEmpty) {
-      items.add(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PathMorphBadge(
-              shape: PathMorphShape.wavyBus,
-              color: Accent.ink,
-              size: 10,
-            ),
-            SizedBox(width: Shape.s(4)),
-            Text(depositField, style: TextStyles.micro(Grey.g76)),
-            if (depositHide) ...[
-              SizedBox(width: Shape.s(5)),
-              Glyph(TimelineGlyphs.eyeOff, size: 11, color: Grey.g63),
-            ],
-          ],
-        ),
-      );
-    }
-    return Wrap(
-      spacing: Shape.s(8),
-      runSpacing: Shape.s(3),
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: items,
     );
   }
 }

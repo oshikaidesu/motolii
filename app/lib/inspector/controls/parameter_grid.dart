@@ -24,7 +24,6 @@ class ParameterGrid extends StatelessWidget {
     ParameterLook.point || ParameterLook.size => 2,
     ParameterLook.choice =>
       p.options.length == 4 &&
-              !isGlyphOnlyShapeChoice(p) &&
               p.options.fold<int>(0, (a, s) => a + s.length) >= 22
           ? 3
           : 2,

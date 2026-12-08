@@ -1,33 +1,19 @@
-# Signals, Wires & Morphing — 責任分離の正本（白紙再定義）
+# Signals & Morph — Unix 統一信号・連続/離散モーフィング設計
 
-起点シンボル：`DocSample` / `EvalCtx` / `doc_sample` (`engine/document/evaluate/value_at.{h,cpp}`)、`core::Transition` / `core::Keyframe` (`engine/core/document.h`)、`Interp` (`engine/motion/easing_curves.h`)、`doc_key_word` (`engine/document/edit/keys_put.cpp`)。
+起点シンボル：`DocSample` / `EvalCtx` / `doc_sample` (`engine/document/evaluate/value_at.{h,cpp}`)、`core::Transition` / `core::Keyframe` (`engine/core/document.h`)、`doc_key_word` (`engine/document/edit/keys_put.cpp`)。
 
-## 3 つの明確な責任境界（混ぜない）
+## コア抽象（専用 `Macros` パネルを置かない Unix パイプ）
 
-| 領域 | 唯一の責任 | 絶対に持たない責任 |
-|---|---|---|
-| **Effect Inspector（`ValuesCard`）** | 選んだ **1 つのオブジェクト／エフェクトの「いまの値」** を高密度・直感的に編集する（ボタンは普通に 1 クリックで選ぶ。押した瞬間の弾みだけ触覚的に可愛くする） | **モーフィングの責任**（ボタン途中の `0.42` 止め・ズレたピル）、底面 3px 波線の隠しドラッグ、5 タブのマクロカード |
-| **Timeline** | **時間（いつ・どう動くか）とレイヤー間の関係**（バー、Last-Touched の 1 本の曲線、向き付き X-Ray 配線） | 常設の数値入力欄（第 2 のインスペクター化） |
-| **Selected Wire / Transition Inspector** | **モーフィングと接続の唯一の正本**。選んだ 1 本の紐（オブジェクト間モーフ `A → B` または値駆動 `Ball → Rotation`）やキーフレーム区間の補間・Arc・Swap・レンジだけを編集する | 他レイヤーの設定フォーム、複数接続の一括マトリクス |
+```text
+keyframe(layer, name, at, value, easing)   ──▶  Base DocSample(a, b, u, how)
+signals (per-layer word pipe stack)        ──▶  | pipe[0] | pipe[1] | ...  ──▶  DocSample(a, b, u, how)
+```
 
----
-
-## 具体ルール
-
-1. **Effect Inspector（`ValuesCard`）の静けさと発見性**
-   - `Segmented` は通常の高密度な離散選択（押下時の隣接スクイーズ＋角丸モーフによる手触りのみ）。
-   - 外部駆動中のパラメータは、**読み取り専用のライブ波インジケータ**＋**右上のクリック可能な接続ピル（入口を一本化）** のみ表示する。
-   - 右上ピルをクリックすると、極薄の接続メニュー（その紐を単一 Inspector で開く `↗`・Mute・切断）が出る。
-2. **モーフィングは「間（区間・重なり・紐）」が持つ**
-   - 同一トラックで A と B を重ねる（Overlap）か、間に無関係レイヤーがある場合は端から端へ **向き付き矢印の紐** を引く。
-   - 選んだ 1 本のモーフ紐は、**プレビュー上の図形自体を直接上下（Arc）・左右（Swap タイミング）にドラッグ**して編集できる（暗号アイコンのスライダーを増やさない）。
-   - 常時 2 状態を混ぜておきたい場合は、既存エフェクトのボタンに押し込まず、明示的な `Mix / Morph` 値を持つ独立カード／グループで扱う。
-3. **非言語 UI と初見発見性のバランス**
-   - 図形そのもの（`○ ★ ⬡ ◇`・波形・`+ × =`・直接ドラッグできる飛行プレビュー）は言葉なしで伝える。
-   - 抽象概念（`Speed / Accel / Impact`、入力単位 `u/s`・出力単位 `°`、切断 `×`）は暗号アイコンにせず、短い 1 語・単位・馴染みある記号で初見発見性を守る。
-4. **エンジン表現（`signals` パイプ & C FFI）**
-   - 1 行 1 段の非破壊パイプ（先頭 `!` でミュート、既定 `+` は `Base + ΣDepth` 相対加算）：
-     - `<prop> [!]<+|*|=> <lo> <hi> <source> [args...]`
-     - `<prop> [!]~ <how> <to_word> <lo> <hi> <source> [args...]`
-   - `sin` / `random` / `elastic` / `bounce` / `steps` の周期・物理曲線は `easing_curves.h` の `ease` に帰属する。
-   - C FFI 境界：`motolii_key_word` / `motolii_word_at` / `motolii_sample`（TSV `"kind\ta\tb\tu\thow"`）。
+1. **静止画と動画の統合**：定数プロパティは `a == b, u == 0` の単一 `DocSample` に縮退する（ゼロコスト・単一評価）。
+2. **離散値も連続・モーフ対象**：`core::Keyframe` は数値（`double`）と離散/文字列（`word`）を同じ SQLite `keyframe` テーブルに保持し、`easing` 先頭の遷移指定（`step` / `crossfade` / `morph` / `lag` / `scramble`）で $a \to b$ の渡し方をユーザが選べる。コアは値の中身を知らず `(a, b, u, how)` だけを返し、混ぜ方は末端の消費側が決める。
+3. **1 本の汎用 `signals` パイプ**（1 行 1 段、同プロパティへの積層可、先頭 `!` で非破壊ミュート）：
+   - `<prop> [!]<+|*|=> <lo> <hi> <source> [args...]`
+   - `<prop> [!]~ <how> <to_word> <lo> <hi> <source> [args...]`（キーフレーム無しでも任意の離散値を `a → to_word` モーフ）
+   - `<source>`: `wave` / `audio` / `midi` / `osc` / `lipsync` / `ref`（同レイヤー `0`・別レイヤー直接参照、循環深度 8 ガード）/ `index`（`EvalCtx.index/count`）/ `field`（`EvalCtx.x/y` 空間減衰）
+   - 既定演算子 `+` は **相対加算（Base + ΣMod）** で、キーフレームや手動編集を壊さない。
+4. **C FFI 境界**：`motolii_key_word` / `motolii_word_at` / `motolii_sample`（TSV `"kind\ta\tb\tu\thow"`）のみを追加し、既存 `motolii_number` / `motolii_word` と共存する。

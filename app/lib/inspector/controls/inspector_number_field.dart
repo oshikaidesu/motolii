@@ -32,7 +32,6 @@ class InspectorNumberField extends StatefulWidget {
     this.glyphTall = false,
     this.compact = false,
     this.onSet,
-    this.suppressBar = false,
   });
 
   /// The parameter as its card declares it.
@@ -58,9 +57,6 @@ class InspectorNumberField extends StatefulWidget {
 
   /// Sets a new value instead of this field's id alone (for linked axes).
   final ValueChanged<double>? onSet;
-
-  /// Suppresses the flat bottom fill bar and revert dot while driven by a live signal rail.
-  final bool suppressBar;
   @override
   State<InspectorNumberField> createState() => InspectorNumberFieldState();
 }
@@ -443,13 +439,12 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         picked: x.doc.fields.isPicked(widget.id),
         height: _height,
         pad: _pad,
-        suppressBar: widget.suppressBar,
       ),
     );
     final revertRight = widget.glyph != null
         ? InspectorSkin.glyph + _pad
         : _pad - 3;
-    return !isModified || widget.suppressBar
+    return !isModified
         ? field
         : Stack(
             children: [
