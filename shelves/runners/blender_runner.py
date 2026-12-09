@@ -672,7 +672,6 @@ class _BlenderSession:
     def _apply_user_params(self, params, ctx_meta):
         scene = bpy.context.scene
         if self.mode == "recipe" and self.recipe_mod is not None:
-            raw_names = [p["name"] for p in getattr(self.recipe_mod, "PARAMS", []) if isinstance(p, dict) and "name" in p]
             sub = {}
             for p in getattr(self.recipe_mod, "PARAMS", []):
                 if not isinstance(p, dict) or "name" not in p:

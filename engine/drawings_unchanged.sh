@@ -70,7 +70,7 @@ for side in 1 2; do
         continue
     fi
     for r in "${(@f)$(names $side)}"; do [ -n "$r" ] && has[${side}:recipe:${r}]=1; done
-    for f in $engines[$side]/animators/*.js(N:t) $engines[$side]/../shelves/{animators,expressions}/*.js(N:t); do has[${side}:motion:${f}]=1; done
+    for f in $engines[$side]/../shelves/expressions/*.js(N:t); do has[${side}:motion:${f}]=1; done
 done
 recipes=("${(@f)$(for k in ${(k)has}; do [[ $k = ?:recipe:* ]] && print -r -- ${k#?:recipe:}; done | sort -u)}")
 motions=("${(@f)$(for k in ${(k)has}; do [[ $k = ?:motion:* ]] && print -r -- ${k#?:motion:}; done | sort -u)}")
@@ -102,7 +102,7 @@ draw() {   # (side, item id, the calls that put it on, its name: a fresh documen
 motion_calls() {   # (side, file): the calls that put a motion on the text
     print -r -- "add text $font
 say 1 text MOTOLII
-say 1 script $(ls $engines[$1]/animators/$2 $engines[$1]/../shelves/{animators,expressions}/$2 2> /dev/null | head -1)"
+say 1 script $(ls $engines[$1]/../shelves/expressions/$2 2> /dev/null | head -1)"
 }
 draw_side() {   # (side): every item that side has
     local r f

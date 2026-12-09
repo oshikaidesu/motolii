@@ -280,68 +280,6 @@ function render(ctx) {
       bg: "#15181E", bg2: "#0E1015", fg: "#E8EEF5", muted: "#7F8B9C",
       accent: "#F59E0B", border: "#2A303C", borderWidth: 1.4, radius: 10, pad: 10, gap: 8, mono: true,
     });
-  } else if (skin === "Studio") {
-    const lx = Math.cos(a * 6.28) * 1.15;
-    const lz = Math.sin(a * 6.28) * 1.15;
-    card = ui.box([
-      ui.shader(132, "holo", {
-        id: "orbit",
-        time: ctx.time || 0,
-        paramA: a,
-        paramB: b,
-        color: "#6C7A94",
-        color2: "#48C9FF",
-        bg: "#13161D",
-        style: { border: "#2B313D", borderWidth: 1, radius: 8 },
-      }),
-      ui.row([
-        ui.knob("KEY AZ", a, { id: "a", min: 0, max: 1, def: 0.68, look: "arc", size: 42, color: "#FFB547", capColor: "#1D212B" }),
-        ui.knob("KEY EL", b, { id: "b", min: 0, max: 1, def: 0.42, look: "arc", size: 42, color: "#48C9FF", capColor: "#1D212B" }),
-        ui.knob("GLOSS", c, { id: "c", min: 0, max: 1, def: 0.80, look: "arc", size: 42, color: "#E2E8F0", capColor: "#1D212B" }),
-      ]),
-    ], {
-      bg: "#191C24",
-      bg2: "#111319",
-      fg: "#F1F5F9",
-      muted: "#8B95A8",
-      accent: "#FFB547",
-      border: "#2E3442",
-      borderWidth: 1.2,
-      radius: 10,
-      pad: 12,
-      gap: 9,
-    });
-  } else if (skin === "Retro 98") {
-    card = ui.box([
-      ui.box([
-        ui.text("GLITCH98.VST — [CRT 3D]", { bold: true, style: { fg: "#FFFFFF", fontSize: 10, mono: true } }),
-      ], { bg: "#0A246A", bg2: "#3A6EA5", gradAngle: 0, radius: 0, padX: 8, padY: 4, borderWidth: 0 }),
-      ui.shader(118, "vhs", {
-        id: "orbit",
-        time: ctx.time || 0,
-        paramA: a,
-        paramB: b,
-        color: "#00FF66",
-        bg: "#051409",
-        style: { border: "#404040", borderWidth: 2, radius: 0 },
-      }),
-      ui.row([
-        ui.button("8-BIT", "m1", { style: { bg: "#D4D0C8", fg: "#000000", border: "#404040", borderWidth: 1.5, radius: 0, mono: true } }),
-        ui.button("CRT", "m2", { style: { bg: "#0A246A", fg: "#FFFFFF", border: "#000000", borderWidth: 1.5, radius: 0, mono: true } }),
-        ui.button("VHS", "m3", { style: { bg: "#D4D0C8", fg: "#000000", border: "#404040", borderWidth: 1.5, radius: 0, mono: true } }),
-      ]),
-    ], {
-      bg: "#D4D0C8",
-      fg: "#000000",
-      muted: "#404040",
-      accent: "#0A246A",
-      border: "#404040",
-      borderWidth: 2,
-      radius: 0,
-      pad: 8,
-      gap: 7,
-      shadow: { x: 3, y: 3, blur: 0, color: "#00000088" },
-    });
   } else {
     card = ui.box([
       ui.stack([
@@ -393,7 +331,7 @@ function onAction(action, ctx) {
     return { state: { [action.id]: Number(action.value) } };
   }
   if (action.id === "orbit" && action.value) {
-    return { state: { yaw: Number(action.value.yaw), pitch: Number(action.value.pitch) } };
+    return { state: { mx: Number(action.value.x), my: Number(action.value.y) } };
   }
   if (action.id === "wave" && action.value) {
     return { state: { thr: Number(action.value.threshold ?? 0.62) } };

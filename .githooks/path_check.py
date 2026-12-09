@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 # Rule P: every path a shelf file or one of our .md names must lead somewhere, so a move can never quietly break it.
-# The shelf files (shelves/, but aviutl_scripts/: those packages find theirs by AviUtl's own package.path) and the
-# scripts that write them (engine/community/three_shading_language_to_shelf/write_shelf_*.ts). Each path is resolved as its reader resolves it,
-# against what is staged (or a commit's tree), never the disk:
-#   import / export from / import() / require   from the file's folder (QuickJS's way; a .ts also as esbuild: .ts, .js,
-#                                               /index.ts); a bare name: the package.json beside a .ts, or the allowlist
+# The shelf files (shelves/, except aviutl_scripts/: those packages find theirs by AviUtl's own package.path). Each path
+# is resolved as its reader resolves it, against what is staged (or a commit's tree), never the disk:
+#   import / export from / import() / require   from the file's folder (QuickJS's way); bare names must be in allowlist
 #   // --image@name:file, ISF "PATH": "file"    beside the effect (screen_fx.h)
 #   {motolii}/...  in a preset (.motolii)       from shelves/ (document/presets.h doc_preset_roots)
-#   './' '../' in quotes                        a .sh: from where its `cd "$(dirname "$0")..."` went; a .ts: its folder
+#   './' '../' in quotes                        a .sh: from where its `cd "$(dirname "$0")..."` went
 #   shelves/... engine/... app/... docs/...     from the repository's root (a head saying where it was made from)
 # And every .md of our own (not in an aviutl_scripts/ nor engine/third_party/: their authors'): [text](path),
 # [name]: path and <img src="path">, from the .md's folder as GitHub resolves them ('/' from the root); a web address,
@@ -49,7 +47,7 @@ def wanted(p):
     if p.startswith('shelves/'):
         return not p.startswith('shelves/aviutl_scripts/') and p.endswith(
             ('.js', '.mjs', '.wgsl', '.fs', '.am', '.way', '.motolii', '.sh', '.py'))
-    return fnmatch.fnmatch(p, 'engine/community/three_shading_language_to_shelf/write_shelf_*.ts')
+    return False
 
 
 if everything or rev:
@@ -83,23 +81,6 @@ def there(path, folder_too=False):
 
 def allowed(written, resolved):
     return any(fnmatch.fnmatch(written, a) or fnmatch.fnmatch(resolved, a) for a in allow)
-
-
-packages = {}
-
-
-def package_names(folder):   # (the dependencies of the package.json nearest above a .ts)
-    while folder not in packages:
-        pj = posixpath.join(folder, 'package.json')
-        if pj in files:
-            text = git('show', f'{rev or ""}:{pj}').decode('utf-8', 'replace')
-            d = json.loads(text or '{}')
-            packages[folder] = set(d.get('dependencies', {})) | set(d.get('devDependencies', {}))
-        elif folder:
-            packages[folder] = package_names(posixpath.dirname(folder))
-        else:
-            packages[folder] = set()
-    return packages[folder]
 
 
 IMPORT = re.compile(r'''(?:\bimport\b[^'"`;]*?\bfrom|\bexport\b[^'"`;]*?\bfrom|\bimport\s*\(?|\brequire\s*\()\s*(['"])([^'"\n]+)\1''')
@@ -159,10 +140,9 @@ def check_links(path, folder, text):
                 refuse(path, n, resolved)
 
 
-def check_relative(where, line, base, written, ts=False):
+def check_relative(where, line, base, written, folder_too=False):
     resolved = posixpath.normpath(posixpath.join(base, written))
-    tries = [resolved] + ([resolved + e for e in ('.ts', '.js', '/index.ts', '/index.js')] if ts else [])
-    if any(there(t, folder_too=ts) for t in tries) or allowed(written, resolved):
+    if there(resolved, folder_too=folder_too) or allowed(written, resolved):
         return
     refuse(where, line, resolved)
 
@@ -175,9 +155,9 @@ for path, blob in blobs(look):
             t.flush()
             try:
                 db = sqlite3.connect(f'file:{t.name}?mode=ro', uri=True)
-                old = db.execute("select 1 from sqlite_master where name = 'fact'").fetchall()   # (one from before 2026-11-09: doc_upgrade)
-                rows = db.execute("select thing, name, value from fact where typeof(value) = 'text' and value like '%{motolii}/%'" if old else
-                                  "select layer, name, value from keyframe where typeof(value) = 'text' and value like '%{motolii}/%'").fetchall()
+                rows = db.execute(
+                    "select layer, name, value from keyframe where typeof(value) = 'text' and value like '%{motolii}/%'"
+                ).fetchall()
                 db.close()
             except sqlite3.Error as e:
                 refuse(path, 'keyframe', '(the preset)', f'not read: {e}')
@@ -195,28 +175,23 @@ for path, blob in blobs(look):
         if not path.startswith('docs/archive/'):
             check_links(path, folder, text)
         continue
-    ts, sh = path.endswith('.ts'), path.endswith('.sh')
+    sh = path.endswith('.sh')
     base = folder
     for n, line in enumerate(text.split('\n'), 1):
         if sh and (m := CD.match(line)):
             base = posixpath.normpath(folder + (m.group(1) or ''))
-        if path.endswith(('.js', '.mjs', '.ts')):
+        if path.endswith(('.js', '.mjs')):
             for _, written in IMPORT.findall(line):
                 if written.startswith(('./', '../', '/')):
-                    check_relative(path, n, folder, written, ts)
-                elif ts:
-                    top = '/'.join(written.split('/')[:2 if written.startswith('@') else 1])
-                    if top not in package_names(folder) and not allowed(written, written):
-                        refuse(path, n, written, 'not in package.json')
+                    check_relative(path, n, folder, written)
                 elif not allowed(written, written):
                     refuse(path, n, written, 'not a file, nor given (path_check_allow.txt)')
-        # (in a .ts that writes shelf files, an --image@ line is the head it writes, its file named when it runs, not a path here)
-        for written in ([] if ts else IMAGE.findall(line)) + (ISF_PATH.findall(line) if path.endswith('.fs') else []):
+        for written in IMAGE.findall(line) + (ISF_PATH.findall(line) if path.endswith('.fs') else []):
             check_relative(path, n, folder, written)
-        if sh or ts:
+        if sh:
             for _, written in RELATIVE.findall(line):
                 if not IMPORT.search(line):
-                    check_relative(path, n, base, written, ts=True)
+                    check_relative(path, n, base, written, folder_too=True)
         for written in REPO.findall(line):
             if not there(written, folder_too=True) and not allowed(written, written):
                 refuse(path, n, written)

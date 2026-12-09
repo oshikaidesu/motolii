@@ -7,29 +7,15 @@ typegpu/*                     # given by engine/community/quickjs/tgpu_compile.c
 three                         # given by shelves/runners/dawn_webgpu_runner.mjs (engine/third_party/js/three)
 three/*                       # given by shelves/runners/dawn_webgpu_runner.mjs (engine/third_party/js/three)
 */gsplat-shader-effect.mjs     # given by engine/community/playcanvas/splatfx.cpp (splatfx_base), beside the effect that names it
-engine/third_party/tsl/*      # fetched by engine/community/three_shading_language_to_shelf/fetch.sh; engine/.gitignore keeps third_party/* out
 engine/out/*                  # what the builder writes while it runs (AGENTS.md 構成の目標 4)
 qjs:*                         # QuickJS's own modules (qjs:std, qjs:os), in the runner, not files
 node:*                        # Node.js built-in modules used by shelves/runners/dawn_webgpu_runner.mjs (blocked for user scripts)
-engine/third_party/AbsentMotion*   # fetched by engine/gpu/filament_webgpu.sh (and absent.sh); engine/.gitignore keeps third_party/* out
+engine/third_party/AbsentMotion*   # fetched by engine/deps/absent_motion.sh; engine/.gitignore keeps third_party/* out
 engine/third_party/skia_src*  # fetched by engine/deps/skia.sh; engine/.gitignore keeps third_party/* out
 app/src/main/*                # inside AbsentMotion's checkout (an Android app/), named by heads as where a file was made from
 docs/ALIGHT_COMPATIBILITY.md  # inside AbsentMotion's checkout, named by scatter_repeat.am's head
-*reports/*.png          # the reports' pictures and films are kept on the machine only (.gitignore: many show others' apps)
-*reports/*.jpg          # (the same)
-*reports/*.jpeg         # (the same)
-*reports/*.mp4          # (the same)
-*reports/*.gif          # (the same)
-*reports/*.webm         # (the same)
-X.ja.md                       # docs/README.md: "named X.ja.md", the pattern of a translation's name, not a file
 name.svg                      # shelves/skins: "name.svg", the pattern of a part's file name, not a file
-Fire.js                       # shelves/README: an example of a shelf file's name
 k.h                           # shelves/README: an example of a header's name in a code line
 app/build/*                   # what flutter writes while it runs (AGENTS.md 構成の目標 4)
-out/cmake/*                   # engine/README: what the builder writes under engine/out/
-engine/third_party/filament_src/*   # fetched by engine/deps/filament.sh; engine/.gitignore keeps third_party/* out
 *p5.sound.min.js              # p5's own add-on, put beside p5 by whoever wants it (shelves/README); not kept in this repository
-webgpu.h                      # Dawn's header, named in docs/engine/WINDOWS.md as what Dawn offers on Windows
-dawn/native/*                 # Dawn's headers (the same)
 third_party/ffmpeg_lgpl/*      # made by engine/deps/ffmpeg.sh (its configure line is CONFIGURE.txt); engine/.gitignore keeps third_party/* out
-*/p5.sound.min.js              # from p5's distribution, not kept in this repository; shelves/README says so

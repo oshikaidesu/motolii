@@ -53,7 +53,6 @@ function findDawnNode() {
   const candidates = [
     _proc.env.MOTOLII_DAWN_NODE,
     path.join(repoRoot, 'engine', 'out', 'dawn.node'),
-    path.join(__dirname, '..', '..', 'engine', 'out', 'dawn.node'),
   ].filter(Boolean);
   for (const p of candidates) {
     if (fs.existsSync(p)) return p;
@@ -71,7 +70,6 @@ function loadAngleAddon() {
   const candidates = [
     _proc.env.MOTOLII_ANGLE_NODE,
     path.join(repoRoot, 'engine', 'out', 'angle.node'),
-    path.join(__dirname, '..', '..', 'engine', 'out', 'angle.node'),
   ].filter(Boolean);
   for (const p of candidates) {
     if (fs.existsSync(p)) {
@@ -725,7 +723,6 @@ function buildDescribe(inst) {
     feedbackWindow: Math.max(0, Math.round(Number((inst.userMod && inst.userMod.FEEDBACK_WINDOW) || 0))),
     supportsAnalyze: Boolean(inst.userMod && typeof inst.userMod.analyze === 'function'),
     supportsGpuSurface: hasGpuSurface,
-    supportsDirectShader: false,
   };
 }
 

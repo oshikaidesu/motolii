@@ -75,11 +75,11 @@ function onAction(action, ctx) {
   }
   if (action.id === "apply_bars") {
     return {
-      notice: "Applied data_bar_chart.js (5 copies)",
+      notice: "Applied data_bar_chart.vism (5 copies)",
       ops: [
         { op: "say", layer: id, name: "data_file", word: active && active.data_file ? active.data_file : "samples/chart_data.csv" },
         { op: "set", layer: id, name: "copies", value: 5 },
-        { op: "say", layer: id, name: "script", word: "expressions/data_bar_chart.js" },
+        { op: "say", layer: id, name: "script", word: "expressions/data_bar_chart.vism/main.js" },
       ],
     };
   }

@@ -702,7 +702,7 @@ def _describe_module(script_path, mod):
     feedback_window = max(0, int(round(float(getattr(mod, "FEEDBACK_WINDOW", 0) or 0))))
     supports_analyze = callable(getattr(mod, "analyze", None))
     supports_gpu_surface = sys.platform in ("darwin", "win32") and bool(
-        getattr(mod, "GPU_SURFACE", getattr(mod, "SUPPORTS_GPU_SURFACE", False))
+        getattr(mod, "GPU_SURFACE", False)
     )
     return {
         "ok": True,
@@ -835,7 +835,7 @@ def main():
                         ctx.audio = req.get("audio") or {}
                         ctx.camera = req.get("camera") or {}
                         ctx.scene = req.get("scene") or {"bodies": []}
-                        ctx.layers = req.get("layers") or ctx.scene.get("bodies") or []
+                        ctx.layers = ctx.scene.get("bodies") or []
                         ctx.has_input = bool(req.get("hasInput", False))
                         ctx.gpu_in = req.get("gpuIn")
                         ctx.gpu_prev = req.get("gpuPrev")

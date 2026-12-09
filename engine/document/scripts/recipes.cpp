@@ -134,7 +134,7 @@ std::vector<DocRecipe> doc_recipes_read() {
       r.program = adapter_name(form);
       // In 3D the sketch's solids stand in the world. In 2D what it paints
       // becomes an image layer.
-      r.lines = {r.code ? "make solid cube" : "make picture " + r.path};
+      r.lines = {r.code ? "make solid cube" : "make image " + r.path};
       // Scale the image layer to fill the frame (doc_fit
       // Fit to Comp).
       if (!r.code) r.lines.push_back("fit fit");
