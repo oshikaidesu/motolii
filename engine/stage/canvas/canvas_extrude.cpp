@@ -554,19 +554,8 @@ bool slice_path_commands(const Canvas2D* d, int copy,
 
 void bend_probe_shape(tvg::Shape* probe, const Canvas2D* d,
                       const PathDeform& deform) {
-  const float high = d->plainHigh, side = d->plainSide;
-  if (!deform.steps.empty()) {
-    apply_path_steps(probe, d->plain, d->plainAt, deform.steps, side, high,
-                     d->fine);
-  } else {
-    std::vector<PathOpStep> legacy;
-    if (deform.round > 0.f) legacy.push_back({0, deform.round, 0.f, 0.f});
-    if (deform.bloat != 0.f) legacy.push_back({1, deform.bloat, 0.f, 0.f});
-    if (deform.zigzag != 0.f)
-      legacy.push_back({2, deform.zigzag, deform.ridges, deform.smooth});
-    if (deform.offset != 0.f) legacy.push_back({3, deform.offset, 0.f, 0.f});
-    apply_path_steps(probe, d->plain, d->plainAt, legacy, side, high, d->fine);
-  }
+  apply_path_steps(probe, d->plain, d->plainAt, deform.steps, d->plainSide,
+                   d->plainHigh, d->fine);
 }
 }  // namespace
 

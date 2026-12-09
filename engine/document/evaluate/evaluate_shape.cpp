@@ -253,7 +253,9 @@ PathDeform doc_path_deform(Doc& d, int layer, double at, float3* trimOut) {
   const float vox = (float)doc_number(d, layer, "voxel", at, 0);
   const float psm = (float)doc_number(d, layer, "path_smooth", at, 0);
   if (out.steps.empty() &&
-      (rgh > 0.f || rsp >= 2.f || vox > 0.f || psm > 0.f)) {
+      (out.round > 0.f || out.bloat != 0.f || out.zigzag != 0.f ||
+       out.offset != 0.f || rgh > 0.f || rsp >= 2.f || vox > 0.f ||
+       psm > 0.f)) {
     if (psm > 0.f) out.steps.push_back({7, psm, 0.f, 0.f});
     if (rsp >= 2.f) out.steps.push_back({5, rsp, 0.f, 0.f});
     if (out.round > 0.f) out.steps.push_back({0, out.round, 0.f, 0.f});
