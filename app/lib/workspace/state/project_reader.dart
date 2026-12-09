@@ -351,7 +351,11 @@ class ProjectReader {
       'environment' => LayerKind.environment,
       'video' || 'film' when isSound(m, t) => LayerKind.audio,
       'video' || 'film' || 'image' || 'picture' => LayerKind.image,
-      'shape' when m.word(t, 'shape') == 'null' && _holding.contains(t) =>
+      'shape'
+          when m.word(t, 'shape') == 'null' &&
+              (_holding.contains(t) ||
+                  m.word(t, 'group_apply') == 'each' ||
+                  m.word(t, 'group_links').trim().isNotEmpty) =>
         LayerKind.group,
       _ => LayerKind.shape,
     };

@@ -295,6 +295,17 @@ void main() {
     ws.join(m2);
     expect(ws.stageTexture, isNull);
   });
+
+  test('null layer with group_apply=each or group_links resolves to LayerKind.group without child hierarchy', () {
+    final d = _document(3);
+    (d['1']!['word'] as Map<String, dynamic>)['shape'] = 'null';
+    (d['1']!['word'] as Map<String, dynamic>)['group_apply'] = 'each';
+    (d['1']!['word'] as Map<String, dynamic>)['group_links'] = '2 3';
+    final ws = opened(_Engine()..hand(d));
+    final g = ws.layers.firstWhere((l) => l.id == 1);
+    expect(g.kind, LayerKind.group);
+    expect(g.links, const [('Linked', 2), ('Linked', 3)]);
+  });
 }
 
 bool mapEquals(Map<int, int> a, Map<int, int> b) =>
