@@ -108,6 +108,9 @@ struct StageCache {
   // Consecutive heavy frames seen so a single cold video seek does not trigger
   // full-composition disk caching for a fast-playing raw video.
   int heavy_streak = 0;
+  // Consecutive light idle probes seen while `needed` is false; caps idle
+  // probing so lightweight scenes never burn synchronous readbacks across all frames.
+  int light_probes = 0;
   // True while stage_cache_one left scene layers posed at a background frame
   // rather than the playhead; cleared by restoring playhead before live draw.
   bool dirty_scene = false;

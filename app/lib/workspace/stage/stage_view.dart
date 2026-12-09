@@ -180,6 +180,25 @@ class _StageViewState extends State<StageView>
     return isConnected(ws) && stagePathPoints(ws, id).isNotEmpty;
   }
 
+  WorkspaceController? _ws;
+
+  bool _tryStartSpaceHold() {
+    final busy =
+        _drag.held != null ||
+        _draw.drawFrom != null ||
+        _draw.brush != null ||
+        _draw.lasso != null;
+    if (busy) return true;
+    if (_hoverLocal != null) {
+      setState(() {
+        _spaceHeld = true;
+        _spaceDragged = false;
+      });
+      return true;
+    }
+    return false;
+  }
+
   bool _enter(KeyEvent e) => handleStageKeyEvent(
     e,
     ws: WorkspaceScope.read(context),
@@ -189,9 +208,7 @@ class _StageViewState extends State<StageView>
     pointer: pointer,
     shown: _shown,
     toolMake: widget.tool.make,
-    hoverLocal: _hoverLocal,
     spaceHeld: _spaceHeld,
-    spacePanning: _spacePanning,
     spaceDragged: _spaceDragged,
     editingPath: _editingPath,
     cropping: _cropping,
@@ -204,6 +221,19 @@ class _StageViewState extends State<StageView>
     onClearEditingPath: () => setState(() => _editingPath = null),
     onClearCropping: () => setState(() => _cropping = null),
   );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextWs = WorkspaceScope.read(context);
+    if (!identical(_ws, nextWs)) {
+      if (identical(_ws?.onStageSpaceHold, _tryStartSpaceHold)) {
+        _ws?.onStageSpaceHold = null;
+      }
+      _ws = nextWs;
+    }
+    nextWs.onStageSpaceHold = _tryStartSpaceHold;
+  }
 
   @override
   void initState() {
@@ -260,7 +290,9 @@ class _StageViewState extends State<StageView>
 
   @override
   void deactivate() {
-    StageSpaceGate.stageHovering = false;
+    if (identical(_ws?.onStageSpaceHold, _tryStartSpaceHold)) {
+      _ws?.onStageSpaceHold = null;
+    }
     _spaceHeld = false;
     _spacePanning = false;
     _spaceDragged = false;
@@ -270,7 +302,9 @@ class _StageViewState extends State<StageView>
 
   @override
   void dispose() {
-    StageSpaceGate.stageHovering = false;
+    if (identical(_ws?.onStageSpaceHold, _tryStartSpaceHold)) {
+      _ws?.onStageSpaceHold = null;
+    }
     WidgetsBinding.instance.removeObserver(this);
     _zoomTicker.dispose();
     desk.release();
@@ -616,7 +650,6 @@ class _StageViewState extends State<StageView>
                                   hovered: h,
                                 )
                               : MouseCursor.defer;
-                          StageSpaceGate.stageHovering = true;
                           if (h != _hover ||
                               penLive ||
                               nextCursor != _hoverCursor) {
@@ -630,7 +663,6 @@ class _StageViewState extends State<StageView>
                           }
                         },
                         onExit: (_) {
-                          StageSpaceGate.stageHovering = false;
                           widget.cursor.value = null;
                           final clearSpace = _spaceHeld && !_spacePanning;
                           if (_hover != null ||

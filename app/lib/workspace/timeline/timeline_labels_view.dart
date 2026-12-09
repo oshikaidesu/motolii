@@ -7,7 +7,9 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/context_menu.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/picks.dart' show clickKeys;
+import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -86,6 +88,11 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                       final isDragged = rows.isDraggingRow(i);
                       if (rows.order[i].aim case (final said, final other)?) {
                         final rails = drawn[i].groupRails;
+                        final isLinkedGhost = said == 'Linked';
+                        final member =
+                            ws.project.byId[other] ??
+                            ws.layers.where((l) => l.id == other).firstOrNull;
+                        final selected = drawn[i].selected;
                         return Positioned(
                           key: ValueKey(
                             'ws-tl-aim-${ws.layers[rows.order[i].layer].id}-$said-$other',
@@ -94,62 +101,97 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                           right: 0,
                           top: rowTop,
                           height: TimelineMetrics.row,
-                          child: Stack(
-                            children: [
-                              if (rails.isNotEmpty)
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: CustomPaint(
-                                      painter: GroupBracketPainter(
-                                        rails: rails,
-                                        startX: Shape.z(45),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onSecondaryTapDown: member == null
+                                ? null
+                                : (d) => labelRight(member, d.globalPosition),
+                            child: Stack(
+                              children: [
+                                if (rails.isNotEmpty)
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: CustomPaint(
+                                        painter: GroupBracketPainter(
+                                          rails: rails,
+                                          startX: Shape.z(45),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              Positioned.fill(
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                    left: rails.isEmpty
-                                        ? Shape.s(34)
-                                        : Shape.z(45) +
-                                              rails.length * Shape.z(10) +
-                                              Shape.s(6),
-                                    right: Shape.s(8),
-                                  ),
-                                  child: Pressable(
-                                    cursor: SystemMouseCursors.click,
-                                    // Pressing selects the target layer
-                                    onTap: () => ws.select(other),
-                                    builder: (_, hot) => Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: Row(
-                                        children: [
-                                          Text(
-                                            said,
-                                            maxLines: 1,
-                                            style: TextStyles.label(
-                                              hot ? Grey.g76 : Grey.g56,
-                                            ),
-                                          ),
-                                          SizedBox(width: Shape.s(5)),
-                                          Flexible(
-                                            child: Text(
-                                              numbered(ws, other),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyles.label(
-                                                hot ? Grey.g100 : Grey.g91,
+                                Positioned.fill(
+                                  child: Padding(
+                                    padding: EdgeInsets.only(
+                                      left: rails.isEmpty
+                                          ? Shape.s(34)
+                                          : Shape.z(45) +
+                                                rails.length * Shape.z(10) +
+                                                Shape.s(6),
+                                      right: Shape.s(8),
+                                    ),
+                                    child: Pressable(
+                                      cursor: SystemMouseCursors.click,
+                                      onTap: () =>
+                                          selectTimelineLayer(ws, other),
+                                      builder: (_, hot) => Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Row(
+                                          children: [
+                                            if (isLinkedGhost) ...[
+                                              Glyph(
+                                                TimelineGlyphs.link,
+                                                size: 10,
+                                                color: hot || selected
+                                                    ? Grey.g76
+                                                    : Grey.g56,
+                                              ),
+                                              SizedBox(width: Shape.s(5)),
+                                              if (member != null) ...[
+                                                Container(
+                                                  width: Shape.z(6),
+                                                  height: Shape.z(6),
+                                                  decoration: BoxDecoration(
+                                                    color: member.tone
+                                                        .withValues(
+                                                          alpha: selected
+                                                              ? 0.9
+                                                              : 0.65,
+                                                        ),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                                SizedBox(width: Shape.s(5)),
+                                              ],
+                                            ] else ...[
+                                              Text(
+                                                said,
+                                                maxLines: 1,
+                                                style: TextStyles.label(
+                                                  hot ? Grey.g76 : Grey.g56,
+                                                ),
+                                              ),
+                                              SizedBox(width: Shape.s(5)),
+                                            ],
+                                            Flexible(
+                                              child: Text(
+                                                numbered(ws, other),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyles.label(
+                                                  hot || selected
+                                                      ? Grey.g95
+                                                      : Grey.g76,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         );
                       }

@@ -3,7 +3,9 @@
 // Needs no engine. Keymap.load reads the maker's own ~/.motolii/keybindings.json and is not tested here.
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:motolii/workspace/commands/command_actions.dart';
 import 'package:motolii/workspace/commands/keymap.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 
 import '../../main_tests_only.dart';
 
@@ -113,5 +115,32 @@ void main() {
     ]);
     expect(keys.keyOf('thing.remove'), same(back));
     expect(keys.keyOf('no.such.command'), isNull);
+  });
+
+  test('Space activator disables key repeats and play.continue owns single-step play/pause + stage hold', () {
+    expect(activatorOf('space')!.includeRepeats, isFalse);
+    expect(activatorOf('shift+space')!.includeRepeats, isFalse);
+
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    final cmds = abletonCommands(ws);
+    final toggle = cmds['play.continue']!;
+
+    var stageClaimed = false;
+    ws.onStageSpaceHold = () => stageClaimed;
+
+    // Paused, not hovering Stage -> starts playing.
+    expect(ws.playing, isFalse);
+    toggle();
+    expect(ws.playing, isTrue);
+
+    // Playing -> ALWAYS stops immediately even if Stage hover is true.
+    stageClaimed = true;
+    toggle();
+    expect(ws.playing, isFalse);
+
+    // Paused, hovering Stage -> Stage claims Space for hold-to-pan without starting playback yet.
+    toggle();
+    expect(ws.playing, isFalse);
   });
 }

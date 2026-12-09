@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
-import 'package:motolii/inspector/controls/signal_popover.dart';
+import 'package:motolii/inspector/controls/noise_modulator.dart';
 import 'package:motolii/inspector/group/group_body.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';

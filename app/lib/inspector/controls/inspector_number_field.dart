@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/controls/signal_popover.dart';
+import 'package:motolii/inspector/controls/noise_modulator.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';

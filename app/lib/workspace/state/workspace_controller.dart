@@ -517,6 +517,10 @@ class WorkspaceController extends ChangeNotifier {
   // Whether an effect is being previewed on the selected layer while hovering its tile.
   // Not part of the document; ends when the pointer leaves or before any apply.
   bool trying = false;
+
+  /// Optional Stage hook called by `play.continue` when Space is pressed while paused:
+  /// returns true if Stage claimed Space (mid-drag swallow or hover hold-to-pan).
+  bool Function()? onStageSpaceHold;
 }
 
 /// Default font for new text layers (platform-universal).

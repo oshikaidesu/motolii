@@ -347,9 +347,16 @@ class TimelineTracksPainter extends CustomPainter {
         ink = r.dim ? Grey.g56 : WindowTokens.onAccent,
         grip = Color.lerp(fill, Grey.g00, .28)!;
     final isGroup = r.kind == LayerKind.group;
-    if (isGroup) {
+    final ghost = r.linkedGhost;
+    if (isGroup && !ghost) {
       // Ableton-style Group Track overview: muted base filled with stacked child clip strips.
       _drawGroupBar(c, bar, rr, fill, r, view);
+    } else if (ghost) {
+      // Translucent linked-member reference bar under an expanded Group; edits the real layer in sync.
+      c.drawRRect(
+        rr,
+        p..color = fill.withValues(alpha: r.selected ? 0.48 : 0.34),
+      );
     } else {
       c.drawRRect(rr, p..color = fill);
     }
@@ -365,7 +372,7 @@ class TimelineTracksPainter extends CustomPainter {
           rect: Rect.fromLTWH(x, bar.top, step, bar.height),
           image: im,
           fit: BoxFit.cover,
-          opacity: r.dim ? .35 : .8,
+          opacity: (r.dim ? .35 : .8) * (ghost ? .45 : 1.0),
           filterQuality: FilterQuality.low,
         );
       }
@@ -384,7 +391,7 @@ class TimelineTracksPainter extends CustomPainter {
           rect: at,
           image: im,
           fit: BoxFit.cover,
-          opacity: r.dim ? .35 : .8,
+          opacity: (r.dim ? .35 : .8) * (ghost ? .45 : 1.0),
           filterQuality: FilterQuality.low,
         );
       }
@@ -419,19 +426,24 @@ class TimelineTracksPainter extends CustomPainter {
     final headW = headHot || headLimit || headBulk ? 6.0 : 5.0;
     final tailW = tailHot || tailLimit || tailBulk ? 6.0 : 5.0;
     final hotFill = Color.lerp(fill, WindowTokens.accent, 0.55)!;
+    final ghostGrip = ghost ? grip.withValues(alpha: 0.50) : grip;
     c.drawRect(
       Rect.fromLTWH(x0, bar.top, headW, bar.height),
       p
         ..color = headLimit
             ? WindowTokens.alert
-            : (headBulk ? WindowTokens.accent : (headHot ? hotFill : grip)),
+            : (headBulk
+                  ? WindowTokens.accent
+                  : (headHot ? hotFill : ghostGrip)),
     );
     c.drawRect(
       Rect.fromLTWH(x1 - tailW, bar.top, tailW, bar.height),
       p
         ..color = tailLimit
             ? WindowTokens.alert
-            : (tailBulk ? WindowTokens.accent : (tailHot ? hotFill : grip)),
+            : (tailBulk
+                  ? WindowTokens.accent
+                  : (tailHot ? hotFill : ghostGrip)),
     );
     final gh = math.min(10.0, bar.height - 6.0);
     final gy = bar.center.dy - gh / 2;
@@ -493,7 +505,17 @@ class TimelineTracksPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5
-          ..color = WindowTokens.accentHot,
+          ..color = ghost
+              ? WindowTokens.accentHot.withValues(alpha: 0.80)
+              : WindowTokens.accentHot,
+      );
+    } else if (ghost) {
+      c.drawRRect(
+        rr.deflate(.5),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0
+          ..color = fill.withValues(alpha: 0.58),
       );
     }
     for (final st in r.stretches) {

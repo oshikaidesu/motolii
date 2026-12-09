@@ -1,6 +1,4 @@
 // Layer 1 (Pure UI): scrollable Inspector card stack driven by InspectorScope (fed by inspector_feed/panel.dart).
-import 'dart:async' show Timer;
-
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -206,9 +204,6 @@ class _InspectorPanelState extends State<InspectorPanel> {
   InspectorValues? _doc;
   Object? _stateKey;
   String _filter = '';
-  int _handledPinMoveSeq = 0;
-  String? _highlightedCard;
-  Timer? _pinHighlightTimer;
 
   @override
   void initState() {
@@ -242,52 +237,12 @@ class _InspectorPanelState extends State<InspectorPanel> {
     if (_stateKey != nextKey) {
       _stateKey = nextKey;
       _filter = _memory.filterOf(nextKey);
-      _highlightedCard = null;
-      _pinHighlightTimer?.cancel();
-      _handledPinMoveSeq = doc.actions.lastPinMove?.seq ?? _handledPinMoveSeq;
       final savedOffset = _memory.scrollOf(nextKey);
       if (savedOffset != null && savedOffset > 0) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_scroll.hasClients) return;
           final max = _scroll.position.maxScrollExtent;
           _scroll.jumpTo(savedOffset.clamp(0.0, max));
-        });
-      }
-    } else if (doc.actions.lastPinMove case final move?
-        when move.seq != _handledPinMoveSeq) {
-      _handledPinMoveSeq = move.seq;
-      _highlightedCard = move.cardName;
-      _pinHighlightTimer?.cancel();
-      _pinHighlightTimer = Timer(const Duration(milliseconds: 650), () {
-        if (mounted) setState(() => _highlightedCard = null);
-      });
-      if (!move.pinned) {
-        final targetName = move.cardName;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_scroll.hasClients) return;
-          final curDoc = _doc;
-          if (curDoc == null || curDoc.isDisposed) return;
-          final isPinned = curDoc.actions.isCardPinned;
-          final absorbed = _absorbedNames(curDoc.cards);
-          final idx = [
-            for (final c in curDoc.cards)
-              if (!absorbed.contains(c.name) &&
-                  !(isPinned?.call(c.name) ?? false))
-                c.name,
-          ].indexOf(targetName);
-          if (idx < 0) return;
-          // Scroll smoothly to the top when an upper card unpins back into the list.
-          final targetOffset = (idx * 120.0).clamp(
-            0.0,
-            _scroll.position.maxScrollExtent,
-          );
-          if ((_scroll.offset - targetOffset).abs() > 80) {
-            _scroll.animateTo(
-              targetOffset,
-              duration: Motion.spatialDur,
-              curve: Motion.spatialCurve,
-            );
-          }
         });
       }
     }
@@ -301,7 +256,6 @@ class _InspectorPanelState extends State<InspectorPanel> {
 
   @override
   void dispose() {
-    _pinHighlightTimer?.cancel();
     textToTypeRequest.removeListener(_onTextToTypeRequest);
     if (_doc case final prev? when !prev.isDisposed && prev.inGesture) {
       prev.endGesture();
@@ -515,10 +469,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
                                           opacity: doc.layer.locked
                                               ? 0.48
                                               : 1.0,
-                                          child: _PinHighlight(
-                                            lit: _highlightedCard == c.name,
-                                            child: ValuesCard(c),
-                                          ),
+                                          child: ValuesCard(c),
                                         ),
                                       ),
                                     ),
@@ -563,10 +514,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
                                   if (card == null) {
                                     return const AddEffectRow();
                                   }
-                                  return _PinHighlight(
-                                    lit: _highlightedCard == card.name,
-                                    child: ValuesCard(card),
-                                  );
+                                  return ValuesCard(card);
                                 },
                               ),
                             ),
@@ -581,36 +529,4 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
     return panel;
   }
-}
-
-/// Quiet brief accent outline when a card arrives after pinning or unpinning.
-class _PinHighlight extends StatelessWidget {
-  const _PinHighlight({required this.lit, required this.child});
-  final bool lit;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      child,
-      Positioned.fill(
-        bottom: InspectorSkin.gap,
-        child: IgnorePointer(
-          child: AnimatedContainer(
-            duration: Motion.spatialDur,
-            curve: Motion.spatialCurve,
-            decoration: BoxDecoration(
-              borderRadius: Shape.round(8),
-              border: Border.all(
-                color: lit
-                    ? WindowTokens.accent.withValues(alpha: 0.75)
-                    : DarkGrey.transparent,
-                width: 1.5,
-              ),
-            ),
-          ),
-        ),
-      ),
-    ],
-  );
 }

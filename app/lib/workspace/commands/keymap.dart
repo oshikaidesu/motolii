@@ -286,6 +286,8 @@ SingleActivator? activatorOf(String said) {
         mods.contains('ctrl') ||
         mods.contains('control'),
     alt: mods.contains('alt') || mods.contains('option'),
+    // Holding Space (e.g. hold-to-pan over Stage) must never auto-repeat play/pause.
+    includeRepeats: key != LogicalKeyboardKey.space,
   );
 }
 

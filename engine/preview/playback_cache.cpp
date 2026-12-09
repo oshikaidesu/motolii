@@ -304,6 +304,7 @@ void StageCache::stop() {
 void stage_cache_mark_needed(StageCache& k) {
   if (k.needed) return;
   k.needed = true;
+  k.light_probes = 0;
   reopen_probed_frames(k);
 }
 
@@ -320,6 +321,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
     k.state.clear();
     k.needed = false;
     k.heavy_streak = 0;
+    k.light_probes = 0;
     if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
     release_wgpu_texture(s.dawn.get(), k.shown);
     stage_cache_tell(k);
@@ -352,6 +354,7 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
   k.state.assign(expectedFrames, 0);
   k.needed = false;
   k.heavy_streak = 0;
+  k.light_probes = 0;
   if (k.target) stage_destroy_rt(s, k.target), stage_destroy_texture(s, k.into);
   release_wgpu_texture(s.dawn.get(), k.shown);
   // Scan existing cache files for this key in one directory pass.
@@ -379,13 +382,19 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
 
 bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
                      double budget_ms) {
-  // Never pollute full-composition SSD cache with working camera, isolated
-  // group focus, transparent preview, empty scenes, or plain single video.
-  if (d.working_camera.asked || d.isolated_group > 0 || s.transparentStage ||
-      (d.on_stage.shown.empty() && !s.vizOver) || is_plain_media_scene(d, s))
-    return false;
+  // Never hold d.lock across GPU draw/readPixels/flushAndWait; lock only around
+  // document inspection and time_is().
+  if (!k.needed && k.light_probes >= 2 && !s.vizOver) return false;
   double from = 0.0, to = 0.0;
-  doc_work(d, &from, &to);
+  {
+    std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
+    // Never pollute full-composition SSD cache with working camera, isolated
+    // group focus, transparent preview, empty scenes, or plain single video.
+    if (d.working_camera.asked || d.isolated_group > 0 || s.transparentStage ||
+        (d.on_stage.shown.empty() && !s.vizOver) || is_plain_media_scene(d, s))
+      return false;
+    doc_work(d, &from, &to);
+  }
   const int workStart = std::max(0, (int)std::floor(from * rate));
   const int workEnd = std::min((int)k.state.size(), (int)std::ceil(to * rate));
   if (workStart >= workEnd) return false;
@@ -455,6 +464,7 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
   }
   s.view->setBlendMode(View::BlendMode::OPAQUE);
   {
+    std::lock_guard<std::recursive_timed_mutex> holding(d.lock);
     const DocExact exact(d);
     time_is(s, (double)at / rate);
   }
@@ -527,16 +537,19 @@ bool stage_cache_one(StageCache& k, Doc& d, Stage& s, int rate,
     k.heavy_streak = 0;
   }
   if (k.needed) {
+    k.light_probes = 0;
     std::vector<uint8_t> forDisk = pixels;
     ram_put(k, at, std::move(pixels));
     ++cache_unwritten;
     cache_write(stage_cache_file(k, at), std::move(forDisk));
     k.state[(size_t)at] = 2;
     stage_cache_tell(k);
-  } else {
-    k.state[(size_t)at] = 1;
+    return true;
   }
-  return true;
+  k.state[(size_t)at] = 1;
+  // Stop idle probing once two consecutive frames render within budget; live
+  // playback still enables caching if a later section drops frames.
+  return ++k.light_probes < 2;
 }
 
 bool stage_cache_show(StageCache& k, Stage& s, Live* l, double now, int rate,

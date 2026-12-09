@@ -116,7 +116,6 @@ class CardActions {
     this.onToggleCardPin,
     this.pinnedSource,
     this.foreignPinnedCards,
-    this.lastPinMove,
     this.pickingProp = false,
     this.propPickActive = false,
     this.onTogglePickProp,
@@ -316,9 +315,6 @@ class CardActions {
 
   /// Pinned cards from other layers travelling into the top dock of the current Inspector.
   final List<Widget> Function()? foreignPinnedCards;
-
-  /// Latest explicit pin/unpin event so [InspectorPanel] can highlight and scroll cleanly.
-  final ({int layerId, String cardName, bool pinned, int seq})? lastPinMove;
 
   /// True while this Group card is armed to pick a property by clicking any numeric field.
   final bool pickingProp;

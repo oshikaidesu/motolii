@@ -12,9 +12,15 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/group_links.dart';
+import 'package:motolii/workspace/state/timeline/row_folds.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_labels.dart';
+import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
+import 'package:motolii/workspace/timeline/timeline_rows.dart';
+import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
 InspectorEdits _noopEdits() => InspectorEdits(
   onRoute: (_) {},
@@ -214,4 +220,90 @@ void main() {
       expect(unlinked, 10);
     },
   );
+
+  test('expanded Group emits translucent linkedGhost bars while preserving Z-order and routing rowAt to the real member', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    ws.layers.addAll([
+      Layer(
+        10,
+        'Glow Group',
+        LayerKind.group,
+        0,
+        90,
+        const [],
+        links: const [('Linked', 2)],
+      ),
+      Layer(1, 'Top Shape', LayerKind.shape, 0, 90, const []),
+      Layer(2, 'Linked Ring', LayerKind.shape, 15, 75, const [20, 60]),
+    ]);
+    ws.turnGroup(10);
+
+    final vp = TimelineViewport(() => 90)
+      ..layout(trackWidth: 400, rowsHeight: 200, rows: 4);
+    addTearDown(vp.dispose);
+    final media = TimelineMediaCache();
+    addTearDown(media.dispose);
+    final slip = SlipEdit(media: media);
+    addTearDown(slip.dispose);
+    final rows = TimelineRows(
+      workspaceOf: () => ws,
+      viewport: vp,
+      media: media,
+      slip: slip,
+    );
+    addTearDown(rows.dispose);
+
+    final drawn = rows.layOut();
+    // Order: [Group 10, Ghost of Ring 2, Top Shape 1, Original Ring 2]
+    expect(drawn.length, 4);
+    expect(drawn[0].id, 10);
+    expect(drawn[0].groupOpen, isTrue);
+    expect(drawn[1].id, 2);
+    expect(drawn[1].linkedGhost, isTrue);
+    expect(drawn[1].inF, 15);
+    expect(drawn[1].outF, 75);
+    expect(drawn[1].keys, [20, 60]);
+    expect(drawn[1].groupRails.length, 1);
+    expect(drawn[1].groupRails.single.isLast, isTrue);
+    expect(drawn[2].id, 1);
+    expect(drawn[2].linkedGhost, isFalse);
+    expect(drawn[3].id, 2);
+    expect(drawn[3].linkedGhost, isFalse);
+
+    // Hit-testing row 1 (the translucent ghost bar) resolves to the real member Layer 2.
+    final hit = rows.rowAt(TimelineMetrics.row * 1.5);
+    expect(hit, isNotNull);
+    expect(hit!.l.id, 2);
+    expect(hit.value, isNull);
+  });
+
+  test('RowFolds auto-opens a Group when a new member is linked', () {
+    var layers = [
+      Layer(10, 'Group', LayerKind.group, 0, 90, const []),
+      Layer(1, 'Circle', LayerKind.shape, 0, 90, const []),
+    ];
+    final folds = RowFolds(
+      animating: () => false,
+      layers: () => layers,
+      onChanged: () {},
+    );
+    folds.syncWithLayers();
+    expect(folds.groupOpen(10), isFalse);
+
+    layers = [
+      Layer(
+        10,
+        'Group',
+        LayerKind.group,
+        0,
+        90,
+        const [],
+        links: const [('Linked', 1)],
+      ),
+      Layer(1, 'Circle', LayerKind.shape, 0, 90, const []),
+    ];
+    folds.syncWithLayers();
+    expect(folds.groupOpen(10), isTrue);
+  });
 }

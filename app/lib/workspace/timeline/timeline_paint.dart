@@ -62,6 +62,7 @@ class TimelineRow {
     this.linkedGroupColors = const [],
     this.linkedMemberCount = 0,
     this.linkHighlight,
+    this.linkedGhost = false,
   });
 
   final int id;
@@ -106,6 +107,9 @@ class TimelineRow {
   final List<Color> linkedGroupColors;
   final int linkedMemberCount;
   final Color? linkHighlight;
+
+  /// True for a translucent reference bar pulled in under an expanded Group row (edits the real linked layer in sync).
+  final bool linkedGhost;
   @override
   bool operator ==(Object other) =>
       other is TimelineRow &&
@@ -141,6 +145,7 @@ class TimelineRow {
       listEquals(other.linkedGroupColors, linkedGroupColors) &&
       other.linkedMemberCount == linkedMemberCount &&
       other.linkHighlight == linkHighlight &&
+      other.linkedGhost == linkedGhost &&
       other.groupClips.length == groupClips.length &&
       [
         for (var i = 0; i < groupClips.length; i++)
@@ -177,6 +182,7 @@ class TimelineRow {
     groupOpen,
     groupClips.length,
     groupRails.length,
+    linkedGhost,
   );
 }
 

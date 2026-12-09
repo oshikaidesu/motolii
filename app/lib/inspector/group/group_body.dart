@@ -6,7 +6,7 @@ import 'package:naked_ui/naked_ui.dart'
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart'
     show Parameter;
-import 'package:motolii/inspector/controls/signal_popover.dart';
+import 'package:motolii/inspector/controls/noise_modulator.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';

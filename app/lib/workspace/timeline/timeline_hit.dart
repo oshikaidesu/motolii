@@ -152,7 +152,9 @@ TrackHit hitTestTrack({
       final span = stretchHandleRowSpan(
         rowLayerIds: [
           for (final entry in rows.order)
-            if (entry.layer >= 0 && entry.layer < ws.layers.length)
+            if (entry.aim case ('Linked', final memberId)?)
+              memberId
+            else if (entry.layer >= 0 && entry.layer < ws.layers.length)
               ws.layers[entry.layer].id
             else
               -1,

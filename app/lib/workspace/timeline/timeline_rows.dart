@@ -369,7 +369,9 @@ class TimelineRows extends ChangeNotifier {
         if (!away.containsKey(l.id) &&
             (matched == null || matched.contains(l.id))) ...[
           (layer: i, value: null, aim: null),
-          if (ws.aimsOpen(l.id))
+          if (l.kind == LayerKind.group
+              ? ws.groupOpen(l.id)
+              : ws.aimsOpen(l.id))
             for (final a in l.links) (layer: i, value: '', aim: a),
           if (ws.lanesOpen(l.id))
             for (final a in l.lanes) (layer: i, value: a.name, aim: null),
@@ -429,10 +431,15 @@ class TimelineRows extends ChangeNotifier {
     final lastRowOfGroup = <int, int>{};
     for (var i = 0; i < _order.length; i++) {
       final l = ws.layers[_order[i].layer];
+      final isLinkedGhost =
+          _order[i].aim?.$1 == 'Linked' && l.kind == LayerKind.group;
       final groups = [
-        for (final p in l.ancestors(byId))
-          if (p.kind == LayerKind.group) p,
-      ].reversed.toList();
+        ...[
+          for (final p in l.ancestors(byId))
+            if (p.kind == LayerKind.group) p,
+        ].reversed,
+        if (isLinkedGhost) l,
+      ];
       rowAncestorGroups.add(groups);
       for (final g in groups) {
         lastRowOfGroup[g.id] = i;
@@ -444,84 +451,94 @@ class TimelineRows extends ChangeNotifier {
         (color: g.tone, isLast: lastRowOfGroup[g.id] == rowIdx),
     ];
 
+    TimelineRow buildLayerRow(Layer l, int rowIdx, {bool linkedGhost = false}) {
+      final wave = _media.waveOf(ws, l);
+      final audio =
+          l.kind == LayerKind.audio ||
+          (l.media != null && !l.media!.still) ||
+          wave != null;
+      final vol = audio && isConnected(ws)
+          ? layerValue(ws, l.id, 'volume', ws.frame / ws.composition.frameRate)
+          : null;
+      final audioMuted =
+          audio && (flags.isAudioMuted(l.id) || (vol != null && vol <= 0.001));
+      final isGroup = l.kind == LayerKind.group;
+      return TimelineRow(
+        id: l.id,
+        name: l.name,
+        kind: l.kind,
+        inF: l.inF,
+        outF: l.outF,
+        keys: l.keys,
+        stretches: l.stretches,
+        picked: picksByLayer[l.id] ?? const <int>{},
+        selected: l.id == sel || lit.contains(l.id),
+        dim:
+            (l.kind == LayerKind.audio
+                ? audioMuted
+                : flags.isEffectivelyHidden(l.id)) ||
+            (flags.anySolo && !flags.isEffectivelySolo(l.id)),
+        locked: flags.isEffectivelyLocked(l.id),
+        clipped: l.clipped,
+        hasAudio: audio,
+        audioMuted: audioMuted,
+        wave: wave,
+        frames: _media.framesOf(ws, l),
+        form: l.form?.shape,
+        fill: l.form?.colour,
+        outline: l.form?.outline ?? false,
+        tone: l.tone,
+        whole: _slip.wholeOf(ws, l),
+        groupClips: isGroup && !linkedGhost
+            ? (groupClipsById[l.id] ?? const [])
+            : const [],
+        groupCount: isGroup && !linkedGhost ? (groupCountById[l.id] ?? 0) : 0,
+        groupOpen:
+            isGroup &&
+            !linkedGhost &&
+            ws.groupOpen(l.id) &&
+            lastRowOfGroup.containsKey(l.id),
+        groupRails: railsFor(rowIdx),
+        linkedGroupColors: [
+          for (final g in groupsByMember[l.id] ?? const <Layer>[]) g.tone,
+        ],
+        linkedMemberCount: isGroup && !linkedGhost
+            ? linkedMembersOf(l).length
+            : 0,
+        linkHighlight: highlightByLayer[l.id]?.tone,
+        linkedGhost: linkedGhost,
+      );
+    }
+
     return <TimelineRow>[
       for (var i = 0; i < order.length; i++)
-        if (order[i].value case final n?)
+        if (order[i].aim case ('Linked', final memberId)?
+            when byId[memberId] != null)
+          buildLayerRow(byId[memberId]!, i, linkedGhost: true)
+        else if (order[i].value case final n?)
           laneRow(ws.layers[order[i].layer], n, groupRails: railsFor(i))
-        else if (ws.layers[order[i].layer] case final l)
-          () {
-            final wave = _media.waveOf(ws, l);
-            final audio =
-                l.kind == LayerKind.audio ||
-                (l.media != null && !l.media!.still) ||
-                wave != null;
-            final vol = audio && isConnected(ws)
-                ? layerValue(
-                    ws,
-                    l.id,
-                    'volume',
-                    ws.frame / ws.composition.frameRate,
-                  )
-                : null;
-            final audioMuted =
-                audio &&
-                (flags.isAudioMuted(l.id) || (vol != null && vol <= 0.001));
-            final isGroup = l.kind == LayerKind.group;
-            return TimelineRow(
-              id: l.id,
-              name: l.name,
-              kind: l.kind,
-              inF: l.inF,
-              outF: l.outF,
-              keys: l.keys,
-              stretches: l.stretches,
-              picked: picksByLayer[l.id] ?? const <int>{},
-              selected: l.id == sel || lit.contains(l.id),
-              dim:
-                  (l.kind == LayerKind.audio
-                      ? audioMuted
-                      : flags.isEffectivelyHidden(l.id)) ||
-                  (flags.anySolo && !flags.isEffectivelySolo(l.id)),
-              locked: flags.isEffectivelyLocked(l.id),
-              clipped: l.clipped,
-              hasAudio: audio,
-              audioMuted: audioMuted,
-              wave: wave,
-              frames: _media.framesOf(ws, l),
-              form: l.form?.shape,
-              fill: l.form?.colour,
-              outline: l.form?.outline ?? false,
-              tone: l.tone,
-              whole: _slip.wholeOf(ws, l),
-              groupClips: isGroup
-                  ? (groupClipsById[l.id] ?? const [])
-                  : const [],
-              groupCount: isGroup ? (groupCountById[l.id] ?? 0) : 0,
-              groupOpen:
-                  isGroup &&
-                  ws.groupOpen(l.id) &&
-                  lastRowOfGroup.containsKey(l.id),
-              groupRails: railsFor(i),
-              linkedGroupColors: [
-                for (final g in groupsByMember[l.id] ?? const <Layer>[]) g.tone,
-              ],
-              linkedMemberCount: isGroup ? linkedMembersOf(l).length : 0,
-              linkHighlight: highlightByLayer[l.id]?.tone,
-            );
-          }(),
+        else
+          buildLayerRow(ws.layers[order[i].layer], i),
     ];
   }
 
   /// The row at vertical position [y]: its index, its layer, and the property it shows.
-  /// The property is null for the layer's own row.
+  /// The property is null for the layer's own row (and for pulled-in linked reference bars, which edit the linked layer directly).
   ({int i, Layer l, String? value})? rowAt(double y) {
     final ws = workspace;
     if (ws == null) return null;
     final i = ((y + _viewport.verticalScroll) / TimelineMetrics.row).floor();
     if (i < 0 || i >= order.length) return null;
-    final li = order[i].layer;
+    final entry = order[i];
+    if (entry.aim case ('Linked', final memberId)?) {
+      final member =
+          ws.project.byId[memberId] ??
+          ws.layers.where((l) => l.id == memberId).firstOrNull;
+      if (member != null) return (i: i, l: member, value: null);
+    }
+    final li = entry.layer;
     if (li < 0 || li >= ws.layers.length) return null;
-    return (i: i, l: ws.layers[li], value: order[i].value);
+    return (i: i, l: ws.layers[li], value: entry.value);
   }
 
   /// How many layers a row dragged by [by] rows moves past. A collapsed group counts as itself plus all its members.

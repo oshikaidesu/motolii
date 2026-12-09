@@ -291,17 +291,32 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (m->live && live_idle(m->live) && todo.empty() && !m->playback.playing &&
           !m->render_thread.changed &&
           t - m->render_thread.stirred > std::chrono::milliseconds(300)) {
-        std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-        doc_settle(*m->d);
-        if (t - m->render_thread.stirred > std::chrono::milliseconds(1500) &&
-            !std::getenv("MOTOLII_KEEP_NONE")) {
-          const double cacheRate =
-              std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
-          stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
-                            (int)std::lround(cacheRate));
-          m->render_thread.ahead = stage_cache_one(
-              m->playback.cache, *m->d, *m->s, (int)std::lround(cacheRate),
-              m->resolution.budget);
+        int cacheRateInt = 0;
+        {
+          std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+          doc_settle(*m->d);
+          if (t - m->render_thread.stirred > std::chrono::milliseconds(1500) &&
+              !std::getenv("MOTOLII_KEEP_NONE")) {
+            const double cacheRate = std::max(
+                1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
+            cacheRateInt = (int)std::lround(cacheRate);
+            stage_cache_fresh(m->playback.cache, *m->d, *m->s,
+                              m->revision.load(), cacheRateInt);
+          }
+        }
+        // Yield immediately if new UI input (e.g. Space play/pause) arrived,
+        // and run GPU readback outside m->d->lock so Flutter reads never stall.
+        if (cacheRateInt > 0) {
+          bool inputQueued = false;
+          {
+            std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+            inputQueued = !m->render_thread.asked.empty();
+          }
+          if (!inputQueued) {
+            m->render_thread.ahead = stage_cache_one(
+                m->playback.cache, *m->d, *m->s, cacheRateInt,
+                m->resolution.budget);
+          }
         }
       }
       lap(4);
@@ -480,6 +495,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           k.shown_at = -1;
           k.needed = false;
           k.heavy_streak = 0;
+          k.light_probes = 0;
           {
             std::lock_guard<std::mutex> hold(k.runsLock);
             k.runs.clear();

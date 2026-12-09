@@ -1,4 +1,4 @@
-// Keyboard shortcut dispatch (Space pan/pause, modifier re-eval, Escape/Enter sub-mode exits)
+// Keyboard shortcut dispatch (Space hold-to-pan release, modifier re-eval, Escape/Enter sub-mode exits)
 // and right-click context menu assembly for the stage viewport.
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/services.dart'
@@ -31,30 +31,11 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection, clickLayer;
 
-import 'dart:async' show Timer, scheduleMicrotask;
-
-/// Coordinates Space between StageView's HardwareKeyboard handler (which Flutter runs FIRST)
-/// and KeymapShortcuts's `play.continue` (which Flutter's FocusManager runs SECOND on the same event).
-abstract final class StageSpaceGate {
-  static bool stageHovering = false;
-  static bool _handledByStage = false;
-
-  /// Marks the current synchronous Space dispatch as already handled by [handleStageKeyEvent].
-  static void markHandledByStage() {
-    _handledByStage = true;
-    scheduleMicrotask(() => _handledByStage = false);
-  }
-
-  /// Consumes the stage-handled flag inside `play.continue` so a single Space press never double-toggles.
-  static bool consumeHandledByStage() {
-    if (!_handledByStage) return false;
-    _handledByStage = false;
-    return true;
-  }
-}
+import 'dart:async' show Timer;
 
 /// Handles stage-scoped hardware key events: live modifier re-evaluation during drags,
-/// Space hold-to-pan / pause-anywhere, Escape cancel cascade, and Enter sub-mode commits.
+/// Space hold-to-pan release, Escape cancel cascade, and Enter sub-mode commits.
+/// Space KeyDown is owned solely by `KeymapShortcuts` (`play.continue`) so no two handlers race.
 bool handleStageKeyEvent(
   KeyEvent e, {
   required WorkspaceController ws,
@@ -64,9 +45,7 @@ bool handleStageKeyEvent(
   required StagePointer pointer,
   required StageViewport? shown,
   required String? toolMake,
-  required Offset? hoverLocal,
   required bool spaceHeld,
-  required bool spacePanning,
   required bool spaceDragged,
   required int? editingPath,
   required int? cropping,
@@ -110,46 +89,6 @@ bool handleStageKeyEvent(
       return true;
     }
     if (spaceHeld && e is KeyRepeatEvent) return true;
-    final busy =
-        drag.held != null ||
-        draw.drawFrom != null ||
-        draw.brush != null ||
-        draw.lasso != null;
-    // Swallow Space mid-drag/stroke so it never falls through to global play/pause.
-    if (busy) {
-      StageSpaceGate.markHandledByStage();
-      return true;
-    }
-    final k = HardwareKeyboard.instance;
-    final plainSpaceAllowed =
-        !ModalCard.isAnyOpen &&
-        !isEditableTextFocused() &&
-        primaryFocus?.context?.findAncestorWidgetOfExactType<CodeField>() ==
-            null &&
-        !k.isAltPressed &&
-        !k.isMetaPressed &&
-        !k.isControlPressed &&
-        !k.isShiftPressed;
-    if (plainSpaceAllowed && (e is KeyRepeatEvent || e is KeyUpEvent)) {
-      StageSpaceGate.markHandledByStage();
-      return true;
-    }
-    if (e is KeyDownEvent && plainSpaceAllowed) {
-      StageSpaceGate.markHandledByStage();
-      if (ws.playing) {
-        ws.playing = false;
-        if (spaceHeld || spacePanning || spaceDragged) {
-          onSpace(held: false, panning: false, dragged: false);
-        }
-        return true;
-      }
-      if (hoverLocal != null) {
-        onSpace(held: true, dragged: false);
-        return true;
-      }
-      ws.playing = true;
-      return true;
-    }
   }
   if (e is! KeyDownEvent) return false;
   // Yield to open modal dialogs, text fields, and code editors.

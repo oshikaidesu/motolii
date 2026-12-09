@@ -22,6 +22,7 @@ class RowFolds {
   // Ableton's unfolded track). With Animate on, every layer is open and only the ones the user shut are tracked.
   final _lanesOpen = <int>{}, _lanesShut = <int>{};
   final _seenLanes = <int, Set<String>>{};
+  final _seenLinks = <int, Set<int>>{};
   bool _hasSeen = false;
 
   /// Whether layer [id] shows its keyframed properties in lanes under its row.
@@ -50,6 +51,10 @@ class RowFolds {
       _hasSeen = true;
       for (final l in layers) {
         _seenLanes[l.id] = {for (final lane in l.lanes) lane.name};
+        _seenLinks[l.id] = {
+          for (final a in l.links)
+            if (a.$1 == 'Linked') a.$2,
+        };
       }
       return;
     }
@@ -59,6 +64,11 @@ class RowFolds {
       liveIds.add(l.id);
       final now = {for (final lane in l.lanes) lane.name};
       final prev = _seenLanes[l.id];
+      final nowLinks = {
+        for (final a in l.links)
+          if (a.$1 == 'Linked') a.$2,
+      };
+      final prevLinks = _seenLinks[l.id];
       if (prev != null && now.any((name) => !prev.contains(name))) {
         if (_lanesOpen.add(l.id)) changed = true;
         if (l.kind == LayerKind.group && _groupsOpen.add(l.id)) changed = true;
@@ -69,9 +79,16 @@ class RowFolds {
           l.links.isEmpty) {
         if (_lanesOpen.remove(l.id)) changed = true;
       }
+      if (l.kind == LayerKind.group &&
+          prevLinks != null &&
+          nowLinks.any((id) => !prevLinks.contains(id))) {
+        if (_groupsOpen.add(l.id)) changed = true;
+      }
       _seenLanes[l.id] = now;
+      _seenLinks[l.id] = nowLinks;
     }
     _seenLanes.removeWhere((id, _) => !liveIds.contains(id));
+    _seenLinks.removeWhere((id, _) => !liveIds.contains(id));
     if (_lanesOpen.any((id) => !liveIds.contains(id))) {
       _lanesOpen.removeWhere((id) => !liveIds.contains(id));
       changed = true;
@@ -93,6 +110,7 @@ class RowFolds {
     _lanesShut.clear();
     _groupsOpen.clear();
     _seenLanes.clear();
+    _seenLinks.clear();
     _hasSeen = false;
     if (had) _onChanged();
   }

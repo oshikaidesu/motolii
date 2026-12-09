@@ -178,12 +178,8 @@ Set<String> computeMixedKeys({
 /// One pinned card entry `(layerId, cardName)` kept at the top of the Inspector across layer switches.
 typedef PinnedCardEntry = ({int layerId, String cardName});
 
-/// Latest explicit pin/unpin transition event recorded in [ws.view].
-typedef PinMoveEvent = ({int layerId, String cardName, bool pinned, int seq});
-
 const inspectorPinnedCardsViewKey = 'inspector.pinnedCards';
 const inspectorUnpinnedDefaultsViewKey = 'inspector.unpinnedDefaultCards';
-const inspectorPinMoveViewKey = 'inspector.pinMove';
 const inspectorPickPropGroupViewKey = 'inspector.pickPropGroupId';
 
 /// Binds a 1-property Noise modulator row onto [groupLayerId] (preserving existing rows
@@ -201,7 +197,13 @@ void addNoiseModPropToGroup(
     for (final l in parseSignalLines(raw))
       if (l.pipe != null && isNoiseModPipe(l.pipe!)) l.pipe!,
   ];
+  final apply = layerWord(ws, groupLayerId, 'group_apply');
   if (existing.any((p) => p.prop == prop)) {
+    if (apply != 'each') {
+      writeWords(ws, groupLayerId, {
+        InspectorKey.value('group_apply'): 'each',
+      }, live: false);
+    }
     writeFlags(ws, groupLayerId, {
       'fold.Group': false,
       'noise.fold.$prop': false,
@@ -230,6 +232,7 @@ void addNoiseModPropToGroup(
   try {
     writeWords(ws, groupLayerId, {
       InspectorKey.value('signals'): next,
+      if (apply != 'each') InspectorKey.value('group_apply'): 'each',
     }, live: false);
     if (numsToWrite.isNotEmpty) {
       writeNumbers(ws, groupLayerId, numsToWrite, live: false);
@@ -312,16 +315,8 @@ void togglePinnedCard(
     if (!explicit.contains(entry)) explicit.add(entry);
     unpinnedDefaults.remove(entry);
   }
-  final prevSeq =
-      ws.viewOf<PinMoveEvent?>(inspectorPinMoveViewKey, null)?.seq ?? 0;
   ws.setView(inspectorUnpinnedDefaultsViewKey, unpinnedDefaults);
   ws.setView(inspectorPinnedCardsViewKey, explicit);
-  ws.setView(inspectorPinMoveViewKey, (
-    layerId: layerId,
-    cardName: cardName,
-    pinned: !wasPinned,
-    seq: prevSeq + 1,
-  ));
 }
 
 /// The Inspector of the lab, fed by the workspace's selection; its panel links open the dock's shelves or the tool panel.
@@ -1022,15 +1017,6 @@ class _InspectorPanelState extends State<InspectorPane> {
                         pinnedForeign: true,
                       ),
                 ],
-          lastPinMove: !own || l == null
-              ? null
-              : () {
-                  final move = ws.viewOf<PinMoveEvent?>(
-                    inspectorPinMoveViewKey,
-                    null,
-                  );
-                  return move != null && move.layerId == l.id ? move : null;
-                }(),
           pickingProp: l != null && pickPropGroupId == l.id,
           propPickActive: pickPropGroupId != null,
           onTogglePickProp: (!own && !pinnedForeign) || l == null
