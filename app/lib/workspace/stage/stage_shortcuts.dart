@@ -31,7 +31,26 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection, clickLayer;
 
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, scheduleMicrotask;
+
+/// Coordinates Space between global `play.continue` (KeymapShortcuts) and StageView's
+/// hold-to-pan so a single Space press never toggles `ws.playing` twice across KeyDown + KeyUp.
+abstract final class StageSpaceGate {
+  static bool stageHovering = false;
+  static bool _handledThisDispatch = false;
+
+  /// Marks the current synchronous KeyDown dispatch as already handled by `play.continue`.
+  static void markShortcutHandled() {
+    _handledThisDispatch = true;
+    scheduleMicrotask(() => _handledThisDispatch = false);
+  }
+
+  static bool consumeShortcutHandled() {
+    if (!_handledThisDispatch) return false;
+    _handledThisDispatch = false;
+    return true;
+  }
+}
 
 /// Handles stage-scoped hardware key events: live modifier re-evaluation during drags,
 /// Space hold-to-pan / pause-anywhere, Escape cancel cascade, and Enter sub-mode commits.
@@ -85,7 +104,7 @@ bool handleStageKeyEvent(
           draw.drawFrom == null &&
           draw.brush == null &&
           draw.lasso == null) {
-        ws.playing = !ws.playing;
+        ws.playing = true;
       }
       return true;
     }
@@ -97,6 +116,12 @@ bool handleStageKeyEvent(
         draw.lasso != null;
     // Swallow Space mid-drag/stroke so it never falls through to global play/pause.
     if (busy) return true;
+    if (e is KeyDownEvent && StageSpaceGate.consumeShortcutHandled()) {
+      if (spaceHeld || spacePanning || spaceDragged) {
+        onSpace(held: false, panning: false, dragged: false);
+      }
+      return true;
+    }
     final k = HardwareKeyboard.instance;
     if (e is KeyDownEvent &&
         !ModalCard.isAnyOpen &&
@@ -107,8 +132,7 @@ bool handleStageKeyEvent(
         !k.isMetaPressed &&
         !k.isControlPressed &&
         !k.isShiftPressed) {
-      // While playing, Space stops playback immediately on KeyDown anywhere in the
-      // workspace (outside text input and modals) so focus or hover never blocks pause.
+      // Fallback pause when KeymapShortcuts did not receive focus.
       if (ws.playing) {
         ws.playing = false;
         if (spaceHeld || spacePanning || spaceDragged) {

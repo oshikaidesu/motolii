@@ -260,6 +260,7 @@ class _StageViewState extends State<StageView>
 
   @override
   void deactivate() {
+    StageSpaceGate.stageHovering = false;
     _spaceHeld = false;
     _spacePanning = false;
     _spaceDragged = false;
@@ -269,6 +270,7 @@ class _StageViewState extends State<StageView>
 
   @override
   void dispose() {
+    StageSpaceGate.stageHovering = false;
     WidgetsBinding.instance.removeObserver(this);
     _zoomTicker.dispose();
     desk.release();
@@ -614,6 +616,7 @@ class _StageViewState extends State<StageView>
                                   hovered: h,
                                 )
                               : MouseCursor.defer;
+                          StageSpaceGate.stageHovering = true;
                           if (h != _hover ||
                               penLive ||
                               nextCursor != _hoverCursor) {
@@ -627,6 +630,7 @@ class _StageViewState extends State<StageView>
                           }
                         },
                         onExit: (_) {
+                          StageSpaceGate.stageHovering = false;
                           widget.cursor.value = null;
                           final clearSpace = _spaceHeld && !_spacePanning;
                           if (_hover != null ||

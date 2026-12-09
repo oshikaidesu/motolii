@@ -9,6 +9,8 @@ import 'package:motolii/widgets/gestures.dart';
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraAlignToView;
+import 'package:motolii/workspace/stage/stage_shortcuts.dart'
+    show StageSpaceGate;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen, projectSession;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
@@ -95,7 +97,14 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     'play.continue': () {
       _playFrom = null;
       _playFromEngine = null;
-      ws.playing = !ws.playing;
+      if (ws.playing) {
+        ws.playing = false;
+        StageSpaceGate.markShortcutHandled();
+        return;
+      }
+      if (StageSpaceGate.stageHovering) return;
+      ws.playing = true;
+      StageSpaceGate.markShortcutHandled();
     },
     'play.slowMotion': () {
       ws.playhead.toggleSlowMotion();
