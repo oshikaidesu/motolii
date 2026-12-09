@@ -346,7 +346,7 @@ void evaluate_clipping(const Evaluation& evaluation) {
     const auto found = d.on_stage.shown.find(layer);
     if (found == d.on_stage.shown.end()) continue;
     DocShownLayer& t = found->second;
-    if (t.camera || t.behaviour || t.environment || !t.light.isNull()) continue;
+    if (t.camera || t.environment || !t.light.isNull()) continue;
     DocBuildTrackScope used_track(d.build_track, layer, nullptr, &t.used);
     layer_clipped(d, layer, t, tops, before, now);
     if (t.in) before = layer;

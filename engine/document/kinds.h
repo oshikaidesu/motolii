@@ -9,7 +9,7 @@ inline const char* const doc_kinds =
     "video image text solid shape camera light environment";
 inline const char* const doc_visible_kinds = "video image text solid shape";
 inline const char* const doc_placed_kinds =
-    "video image text solid shape camera light behaviour";
+    "video image text solid shape camera light";
 inline const char* const doc_sheet_kinds = "text shape image";
 inline const char* const doc_sheet_solid_kinds = "image text shape solid";
 inline const char* const doc_video_sheet_kinds = "video image text shape";
@@ -40,7 +40,7 @@ inline const DocValue doc_values[] = {
     // A JS file giving each copy's position (script_runner.h). Header params
     // become layer values named js_<param>. For stage: a .wgsl screen effect.
     {"script",
-     "video image text shape solid stage camera light behaviour", 0, 0, false,
+     "video image text shape solid stage camera light", 0, 0, false,
      ""},
     // .wgsl effects stacked on the layer. Camera fx are motions only.
     {"fx", "video image text shape solid camera", 0, 0, false, ""},
@@ -48,7 +48,7 @@ inline const DocValue doc_values[] = {
     {"fx_off", "video image text shape solid camera", 0, 0, false, ""},
     // The layer that stage effects follow in place of a mouse. 0 = none.
     {"follow", "stage", 0, 1e9, false, nullptr},
-    {"size", "video image text solid shape behaviour", 1e-3, 1e4, true,
+    {"size", "video image text solid shape", 1e-3, 1e4, true,
      nullptr},
     {"anchor_x", doc_visible_kinds, -100, 100, true, nullptr},
     {"anchor_y", doc_visible_kinds, -100, 100, true, nullptr},
@@ -63,7 +63,7 @@ inline const DocValue doc_values[] = {
     {"focus", "camera", 0, 1e4, true, nullptr},
     {"aperture", "camera", 0, 64, true, nullptr},
     {"blur_level", "camera", 0, 100, true, nullptr},
-    {"opacity", "video image text shape solid behaviour", 0, 1, true, nullptr},
+    {"opacity", "video image text shape solid", 0, 1, true, nullptr},
     {"clip", doc_visible_kinds, 0, 1, false, nullptr},
     // Clipped by the flat layer before it (the render code's matte).
     // clip_matte: alpha or luma. clip_feather: edge softness in screen points.
@@ -256,23 +256,6 @@ inline const DocValue doc_values[] = {
     {"rough_detail", "shape", 0.005, 1, true, nullptr},
     {"rough_seed", "shape", 0, 1e6, true, nullptr},
     {"fill_rule", "shape", 0, 0, false, "nonzero evenodd"},
-    // A behavior gives each copy of its connected layer a value, by copy number
-    // and time. stagger: linear ramp min→max. oscillator: wave with frequency
-    // (Hz), offset (share of wave), stagger (degrees between copies). noise:
-    // smooth random. random: by seed.
-    {"minimum", "behaviour", -1e6, 1e6, true, nullptr},
-    {"maximum", "behaviour", -1e6, 1e6, true, nullptr},
-    {"frequency", "behaviour", 0, 1000, true, nullptr},
-    {"offset", "behaviour", -1e6, 1e6, true, nullptr},
-    {"stagger", "behaviour", -1e6, 1e6, true, nullptr},
-    {"seed", "behaviour", 0, 1e9, false, nullptr},
-    // Snap to multiples of this (e.g. 90 = quarter turns). 0 = no snap.
-    {"step", "behaviour", 0, 1e6, true, nullptr},
-    // Falloff: inside `region` (any shape) the behavior works fully; outside,
-    // not at all. falloff_soft fades over that many stage units.
-    {"region", "behaviour", 0, 1e9, false, nullptr},
-    {"falloff_soft", "behaviour", 0, 1e4, true, nullptr},
-    {"falloff_invert", "behaviour", 0, 1, false, nullptr},
     {"morph", "shape", 0, 1, true, nullptr},
     // trail: which layer to follow. trail_length: seconds of history.
     {"trail", "shape", 0, 1e9, false, nullptr},

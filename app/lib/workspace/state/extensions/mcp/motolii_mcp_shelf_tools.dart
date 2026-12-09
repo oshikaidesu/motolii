@@ -101,26 +101,6 @@ extension _McpShelfTools on MotoliiMcpBridge {
       for (final (n, what) in m.createScripts) {
         rows.add({'name': n, 'about': what});
       }
-    } else if (kind == 'behaviours') {
-      const aboutByName = {
-        'oscillator': 'Sine/wave modulator. Add via {"op":"add","kind":"behaviour","file":"oscillator"} then wire `<prop>_by:<id>` on target layer.',
-        'noise':
-            'Smooth Perlin/simplex noise modulator. Wire via `<prop>_by:<id>`.',
-        'random':
-            'Per-copy / per-step random modulator. Wire via `<prop>_by:<id>`.',
-        'stagger':
-            'Ordered copy/layer stagger offset. Wire via `<prop>_by:<id>`.',
-      };
-      for (final path in listFilesIn('${shelvesFolder()}/behaviours')) {
-        final base = path.split('/').last;
-        if (!base.endsWith('.js') || base.endsWith('.ui.js')) continue;
-        final name = base.substring(0, base.length - 3);
-        rows.add({
-          'name': name,
-          'path': path,
-          'about': aboutByName[name] ?? m.about(path),
-        });
-      }
     } else if (kind == 'expressions') {
       for (final path in listFilesIn('${shelvesFolder()}/expressions')) {
         final base = path.split('/').last;

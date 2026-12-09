@@ -253,11 +253,8 @@ void build_by_kind(LayerBuild& build) {
                     &shape = build.shape;
   DocShownLayer& made = build.made;
   std::string& why = build.why;
-  // A behaviour and a camera draw nothing. A behaviour changes how the values
-  // of other layers move. A camera is the viewpoint of the rest.
-  if (kind == "behaviour")
-    made.behaviour = true;
-  else if (kind == "camera")
+  // A camera draws nothing; it is the viewpoint of the rest.
+  if (kind == "camera")
     made.camera = true;
   else if (kind == "environment")
     made.environment = true;
@@ -296,8 +293,7 @@ bool layer_made(Rebuild& rebuild, LayerBuild& build) {
                 std::filesystem::path(file).filename().generic_string(),
       all = false;
   } else if (!made.video && !made.drawn && !made.solid && !made.shape &&
-             !made.camera && !made.environment && made.light.isNull() &&
-             kind != "behaviour") {
+             !made.camera && !made.environment && made.light.isNull()) {
     d.error = why + ": the " + kind + " " +
               std::filesystem::path(file + shape).filename().generic_string() +
               " could not be made";

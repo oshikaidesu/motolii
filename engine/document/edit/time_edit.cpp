@@ -87,16 +87,14 @@ bool doc_extract(Doc& d) {
                "the work area is all of it: set it to the part to take out",
            false;
   std::vector<int> layers;
-  // Collect every layer that has a time of its own, that is every kind except
-  // 'behaviour'.
+  // Collect every layer in the document.
   doc_core_refresh(d);
   for (const auto& [lid, _] : d.core.layers()) {
     if (lid <= 0) continue;
     const core::Layer* l = doc_core_committed_layer(d, lid);
     if (!l) continue;
     if (const auto kit = l->properties.find("kind");
-        kit != l->properties.end() && kit->second.hasWord &&
-        kit->second.word != "behaviour")
+        kit != l->properties.end() && kit->second.hasWord)
       layers.push_back(lid);
   }
   std::sort(layers.begin(), layers.end());

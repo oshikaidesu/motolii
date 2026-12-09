@@ -198,7 +198,7 @@ String buildMotoliiGuide({
   return [
     'Motolii folders: own=$ownPath, shelves=$shelvesPath (panels: $ownPath/panels/<Name>.js).',
     ...common,
-    '- `add` kinds & files: shape = rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer; solid = ring|gem|cube|ball|sketch or .glb/.gltf; image = .png/.jpg/.webp/.svg/.js (2D p5.js); text = "" or .ttf/.otf; video/sound; camera; light = sun|point|spot; environment; behaviour.',
+    '- `add` kinds & files: shape = rect|circle|polygon|star|line|null|ring|arc|arrow|squircle|cog|path|spiral|chamfer; solid = ring|gem|cube|ball|sketch or .glb/.gltf; image = .png/.jpg/.webp/.svg/.js (2D p5.js); text = "" or .ttf/.otf; video/sound; camera; light = sun|point|spot; environment.',
     '- Stage (`layer:0`): bpm, bpm_from, frame_rate, layer_length, behind, background, room, hdr_file. Call `get_host_reference(topic:"props"|"ops")` for full property tables.',
     'Fallback ops file (only when MCP is unavailable): write JSON to $opsPath (status in $opsResultPath). Types: Host=$hostTypes | UI=$uiTypes | AE=$aeReference.',
   ].join('\n');

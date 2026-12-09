@@ -51,8 +51,7 @@ int layer_below_in_order(const CoreDocument& doc, int layerId) {
     const Layer* l = doc.layer(cand);
     if (!l || !l->visible) continue;
     const std::string k = l->kind;
-    if (k == "camera" || k == "light" || k == "sound" || k == "environment" ||
-        k == "behaviour") {
+    if (k == "camera" || k == "light" || k == "sound" || k == "environment") {
       continue;
     }
     if (k == "shape" && doc.eval_word(cand, "shape", "") == "null") continue;

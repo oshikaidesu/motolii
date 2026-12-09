@@ -402,7 +402,6 @@ class MotoliiMcpBridge {
               'effects',
               'fonts',
               'animators',
-              'behaviours',
               'expressions',
               'recipes',
               'presets',

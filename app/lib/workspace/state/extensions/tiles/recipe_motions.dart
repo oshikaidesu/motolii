@@ -146,11 +146,7 @@ abstract final class RecipeMotions {
             if (!before.contains(t)) t,
         ];
         for (final t in created) {
-          if (const {
-            'behaviour',
-            'camera',
-            'light',
-          }.contains(m.word(t, 'kind'))) {
+          if (const {'camera', 'light'}.contains(m.word(t, 'kind'))) {
             continue;
           }
           final n = math.max(1, (m.value(t, 'copies', 0) ?? 1).round());

@@ -200,7 +200,6 @@ void main() {
         'camera',
         'environment',
         'group',
-        'behaviour',
         'stage',
         '',
       ]) {
@@ -271,13 +270,7 @@ void main() {
             reason: '$k $prop',
           );
         }
-        for (final k in const [
-          'light',
-          'camera',
-          'environment',
-          'stage',
-          'behaviour',
-        ]) {
+        for (final k in const ['light', 'camera', 'environment', 'stage']) {
           expect(
             ColorCommands.acceptsColorProp(k, prop),
             isFalse,

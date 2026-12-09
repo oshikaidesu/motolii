@@ -105,19 +105,13 @@ struct CopyLooks {
   const std::vector<float3>& ramp;
   // How many copies the layer has.
   const int n;
-  // True when a behaviour gives each copy its own opacity, and its own place on
-  // the ramp.
-  const bool clearEach, pickEach;
   // The opacity of the last copy as a share of the layer's.
   const double fadeTo;
   // True when a staggered copy fades as late as it moves.
   const bool clearLate;
   // The opacity of the layer's own materials (LayerOpacity).
   const double ownClear;
-  // Hoisted loop-invariant drivers and options.
-  const int clearBy;
   const double baseOpacity;
-  const int pickBy;
   const bool fillCycle;
   const bool hasSignals;
 };
@@ -130,7 +124,6 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
   const double now = looks.now;
   const std::vector<float3>& ramp = looks.ramp;
   const int n = looks.n;
-  const bool pickEach = looks.pickEach;
   const double fadeTo = looks.fadeTo;
   // Copies drawn together in one batch: set the ramp and where this
   // batch's first copy lies on it. flat.mat colours each copy.
@@ -162,14 +155,7 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
     own->setParameter("wash",
                       float4{ramp[(size_t)made.nth % ramp.size()], 1.f});
   else if (ramp.size() >= 2) {
-    const math::double3 where{made.place[3].x, made.place[3].y,
-                              made.place[3].z};
-    const double order = n > 1 ? (double)made.nth / (double)(n - 1) : 0.0;
-    const double pick =
-        pickEach ? std::clamp(doc_given(d, looks.pickBy, made.nth, n, now,
-                                        order, &where),
-                              0.0, 1.0)
-                 : order;
+    const double pick = n > 1 ? (double)made.nth / (double)(n - 1) : 0.0;
     const float along = (float)pick * (float)(ramp.size() - 1);
     const size_t i = std::min((size_t)along, ramp.size() - 2);
     own->setParameter("wash",
@@ -205,28 +191,18 @@ double copy_opacity(const CopyLooks& looks, const Stage::Renderable& made) {
   Doc& d = looks.d;
   const int layer = looks.layer;
   const double now = looks.now;
-  const int n = looks.n;
-  const bool clearEach = looks.clearEach, clearLate = looks.clearLate;
+  const bool clearLate = looks.clearLate;
   const double ownClear = looks.ownClear;
-  const math::double3 here{made.place[3].x, made.place[3].y, made.place[3].z};
-  // A staggered copy's opacity is delayed by its stagger. Otherwise a
-  // behaviour that drives opacity decides, and a relation chooses by
-  // the layer's place among its layers. With neither, the layer's
-  // opacity is used.
+  // A staggered copy's opacity is delayed by its stagger; otherwise signals or
+  // the layer's own opacity applies.
   const double opacity =
       clearLate
           ? ownClear / std::max(looks.baseOpacity, 1e-6) *
                 doc_number(d, layer, "opacity",
                            now - doc_delay(d, layer, made.nth), 1)
-      : !clearEach
-          ? (looks.hasSignals
-                 ? std::clamp(doc_number(d, layer, "opacity", now, ownClear),
-                              0.0, 1.0)
-                 : ownClear)
-          : std::clamp(
-                doc_given(d, looks.clearBy, made.nth, n, now, looks.baseOpacity,
-                          &here),
-                0.0, 1.0);
+      : looks.hasSignals
+          ? std::clamp(doc_number(d, layer, "opacity", now, ownClear), 0.0, 1.0)
+          : ownClear;
   return opacity;
 }
 
@@ -379,11 +355,6 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
                      [](const ScriptCopy& c) { return c.opacity != 1.0; })) ||
         std::any_of(absent.begin(), absent.end(),
                     [](const AbsentCopy& c) { return c.alpha < 0.999; });
-    // A behaviour can give each copy its own opacity or its own place on the
-    // ramp.
-    const int clearBy = doc_driven_by(d, layer, "opacity");
-    const int pickBy = doc_driven_by(d, layer, "copy_fill_at");
-    const bool clearEach = clearBy != 0, pickEach = pickBy != 0;
     // The last copy has this opacity and the first has the layer's, as in
     // After Effects' Repeater End Opacity.
     const double fadeTo =
@@ -396,22 +367,19 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
                            doc_key_times(d, layer, "opacity").size() > 1;
     const bool hasSignals = doc_has_signals(d, layer) && doc_members(d, layer) > 1;
     if (ramp.size() < 2 && letters.empty() && !clears && !scriptedColour &&
-        !clearEach && !pickEach && fadeTo == 1 && !clearLate && !hasSignals)
+        fadeTo == 1 && !clearLate && !hasSignals)
       doc_copy_looks_off(d, m, main);
     else {
       auto& faces = s.engine->getRenderableManager();
       const int n = doc_members(d, layer);
       const double baseOpacity =
-          (clearLate || clearEach) ? doc_number(d, layer, "opacity", now, 1)
-                                   : 1.0;
+          clearLate ? doc_number(d, layer, "opacity", now, 1) : 1.0;
       const bool fillCycle =
           ramp.size() >= 2 && doc_word(d, layer, "copy_fill_way") == "cycle";
       const float glowing = (float)doc_number(d, layer, "emissive", now, 0);
-      const CopyLooks looks{
-          d,         layer,       t,        now,
-          ramp,      n,           clearEach, pickEach,
-          fadeTo,    clearLate,   ownClear,  clearBy,
-          baseOpacity, pickBy,    fillCycle, hasSignals};
+      const CopyLooks looks{d,         layer,      t,         now,
+                            ramp,      n,          fadeTo,    clearLate,
+                            ownClear,  baseOpacity, fillCycle, hasSignals};
       struct CopyCtxGuard {
         Doc& doc;
         int copy, n;

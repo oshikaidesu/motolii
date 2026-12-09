@@ -26,11 +26,7 @@ class StageTrail {
     final t = selected;
     if (!isConnected(ws) ||
         t == null ||
-        const {
-          'behaviour',
-          'camera',
-          'light',
-        }.contains(layerWord(ws, t, 'kind')) ||
+        const {'camera', 'light'}.contains(layerWord(ws, t, 'kind')) ||
         (layerWord(ws, t, 'kind') == 'text' &&
             layerWord(ws, t, 'split').isNotEmpty &&
             layerWord(ws, t, 'fx').isNotEmpty)) {

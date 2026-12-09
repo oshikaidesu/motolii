@@ -100,19 +100,6 @@ std::string doc_name(Doc& d, int layer) {
   if (doc_word(d, layer, "kind") == "camera") return "Camera";
   std::string is = doc_word(d, layer, "text");
   if (is.empty()) is = doc_word(d, layer, "shape");
-  if (is.empty() && doc_word(d, layer, "kind") == "behaviour") {
-    // A behavior is named by its file. When several share a file, the second
-    // and later get a number
-    const std::string file = doc_word(d, layer, "file");
-    int nth = 0, all = 0;
-    for (const int t : doc_layers(d))
-      if (doc_word(d, t, "kind") == "behaviour" &&
-          doc_word(d, t, "file") == file && doc_word(d, t, "name").empty()) {
-        ++all;
-        if (t <= layer) ++nth;
-      }
-    return all > 1 && nth > 1 ? file + " " + std::to_string(nth) : file;
-  }
   // A light is named by its file, such as Sun, as the tile in the app shows it.
   if (is.empty() && doc_word(d, layer, "kind") == "light")
     is = doc_word(d, layer, "file");
@@ -166,7 +153,7 @@ std::string doc_moving(Doc& d, int layer) {
   for (const DocValue& one : doc_values)
     if (one.moves && doc_among(one.kinds, kind))
       names += std::string(names.empty() ? "" : " ") + one.name;
-  if (doc_among("video image text shape solid stage camera behaviour", kind))
+  if (doc_among("video image text shape solid stage camera", kind))
     // Also the script parameters that take keyframes, as doc_has lists them.
     for (const DocScript* sc : doc_scripts_on(d, layer))
       for (const DocValue& one : sc->values)
@@ -182,7 +169,7 @@ std::string doc_has(Doc& d, int layer) {
   for (const DocValue& one : doc_values)
     if (doc_among(one.kinds, kind))
       names += std::string(names.empty() ? "" : " ") + one.name;
-  if (doc_among("video image text shape solid stage camera behaviour", kind))
+  if (doc_among("video image text shape solid stage camera", kind))
     for (const DocScript* sc : doc_scripts_on(d, layer))
       for (const DocValue& one : sc->values)
         names += std::string(names.empty() ? "" : " ") + one.name;
@@ -332,7 +319,6 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
   // sit below ten mostly unused cards.
   std::string all, besides;
   const std::string kind = doc_word(d, layer, "kind");
-  const bool behaviour = kind == "behaviour";
   // Once the engine has built and evaluated this layer, only expose properties
   // the renderer actually read (plus any already set/keyed on the layer), so
   // inapplicable cards/properties hide automatically with no manual table.
@@ -345,10 +331,6 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
   bool past = false;
   for (const DocCard& card : doc_cards) {
     past = past || card.later;
-    // A behavior shows only its own card, not the cards of other layer kinds
-    // whose properties happen to share a name with its parameters.
-    if (behaviour && !(card.when && !strcmp(card.when, "file"))) continue;
-    if (!behaviour && !strcmp(card.title, "Behaviour")) continue;
     if (!strcmp(card.title, "Paths") && kind == "shape" &&
         doc_word(d, layer, "shape") == "null")
       continue;
@@ -369,7 +351,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
     const bool stage_driven =
         shown != nullptr && strcmp(card.title, "Field Bus") != 0 &&
         !doc_among("Audio Connect Element Group Datamosh Parent Drawing Room "
-                   "Behaviour Falloff Temporal Lighting",
+                   "Temporal Lighting",
                    card.title);
     bool said = (!card.added && !optional_for_kind) || layer == 0;
     for (const char* at = card.names; *at;) {
@@ -513,7 +495,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
              id + ":dash " + id + ":dash_offset " + id + ":stroke_align";
     }
   if (!besides.empty()) all += (all.empty() ? "" : "; ") + besides;
-  if (doc_among("video image text shape solid stage camera light behaviour",
+  if (doc_among("video image text shape solid stage camera light",
                 doc_word(d, layer, "kind")))
     // The script's own card, holding the parameters its header declares.
     if (const std::vector<DocScript*> scs = doc_scripts_on(d, layer);

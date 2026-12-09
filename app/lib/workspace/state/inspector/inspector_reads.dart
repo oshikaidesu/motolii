@@ -41,12 +41,10 @@ List<(String, List<String>)> layerCardsOf(WorkspaceController ws, int t) =>
 (double, double)? layerRangeOf(WorkspaceController ws, int t, String name) =>
     ws.inside?.range(t, name);
 
-/// The layers other than [t] (layers only, not relations or behaviours), keyed by their row number on the timeline and the
-/// name shown there. parent list.
+/// The layers other than [t], keyed by their row number on the timeline and the
+/// name shown there (parent list).
 Map<String, int> otherLayers(WorkspaceController ws, int t) {
-  final rows = ws.layers.where(
-    (l) => l.id != t && layerWord(ws, l.id, 'kind') != 'behaviour',
-  );
+  final rows = ws.layers.where((l) => l.id != t);
   return {for (final l in rows) '${ws.layers.indexOf(l) + 1}. ${l.name}': l.id};
 }
 

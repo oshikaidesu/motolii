@@ -96,10 +96,6 @@ class CardActions {
     this.pickingTarget = false,
     this.onPickTarget,
     this.onReleaseTarget,
-    this.behaviourChoices,
-    this.drivenBy,
-    this.onDriveBy,
-    this.onUndriveBy,
     this.onSelectLayer,
     this.onAlign,
     this.onDetachAudio,
@@ -262,19 +258,7 @@ class CardActions {
   /// Releases the inspected camera's Z-target without jumping its world framing.
   final VoidCallback? onReleaseTarget;
 
-  /// Dynamically discovered modulator scripts from `shelves/behaviours/*.js`.
-  final List<({String name, String label})> Function()? behaviourChoices;
-
-  /// Returns the driving behaviour layer `(id, name)` wired to `<prop>_by`, or null.
-  final ({int id, String name})? Function(String prop)? drivenBy;
-
-  /// Creates a behaviour of [behaviour] and wires `<prop>_by` to it.
-  final void Function(String prop, String behaviour)? onDriveBy;
-
-  /// Disconnects `<prop>_by` on the inspected layer.
-  final void Function(String prop)? onUndriveBy;
-
-  /// Selects another layer (e.g. a driving behaviour layer).
+  /// Selects another layer.
   final void Function(int id)? onSelectLayer;
 
   /// Aligns or distributes the selected layer(s) (`left`, `centre`, `right`, `top`, `middle`, `bottom`, `across`, `down`).

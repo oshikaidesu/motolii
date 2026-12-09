@@ -106,7 +106,6 @@ Only Guide:
     test('all shipped shelf meta.yaml files parse cleanly via Dart YAML and populate guides', () {
       const dirs = [
         '../shelves/expressions',
-        '../shelves/behaviours',
         '../shelves/audio_fx',
         '../shelves/solids',
         '../shelves/create/cavalry',

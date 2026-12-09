@@ -1,7 +1,5 @@
 // What the inspector asks of the engine when the user acts on a card or a keyframe mark: moving, removing, saving and
 // copying effects, keyframe marks, and the names and texts the engine keeps for them. Each change is one undo step.
-import 'package:motolii/bridge/engine_paths.dart'
-    show motoliiOwn, motoliiShelves;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
@@ -10,12 +8,9 @@ import 'package:motolii/inspector/inspector_protocol.dart' show InspectorKey;
 import 'package:motolii/inspector/inspector_state.dart'
     show KeyframeState, propOf;
 import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/script_files.dart' show filesUnder;
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
 import 'package:motolii/workspace/state/layer.dart' show Layer;
-import 'package:motolii/workspace/state/layers/layer_reads.dart'
-    show layerValue;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The titles of the effect cards of layer [t], in effect order.
@@ -339,73 +334,4 @@ void applyKeyframeMark(
       ws.notice = 'Not taken: ${why.split(':').first}';
     }
   });
-}
-
-/// Dynamically lists every modulator script in `shelves/behaviours/` and user `behaviours/`.
-List<({String name, String label})> behaviourChoicesOf() {
-  final seen = <String>{};
-  final out = <({String name, String label})>[];
-  for (final dir in ['$motoliiShelves/behaviours', '$motoliiOwn/behaviours']) {
-    for (final f in filesUnder(dir, recursive: false)) {
-      if (!f.endsWith('.js')) continue;
-      final base = f.split('/').last;
-      final stem = base.substring(0, base.length - 3);
-      if (stem.isEmpty || !seen.add(stem)) continue;
-      final label = stem
-          .split(RegExp(r'[_-]+'))
-          .where((w) => w.isNotEmpty)
-          .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
-          .join(' ');
-      out.add((name: stem, label: label));
-    }
-  }
-  out.sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
-  return out;
-}
-
-/// Returns the behaviour layer driving `<prop>_by` on layer [t], or null.
-({int id, String name})? drivenByOf(
-  WorkspaceController ws,
-  int t,
-  String prop,
-) {
-  final m = ws.inside;
-  if (m == null) return null;
-  final driverId = (layerValue(ws, t, '${prop}_by', 0) ?? 0).round();
-  if (driverId <= 0) return null;
-  if (m.word(driverId, 'kind') != 'behaviour') return null;
-  final name = m.word(driverId, 'name');
-  final file = m.word(driverId, 'file');
-  final label = name.isNotEmpty
-      ? name
-      : (file.isNotEmpty
-            ? '${file[0].toUpperCase()}${file.substring(1)}'
-            : 'Behaviour #$driverId');
-  return (id: driverId, name: label);
-}
-
-/// Creates a behaviour layer of [behaviour] and wires `<prop>_by` on layer [t] to it.
-void drivePropByBehaviour(
-  WorkspaceController ws,
-  int t,
-  String prop,
-  String behaviour,
-) {
-  final m = ws.inside;
-  if (m == null) return;
-  ws.after(m.addLater(name: 'behaviour', word: behaviour), null, (made) {
-    if (made <= 0 || !identical(ws.inside, m) || m.isClosed) return;
-    ws.after(m.setLater(t, '${prop}_by', made.toDouble()), (_, _) {
-      if (!identical(ws.inside, m) || m.isClosed) return;
-      ws.select(made);
-      ws.reread();
-    });
-  });
-}
-
-/// Clears `<prop>_by` on layer [t].
-void undrivePropByBehaviour(WorkspaceController ws, int t, String prop) {
-  final m = ws.inside;
-  if (m == null) return;
-  ws.after(m.setLater(t, '${prop}_by', 0), (_, _) => ws.reread());
 }

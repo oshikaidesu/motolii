@@ -770,7 +770,7 @@ struct Params {
       expect(guide, contains('--track@'), reason: 'mode=$mode');
     }
 
-    // Verify `kind:"behaviour"` passes schema validation cleanly (and `op:"relate"` is rejected).
+    // Verify removed legacy `kind:"behaviour"` is rejected by schema validation.
     final relParsed = parsePanelOpsJson(
       jsonEncode({
         'ops': [
@@ -785,12 +785,7 @@ struct Params {
     );
     expect(relParsed.error, isNull);
     final relRes = validateAndNormalizeOps(relParsed.ops);
-    expect(relRes.errors, isEmpty);
-    expect(relRes.ops.length, 1);
-    expect(relRes.ops[0].kind, 'behaviour');
-    expect(relRes.ops[0].file, 'oscillator');
-    // Behaviours have no `start` property in C++ doc_kinds; guardrail must NOT inject start:0.0!
-    expect(relRes.ops[0].setMap.containsKey('start'), isFalse);
+    expect(relRes.errors, isNotEmpty);
   });
 
   test(

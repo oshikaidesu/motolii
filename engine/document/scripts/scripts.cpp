@@ -139,7 +139,7 @@ DocScript* doc_script_of(Doc& d, const std::string& file, bool runs) {
       s.values.push_back(
           DocValue{s.names[i].c_str(),
                    absent ? "video image text shape solid stage camera"
-                          : "video image text shape solid stage behaviour",
+                          : "video image text shape solid stage",
                    isWord ? 0.0 : k.low, isWord ? 0.0 : k.high,
                    k.kind == "track",
                    isSelect ? k.words.c_str() : (isText ? "" : nullptr), open});

@@ -944,15 +944,6 @@ class _InspectorPanelState extends State<InspectorPane> {
           onReleaseTarget: isMulti || l?.kind != LayerKind.camera
               ? null
               : () => cameraReleaseTarget(ws, l!.id),
-          behaviourChoices: behaviourChoicesOf,
-          drivenBy: l == null ? null : (prop) => drivenByOf(ws, l.id, prop),
-          onDriveBy: isMulti || l == null
-              ? null
-              : (prop, behaviour) =>
-                    drivePropByBehaviour(ws, l.id, prop, behaviour),
-          onUndriveBy: isMulti || l == null
-              ? null
-              : (prop) => undrivePropByBehaviour(ws, l.id, prop),
           onSelectLayer: (id) => ws.select(id),
           onAlign:
               !own ||
@@ -1172,7 +1163,6 @@ class LayerCards extends StatelessWidget {
 String? _kindWord(WorkspaceController ws, int? id) {
   if (id == null) return null;
   final w = layerWord(ws, id, 'kind');
-  if (w == 'behaviour') return 'Behaviour';
   if (w == 'video' && soundLayer(ws, id)) return 'Sound';
   return const {'video', 'image', 'solid', 'light'}.contains(w)
       ? w.replaceRange(0, 1, w[0].toUpperCase())

@@ -1,4 +1,4 @@
-// The easing graph's painter: the grid, the curves (the chosen one and the ghosts of a behaviour's members), the handles' guides and the playhead.
+// The easing graph's painter: the grid, the curves, the handles' guides and the playhead.
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -66,7 +66,6 @@ class EaseGraphPainter extends CustomPainter {
     this.moment,
     required this.active,
     required this.dragging,
-    this.ghosts = const [],
     this.beats = const [],
     this.trial,
     this.overshoot = false,
@@ -77,9 +76,6 @@ class EaseGraphPainter extends CustomPainter {
     this.jump = true,
   }) : super(repaint: moment);
   final (double, double) reach;
-
-  /// A behaviour's member layers: how much later each starts across the span, and its colour.
-  final List<(double, Color)> ghosts;
   final List<double> beats;
   final double? trial;
   final Ease ease;
@@ -141,26 +137,6 @@ class EaseGraphPainter extends CustomPainter {
       4,
       3,
     );
-    // The delayed copies of the curve: thin and faint, under the curve being edited.
-    c.save();
-    c.clipRect(g);
-    for (final (shift, hue) in ghosts) {
-      final copy = Path()..moveTo(px(Offset(shift, 0)).dx, a.dy);
-      for (var i = 1; i <= _fine; i++) {
-        final x = i / _fine,
-            o = px(Offset(x + shift, y0 + (y1 - y0) * (onion ?? ease).at(x)));
-        copy.lineTo(o.dx, o.dy);
-      }
-      copy.lineTo(g.right + 4, b.dy);
-      c.drawPath(
-        copy,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..color = hue.withValues(alpha: .55),
-      );
-    }
-    c.restore();
     if (onion case final whole?) {
       final skin = Path()..moveTo(a.dx, a.dy);
       for (var i = 1; i <= _fine; i++) {
@@ -352,7 +328,5 @@ class EaseGraphPainter extends CustomPainter {
       o.moment != moment ||
       (moment == null && o.frame != frame) ||
       o.active != active ||
-      o.dragging != dragging ||
-      o.ghosts.length != ghosts.length ||
-      (ghosts.isNotEmpty && o.ghosts.first.$1 != ghosts.first.$1);
+      o.dragging != dragging;
 }

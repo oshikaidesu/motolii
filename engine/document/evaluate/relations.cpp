@@ -1,20 +1,16 @@
 #include "document/evaluate/relations.h"
 
 #include <filament/RenderableManager.h>
-#include <quickjs.h>
 
 #include <algorithm>
 #include <cmath>
-#include <sstream>
 #include <filesystem>
 #include <map>
-#include <mutex>
+#include <sstream>
 #include <string>
-#include <tuple>
 #include <unordered_set>
 #include <vector>
 
-#include "base/file_read.h"
 #include "document/card_table.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/place.h"
@@ -25,310 +21,12 @@
 #include "document/scripts/scripts.h"
 #include "shelf/shelf_folders.h"
 #include "stage/canvas/canvas_cache.h"
-#include "stage/canvas/path_operations.h"
 
 namespace motolii {
 
 namespace math = filament::math;
 using filament::MaterialInstance;
 using filament::math::float2;
-
-namespace {
-
-// The 4 built-in behaviours (stagger / oscillator / noise / random) are
-// shelves/behaviours/*.js. Each exports `all(n, t, k)` and returns a
-// Float64Array of n values (one per copy) in [0, 1]. The engine calls that
-// function once per behaviour layer per frame; `doc_behaviour_at(copy, ...)`
-// reads out[copy] from the cached array. This stays one QuickJS call per
-// frame no matter how many copies the layer has, so the per-copy work is
-// plain C++. A TSL compute node will replace the JS call itself later.
-// The JS runtime loads on first use and stays while the engine runs. All
-// calls take a mutex because QuickJS is not thread-safe: every path that
-// reaches a behaviour value (evaluate layer, sketch, scripts...) can touch
-// it. seed is passed as a signed int32 whose bit pattern matches the engine's
-// uint32 seed so Math.imul in the JS hashes the same 32 bits.
-struct BehaviourRun {
-  JSRuntime* rt = nullptr;
-  JSContext* cx = nullptr;
-  struct Entry {
-    JSValue fn = JS_UNDEFINED;
-    std::filesystem::file_time_type stamp{};
-    int ver = 0;
-    bool missing = false;
-  };
-  std::map<std::string, Entry> fns;  // type name -> `all` function + mtime
-  // Cached array per (type, behaviour layer, t, n, offset, frequency, apart, seed).
-  // The tuple catches every parameter the JS sees, so a changed parameter
-  // (e.g. the user dragged the frequency slider) misses and recomputes.
-  using Key =
-      std::tuple<std::string, int, double, int, double, double, double, uint32_t>;
-  std::map<Key, std::vector<double>> cache;
-  std::mutex lock;
-
-  static char* norm_mod(JSContext* cx, const char* base, const char* name,
-                        void*) {
-    std::string s = name ? name : "";
-    if (!s.empty() && s[0] == '.') {
-      std::string b = base ? base : "";
-      if (const size_t q = b.find('?'); q != std::string::npos) b.resize(q);
-      const size_t qn = s.find('?');
-      const std::string tail = qn == std::string::npos ? "" : s.substr(qn);
-      const std::string pathPart = qn == std::string::npos ? s : s.substr(0, qn);
-      const auto resolved =
-          (std::filesystem::path(b).parent_path() / pathPart).lexically_normal();
-      s = resolved.generic_string() + tail;
-    }
-    return js_strdup(cx, s.c_str());
-  }
-
-  static JSModuleDef* load_mod(JSContext* cx, const char* name, void*) {
-    std::string file = name ? name : "";
-    if (const size_t q = file.find('?'); q != std::string::npos) file.resize(q);
-    const std::string src = read_text(file);
-    if (src.empty()) return nullptr;
-    JSValue built = JS_Eval(cx, src.c_str(), src.size(), name,
-                            JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
-    if (JS_IsException(built)) return nullptr;
-    auto* m = (JSModuleDef*)JS_VALUE_GET_PTR(built);
-    JS_FreeValue(cx, built);
-    return m;
-  }
-
-  // Returns the `all` function for `type`, hot-reloading whenever its file changes.
-  JSValue fn_of(const std::string& type) {
-    if (!rt) {
-      rt = JS_NewRuntime();
-      cx = JS_NewContext(rt);
-      JS_SetModuleLoaderFunc(rt, norm_mod, load_mod, nullptr);
-    }
-    JS_UpdateStackTop(rt);
-    const std::filesystem::path p = std::filesystem::absolute(
-        doc_engine("..") / "shelves" / "behaviours" / (type + ".js"));
-    std::error_code ec;
-    const auto stamp = std::filesystem::last_write_time(p, ec);
-    const bool isMissing = (bool)ec;
-    auto& entry = fns[type];
-    if (entry.ver > 0 &&
-        ((isMissing && entry.missing) ||
-         (!isMissing && !entry.missing && entry.stamp == stamp)))
-      return entry.fn;
-    if (entry.ver > 0) {
-      JS_FreeValue(cx, entry.fn);
-      entry.fn = JS_UNDEFINED;
-      cache.clear();
-    }
-    entry.missing = isMissing;
-    entry.stamp = stamp;
-    const int ver = ++entry.ver;
-    if (isMissing) return entry.fn = JS_UNDEFINED;
-    const std::string key = "__all_" + type + "_" + std::to_string(ver);
-    std::string escaped;
-    for (const char c : p.generic_string()) {
-      if (c == '\\' || c == '\'') escaped.push_back('\\');
-      escaped.push_back(c);
-    }
-    const std::string wrap = "import { all } from '" + escaped +
-                             "?v=" + std::to_string(ver) + "';\nglobalThis['" +
-                             key + "'] = all;\n";
-    JSValue ran = JS_Eval(
-        cx, wrap.c_str(), wrap.size(),
-        (type + ".behaviour." + std::to_string(ver)).c_str(),
-        JS_EVAL_TYPE_MODULE);
-    JSValue fn = JS_UNDEFINED;
-    if (!JS_IsException(ran)) {
-      for (JSContext* job; JS_ExecutePendingJob(rt, &job) > 0;) {
-      }
-      JSValue g = JS_GetGlobalObject(cx);
-      fn = JS_GetPropertyStr(cx, g, key.c_str());
-      const JSAtom keyAtom = JS_NewAtom(cx, key.c_str());
-      JS_DeleteProperty(cx, g, keyAtom, 0);
-      JS_FreeAtom(cx, keyAtom);
-      JS_FreeValue(cx, g);
-      if (!JS_IsFunction(cx, fn)) JS_FreeValue(cx, fn), fn = JS_UNDEFINED;
-    } else {
-      JSValue e = JS_GetException(cx);
-      JS_FreeValue(cx, e);
-    }
-    JS_FreeValue(cx, ran);
-    return entry.fn = fn;
-  }
-
-  // Returns the Float64Array for `type` at these parameters: the cached entry,
-  // or a fresh one computed by a single JS_Call. The cache holds at most a few
-  // entries per behaviour layer (current frame plus any older ones) and is
-  // kept small by dropping anything with a different t when a new t arrives.
-  const std::vector<double>& all_of(const std::string& type, int by, int n,
-                                    double t, double offset, double frequency,
-                                    double apart, uint32_t seed) {
-    auto fin = [](double v) { return std::isfinite(v) ? v : 0.0; };
-    const Key k{type, by, fin(t), n, fin(offset), fin(frequency), fin(apart),
-                seed};
-    // Resolve/reload JS function BEFORE cache lookup so paused hot-reloads
-    // invalidate stale cached results immediately and never dangle references.
-    const JSValue fn = fn_of(type);
-    if (const auto it = cache.find(k); it != cache.end()) return it->second;
-    // Keep multiple staggered timestamps cached within a frame; only prune when
-    // the cache grows large across frames.
-    if (cache.size() >= 4096) cache.clear();
-    std::vector<double>& out = cache[k];
-    if (!JS_IsFunction(cx, fn) || n <= 0) return out;
-    JSValue kObj = JS_NewObject(cx);
-    JS_SetPropertyStr(cx, kObj, "offset", JS_NewFloat64(cx, offset));
-    JS_SetPropertyStr(cx, kObj, "frequency", JS_NewFloat64(cx, frequency));
-    JS_SetPropertyStr(cx, kObj, "apart", JS_NewFloat64(cx, apart));
-    JS_SetPropertyStr(cx, kObj, "seed", JS_NewInt32(cx, (int32_t)seed));
-    JSValue args[3] = {JS_NewInt32(cx, n), JS_NewFloat64(cx, t), kObj};
-    JSValue result = JS_Call(cx, fn, JS_UNDEFINED, 3, args);
-    for (int i = 0; i < 3; ++i) JS_FreeValue(cx, args[i]);
-    // The JS returns a Float64Array. Pull the bytes out in one copy.
-    if (JS_IsException(result)) {
-      JS_FreeValue(cx, JS_GetException(cx));
-    } else {
-      size_t from = 0, bytes = 0, each = 0, size = 0;
-      JSValue buffer = JS_GetTypedArrayBuffer(cx, result, &from, &bytes, &each);
-      if (JS_IsException(buffer)) {
-        JS_FreeValue(cx, JS_GetException(cx));
-      } else {
-        if (const uint8_t* p = JS_GetArrayBuffer(cx, &size, buffer);
-            p && each == sizeof(double) && from <= size &&
-            bytes <= size - from) {
-          const size_t count = bytes / sizeof(double);
-          out.resize(count);
-          if (count > 0) std::memcpy(out.data(), p + from, count * sizeof(double));
-        }
-        JS_FreeValue(cx, buffer);
-      }
-    }
-    JS_FreeValue(cx, result);
-    return out;
-  }
-};
-BehaviourRun& behaviour_run() {
-  static BehaviourRun r;
-  return r;
-}
-
-}  // namespace
-
-double doc_behaviour_at(Doc& d, int by, int copy, int n, double t) {
-  // Limits how deeply behaviours can drive each other, so that a cycle of them
-  // terminates.
-  thread_local int depth = 0;
-  struct Deeper {
-    Deeper() { ++depth; }
-    ~Deeper() { --depth; }
-  } deeper;
-  // Returns the parameter `name` of this behaviour for this copy. When another
-  // behaviour drives the parameter, that behaviour's value for this copy is
-  // used. Otherwise it is the stored number, or `otherwise` when there is none.
-  const auto parameter = [&](const char* name, double otherwise) {
-    if (depth < 4)
-      if (const int other = doc_driven_by(d, by, name); other && other != by)
-        return doc_behaviour_at(d, other, copy, n, t);
-    return doc_number(d, by, name, t, otherwise);
-  };
-  const std::string type = doc_word(d, by, "file");
-  const double lo = parameter("minimum", 0), hi = parameter("maximum", 1),
-               offset = parameter("offset", 0);
-  const double frequency = parameter("frequency", 1),
-               apart = parameter("stagger", 0) / 360.0;
-  const double step = parameter("step", 0);
-  const uint32_t seed = (uint32_t)doc_number(d, by, "seed", 0, 0);
-  // One JS call per behaviour layer per frame: the array for every copy is
-  // computed in that call and cached. Out-of-range copy indices read 0.
-  double u = 0.0;
-  {
-    BehaviourRun& run = behaviour_run();
-    std::lock_guard<std::mutex> hold(run.lock);
-    const std::vector<double>& all =
-        run.all_of(type, by, n, t, offset, frequency, apart, seed);
-    if (copy >= 0 && copy < (int)all.size()) u = all[(size_t)copy];
-  }
-  // Round to a multiple of `step` when it is positive.
-  const double v = lo + (hi - lo) * u;
-  return step > 0.0 ? std::round(v / step) * step : v;
-}
-
-bool doc_connects(Doc& d, int layer) {
-  if (const auto known = d.relations.connects.find(layer);
-      known != d.relations.connects.end())
-    return known->second;
-  doc_core_refresh(d);
-  bool any = false;
-  if (const core::Layer* l = doc_core_committed_layer(d, layer)) {
-    for (const auto& [name, prop] : l->properties) {
-      if (!prop.hasNumeric || name.size() < 3 ||
-          name.compare(name.size() - 3, 3, "_by") != 0)
-        continue;
-      const size_t n = prop.key_count();
-      for (size_t i = 0; i < n; ++i) {
-        if (prop.key_value(i) != 0.0) {
-          any = true;
-          break;
-        }
-      }
-      if (any) break;
-    }
-  }
-  return d.relations.connects.emplace(layer, any).first->second;
-}
-
-int doc_driven_by(Doc& d, int layer, const char* name) {
-  if (!doc_connects(d, layer)) return 0;
-  const auto key = std::make_pair(layer, std::string(name));
-  if (const auto known = d.relations.drivers.find(key);
-      known != d.relations.drivers.end())
-    return known->second;
-  int by = (int)doc_number(d, layer, (std::string(name) + "_by").c_str(), 0, 0);
-  if (by && (doc_word(d, by, "kind") != "behaviour" ||
-             doc_word(d, by, "file") == "relate"))
-    by = 0;
-  return d.relations.drivers.emplace(key, by).first->second;
-}
-
-double doc_falloff_at(Doc& d, int by, math::double3 at, double t) {
-  const int f = (int)doc_number(d, by, "region", 0, 0);
-  if (!f) return 1.0;
-  const auto found = d.on_stage.shown.find(f);
-  const Canvas2D* b =
-      found == d.on_stage.shown.end() ? nullptr : found->second.drawn;
-  const tvg::PathCommand* cmds = nullptr;
-  const tvg::Point* pts = nullptr;
-  uint32_t cmdsCnt = 0, ptsCnt = 0;
-  float bCutW = 0.f;
-  if (!canvas_outline_path(b, &cmds, &cmdsCnt, &pts, &ptsCnt, &bCutW))
-    return 1.0;
-  const math::mat4 place = doc_place(d, f, t, 0, 0, false);
-  // The point in the falloff layer's own space.
-  const math::double4 on = inverse(place) * math::double4{at, 1.0};
-  // The softness is measured on the stage, so it does not grow with the shape.
-  // Skip expensive bezier distance search when softness is 0.
-  const double soft = doc_number(d, by, "falloff_soft", t, 0);
-  float far = 0.f;
-  // Convert to the units of the outline, which is plainHigh high with its
-  // origin at the top left.
-  const bool inside = sk_inside(
-      cmds, cmdsCnt, pts, ptsCnt,
-      (float)(on.x / b->sheetHigh * b->plainHigh + 0.5 * bCutW),
-      (float)(0.5 * b->plainHigh - on.y / b->sheetHigh * b->plainHigh),
-      soft > 0.0 ? &far : nullptr);
-  double w = inside ? 1.0 : 0.0;
-  if (!inside && soft > 0.0) {
-    // `away` is the distance to the outline in stage units.
-    const double away = far / b->plainHigh * b->sheetHigh *
-                        std::sqrt(length(place[0].xyz) * length(place[1].xyz));
-    w = std::max(0.0, 1.0 - away / soft);
-  }
-  return doc_number(d, by, "falloff_invert", 0, 0) > 0.5 ? 1.0 - w : w;
-}
-
-double doc_given(Doc& d, int by, int copy, int n, double t, double own,
-                 const math::double3* at) {
-  const double v = doc_behaviour_at(d, by, copy, n, t);
-  if (!at) return v;
-  const double w = doc_falloff_at(d, by, *at, t);
-  return own + (v - own) * w;
-}
 
 void doc_copy_looks_off(Doc& d, const Mesh* m, MaterialInstance* main) {
   Stage& s = *d.stage;
@@ -362,17 +60,6 @@ void doc_copy_looks_off(Doc& d, const Mesh* m, MaterialInstance* main) {
 double doc_literal(Doc& d, int layer, const char* literal, double at,
                    double otherwise) {
   doc_note_used(d.build_track, layer, literal);
-  if (d.held.holds_layer(layer))
-    return doc_number(d, layer, literal, at, otherwise);
-  // Driven by a behaviour: use the value for the copy being placed, weighed by
-  // its falloff where the copy lies.
-  if (const int by = doc_driven_by(d, layer, literal)) {
-    const DocKeys& k = doc_keys_of(d, layer, literal);
-    const double own =
-        doc_keys_at(d, k, doc_stepped(d, layer, k, at), otherwise);
-    return doc_given(d, by, d.copy_context.copy, d.copy_context.n, at, own,
-                     d.copy_context.has_at ? &d.copy_context.at : nullptr);
-  }
   return doc_number(d, layer, literal, at, otherwise);
 }
 

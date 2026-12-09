@@ -52,8 +52,6 @@ void doc_clear_derived_caches(Doc& d, bool include_place_layout) {
   d.value_cache.held_signals_layer = 0;
   d.value_cache.held_signals_raw.clear();
   d.value_cache.held_signals_entry = {};
-  d.relations.drivers.clear();
-  d.relations.connects.clear();
   d.relations.each_topo.valid = false;
   d.relations.each_topo.has_any = false;
   d.relations.each_topo.linked_ids.clear();

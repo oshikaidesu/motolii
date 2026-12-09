@@ -157,13 +157,6 @@ inline const DocCard doc_cards[] = {
      "background background_gradient background_angle gradient_blend "
      "background_media",
      "kind", "stage environment"},
-    // Modulator behaviour (oscillator, noise, random, stagger, or any custom
-    // shelves/behaviours/*.js).
-    {"Behaviour", "minimum maximum frequency offset stagger seed step", "file",
-     "!"},
-    // Any behaviour with a file. A behaviour shows only such cards, see
-    // doc_cards_of.
-    {"Falloff", "region falloff_soft falloff_invert", "file", "!"},
     // The compressed images of a video, see media/video_datamosh.h.
     {"Datamosh", "mosh_with mosh_at", nullptr, nullptr, true},
     // A point cloud's own, see stage/render/point_cloud.h.

@@ -246,26 +246,6 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
           'Remove animation',
           () => doc.setKey(id, KeyframeState.off),
         ),
-      if (_propName case final prop?
-          when !prop.endsWith('_mod_amount') &&
-              !prop.endsWith('_mod_min') &&
-              !prop.endsWith('_mod_phase')) ...[
-        if (doc.actions.drivenBy?.call(prop) case final driver?) ...[
-          (
-            'behav-select',
-            'Select ${driver.name}',
-            () => doc.actions.onSelectLayer?.call(driver.id),
-          ),
-          (
-            'behav-clear',
-            'Disconnect ${driver.name}',
-            () => doc.actions.onUndriveBy?.call(prop),
-          ),
-        ] else if (doc.actions.onDriveBy case final drive?) ...[
-          for (final b in doc.actions.behaviourChoices?.call() ?? const [])
-            ('behav-${b.name}', 'Drive: ${b.label}', () => drive(prop, b.name)),
-        ],
-      ],
     ];
   }
 

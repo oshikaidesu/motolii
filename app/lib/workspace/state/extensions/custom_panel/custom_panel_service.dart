@@ -775,7 +775,6 @@ List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
     'gltf',
     'svg',
     'solid',
-    'behaviour',
   };
   const fileSayKeys = {
     'data_file',
@@ -879,8 +878,7 @@ List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
       if (effectiveKind == 'text') {
         checkFileProp('$prefix add(text)', o.file);
       } else if (effectiveKind.isEmpty ||
-          (fileAddKinds.contains(effectiveKind) &&
-              effectiveKind != 'behaviour')) {
+          fileAddKinds.contains(effectiveKind)) {
         checkPath('$prefix add($effectiveKind)', o.file);
       } else {
         checkPath('$prefix add($effectiveKind)', o.file, requirePathLike: true);
@@ -929,8 +927,7 @@ List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
         if (payload.trim().isNotEmpty) {
           if (addKind == 'text') {
             checkFileProp('$prefix later(add:text)', payload);
-          } else if (addKind.isEmpty ||
-              (fileAddKinds.contains(addKind) && addKind != 'behaviour')) {
+          } else if (addKind.isEmpty || fileAddKinds.contains(addKind)) {
             checkPath('$prefix later(add:$addKind)', payload);
           } else {
             checkPath(

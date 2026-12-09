@@ -106,15 +106,9 @@ bool doc_preset_save(Doc& d, int layer, const char* path, bool whole,
   ok = sqlite3_exec(d.file, copy, nullptr, nullptr, nullptr) == SQLITE_OK;
   sqlite3_free(copy);
   if (!ok) d.error = sqlite3_errmsg(d.file);
-  // The behaviours that move the layer (stagger, oscillator, noise, random) are
-  // carried with it as layers 2, 3, and so on. A relation, which ties the layer
-  // to others, is not carried: its _by links are left out. With `whole`, the
-  // layers whose parent is this layer are carried too, as a group holds its
-  // children, and so are their behaviours. Every link between carried layers is
-  // renumbered to the numbers in the preset.
-  // what is in it, and AbsentMotion's group is a scene of its own that is
-  // copied whole (ElementActions.kt, elementNodes). Maps a layer number in the
-  // document to its number in the preset.
+  // With `whole`, the layers whose parent is this layer are carried too, as a
+  // group holds its children. Every link between carried layers is renumbered
+  // to the numbers in the preset.
   std::map<int, int> here{{layer, 1}};
   // Layers still to visit, starting with the saved layer.
   std::vector<int> walk{layer};
@@ -133,29 +127,7 @@ bool doc_preset_save(Doc& d, int layer, const char* path, bool whole,
     here[was] = next++;
   };
   for (size_t i = 0; ok && i < walk.size(); ++i) {
-    const int at = here[walk[i]];
-    std::vector<int> by, held;
-    doc_rows(d,
-             sqlite3_mprintf(
-                 "select distinct cast(value as integer) from preset.keyframe "
-                 "where layer = %d and name like '%%\\_by' escape '\\'",
-                 at),
-             [&](sqlite3_stmt* q) { by.push_back(sqlite3_column_int(q, 0)); });
-    for (const int b : by) {
-      const bool carried =
-          b && doc_word(d, b, "kind") == "behaviour" &&
-          doc_among("stagger oscillator noise random", doc_word(d, b, "file"));
-      if (carried && !here.count(b)) carry(b), walk.push_back(b);
-      char* gone = carried
-                       ? nullptr
-                       : sqlite3_mprintf(
-                             "delete from preset.keyframe where layer = %d and "
-                             "name like '%%\\_by' escape '\\' and value = %d;",
-                             at, b);
-      ok = ok && (!gone || sqlite3_exec(d.file, gone, nullptr, nullptr,
-                                        nullptr) == SQLITE_OK);
-      sqlite3_free(gone);
-    }
+    std::vector<int> held;
     if (whole)
       doc_rows(
           d,
@@ -179,8 +151,7 @@ bool doc_preset_save(Doc& d, int layer, const char* path, bool whole,
         "delete from preset.keyframe where layer != 1 and name in (%s) and "
         "cast(value as integer) not in (%s);"
         "update preset.keyframe set value = case cast(value as integer)%s end "
-        "where (name like '%%\\_by' escape '\\' or (layer != 1 and name in "
-        "(%s))) and cast(value as integer) in (%s);",
+        "where layer != 1 and name in (%s) and cast(value as integer) in (%s);",
         doc_preset_links, carried.c_str(), cases.c_str(), doc_preset_links,
         carried.c_str());
     ok = sqlite3_exec(d.file, told, nullptr, nullptr, nullptr) == SQLITE_OK;
@@ -197,54 +168,6 @@ bool doc_preset_put(Doc& d, int layer, const char* path) {
            false;
   const auto roots = doc_preset_roots();
   if (!doc_preset_attach(d, path, true)) return false;
-  // SQL that creates a new layer for each behaviour in the preset and remaps
-  // `_by` links on both the target layer and chained behaviours.
-  std::string carried, remap;
-  std::vector<int> carriedIds;
-  sqlite3_stmt* q = nullptr;
-  sqlite3_prepare_v2(
-      d.file,
-      "select distinct layer from preset.keyframe where layer != 1 order by layer",
-      -1, &q, nullptr);
-  while (q && sqlite3_step(q) == SQLITE_ROW) {
-    carriedIds.push_back(sqlite3_column_int(q, 0));
-  }
-  sqlite3_finalize(q);
-  if (!carriedIds.empty()) {
-    carried += "create temp table if not exists _motolii_preset_map(old_id integer primary key, new_id integer);"
-               "delete from _motolii_preset_map;";
-    char* selfMap = sqlite3_mprintf(
-        "insert into _motolii_preset_map values(1, %d);", layer);
-    carried += selfMap;
-    sqlite3_free(selfMap);
-    for (const int k : carriedIds) {
-      char* one = sqlite3_mprintf(
-          "insert into layer default values;"
-          "insert into _motolii_preset_map values(%d, last_insert_rowid());"
-          "insert into keyframe select "
-          "(select new_id from _motolii_preset_map where old_id = %d), "
-          "name, at, case "
-          "typeof(value) when 'text' then replace(replace(value, '{motolii}/', "
-          "%Q), '{own}/', %Q) else value end, easing from preset.keyframe where "
-          "layer = %d;",
-          k, k, roots.first.c_str(), roots.second.c_str(), k);
-      carried += one;
-      sqlite3_free(one);
-    }
-    char* remapSql = sqlite3_mprintf(
-        "update keyframe set value = (select m.new_id from _motolii_preset_map m "
-        "where m.old_id = cast(keyframe.value as integer)) "
-        "where layer in (select new_id from _motolii_preset_map) and "
-        "(layer != %d or name in (select name from preset.keyframe where "
-        "layer = 1 and name like '%%\\_by' escape '\\')) and "
-        "name like '%%\\_by' escape '\\' and "
-        "exists (select 1 from _motolii_preset_map m where m.old_id = "
-        "cast(keyframe.value as integer));"
-        "drop table _motolii_preset_map;",
-        layer);
-    carried += remapSql;
-    sqlite3_free(remapSql);
-  }
   const bool ok = doc_change(
       d, sqlite3_mprintf(
              "delete from keyframe where layer = %d and name in (select name "
@@ -253,9 +176,9 @@ bool doc_preset_put(Doc& d, int layer, const char* path) {
              "typeof(value) when 'text' then replace(replace(value, "
              "'{motolii}/', %Q), '{own}/', %Q) else value end, easing from "
              "preset.keyframe where layer = 1 and name not in (%s);"
-             "insert or ignore into easing select * from preset.easing;%s",
+             "insert or ignore into easing select * from preset.easing;",
              layer, doc_preset_kept_out, layer, roots.first.c_str(),
-             roots.second.c_str(), doc_preset_kept_out, carried.c_str()));
+             roots.second.c_str(), doc_preset_kept_out));
   doc_preset_detach(d);
   return ok;
 }
@@ -326,15 +249,13 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
               "'start', 0, max(0, %!.17g) from pasted_as as p where %!.17g > 0 "
               "and p.id != %d"
               " and not exists (select 1 from preset.keyframe where layer = "
-              "p.was and name = 'start') and (select value from "
-              "preset.keyframe where layer = p.was and name = 'kind' and at = "
-              "0) <> 'behaviour';"
+              "p.was and name = 'start');"
               "update keyframe set value = (select id from pasted_as where was "
               "= cast(keyframe.value as integer)) where layer in (select id "
               "from pasted_as) and layer != %d"
-              " and (name like '%%\\_by' escape '\\' or (layer != (select id "
-              "from pasted_as where was = 1) and name in (%s))) and cast(value "
-              "as integer) in (select was from pasted_as);"
+              " and layer != (select id from pasted_as where was = 1) and name "
+              "in (%s) and cast(value as integer) in (select was from "
+              "pasted_as);"
               "insert or ignore into easing select * from preset.easing;%s",
               before, made_all.c_str(), by, by, roots.first.c_str(),
               roots.second.c_str(), into, by, by, into, into, doc_preset_links,

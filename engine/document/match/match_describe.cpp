@@ -73,7 +73,6 @@ bool is_told_property(const std::string& name, bool nonSolidKind) {
                        name == "reflectance"))
     return false;
   if (making_prop_set().count(name)) return true;
-  if (ends_with(name, "_by", 3)) return true;
   if (name.find(":stroke") != std::string::npos &&
       !ends_with(name, ":stroke_width", 13))
     return true;

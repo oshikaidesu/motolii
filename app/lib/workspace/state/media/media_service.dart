@@ -67,11 +67,7 @@ Map<String, int> filesOfLayers(WorkspaceController ws) {
     for (final l in ws.layers.reversed)
       if (m.word(l.id, 'file') case final f
           when f.isNotEmpty &&
-              !const {
-                'behaviour',
-                'camera',
-                'light',
-              }.contains(m.word(l.id, 'kind')))
+              !const {'camera', 'light'}.contains(m.word(l.id, 'kind')))
         m.whole(f): l.id,
   };
 }

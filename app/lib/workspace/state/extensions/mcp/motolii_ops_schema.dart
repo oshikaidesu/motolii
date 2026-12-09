@@ -65,8 +65,6 @@ const motoliiValidOps = {
   'preset_delete',
 };
 
-const motoliiValidBehaviours = {'oscillator', 'noise', 'random', 'stagger'};
-
 /// Valid built-in light subtypes for `add(kind: "light", file: ...)`.
 const motoliiValidLights = {'sun', 'point', 'spot'};
 
@@ -80,7 +78,6 @@ const _fallbackValidKinds = {
   'camera',
   'light',
   'environment',
-  'behaviour',
 };
 
 const _fallbackValidShapes = {
@@ -208,7 +205,7 @@ _ParsedEngineSchema? _tryParseEngineSchemaJson(String raw) {
     return (
       props: out,
       kinds: parsedKinds.isNotEmpty
-          ? {...parsedKinds, 'sound', 'behaviour'}
+          ? {...parsedKinds, 'sound'}
           : _fallbackValidKinds,
       shapes: shapes.isNotEmpty ? shapes : _fallbackValidShapes,
       solids: parsedSolids.isNotEmpty ? parsedSolids : _fallbackValidSolids,
@@ -293,10 +290,10 @@ const _propAliases = <String, String>{
   'bg': 'background',
 };
 
-/// Dynamic engine props (script params `js_*`, relation links `*_by`, stacked
-/// stroke/operator ids `<hex>:stroke_width`) pass through without strict lookup.
+/// Dynamic engine props (script params `js_*`, stacked stroke/operator ids
+/// `<hex>:stroke_width`) pass through without strict lookup.
 bool isDynamicEngineProp(String name) {
-  if (name.startsWith('js_') || name.endsWith('_by')) return true;
+  if (name.startsWith('js_')) return true;
   final colon = name.indexOf(':');
   if (colon > 0 && colon < name.length - 1) {
     final suffix = name.substring(colon + 1);
@@ -802,19 +799,6 @@ OpsValidationResult validateAndNormalizeOps(
         }
       } else if (nextKind == 'environment') {
         if (nextFile.isEmpty) nextFile = 'small_studio';
-      } else if (nextKind == 'behaviour') {
-        if (nextFile.isEmpty) {
-          nextFile = 'oscillator';
-          normalized.add('behaviour default file -> "oscillator"');
-        } else if (!nextFile.contains('/') &&
-            !nextFile.contains('.') &&
-            !motoliiValidBehaviours.contains(nextFile) &&
-            !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(nextFile)) {
-          errors.add(
-            '$path: invalid behaviour "$nextFile" (use a shelves/behaviours/<name>.js stem).',
-          );
-          return o;
-        }
       } else if ((nextKind == 'image' ||
               nextKind == 'video' ||
               nextKind == 'sound') &&
@@ -955,8 +939,7 @@ OpsValidationResult validateAndNormalizeOps(
       }
       // Guardrail: C++ doc_add defaults `start` to the current playhead, which
       // hides newly created layers at t=0 if the playhead was parked later.
-      // Default omitted `start` to 0.0 for timeline layers (behaviours have no `start`).
-      if (nextKind != 'behaviour' && !nextSet.containsKey('start')) {
+      if (!nextSet.containsKey('start')) {
         nextSet['start'] = 0.0;
       }
     }
@@ -1218,8 +1201,8 @@ String motoliiPropsReferenceByKind() {
     'Image & 2D p5.js Sketch (kind:"image", file:.png/.jpg/.webp/.svg/.js)': [
       'file (path to image, SVG, Lottie, or 2D p5.js `.js` sketch), space ("2d"), size (use `3.2154` for a 1:1 1920x1080 p5.js canvas aligned with `layer("Name").bounds`), opacity, blend, crop_left/crop_top/crop_right/crop_bottom, round. Header `// --track@name:Label,min,max,default` in `.js` exposes live Inspector sliders (`js_<name>`) readable in `draw()` via `<name>` or `params.<name>`.',
     ],
-    'Signals & Modulators (`signals` pipe or `kind:"behaviour"`)': [
-      'Unix signals: set `signals` word on any layer (`<prop> <+|*|=> <lo> <hi> <wave|audio|beat|ref|solved|index|field> ...`). Modulators: `{"op":"add","kind":"behaviour","file":"oscillator|noise|random|stagger","props":{"minimum":-0.2,"maximum":0.2,"frequency":1.2}}` then wire `<prop>_by: <id>`.',
+    'Signals (`signals` pipe)': [
+      'Unix signals: set `signals` word on any layer (`<prop> <+|*|=> <lo> <hi> <wave|audio|beat|ref|solved|index|field> ...`).',
     ],
     'Stage (layer: 0) & Environment': [
       'behind ("colour"|"image"|"hdr"), background (6-hex or space-separated gradient hexes), background_gradient ("linear"|"radial"), background_angle, background_media, room, hdr_file, environment, environment_rotate, bpm, bpm_from, frame_rate, layer_length',

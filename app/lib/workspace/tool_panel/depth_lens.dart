@@ -133,7 +133,7 @@ List<DepthSlab> depthSlabsOf(WorkspaceController ws, DepthLens lens) {
   for (final l in ws.layers) {
     if (l.kind == LayerKind.camera || l.kind == LayerKind.audio) continue;
     final kind = layerWord(ws, l.id, 'kind');
-    if (kind == 'behaviour' || kind == 'camera' || kind == 'audio') continue;
+    if (kind == 'camera' || kind == 'audio') continue;
     // 2D layers always stick to the viewing camera and have no fixed world position on the radar.
     if (layerWord(ws, l.id, 'space') == '2d') continue;
     final x = layerValue(ws, l.id, 'x', at) ?? 0.0;

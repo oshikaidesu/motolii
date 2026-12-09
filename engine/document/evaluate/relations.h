@@ -1,6 +1,6 @@
 #ifndef MOTOLII_DOCUMENT_EVALUATE_RELATIONS_H_
 #define MOTOLII_DOCUMENT_EVALUATE_RELATIONS_H_
-// Behaviours, falloffs and copy placement for layers.
+// Copy placement and Each-group topology for layers.
 
 #include <math/mat4.h>
 #include <math/vec3.h>
@@ -32,15 +32,9 @@ struct EachGroupMember {
   int count = 1;
 };
 
-// What is known of the behaviors of the project. Found once and cleared at
-// every change, unless said otherwise.
+// What is known of the Each-group topology and repeat copies of the project.
+// Found once and cleared at every change, unless said otherwise.
 struct DocRelations {
-  // Each value's behavior (`<name>_by`), by layer and name. Found once and
-  // cleared at every change.
-  std::map<std::pair<int, std::string>, int> drivers;
-  // Whether a layer has any value connected to a behavior. Computed on first
-  // use and cleared at every change.
-  std::unordered_map<int, bool> connects;
   // Revision-cached Each-group membership index (cleared on document change).
   struct EachTopology {
     bool valid = false;
@@ -62,35 +56,6 @@ struct DocRelations {
   std::map<int, AbsentKept> absentKept;
 };
 
-// Returns the value that behaviour layer `by` gives to copy number `copy` of
-// `n` copies at time `t`. The behaviour type is the layer's "file" value:
-// stagger, oscillator, noise or random. A number from 0 to 1 is mapped onto the
-// range from "minimum" to "maximum", then rounded to a multiple of "step" when
-// step is positive., a parameter of a behaviour can itself be
-// driven by another behaviour.
-double doc_behaviour_at(Doc& d, int by, int copy, int n, double t);
-// Returns whether any property of the layer is connected to a behaviour, that
-// is, whether it has a nonzero `<name>_by` value. The answer is cached per
-// layer.
-bool doc_connects(Doc& d, int layer);
-// Returns the id of the behaviour that drives property `name` of the layer,
-// stored as the property
-// `<name>_by`. Returns 0 when there is none, or when the target is not a
-// behaviour layer.
-int doc_driven_by(Doc& d, int layer, const char* name);
-// Returns how strongly behaviour `by` applies at the point `at` of the stage,
-// from 0 to 1. The falloff is the outline of the layer named by the behaviour's
-// "region" value, placed where it is at time `t`. Inside the outline the result
-// is 1. Outside it falls linearly to 0 over the distance "falloff_soft".
-// "falloff_invert" swaps inside and outside. The result is 1 when the behaviour
-// has no falloff.
-double doc_falloff_at(Doc& d, int by, filament::math::double3 at, double t);
-// Returns the value that behaviour `by` gives to a copy. When the copy's
-// position `at` is known, the result is blended between the property's own
-// value `own` and the behaviour's value by the falloff at that position. `at`
-// may be null.
-double doc_given(Doc& d, int by, int copy, int n, double t, double own,
-                 const filament::math::double3* at);
 // Gives every renderable of mesh `m` its shared material back and destroys the
 // materials made just for single copies. `main` is the shared material; when it
 // is null the renderables are left as they are.

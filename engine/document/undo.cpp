@@ -75,13 +75,11 @@ void doc_note(Doc& d, int size, void* changeset) {
   sqlite3changeset_finalize(it);
 }
 
-// Structural properties that alter scene hierarchy, depth/bevel mode,
-// mattes, or behaviour/relation links (`*_by`).
+// Structural properties that alter scene hierarchy, depth/bevel mode, or mattes.
 bool is_structural_property(std::string_view name) {
   return name == "kind" || name == "scale_z" || name == "clip" ||
          name == "parent" || name == "cel" || name == "order" ||
-         name == "duration" ||
-         (name.size() >= 3 && name.substr(name.size() - 3) == "_by");
+         name == "duration";
 }
 
 // Returns true when every row in `changeset` is a numeric keyframe edit on

@@ -1,8 +1,7 @@
 // A card's code file: which file it is, its title, own-copy status, and the copy-on-first-edit mechanism.
 import 'dart:convert' show jsonDecode;
 
-import 'package:motolii/bridge/engine_paths.dart'
-    show motoliiOwn, motoliiShelves;
+import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/disk.dart'
@@ -251,17 +250,6 @@ bool isTemporaryCodeFile(String file) {
     }
     final file = m.word(thing, 'file');
     return _code.hasMatch(file) ? (word: file, slot: 'file') : null;
-  }
-  if (title == 'Behaviour' && m.word(thing, 'kind') == 'behaviour') {
-    final b = m.word(thing, 'file');
-    if (b.isNotEmpty && b != 'relate') {
-      for (final p in [
-        '$motoliiOwn/behaviours/$b.js',
-        '$motoliiShelves/behaviours/$b.js',
-      ]) {
-        if (existsFile(p)) return (word: p, slot: 'file');
-      }
-    }
   }
   if (title == 'Audio') {
     final af = m.word(thing, 'audio_fx');

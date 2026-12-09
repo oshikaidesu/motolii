@@ -403,10 +403,10 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
     const auto it = d.on_stage.shown.find(layer);
     if (it == d.on_stage.shown.end() || !it->second.in) continue;
     const DocShownLayer& t = it->second;
-    if (t.behaviour || t.environment || t.grains) continue;
+    if (t.environment || t.grains) continue;
     const std::string& kind = doc_literal_word(d, layer, "kind");
     if (kind == "audio" || kind == "group" || kind == "camera" ||
-        kind == "light" || kind == "environment" || kind == "behaviour")
+        kind == "light" || kind == "environment")
       continue;
     // Null containers are invisible parent placeholders and must not occlude child hits.
     if (kind == "shape" && doc_literal_word(d, layer, "shape") == "null")
@@ -579,17 +579,7 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
 }
 
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is) {
-  if (!doc_value(d, layer, name, at, is)) return 0;
-  if (!doc_driven_by(d, layer, name)) return 1;
-  static std::mutex mu;
-  static std::set<std::string> kept;
-  const char* stable = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(mu);
-    stable = kept.emplace(name).first->c_str();
-  }
-  *is = doc_literal(d, layer, stable, at, *is);
-  return 2;
+  return doc_value(d, layer, name, at, is) ? 1 : 0;
 }
 
 }  // namespace motolii

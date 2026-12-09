@@ -56,26 +56,10 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
       v = &one;
       break;
     }
-  // A value connected to a behavior: `<name>_by` is that behavior, and 0 means
-  // none.
-  static const DocValue by{
-      "_by", "video image text solid shape camera light behaviour",
-      0,     1e9,
-      false, nullptr};
-  if (!v && strlen(name) > 3 && !strcmp(name + strlen(name) - 3, "_by")) {
-    const std::string base(name, strlen(name) - 3);
-    for (const DocValue& one : doc_values)
-      if (base == one.name && doc_among(one.kinds, kind) && !one.words) v = &by;
-    if (v && number && *number != 0.0 &&
-        (*number != std::floor(*number) ||
-         doc_word(d, (int)*number, "kind") != "behaviour"))
-      return d.error = std::string(name) + " is a behaviour that is there",
-             false;
-  }
   // The keys of a value gone through again past the last one: `<name>_loop`
   // (see doc_keys_at).
   static const DocValue looped{
-      "_loop", "video image text solid shape camera light behaviour stage",
+      "_loop", "video image text solid shape camera light stage",
       0,       0,
       false,   "none cycle pingpong offset"};
   if (!v && strlen(name) > 5 && !strcmp(name + strlen(name) - 5, "_loop")) {
@@ -86,7 +70,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
   // Keyframeable signal modulator parameters: `<prop>_mod_amount` / `<prop>_mod_phase`
   // (plus grouped axes `position`, `scale`, `rotation` for synchronized 2D/3D Scatter/Wiggle).
   static const DocValue mod_num{
-      "_mod", "video image text solid shape camera light behaviour stage",
+      "_mod", "video image text solid shape camera light stage",
       -1e9,   1e9,
       true,   nullptr};
   if (!v) {
@@ -110,7 +94,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
   }
   // A parameter of the layer's script, or of a camera's motion.
   if (!v && !strncmp(base, "js_", 3) &&
-      doc_among("video image text shape solid stage camera behaviour", kind))
+      doc_among("video image text shape solid stage camera", kind))
     for (const DocScript* sc : doc_scripts_on(d, layer))
       for (const DocValue& one : sc->values)
         if (!strcmp(one.name, base)) v = &one;
@@ -121,7 +105,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     for (const DocValue& one : doc_values)
       if (doc_among(one.kinds, kind) && (!moves || one.moves))
         all += std::string(all.empty() ? "" : ", ") + one.name;
-    if (doc_among("video image text shape solid stage camera behaviour", kind))
+    if (doc_among("video image text shape solid stage camera", kind))
       for (const DocScript* sc : doc_scripts_on(d, layer))
         for (const DocValue& one : sc->values)
           if (!moves || one.moves)
@@ -316,22 +300,8 @@ int doc_add(Doc& d, const char* kind, const char* file) {
   // visibility switch shows its wave (video_layer.h).
   const bool sound = !strcmp(kind, "sound");
   if (sound) kind = "video";
-  if (!doc_among(doc_kinds, kind) && strcmp(kind, "behaviour"))
-    return d.error =
-               std::string("a layer is one of: ") + doc_kinds + " behaviour",
-           0;
-  if (!strcmp(kind, "behaviour")) {
-    const std::string name = file ? file : "";
-    std::error_code ec;
-    const bool has_file =
-        !name.empty() && name.find('/') == std::string::npos &&
-        name.find("..") == std::string::npos &&
-        std::filesystem::is_regular_file(
-            doc_engine("..") / "shelves" / "behaviours" / (name + ".js"), ec);
-    if (!doc_among("stagger oscillator noise random", name.c_str()) &&
-        !has_file)
-      return d.error = "a behaviour is a script in shelves/behaviours/", 0;
-  }
+  if (!doc_among(doc_kinds, kind))
+    return d.error = std::string("a layer is one of: ") + doc_kinds, 0;
   if (!strcmp(kind, "light") && !doc_among("sun point spot", file))
     return d.error = "a light is a sun, a point or a spot", 0;
   if (!strcmp(kind, "environment") && (!file || !*file)) file = "lightroom";

@@ -95,8 +95,6 @@ inline const DocShown doc_shown[] = {
     {"copy_tall", "numbers", "", "Heights", 0, 0, "Copies"},
     {"stagger_from", "", "", "From", 0, 0, "Copies"},
     {"copy_fill_way", "", "", "Order", 0, 0, "Copies"},
-    // The shape inside which a behaviour works (Falloff).
-    {"region", "thing", "", "Falloff", 0, 0, nullptr},
     {"falloff_soft", "stage", "px", "Soft", 0, 2, nullptr},
     {"falloff_invert", "onoff", "", "Invert", 0, 1, nullptr},
     {"seed", "seed", "", "Seed", 0, 9999, nullptr},

@@ -274,10 +274,6 @@ class WorkspaceController extends ChangeNotifier {
       ...many,
       for (final l in layers)
         if (l.kind == LayerKind.camera) l.id,
-      for (final l in layers)
-        if (m.word(l.id, 'kind') == 'behaviour') l.id,
-      if (sel != null && m.word(sel, 'kind') == 'behaviour')
-        for (final w in m.word(sel, 'members').split(' ')) ?int.tryParse(w),
     });
   }
 

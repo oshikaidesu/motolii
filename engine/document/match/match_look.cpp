@@ -185,11 +185,10 @@ void look_copies_together(LayerBuild& build,
   int colours = 0;
   for (std::string one; said >> one && one != "none";) ++colours;
   const DocScript* sc = doc_script_of(d, script);
-  // True when a behaviour or `signals` gives each copy its own value. Each copy
-  // then has its own look and cannot be drawn in one pass.
-  const bool hasSignals =
+  // True when `signals` gives each copy its own value. Each copy then has its
+  // own look and cannot be drawn in one pass.
+  const bool connected =
       !doc_word(d, layer, "signals").empty() && doc_has_signals(d, layer);
-  const bool connected = doc_connects(d, layer) || hasSignals;
   // Copies that fade individually, such as those of the repeat effect or
   // the far ones of a scatter field, each need their own alpha.
   const bool faded =

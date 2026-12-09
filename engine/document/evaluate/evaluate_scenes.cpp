@@ -249,10 +249,9 @@ void evaluate_runs(Evaluation& evaluation) {
   std::vector<int>&runOf = evaluation.runOf, &sorts = evaluation.sorts;
   runOf.assign(lies.size(), -1);
   for (size_t i = 0; i < lies.size(); ++i) {
-    // A camera, a behaviour or a light belongs to no run because nothing of it
-    // is drawn.
-    if (!lies[i].on || lies[i].shown->camera || lies[i].shown->behaviour ||
-        lies[i].shown->environment || !lies[i].shown->light.isNull())
+    // A camera or a light belongs to no run because nothing of it is drawn.
+    if (!lies[i].on || lies[i].shown->camera || lies[i].shown->environment ||
+        !lies[i].shown->light.isNull())
       continue;
     // Screen-space effect sheets (`e.world == false`, e.g. backdrop/transition
     // layers) do not write or test 3D depth; placing them in a flat run (sort

@@ -501,7 +501,6 @@ abstract final class CreateTiles {
       (id) =>
           m.word(id, 'script').isNotEmpty ||
           m.word(id, 'fx').isNotEmpty ||
-          m.word(id, 'kind') == 'behaviour' ||
           (m.value(id, 'copies', 0) ?? 1) > 1 ||
           m.layerKeyTimes(id).length > 1,
     );

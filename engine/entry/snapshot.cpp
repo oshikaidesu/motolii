@@ -340,24 +340,17 @@ void snapshot_tables(Motolii* m, rapidjson::StringBuffer& out) {
   // set it.
   t.Key("usual"), t.StartObject();
   for (const DocValue& v : doc_values)
-    if (!v.words)
-      t.Key(v.name), t.Double(doc_usual(*m->d, v.name)),
-          t.Key((std::string(v.name) + "_by").c_str()), t.Double(0);
+    if (!v.words) t.Key(v.name), t.Double(doc_usual(*m->d, v.name));
   t.EndObject();
   // The properties each layer kind has, whether or not they are set. Matches
   // doc_knows.
   t.Key("knows"), t.StartObject();
   for (const char* kind : {"video", "image", "text", "solid", "shape", "camera",
-                           "light", "environment", "behaviour", "stage"}) {
+                           "light", "environment", "stage"}) {
     std::string all;
     for (const DocValue& v : doc_values)
-      // The "_by" variant is the property as driven by a behaviour. The stage
-      // has none.
       if (doc_among(v.kinds, kind))
-        all += std::string(all.empty() ? "" : " ") + v.name +
-               (v.words || !strcmp(kind, "stage")
-                    ? ""
-                    : std::string(" ") + v.name + "_by");
+        all += std::string(all.empty() ? "" : " ") + v.name;
     t.Key(kind), t.String(all.c_str());
   }
   t.EndObject();

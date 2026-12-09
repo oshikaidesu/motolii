@@ -11,10 +11,6 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_handle.dart';
-import 'package:motolii/workspace/state/workspace_scope.dart';
-import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/workspace/state/document/document_reads.dart';
-import 'package:motolii/workspace/state/layers/layer_reads.dart';
 
 import 'package:motolii/widgets/two_finger_gestures.dart';
 
@@ -284,10 +280,6 @@ class _EaseGraphState extends State<EaseGraph> {
               CustomPaint(
                 size: box.biggest,
                 painter: EaseGraphPainter(
-                  ghosts: _ghosts(
-                    WorkspaceScope.of(context, {WorkspaceAspect.document}),
-                    widget.span,
-                  ),
                   ease: widget.ease,
                   from: widget.span?.from,
                   to: widget.span?.to,
@@ -336,30 +328,4 @@ class _EaseGraphState extends State<EaseGraph> {
       );
     },
   );
-}
-
-/// Copies of a behaviour's curve, one per member layer after the first, each delayed by its lag times its position.
-/// They are drawn in the layer's own colour and cannot be edited
-List<(double, Color)> _ghosts(WorkspaceController ws, EaseSpan? span) {
-  final t = span?.layer.id;
-  if (!isConnected(ws) ||
-      t == null ||
-      span == null ||
-      span.to <= span.from ||
-      layerWord(ws, t, 'kind') != 'behaviour') {
-    return const [];
-  }
-  final lag =
-      (layerValue(ws, t, 'js_lag', 0) ?? 0) *
-      ws.composition.frameRate /
-      (span.to - span.from);
-  final members = [
-    for (final s in layerWord(ws, t, 'members').split(' '))
-      if (s.isNotEmpty && s != '_') s,
-  ];
-  if (lag <= 0 || members.length < 2) return const [];
-  return [
-    for (final (i, id) in members.indexed)
-      if (i > 0) (lag * i, ws.labelColorOf(int.tryParse(id) ?? 0)),
-  ];
 }

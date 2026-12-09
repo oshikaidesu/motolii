@@ -418,10 +418,8 @@ class _ReadoutState extends State<_Readout> {
               style: TextStyles.name(Grey.g95)
                   .copyWith(fontWeight: FontWeight.w600),
             ),
-            // A behaviour layer has no image of its own, so there is nothing to say. A camera layer, while its bar covers
-            // the current frame, also has no size: only its name is shown
+            // A camera layer, while its bar covers the current frame, has no size: only its name is shown.
             if (box == null &&
-                layerWord(ws, l.id, 'kind') != 'behaviour' &&
                 !(l.kind == LayerKind.camera &&
                     (scene.layer(l.id)?.live(scene.frame) ?? false)))
               Padding(

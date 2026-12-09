@@ -48,7 +48,7 @@ void main() {
       expect(buckets, isEmpty);
     });
 
-    test('buckets mixed kinds in order and distinguishes video vs image and behaviour vs shape', () {
+    test('buckets mixed kinds in order and distinguishes video vs image and light vs shape', () {
       final layers = {
         1: _layer(1, LayerKind.text),
         2: _layer(2, LayerKind.image),
@@ -56,7 +56,7 @@ void main() {
         4: _layer(4, LayerKind.shape),
         5: _layer(5, LayerKind.text),
       };
-      final words = {2: 'video', 3: 'image', 4: 'behaviour'};
+      final words = {2: 'video', 3: 'image', 4: 'light'};
       final buckets = computeMultiKindBuckets([
         1,
         2,
@@ -68,7 +68,7 @@ void main() {
         (kind: 'Text', count: 2),
         (kind: 'Video', count: 1),
         (kind: 'Image', count: 1),
-        (kind: 'Behaviour', count: 1),
+        (kind: 'Light', count: 1),
       ]);
     });
 
