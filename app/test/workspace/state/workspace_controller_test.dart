@@ -50,7 +50,7 @@ void main() {
   if (skipUnlessEveryTest()) return;
   test('a new state has nothing selected, the playhead at frame 0 and a document of 240 frames at 30 a second', () {
     final ws = _ws();
-    expect((WorkspaceController.fps, WorkspaceController.duration), (30, 240));
+    expect((ws.composition.frameRate, ws.composition.duration), (30, 240));
     expect(
       (ws.selected, ws.layer, ws.stretch, ws.aim, ws.fronted, ws.inside),
       (null, null, null, null, null, null),
@@ -244,7 +244,7 @@ void main() {
         ws.frame = -5;
         expect(ws.frame, 0);
         ws.frame = 9999;
-        expect((ws.frame, moved), (WorkspaceController.duration, 3));
+        expect((ws.frame, moved), (ws.composition.duration, 3));
       },
     );
 
@@ -610,15 +610,13 @@ void main() {
     expect(ws2.composition.frameRate, 30);
     expect(ws2.composition.duration, 240);
     expect(ws2.composition.size, const Size(1920, 1080));
-    expect(WorkspaceController.fps, 30);
 
     ws2.dispose();
-    expect(WorkspaceController.fps, 60);
+    expect(ws1.composition.frameRate, 60);
 
     ws1.detach();
     expect(ws1.composition.frameRate, 30);
     expect(ws1.composition.duration, 240);
-    expect(WorkspaceController.fps, 30);
     ws1.dispose();
   });
 

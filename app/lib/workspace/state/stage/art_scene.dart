@@ -247,12 +247,8 @@ Offset _rot(Offset p, double a) => Offset(
   p.dx * math.sin(a) + p.dy * math.cos(a),
 );
 
-/// The stage's image in document px: its size, the layers' boxes, and which layer a point is on.
+/// The stage's image in document px: the layers' boxes, and which layer a point is on.
 abstract final class ArtGeometry {
-  // The document's own size, kept by the window's state.
-  static Size get comp => WorkspaceController.comp;
-  static Offset get centre => comp.center(Offset.zero);
-
   /// The box the stage frames when [id] is selected, or null when the layer has no image at this frame.
   /// The engine gives a box only to what it shows, so whether the layer is on is not worked out again here.
   static ArtBox? boxOf(ArtScene s, int? id) =>

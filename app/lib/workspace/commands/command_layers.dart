@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/unique_name.dart' show firstFree;
 import 'package:motolii/workspace/edits/keyframe_edits.dart';
-import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/command_writes.dart';
 import 'package:motolii/workspace/state/effects.dart' show WorkspaceEffects;
 import 'package:motolii/workspace/state/media/create_service.dart'
@@ -100,8 +99,9 @@ extension LayerCommands on WorkspaceState {
       if (mask.isNotEmpty) {
         sayWord(ws, -1, 'group_mask', mask);
       }
-      setNumber(ws, -1, 'x', (c.dx - ArtGeometry.centre.dx) / ppu);
-      setNumber(ws, -1, 'y', (ArtGeometry.centre.dy - c.dy) / ppu);
+      final centre = ws.composition.size.center(Offset.zero);
+      setNumber(ws, -1, 'x', (c.dx - centre.dx) / ppu);
+      setNumber(ws, -1, 'y', (centre.dy - c.dy) / ppu);
       for (final t in all) {
         // Each layer follows the group and stays where it is.
         followLastAdded(ws, t);

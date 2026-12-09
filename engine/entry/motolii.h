@@ -477,19 +477,15 @@ int motolii_rate(Motolii* m);
    `since`. The result is JSON in a copy that the caller frees with free().
    *version is set to the version the snapshot is as of. */
 char* motolii_snapshot(Motolii* m, int which, long since, long* version);
-/* Returns the time snapshot's per-layer layout as a flat double array, read
-   without the project lock: now, layer count, layer ids, then 26 doubles per
-   layer (bounds[8], seen[4], shows[14]: x, x_driven, y, y_driven, z, z_driven,
-   rotate, rotate_driven, scale_x, scale_x_driven, scale_y, scale_y_driven,
-   opacity, opacity_driven), then the last frame's two times in ms: the render
-   thread's own and the GPU's. NaN means absent. Returns the number of doubles
-   written, or needed when `out` is NULL or `capacity` is too small. */
-int motolii_time_layout(Motolii* m, double* out, int capacity);
-/* Returns the same numbers where the engine keeps them, without a copy, and
-   how many there are in *count. For one thread only, the app's (and
-   motolii_time_layout with it): the numbers stay as they are until that thread
-   calls either again, while the engine fills another copy, and they are gone
-   when the project is closed. */
+/* Returns the time snapshot's per-layer layout as a flat double array where the
+   engine keeps it, without a copy, and how many doubles there are in *count:
+   now, layer count, layer ids, then 26 doubles per layer (bounds[8], seen[4],
+   shows[14]: x, x_driven, y, y_driven, z, z_driven, rotate, rotate_driven,
+   scale_x, scale_x_driven, scale_y, scale_y_driven, opacity, opacity_driven),
+   then the last frame's two times in ms: the render thread's own and the GPU's.
+   NaN means absent. For one thread only, the app's: the numbers stay as they
+   are until that thread calls again, while the engine fills another copy, and
+   they are gone when the project is closed. */
 const double* motolii_time_numbers(Motolii* m, int* count);
 /* Sets the app's one listener: a Dart port, posted to from the render thread
    with Dart's own Dart_PostCObject (dart_native_api.h; Dart's

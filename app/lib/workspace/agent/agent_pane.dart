@@ -609,8 +609,8 @@ class _AgentPaneState extends State<AgentPane> {
               }
               applyPanelOpsAsync(ws, parsed.ops).then((res) {
                 final done = res.ok, why = res.error;
-                final fps = WorkspaceController.fps > 0
-                    ? WorkspaceController.fps
+                final fps = ws.composition.frameRate > 0
+                    ? ws.composition.frameRate
                     : 60;
                 writeText(
                   opsResultFile,

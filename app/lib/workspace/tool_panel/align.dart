@@ -11,7 +11,6 @@ import 'package:motolii/skin/tokens.dart';
 
 import 'package:motolii/widgets/tool_strip.dart';
 import 'package:motolii/widgets/paint_helpers.dart';
-import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/layer.dart';
@@ -67,7 +66,7 @@ class AlignTool extends StatelessWidget {
     if (items.isEmpty) return;
     final ref = items.length > 1
         ? items.map((e) => e.$2).reduce((a, b) => a.expandToInclude(b))
-        : Offset.zero & ArtGeometry.comp;
+        : Offset.zero & ws.composition.size;
     final initial = _movesFor(items, ref, side);
     if (initial.isEmpty) return;
 
@@ -122,7 +121,7 @@ class AlignTool extends StatelessWidget {
         items = _seenTargets(ws),
         ref = items.length > 1
             ? items.map((e) => e.$2).reduce((a, b) => a.expandToInclude(b))
-            : Offset.zero & ArtGeometry.comp;
+            : Offset.zero & ws.composition.size;
     bool at(int side) =>
         items.isNotEmpty &&
         items.every((e) {

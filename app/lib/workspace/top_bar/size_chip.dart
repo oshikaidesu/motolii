@@ -13,7 +13,6 @@ import 'package:motolii/widgets/tip.dart';
 import 'package:motolii/widgets/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
-import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/document/document_writes.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
@@ -98,7 +97,7 @@ class _SizeChipState extends State<SizeChip> {
         .toList();
     setState(() => _editing = false);
     if (nums.isEmpty || ws.onSize == null) return;
-    final w0 = ArtGeometry.comp.width, h0 = ArtGeometry.comp.height;
+    final w0 = ws.composition.size.width, h0 = ws.composition.size.height;
     // engine/document/marks.cpp の doc_size_words が 16〜8192、偶数のみを受け付ける。
     // H.264 も偶数を要る。上限を合わせないと打った値が黙って捨てられる。
     int even(int v) => (v ~/ 2) * 2;
@@ -111,8 +110,8 @@ class _SizeChipState extends State<SizeChip> {
   @override
   Widget build(BuildContext context) {
     final ws = WorkspaceScope.of(context, {WorkspaceAspect.structure}),
-        w0 = ArtGeometry.comp.width,
-        h0 = ArtGeometry.comp.height;
+        w0 = ws.composition.size.width,
+        h0 = ws.composition.size.height;
     final shownW = (_scrub ?? w0).round(), shownH = (shownW * h0 / w0).round();
     if (_editing) {
       return Container(
@@ -357,7 +356,10 @@ class _SizeChipState extends State<SizeChip> {
   void _to(WorkspaceController ws, (int, int) size) {
     _box.hide();
     if (size !=
-        (ArtGeometry.comp.width.round(), ArtGeometry.comp.height.round())) {
+        (
+          ws.composition.size.width.round(),
+          ws.composition.size.height.round(),
+        )) {
       ws.onSize?.call(size.$1, size.$2);
     }
   }

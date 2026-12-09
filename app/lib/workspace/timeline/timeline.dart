@@ -91,9 +91,12 @@ class _TimelinePaneState extends State<TimelinePane>
   /// The zoom, the scroll and the size of the track area.
   @override
   late final viewport = TimelineViewport(
-    () => workspace?.composition.duration ?? WorkspaceController.duration,
+    () =>
+        workspace?.composition.duration ?? CompositionSettings.defaultDuration,
     minSpan: () =>
-        (workspace?.composition.frameRate ?? WorkspaceController.fps) * 10,
+        (workspace?.composition.frameRate ??
+            CompositionSettings.defaultFrameRate) *
+        10,
     dragExtent: () => drag.liveMaxFrame ?? 0,
   );
 

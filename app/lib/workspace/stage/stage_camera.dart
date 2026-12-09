@@ -3,7 +3,6 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
@@ -42,17 +41,18 @@ class _CameraViewState extends State<CameraView> {
 
   @override
   Widget build(BuildContext context) {
-    final id = WorkspaceScope.of(context, {
+    final ws = WorkspaceScope.of(context, {
       WorkspaceAspect.structure,
       WorkspaceAspect.stage,
-    }).stageTexture;
+    });
+    final id = ws.stageTexture;
     return ColoredBox(
       color: Grey.g10,
       child: id == null
           ? null
           : Center(
               child: AspectRatio(
-                aspectRatio: ArtGeometry.comp.aspectRatio,
+                aspectRatio: ws.composition.size.aspectRatio,
                 child: Texture(
                   textureId: id,
                   filterQuality: FilterQuality.medium,

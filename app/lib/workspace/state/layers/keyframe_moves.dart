@@ -23,7 +23,7 @@ typedef SlideEntry = ({
 int _frameRateOf(Motolii m, int? fps) {
   if (fps != null && fps > 0) return fps;
   final docFps = (m.value(0, 'frame_rate', 0) ?? 0).round();
-  return docFps > 0 ? docFps : WorkspaceController.fps;
+  return docFps > 0 ? docFps : CompositionSettings.defaultFrameRate;
 }
 
 /// Snapshots which properties each selected keyframe carries, their exact stored

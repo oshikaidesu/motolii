@@ -14,7 +14,6 @@ import 'package:motolii/storage/host_platform.dart' show tempFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, writeText;
 import 'package:motolii/widgets/custom_ui/panel_node.dart' show PanelOp;
-import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show
         PanelOpEmitter,
@@ -40,8 +39,8 @@ int? _bottomFullFrameBackground(WorkspaceController ws) {
   final pt = m.point;
   final b = m.bounds(bottom.id);
   if (b == null || b.length < 4 || pt <= 0) return null;
-  final compW = ArtGeometry.comp.width;
-  final compH = ArtGeometry.comp.height;
+  final compW = ws.composition.size.width;
+  final compH = ws.composition.size.height;
   return b[2] >= compW * 0.9 && b[3] >= compH * 0.9 ? bottom.id : null;
 }
 

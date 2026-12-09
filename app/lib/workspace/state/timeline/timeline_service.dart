@@ -164,7 +164,7 @@ int setWorkArea(WorkspaceController ws, double from, double to) =>
 int _frameRateOf(Motolii m, int? fps) {
   if (fps != null && fps > 0) return fps;
   final docFps = (m.value(0, 'frame_rate', 0) ?? 0).round();
-  return docFps > 0 ? docFps : WorkspaceController.fps;
+  return docFps > 0 ? docFps : CompositionSettings.defaultFrameRate;
 }
 
 /// Appends the companion writes of an Option+drag group bulk trim inside an open

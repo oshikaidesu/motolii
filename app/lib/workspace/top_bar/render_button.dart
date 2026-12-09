@@ -18,7 +18,6 @@ import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
-import 'package:motolii/workspace/state/stage/art_scene.dart' show ArtGeometry;
 import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/document/document_writes.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
@@ -150,7 +149,7 @@ class _RenderState extends State<RenderButton> {
   Widget _dialog(WorkspaceController ws) {
     final (from, to) = ws.work;
     final frames = ((to - from) * ws.composition.frameRate).round();
-    final w = ArtGeometry.comp.width, h = ArtGeometry.comp.height;
+    final w = ws.composition.size.width, h = ws.composition.size.height;
     return ModalCard(
       title: 'Render',
       onClose: _open.hide,

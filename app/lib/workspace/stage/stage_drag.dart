@@ -101,7 +101,7 @@ class StageDrag extends ChangeNotifier {
     if (grabbed == null || !isConnected(ws)) {
       return _snapTo = null;
     }
-    final mine = stageOutermost(ws, id), c = ArtGeometry.comp;
+    final mine = stageOutermost(ws, id), c = ws.composition.size;
     final xs = <(double, double)>[(0, c.width)],
         ys = <(double, double)>[(0, c.height)];
     final others = <Rect>[];

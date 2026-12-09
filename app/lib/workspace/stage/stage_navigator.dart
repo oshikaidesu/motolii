@@ -6,7 +6,6 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/view_painter.dart';
-import 'package:motolii/workspace/state/stage/art_scene.dart';
 
 /// The navigator: the whole frame in miniature, the part the viewport shows outlined. Shown only when zoomed past fit.
 class StageNavigator extends StatelessWidget {
@@ -28,14 +27,14 @@ class StageNavigator extends StatelessWidget {
     if (onPanTo == null || w <= 0 || h <= 0) return;
     final u = (local.dx / w).clamp(0.0, 1.0);
     final v = (local.dy / h).clamp(0.0, 1.0);
-    onPanTo!(Offset(u * ArtGeometry.comp.width, v * ArtGeometry.comp.height));
+    onPanTo!(Offset(u * view.composition.width, v * view.composition.height));
   }
 
   @override
   Widget build(BuildContext context) {
     final w = StageTokens.mapW;
-    final compW = ArtGeometry.comp.width > 0 ? ArtGeometry.comp.width : 1.0;
-    final compH = ArtGeometry.comp.height > 0 ? ArtGeometry.comp.height : 1.0;
+    final compW = view.composition.width > 0 ? view.composition.width : 1.0;
+    final compH = view.composition.height > 0 ? view.composition.height : 1.0;
     final h = w * compH / compW;
     final map = Stack(
       fit: StackFit.expand,
@@ -48,6 +47,7 @@ class StageNavigator extends StatelessWidget {
               view.toComposition(view.area.topLeft),
               view.toComposition(view.area.bottomRight),
             ),
+            compW,
           ),
         ),
       ],
@@ -75,11 +75,11 @@ class StageNavigator extends StatelessWidget {
 }
 
 class _MapPainter extends CustomPainter {
-  _MapPainter(this.shown);
+  _MapPainter(this.shown, this.compW);
   final Rect shown;
+  final double compW;
   @override
   void paint(Canvas c, Size s) {
-    final compW = ArtGeometry.comp.width > 0 ? ArtGeometry.comp.width : 1.0;
     final k = s.width / compW;
     final r = Rect.fromLTRB(
       shown.left * k,
@@ -91,5 +91,5 @@ class _MapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MapPainter o) => o.shown != shown;
+  bool shouldRepaint(_MapPainter o) => o.shown != shown || o.compW != compW;
 }

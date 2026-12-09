@@ -37,7 +37,7 @@ void main() {
     );
     ws.twirl(const [1]);
 
-    final viewport = TimelineViewport(() => WorkspaceController.duration)
+    final viewport = TimelineViewport(() => ws.composition.duration)
       ..layout(trackWidth: 600, rowsHeight: 200, rows: 2);
     addTearDown(viewport.dispose);
     final media = TimelineMediaCache();

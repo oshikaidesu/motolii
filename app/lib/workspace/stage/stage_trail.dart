@@ -2,7 +2,6 @@
 // Asked of the engine again only when the document or the selection changes.
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -53,7 +52,7 @@ class StageTrail {
                   p == null) {
                 return;
               }
-              final c = ArtGeometry.centre,
+              final c = ws.composition.size.center(Offset.zero),
                   pts = [
                     for (var i = 0; i + 1 < p.length; i += 4)
                       c + Offset(p[i], -p[i + 1]) * stagePointsPerUnit(ws),

@@ -153,7 +153,7 @@ class _OverviewState extends State<TimelineOverview> {
             from: widget.from,
             to: widget.to,
             total: widget.total,
-            duration: widget.duration ?? WorkspaceController.duration,
+            duration: widget.duration ?? CompositionSettings.defaultDuration,
             frame: widget.frame,
             moment: widget.moment,
             hot: _h,

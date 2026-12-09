@@ -62,7 +62,8 @@ class TimelineRulerPainter extends CustomPainter {
     final retimed = ruler.retimed;
 
     final duration =
-        ruler.workspace?.composition.duration ?? WorkspaceController.duration;
+        ruler.workspace?.composition.duration ??
+        CompositionSettings.defaultDuration;
     final p = Paint(), end = view.x(duration);
     c.drawRect(Offset.zero & s, p..color = Grey.g10);
     c.drawRect(

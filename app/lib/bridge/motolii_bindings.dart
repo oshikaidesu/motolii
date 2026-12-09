@@ -2320,29 +2320,6 @@ class MotoliiBindings {
         )
       >();
 
-  int motolii_time_layout(
-    ffi.Pointer<Motolii> m,
-    ffi.Pointer<ffi.Double> out,
-    int capacity,
-  ) {
-    return _motolii_time_layout(m, out, capacity);
-  }
-
-  late final _motolii_time_layoutPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Int Function(
-            ffi.Pointer<Motolii>,
-            ffi.Pointer<ffi.Double>,
-            ffi.Int,
-          )
-        >
-      >('motolii_time_layout');
-  late final _motolii_time_layout = _motolii_time_layoutPtr
-      .asFunction<
-        int Function(ffi.Pointer<Motolii>, ffi.Pointer<ffi.Double>, int)
-      >();
-
   ffi.Pointer<ffi.Double> motolii_time_numbers(
     ffi.Pointer<Motolii> m,
     ffi.Pointer<ffi.Int> count,

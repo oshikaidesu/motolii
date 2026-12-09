@@ -220,14 +220,6 @@ char* motolii_snapshot(Motolii* m, int which, long since, long* version) {
   if (version) *version = m->snapshots.version;
   return strdup((all + "}}").c_str());
 }
-int motolii_time_layout(Motolii* m, double* out, int capacity) {
-  if (!m) return 0;
-  const std::vector<double>& layout = m->snapshots.timeLayout.front();
-  const int n = (int)layout.size();
-  if (n > 0 && out && capacity >= n)
-    std::memcpy(out, layout.data(), (size_t)n * sizeof(double));
-  return n;
-}
 const double* motolii_time_numbers(Motolii* m, int* count) {
   if (!m) {
     if (count) *count = 0;

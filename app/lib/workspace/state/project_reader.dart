@@ -25,6 +25,10 @@ import 'package:motolii/workspace/state/timeline/timeline_grid.dart'
 /// The composition's frame rate, length and size.
 /// Starts from saved Project Defaults and updates from the document when opened.
 class CompositionSettings {
+  static const int defaultFrameRate = 30;
+  static const int defaultDuration = 240;
+  static const Size defaultSize = Size(1920, 1080);
+
   CompositionSettings() {
     reset();
   }
@@ -35,11 +39,17 @@ class CompositionSettings {
 
   /// Restores frame rate, duration, and size to saved Project Defaults.
   void reset() {
-    frameRate = int.tryParse(WindowFile.get('DefaultFrameRate') ?? '') ?? 30;
-    duration = int.tryParse(WindowFile.get('DefaultDuration') ?? '') ?? 240;
+    frameRate =
+        int.tryParse(WindowFile.get('DefaultFrameRate') ?? '') ??
+        defaultFrameRate;
+    duration =
+        int.tryParse(WindowFile.get('DefaultDuration') ?? '') ??
+        defaultDuration;
     size = Size(
-      double.tryParse(WindowFile.get('DefaultWidth') ?? '') ?? 1920,
-      double.tryParse(WindowFile.get('DefaultHeight') ?? '') ?? 1080,
+      double.tryParse(WindowFile.get('DefaultWidth') ?? '') ??
+          defaultSize.width,
+      double.tryParse(WindowFile.get('DefaultHeight') ?? '') ??
+          defaultSize.height,
     );
   }
 }

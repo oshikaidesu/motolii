@@ -329,7 +329,7 @@ class _StageViewState extends State<StageView>
     final nextPan = v.zoomPan(anchor, clamped);
     final nextV = StageViewport.of(
       Size(v.area.right, v.area.bottom),
-      composition: ArtGeometry.comp,
+      composition: WorkspaceScope.read(context).composition.size,
       zoom: widget.zoom,
       customScale: clamped,
       pan: nextPan,
@@ -386,7 +386,7 @@ class _StageViewState extends State<StageView>
 
   StageViewport _view(Size size) => StageViewport.of(
     size,
-    composition: ArtGeometry.comp,
+    composition: WorkspaceScope.read(context).composition.size,
     zoom: widget.zoom,
     customScale: _customScale,
     pan: _pan,

@@ -16,6 +16,8 @@ import 'package:motolii/workspace/state/layers/drawing_inks.dart';
 import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/playhead.dart';
 import 'package:motolii/workspace/state/project_reader.dart';
+export 'package:motolii/workspace/state/project_reader.dart'
+    show CompositionSettings;
 import 'package:motolii/workspace/state/selection.dart';
 import 'package:motolii/workspace/state/timeline/row_folds.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart'
@@ -76,25 +78,14 @@ class WorkspaceController extends ChangeNotifier {
     notifyListeners(); // WorkspaceScope passes the aspect on to the widgets below.
   }
 
-  // Tracks live controller instances so legacy static fps/duration/comp getters read
-  // the active instance without leaking settings across separate controllers or tests.
+  // Tracks live controller instances for PanelRequests and label color lookup.
   static final List<WorkspaceController> _instances = [];
-  static CompositionSettings get _activeComposition => _instances.isNotEmpty
-      ? _instances.last.composition
-      : CompositionSettings();
 
   /// This workspace instance's frame rate, length in frames, and pixel size.
   final composition = CompositionSettings();
 
   /// Cross-panel request channels scoped to this workspace instance.
   final PanelRequests requests = PanelRequests();
-
-  /// The active composition's frame rate and length in frames.
-  static int get fps => _activeComposition.frameRate;
-  static int get duration => _activeComposition.duration;
-
-  /// The active composition's size in pixels.
-  static Size get comp => _activeComposition.size;
 
   /// What is read from the engine's document, and the gesture in progress.
   late final live = LiveEdit(this);

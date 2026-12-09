@@ -17,7 +17,6 @@ import 'package:motolii/widgets/text_gestures.dart' show textToType;
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart';
-import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
@@ -249,7 +248,7 @@ class DrawTools extends ChangeNotifier {
     final a = v.toComposition(from),
         b = v.toComposition(end),
         p = stagePointsPerUnit(ws),
-        c = ArtGeometry.comp;
+        c = ws.composition.size;
     // Drawn out from its centre: twice the drag, centred on where the drag started.
     final centred = kind == 'circle' && _stage.tool.fromCentre;
     final mid = centred ? a : (a + b) / 2,

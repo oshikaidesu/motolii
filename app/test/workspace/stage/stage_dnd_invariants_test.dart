@@ -146,9 +146,10 @@ StageViewport _currentViewport(WidgetTester t) {
   final view = t.widget<StageView>(finder);
   final box = t.renderObject<RenderBox>(finder);
   final ruler = view.rulers ? StageTokens.ruler : 0.0;
+  final ws = WorkspaceScope.read(t.element(finder));
   return StageViewport.of(
     box.size,
-    composition: ArtGeometry.comp,
+    composition: ws.composition.size,
     zoom: view.zoom,
     pan: Offset.zero,
     ruler: ruler,
