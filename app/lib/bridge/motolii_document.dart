@@ -318,11 +318,36 @@ extension MotoliiDocument on Motolii {
   /// How a stored value converts to the displayed one: shown = value * scale + offset, returned as (scale, offset).
   /// For example positions are in canvas points from the top left, and fractions are shown as percentages.
   /// Asked once per layer and name.
-  (double, double) reading(int layer, String name) =>
-      _namedOnce(layer, 'reading', name, (said) {
+  (double, double) reading(int layer, String name) {
+    final map = layerSnapshot(layer)['reading'] as Map<String, dynamic>?;
+    if (map != null && map.containsKey(name)) {
+      return _namedOnce(layer, 'reading', name, (said) {
         final f = ((said as String?) ?? '').split(' ');
         return f.length < 2
             ? (1.0, 0.0)
             : (double.parse(f[0]), double.parse(f[1]));
       });
+    }
+    // Modulator amount properties may be written before the next snapshot adds them to `reading`.
+    if (name.endsWith('_mod_amount') && name.length > 11) {
+      final base = name.substring(0, name.length - 11);
+      if (base == 'position' ||
+          base == 'x' ||
+          base == 'y' ||
+          base == 'z' ||
+          base == 'size') {
+        return (point, 0.0);
+      }
+      if (base == 'scale' ||
+          base == 'scale_x' ||
+          base == 'scale_y' ||
+          base == 'scale_z' ||
+          base == 'opacity') {
+        return (100.0, 0.0);
+      }
+      final baseReading = reading(layer, base);
+      return (baseReading.$1.abs(), 0.0);
+    }
+    return (1.0, 0.0);
+  }
 }

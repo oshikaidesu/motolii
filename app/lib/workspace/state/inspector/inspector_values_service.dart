@@ -9,6 +9,7 @@ import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_state.dart' show MultiEditOp;
+import 'package:motolii/inspector/signal_pipes.dart' show parseSignalLines;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfRgbFloats;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow;
@@ -133,14 +134,20 @@ Map<String, double> layerTransform(WorkspaceController ws, int? id) {
     final t = id, at = drawnTime(ws);
     // Adding 0 turns -0.0 into 0.0.
     double r1(double x) => (x * 10).roundToDouble() / 10 + 0;
+    final modProps = <String>{
+      for (final n in m.values(t))
+        if (n.endsWith('_mod_amount') || n.endsWith('_mod_phase')) n,
+      for (final line in parseSignalLines(m.word(t, 'signals'))) ...[
+        ?line.pipe?.amtProp,
+        ?line.pipe?.phaseProp,
+      ],
+    };
     return {
       // The depth in canvas points. A flat layer shows Flat.
       'depth': r1(m.bounds(t)?[7] ?? 0),
       for (final (_, names) in m.cards(t))
         for (final n in names) InspectorKey.value(n): _onCard(ws, t, n, at),
-      for (final n in m.values(t))
-        if (n.endsWith('_mod_amount') || n.endsWith('_mod_phase'))
-          InspectorKey.value(n): _onCard(ws, t, n, at),
+      for (final n in modProps) InspectorKey.value(n): _onCard(ws, t, n, at),
     };
   }
   return const {};

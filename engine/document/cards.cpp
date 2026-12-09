@@ -128,15 +128,32 @@ std::string doc_name(Doc& d, int layer) {
 }
 
 static void append_mod_props(Doc& d, int layer, std::string& names) {
+  std::unordered_set<std::string> seen;
+  const auto push = [&](const std::string& k) {
+    if (k.empty() || !seen.insert(k).second) return;
+    names += std::string(names.empty() ? "" : " ") + k;
+  };
   doc_core_refresh(d);
-  const core::Layer* cl = d.core.layer(layer);
-  if (!cl) return;
-  for (const auto& [k, prop] : cl->properties) {
-    if (!prop.hasNumeric) continue;
-    const bool is_mod =
-        (k.size() > 11 && k.compare(k.size() - 11, 11, "_mod_amount") == 0) ||
-        (k.size() > 10 && k.compare(k.size() - 10, 10, "_mod_phase") == 0);
-    if (is_mod) names += std::string(names.empty() ? "" : " ") + k;
+  if (const core::Layer* cl = d.core.layer(layer)) {
+    for (const auto& [k, prop] : cl->properties) {
+      if (!prop.hasNumeric) continue;
+      const bool is_mod =
+          (k.size() > 11 && k.compare(k.size() - 11, 11, "_mod_amount") == 0) ||
+          (k.size() > 10 && k.compare(k.size() - 10, 10, "_mod_phase") == 0);
+      if (is_mod) push(k);
+    }
+  }
+  // Include modulator params referenced by `signals` (`amt=` / `phase=`) even before their first key/set.
+  const std::string sig = doc_word(d, layer, "signals");
+  if (!sig.empty()) {
+    std::istringstream ss(sig);
+    std::string tok;
+    while (ss >> tok) {
+      if (tok.size() > 4 && tok.compare(0, 4, "amt=") == 0)
+        push(tok.substr(4));
+      else if (tok.size() > 6 && tok.compare(0, 6, "phase=") == 0)
+        push(tok.substr(6));
+    }
   }
 }
 

@@ -6,6 +6,7 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/inspector/inspector_protocol.dart' show InspectorKey;
 import 'package:motolii/inspector/inspector_state.dart'
     show KeyframeState, propOf;
 import 'package:motolii/storage/disk.dart' show existsFile;
@@ -307,10 +308,18 @@ void applyKeyframeMark(
   m.beginUndoGroup();
   for (final target in targets) {
     final has = m.values(target).toSet();
-    for (final n in [
+    final matched = <String>[
       for (final MapEntry(:key, :value) in keyableValuesOf(ws, target).entries)
-        if (key == prop || propOf(key) == prop) value,
-    ].where(has.contains)) {
+        if ((key == prop || propOf(key) == prop) && has.contains(value)) value,
+    ];
+    if (matched.isEmpty) {
+      final raw = InspectorKey.stripValue(prop);
+      if (raw != null &&
+          (raw.endsWith('_mod_amount') || raw.endsWith('_mod_phase'))) {
+        matched.add(raw);
+      }
+    }
+    for (final n in matched) {
       m.later(
         switch (mark) {
           KeyframeState.at => 'key_here',

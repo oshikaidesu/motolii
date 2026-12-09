@@ -274,6 +274,9 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
           ),
         );
       }
+      if (doc.get(_phaseId) == null) {
+        doc.set(_phaseId, 0.0);
+      }
     }
   }
 
