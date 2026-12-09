@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
@@ -15,8 +16,13 @@ import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart' show WindowTokens;
 import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/context_menu.dart' show PressOutside;
+import 'package:motolii/widgets/controls.dart'
+    show Chip, ChipLook, IconPress, Pressable, Segmented;
+import 'package:motolii/widgets/disclosure_triangle.dart'
+    show DisclosureTriangle;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/number_field.dart' show NumberField;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
@@ -93,6 +99,7 @@ class SignalPopoverTarget {
 }
 
 /// Overlay controller that presents [SignalPopoverCard] anchored near a socket dot or Transform row icon.
+/// Uses [PressOutside] + measured [CustomSingleChildLayout] positioning + lifecycle auto-close.
 abstract final class SignalPopover {
   static OverlayEntry? _open;
 
@@ -110,57 +117,121 @@ abstract final class SignalPopover {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
     final scope = InspectorScope.of(context);
+    final tapGroup = Object();
     late OverlayEntry entry;
     entry = OverlayEntry(
-      builder: (overlayContext) {
-        final screen = MediaQuery.sizeOf(overlayContext);
-        final cardW = Shape.z(252);
-        const estH = 236.0;
-        final left = (globalAnchor.dx - cardW * 0.2)
-            .clamp(8.0, math.max(8.0, screen.width - cardW - 8.0))
-            .toDouble();
-        final top = globalAnchor.dy + estH + 12 <= screen.height
-            ? globalAnchor.dy + 4.0
-            : math.max(8.0, globalAnchor.dy - estH - 8.0);
-        return InspectorScope(
-          doc: scope.doc,
-          tick: scope.tick,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: () {
-                    scope.doc.actions.onPreviewSignals?.call(null);
-                    close();
-                  },
-                ),
-              ),
-              Positioned(
-                left: left,
-                top: top,
-                width: cardW,
-                child: Focus(
-                  autofocus: true,
-                  onKeyEvent: (_, e) {
-                    if (e.logicalKey == LogicalKeyboardKey.escape) {
-                      scope.doc.actions.onPreviewSignals?.call(null);
-                      close();
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  child: SignalPopoverCard(target: target, onClose: close),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (_) => InspectorScope(
+        doc: scope.doc,
+        tick: scope.tick,
+        child: _SignalPopoverShell(
+          anchor: globalAnchor,
+          width: Shape.z(252),
+          tapGroup: tapGroup,
+          onClose: () {
+            scope.doc.actions.onPreviewSignals?.call(null);
+            close();
+          },
+          child: SignalPopoverCard(target: target, onClose: close),
+        ),
+      ),
     );
     _open = entry;
     overlay.insert(entry);
   }
+}
+
+class _SignalPopoverShell extends StatefulWidget {
+  const _SignalPopoverShell({
+    required this.anchor,
+    required this.width,
+    required this.tapGroup,
+    required this.onClose,
+    required this.child,
+  });
+
+  final Offset anchor;
+  final double width;
+  final Object tapGroup;
+  final VoidCallback onClose;
+  final Widget child;
+
+  @override
+  State<_SignalPopoverShell> createState() => _SignalPopoverShellState();
+}
+
+class _SignalPopoverShellState extends State<_SignalPopoverShell>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) widget.onClose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomSingleChildLayout(
+    delegate: _AnchorPopoverDelegate(
+      anchor: widget.anchor,
+      width: widget.width,
+    ),
+    child: PressOutside(
+      group: widget.tapGroup,
+      shut: widget.onClose,
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: (_, e) {
+          if (e.logicalKey == LogicalKeyboardKey.escape) {
+            widget.onClose();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: widget.child,
+      ),
+    ),
+  );
+}
+
+class _AnchorPopoverDelegate extends SingleChildLayoutDelegate {
+  const _AnchorPopoverDelegate({required this.anchor, required this.width});
+  final Offset anchor;
+  final double width;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(
+        minWidth: width,
+        maxWidth: math.min(width, math.max(80.0, constraints.maxWidth - 16.0)),
+        maxHeight: math.max(120.0, constraints.maxHeight - 16.0),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final left = (anchor.dx - childSize.width * 0.2)
+        .clamp(8.0, math.max(8.0, size.width - childSize.width - 8.0))
+        .toDouble();
+    final fitsBelow = anchor.dy + childSize.height + 12 <= size.height;
+    final top = fitsBelow
+        ? anchor.dy + 4.0
+        : (anchor.dy - childSize.height - 8.0)
+              .clamp(8.0, math.max(8.0, size.height - childSize.height - 8.0))
+              .toDouble();
+    return Offset(left, top);
+  }
+
+  @override
+  bool shouldRelayout(_AnchorPopoverDelegate old) =>
+      old.anchor != anchor || old.width != width;
 }
 
 /// Standalone popover body (also directly testable/renderable in goldens without Overlay).
@@ -178,6 +249,8 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
   int _tab = 0; // 0 = Noise (Scatter/Wiggle), 1 = Signals (Wave/Beat/Audio/Stagger/Ref)
   int _seedBump = 0;
   late Set<String> _pickedAxes;
+  double? _draftSpeed;
+  double? _draftSeed;
 
   @override
   void initState() {
@@ -270,6 +343,29 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
     doc.str(_signalsKey, next);
   }
 
+  String _candidateNoise(
+    InspectorValues doc, {
+    required double speed,
+    required double seed,
+    List<String>? propsOverride,
+    bool muted = false,
+    bool remove = false,
+  }) {
+    final raw = doc.strings[_signalsKey] ?? '';
+    final activeProps = propsOverride ?? _effectiveProps(raw);
+    return upsertNoiseModPipes(
+      rawSignals: raw,
+      props: activeProps,
+      clearProps: widget.target.allProps,
+      groupKey: widget.target.groupKey,
+      speed: speed,
+      seed: seed,
+      independentSeeds: widget.target.independentSeeds,
+      muted: muted,
+      remove: remove,
+    );
+  }
+
   void _writeNoise(
     InspectorValues doc, {
     required double speed,
@@ -279,16 +375,11 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
     bool ensureAmount = false,
     bool remove = false,
   }) {
-    final raw = doc.strings[_signalsKey] ?? '';
-    final activeProps = propsOverride ?? _effectiveProps(raw);
-    final next = upsertNoiseModPipes(
-      rawSignals: raw,
-      props: activeProps,
-      clearProps: widget.target.allProps,
-      groupKey: widget.target.groupKey,
+    final next = _candidateNoise(
+      doc,
       speed: speed,
       seed: seed,
-      independentSeeds: widget.target.independentSeeds,
+      propsOverride: propsOverride,
       muted: muted,
       remove: remove,
     );
@@ -392,61 +483,43 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
                       ),
                     ),
                     if (noise != null) ...[
-                      Pressable(
+                      IconPress(
+                        (ink) => Glyph(
+                          muted ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
+                          size: Shape.z(10),
+                          color: muted ? Grey.g44 : ink,
+                        ),
                         key: const ValueKey('signal-popover-mute'),
                         tip: muted ? 'Unmute Noise' : 'Mute Noise',
+                        size: Shape.z(20),
                         onTap: () => _writeNoise(
                           doc,
                           speed: speed,
                           seed: seed,
                           muted: !muted,
                         ),
-                        builder: (_, hot) => Container(
-                          width: Shape.z(20),
-                          height: Shape.z(20),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: hot ? Grey.g20 : null,
-                            borderRadius: Shape.round(3),
-                          ),
-                          child: Glyph(
-                            muted ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
-                            size: Shape.z(10),
-                            color: muted
-                                ? Grey.g44
-                                : (hot ? Grey.g100 : Grey.g76),
-                          ),
-                        ),
                       ),
-                      Pressable(
+                      IconPress(
+                        (ink) => Glyph(
+                          AppGlyphs.close,
+                          size: Shape.z(9),
+                          color: ink,
+                        ),
                         key: const ValueKey('signal-popover-remove'),
                         tip: 'Remove Noise',
+                        size: Shape.z(20),
                         onTap: () => _writeNoise(
                           doc,
                           speed: speed,
                           seed: seed,
                           remove: true,
                         ),
-                        builder: (_, hot) => Container(
-                          width: Shape.z(20),
-                          height: Shape.z(20),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: hot ? Grey.g20 : null,
-                            borderRadius: Shape.round(3),
-                          ),
-                          child: Glyph(
-                            AppGlyphs.close,
-                            size: Shape.z(9),
-                            color: hot ? Grey.g100 : Grey.g56,
-                          ),
-                        ),
                       ),
                     ],
                   ],
                 ),
               ),
-              // Mode tabs: Noise (Scatter / Wiggle) vs Other signals.
+              // Mode tabs: standard Segmented control (Noise vs Signals).
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   Shape.s(8),
@@ -454,28 +527,22 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
                   Shape.s(8),
                   Shape.s(4),
                 ),
-                child: Row(
-                  children: [
-                    _PopoverTab(
-                      key: const ValueKey('signal-tab-noise'),
-                      label: 'Noise',
-                      hint: speed > 0 ? 'Wiggle' : 'Scatter',
-                      selected: _tab == 0,
-                      onTap: () => setState(() => _tab = 0),
-                    ),
-                    SizedBox(width: Shape.s(4)),
-                    _PopoverTab(
-                      key: const ValueKey('signal-tab-other'),
-                      label: 'Signals',
-                      hint:
-                          allLines.length >
-                              (noise == null ? 0 : widget.target.props.length)
-                          ? '${allLines.length}'
-                          : '',
-                      selected: _tab == 1,
-                      onTap: () => setState(() => _tab = 1),
-                    ),
+                child: Segmented(
+                  items: [
+                    speed > 0 ? 'Noise · Wiggle' : 'Noise · Scatter',
+                    allLines.length >
+                            (noise == null ? 0 : widget.target.props.length)
+                        ? 'Signals (${allLines.length})'
+                        : 'Signals',
                   ],
+                  itemKeys: const [
+                    ValueKey('signal-tab-noise'),
+                    ValueKey('signal-tab-other'),
+                  ],
+                  index: _tab,
+                  compact: true,
+                  subtle: true,
+                  onChanged: (i) => setState(() => _tab = i),
                 ),
               ),
               if (_tab == 0)
@@ -526,14 +593,13 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
                   for (var i = 0; i < widget.target.axes.length; i++) ...[
                     if (i > 0) SizedBox(width: Shape.s(4)),
                     Expanded(
-                      child: _AxisToggleChip(
+                      child: Chip(
                         key: ValueKey(
                           'signal-axis-${widget.target.axes[i].prop}',
                         ),
                         label: widget.target.axes[i].label,
-                        selected: activeSet.contains(
-                          widget.target.axes[i].prop,
-                        ),
+                        on: activeSet.contains(widget.target.axes[i].prop),
+                        look: ChipLook.tool,
                         onTap: () {
                           final prop = widget.target.axes[i].prop;
                           final nextSet = {...activeSet};
@@ -567,29 +633,14 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
             SizedBox(height: Shape.s(5)),
           ],
           if (!enabled) ...[
-            Pressable(
+            Chip(
               key: const ValueKey('signal-noise-enable'),
-              tip: 'Enable Noise (Scatter at Speed 0, Wiggle at Speed > 0)',
+              label: '+ Enable Noise (Scatter / Wiggle)',
+              look: ChipLook.action,
               onTap: () {
                 _writeNoise(doc, speed: 0.0, seed: 1.25, ensureAmount: true);
                 widget.onClose?.call();
               },
-              builder: (_, hot) => Container(
-                height: Shape.z(24),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: hot
-                      ? Accent.ink.withValues(alpha: 0.22)
-                      : Accent.ink.withValues(alpha: 0.14),
-                  borderRadius: Shape.round(4),
-                  border: Border.all(color: Accent.ink.withValues(alpha: 0.35)),
-                ),
-                child: Text(
-                  '+ Enable Noise (Scatter / Wiggle)',
-                  style: TextStyles.micro(Accent.ink)
-                      .copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
             ),
             SizedBox(height: Shape.s(6)),
           ],
@@ -632,33 +683,55 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
           ),
           SizedBox(height: Shape.s(5)),
           // Speed (Hz): 0 = static Scatter, > 0 = continuous Wiggle.
+          // Scrub previews via onPreviewSignals and commits once on drop (zero mid-drag rebuilds).
           _LabeledField(
             label: 'Speed',
             child: NumberField(
               key: ValueKey('sig-speed:${widget.target.groupKey}'),
               inline: true,
               height: InspectorSkin.cell,
-              caption: speed <= 1e-4 ? 'Scatter' : 'Wiggle',
-              value: () => speed,
+              caption: (_draftSpeed ?? speed) <= 1e-4 ? 'Scatter' : 'Wiggle',
+              value: () => _draftSpeed ?? speed,
               text: (v, room) => room.isInfinite
                   ? v.toStringAsFixed(2)
                   : '${v.toStringAsFixed(2)} Hz',
               style: TextStyles.value(Grey.g95),
               accent: Accent.ink,
-              onChange: (v) => _writeNoise(
-                doc,
-                speed: math.max(0.0, v),
-                seed: seed,
-                muted: noise?.muted ?? false,
-                ensureAmount: !enabled,
-              ),
-              onType: (v) => _writeNoise(
-                doc,
-                speed: math.max(0.0, v),
-                seed: seed,
-                muted: noise?.muted ?? false,
-                ensureAmount: !enabled,
-              ),
+              onGrab: () => _draftSpeed = speed,
+              onChange: (v) {
+                final clamped = math.max(0.0, v);
+                _draftSpeed = clamped;
+                final cand = _candidateNoise(
+                  doc,
+                  speed: clamped,
+                  seed: _draftSeed ?? seed,
+                  muted: noise?.muted ?? false,
+                );
+                doc.actions.onPreviewSignals?.call(cand);
+              },
+              onDrop: () {
+                final v = _draftSpeed;
+                _draftSpeed = null;
+                if (v != null) {
+                  _writeNoise(
+                    doc,
+                    speed: v,
+                    seed: seed,
+                    muted: noise?.muted ?? false,
+                    ensureAmount: !enabled,
+                  );
+                }
+              },
+              onType: (v) {
+                _draftSpeed = null;
+                _writeNoise(
+                  doc,
+                  speed: math.max(0.0, v),
+                  seed: seed,
+                  muted: noise?.muted ?? false,
+                  ensureAmount: !enabled,
+                );
+              },
               perPx: 0.02,
               step: 0.05,
             ),
@@ -674,34 +747,55 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
                     key: ValueKey('sig-seed:${widget.target.groupKey}'),
                     inline: true,
                     height: InspectorSkin.cell,
-                    value: () => seed,
+                    value: () => _draftSeed ?? seed,
                     text: (v, room) => room.isInfinite
                         ? v.toStringAsFixed(2)
                         : v.toStringAsFixed(1),
                     style: TextStyles.value(Grey.g91),
                     accent: Accent.ink,
-                    onChange: (v) => _writeNoise(
-                      doc,
-                      speed: speed,
-                      seed: v,
-                      muted: noise?.muted ?? false,
-                      ensureAmount: !enabled,
-                    ),
-                    onType: (v) => _writeNoise(
-                      doc,
-                      speed: speed,
-                      seed: v,
-                      muted: noise?.muted ?? false,
-                      ensureAmount: !enabled,
-                    ),
+                    onGrab: () => _draftSeed = seed,
+                    onChange: (v) {
+                      _draftSeed = v;
+                      final cand = _candidateNoise(
+                        doc,
+                        speed: _draftSpeed ?? speed,
+                        seed: v,
+                        muted: noise?.muted ?? false,
+                      );
+                      doc.actions.onPreviewSignals?.call(cand);
+                    },
+                    onDrop: () {
+                      final v = _draftSeed;
+                      _draftSeed = null;
+                      if (v != null) {
+                        _writeNoise(
+                          doc,
+                          speed: speed,
+                          seed: v,
+                          muted: noise?.muted ?? false,
+                          ensureAmount: !enabled,
+                        );
+                      }
+                    },
+                    onType: (v) {
+                      _draftSeed = null;
+                      _writeNoise(
+                        doc,
+                        speed: speed,
+                        seed: v,
+                        muted: noise?.muted ?? false,
+                        ensureAmount: !enabled,
+                      );
+                    },
                     perPx: 0.25,
                     step: 1.0,
                   ),
                 ),
                 SizedBox(width: Shape.s(4)),
-                Pressable(
+                Chip(
                   key: const ValueKey('signal-noise-reseed'),
-                  tip: 'Pick a new random seed',
+                  label: 'Shuffle',
+                  look: ChipLook.tool,
                   onTap: () {
                     _seedBump++;
                     final nextSeed =
@@ -717,20 +811,6 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
                       ensureAmount: !enabled,
                     );
                   },
-                  builder: (_, hot) => Container(
-                    height: InspectorSkin.cell,
-                    padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: hot ? Grey.g20 : Grey.g15,
-                      borderRadius: Shape.round(4),
-                      border: Border.all(color: Grey.g20),
-                    ),
-                    child: Text(
-                      'Shuffle',
-                      style: TextStyles.micro(hot ? Grey.g100 : Grey.g76),
-                    ),
-                  ),
                 ),
               ],
             ),
@@ -868,101 +948,6 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
   }
 }
 
-class _PopoverTab extends StatelessWidget {
-  const _PopoverTab({
-    super.key,
-    required this.label,
-    required this.hint,
-    required this.selected,
-    required this.onTap,
-  });
-  final String label, hint;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final activeBg = Grey.light ? Grey.g00 : Grey.g20;
-    return Expanded(
-      child: Pressable(
-        onTap: onTap,
-        builder: (_, hot) => Container(
-          height: Shape.z(20),
-          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? activeBg : (hot ? Grey.g15 : Grey.g10),
-            borderRadius: Shape.round(4),
-            border: Border.all(color: selected ? Grey.g26 : Grey.g20),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style:
-                    TextStyles.micro(
-                      selected ? Accent.ink : (hot ? Grey.g95 : Grey.g63),
-                    ).copyWith(
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-              ),
-              if (hint.isNotEmpty) ...[
-                SizedBox(width: Shape.s(4)),
-                Text(
-                  hint,
-                  style: TextStyles.micro(Grey.g56)
-                      .copyWith(fontSize: TextStyles.px(9)),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AxisToggleChip extends StatelessWidget {
-  const _AxisToggleChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final activeBg = Accent.ink.withValues(alpha: Grey.light ? 0.16 : 0.22);
-    return Pressable(
-      onTap: onTap,
-      builder: (_, hot) => Container(
-        height: Shape.z(19),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? activeBg : (hot ? Grey.g15 : Grey.g10),
-          borderRadius: Shape.round(4),
-          border: Border.all(
-            color: selected
-                ? Accent.ink.withValues(alpha: 0.55)
-                : (hot ? Grey.g38 : Grey.g20),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyles.micro(
-            selected ? Accent.ink : (hot ? Grey.g91 : Grey.g56),
-          ).copyWith(fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
-        ),
-      ),
-    );
-  }
-}
-
 class _LabeledField extends StatelessWidget {
   const _LabeledField({required this.label, required this.child});
   final String label;
@@ -1014,35 +999,21 @@ class _ExistingSignalRow extends StatelessWidget {
               style: TextStyles.micro(pipe.muted ? Grey.g44 : Grey.g91),
             ),
           ),
-          Pressable(
+          IconPress(
+            (ink) => Glyph(
+              pipe.muted ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
+              size: Shape.z(9),
+              color: pipe.muted ? Grey.g44 : ink,
+            ),
             tip: pipe.muted ? 'Unmute' : 'Mute',
+            size: Shape.z(18),
             onTap: onToggleMute,
-            builder: (_, hot) => SizedBox(
-              width: Shape.z(18),
-              height: Shape.z(18),
-              child: Center(
-                child: Glyph(
-                  pipe.muted ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
-                  size: Shape.z(9),
-                  color: pipe.muted ? Grey.g44 : (hot ? Grey.g100 : Grey.g63),
-                ),
-              ),
-            ),
           ),
-          Pressable(
+          IconPress(
+            (ink) => Glyph(AppGlyphs.close, size: Shape.z(8), color: ink),
             tip: 'Remove',
+            size: Shape.z(18),
             onTap: onRemove,
-            builder: (_, hot) => SizedBox(
-              width: Shape.z(18),
-              height: Shape.z(18),
-              child: Center(
-                child: Glyph(
-                  AppGlyphs.close,
-                  size: Shape.z(8),
-                  color: hot ? Grey.g100 : Grey.g56,
-                ),
-              ),
-            ),
           ),
         ],
       ),
@@ -1050,10 +1021,8 @@ class _ExistingSignalRow extends StatelessWidget {
   }
 }
 
-/// Permanent, collapsible inline Noise modulator embedded directly beneath its owning
-/// Transform row or inside its owning ValuesCard whenever Noise is active on [target].
-/// Stays mounted while scrubbing the timeline so Amount & Evolution keyframes follow
-/// the standard Inspector muscle memory.
+/// Collapsible 1-property inline Noise modulator built on [NakedDisclosure] with a flat hairline rule.
+/// Stays mounted while scrubbing the timeline so Amount & Evolution keyframes follow standard Inspector UX.
 class InlineNoiseModulator extends StatefulWidget {
   const InlineNoiseModulator({
     super.key,
@@ -1070,6 +1039,8 @@ class InlineNoiseModulator extends StatefulWidget {
 
 class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
   int _seedBump = 0;
+  double? _draftSpeed;
+  double? _draftSeed;
 
   String get _signalsKey => InspectorKey.value('signals');
   String get _foldFlag => 'noise.fold.${widget.target.groupKey}';
@@ -1116,6 +1087,26 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
     ];
   }
 
+  String _candidateNoise(
+    InspectorValues doc, {
+    required List<String> props,
+    required String groupKey,
+    required double speed,
+    required double seed,
+    bool muted = false,
+    bool remove = false,
+  }) => upsertNoiseModPipes(
+    rawSignals: doc.strings[_signalsKey] ?? '',
+    props: props,
+    clearProps: widget.target.allProps,
+    groupKey: groupKey,
+    speed: speed,
+    seed: seed,
+    independentSeeds: widget.target.independentSeeds,
+    muted: muted,
+    remove: remove,
+  );
+
   void _writeNoise(
     InspectorValues doc, {
     required List<String> props,
@@ -1125,15 +1116,12 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
     bool muted = false,
     bool remove = false,
   }) {
-    final raw = doc.strings[_signalsKey] ?? '';
-    final next = upsertNoiseModPipes(
-      rawSignals: raw,
+    final next = _candidateNoise(
+      doc,
       props: props,
-      clearProps: widget.target.allProps,
       groupKey: groupKey,
       speed: speed,
       seed: seed,
-      independentSeeds: widget.target.independentSeeds,
       muted: muted,
       remove: remove,
     );
@@ -1185,101 +1173,88 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
         final open = !(doc.flags[_foldFlag] ?? false);
         final amtParam = _amountParam(amtProp, groupKey);
         final phaseParam = _phaseParam(phaseProp);
-        final modeLabel = speed <= 1e-4 ? 'Scatter' : 'Wiggle';
+        final modeLabel = (_draftSpeed ?? speed) <= 1e-4 ? 'Scatter' : 'Wiggle';
         final headerTitle = widget.showTargetLabel
-            ? '${widget.target.label} · Noise'
+            ? widget.target.label
             : 'Noise';
-        final bg = Grey.light ? Grey.g07 : Grey.g10;
 
+        // Flat hairline row + standard NakedDisclosure (matches Section / InspectorFold, zero box-in-box).
         return Container(
           key: ValueKey('inline-noise:${widget.target.groupKey}'),
-          margin: EdgeInsets.only(top: Shape.s(3), bottom: Shape.s(5)),
           decoration: BoxDecoration(
-            color: bg,
-            borderRadius: Shape.round(5),
-            border: Border.all(
-              color: muted ? Grey.g20 : Accent.ink.withValues(alpha: 0.28),
-            ),
+            border: Border(top: BorderSide(color: Grey.g20)),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Compact header: fold toggle + active dot + mode badge + Mute / Remove.
-              Container(
-                height: Shape.z(22),
-                padding: EdgeInsets.only(left: Shape.s(6), right: Shape.s(4)),
-                decoration: BoxDecoration(
-                  color: Grey.light
-                      ? Grey.g10.withValues(alpha: 0.6)
-                      : Grey.g13,
-                  borderRadius: BorderRadius.vertical(
-                    top: const Radius.circular(4),
-                    bottom: open ? Radius.zero : const Radius.circular(4),
-                  ),
-                ),
+          child: NakedDisclosure(
+            expanded: open,
+            onExpandedChanged: (v) => doc.flag(_foldFlag, !v),
+            enableFeedback: false,
+            semanticLabel: headerTitle,
+            animationStyle: AnimationStyle(
+              curve: Motion.spatialCurve,
+              duration: Motion.spatialFastDur,
+              reverseDuration: Motion.spatialFastDur,
+            ),
+            builder: (_, st, _) {
+              final hot = st.isHovered || st.isFocused;
+              return Container(
+                key: ValueKey('inline-noise-fold:${widget.target.groupKey}'),
+                height: Shape.z(24),
+                color: DarkGrey.transparent,
+                padding: EdgeInsets.only(left: Shape.s(2)),
                 child: Row(
                   children: [
-                    Expanded(
-                      child: Pressable(
-                        key: ValueKey(
-                          'inline-noise-fold:${widget.target.groupKey}',
-                        ),
-                        tip: open
-                            ? 'Collapse Noise controls'
-                            : 'Expand Noise controls',
-                        onTap: () => doc.flag(_foldFlag, open),
-                        builder: (_, hot) => Row(
-                          children: [
-                            Glyph(
-                              open
-                                  ? TimelineGlyphs.caretD
-                                  : TimelineGlyphs.caretR,
-                              size: Shape.z(7),
-                              color: hot ? Grey.g95 : Grey.g56,
-                            ),
-                            SizedBox(width: Shape.s(4)),
-                            Container(
-                              width: Shape.z(5),
-                              height: Shape.z(5),
-                              decoration: BoxDecoration(
-                                color: muted ? Grey.g44 : Accent.ink,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            SizedBox(width: Shape.s(5)),
-                            Flexible(
-                              child: Text(
-                                headerTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style:
-                                    TextStyles.micro(
-                                      muted ? Grey.g56 : Grey.g91,
-                                    ).copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      decoration: muted
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                    ),
-                              ),
-                            ),
-                            SizedBox(width: Shape.s(5)),
-                            Text(
-                              modeLabel,
-                              style: TextStyles.micro(
-                                muted ? Grey.g44 : Accent.ink,
-                              ).copyWith(fontSize: TextStyles.px(9)),
-                            ),
-                          ],
-                        ),
+                    DisclosureTriangle(open: open, hot: hot || open),
+                    SizedBox(width: Shape.s(5)),
+                    Container(
+                      width: Shape.z(5),
+                      height: Shape.z(5),
+                      decoration: BoxDecoration(
+                        color: muted ? Grey.g44 : WindowTokens.accent,
+                        shape: BoxShape.circle,
                       ),
                     ),
-                    Pressable(
+                    SizedBox(width: Shape.s(5)),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              headerTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  TextStyles.micro(
+                                    muted
+                                        ? Grey.g56
+                                        : (hot ? Grey.g100 : Grey.g91),
+                                  ).copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    decoration: muted
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
+                            ),
+                          ),
+                          SizedBox(width: Shape.s(5)),
+                          Text(
+                            modeLabel,
+                            style: TextStyles.micro(muted ? Grey.g44 : Grey.g56)
+                                .copyWith(fontSize: TextStyles.px(9)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconPress(
+                      (ink) => Glyph(
+                        muted ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
+                        size: Shape.z(10),
+                        color: muted ? Grey.g44 : ink,
+                      ),
                       key: ValueKey(
                         'inline-noise-mute:${widget.target.groupKey}',
                       ),
                       tip: muted ? 'Unmute Noise' : 'Mute Noise',
+                      size: Shape.z(18),
                       onTap: () => _writeNoise(
                         doc,
                         props: activeProps,
@@ -1288,25 +1263,15 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                         seed: seed,
                         muted: !muted,
                       ),
-                      builder: (_, hot) => SizedBox(
-                        width: Shape.z(18),
-                        height: Shape.z(18),
-                        child: Center(
-                          child: Glyph(
-                            muted ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
-                            size: Shape.z(10),
-                            color: muted
-                                ? Grey.g44
-                                : (hot ? Grey.g100 : Grey.g63),
-                          ),
-                        ),
-                      ),
                     ),
-                    Pressable(
+                    IconPress(
+                      (ink) =>
+                          Glyph(AppGlyphs.close, size: Shape.z(8), color: ink),
                       key: ValueKey(
                         'inline-noise-remove:${widget.target.groupKey}',
                       ),
                       tip: 'Remove Noise',
+                      size: Shape.z(18),
                       onTap: () => _writeNoise(
                         doc,
                         props: activeProps,
@@ -1315,266 +1280,277 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                         seed: seed,
                         remove: true,
                       ),
-                      builder: (_, hot) => SizedBox(
-                        width: Shape.z(18),
-                        height: Shape.z(18),
-                        child: Center(
-                          child: Glyph(
-                            AppGlyphs.close,
-                            size: Shape.z(8),
-                            color: hot ? Grey.g100 : Grey.g56,
-                          ),
-                        ),
-                      ),
                     ),
                   ],
                 ),
+              );
+            },
+            panel: Padding(
+              padding: EdgeInsets.fromLTRB(
+                Shape.s(4),
+                Shape.s(2),
+                Shape.s(2),
+                Shape.s(6),
               ),
-              if (open)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    Shape.s(6),
-                    Shape.s(5),
-                    Shape.s(6),
-                    Shape.s(6),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (widget.target.axes.length > 1) ...[
-                        Row(
-                          children: [
-                            for (
-                              var i = 0;
-                              i < widget.target.axes.length;
-                              i++
-                            ) ...[
-                              if (i > 0) SizedBox(width: Shape.s(4)),
-                              Expanded(
-                                child: _AxisToggleChip(
-                                  key: ValueKey(
-                                    'inline-axis:${widget.target.groupKey}:${widget.target.axes[i].prop}',
-                                  ),
-                                  label: widget.target.axes[i].label,
-                                  selected: activeSet.contains(
-                                    widget.target.axes[i].prop,
-                                  ),
-                                  onTap: () {
-                                    final prop = widget.target.axes[i].prop;
-                                    final nextSet = {...activeSet};
-                                    if (nextSet.contains(prop)) {
-                                      if (nextSet.length <= 1) return;
-                                      nextSet.remove(prop);
-                                    } else {
-                                      nextSet.add(prop);
-                                    }
-                                    final nextOrdered = [
-                                      for (final a in widget.target.axes)
-                                        if (nextSet.contains(a.prop)) a.prop,
-                                    ];
-                                    _writeNoise(
-                                      doc,
-                                      props: nextOrdered,
-                                      groupKey: groupKey,
-                                      speed: speed,
-                                      seed: seed,
-                                      muted: muted,
-                                    );
-                                  },
-                                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.target.axes.length > 1) ...[
+                    Row(
+                      children: [
+                        for (var i = 0; i < widget.target.axes.length; i++) ...[
+                          if (i > 0) SizedBox(width: Shape.s(4)),
+                          Expanded(
+                            child: Chip(
+                              key: ValueKey(
+                                'inline-axis:${widget.target.groupKey}:${widget.target.axes[i].prop}',
                               ),
-                            ],
-                          ],
-                        ),
-                        SizedBox(height: Shape.s(4)),
-                      ],
-                      // Keyframeable ±Amount and Evolution side-by-side for permanent timeline scrubbing.
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Padding(
-                                  padding: EdgeInsets.only(
-                                    left: Shape.s(2),
-                                    bottom: Shape.s(2),
-                                  ),
-                                  child: Text(
-                                    '± Amount',
-                                    style: TextStyles.micro(Grey.g56)
-                                        .copyWith(fontSize: TextStyles.px(9)),
-                                  ),
-                                ),
-                                RowInfo(
-                                  keys: doc.keys[amtId] ?? KeyframeState.off,
-                                  child: InspectorNumberField(
-                                    amtParam,
-                                    key: ValueKey('inline-amt:$amtId'),
-                                    id: amtId,
-                                    caption: '',
-                                    compact: true,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          SizedBox(width: Shape.s(4)),
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Padding(
-                                  padding: EdgeInsets.only(
-                                    left: Shape.s(2),
-                                    bottom: Shape.s(2),
-                                  ),
-                                  child: Text(
-                                    'Evolution',
-                                    style: TextStyles.micro(Grey.g56)
-                                        .copyWith(fontSize: TextStyles.px(9)),
-                                  ),
-                                ),
-                                RowInfo(
-                                  keys: doc.keys[phaseId] ?? KeyframeState.off,
-                                  child: InspectorNumberField(
-                                    phaseParam,
-                                    key: ValueKey('inline-phase:$phaseId'),
-                                    id: phaseId,
-                                    caption: '',
-                                    compact: true,
-                                  ),
-                                ),
-                              ],
+                              label: widget.target.axes[i].label,
+                              on: activeSet.contains(
+                                widget.target.axes[i].prop,
+                              ),
+                              look: ChipLook.tool,
+                              onTap: () {
+                                final prop = widget.target.axes[i].prop;
+                                final nextSet = {...activeSet};
+                                if (nextSet.contains(prop)) {
+                                  if (nextSet.length <= 1) return;
+                                  nextSet.remove(prop);
+                                } else {
+                                  nextSet.add(prop);
+                                }
+                                final nextOrdered = [
+                                  for (final a in widget.target.axes)
+                                    if (nextSet.contains(a.prop)) a.prop,
+                                ];
+                                _writeNoise(
+                                  doc,
+                                  props: nextOrdered,
+                                  groupKey: groupKey,
+                                  speed: speed,
+                                  seed: seed,
+                                  muted: muted,
+                                );
+                              },
                             ),
                           ),
                         ],
+                      ],
+                    ),
+                    SizedBox(height: Shape.s(4)),
+                  ],
+                  // Keyframeable ±Amount and Evolution side-by-side.
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: EdgeInsets.only(
+                                left: Shape.s(2),
+                                bottom: Shape.s(2),
+                              ),
+                              child: Text(
+                                '± Amount',
+                                style: TextStyles.micro(Grey.g56)
+                                    .copyWith(fontSize: TextStyles.px(9)),
+                              ),
+                            ),
+                            RowInfo(
+                              keys: doc.keys[amtId] ?? KeyframeState.off,
+                              child: InspectorNumberField(
+                                amtParam,
+                                key: ValueKey('inline-amt:$amtId'),
+                                id: amtId,
+                                caption: '',
+                                compact: true,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      SizedBox(height: Shape.s(4)),
-                      // Speed (Hz) + Seed + Shuffle in one compact utility row.
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 5,
-                            child: NumberField(
-                              key: ValueKey(
-                                'inline-speed:${widget.target.groupKey}',
+                      SizedBox(width: Shape.s(4)),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: EdgeInsets.only(
+                                left: Shape.s(2),
+                                bottom: Shape.s(2),
                               ),
-                              inline: true,
-                              height: InspectorSkin.cell,
-                              caption: 'Hz',
-                              value: () => speed,
-                              text: (v, room) => v.toStringAsFixed(2),
-                              style: TextStyles.value(Grey.g95),
-                              accent: Accent.ink,
-                              onChange: (v) => _writeNoise(
+                              child: Text(
+                                'Evolution',
+                                style: TextStyles.micro(Grey.g56)
+                                    .copyWith(fontSize: TextStyles.px(9)),
+                              ),
+                            ),
+                            RowInfo(
+                              keys: doc.keys[phaseId] ?? KeyframeState.off,
+                              child: InspectorNumberField(
+                                phaseParam,
+                                key: ValueKey('inline-phase:$phaseId'),
+                                id: phaseId,
+                                caption: '',
+                                compact: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: Shape.s(4)),
+                  // Speed (Hz) + Seed + Shuffle; scrubs preview live and commit once on drop.
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: NumberField(
+                          key: ValueKey(
+                            'inline-speed:${widget.target.groupKey}',
+                          ),
+                          inline: true,
+                          height: InspectorSkin.cell,
+                          caption: 'Hz',
+                          value: () => _draftSpeed ?? speed,
+                          text: (v, room) => v.toStringAsFixed(2),
+                          style: TextStyles.value(Grey.g95),
+                          accent: Accent.ink,
+                          onGrab: () => _draftSpeed = speed,
+                          onChange: (v) {
+                            final clamped = math.max(0.0, v);
+                            _draftSpeed = clamped;
+                            final cand = _candidateNoise(
+                              doc,
+                              props: activeProps,
+                              groupKey: groupKey,
+                              speed: clamped,
+                              seed: _draftSeed ?? seed,
+                              muted: muted,
+                            );
+                            doc.actions.onPreviewSignals?.call(cand);
+                          },
+                          onDrop: () {
+                            final v = _draftSpeed;
+                            _draftSpeed = null;
+                            if (v != null) {
+                              _writeNoise(
                                 doc,
                                 props: activeProps,
                                 groupKey: groupKey,
-                                speed: math.max(0.0, v),
+                                speed: v,
                                 seed: seed,
                                 muted: muted,
-                              ),
-                              onType: (v) => _writeNoise(
-                                doc,
-                                props: activeProps,
-                                groupKey: groupKey,
-                                speed: math.max(0.0, v),
-                                seed: seed,
-                                muted: muted,
-                              ),
-                              perPx: 0.02,
-                              step: 0.05,
-                            ),
+                              );
+                            }
+                          },
+                          onType: (v) {
+                            _draftSpeed = null;
+                            _writeNoise(
+                              doc,
+                              props: activeProps,
+                              groupKey: groupKey,
+                              speed: math.max(0.0, v),
+                              seed: seed,
+                              muted: muted,
+                            );
+                          },
+                          perPx: 0.02,
+                          step: 0.05,
+                        ),
+                      ),
+                      SizedBox(width: Shape.s(4)),
+                      Expanded(
+                        flex: 4,
+                        child: NumberField(
+                          key: ValueKey(
+                            'inline-seed:${widget.target.groupKey}',
                           ),
-                          SizedBox(width: Shape.s(4)),
-                          Expanded(
-                            flex: 4,
-                            child: NumberField(
-                              key: ValueKey(
-                                'inline-seed:${widget.target.groupKey}',
-                              ),
-                              inline: true,
-                              height: InspectorSkin.cell,
-                              caption: 'Seed',
-                              value: () => seed,
-                              text: (v, room) => room.isInfinite
-                                  ? v.toStringAsFixed(2)
-                                  : v.toStringAsFixed(1),
-                              style: TextStyles.value(Grey.g91),
-                              accent: Accent.ink,
-                              onChange: (v) => _writeNoise(
-                                doc,
-                                props: activeProps,
-                                groupKey: groupKey,
-                                speed: speed,
-                                seed: v,
-                                muted: muted,
-                              ),
-                              onType: (v) => _writeNoise(
-                                doc,
-                                props: activeProps,
-                                groupKey: groupKey,
-                                speed: speed,
-                                seed: v,
-                                muted: muted,
-                              ),
-                              perPx: 0.25,
-                              step: 1.0,
-                            ),
-                          ),
-                          SizedBox(width: Shape.s(4)),
-                          Pressable(
-                            key: ValueKey(
-                              'inline-reseed:${widget.target.groupKey}',
-                            ),
-                            tip: 'Pick a new random seed',
-                            onTap: () {
-                              _seedBump++;
-                              final nextSeed =
-                                  ((DateTime.now().microsecondsSinceEpoch ^
-                                          (_seedBump * 7919)) %
-                                      997) +
-                                  0.25;
+                          inline: true,
+                          height: InspectorSkin.cell,
+                          caption: 'Seed',
+                          value: () => _draftSeed ?? seed,
+                          text: (v, room) => room.isInfinite
+                              ? v.toStringAsFixed(2)
+                              : v.toStringAsFixed(1),
+                          style: TextStyles.value(Grey.g91),
+                          accent: Accent.ink,
+                          onGrab: () => _draftSeed = seed,
+                          onChange: (v) {
+                            _draftSeed = v;
+                            final cand = _candidateNoise(
+                              doc,
+                              props: activeProps,
+                              groupKey: groupKey,
+                              speed: _draftSpeed ?? speed,
+                              seed: v,
+                              muted: muted,
+                            );
+                            doc.actions.onPreviewSignals?.call(cand);
+                          },
+                          onDrop: () {
+                            final v = _draftSeed;
+                            _draftSeed = null;
+                            if (v != null) {
                               _writeNoise(
                                 doc,
                                 props: activeProps,
                                 groupKey: groupKey,
                                 speed: speed,
-                                seed: nextSeed,
+                                seed: v,
                                 muted: muted,
                               );
-                            },
-                            builder: (_, hot) => Container(
-                              height: InspectorSkin.cell,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: Shape.s(6),
-                              ),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: hot ? Grey.g20 : Grey.g13,
-                                borderRadius: Shape.round(4),
-                                border: Border.all(
-                                  color: hot ? Grey.g38 : Grey.g20,
-                                ),
-                              ),
-                              child: Text(
-                                'Shuffle',
-                                style: TextStyles.micro(
-                                  hot ? Grey.g100 : Grey.g76,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                            }
+                          },
+                          onType: (v) {
+                            _draftSeed = null;
+                            _writeNoise(
+                              doc,
+                              props: activeProps,
+                              groupKey: groupKey,
+                              speed: speed,
+                              seed: v,
+                              muted: muted,
+                            );
+                          },
+                          perPx: 0.25,
+                          step: 1.0,
+                        ),
+                      ),
+                      SizedBox(width: Shape.s(4)),
+                      Chip(
+                        key: ValueKey(
+                          'inline-reseed:${widget.target.groupKey}',
+                        ),
+                        label: 'Shuffle',
+                        look: ChipLook.tool,
+                        onTap: () {
+                          _seedBump++;
+                          final nextSeed =
+                              ((DateTime.now().microsecondsSinceEpoch ^
+                                      (_seedBump * 7919)) %
+                                  997) +
+                              0.25;
+                          _writeNoise(
+                            doc,
+                            props: activeProps,
+                            groupKey: groupKey,
+                            speed: speed,
+                            seed: nextSeed,
+                            muted: muted,
+                          );
+                        },
                       ),
                     ],
                   ),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
         );
       },

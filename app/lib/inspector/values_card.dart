@@ -25,7 +25,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/context_menu.dart'
     show ContextMenu, ContextMenuItem, ContextMenuState;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/more_menu.dart';
@@ -153,47 +153,18 @@ class _ValuesCardState extends State<ValuesCard> {
                 if (pinnedSource != null)
                   Padding(
                     padding: EdgeInsets.only(right: Shape.s(6)),
-                    child: Pressable(
+                    child: Chip(
                       key: ValueKey(
                         'card-pinned-source:${pinnedSource.layerId}:${card.name}',
                       ),
-                      tip: 'Pinned from ${pinnedSource.name} · Click to select',
+                      label: pinnedSource.name,
+                      dot: pinnedSource.color,
+                      look: ChipLook.tool,
                       onTap: doc.actions.onSelectLayer == null
                           ? null
                           : () => doc.actions.onSelectLayer!(
                               pinnedSource.layerId,
                             ),
-                      builder: (_, hot) => Container(
-                        height: Shape.z(16),
-                        padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
-                        decoration: BoxDecoration(
-                          color: hot ? Grey.g20 : Grey.g15,
-                          borderRadius: Shape.round(4),
-                          border: Border.all(color: hot ? Grey.g38 : Grey.g26),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: Shape.z(5),
-                              height: Shape.z(5),
-                              decoration: BoxDecoration(
-                                color: pinnedSource.color,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            SizedBox(width: Shape.s(4)),
-                            Text(
-                              pinnedSource.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyles.micro(
-                                hot ? Grey.g100 : Grey.g76,
-                              ).copyWith(fontSize: TextStyles.px(9)),
-                            ),
-                          ],
-                        ),
-                      ),
                     ),
                   ),
                 if (onTogglePin != null)

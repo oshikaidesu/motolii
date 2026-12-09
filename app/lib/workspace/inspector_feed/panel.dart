@@ -178,8 +178,12 @@ Set<String> computeMixedKeys({
 /// One pinned card entry `(layerId, cardName)` kept at the top of the Inspector across layer switches.
 typedef PinnedCardEntry = ({int layerId, String cardName});
 
+/// Latest explicit pin/unpin transition event recorded in [ws.view].
+typedef PinMoveEvent = ({int layerId, String cardName, bool pinned, int seq});
+
 const inspectorPinnedCardsViewKey = 'inspector.pinnedCards';
 const inspectorUnpinnedDefaultsViewKey = 'inspector.unpinnedDefaultCards';
+const inspectorPinMoveViewKey = 'inspector.pinMove';
 const inspectorPickPropGroupViewKey = 'inspector.pickPropGroupId';
 
 /// Binds a 1-property Noise modulator row onto [groupLayerId] (preserving existing rows
@@ -277,32 +281,47 @@ List<PinnedCardEntry> resolvedPinnedCardsOf(
   return out;
 }
 
-/// Toggles pin ON/OFF for `(layerId, cardName)`. Unpinning a default-ON `Group` card records
-/// the user's choice so it stays unpinned until explicitly pinned again.
+/// Toggles pin ON/OFF for `(layerId, cardName)`.
+/// Keeps explicit user pins separate from transient default-ON `Group` cards so pinning
+/// one card never leaks unrelated groups into the permanent pin list.
 void togglePinnedCard(
   WorkspaceController ws,
   int layerId,
   String cardName, {
   required Layer? selected,
 }) {
-  final current = resolvedPinnedCardsOf(ws, selected);
   final entry = (layerId: layerId, cardName: cardName);
+  final wasPinned = resolvedPinnedCardsOf(ws, selected).contains(entry);
+  final explicit = [
+    for (final p in ws.viewOf<List<PinnedCardEntry>>(
+      inspectorPinnedCardsViewKey,
+      const [],
+    ))
+      if (ws.project.byId.containsKey(p.layerId)) p,
+  ];
   final unpinnedDefaults = {
     ...ws.viewOf<Set<PinnedCardEntry>>(
       inspectorUnpinnedDefaultsViewKey,
       const {},
     ),
   };
-  final next = <PinnedCardEntry>[...current];
-  if (next.contains(entry)) {
-    next.remove(entry);
+  if (wasPinned) {
+    explicit.remove(entry);
     if (cardName == 'Group') unpinnedDefaults.add(entry);
   } else {
-    next.add(entry);
+    if (!explicit.contains(entry)) explicit.add(entry);
     unpinnedDefaults.remove(entry);
   }
+  final prevSeq =
+      ws.viewOf<PinMoveEvent?>(inspectorPinMoveViewKey, null)?.seq ?? 0;
   ws.setView(inspectorUnpinnedDefaultsViewKey, unpinnedDefaults);
-  ws.setView(inspectorPinnedCardsViewKey, next);
+  ws.setView(inspectorPinnedCardsViewKey, explicit);
+  ws.setView(inspectorPinMoveViewKey, (
+    layerId: layerId,
+    cardName: cardName,
+    pinned: !wasPinned,
+    seq: prevSeq + 1,
+  ));
 }
 
 /// The Inspector of the lab, fed by the workspace's selection; its panel links open the dock's shelves or the tool panel.
@@ -1003,6 +1022,15 @@ class _InspectorPanelState extends State<InspectorPane> {
                         pinnedForeign: true,
                       ),
                 ],
+          lastPinMove: !own || l == null
+              ? null
+              : () {
+                  final move = ws.viewOf<PinMoveEvent?>(
+                    inspectorPinMoveViewKey,
+                    null,
+                  );
+                  return move != null && move.layerId == l.id ? move : null;
+                }(),
           pickingProp: l != null && pickPropGroupId == l.id,
           propPickActive: pickPropGroupId != null,
           onTogglePickProp: (!own && !pinnedForeign) || l == null

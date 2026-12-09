@@ -1,5 +1,7 @@
 // Group host card: Composite vs Each application mode and non-hierarchical linked members.
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart'
+    show OverlayAlignment, OverlayPositionConfig, OverlaySide;
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart'
@@ -12,11 +14,12 @@ import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/context_menu.dart'
-    show ContextMenu, ContextMenuItem, ContextMenuState;
-import 'package:motolii/widgets/controls.dart' show Pressable, Segmented;
+    show ContextMenuItem, MenuHost;
+import 'package:motolii/widgets/controls.dart'
+    show IconPress, Pressable, Segmented;
+import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 
 const _applyId = '${InspectorKey.valuePrefix}group_apply';
@@ -52,7 +55,13 @@ class GroupBody extends StatefulWidget {
 }
 
 class _GroupBodyState extends State<GroupBody> {
-  final _menu = GlobalKey<ContextMenuState>();
+  final _linkMenu = MenuController();
+
+  @override
+  void dispose() {
+    MenuHost.releaseActive(_linkMenu);
+    super.dispose();
+  }
 
   static void _drawCompositeGlyph(Canvas c, Paint p) {
     // One unified frame enclosing stacked sheets.
@@ -131,203 +140,184 @@ class _GroupBodyState extends State<GroupBody> {
           }
         }
 
-        return ContextMenu(
-          key: _menu,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Segmented(
-                items: const ['Composite', 'Each'],
-                glyphs: const [_drawCompositeGlyph, _drawEachGlyph],
-                itemKeys: const [
-                  ValueKey('group-apply-composite'),
-                  ValueKey('group-apply-each'),
-                ],
-                index: applyIdx,
-                subtle: true,
-                onChanged: (i) {
-                  if (i != applyIdx) doc.set(_applyId, i.toDouble());
-                },
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Segmented(
+              items: const ['Composite', 'Each'],
+              glyphs: const [_drawCompositeGlyph, _drawEachGlyph],
+              itemKeys: const [
+                ValueKey('group-apply-composite'),
+                ValueKey('group-apply-each'),
+              ],
+              index: applyIdx,
+              subtle: true,
+              onChanged: (i) {
+                if (i != applyIdx) doc.set(_applyId, i.toDouble());
+              },
+            ),
+            SizedBox(height: Shape.s(6)),
+            for (final id in linkedIds)
+              _LinkedMemberRow(
+                layerId: id,
+                name: namesById[id] ?? 'Layer #$id',
+                missing: choices.isNotEmpty && !namesById.containsKey(id),
+                onSelect: doc.actions.onSelectLayer == null
+                    ? null
+                    : () => doc.actions.onSelectLayer!(id),
+                onRemove: () => setLinks([
+                  for (final other in linkedIds)
+                    if (other != id) other,
+                ]),
               ),
-              SizedBox(height: Shape.s(6)),
-              for (final id in linkedIds)
-                _LinkedMemberRow(
-                  layerId: id,
-                  name: namesById[id] ?? 'Layer #$id',
-                  missing: choices.isNotEmpty && !namesById.containsKey(id),
-                  onSelect: doc.actions.onSelectLayer == null
-                      ? null
-                      : () => doc.actions.onSelectLayer!(id),
-                  onRemove: () => setLinks([
-                    for (final other in linkedIds)
-                      if (other != id) other,
-                  ]),
-                ),
-              Builder(
-                builder: (btnContext) => Pressable(
-                  key: const ValueKey('group-link-add'),
-                  tip: available.isEmpty
-                      ? 'No other layers available to link'
-                      : 'Link a layer without moving it into this group',
-                  onTap: available.isEmpty
-                      ? null
-                      : () {
-                          final btnBox =
-                              btnContext.findRenderObject() as RenderBox?;
-                          final menuBox =
-                              _menu.currentContext?.findRenderObject()
-                                  as RenderBox?;
-                          // ContextMenu.show expects coordinates local to the ContextMenu widget.
-                          final at = (btnBox != null && menuBox != null)
-                              ? menuBox.globalToLocal(
-                                  btnBox.localToGlobal(
-                                    Offset(0, btnBox.size.height + 2),
-                                  ),
-                                )
-                              : Offset.zero;
-                          _menu.currentState?.show(at, [
-                            for (final c in available)
-                              ContextMenuItem(
-                                c.name,
-                                () => setLinks([
-                                  ...linkedIds,
-                                  c.id,
-                                ], ensureEach: true),
-                                id: 'group-link-pick-${c.id}',
-                              ),
-                          ]);
-                        },
-                  builder: (_, hot) => Container(
-                    height: Shape.z(24),
-                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                    decoration: BoxDecoration(
-                      color: hot && available.isNotEmpty ? Grey.g15 : null,
-                      border: Border(top: BorderSide(color: Grey.g20)),
-                    ),
-                    child: Row(
-                      children: [
-                        Glyph(
-                          AppGlyphs.plus,
-                          size: Shape.z(10),
-                          color: available.isEmpty
-                              ? Grey.g38
-                              : (hot ? Grey.g100 : Grey.g63),
-                        ),
-                        SizedBox(width: Shape.s(6)),
-                        Expanded(
-                          child: Text(
-                            linkedIds.isEmpty
-                                ? 'Link layer…'
-                                : 'Link another layer…',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyles.micro(
-                              available.isEmpty
-                                  ? Grey.g38
-                                  : (hot ? Grey.g100 : Grey.g76),
-                            ),
-                          ),
-                        ),
-                        if (linkedIds.isNotEmpty)
-                          Text(
-                            '${linkedIds.length}',
-                            style: TextStyles.micro(Grey.g56),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
+            // Anchor the layer picker directly via MenuHost (NakedMenu) so placement and auto-flip need zero manual coordinates.
+            MenuHost(
+              controller: _linkMenu,
+              useRootOverlay: true,
+              width: Shape.z(Gestures.menuWidth),
+              positioning: OverlayPositionConfig(
+                side: OverlaySide.bottom,
+                alignment: OverlayAlignment.start,
+                sideOffset: Shape.s(2),
               ),
-              // Integrated collapsible 1-property Scatter / Noise modulator rows.
-              if (noiseProps.isNotEmpty) ...[
-                Container(
-                  height: 1,
-                  color: Grey.g20,
-                  margin: EdgeInsets.only(top: Shape.s(2)),
-                ),
-                SizedBox(height: Shape.s(4)),
-                for (final prop in noiseProps)
-                  Builder(
-                    builder: (_) {
-                      final param = _findParam(doc, prop);
-                      return InlineNoiseModulator(
-                        showTargetLabel: true,
-                        target: SignalPopoverTarget(
-                          label: propDisplayLabel(
-                            prop,
-                            fallback: param?.label ?? '',
-                          ),
-                          props: [prop],
-                          groupKey: prop,
-                          unit: param?.unit ?? '',
-                          min: param?.min,
-                          max: param?.max,
-                        ),
-                      );
-                    },
+              items: [
+                for (final c in available)
+                  ContextMenuItem(
+                    c.name,
+                    () => setLinks([...linkedIds, c.id], ensureEach: true),
+                    id: 'group-link-pick-${c.id}',
                   ),
               ],
-              // Click-to-Pick property linking trigger (replaces long-press D&D).
-              Pressable(
-                key: const ValueKey('group-pick-prop'),
-                tip: picking
-                    ? 'Click any numeric property to link (⇧Click for multiple, Esc to cancel)'
-                    : 'Click, then click any numeric property to add a Scatter / Noise row',
-                onTap: doc.actions.onTogglePickProp,
-                builder: (_, hot) => AnimatedContainer(
-                  duration: Motion.effectsDur,
+              child: Pressable(
+                key: const ValueKey('group-link-add'),
+                tip: available.isEmpty
+                    ? 'No other layers available to link'
+                    : 'Link a layer without moving it into this group',
+                onTap: available.isEmpty
+                    ? null
+                    : () => _linkMenu.isOpen
+                          ? _linkMenu.close()
+                          : _linkMenu.open(),
+                builder: (_, hot) => Container(
                   height: Shape.z(24),
-                  margin: EdgeInsets.only(top: Shape.s(4)),
                   padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: picking
-                        ? Accent.fill
-                        : (hot ? Grey.g15 : InspectorSkin.well),
-                    borderRadius: Shape.round(4),
-                    border: Border.all(
-                      color: picking
-                          ? Accent.fill
-                          : (hot ? Grey.g38 : Grey.g20),
-                    ),
+                    color: hot && available.isNotEmpty ? Grey.g15 : null,
+                    border: Border(top: BorderSide(color: Grey.g20)),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      if (!picking) ...[
-                        Glyph(
-                          AppGlyphs.plus,
-                          size: Shape.z(10),
-                          color: hot ? Grey.g100 : Grey.g63,
-                        ),
-                        SizedBox(width: Shape.s(5)),
-                      ],
-                      Flexible(
+                      Glyph(
+                        AppGlyphs.plus,
+                        size: Shape.z(10),
+                        color: available.isEmpty
+                            ? Grey.g38
+                            : (hot ? Grey.g100 : Grey.g63),
+                      ),
+                      SizedBox(width: Shape.s(6)),
+                      Expanded(
                         child: Text(
-                          picking
-                              ? 'Click any property to link · Esc'
-                              : 'Link property…',
+                          linkedIds.isEmpty
+                              ? 'Link layer…'
+                              : 'Link another layer…',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style:
-                              TextStyles.micro(
-                                picking
-                                    ? Accent.on
-                                    : (hot ? Grey.g100 : Grey.g76),
-                              ).copyWith(
-                                fontWeight: picking
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
+                          style: TextStyles.micro(
+                            available.isEmpty
+                                ? Grey.g38
+                                : (hot ? Grey.g100 : Grey.g76),
+                          ),
                         ),
                       ),
+                      if (linkedIds.isNotEmpty)
+                        Text(
+                          '${linkedIds.length}',
+                          style: TextStyles.micro(Grey.g56),
+                        ),
                     ],
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+            // Integrated collapsible 1-property Scatter / Noise modulator rows.
+            for (final prop in noiseProps)
+              Builder(
+                builder: (_) {
+                  final param = _findParam(doc, prop);
+                  return InlineNoiseModulator(
+                    showTargetLabel: true,
+                    target: SignalPopoverTarget(
+                      label: propDisplayLabel(
+                        prop,
+                        fallback: param?.label ?? '',
+                      ),
+                      props: [prop],
+                      groupKey: prop,
+                      unit: param?.unit ?? '',
+                      min: param?.min,
+                      max: param?.max,
+                    ),
+                  );
+                },
+              ),
+            // Click-to-Pick property linking trigger (matches AddEffectRow / PathsPicker).
+            Pressable(
+              key: const ValueKey('group-pick-prop'),
+              tactile: true,
+              tip: picking
+                  ? 'Click any numeric property to link (⇧Click for multiple, Esc to cancel)'
+                  : 'Click, then click any numeric property to add a Scatter / Noise row',
+              onTap: doc.actions.onTogglePickProp,
+              builder: (_, hot) => Container(
+                height: Shape.z(24),
+                margin: EdgeInsets.only(top: Shape.s(4)),
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: picking
+                      ? Accent.fill
+                      : (hot ? Grey.g15 : InspectorSkin.well),
+                  borderRadius: Shape.round(4),
+                  border: Border.all(
+                    color: picking ? Accent.fill : (hot ? Grey.g38 : Grey.g20),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (!picking) ...[
+                      Glyph(
+                        AppGlyphs.plus,
+                        size: Shape.z(10),
+                        color: hot ? Grey.g100 : Grey.g63,
+                      ),
+                      SizedBox(width: Shape.s(5)),
+                    ],
+                    Flexible(
+                      child: Text(
+                        picking
+                            ? 'Click any property to link · Esc'
+                            : 'Link property…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            TextStyles.micro(
+                              picking
+                                  ? Accent.on
+                                  : (hot ? Grey.g100 : Grey.g76),
+                            ).copyWith(
+                              fontWeight: picking
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -382,24 +372,12 @@ class _LinkedMemberRow extends StatelessWidget {
             ),
           ),
         ),
-        Pressable(
+        IconPress(
+          (ink) => Glyph(AppGlyphs.close, size: Shape.z(10), color: ink),
           key: ValueKey('group-link-remove-$layerId'),
           tip: 'Unlink $name',
+          size: Shape.z(20),
           onTap: onRemove,
-          builder: (_, hot) => Container(
-            width: Shape.z(20),
-            height: Shape.z(20),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: hot ? Grey.g20 : null,
-              borderRadius: Shape.round(WindowTokens.chipRadius),
-            ),
-            child: Glyph(
-              AppGlyphs.close,
-              size: Shape.z(10),
-              color: hot ? Grey.g100 : Grey.g56,
-            ),
-          ),
         ),
       ],
     ),

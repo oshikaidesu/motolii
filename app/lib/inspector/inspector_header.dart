@@ -1,15 +1,17 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
+import 'package:naked_ui/naked_ui.dart'
+    show NakedToggleGroup, NakedToggleOption;
 
 import 'package:motolii/inspector/inspected_layer.dart' show LinkedByGroup;
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
-import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
+import 'package:motolii/widgets/controls.dart'
+    show Chip, ChipLook, IconPress, Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/glyphs.dart';
 import 'package:motolii/widgets/paint_helpers.dart' show paintInk;
@@ -228,33 +230,15 @@ class _LinkGroupButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final idleInk = Grey.light ? Grey.g76 : Grey.g63;
-    return Semantics(
-      button: true,
-      label: 'Link selected layers as Group',
-      child: Pressable(
-        key: const ValueKey('inspector-link-group'),
-        tip: 'Link selected layers as Group',
-        onTap: onTap,
-        builder: (_, hot) => Container(
-          width: Shape.z(22),
-          height: Shape.z(20),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: hot ? Grey.g15 : Grey.g10,
-            borderRadius: Shape.round(4),
-            border: Border.all(color: Grey.g20),
-          ),
-          child: Glyph(
-            TimelineGlyphs.link,
-            size: Shape.z(11),
-            color: hot ? Grey.g95 : idleInk,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => IconPress(
+    (ink) => Glyph(TimelineGlyphs.link, size: Shape.z(11), color: ink),
+    key: const ValueKey('inspector-link-group'),
+    tip: 'Link selected layers as Group',
+    width: Shape.z(22),
+    size: Shape.z(20),
+    rest: Grey.g10,
+    onTap: onTap,
+  );
 }
 
 /// Quiet strip pinned under [InspectorHeader] on a linked member layer, showing each linking group for 1-click jump or unlink.
@@ -380,24 +364,12 @@ class _LinkedByChip extends StatelessWidget {
         ),
         if (onUnlink != null) ...[
           SizedBox(width: Shape.s(2)),
-          Pressable(
+          IconPress(
+            (ink) => Glyph(AppGlyphs.close, size: Shape.z(8), color: ink),
             key: ValueKey('inspector-linked-by-remove-${group.id}'),
             tip: 'Unlink from ${group.name}',
+            size: Shape.z(16),
             onTap: onUnlink,
-            builder: (_, hot) => Container(
-              width: Shape.z(15),
-              height: Shape.z(15),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: hot ? Grey.g20 : null,
-                borderRadius: Shape.round(3),
-              ),
-              child: Glyph(
-                AppGlyphs.close,
-                size: Shape.z(8),
-                color: hot ? Grey.g100 : Grey.g56,
-              ),
-            ),
           ),
         ],
       ],
@@ -420,98 +392,43 @@ class _MultiKindFilterStrip extends StatelessWidget {
   final ValueChanged<String?> onSelect;
 
   @override
-  Widget build(BuildContext context) {
-    final activeBg = Grey.light ? Grey.g13 : Grey.g20;
-    final idleInk = Grey.light ? Grey.g76 : Grey.g63;
-
-    Widget tab({
-      required Key key,
-      required String label,
-      required int count,
-      required bool selected,
-      required VoidCallback onTap,
-    }) => Semantics(
-      button: true,
-      selected: selected,
-      label: '$label ($count)',
-      child: Pressable(
-        key: key,
-        tip: selected
-            ? 'Editing $label ($count)'
-            : 'Filter Inspector to $label ($count)',
-        onTap: onTap,
-        builder: (_, hot) => Container(
-          height: Shape.z(19),
-          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? activeBg : (hot ? Grey.g15 : null),
-            borderRadius: Shape.round(3),
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('inspector-kind-filter'),
+    width: double.infinity,
+    height: Shape.z(26),
+    alignment: Alignment.centerLeft,
+    padding: EdgeInsets.symmetric(horizontal: InspectorSkin.inset),
+    decoration: BoxDecoration(
+      color: Grey.g10,
+      border: Border(top: BorderSide(color: Grey.g20)),
+    ),
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          Chip(
+            key: const ValueKey('inspector-kind-all'),
+            label: 'All $total',
+            on: active == null,
+            look: ChipLook.tool,
+            onTap: () {
+              if (active != null) onSelect(null);
+            },
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                style:
-                    TextStyles.micro(
-                      selected ? Accent.ink : (hot ? Grey.g95 : idleInk),
-                    ).copyWith(
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-              ),
-              SizedBox(width: Shape.s(3)),
-              Text(
-                '$count',
-                maxLines: 1,
-                style: TextStyles.micro(selected ? Grey.g91 : Grey.g56)
-                    .copyWith(fontSize: TextStyles.px(10)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    return Container(
-      key: const ValueKey('inspector-kind-filter'),
-      width: double.infinity,
-      height: Shape.z(26),
-      alignment: Alignment.centerLeft,
-      padding: EdgeInsets.symmetric(horizontal: InspectorSkin.inset),
-      decoration: BoxDecoration(
-        color: Grey.g10,
-        border: Border(top: BorderSide(color: Grey.g20)),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            tab(
-              key: const ValueKey('inspector-kind-all'),
-              label: 'All',
-              count: total,
-              selected: active == null,
-              onTap: () {
-                if (active != null) onSelect(null);
-              },
+          for (final b in buckets) ...[
+            SizedBox(width: Shape.s(4)),
+            Chip(
+              key: ValueKey('inspector-kind-${b.kind.toLowerCase()}'),
+              label: '${b.kind} ${b.count}',
+              on: active == b.kind,
+              look: ChipLook.tool,
+              onTap: () => onSelect(active == b.kind ? null : b.kind),
             ),
-            for (final b in buckets) ...[
-              SizedBox(width: Shape.s(2)),
-              tab(
-                key: ValueKey('inspector-kind-${b.kind.toLowerCase()}'),
-                label: b.kind,
-                count: b.count,
-                selected: active == b.kind,
-                onTap: () => onSelect(active == b.kind ? null : b.kind),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Quiet flat status strip pinned directly under [InspectorHeader] for locked, hidden, or solo-muted layers.
@@ -553,25 +470,11 @@ class _InspectorStatusStrip extends StatelessWidget {
         ),
         if (actionLabel != null && onAction != null) ...[
           SizedBox(width: Shape.s(6)),
-          Pressable(
+          Chip(
             key: actionKey,
+            label: actionLabel!,
+            look: ChipLook.tool,
             onTap: onAction,
-            builder: (_, hot) => Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: Shape.s(7),
-                vertical: Shape.s(3),
-              ),
-              decoration: BoxDecoration(
-                color: hot ? Grey.g20 : Grey.g15,
-                borderRadius: Shape.round(WindowTokens.chipRadius),
-                border: Border.all(color: hot ? Grey.g38 : Grey.g26),
-              ),
-              child: Text(
-                actionLabel!,
-                maxLines: 1,
-                style: TextStyles.micro(hot ? Grey.g100 : Grey.g91),
-              ),
-            ),
           ),
         ],
       ],
@@ -754,19 +657,18 @@ class _MultiOpToggle extends StatelessWidget {
     final activeBg = Grey.light ? Grey.g13 : Grey.g20;
     final idleInk = Grey.light ? Grey.g76 : Grey.g63;
 
-    Widget segment(MultiEditOp op, Key key, String tip, String semantic) {
-      final selected = value == op;
-      return Semantics(
-        button: true,
-        selected: selected,
-        label: semantic,
-        child: Pressable(
-          key: key,
-          tip: tip,
-          onTap: () {
-            if (!selected) onChanged(op);
-          },
-          builder: (_, hot) => Container(
+    Widget segment(MultiEditOp op, Key key, String tip, String semantic) => Tip(
+      tip,
+      child: NakedToggleOption<MultiEditOp>(
+        key: key,
+        value: op,
+        enableFeedback: false,
+        mouseCursor: SystemMouseCursors.click,
+        semanticLabel: semantic,
+        builder: (_, st, _) {
+          final selected = value == op;
+          final hot = st.isHovered || st.isFocused;
+          return Container(
             width: Shape.z(24),
             height: Shape.z(18),
             alignment: Alignment.center,
@@ -781,31 +683,37 @@ class _MultiOpToggle extends StatelessWidget {
                 selected ? Accent.ink : (hot ? Grey.g95 : idleInk),
               ),
             ),
-          ),
-        ),
-      );
-    }
+          );
+        },
+      ),
+    );
 
-    return Container(
-      key: const ValueKey('inspector-multi-op'),
-      padding: const EdgeInsets.all(1.5),
-      decoration: BoxDecoration(color: track, borderRadius: Shape.round(4)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          segment(
-            MultiEditOp.delta,
-            const ValueKey('inspector-multi-op-delta'),
-            'Keep differences — move each layer relative to its current value',
-            'Keep differences (relative multi-edit)',
-          ),
-          segment(
-            MultiEditOp.set,
-            const ValueKey('inspector-multi-op-set'),
-            'Match value — set all selected layers to the same value',
-            'Match value (align multi-edit)',
-          ),
-        ],
+    return NakedToggleGroup<MultiEditOp>(
+      selectedValue: value,
+      onChanged: (v) {
+        if (v != null && v != value) onChanged(v);
+      },
+      child: Container(
+        key: const ValueKey('inspector-multi-op'),
+        padding: const EdgeInsets.all(1.5),
+        decoration: BoxDecoration(color: track, borderRadius: Shape.round(4)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            segment(
+              MultiEditOp.delta,
+              const ValueKey('inspector-multi-op-delta'),
+              'Keep differences — move each layer relative to its current value',
+              'Keep differences (relative multi-edit)',
+            ),
+            segment(
+              MultiEditOp.set,
+              const ValueKey('inspector-multi-op-set'),
+              'Match value — set all selected layers to the same value',
+              'Match value (align multi-edit)',
+            ),
+          ],
+        ),
       ),
     );
   }
