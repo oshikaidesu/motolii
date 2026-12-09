@@ -245,7 +245,8 @@ bool doc_frame(Doc& d, int layer, double now, double* frame) {
   double box[4];
   if (doc_number(d, layer, "rotate_x", now, 0) != 0.0 ||
       doc_number(d, layer, "rotate_y", now, 0) != 0.0 ||
-      doc_number(d, layer, "parent", 0, 0) != 0.0) {
+      doc_number(d, layer, "parent", 0, 0) != 0.0 ||
+      !doc_each_groups_for(d, layer).empty()) {
     bool oriented = false;
     if (deep <= 1e-6f) {
       const math::mat4 place = doc_shown_at(d, layer, now);
