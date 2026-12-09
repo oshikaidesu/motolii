@@ -169,6 +169,45 @@ math::mat4 doc_shown_at(Doc& d, int layer, double now) {
 }
 
 bool doc_frame(Doc& d, int layer, double now, double* frame) {
+  if (doc_group_is_each(d, layer)) {
+    if (!doc_visible(d, layer, now)) return false;
+    // Frame the union of visible linked/child members so stage selection and
+    // transform handles work on Each-mode groups that hold no composite sheet.
+    std::vector<int> members = doc_group_linked_ids(d, layer);
+    for (const int id : doc_layers(d)) {
+      if (id != layer && (int)doc_literal(d, id, "parent", 0, 0) == layer &&
+          std::find(members.begin(), members.end(), id) == members.end())
+        members.push_back(id);
+    }
+    double x0 = 1e30, y0 = 1e30, x1 = -1e30, y1 = -1e30;
+    bool any = false;
+    for (const int m : members) {
+      if (m == layer || doc_group_is_each(d, m)) continue;
+      double mf[8];
+      if (!doc_frame(d, m, now, mf)) continue;
+      const double rad = mf[4] * (M_PI / 180.0);
+      const double c = std::cos(rad), s = std::sin(rad);
+      const double hw = 0.5 * mf[2], hh = 0.5 * mf[3];
+      const double ex = std::fabs(c * hw) + std::fabs(s * hh);
+      const double ey = std::fabs(s * hw) + std::fabs(c * hh);
+      x0 = std::min(x0, mf[0] - ex);
+      x1 = std::max(x1, mf[0] + ex);
+      y0 = std::min(y0, mf[1] - ey);
+      y1 = std::max(y1, mf[1] + ey);
+      any = true;
+    }
+    if (!any) return false;
+    const double cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
+    frame[0] = cx;
+    frame[1] = cy;
+    frame[2] = std::max(1.0, x1 - x0);
+    frame[3] = std::max(1.0, y1 - y0);
+    frame[4] = 0.0;
+    frame[5] = cx;
+    frame[6] = cy;
+    frame[7] = 0.0;
+    return true;
+  }
   float2 half{0.f};
   float deep = 0.f;
   // A layer that is not on, or is set aside, has no bounds, because the user

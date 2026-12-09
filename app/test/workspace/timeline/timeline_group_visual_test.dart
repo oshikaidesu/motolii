@@ -95,6 +95,50 @@ void main() {
     expect(open[6].groupRails, isEmpty);
   });
 
+  test(
+    'TimelineRows includes linked members inside Linked Group bar previews',
+    () {
+      final ws = WorkspaceController();
+      addTearDown(ws.dispose);
+      ws.layers.addAll([
+        Layer(
+          10,
+          'Linked Glow',
+          LayerKind.group,
+          0,
+          150,
+          const [],
+          links: const [('Linked', 2), ('Linked', 5)],
+        ),
+        Layer(2, 'Title', LayerKind.text, 10, 90, const [15, 60]),
+        Layer(5, 'Ring', LayerKind.shape, 30, 140, const [45]),
+        Layer(9, 'Unlinked', LayerKind.shape, 0, 150, const []),
+      ]);
+
+      final viewport = TimelineViewport(() => 180)
+        ..layout(trackWidth: 600, rowsHeight: 300, rows: 4);
+      addTearDown(viewport.dispose);
+      final media = TimelineMediaCache();
+      addTearDown(media.dispose);
+      final slip = SlipEdit(media: media);
+      addTearDown(slip.dispose);
+      final rows = TimelineRows(
+        workspaceOf: () => ws,
+        viewport: viewport,
+        media: media,
+        slip: slip,
+      );
+      addTearDown(rows.dispose);
+      final laid = rows.layOut();
+      expect(laid[0].id, 10);
+      expect(laid[0].linkedMemberCount, 2);
+      expect([for (final c in laid[0].groupClips) c.id], [2, 5]);
+      expect(laid[0].groupClips[0].keys, [15, 60]);
+      expect(laid[1].linkedGroupColors, [ws.layers[0].tone]);
+      expect(laid[3].linkedGroupColors, isEmpty);
+    },
+  );
+
   testWidgets(
     'Ableton group labels and tracks render cleanly without overflow',
     (t) async {

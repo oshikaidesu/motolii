@@ -385,32 +385,42 @@ class TimelineRows extends ChangeNotifier {
     final groupsByMember = groupsByLinkedMember(ws.layers);
     final selectedIds = <int>{?sel, ...ws.many};
     final highlightByLayer = linkHighlightGroups(ws.layers, selectedIds);
-    // Collect descendant preview clips and counts per group in one O(N * depth) pass.
+    // Collect descendant and linked-member preview clips and counts per group in one pass.
     final groupClipsById = <int, List<GroupPreviewClip>>{};
+    final groupClipIdsById = <int, Set<int>>{};
     final groupCountById = <int, int>{};
     for (final l in ws.layers) {
       final ancs = [
         for (final p in l.ancestors(byId))
           if (p.kind == LayerKind.group) p,
       ];
-      if (ancs.isEmpty) continue;
+      final linkedGroups = groupsByMember[l.id] ?? const <Layer>[];
+      if (ancs.isEmpty && linkedGroups.isEmpty) continue;
       final isDim =
           (l.kind == LayerKind.audio
               ? flags.isAudioMuted(l.id)
               : flags.isEffectivelyHidden(l.id)) ||
           (flags.anySolo && !flags.isEffectivelySolo(l.id));
+      void addClip(int groupId) {
+        if (l.kind == LayerKind.group) return;
+        final seen = groupClipIdsById[groupId] ??= <int>{};
+        if (!seen.add(l.id)) return;
+        (groupClipsById[groupId] ??= <GroupPreviewClip>[]).add((
+          id: l.id,
+          inF: l.inF,
+          outF: l.outF,
+          color: l.tone,
+          dim: isDim,
+          keys: l.keys,
+        ));
+      }
+
       for (final g in ancs) {
         groupCountById[g.id] = (groupCountById[g.id] ?? 0) + 1;
-        if (l.kind != LayerKind.group) {
-          (groupClipsById[g.id] ??= <GroupPreviewClip>[]).add((
-            id: l.id,
-            inF: l.inF,
-            outF: l.outF,
-            color: l.tone,
-            dim: isDim,
-            keys: l.keys,
-          ));
-        }
+        addClip(g.id);
+      }
+      for (final g in linkedGroups) {
+        addClip(g.id);
       }
     }
 
