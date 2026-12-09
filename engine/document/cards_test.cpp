@@ -1291,5 +1291,58 @@ TEST(Cards, LinkedGroupEachAppliesLocalTransformsOpacityAndEffects) {
   EXPECT_NEAR(doc_group_opacity(*doc.d, 2, 0.0), 0.0, 1e-6);
 }
 
+TEST(Cards, EachGroupSignalsScatterAndEvolutionKeyframes) {
+  Layer doc("shape");
+  doc.Say("shape", "null", 1);
+  doc.Say("kind", "shape", 2);
+  doc.Say("shape", "rect", 2);
+  doc.Say("kind", "shape", 3);
+  doc.Say("shape", "circle", 3);
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_apply", "each"));
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_links", "2 3"));
+
+  // Keyframeable Amount (0 -> 2.0 at t=0..1, held at 2.0 at t=2) and Evolution (0 at t=0..1, 1.5 at t=2).
+  EXPECT_TRUE(doc_key(*doc.d, 1, "position_mod_amount", 0.0, 0.0));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "position_mod_amount", 1.0, 2.0));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "position_mod_amount", 2.0, 2.0));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "position_mod_phase", 1.0, 0.0));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "position_mod_phase", 2.0, 1.5));
+
+  // Modulator properties appear in doc_moving / doc_has so timeline lanes auto-expose them.
+  const std::string moving = doc_moving(*doc.d, 1);
+  EXPECT_NE(moving.find("position_mod_amount"), std::string::npos);
+  EXPECT_NE(moving.find("position_mod_phase"), std::string::npos);
+
+  EXPECT_TRUE(
+      doc_say(*doc.d, 1, "signals",
+              "x + -1 1 wave noise 0 1.25 13.7 amt=position_mod_amount "
+              "phase=position_mod_phase\n"
+              "y + -1 1 wave noise 0 71.3 13.7 amt=position_mod_amount "
+              "phase=position_mod_phase"));
+
+  // At t=0 (Amount == 0), both members stay at their base origin.
+  const auto m2_t0 = doc_place(*doc.d, 2, 0.0);
+  const auto m3_t0 = doc_place(*doc.d, 3, 0.0);
+  EXPECT_NEAR(m2_t0[3].x, 0.0, 1e-5);
+  EXPECT_NEAR(m2_t0[3].y, 0.0, 1e-5);
+  EXPECT_NEAR(m3_t0[3].x, 0.0, 1e-5);
+  EXPECT_NEAR(m3_t0[3].y, 0.0, 1e-5);
+
+  // At t=1 (Amount == 2.0, Speed == 0, Evolution == 0): static Scatter spreads members distinctly.
+  const auto m2_t1 = doc_place(*doc.d, 2, 1.0);
+  const auto m3_t1 = doc_place(*doc.d, 3, 1.0);
+  EXPECT_GT(std::hypot(m2_t1[3].x - m3_t1[3].x, m2_t1[3].y - m3_t1[3].y), 0.1);
+  EXPECT_LE(std::fabs(m2_t1[3].x), 2.0 + 1e-4);
+  EXPECT_LE(std::fabs(m3_t1[3].x), 2.0 + 1e-4);
+
+  // At t=2 (Amount stays 2.0, Evolution moves to 1.5): members animate within the same spread radius.
+  const auto m2_t2 = doc_place(*doc.d, 2, 2.0);
+  const auto m3_t2 = doc_place(*doc.d, 3, 2.0);
+  EXPECT_GT(std::hypot(m2_t2[3].x - m2_t1[3].x, m2_t2[3].y - m2_t1[3].y), 0.05);
+  EXPECT_GT(std::hypot(m3_t2[3].x - m3_t1[3].x, m3_t2[3].y - m3_t1[3].y), 0.05);
+  EXPECT_LE(std::fabs(m2_t2[3].x), 2.0 + 1e-4);
+  EXPECT_LE(std::fabs(m3_t2[3].x), 2.0 + 1e-4);
+}
+
 }  // namespace
 }  // namespace motolii

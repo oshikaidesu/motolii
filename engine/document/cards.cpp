@@ -127,6 +127,19 @@ std::string doc_name(Doc& d, int layer) {
   return is;
 }
 
+static void append_mod_props(Doc& d, int layer, std::string& names) {
+  doc_core_refresh(d);
+  const core::Layer* cl = d.core.layer(layer);
+  if (!cl) return;
+  for (const auto& [k, prop] : cl->properties) {
+    if (!prop.hasNumeric) continue;
+    const bool is_mod =
+        (k.size() > 11 && k.compare(k.size() - 11, 11, "_mod_amount") == 0) ||
+        (k.size() > 10 && k.compare(k.size() - 10, 10, "_mod_phase") == 0);
+    if (is_mod) names += std::string(names.empty() ? "" : " ") + k;
+  }
+}
+
 std::string doc_moving(Doc& d, int layer) {
   const std::string kind = doc_word(d, layer, "kind");
   std::string names;
@@ -139,6 +152,7 @@ std::string doc_moving(Doc& d, int layer) {
       for (const DocValue& one : sc->values)
         if (one.moves)
           names += std::string(names.empty() ? "" : " ") + one.name;
+  append_mod_props(d, layer, names);
   return names;
 }
 
@@ -152,6 +166,7 @@ std::string doc_has(Doc& d, int layer) {
     for (const DocScript* sc : doc_scripts_on(d, layer))
       for (const DocValue& one : sc->values)
         names += std::string(names.empty() ? "" : " ") + one.name;
+  append_mod_props(d, layer, names);
   return names;
 }
 

@@ -6,9 +6,11 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/chooser.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
+import 'package:motolii/inspector/controls/signal_popover.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
+import 'package:motolii/inspector/signal_pipes.dart' show parseSignalLines;
 import 'package:motolii/inspector/transform/row_marks.dart';
 import 'package:motolii/inspector/transform/transform_canvas.dart';
 import 'package:motolii/inspector/transform/transform_layout.dart';
@@ -61,6 +63,7 @@ class TransformBody extends StatelessWidget {
     final opacityId = InspectorKey.value('opacity');
     final parentId = InspectorKey.value('parent');
     final postProcessId = InspectorKey.value('post_process');
+    final signalsId = InspectorKey.value('signals');
     final space = params[spaceId];
     final linked = doc.flags['transform.link'] ?? true;
     Widget field(String id, {ValueChanged<double>? onSet}) =>
@@ -73,8 +76,14 @@ class TransformBody extends StatelessWidget {
         doc.watch(parentId),
         doc.watch(postProcessId),
         doc.watch(spaceId),
+        doc.watch(signalsId),
       ]),
       builder: (context, _) {
+        final rawSignals = doc.strings[signalsId] ?? '';
+        final activeSignalProps = {
+          for (final l in parseSignalLines(rawSignals))
+            if (l.pipe != null && !l.pipe!.muted) l.pipe!.prop,
+        };
         final pos = [
           for (final id in [xId, yId, zId])
             if (params.containsKey(id)) id,
@@ -122,6 +131,22 @@ class TransformBody extends StatelessWidget {
                 hot: TransformZone.move,
                 label: 'Position',
                 unit: params[xId]?.unit ?? '',
+                signalKey: const ValueKey('transform-signal-position'),
+                signalActive:
+                    activeSignalProps.contains('x') ||
+                    activeSignalProps.contains('y'),
+                signalTip: 'Noise / Scatter / Wiggle for Position (X & Y)',
+                onSignal: (at) => SignalPopover.show(
+                  context: context,
+                  globalAnchor: at,
+                  target: SignalPopoverTarget(
+                    label: 'Position · X, Y',
+                    props: const ['x', 'y'],
+                    groupKey: 'position',
+                    unit: params[xId]?.unit ?? 'px',
+                    independentSeeds: true,
+                  ),
+                ),
                 cells: [for (final id in pos) field(id)],
               ),
             if (scale.isNotEmpty)
@@ -136,6 +161,22 @@ class TransformBody extends StatelessWidget {
                 hot: TransformZone.scale,
                 label: 'Scale',
                 unit: params[scaleXId]?.unit ?? '',
+                signalKey: const ValueKey('transform-signal-scale'),
+                signalActive:
+                    activeSignalProps.contains('scale_x') ||
+                    activeSignalProps.contains('scale_y'),
+                signalTip: 'Noise / Scatter / Wiggle for Scale (X & Y)',
+                onSignal: (at) => SignalPopover.show(
+                  context: context,
+                  globalAnchor: at,
+                  target: SignalPopoverTarget(
+                    label: linked ? 'Scale · Linked X, Y' : 'Scale · X, Y',
+                    props: const ['scale_x', 'scale_y'],
+                    groupKey: 'scale',
+                    unit: params[scaleXId]?.unit ?? '%',
+                    independentSeeds: !linked,
+                  ),
+                ),
                 trail: _Link(
                   on: linked,
                   onTap: () => doc.flag('transform.link', !linked),
@@ -171,6 +212,19 @@ class TransformBody extends StatelessWidget {
                 hot: TransformZone.rotate,
                 label: 'Rotation',
                 unit: (params[rotateId] ?? params[rotate.first])!.unit,
+                signalKey: const ValueKey('transform-signal-rotation'),
+                signalActive: activeSignalProps.contains('rotate'),
+                signalTip: 'Noise / Scatter / Wiggle for Rotation',
+                onSignal: (at) => SignalPopover.show(
+                  context: context,
+                  globalAnchor: at,
+                  target: SignalPopoverTarget(
+                    label: 'Rotation',
+                    props: const ['rotate'],
+                    groupKey: 'rotate',
+                    unit: (params[rotateId] ?? params[rotate.first])!.unit,
+                  ),
+                ),
                 cells: [for (final id in rotate) field(id)],
               ),
             if (params[opacityId] case final op?)
@@ -178,6 +232,21 @@ class TransformBody extends StatelessWidget {
                 mark: (c, s) =>
                     drawOpacity(c, s, Grey.g76, doc.get(opacityId) ?? 100),
                 label: 'Opacity',
+                signalKey: const ValueKey('transform-signal-opacity'),
+                signalActive: activeSignalProps.contains('opacity'),
+                signalTip: 'Noise / Scatter / Wiggle for Opacity',
+                onSignal: (at) => SignalPopover.show(
+                  context: context,
+                  globalAnchor: at,
+                  target: SignalPopoverTarget(
+                    label: 'Opacity',
+                    props: const ['opacity'],
+                    groupKey: 'opacity',
+                    unit: op.unit,
+                    min: op.min,
+                    max: op.max,
+                  ),
+                ),
                 unit: op.unit,
                 cells: [field(opacityId)],
               ),

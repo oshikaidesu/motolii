@@ -138,6 +138,9 @@ Map<String, double> layerTransform(WorkspaceController ws, int? id) {
       'depth': r1(m.bounds(t)?[7] ?? 0),
       for (final (_, names) in m.cards(t))
         for (final n in names) InspectorKey.value(n): _onCard(ws, t, n, at),
+      for (final n in m.values(t))
+        if (n.endsWith('_mod_amount') || n.endsWith('_mod_phase'))
+          InspectorKey.value(n): _onCard(ws, t, n, at),
     };
   }
   return const {};

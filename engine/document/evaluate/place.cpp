@@ -526,23 +526,34 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   math::mat4 eachRot;
   math::double3 eachScale{1.0};
   if (!doc_group_is_each(d, layer)) {
-    for (const int g : doc_each_groups_for(d, layer)) {
-      eachShift += doc_position(d, g, now);
+    const math::double3 memberPos = (there * math::double4{0, 0, 0, 1}).xyz;
+    for (const EachGroupMember& gm : doc_each_group_members_for(d, layer)) {
+      EvalCtx gctx;
+      gctx.time = now;
+      gctx.index = gm.index;
+      gctx.count = gm.count;
+      gctx.x = memberPos.x;
+      gctx.y = memberPos.y;
+      gctx.z = memberPos.z;
+      const int g = gm.group;
+      eachShift += math::double3{doc_number(d, g, "x", gctx, 0),
+                                 doc_number(d, g, "y", gctx, 0),
+                                 doc_number(d, g, "z", gctx, 0)};
       eachRot = eachRot *
                 math::mat4::rotation(
-                    doc_literal(d, g, "rotate", now, 0) * (double)TAU / 360.0,
+                    doc_number(d, g, "rotate", gctx, 0) * (double)TAU / 360.0,
                     math::double3{0, 0, 1}) *
                 math::mat4::rotation(
-                    doc_literal(d, g, "rotate_y", now, 0) * (double)TAU / 360.0,
+                    doc_number(d, g, "rotate_y", gctx, 0) * (double)TAU / 360.0,
                     math::double3{0, 1, 0}) *
                 math::mat4::rotation(
-                    doc_literal(d, g, "rotate_x", now, 0) * (double)TAU / 360.0,
+                    doc_number(d, g, "rotate_x", gctx, 0) * (double)TAU / 360.0,
                     math::double3{1, 0, 0});
-      const double gs = doc_literal(d, g, "size", now, 1);
+      const double gs = doc_number(d, g, "size", gctx, 1);
       eachScale *= math::double3{
-          gs * doc_literal(d, g, "scale_x", now, 1),
-          gs * doc_literal(d, g, "scale_y", now, 1),
-          gs * doc_literal(d, g, "scale_z", now, 1)};
+          gs * doc_number(d, g, "scale_x", gctx, 1),
+          gs * doc_number(d, g, "scale_y", gctx, 1),
+          gs * doc_number(d, g, "scale_z", gctx, 1)};
     }
   }
   math::mat4 place =

@@ -129,9 +129,19 @@ bool doc_group_is_each(Doc& d, int group);
 // Parses `group_links` of `group` into deduplicated existing layer IDs
 // excluding `group` itself.
 std::vector<int> doc_group_linked_ids(Doc& d, int group);
+// One `group_apply == "each"` group affecting a layer together with that
+// layer's deterministic 0-based member index and total member count.
+struct EachGroupMember {
+  int group = 0;
+  int index = 0;
+  int count = 1;
+};
 // Returns all `group_apply == "each"` groups affecting `layer` (ancestor groups
 // plus any group linking `layer` or its ancestor), deduplicated in stack order.
 std::vector<int> doc_each_groups_for(Doc& d, int layer);
+// Same as `doc_each_groups_for`, plus each group's member index and total count
+// so group-level signals (`wave` phase spread, `index`, etc.) evaluate per member.
+std::vector<EachGroupMember> doc_each_group_members_for(Doc& d, int layer);
 // Returns the opacity that the layer inherits from its groups, following Alight
 // Motion, where the opacity and visibility of a group apply to everything in
 // it. The groups are the Null layers that the layer is parented to, up to the

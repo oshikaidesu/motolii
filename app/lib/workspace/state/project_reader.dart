@@ -12,6 +12,7 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
+import 'package:motolii/inspector/signal_pipes.dart' show formatModLaneLabel;
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/storage/window_settings.dart' show WindowFile;
@@ -470,7 +471,7 @@ class ProjectReader {
               k = math.min(at.length, vs.length);
           return Lane(
             name: n,
-            label: m.shown(n)?.label ?? n,
+            label: m.shown(n)?.label ?? formatModLaneLabel(n),
             card: [
               for (final (title, held) in cards)
                 if (held.contains(n)) title,

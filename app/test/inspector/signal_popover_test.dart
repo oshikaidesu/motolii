@@ -1,0 +1,174 @@
+// Tests unified Noise (Scatter/Wiggle) signal pipe helpers, keyframeable Amount/Evolution popover, and Transform row entry.
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:motolii/inspector/card_actions.dart';
+import 'package:motolii/inspector/controls/signal_popover.dart';
+import 'package:motolii/inspector/inspected_layer.dart';
+import 'package:motolii/inspector/inspector_edits.dart';
+import 'package:motolii/inspector/inspector_host.dart';
+import 'package:motolii/inspector/inspector_protocol.dart';
+import 'package:motolii/inspector/inspector_snapshot.dart';
+import 'package:motolii/inspector/inspector_state.dart';
+import 'package:motolii/inspector/signal_pipes.dart';
+
+InspectorEdits _noopEdits({
+  void Function(Map<String, String> changed)? onWords,
+  void Function(Map<String, double> changed)? onValues,
+}) => InspectorEdits(
+  onRoute: (_) {},
+  onAim: (_) {},
+  onWords: (w, {required live}) {
+    if (!live) onWords?.call(w);
+    return true;
+  },
+  onAnimateAll: (_) {},
+  onValues: (v, {required live}) {
+    if (!live) onValues?.call(v);
+  },
+  onDrop: () {},
+  onKey: (_, _) {},
+  together: (tells) => tells(),
+);
+
+void main() {
+  test('SignalPipe round-trips amt= and phase= modulator modifiers', () {
+    final p = buildNoiseModPipe(
+      prop: 'x',
+      amtProp: 'position_mod_amount',
+      phaseProp: 'position_mod_phase',
+      speed: 0.5,
+      seed: 12.25,
+    );
+    final raw = p.serialize();
+    expect(raw, contains('amt=position_mod_amount'));
+    expect(raw, contains('phase=position_mod_phase'));
+
+    final parsed = parseSignalLine(raw)!;
+    expect(parsed.prop, 'x');
+    expect(parsed.source, 'wave');
+    expect(parsed.amtProp, 'position_mod_amount');
+    expect(parsed.phaseProp, 'position_mod_phase');
+    expect(isNoiseModPipe(parsed), isTrue);
+    expect(parsed.serialize(), raw);
+  });
+
+  test('upsertNoiseModPipes writes synchronized independent seeds for Position and shared seed for linked Scale', () {
+    final posRaw = upsertNoiseModPipes(
+      rawSignals: 'opacity + 0 1 beat pulse 1 0 4',
+      props: const ['x', 'y'],
+      groupKey: 'position',
+      speed: 0,
+      seed: 1.25,
+      independentSeeds: true,
+    );
+    final posLines = parseSignalLines(posRaw);
+    expect(posLines.length, 3);
+    expect(posLines[0].pipe!.prop, 'opacity');
+    expect(posLines[1].pipe!.prop, 'x');
+    expect(posLines[2].pipe!.prop, 'y');
+    expect(posLines[1].pipe!.amtProp, 'position_mod_amount');
+    expect(posLines[2].pipe!.amtProp, 'position_mod_amount');
+    expect(posLines[1].pipe!.phaseProp, 'position_mod_phase');
+    expect(posLines[1].pipe!.args[2], isNot(posLines[2].pipe!.args[2]));
+
+    final scaleRaw = upsertNoiseModPipes(
+      rawSignals: '',
+      props: const ['scale_x', 'scale_y'],
+      groupKey: 'scale',
+      speed: 1.5,
+      seed: 5.0,
+      independentSeeds: false,
+    );
+    final scaleLines = parseSignalLines(scaleRaw);
+    expect(scaleLines[0].pipe!.args[2], scaleLines[1].pipe!.args[2]);
+
+    final removed = upsertNoiseModPipes(
+      rawSignals: posRaw,
+      props: const ['x', 'y'],
+      groupKey: 'position',
+      speed: 0,
+      seed: 1.25,
+      independentSeeds: true,
+      remove: true,
+    );
+    expect(parseSignalLines(removed).length, 1);
+    expect(parseSignalLines(removed).single.pipe!.prop, 'opacity');
+  });
+
+  test('formatModLaneLabel produces readable timeline lane labels', () {
+    expect(formatModLaneLabel('position_mod_amount'), 'Position Amount');
+    expect(formatModLaneLabel('position_mod_phase'), 'Position Evolution');
+    expect(formatModLaneLabel('rotate_mod_amount'), 'Rotation Amount');
+    expect(formatModLaneLabel('scale_mod_phase'), 'Scale Evolution');
+  });
+
+  testWidgets(
+    'SignalPopoverCard enables Noise with default Amount, shuffles seed, mutes, and removes',
+    (tester) async {
+      final live =
+          ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
+            const {},
+            const {},
+          ));
+      addTearDown(live.dispose);
+
+      String latestSignals = '';
+      double? latestAmount;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 260,
+            child: InspectorHost(
+              layer: const InspectedLayer(kind: Kind.group, title: 'Group'),
+              snapshot: const InspectorSnapshot(),
+              actions: const CardActions(),
+              edits: _noopEdits(
+                onWords: (w) => latestSignals =
+                    w[InspectorKey.value('signals')] ?? latestSignals,
+                onValues: (v) => latestAmount =
+                    v[InspectorKey.value('position_mod_amount')] ??
+                    latestAmount,
+              ),
+              live: live,
+              child: const SignalPopoverCard(
+                target: SignalPopoverTarget(
+                  label: 'Position · X, Y',
+                  props: ['x', 'y'],
+                  groupKey: 'position',
+                  unit: 'px',
+                  independentSeeds: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // 1. Enable Noise writes x & y pipes referencing shared Amount/Evolution + seeds default 120px.
+      await tester.tap(find.byKey(const ValueKey('signal-noise-enable')));
+      await tester.pump();
+      expect(latestSignals, contains('amt=position_mod_amount'));
+      expect(latestSignals, contains('phase=position_mod_phase'));
+      expect(latestAmount, 120.0);
+
+      // 2. Shuffle changes seed.
+      final beforeShuffle = latestSignals;
+      await tester.tap(find.byKey(const ValueKey('signal-noise-reseed')));
+      await tester.pump();
+      expect(latestSignals, isNot(beforeShuffle));
+
+      // 3. Mute toggles !+ prefix on both axes.
+      await tester.tap(find.byKey(const ValueKey('signal-popover-mute')));
+      await tester.pump();
+      expect(latestSignals, contains('!+'));
+
+      // 4. Remove clears noise lines.
+      await tester.tap(find.byKey(const ValueKey('signal-popover-remove')));
+      await tester.pump();
+      expect(latestSignals, isEmpty);
+    },
+  );
+}

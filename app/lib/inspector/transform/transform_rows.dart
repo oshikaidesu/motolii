@@ -12,6 +12,7 @@ import 'package:motolii/inspector/transform/transform_canvas.dart'
 import 'package:motolii/inspector/transform/transform_layout.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/media.dart' show glyph;
 
 /// One row high, one axis of a value: the panel's standard number field, named by the X / Y / Z heading above it.
@@ -46,12 +47,20 @@ class TransformRow extends StatelessWidget {
     this.hot,
     this.unit = '',
     this.trail,
+    this.signalActive = false,
+    this.signalTip,
+    this.signalKey,
+    this.onSignal,
   });
   final String label, unit;
   final List<Widget> cells;
   final void Function(Canvas c, Size s)? mark;
   final TransformZone? hot;
   final Widget? trail;
+  final bool signalActive;
+  final String? signalTip;
+  final Key? signalKey;
+  final ValueChanged<Offset>? onSignal;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -73,7 +82,8 @@ class TransformRow extends StatelessWidget {
                       width: 24,
                       child: mark == null
                           ? null
-                          : Center(
+                          : onSignal == null
+                          ? Center(
                               child: glyph(Shape.z(20), mark!, (
                                 lit,
                                 label,
@@ -84,6 +94,58 @@ class TransformRow extends StatelessWidget {
                                       .values,
                                 ),
                               )),
+                            )
+                          : Builder(
+                              builder: (markCtx) => Pressable(
+                                key: signalKey,
+                                tip: signalTip ?? 'Noise / Signals for $label',
+                                onTap: () {
+                                  final box =
+                                      markCtx.findRenderObject() as RenderBox?;
+                                  final at = box == null
+                                      ? Offset.zero
+                                      : box.localToGlobal(
+                                          Offset(0, box.size.height),
+                                        );
+                                  onSignal!(at);
+                                },
+                                builder: (_, markHot) => Container(
+                                  width: 24,
+                                  height: Shape.z(22),
+                                  decoration: BoxDecoration(
+                                    color: markHot ? Grey.g15 : null,
+                                    borderRadius: Shape.round(4),
+                                  ),
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      glyph(Shape.z(20), mark!, (
+                                        lit,
+                                        label,
+                                        Object.hashAll(
+                                          InspectorScope.read(context)
+                                              .doc
+                                              .numbers
+                                              .values,
+                                        ),
+                                      )),
+                                      if (signalActive)
+                                        Positioned(
+                                          right: 1,
+                                          top: 2,
+                                          child: Container(
+                                            width: Shape.z(5),
+                                            height: Shape.z(5),
+                                            decoration: BoxDecoration(
+                                              color: Accent.ink,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                     ),
                     SizedBox(width: Shape.s(4)),

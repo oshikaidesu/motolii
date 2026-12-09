@@ -83,6 +83,27 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     if (doc_knows(d, layer, base.c_str())) v = &looped;
     d.error.clear();
   }
+  // Keyframeable signal modulator parameters: `<prop>_mod_amount` / `<prop>_mod_phase`
+  // (plus grouped axes `position`, `scale`, `rotation` for synchronized 2D/3D Scatter/Wiggle).
+  static const DocValue mod_num{
+      "_mod", "video image text solid shape camera light behaviour stage",
+      -1e9,   1e9,
+      true,   nullptr};
+  if (!v) {
+    const std::string_view sv(name);
+    std::string_view prefix;
+    if (sv.size() > 11 && sv.substr(sv.size() - 11) == "_mod_amount")
+      prefix = sv.substr(0, sv.size() - 11);
+    else if (sv.size() > 10 && sv.substr(sv.size() - 10) == "_mod_phase")
+      prefix = sv.substr(0, sv.size() - 10);
+    if (!prefix.empty()) {
+      const std::string pfx(prefix);
+      if (pfx == "position" || pfx == "scale" || pfx == "rotation" ||
+          doc_knows(d, layer, pfx.c_str()))
+        v = &mod_num;
+      d.error.clear();
+    }
+  }
   // A parameter of the layer's script, or of a camera's motion.
   if (!v && !strncmp(base, "js_", 3) &&
       doc_among("video image text shape solid stage camera behaviour", kind))

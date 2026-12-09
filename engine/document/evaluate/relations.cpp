@@ -577,8 +577,8 @@ std::vector<int> doc_group_linked_ids(Doc& d, int group) {
   return out;
 }
 
-std::vector<int> doc_each_groups_for(Doc& d, int layer) {
-  std::vector<int> out;
+std::vector<EachGroupMember> doc_each_group_members_for(Doc& d, int layer) {
+  std::vector<EachGroupMember> out;
   if (layer <= 0 || doc_group_is_each(d, layer)) return out;
   // Collect layer + parent chain so a linked parent group also reaches its children.
   std::vector<int> chain;
@@ -587,22 +587,48 @@ std::vector<int> doc_each_groups_for(Doc& d, int layer) {
        up > 0 && n < 64; up = (int)doc_literal(d, up, "parent", 0, 0), ++n) {
     if (std::find(chain.begin(), chain.end(), up) != chain.end()) break;
     chain.push_back(up);
-    if (doc_group_is_each(d, up) &&
-        std::find(out.begin(), out.end(), up) == out.end())
-      out.push_back(up);
   }
-  // Also include any `each` group that references a layer in `chain` via `group_links`.
+  const auto addGroup = [&](int g) {
+    for (const auto& e : out)
+      if (e.group == g) return;
+    // Stable member ordering: explicit `group_links` first, then direct children.
+    std::vector<int> members = doc_group_linked_ids(d, g);
+    for (const int id : doc_laid(d)) {
+      if (id != g && (int)doc_literal(d, id, "parent", 0, 0) == g &&
+          std::find(members.begin(), members.end(), id) == members.end())
+        members.push_back(id);
+    }
+    int idx = 0;
+    for (size_t i = 0; i < members.size(); ++i) {
+      if (std::find(chain.begin(), chain.end(), members[i]) != chain.end()) {
+        idx = (int)i;
+        break;
+      }
+    }
+    const int count = std::max(1, (int)members.size());
+    out.push_back(EachGroupMember{g, idx, count});
+  };
+  for (size_t i = 1; i < chain.size(); ++i) {
+    if (doc_group_is_each(d, chain[i])) addGroup(chain[i]);
+  }
   for (const int g : doc_laid(d)) {
     if (g == layer || !doc_group_is_each(d, g)) continue;
-    if (std::find(out.begin(), out.end(), g) != out.end()) continue;
     const std::vector<int> links = doc_group_linked_ids(d, g);
     for (const int id : links) {
       if (std::find(chain.begin(), chain.end(), id) != chain.end()) {
-        out.push_back(g);
+        addGroup(g);
         break;
       }
     }
   }
+  return out;
+}
+
+std::vector<int> doc_each_groups_for(Doc& d, int layer) {
+  const auto members = doc_each_group_members_for(d, layer);
+  std::vector<int> out;
+  out.reserve(members.size());
+  for (const auto& m : members) out.push_back(m.group);
   return out;
 }
 
@@ -621,12 +647,16 @@ double doc_group_opacity(Doc& d, int layer, double now) {
       if (ScriptCopy grpCopy; doc_group_array_copy(d, cur, now, &grpCopy))
         k *= std::clamp(grpCopy.opacity, 0.0, 1.0);
     }
-  for (const int g : doc_each_groups_for(d, layer)) {
+  for (const EachGroupMember& gm : doc_each_group_members_for(d, layer)) {
     if (k <= 0.0) break;
-    if (std::find(seen.begin(), seen.end(), g) != seen.end()) continue;
-    seen.push_back(g);
-    k *= doc_number(d, g, "visible", 0, 1) > 0.5
-             ? std::clamp(doc_number(d, g, "opacity", now, 1), 0.0, 1.0)
+    if (std::find(seen.begin(), seen.end(), gm.group) != seen.end()) continue;
+    seen.push_back(gm.group);
+    EvalCtx gctx;
+    gctx.time = now;
+    gctx.index = gm.index;
+    gctx.count = gm.count;
+    k *= doc_number(d, gm.group, "visible", 0, 1) > 0.5
+             ? std::clamp(doc_number(d, gm.group, "opacity", gctx, 1), 0.0, 1.0)
              : 0.0;
   }
   return k;

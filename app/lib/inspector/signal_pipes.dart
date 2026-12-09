@@ -29,6 +29,8 @@ class SignalPipe {
     required this.source,
     this.extraTokens = const [],
     this.args = const [],
+    this.amtProp,
+    this.phaseProp,
   });
 
   final String prop;
@@ -39,6 +41,8 @@ class SignalPipe {
   final double hi;
   final String source;
   final List<String> args;
+  final String? amtProp;
+  final String? phaseProp;
 
   bool get isNumeric => _numericOps.contains(op);
 
@@ -111,6 +115,8 @@ class SignalPipe {
       formatNumber(hi),
       source,
       ...args,
+      if (amtProp != null && amtProp!.isNotEmpty) 'amt=$amtProp',
+      if (phaseProp != null && phaseProp!.isNotEmpty) 'phase=$phaseProp',
     ];
     return parts.join(' ');
   }
@@ -122,6 +128,10 @@ class SignalPipe {
     double? hi,
     String? source,
     List<String>? args,
+    String? amtProp,
+    String? phaseProp,
+    bool clearAmtProp = false,
+    bool clearPhaseProp = false,
   }) => SignalPipe(
     prop: prop,
     muted: muted ?? this.muted,
@@ -131,6 +141,8 @@ class SignalPipe {
     hi: hi ?? this.hi,
     source: source ?? this.source,
     args: args ?? this.args,
+    amtProp: clearAmtProp ? null : (amtProp ?? this.amtProp),
+    phaseProp: clearPhaseProp ? null : (phaseProp ?? this.phaseProp),
   );
 }
 
@@ -186,7 +198,21 @@ SignalPipe? parseSignalLine(String raw) {
       !_knownSources.contains(source)) {
     return null;
   }
-  final args = i + 3 < tokens.length ? tokens.sublist(i + 3) : const <String>[];
+  final rawArgs = i + 3 < tokens.length
+      ? tokens.sublist(i + 3)
+      : const <String>[];
+  String? amtProp;
+  String? phaseProp;
+  final args = <String>[];
+  for (final tok in rawArgs) {
+    if (tok.startsWith('amt=') && tok.length > 4) {
+      amtProp = tok.substring(4);
+    } else if (tok.startsWith('phase=') && tok.length > 6) {
+      phaseProp = tok.substring(6);
+    } else {
+      args.add(tok);
+    }
+  }
   return SignalPipe(
     prop: prop,
     muted: muted,
@@ -196,6 +222,8 @@ SignalPipe? parseSignalLine(String raw) {
     hi: hi,
     source: source,
     args: args,
+    amtProp: amtProp,
+    phaseProp: phaseProp,
   );
 }
 
@@ -402,4 +430,126 @@ List<SignalPreset> signalPresetsFor({
     ));
   }
   return presets;
+}
+
+/// Canonical keyframeable Amount / Evolution property names for a signal target or grouped axis key (`position`, `scale`, `rotate`, etc.).
+String modAmountProp(String key) => '${key}_mod_amount';
+String modPhaseProp(String key) => '${key}_mod_phase';
+
+/// True when [pipe] is a unified Noise (Scatter / Wiggle) wave pipe.
+bool isNoiseModPipe(SignalPipe pipe) =>
+    pipe.source == 'wave' && pipe.args.isNotEmpty && pipe.args.first == 'noise';
+
+/// Formats a keyframeable modulator property name (`position_mod_amount`, `rotate_mod_phase`, etc.) for timeline lanes.
+String formatModLaneLabel(String name) {
+  String titleOf(String base) => switch (base) {
+    'position' => 'Position',
+    'scale' => 'Scale',
+    'rotation' || 'rotate' => 'Rotation',
+    'rotate_x' => 'Rotation X',
+    'rotate_y' => 'Rotation Y',
+    'scale_x' => 'Scale X',
+    'scale_y' => 'Scale Y',
+    'scale_z' => 'Scale Z',
+    'opacity' => 'Opacity',
+    'x' => 'Position X',
+    'y' => 'Position Y',
+    'z' => 'Position Z',
+    _ =>
+      base
+          .split(RegExp(r'[_-]+'))
+          .where((w) => w.isNotEmpty)
+          .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+          .join(' '),
+  };
+  if (name.endsWith('_mod_amount')) {
+    return '${titleOf(name.substring(0, name.length - 11))} Amount';
+  }
+  if (name.endsWith('_mod_phase')) {
+    return '${titleOf(name.substring(0, name.length - 10))} Evolution';
+  }
+  return name;
+}
+
+/// Reasonable initial ±Amount (in inspector display units) when enabling Noise/Scatter on [groupKey].
+double defaultModAmountFor(String groupKey, {double? min, double? max}) =>
+    switch (groupKey) {
+      'position' || 'x' || 'y' || 'z' => 120.0,
+      'scale' || 'scale_x' || 'scale_y' || 'scale_z' => 25.0,
+      'rotate' || 'rotation' || 'rotate_x' || 'rotate_y' => 25.0,
+      'opacity' => 30.0,
+      _ => () {
+        if (min != null && max != null && max > min) {
+          return _niceStep((max - min) * 0.2);
+        }
+        return 20.0;
+      }(),
+    };
+
+/// Builds a unified Noise (Scatter when speed == 0, Wiggle/Evolution when speed > 0 or Evolution is keyed) pipe.
+SignalPipe buildNoiseModPipe({
+  required String prop,
+  required String amtProp,
+  required String phaseProp,
+  double speed = 0.0,
+  double seed = 1.25,
+  double spread = 13.7,
+  bool muted = false,
+}) {
+  String fmt(double v) {
+    if ((v - v.roundToDouble()).abs() < 1e-6) return v.round().toString();
+    return v.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+
+  return SignalPipe(
+    prop: prop,
+    muted: muted,
+    op: '+',
+    lo: -1.0,
+    hi: 1.0,
+    source: 'wave',
+    args: ['noise', fmt(speed), fmt(seed), fmt(spread)],
+    amtProp: amtProp,
+    phaseProp: phaseProp,
+  );
+}
+
+/// Replaces or removes every Noise modulator pipe targeting [props], preserving all other signal lines untouched.
+String upsertNoiseModPipes({
+  required String rawSignals,
+  required List<String> props,
+  required String groupKey,
+  required double speed,
+  required double seed,
+  required bool independentSeeds,
+  bool muted = false,
+  bool remove = false,
+}) {
+  final targetSet = props.toSet();
+  final kept = [
+    for (final l in parseSignalLines(rawSignals))
+      if (!(l.pipe != null &&
+          targetSet.contains(l.pipe!.prop) &&
+          isNoiseModPipe(l.pipe!)))
+        l,
+  ];
+  if (remove) return serializeSignalLines(kept);
+  final amtProp = modAmountProp(groupKey);
+  final phaseProp = modPhaseProp(groupKey);
+  final nextLines = <SignalLine>[...kept];
+  for (var i = 0; i < props.length; i++) {
+    final axisSeed = independentSeeds ? seed + i * 71.3 : seed;
+    final pipe = buildNoiseModPipe(
+      prop: props[i],
+      amtProp: amtProp,
+      phaseProp: phaseProp,
+      speed: speed,
+      seed: axisSeed,
+      muted: muted,
+    );
+    nextLines.add(
+      SignalLine(index: nextLines.length, raw: pipe.serialize(), pipe: pipe),
+    );
+  }
+  return serializeSignalLines(nextLines);
 }

@@ -562,12 +562,27 @@ DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
   if (raw.empty()) return parsed;
   std::istringstream lines(raw);
   for (std::string line; std::getline(lines, line);) {
-    std::istringstream in(line);
+    DocValueCache::SignalPipe pipe;
+    std::string cleaned;
+    {
+      std::istringstream tokIn(line);
+      std::string tok;
+      while (tokIn >> tok) {
+        if (tok.rfind("amt=", 0) == 0 && tok.size() > 4) {
+          pipe.amt_prop = tok.substr(4);
+        } else if (tok.rfind("phase=", 0) == 0 && tok.size() > 6) {
+          pipe.phase_prop = tok.substr(6);
+        } else {
+          if (!cleaned.empty()) cleaned.push_back(' ');
+          cleaned += tok;
+        }
+      }
+    }
+    std::istringstream in(cleaned);
     std::string prop, opTok;
     if (!(in >> prop >> opTok) || prop.empty() || prop[0] == '#' ||
         prop == "signals")
       continue;
-    DocValueCache::SignalPipe pipe;
     if (!opTok.empty() && opTok[0] == '!') {
       pipe.muted = true;
       opTok.erase(0, 1);
@@ -1082,9 +1097,14 @@ double eval_signal_source(Doc& d, int layer, const char* owner_prop,
   };
 
   switch (p.source) {
-    case DocValueCache::SignalPipe::Source::Wave:
+    case DocValueCache::SignalPipe::Source::Wave: {
+      const double phaseOff =
+          p.phase_prop.empty()
+              ? 0.0
+              : doc_number(d, layer, p.phase_prop.c_str(), ctx.time, 0.0);
       return clamp01(eval_wave_signal(
-          p.sub, p.a, p.b + (double)ctx.index * p.c, ctx.time));
+          p.sub, p.a, p.b + phaseOff + (double)ctx.index * p.c, ctx.time));
+    }
     case DocValueCache::SignalPipe::Source::Audio:
       return clamp01(eval_audio_signal(d, p.ref, p.a, p.b, ctx.time));
     case DocValueCache::SignalPipe::Source::Midi:
@@ -1335,7 +1355,10 @@ void apply_pipes_to_sample(Doc& d, int layer, const char* prop_name,
   for (const auto& pipe : pipes) {
     if (pipe.muted) continue;
     const double sig = eval_signal_source(d, layer, prop_name, pipe, ctx);
-    const double mapped = pipe.lo + (pipe.hi - pipe.lo) * sig;
+    double mapped = pipe.lo + (pipe.hi - pipe.lo) * sig;
+    if (!pipe.amt_prop.empty()) {
+      mapped *= doc_number(d, layer, pipe.amt_prop.c_str(), ctx.time, 1.0);
+    }
     if (!std::isfinite(mapped)) continue;
     if (pipe.op == DocValueCache::SignalPipe::Op::Switch) {
       if (!pipe.switch_words.empty()) {

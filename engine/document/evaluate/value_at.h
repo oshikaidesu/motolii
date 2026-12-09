@@ -129,6 +129,8 @@ struct DocValueCache {
     double a = 1.0;    // hz / gain / in_min / stagger / field_cx / beat_div
     double b = 0.0;    // phase / smooth / in_max / duration / field_cy / beat_phase
     double c = 1.0;    // field_radius / beat_cycle
+    std::string amt_prop;    // optional keyframeable property scaling the mapped range
+    std::string phase_prop;  // optional keyframeable property offsetting wave phase (Evolution)
   };
   using LayerPipes =
       std::unordered_map<std::string, std::vector<SignalPipe>, NameHash,
