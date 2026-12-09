@@ -536,7 +536,7 @@ class _AlignGlyph extends CustomPainter {
   bool shouldRepaint(_AlignGlyph old) => old.how != how || old.ink != ink;
 }
 
-/// Quiet 1-stroke glyph toggle `[Δ | =]` choosing relative offset vs exact alignment in multi-selection.
+/// Quiet dual-slider glyph toggle choosing staggered relative offsets vs aligned equal values in multi-selection.
 class _MultiOpToggle extends StatelessWidget {
   const _MultiOpToggle({required this.value, required this.onChanged});
 
@@ -562,15 +562,15 @@ class _MultiOpToggle extends StatelessWidget {
             if (!selected) onChanged(op);
           },
           builder: (_, hot) => Container(
-            width: Shape.z(20),
-            height: Shape.z(17),
+            width: Shape.z(24),
+            height: Shape.z(18),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: selected ? activeBg : (hot ? Grey.g20 : null),
               borderRadius: Shape.round(3),
             ),
             child: CustomPaint(
-              size: Size(Shape.z(11), Shape.z(9)),
+              size: Size(Shape.z(15), Shape.z(10)),
               painter: _MultiOpGlyph(
                 op,
                 selected ? Accent.ink : (hot ? Grey.g95 : idleInk),
@@ -591,14 +591,14 @@ class _MultiOpToggle extends StatelessWidget {
           segment(
             MultiEditOp.delta,
             const ValueKey('inspector-multi-op-delta'),
-            'Relative edit (Δ) — preserve differences across layers',
-            'Relative multi-edit',
+            'Keep differences — move each layer relative to its current value',
+            'Keep differences (relative multi-edit)',
           ),
           segment(
             MultiEditOp.set,
             const ValueKey('inspector-multi-op-set'),
-            'Set edit (=) — align all selected layers to one value',
-            'Set multi-edit',
+            'Match value — set all selected layers to the same value',
+            'Match value (align multi-edit)',
           ),
         ],
       ),
@@ -613,24 +613,37 @@ class _MultiOpGlyph extends CustomPainter {
 
   @override
   void paint(Canvas c, Size s) {
-    final stroke = Paint()
-      ..color = ink
+    final rail = Paint()
+      ..color = ink.withValues(alpha: 0.42)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.3
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
+      ..strokeWidth = 1.1
+      ..strokeCap = StrokeCap.round;
+    final solid = Paint()..color = ink;
     final w = s.width, h = s.height;
+    final y1 = h * 0.26, y2 = h * 0.74;
+    final r = h * 0.17;
+
+    c.drawLine(Offset(1.0, y1), Offset(w - 1.0, y1), rail);
+    c.drawLine(Offset(1.0, y2), Offset(w - 1.0, y2), rail);
+
     if (op == MultiEditOp.delta) {
-      final path = Path()
-        ..moveTo(w * 0.5, 1.0)
-        ..lineTo(w - 1.2, h - 1.0)
-        ..lineTo(1.2, h - 1.0)
-        ..close();
-      c.drawPath(path, stroke);
+      c.drawCircle(Offset(w * 0.30, y1), r, solid);
+      c.drawCircle(Offset(w * 0.72, y2), r, solid);
       return;
     }
-    c.drawLine(Offset(1.4, h * 0.30), Offset(w - 1.4, h * 0.30), stroke);
-    c.drawLine(Offset(1.4, h * 0.72), Offset(w - 1.4, h * 0.72), stroke);
+
+    final alignX = w * 0.56;
+    c.drawLine(
+      Offset(alignX, 0.6),
+      Offset(alignX, h - 0.6),
+      Paint()
+        ..color = ink.withValues(alpha: 0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..strokeCap = StrokeCap.round,
+    );
+    c.drawCircle(Offset(alignX, y1), r, solid);
+    c.drawCircle(Offset(alignX, y2), r, solid);
   }
 
   @override
