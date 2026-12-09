@@ -17,18 +17,15 @@ import 'package:motolii/inspector/inspector_state.dart';
 class InspectorValues extends ChangeNotifier {
   InspectorValues(this.kind, {this.cards = const []}) {
     for (final f in cards) {
-      for (final (i, p) in f.params.indexed) {
-        // Start from the declaration's @default until the caller supplies the value.
+      for (final p in f.params) {
+        // Start from the declaration's default until the caller supplies the value.
         paramDefaults(p)
             .forEach((id, x) => numbers[id] = numberDefaults[id] = x);
         if (p.look == ParameterLook.color &&
             p.unit != 'words' &&
             p.unit != 'file' &&
             p.unit != 'numbers') {
-          strings.putIfAbsent(
-            InspectorKey.value(p.id),
-            () => paramColor(f.decls[i]),
-          );
+          strings.putIfAbsent(InspectorKey.value(p.id), () => p.defaultColor);
         }
       }
     }

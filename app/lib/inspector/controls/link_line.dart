@@ -114,7 +114,6 @@ class ColorLink extends StatelessWidget {
     this.trailingHint = false,
     this.showSwatch = true,
     this.fillBar = false,
-    this.summaryWidth,
   });
 
   final InspectorValues doc;
@@ -125,7 +124,6 @@ class ColorLink extends StatelessWidget {
   final bool trailingHint;
   final bool showSwatch;
   final bool fillBar;
-  final double? summaryWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -204,7 +202,7 @@ class ColorLink extends StatelessWidget {
             swatch,
             SizedBox(width: Shape.s(6)),
             SizedBox(
-              width: summaryWidth ?? Shape.z(60),
+              width: Shape.z(60),
               child: Text(
                 summary,
                 maxLines: 1,

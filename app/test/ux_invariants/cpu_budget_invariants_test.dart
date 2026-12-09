@@ -6,7 +6,6 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -21,7 +20,8 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_header.dart';
-import 'package:motolii/workspace/top_bar/load_meter.dart';
+
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 /// Counts dirty-widget rebuilds (optionally filtered by element) while [body] runs.
 Future<int> _countRebuilds(
@@ -46,7 +46,7 @@ Future<int> _countRebuilds(
 void main() {
   group('CPU Budget 1: Idle Zero-Wakeup', () {
     testWidgets(
-      'idle TimelineHeader, PanelHeader, ValuesCard and hidden LoadMeter schedule 0 rebuilds over 60 frames',
+      'idle TimelineHeader, PanelHeader, and ValuesCard schedule 0 rebuilds over 60 frames',
       (tester) async {
         final ws = WorkspaceController();
         final doc = InspectorValues(Kind.shape)..numbers['v_amount'] = 0.5;
@@ -54,11 +54,7 @@ void main() {
           doc.dispose();
           ws.dispose();
         });
-        final card = CardDeclaration(
-          'Glow',
-          'amount: f32,',
-          toneOf: () => Grey.g56,
-        );
+        final card = wgslCard('Glow', 'amount: f32,', toneOf: () => Grey.g56);
 
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         addTearDown(
@@ -79,7 +75,6 @@ void main() {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const PanelHeader('Inspector'),
-                    const LoadMeter(),
                     TimelineHeader(
                       ws: ws,
                       loop: false,
@@ -249,17 +244,9 @@ void main() {
           ..numbers['v_grain'] = 0.2;
         addTearDown(doc.dispose);
 
-        final blurCard = CardDeclaration(
-          'Blur',
-          'blur: f32,',
-          toneOf: () => Grey.g56,
-        );
-        final glowCard = CardDeclaration(
-          'Glow',
-          'glow: f32,',
-          toneOf: () => Grey.g56,
-        );
-        final grainCard = CardDeclaration(
+        final blurCard = wgslCard('Blur', 'blur: f32,', toneOf: () => Grey.g56);
+        final glowCard = wgslCard('Glow', 'glow: f32,', toneOf: () => Grey.g56);
+        final grainCard = wgslCard(
           'Grain',
           'grain: f32,',
           toneOf: () => Grey.g56,
@@ -320,11 +307,8 @@ void main() {
   });
 
   group('CPU Budget 4: Background Timer Lifecycle Guards', () {
-    test('LoadMeter and TileLoading pause periodic timers when window is hidden/paused', () {
-      for (final path in const [
-        'lib/workspace/top_bar/load_meter.dart',
-        'lib/widgets/tile_loading.dart',
-      ]) {
+    test('TileLoading pauses periodic timers when window is hidden/paused', () {
+      for (final path in const ['lib/widgets/tile_loading.dart']) {
         final text = File(path).readAsStringSync();
         expect(
           text.contains('AppLifecycleState.hidden') &&

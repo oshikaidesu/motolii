@@ -4,7 +4,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart' show Kind;
 import 'package:motolii/inspector/inspector_values.dart';
@@ -14,6 +13,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/workspace/dock/common/shelf_section.dart';
 
 import '../main_tests_only.dart';
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 void main() {
   if (skipUnlessEveryTest()) return;
@@ -32,12 +32,12 @@ void main() {
     );
     doc.set('v_amount', 0.65);
 
-    final agentCard = CardDeclaration(
+    final agentCard = wgslCard(
       'AgentDistort',
       'amount: f32,',
       toneOf: () => WindowTokens.accent,
     );
-    final tempCard = CardDeclaration(
+    final tempCard = wgslCard(
       'ScratchWarp',
       'amount: f32,',
       toneOf: () => Grey.g56,

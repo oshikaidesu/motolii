@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/skin/hex_color.dart' show colorOfHex;
+import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/storage/saved_colors_file.dart'
     show keepSavedColors, savedColorsJson;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
@@ -70,9 +70,7 @@ class SavedColors {
             ShelfGradient(
               '${g['name']}',
               cs,
-              blend:
-                  g['blend'] as String? ??
-                  (g['oklab'] == false ? 'rgb' : 'oklab'),
+              blend: g['blend'] as String? ?? 'oklab',
               saved: true,
               at: at != null && at.length == cs.length ? at : null,
             ),

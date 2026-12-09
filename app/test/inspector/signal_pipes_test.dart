@@ -15,6 +15,8 @@ import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/inspector/values_card.dart';
 
+import 'wgsl_card_fixture.dart' show wgslCard;
+
 const _blurCard = '''
 struct Params {
   /// @label(Radius) @ui(bar) @range(0, 64) @unit(px) @default(12)
@@ -85,7 +87,7 @@ unknown_syntax_kept_verbatim
       ],
       double? Function(String prop)? baseValueOf,
     }) {
-      final card = CardDeclaration(
+      final card = wgslCard(
         'Blur',
         _blurCard,
         toneOf: () => const Color(0xFF9AA4B2),

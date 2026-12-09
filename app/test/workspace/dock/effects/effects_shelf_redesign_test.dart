@@ -17,7 +17,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
-import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effects_shelf.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';

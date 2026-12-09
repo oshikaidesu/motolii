@@ -17,7 +17,7 @@ import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
 import 'package:motolii/widgets/font_files.dart';
 import 'package:motolii/widgets/text_gestures.dart'
     show textClassPicked, wordsPicked;
-import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/fonts/composite_presets.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/font_tile.dart';

@@ -5,7 +5,7 @@ import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/dock_controllers.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';

@@ -1,6 +1,8 @@
 // Shared native Flutter renderer for declarative QuickJS UI trees
 // (used by both Custom Docking Tabs and Effect Custom Inspector Cards).
 // 詳細: docs/design/custom_panels.md
+import 'package:motolii/skin/panel_style.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';

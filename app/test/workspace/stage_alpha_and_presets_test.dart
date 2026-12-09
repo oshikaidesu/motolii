@@ -21,6 +21,8 @@ import 'package:motolii/workspace/stage/stage.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
+
 const _testParams = '''
 struct Params {
   /// @label(Amount) @ui(bar) @range(0, 1) @default(0.5)
@@ -90,7 +92,7 @@ void main() {
     addTearDown(() => writePanelPresets(cardName, const {}));
 
     final written = <String, double>{};
-    final decl = CardDeclaration(
+    final decl = wgslCard(
       cardName,
       _testParams,
       toneOf: () => InspectorSkin.toneBlend,

@@ -2,7 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/storage/shelf/shelf_tags.dart';
 
 import '../../main_tests_only.dart';
 

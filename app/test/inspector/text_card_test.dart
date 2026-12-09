@@ -21,6 +21,8 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/widgets/text_gestures.dart'
     show textClassPicked, wordsPicked;
 
+import 'wgsl_card_fixture.dart' show wgslCard;
+
 // Text as workspace/inspector_feed/cards.dart writes it from engine/document/card_table.h and values.h.
 const _text = '''
 struct Params {
@@ -135,11 +137,7 @@ void main() {
           kind: Kind.text,
           title: 'Hello',
           cards: [
-            CardDeclaration(
-              'Text',
-              _text,
-              toneOf: () => const Color(0xFF9AA4B2),
-            ),
+            wgslCard('Text', _text, toneOf: () => const Color(0xFF9AA4B2)),
           ],
         ),
         snapshot: InspectorSnapshot(

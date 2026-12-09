@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
 import 'package:motolii/storage/font_recent.dart';
 import 'package:motolii/storage/fonts/composite_presets_file.dart';
-import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/fonts/composite_presets.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
@@ -74,11 +74,6 @@ class FontsController {
         classes: p.classes,
       ),
   ];
-
-  /// Reloads custom presets from disk (used by tests after redirecting storage).
-  void reloadCustomPresets() {
-    _customPresets = null;
-  }
 
   /// Built-in composite presets resolved once per loaded font list.
   List<CompositeFontPreset> builtInPresets(

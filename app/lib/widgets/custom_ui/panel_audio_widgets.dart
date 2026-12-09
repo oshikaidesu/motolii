@@ -1,5 +1,7 @@
 // Audio-reactive and studio-console VST widgets:
 // `ui.waveform`, `ui.sequencer`, `ui.fader`, and `ui.vu`.
+import 'package:motolii/skin/panel_style.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';

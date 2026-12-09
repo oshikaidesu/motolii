@@ -2,7 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/skin/hex_color.dart' show colorOfRgb;
+import 'package:motolii/skin/hex_color.dart' show colorOfRgb, hexOfColor;
 import 'package:motolii/inspector/text/text_ranges.dart';
 import 'package:motolii/widgets/text_gestures.dart'
     show textClassPicked, wordsPicked;

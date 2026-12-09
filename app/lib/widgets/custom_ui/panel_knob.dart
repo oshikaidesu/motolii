@@ -1,4 +1,6 @@
 // Tactile VST rotary knob control for declarative custom panels and cards.
+import 'package:motolii/skin/panel_style.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';

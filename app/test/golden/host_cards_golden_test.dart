@@ -19,6 +19,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/font_files.dart' show loadFontFile;
 
 import '../main_tests_only.dart';
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 const _transform = '''
 struct Params {
@@ -275,7 +276,7 @@ void main() {
     await tester.runAsync(() => loadFontFile('fonts/NotoSansJP-Regular.otf'));
 
     CardDeclaration decl(String name, String wgsl) =>
-        CardDeclaration(name, wgsl, toneOf: () => InspectorSkin.toneLayer);
+        wgslCard(name, wgsl, toneOf: () => InspectorSkin.toneLayer);
 
     await tester.pumpWidget(
       WidgetsApp(

@@ -9,7 +9,7 @@ import 'package:motolii/storage/folder_entries.dart' show entriesKept;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show keepText, readJsonList;
 import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/state/media/media_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';

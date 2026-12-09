@@ -10,6 +10,8 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_sync.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 
+import 'wgsl_card_fixture.dart' show wgslCard;
+
 // One card. Its fields: v_amount (default 4), v_mode (default 1) and v_x (default 0).
 const syncCard = '''
 struct First {
@@ -73,7 +75,7 @@ class SyncOwner {
 InspectorValues syncDoc() {
   final doc = InspectorValues(
     Kind.shape,
-    cards: [CardDeclaration('First', syncCard, toneOf: syncTone)],
+    cards: [wgslCard('First', syncCard, toneOf: syncTone)],
   );
   addTearDown(doc.dispose);
   return doc;

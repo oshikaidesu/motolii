@@ -24,7 +24,6 @@ import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/storage/agent/agent_files.dart';
 import 'package:motolii/storage/agent/agent_mcp_transport.dart';
 import 'package:motolii/storage/shelf/shelf_tags_file.dart'
@@ -53,7 +52,7 @@ import 'package:motolii/workspace/agent/layer_code.dart'
         isCodeWorkspace;
 import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
     show analyzeReferenceRgba;
-import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
+import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
 import 'package:motolii/workspace/state/extensions/mcp/shelf_curation.dart'
     show AgentEffectEntry, AgentFontEntry, rankFonts, rankSimilarEffects;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
@@ -68,6 +67,8 @@ import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show isVismPackPath, readVismPack, vismPackCells;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 class _PassthroughHttpOverrides extends HttpOverrides {}
 
@@ -361,7 +362,7 @@ void main() {
   test(
     'CardParamNames exposes step-prefixed names and non-colliding leaf aliases',
     () {
-      final card = CardDeclaration('Kinetic Array', '''
+      final card = wgslCard('Kinetic Array', '''
 struct Params {
   /// @label(Speed) @default(0.5)
   js_speed: f32,

@@ -23,7 +23,6 @@ class TwoFingerGestures extends StatefulWidget {
     this.onPan,
     this.onPanEnd,
     this.onPinch,
-    this.onPinchStep,
     this.onWheel,
     this.onWheelAt,
     required this.child,
@@ -46,9 +45,6 @@ class TwoFingerGestures extends StatefulWidget {
 
   /// Called on each change of the spread between the fingers with the scale ratio since the previous update and the position of the fingers.
   final void Function(double by, Offset at)? onPinch;
-
-  /// Called with +1 or -1 each time the spread has opened or closed by a quarter, for zooming in a few discrete steps.
-  final void Function(int step)? onPinchStep;
   final Widget child;
 
   @override
@@ -57,8 +53,7 @@ class TwoFingerGestures extends StatefulWidget {
 
 class _TwoFingerGesturesState extends State<TwoFingerGestures> {
   // Flutter's scale is relative to where the fingers touched down, so each change is converted to a ratio.
-  // _spread accumulates that ratio until it triggers a pinch step.
-  double _scale = 1, _spread = 1;
+  double _scale = 1;
   bool _pinched = false;
   Offset _panTotal = Offset.zero;
   VelocityTracker _tracker = VelocityTracker.withKind(
@@ -78,7 +73,7 @@ class _TwoFingerGesturesState extends State<TwoFingerGestures> {
       }
     },
     onPointerPanZoomStart: (_) {
-      _scale = _spread = 1;
+      _scale = 1;
       _pinched = false;
       _panTotal = Offset.zero;
       _tracker = VelocityTracker.withKind(PointerDeviceKind.trackpad);
@@ -88,12 +83,7 @@ class _TwoFingerGesturesState extends State<TwoFingerGestures> {
       if (e.scale != _scale) {
         _pinched = true;
         widget.onPinch?.call(e.scale / _scale, e.localPosition);
-        _spread *= e.scale / _scale;
         _scale = e.scale;
-        if (widget.onPinchStep != null && (_spread > 1.25 || _spread < .8)) {
-          widget.onPinchStep!(_spread > 1 ? 1 : -1);
-          _spread = 1;
-        }
       }
       if (e.localPanDelta != Offset.zero) {
         _panTotal += e.localPanDelta;

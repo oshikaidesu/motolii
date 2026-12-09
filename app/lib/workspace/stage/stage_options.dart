@@ -244,8 +244,6 @@ class OptionsStrip extends StatelessWidget {
       Text('Smooth', style: TextStyles.label(Grey.g56)),
       _seg(c, 'draw.smooth', strokeSmoothLabels, initial: 2),
     ],
-    // Camera mode strip: direct controls only (view, orbit/pan, match view, flat reset, target).
-    6 => _cameraStrip(c, ws),
     5 => [
       _Field('Fill', swatch: p.fill ?? WindowTokens.body),
       _seg(c, 'brush.kind', const ['Brush', 'Pen', 'Fill', 'Eraser']),

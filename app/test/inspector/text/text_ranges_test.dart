@@ -48,7 +48,7 @@ void main() {
       (start: 0, count: 5, sets: {'color': '#ff8a3d', 'font-size': '150%'}),
       (start: 7, count: 2, sets: {'font-weight': 'bold'}),
     ];
-    final written = writeRanges(ranges);
+    final written = writeStyles(const [], ranges);
     expect(
       written,
       '0 5 color: #ff8a3d; font-size: 150%\n7 2 font-weight: bold',
@@ -60,7 +60,7 @@ void main() {
 
   test('leaves out ranges of no characters and ranges that set nothing', () {
     expect(
-      writeRanges([
+      writeStyles(const [], [
         (start: 0, count: 0, sets: {'color': 'red'}),
         (start: 1, count: 2, sets: {}),
         (start: 3, count: 1, sets: {'color': 'blue'}),

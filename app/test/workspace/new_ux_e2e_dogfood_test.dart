@@ -22,7 +22,7 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
-import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
+import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
 import 'package:motolii/storage/font_recent.dart' show fontRecentAt;
 import 'package:motolii/storage/shelf/map_cache.dart' show shelfMapsAt;
 import 'package:motolii/workspace/stage/selection_handles.dart'

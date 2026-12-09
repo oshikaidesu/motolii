@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/camera/camera_view.dart';
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -14,12 +13,13 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 
 import '../main_tests_only.dart';
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 void main() {
   if (skipUnlessEveryTest()) return;
 
   testWidgets('CameraBody target bar states contact sheet', (tester) async {
-    final card = CardDeclaration(
+    final card = wgslCard(
       'Camera',
       'rotate_x: f32, rotate_y: f32, rotate: f32, target: f32,',
       toneOf: () => WindowTokens.toneCamera,

@@ -160,11 +160,7 @@ Map<String, String> recipeFiles() {
     return _recipeFilesCache!;
   }
   final by = <String, String>{};
-  for (final dir in [
-    '${key.$1}/create',
-    '${key.$2}/recipes',
-    '${key.$2}/create',
-  ]) {
+  for (final dir in ['${key.$1}/create', '${key.$2}/create']) {
     for (final f in filesUnder(dir, recursive: true)) {
       if (!f.endsWith('.js')) continue;
       final base = f.split('/').last;

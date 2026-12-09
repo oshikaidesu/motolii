@@ -18,6 +18,8 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/font_files.dart' show loadFontFile;
 
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
+
 const _glowCard = '''
 struct Params {
   /// @label(Radius) @ui(bar) @range(0, 64) @unit(px) @default(12)
@@ -35,7 +37,7 @@ Widget _buildCard({
   required double? Function(String prop) baseValueOf,
   Map<String, KeyframeState> keyMarks = const {},
 }) {
-  final card = CardDeclaration(
+  final card = wgslCard(
     'Glow',
     _glowCard,
     toneOf: () => const Color(0xFF9AA4B2),

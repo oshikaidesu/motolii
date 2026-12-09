@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart' show Kind;
@@ -18,6 +17,8 @@ import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show isAgentCodeFile, isTemporaryCodeFile;
+
+import '../../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 void main() {
   test(
@@ -156,7 +157,7 @@ void main() {
     'ValuesCard shows AI badge and save-to-shelf bar when temporary',
     (tester) async {
       String? savedName;
-      final card = CardDeclaration(
+      final card = wgslCard(
         'HUD',
         'struct Params {\n  /// @label(Ring) @range(0, 1) @default(0.5)\n  js_ring: f32,\n}',
         toneOf: () => InspectorSkin.toneLayer,

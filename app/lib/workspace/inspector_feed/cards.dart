@@ -17,9 +17,6 @@ import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord, layerWords;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-export 'package:motolii/workspace/state/inspector/inspector_reads.dart'
-    show isEndImageParam;
-
 /// The cards the engine shows for a layer's values beyond the sample's (motolii_cards), each written as a Params struct
 /// the way effects are: a number gets its range and current value, a word gets the list of words it may take.
 /// The values named in code are the exceptions in state/inspector/inspector_values_service.dart (`_onCard`, `writeNumbers`): position, scale, rotation and
@@ -458,7 +455,7 @@ List<CardDeclaration> _makeCards(WorkspaceController ws, int t) {
       // A sound layer has a volume and nothing to place on the canvas
       // (docs/design/alight_motion_ui.md).
       // The Matte card is shown only when the layer is clipped (clip=1): the clip toggle is in the timeline.
-      if ((title == 'Audio' || title == 'Sound' || !soundLayer(ws, t)) &&
+      if ((title == 'Audio' || !soundLayer(ws, t)) &&
           (title != 'Matte' || (layerValue(ws, t, 'clip', 0) ?? 0) > .5))
         () {
           final colourParts = {

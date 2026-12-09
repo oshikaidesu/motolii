@@ -22,20 +22,12 @@ class ShelfSearchField extends StatefulWidget {
     required this.controller,
     required this.hint,
     this.listenGlobalSearch = false,
-    this.showTagTrigger,
-    this.onTagTap,
   });
   final TextEditingController controller;
   final String hint;
 
   /// When true, responds to [PanelRequests.dockSearchAsked] requests while visible.
   final bool listenGlobalSearch;
-
-  /// Shows a quiet `#` trigger at the trailing edge. Defaults to true when [hint] mentions `#`.
-  final bool? showTagTrigger;
-
-  /// Optional custom handler for the `#` trigger; defaults to inserting/toggling `#` in [controller].
-  final VoidCallback? onTagTap;
 
   @override
   State<ShelfSearchField> createState() => _ShelfSearchFieldState();
@@ -138,7 +130,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
     super.dispose();
   }
 
-  bool get _hasTagTrigger => widget.showTagTrigger ?? widget.hint.contains('#');
+  bool get _hasTagTrigger => widget.hint.contains('#');
 
   String get _displayHint {
     final h = widget.hint;
@@ -151,10 +143,6 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
   }
 
   void _triggerTagSearch() {
-    if (widget.onTagTap != null) {
-      widget.onTagTap!();
-      return;
-    }
     final c = widget.controller;
     _focus.requestFocus();
     final cur = c.text;

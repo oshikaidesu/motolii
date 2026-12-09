@@ -63,8 +63,6 @@ class FillPreview extends StatefulWidget {
   final double? height;
   final bool showPills;
 
-  static double get compactWidth => Shape.z(40);
-  static double get compactHeight => Shape.z(32);
   static double get gradientSize => Shape.z(64);
 
   @override

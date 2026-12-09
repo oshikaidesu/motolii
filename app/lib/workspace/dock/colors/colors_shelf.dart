@@ -4,7 +4,7 @@ import 'package:motolii/workspace/dock/colors/color_saved_bar.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/text/text_ranges.dart' show labelForClass;
-import 'package:motolii/skin/hex_color.dart' show colorOfHex;
+import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Chip, IconPress, Segmented;

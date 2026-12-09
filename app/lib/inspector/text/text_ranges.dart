@@ -361,9 +361,6 @@ String writeStyles(List<TextClassRule> classes, List<TextRange> ranges) => [
       '${r.start} ${r.count} ${_formatDecls(r.sets)}',
 ].join('\n');
 
-/// Writes positional ranges alone as `text_styles`.
-String writeRanges(List<TextRange> ranges) => writeStyles(const [], ranges);
-
 /// Sets CSS [property] to [value] for character class [className] (or removes it when [value] is null),
 /// preserving all other class rules and positional ranges.
 String styleClass(

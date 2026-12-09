@@ -1,4 +1,6 @@
 // Interactive surface widgets, XY pad, and declarative 2D canvas draw-op painter for custom panels.
+import 'package:motolii/skin/panel_style.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';

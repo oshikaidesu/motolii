@@ -1,4 +1,6 @@
 // Shared framed surface container and field label for declarative custom-UI widgets.
+import 'package:motolii/skin/panel_style.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -54,7 +56,6 @@ class PanelFramedSurface extends StatelessWidget {
     required this.height,
     required this.child,
     this.label = '',
-    this.labelColor,
     this.framed = true,
     this.style,
     this.hasBackground = true,
@@ -72,7 +73,6 @@ class PanelFramedSurface extends StatelessWidget {
   final double height;
   final Widget child;
   final String label;
-  final Color? labelColor;
   final bool framed;
   final PanelStyle? style;
   final bool hasBackground;
@@ -140,6 +140,6 @@ class PanelFramedSurface extends StatelessWidget {
     }
     return label.isEmpty
         ? surface
-        : PanelFieldLabel(label: label, color: labelColor, child: surface);
+        : PanelFieldLabel(label: label, child: surface);
   }
 }

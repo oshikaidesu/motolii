@@ -18,6 +18,8 @@ import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/transform/anchor_box.dart' show AnchorView;
 
+import 'wgsl_card_fixture.dart' show wgslCard;
+
 // Transform as workspace/inspector_feed/cards.dart writes it from engine/document/card_table.h, plus one value the
 // inside does not draw (Wobble).
 const _transform = '''
@@ -76,7 +78,7 @@ void main() {
               kind: Kind.shape,
               title: 'Rectangle 1',
               cards: [
-                CardDeclaration(
+                wgslCard(
                   'Transform',
                   _transform,
                   toneOf: () => const Color(0xFF9AA4B2),

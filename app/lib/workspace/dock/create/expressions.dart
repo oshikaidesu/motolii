@@ -39,12 +39,7 @@ List<(String, String)> expressionRecipes() {
     return _exprRecipesCache!;
   }
   final by = <String, String>{};
-  for (final dir in [
-    '${key.$1}/create',
-    '${key.$2}/recipes',
-    '${key.$2}/create',
-  ]) {
-    // recipes/ is the user's folder under its former name, which doc_folders still reads.
+  for (final dir in ['${key.$1}/create', '${key.$2}/create']) {
     for (final f in filesUnder(dir, recursive: true)) {
       // Subfolders: shapes/, cavalry/, repeats/, over_footage/.
       final n = f.split('/').last;

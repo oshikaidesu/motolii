@@ -7,8 +7,6 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/controls.dart' show Pressable;
 
-export 'package:motolii/storage/script_watch.dart' show ScriptFileWatcher;
-
 /// Readable, non-crashing error banner for JS syntax/runtime errors in custom UI scripts.
 class CustomUiErrorBanner extends StatelessWidget {
   const CustomUiErrorBanner({

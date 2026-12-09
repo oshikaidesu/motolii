@@ -17,22 +17,16 @@ bool writeFlags(WorkspaceController ws, int? id, Map<String, bool> changed) {
   bool looked(String k) =>
       k.endsWith('.open') ||
       k.endsWith('.adv') ||
-      k.endsWith('.code') ||
       k.endsWith('.past') ||
       k.endsWith('.params') ||
       k.startsWith('fold.') ||
       k.startsWith('noise.') ||
-      k == 'transform.link' ||
-      k == 'text.ot';
+      k == 'transform.link';
   for (final e in changed.entries) {
     if (looked(e.key)) ws.view['inspector.${e.key}'] = e.value;
   }
   final other = changed.keys.where((k) => !looked(k)).firstOrNull;
   if (other == null) return true;
-  // The .on flag is an effect switched off, which the document keeps as bypass.
-  tellRefusal(
-    ws,
-    'the document has no ${other.endsWith('.on') ? 'bypass' : other}: ',
-  );
+  tellRefusal(ws, 'the document has no $other: ');
   return false;
 }

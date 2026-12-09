@@ -239,13 +239,22 @@ void main() {
         BentoBox('grads', 1, 1, grad: gradB),
       ];
 
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
           child: SizedBox(
             width: 320,
             height: 240,
-            child: Bento(boxes, ctx, colors, grid: true, commands: commands),
+            child: BentoScrollView(
+              controller: scroll,
+              grid: true,
+              boxes: boxes,
+              c: ctx,
+              colors: colors,
+              commands: commands,
+            ),
           ),
         ),
       );

@@ -17,7 +17,7 @@ import 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
 import 'package:motolii/storage/shelf/map_cache.dart' show shelfMapsAt;
 import 'package:motolii/workspace/state/extensions/tiles/recipe_motions.dart'
     show RecipeMotions;
-import 'package:motolii/workspace/dock/common/shelf_tags.dart' show ShelfTags;
+import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
 import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart'
     show dockStarsAt, effectDecksAt, effectRecentAt;
 import 'package:motolii/workspace/timeline/timeline.dart' show TimelinePane;

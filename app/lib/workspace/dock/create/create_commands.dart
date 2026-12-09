@@ -47,7 +47,7 @@ class CreateCommands {
     if (tile.pasted) return _createFromCode(tile);
     if (tile.file != null) return _putExpression(tile);
     // Background-sampling layer (Copy Background).
-    if (name == 'Copy Background' || name == 'Adjustment') {
+    if (name == 'Copy Background') {
       return c.ws.adjustment();
     }
     if (name == 'Empty') {

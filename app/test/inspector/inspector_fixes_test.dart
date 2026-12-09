@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/card_words.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
@@ -32,6 +31,8 @@ import 'package:motolii/widgets/custom_ui/panel_renderer.dart'
 import 'package:motolii/widgets/number_field.dart' show NumberField;
 import 'package:motolii/widgets/text_gestures.dart'
     show textToType, wordsPicked;
+
+import 'wgsl_card_fixture.dart' show wgslCard;
 
 Color _tone() => const Color(0xFF000000);
 
@@ -83,7 +84,7 @@ struct Fx {
   amount: f32, // @range(0, 10) @default(4)
 }
 ''';
-        final card = CardDeclaration('Fx', wgsl, toneOf: _tone);
+        final card = wgslCard('Fx', wgsl, toneOf: _tone);
         final doc = InspectorValues(Kind.shape, cards: [card]);
         addTearDown(doc.dispose);
         var returnError = false;
@@ -178,7 +179,7 @@ struct Text {
     testWidgets(
       'forwards route and route.at from _RangeValues to parent doc and safely retires ranges',
       (tester) async {
-        final card = CardDeclaration('Text', textWgsl, toneOf: _tone);
+        final card = wgslCard('Text', textWgsl, toneOf: _tone);
         final doc = InspectorValues(Kind.text, cards: [card]);
         doc.strings['v_text'] = 'Hello World';
         doc.strings['v_fill'] = '#FFFFFF';
@@ -221,7 +222,7 @@ struct Text {
     );
 
     testWidgets('TextNotebook consumes textToType on build', (tester) async {
-      final card = CardDeclaration('Text', textWgsl, toneOf: _tone);
+      final card = wgslCard('Text', textWgsl, toneOf: _tone);
       final doc = InspectorValues(Kind.text, cards: [card]);
       doc.strings['v_text'] = 'Title';
       textToType = true;
@@ -257,7 +258,7 @@ struct Params {
     testWidgets(
       're-subscribes watchers when widget.id changes without remounting',
       (tester) async {
-        final card = CardDeclaration('Params', wgsl, toneOf: _tone);
+        final card = wgslCard('Params', wgsl, toneOf: _tone);
         final doc = InspectorValues(Kind.shape, cards: [card]);
         addTearDown(doc.dispose);
         final paramA = card.params[0];
@@ -295,7 +296,7 @@ struct Params {
     testWidgets(
       'clamps multi-field FieldSelection edits through each parameter typed() bounds',
       (tester) async {
-        final card = CardDeclaration('Params', wgsl, toneOf: _tone);
+        final card = wgslCard('Params', wgsl, toneOf: _tone);
         final doc = InspectorValues(Kind.shape, cards: [card]);
         addTearDown(doc.dispose);
         doc.fields.pick('v_a');
@@ -340,7 +341,7 @@ struct Flags {
   invert: u32, // @toggle @default(0)
 }
 ''';
-      final card = CardDeclaration('Flags', wgsl, toneOf: _tone);
+      final card = wgslCard('Flags', wgsl, toneOf: _tone);
       final doc = InspectorValues(Kind.shape, cards: [card]);
       addTearDown(doc.dispose);
 
@@ -367,7 +368,7 @@ struct Stage {
   rate: f32, // @default(60)
 }
 ''';
-      final card = CardDeclaration('Stage', wgsl, toneOf: _tone);
+      final card = wgslCard('Stage', wgsl, toneOf: _tone);
       final doc = InspectorValues(Kind.none, cards: [card]);
       addTearDown(doc.dispose);
 
@@ -443,7 +444,7 @@ struct Text {
   text_styles: vec3<f32>, // @unit(words)
 }
 ''';
-        final card = CardDeclaration('Text', textWgsl, toneOf: _tone);
+        final card = wgslCard('Text', textWgsl, toneOf: _tone);
         final doc = InspectorValues(Kind.text, cards: [card]);
         doc.strings['v_text'] = 'Text';
         addTearDown(() {
@@ -484,68 +485,36 @@ struct Text {
       },
     );
 
-    testWidgets(
-      'InspectorHeader shows multi-select count and InspectorAlignBar dispatches align/distribute',
-      (tester) async {
-        final aligned = <String>[];
-        final doc = InspectorValues(Kind.text)
-          ..layer = const InspectedLayer(
-            kind: Kind.text,
-            title: 'Hero Title',
-            pickedCount: 2,
-          )
-          ..actions = CardActions(onAlign: aligned.add);
-        addTearDown(doc.dispose);
-
-        await tester.pumpWidget(
-          _surface(
-            InspectorScope(
-              doc: doc,
-              tick: 0,
-              child: const Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [InspectorHeader(), InspectorAlignBar()],
-              ),
-            ),
-          ),
-        );
-
-        expect(find.text('2 layers'), findsOneWidget);
-        expect(find.text('Hero Title'), findsOneWidget);
-
-        await tester.tap(find.byKey(const ValueKey('inspector-align-centre')));
-        await tester.pump();
-        expect(aligned, ['centre']);
-
-        // Distribute buttons are disabled when fewer than 3 layers are selected.
-        await tester.tap(find.byKey(const ValueKey('inspector-align-across')));
-        await tester.pump();
-        expect(aligned, ['centre']);
-
-        // Selecting 3 layers enables horizontal/vertical distribute.
-        doc.layer = const InspectedLayer(
+    testWidgets('InspectorHeader shows multi-select count', (tester) async {
+      final doc = InspectorValues(Kind.text)
+        ..layer = const InspectedLayer(
           kind: Kind.text,
           title: 'Hero Title',
-          pickedCount: 3,
+          pickedCount: 2,
         );
-        await tester.pumpWidget(
-          _surface(
-            InspectorScope(
-              doc: doc,
-              tick: 1,
-              child: const Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [InspectorHeader(), InspectorAlignBar()],
-              ),
-            ),
-          ),
-        );
-        expect(find.text('3 layers'), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('inspector-align-across')));
-        await tester.pump();
-        expect(aligned, ['centre', 'across']);
-      },
-    );
+      addTearDown(doc.dispose);
+
+      await tester.pumpWidget(
+        _surface(
+          InspectorScope(doc: doc, tick: 0, child: const InspectorHeader()),
+        ),
+      );
+
+      expect(find.text('2 layers'), findsOneWidget);
+      expect(find.text('Hero Title'), findsOneWidget);
+
+      doc.layer = const InspectedLayer(
+        kind: Kind.text,
+        title: 'Hero Title',
+        pickedCount: 3,
+      );
+      await tester.pumpWidget(
+        _surface(
+          InspectorScope(doc: doc, tick: 1, child: const InspectorHeader()),
+        ),
+      );
+      expect(find.text('3 layers'), findsOneWidget);
+    });
 
     test('InspectorValues.setKey syncs scale_x and scale_y when transform.link is active', () {
       final doc = InspectorValues(Kind.shape)

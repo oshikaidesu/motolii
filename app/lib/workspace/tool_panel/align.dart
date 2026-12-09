@@ -11,11 +11,12 @@ import 'package:motolii/skin/tokens.dart';
 
 import 'package:motolii/widgets/tool_strip.dart';
 import 'package:motolii/widgets/paint_helpers.dart';
+import 'package:motolii/workspace/state/document/command_writes.dart'
+    show alignPicked;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
-import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
@@ -25,7 +26,7 @@ class AlignTool extends StatelessWidget {
 
   static List<(int, Rect)> _seenTargets(WorkspaceController ws) {
     final ids = ws.many.length > 1
-        ? ws.many
+        ? ws.many.toList()
         : (ws.selected == null ? const <int>[] : [ws.selected!]);
     return [
       for (final id in ids)
@@ -48,66 +49,23 @@ class AlignTool extends StatelessWidget {
     },
   );
 
-  static List<(int, double, double)> _movesFor(
-    List<(int, Rect)> items,
-    Rect ref,
-    int side,
-  ) => [
-    for (final (id, r) in items)
-      if (_offsetFor(r, ref, side) case (final dx, final dy))
-        if (dx.abs() >= .25 || dy.abs() >= .25) (id, dx, dy),
+  static const _howBySide = [
+    'left',
+    'centre',
+    'right',
+    'top',
+    'middle',
+    'bottom',
   ];
 
   /// Aligns the selected layer(s) to [side]: 0 left, 1 horizontal center, 2 right, 3 top, 4 vertical center, 5 bottom.
-  /// Runs at most two passes in one undo step so perspective-tilted layers settle cleanly.
   static void align(WorkspaceController ws, int side) {
-    if (!projectOpen(ws)) return;
-    final items = _seenTargets(ws);
-    if (items.isEmpty) return;
-    final ref = items.length > 1
-        ? items.map((e) => e.$2).reduce((a, b) => a.expandToInclude(b))
-        : Offset.zero & ws.composition.size;
-    final initial = _movesFor(items, ref, side);
-    if (initial.isEmpty) return;
-
-    groupBegin(ws);
-    void finish() {
-      if (projectOpen(ws)) ws.after(groupEnd(ws));
-    }
-
-    void runQueue(
-      List<(int, double, double)> queue,
-      int index,
-      VoidCallback onAllDone,
-    ) {
-      if (index >= queue.length) {
-        onAllDone();
-        return;
-      }
-      if (!projectOpen(ws)) return;
-      final (id, dx, dy) = queue[index];
-      moveLayerBy(ws, id, dx, dy, (done, _) {
-        if (!done) {
-          finish();
-          return;
-        }
-        runQueue(queue, index + 1, onAllDone);
-      });
-    }
-
-    final ids = [for (final (id, _) in items) id];
-    runQueue(initial, 0, () {
-      final after = [
-        for (final id in ids)
-          if (layerSeen(ws, id) case final r?) (id, r),
-      ];
-      final second = _movesFor(after, ref, side);
-      if (second.isEmpty) {
-        finish();
-      } else {
-        runQueue(second, 0, finish);
-      }
-    });
+    if (!projectOpen(ws) || side < 0 || side >= _howBySide.length) return;
+    final ids = ws.many.length > 1
+        ? ws.many.toList()
+        : (ws.selected == null ? const <int>[] : [ws.selected!]);
+    if (ids.isEmpty) return;
+    ws.after(alignPicked(ws, _howBySide[side], ids));
   }
 
   @override

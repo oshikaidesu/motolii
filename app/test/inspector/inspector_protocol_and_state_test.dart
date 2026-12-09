@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
@@ -16,6 +15,8 @@ import 'package:motolii/workspace/inspector_feed/cards.dart'
     show InspectorCardCache, invalidateCardCache;
 import 'package:motolii/workspace/inspector_feed/panel.dart'
     show isModNumericProp, isNumericOnlyInspectorDiff;
+
+import 'wgsl_card_fixture.dart' show wgslCard;
 
 Color _tone() => const Color(0xFF7FB8B0);
 
@@ -48,7 +49,6 @@ void main() {
     test('encodes and decodes value and keyframe watcher keys', () {
       expect(InspectorKey.value('opacity'), 'v_opacity');
       expect(InspectorKey.keyed('v_opacity'), 'key:v_opacity');
-      expect(InspectorKey.keyedValue('opacity'), 'key:v_opacity');
       expect(InspectorKey.subValue('center', 'x'), 'v_center.x');
 
       expect(InspectorKey.isValue('v_opacity'), isTrue);
@@ -161,9 +161,9 @@ void main() {
         final cache = InspectorCardCache(maxEntries: 2);
         final projectA = Object();
         final projectB = Object();
-        final cards1 = [CardDeclaration('One', _sampleWgsl, toneOf: _tone)];
-        final cards2 = [CardDeclaration('Two', _sampleWgsl, toneOf: _tone)];
-        final cards3 = [CardDeclaration('Three', _sampleWgsl, toneOf: _tone)];
+        final cards1 = [wgslCard('One', _sampleWgsl, toneOf: _tone)];
+        final cards2 = [wgslCard('Two', _sampleWgsl, toneOf: _tone)];
+        final cards3 = [wgslCard('Three', _sampleWgsl, toneOf: _tone)];
 
         cache.store(1, 'shape-a', cards1, projectA);
         expect(identical(cache.lookup(1, 'shape-a', projectA), cards1), isTrue);
@@ -198,7 +198,7 @@ void main() {
       (tester) async {
         final cards = [
           for (var i = 1; i <= 6; i++)
-            CardDeclaration('Card$i', _sampleWgsl, toneOf: _tone),
+            wgslCard('Card$i', _sampleWgsl, toneOf: _tone),
         ];
         InspectorValues makeDoc() => InspectorValues(Kind.shape, cards: cards)
           ..layer = InspectedLayer(
@@ -259,7 +259,7 @@ void main() {
       (tester) async {
         final saved = <String>[];
         var nextError = 'Name already exists';
-        final card = CardDeclaration('CustomFx', _sampleWgsl, toneOf: _tone);
+        final card = wgslCard('CustomFx', _sampleWgsl, toneOf: _tone);
         final doc = InspectorValues(Kind.shape, cards: [card])
           ..layer = InspectedLayer(
             kind: Kind.shape,

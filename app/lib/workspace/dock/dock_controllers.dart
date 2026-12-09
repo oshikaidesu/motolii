@@ -2,7 +2,7 @@
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
-import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';

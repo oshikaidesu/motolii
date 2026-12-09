@@ -1,7 +1,5 @@
-// Infers parameter kinds from a WGSL uniform struct's annotations, type and range.
+// Parameter metadata, display formatting helpers, and label classification for Inspector cards.
 import 'dart:math' as math;
-
-enum WgslType { f32, i32, u32, boolean, vec2, vec3, vec4 }
 
 /// How a value is shown and handled. Each look is a different picture of the value, not a different number box.
 enum ParameterLook {
@@ -48,22 +46,6 @@ enum ParameterLook {
   seed,
 }
 
-/// One field of the struct as written, with the attributes found on it.
-class FieldDeclaration {
-  const FieldDeclaration(
-    this.name,
-    this.type, {
-    this.attrs = const {},
-    this.advanced = false,
-    this.fold,
-  });
-  final String name;
-  final WgslType type;
-  final Map<String, List<String>> attrs;
-  final bool advanced;
-  final String? fold;
-}
-
 /// What the Inspector needs to draw one parameter. Values are kept in display units (degrees, percent).
 class Parameter {
   const Parameter({
@@ -83,8 +65,9 @@ class Parameter {
     this.validMin,
     this.validMax,
     this.weight,
+    this.defaultColor = '#FFFFFF',
   });
-  final String id, label, unit;
+  final String id, label, unit, defaultColor;
   final ParameterLook look;
   final double? min, max;
   final double def, defY;
@@ -129,76 +112,6 @@ class Parameter {
   double get step => dec == 0 ? 1 : math.pow(10, -dec).toDouble();
   double get perPx =>
       bounded ? (max! - min!) / 200 : (dec == 0 ? 1 : step * 10);
-}
-
-final _structRe = RegExp(r'struct\s+\w+\s*\{([\s\S]*?)\}');
-// A field's name may have the ID of the one use of an effect or a stroke it belongs to in front of it, six hex digits
-// and a colon, as the engine names such a value ("a1b2c3:js_blur_size", fx_entry_id in script.h).
-final _fieldRe = RegExp(
-  r'^\s*(?:@\w+(?:\([^)]*\))?\s*)*((?:[0-9a-f]{6}:)?\w+)\s*:\s*([\w<>]+)\s*,?\s*(?://(.*))?$',
-);
-final _attrRe = RegExp(r'@(\w+)(?:\(([^)]*)\))?');
-
-WgslType? _type(String t) => switch (t) {
-  'f32' || 'f16' => WgslType.f32,
-  'i32' => WgslType.i32,
-  'u32' => WgslType.u32,
-  'bool' => WgslType.boolean,
-  'vec2f' || 'vec2<f32>' || 'vec2h' => WgslType.vec2,
-  'vec3f' || 'vec3<f32>' || 'vec3h' => WgslType.vec3,
-  'vec4f' || 'vec4<f32>' || 'vec4h' => WgslType.vec4,
-  _ => null,
-};
-
-/// The first struct in [src], one [FieldDeclaration] per field. Attributes come from `///` lines above a field and `//` after it,
-/// e.g. `@range(0, 200) @unit(px) @enum(Low, Med, High) @default(12) @toggle`. A `// @advanced` line marks every field after it;
-/// `// @advanced(Each copy)` names that fold by what it holds.
-List<FieldDeclaration> parseWgsl(String src) {
-  final body = _structRe.firstMatch(src)?.group(1);
-  if (body == null) return const [];
-  final out = <FieldDeclaration>[];
-  var pending = <String, List<String>>{};
-  var advanced = false;
-  String? fold;
-  Map<String, List<String>> attrs(String s) => {
-    for (final m in _attrRe.allMatches(s))
-      m.group(1)!: (m.group(2) ?? '')
-          .split(',')
-          .map((e) => e.trim())
-          .where((e) => e.isNotEmpty)
-          .toList(),
-  };
-  for (final raw in body.split('\n')) {
-    final line = raw.trim();
-    if (line.isEmpty) continue;
-    if (line.startsWith('//')) {
-      final a = attrs(line);
-      if (a.containsKey('advanced') &&
-          a.length == 1 &&
-          !line.startsWith('///')) {
-        advanced = true;
-        fold = a['advanced']!.firstOrNull;
-      } else {
-        pending.addAll(a);
-      }
-      continue;
-    }
-    final m = _fieldRe.firstMatch(line);
-    final t = m == null ? null : _type(m.group(2)!);
-    if (m == null || t == null) continue;
-    final all = {...pending, ...attrs(line), ...attrs(m.group(3) ?? '')};
-    out.add(
-      FieldDeclaration(
-        m.group(1)!,
-        t,
-        attrs: all,
-        advanced: advanced || all.containsKey('advanced'),
-        fold: fold,
-      ),
-    );
-    pending = {};
-  }
-  return out;
 }
 
 /// `blurRadius`, `blur_radius` → [blur, radius]; short forms spelled out.
@@ -280,8 +193,6 @@ bool seedLabel(String label) =>
       caseSensitive: false,
     ).hasMatch(label);
 
-double? _num(String? s) => s == null ? null : double.tryParse(s);
-
 /// Decimal precision from type, unit and numeric span.
 int inferDecimals({
   required bool whole,
@@ -297,109 +208,4 @@ int inferDecimals({
   if (unit == 'px' || unit == '°') return 0;
   final span = lo != null && hi != null ? hi - lo : 100;
   return span <= 4 ? 2 : (span <= 40 ? 1 : 0);
-}
-
-/// What one field is. Explicit attributes win; then the type; then the unit; then the shape of the range. A name decides nothing
-/// but the label.
-Parameter infer(FieldDeclaration d) {
-  final w = paramWords(d.name), a = d.attrs;
-  final range = a['range'];
-  var min = _num(range?.elementAtOrNull(0)),
-      max = _num(range?.elementAtOrNull(1));
-  var unit = a['unit']?.firstOrNull ?? '';
-  final def = a['default'];
-  var d0 = _num(def?.elementAtOrNull(0)) ?? 0,
-      d1 = _num(def?.elementAtOrNull(1)) ?? d0;
-  final lab = a['label']?.join(', ') ?? paramLabel(w);
-  final ui = a['ui']?.firstOrNull;
-  final whole = d.type == WgslType.i32 || d.type == WgslType.u32;
-  int dec(double? lo, double? hi) => inferDecimals(
-    whole: whole,
-    unit: unit,
-    lo: lo,
-    hi: hi,
-    step: a['step']?.firstOrNull,
-  );
-
-  Parameter p(
-    ParameterLook look, {
-    double? lo,
-    double? hi,
-    double scale = 1,
-    String? u,
-    List<String> opts = const [],
-  }) {
-    final l = lo ?? min, h = hi ?? max;
-    return Parameter(
-      id: d.name,
-      label: lab,
-      look: look,
-      min: l,
-      max: h,
-      def: d0 / scale,
-      defY: d1 / scale,
-      unit: u ?? unit,
-      dec: scale == 1
-          ? dec(l, h)
-          : (look == ParameterLook.percent || look == ParameterLook.angle
-                ? 0
-                : 1),
-      options: opts,
-      advanced: d.advanced,
-      open: a.containsKey('open'),
-      validMin: _num(a['valid']?.elementAtOrNull(0)),
-      validMax: _num(a['valid']?.elementAtOrNull(1)),
-      fold: d.fold,
-      weight: _num(a['weight']?.firstOrNull),
-    );
-  }
-
-  if (a['enum'] case final o? when o.isNotEmpty) {
-    return p(ParameterLook.choice, lo: 0, hi: o.length - 1.0, opts: o);
-  }
-  if (ui != null) {
-    if (ui == 'onoff' || ui == 'bool') {
-      return p(ParameterLook.toggle, lo: 0, hi: 1);
-    }
-    final look = ParameterLook.values.where((l) => l.name == ui).firstOrNull;
-    if (look != null) return p(look);
-  }
-  if (d.type == WgslType.boolean || a.containsKey('toggle')) {
-    return p(ParameterLook.toggle, lo: 0, hi: 1);
-  }
-  if (d.type == WgslType.vec3 || d.type == WgslType.vec4) {
-    return p(ParameterLook.color);
-  }
-  if (d.type == WgslType.vec2) {
-    return p(ParameterLook.point, lo: min ?? -1, hi: max ?? 1);
-  }
-  final rad =
-      unit == 'rad' ||
-      (min != null &&
-          max != null &&
-          (max - math.pi).abs() < .01 &&
-          (min + math.pi).abs() < .01);
-  if (unit == '°' || unit == 'deg' || rad) {
-    final s = rad ? math.pi / 180 : 1.0;
-    return p(
-      ParameterLook.angle,
-      lo: min == null ? -180 : min / s,
-      hi: max == null ? 180 : max / s,
-      scale: s,
-      u: '°',
-    );
-  }
-  if (unit == '%') {
-    return p(ParameterLook.percent, lo: min ?? 0, hi: max ?? 100);
-  }
-  if (whole && min != null && max != null && max - min <= 12) {
-    return p(ParameterLook.stepper);
-  }
-  if (min != null && max != null) {
-    if (min < 0 && max > 0 && (min.abs() - max).abs() <= max * .5) {
-      return p(ParameterLook.bipolar);
-    }
-    return p(ParameterLook.bar);
-  }
-  return p(ParameterLook.scrub);
 }

@@ -27,7 +27,7 @@ import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
 import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
-import 'package:motolii/workspace/dock/common/shelf_tags.dart';
+import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/dock_controllers.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
@@ -41,6 +41,8 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/tool_panel/tool_panel.dart';
 import 'package:motolii/workspace/window/panes.dart';
+
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 void main() {
   test('parses panel list, render tree, and action ops cleanly', () {
@@ -235,11 +237,7 @@ struct Params {
               kind: Kind.shape,
               title: 'Shape',
               cards: [
-                CardDeclaration(
-                  'Diagonal Blur',
-                  diagBlur,
-                  toneOf: () => Grey.g76,
-                ),
+                wgslCard('Diagonal Blur', diagBlur, toneOf: () => Grey.g76),
               ],
             ),
             snapshot: const InspectorSnapshot(
@@ -473,7 +471,7 @@ struct Params {
             const {},
             const {},
           ));
-      final decl = CardDeclaration('Sound', '''
+      final decl = wgslCard('Sound', '''
 struct Params {
   /// @label(Start) @ui(bar) @range(20, 12000) @default(60)
   js_rise_start: f32,
@@ -1146,10 +1144,6 @@ process.stdout.write(JSON.stringify(tree));
 
     // Data URI decodes once and returns stable cached MemoryImage.
     const dataUri = 'data:image/png;base64,iVBORw0KGgo=';
-    final d1 = decodePanelImageBytes(dataUri, baseFile.path);
-    final d2 = decodePanelImageBytes(dataUri, baseFile.path);
-    expect(d1, isNotNull);
-    expect(identical(d1, d2), isTrue);
     final mp1 = resolvePanelImageProvider(dataUri, baseFile.path);
     final mp2 = resolvePanelImageProvider(dataUri, baseFile.path);
     expect(mp1, isA<MemoryImage>());

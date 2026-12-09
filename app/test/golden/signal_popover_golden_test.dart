@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
@@ -19,6 +18,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/font_files.dart' show loadFontFile;
 
 import '../main_tests_only.dart';
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 InspectorEdits _noopEdits() => InspectorEdits(
   onRoute: (_) {},
@@ -37,7 +37,7 @@ Widget _sheet({
   live,
 }) {
   Grey.shade.value = light ? Shade.light : Shade.dark;
-  final groupCard = CardDeclaration('Group', '''
+  final groupCard = wgslCard('Group', '''
 struct Params {
   /// @label(Apply) @ui(select) @words(composite each)
   group_apply: f32,

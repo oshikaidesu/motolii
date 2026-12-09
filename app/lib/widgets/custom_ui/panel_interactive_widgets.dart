@@ -1,6 +1,8 @@
 // Interactive visual editors for VST custom panels:
 // `ui.curve` (multi-point FabFilter/EQ curve), `ui.gradient` (multi-stop color bar),
 // and `ui.picker` (Live2D / Rigify character body picker with draggable control pins).
+import 'package:motolii/skin/panel_style.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';

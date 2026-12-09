@@ -109,7 +109,4 @@ class FontCommands {
       textStyles: textStyles,
     );
   }
-
-  /// Sets the font file of the text layer [layer] to [face].
-  void setFace(int layer, String face) => setLayerFace(c.ws, layer, face);
 }

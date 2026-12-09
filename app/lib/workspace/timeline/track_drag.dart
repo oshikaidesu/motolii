@@ -410,14 +410,8 @@ class TrackDrag extends ChangeNotifier {
     slipRangeOf: (l) => _slip.wholeOf(workspace!, l),
   );
 
-  /// Press: unified immediate selection for bars, keys, and stretches (both bar rows and property lanes).
-  void tapDown(Offset p) => _tap.tapDownHit(workspace!, _viewport, p, hitAt(p));
-
   /// Click release (only fires when the gesture did not become a drag).
   void tapUp(Offset p) => _tap.tapUpHit(workspace!, _viewport, p, null, hitAt);
-
-  /// Cursor for the pointer at [p].
-  MouseCursor cursorAt(Offset p) => cursorForTrackHit(hitAt(p));
 
   bool _grabHit(Offset p, TrackHit hit) {
     final ws = workspace!, v = _viewport.view;

@@ -21,22 +21,6 @@ import 'package:motolii/widgets/dice_painter.dart' show DicePainter;
 import 'package:motolii/widgets/media.dart' show Draw;
 import 'package:motolii/widgets/text_gestures.dart' show TypedField;
 
-/// Curated witty & stress-testing typography specimens (JP + EN).
-const textSpecimens = <String>[
-  '「辻」と｜東京《とうきょう》の組版。',
-  '¥1,980円 — 2026年 かな漢字',
-  'Item\t12.50\nTotal\t48.00',
-  'You are avoiding real work by kerning this.',
-  'Sphinx of black quartz, judge my vow.',
-  'いろはにほへと ちりぬるを',
-];
-
-/// Returns the next specimen after [current], cycling smoothly.
-String nextTextSpecimen(String current) {
-  final idx = textSpecimens.indexOf(current);
-  return textSpecimens[(idx + 1) % textSpecimens.length];
-}
-
 const _smartRules = <(String, String)>[
   ('...', '…'),
   ('-->', '⟶'),
@@ -53,22 +37,6 @@ const _smartRules = <(String, String)>[
   ('1/4', '¼'),
   ('3/4', '¾'),
 ];
-
-/// Applies non-intrusive smart typography replacements ONLY on forward insertion
-/// (when [next] is longer than [prev]), so hitting Backspace immediately reverts cleanly.
-String applySmartTypography(String prev, String next) {
-  if (next.length <= prev.length) return next;
-  return applySmartTypographyValue(
-    TextEditingValue(
-      text: prev,
-      selection: TextSelection.collapsed(offset: prev.length),
-    ),
-    TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
-    ),
-  ).text;
-}
 
 /// Caret-aware live transformer for [TypedField] that converts only the newly
 /// typed suffix right before the cursor on forward insertion, allowing repeated

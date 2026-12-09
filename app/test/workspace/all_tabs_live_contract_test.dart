@@ -44,6 +44,8 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
 
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
+
 typedef _LaterCall = ({
   String call,
   int layer,
@@ -447,7 +449,7 @@ struct VismDemo {
   fill: color,
 }
 ''';
-        final card = CardDeclaration(
+        final card = wgslCard(
           'VismDemo',
           cardDecl,
           toneOf: () => const Color(0xFF000000),

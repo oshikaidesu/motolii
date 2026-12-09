@@ -1,6 +1,8 @@
 // Evaluates and renders an effect's custom JS Inspector card UI (`<effect>.ui.js`
 // sidecar or co-located `renderCard(ctx)` in a `.js`/TSL effect).
 // 詳細: docs/design/custom_panels.md
+import 'package:motolii/storage/script_watch.dart' show ScriptFileWatcher;
+
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';

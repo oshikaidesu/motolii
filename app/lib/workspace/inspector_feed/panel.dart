@@ -47,8 +47,6 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraReleaseTarget;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show cardCustomUiOf;
-import 'package:motolii/workspace/state/document/command_writes.dart'
-    show alignPicked;
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show cardGuideOf, cardHintOf, cardIoSummaryOf, cardPreviewPathOf;
@@ -907,7 +905,6 @@ class _InspectorPanelState extends State<InspectorPane> {
               isMulti || !own || l == null || l.kind != LayerKind.text
               ? null
               : (scope) => textStyleExpressionPut(ws, activeScope: scope),
-          propScale: l == null ? null : (prop) => propScaleOf(ws, l.id, prop),
           layerChoices: l == null
               ? null
               : () => [
@@ -945,19 +942,6 @@ class _InspectorPanelState extends State<InspectorPane> {
               ? null
               : () => cameraReleaseTarget(ws, l!.id),
           onSelectLayer: (id) => ws.select(id),
-          onAlign:
-              !own ||
-                  l == null ||
-                  l.kind == LayerKind.audio ||
-                  l.kind == LayerKind.camera ||
-                  l.kind == LayerKind.environment
-              ? null
-              : (how) {
-                  final all = activeIds.length > 1 ? activeIds : [l.id];
-                  if (projectOpen(ws) && all.isNotEmpty) {
-                    ws.after(alignPicked(ws, how, all));
-                  }
-                },
           onDetachAudio:
               isMulti ||
                   !own ||

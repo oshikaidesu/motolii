@@ -417,9 +417,7 @@ class _Command extends Action<CommandIntent> {
   // other shortcuts (Opt+Arrow word move, Cmd+D, Cmd+[/], etc.) belong to the editor.
   static const _allowedInTextInput = {
     'file.new',
-    'file.open',
     'file.home',
-    'file.save',
     'file.render',
     'file.settings',
     'edit.undo',

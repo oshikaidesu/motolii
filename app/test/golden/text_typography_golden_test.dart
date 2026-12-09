@@ -20,6 +20,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/font_files.dart' show loadFontFile;
 import 'package:motolii/widgets/text_gestures.dart' show wordsPicked;
 
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
+
 const _text = '''
 struct Params {
   /// @label(Text) @unit(words)
@@ -99,11 +101,7 @@ Widget _card({
   required ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>
   live,
 }) {
-  final card = CardDeclaration(
-    'Text',
-    _text,
-    toneOf: () => const Color(0xFF9AA4B2),
-  );
+  final card = wgslCard('Text', _text, toneOf: () => const Color(0xFF9AA4B2));
   return SizedBox(
     width: 340,
     child: InspectorHost(
@@ -167,7 +165,7 @@ void main() {
         ));
     addTearDown(live.dispose);
 
-    final cardDecl = CardDeclaration(
+    final cardDecl = wgslCard(
       'Text',
       _text,
       toneOf: () => const Color(0xFF9AA4B2),

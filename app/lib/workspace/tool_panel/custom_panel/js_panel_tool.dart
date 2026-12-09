@@ -1,6 +1,8 @@
 // Hosts one `.js` custom panel inside ToolPanel: delegates QuickJS evaluation
 // and document ops to custom_panel_service.dart.
 // 詳細: docs/design/custom_panels.md
+import 'package:motolii/storage/script_watch.dart' show ScriptFileWatcher;
+
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';

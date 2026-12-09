@@ -97,9 +97,6 @@ class TimelineMediaCache extends ChangeNotifier {
   @visibleForTesting
   int get cachedFrameLayerCount => _frames.length;
 
-  @visibleForTesting
-  int get cachedWaveLayerCount => _waves.length;
-
   @override
   void dispose() {
     _disposed = true;

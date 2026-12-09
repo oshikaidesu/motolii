@@ -5,8 +5,6 @@ import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-export 'package:motolii/skin/hex_color.dart' show hexOfColor;
-
 /// A color palette: the starters, the user's saved ones, or one taken from a photo.
 class ColorPalette {
   const ColorPalette(

@@ -10,6 +10,7 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 
 import '../main_tests_only.dart';
+import 'wgsl_card_fixture.dart' show wgslCard;
 
 // Two cards. The fields of the first, in order: v_amount, v_center.x, v_center.y, v_mode, v_x (a colour has no number).
 const _first = '''
@@ -34,8 +35,8 @@ InspectorValues _doc() {
   final doc = InspectorValues(
     Kind.shape,
     cards: [
-      CardDeclaration('First', _first, toneOf: _tone),
-      CardDeclaration('Second', _second, toneOf: _tone),
+      wgslCard('First', _first, toneOf: _tone),
+      wgslCard('Second', _second, toneOf: _tone),
     ],
   );
   addTearDown(doc.dispose);
@@ -81,7 +82,7 @@ struct Media {
 ''';
       final doc = InspectorValues(
         Kind.text,
-        cards: [CardDeclaration('Media', decl, toneOf: _tone)],
+        cards: [wgslCard('Media', decl, toneOf: _tone)],
       );
       addTearDown(doc.dispose);
       expect(doc.strings, {'v_fill': '#FFFFFF'});

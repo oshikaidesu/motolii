@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/noise_modulator.dart';
 import 'package:motolii/inspector/group/group_body.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
@@ -16,6 +15,8 @@ import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/inspector/values_card.dart';
+
+import 'wgsl_card_fixture.dart' show wgslCard;
 
 InspectorEdits _noopEdits({
   void Function(Map<String, String> changed)? onWords,
@@ -243,13 +244,13 @@ void main() {
         seed: 72.55,
       );
 
-      final groupCard = CardDeclaration('Group', '''
+      final groupCard = wgslCard('Group', '''
 struct Params {
   /// @label(Apply) @ui(select) @words(composite each)
   group_apply: f32,
 }
 ''', toneOf: () => const Color(0xFF7B9DFF));
-      final blurCard = CardDeclaration('Blur', '''
+      final blurCard = wgslCard('Blur', '''
 struct Params {
   /// @label(Radius) @ui(bar) @range(0, 100) @unit(px) @default(12)
   radius: f32,

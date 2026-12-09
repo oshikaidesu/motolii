@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfRgbFloats;
+import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
@@ -116,19 +116,6 @@ Map<String, double> paramDefaults(Parameter p) => switch (p.look) {
   ParameterLook.color => const {},
   _ => {InspectorKey.value(p.id): p.def},
 };
-
-/// A colour parameter's default as #RRGGBB, from its 0–1 components.
-String paramColor(FieldDeclaration d) {
-  final c = [
-    for (final s in d.attrs['default'] ?? const <String>[])
-      double.tryParse(s) ?? 1,
-  ];
-  return hexOfRgbFloats(
-    c.elementAtOrNull(0) ?? 1,
-    c.elementAtOrNull(1) ?? 1,
-    c.elementAtOrNull(2) ?? 1,
-  );
-}
 
 /// A small colour chip: one colour from [hex], or a gradient through [ramp].
 class Swatch extends StatelessWidget {

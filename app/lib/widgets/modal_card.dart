@@ -12,8 +12,7 @@ import 'package:motolii/widgets/app_glyphs.dart';
 import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/controls.dart' show Pressable;
 import 'package:motolii/widgets/disclosure_triangle.dart';
-import 'package:motolii/widgets/ime_guard.dart'
-    show ImeSafeDismissAction, isAnyImeComposing;
+import 'package:motolii/widgets/ime_guard.dart' show ImeSafeDismissAction;
 import 'package:motolii/widgets/list_select.dart';
 
 /// A dialog card over a scrim. It closes itself the way a Mac or Windows dialog does: a press on the scrim, Esc and Cmd+. call [onClose],
@@ -52,9 +51,6 @@ class ModalCard extends StatefulWidget {
 
   /// True while any [ModalCard] dialog is open.
   static bool get isAnyOpen => _ModalCardState.isAnyOpen;
-
-  /// True while the focused text field has an active IME composition.
-  static bool isImeComposing() => isAnyImeComposing();
 
   @override
   State<ModalCard> createState() => _ModalCardState();

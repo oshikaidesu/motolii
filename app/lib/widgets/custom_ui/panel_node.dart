@@ -1,6 +1,7 @@
 // Shared declarative JSON model for both Custom Tabs (shelves/panels/*.js) and
 // Effect Custom Inspector Cards (<effect>.ui.js / TSL renderCard).
 // 詳細: docs/design/custom_panels.md
+import 'package:motolii/skin/panel_style.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
@@ -11,7 +12,6 @@ import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
 import 'package:motolii/widgets/custom_ui/panel_ops.dart';
 import 'package:motolii/widgets/custom_ui/panel_shader.dart'
     show PanelShaderSpec;
-import 'package:motolii/widgets/custom_ui/panel_style.dart';
 
 export 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
     show CurvePoint, GradientStop, PickerPin;

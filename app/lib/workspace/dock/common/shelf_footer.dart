@@ -21,11 +21,9 @@ class ShelfFooter extends StatelessWidget {
     this.onAction,
     this.done = false,
     this.doneLabel = 'Added',
-    this.destructive = false,
     this.fresh = false,
     this.lasts,
     this.more,
-    this.extra,
   });
 
   /// Whether the action creates a new layer instead of changing the selected one. The target then reads 'to new layer'.
@@ -33,9 +31,6 @@ class ShelfFooter extends StatelessWidget {
 
   /// A widget beside the action button, such as a three-dot menu as in Spotify.
   final Widget? more;
-
-  /// Extra content below the meta line, such as tags.
-  final Widget? extra;
 
   /// A widget beside the target saying how long the new layer lasts. The user chooses it before the layer is placed.
   final Widget? lasts;
@@ -51,9 +46,6 @@ class ShelfFooter extends StatelessWidget {
 
   /// Whether the action has been done. The button then shows [doneLabel] and does nothing.
   final bool done;
-
-  /// When true (e.g. 'Remove'), uses a calm destructive surface instead of the primary accent CTA.
-  final bool destructive;
   @override
   Widget build(BuildContext context) {
     final ws = WorkspaceScope.of(context, {
@@ -161,10 +153,6 @@ class ShelfFooter extends StatelessWidget {
                         ],
                       ],
                     ),
-                    if (extra case final e?) ...[
-                      SizedBox(height: Shape.s(4)),
-                      e,
-                    ],
                   ],
                 ),
               ),
@@ -182,28 +170,18 @@ class ShelfFooter extends StatelessWidget {
                   padding: EdgeInsets.symmetric(horizontal: Shape.s(10)),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: done
-                        ? WindowTokens.raised
-                        : destructive
-                        ? (h ? WindowTokens.raised : WindowTokens.well)
-                        : WindowTokens.accent,
+                    color: done ? WindowTokens.raised : WindowTokens.accent,
                     borderRadius: Shape.round(WindowTokens.radius),
                     border: Border.all(
                       color: done
                           ? DarkGrey.transparent
-                          : destructive
-                          ? (h ? Role.error.withValues(alpha: 0.6) : Grey.g26)
                           : (h ? Grey.g95 : DarkGrey.transparent),
                     ),
                   ),
                   child: Text(
                     done ? doneLabel : action,
                     style: TextStyles.name(
-                      done
-                          ? Grey.g76
-                          : destructive
-                          ? (h ? Role.error : Grey.g91)
-                          : WindowTokens.onAccent,
+                      done ? Grey.g76 : WindowTokens.onAccent,
                     ).bold,
                   ),
                 ),

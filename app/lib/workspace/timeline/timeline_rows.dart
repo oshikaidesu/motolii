@@ -126,9 +126,6 @@ class TimelineRows extends ChangeNotifier {
   /// Whether the dragged row is currently playing its drop-settle animation.
   bool get isSettling => _settleFrom != null;
 
-  /// The layer currently being drag-reordered vertically, or null when idle.
-  int? get draggingLayerId => _draggingLayerId;
-
   /// The index in [order] of the layer row being drag-reordered, or null when idle.
   int? get draggingRowIndex => _draggingRowIndex;
 

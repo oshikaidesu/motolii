@@ -48,7 +48,6 @@ extension WorkspaceMenus on WorkspaceState {
       ...editCommands(),
       ...layerCommands(),
       ...arrangeCommands(),
-      'play.toggle': () => ws.playing = !ws.playing,
       ...abletonCommands(ws), // Ableton Live's keys: see command_actions.dart.
       ...stageToolCommands(ws), // The canvas tools: see stage.dart.
       'frame.first': () => step(-ws.frame),

@@ -21,6 +21,8 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/widgets/disclosure_triangle.dart'
     show DisclosureTriangle;
 
+import 'wgsl_card_fixture.dart' show wgslCard;
+
 // Fill as workspace/inspector_feed/cards.dart writes it from engine/document/card_table.h and values.h: the gradient's
 // Angle/Stretch/Past end carry fold="Gradient", so they come after an `// @advanced(Gradient)` marker.
 const _fill = '''
@@ -71,11 +73,7 @@ void main() {
               kind: Kind.shape,
               title: 'Rectangle 1',
               cards: [
-                CardDeclaration(
-                  'Fill',
-                  _fill,
-                  toneOf: () => const Color(0xFF9AA4B2),
-                ),
+                wgslCard('Fill', _fill, toneOf: () => const Color(0xFF9AA4B2)),
               ],
             ),
             snapshot: InspectorSnapshot(numbers: numbers, words: words),
@@ -256,7 +254,7 @@ struct Params {
                 kind: Kind.shape,
                 title: 'Rect',
                 cards: [
-                  CardDeclaration(
+                  wgslCard(
                     'Fill',
                     fillWithMedia,
                     toneOf: () => const Color(0xFF9AA4B2),

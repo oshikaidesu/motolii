@@ -13,6 +13,8 @@ import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 
+import 'wgsl_card_fixture.dart' show wgslCard;
+
 const _blending = '''
 struct Params {
   /// @label(Blend) @enum(normal, multiply, overlay, linear_burn, linear_light, vivid_light, pin_light, darker_color, lighter_color, subtract, divide) @default(0)
@@ -53,7 +55,7 @@ void main() {
               kind: Kind.shape,
               title: 'Shape 1',
               cards: [
-                CardDeclaration(
+                wgslCard(
                   'Blending',
                   _blending,
                   toneOf: () => const Color(0xFF9AA4B2),

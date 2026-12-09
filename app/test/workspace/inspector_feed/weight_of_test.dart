@@ -1,8 +1,10 @@
 // An effect's values reach the Inspector named with the ID of its one use; their weights must still be found.
+import 'package:motolii/workspace/state/inspector/inspector_reads.dart'
+    show isEndImageParam;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/workspace/inspector_feed/cards.dart'
-    show autoHeroLimit, isEndImageParam, splitCardParams, weightOf;
+    show autoHeroLimit, splitCardParams, weightOf;
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 
 void main() {

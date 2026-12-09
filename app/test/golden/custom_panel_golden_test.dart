@@ -24,6 +24,7 @@ import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show buildCardCustomContent;
 
 import '../main_tests_only.dart';
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
 const _diagBlur = '''
 struct Params {
@@ -278,7 +279,7 @@ void main() {
           const {},
         ));
     addTearDown(live.dispose);
-    final blurDecl = CardDeclaration(
+    final blurDecl = wgslCard(
       'Diagonal Blur',
       _diagBlur,
       toneOf: () => InspectorSkin.toneBlend,

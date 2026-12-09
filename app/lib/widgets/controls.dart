@@ -228,7 +228,6 @@ class ChipLook {
     this.onInk,
     this.edge,
     this.hoverEdge,
-    this.onEdge,
     this.bezel = false,
     this.leadBar,
     this.onWeight,
@@ -244,8 +243,8 @@ class ChipLook {
   final double padX, padY, radius, edgeWidth;
   final bool center, press;
 
-  /// Border colours for idle, hover, and selected states.
-  final Color? edge, hoverEdge, onEdge;
+  /// Border colours for idle and hover states.
+  final Color? edge, hoverEdge;
 
   /// Subtle macOS push-control optics (0.5px light hairline + grounding micro-shadow) when not selected.
   final bool bezel;
@@ -411,7 +410,7 @@ class Chip extends StatelessWidget {
       final ink = on ? l.onInk ?? l.ink : (lit ? l.hoverInk ?? l.ink : l.ink);
       final useBezel = l.bezel && !on;
       final borderColor = on
-          ? l.onEdge
+          ? null
           : (lit ? l.hoverEdge ?? l.edge : l.edge) ??
                 (useBezel ? WindowTokens.bezelEdge : null);
       final borderWidth = l.edge == null && useBezel ? 0.5 : l.edgeWidth;
@@ -527,12 +526,10 @@ class Segmented extends StatefulWidget {
     required this.index,
     required this.onChanged,
     this.glyphs,
-    this.glyphOnly = false,
     this.itemKeys,
     this.subtle = false,
     this.compact = false,
     this.expand = true,
-    this.previewPressedIndex,
   });
   final List<String> items;
   final int index;
@@ -541,9 +538,6 @@ class Segmented extends StatefulWidget {
   /// A picture for each option, drawn in a 16 x 14 box before its word with the given stroke, so the option reads
   /// by its shape (Transform's flat square, tilted card and cube for 2D, 2.5D and 3D).
   final List<void Function(Canvas c, Paint stroke)>? glyphs;
-
-  /// Draw only [glyphs] inside each segment and move [items] into tooltips and semantics.
-  final bool glyphOnly;
 
   /// Optional per-segment keys (for widget tests targeting individual choices).
   final List<Key?>? itemKeys;
@@ -556,9 +550,6 @@ class Segmented extends StatefulWidget {
 
   /// Whether segments stretch equally across the available width.
   final bool expand;
-
-  /// Optional deterministic pressed-segment index for Golden tests and previews.
-  final int? previewPressedIndex;
 
   @override
   State<Segmented> createState() => _SegmentedState();
@@ -605,8 +596,7 @@ class _SegmentedState extends State<Segmented> {
       semanticLabel: items[i],
       builder: (context, st, _) {
         final selected = i == safeIdx;
-        final down =
-            (active && st.isPressed) || widget.previewPressedIndex == i;
+        final down = active && st.isPressed;
         final hot = active && !selected && (st.isHovered || st.isFocused);
         final fg = selected
             ? (widget.subtle ? Grey.g95 : Accent.on)
@@ -616,8 +606,7 @@ class _SegmentedState extends State<Segmented> {
             ? Shape.s(4)
             : Shape.s(widget.compact ? 6 : 8);
         final g = widget.glyphs?.elementAtOrNull(i);
-        final showText =
-            !(widget.glyphOnly && g != null) && items[i].isNotEmpty;
+        final showText = items[i].isNotEmpty;
         final tile = AnimatedContainer(
           duration: Motion.spatialFastDur,
           curve: Motion.spatialCurve,
@@ -638,9 +627,7 @@ class _SegmentedState extends State<Segmented> {
               children: [
                 if (g != null) ...[
                   CustomPaint(
-                    size: widget.glyphOnly
-                        ? const Size(20, 13)
-                        : const Size(15, 13),
+                    size: const Size(15, 13),
                     painter: _StrokeGlyph(g, fg),
                   ),
                   if (showText) SizedBox(width: Shape.s(5)),
@@ -659,9 +646,7 @@ class _SegmentedState extends State<Segmented> {
             ),
           ),
         );
-        return (widget.glyphOnly && g != null && items[i].isNotEmpty)
-            ? Tip(items[i], child: tile)
-            : tile;
+        return tile;
       },
     );
 

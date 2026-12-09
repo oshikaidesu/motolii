@@ -90,14 +90,12 @@ class CardActions {
     this.textClasses,
     this.hasTextStyleExpr = false,
     this.onTextStyleExpr,
-    this.propScale,
     this.layerChoices,
     this.cardCustomContent,
     this.pickingTarget = false,
     this.onPickTarget,
     this.onReleaseTarget,
     this.onSelectLayer,
-    this.onAlign,
     this.onDetachAudio,
     this.detachingAudio,
     this.onUnlock,
@@ -239,9 +237,6 @@ class CardActions {
   /// Opens an existing `textStyles()` expression in Code, or attaches a fresh one seeded with [activeScope].
   final void Function(String? activeScope)? onTextStyleExpr;
 
-  /// Scale `(k, offset)` converting document units to inspector display units (`shown = doc * k + offset`).
-  final (double, double) Function(String prop)? propScale;
-
   /// Layers available in the current composition for Audio / Layer signal sources.
   final List<MacroLayerChoice> Function()? layerChoices;
 
@@ -260,9 +255,6 @@ class CardActions {
 
   /// Selects another layer.
   final void Function(int id)? onSelectLayer;
-
-  /// Aligns or distributes the selected layer(s) (`left`, `centre`, `right`, `top`, `middle`, `bottom`, `across`, `down`).
-  final void Function(String how)? onAlign;
 
   /// Unlocks the currently inspected layer (or its locking parent group).
   final VoidCallback? onUnlock;

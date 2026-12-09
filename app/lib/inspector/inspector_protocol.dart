@@ -14,9 +14,6 @@ abstract final class InspectorKey {
   /// Encodes an Inspector key (e.g. `v_opacity` or `v_position`) as a keyframe watcher key (`key:v_opacity`).
   static String keyed(String inspectorKey) => '$keyedPrefix$inspectorKey';
 
-  /// Encodes a raw engine property name directly as a keyframe watcher key (`key:v_<name>`).
-  static String keyedValue(String name) => '$keyedPrefix$valuePrefix$name';
-
   /// Encodes a 2D sub-axis value key (e.g. `v_center.x`).
   static String subValue(String name, String axis) => '$valuePrefix$name.$axis';
 

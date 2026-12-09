@@ -29,6 +29,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show buildCardCustomContent;
 
+import '../inspector/wgsl_card_fixture.dart' show wgslCard;
+
 const _demoParams = '''
 struct Params {
   /// @label(Amount) @ui(bar) @range(0, 1) @default(0.68)
@@ -76,7 +78,7 @@ Widget _vstCardColumn({
   required ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>
   live,
 }) {
-  final decl = CardDeclaration(cardTitle, _demoParams, toneOf: () => tone);
+  final decl = wgslCard(cardTitle, _demoParams, toneOf: () => tone);
   return Expanded(
     child: Column(
       mainAxisSize: MainAxisSize.min,

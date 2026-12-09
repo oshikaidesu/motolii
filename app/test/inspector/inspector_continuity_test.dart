@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_header.dart';
@@ -13,6 +12,8 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
+
+import 'wgsl_card_fixture.dart' show wgslCard;
 
 Color _tone() => const Color(0xFF7FB8B0);
 
@@ -46,7 +47,7 @@ void main() {
     'locked InspectedLayer blocks card body with IgnorePointer + 0.48 opacity while Unlock fires',
     (tester) async {
       var unlocked = 0;
-      final card = CardDeclaration('Look', _toggleWgsl, toneOf: _tone);
+      final card = wgslCard('Look', _toggleWgsl, toneOf: _tone);
       final doc = InspectorValues(Kind.shape, cards: [card])
         ..layer = InspectedLayer(
           kind: Kind.shape,
@@ -105,7 +106,7 @@ void main() {
     'hidden and soloDimmed InspectedLayer render quiet status strips and Show callback',
     (tester) async {
       var shown = 0;
-      final card = CardDeclaration('Look', _toggleWgsl, toneOf: _tone);
+      final card = wgslCard('Look', _toggleWgsl, toneOf: _tone);
       final doc = InspectorValues(Kind.shape, cards: [card])
         ..layer = InspectedLayer(
           kind: Kind.shape,

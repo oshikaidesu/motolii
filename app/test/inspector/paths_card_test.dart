@@ -13,6 +13,8 @@ import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 
+import 'wgsl_card_fixture.dart' show wgslCard;
+
 const _paths = '''
 struct Params {
   /// @label(Points) @ui(bar) @range(3, 12) @unit() @default(5)
@@ -75,11 +77,7 @@ void main() {
             kind: Kind.shape,
             title: 'Star 1',
             cards: [
-              CardDeclaration(
-                'Paths',
-                _paths,
-                toneOf: () => const Color(0xFF9AA4B2),
-              ),
+              wgslCard('Paths', _paths, toneOf: () => const Color(0xFF9AA4B2)),
             ],
           ),
           snapshot: InspectorSnapshot(numbers: numbers, words: words),
@@ -194,7 +192,7 @@ struct Params {
             kind: Kind.shape,
             title: 'Photo',
             cards: [
-              CardDeclaration(
+              wgslCard(
                 'Paths',
                 imagePaths,
                 toneOf: () => const Color(0xFF9AA4B2),

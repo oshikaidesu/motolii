@@ -16,6 +16,7 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 
 import '../main_tests_only.dart';
+import 'wgsl_card_fixture.dart' show wgslCard;
 
 // One card: v_amount (default 4) and v_x (default 0). The second text differs from the first only in a default,
 // the third declares one more value.
@@ -50,9 +51,7 @@ InspectedLayer _layer({
   title: title,
   kindWord: kindWord,
   cardsOff: cardsOff,
-  cards: [
-    CardDeclaration('First', wgsl, toneOf: () => const Color(0xFF000000)),
-  ],
+  cards: [wgslCard('First', wgsl, toneOf: () => const Color(0xFF000000))],
 );
 
 typedef _Live =
@@ -178,7 +177,10 @@ void main() {
       await bench.pump(layer: _layer(wgsl: _cardOtherDefault));
       expect(bench.seen.doc, same(first));
       expect(bench.seen.builds, 1);
-      expect((first.cards.single.wgsl, first.numbers['v_amount']), (_card, 4));
+      expect(
+        (first.cards.single.params.single.def, first.numbers['v_amount']),
+        (4, 4),
+      );
 
       await bench.pump(layer: _layer(wgsl: _cardOneMore));
       final second = bench.seen.doc;

@@ -1,4 +1,6 @@
 // Flutter-native FragmentShader widget (`ui.shader`) for 60fps GPU visualizers inside custom cards.
+import 'package:motolii/skin/panel_style.dart';
+
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 

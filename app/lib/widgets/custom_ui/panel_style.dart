@@ -9,9 +9,7 @@ import 'package:motolii/skin/panel_style.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/storage/disk.dart' show putBounded;
 import 'package:motolii/storage/script_files.dart'
-    show maxRelativeFileBytes, readRelativeBytes, relativeImageProvider;
-
-export 'package:motolii/skin/panel_style.dart';
+    show maxRelativeFileBytes, relativeImageProvider;
 
 /// Active custom-UI theme, stripped to neutral defaults when `ColorTheme.customCardSkins` is off.
 PanelThemeData effectivePanelTheme(BuildContext context) =>
@@ -59,16 +57,6 @@ Uint8List? _decodeDataImageUri(String trimmed) {
   } catch (_) {
     return null;
   }
-}
-
-/// Decodes a `data:image/...` URI or reads an image strictly inside [baseFile]'s folder.
-Uint8List? decodePanelImageBytes(String src, String baseFile) {
-  final trimmed = src.trim();
-  if (trimmed.isEmpty) return null;
-  if (trimmed.startsWith('data:image/')) {
-    return _decodeDataImageUri(trimmed);
-  }
-  return readRelativeBytes(baseFile, trimmed);
 }
 
 /// Returns a stable, bounded-cached [ImageProvider] for a `data:image/...` URI or

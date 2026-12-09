@@ -204,62 +204,6 @@ class _BentoChunk extends StatelessWidget {
   }
 }
 
-/// Standalone bento widget kept for direct callers/tests.
-class Bento extends StatelessWidget {
-  const Bento(
-    this.boxes,
-    this.c,
-    this.colors, {
-    super.key,
-    this.grid = false,
-    this.commands,
-  });
-
-  final bool grid;
-  final List<BentoBox> boxes;
-  final ShelfContext c;
-  final ColorsController colors;
-  final ColorCommands? commands;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final cols = math.max(1, box.maxWidth ~/ Shape.z(colors.saved.tile)),
-          unit = box.maxWidth / cols,
-          gap = Shape.s(3),
-          cmds = commands ?? ColorCommands(c, colors);
-      Widget tile(BentoBox b) => b.grad != null
-          ? _GradientTile('grad-${b.i}', b.grad!, c, colors, cmds)
-          : _ColorBox(b, c, colors, cmds);
-      if (grid) {
-        return ContextMenu(
-          key: colors.boxMenu,
-          child: Wrap(
-            spacing: gap,
-            runSpacing: gap,
-            children: [
-              for (final b in boxes)
-                SizedBox(width: unit - gap, height: unit - gap, child: tile(b)),
-            ],
-          ),
-        );
-      }
-      return ContextMenu(
-        key: colors.boxMenu,
-        child: _BentoChunk(
-          boxes: boxes,
-          cols: cols,
-          unit: unit,
-          gap: gap,
-          seed: colors.dice,
-          colors: colors,
-          tile: tile,
-        ),
-      );
-    },
-  );
-}
-
 /// A color's box. Hover highlights only this swatch; selection highlights only [colors.pickedBox].
 class _ColorBox extends StatelessWidget {
   const _ColorBox(this.b, this.c, this.colors, this.commands);

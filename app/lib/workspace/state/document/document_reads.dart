@@ -18,7 +18,3 @@ int? documentRate(WorkspaceController ws) => ws.inside?.rate;
 
 /// How long the project has been worked on, in whole seconds. Null when not connected.
 int? documentEdited(WorkspaceController ws) => ws.inside?.edited;
-
-/// Samples process CPU %, busiest-core CPU %, and system RAM % via Rust `sysinfo`. Null when not connected.
-({int cpu, int peak, int ram})? systemLoadNow(WorkspaceController ws) =>
-    ws.inside?.systemLoad();
