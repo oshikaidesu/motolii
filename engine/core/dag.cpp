@@ -51,7 +51,7 @@ int layer_below_in_order(const CoreDocument& doc, int layerId) {
     const Layer* l = doc.layer(cand);
     if (!l || !l->visible) continue;
     const std::string k = l->kind;
-    if (k == "camera" || k == "light" || k == "sound" || k == "environment") {
+    if (k == "camera" || k == "light" || k == "environment") {
       continue;
     }
     if (k == "shape" && doc.eval_word(cand, "shape", "") == "null") continue;
@@ -298,7 +298,7 @@ bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
       }
     }
     if (belongsToFx) continue;
-    const bool anim = prop.keyframes.size() > 1 || !prop.expression.empty();
+    const bool anim = prop.keyframes.size() > 1;
     if (is_transform_prop(pname)) {
       mix_str(transformHash, pname);
       mix_u64(transformHash, prop.version);
@@ -331,7 +331,7 @@ bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
       if (!is_effect_prop_for(pname, step.id)) continue;
       mix_str(fxHash, pname);
       mix_u64(fxHash, prop.version);
-      if (prop.keyframes.size() > 1 || !prop.expression.empty()) {
+      if (prop.keyframes.size() > 1) {
         mix_u64(fxHash, timeKey);
         animFx = true;
       }
@@ -575,8 +575,7 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
           continue;
         }
         if (pname.find("picture_ref") == std::string::npos) continue;
-        if (prop.keyframes.size() > 1 || !prop.expression.empty())
-          anyAnimEdgeRef = true;
+        if (prop.keyframes.size() > 1) anyAnimEdgeRef = true;
         const int ref = (int)std::lround(evalEdgeNum(pname));
         if (ref > 0 && ref != lid) {
           const auto mIt = finalImageNodes.find(ref);

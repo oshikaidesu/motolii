@@ -125,13 +125,8 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     if (!(strncmp(word, "field:", 6) == 0 && word[6] != '\0'))
       return d.error = std::string(name) + " is a number, told by set", false;
   }
-  if (word && v->words && *v->words && !doc_among(v->words, word)) {
-    const bool roomHdrFile = !strcmp(name, "room") && *word &&
-                             (std::filesystem::path(word).extension() == ".hdr" ||
-                              std::filesystem::path(word).extension() == ".HDR");
-    if (!roomHdrFile)
-      return d.error = std::string(name) + " is one of: " + v->words, false;
-  }
+  if (word && v->words && *v->words && !doc_among(v->words, word))
+    return d.error = std::string(name) + " is one of: " + v->words, false;
   // A name that the layer's file has.
   if (word && *word &&
       (!strcmp(name, "marker") || !strcmp(name, "animation"))) {

@@ -354,16 +354,6 @@ std::string doc_fx_join(const std::vector<std::string>& list) {
   for (const std::string& w : list) all += (all.empty() ? "" : " ") + w;
   return all;
 }
-double doc_most(Doc& d, int layer, const char* name, double otherwise) {
-  double most = doc_number(d, layer, name, 0, otherwise);
-  const DocKeys& k = doc_keys_of(d, layer, name);
-  if (!k.value.empty()) {
-    most = k.value.front();
-    for (double v : k.value)
-      if (v > most) most = v;
-  }
-  return most;
-}
 // Returns the signed value with the largest magnitude among `at` (including any
 // live drag value), t=0, and all stored keyframes so negative extremes (e.g.
 // bloat=-0.83) size the canvas properly.

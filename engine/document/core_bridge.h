@@ -118,7 +118,6 @@ bool doc_copy_prop(Doc& d, int layer, const char* src_name,
 bool doc_erase_key(Doc& d, int layer, const char* name, double at);
 
 bool doc_write_easing(Doc& d, const char* name, const char* expression);
-bool doc_erase_easing(Doc& d, const char* name);
 
 bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
                            double offset);

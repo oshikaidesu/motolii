@@ -61,7 +61,6 @@ struct Property {
   double number = 0.0;
   std::string word;
   std::vector<Keyframe> keyframes;
-  std::string expression;
   std::string loop;
 
   bool is_keyed() const {
@@ -84,8 +83,6 @@ struct Property {
     return keyframes.empty() ? word : keyframes[i].word;
   }
 };
-
-inline bool is_keyed_track(const Property& p) { return p.is_keyed(); }
 
 using PropertyMap = std::map<std::string, Property, std::less<>>;
 
@@ -112,15 +109,6 @@ struct Layer {
   std::vector<EffectStep> effects;
 };
 
-struct CompositionSettings {
-  int width = 1920;
-  int height = 1080;
-  double frameRate = 60.0;
-  double duration = 8.0;
-  std::string background = "000000";
-  uint64_t version = 1;
-};
-
 // Fast in-memory composition model, non-destructive live drag overlays, and
 // per-property/effect version tracking for the DAG. Persistence, atomic
 // transactions, and cross-session undo/redo live in SQLite (`Doc::file` +
@@ -128,9 +116,6 @@ struct CompositionSettings {
 class CoreDocument {
  public:
   CoreDocument();
-
-  CompositionSettings& settings() { return settings_; }
-  const CompositionSettings& settings() const { return settings_; }
 
   uint64_t revision() const { return revision_; }
   uint64_t structure_version() const { return structureVersion_; }
@@ -204,7 +189,6 @@ class CoreDocument {
   void touch_document();
   void touch_structure();
 
-  CompositionSettings settings_;
   std::vector<int> order_;
   std::map<int, Layer> layers_;
   std::map<int, Layer> overlays_;

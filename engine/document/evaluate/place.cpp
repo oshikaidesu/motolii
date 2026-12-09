@@ -622,7 +622,7 @@ std::vector<float> doc_sound_now(Doc& d, int layer, const std::string& file,
     std::vector<float> all;
     for (const int t : doc_laid(d)) {
       const std::string kind = doc_word(d, t, "kind");
-      if ((kind != "video" && kind != "sound") ||
+      if (kind != "video" ||
           doc_number(d, t, "volume", now, 1) <= 0)
         continue;
       const double start = doc_number(d, t, "start", 0, 0),

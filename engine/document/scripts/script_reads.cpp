@@ -103,10 +103,10 @@ std::string norm_key(const std::string& s) {
   return out;
 }
 
-// Gives the second of its file that a video or sound layer plays at `t`.
+// Gives the second of its file that a video layer plays at `t`.
 bool audio_second(Doc& d, int layer, double t, double* second) {
   const std::string kind = doc_word(d, layer, "kind");
-  if (kind != "video" && kind != "sound") return false;
+  if (kind != "video") return false;
   const double start = doc_number(d, layer, "start", 0, 0),
                lasts = doc_number(d, layer, "duration", 0, -1);
   if (t < start || (lasts >= 0 && t >= start + lasts)) return false;

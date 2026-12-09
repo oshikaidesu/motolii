@@ -157,8 +157,7 @@ ModelSurface model_surface(LayerBuild& build) {
   const std::string& fill = build.fill;
   const float3 colour = build.colour;
   const std::string material = doc_material(d, layer);
-  const bool glass = material == "glass",
-             coloured = !fill.empty() && fill != "glass";
+  const bool glass = material == "glass", coloured = !fill.empty();
   const Surface surface{(float)build.number("metallic", 0.0),
                         (float)build.number("roughness", 0.35),
                         (float)build.number("reflectance", 0.5),
@@ -330,9 +329,8 @@ void match_model(LayerBuild& build) {
   const std::vector<filament::math::float4>& ramp = build.ramp;
   const float3 colour = build.colour;
   std::string& why = build.why;
-  // One of the built-in shapes, or a file. Its fill is its surface: a
-  // colour, or the material glass. The material comes from the Material
-  // group of the Create tab, or from a fill of glass as in older documents.
+  // One of the built-in shapes, or a file. Its fill is a colour and its
+  // shading chooses the material.
   const ModelSurface wear = model_surface(build);
   const bool glass = wear.glass, coloured = wear.coloured, own = wear.own;
   const Surface& surface = wear.surface;
@@ -377,7 +375,7 @@ void match_model(LayerBuild& build) {
     return false;
   }();
   if (coloured && rgb < 0 && ramp.empty())
-    why = "a solid's fill is six digits, as ff3366, or glass";
+    why = "a solid's fill is six digits, as ff3366";
   else if (!shape.empty())
     built_in_model(build, effectiveWear);
   else if (std::filesystem::path(file).extension() == ".ply")

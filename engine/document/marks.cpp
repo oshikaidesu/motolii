@@ -182,19 +182,12 @@ bool doc_size(const char* path, int* wide, int* high) {
   sqlite3* file = nullptr;
   sqlite3_stmt* rows = nullptr;
   int w = 0, h = 0;
-  // Opened read only, so it is not brought up to date. A project written with
-  // the old table and column names is therefore read by those names, see
-  // doc_upgrade.
   if (sqlite3_open_v2(path, &file, SQLITE_OPEN_READONLY, nullptr) ==
           SQLITE_OK &&
-      (sqlite3_prepare_v2(file,
-                          "select name, value from keyframe where layer = 0 "
-                          "and name in ('wide', 'high')",
-                          -1, &rows, nullptr) == SQLITE_OK ||
-       sqlite3_prepare_v2(file,
-                          "select name, value from fact where thing = 0 and "
-                          "name in ('wide', 'high')",
-                          -1, &rows, nullptr) == SQLITE_OK))
+      sqlite3_prepare_v2(file,
+                         "select name, value from keyframe where layer = 0 "
+                         "and name in ('wide', 'high')",
+                         -1, &rows, nullptr) == SQLITE_OK)
     while (sqlite3_step(rows) == SQLITE_ROW) {
       const char* col = (const char*)sqlite3_column_text(rows, 0);
       if (!col) continue;

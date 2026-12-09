@@ -148,20 +148,6 @@ struct DocValueCache {
   LayerPipesEntry held_signals_entry;
 };
 
-// Single source of truth for whether a property track is keyframed (>1 key,
-// any key at t != 0, or an explicit easing).
-inline bool doc_is_keyed_track(const DocKeys& k) {
-  return k.at.size() > 1 || (!k.at.empty() && k.at.back() != 0.0) ||
-         k.has_explicit_easing;
-}
-
-// Returns the easing word for keyframe index `idx`, defaulting to "Linear".
-inline std::string doc_key_easing_word(const DocKeys& k, size_t idx) {
-  if (idx < k.own.size() && !k.own[idx].empty()) return k.own[idx];
-  if (idx < k.interp.size()) return interp_words(k.interp[idx]);
-  return "Linear";
-}
-
 // Runs the query `ask` on the project database and calls `each` once per result
 // row. Takes ownership of `ask`, which must come from sqlite3_mprintf, and
 // frees it. Returns false if SQLite rejects the query.
@@ -192,11 +178,6 @@ bool doc_easing_eval(Doc& d, const std::string& expression, double u, double t,
 // Returns `a` if no such easing exists.
 double doc_went_by(Doc& d, const std::string& own, double u, double t,
                    double length, double a, double b);
-// Returns the value of keyframes `k` at time `at`, or `otherwise` if there are
-// no keyframes. Before the first keyframe and after the last, the end values
-// are held. Between two keyframes the segment's easing applies; Linear when
-// none is set. This is the calculation behind doc_number.
-double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise);
 // Returns the keyframes of one property of a layer. They are read from the
 // database once and cached until the document changes.
 const DocKeys& doc_keys_of(Doc& d, int layer, const char* name);

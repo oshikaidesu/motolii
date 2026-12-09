@@ -70,12 +70,12 @@ void parse_transition_easing(const std::string& raw, core::Transition& out_tr,
   else if (low == "morph") out_tr = core::Transition::Morph;
   else if (low == "lag") out_tr = core::Transition::Lag;
   else if (low == "scramble") out_tr = core::Transition::Scramble;
-  else if (low == "quantum" || low == "stochastic") out_tr = core::Transition::Quantum;
-  else if (low == "ising" || low == "spinodal") out_tr = core::Transition::Ising;
-  else if (low == "cell" || low == "voronoi") out_tr = core::Transition::Cell;
-  else if (low == "ortho" || low == "multiply_phase") out_tr = core::Transition::Ortho;
-  else if (low == "lift" || low == "spatial") out_tr = core::Transition::Lift;
-  else if (low == "causal" || low == "commutator") out_tr = core::Transition::Causal;
+  else if (low == "quantum") out_tr = core::Transition::Quantum;
+  else if (low == "ising") out_tr = core::Transition::Ising;
+  else if (low == "cell") out_tr = core::Transition::Cell;
+  else if (low == "ortho") out_tr = core::Transition::Ortho;
+  else if (low == "lift") out_tr = core::Transition::Lift;
+  else if (low == "causal") out_tr = core::Transition::Causal;
   if (out_tr != core::Transition::Auto) {
     while (e < raw.size() && (raw[e] == ' ' || raw[e] == '\t')) ++e;
     out_curve = raw.substr(e);
@@ -377,18 +377,10 @@ void commit_layer_props(Doc& d, int layer, core::PropertyMap& props,
                         bool update_order, bool count_sync = false) {
   finalize_layer_props(props);
   if (layer == 0) {
-    std::string stageBg = "000000";
     if (props.empty()) {
       d.core.erase_layer_entry(0);
     } else {
-      if (const auto bg = props.find("background");
-          bg != props.end() && bg->second.hasWord)
-        stageBg = bg->second.word;
       sync_layer_from_props(d, 0, props, false);
-    }
-    if (d.core.settings().background != stageBg) {
-      d.core.settings().background = stageBg;
-      ++d.core.settings().version;
     }
     return;
   }
@@ -725,15 +717,7 @@ bool doc_mutate_prop(Doc& d, int layer, const char* name, MutateFn&& mutate) {
                         })
                   : nullptr);
     if (!mutated) return true;
-    if (layer == 0 && key == "background") {
-      const core::Property* bg = find_layer_prop(d.core, 0, "background");
-      const std::string stageBg =
-          (bg && bg->hasWord) ? bg->word : std::string("000000");
-      if (d.core.settings().background != stageBg) {
-        d.core.settings().background = stageBg;
-        ++d.core.settings().version;
-      }
-    } else if (layer > 0) {
+    if (layer > 0) {
       if (!is_held_active(d.held) && d.core.has_live_overlay(layer))
         d.core.clear_live_overlay(layer);
       if (orderAffected) d.core.set_layer_order(compute_layer_order(d.core));
@@ -774,7 +758,6 @@ void doc_core_refresh(Doc& d) {
 
   std::vector<std::pair<double, int>> laidItems;
   std::vector<int> presentLayers;
-  std::string stageBg = "000000";
 
   int curLid = -1;
   core::PropertyMap curProps;
@@ -783,9 +766,6 @@ void doc_core_refresh(Doc& d) {
     finalize_layer_props(curProps);
     presentLayers.push_back(curLid);
     if (curLid == 0) {
-      if (const auto bg = curProps.find("background");
-          bg != curProps.end() && bg->second.hasWord)
-        stageBg = bg->second.word;
       sync_layer_from_props(d, 0, curProps, false);
     } else {
       if (const auto kit = curProps.find("kind");
@@ -813,11 +793,6 @@ void doc_core_refresh(Doc& d) {
     }
   }
   flushLayer();
-
-  if (d.core.settings().background != stageBg) {
-    d.core.settings().background = stageBg;
-    ++d.core.settings().version;
-  }
 
   std::sort(laidItems.begin(), laidItems.end());
   std::vector<int> order;
@@ -984,10 +959,6 @@ int doc_duplicate_layer(Doc& d, int src_layer) {
 bool doc_erase_layer(Doc& d, int layer) {
   return doc_mutate_core(d, [&] {
     d.core.erase_layer_entry(layer);
-    if (layer == 0 && d.core.settings().background != "000000") {
-      d.core.settings().background = "000000";
-      ++d.core.settings().version;
-    }
     return flush_layer_to_sqlite(d.file, layer, nullptr);
   });
 }
@@ -1225,15 +1196,6 @@ bool doc_write_easing(Doc& d, const char* name, const char* expression) {
   return doc_mutate_core(d, [&] {
     d.core.set_easing(key, expr);
     return flush_easing_to_sqlite(d.file, key, d.core.find_easing(key));
-  });
-}
-
-bool doc_erase_easing(Doc& d, const char* name) {
-  if (!name || !*name) return false;
-  const std::string key(name);
-  return doc_mutate_core(d, [&] {
-    d.core.remove_easing(key);
-    return flush_easing_to_sqlite(d.file, key, nullptr);
   });
 }
 

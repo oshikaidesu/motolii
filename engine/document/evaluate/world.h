@@ -31,7 +31,6 @@ struct DocSolver {
     int made = -1, solves = -1;
     size_t sure = 0, fresh = 0, seen = 0;
     bool behind = false;
-    std::vector<double> values;
     std::vector<std::vector<double>> frames;
     std::vector<size_t> told;
     std::set<int> reads;

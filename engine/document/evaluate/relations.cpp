@@ -510,10 +510,6 @@ const std::vector<EachGroupMember>& doc_each_group_members_ref(Doc& d,
                                                             : it->second;
 }
 
-std::vector<EachGroupMember> doc_each_group_members_for(Doc& d, int layer) {
-  return doc_each_group_members_ref(d, layer);
-}
-
 std::vector<int> doc_each_groups_for(Doc& d, int layer) {
   const auto& members = doc_each_group_members_ref(d, layer);
   std::vector<int> out;

@@ -512,9 +512,7 @@ bool layout_text_for_paths(Doc& d, int layer, TextOutlineLayout& out) {
   const std::string wrapWord = doc_word(d, layer, "wrap");
   const float wrapAt = (float)doc_number(d, layer, "wrap_at", now, 0.0);
   const int fxWrap =
-      (wrapWord == "anywhere" || wrapWord == "character" ||
-       wrapWord == "vertical")
-          ? 1
+      (wrapWord == "character" || wrapWord == "vertical") ? 1
       : wrapWord == "word"     ? 2
       : wrapWord == "smart"    ? 3
       : wrapWord == "ellipsis" ? 4

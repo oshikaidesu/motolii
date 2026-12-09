@@ -198,19 +198,6 @@ DocViewCamera doc_view_camera_of(Doc& d, int camera, double now) {
 
 void doc_look(Doc& d) {
   Stage& s = *d.stage;
-  // Reads a six digit RRGGBB hex property as a color with components from 0
-  // to 1. Returns `otherwise` when the property is not six digits.
-  const auto hex = [&](const char* name, float3 otherwise) {
-    const std::string w = doc_word(d, 0, name);
-    return w.size() == 6
-               ? float3{(float)((std::strtol(w.c_str(), nullptr, 16) >> 16) &
-                                255),
-                        (float)((std::strtol(w.c_str(), nullptr, 16) >> 8) &
-                                255),
-                        (float)(std::strtol(w.c_str(), nullptr, 16) & 255)} /
-                     255.f
-               : otherwise;
-  };
   // Resolve the active timeline `environment` object (last visible in-range
   // environment layer in stacking order), falling back to stage layer 0.
   int envLayer = 0;
@@ -355,31 +342,14 @@ void doc_look(Doc& d) {
     }
     return p.generic_string();
   };
-  const auto isHdrExt = [](const std::string& p) {
-    std::string ext = std::filesystem::path(p).extension().generic_string();
-    for (char& c : ext) c = (char)std::tolower((unsigned char)c);
-    return ext == ".hdr";
-  };
-
-  std::string hdrFile = resolveFile(envWord("hdr_file"));
+  const std::string hdrFile = resolveFile(envWord("hdr_file"));
   std::string which = envWord("room");
-  if (hdrFile.empty() && isHdrExt(which)) hdrFile = resolveFile(which);
   if (which.empty()) which = "lightroom";
-
-  const bool hdrAutoExpose =
-      doc_number(d, envLayer, "hdr_auto_expose", s.now, 1.0) >= 0.5;
-  const uint32_t hdrMaxHeight = (uint32_t)std::max(
-      0.0, doc_number(d, envLayer, "hdr_max_height", s.now, 0.0));
-  const bool hdrShowSun =
-      doc_number(d, envLayer, "hdr_show_sun", s.now, 0.0) >= 0.5;
 
   std::string roomKey = which;
   if (!hdrFile.empty()) {
     roomKey = "hdr:" + hdrFile + "@" +
-              std::to_string(cached_file_mtime(hdrFile)) +
-              "|ae=" + (hdrAutoExpose ? "1" : "0") +
-              "|mh=" + std::to_string(hdrMaxHeight) +
-              "|sun=" + (hdrShowSun ? "1" : "0");
+              std::to_string(cached_file_mtime(hdrFile));
   }
   // Another room or custom .hdr file: built once (GPU-prefiltered for .hdr)
   // and cached. Every lit layer and glass reflection uses it.
@@ -392,8 +362,8 @@ void doc_look(Doc& d) {
       auto it = d.look.hdrRooms.find(roomKey);
       if (it == d.look.hdrRooms.end()) {
         HdrRoom hr;
-        const HdrRoomOptions opts{hdrAutoExpose, hdrMaxHeight, hdrShowSun};
-        if (hdr_room(s, hdrFile.c_str(), d.look.roomLight, &hr, opts)) {
+        if (hdr_room(s, hdrFile.c_str(), d.look.roomLight, &hr,
+                     HdrRoomOptions{})) {
           it = d.look.hdrRooms.emplace(roomKey, hr).first;
           made[roomKey] = hr.light;
           d.look.skies[roomKey] = hr.sky;
@@ -499,7 +469,7 @@ void doc_look(Doc& d) {
   // The background mode, colors/gradient, image, or HDR skybox come from the
   // active environment layer (or layer 0 when none is active).
   const std::string behindMode = envWord("behind");
-  const bool behindHdr = behindMode == "hdr" || behindMode == "room";
+  const bool behindHdr = behindMode == "hdr";
   const bool behindImage = behindMode == "image";
   const std::string behind = envWord("background");
   const std::string bgGrad = envWord("background_gradient");

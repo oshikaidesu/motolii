@@ -425,9 +425,6 @@ void match_stroke(LayerBuild& build) {
     normalize_ramp_at(edgeRamp, edgeRampAt, build.fx.edgeRampAt);
   }
   const long edgeRgb = build.edgeRgb;
-  build.up = s.camera->getProjectionMatrix() * s.camera->getViewMatrix() *
-             math::double4{0, 1, 0, 1};
-  const math::double4& up = build.up;
   double primaryStrokeW = 0.0;
   {
     // Primary stroke width updates live via stroke_at / cut_at.
@@ -441,11 +438,9 @@ void match_stroke(LayerBuild& build) {
                                    (float)((edgeRgb >> 8) & 255),
                                    (float)(edgeRgb & 255)} /
                                 255.f,
-                            (float)(primaryStrokeW / (0.5 * s.h * up.y / up.w))};
+                            (float)(primaryStrokeW / build.units)};
   if (!stroke.empty() && edgeRgb < 0)
     build.why = "a stroke is six digits, as ff3366, or colours for a gradient";
-  // Image points per stage unit, where layers start.
-  build.units = 0.5 * s.h * up.y / up.w;
 }
 
 void match_flat_look(LayerBuild& build) {

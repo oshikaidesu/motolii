@@ -1255,11 +1255,9 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
   // compute the stack's exact bounded spill margin before aiming the view.
   {
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
-    // -1 when transparent; parse solid hex from either "RRGGBB" or "col:RRGGBB|...".
+    // -1 when transparent; parse solid hex from "col:RRGGBB|...".
     e.st.ground = -1;
-    if (d.look.backdropIs.size() == 6) {
-      e.st.ground = (int)std::strtol(d.look.backdropIs.c_str(), nullptr, 16);
-    } else if (d.look.backdropIs.rfind("col:", 0) == 0) {
+    if (d.look.backdropIs.rfind("col:", 0) == 0) {
       const size_t sep = d.look.backdropIs.find('|', 4);
       const std::string hex = d.look.backdropIs.substr(
           4, sep == std::string::npos ? std::string::npos : sep - 4);

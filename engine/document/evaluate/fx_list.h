@@ -94,10 +94,6 @@ DocFxDual doc_fx_dual_steps(Doc& d, int layer, double now);
 bool doc_fx_any_screen(Doc& d, int layer);
 // Returns the effect names joined with single spaces.
 std::string doc_fx_join(const std::vector<std::string>& list);
-// Returns the largest value a property takes: the maximum over its keyframes,
-// or its set value when it has no keyframes. `otherwise` is the default for an
-// unset property.
-double doc_most(Doc& d, int layer, const char* name, double otherwise);
 // Fills `fx` with how far a flat layer's shape reaches beyond its box, either
 // at time `at` or, with `most` set, as far as it reaches at its largest. Also
 // checks that the layer's effect files exist and can be run.

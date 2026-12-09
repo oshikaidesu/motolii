@@ -12,6 +12,7 @@
 
 #include "document/document.h"
 #include "document/edit/arrange.h"
+#include "document/edit/elements.h"
 #include "document/edit/hold.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"

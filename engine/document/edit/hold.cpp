@@ -180,7 +180,7 @@ bool doc_carry_keys(Doc& d, const std::string& spec) {
 
 double doc_own_clock(Doc& d, int t, double by) {
   const std::string kind = doc_word(d, t, "kind");
-  if (kind == "video" || kind == "sound") {
+  if (kind == "video") {
     // Reversed clips play backward from `from + length * |speed|` down to `from`,
     // so trimming the head shortens the top end without advancing `begin`.
     const double spd = doc_number(d, t, "speed", 0, 1);

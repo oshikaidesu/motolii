@@ -578,18 +578,13 @@ OpsValidationResult validateAndNormalizeOps(
       if (spec.enumWords != null &&
           word.isNotEmpty &&
           !spec.enumWords!.contains(word)) {
-        // Mirror C++ doc_knows exception for custom .hdr environment paths.
-        final roomHdrFile =
-            prop == 'room' && word.toLowerCase().endsWith('.hdr');
-        if (!roomHdrFile) {
-          final hint = _closestMatch(word, spec.enumWords!);
-          final suggest = hint != null ? ' Did you mean "$hint"?' : '';
-          errors.add(
-            '$path.$prop: invalid value "$word".$suggest '
-            'Valid values: ${(spec.enumWords!.toList()..sort()).join(", ")}.',
-          );
-          return;
-        }
+        final hint = _closestMatch(word, spec.enumWords!);
+        final suggest = hint != null ? ' Did you mean "$hint"?' : '';
+        errors.add(
+          '$path.$prop: invalid value "$word".$suggest '
+          'Valid values: ${(spec.enumWords!.toList()..sort()).join(", ")}.',
+        );
+        return;
       }
       outSay[prop] = word;
     } else {

@@ -678,8 +678,6 @@ bool doc_undo_step(Doc& d, bool back) {
         const int blobBytes = sqlite3_column_bytes(row, 1);
         if (blob && blobBytes > 0) change.assign(blob, blob + blobBytes);
       });
-  // Steps whose changeset doc_upgrade cleared are skipped by the query, so undo
-  // stops at the upgrade.
   if (!n)
     return d.error = back ? "nothing to undo" : "nothing to do again", false;
   int size = (int)change.size();

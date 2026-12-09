@@ -26,12 +26,7 @@ using filament::MaterialInstance;
 using filament::RenderableManager;
 
 std::string doc_material(Doc& d, int layer) {
-  const std::string said = doc_word(d, layer, "shading");
-  if (!said.empty()) return said;
-  return doc_word(d, layer, "kind") == "solid" &&
-                 doc_word(d, layer, "fill") == "glass"
-             ? "glass"
-             : "";
+  return doc_word(d, layer, "shading");
 }
 
 std::string doc_sheet_material(Doc& d, int layer) {

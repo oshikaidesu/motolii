@@ -214,8 +214,7 @@ void populate_scene_bodies(Evaluation& evaluation) {
     if (!item.on) continue;
     const int layer = item.layer;
     const std::string kind = doc_word(d, layer, "kind");
-    if (kind == "sound" || kind == "light" || kind == "environment" ||
-        kind == "camera")
+    if (kind == "light" || kind == "environment" || kind == "camera")
       continue;
     const std::string name = doc_word(d, layer, "name");
     const std::string shape = doc_word(d, layer, "shape");

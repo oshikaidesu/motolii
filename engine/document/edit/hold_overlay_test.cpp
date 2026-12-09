@@ -657,13 +657,13 @@ TEST(HoldOverlay, InheritedLockProtectsChildrenInHoldBarsAndTimeAlign) {
   EXPECT_NEAR(doc_number(*h.d, 3, "start", 0.0, 0.0), 0.5, 1e-6);
 }
 
-TEST(HoldOverlay, OwnClockAdvancesForwardSoundAndSkipsReverseVideo) {
+TEST(HoldOverlay, OwnClockAdvancesForwardAndSkipsReverseVideo) {
   HeldDoc h;
   h.AddLayer(1, "video", 0.0);
   h.Put(1, "speed", 0.0, 2.0);
   h.AddLayer(2, "video", 0.0);
   h.Put(2, "speed", 0.0, -1.5);
-  h.AddLayer(3, "sound", 0.0);
+  h.AddLayer(3, "video", 0.0);
   h.Put(3, "speed", 0.0, 1.0);
   doc_forget(*h.d);
 

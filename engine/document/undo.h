@@ -60,20 +60,8 @@ struct DocChanges {
   std::set<int> reshaped;
 };
 
-// Upgrades the database `schema` of `file` from the legacy table names
-// (thing/fact/way/step) to the current ones (layer/keyframe/easing/undo_step).
-// It uses SQLite's ALTER TABLE ... RENAME
-// (https://sqlite.org/lang_altertable.html) and records the version in the file
-// header with PRAGMA user_version
-// (https://sqlite.org/pragma.html#pragma_user_version).
-// The undo steps stored in the file are cut off. Their changesets name the old
-// tables, and SQLite applies a changeset for a table that no longer exists to
-// nothing and still reports success
-// (https://sqlite.org/session/sqlite3changeset_apply.html). Only their
-// changesets are cleared. Their times are kept for doc_edited. `schema` is
-// "main", or "preset" for an attached preset file. A file with user_version 0
-// and no `fact` table is new and is only given version 1. A file with a newer
-// version is refused. Returns false with the reason in `why` on failure.
+// Validates PRAGMA user_version of `schema` in `file` (initialises new files to
+// version 1, refuses newer versions). Returns false with `why` on failure.
 bool doc_upgrade(sqlite3* file, const std::string& schema, std::string& why);
 // Opens the project file at `path`, creating it if it is not there, upgrades it
 // if needed, and attaches it to the stage `s`. Returns nullptr if the file

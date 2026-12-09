@@ -23,9 +23,8 @@
 
 // The text printed by `help` and after a line that is not a call.
 static const char* const calls =
-    "  add film <file> | add sound <a .mp3, .wav, .m4a: heard, hidden> | add "
-    "picture <an After Effects file, a .jpg, a .png> | add text <font.ttf> | "
-    "add solid <file.glb>|ring|gem|cube   (say N fill glass: it is glass)\n"
+    "  add video <file> | add image <file> | add text <font.ttf> | "
+    "add solid <file.glb>|ring|gem|cube   (say N shading glass: it is glass)\n"
     "  drag_start <layer> | drag_update <by> <a> <b> | drag_update effect "
     "<file> | drag_end 1|0 | remove <layer> | set <layer> <name> <number> | "
     "say <layer> <name> <word> | key <layer> <name> <at> <number>\n"

@@ -36,7 +36,8 @@ def steps_of(seed, count):
         if kind == 'effect':
             return f'effect {t} {r.choice(EFFECTS)}'
         return r.choice([f'say {t} name Layer{r.randrange(9)}', f'say {t} blend {r.choice(["add", "multiply", "screen"])}',
-                         f'say {t} fill {r.choice(["ff3355", "glass", "22aaff"])}', f'set {t} parent {r.choice(live + [0])}'])
+                         f'say {t} fill {r.choice(["ff3355", "22aaff"])}', f'say {t} shading {r.choice(["matte", "glass"])}',
+                         f'set {t} parent {r.choice(live + [0])}'])
 
     for _ in range(count):
         kind = r.choices(['add', 'remove', 'one', 'undo', 'redo', 'at', 'drag', 'together', 'stage'],

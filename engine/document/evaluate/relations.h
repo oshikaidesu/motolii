@@ -121,9 +121,6 @@ const std::vector<EachGroupMember>& doc_each_group_members_ref(Doc& d,
 // Returns all `group_apply == "each"` groups affecting `layer` (ancestor groups
 // plus any group linking `layer` or its ancestor), deduplicated in stack order.
 std::vector<int> doc_each_groups_for(Doc& d, int layer);
-// Same as `doc_each_groups_for`, plus each group's member index and total count
-// so group-level signals (`wave` phase spread, `index`, etc.) evaluate per member.
-std::vector<EachGroupMember> doc_each_group_members_for(Doc& d, int layer);
 // Builds the per-member EvalCtx when `member` evaluates a property or effect
 // owned by an `Each` group `owner` (returns plain time-only context when owner == member).
 EvalCtx doc_each_eval_ctx(Doc& d, int owner, int member, double now);

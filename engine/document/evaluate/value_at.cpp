@@ -552,12 +552,12 @@ Transition parse_transition_word(std::string_view s) {
   if (s == "morph") return Transition::Morph;
   if (s == "lag") return Transition::Lag;
   if (s == "scramble") return Transition::Scramble;
-  if (s == "quantum" || s == "stochastic") return Transition::Quantum;
-  if (s == "ising" || s == "spinodal") return Transition::Ising;
-  if (s == "cell" || s == "voronoi") return Transition::Cell;
-  if (s == "ortho" || s == "multiply_phase") return Transition::Ortho;
-  if (s == "lift" || s == "spatial") return Transition::Lift;
-  if (s == "causal" || s == "commutator") return Transition::Causal;
+  if (s == "quantum") return Transition::Quantum;
+  if (s == "ising") return Transition::Ising;
+  if (s == "cell") return Transition::Cell;
+  if (s == "ortho") return Transition::Ortho;
+  if (s == "lift") return Transition::Lift;
+  if (s == "causal") return Transition::Causal;
   return Transition::Auto;
 }
 
@@ -825,8 +825,7 @@ double eval_audio_signal(Doc& d, int ref_layer, double gain, double smooth,
     level = eval_audio_layer_rms(d, ref_layer, at, smooth);
   } else {
     for (const int t : doc_laid(d)) {
-      const std::string k = doc_word(d, t, "kind");
-      if (k != "video" && k != "sound") continue;
+      if (doc_word(d, t, "kind") != "video") continue;
       level = std::max(level, eval_audio_layer_rms(d, t, at, smooth));
     }
   }
@@ -872,8 +871,7 @@ double eval_lipsync_signal(Doc& d, int ref_layer, const std::string& vowel,
     val = eval_lipsync_layer(d, ref_layer, vowel, at);
   } else {
     for (const int t : doc_laid(d)) {
-      const std::string k = doc_word(d, t, "kind");
-      if (k != "video" && k != "sound") continue;
+      if (doc_word(d, t, "kind") != "video") continue;
       val = std::max(val, eval_lipsync_layer(d, t, vowel, at));
     }
   }
@@ -2086,43 +2084,6 @@ const DocKeys& doc_keys_of(Doc& d, int layer, const char* name) {
     }
   }
   return out;
-}
-
-double doc_keys_at(Doc& d, const DocKeys& k, double at, double otherwise) {
-  if (k.at.empty()) return otherwise;
-  if (!std::isfinite(at) || k.at.size() == 1 || at <= k.at.front())
-    return k.value.front();
-  // Past the last keyframe the keys can repeat
-  // "cycle", "pingpong" or "offset", applied to all keys. With "offset" each
-  // repeat starts where the previous one ended.
-  double on = 0.0;
-  if (at > k.at.back() &&
-      (k.loop == "cycle" || k.loop == "pingpong" || k.loop == "offset")) {
-    const double span = k.at.back() - k.at.front();
-    if (span > 1e-9) {
-      const double rounds = std::floor((at - k.at.front()) / span),
-                   left = at - k.at.front() - rounds * span;
-      at = k.loop == "pingpong" && std::fmod(rounds, 2.0) != 0.0
-               ? k.at.back() - left
-               : k.at.front() + left;
-      if (k.loop == "offset") on = rounds * (k.value.back() - k.value.front());
-    }
-  }
-  if (!std::isfinite(at) || at <= k.at.front()) return k.value.front() + on;
-  if (at >= k.at.back()) return k.value.back() + on;
-  // The segment containing `at` begins at keyframe i.
-  const auto upper = std::upper_bound(k.at.begin(), k.at.end(), at);
-  if (upper == k.at.begin()) return k.value.front() + on;
-  if (upper == k.at.end()) return k.value.back() + on;
-  const size_t i = (size_t)(upper - k.at.begin()) - 1;
-  const double span = k.at[i + 1] - k.at[i];
-  const double u = span > 0.0 ? (at - k.at[i]) / span : 0.0;
-  if (k.own[i].empty())
-    return k.value[i] +
-           (k.value[i + 1] - k.value[i]) * interp_ease(k.interp[i], u) + on;
-  return doc_went_by(d, k.own[i], u, at - k.at[i], k.at[i + 1] - k.at[i],
-                     k.value[i], k.value[i + 1]) +
-         on;
 }
 
 const std::string& doc_word_ref(Doc& d, int layer, const char* name) {

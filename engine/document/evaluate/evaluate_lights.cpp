@@ -83,33 +83,19 @@ IndirectLight* layer_own_environment(Doc& d, Stage& s, int layer, double now) {
     }
     return p.generic_string();
   };
-  auto isHdrExt = [](const std::string& p) {
-    std::string ext = std::filesystem::path(p).extension().generic_string();
-    for (char& c : ext) c = (char)std::tolower((unsigned char)c);
-    return ext == ".hdr";
-  };
 
-  std::string hdrFile = resolveFile(rawHdr);
-  if (hdrFile.empty() && isHdrExt(rawRoom)) hdrFile = resolveFile(rawRoom);
+  const std::string hdrFile = resolveFile(rawHdr);
 
   const float baseLight = d.look.roomLight > 0.f ? d.look.roomLight : 30000.f;
   IndirectLight* ibl = nullptr;
   if (!hdrFile.empty()) {
-    const bool autoExpose =
-        doc_number(d, layer, "hdr_auto_expose", now, 1.0) >= 0.5;
-    const uint32_t maxHeight = (uint32_t)std::max(
-        0.0, doc_number(d, layer, "hdr_max_height", now, 0.0));
-    const bool showSun = doc_number(d, layer, "hdr_show_sun", now, 0.0) >= 0.5;
     const std::string key =
         "layer:" + std::to_string(layer) + ":hdr:" + hdrFile + "@" +
-        std::to_string(cached_hdr_mtime(hdrFile)) +
-        "|ae=" + (autoExpose ? "1" : "0") +
-        "|mh=" + std::to_string(maxHeight) + "|sun=" + (showSun ? "1" : "0");
+        std::to_string(cached_hdr_mtime(hdrFile));
     auto it = d.look.hdrRooms.find(key);
     if (it == d.look.hdrRooms.end()) {
       HdrRoom hr;
-      const HdrRoomOptions opts{autoExpose, maxHeight, showSun};
-      if (hdr_room(s, hdrFile.c_str(), baseLight, &hr, opts))
+      if (hdr_room(s, hdrFile.c_str(), baseLight, &hr, HdrRoomOptions{}))
         it = d.look.hdrRooms.emplace(key, hr).first;
     }
     if (it != d.look.hdrRooms.end()) ibl = it->second.light;

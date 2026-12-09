@@ -18,8 +18,7 @@ bool is_dag_edge_prop(const std::string& name) {
 bool properties_equal(const Property& a, const Property& b) {
   if (a.isWord != b.isWord || a.hasWord != b.hasWord ||
       a.hasNumeric != b.hasNumeric ||
-      a.hasExplicitEasing != b.hasExplicitEasing ||
-      a.expression != b.expression || a.loop != b.loop)
+      a.hasExplicitEasing != b.hasExplicitEasing || a.loop != b.loop)
     return false;
   if ((a.hasWord || a.isWord) && a.word != b.word) return false;
   if (a.hasNumeric || !a.isWord) {
@@ -541,7 +540,7 @@ bool CoreDocument::property_is_animated(int layerId,
   if (!l) return false;
   const auto it = l->properties.find(name);
   if (it == l->properties.end()) return false;
-  return it->second.keyframes.size() > 1 || !it->second.expression.empty();
+  return it->second.keyframes.size() > 1;
 }
 
 }  // namespace motolii::core

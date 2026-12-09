@@ -33,19 +33,6 @@ bool doc_key_word(Doc& d, int layer, const char* name, double at,
   const bool stayed = !doc_keys(d, layer, name, -1.0) && at != 0.0;
   return doc_write_word_key(d, layer, name, at, w, easing, stayed);
 }
-bool doc_put_word(Doc& d, int layer, const char* name, double at,
-                  const char* word) {
-  const char* w = word ? word : "";
-  if (!doc_knows(d, layer, name, nullptr, w)) return false;
-  if (doc_keys(d, layer, name) > 0 || (d.keying.on && at <= d.keying.from))
-    return doc_key_word(d, layer, name, at, w);
-  if (!d.keying.on) return doc_say(d, layer, name, w);
-  const std::string was = doc_word_at(d, layer, name, d.keying.from);
-  doc_act(d);
-  doc_key_word(d, layer, name, d.keying.from, was.c_str());
-  doc_key_word(d, layer, name, at, w);
-  return doc_acted(d);
-}
 bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
                   const double* is, const char* easing) {
   for (int i = 0; i < n; ++i) {

@@ -7,7 +7,6 @@
 #include <math/mat4.h>
 #include <math/vec2.h>
 #include <math/vec3.h>
-#include <utils/Entity.h>
 
 #include <string>
 #include <vector>
@@ -69,9 +68,6 @@ bool doc_frame(Doc& d, int layer, double now, double* frame);
 // or behaviour gives it. motolii_shows is this behind the C API's lock and
 // timing; the time snapshot asks it seven times a layer on every frame.
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is);
-// Resolves a Filament renderable entity (from View::pick) back to its document
-// layer id, or 0 when the entity does not belong to a document layer.
-int doc_layer_at_entity(const Doc& d, const Stage& s, utils::Entity entity);
 // Camera-projected exact hit test at composition coordinates (x, y) in pixels
 // with edge tolerance `slop`. Writes up to `room` hit layer ids front-to-back
 // into `out`, returning the count.

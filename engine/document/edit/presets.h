@@ -85,27 +85,6 @@ int doc_pack(Doc& d, const std::string& folder, const std::string& name);
 // beside it, or empty. The label is "Look" for a preset and "Element" for an
 // element
 std::string doc_preset_names();
-// Saves the layer, with everything it holds, as an element named `name` in the
-// user's elements folder, replacing a file of that name. Compare Alight
-// Motion's Save to My Elements and AbsentMotion's saveToMyElements
-// (ElementActions.kt). Returns false and sets d.error on failure.
-bool doc_element_keep(Doc& d, int layer, const std::string& name);
-// Puts the element file at `path` into the project at time `now` as the newest
-// layer, at the middle of the stage, linked to its file through the `element`
-// value in the form a preset uses for file names.
-// does the same: an embedScene at the centre of the scene with its link
-// (ElementActions.kt). One undo step. Returns the new layer's number, or 0 on
-// failure.
-int doc_element_add(Doc& d, const char* path, double now);
-// Updates every layer put in by an element whose file was written after it was
-// put in. AbsentMotion's ProjectStore.kt withLinkedElements does the same by
-// replacing a linked embedScene's scene with the element's current one. What
-// the element held is created anew from the file. The element layer itself
-// keeps its own values, where it lies and when it begins, and each text whose
-// words the user changed since is given them again. One undo step for each
-// element. Returns the number of elements updated.
-int doc_elements_follow(Doc& d);
-
 }  // namespace motolii
 
 #endif  // MOTOLII_DOCUMENT_EDIT_PRESETS_H_

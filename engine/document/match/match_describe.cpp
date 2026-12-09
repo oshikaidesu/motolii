@@ -248,18 +248,8 @@ void told_held_values(Rebuild& rebuild) {
       // A property that moves is redrawn at every time by doc_evaluate anyway.
       // It triggers a rebuild only when it switches on or off.
       if (doc_is_making(name) && !doc_sheet_told(d, lid, base)) {
-        bool moves = false;
-        for (const DocValue& one : doc_values)
-          moves = moves || (one.moves && base == one.name);
-        const auto f = from.find(name);
-        // During a drag, reflect value changes in `of` even for moves=true
-        // properties so that match_tear_down_changed rebuilds the layer.
-        // During animation playback, only on/off switches (the else branch).
-        const bool dragging = !tried.empty();
-        if (!moves || dragging)
-          held->second += " " + name + "~" + std::to_string(is);
-        else if (f != from.end() && (f->second != 0.0) != (is != 0.0))
-          held->second += " " + name + "~" + (is != 0.0 ? "on" : "off");
+        // Reflect dragged numeric changes in `of` so match_tear_down_changed rebuilds the layer.
+        held->second += " " + name + "~" + std::to_string(is);
       }
     }
   };

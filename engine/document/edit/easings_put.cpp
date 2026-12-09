@@ -98,10 +98,8 @@ bool doc_easing(Doc& d, int layer, const char* name, double at,
       for (char& ch : low)
         if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
       static const char* const kOps[] = {
-          "step",    "crossfade", "morph", "lag",   "scramble",
-          "quantum", "stochastic", "ising", "spinodal", "cell",
-          "voronoi", "ortho",     "multiply_phase", "lift",
-          "spatial", "causal",    "commutator"};
+          "step",    "crossfade", "morph", "lag",   "scramble", "quantum",
+          "ising",   "cell",      "ortho", "lift",  "causal"};
       for (const char* op : kOps) {
         if (low == op) {
           std::string rest;

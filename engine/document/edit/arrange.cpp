@@ -309,9 +309,8 @@ double doc_usual(Doc& d, const char* name) {
   // any property not named below defaults to 0.
   return doc_among(
              "parent_rotate parent_size scale_x scale_y scale_z size speed "
-             "volume opacity effect_opacity wide tall visible distance zoom "
-             "copies blur_level environment "
-             "gradient_scale strength",
+             "volume opacity effect_opacity wide tall visible distance "
+             "copies blur_level environment gradient_scale",
              name)
              ? 1.0
          : !strcmp(name, "duration")     ? -1.0

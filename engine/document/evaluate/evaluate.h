@@ -250,7 +250,7 @@ inline const char* const doc_making =
     ",'duration','speed','text','text_styles','fill','fill_media','fill_rule'"
     ",'wide','points'"
     ",'inner','round','crop_left','crop_top','crop_right','crop_bottom','bloat'"
-    ",'zigzag','offset','warp','clip','stroke','stroke_align'"
+    ",'zigzag','offset','clip','stroke','stroke_align'"
     ",'strokes','align','copies','letter_"
     "spacing','line_spacing','italic','cap','join','heads','head_size','head_"
     "shape','head_start','dash','dash_gap','dash_offset','metallic','roughness'"

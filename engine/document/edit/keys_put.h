@@ -29,10 +29,6 @@ bool doc_key(Doc& d, int layer, const char* name, double at, double is);
 // (e.g. "step", "crossfade", "morph smooth", "lag", "scramble").
 bool doc_key_word(Doc& d, int layer, const char* name, double at,
                   const char* word, const char* easing = nullptr);
-// Changes a word/discrete property following the same rule as doc_put: keys at
-// `at` when already keyed or auto-keying is active, else sets a static word.
-bool doc_put_word(Doc& d, int layer, const char* name, double at,
-                  const char* word);
 // Sets many keyframes of one property at once: n keyframes at times at[i] with
 // values is[i]. The rule is the one of doc_key, applied once for all keyframes,
 // so the value that stayed is deleted when keyframes arrive. One prepared

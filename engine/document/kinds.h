@@ -229,8 +229,6 @@ inline const DocValue doc_values[] = {
     {"tall", doc_sheet_kinds, 0, 1e3, true, nullptr},
     // Per-copy height multipliers, round-robin. "none" = all equal.
     {"copy_tall", doc_visible_kinds, 0, 0, false, ""},
-    // 0 = first color, 1 = last. Set by a behavior (copy_fill_at_by).
-    {"copy_fill_at", doc_sheet_kinds, 0, 1, true, nullptr},
     {"copy_opacity_end", doc_sheet_kinds, 0, 1, true, nullptr},
     // Copies laid on another shape's outline, turned to follow it.
     {"copy_on", doc_visible_kinds, 0, 1e9, false, nullptr},
