@@ -135,9 +135,6 @@ int setBeatGridStart(WorkspaceController ws, double seconds) =>
 int addMarker(WorkspaceController ws, double seconds, String name) =>
     ws.inside?.markLater(seconds, name: name) ?? 0;
 
-int renameMarker(WorkspaceController ws, double seconds, String name) =>
-    ws.inside?.markLater(seconds, name: name) ?? 0;
-
 int removeMarker(WorkspaceController ws, double seconds) =>
     ws.inside?.markLater(seconds) ?? 0;
 

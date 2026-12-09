@@ -47,7 +47,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     if (was == null) return;
     setState(() => naming = null);
     if (words.isNotEmpty && words != was.$2 && isConnected(ws)) {
-      ws.after(timeline_service.renameMarker(ws, was.$1, words));
+      ws.after(timeline_service.addMarker(ws, was.$1, words));
     }
   }
 

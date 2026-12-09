@@ -68,38 +68,6 @@ const motoliiValidOps = {
 /// Valid built-in light subtypes for `add(kind: "light", file: ...)`.
 const motoliiValidLights = {'sun', 'point', 'spot'};
 
-const _fallbackValidKinds = {
-  'shape',
-  'text',
-  'image',
-  'solid',
-  'video',
-  'sound',
-  'camera',
-  'light',
-  'environment',
-};
-
-const _fallbackValidShapes = {
-  'rect',
-  'circle',
-  'polygon',
-  'star',
-  'line',
-  'null',
-  'ring',
-  'arc',
-  'arrow',
-  'squircle',
-  'cog',
-  'path',
-  'spiral',
-  'chamfer',
-  'wave',
-};
-
-const _fallbackValidSolids = {'ring', 'gem', 'cube', 'ball', 'sketch'};
-
 const _colorWordProps = {
   'fill',
   'stroke',
@@ -204,11 +172,9 @@ _ParsedEngineSchema? _tryParseEngineSchemaJson(String raw) {
     final parsedSolids = _splitWords(decoded['solids']);
     return (
       props: out,
-      kinds: parsedKinds.isNotEmpty
-          ? {...parsedKinds, 'sound'}
-          : _fallbackValidKinds,
-      shapes: shapes.isNotEmpty ? shapes : _fallbackValidShapes,
-      solids: parsedSolids.isNotEmpty ? parsedSolids : _fallbackValidSolids,
+      kinds: parsedKinds,
+      shapes: shapes,
+      solids: parsedSolids,
     );
   } catch (_) {
     return null;
@@ -220,13 +186,7 @@ _ParsedEngineSchema _loadEngineSchema() {
   if (_cachedSchema == null || _loadedSchemaSource != src) {
     _cachedSchema =
         _tryParseEngineSchemaJson(src) ??
-        _tryParseEngineSchemaJson(motoliiEngineSchemaJson) ??
-        (
-          props: const <String, MotoliiPropSpec>{},
-          kinds: _fallbackValidKinds,
-          shapes: _fallbackValidShapes,
-          solids: _fallbackValidSolids,
-        );
+        _tryParseEngineSchemaJson(motoliiEngineSchemaJson)!;
     _loadedSchemaSource = src;
   }
   return _cachedSchema!;

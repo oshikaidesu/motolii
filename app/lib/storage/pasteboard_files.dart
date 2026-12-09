@@ -18,22 +18,9 @@ typedef DroppedPayload = ({
 /// its bounds before the workspace places them as stage layers.
 typedef DropInterceptor = bool Function(DroppedPayload payload);
 
-DropInterceptor? _dropInterceptor;
 final _dropInterceptors = <DropInterceptor>[];
 
-/// Registers (or clears) a focused drop interceptor such as the Agent pane.
-void setDropInterceptor(DropInterceptor? handler) {
-  _dropInterceptor = handler;
-}
-
-/// Clears [handler] only if it is still the active drop interceptor, preventing
-/// an older disposing pane from clobbering a newly mounted pane's registration.
-void clearDropInterceptor(DropInterceptor handler) {
-  if (_dropInterceptor == handler) _dropInterceptor = null;
-}
-
-/// Adds a drop interceptor (e.g. Media shelf favorite folder drops) checked
-/// alongside any focused pane interceptor before falling through to stage drops.
+/// Adds a drop interceptor checked in registration order before stage drops.
 void addDropInterceptor(DropInterceptor handler) {
   if (!_dropInterceptors.contains(handler)) _dropInterceptors.add(handler);
 }
@@ -99,7 +86,6 @@ void onDroppedPayload(void Function(DroppedPayload payload)? onPayload) {
       x: args['x'] is num ? (args['x'] as num).toDouble() : null,
       y: args['y'] is num ? (args['y'] as num).toDouble() : null,
     );
-    if (_dropInterceptor?.call(payload) ?? false) return;
     for (final fn in List<DropInterceptor>.of(_dropInterceptors)) {
       if (fn(payload)) return;
     }

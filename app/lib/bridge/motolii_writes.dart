@@ -102,43 +102,6 @@ extension MotoliiWrites on Motolii {
             0,
       );
 
-  bool keyWord(
-    int layer,
-    String name,
-    double at,
-    String word, {
-    String easing = '',
-  }) =>
-      !isClosed &&
-      tookSnapshots(
-        withStrings(
-              [name, word, easing],
-              (s) => bindings.motolii_key_word(
-                handle,
-                layer,
-                s[0],
-                at,
-                s[1],
-                easing.isEmpty ? nullptr : s[2],
-              ),
-            ) !=
-            0,
-      );
-
-  String wordAt(int layer, String name, double at) => isClosed
-      ? ''
-      : withStrings([name], (s) {
-          final p = bindings.motolii_word_at(handle, layer, s[0], at);
-          return p == nullptr ? '' : p.toDartString();
-        });
-
-  String sample(int layer, String name, double at) => isClosed
-      ? ''
-      : withStrings([name], (s) {
-          final p = bindings.motolii_sample(handle, layer, s[0], at);
-          return p == nullptr ? '' : p.toDartString();
-        });
-
   /// While on, every changed value gets a keyframe at the current time.
   void keying(bool on) {
     if (!isClosed) bindings.motolii_keying(handle, on ? 1 : 0);
@@ -160,19 +123,9 @@ extension MotoliiWrites on Motolii {
     );
   }
 
-  /// Starts a drag on [layer] (and any companion [peers] moving together in real time).
-  void take(int layer, {Iterable<int> peers = const []}) {
-    dragStart(layer, peers: peers);
-  }
-
   /// Starts a multi-layer bar time-shift drag in memory (single undo step on [dragEnd]).
   int dragStartBars(Iterable<int> layers) =>
       later('drag_start', word: layers.join(' '));
-
-  /// Starts a multi-layer bar time-shift drag in memory.
-  void takeBars(Iterable<int> layers) {
-    dragStartBars(layers);
-  }
 
   /// Updates the drag asynchronously on the render thread via `posted()` (coalesced on the same FIFO queue as `later`).
   /// Supports 2D `(a, b)` coordinates and live snapshot updates; use [dragUpdateLater] when a ticketed batch step is needed.
@@ -271,17 +224,6 @@ extension MotoliiWrites on Motolii {
       : tookSnapshots(
           withStrings([script], (s) => bindings.motolii_create(handle, s[0])),
         );
-
-  /// Groups [changes] into one undo step.
-  T together<T>(T Function() changes) {
-    if (isClosed) return changes();
-    bindings.motolii_together(handle, 1);
-    try {
-      return changes();
-    } finally {
-      if (!isClosed) bindings.motolii_together(handle, 0);
-    }
-  }
 
   /// Queues a change for the render thread. Returns a ticket; calls run in order.
   int later(

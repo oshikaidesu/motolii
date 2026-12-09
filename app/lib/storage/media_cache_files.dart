@@ -3,8 +3,5 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-/// The bytes of the image file [path], read now.
-Uint8List readImageSync(String path) => File(path).readAsBytesSync();
-
 /// The bytes of the image file [path].
 Future<Uint8List> readImage(String path) => File(path).readAsBytes();

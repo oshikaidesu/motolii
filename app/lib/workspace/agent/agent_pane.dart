@@ -25,11 +25,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
-    show
-        fileImageProvider,
-        imageMimeForPath,
-        pruneBundledAgentSkills,
-        tryFileUriToPath;
+    show fileImageProvider, imageMimeForPath, tryFileUriToPath;
 import 'package:motolii/storage/agent/agent_registry_file.dart'
     show cachedAgentIconSvg, clearFailedAgentIconCache, fetchAgentIconSvg;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
@@ -38,9 +34,9 @@ import 'package:motolii/storage/open_in_host.dart' show pickFile;
 import 'package:motolii/storage/pasteboard_files.dart'
     show
         DroppedPayload,
-        clearDropInterceptor,
+        addDropInterceptor,
         clipboardFilePaths,
-        setDropInterceptor;
+        removeDropInterceptor;
 import 'package:motolii/storage/agent/reference_intake.dart'
     show
         extractReferenceUrls,
@@ -274,7 +270,7 @@ class _AgentPaneState extends State<AgentPane> {
       _attachmentModes.addAll(widget.previewModes);
     }
     if (!_isPreview) {
-      setDropInterceptor(_handleDroppedPayload);
+      addDropInterceptor(_handleDroppedPayload);
       MotoliiMcpBridge.instance.onVisualEvent = _handleMcpVisualEvent;
     }
   }
@@ -298,7 +294,7 @@ class _AgentPaneState extends State<AgentPane> {
   @override
   void dispose() {
     if (!_isPreview) {
-      clearDropInterceptor(_handleDroppedPayload);
+      removeDropInterceptor(_handleDroppedPayload);
       if (MotoliiMcpBridge.instance.onVisualEvent == _handleMcpVisualEvent) {
         MotoliiMcpBridge.instance.onVisualEvent = null;
       }
@@ -419,7 +415,6 @@ class _AgentPaneState extends State<AgentPane> {
 
   Future<void> _choose(AgentEntry a) async {
     final ws = WorkspaceScope.read(context);
-    pruneBundledAgentSkills(ownFolder());
     final mcp = await MotoliiMcpBridge.instance.ensureServer(ws);
     if (!mounted) return;
     final c = a.config;

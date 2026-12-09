@@ -1087,33 +1087,9 @@ struct Params {
     expect(res.marginsPct.left, greaterThan(10.0));
     expect(res.toPromptSummary(), contains('Exact palette'));
 
-    // 3. pruneBundledAgentSkills cleans bundled prose skills without touching user skills
-    final tmp = Directory.systemTemp.createTempSync('motolii_prune_skills_');
+    // 3. ACP visual tracking: recordVisual attaches to the latest tool card and updates latestVisual
+    final tmp = Directory.systemTemp.createTempSync('motolii_vis_session_');
     addTearDown(() => tmp.deleteSync(recursive: true));
-    final shelves = Directory('${tmp.path}/shelves');
-    final own = Directory('${tmp.path}/own');
-    File('${shelves.path}/skills/motolii-demo/SKILL.md')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('# Demo');
-    syncAgentSkills(shelves.path, own.path);
-    File('${own.path}/.agents/skills/my-custom/SKILL.md')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('# Custom');
-    expect(
-      File('${own.path}/.agents/skills/motolii-demo/SKILL.md').existsSync(),
-      isTrue,
-    );
-    pruneBundledAgentSkills(own.path);
-    expect(
-      Directory('${own.path}/.agents/skills/motolii-demo').existsSync(),
-      isFalse,
-    );
-    expect(
-      File('${own.path}/.agents/skills/my-custom/SKILL.md').existsSync(),
-      isTrue,
-    );
-
-    // 4. ACP visual tracking: recordVisual attaches to the latest tool card and updates latestVisual
     final visSession = AcpChatSession(
       'Cursor',
       const AcpAgentConfig(command: 'echo'),

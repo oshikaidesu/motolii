@@ -75,15 +75,6 @@ void main() {
     },
   );
 
-  test('embedTexts rejects non-positive dims without native call', () async {
-    final m = Motolii.forTest();
-    expect(await m.embedTexts('/nonexistent.onnx', ['hello'], dims: 0), isNull);
-    expect(
-      await m.embedTexts('/nonexistent.onnx', ['hello'], dims: -8),
-      isNull,
-    );
-  });
-
   test('resolveLibraryPath opens bundled library directly for null or default dir', () {
     var liveCopyCalls = 0;
     String fakeLiveCopy(String built) {

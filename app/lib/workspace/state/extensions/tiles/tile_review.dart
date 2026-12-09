@@ -48,19 +48,6 @@ abstract final class TileReview {
       }
       if (d > 0) hasPositiveParam = true;
       reviewed['js_${stem}_$k'] = d;
-      // Legacy AviUtl weights used _r/_g/_b; mirror to _x/_y/_z for native color pickers.
-      if (k.length > 2 && k[k.length - 2] == '_') {
-        final axis = switch (k[k.length - 1]) {
-          'r' => 'x',
-          'g' => 'y',
-          'b' => 'z',
-          _ => null,
-        };
-        if (axis != null) {
-          final base = k.substring(0, k.length - 2);
-          reviewed.putIfAbsent('js_${stem}_${base}_$axis', () => d);
-        }
-      }
     }
 
     final resolved = resolveEffectPath(dir, file);

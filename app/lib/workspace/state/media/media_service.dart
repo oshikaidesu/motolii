@@ -25,7 +25,6 @@ export 'package:motolii/workspace/state/media/media_preview_cache.dart'
         mediaPreviewCacheKey,
         mediaVideoPreviewSprite,
         mediaWaveformEnvelope,
-        mediaWaveformPeaks,
         resetMediaPreviewCachesForTest,
         resolveFfmpegBin;
 

@@ -40,8 +40,8 @@ abstract final class WindowFile {
       .replaceAll('>', '&gt;');
 
   static final _xmlEntity = RegExp(r'&(amp|quot|lt|gt|apos);');
-  static final _entryTag = RegExp(r'<([A-Za-z0-9_:-]+)\s+Value="([^"]*)"\s*/>');
-  static final _validKey = RegExp(r'^[A-Za-z_][A-Za-z0-9_:-]*$');
+  static final _entryTag = RegExp(r'<([A-Za-z0-9_-]+)\s+Value="([^"]*)"\s*/>');
+  static final _validKey = RegExp(r'^[A-Za-z_][A-Za-z0-9_-]*$');
 
   static String _unescapeXml(String s) => s.replaceAllMapped(
     _xmlEntity,

@@ -112,8 +112,7 @@ class _FontsShelfState extends State<FontsShelf> {
             'text',
           ).replaceAll(RegExp(r'\s+'), ' ').trim()
         : '';
-    final rawClass = textClassPicked.value;
-    final activeClass = rawClass == 'upper' ? 'latin' : rawClass;
+    final activeClass = textClassPicked.value;
     final classMap = onText
         ? parseCompositeClassFonts(layerWord(c.ws, selLayer, 'text_styles'))
         : controller.pendingClassFonts;
@@ -161,11 +160,11 @@ class _FontsShelfState extends State<FontsShelf> {
       }
     }
     final top = sortFontFilterTags(vocab);
-    final activeChip = c.chip == 'Starred' ? '★' : c.chip;
+    final activeChip = c.chip;
 
     bool keep(FontFile f) => switch (activeChip) {
       'All' => true,
-      '★' || 'Starred' => c.starred(f.family),
+      '★' => c.starred(f.family),
       'Used' => used(f),
       'Recent' => controller.recent.contains(f.family),
       final tag => tagsOf(f).contains(tag),

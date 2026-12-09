@@ -191,10 +191,6 @@ Future<WaveformEnvelope> mediaWaveformEnvelope(String file) {
   return c.future;
 }
 
-/// Compatibility helper returning the peak bars of [mediaWaveformEnvelope].
-Future<List<double>> mediaWaveformPeaks(String file) async =>
-    (await mediaWaveformEnvelope(file)).peaks;
-
 void _pumpWaveQueue() {
   while (_waveRunning < _maxConcurrent && _waveQueue.isNotEmpty) {
     final (job, comp) = _waveQueue.removeLast();

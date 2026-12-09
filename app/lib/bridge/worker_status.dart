@@ -43,9 +43,8 @@ class WorkerStatus {
   static WorkerStatus fromJson(Map<String, dynamic> j) {
     final state = (j['state'] as String?) ?? '';
     final exe = (j['executable'] as String?) ?? '';
-    final active = ((j['activeCount'] ?? j['active']) as num?)?.toInt() ?? 0;
-    final available =
-        (j['available'] as bool?) ?? (state != 'missing' && exe.isNotEmpty);
+    final active = (j['activeCount'] as num?)?.toInt() ?? 0;
+    final available = state != 'missing' && exe.isNotEmpty;
     return WorkerStatus(
       id: (j['id'] as String?) ?? '',
       extensions: [
@@ -94,10 +93,7 @@ class ExternalWorkers {
     final b = _ensureBindings();
     if (b == null) return;
     for (final w in list()) {
-      final saved =
-          WindowFile.get('WorkerPath_${w.id}') ??
-          WindowFile.get('WorkerPath:${w.id}') ??
-          '';
+      final saved = WindowFile.get('WorkerPath_${w.id}') ?? '';
       if (saved.isNotEmpty && saved != w.overridePath) {
         using((a) {
           b.motolii_worker_set_path(
@@ -117,15 +113,9 @@ class ExternalWorkers {
       final raw = b.motolii_workers_status().toDartString();
       if (raw.isEmpty) return const [];
       final decoded = jsonDecode(raw);
-      final List<dynamic>? items = switch (decoded) {
-        final List<dynamic> list => list,
-        final Map<String, dynamic> map when map['workers'] is List =>
-          map['workers'] as List<dynamic>,
-        _ => null,
-      };
-      if (items == null) return const [];
+      if (decoded is! List<dynamic>) return const [];
       return [
-        for (final item in items)
+        for (final item in decoded)
           if (item is Map<String, dynamic>) WorkerStatus.fromJson(item),
       ];
     } catch (_) {
@@ -145,9 +135,6 @@ class ExternalWorkers {
   static bool setPath(String runnerId, String exePath) {
     final trimmed = exePath.trim();
     WindowFile.set('WorkerPath_$runnerId', trimmed);
-    if (WindowFile.get('WorkerPath:$runnerId') != null) {
-      WindowFile.set('WorkerPath:$runnerId', null);
-    }
     if (testBackend case final fake?) return fake.setPath(runnerId, trimmed);
     final b = _ensureBindings();
     if (b == null) return false;

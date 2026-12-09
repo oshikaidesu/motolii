@@ -101,9 +101,6 @@ extension MotoliiDocument on Motolii {
   Map<String, Object?> get history => _documentOnce<Map<String, Object?>>(
     'history',
     (raw) {
-      if (raw is Map) {
-        return {for (final e in raw.entries) e.key.toString(): e.value};
-      }
       if (raw is String && raw.isNotEmpty) {
         try {
           final decoded = jsonDecode(raw);
@@ -275,13 +272,6 @@ extension MotoliiDocument on Motolii {
       easing,
     ], (s) => bindings.motolii_easing_at(handle, s[0], u));
   }
-
-  /// An easing evaluated exactly by the engine, not interpolated from the snapshot's few samples. Use it for large curves.
-  double easingExact(String easing, double u) => isClosed
-      ? u
-      : withStrings([
-          easing,
-        ], (s) => bindings.motolii_easing_at(handle, s[0], u));
 
   /// Every keyframed span of a layer as (from, to, easing), with times in seconds, so the timeline can draw each easing.
   List<(double, double, String)> layerStretches(int layer) => _layerOnce(

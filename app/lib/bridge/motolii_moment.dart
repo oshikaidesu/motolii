@@ -128,14 +128,14 @@ extension MotoliiMoment on Motolii {
   }
 
   /// Handles a read that neither snapshot holds, such as another time of a layer that is not watched.
-  /// It does not ask the engine, because the app would block (docs/app/BRIDGE.md rule 1). Ask with [shownAt] or watch
+  /// It does not ask the engine, because the app would block (docs/app/BRIDGE.md rule 1). Watch
   /// the layer with [subscribe]. A message is printed once per property.
   double? _unasked(String what, int layer, String name, double at) {
     // Just started watching: the value arrives with the next frame.
     if (watched.contains(layer)) return null;
     if (unaskedSaid.add('$what $name')) {
       debugPrint(
-        'BRIDGE: $what($layer, $name, $at) is not in the pictures: ask it ([shownAt]) or watch the thing',
+        'BRIDGE: $what($layer, $name, $at) is not in the pictures: watch the layer with subscribe()',
       );
     }
     return null;
@@ -187,38 +187,25 @@ extension MotoliiMoment on Motolii {
   /// the rotation anchor (x, y) and depth (0 is flat).
   List<double>? bounds(int layer) {
     final base = timeIndex[layer];
-    if (base != null && base + 8 <= timeLayout.length) {
-      if (timeLayout[base].isNaN) return null;
-      // Copy 8 doubles so callers cannot hold a dangling view into C++ TripleBuffer memory.
-      return timeLayout.sublist(base, base + 8);
+    if (base == null ||
+        base + 8 > timeLayout.length ||
+        timeLayout[base].isNaN) {
+      return null;
     }
-    return switch (_momentOf(layer)?['bounds']) {
-      final List<dynamic> f => numbers(f),
-      _ => null,
-    };
+    // Copy 8 doubles so callers cannot hold a dangling view into C++ TripleBuffer memory.
+    return timeLayout.sublist(base, base + 8);
   }
 
   /// The axis-aligned bounding box of the layer's visible outline, in canvas points from the top left. Null if it is not shown.
   Rect? seen(int layer) {
     final base = timeIndex[layer];
-    if (base != null) {
-      if (timeLayout[base + 8].isNaN) return null;
-      return Rect.fromLTRB(
-        timeLayout[base + 8],
-        timeLayout[base + 9],
-        timeLayout[base + 10],
-        timeLayout[base + 11],
-      );
-    }
-    return switch (_momentOf(layer)?['seen']) {
-      final List<dynamic> b => Rect.fromLTRB(
-        (b[0] as num).toDouble(),
-        (b[1] as num).toDouble(),
-        (b[2] as num).toDouble(),
-        (b[3] as num).toDouble(),
-      ),
-      _ => null,
-    };
+    if (base == null || timeLayout[base + 8].isNaN) return null;
+    return Rect.fromLTRB(
+      timeLayout[base + 8],
+      timeLayout[base + 9],
+      timeLayout[base + 10],
+      timeLayout[base + 11],
+    );
   }
 
   /// The points of a path shape as drawn on the canvas, for the selected layer only and without handles. Empty if none.

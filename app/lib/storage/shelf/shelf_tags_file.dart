@@ -19,11 +19,6 @@ void addOwnTagsListener(void Function() listener) {
   if (!_ownTagsListeners.contains(listener)) _ownTagsListeners.add(listener);
 }
 
-/// Unregisters a previously added user-tags listener.
-void removeOwnTagsListener(void Function() listener) {
-  _ownTagsListeners.remove(listener);
-}
-
 void _notifyOwnTagsChanged() {
   _ownTagsVersion++;
   for (final l in List<void Function()>.of(_ownTagsListeners)) {
@@ -65,9 +60,6 @@ void ownTagsAt(String path) {
   _ownTagsCorrupt = false;
   _notifyOwnTagsChanged();
 }
-
-/// The user's own tags as JSON, or null when there is no file or it is not JSON.
-Object? ownTagsJson() => fileJson(_tags);
 
 /// Writes [text] as the user's own tags unless the existing file was found corrupt.
 void keepOwnTags(String text) {

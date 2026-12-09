@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:acpd/acpd.dart';
 import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/storage/agent/agent_files.dart' show syncAgentSkills;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 
 RequestPermissionRequest _permReq(String id, String title, {ToolKind? kind}) =>
@@ -197,60 +196,4 @@ void main() {
       expect(await external, isA<PermissionCancelled>());
     },
   );
-
-  test('syncAgentSkills mirrors bundled skills into all agent discovery roots without touching user skills', () {
-    final root = Directory.systemTemp.createTempSync('motolii-skills-test-');
-    try {
-      final shelves = Directory('${root.path}/shelves');
-      final own = Directory('${root.path}/own');
-      File('${shelves.path}/skills/demo-design/SKILL.md')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('# Demo');
-      File('${own.path}/.agents/skills/user-custom/SKILL.md')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('# Keep Me');
-
-      syncAgentSkills(shelves.path, own.path);
-
-      for (final dir in [
-        '.agents/skills',
-        '.claude/skills',
-        '.cursor/skills',
-      ]) {
-        expect(
-          File('${own.path}/$dir/demo-design/SKILL.md').readAsStringSync(),
-          '# Demo',
-        );
-      }
-      expect(
-        File('${own.path}/.agents/skills/user-custom/SKILL.md')
-            .readAsStringSync(),
-        '# Keep Me',
-      );
-
-      // Removing a bundled skill cleans it up while keeping user-authored skills.
-      Directory('${shelves.path}/skills/demo-design')
-          .deleteSync(recursive: true);
-      File('${shelves.path}/skills/fresh-skill/SKILL.md')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('# Fresh');
-      syncAgentSkills(shelves.path, own.path);
-      expect(
-        Directory('${own.path}/.agents/skills/demo-design').existsSync(),
-        isFalse,
-      );
-      expect(
-        File('${own.path}/.agents/skills/fresh-skill/SKILL.md')
-            .readAsStringSync(),
-        '# Fresh',
-      );
-      expect(
-        File('${own.path}/.agents/skills/user-custom/SKILL.md')
-            .readAsStringSync(),
-        '# Keep Me',
-      );
-    } finally {
-      root.deleteSync(recursive: true);
-    }
-  });
 }

@@ -79,7 +79,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
   final svgWarnings = <String>[];
   for (var i = 0; i < rawOps.length; i++) {
     final o = rawOps[i];
-    if (o.op == 'import_svg' || o.op == 'svg') {
+    if (o.op == 'import_svg') {
       final inlineSvg = o.svg.trim().isNotEmpty ? o.svg.trim() : o.word.trim();
       String? svgPath;
       if (o.file.trim().isNotEmpty) {

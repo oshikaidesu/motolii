@@ -193,27 +193,6 @@ class ProbeEffect {
   final double dHfSigned;
 }
 
-/// Computes the rigid-invariant PV visual sensitivity between [base] and
-/// [probe]. Pure translation (`offset`, `position`), uniform scaling (`scale`),
-/// cyclic UV scroll (`scroll`), solid collapse, and B&W mask toggles are
-/// suppressed; structural warp, 3D rotation, texture/blur/glitch, and color
-/// styling score strongly.
-double pvSensitivity(
-  Rgba64 base,
-  Rgba64 probe, {
-  bool isToggle = false,
-  bool isBinaryChoice = false,
-  bool isSeed = false,
-  bool isPointAxis = false,
-}) => measurePvSensitivity(
-  base,
-  probe,
-  isToggle: isToggle,
-  isBinaryChoice: isBinaryChoice,
-  isSeed: isSeed,
-  isPointAxis: isPointAxis,
-).score;
-
 /// Full Layer-2 measurement returning both scalar sensitivity and a 16-D
 /// unit-normalized visual delta signature (8 orientation-bin shifts, 4 coarse
 /// luma-quartile shifts, chroma delta, HF texture delta, R-B hue shift, and

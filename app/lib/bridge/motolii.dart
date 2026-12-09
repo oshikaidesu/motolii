@@ -110,16 +110,6 @@ Future<double> mediaSecondsOf(String lib, String file) async =>
   return (wide: wide, high: high, seconds: seconds, rate: rate);
 }
 
-/// Reads a project's properties without opening it. Writes its preview to [png].
-Future<({int wide, int high, double seconds, double rate})?> docFactsOf(
-  String lib,
-  String doc,
-  String png,
-) => askEngine(lib, [doc, png], (b, w) {
-  final said = b.motolii_doc_properties(w[0], w[1]).toDartString().split(' ');
-  return _parseDocFacts(said);
-});
-
 /// Reads properties for many projects in a single isolate so the native library
 /// is opened once instead of once per card on the home screen.
 Future<List<({int wide, int high, double seconds, double rate})?>>

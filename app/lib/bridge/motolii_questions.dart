@@ -150,48 +150,6 @@ extension MotoliiQuestions on Motolii {
     if (!isClosed) bindings.motolii_export_cancel(handle);
   }
 
-  /// Each property as the stage shows it at the given time (after relations). Null if none. Isolate.
-  Future<List<double?>> shownAt(List<(int, String, double)> asks) =>
-      _ask((l, m) {
-        final shows = c.MotoliiBindings(l).motolii_shows;
-        final out = malloc<Double>();
-        try {
-          return [
-            for (final (t, n, moment) in asks)
-              () {
-                final name = n.toNativeUtf8();
-                try {
-                  final got = shows(m, t, name, moment, out);
-                  return got == 0 ? null : out.value;
-                } finally {
-                  malloc.free(name);
-                }
-              }(),
-          ];
-        } finally {
-          malloc.free(out);
-        }
-      });
-
-  /// For each font, the index of the first of [words] it can render, or -1. Isolate.
-  Future<List<int>> settingFirst(List<String> fonts, List<String> words) {
-    final lib = libPath;
-    return Isolate.run(
-      () => using((a) {
-        final ask = c.MotoliiBindings(DynamicLibrary.open(lib)).motolii_sets;
-        final said = [for (final w in words) w.toNativeUtf8(allocator: a)];
-        return [
-          for (final f in fonts)
-            using((fa) {
-              final file = f.toNativeUtf8(allocator: fa);
-              // cmap check: faster than ThorVG's full file read (type_sets).
-              return said.indexWhere((w) => ask(file, w) != 0);
-            }),
-        ];
-      }),
-    );
-  }
-
   /// Renders [words] in each font as white-on-black [w]×[h] bitmaps. Null if nothing drawn. Isolate.
   Future<List<Uint8List?>> typePictures(
     List<String> fonts,
@@ -250,41 +208,6 @@ extension MotoliiQuestions on Motolii {
             : null;
       });
     });
-  }
-
-  /// Multilingual text encoding (e.g. multilingual-e5-small INT8 ONNX):
-  /// UTF-8 strings → L2-normalized [dims]-float vectors. Null if model is missing. Isolate.
-  Future<List<Float32List>?> embedTexts(
-    String model,
-    List<String> texts, {
-    int dims = 384,
-  }) {
-    if (dims <= 0) return Future.value(null);
-    if (texts.isEmpty) return Future.value(const []);
-    final lib = libPath;
-    final copy = List<String>.of(texts);
-    return Isolate.run(
-      () => using((a) {
-        final n = copy.length;
-        final file = model.toNativeUtf8(allocator: a);
-        final ptrs = a<Pointer<Utf8>>(n);
-        for (var i = 0; i < n; i++) {
-          ptrs[i] = copy[i].toNativeUtf8(allocator: a);
-        }
-        final out = a<Float>(n * dims + 1);
-        final encoded =
-            c.MotoliiBindings(DynamicLibrary.open(lib))
-                .motolii_embed_texts(file, ptrs, n, dims, out) ==
-            n;
-        if (!encoded) return null;
-        return [
-          for (var i = 0; i < n; i++)
-            Float32List.fromList(
-              out.asTypedList(n * dims).sublist(i * dims, (i + 1) * dims),
-            ),
-        ];
-      }),
-    );
   }
 
   /// t-SNE layout: each point → (x, y) in [0,1]. Null if < 4 points. Isolate.

@@ -518,7 +518,7 @@ void main() {
       (tester) async {
         final h = _makeHarness(
           text: '表現とかなAa24',
-          textStyles: "@kanji font-family: '/fonts/HiraginoSans.ttc'\n@upper font-family: '/fonts/Menlo.ttc'",
+          textStyles: "@kanji font-family: '/fonts/HiraginoSans.ttc'\n@latin font-family: '/fonts/Menlo.ttc'",
         );
         addTearDown(h.ws.dispose);
         addTearDown(h.controller.dispose);
@@ -541,11 +541,6 @@ void main() {
         );
         // Duplicate Favorites button is gone.
         expect(find.byKey(const ValueKey('ws-fonts-favorites')), findsNothing);
-        // Legacy @upper rule is displayed in the latin slot (no 'upper' slot exists).
-        expect(
-          find.byKey(const ValueKey('ws-fonts-class-upper')),
-          findsNothing,
-        );
         expect(
           find.byKey(const ValueKey('ws-fonts-class-latin')),
           findsOneWidget,
@@ -614,16 +609,14 @@ void main() {
         final lastSay = h.spy.calls.lastWhere((e) => e.call == 'say');
         expect(lastSay.name, 'text_styles');
         expect(lastSay.word.contains('@kanji'), isFalse);
-        expect(lastSay.word.contains('@upper'), isTrue);
+        expect(lastSay.word.contains('@latin'), isTrue);
       },
     );
 
-    testWidgets('selecting latin slot writes @latin and clears legacy @upper', (
-      tester,
-    ) async {
+    testWidgets('selecting latin slot writes @latin', (tester) async {
       final h = _makeHarness(
         text: 'Hello 表現',
-        textStyles: "@upper font-family: '/fonts/Menlo.ttc'",
+        textStyles: "@latin font-family: '/fonts/Menlo.ttc'",
       );
       addTearDown(h.ws.dispose);
       addTearDown(h.controller.dispose);
@@ -655,7 +648,6 @@ void main() {
         lastSay.word,
         contains("@latin font-family: '/fonts/CenturyGothic.ttf'"),
       );
-      expect(lastSay.word, isNot(contains('@upper')));
     });
 
     testWidgets(

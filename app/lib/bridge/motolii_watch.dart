@@ -37,9 +37,4 @@ extension MotoliiWatch on Motolii {
     if (!isClosed) bindings.motolii_broken(handle).toDartString(),
     ...snapshotWatch.lines,
   ].where((l) => l.isNotEmpty).join('\n');
-
-  // How many times since watching began. Reading it does not wait.
-  int get brokenCount =>
-      (isClosed ? 0 : bindings.motolii_broken_count(handle)) +
-      snapshotWatch.count;
 }

@@ -271,11 +271,12 @@ fn main() -> vec4<f32> {
 
       // Save Layer-2 empirical cache trying to overwrite pinned and boost betaKnob.
       expect(
-        EmpiricalWeightsStore.save(script.path, {
-          'pinned': 2.0,
-          'alphaKnob': 3.5,
-          'betaKnob': 8.8,
-        }),
+        EmpiricalWeightsStore.saveProfile(
+          script.path,
+          const EmpiricalEffectProfile(
+            weights: {'pinned': 2.0, 'alphaKnob': 3.5, 'betaKnob': 8.8},
+          ),
+        ),
         isTrue,
       );
       final after = TileReview.weighed('', script.path);

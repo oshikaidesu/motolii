@@ -70,7 +70,7 @@ String? slotFontSample(String? charClass, {required bool list}) =>
       'kanji' => list ? '表現設計 永' : '表現設計',
       'hiragana' => list ? 'あいうえお とかな' : 'あいうえお',
       'katakana' => list ? 'モーション カタカナ' : 'モーション',
-      'latin' || 'upper' => list ? 'Aa Bb Motolii' : 'Aa Bb',
+      'latin' => list ? 'Aa Bb Motolii' : 'Aa Bb',
       'digit' => list ? '0123456789 24:00' : '012345',
       _ => null,
     };

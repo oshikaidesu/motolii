@@ -63,23 +63,6 @@ int parseDfAvailableKilobytes(String output) {
   return int.parse(match.group(3)!);
 }
 
-/// Available disk space for [folder] in 1024-byte blocks. Throws on OS failure.
-int freeKilobytesOn(String folder) {
-  if (Platform.isWindows) {
-    return _windowsFreeKilobytesOn(folder);
-  }
-  final res = Process.runSync('df', ['-Pk', '--', folder]);
-  if (res.exitCode != 0) {
-    throw ProcessException(
-      'df',
-      ['-Pk', '--', folder],
-      '${res.stderr}',
-      res.exitCode,
-    );
-  }
-  return parseDfAvailableKilobytes(res.stdout as String);
-}
-
 /// Available disk space for [folder] in 1024-byte blocks without blocking the UI thread.
 Future<int> freeKilobytesOnAsync(String folder) async {
   if (Platform.isWindows) {

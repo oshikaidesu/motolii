@@ -162,10 +162,10 @@ void main() {
     });
   });
 
-  group('pvSensitivity (rigid-invariant)', () {
+  group('measurePvSensitivity (rigid-invariant)', () {
     test('returns 0 for identical images', () {
       final base = _drawScene();
-      expect(pvSensitivity(base, base), 0.0);
+      expect(measurePvSensitivity(base, base).score, 0.0);
     });
 
     test('suppresses pure translation & uniform scale below non-rigid warp/rotation', () {
@@ -176,10 +176,10 @@ void main() {
         final rotated = _drawScene(angle: 0.72, fullOpaque: opaque);
         final warped = _drawScene(warp: true, fullOpaque: opaque);
 
-        final sShift = pvSensitivity(base, shifted);
-        final sScale = pvSensitivity(base, scaled);
-        final sRot = pvSensitivity(base, rotated);
-        final sWarp = pvSensitivity(base, warped);
+        final sShift = measurePvSensitivity(base, shifted).score;
+        final sScale = measurePvSensitivity(base, scaled).score;
+        final sRot = measurePvSensitivity(base, rotated).score;
+        final sWarp = measurePvSensitivity(base, warped).score;
 
         expect(sShift, lessThan(sRot));
         expect(sShift, lessThan(sWarp));
@@ -192,10 +192,10 @@ void main() {
       final scrolled = _drawCyclicScene(shiftX: 11, shiftY: 19);
       final noisy = _drawCyclicScene(addNoise: true);
 
-      expect(pvSensitivity(base, scrolled), lessThan(0.15));
+      expect(measurePvSensitivity(base, scrolled).score, lessThan(0.15));
       expect(
-        pvSensitivity(base, scrolled),
-        lessThan(pvSensitivity(base, noisy) * 0.25),
+        measurePvSensitivity(base, scrolled).score,
+        lessThan(measurePvSensitivity(base, noisy).score * 0.25),
       );
     });
 
@@ -205,10 +205,13 @@ void main() {
       final mask = _drawScene(bwMask: true, fullOpaque: true);
       final warped = _drawScene(warp: true, fullOpaque: true);
 
-      expect(pvSensitivity(base, black), lessThan(pvSensitivity(base, warped)));
       expect(
-        pvSensitivity(base, mask, isToggle: true),
-        lessThan(pvSensitivity(base, warped)),
+        measurePvSensitivity(base, black).score,
+        lessThan(measurePvSensitivity(base, warped).score),
+      );
+      expect(
+        measurePvSensitivity(base, mask, isToggle: true).score,
+        lessThan(measurePvSensitivity(base, warped).score),
       );
     });
   });
@@ -290,11 +293,11 @@ void main() {
       );
       expect(norm, closeTo(1.0, 1e-6));
       expect(
-        pvSensitivity(base, warped, isSeed: true),
+        measurePvSensitivity(base, warped, isSeed: true).score,
         lessThan(eff.score * 0.5),
       );
       expect(
-        pvSensitivity(base, warped, isPointAxis: true),
+        measurePvSensitivity(base, warped, isPointAxis: true).score,
         lessThan(eff.score * 0.7),
       );
     });
@@ -318,7 +321,10 @@ void main() {
         expect(EmpiricalWeightsStore.read(script.path), isNull);
 
         expect(
-          EmpiricalWeightsStore.save(script.path, {'track0': 8.7}),
+          EmpiricalWeightsStore.saveProfile(
+            script.path,
+            const EmpiricalEffectProfile(weights: {'track0': 8.7}),
+          ),
           isTrue,
         );
         // Clear memory cache to verify real disk read.

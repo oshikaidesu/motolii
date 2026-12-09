@@ -47,31 +47,21 @@ bool isJapaneseFontUi() => GuideTranslator.targetLanguage() == 'ja';
 String compositeSlotLabel(String? id, {bool? ja}) {
   final useJa = ja ?? isJapaneseFontUi();
   if (id == null || id.isEmpty) return useJa ? '全体' : 'All';
-  final normalized = id == 'upper' ? 'latin' : id;
   for (final s in compositeFontSlots) {
-    if (s.id == normalized) return useJa ? s.ja : s.en;
+    if (s.id == id) return useJa ? s.ja : s.en;
   }
   return id;
 }
 
 /// Extracts per-class font paths from a text layer's `text_styles` rules.
-/// Maps legacy `@upper` font-family rules onto `'latin'` when `@latin` is absent.
 Map<String, String> parseCompositeClassFonts(String raw) {
   if (raw.isEmpty) return const {};
   final out = <String, String>{};
-  String? legacyUpper;
   for (final rule in readClassRules(raw)) {
     if (isRegexRule(rule.name)) continue;
     final file = fontFileOf(rule.sets['font-family']);
     if (file == null || file.isEmpty) continue;
-    if (rule.name == 'upper') {
-      legacyUpper = file;
-    } else {
-      out[rule.name] = file;
-    }
-  }
-  if (!out.containsKey('latin') && legacyUpper != null) {
-    out['latin'] = legacyUpper;
+    out[rule.name] = file;
   }
   return out;
 }
@@ -264,8 +254,7 @@ class _FontRolesState extends State<FontRoles> {
 
     return ValueListenableBuilder<String?>(
       valueListenable: textClassPicked,
-      builder: (context, pickedClass, _) {
-        final activeClass = pickedClass == 'upper' ? 'latin' : pickedClass;
+      builder: (context, activeClass, _) {
         final showComposite = _compositeOpen;
         final mixPrefix = ja ? '合成' : 'Mix';
         final mixLabel = '$mixPrefix${ruleCount > 0 ? ' $ruleCount' : ''}';

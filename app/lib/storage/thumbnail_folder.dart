@@ -8,9 +8,3 @@ String makeThumbnailFolder() {
   if (!root.existsSync()) root.createSync(recursive: true);
   return root.createTempSync('motolii_home').path;
 }
-
-/// Removes the folder at [path] and everything in it.
-void removeThumbnailFolder(String path) {
-  final dir = Directory(path);
-  if (dir.existsSync()) dir.deleteSync(recursive: true);
-}

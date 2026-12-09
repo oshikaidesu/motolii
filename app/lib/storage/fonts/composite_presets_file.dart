@@ -39,7 +39,7 @@ List<StoredCompositePreset> compositePresetsKept() {
         final k = '${entry.key}'.trim();
         final v = entry.value;
         if (k.isNotEmpty && v is String && v.isNotEmpty) {
-          classes[k == 'upper' ? 'latin' : k] = v;
+          classes[k] = v;
         }
       }
     }

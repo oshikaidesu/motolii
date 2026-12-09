@@ -129,10 +129,6 @@ abstract final class EmpiricalWeightsStore {
     return profile;
   }
 
-  /// Persists empirical [weights] (without extra PV metadata) for [filePath].
-  static bool save(String filePath, Map<String, double> weights) =>
-      saveProfile(filePath, EmpiricalEffectProfile(weights: weights));
-
   /// Persists a full [EmpiricalEffectProfile] for [filePath] at its current mtime.
   static bool saveProfile(String filePath, EmpiricalEffectProfile profile) {
     if (profile.weights.isEmpty) return false;

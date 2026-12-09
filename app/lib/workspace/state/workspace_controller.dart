@@ -36,9 +36,6 @@ bool isSoundLayer(Motolii m, int t) => ProjectReader.isSound(m, t);
 class WorkspaceController extends ChangeNotifier {
   WorkspaceController() {
     _instances.add(this);
-    PanelRequests.bindActiveProvider(
-      () => _instances.isNotEmpty ? _instances.last.requests : null,
-    );
     bindActiveLabelColors(
       () => _instances.isNotEmpty
           ? _instances.last.project.labelColors

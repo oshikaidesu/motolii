@@ -55,29 +55,4 @@ class PanelRequests {
     sizeBoxRequested.dispose();
     dockSearchAsked.dispose();
   }
-
-  static PanelRequests? Function()? _activeProvider;
-
-  /// Registers the active workspace's [PanelRequests] resolver without a circular import.
-  static void bindActiveProvider(PanelRequests? Function() provider) {
-    _activeProvider = provider;
-  }
 }
-
-final PanelRequests _fallbackRequests = PanelRequests();
-PanelRequests get _activeRequests =>
-    PanelRequests._activeProvider?.call() ?? _fallbackRequests;
-
-// Thin compatibility forwarders for legacy callers and tests.
-ValueNotifier<(String, int)> get timelineRequest =>
-    _activeRequests.timelineRequest;
-void requestTimeline(String what) => _activeRequests.requestTimeline(what);
-ValueNotifier<int> get renameRequested => _activeRequests.renameRequested;
-ValueNotifier<(double, String)?> get selectedMarker =>
-    _activeRequests.selectedMarker;
-ValueNotifier<int> get renderRequested => _activeRequests.renderRequested;
-ValueNotifier<bool> get sizeBoxRequested => _activeRequests.sizeBoxRequested;
-ValueNotifier<int> get dockSearchAsked => _activeRequests.dockSearchAsked;
-bool get dockSearchAwaited => _activeRequests.dockSearchAwaited;
-set dockSearchAwaited(bool value) => _activeRequests.dockSearchAwaited = value;
-void askDockSearch() => _activeRequests.askDockSearch();

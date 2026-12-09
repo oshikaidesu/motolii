@@ -5,7 +5,6 @@ import 'dart:typed_data';
 
 import 'package:motolii/bridge/engine_paths.dart' show motoliiDir, motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/text/text_ranges.dart';
@@ -115,7 +114,7 @@ Future<FontsRead> readFontFiles(
     // Without samples.json only fonts with Latin letters are offered.
   }
   final m = ws.inside;
-  if (m == null) {
+  if (m == null || m.libPath.isEmpty) {
     return (
       fonts:
           const <
@@ -128,21 +127,11 @@ Future<FontsRead> readFontFiles(
   }
   final probes = buildFontScriptProbes(scripts, sampleLine);
   final probeTexts = [for (final p in probes) p.text];
-  final List<int> first;
-  final Map<String, Set<String>> tags;
-  if (m.libPath.isNotEmpty) {
-    final scanned = await _scanFontsInIsolate(m.libPath, files, probeTexts);
-    first = scanned.first;
-    tags = scanned.tags;
-    if (!m.isClosed) {
-      m.fontKinds.addAll(tags);
-    }
-  } else {
-    first = await m.settingFirst(files, probeTexts);
-    tags = {
-      for (final (i, f) in files.indexed)
-        if (i < first.length && first[i] >= 0) f: m.fontTags(f),
-    };
+  final scanned = await _scanFontsInIsolate(m.libPath, files, probeTexts);
+  final first = scanned.first;
+  final tags = scanned.tags;
+  if (!m.isClosed) {
+    m.fontKinds.addAll(tags);
   }
   String familyOf(String f) {
     final base = f.split(RegExp(r'[/\\]')).last;
@@ -223,15 +212,12 @@ void setFontOnSelection(
       );
     }
     if (charClass != null && charClass.isNotEmpty) {
-      var next = styleClass(
+      final next = styleClass(
         m.word(t, 'text_styles'),
         charClass,
         'font-family',
         "'$path'",
       );
-      if (charClass == 'latin') {
-        next = styleClass(next, 'upper', 'font-family', null);
-      }
       return ws.after(m.sayLater(t, 'text_styles', next), told);
     }
     return ws.after(m.sayLater(t, 'file', path), told);
@@ -247,15 +233,12 @@ void clearFontClassOnSelection(
   final m = ws.inside;
   final t = ws.selected;
   if (m == null || t == null || m.word(t, 'kind') != 'text') return;
-  var next = styleClass(
+  final next = styleClass(
     m.word(t, 'text_styles'),
     charClass,
     'font-family',
     null,
   );
-  if (charClass == 'latin') {
-    next = styleClass(next, 'upper', 'font-family', null);
-  }
   ws.after(m.sayLater(t, 'text_styles', next), told);
 }
 
@@ -268,7 +251,7 @@ void clearAllFontClassesOnSelection(
   final t = ws.selected;
   if (m == null || t == null || m.word(t, 'kind') != 'text') return;
   var next = m.word(t, 'text_styles');
-  for (final cls in {...classes, 'upper'}) {
+  for (final cls in classes) {
     next = styleClass(next, cls, 'font-family', null);
   }
   ws.after(m.sayLater(t, 'text_styles', next), told);
@@ -286,8 +269,8 @@ void applyCompositePresetOnSelection(
   final t = ws.selected;
   if (m == null || t == null || m.word(t, 'kind') != 'text') return;
   var next = m.word(t, 'text_styles');
-  for (final cls in {...allClasses, 'upper'}) {
-    final target = cls == 'upper' ? null : classFonts[cls];
+  for (final cls in allClasses) {
+    final target = classFonts[cls];
     final effective = target != null && target.isNotEmpty && target != basePath
         ? "'$target'"
         : null;
