@@ -33,21 +33,22 @@ import 'package:motolii/workspace/timeline/timeline_selection.dart'
 
 import 'dart:async' show Timer, scheduleMicrotask;
 
-/// Coordinates Space between global `play.continue` (KeymapShortcuts) and StageView's
-/// hold-to-pan so a single Space press never toggles `ws.playing` twice across KeyDown + KeyUp.
+/// Coordinates Space between StageView's HardwareKeyboard handler (which Flutter runs FIRST)
+/// and KeymapShortcuts's `play.continue` (which Flutter's FocusManager runs SECOND on the same event).
 abstract final class StageSpaceGate {
   static bool stageHovering = false;
-  static bool _handledThisDispatch = false;
+  static bool _handledByStage = false;
 
-  /// Marks the current synchronous KeyDown dispatch as already handled by `play.continue`.
-  static void markShortcutHandled() {
-    _handledThisDispatch = true;
-    scheduleMicrotask(() => _handledThisDispatch = false);
+  /// Marks the current synchronous Space dispatch as already handled by [handleStageKeyEvent].
+  static void markHandledByStage() {
+    _handledByStage = true;
+    scheduleMicrotask(() => _handledByStage = false);
   }
 
-  static bool consumeShortcutHandled() {
-    if (!_handledThisDispatch) return false;
-    _handledThisDispatch = false;
+  /// Consumes the stage-handled flag inside `play.continue` so a single Space press never double-toggles.
+  static bool consumeHandledByStage() {
+    if (!_handledByStage) return false;
+    _handledByStage = false;
     return true;
   }
 }
@@ -115,11 +116,8 @@ bool handleStageKeyEvent(
         draw.brush != null ||
         draw.lasso != null;
     // Swallow Space mid-drag/stroke so it never falls through to global play/pause.
-    if (busy) return true;
-    if (e is KeyDownEvent && StageSpaceGate.consumeShortcutHandled()) {
-      if (spaceHeld || spacePanning || spaceDragged) {
-        onSpace(held: false, panning: false, dragged: false);
-      }
+    if (busy) {
+      StageSpaceGate.markHandledByStage();
       return true;
     }
     final k = HardwareKeyboard.instance;
@@ -133,11 +131,11 @@ bool handleStageKeyEvent(
         !k.isControlPressed &&
         !k.isShiftPressed;
     if (plainSpaceAllowed && (e is KeyRepeatEvent || e is KeyUpEvent)) {
+      StageSpaceGate.markHandledByStage();
       return true;
     }
     if (e is KeyDownEvent && plainSpaceAllowed) {
-      // Authoritative plain Space play/pause so focused NakedButton/Disclosure controls
-      // or unfocused panes never swallow Space before KeymapShortcuts.
+      StageSpaceGate.markHandledByStage();
       if (ws.playing) {
         ws.playing = false;
         if (spaceHeld || spacePanning || spaceDragged) {

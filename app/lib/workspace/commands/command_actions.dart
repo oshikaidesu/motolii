@@ -95,16 +95,10 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
       }
     },
     'play.continue': () {
+      if (StageSpaceGate.consumeHandledByStage()) return;
       _playFrom = null;
       _playFromEngine = null;
-      if (ws.playing) {
-        ws.playing = false;
-        StageSpaceGate.markShortcutHandled();
-        return;
-      }
-      if (StageSpaceGate.stageHovering) return;
-      ws.playing = true;
-      StageSpaceGate.markShortcutHandled();
+      ws.playing = !ws.playing;
     },
     'play.slowMotion': () {
       ws.playhead.toggleSlowMotion();
