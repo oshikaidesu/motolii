@@ -134,8 +134,8 @@ DocLaid doc_laid(Doc& d, int layer, int copy, int n, double said) {
   // If the layer's script is a MIDI file, each copy is one note of the file;
   // see midi_notes.h. Otherwise the script and the layer's expressions place
   // each copy, on top of what the copy's own values say.
-  if (const std::string notes = doc_literal_word(d, layer, "script");
-      std::filesystem::path(notes).extension() == ".mid") {
+  if (const std::string& notes = doc_literal_word(d, layer, "script");
+      notes.size() >= 4 && notes.compare(notes.size() - 4, 4, ".mid") == 0) {
     DocPlaceCache::Scripted& kept = d.place_cache.scripted[layer];
     // Recompute only when the time or the number of copies changed. The speed
     // scales the file's beats like the playback speed of a video.
@@ -323,8 +323,8 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   // A MIDI file shown as a piano roll scrolls past. At the layer's start time
   // its beginning is at the layer, and it moves 300 points per second, as in
   // ALMaMPlayer's track.gd.
-  if (const std::string file = doc_literal_word(d, layer, "file");
-      std::filesystem::path(file).extension() == ".mid") {
+  if (const std::string& file = doc_literal_word(d, layer, "file");
+      file.size() >= 4 && file.compare(file.size() - 4, 4, ".mid") == 0) {
     const double speed = doc_literal(d, layer, "speed", 0, 1),
                  point = doc_point(d, layer, said);
     std::string why;
@@ -427,7 +427,7 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   // Wheel roll: the distance travelled along the roll axis turns the layer by
   // distance divided by radius, in radians. Moving right along x turns it
   // clockwise.
-  if (const std::string roll = doc_literal_word(d, layer, "roll");
+  if (const std::string& roll = doc_literal_word(d, layer, "roll");
       roll == "x" || roll == "y") {
     float2 half{0.5f};
     float deep = 0.f;
@@ -525,35 +525,39 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   math::double3 eachShift{0.0};
   math::mat4 eachRot;
   math::double3 eachScale{1.0};
-  if (!doc_group_is_each(d, layer)) {
-    const math::double3 memberPos = (there * math::double4{0, 0, 0, 1}).xyz;
-    for (const EachGroupMember& gm : doc_each_group_members_for(d, layer)) {
-      EvalCtx gctx;
-      gctx.time = now;
-      gctx.index = gm.index;
-      gctx.count = gm.count;
-      gctx.x = memberPos.x;
-      gctx.y = memberPos.y;
-      gctx.z = memberPos.z;
-      const int g = gm.group;
-      eachShift += math::double3{doc_number(d, g, "x", gctx, 0),
-                                 doc_number(d, g, "y", gctx, 0),
-                                 doc_number(d, g, "z", gctx, 0)};
-      eachRot = eachRot *
-                math::mat4::rotation(
-                    doc_number(d, g, "rotate", gctx, 0) * (double)TAU / 360.0,
-                    math::double3{0, 0, 1}) *
-                math::mat4::rotation(
-                    doc_number(d, g, "rotate_y", gctx, 0) * (double)TAU / 360.0,
-                    math::double3{0, 1, 0}) *
-                math::mat4::rotation(
-                    doc_number(d, g, "rotate_x", gctx, 0) * (double)TAU / 360.0,
-                    math::double3{1, 0, 0});
-      const double gs = doc_number(d, g, "size", gctx, 1);
-      eachScale *= math::double3{
-          gs * doc_number(d, g, "scale_x", gctx, 1),
-          gs * doc_number(d, g, "scale_y", gctx, 1),
-          gs * doc_number(d, g, "scale_z", gctx, 1)};
+  if (doc_has_any_each_groups(d)) {
+    const auto& gms = doc_each_group_members_ref(d, layer);
+    if (!gms.empty()) {
+      const math::double3 memberPos = (there * math::double4{0, 0, 0, 1}).xyz;
+      for (const EachGroupMember& gm : gms) {
+        EvalCtx gctx;
+        gctx.time = now;
+        gctx.index = gm.index;
+        gctx.count = gm.count;
+        gctx.x = memberPos.x;
+        gctx.y = memberPos.y;
+        gctx.z = memberPos.z;
+        const int g = gm.group;
+        eachShift += math::double3{doc_number(d, g, "x", gctx, 0),
+                                   doc_number(d, g, "y", gctx, 0),
+                                   doc_number(d, g, "z", gctx, 0)};
+        eachRot =
+            eachRot *
+            math::mat4::rotation(
+                doc_number(d, g, "rotate", gctx, 0) * (double)TAU / 360.0,
+                math::double3{0, 0, 1}) *
+            math::mat4::rotation(
+                doc_number(d, g, "rotate_y", gctx, 0) * (double)TAU / 360.0,
+                math::double3{0, 1, 0}) *
+            math::mat4::rotation(
+                doc_number(d, g, "rotate_x", gctx, 0) * (double)TAU / 360.0,
+                math::double3{1, 0, 0});
+        const double gs = doc_number(d, g, "size", gctx, 1);
+        eachScale *= math::double3{
+            gs * doc_number(d, g, "scale_x", gctx, 1),
+            gs * doc_number(d, g, "scale_y", gctx, 1),
+            gs * doc_number(d, g, "scale_z", gctx, 1)};
+      }
     }
   }
   math::mat4 place =

@@ -24,6 +24,14 @@ namespace motolii {
 struct Doc;
 struct Mesh;
 
+// One `group_apply == "each"` group affecting a layer together with that
+// layer's deterministic 0-based member index and total member count.
+struct EachGroupMember {
+  int group = 0;
+  int index = 0;
+  int count = 1;
+};
+
 // What is known of the behaviors of the project. Found once and cleared at
 // every change, unless said otherwise.
 struct DocRelations {
@@ -33,6 +41,15 @@ struct DocRelations {
   // Whether a layer has any value connected to a behavior. Computed on first
   // use and cleared at every change.
   std::unordered_map<int, bool> connects;
+  // Revision-cached Each-group membership index (cleared on document change).
+  struct EachTopology {
+    bool valid = false;
+    bool has_any = false;
+    std::unordered_map<int, std::vector<int>> linked_ids;
+    std::unordered_map<int, std::vector<EachGroupMember>> members_by_layer;
+    std::vector<int> each_groups;
+  };
+  EachTopology each_topo;
   // Copies laid out by AbsentMotion effects.
   struct AbsentKept {
     double at = -1;
@@ -130,13 +147,12 @@ bool doc_group_is_each(Doc& d, int group);
 // Parses `group_links` of `group` into deduplicated existing layer IDs
 // excluding `group` itself.
 std::vector<int> doc_group_linked_ids(Doc& d, int group);
-// One `group_apply == "each"` group affecting a layer together with that
-// layer's deterministic 0-based member index and total member count.
-struct EachGroupMember {
-  int group = 0;
-  int index = 0;
-  int count = 1;
-};
+// Returns true if the document has any `group_apply == "each"` group (O(1) cached).
+bool doc_has_any_each_groups(Doc& d);
+// Zero-copy cached reference to `EachGroupMember` entries affecting `layer`.
+// Valid until the next document mutation or `held.said` change.
+const std::vector<EachGroupMember>& doc_each_group_members_ref(Doc& d,
+                                                               int layer);
 // Returns all `group_apply == "each"` groups affecting `layer` (ancestor groups
 // plus any group linking `layer` or its ancestor), deduplicated in stack order.
 std::vector<int> doc_each_groups_for(Doc& d, int layer);

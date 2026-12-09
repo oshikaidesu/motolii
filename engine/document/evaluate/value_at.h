@@ -133,10 +133,19 @@ struct DocValueCache {
     std::string amt_prop;    // optional keyframeable property scaling the mapped range (or upper bound with min_prop)
     std::string phase_prop;  // optional keyframeable property offsetting wave phase (Evolution)
   };
+  using SignalPipeList = std::shared_ptr<const std::vector<SignalPipe>>;
   using LayerPipes =
-      std::unordered_map<std::string, std::vector<SignalPipe>, NameHash,
+      std::unordered_map<std::string, SignalPipeList, NameHash,
                          std::equal_to<>>;
-  std::unordered_map<int, LayerPipes> signal_pipes;
+  struct LayerPipesEntry {
+    LayerPipes pipes;
+    bool has_active = false;
+  };
+  std::unordered_map<int, LayerPipesEntry> signal_pipes;
+  // Single-entry cache for live hover-preview `held.said["signals"]`.
+  int held_signals_layer = 0;
+  std::string held_signals_raw;
+  LayerPipesEntry held_signals_entry;
 };
 
 // Single source of truth for whether a property track is keyframed (>1 key,

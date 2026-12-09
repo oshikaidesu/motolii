@@ -177,9 +177,10 @@ bool doc_frame(Doc& d, int layer, double now, double* frame) {
     return false;
   const double size = doc_number(d, layer, "size", now, 1),
                point = doc_point(d, layer, now);
-  // The layer's own middle, wherever its anchor is.
-  const math::double2 middle = doc_seen(
-      d, (doc_shown_at(d, layer, now) * math::double4{0, 0, 0, 1}).xyz);
+  // Compute the placed transform once and reuse for center, pivot, and oriented bounds.
+  const math::mat4 place = doc_shown_at(d, layer, now);
+  const math::double2 middle =
+      doc_seen(d, (place * math::double4{0, 0, 0, 1}).xyz);
   const double sx = doc_number(d, layer, "scale_x", now, 1),
                sy = doc_number(d, layer, "scale_y", now, 1),
                sz = doc_number(d, layer, "scale_z", now, 1);
@@ -195,8 +196,8 @@ bool doc_frame(Doc& d, int layer, double now, double* frame) {
       doc_number(d, layer, "anchor_y", now, 0) * anchorHalf.y,
       doc_number(d, layer, "anchor_z", now, 0) * anchorDeep};
   // The point it rotates about.
-  const math::double2 pivot = doc_seen(
-      d, (doc_shown_at(d, layer, now) * math::double4{anchor, 1.0}).xyz);
+  const math::double2 pivot =
+      doc_seen(d, (place * math::double4{anchor, 1.0}).xyz);
   // The last number is the depth of the layer in points, 0 for a flat layer.
   frame[5] = pivot.x, frame[6] = pivot.y,
   frame[7] = 2.0 * deep * size * std::fabs(sz) * point;
@@ -207,10 +208,9 @@ bool doc_frame(Doc& d, int layer, double now, double* frame) {
   if (doc_number(d, layer, "rotate_x", now, 0) != 0.0 ||
       doc_number(d, layer, "rotate_y", now, 0) != 0.0 ||
       doc_number(d, layer, "parent", 0, 0) != 0.0 ||
-      !doc_each_groups_for(d, layer).empty()) {
+      !doc_each_group_members_ref(d, layer).empty()) {
     bool oriented = false;
     if (deep <= 1e-6f) {
-      const math::mat4 place = doc_shown_at(d, layer, now);
       math::double2 ex =
           doc_seen(d, (place * math::double4{half.x, 0, 0, 1}).xyz) - middle;
       const math::double2 ey =
@@ -404,7 +404,7 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
     if (it == d.on_stage.shown.end() || !it->second.in) continue;
     const DocShownLayer& t = it->second;
     if (t.behaviour || t.environment || t.grains) continue;
-    const std::string kind = doc_literal_word(d, layer, "kind");
+    const std::string& kind = doc_literal_word(d, layer, "kind");
     if (kind == "audio" || kind == "group" || kind == "camera" ||
         kind == "light" || kind == "environment" || kind == "behaviour")
       continue;

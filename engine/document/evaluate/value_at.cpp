@@ -49,8 +49,16 @@ void doc_clear_derived_caches(Doc& d, bool include_place_layout) {
   d.place_cache.scripted.clear();
   d.place_cache.tracks.clear();
   d.value_cache.signal_pipes.clear();
+  d.value_cache.held_signals_layer = 0;
+  d.value_cache.held_signals_raw.clear();
+  d.value_cache.held_signals_entry = {};
   d.relations.drivers.clear();
   d.relations.connects.clear();
+  d.relations.each_topo.valid = false;
+  d.relations.each_topo.has_any = false;
+  d.relations.each_topo.linked_ids.clear();
+  d.relations.each_topo.members_by_layer.clear();
+  d.relations.each_topo.each_groups.clear();
   d.look.jsonHoldersValid = false;
   if (include_place_layout) {
     d.place_cache.halves.clear();
@@ -67,6 +75,7 @@ void doc_forget(Doc& d) {
 void doc_forget_keys(Doc& d, int layer) {
   doc_core_reload_layer(d, layer);
   d.value_cache.signal_pipes.erase(layer);
+  d.relations.each_topo.valid = false;
   // Invalidate scripted caches only for `layer`, its ancestor chain (so parent
   // CSS/flex layouts reflow live), and layers whose scripts read other layers.
   if (!d.place_cache.scripted.empty()) {
@@ -557,9 +566,12 @@ Transition parse_transition_word(std::string_view s) {
 // Parses a layer's `signals` word property once per cache revision:
 //   <prop> [!]<+|*|=> <lo> <hi> <source> [args...]
 //   <prop> [!]~ <how> <to_word> <lo> <hi> <source> [args...]
-DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
-  DocValueCache::LayerPipes parsed;
-  if (raw.empty()) return parsed;
+DocValueCache::LayerPipesEntry parse_signals_word(const std::string& raw) {
+  DocValueCache::LayerPipesEntry entry;
+  if (raw.empty()) return entry;
+  std::unordered_map<std::string, std::shared_ptr<std::vector<DocValueCache::SignalPipe>>,
+                     DocValueCache::NameHash, std::equal_to<>>
+      building;
   std::istringstream lines(raw);
   for (std::string line; std::getline(lines, line);) {
     DocValueCache::SignalPipe pipe;
@@ -701,42 +713,60 @@ DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
         !std::isfinite(pipe.a) || !std::isfinite(pipe.b) ||
         !std::isfinite(pipe.c))
       continue;
-    auto& dst = parsed[std::move(prop)];
-    if (dst.size() < 32) dst.push_back(std::move(pipe));
+    if (!pipe.muted) entry.has_active = true;
+    auto& dst = building[std::move(prop)];
+    if (!dst) dst = std::make_shared<std::vector<DocValueCache::SignalPipe>>();
+    if (dst->size() < 32) dst->push_back(std::move(pipe));
   }
-  return parsed;
+  entry.pipes.reserve(building.size());
+  for (auto& [k, v] : building)
+    entry.pipes.emplace(k, std::move(v));
+  return entry;
 }
 
-const DocValueCache::LayerPipes& doc_layer_pipes(Doc& d, int layer) {
-  static const DocValueCache::LayerPipes kEmpty;
+const DocValueCache::LayerPipesEntry& doc_layer_pipes_entry(
+    Doc& d, int layer, const core::Layer* knownLayer = nullptr) {
+  static const DocValueCache::LayerPipesEntry kEmpty;
   if (layer <= 0) return kEmpty;
-  doc_core_refresh(d);
+  if (const auto* sd = d.held.said_for(layer)) {
+    if (const auto sit = sd->find("signals"); sit != sd->end()) {
+      if (d.value_cache.held_signals_layer != layer ||
+          d.value_cache.held_signals_raw != sit->second) {
+        d.value_cache.held_signals_layer = layer;
+        d.value_cache.held_signals_raw = sit->second;
+        d.value_cache.held_signals_entry = parse_signals_word(sit->second);
+      }
+      return d.value_cache.held_signals_entry;
+    }
+  }
+  const core::Layer* l = knownLayer;
+  if (!l) {
+    doc_core_refresh(d);
+    l = d.core.committed_layer(layer);
+  }
+  if (!l) return kEmpty;
+  const auto sit = l->properties.find("signals");
+  if (sit == l->properties.end() || !sit->second.hasWord ||
+      sit->second.word.empty())
+    return kEmpty;
   auto it = d.value_cache.signal_pipes.find(layer);
   if (it != d.value_cache.signal_pipes.end()) return it->second;
-  DocValueCache::LayerPipes parsed =
-      parse_signals_word(doc_word(d, layer, "signals"));
+  DocValueCache::LayerPipesEntry parsed = parse_signals_word(sit->second.word);
   it = d.value_cache.signal_pipes.emplace(layer, std::move(parsed)).first;
   return it->second;
 }
 
-// Returns a value-copy of pipes for `(layer, name)` so downstream evaluation
-// cannot dangle if a recursive read refreshes caches; honors live `held.said`.
-std::vector<DocValueCache::SignalPipe> doc_pipes_copy(Doc& d, int layer,
-                                                      const char* name) {
-  if (layer <= 0 || !name || !*name || !std::strcmp(name, "signals")) return {};
-  if (const auto* sd = d.held.said_for(layer)) {
-    if (const auto sit = sd->find("signals"); sit != sd->end()) {
-      const DocValueCache::LayerPipes live = parse_signals_word(sit->second);
-      const auto found = live.find(std::string_view(name));
-      return found == live.end() ? std::vector<DocValueCache::SignalPipe>{}
-                                 : found->second;
-    }
-  }
-  const auto& lp = doc_layer_pipes(d, layer);
-  if (lp.empty()) return {};
-  const auto found = lp.find(std::string_view(name));
-  return found == lp.end() ? std::vector<DocValueCache::SignalPipe>{}
-                           : found->second;
+// Returns a shared_ptr to the immutable pipe list for `(layer, name)` with zero
+// vector/string copies while remaining safe across recursive evaluations.
+DocValueCache::SignalPipeList doc_pipes_ref(
+    Doc& d, int layer, const char* name,
+    const core::Layer* knownLayer = nullptr) {
+  if (layer <= 0 || !name || !*name || !std::strcmp(name, "signals"))
+    return nullptr;
+  const auto& entry = doc_layer_pipes_entry(d, layer, knownLayer);
+  if (entry.pipes.empty()) return nullptr;
+  const auto found = entry.pipes.find(std::string_view(name));
+  return found == entry.pipes.end() ? nullptr : found->second;
 }
 
 double signal_hash01(int64_t n) {
@@ -1521,31 +1551,16 @@ double doc_eval_held_prop(Doc& d, int layer, const char* name,
 }  // namespace
 
 bool doc_has_signals(Doc& d, int layer) {
-  if (layer <= 0) return false;
-  if (const auto* sd = d.held.said_for(layer)) {
-    if (const auto sit = sd->find("signals"); sit != sd->end()) {
-      const DocValueCache::LayerPipes live = parse_signals_word(sit->second);
-      for (const auto& [_, list] : live) {
-        for (const auto& pipe : list)
-          if (!pipe.muted) return true;
-      }
-      return false;
-    }
-  }
-  const auto& lp = doc_layer_pipes(d, layer);
-  for (const auto& [_, list] : lp) {
-    for (const auto& pipe : list)
-      if (!pipe.muted) return true;
-  }
-  return false;
+  return doc_layer_pipes_entry(d, layer).has_active;
 }
 
 bool doc_signal_base(Doc& d, int layer, const char* name, double at,
                      double otherwise, double* base_out) {
   if (!base_out || layer <= 0 || !name || !*name) return false;
-  const auto pipes = doc_pipes_copy(d, layer, name);
+  const auto pipes = doc_pipes_ref(d, layer, name);
+  if (!pipes) return false;
   bool has_active_num = false;
-  for (const auto& p : pipes) {
+  for (const auto& p : *pipes) {
     if (!p.muted && (p.op == DocValueCache::SignalPipe::Op::Add ||
                      p.op == DocValueCache::SignalPipe::Op::Multiply ||
                      p.op == DocValueCache::SignalPipe::Op::Replace)) {
@@ -1584,25 +1599,30 @@ DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
     if (const auto said = sd->find(name); said != sd->end()) {
       s.is_word = true;
       s.a_word = s.b_word = said->second;
-      const auto pipes = doc_pipes_copy(d, layer, name);
-      if (!pipes.empty())
-        apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+      if (const auto pipes = doc_pipes_ref(d, layer, name))
+        apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
       return s;
     }
   }
   if (const auto* tr = d.held.tried_for(layer)) {
     if (const auto tried = tr->find(name); tried != tr->end()) {
       s.a_num = s.b_num = tried->second;
-      const auto pipes = doc_pipes_copy(d, layer, name);
-      if (!pipes.empty())
-        apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+      if (const auto pipes = doc_pipes_ref(d, layer, name))
+        apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
       return s;
     }
   }
-  const core::Property* p = doc_prop_of(d, layer, name);
+  doc_core_refresh(d);
+  if (d.solver.reading) d.solver.reading->insert(layer);
+  const core::Layer* coreLayer = d.core.committed_layer(layer);
+  const core::Property* p = nullptr;
+  if (coreLayer) {
+    const auto pit = coreLayer->properties.find(std::string_view(name));
+    if (pit != coreLayer->properties.end()) p = &pit->second;
+  }
   s = doc_eval_held_sample(d, layer, name, p, ctx.time, otherwise);
-  const auto pipes = doc_pipes_copy(d, layer, name);
-  if (!pipes.empty()) apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+  if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer))
+    apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
   return s;
 }
 
@@ -1906,17 +1926,24 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
   if (const auto* tr = d.held.tried_for(layer)) {
     if (const auto tried = tr->find(name); tried != tr->end()) {
       double v = tried->second;
-      const auto pipes = doc_pipes_copy(d, layer, name);
-      if (!pipes.empty()) {
+      if (const auto pipes = doc_pipes_ref(d, layer, name)) {
         DocSample s;
         s.a_num = s.b_num = v;
-        apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+        apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
         v = s.number();
       }
       return record(v);
     }
   }
-  const core::Property* p = doc_prop_of(d, layer, name);
+  doc_core_refresh(d);
+  if (d.solver.reading) d.solver.reading->insert(layer);
+  const core::Layer* coreLayer =
+      (name && *name) ? d.core.committed_layer(layer) : nullptr;
+  const core::Property* p = nullptr;
+  if (coreLayer) {
+    const auto pit = coreLayer->properties.find(std::string_view(name));
+    if (pit != coreLayer->properties.end()) p = &pit->second;
+  }
   if (!strcmp(name, "target")) {
     if (!p || !p->hasNumeric) return record(otherwise);
     const size_t n = p->key_count();
@@ -1927,18 +1954,18 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
     return record((double)std::llround(held));
   }
   double val = doc_eval_held_prop(d, layer, name, p, at, otherwise);
-  const auto pipes = doc_pipes_copy(d, layer, name);
-  if (!pipes.empty()) {
+  if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer)) {
     DocSample s;
     s.a_num = s.b_num = val;
-    apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
+    apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
     val = s.number();
   }
   // Universal Each-group signal passthrough for member-owned properties (e.g. shape `round`,
   // text `letter_spacing`, member effects) dropped onto a Group card.
   // Transform & opacity are already applied per-member in `place.cpp` and `doc_group_opacity`.
   static thread_local bool in_each_prop_pass = false;
-  if (!in_each_prop_pass && layer > 0 && name && *name) {
+  if (!in_each_prop_pass && layer > 0 && name && *name &&
+      doc_has_any_each_groups(d)) {
     const std::string_view sv(name);
     const bool skip =
         sv == "x" || sv == "y" || sv == "z" || sv == "size" ||
@@ -1951,29 +1978,33 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
         (sv.size() > 8 && sv.substr(sv.size() - 8) == "_mod_min") ||
         (sv.size() > 10 && sv.substr(sv.size() - 10) == "_mod_phase");
     if (!skip) {
-      in_each_prop_pass = true;
-      for (const EachGroupMember& gm : doc_each_group_members_for(d, layer)) {
-        auto gpipes = doc_pipes_copy(d, gm.group, name);
-        const char* matchProp = name;
-        std::string stripped;
-        if (gpipes.empty()) {
-          stripped = fx_entry_path(name);
-          if (!stripped.empty() && stripped != name) {
-            gpipes = doc_pipes_copy(d, gm.group, stripped.c_str());
-            matchProp = stripped.c_str();
+      const auto& gms = doc_each_group_members_ref(d, layer);
+      if (!gms.empty()) {
+        const bool hasColon = std::strchr(name, ':') != nullptr;
+        in_each_prop_pass = true;
+        for (const EachGroupMember& gm : gms) {
+          auto gpipes = doc_pipes_ref(d, gm.group, name);
+          const char* matchProp = name;
+          std::string stripped;
+          if (!gpipes && hasColon) {
+            stripped = fx_entry_path(name);
+            if (!stripped.empty() && stripped != name) {
+              gpipes = doc_pipes_ref(d, gm.group, stripped.c_str());
+              matchProp = stripped.c_str();
+            }
+          }
+          if (gpipes) {
+            EvalCtx gctx = ctx;
+            gctx.index = gm.index;
+            gctx.count = gm.count;
+            DocSample s;
+            s.a_num = s.b_num = val;
+            apply_pipes_to_sample(d, gm.group, matchProp, *gpipes, gctx, s);
+            val = s.number();
           }
         }
-        if (!gpipes.empty()) {
-          EvalCtx gctx = ctx;
-          gctx.index = gm.index;
-          gctx.count = gm.count;
-          DocSample s;
-          s.a_num = s.b_num = val;
-          apply_pipes_to_sample(d, gm.group, matchProp, gpipes, gctx, s);
-          val = s.number();
-        }
+        in_each_prop_pass = false;
       }
-      in_each_prop_pass = false;
     }
   }
   return record(val);
@@ -1987,10 +2018,10 @@ double doc_number(Doc& d, int layer, const char* name, double at,
 double doc_signal_own(Doc& d, int layer, const char* name, double at,
                       double shown) {
   if (layer <= 0 || !name || !*name) return shown;
-  const auto pipes = doc_pipes_copy(d, layer, name);
-  if (pipes.empty()) return shown;
+  const auto pipes = doc_pipes_ref(d, layer, name);
+  if (!pipes) return shown;
   bool has_active_num = false;
-  for (const auto& p : pipes) {
+  for (const auto& p : *pipes) {
     if (!p.muted && (p.op == DocValueCache::SignalPipe::Op::Add ||
                      p.op == DocValueCache::SignalPipe::Op::Multiply ||
                      p.op == DocValueCache::SignalPipe::Op::Replace)) {
@@ -2003,10 +2034,10 @@ double doc_signal_own(Doc& d, int layer, const char* name, double at,
   const EvalCtx ctx = doc_default_ctx(d, at);
   DocSample s0;
   s0.a_num = s0.b_num = 0.0;
-  apply_pipes_to_sample(d, layer, name, pipes, ctx, s0);
+  apply_pipes_to_sample(d, layer, name, *pipes, ctx, s0);
   DocSample s1;
   s1.a_num = s1.b_num = 1.0;
-  apply_pipes_to_sample(d, layer, name, pipes, ctx, s1);
+  apply_pipes_to_sample(d, layer, name, *pipes, ctx, s1);
   const double offset = s0.number();
   const double slope = s1.number() - offset;
   if (!std::isfinite(offset) || !std::isfinite(slope) || std::abs(slope) < 1e-6)

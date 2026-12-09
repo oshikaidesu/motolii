@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 #include <tuple>
+#include <unordered_set>
 #include <vector>
 
 #include "base/file_read.h"
@@ -387,7 +388,7 @@ const std::vector<AbsentCopy>& doc_absent_copies(Doc& d, int layer,
     return k.copies;
   k.at = now, k.changes = changes, k.seen = files_changed();
   k.copies.clear();
-  if (!d.stage || doc_word(d, layer, "fx").find(".am") == std::string::npos)
+  if (!d.stage || doc_word_ref(d, layer, "fx").find(".am") == std::string::npos)
     return k.copies;
   const double begins = doc_literal(d, layer, "start", 0, 0);
   // `k2` converts points of the preview to pixels of the document.
@@ -548,28 +549,36 @@ std::string doc_text_metrics_sig(Doc& d, int layer, double now) {
 }
 
 bool doc_shutter(Doc& d, int layer, double now, double* open, bool* moves) {
-  if (doc_word(d, layer, "fx").find(".am") == std::string::npos) return false;
+  if (doc_word_ref(d, layer, "fx").find(".am") == std::string::npos)
+    return false;
   const double begins = doc_literal(d, layer, "start", 0, 0);
   return absent_shutter(doc_absent_on(d, layer, now), layer, 1000.0 * begins,
                         1000.0 * doc_layer_ends(d, layer), 1000.0 * now, 60,
                         open, moves);
 }
 
-bool doc_group_is_each(Doc& d, int group) {
-  return group > 0 && doc_literal_word(d, group, "shape") == "null" &&
-         doc_literal_word(d, group, "group_apply") == "each";
-}
+namespace {
 
-std::vector<int> doc_group_linked_ids(Doc& d, int group) {
+std::vector<int> parse_group_links_raw(Doc& d, int group,
+                                       const std::string& raw) {
   std::vector<int> out;
-  if (group <= 0 || doc_literal_word(d, group, "shape") != "null") return out;
-  const std::string& raw = doc_literal_word(d, group, "group_links");
   if (raw.empty()) return out;
-  std::istringstream ss(raw);
-  for (std::string tok; ss >> tok;) {
+  const char* p = raw.c_str();
+  while (*p) {
+    while (*p && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) ++p;
+    if (!*p) break;
     char* end = nullptr;
-    const long id = std::strtol(tok.c_str(), &end, 10);
-    if (*end || id <= 0 || id == group) continue;
+    const long id = std::strtol(p, &end, 10);
+    if (end == p) {
+      while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') ++p;
+      continue;
+    }
+    p = end;
+    if (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') {
+      while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') ++p;
+      continue;
+    }
+    if (id <= 0 || id == group) continue;
     const int lid = (int)id;
     if (doc_literal_word(d, lid, "kind").empty()) continue;
     if (std::find(out.begin(), out.end(), lid) == out.end()) out.push_back(lid);
@@ -577,10 +586,16 @@ std::vector<int> doc_group_linked_ids(Doc& d, int group) {
   return out;
 }
 
-std::vector<EachGroupMember> doc_each_group_members_for(Doc& d, int layer) {
+bool held_affects_each_topology(const DocHeld& h) {
+  if (!h.said.empty()) return true;
+  for (const auto& p : h.peers)
+    if (!p.said.empty()) return true;
+  return false;
+}
+
+std::vector<EachGroupMember> compute_each_group_members_live(Doc& d, int layer) {
   std::vector<EachGroupMember> out;
   if (layer <= 0 || doc_group_is_each(d, layer)) return out;
-  // Collect layer + parent chain so a linked parent group also reaches its children.
   std::vector<int> chain;
   chain.push_back(layer);
   for (int up = (int)doc_literal(d, layer, "parent", 0, 0), n = 0;
@@ -591,7 +606,6 @@ std::vector<EachGroupMember> doc_each_group_members_for(Doc& d, int layer) {
   const auto addGroup = [&](int g) {
     for (const auto& e : out)
       if (e.group == g) return;
-    // Stable member ordering: explicit `group_links` first, then direct children.
     std::vector<int> members = doc_group_linked_ids(d, g);
     for (const int id : doc_laid(d)) {
       if (id != g && (int)doc_literal(d, id, "parent", 0, 0) == g &&
@@ -624,8 +638,197 @@ std::vector<EachGroupMember> doc_each_group_members_for(Doc& d, int layer) {
   return out;
 }
 
+void ensure_each_topology(Doc& d) {
+  doc_core_refresh(d);
+  if (d.relations.each_topo.valid) return;
+  auto& topo = d.relations.each_topo;
+  topo.valid = true;
+  topo.has_any = false;
+  topo.linked_ids.clear();
+  topo.members_by_layer.clear();
+  topo.each_groups.clear();
+
+  const auto& laid = d.core.layer_order();
+  if (laid.empty()) return;
+
+  auto word_of = [&](const core::Layer* l, std::string_view key) -> std::string_view {
+    if (!l) return {};
+    const auto it = l->properties.find(key);
+    return (it != l->properties.end() && it->second.hasWord)
+               ? std::string_view(it->second.word)
+               : std::string_view{};
+  };
+  auto parent_of = [&](const core::Layer* l) -> int {
+    if (!l) return 0;
+    const auto it = l->properties.find("parent");
+    if (it == l->properties.end() || !it->second.hasNumeric) return 0;
+    return (int)it->second.key_value(0);
+  };
+
+  std::vector<int> eachGroups;
+  std::unordered_map<int, int> parentByLayer;
+  parentByLayer.reserve(laid.size());
+  std::unordered_map<int, std::vector<int>> directChildren;
+
+  for (const int id : laid) {
+    const core::Layer* l = d.core.committed_layer(id);
+    if (!l) continue;
+    const int p = parent_of(l);
+    if (p > 0) {
+      parentByLayer[id] = p;
+      directChildren[p].push_back(id);
+    }
+    if (word_of(l, "shape") == "null") {
+      const auto lit = l->properties.find("group_links");
+      if (lit != l->properties.end() && lit->second.hasWord &&
+          !lit->second.word.empty()) {
+        auto links = parse_group_links_raw(d, id, lit->second.word);
+        if (!links.empty()) topo.linked_ids.emplace(id, std::move(links));
+      }
+      if (word_of(l, "group_apply") == "each") eachGroups.push_back(id);
+    }
+  }
+  if (eachGroups.empty()) return;
+  topo.has_any = true;
+  topo.each_groups = eachGroups;
+
+  std::unordered_map<int, std::vector<int>> groupMembers;
+  groupMembers.reserve(eachGroups.size());
+  std::unordered_map<int, std::vector<int>> linkedGroupsByTarget;
+  std::unordered_set<int> eachSet(eachGroups.begin(), eachGroups.end());
+
+  for (const int g : eachGroups) {
+    std::vector<int> members;
+    if (const auto lit = topo.linked_ids.find(g); lit != topo.linked_ids.end()) {
+      members = lit->second;
+      for (const int target : lit->second)
+        linkedGroupsByTarget[target].push_back(g);
+    }
+    if (const auto cit = directChildren.find(g); cit != directChildren.end()) {
+      for (const int child : cit->second) {
+        if (child != g &&
+            std::find(members.begin(), members.end(), child) == members.end())
+          members.push_back(child);
+      }
+    }
+    groupMembers.emplace(g, std::move(members));
+  }
+
+  std::vector<int> chain;
+  chain.reserve(8);
+  for (const int layer : laid) {
+    if (eachSet.count(layer)) continue;
+    chain.clear();
+    chain.push_back(layer);
+    for (int cur = layer, n = 0; n < 64; ++n) {
+      const auto pit = parentByLayer.find(cur);
+      if (pit == parentByLayer.end() || pit->second <= 0) break;
+      const int up = pit->second;
+      if (std::find(chain.begin(), chain.end(), up) != chain.end()) break;
+      chain.push_back(up);
+      cur = up;
+    }
+
+    std::vector<EachGroupMember> out;
+    const auto addGroup = [&](int g) {
+      for (const auto& e : out)
+        if (e.group == g) return;
+      const auto& members = groupMembers[g];
+      int idx = 0;
+      for (size_t i = 0; i < members.size(); ++i) {
+        if (std::find(chain.begin(), chain.end(), members[i]) != chain.end()) {
+          idx = (int)i;
+          break;
+        }
+      }
+      out.push_back(EachGroupMember{g, idx, std::max(1, (int)members.size())});
+    };
+
+    for (size_t i = 1; i < chain.size(); ++i) {
+      if (eachSet.count(chain[i])) addGroup(chain[i]);
+    }
+    // Preserve stack-order deduplication matching the original scan over eachGroups.
+    if (!linkedGroupsByTarget.empty()) {
+      bool anyLinked = false;
+      for (const int c : chain) {
+        if (linkedGroupsByTarget.count(c)) {
+          anyLinked = true;
+          break;
+        }
+      }
+      if (anyLinked) {
+        for (const int g : eachGroups) {
+          if (g == layer) continue;
+          const auto lit = topo.linked_ids.find(g);
+          if (lit == topo.linked_ids.end()) continue;
+          for (const int id : lit->second) {
+            if (std::find(chain.begin(), chain.end(), id) != chain.end()) {
+              addGroup(g);
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (!out.empty()) topo.members_by_layer.emplace(layer, std::move(out));
+  }
+}
+
+}  // namespace
+
+bool doc_group_is_each(Doc& d, int group) {
+  if (group <= 0) return false;
+  if (!held_affects_each_topology(d.held)) {
+    ensure_each_topology(d);
+    if (!d.relations.each_topo.has_any) return false;
+    const auto& gs = d.relations.each_topo.each_groups;
+    return std::find(gs.begin(), gs.end(), group) != gs.end();
+  }
+  return doc_literal_word(d, group, "shape") == "null" &&
+         doc_literal_word(d, group, "group_apply") == "each";
+}
+
+std::vector<int> doc_group_linked_ids(Doc& d, int group) {
+  if (group <= 0) return {};
+  if (!held_affects_each_topology(d.held)) {
+    ensure_each_topology(d);
+    const auto it = d.relations.each_topo.linked_ids.find(group);
+    return it == d.relations.each_topo.linked_ids.end() ? std::vector<int>{}
+                                                        : it->second;
+  }
+  if (doc_literal_word(d, group, "shape") != "null") return {};
+  return parse_group_links_raw(d, group,
+                               doc_literal_word(d, group, "group_links"));
+}
+
+bool doc_has_any_each_groups(Doc& d) {
+  if (held_affects_each_topology(d.held)) return true;
+  ensure_each_topology(d);
+  return d.relations.each_topo.has_any;
+}
+
+const std::vector<EachGroupMember>& doc_each_group_members_ref(Doc& d,
+                                                               int layer) {
+  static const std::vector<EachGroupMember> kEmpty;
+  if (layer <= 0) return kEmpty;
+  if (held_affects_each_topology(d.held)) {
+    static thread_local std::vector<EachGroupMember> liveOut;
+    liveOut = compute_each_group_members_live(d, layer);
+    return liveOut;
+  }
+  ensure_each_topology(d);
+  if (!d.relations.each_topo.has_any) return kEmpty;
+  const auto it = d.relations.each_topo.members_by_layer.find(layer);
+  return it == d.relations.each_topo.members_by_layer.end() ? kEmpty
+                                                            : it->second;
+}
+
+std::vector<EachGroupMember> doc_each_group_members_for(Doc& d, int layer) {
+  return doc_each_group_members_ref(d, layer);
+}
+
 std::vector<int> doc_each_groups_for(Doc& d, int layer) {
-  const auto members = doc_each_group_members_for(d, layer);
+  const auto& members = doc_each_group_members_ref(d, layer);
   std::vector<int> out;
   out.reserve(members.size());
   for (const auto& m : members) out.push_back(m.group);
@@ -636,7 +839,7 @@ EvalCtx doc_each_eval_ctx(Doc& d, int owner, int member, double now) {
   EvalCtx ctx;
   ctx.time = now;
   if (owner <= 0 || member <= 0 || owner == member) return ctx;
-  for (const EachGroupMember& gm : doc_each_group_members_for(d, member)) {
+  for (const EachGroupMember& gm : doc_each_group_members_ref(d, member)) {
     if (gm.group == owner) {
       ctx.index = gm.index;
       ctx.count = gm.count;
@@ -656,7 +859,7 @@ double doc_group_opacity(Doc& d, int layer, double now) {
   for (int cur = layer, up = (int)doc_number(d, layer, "parent", 0, 0), n = 0;
        up && n < 64 && k > 0.0;
        cur = up, up = (int)doc_number(d, up, "parent", 0, 0), ++n)
-    if (doc_word(d, up, "shape") == "null") {
+    if (doc_word_ref(d, up, "shape") == "null") {
       seen.push_back(up);
       k *= doc_number(d, up, "visible", 0, 1) > 0.5
                ? std::clamp(doc_number(d, up, "opacity", now, 1), 0.0, 1.0)
@@ -664,23 +867,27 @@ double doc_group_opacity(Doc& d, int layer, double now) {
       if (ScriptCopy grpCopy; doc_group_array_copy(d, cur, now, &grpCopy))
         k *= std::clamp(grpCopy.opacity, 0.0, 1.0);
     }
-  for (const EachGroupMember& gm : doc_each_group_members_for(d, layer)) {
-    if (k <= 0.0) break;
-    if (std::find(seen.begin(), seen.end(), gm.group) != seen.end()) continue;
-    seen.push_back(gm.group);
-    EvalCtx gctx;
-    gctx.time = now;
-    gctx.index = gm.index;
-    gctx.count = gm.count;
-    k *= doc_number(d, gm.group, "visible", 0, 1) > 0.5
-             ? std::clamp(doc_number(d, gm.group, "opacity", gctx, 1), 0.0, 1.0)
-             : 0.0;
+  if (k > 0.0 && doc_has_any_each_groups(d)) {
+    for (const EachGroupMember& gm : doc_each_group_members_ref(d, layer)) {
+      if (k <= 0.0) break;
+      if (!seen.empty() &&
+          std::find(seen.begin(), seen.end(), gm.group) != seen.end())
+        continue;
+      seen.push_back(gm.group);
+      EvalCtx gctx;
+      gctx.time = now;
+      gctx.index = gm.index;
+      gctx.count = gm.count;
+      k *= doc_number(d, gm.group, "visible", 0, 1) > 0.5
+               ? std::clamp(doc_number(d, gm.group, "opacity", gctx, 1), 0.0, 1.0)
+               : 0.0;
+    }
   }
   return k;
 }
 
 double doc_absent_opacity(Doc& d, int layer, double now) {
-  if (doc_word(d, layer, "fx").find(".am") == std::string::npos) return 1.0;
+  if (doc_word_ref(d, layer, "fx").find(".am") == std::string::npos) return 1.0;
   const double begins = doc_literal(d, layer, "start", 0, 0);
   return absent_opacity(doc_absent_on(d, layer, now), layer, 1000.0 * begins,
                         1000.0 * doc_layer_ends(d, layer), 1000.0 * now);
