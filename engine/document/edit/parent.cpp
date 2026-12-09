@@ -36,12 +36,14 @@ bool doc_parent(Doc& d, int layer, double to) {
       return d.error =
                  "it would go with itself (that one goes with it already)",
              false;
-  const double now = d.stage->now;
+  const double now = d.stage ? d.stage->now : 0.0;
   // Sums how far the parents turn the layer and multiplies the sizes they give
   // it, walking up from `up`.
   const auto chain = [&](int up, double* turn, double* size) {
     *turn = 0.0, *size = 1.0;
-    for (int n = 0; up && n < 64 && d.on_stage.shown.count(up);
+    for (int n = 0;
+         up && n < 64 &&
+         (d.on_stage.shown.count(up) || !doc_literal_word(d, up, "kind").empty());
          up = (int)doc_number(d, up, "parent", 0, 0), ++n)
       *turn += doc_number(d, up, "rotate", now, 0),
           *size *= doc_number(d, up, "size", now, 1);

@@ -1408,5 +1408,50 @@ TEST(Cards, NoiseScatterCoversEffectsAndStandaloneMultiLayers) {
   EXPECT_GT(std::fabs(p2 - p3), 0.1);
 }
 
+TEST(Cards, GroupingInsideSingleActPreservesMemberWorldPositions) {
+  Layer doc("shape");
+  const int s1 = doc_add(*doc.d, "shape", "rect");
+  const int s2 = doc_add(*doc.d, "shape", "rect");
+  ASSERT_GT(s1, 0);
+  ASSERT_GT(s2, 0);
+  EXPECT_TRUE(doc_set(*doc.d, s1, "x", -0.8));
+  EXPECT_TRUE(doc_set(*doc.d, s1, "y", 0.5));
+  EXPECT_TRUE(doc_set(*doc.d, s2, "x", -0.4));
+  EXPECT_TRUE(doc_set(*doc.d, s2, "y", 0.3));
+  // Ensure existing layers are in d.on_stage.shown just like an open project.
+  doc.d->on_stage.shown[s1] = {};
+  doc.d->on_stage.shown[s2] = {};
+
+  // Reproduce Cmd+G (command_layers.dart): create Group, place at centroid,
+  // and parent children all within one doc_act before doc_match populates shown.
+  doc_act(*doc.d);
+  const int g = doc_add(*doc.d, "shape", "null");
+  ASSERT_GT(g, 0);
+  EXPECT_TRUE(doc_set(*doc.d, g, "x", -0.6));
+  EXPECT_TRUE(doc_set(*doc.d, g, "y", 0.4));
+  EXPECT_TRUE(doc_set(*doc.d, s1, "parent", (double)g));
+  EXPECT_TRUE(doc_set(*doc.d, s2, "parent", (double)g));
+  EXPECT_TRUE(doc_acted(*doc.d));
+
+  // Simulate post-transaction doc_match bringing the new Group into shown.
+  doc.d->on_stage.shown[g] = {};
+
+  const auto p1 = doc_place(*doc.d, s1, 0.0);
+  const auto p2 = doc_place(*doc.d, s2, 0.0);
+  EXPECT_NEAR(p1[3].x, -0.8, 1e-5);
+  EXPECT_NEAR(p1[3].y, 0.5, 1e-5);
+  EXPECT_NEAR(p2[3].x, -0.4, 1e-5);
+  EXPECT_NEAR(p2[3].y, 0.3, 1e-5);
+
+  // Switching the Group from Composite to Each must also preserve member positions.
+  EXPECT_TRUE(doc_say(*doc.d, g, "group_apply", "each"));
+  const auto e1 = doc_place(*doc.d, s1, 0.0);
+  const auto e2 = doc_place(*doc.d, s2, 0.0);
+  EXPECT_NEAR(e1[3].x, -0.8, 1e-5);
+  EXPECT_NEAR(e1[3].y, 0.5, 1e-5);
+  EXPECT_NEAR(e2[3].x, -0.4, 1e-5);
+  EXPECT_NEAR(e2[3].y, 0.3, 1e-5);
+}
+
 }  // namespace
 }  // namespace motolii

@@ -719,15 +719,22 @@ math::mat4 doc_above(Doc& d, int layer, double now, int deeper) {
        ++hop) {
     parent = (int)doc_literal(d, parent, "parent", 0, 0);
   }
+  if (!parent || deeper >= 64) return math::mat4{};
   const auto up = d.on_stage.shown.find(parent),
              self = d.on_stage.shown.find(layer);
-  if (up != d.on_stage.shown.end() && up->second.camera &&
-      self != d.on_stage.shown.end() && self->second.space == 2)
+  // Allow newly added parents inside an active doc_act transaction (before
+  // doc_match populates d.on_stage.shown) so doc_parent preserves world position.
+  if (up == d.on_stage.shown.end() &&
+      doc_literal_word(d, parent, "kind").empty())
     return math::mat4{};
-  // Stop after 64 levels so that a document with a cycle of parents terminates.
-  return parent && up != d.on_stage.shown.end() && deeper < 64
-             ? doc_place(d, parent, now, deeper + 1)
-             : math::mat4{};
+  const bool upIsCamera = up != d.on_stage.shown.end()
+                              ? up->second.camera
+                              : doc_literal_word(d, parent, "kind") == "camera";
+  const bool selfIs2d = self != d.on_stage.shown.end()
+                            ? self->second.space == 2
+                            : doc_literal_word(d, layer, "space") == "2d";
+  if (upIsCamera && selfIs2d) return math::mat4{};
+  return doc_place(d, parent, now, deeper + 1);
 }
 
 double doc_letter_middle(Doc& d, int layer, int copy) {
