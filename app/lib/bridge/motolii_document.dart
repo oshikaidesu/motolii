@@ -328,9 +328,11 @@ extension MotoliiDocument on Motolii {
             : (double.parse(f[0]), double.parse(f[1]));
       });
     }
-    // Modulator amount properties may be written before the next snapshot adds them to `reading`.
-    if (name.endsWith('_mod_amount') && name.length > 11) {
-      final base = name.substring(0, name.length - 11);
+    // Modulator range properties may be written before the next snapshot adds them to `reading`.
+    final isModAmt = name.endsWith('_mod_amount') && name.length > 11;
+    final isModMin = name.endsWith('_mod_min') && name.length > 8;
+    if (isModAmt || isModMin) {
+      final base = name.substring(0, name.length - (isModAmt ? 11 : 8));
       if (base == 'position' ||
           base == 'x' ||
           base == 'y' ||

@@ -315,7 +315,9 @@ void applyKeyframeMark(
     if (matched.isEmpty) {
       final raw = InspectorKey.stripValue(prop);
       if (raw != null &&
-          (raw.endsWith('_mod_amount') || raw.endsWith('_mod_phase'))) {
+          (raw.endsWith('_mod_amount') ||
+              raw.endsWith('_mod_min') ||
+              raw.endsWith('_mod_phase'))) {
         matched.add(raw);
       }
     }

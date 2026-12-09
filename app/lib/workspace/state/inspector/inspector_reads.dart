@@ -81,7 +81,9 @@ Map<String, String> keyableValuesOf(WorkspaceController ws, int t) {
       for (final n in names)
         if (moving.contains(n)) InspectorKey.value(n): n,
     for (final n in moving)
-      if (n.endsWith('_mod_amount') || n.endsWith('_mod_phase'))
+      if (n.endsWith('_mod_amount') ||
+          n.endsWith('_mod_min') ||
+          n.endsWith('_mod_phase'))
         InspectorKey.value(n): n,
   };
 }

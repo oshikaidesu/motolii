@@ -94,6 +94,8 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     std::string_view prefix;
     if (sv.size() > 11 && sv.substr(sv.size() - 11) == "_mod_amount")
       prefix = sv.substr(0, sv.size() - 11);
+    else if (sv.size() > 8 && sv.substr(sv.size() - 8) == "_mod_min")
+      prefix = sv.substr(0, sv.size() - 8);
     else if (sv.size() > 10 && sv.substr(sv.size() - 10) == "_mod_phase")
       prefix = sv.substr(0, sv.size() - 10);
     if (!prefix.empty()) {

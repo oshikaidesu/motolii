@@ -139,6 +139,7 @@ static void append_mod_props(Doc& d, int layer, std::string& names) {
       if (!prop.hasNumeric) continue;
       const bool is_mod =
           (k.size() > 11 && k.compare(k.size() - 11, 11, "_mod_amount") == 0) ||
+          (k.size() > 8 && k.compare(k.size() - 8, 8, "_mod_min") == 0) ||
           (k.size() > 10 && k.compare(k.size() - 10, 10, "_mod_phase") == 0);
       if (is_mod) push(k);
     }
@@ -149,7 +150,9 @@ static void append_mod_props(Doc& d, int layer, std::string& names) {
     std::istringstream ss(sig);
     std::string tok;
     while (ss >> tok) {
-      if (tok.size() > 4 && tok.compare(0, 4, "amt=") == 0)
+      if (tok.size() > 4 && tok.compare(0, 4, "min=") == 0)
+        push(tok.substr(4));
+      else if (tok.size() > 4 && tok.compare(0, 4, "amt=") == 0)
         push(tok.substr(4));
       else if (tok.size() > 6 && tok.compare(0, 6, "phase=") == 0)
         push(tok.substr(6));

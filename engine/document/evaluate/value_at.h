@@ -129,7 +129,8 @@ struct DocValueCache {
     double a = 1.0;    // hz / gain / in_min / stagger / field_cx / beat_div
     double b = 0.0;    // phase / smooth / in_max / duration / field_cy / beat_phase
     double c = 1.0;    // field_radius / beat_cycle
-    std::string amt_prop;    // optional keyframeable property scaling the mapped range
+    std::string min_prop;    // optional keyframeable lower bound (paired with amt_prop as upper bound)
+    std::string amt_prop;    // optional keyframeable property scaling the mapped range (or upper bound with min_prop)
     std::string phase_prop;  // optional keyframeable property offsetting wave phase (Evolution)
   };
   using LayerPipes =

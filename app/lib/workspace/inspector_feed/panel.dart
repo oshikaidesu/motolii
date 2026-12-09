@@ -21,6 +21,7 @@ import 'package:motolii/inspector/signal_pipes.dart'
         defaultModAmountFor,
         isNoiseModPipe,
         modAmountProp,
+        modMinProp,
         modPhaseProp,
         parseSignalLines,
         upsertNoiseModPipes;
@@ -219,13 +220,16 @@ void addNoiseModPropToGroup(
     seed: seed,
     independentSeeds: false,
   );
+  final minId = InspectorKey.value(modMinProp(prop));
   final amtId = InspectorKey.value(modAmountProp(prop));
   final phaseId = InspectorKey.value(modPhaseProp(prop));
   final curNums = layerTransform(ws, groupLayerId);
   final curAmt = curNums[amtId] ?? 0.0;
+  final defAmt = defaultModAmountFor(prop, min: min, max: max);
   final numsToWrite = <String, double>{
-    if (curAmt.abs() < 1e-6)
-      amtId: defaultModAmountFor(prop, min: min, max: max),
+    if (curAmt.abs() < 1e-6) amtId: defAmt,
+    if (!curNums.containsKey(minId))
+      minId: -(curAmt.abs() < 1e-6 ? defAmt : curAmt.abs()),
     if (!curNums.containsKey(phaseId)) phaseId: 0.0,
   };
   groupBegin(ws);

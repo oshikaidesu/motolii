@@ -67,24 +67,40 @@ class InspectorNumberField extends StatefulWidget {
 /// Wraps a card's fields to let values be dragged past the slider's ends.
 /// Option-drag goes past for a single gesture (quasimode).
 class PastRange extends InheritedWidget {
-  const PastRange({super.key, required this.flag, required super.child});
+  const PastRange({
+    super.key,
+    required this.flag,
+    this.defaultOn = false,
+    required super.child,
+  });
 
   /// The document flag that allows going past the slider's ends.
   final String flag;
 
+  /// Default when [flag] has not been toggled explicitly (true on built-in host cards).
+  final bool defaultOn;
+
+  /// The nearest [PastRange], or null outside one.
+  static PastRange? maybeOf(BuildContext c) =>
+      c.getInheritedWidgetOfExactType<PastRange>();
+
   /// The flag of the nearest [PastRange], or null outside one.
-  static String? of(BuildContext c) =>
-      c.getInheritedWidgetOfExactType<PastRange>()?.flag;
+  static String? of(BuildContext c) => maybeOf(c)?.flag;
+
+  /// Whether the enclosing [PastRange] currently allows going past slider ends.
+  static bool isOn(BuildContext c, InspectorValues doc) => switch (maybeOf(c)) {
+    final r? => doc.flags[r.flag] ?? r.defaultOn,
+    null => false,
+  };
+
   @override
-  bool updateShouldNotify(PastRange o) => o.flag != flag;
+  bool updateShouldNotify(PastRange o) =>
+      o.flag != flag || o.defaultOn != defaultOn;
 }
 
 /// Whether a drag under [c] may go past the slider's ends: the card allows it (see [PastRange]), or Option is held.
-bool goingPast(BuildContext c, InspectorValues doc) {
-  final flag = PastRange.of(c);
-  return (flag != null && (doc.flags[flag] ?? false)) ||
-      HardwareKeyboard.instance.isAltPressed;
-}
+bool goingPast(BuildContext c, InspectorValues doc) =>
+    PastRange.isOn(c, doc) || HardwareKeyboard.instance.isAltPressed;
 
 // Width thresholds shared by the whole panel.
 // A cell narrower than unitMinWidth drops its unit. A cell narrower than decimalsMinWidth drops decimals, but never rounds to a false 0.
@@ -149,10 +165,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
   }
 
   // Whether the card allows values past the slider's ends. See [PastRange].
-  bool get _pastCard => switch (PastRange.of(context)) {
-    final f? => _x.doc.flags[f] ?? false,
-    _ => false,
-  };
+  bool get _pastCard => PastRange.isOn(context, _x.doc);
 
   bool get _going => goingPast(context, _x.doc);
 
@@ -235,6 +248,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         ),
       if (_propName case final prop?
           when !prop.endsWith('_mod_amount') &&
+              !prop.endsWith('_mod_min') &&
               !prop.endsWith('_mod_phase')) ...[
         if (doc.actions.drivenBy?.call(prop) case final driver?) ...[
           (
@@ -313,6 +327,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
       !widget.compact &&
       _propName != null &&
       !_propName!.endsWith('_mod_amount') &&
+      !_propName!.endsWith('_mod_min') &&
       !_propName!.endsWith('_mod_phase');
 
   bool _inSignalDot(Offset p) =>
@@ -532,6 +547,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final prop = _propName;
     return prop != null &&
         !prop.endsWith('_mod_amount') &&
+        !prop.endsWith('_mod_min') &&
         !prop.endsWith('_mod_phase');
   }
 

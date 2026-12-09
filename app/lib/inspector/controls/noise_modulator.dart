@@ -49,9 +49,9 @@ String propDisplayLabel(String prop, {String fallback = ''}) {
   }
   if (fallback.isNotEmpty) return fallback;
   final clean = formatModLaneLabel('${prop}_mod_amount');
-  return clean.endsWith(' Amount')
-      ? clean.substring(0, clean.length - 7)
-      : prop;
+  if (clean.endsWith(' Max')) return clean.substring(0, clean.length - 4);
+  if (clean.endsWith(' Amount')) return clean.substring(0, clean.length - 7);
+  return prop;
 }
 
 /// One selectable axis inside a multi-axis [SignalPopoverTarget] (e.g. X / Y / Z).
@@ -117,8 +117,9 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
 
   String get _signalsKey => InspectorKey.value('signals');
   String get _foldFlag => 'noise.fold.${widget.target.groupKey}';
+  String get _symFlag => 'noise.sym.${widget.target.groupKey}';
 
-  Parameter _amountParam(String amtProp, String groupKey) {
+  Parameter _boundParam(String propId, String label, String groupKey) {
     final range = modAmountRangeFor(
       groupKey,
       min: widget.target.min,
@@ -126,10 +127,10 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
       unit: widget.target.unit,
     );
     return Parameter(
-      id: amtProp,
-      label: 'Amount',
+      id: propId,
+      label: label,
       look: ParameterLook.scrub,
-      min: 0,
+      min: -range.max,
       max: range.max,
       def: 0,
       dec: range.dec,
@@ -223,6 +224,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
+    final defaultMinId = InspectorKey.value(modMinProp(widget.target.groupKey));
     final defaultAmtId = InspectorKey.value(
       modAmountProp(widget.target.groupKey),
     );
@@ -233,8 +235,10 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
       listenable: Listenable.merge([
         doc,
         doc.watch(_signalsKey),
+        doc.watch(defaultMinId),
         doc.watch(defaultAmtId),
         doc.watch(defaultPhaseId),
+        doc.watch(InspectorKey.keyed(defaultMinId)),
         doc.watch(InspectorKey.keyed(defaultAmtId)),
         doc.watch(InspectorKey.keyed(defaultPhaseId)),
       ]),
@@ -245,13 +249,14 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
 
         final first = pipes.first;
         final amtProp = first.amtProp ?? modAmountProp(widget.target.groupKey);
-        final phaseProp =
-            first.phaseProp ?? modPhaseProp(widget.target.groupKey);
-        final amtId = InspectorKey.value(amtProp);
-        final phaseId = InspectorKey.value(phaseProp);
         final groupKey = amtProp.endsWith('_mod_amount')
             ? amtProp.substring(0, amtProp.length - 11)
             : widget.target.groupKey;
+        final minProp = first.minProp ?? modMinProp(groupKey);
+        final phaseProp = first.phaseProp ?? modPhaseProp(groupKey);
+        final minId = InspectorKey.value(minProp);
+        final amtId = InspectorKey.value(amtProp);
+        final phaseId = InspectorKey.value(phaseProp);
         final speed = first.args.length >= 2
             ? (double.tryParse(first.args[1]) ?? 0.0)
             : 0.0;
@@ -262,7 +267,13 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
         final activeProps = [for (final p in pipes) p.prop];
         final activeSet = activeProps.toSet();
         final open = !(doc.flags[_foldFlag] ?? false);
-        final amtParam = _amountParam(amtProp, groupKey);
+        final curMax = doc.get(amtId) ?? 0.0;
+        final curMin = first.minProp != null
+            ? (doc.get(minId) ?? 0.0)
+            : -curMax;
+        final sym = doc.flags[_symFlag] ?? ((curMin + curMax).abs() < 1e-3);
+        final minParam = _boundParam(minProp, 'Min', groupKey);
+        final maxParam = _boundParam(amtProp, 'Max', groupKey);
         final phaseParam = _phaseParam(phaseProp);
         final modeLabel = (_draftSpeed ?? speed) <= 1e-4 ? 'Scatter' : 'Wiggle';
         final headerTitle = widget.showTargetLabel
@@ -270,6 +281,18 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
             : 'Noise';
         final cellChip = _cellChipLook();
         final axisChip = _cellChipLook(center: true);
+
+        void ensureMinPipe() {
+          if (first.minProp != null) return;
+          _writeNoise(
+            doc,
+            props: activeProps,
+            groupKey: groupKey,
+            speed: speed,
+            seed: seed,
+            muted: muted,
+          );
+        }
 
         return Container(
           key: ValueKey('inline-noise:${widget.target.groupKey}'),
@@ -432,22 +455,80 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                     ),
                     SizedBox(height: Shape.s(4)),
                   ],
-                  // Row 1: Keyframeable ± Amount & Evolution with inline captions matching Hz/Seed below.
+                  // Row 1: Keyframeable Min & Max bounds (negative/asymmetric allowed, with optional ± mirror link).
                   Row(
                     children: [
                       Expanded(
                         child: RowInfo(
-                          keys: doc.keys[amtId] ?? KeyframeState.off,
+                          keys: doc.keys[minId] ?? KeyframeState.off,
                           child: InspectorNumberField(
-                            amtParam,
-                            key: ValueKey('inline-amt:$amtId'),
-                            id: amtId,
-                            caption: '±',
+                            minParam,
+                            key: ValueKey('inline-min:$minId'),
+                            id: minId,
+                            caption: 'Min',
                             compact: true,
+                            onSet: (v) {
+                              ensureMinPipe();
+                              if (sym) {
+                                doc.setMany({minId: v, amtId: -v});
+                              } else {
+                                doc.set(minId, v);
+                              }
+                            },
                           ),
                         ),
                       ),
-                      SizedBox(width: Shape.s(4)),
+                      SizedBox(width: Shape.s(3)),
+                      IconPress(
+                        (ink) => Glyph(
+                          TimelineGlyphs.link,
+                          size: Shape.z(10),
+                          color: sym ? Accent.ink : ink,
+                        ),
+                        key: ValueKey('inline-sym:${widget.target.groupKey}'),
+                        tip: sym
+                            ? 'Unlink Min / Max for asymmetric range'
+                            : 'Mirror Min / Max symmetrically (±)',
+                        on: sym,
+                        size: InspectorSkin.cell,
+                        width: Shape.z(20),
+                        onTap: () {
+                          final nextSym = !sym;
+                          doc.flag(_symFlag, nextSym);
+                          if (nextSym) {
+                            ensureMinPipe();
+                            final v = (doc.get(amtId) ?? 0.0).abs();
+                            doc.setMany({minId: -v, amtId: v});
+                          }
+                        },
+                      ),
+                      SizedBox(width: Shape.s(3)),
+                      Expanded(
+                        child: RowInfo(
+                          keys: doc.keys[amtId] ?? KeyframeState.off,
+                          child: InspectorNumberField(
+                            maxParam,
+                            key: ValueKey('inline-amt:$amtId'),
+                            id: amtId,
+                            caption: 'Max',
+                            compact: true,
+                            onSet: (v) {
+                              ensureMinPipe();
+                              if (sym) {
+                                doc.setMany({minId: -v, amtId: v});
+                              } else {
+                                doc.set(amtId, v);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: Shape.s(4)),
+                  // Row 2: Keyframeable Evolution & Speed (Hz).
+                  Row(
+                    children: [
                       Expanded(
                         child: RowInfo(
                           keys: doc.keys[phaseId] ?? KeyframeState.off,
@@ -460,14 +541,8 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                  SizedBox(height: Shape.s(4)),
-                  // Row 2: Speed (Hz) + Seed + Shuffle at identical cell height; scrubs preview live and commit once on drop.
-                  Row(
-                    children: [
+                      SizedBox(width: Shape.s(4)),
                       Expanded(
-                        flex: 5,
                         child: NumberField(
                           key: ValueKey(
                             'inline-speed:${widget.target.groupKey}',
@@ -522,9 +597,13 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                           step: 0.05,
                         ),
                       ),
-                      SizedBox(width: Shape.s(4)),
+                    ],
+                  ),
+                  SizedBox(height: Shape.s(4)),
+                  // Row 3: Seed + Shuffle.
+                  Row(
+                    children: [
                       Expanded(
-                        flex: 4,
                         child: NumberField(
                           key: ValueKey(
                             'inline-seed:${widget.target.groupKey}',

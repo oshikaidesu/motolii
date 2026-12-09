@@ -29,6 +29,7 @@ class SignalPipe {
     required this.source,
     this.extraTokens = const [],
     this.args = const [],
+    this.minProp,
     this.amtProp,
     this.phaseProp,
   });
@@ -41,6 +42,7 @@ class SignalPipe {
   final double hi;
   final String source;
   final List<String> args;
+  final String? minProp;
   final String? amtProp;
   final String? phaseProp;
 
@@ -121,6 +123,7 @@ class SignalPipe {
       formatNumber(hi),
       source,
       ...args,
+      if (minProp != null && minProp!.isNotEmpty) 'min=$minProp',
       if (amtProp != null && amtProp!.isNotEmpty) 'amt=$amtProp',
       if (phaseProp != null && phaseProp!.isNotEmpty) 'phase=$phaseProp',
     ];
@@ -134,8 +137,10 @@ class SignalPipe {
     double? hi,
     String? source,
     List<String>? args,
+    String? minProp,
     String? amtProp,
     String? phaseProp,
+    bool clearMinProp = false,
     bool clearAmtProp = false,
     bool clearPhaseProp = false,
   }) => SignalPipe(
@@ -147,6 +152,7 @@ class SignalPipe {
     hi: hi ?? this.hi,
     source: source ?? this.source,
     args: args ?? this.args,
+    minProp: clearMinProp ? null : (minProp ?? this.minProp),
     amtProp: clearAmtProp ? null : (amtProp ?? this.amtProp),
     phaseProp: clearPhaseProp ? null : (phaseProp ?? this.phaseProp),
   );
@@ -207,11 +213,14 @@ SignalPipe? parseSignalLine(String raw) {
   final rawArgs = i + 3 < tokens.length
       ? tokens.sublist(i + 3)
       : const <String>[];
+  String? minProp;
   String? amtProp;
   String? phaseProp;
   final args = <String>[];
   for (final tok in rawArgs) {
-    if (tok.startsWith('amt=') && tok.length > 4) {
+    if (tok.startsWith('min=') && tok.length > 4) {
+      minProp = tok.substring(4);
+    } else if (tok.startsWith('amt=') && tok.length > 4) {
       amtProp = tok.substring(4);
     } else if (tok.startsWith('phase=') && tok.length > 6) {
       phaseProp = tok.substring(6);
@@ -228,6 +237,7 @@ SignalPipe? parseSignalLine(String raw) {
     hi: hi,
     source: source,
     args: args,
+    minProp: minProp,
     amtProp: amtProp,
     phaseProp: phaseProp,
   );
@@ -439,6 +449,10 @@ List<SignalPreset> signalPresetsFor({
 }
 
 /// Canonical keyframeable Amount / Evolution property names for a signal target or grouped axis key (`position`, `scale`, `rotate`, etc.).
+/// Modulator property name for a keyframeable Noise minimum bound (`<key>_mod_min`).
+String modMinProp(String key) => '${key}_mod_min';
+
+/// Modulator property name for a keyframeable Noise maximum/amount bound (`<key>_mod_amount`).
 String modAmountProp(String key) => '${key}_mod_amount';
 String modPhaseProp(String key) => '${key}_mod_phase';
 
@@ -481,7 +495,10 @@ String formatModLaneLabel(String name) {
   }
 
   if (name.endsWith('_mod_amount')) {
-    return '${titleOf(name.substring(0, name.length - 11))} Amount';
+    return '${titleOf(name.substring(0, name.length - 11))} Max';
+  }
+  if (name.endsWith('_mod_min')) {
+    return '${titleOf(name.substring(0, name.length - 8))} Min';
   }
   if (name.endsWith('_mod_phase')) {
     return '${titleOf(name.substring(0, name.length - 10))} Evolution';
@@ -535,6 +552,7 @@ double defaultModAmountFor(String groupKey, {double? min, double? max}) =>
 /// Builds a unified Noise (Scatter when speed == 0, Wiggle/Evolution when speed > 0 or Evolution is keyed) pipe.
 SignalPipe buildNoiseModPipe({
   required String prop,
+  String? minProp,
   required String amtProp,
   required String phaseProp,
   double speed = 0.0,
@@ -555,6 +573,7 @@ SignalPipe buildNoiseModPipe({
     hi: 1.0,
     source: 'wave',
     args: ['noise', fmt(speed), fmt(seed), fmt(spread)],
+    minProp: minProp,
     amtProp: amtProp,
     phaseProp: phaseProp,
   );
@@ -570,6 +589,7 @@ String upsertNoiseModPipes({
   required double seed,
   required bool independentSeeds,
   List<String>? clearProps,
+  bool useMinBound = true,
   bool muted = false,
   bool remove = false,
 }) {
@@ -582,6 +602,7 @@ String upsertNoiseModPipes({
         l,
   ];
   if (remove || props.isEmpty) return serializeSignalLines(kept);
+  final minProp = useMinBound ? modMinProp(groupKey) : null;
   final amtProp = modAmountProp(groupKey);
   final phaseProp = modPhaseProp(groupKey);
   final nextLines = <SignalLine>[...kept];
@@ -589,6 +610,7 @@ String upsertNoiseModPipes({
     final axisSeed = independentSeeds ? seed + i * 71.3 : seed;
     final pipe = buildNoiseModPipe(
       prop: props[i],
+      minProp: minProp,
       amtProp: amtProp,
       phaseProp: phaseProp,
       speed: speed,

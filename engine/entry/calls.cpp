@@ -462,8 +462,12 @@ const char* motolii_reading(Motolii* m, int layer, const char* name) {
     const bool camera = doc_word(*m->d, layer, "kind") == "camera";
     const std::string n = name;
     double times = 1, from = 0;
-    if (n.size() > 11 && n.compare(n.size() - 11, 11, "_mod_amount") == 0) {
-      const std::string base = n.substr(0, n.size() - 11);
+    const bool isModAmt =
+        n.size() > 11 && n.compare(n.size() - 11, 11, "_mod_amount") == 0;
+    const bool isModMin =
+        n.size() > 8 && n.compare(n.size() - 8, 8, "_mod_min") == 0;
+    if (isModAmt || isModMin) {
+      const std::string base = n.substr(0, n.size() - (isModAmt ? 11 : 8));
       if (base == "position" || base == "x" || base == "y" || base == "z" ||
           base == "size")
         times = p;

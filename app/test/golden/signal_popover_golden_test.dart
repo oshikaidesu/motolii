@@ -81,9 +81,11 @@ struct Params {
           snapshot: InspectorSnapshot(
             numbers: {
               InspectorKey.value('group_apply'): 1.0,
+              InspectorKey.value('x_mod_min'): -240.0,
               InspectorKey.value('x_mod_amount'): 240.0,
               InspectorKey.value('x_mod_phase'): 1.25,
-              InspectorKey.value('y_mod_amount'): 80.0,
+              InspectorKey.value('y_mod_min'): -160.0,
+              InspectorKey.value('y_mod_amount'): 40.0,
               InspectorKey.value('y_mod_phase'): 0.75,
             },
             words: {
@@ -91,8 +93,10 @@ struct Params {
               InspectorKey.value('signals'): rawSignals,
             },
             keyMarks: {
+              InspectorKey.value('x_mod_min'): KeyframeState.at,
               InspectorKey.value('x_mod_amount'): KeyframeState.at,
               InspectorKey.value('x_mod_phase'): KeyframeState.anim,
+              InspectorKey.value('y_mod_min'): KeyframeState.at,
               InspectorKey.value('y_mod_amount'): KeyframeState.at,
             },
           ),
@@ -126,7 +130,7 @@ void main() {
     tester,
   ) async {
     await tester.runAsync(() => loadFontFile('fonts/NotoSansJP-Regular.otf'));
-    await tester.binding.setSurfaceSize(const Size(332, 470));
+    await tester.binding.setSurfaceSize(const Size(332, 530));
     addTearDown(() async {
       Grey.shade.value = Shade.dark;
       await tester.binding.setSurfaceSize(null);

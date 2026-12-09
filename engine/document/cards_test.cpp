@@ -1451,6 +1451,23 @@ TEST(Cards, GroupingInsideSingleActPreservesMemberWorldPositions) {
   EXPECT_NEAR(e1[3].y, 0.5, 1e-5);
   EXPECT_NEAR(e2[3].x, -0.4, 1e-5);
   EXPECT_NEAR(e2[3].y, 0.3, 1e-5);
+
+  // Asymmetric negative Noise range (min=x_mod_min amt=x_mod_amount) maps strictly into [lo, hi].
+  EXPECT_TRUE(doc_set(*doc.d, g, "x_mod_min", -3.0));
+  EXPECT_TRUE(doc_set(*doc.d, g, "x_mod_amount", -1.0));
+  EXPECT_TRUE(doc_say(
+      *doc.d, g, "signals",
+      "x + -1 1 wave noise 0 1.25 13.7 min=x_mod_min amt=x_mod_amount "
+      "phase=x_mod_phase"));
+  const auto n1 = doc_place(*doc.d, s1, 0.0);
+  const auto n2 = doc_place(*doc.d, s2, 0.0);
+  const double dx1 = n1[3].x - (-0.8);
+  const double dx2 = n2[3].x - (-0.4);
+  EXPECT_GE(dx1, -3.0 - 1e-4);
+  EXPECT_LE(dx1, -1.0 + 1e-4);
+  EXPECT_GE(dx2, -3.0 - 1e-4);
+  EXPECT_LE(dx2, -1.0 + 1e-4);
+  EXPECT_GT(std::fabs(dx1 - dx2), 0.01);
 }
 
 }  // namespace

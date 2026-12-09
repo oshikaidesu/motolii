@@ -50,8 +50,12 @@ class _ValuesCardState extends State<ValuesCard> {
     final x = InspectorScope.of(context),
         doc = x.doc,
         k = 'v.${card.name}',
-        adv = doc.flags['$k.adv'] ?? false,
-        past = doc.flags['$k.past'] ?? false;
+        adv = doc.flags['$k.adv'] ?? false;
+    final host = hostCards[card.name];
+    final at = doc.layer.movable.indexOf(card.name);
+    // Built-in host cards scrub freely past display slider ends while still honoring hard valid bounds (e.g. Opacity 0..100%).
+    final defaultPast = host != null || at < 0;
+    final past = doc.flags['$k.past'] ?? defaultPast;
     final paramIds = [for (final p in card.params) p.id];
     final temp = doc.actions.cardTemporary?.call(card.name, paramIds);
     final editCode = doc.actions.cardEdit?.call(card.name, paramIds);
@@ -65,7 +69,6 @@ class _ValuesCardState extends State<ValuesCard> {
     if (temp == null && _savingTemp) _savingTemp = false;
     if (!canInlineGuide && _guideOpen) _guideOpen = false;
     // A card the window draws itself shows its picture first; its values the picture does not hold stay blocks.
-    final host = hostCards[card.name];
     final customContent = host != null
         ? null
         : doc.actions.cardCustomContent?.call(context, card);
@@ -94,8 +97,7 @@ class _ValuesCardState extends State<ValuesCard> {
             if (!hostDrawn.contains(p.id)) p,
         ];
     // The main params show first. The advanced ones are folded under a row named for what they are.
-    // The index of this card among the movable effects, or -1. Effects can be dragged up or down their stack
-    final at = doc.layer.movable.indexOf(card.name);
+    // Effects can be dragged up or down their stack (`at >= 0`).
     final bypassed = at >= 0 && doc.layer.cardsOff.contains(card.name);
     final rawSignals = doc.strings[InspectorKey.value('signals')] ?? '';
     final cardProps = <String, Parameter>{
@@ -270,8 +272,8 @@ class _ValuesCardState extends State<ValuesCard> {
                     onToggleSave: () =>
                         setState(() => _savingTemp = !_savingTemp),
                   ),
-                // The range lock is open, so values may go past the range ends, as with Houdini's range lock. A press closes it.
-                if (past)
+                // On effect cards (where slider range defaults locked), show the unlock icon when overridden.
+                if (past && !defaultPast)
                   Pressable(
                     key: ValueKey('card-past:${card.name}'),
                     tip: 'Lock Parameter Range',
@@ -521,7 +523,11 @@ class _ValuesCardState extends State<ValuesCard> {
           ),
       ],
     );
-    final shown = PastRange(flag: '$k.past', child: sect);
+    final shown = PastRange(
+      flag: '$k.past',
+      defaultOn: defaultPast,
+      child: sect,
+    );
     if (at < 0 || doc.actions.onCardMove == null) return shown;
     return DragTarget<String>(
       // An effect dropped on this card takes its place. The line shows on which side it lands.

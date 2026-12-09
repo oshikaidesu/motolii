@@ -136,8 +136,12 @@ Map<String, double> layerTransform(WorkspaceController ws, int? id) {
     double r1(double x) => (x * 10).roundToDouble() / 10 + 0;
     final modProps = <String>{
       for (final n in m.values(t))
-        if (n.endsWith('_mod_amount') || n.endsWith('_mod_phase')) n,
+        if (n.endsWith('_mod_amount') ||
+            n.endsWith('_mod_min') ||
+            n.endsWith('_mod_phase'))
+          n,
       for (final line in parseSignalLines(m.word(t, 'signals'))) ...[
+        ?line.pipe?.minProp,
         ?line.pipe?.amtProp,
         ?line.pipe?.phaseProp,
       ],

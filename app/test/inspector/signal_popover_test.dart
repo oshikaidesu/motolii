@@ -102,13 +102,14 @@ void main() {
   });
 
   test('formatModLaneLabel & modAmountRangeFor handle effects and transforms cleanly', () {
-    expect(formatModLaneLabel('position_mod_amount'), 'Position Amount');
+    expect(formatModLaneLabel('position_mod_min'), 'Position Min');
+    expect(formatModLaneLabel('position_mod_amount'), 'Position Max');
     expect(formatModLaneLabel('position_mod_phase'), 'Position Evolution');
-    expect(formatModLaneLabel('rotate_mod_amount'), 'Rotation Amount');
+    expect(formatModLaneLabel('rotate_mod_amount'), 'Rotation Max');
     expect(formatModLaneLabel('scale_mod_phase'), 'Scale Evolution');
     expect(
       formatModLaneLabel('a1b2c3:js_blur_size_mod_amount'),
-      'Blur Size Amount',
+      'Blur Size Max',
     );
     expect(
       formatModLaneLabel('a1b2c3:effect_opacity_mod_phase'),

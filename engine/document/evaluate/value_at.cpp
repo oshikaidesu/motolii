@@ -568,7 +568,9 @@ DocValueCache::LayerPipes parse_signals_word(const std::string& raw) {
       std::istringstream tokIn(line);
       std::string tok;
       while (tokIn >> tok) {
-        if (tok.rfind("amt=", 0) == 0 && tok.size() > 4) {
+        if (tok.rfind("min=", 0) == 0 && tok.size() > 4) {
+          pipe.min_prop = tok.substr(4);
+        } else if (tok.rfind("amt=", 0) == 0 && tok.size() > 4) {
           pipe.amt_prop = tok.substr(4);
         } else if (tok.rfind("phase=", 0) == 0 && tok.size() > 6) {
           pipe.phase_prop = tok.substr(6);
@@ -1359,9 +1361,18 @@ void apply_pipes_to_sample(Doc& d, int layer, const char* prop_name,
   for (const auto& pipe : pipes) {
     if (pipe.muted) continue;
     const double sig = eval_signal_source(d, layer, prop_name, pipe, ctx);
-    double mapped = pipe.lo + (pipe.hi - pipe.lo) * sig;
-    if (!pipe.amt_prop.empty()) {
-      mapped *= doc_number(d, layer, pipe.amt_prop.c_str(), ctx.time, 1.0);
+    double mapped;
+    if (!pipe.min_prop.empty() && !pipe.amt_prop.empty()) {
+      const double lo =
+          doc_number(d, layer, pipe.min_prop.c_str(), ctx.time, 0.0);
+      const double hi =
+          doc_number(d, layer, pipe.amt_prop.c_str(), ctx.time, 0.0);
+      mapped = lo + (hi - lo) * sig;
+    } else {
+      mapped = pipe.lo + (pipe.hi - pipe.lo) * sig;
+      if (!pipe.amt_prop.empty()) {
+        mapped *= doc_number(d, layer, pipe.amt_prop.c_str(), ctx.time, 1.0);
+      }
     }
     if (!std::isfinite(mapped)) continue;
     if (pipe.op == DocValueCache::SignalPipe::Op::Switch) {
@@ -1937,6 +1948,7 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
         sv == "order" || sv == "visible" || sv == "solo" || sv == "lock" ||
         sv == "target" ||
         (sv.size() > 11 && sv.substr(sv.size() - 11) == "_mod_amount") ||
+        (sv.size() > 8 && sv.substr(sv.size() - 8) == "_mod_min") ||
         (sv.size() > 10 && sv.substr(sv.size() - 10) == "_mod_phase");
     if (!skip) {
       in_each_prop_pass = true;
