@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
+import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/signal_popover.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
@@ -11,6 +12,7 @@ import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
+import 'package:motolii/inspector/values_card.dart';
 
 InspectorEdits _noopEdits({
   void Function(Map<String, String> changed)? onWords,
@@ -213,10 +215,102 @@ void main() {
       await tester.pump();
       expect(latestSignals, contains('!+'));
 
-      // 4. Remove clears noise lines.
+      // 5. Remove clears noise lines.
       await tester.tap(find.byKey(const ValueKey('signal-popover-remove')));
       await tester.pump();
       expect(latestSignals, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'InlineNoiseModulator stays hidden when off, stays resident when on, toggles Z, folds, and embeds in ValuesCard',
+    (tester) async {
+      final live =
+          ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
+            const {},
+            const {},
+          ));
+      addTearDown(live.dispose);
+
+      String latestSignals = upsertNoiseModPipes(
+        rawSignals: '',
+        props: const ['radius'],
+        groupKey: 'radius',
+        speed: 0.0,
+        seed: 5.5,
+        independentSeeds: false,
+      );
+
+      final blurCard = CardDeclaration('Blur', '''
+struct Params {
+  /// @label(Radius) @ui(bar) @range(0, 100) @unit(px) @default(12)
+  radius: f32,
+}
+''', toneOf: () => const Color(0xFF7B9DFF));
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 260,
+            child: InspectorHost(
+              layer: const InspectedLayer(
+                kind: Kind.group,
+                title: 'Each Group',
+              ),
+              snapshot: InspectorSnapshot(
+                numbers: {
+                  InspectorKey.value('radius'): 12.0,
+                  InspectorKey.value('radius_mod_amount'): 24.0,
+                  InspectorKey.value('radius_mod_phase'): 0.5,
+                },
+                words: {InspectorKey.value('signals'): latestSignals},
+              ),
+              actions: const CardActions(),
+              edits: _noopEdits(
+                onWords: (w) => latestSignals =
+                    w[InspectorKey.value('signals')] ?? latestSignals,
+              ),
+              live: live,
+              child: ValuesCard(blurCard),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Resident inline Noise block appears directly inside the Blur ValuesCard.
+      expect(find.byKey(const ValueKey('inline-noise:radius')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('inline-amt:v_radius_mod_amount')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('inline-phase:v_radius_mod_phase')),
+        findsOneWidget,
+      );
+
+      // Collapse hides fields; expanding restores them.
+      await tester.tap(find.byKey(const ValueKey('inline-noise-fold:radius')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('inline-amt:v_radius_mod_amount')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('inline-noise-fold:radius')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('inline-amt:v_radius_mod_amount')),
+        findsOneWidget,
+      );
+
+      // Remove clears the Noise pipe and hides the inline block completely.
+      await tester.tap(
+        find.byKey(const ValueKey('inline-noise-remove:radius')),
+      );
+      await tester.pump();
+      expect(latestSignals, isEmpty);
+      expect(find.byKey(const ValueKey('inline-noise:radius')), findsNothing);
     },
   );
 }

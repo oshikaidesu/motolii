@@ -536,8 +536,10 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
             Pressable(
               key: const ValueKey('signal-noise-enable'),
               tip: 'Enable Noise (Scatter at Speed 0, Wiggle at Speed > 0)',
-              onTap: () =>
-                  _writeNoise(doc, speed: 0.0, seed: 1.25, ensureAmount: true),
+              onTap: () {
+                _writeNoise(doc, speed: 0.0, seed: 1.25, ensureAmount: true);
+                widget.onClose?.call();
+              },
               builder: (_, hot) => Container(
                 height: Shape.z(24),
                 alignment: Alignment.center,
@@ -1010,6 +1012,538 @@ class _ExistingSignalRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Permanent, collapsible inline Noise modulator embedded directly beneath its owning
+/// Transform row or inside its owning ValuesCard whenever Noise is active on [target].
+/// Stays mounted while scrubbing the timeline so Amount & Evolution keyframes follow
+/// the standard Inspector muscle memory.
+class InlineNoiseModulator extends StatefulWidget {
+  const InlineNoiseModulator({
+    super.key,
+    required this.target,
+    this.showTargetLabel = false,
+  });
+
+  final SignalPopoverTarget target;
+  final bool showTargetLabel;
+
+  @override
+  State<InlineNoiseModulator> createState() => _InlineNoiseModulatorState();
+}
+
+class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
+  int _seedBump = 0;
+
+  String get _signalsKey => InspectorKey.value('signals');
+  String get _foldFlag => 'noise.fold.${widget.target.groupKey}';
+
+  Parameter _amountParam(String amtProp, String groupKey) {
+    final range = modAmountRangeFor(
+      groupKey,
+      min: widget.target.min,
+      max: widget.target.max,
+      unit: widget.target.unit,
+    );
+    return Parameter(
+      id: amtProp,
+      label: 'Amount',
+      look: ParameterLook.scrub,
+      min: 0,
+      max: range.max,
+      def: 0,
+      dec: range.dec,
+      unit: widget.target.unit,
+      open: true,
+    );
+  }
+
+  Parameter _phaseParam(String phaseProp) => Parameter(
+    id: phaseProp,
+    label: 'Evolution',
+    look: ParameterLook.scrub,
+    min: -100,
+    max: 100,
+    def: 0,
+    dec: 2,
+    open: true,
+  );
+
+  List<SignalPipe> _noisePipes(String raw) {
+    final set = widget.target.allProps.toSet();
+    return [
+      for (final l in parseSignalLines(raw))
+        if (l.pipe != null &&
+            set.contains(l.pipe!.prop) &&
+            isNoiseModPipe(l.pipe!))
+          l.pipe!,
+    ];
+  }
+
+  void _writeNoise(
+    InspectorValues doc, {
+    required List<String> props,
+    required String groupKey,
+    required double speed,
+    required double seed,
+    bool muted = false,
+    bool remove = false,
+  }) {
+    final raw = doc.strings[_signalsKey] ?? '';
+    final next = upsertNoiseModPipes(
+      rawSignals: raw,
+      props: props,
+      clearProps: widget.target.allProps,
+      groupKey: groupKey,
+      speed: speed,
+      seed: seed,
+      independentSeeds: widget.target.independentSeeds,
+      muted: muted,
+      remove: remove,
+    );
+    doc.actions.onPreviewSignals?.call(null);
+    doc.str(_signalsKey, next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = InspectorScope.of(context).doc;
+    final defaultAmtId = InspectorKey.value(
+      modAmountProp(widget.target.groupKey),
+    );
+    final defaultPhaseId = InspectorKey.value(
+      modPhaseProp(widget.target.groupKey),
+    );
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        doc,
+        doc.watch(_signalsKey),
+        doc.watch(defaultAmtId),
+        doc.watch(defaultPhaseId),
+        doc.watch(InspectorKey.keyed(defaultAmtId)),
+        doc.watch(InspectorKey.keyed(defaultPhaseId)),
+      ]),
+      builder: (context, _) {
+        final raw = doc.strings[_signalsKey] ?? '';
+        final pipes = _noisePipes(raw);
+        if (pipes.isEmpty) return const SizedBox.shrink();
+
+        final first = pipes.first;
+        final amtProp = first.amtProp ?? modAmountProp(widget.target.groupKey);
+        final phaseProp =
+            first.phaseProp ?? modPhaseProp(widget.target.groupKey);
+        final amtId = InspectorKey.value(amtProp);
+        final phaseId = InspectorKey.value(phaseProp);
+        final groupKey = amtProp.endsWith('_mod_amount')
+            ? amtProp.substring(0, amtProp.length - 11)
+            : widget.target.groupKey;
+        final speed = first.args.length >= 2
+            ? (double.tryParse(first.args[1]) ?? 0.0)
+            : 0.0;
+        final seed = first.args.length >= 3
+            ? (double.tryParse(first.args[2]) ?? 1.25)
+            : 1.25;
+        final muted = pipes.every((p) => p.muted);
+        final activeProps = [for (final p in pipes) p.prop];
+        final activeSet = activeProps.toSet();
+        final open = !(doc.flags[_foldFlag] ?? false);
+        final amtParam = _amountParam(amtProp, groupKey);
+        final phaseParam = _phaseParam(phaseProp);
+        final modeLabel = speed <= 1e-4 ? 'Scatter' : 'Wiggle';
+        final headerTitle = widget.showTargetLabel
+            ? '${widget.target.label} · Noise'
+            : 'Noise';
+        final bg = Grey.light ? Grey.g07 : Grey.g10;
+
+        return Container(
+          key: ValueKey('inline-noise:${widget.target.groupKey}'),
+          margin: EdgeInsets.only(top: Shape.s(3), bottom: Shape.s(5)),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: Shape.round(5),
+            border: Border.all(
+              color: muted ? Grey.g20 : Accent.ink.withValues(alpha: 0.28),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Compact header: fold toggle + active dot + mode badge + Mute / Remove.
+              Container(
+                height: Shape.z(22),
+                padding: EdgeInsets.only(left: Shape.s(6), right: Shape.s(4)),
+                decoration: BoxDecoration(
+                  color: Grey.light
+                      ? Grey.g10.withValues(alpha: 0.6)
+                      : Grey.g13,
+                  borderRadius: BorderRadius.vertical(
+                    top: const Radius.circular(4),
+                    bottom: open ? Radius.zero : const Radius.circular(4),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Pressable(
+                        key: ValueKey(
+                          'inline-noise-fold:${widget.target.groupKey}',
+                        ),
+                        tip: open
+                            ? 'Collapse Noise controls'
+                            : 'Expand Noise controls',
+                        onTap: () => doc.flag(_foldFlag, open),
+                        builder: (_, hot) => Row(
+                          children: [
+                            Glyph(
+                              open
+                                  ? TimelineGlyphs.caretD
+                                  : TimelineGlyphs.caretR,
+                              size: Shape.z(7),
+                              color: hot ? Grey.g95 : Grey.g56,
+                            ),
+                            SizedBox(width: Shape.s(4)),
+                            Container(
+                              width: Shape.z(5),
+                              height: Shape.z(5),
+                              decoration: BoxDecoration(
+                                color: muted ? Grey.g44 : Accent.ink,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            SizedBox(width: Shape.s(5)),
+                            Flexible(
+                              child: Text(
+                                headerTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style:
+                                    TextStyles.micro(
+                                      muted ? Grey.g56 : Grey.g91,
+                                    ).copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      decoration: muted
+                                          ? TextDecoration.lineThrough
+                                          : null,
+                                    ),
+                              ),
+                            ),
+                            SizedBox(width: Shape.s(5)),
+                            Text(
+                              modeLabel,
+                              style: TextStyles.micro(
+                                muted ? Grey.g44 : Accent.ink,
+                              ).copyWith(fontSize: TextStyles.px(9)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Pressable(
+                      key: ValueKey(
+                        'inline-noise-mute:${widget.target.groupKey}',
+                      ),
+                      tip: muted ? 'Unmute Noise' : 'Mute Noise',
+                      onTap: () => _writeNoise(
+                        doc,
+                        props: activeProps,
+                        groupKey: groupKey,
+                        speed: speed,
+                        seed: seed,
+                        muted: !muted,
+                      ),
+                      builder: (_, hot) => SizedBox(
+                        width: Shape.z(18),
+                        height: Shape.z(18),
+                        child: Center(
+                          child: Glyph(
+                            muted ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
+                            size: Shape.z(10),
+                            color: muted
+                                ? Grey.g44
+                                : (hot ? Grey.g100 : Grey.g63),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Pressable(
+                      key: ValueKey(
+                        'inline-noise-remove:${widget.target.groupKey}',
+                      ),
+                      tip: 'Remove Noise',
+                      onTap: () => _writeNoise(
+                        doc,
+                        props: activeProps,
+                        groupKey: groupKey,
+                        speed: speed,
+                        seed: seed,
+                        remove: true,
+                      ),
+                      builder: (_, hot) => SizedBox(
+                        width: Shape.z(18),
+                        height: Shape.z(18),
+                        child: Center(
+                          child: Glyph(
+                            AppGlyphs.close,
+                            size: Shape.z(8),
+                            color: hot ? Grey.g100 : Grey.g56,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (open)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    Shape.s(6),
+                    Shape.s(5),
+                    Shape.s(6),
+                    Shape.s(6),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.target.axes.length > 1) ...[
+                        Row(
+                          children: [
+                            for (
+                              var i = 0;
+                              i < widget.target.axes.length;
+                              i++
+                            ) ...[
+                              if (i > 0) SizedBox(width: Shape.s(4)),
+                              Expanded(
+                                child: _AxisToggleChip(
+                                  key: ValueKey(
+                                    'inline-axis:${widget.target.groupKey}:${widget.target.axes[i].prop}',
+                                  ),
+                                  label: widget.target.axes[i].label,
+                                  selected: activeSet.contains(
+                                    widget.target.axes[i].prop,
+                                  ),
+                                  onTap: () {
+                                    final prop = widget.target.axes[i].prop;
+                                    final nextSet = {...activeSet};
+                                    if (nextSet.contains(prop)) {
+                                      if (nextSet.length <= 1) return;
+                                      nextSet.remove(prop);
+                                    } else {
+                                      nextSet.add(prop);
+                                    }
+                                    final nextOrdered = [
+                                      for (final a in widget.target.axes)
+                                        if (nextSet.contains(a.prop)) a.prop,
+                                    ];
+                                    _writeNoise(
+                                      doc,
+                                      props: nextOrdered,
+                                      groupKey: groupKey,
+                                      speed: speed,
+                                      seed: seed,
+                                      muted: muted,
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        SizedBox(height: Shape.s(4)),
+                      ],
+                      // Keyframeable ±Amount and Evolution side-by-side for permanent timeline scrubbing.
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    left: Shape.s(2),
+                                    bottom: Shape.s(2),
+                                  ),
+                                  child: Text(
+                                    '± Amount',
+                                    style: TextStyles.micro(Grey.g56)
+                                        .copyWith(fontSize: TextStyles.px(9)),
+                                  ),
+                                ),
+                                RowInfo(
+                                  keys: doc.keys[amtId] ?? KeyframeState.off,
+                                  child: InspectorNumberField(
+                                    amtParam,
+                                    key: ValueKey('inline-amt:$amtId'),
+                                    id: amtId,
+                                    caption: '',
+                                    compact: true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(width: Shape.s(4)),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    left: Shape.s(2),
+                                    bottom: Shape.s(2),
+                                  ),
+                                  child: Text(
+                                    'Evolution',
+                                    style: TextStyles.micro(Grey.g56)
+                                        .copyWith(fontSize: TextStyles.px(9)),
+                                  ),
+                                ),
+                                RowInfo(
+                                  keys: doc.keys[phaseId] ?? KeyframeState.off,
+                                  child: InspectorNumberField(
+                                    phaseParam,
+                                    key: ValueKey('inline-phase:$phaseId'),
+                                    id: phaseId,
+                                    caption: '',
+                                    compact: true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: Shape.s(4)),
+                      // Speed (Hz) + Seed + Shuffle in one compact utility row.
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 5,
+                            child: NumberField(
+                              key: ValueKey(
+                                'inline-speed:${widget.target.groupKey}',
+                              ),
+                              inline: true,
+                              height: InspectorSkin.cell,
+                              caption: 'Hz',
+                              value: () => speed,
+                              text: (v, room) => v.toStringAsFixed(2),
+                              style: TextStyles.value(Grey.g95),
+                              accent: Accent.ink,
+                              onChange: (v) => _writeNoise(
+                                doc,
+                                props: activeProps,
+                                groupKey: groupKey,
+                                speed: math.max(0.0, v),
+                                seed: seed,
+                                muted: muted,
+                              ),
+                              onType: (v) => _writeNoise(
+                                doc,
+                                props: activeProps,
+                                groupKey: groupKey,
+                                speed: math.max(0.0, v),
+                                seed: seed,
+                                muted: muted,
+                              ),
+                              perPx: 0.02,
+                              step: 0.05,
+                            ),
+                          ),
+                          SizedBox(width: Shape.s(4)),
+                          Expanded(
+                            flex: 4,
+                            child: NumberField(
+                              key: ValueKey(
+                                'inline-seed:${widget.target.groupKey}',
+                              ),
+                              inline: true,
+                              height: InspectorSkin.cell,
+                              caption: 'Seed',
+                              value: () => seed,
+                              text: (v, room) => room.isInfinite
+                                  ? v.toStringAsFixed(2)
+                                  : v.toStringAsFixed(1),
+                              style: TextStyles.value(Grey.g91),
+                              accent: Accent.ink,
+                              onChange: (v) => _writeNoise(
+                                doc,
+                                props: activeProps,
+                                groupKey: groupKey,
+                                speed: speed,
+                                seed: v,
+                                muted: muted,
+                              ),
+                              onType: (v) => _writeNoise(
+                                doc,
+                                props: activeProps,
+                                groupKey: groupKey,
+                                speed: speed,
+                                seed: v,
+                                muted: muted,
+                              ),
+                              perPx: 0.25,
+                              step: 1.0,
+                            ),
+                          ),
+                          SizedBox(width: Shape.s(4)),
+                          Pressable(
+                            key: ValueKey(
+                              'inline-reseed:${widget.target.groupKey}',
+                            ),
+                            tip: 'Pick a new random seed',
+                            onTap: () {
+                              _seedBump++;
+                              final nextSeed =
+                                  ((DateTime.now().microsecondsSinceEpoch ^
+                                          (_seedBump * 7919)) %
+                                      997) +
+                                  0.25;
+                              _writeNoise(
+                                doc,
+                                props: activeProps,
+                                groupKey: groupKey,
+                                speed: speed,
+                                seed: nextSeed,
+                                muted: muted,
+                              );
+                            },
+                            builder: (_, hot) => Container(
+                              height: InspectorSkin.cell,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: Shape.s(6),
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: hot ? Grey.g20 : Grey.g13,
+                                borderRadius: Shape.round(4),
+                                border: Border.all(
+                                  color: hot ? Grey.g38 : Grey.g20,
+                                ),
+                              ),
+                              child: Text(
+                                'Shuffle',
+                                style: TextStyles.micro(
+                                  hot ? Grey.g100 : Grey.g76,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

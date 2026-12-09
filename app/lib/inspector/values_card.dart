@@ -11,6 +11,7 @@ import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart'
     show Parameter;
+import 'package:motolii/inspector/controls/signal_popover.dart';
 import 'package:motolii/inspector/effect_drag_ghost.dart';
 import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
@@ -108,6 +109,34 @@ class _ValuesCardState extends State<ValuesCard> {
       for (final line in parseSignalLines(rawSignals))
         if (line.pipe != null && cardProps.containsKey(line.pipe!.prop)) line,
     ];
+    // TransformBody already renders inline Noise directly beneath each axis row.
+    const transformInlineProps = {
+      'x',
+      'y',
+      'z',
+      'scale_x',
+      'scale_y',
+      'scale_z',
+      'rotate',
+      'rotate_x',
+      'rotate_y',
+      'opacity',
+    };
+    final isTransformCard = card.name == 'Transform';
+    final inlineNoiseProps = <String>[];
+    final footerSignals = <SignalLine>[];
+    for (final line in cardSignals) {
+      final p = line.pipe!;
+      final isInlineNoise = isNoiseModPipe(p) && p.amtProp != null;
+      if (isInlineNoise) {
+        if (!(isTransformCard && transformInlineProps.contains(p.prop)) &&
+            !inlineNoiseProps.contains(p.prop)) {
+          inlineNoiseProps.add(p.prop);
+        }
+      } else {
+        footerSignals.add(line);
+      }
+    }
     final hasSignals = cardSignals.isNotEmpty;
     final hasActiveSignals = cardSignals.any((l) => !l.pipe!.muted);
     final signalLayers = hasSignals
@@ -447,11 +476,24 @@ class _ValuesCardState extends State<ValuesCard> {
               ),
           ];
         }(),
-        if (hasSignals)
+        for (final prop in inlineNoiseProps)
+          if (cardProps[prop] case final param?)
+            InlineNoiseModulator(
+              showTargetLabel: true,
+              target: SignalPopoverTarget(
+                label: param.label.isNotEmpty ? param.label : prop,
+                props: [prop],
+                groupKey: prop,
+                unit: param.unit,
+                min: param.min,
+                max: param.max,
+              ),
+            ),
+        if (footerSignals.isNotEmpty)
           _CardSignalFooter(
             key: ValueKey('card-signals:${card.name}'),
             rawSignals: rawSignals,
-            lines: cardSignals,
+            lines: footerSignals,
             paramsById: cardProps,
             layers: signalLayers,
             doc: doc,

@@ -96,6 +96,83 @@ class TransformBody extends StatelessWidget {
           for (final id in [rotateXId, rotateYId, rotateId])
             if (params.containsKey(id)) id,
         ];
+        final posTarget = pos.isEmpty
+            ? null
+            : SignalPopoverTarget(
+                label: 'Position',
+                props: const ['x', 'y'],
+                axes: [
+                  if (params.containsKey(xId))
+                    const SignalAxisOption(prop: 'x', label: 'X'),
+                  if (params.containsKey(yId))
+                    const SignalAxisOption(prop: 'y', label: 'Y'),
+                  if (params.containsKey(zId))
+                    const SignalAxisOption(
+                      prop: 'z',
+                      label: 'Z',
+                      defaultOn: false,
+                    ),
+                ],
+                groupKey: 'position',
+                unit: params[xId]?.unit ?? 'px',
+                independentSeeds: true,
+              );
+        final scaleTarget = scale.isEmpty
+            ? null
+            : SignalPopoverTarget(
+                label: linked ? 'Scale · Linked' : 'Scale',
+                props: const ['scale_x', 'scale_y'],
+                axes: [
+                  if (params.containsKey(scaleXId))
+                    const SignalAxisOption(prop: 'scale_x', label: 'X'),
+                  if (params.containsKey(scaleYId))
+                    const SignalAxisOption(prop: 'scale_y', label: 'Y'),
+                  if (params.containsKey(scaleZId))
+                    const SignalAxisOption(
+                      prop: 'scale_z',
+                      label: 'Z',
+                      defaultOn: false,
+                    ),
+                ],
+                groupKey: 'scale',
+                unit: params[scaleXId]?.unit ?? '%',
+                independentSeeds: !linked,
+              );
+        final rotateTarget = rotate.isEmpty
+            ? null
+            : SignalPopoverTarget(
+                label: 'Rotation',
+                props: const ['rotate'],
+                axes: [
+                  if (params.containsKey(rotateXId))
+                    const SignalAxisOption(
+                      prop: 'rotate_x',
+                      label: 'X',
+                      defaultOn: false,
+                    ),
+                  if (params.containsKey(rotateYId))
+                    const SignalAxisOption(
+                      prop: 'rotate_y',
+                      label: 'Y',
+                      defaultOn: false,
+                    ),
+                  if (params.containsKey(rotateId))
+                    const SignalAxisOption(prop: 'rotate', label: 'Z'),
+                ],
+                groupKey: 'rotation',
+                unit: (params[rotateId] ?? params[rotate.first])!.unit,
+                independentSeeds: true,
+              );
+        final opacityTarget = params[opacityId] == null
+            ? null
+            : SignalPopoverTarget(
+                label: 'Opacity',
+                props: const ['opacity'],
+                groupKey: 'opacity',
+                unit: params[opacityId]!.unit,
+                min: params[opacityId]!.min,
+                max: params[opacityId]!.max,
+              );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -125,7 +202,7 @@ class TransformBody extends StatelessWidget {
             ],
             if (pos.isNotEmpty || scale.isNotEmpty || rotate.isNotEmpty)
               const AxisHeader(),
-            if (pos.isNotEmpty)
+            if (posTarget != null) ...[
               TransformRow(
                 mark: (c, s) => drawMove(c, s, _lit(TransformZone.move)),
                 hot: TransformZone.move,
@@ -140,29 +217,13 @@ class TransformBody extends StatelessWidget {
                 onSignal: (at) => SignalPopover.show(
                   context: context,
                   globalAnchor: at,
-                  target: SignalPopoverTarget(
-                    label: 'Position',
-                    props: const ['x', 'y'],
-                    axes: [
-                      if (params.containsKey(xId))
-                        const SignalAxisOption(prop: 'x', label: 'X'),
-                      if (params.containsKey(yId))
-                        const SignalAxisOption(prop: 'y', label: 'Y'),
-                      if (params.containsKey(zId))
-                        const SignalAxisOption(
-                          prop: 'z',
-                          label: 'Z',
-                          defaultOn: false,
-                        ),
-                    ],
-                    groupKey: 'position',
-                    unit: params[xId]?.unit ?? 'px',
-                    independentSeeds: true,
-                  ),
+                  target: posTarget,
                 ),
                 cells: [for (final id in pos) field(id)],
               ),
-            if (scale.isNotEmpty)
+              InlineNoiseModulator(target: posTarget),
+            ],
+            if (scaleTarget != null) ...[
               TransformRow(
                 mark: (c, s) => drawScale(
                   c,
@@ -183,25 +244,7 @@ class TransformBody extends StatelessWidget {
                 onSignal: (at) => SignalPopover.show(
                   context: context,
                   globalAnchor: at,
-                  target: SignalPopoverTarget(
-                    label: linked ? 'Scale · Linked' : 'Scale',
-                    props: const ['scale_x', 'scale_y'],
-                    axes: [
-                      if (params.containsKey(scaleXId))
-                        const SignalAxisOption(prop: 'scale_x', label: 'X'),
-                      if (params.containsKey(scaleYId))
-                        const SignalAxisOption(prop: 'scale_y', label: 'Y'),
-                      if (params.containsKey(scaleZId))
-                        const SignalAxisOption(
-                          prop: 'scale_z',
-                          label: 'Z',
-                          defaultOn: false,
-                        ),
-                    ],
-                    groupKey: 'scale',
-                    unit: params[scaleXId]?.unit ?? '%',
-                    independentSeeds: !linked,
-                  ),
+                  target: scaleTarget,
                 ),
                 trail: _Link(
                   on: linked,
@@ -227,7 +270,9 @@ class TransformBody extends StatelessWidget {
                     ),
                 ],
               ),
-            if (rotate.isNotEmpty)
+              InlineNoiseModulator(target: scaleTarget),
+            ],
+            if (rotateTarget != null) ...[
               TransformRow(
                 mark: (c, s) => drawRotation(
                   c,
@@ -247,33 +292,13 @@ class TransformBody extends StatelessWidget {
                 onSignal: (at) => SignalPopover.show(
                   context: context,
                   globalAnchor: at,
-                  target: SignalPopoverTarget(
-                    label: 'Rotation',
-                    props: const ['rotate'],
-                    axes: [
-                      if (params.containsKey(rotateXId))
-                        const SignalAxisOption(
-                          prop: 'rotate_x',
-                          label: 'X',
-                          defaultOn: false,
-                        ),
-                      if (params.containsKey(rotateYId))
-                        const SignalAxisOption(
-                          prop: 'rotate_y',
-                          label: 'Y',
-                          defaultOn: false,
-                        ),
-                      if (params.containsKey(rotateId))
-                        const SignalAxisOption(prop: 'rotate', label: 'Z'),
-                    ],
-                    groupKey: 'rotation',
-                    unit: (params[rotateId] ?? params[rotate.first])!.unit,
-                    independentSeeds: true,
-                  ),
+                  target: rotateTarget,
                 ),
                 cells: [for (final id in rotate) field(id)],
               ),
-            if (params[opacityId] case final op?)
+              InlineNoiseModulator(target: rotateTarget),
+            ],
+            if (opacityTarget != null) ...[
               TransformRow(
                 mark: (c, s) =>
                     drawOpacity(c, s, Grey.g76, doc.get(opacityId) ?? 100),
@@ -284,18 +309,13 @@ class TransformBody extends StatelessWidget {
                 onSignal: (at) => SignalPopover.show(
                   context: context,
                   globalAnchor: at,
-                  target: SignalPopoverTarget(
-                    label: 'Opacity',
-                    props: const ['opacity'],
-                    groupKey: 'opacity',
-                    unit: op.unit,
-                    min: op.min,
-                    max: op.max,
-                  ),
+                  target: opacityTarget,
                 ),
-                unit: op.unit,
+                unit: opacityTarget.unit,
                 cells: [field(opacityId)],
               ),
+              InlineNoiseModulator(target: opacityTarget),
+            ],
             if (params[parentId] case final p?)
               TransformRow(
                 mark: (c, s) => drawChain(

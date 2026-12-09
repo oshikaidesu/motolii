@@ -61,29 +61,73 @@ Widget _sheet({
             numbers: {
               InspectorKey.value('position_mod_amount'): 240.0,
               InspectorKey.value('position_mod_phase'): 1.25,
+              InspectorKey.value('radius_mod_amount'): 18.0,
+              InspectorKey.value('radius_mod_phase'): 0.75,
             },
-            words: {InspectorKey.value('signals'): rawSignals},
+            words: {
+              InspectorKey.value('signals'): upsertNoiseModPipes(
+                rawSignals: rawSignals,
+                props: const ['radius'],
+                groupKey: 'radius',
+                speed: 0.4,
+                seed: 7.5,
+                independentSeeds: false,
+              ),
+            },
             keyMarks: {
               InspectorKey.value('position_mod_amount'): KeyframeState.at,
               InspectorKey.value('position_mod_phase'): KeyframeState.anim,
+              InspectorKey.value('radius_mod_amount'): KeyframeState.at,
             },
           ),
           actions: const CardActions(),
           edits: _noopEdits(),
           live: live,
-          child: const SignalPopoverCard(
-            target: SignalPopoverTarget(
-              label: 'Position',
-              props: ['x', 'y'],
-              axes: [
-                SignalAxisOption(prop: 'x', label: 'X'),
-                SignalAxisOption(prop: 'y', label: 'Y'),
-                SignalAxisOption(prop: 'z', label: 'Z', defaultOn: false),
-              ],
-              groupKey: 'position',
-              unit: 'px',
-              independentSeeds: true,
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: const [
+              SignalPopoverCard(
+                target: SignalPopoverTarget(
+                  label: 'Position',
+                  props: ['x', 'y'],
+                  axes: [
+                    SignalAxisOption(prop: 'x', label: 'X'),
+                    SignalAxisOption(prop: 'y', label: 'Y'),
+                    SignalAxisOption(prop: 'z', label: 'Z', defaultOn: false),
+                  ],
+                  groupKey: 'position',
+                  unit: 'px',
+                  independentSeeds: true,
+                ),
+              ),
+              SizedBox(height: 12),
+              InlineNoiseModulator(
+                target: SignalPopoverTarget(
+                  label: 'Position',
+                  props: ['x', 'y'],
+                  axes: [
+                    SignalAxisOption(prop: 'x', label: 'X'),
+                    SignalAxisOption(prop: 'y', label: 'Y'),
+                    SignalAxisOption(prop: 'z', label: 'Z', defaultOn: false),
+                  ],
+                  groupKey: 'position',
+                  unit: 'px',
+                  independentSeeds: true,
+                ),
+              ),
+              InlineNoiseModulator(
+                showTargetLabel: true,
+                target: SignalPopoverTarget(
+                  label: 'Radius',
+                  props: ['radius'],
+                  groupKey: 'radius',
+                  unit: 'px',
+                  min: 0,
+                  max: 100,
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -95,7 +139,7 @@ void main() {
   if (skipUnlessEveryTest()) return;
   testWidgets('SignalPopoverCard Dark & Light golden', (tester) async {
     await tester.runAsync(() => loadFontFile('fonts/NotoSansJP-Regular.otf'));
-    await tester.binding.setSurfaceSize(const Size(332, 288));
+    await tester.binding.setSurfaceSize(const Size(332, 570));
     addTearDown(() async {
       Grey.shade.value = Shade.dark;
       await tester.binding.setSurfaceSize(null);
