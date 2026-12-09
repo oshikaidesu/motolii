@@ -571,20 +571,6 @@ class ViewPainter extends CustomPainter {
         c.drawCircle(a, 3.5, linePaint(lit.withValues(alpha: 0.85), 1.2));
       }
     }
-    final bounds = pts
-        .skip(1)
-        .fold(
-          Rect.fromPoints(pts[0], pts[0]),
-          (r, p) => r.expandToInclude(Rect.fromPoints(p, p)),
-        );
-    _tag(
-      c,
-      bounds.topLeft,
-      l.name,
-      WindowTokens.accent,
-      WindowTokens.onAccent,
-      layerKindColor(l.kind),
-    );
   }
 
   /// Draws the selected layer's own handles (roundness, points, crop), besides the frame handles that the engine marks
@@ -633,43 +619,6 @@ class ViewPainter extends CustomPainter {
         c.drawLine(p - along, p + along, linePaint(lit, 3));
       }
     }
-  }
-
-  /// Draws a small rounded name tag above [at], kept inside the viewport.
-  void _tag(
-    Canvas c,
-    Offset at,
-    String text,
-    Color fill,
-    Color ink,
-    Color? pip,
-  ) {
-    final tp = lineText(text, TextStyles.micro(ink).bold);
-    final w = tp.width + 12 + (pip == null ? 0 : 10);
-    var o = Offset(at.dx, at.dy - StageTokens.tagH - 4);
-    o = Offset(
-      o.dx.clamp(
-        v.area.left + 4,
-        math.max(v.area.left + 4, v.area.right - w - 4),
-      ),
-      o.dy.clamp(
-        v.area.top + 4,
-        math.max(v.area.top + 4, v.area.bottom - StageTokens.tagH - 4),
-      ),
-    );
-    final r = RRect.fromRectAndRadius(
-      Rect.fromLTWH(o.dx, o.dy, w, StageTokens.tagH),
-      Shape.r(WindowTokens.chipRadius),
-    );
-    c.drawRRect(r.inflate(1), Paint()..color = Grey.g00);
-    c.drawRRect(r, Paint()..color = fill);
-    var x = o.dx + 6;
-    if (pip != null) {
-      c.drawRect(Rect.fromLTWH(x, o.dy + 5, 6, 6), Paint()..color = Grey.g00);
-      c.drawRect(Rect.fromLTWH(x + 1, o.dy + 6, 4, 4), Paint()..color = pip);
-      x += 10;
-    }
-    tp.paint(c, Offset(x, o.dy + (StageTokens.tagH - tp.height) / 2));
   }
 
   /// Draws an 8 px transparency checkerboard inside the composition rect.

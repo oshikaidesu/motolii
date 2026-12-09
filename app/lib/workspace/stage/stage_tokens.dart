@@ -13,7 +13,6 @@ abstract final class StageTokens {
   static double get pad => Shape.s(8.0);
   static double get handle => Shape.z(7.0);
   static double get stem => Shape.z(18.0);
-  static double get tagH => Shape.z(16.0);
   static Color get surround => Grey.g10;
   static Color get checkerA => Grey.g20;
   static Color get checkerB => Grey.g26;
