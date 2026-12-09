@@ -391,6 +391,111 @@ void main() {
       expect(changes, 3);
     });
 
+    test('RowFolds.syncWithLayers seeds baseline on first read and auto-opens layers when a new animated lane appears', () {
+      Lane lane(String name) => Lane(
+        name: name,
+        label: name,
+        card: null,
+        at: const [0.0, 1.0],
+        values: const [0.0, 10.0],
+        curves: const [
+          [0.0, 1.0],
+        ],
+      );
+
+      var current = [
+        Layer(
+          1,
+          'Existing Animated',
+          LayerKind.shape,
+          0,
+          90,
+          const [0, 30],
+          lanes: [lane('x')],
+        ),
+        Layer(2, 'Static Shape', LayerKind.shape, 0, 90, const []),
+        Layer(3, 'Group', LayerKind.group, 0, 90, const []),
+      ];
+      var changes = 0;
+      final folds = RowFolds(
+        animating: () => false,
+        layers: () => current,
+        onChanged: () => changes++,
+      );
+
+      // Initial read must not expand pre-existing animated layers.
+      folds.syncWithLayers();
+      expect(
+        (folds.lanesOpen(1), folds.lanesOpen(2), folds.lanesOpen(3)),
+        (false, false, false),
+      );
+      expect(changes, 0);
+
+      // Adding a first keyframed property on layer 2 opens only layer 2.
+      current = [
+        current[0],
+        Layer(
+          2,
+          'Static Shape',
+          LayerKind.shape,
+          0,
+          90,
+          const [0, 30],
+          lanes: [lane('opacity')],
+        ),
+        current[2],
+      ];
+      folds.syncWithLayers();
+      expect(
+        (folds.lanesOpen(1), folds.lanesOpen(2), folds.lanesOpen(3)),
+        (false, true, false),
+      );
+      expect(changes, 1);
+
+      // Manually folding layer 2 stays folded while editing the same lane.
+      folds.twirl([2]);
+      expect(folds.lanesOpen(2), isFalse);
+      folds.syncWithLayers();
+      expect(folds.lanesOpen(2), isFalse);
+
+      // Adding a second newly animated property on layer 2 re-opens it; animating a group opens group+lanes.
+      current = [
+        current[0],
+        Layer(
+          2,
+          'Static Shape',
+          LayerKind.shape,
+          0,
+          90,
+          const [0, 30],
+          lanes: [lane('opacity'), lane('x')],
+        ),
+        Layer(
+          3,
+          'Group',
+          LayerKind.group,
+          0,
+          90,
+          const [0, 30],
+          lanes: [lane('scale_x')],
+        ),
+      ];
+      folds.syncWithLayers();
+      expect(
+        (folds.lanesOpen(2), folds.lanesOpen(3), folds.groupOpen(3)),
+        (true, true, true),
+      );
+
+      // Clearing all keys on layer 2 folds its empty lanes cleanly.
+      current = [
+        current[0],
+        Layer(2, 'Static Shape', LayerKind.shape, 0, 90, const []),
+        current[2],
+      ];
+      folds.syncWithLayers();
+      expect(folds.lanesOpen(2), isFalse);
+    });
+
     test('under lists everything a group holds, however deep, and nothing for another kind of layer', () {
       final ws = _nested();
       expect(ws.under(1), [2, 3]);

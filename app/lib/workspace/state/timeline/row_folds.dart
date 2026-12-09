@@ -21,6 +21,8 @@ class RowFolds {
   // Which layers show their keyframed properties in lanes under their rows. The user opens them (After Effects' twirl,
   // Ableton's unfolded track). With Animate on, every layer is open and only the ones the user shut are tracked.
   final _lanesOpen = <int>{}, _lanesShut = <int>{};
+  final _seenLanes = <int, Set<String>>{};
+  bool _hasSeen = false;
 
   /// Whether layer [id] shows its keyframed properties in lanes under its row.
   /// Animate all (Shift+A) preserves the user's current row expansion so the
@@ -40,6 +42,47 @@ class RowFolds {
   /// Forgets which lanes the user shut while Animate held every layer open. It tells no one: the caller does.
   void forgetShut() => _lanesShut.clear();
 
+  /// Auto-opens a layer's keyframe lanes when a new animated property appears on an already-known layer.
+  /// Initial project reads only seed the baseline so opening an animated project never expands every row.
+  void syncWithLayers() {
+    final layers = _layers();
+    if (!_hasSeen) {
+      _hasSeen = true;
+      for (final l in layers) {
+        _seenLanes[l.id] = {for (final lane in l.lanes) lane.name};
+      }
+      return;
+    }
+    final liveIds = <int>{};
+    var changed = false;
+    for (final l in layers) {
+      liveIds.add(l.id);
+      final now = {for (final lane in l.lanes) lane.name};
+      final prev = _seenLanes[l.id];
+      if (prev != null && now.any((name) => !prev.contains(name))) {
+        if (_lanesOpen.add(l.id)) changed = true;
+        if (l.kind == LayerKind.group && _groupsOpen.add(l.id)) changed = true;
+      } else if (prev != null &&
+          prev.isNotEmpty &&
+          now.isEmpty &&
+          l.kind != LayerKind.group &&
+          l.links.isEmpty) {
+        if (_lanesOpen.remove(l.id)) changed = true;
+      }
+      _seenLanes[l.id] = now;
+    }
+    _seenLanes.removeWhere((id, _) => !liveIds.contains(id));
+    if (_lanesOpen.any((id) => !liveIds.contains(id))) {
+      _lanesOpen.removeWhere((id) => !liveIds.contains(id));
+      changed = true;
+    }
+    if (_groupsOpen.any((id) => !liveIds.contains(id))) {
+      _groupsOpen.removeWhere((id) => !liveIds.contains(id));
+      changed = true;
+    }
+    if (changed) _onChanged();
+  }
+
   /// Closes all unfolded lanes and groups when switching projects.
   void reset() {
     final had =
@@ -49,6 +92,8 @@ class RowFolds {
     _lanesOpen.clear();
     _lanesShut.clear();
     _groupsOpen.clear();
+    _seenLanes.clear();
+    _hasSeen = false;
     if (had) _onChanged();
   }
 

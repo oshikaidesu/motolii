@@ -102,7 +102,10 @@ class WorkspaceController extends ChangeNotifier {
   late final project = ProjectReader(
     composition: composition,
     playhead: playhead,
-    onLayersRead: () => selection.syncWithLayers(),
+    onLayersRead: () {
+      selection.syncWithLayers();
+      folds.syncWithLayers();
+    },
     onChanged: () => _tell(WorkspaceAspect.document),
     onStructure: () {
       recordActivity('scene updated (${layers.length} layers)');
