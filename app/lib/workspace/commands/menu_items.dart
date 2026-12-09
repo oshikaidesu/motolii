@@ -142,7 +142,7 @@ extension WorkspaceMenuItems on WorkspaceState {
     final canSplit =
         open && sel != null && ws.frame > sel.inF && ws.frame < sel.outF;
     final selKind = open && sel != null ? layerWord(ws, sel.id, 'kind') : '';
-    final canExtractSound = selKind == 'video' || selKind == 'film';
+    final canExtractSound = selKind == 'video';
     final selHidden = sel != null && sel.hidden;
     return PlatformMenu(
       label: 'Edit',

@@ -43,10 +43,10 @@ class MediaController {
 
   /// The mark of the kind of layer [file] makes, or null when it makes none.
   AppGlyphs? glyphOf(String file) => switch (kindOf(file)) {
-    'video' || 'film' => AppGlyphs.video,
+    'video' => AppGlyphs.video,
     // Songs have a tab of their own Add, where Audio is apart from Media (docs/design/alight_motion_ui.md).
     'sound' => AppGlyphs.audio,
-    'image' || 'picture' => AppGlyphs.image,
+    'image' => AppGlyphs.image,
     'solid' => AppGlyphs.shape,
     'text' => AppGlyphs.font,
     'environment' => AppGlyphs.light,

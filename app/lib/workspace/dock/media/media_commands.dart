@@ -21,9 +21,7 @@ class MediaCommands {
     }
     final lengths = [
       for (final (i, s) in (await mediaLengthsOf(c.ws, files)).indexed)
-        const {'image', 'picture'}.contains(media.kindOf(files[i]))
-            ? media.stillSeconds
-            : s,
+        media.kindOf(files[i]) == 'image' ? media.stillSeconds : s,
     ]; // A still image lasts as long as chosen.
     layFilesInOrder(
       c.ws,
@@ -52,8 +50,8 @@ class MediaCommands {
 
   /// Whether [file] is fitted to the canvas. Vector images (Lottie, SVG) are not.
   bool _fitted(String file) =>
-      const {'video', 'film'}.contains(media.kindOf(file)) ||
-      const {'image', 'picture'}.contains(media.kindOf(file)) &&
+      media.kindOf(file) == 'video' ||
+      media.kindOf(file) == 'image' &&
           RegExp(
             r'\.(jpe?g|png|webp|bmp|heic)$',
             caseSensitive: false,
@@ -67,8 +65,7 @@ class MediaCommands {
       return;
     }
     final kind = media.kindOf(n.id);
-    final still =
-            const {'image', 'picture'}.contains(kind) && media.stillSeconds > 0,
+    final still = kind == 'image' && media.stillSeconds > 0,
         fit = _fitted(n.id); // The engine works out what the file is without waiting, and the layer is selected once made.
     // SVGs go straight to the engine's native vector/SkSVGDOM+Stylo pipeline.
     final verb =

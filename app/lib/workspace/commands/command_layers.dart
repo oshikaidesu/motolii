@@ -269,7 +269,7 @@ extension LayerCommands on WorkspaceState {
         final t = ws.selected;
         if (!projectOpen(ws) || t == null) return;
         final kind = layerWord(ws, t, 'kind');
-        if (kind != 'video' && kind != 'film') return;
+        if (kind != 'video') return;
         ws.after(extractSoundOf(ws, t), null, (made) => ws.select(made));
       },
       'thing.group': () => group(''),

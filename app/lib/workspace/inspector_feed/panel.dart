@@ -1173,15 +1173,8 @@ String? _kindWord(WorkspaceController ws, int? id) {
   if (id == null) return null;
   final w = layerWord(ws, id, 'kind');
   if (w == 'behaviour') return 'Behaviour';
-  if ((w == 'video' || w == 'film') && soundLayer(ws, id)) return 'Sound';
-  return const {
-        'video',
-        'film',
-        'image',
-        'picture',
-        'solid',
-        'light',
-      }.contains(w)
+  if (w == 'video' && soundLayer(ws, id)) return 'Sound';
+  return const {'video', 'image', 'solid', 'light'}.contains(w)
       ? w.replaceRange(0, 1, w[0].toUpperCase())
       : null;
 }

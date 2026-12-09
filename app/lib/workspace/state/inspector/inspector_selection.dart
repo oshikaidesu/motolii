@@ -20,7 +20,7 @@ String layerKindBucketOf(Layer layer, String? docKindWord) {
     LayerKind.environment => 'Environment',
     LayerKind.audio => 'Audio',
     LayerKind.particles => 'Particles',
-    LayerKind.image => (w == 'video' || w == 'film') ? 'Video' : 'Image',
+    LayerKind.image => w == 'video' ? 'Video' : 'Image',
     LayerKind.shape => switch (w) {
       'behaviour' => 'Behaviour',
       'light' => 'Light',

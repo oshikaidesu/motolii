@@ -86,16 +86,13 @@ class _FileFooterState extends State<FileFooter> {
         aim = c.ws.aim,
         aimLayer = shapeKind == 'environment' ? shape! : 0,
         aimsHdr = open && aim == 'hdr_file' && fileKind == 'environment',
-        aimsBgImage =
-            open &&
-            aim == 'background_media' &&
-            const {'image', 'picture'}.contains(fileKind),
+        aimsBgImage = open && aim == 'background_media' && fileKind == 'image',
         aimsMedia = aimsHdr || aimsBgImage,
         fills =
             open &&
             !aimsMedia &&
             shape != null &&
-            const {'image', 'picture'}.contains(fileKind) &&
+            fileKind == 'image' &&
             shapeKind == 'shape' &&
             layerWord(c.ws, shape, 'shape') != 'null';
     // An image or video layer is selected and a file of the same kind chosen: the layer shows that file instead and keeps
@@ -105,7 +102,7 @@ class _FileFooterState extends State<FileFooter> {
         shape != null &&
         !fills &&
         layer != shape &&
-        const {'image', 'picture', 'video', 'film'}.contains(shapeKind) &&
+        (shapeKind == 'image' || shapeKind == 'video') &&
         fileKind == shapeKind;
     // The other layers that show the same file, which MediaCommands.replaceAll replaces together with this one.
     final all = swaps
@@ -173,7 +170,7 @@ class _FileFooterState extends State<FileFooter> {
         lasts: fills || swaps
             ? null
             : switch (fileKind) {
-                'image' || 'picture' => _StillSeconds(c, media),
+                'image' => _StillSeconds(c, media),
                 _ => null,
               },
         onAction: () => aimsMedia

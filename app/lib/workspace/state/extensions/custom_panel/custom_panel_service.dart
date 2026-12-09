@@ -768,9 +768,7 @@ List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
 
   const fileAddKinds = {
     'image',
-    'picture',
     'video',
-    'film',
     'sound',
     'environment',
     'model',

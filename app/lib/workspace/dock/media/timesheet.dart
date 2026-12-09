@@ -73,7 +73,7 @@ sheetOf(String text) {
 /// Returns the drawings of one level, lowest number first, if [files] are all drawings of it, otherwise null.
 /// The drawings are image files in one folder with the same name apart from a number at the end, such as
 /// animation_0001.png, which OpenToonz reads in tfilepath.cpp. At least [least] drawings are needed.
-/// [kindOf] says what kind of layer a file makes; a drawing is a 'picture'.
+/// [kindOf] says what kind of layer a file makes; a drawing is an 'image'.
 List<(int, String)>? levelOf(
   List<String> files,
   String Function(String file) kindOf, {
@@ -83,7 +83,7 @@ List<(int, String)>? levelOf(
   String? level;
   for (final f in files) {
     final m = named.firstMatch(f);
-    if (kindOf(f) != 'picture' ||
+    if (kindOf(f) != 'image' ||
         m == null ||
         (level ??= '${m[1]}${m[3]}') != '${m[1]}${m[3]}') {
       return null;

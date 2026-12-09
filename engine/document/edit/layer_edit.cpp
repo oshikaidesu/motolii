@@ -316,11 +316,6 @@ int doc_add(Doc& d, const char* kind, const char* file) {
   // visibility switch shows its wave (video_layer.h).
   const bool sound = !strcmp(kind, "sound");
   if (sound) kind = "video";
-  // The old kind names film and picture are still accepted.
-  else if (!strcmp(kind, "film"))
-    kind = "video";
-  else if (!strcmp(kind, "picture"))
-    kind = "image";
   if (!doc_among(doc_kinds, kind) && strcmp(kind, "behaviour"))
     return d.error =
                std::string("a layer is one of: ") + doc_kinds + " behaviour",

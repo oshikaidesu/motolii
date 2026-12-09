@@ -85,12 +85,9 @@ class ProjectReader {
 
   int get _frameRate => _composition.frameRate;
 
-  static bool _isVideoKind(String kind) => kind == 'video' || kind == 'film';
-  static bool _isImageKind(String kind) => kind == 'image' || kind == 'picture';
-
   /// Whether layer [t] is a sound-only video layer (audio file or extracted sound track).
   static bool isSound(Motolii m, int t) {
-    if (!_isVideoKind(m.word(t, 'kind'))) return false;
+    if (m.word(t, 'kind') != 'video') return false;
     if (m.kindOf(m.word(t, 'file')) == 'sound') return true;
     return (m.value(t, 'visible', 0) ?? 1) < .5 &&
         m.word(t, 'name').endsWith(' (sound)');
@@ -360,8 +357,8 @@ class ProjectReader {
       'text' => LayerKind.text,
       'camera' => LayerKind.camera,
       'environment' => LayerKind.environment,
-      'video' || 'film' when isSound(m, t) => LayerKind.audio,
-      'video' || 'film' || 'image' || 'picture' => LayerKind.image,
+      'video' when isSound(m, t) => LayerKind.audio,
+      'video' || 'image' => LayerKind.image,
       'shape'
           when m.word(t, 'shape') == 'null' &&
               (_holding.contains(t) ||
@@ -380,7 +377,7 @@ class ProjectReader {
       parent: _parentOf(m, t),
       label: _labelOf(m, t),
       lined:
-          (_isImageKind(kind) || kind == 'solid') &&
+          (kind == 'image' || kind == 'solid') &&
           m.values(t).any((n) => n.startsWith('js_line_')),
       hidden: (m.value(t, 'visible', 0) ?? 1) < .5,
       muted:
@@ -408,13 +405,13 @@ class ProjectReader {
                 .round(),
       ],
       media: switch (kind) {
-        'video' || 'film' => (
+        'video' => (
           file: m.whole(m.word(t, 'file')),
           begin: m.value(t, 'begin', 0) ?? 0,
           speed: m.value(t, 'speed', 0) ?? 1,
           still: false,
         ),
-        'image' || 'picture' => (
+        'image' => (
           file: m.whole(m.word(t, 'file')),
           begin: 0.0,
           speed: 1.0,

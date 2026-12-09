@@ -55,16 +55,16 @@ class TileStage {
     // The picture under the photo is what a transition goes to. On a clip, a transition takes the photo away and shows what is under it (doc_fx_file),
     // as gl-transitions' previews do. On the whole screen it had nothing to go to and went to black.
     final sample = '${folderAbove(dir)}/shelves/effects/sources';
-    grid = m.add('picture', '$folder/grid.png');
-    under = m.add('picture', '$sample/fx_sample_end.jpg');
-    photo = m.add('picture', '$sample/fx_sample.jpg');
-    card = m.add('picture', '$sample/fx_sample.jpg');
+    grid = m.add('image', '$folder/grid.png');
+    under = m.add('image', '$sample/fx_sample_end.jpg');
+    photo = m.add('image', '$sample/fx_sample.jpg');
+    card = m.add('image', '$sample/fx_sample.jpg');
     // Alpha-transparent cutout PNG for outline/shadow/glow/alpha effects (_needs == 'shape').
     final cutoutPath = '$sample/fx_sample_cutout.png';
-    cutout = existsFile(cutoutPath) ? m.add('picture', cutoutPath) : 0;
+    cutout = existsFile(cutoutPath) ? m.add('image', cutoutPath) : 0;
     // Moving video clip for temporal/motion/frame-diff effects (_needs == 'motion').
     final filmPath = '$sample/fx_sample_motion.mp4';
-    film = existsFile(filmPath) ? m.add('film', filmPath) : 0;
+    film = existsFile(filmPath) ? m.add('video', filmPath) : 0;
     // For effects that hear: a kick three times a second under a tone rising from 300 to 2000 Hz, made by the same ffmpeg lavfi as the grid.
     ffmpeg([
       '-f',
@@ -73,7 +73,7 @@ class TileStage {
       "aevalsrc='0.9*sin(2*PI*(50+120*exp(-25*mod(t,1/3)))*t)*exp(-9*mod(t,1/3))+0.25*sin(2*PI*(300+850*t)*t)*(0.5+0.5*sin(6*PI*t))':s=48000:d=2",
       '$folder/beat.wav',
     ]);
-    song = m.add('film', '$folder/beat.wav'); // Sound only: AviUtl2 scripts hear it (audiobuffer, doc_sound_now) and ISF effects hear it through the audio input a parameter names.
+    song = m.add('video', '$folder/beat.wav'); // Sound only: AviUtl2 scripts hear it (audiobuffer, doc_sound_now) and ISF effects hear it through the audio input a parameter names.
     m.set(song, 'opacity', 0); // Hidden but still heard, as a sound added in the app is (Alight Motion's sound layer has no picture).
     words = m.add('text', defaultTextFont); // For effects that work on text: white words over the grid, as AbsentMotion's effect_thumbs.py lays its "text" layout.
     m
