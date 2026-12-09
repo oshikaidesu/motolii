@@ -65,7 +65,7 @@ std::string script_shelf_file(const std::string& file) {
   for (std::filesystem::path p = std::filesystem::path(file).parent_path();
        !p.empty() && p != p.parent_path(); p = p.parent_path()) {
     const std::string kind = p.filename().generic_string();
-    if (kind != "effects" && kind != "create" && kind != "relations" &&
+    if (kind != "effects" && kind != "create" &&
         kind != "expressions" && kind != "solids" && kind != "looks" &&
         kind != "audio_fx" && kind != "samples" && kind != "recipes" &&
         kind != "animators")

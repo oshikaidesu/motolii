@@ -17,7 +17,6 @@ import 'package:motolii/widgets/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/picks.dart' show clickKeys;
 import 'package:motolii/widgets/text_gestures.dart' show textToType;
 import 'package:motolii/workspace/commands/layer_menu.dart';
-import 'package:motolii/workspace/edits/make_relation.dart';
 import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
@@ -30,7 +29,7 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
-    show applyLayerSelection;
+    show applyLayerSelection, clickLayer;
 
 import 'dart:async' show Timer;
 
@@ -312,7 +311,7 @@ class StageTapDispatcher {
     }
     final keys = clickKeys();
     if (keys.add || keys.span) {
-      return hit == null ? null : clickLayer(ws, hit); // Shift or Cmd adds or removes the layer; on empty space nothing is lost.
+      return hit == null ? null : clickLayer(ws, hit);
     }
     final twice =
         hit != null &&

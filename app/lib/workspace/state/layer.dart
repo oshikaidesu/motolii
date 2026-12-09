@@ -6,9 +6,6 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/window_tokens.dart';
 
-/// What the engine calls a relation's file: every relation is written as a file in relations/*.js.
-const relationKinds = ['relate'];
-
 /// The kinds of layer the timeline distinguishes.
 enum LayerKind {
   shape,
@@ -51,7 +48,6 @@ class Layer {
     this.clipped = false,
     this.stretches = const [],
     this.form,
-    this.members,
     this.links = const [],
     this.lanes = const [],
     this.retimed = const [],
@@ -83,11 +79,7 @@ class Layer {
   /// so the colour is the stroke's). Null for other layers.
   final ({String shape, Color? colour, bool outline})? form;
 
-  /// A relation's layers, in its own order. Null for any other layer.
-  final List<int>? members;
-
-  /// The layers it points at, each with its label: those its properties name (Parent, Leader, Join, Into...), and a
-  /// relation's layers ('Moves'). Like the Parent & Link column of After Effects.
+  /// The layers it points at, each with its label (Parent, Join, Into...).
   final List<(String, int)> links;
 
   /// Its properties with keyframes (and a sketch's lines), in its own order: each a lane under its row
@@ -116,7 +108,6 @@ class Layer {
       locked == o.locked &&
       clipped == o.clipped &&
       form == o.form &&
-      listEquals(members, o.members) &&
       listEquals(links, o.links) &&
       listEquals(lanes, o.lanes) &&
       listEquals(retimed, o.retimed) &&

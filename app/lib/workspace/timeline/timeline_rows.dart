@@ -340,13 +340,10 @@ class TimelineRows extends ChangeNotifier {
         ids = {for (final l in ws.layers) l.id},
         lit = {
           ...ws.many,
-          // The layers the selected relation moves.
-          for (final id in ws.layer?.members ?? const <int>[])
-            if (ids.contains(id)) id,
           for (final p in [?sel, ...ws.many]) ?away[p],
         };
     _media.prune(ids);
-    // The lit layers are those selected together, those moved by the selected relation, and the closed group a selected layer is in.
+    // The lit layers are those selected together and the closed group a selected layer is in.
 
     Set<int>? matched;
     if (_filter.isNotEmpty) {
@@ -480,10 +477,6 @@ class TimelineRows extends ChangeNotifier {
               fill: l.form?.colour,
               outline: l.form?.outline ?? false,
               tone: l.tone,
-              mix: switch (l.members) {
-                final ms? => [for (final s in ms) ws.labelColorOf(s)],
-                null => null,
-              },
               whole: _slip.wholeOf(ws, l),
               groupClips: isGroup
                   ? (groupClipsById[l.id] ?? const [])

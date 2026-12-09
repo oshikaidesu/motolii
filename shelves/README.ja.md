@@ -18,7 +18,6 @@
 | `aviutl_scripts/` | Effects タブ（パッケージがパック） | 無改変の AviUtl2 パッケージ（`.anm2` / `.obj2` / `@`）を `<作者>__<パッケージ>/` に配置＋`LICENSE`・`SOURCE.txt`。 | スクリプト名＆`--label:`、パック名は `__` 以降 |
 | `create/` | Create タブ（Recipes。`function each` 付きは Expression にも表示） | `// make` レシピ、Cavalry 点配置、裸の p5.js スケッチ（`.js`）。サブフォルダ：`shapes/` `cavalry/` `repeats/` `over_footage/`。 | `// 名前:`（裸 p5 はファイル名） |
 | `expressions/` | Create タブ（Expression） | `function each`（`.js`）、裸の AE 式（`.js`、任意 `// --property:position\|rotation\|scale\|opacity`）、CodePen CSS `@keyframes`（`.css`＋任意 `.html`）。 | `// 名前:` |
-| `relations/` | Create タブ（Expression） | 複数レイヤー連動 `function relate` / `function force`（`.js`）。 | `// 名前:` またはファイル名 |
 | `looks/` | Effects / Looks タブ | 保存した `.motolii` ＋ `.png` サムネイル。 | ファイル名そのまま |
 | `solids/` | 3D ジオメトリ | three.js `BufferGeometry` を返す `export function solid(k)`（`k.w`, `k.h`＋パラメータ）。 | `// 名前:` |
 | `ease/` | Ease 棚 | `.way` イージング数式（1 行目 `// 名前:`、本体は `a`, `b`, `u`, `p1`〜`p4`, `bezier()`, `way()`）。 | `// 名前:` またはファイル名 |
@@ -39,12 +38,6 @@
 - **戻り値：** `{ x, y, z, size, scale_x, scale_y, scale_z, rotate, rotate_x, rotate_y, opacity, colour }`。複数重ね時は位置・回転が加算、拡縮・不透明度が乗算。
 - **剛体物理（Jolt）：** `mass`（`0` はキネマティック）を返すと 2D Jolt Physics が有効（`force: [x, y]`, `gravityFactor`, `restitution`, `friction`、`1 m = 100 px`）。
 - **ヘルパー：** `ease(name, u)`、`animate(i, n, t, k, a)`（Cavalry 互換）、`cavalry.random(...)`、`AE.compile` / `AE.run`、および [`motolii-host.d.ts`](motolii-host.d.ts) のホスト API（p5 グローバルは不可、`Math.*` を使用）。
-
-### `relations/` — `function relate(things, t, k[, was])` / `function force(things, t, k)`
-複数レイヤー（`things`）を一括制御。p5 数学関数（`sin`, `TWO_PI`, `lerp`, `noise`, `createVector`, `ease`）と `d3-force-3d`（`d3.` 参照時に有効）が使えます。
-- 各要素は `i`, `id`, `w`, `h`, `near`（Falloff `0..1`）, `from`（`{ x, y }`）, `x`, `y`, `z`, `size`, `rotate`, `rotate_x`, `rotate_y`, `opacity`（`force` は `vx`, `vy`, `vz`, `home`, `index` を追加）。
-- `relate`：`[{ i, ...変更 }]` を返すか直接書き換え。引数 3 つは差分に `near` を自動適用、第 4 引数 `was` は前フレーム状態（60 fps 逐次、`near` は手動）。`lag` トラックでレイヤーごとに Strength 評価時刻をずらせます。
-- `force`：60 fps で位置・速度を直接更新（独自プロパティも次フレームに保持）。
 
 ### `create/` — `// make` レシピ・p5.js スケッチ
 - コメントコマンド：`make <種別> <値>`（先頭レイヤー：`shape rect|circle|polygon|star|line|ring|arc|arrow|squircle|cog|path|spiral|chamfer|null`、`solid ring|gem|cube|ball|sketch`、`picture <パス>`）、`then <種別> <値>`、`set <項目> <値>`（`first`/`before`/`behind`）、`say <項目> <文字列>`（`script this|<レシピ名>|<パス>`）、`here`、`fit fit|fill|stretch`、`key <項目> <秒> <値>`。

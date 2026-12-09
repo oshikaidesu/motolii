@@ -1,7 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/workspace/edits/make_relation.dart' show clickLayer;
+import 'package:motolii/workspace/timeline/timeline_selection.dart'
+    show clickLayer;
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';

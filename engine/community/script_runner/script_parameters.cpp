@@ -214,8 +214,7 @@ std::vector<ScriptParameter> script_parameters(const std::string& file) {
     const std::string form = adapter_form(src);
     const std::string told = adapter_js(src, form);
     if (script_is_sketch(told) &&
-        told.find("function relate") == std::string::npos &&
-        !script_pushes(told) && !solid_is(file)) {
+        told.find("function relate") == std::string::npos && !solid_is(file)) {
       if (form == "three") {
         ScriptParameter part;
         part.kind = "track", part.name = "part", part.label = "Part",

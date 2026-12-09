@@ -90,6 +90,26 @@ void applyLayerSelection(
   ws.pickMany(ids, inOrder: inOrder, lead: lead ?? active);
 }
 
+/// Applies plain / Cmd-toggle / Shift-range layer click selection to [ws].
+void clickLayer(WorkspaceController ws, int id, {List<int> order = const []}) {
+  final (:add, :span) = clickKeys();
+  if (!add && !span) {
+    applyLayerSelection(ws, [id], lead: id);
+    return;
+  }
+  final alone = ws.selected;
+  final now = ws.many.isNotEmpty ? {...ws.many} : <int>{?alone};
+  final r = pickOnClick<int>(
+    now: now,
+    lead: ws.selection.lead ?? (ws.many.isNotEmpty ? ws.many.last : alone),
+    id: id,
+    order: order,
+    add: add,
+    span: span,
+  );
+  applyLayerSelection(ws, r.picked, lead: r.lead, inOrder: true);
+}
+
 /// Current layer selection as a set (combining `many` and single `selected`).
 Set<int> currentLayerSelection(WorkspaceController ws) =>
     ws.many.isNotEmpty ? {...ws.many} : {?ws.selected};

@@ -71,9 +71,6 @@ struct DocScript {
     std::string made_for;
   };
   std::map<int, GroupPage> groupPages;
-  // Whether the script is a relation that defines force() and no relate(), see
-  // engine/document/evaluate/world.h. -1 means not asked yet.
-  int pushes = -1;
 };
 // Each document has its own scripts. A script runs in a QuickJS runtime of its
 // own, and "inside a given runtime, no multi-threading is supported", QuickJS

@@ -1820,19 +1820,6 @@ class MotoliiBindings {
         )
       >();
 
-  ffi.Pointer<pkg_ffi.Utf8> motolii_relations(ffi.Pointer<Motolii> m) {
-    return _motolii_relations(m);
-  }
-
-  late final _motolii_relationsPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Pointer<Motolii>)
-        >
-      >('motolii_relations');
-  late final _motolii_relations = _motolii_relationsPtr
-      .asFunction<ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Pointer<Motolii>)>();
-
   int motolii_remove(ffi.Pointer<Motolii> m, int layer) {
     return _motolii_remove(m, layer);
   }

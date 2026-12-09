@@ -17,7 +17,6 @@
 #include "document/edit/fx_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/paths.h"
-#include "document/edit/relate.h"
 #include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"

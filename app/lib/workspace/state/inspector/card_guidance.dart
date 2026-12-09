@@ -32,13 +32,7 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-const _shelfRoots = {
-  'effects',
-  'expressions',
-  'relations',
-  'create',
-  'shelves',
-};
+const _shelfRoots = {'effects', 'expressions', 'create', 'shelves'};
 final _eachDecl = RegExp(r'\bfunction\s+each\b');
 final _relateDecl = RegExp(r'\bfunction\s+(?:relate|force)\b');
 final _pictureHeader = RegExp(r'//\s*--picture@([A-Za-z0-9_]+):([^\r\n,]+)');

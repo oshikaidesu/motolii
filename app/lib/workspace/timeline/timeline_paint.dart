@@ -50,7 +50,6 @@ class TimelineRow {
     this.fill,
     this.outline = false,
     this.tone,
-    this.mix,
     this.stretches = const [],
     this.lane,
     this.laneWays,
@@ -79,7 +78,6 @@ class TimelineRow {
   final Set<int> laneOn; // Indices of the stretches selected on this lane.
   final Color?
   tone; // The label colour. Null uses the colour of the layer's kind.
-  final List<Color>? mix; // For a relation, the label colours of its layers; the bar is a gradient of them.
   final String name;
   final List<double>? wave; // How loud the sound is at each frame of the bar, in dB. Null if there is no sound.
   final List<ui.Image>? frames; // One image per stretch of a video's bar. Null if not a video or not read yet.
@@ -107,7 +105,6 @@ class TimelineRow {
       other.name == name &&
       other.kind == kind &&
       other.tone == tone &&
-      listEquals(other.mix, mix) &&
       other.inF == inF &&
       other.outF == outF &&
       other.hasAudio == hasAudio &&

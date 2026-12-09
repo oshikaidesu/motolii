@@ -13,7 +13,6 @@ inline const char* const doc_placed_kinds =
 inline const char* const doc_sheet_kinds = "text shape image";
 inline const char* const doc_sheet_solid_kinds = "image text shape solid";
 inline const char* const doc_video_sheet_kinds = "video image text shape";
-inline const char* const doc_relations = "relate";
 inline const char* const doc_shapes = "ring gem cube ball sketch";
 // open: low and high only say how far the control goes; a typed value beyond
 // them is accepted.
@@ -269,17 +268,6 @@ inline const DocValue doc_values[] = {
     {"region", "behaviour", 0, 1e9, false, nullptr},
     {"falloff_soft", "behaviour", 0, 1e4, true, nullptr},
     {"falloff_invert", "behaviour", 0, 1, false, nullptr},
-    // A relation is a behavior driven by a script (shelves/relations/). Its
-    // params become layer values (js_<name>). strength: 0 = no effect, can
-    // animate on/off without a jump.
-    {"strength", "behaviour", 0, 1, true, nullptr},
-    // Members by layer number; "_" = removed (keeps positions stable).
-    {"members", "behaviour", 0, 0, false, ""},
-    // Each member's previous relation (0 = none); this one starts from there.
-    {"under", "behaviour", 0, 0, false, ""},
-    // Each member's screen position when it joined, passed to the script as
-    // `from` so it can add only the delta.
-    {"from", "behaviour", 0, 0, false, ""},
     {"morph", "shape", 0, 1, true, nullptr},
     // trail: which layer to follow. trail_length: seconds of history.
     {"trail", "shape", 0, 1e9, false, nullptr},

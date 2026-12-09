@@ -51,7 +51,6 @@ void doc_clear_derived_caches(Doc& d, bool include_place_layout) {
   d.value_cache.signal_pipes.clear();
   d.relations.drivers.clear();
   d.relations.connects.clear();
-  d.relations.relationsOf.clear();
   d.look.jsonHoldersValid = false;
   if (include_place_layout) {
     d.place_cache.halves.clear();

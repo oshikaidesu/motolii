@@ -279,7 +279,9 @@ int doc_driven_by(Doc& d, int layer, const char* name) {
       known != d.relations.drivers.end())
     return known->second;
   int by = (int)doc_number(d, layer, (std::string(name) + "_by").c_str(), 0, 0);
-  if (by && doc_word(d, by, "kind") != "behaviour") by = 0;
+  if (by && (doc_word(d, by, "kind") != "behaviour" ||
+             doc_word(d, by, "file") == "relate"))
+    by = 0;
   return d.relations.drivers.emplace(key, by).first->second;
 }
 
@@ -354,168 +356,19 @@ void doc_copy_looks_off(Doc& d, const Mesh* m, MaterialInstance* main) {
   }
 }
 
-const DocRelation& doc_relation_of(Doc& d, int by) {
-  if (const auto known = d.relations.relationsOf.find(by);
-      known != d.relations.relationsOf.end())
-    return known->second;
-  // Limits how deeply relations can build on relations, so that a cycle of them
-  // terminates.
-  thread_local int depth = 0;
-  struct Deeper {
-    Deeper() { ++depth; }
-    ~Deeper() { --depth; }
-  } deeper;
-  DocRelation r;
-  std::vector<int> connected;
-  doc_core_refresh(d);
-  for (const auto& [lid, _] : d.core.layers()) {
-    const core::Layer* l = doc_core_committed_layer(d, lid);
-    if (!l) continue;
-    bool matches = false;
-    for (const auto& [name, prop] : l->properties) {
-      if (!prop.hasNumeric || name.size() < 3 ||
-          name.compare(name.size() - 3, 3, "_by") != 0)
-        continue;
-      const size_t n = prop.key_count();
-      for (size_t i = 0; i < n; ++i) {
-        if (prop.key_value(i) == (double)by) {
-          matches = true;
-          break;
-        }
-      }
-      if (matches) break;
-    }
-    if (matches) connected.push_back(lid);
-  }
-  std::sort(connected.begin(), connected.end());
-  // Splits the text value `name` of the relation into words.
-  const auto words = [&](const char* name) {
-    std::vector<std::string> all;
-    std::istringstream said(doc_word(d, by, name));
-    for (std::string one; said >> one;) all.push_back(one);
-    return all;
-  };
-  const std::vector<std::string> members = words("members"),
-                                 under = words("under"), from = words("from");
-  // Returns whether layer `t` is a member of this relation indirectly. Walks
-  // back through the relations that the layer was in before, at most 8 steps,
-  // looking for this one.
-  const auto reaches = [&](int t) {
-    for (int cur = doc_driven_by(d, t, "x") ? doc_driven_by(d, t, "x")
-                                            : doc_driven_by(d, t, "y"),
-             n = 0;
-         cur && n < 8 && depth < 6; ++n) {
-      if (cur == by) return true;
-      const DocRelation& above = doc_relation_of(d, cur);
-      const auto at = std::find(above.members.begin(), above.members.end(), t);
-      cur = at == above.members.end() || above.under.empty()
-                ? 0
-                : above.under[(size_t)(at - above.members.begin())];
-    }
-    return false;
-  };
-  // Keep a listed member only when it is still connected or reachable.
-  // Otherwise leave a 0 slot.
-  for (size_t k = 0; k < members.size(); ++k) {
-    const int t = std::atoi(members[k].c_str());
-    const bool in =
-        t &&
-        std::find(r.members.begin(), r.members.end(), t) == r.members.end() &&
-        (std::find(connected.begin(), connected.end(), t) != connected.end() ||
-         reaches(t));
-    r.members.push_back(in ? t : 0);
-  }
-  // Append the connected layers that are not listed.
-  for (const int t : connected)
-    if (std::find(r.members.begin(), r.members.end(), t) == r.members.end())
-      r.members.push_back(t);
-  if (under.size() == members.size())
-    for (const std::string& u : under) r.under.push_back(std::atoi(u.c_str()));
-  if (from.size() == 2 * members.size())
-    for (const std::string& f : from) r.from.push_back(std::atof(f.c_str()));
-  // Keep `under` and `from` either empty or one entry per member, padding with
-  // 0 and NaN.
-  r.under.resize(r.under.empty() ? 0 : r.members.size(), 0);
-  r.from.resize(r.from.empty() ? 0 : 2 * r.members.size(), std::nan(""));
-  return d.relations.relationsOf.emplace(by, std::move(r)).first->second;
-}
-
-double doc_related(Doc& d, int by, int layer, const char* name, double t,
-                   double own) {
-  // Limits recursion when a leader is itself in a relation that leads back to
-  // this one.
-  thread_local int depth = 0;
-  struct Deeper {
-    Deeper() { ++depth; }
-    ~Deeper() { --depth; }
-  } deeper;
-  if (depth > 6) return own;
-  const DocRelation& rel = doc_relation_of(d, by);
-  const auto found = std::find(rel.members.begin(), rel.members.end(), layer);
-  if (found == rel.members.end()) return own;
-  const size_t i = (size_t)(found - rel.members.begin());
-  const int was = rel.under.empty() ? 0 : rel.under[i];
-  // The value before this relation: what the previous relation gives, or `own`.
-  const double base = was ? doc_related(d, was, layer, name, t, own) : own;
-  // Each member's strength is read later than the one before by the script's
-  // `lag` seconds stagger, so that a strength that rises over
-  // time reaches the members one after another. A script without a `lag`
-  // parameter has no delay.
-  double lag = 0;
-  if (const DocScript* sc = doc_script_of(d, doc_word(d, by, "script")))
-    for (size_t j = 0; j < sc->parameters.size(); ++j)
-      if (sc->parameters[j].kind == "track" && sc->parameters[j].name == "lag")
-        lag =
-            doc_number(d, by, sc->names[j].c_str(), t, sc->parameters[j].usual);
-  const double rawStrength = doc_number(d, by, "strength", t - lag * (double)i, 1);
-  const double strength = std::isfinite(rawStrength) ? rawStrength : 1.0;
-  // A relation that is switched off leaves the value as it was. Its strength is
-  // kept.
-  if (doc_number(d, by, "visible", 0, 1) <= 0.5) return base;
-  // The relation is a script file. When the file defines force(), the value
-  // comes from the simulated world. Otherwise it comes from the file's relate()
-  // results, one number per member and per name in doc_relate_names, blended by
-  // the strength. Its falloff is applied inside the file, see __relates in
-  // engine/community/p5js/p5_stand.h. While layers settle (d.relations.settled)
-  // it gives nothing, because what it gives may change with time.
-  if (d.relations.settled) return base;
-  const bool pushes = doc_pushes(d, by);
-  const std::vector<double> none,
-      &all = pushes ? none : doc_related_all(d, by, t);
-  constexpr size_t many = std::size(doc_relate_names);
-  for (size_t j = 0; j < many; ++j)
-    if (!strcmp(name, doc_relate_names[j]))
-      return pushes ? doc_world_value(d, layer, j, t, base)
-             : many * i + j < all.size()
-                 ? base + (all[many * i + j] - base) * strength
-                 : base;
-  return base;
-}
-
 // -- layer_reads: what a layer reads of itself and its group. --
 
 double doc_literal(Doc& d, int layer, const char* literal, double at,
                    double otherwise) {
   doc_note_used(d.build_track, layer, literal);
-  // The layer is being dragged. Use its own value. If it is in a relation, the
-  // relation still applies, because the drag moves the layer's own value.
-  if (d.held.holds_layer(layer)) {
-    const double own = doc_number(d, layer, literal, at, otherwise);
-    const int by = doc_driven_by(d, layer, literal);
-    return by && doc_among(doc_relations, doc_word(d, by, "file"))
-               ? doc_related(d, by, layer, literal, at, own)
-               : own;
-  }
-  // Driven by a behaviour or relation. For a behaviour, use the value for the
-  // copy being placed, weighed by its falloff where the copy lies.
+  if (d.held.holds_layer(layer))
+    return doc_number(d, layer, literal, at, otherwise);
+  // Driven by a behaviour: use the value for the copy being placed, weighed by
+  // its falloff where the copy lies.
   if (const int by = doc_driven_by(d, layer, literal)) {
     const DocKeys& k = doc_keys_of(d, layer, literal);
     const double own =
         doc_keys_at(d, k, doc_stepped(d, layer, k, at), otherwise);
-    // A relation applies by the layer's place among its layers, not by a copy's
-    // place.
-    if (doc_among(doc_relations, doc_word(d, by, "file")))
-      return doc_related(d, by, layer, literal, at, own);
     return doc_given(d, by, d.copy_context.copy, d.copy_context.n, at, own,
                      d.copy_context.has_at ? &d.copy_context.at : nullptr);
   }

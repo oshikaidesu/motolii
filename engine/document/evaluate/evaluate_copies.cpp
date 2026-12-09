@@ -116,7 +116,6 @@ struct CopyLooks {
   const double ownClear;
   // Hoisted loop-invariant drivers and options.
   const int clearBy;
-  const bool clearByRelation;
   const double baseOpacity;
   const int pickBy;
   const bool fillCycle;
@@ -224,8 +223,6 @@ double copy_opacity(const CopyLooks& looks, const Stage::Renderable& made) {
                  ? std::clamp(doc_number(d, layer, "opacity", now, ownClear),
                               0.0, 1.0)
                  : ownClear)
-      : looks.clearByRelation
-          ? std::clamp(doc_literal(d, layer, "opacity", now, 1), 0.0, 1.0)
           : std::clamp(
                 doc_given(d, looks.clearBy, made.nth, n, now, looks.baseOpacity,
                           &here),
@@ -404,21 +401,17 @@ void evaluate_copy_looks(Doc& d, int layer, DocShownLayer& t, const Mesh* m,
     else {
       auto& faces = s.engine->getRenderableManager();
       const int n = doc_members(d, layer);
-      const bool clearByRelation =
-          clearEach && doc_among(doc_relations, doc_word(d, clearBy, "file"));
       const double baseOpacity =
-          (clearLate || (clearEach && !clearByRelation))
-              ? doc_number(d, layer, "opacity", now, 1)
-              : 1.0;
+          (clearLate || clearEach) ? doc_number(d, layer, "opacity", now, 1)
+                                   : 1.0;
       const bool fillCycle =
           ramp.size() >= 2 && doc_word(d, layer, "copy_fill_way") == "cycle";
       const float glowing = (float)doc_number(d, layer, "emissive", now, 0);
       const CopyLooks looks{
-          d,          layer,           t,           now,
-          ramp,       n,               clearEach,   pickEach,
-          fadeTo,     clearLate,       ownClear,    clearBy,
-          clearByRelation, baseOpacity, pickBy,     fillCycle,
-          hasSignals};
+          d,         layer,       t,        now,
+          ramp,      n,           clearEach, pickEach,
+          fadeTo,    clearLate,   ownClear,  clearBy,
+          baseOpacity, pickBy,    fillCycle, hasSignals};
       struct CopyCtxGuard {
         Doc& doc;
         int copy, n;

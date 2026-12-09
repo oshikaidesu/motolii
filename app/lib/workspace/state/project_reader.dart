@@ -384,7 +384,6 @@ class ProjectReader {
           ),
       ],
       form: _formOf(m, t),
-      members: _membersOf(m, t),
       links: _linksOf(m, t),
       lanes: _lanesOf(m, t),
       retimed: [
@@ -437,22 +436,11 @@ class ProjectReader {
     );
   }
 
-  static List<int>? _membersOf(Motolii m, int t) =>
-      m.word(t, 'kind') == 'behaviour' &&
-          relationKinds.contains(m.word(t, 'file'))
-      ? [
-          for (final s in m.word(t, 'members').split(' '))
-            if (s.isNotEmpty && s != '_') ?int.tryParse(s),
-        ]
-      : null;
-
   static List<(String, int)> _linksOf(Motolii m, int t) => [
     for (final n in m.values(t))
       if (m.shown(n) case final s? when s.look == 'thing')
         if ((m.value(t, n, 0) ?? 0).round() case final o when m.has(o))
           (s.label, o),
-    for (final o in _membersOf(m, t) ?? const <int>[])
-      if (m.has(o)) ('Moves', o),
   ];
 
   // Properties with keyframes (and a sketch's lines), in the layer's own order.

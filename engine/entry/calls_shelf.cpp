@@ -64,12 +64,6 @@ const char* motolii_animators(Motolii* m) {
     return (said_word() = doc_folder_names("expressions", ".js .css")).c_str();
   });
 }
-// Returns the names of the relation files, separated by spaces.
-const char* motolii_relations(Motolii* m) {
-  return by_look(m, [=] {
-    return (said_word() = doc_folder_names("relations", ".js")).c_str();
-  });
-}
 // Runs the create script `script`, which makes layers and values in one go.
 // Returns nonzero on success.
 int motolii_create(Motolii* m, const char* script) {

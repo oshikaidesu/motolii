@@ -133,8 +133,8 @@ std::vector<std::filesystem::path> doc_folder_files(const char* folder,
       by[name] = p;
   };
   const std::string kind(folder);
-  const bool recursive = kind == "effects" || kind == "create" ||
-                         kind == "expressions" || kind == "relations";
+  const bool recursive =
+      kind == "effects" || kind == "create" || kind == "expressions";
   for (const auto& dir : doc_folders(folder)) {
     if (recursive) {
       for (auto it = std::filesystem::recursive_directory_iterator(dir, wrong);

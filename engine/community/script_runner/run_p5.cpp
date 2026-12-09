@@ -54,19 +54,6 @@ void setup_p5_sketch(JSContext* cx, const std::string& src,
     JS_FreeValue(cx, JS_Eval(cx, lib.c_str(), lib.size(), needs.c_str(),
                              JS_EVAL_TYPE_GLOBAL));
   }
-  if (script_pushes(src) && src.find("d3.") != std::string::npos)
-    for (const char* lib :
-         {"d3-binarytree", "d3-quadtree", "d3-octree",
-          "d3-force-3d"}) {  // (a relation that pushes with d3's forces,
-                             // third_party/js; the other two it says it needs
-                             // only run forceSimulation, which the world does
-                             // for it: document/evaluate/world.h)
-      const std::string read_ =
-          read_text(std::filesystem::path(p5).parent_path().parent_path() /
-                    lib / (std::string(lib) + ".min.js"));
-      JS_FreeValue(cx, JS_Eval(cx, read_.c_str(), read_.size(), lib,
-                               JS_EVAL_TYPE_GLOBAL));
-    }
   for (const std::string& needs :
        adapter_needs(code)) {  // (a library from the net: fetched by the
                                // adapter, it stands beside the sketch)
@@ -249,32 +236,6 @@ std::vector<double> extract_f64_result(JSContext* cx, JSValue out,
   }
   JS_FreeValue(cx, out);
   return all;
-}
-
-template <size_t N>
-JSValue make_rows_array(JSContext* cx,
-                        const std::vector<std::array<double, N>>& rows) {
-  JSValue outer = JS_NewArray(cx);
-  for (size_t i = 0; i < rows.size(); ++i) {
-    JSValue inner = JS_NewArray(cx);
-    for (size_t j = 0; j < N; ++j)
-      JS_SetPropertyUint32(cx, inner, (uint32_t)j,
-                           JS_NewFloat64(cx, rows[i][j]));
-    JS_SetPropertyUint32(cx, outer, (uint32_t)i, inner);
-  }
-  return outer;
-}
-
-JSValue make_params_object(JSContext* cx,
-                           const std::map<std::string, double>& nums,
-                           const std::map<std::string, std::string>& words) {
-  JSValue k = JS_NewObject(cx);
-  for (const auto& [name, v] : nums)
-    JS_SetPropertyStr(cx, k, name.c_str(), JS_NewFloat64(cx, v));
-  for (const auto& [name, s] : words)
-    JS_SetPropertyStr(cx, k, name.c_str(),
-                      JS_NewStringLen(cx, s.data(), s.size()));
-  return k;
 }
 
 std::vector<double> call_global_numbers(JSRuntime* rt, JSContext* cx,
@@ -460,80 +421,8 @@ std::vector<double> Script::paints_live(int frame, double timeSec) {
   return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
                              "__live_paints", 2, argv, own->timeoutMs);
 }
-int Script::relate_arity() {
-  if (!own->cx || !ok()) return 0;
-  JS_UpdateStackTop(own->rt);
-  JSValue g = JS_GetGlobalObject(own->cx);
-  JSValue fn = JS_GetPropertyStr(own->cx, g, "__relate");
-  JSValue rel = JS_IsFunction(own->cx, fn) ? JS_Call(own->cx, fn, g, 0, nullptr)
-                                           : JS_UNDEFINED;
-  int32_t len = 0;
-  if (JS_IsException(rel)) {
-    JS_FreeValue(own->cx, JS_GetException(own->cx));
-  } else if (!JS_IsUndefined(rel) && !JS_IsNull(rel)) {
-    JSValue l = JS_GetPropertyStr(own->cx, rel, "length");
-    if (JS_IsException(l))
-      JS_FreeValue(own->cx, JS_GetException(own->cx));
-    else
-      JS_ToInt32(own->cx, &len, l);
-    JS_FreeValue(own->cx, l);
-  }
-  JS_FreeValue(own->cx, rel), JS_FreeValue(own->cx, fn),
-      JS_FreeValue(own->cx, g);
-  return (int)len;
-}
-bool Script::has_force() {
-  if (!own->cx || !ok()) return false;
-  JS_UpdateStackTop(own->rt);
-  JSValue g = JS_GetGlobalObject(own->cx);
-  JSValue v = JS_GetPropertyStr(own->cx, g, "force");
-  const bool yes = JS_IsFunction(own->cx, v);
-  JS_FreeValue(own->cx, v), JS_FreeValue(own->cx, g);
-  return yes;
-}
-std::vector<double> Script::call_relates(
-    const std::vector<std::array<double, 14>>& rows, double t,
-    const std::map<std::string, double>& nums,
-    const std::map<std::string, std::string>& words, int rel, size_t frame,
-    bool awake) {
-  if (!own->cx || !ok()) return {};
-  JS_UpdateStackTop(own->rt);
-  JSValue argv[6] = {make_rows_array(own->cx, rows),
-                     JS_NewFloat64(own->cx, t),
-                     make_params_object(own->cx, nums, words),
-                     JS_NewInt32(own->cx, rel),
-                     JS_NewFloat64(own->cx, (double)frame),
-                     JS_NewBool(own->cx, awake)};
-  return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
-                             "__relates", 6, argv, own->timeoutMs);
-}
-std::vector<double> Script::call_forces(
-    const std::vector<std::array<double, 18>>& rows, double t,
-    const std::map<std::string, double>& nums,
-    const std::map<std::string, std::string>& words, int rel, size_t frame,
-    bool awake) {
-  if (!own->cx || !ok()) return {};
-  JS_UpdateStackTop(own->rt);
-  JSValue argv[6] = {make_rows_array(own->cx, rows),
-                     JS_NewFloat64(own->cx, t),
-                     make_params_object(own->cx, nums, words),
-                     JS_NewInt32(own->cx, rel),
-                     JS_NewFloat64(own->cx, (double)frame),
-                     JS_NewBool(own->cx, awake)};
-  return call_global_numbers(own->rt, own->cx, own->trouble, own->file,
-                             "__forces", 6, argv, own->timeoutMs);
-}
-void Script::call_asleep(int rel, size_t frame) {
-  if (!own->cx || !ok()) return;
-  JSValue argv[2] = {JS_NewInt32(own->cx, rel),
-                     JS_NewFloat64(own->cx, (double)frame)};
-  call_global_numbers(own->rt, own->cx, own->trouble, own->file, "__asleep", 2,
-                      argv, own->timeoutMs);
-}
 std::vector<double> Script::numbers(const std::string& js) {
-  JS_UpdateStackTop(
-      own->rt);  // (asked on whichever thread asks: a question's isolate may
-                 // work out a relation the hand's has not, as anime_ease below)
+  JS_UpdateStackTop(own->rt);
   SketchTimeout guard(own->rt, own->timeoutMs);
   JSValue out =
       JS_Eval(own->cx, js.c_str(), js.size(), "sketch", JS_EVAL_TYPE_GLOBAL);

@@ -31,8 +31,6 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerBoundsOf;
-import 'package:motolii/workspace/state/layers/relation_reads.dart'
-    show relationLabel;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
     show normalizePropWord;
 import 'package:motolii/workspace/state/window/pane.dart';
@@ -448,28 +446,6 @@ String? openVismPanelInDock(
 String normalizePanelColorWord(String name, String word) =>
     normalizePropWord(name, word);
 
-String resolveRelationScript(List<(String, String)> relations, String raw) {
-  final wanted = raw.trim();
-  if (wanted.isEmpty) return wanted;
-  final lower = wanted.toLowerCase();
-  final stem = lower.endsWith('.js')
-      ? lower.substring(0, lower.length - 3)
-      : lower;
-  for (final (name, path) in relations) {
-    final fileName = path.split('/').last.toLowerCase();
-    final fileStem = fileName.endsWith('.js')
-        ? fileName.substring(0, fileName.length - 3)
-        : fileName;
-    if (path == wanted ||
-        name.toLowerCase() == lower ||
-        fileName == lower ||
-        fileStem == stem) {
-      return path;
-    }
-  }
-  return wanted;
-}
-
 /// Non-document panel ops executed on UI/workspace state rather than engine transactions.
 const panelNonDocOps = {
   'select',
@@ -856,15 +832,11 @@ List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
     'fx_duplicate',
     'follow_elements',
     'remove',
-    'relate',
     'fx_out',
     'fx_visible',
     'fx_move',
     'stroke_add',
     'stroke_out',
-    'lead',
-    'free',
-    'release',
     'mark',
     'mark_colour',
     'guide',
@@ -919,12 +891,6 @@ List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
     if (o.op == 'create') {
       final recipe = o.word.isNotEmpty ? o.word : o.name;
       checkPath('$prefix create', recipe, requirePathLike: true);
-    }
-    if (o.op == 'relate') {
-      final rawScript = o.file.isNotEmpty
-          ? o.file
-          : (o.word.isNotEmpty ? o.word : (o.sayMap['script'] ?? ''));
-      checkPath('$prefix relate', rawScript, requirePathLike: true);
     }
     if (o.op == 'fx' && o.file.trim().isNotEmpty) {
       checkFxList('$prefix fx', o.file);
@@ -1206,25 +1172,6 @@ void applyCustomPanelOps(
           if (o.kind.isNotEmpty || o.file.isNotEmpty) {
             ensureGroup();
             lastTicket = m.later('add', name: o.kind, word: o.file);
-          }
-        case 'relate':
-          final rawScript = o.file.isNotEmpty ? o.file : o.word;
-          if (rawScript.isNotEmpty && o.layers.isNotEmpty) {
-            ensureGroup();
-            final scriptPath = resolveRelationScript(m.relations, rawScript);
-            final label = relationLabel(scriptPath, name: o.name);
-            m.later('add', name: 'behaviour', word: 'relate');
-            m.later('say', layer: -1, name: 'script', word: scriptPath);
-            m.later('say', layer: -1, name: 'name', word: label);
-            m.later('set', layer: -1, name: 'strength', number: o.value ?? 1.0);
-            lastTicket = m.later('relate', layer: -1, word: o.layers.join(' '));
-            if (o.layer > 0) {
-              lastTicket = m.later(
-                'lead',
-                layer: -1,
-                number: o.layer.toDouble(),
-              );
-            }
           }
       }
     }

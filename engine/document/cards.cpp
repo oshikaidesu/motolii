@@ -334,7 +334,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
     const bool stage_driven =
         shown != nullptr && strcmp(card.title, "Field Bus") != 0 &&
         !doc_among("Audio Connect Element Datamosh Parent Drawing Room "
-                   "Relation Behaviour Falloff Temporal Lighting",
+                   "Behaviour Falloff Temporal Lighting",
                    card.title);
     bool said = (!card.added && !optional_for_kind) || layer == 0;
     for (const char* at = card.names; *at;) {

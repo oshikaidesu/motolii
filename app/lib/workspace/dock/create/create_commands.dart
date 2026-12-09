@@ -5,7 +5,6 @@ import 'package:motolii/workspace/dock/create/code_file.dart';
 import 'package:motolii/workspace/dock/create/create_catalog.dart'
     show isSolidFile;
 import 'package:motolii/workspace/dock/create/create_tile.dart';
-import 'package:motolii/workspace/edits/make_relation.dart';
 import 'package:motolii/workspace/state/extensions/tiles/create_tiles.dart'
     show addEffectFile;
 import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
@@ -184,10 +183,6 @@ class CreateCommands {
       addEffectFile(c.ws, -1, file);
       c.ws.after(groupEnd(c.ws), _troubled(name));
       return;
-    }
-    // Several layers, or the layers of a group, are a row as copies are: the expression moves layer i of n.
-    if (expressionRow(c.ws) case final row when row.isNotEmpty) {
-      return makeRelation(c.ws, file, of: row);
     }
     if (t == null && tile.made) {
       // Created the same way as a script tile.

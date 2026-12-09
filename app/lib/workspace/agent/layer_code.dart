@@ -153,7 +153,7 @@ String _weaponMapLines(String fresh) => [
   '=== Motolii Weapon Map (`list_shelves` to search live files) ===',
   '- Extra outlines/dashed rings on a shape: native `strokes` (`strokes:"r1"`, `r1:stroke`/`r1:stroke_width`/`r1:dash`/`r1:stroke_align`) or `path_ops` — 0 extra layers.',
   '- Repeated ticks/rings/grids/plexus: `copies`+`each()` or `op:"create"` (`recipes`: Cavalry `concentric_rings`/`wave_grid`, `plexus`, `ae_ring`).',
-  '- Orbit/follow/spring/modulators: `op:"relate"` (`{"op":"relate","file":"Around.js","layers":[1,2],"layer":1}`, `relations`) or `kind:"behaviour"` (`oscillator`/`noise`/`stagger` + `<prop>_by:<id>`).',
+  '- Modulation/follow/delay/signals: `signals` pipe (`+`, `*`, `=`, `~`, `@delay` with `wave`, `audio`, `beat`, `ref`, `solved`, `index`, `field`) or Jolt physics (`rigid_body.js`).',
   '- Auto layout: `.css` (`flex_row.css`, `bento_grid.css`, `expressions`) via `fx`.',
   '- Cross-layer dynamic HUD/leaders/telemetry/waveforms: ONE 2D p5.js (`$fresh/hud.js`, `{"op":"add","kind":"image","file":"<abs>.js","props":{"name":"HUD","space":"2d","size":3.2154}}`; `clear()`, `layer("Name").bounds`, `stage.time`, `audio.bass`, `setLineDash([6,4])`, and `// --track@name:Label,min,max,def` Inspector sliders; `reload_file` to iterate; never spam static SVGs).',
   '- Texture/optical/GPU FX: `fx` (`effects`, incl. TypeGPU `.tgpu.js` with pure-JS `\'use gpu\'` compute/fragment shaders, `.wgsl`, ISF/Shadertoy `.fs`, Three.js TSL `.js`, AviUtl2). Bespoke static mark: ONE `op:"import_svg"` (`viewBox="0 0 1920 1080"`).',
@@ -182,7 +182,7 @@ String buildMotoliiGuide({
     ].join('\n');
   }
   final common = [
-    if (hasMcp) 'Live MCP "motolii" connected. Scene tree (with `px=[x,y WxH]` and stage `box`) + preview are below; call `apply_ops` directly, `render_frame` for timestamps, `list_shelves` for effects/fonts/recipes/relations, and `analyze_reference` for reference images.',
+    if (hasMcp) 'Live MCP "motolii" connected. Scene tree (with `px=[x,y WxH]` and stage `box`) + preview are below; call `apply_ops` directly, `render_frame` for timestamps, `list_shelves` for effects/fonts/recipes, and `analyze_reference` for reference images.',
     _weaponMapLines(fresh),
     '- Units: `x`/`y`/`size`/`width`/`height` = stage units (center `(0,0)`, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = PIXELS (`1..4`); `letter_spacing` = 1/1000 em; `path` SVG `d` uses `+y` DOWN; `rotate` CCW deg; `fill:"none"` = hollow; `trim` 0=full/1=hidden (shape & text); `group_mask: "mask"` for track mattes; `<prop>_loop` (`none`|`cycle`|`pingpong`|`offset`).',
     if (!hasMcp)

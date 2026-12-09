@@ -27,7 +27,6 @@ import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
 import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
     show LayerDetachingListenable, runDetachAudio;
 import 'package:motolii/workspace/inspector_feed/keyframe_marks.dart';
-import 'package:motolii/workspace/inspector_feed/relation_stack.dart';
 import 'package:motolii/workspace/inspector_feed/values.dart';
 import 'package:motolii/workspace/shelf/effect_code.dart';
 import 'package:motolii/workspace/shelf/tile_moving.dart' show TileMoving;
@@ -737,16 +736,7 @@ class _InspectorPanelState extends State<InspectorPane> {
     }
 
     return own
-        ? Column(
-            children: [
-              const RelationStack(),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) => host(_panelOf(box, ws)),
-                ),
-              ), // (the same panel while the pane keeps its size: built again only by what it reads, InspectorScope)
-            ],
-          )
+        ? LayoutBuilder(builder: (context, box) => host(_panelOf(box, ws)))
         : host(const _Cards());
   }
 }
@@ -778,11 +768,7 @@ class LayerCards extends StatelessWidget {
 String? _kindWord(WorkspaceController ws, int? id) {
   if (id == null) return null;
   final w = layerWord(ws, id, 'kind');
-  if (w == 'behaviour') {
-    return relationKinds.contains(layerWord(ws, id, 'file'))
-        ? 'Relation'
-        : 'Behaviour';
-  }
+  if (w == 'behaviour') return 'Behaviour';
   if ((w == 'video' || w == 'film') && soundLayer(ws, id)) return 'Sound';
   return const {
         'video',

@@ -154,13 +154,10 @@ inline const DocCard doc_cards[] = {
      "background background_gradient background_angle gradient_blend "
      "background_media",
      "kind", "stage environment"},
-    // A behaviour written as a file: its own parameters come under it, as a
-    // script's do.
-    {"Relation", "strength", "file", "relate"},
     // Modulator behaviour (oscillator, noise, random, stagger, or any custom
     // shelves/behaviours/*.js).
     {"Behaviour", "minimum maximum frequency offset stagger seed step", "file",
-     "!relate"},
+     "!"},
     // Any behaviour with a file. A behaviour shows only such cards, see
     // doc_cards_of.
     {"Falloff", "region falloff_soft falloff_invert", "file", "!"},

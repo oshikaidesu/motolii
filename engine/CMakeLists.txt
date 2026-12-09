@@ -560,7 +560,6 @@ add_library(motolii_document STATIC
   document/edit/paths.cpp
   document/edit/elements.cpp
   document/edit/presets.cpp
-  document/edit/relate.cpp
   document/edit/stroke_put.cpp
   document/edit/time_edit.cpp
   document/evaluate/bodies.cpp
@@ -581,7 +580,6 @@ add_library(motolii_document STATIC
   document/evaluate/shown.cpp
   document/evaluate/sketch.cpp
   document/evaluate/value_at.cpp
-  document/evaluate/world.cpp
   document/marks.cpp
   document/core_bridge.cpp
   document/match.cpp

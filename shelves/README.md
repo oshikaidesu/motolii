@@ -18,7 +18,6 @@ External formats follow their upstream specifications — see [`docs/CODING.md`]
 | `aviutl_scripts/` | Effects tab (package → Pack) | Unmodified AviUtl2 packages (`.anm2`, `.obj2`, `@` files) in `<author>__<package>/` + `LICENSE` & `SOURCE.txt`. | Script name & `--label:`; pack after `__` |
 | `create/` | Create tab (Recipes; `function each` also in Expression) | `// make` recipes, Cavalry point scripts, bare p5.js sketches (`.js`). Subfolders: `shapes/`, `cavalry/`, `repeats/`, `over_footage/`. | `// Name:` (bare p5 uses filename) |
 | `expressions/` | Create tab (Expression) | `function each` (`.js`), bare AE expressions (`.js`, optional `// --property:position\|rotation\|scale\|opacity`), CodePen CSS `@keyframes` (`.css` + optional `.html`). | `// Name:` |
-| `relations/` | Create tab (Expression) | Multi-layer `function relate` / `function force` (`.js`). | `// Name:` or filename |
 | `looks/` | Effects / Looks tab | Saved `.motolii` + `.png` thumbnail. | Exact filename |
 | `solids/` | 3D solid shapes | `.js` exporting `export function solid(k)` returning a three.js `BufferGeometry` (`k.w`, `k.h` + params). | `// Name:` |
 | `ease/` | Ease shelf | `.way` easing formula (line 1 `// Name:`, body uses `a`, `b`, `u`, `p1`–`p4`, `bezier()`, `way()`). | `// Name:` or filename |
@@ -39,12 +38,6 @@ Runs per copy/character (`i` = 0-based index, `n` = count, `t` = seconds since l
 - **Return:** `{ x, y, z, size, scale_x, scale_y, scale_z, rotate, rotate_x, rotate_y, opacity, colour }`. Positions/rotations add across stacked expressions; scales/opacity multiply.
 - **Rigid bodies (Jolt):** Returning `mass` (`0` = kinematic) enables 2D Jolt Physics (`force: [x, y]`, `gravityFactor`, `restitution`, `friction`; `1 m = 100 px`).
 - **Helpers:** `ease(name, u)`, `animate(i, n, t, k, a)` (Cavalry style), `cavalry.random(...)`, `AE.compile` / `AE.run`, plus host APIs in [`motolii-host.d.ts`](motolii-host.d.ts). (No p5 globals — use `Math.*`.)
-
-### `relations/` — `function relate(things, t, k[, was])` / `function force(things, t, k)`
-Runs across selected/grouped layers (`things`) with p5 math helpers (`sin`, `TWO_PI`, `lerp`, `noise`, `createVector`, `ease`) and `d3-force-3d` (enabled when referencing `d3.`).
-- Each item has `i`, `id`, `w`, `h`, `near` (Falloff `0..1`), `from` (`{ x, y }`), `x`, `y`, `z`, `size`, `rotate`, `rotate_x`, `rotate_y`, `opacity` (`force` adds `vx`, `vy`, `vz`, `home`, `index`).
-- `relate`: returns `[{ i, ...changes }]` or mutates in place. 3 args auto-weight deltas by `near`; 4th arg `was` passes previous frame state (60 fps sequential, manual `near`). A `lag` track staggers Strength by `lag` seconds per layer.
-- `force`: mutates velocities/positions in place at 60 fps; custom properties persist across frames.
 
 ### `create/` — `// make` recipes & p5.js sketches
 - Comment directives: `make <kind> <value>` (first layer: `shape rect|circle|polygon|star|line|ring|arc|arrow|squircle|cog|path|spiral|chamfer|null`, `solid ring|gem|cube|ball|sketch`, `picture <path>`), `then <kind> <value>`, `set <prop> <val>` (`first`/`before`/`behind`), `say <prop> <text>` (`script this|<Recipe>|<path>`), `here`, `fit fit|fill|stretch`, `key <prop> <sec> <val>`.

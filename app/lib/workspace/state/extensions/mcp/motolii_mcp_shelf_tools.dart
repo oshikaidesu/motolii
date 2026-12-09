@@ -138,7 +138,6 @@ extension _McpShelfTools on MotoliiMcpBridge {
     } else {
       final pairs = switch (kind) {
         'animators' => m.animators,
-        'relations' => m.relations,
         'presets' => m.presets,
         'layer_effects' => m.layerEffects,
         _ => m.effects,

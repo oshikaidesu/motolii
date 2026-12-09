@@ -390,9 +390,6 @@ void motolii_worker_set_path(const char* runner_id, const char* path);
    "name\tpath\tlabel". Valid until the next call. A layer's script is the path
    of the one it has. A text layer that is given one moves letter by letter. */
 const char* motolii_animators(Motolii* m);
-/* Returns the relations written as files (a .js file each in relations/), one
-   per line, "name\tfile", like motolii_animators. */
-const char* motolii_relations(Motolii* m);
 /* Returns a line of words saying what the render thread has spent its time on
    since the engine was opened, for measuring. */
 const char* motolii_spent(Motolii* m);
@@ -409,14 +406,7 @@ const char* motolii_shaping(Motolii* m);
    shown on the dragged layer, is not part of the project until drag_end, and is
    not put on then. drag_end      number is keep. together      number is 1 to
    begin and 0 to end. duck          keys a video's volume down by 12 dB while
-   another video is louder than -30 dB, as Audacity's Auto Duck does. relate
-   puts the layers listed in word (numbers) into the relation `layer`, as they
-                   show now.
-     free          takes `layer` out of the relation `number`, as if its
-   strength were 0 for good: it goes back to the relation under it, or to its
-   own value. lead          the relation `layer` is led by the layer `number`,
-   and nothing moves. release       lets go of the relation `layer`, and each of
-   its layers stays where it shows now. key           a keyframe of `name` at
+   another video is louder than -30 dB, as Audacity's Auto Duck does. key           a keyframe of `name` at
    the time in word, holding number. A layer of -1 means the layer the last add
    made. set with word "last_added" sets a property that names a layer to that
    layer, and number is that layer. ask           name is a code file the

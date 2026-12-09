@@ -13,10 +13,8 @@ namespace motolii {
 // are loaded by community/script_runner/script_runner.cpp when a QuickJS
 // context is opened; the engine ships no Cavalry- or row-related JavaScript
 // as C++ string literals. cavalry_prelude.js is the four names a Cavalry
-// distribution's 26 files use, so one runs as it is. rows_prelude.js is
-// __relates() and __forces(): what a relation written as a file is told and
-// says, all its things at once. A file with each() and no relate() runs on
-// the layers as on copies.
+// distribution's 26 files use, so one runs as it is. rows_prelude.js provides
+// __copies_by_relate() for per-copy relate() scripts.
 
 // ease(name, u): a way by its name (easing_names.h), the same expression as a
 // key's stretch; not one of them: as it is.

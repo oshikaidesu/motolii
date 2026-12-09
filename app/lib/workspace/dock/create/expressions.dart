@@ -15,10 +15,9 @@ import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 // ---- The Expression group: every JS file that goes on a layer and moves its values (docs/design/create_and_program_shelves.md).
-// It gathers four kinds in one place:
+// It gathers three kinds in one place:
 // - scripts with each(): the Repeater, After Effects expressions, Maze, Sunflower and others
 // - motions: Cavalry's Animators, in expressions/
-// - relations, in relations/: on a group or on layers picked together they move those layers as one
 // - the user's own, added with Add to shelf (shelf_add.dart)
 // Each is added to the picked layer as a card of its own, as many times as wanted (fx_file, empty_effect.dart putEffectFile).
 // With nothing picked, a script creates its own layer as its head says, and the others go on a new layer.
@@ -90,16 +89,6 @@ List<CreateTile> expressionsOf(WorkspaceController ws) => [
         file: file,
         customUi: hasCustomCardUi(ws, file),
       ),
-  for (final (name, file) in relationsOf(ws))
-    CreateTile(
-      name,
-      AppGlyphs.copies,
-      InspectorSkin.tonePlace,
-      '',
-      'On a group, or on layers picked together, moves them as one (one picked layer: its copies or letters)',
-      file: file,
-      customUi: hasCustomCardUi(ws, file),
-    ),
   for (final (name, file) in shelfExpressions())
     CreateTile(
       name,

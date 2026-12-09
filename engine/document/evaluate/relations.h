@@ -1,6 +1,6 @@
 #ifndef MOTOLII_DOCUMENT_EVALUATE_RELATIONS_H_
 #define MOTOLII_DOCUMENT_EVALUATE_RELATIONS_H_
-// Behaviours, falloffs, relations and copy placement for layers.
+// Behaviours, falloffs and copy placement for layers.
 
 #include <math/mat4.h>
 #include <math/vec3.h>
@@ -23,17 +23,8 @@ namespace motolii {
 struct Doc;
 struct Mesh;
 
-// One relation's layers. members: the layers in order, with 0 where one was
-// removed. under: for each member, the relation it was in before; that
-// relation's result is this member's start. from: for each member, where it
-// showed when it joined, as x and y.
-struct DocRelation {
-  std::vector<int> members, under;
-  std::vector<double> from;
-};
-
-// What is known of the behaviors and relations of the project. Found once and
-// cleared at every change, unless said otherwise.
+// What is known of the behaviors of the project. Found once and cleared at
+// every change, unless said otherwise.
 struct DocRelations {
   // Each value's behavior (`<name>_by`), by layer and name. Found once and
   // cleared at every change.
@@ -41,13 +32,6 @@ struct DocRelations {
   // Whether a layer has any value connected to a behavior. Computed on first
   // use and cleared at every change.
   std::unordered_map<int, bool> connects;
-  // Relation data by layer. Found once and cleared at every change.
-  std::unordered_map<int, DocRelation> relationsOf;
-  // Set while working out where layers settle. Relations give nothing then,
-  // because what a relation written as a file gives may change with time, so a
-  // relation made while another is moving its layers does not keep that
-  // movement.
-  bool settled = false;
   // Copies laid out by AbsentMotion effects.
   struct AbsentKept {
     double at = -1;
@@ -94,43 +78,16 @@ double doc_given(Doc& d, int by, int copy, int n, double t, double own,
 // is null the renderables are left as they are.
 void doc_copy_looks_off(Doc& d, const Mesh* m,
                         filament::MaterialInstance* main);
-// Returns the layers that belong to relation `by`, and the data kept for each.
-// A layer belongs when any of its properties has `<name>_by` equal to `by`, or
-// when it is reached through another relation that this one builds on.
-// `members` follows the order of the relation's "members" value. A slot is 0
-// where a layer was removed, so the other layers keep their places. Layers not
-// listed there come after, in ascending layer id. `under` has, for each member,
-// the relation it was in before. `from` has two numbers per member, x and y,
-// saying where the layer appeared when it joined. Each is empty unless it
-// matches the number of members. The result is cached.
-const DocRelation& doc_relation_of(Doc& d, int by);
-// Returns the member layers of relation `by`, in order.
-inline const std::vector<int>& doc_members_of(Doc& d, int by) {
-  return doc_relation_of(d, by).members;
-}
-// The properties that a relation written as a file
-// (engine/document/evaluate/world.h) can set on its layers. The file returns
-// one number per member for each name, in this order.
+// Transform property names exposed to script per-copy reads (`layerValue`).
 inline const char* const doc_relate_names[] = {
     "x", "y", "z", "size", "rotate", "rotate_x", "rotate_y", "opacity"};
-// Returns the value that relation `by` gives to property `name` of `layer` at
-// time `t`. `own` is the layer's own value, and the result is blended with it
-// by the relation's strength. The result starts from the value that the
-// relation the layer was in before gives, or from `own` when there is none. The
-// script gets where each layer appeared when it joined (`from`), so it can add
-// only the step from there to the new place, and a layer that the user drags
-// stays where it is dragged. If the script has a track called `lag`, member n's
-// strength is read n times that many seconds late.
-double doc_related(Doc& d, int by, int layer, const char* name, double t,
-                   double own);
 // Returns the value of property `literal` of the layer at time `at`, or
 // `otherwise` when the property has no keyframes. `literal` must be a string
 // literal, because its address identifies the name in the cache. The keyframes
 // of a property are found once and kept until the document changes, as Beutl
 // and Skottie do for properties, and each call only evaluates them. The cache
 // is not used while the user drags the layer. A property driven by a behaviour
-// gets the behaviour's value for the copy being placed. One driven by a
-// relation gets the relation's value.
+// gets the behaviour's value for the copy being placed.
 double doc_literal(Doc& d, int layer, const char* literal, double at,
                    double otherwise);
 // Like doc_literal, but for a text property. The text is cached in the same

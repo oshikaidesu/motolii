@@ -52,7 +52,6 @@ const motoliiValidOps = {
   'outline',
   'remove',
   'create',
-  'relate',
   'psd',
   'select',
   'time',
@@ -66,13 +65,7 @@ const motoliiValidOps = {
   'preset_delete',
 };
 
-const motoliiValidBehaviours = {
-  'oscillator',
-  'noise',
-  'random',
-  'stagger',
-  'relate',
-};
+const motoliiValidBehaviours = {'oscillator', 'noise', 'random', 'stagger'};
 
 /// Valid built-in light subtypes for `add(kind: "light", file: ...)`.
 const motoliiValidLights = {'sun', 'point', 'spot'};
@@ -718,26 +711,6 @@ OpsValidationResult validateAndNormalizeOps(
     String? opLayerKind;
     if (nextOp == 'group') {
       opLayerKind = 'shape';
-    } else if (nextOp == 'relate') {
-      opLayerKind = 'behaviour';
-      final script = nextFile.isNotEmpty
-          ? nextFile
-          : (o.word.trim().isNotEmpty
-                ? o.word.trim()
-                : (o.sayMap['script'] ?? '').trim());
-      if (script.isEmpty) {
-        errors.add(
-          '$path: `relate` requires "file" or "word" (e.g. "Around.js", "Follow.js", "spring.js").',
-        );
-        return o;
-      }
-      if (o.layers.isEmpty) {
-        errors.add(
-          '$path: `relate` requires non-empty "layers": [id1, id2, ...].',
-        );
-        return o;
-      }
-      nextFile = script;
     } else if (nextOp == 'add') {
       if (nextKind.isEmpty && nextFile.isNotEmpty) {
         nextKind = _inferKindFromFile(nextFile);
@@ -839,7 +812,7 @@ OpsValidationResult validateAndNormalizeOps(
             !motoliiValidBehaviours.contains(nextFile) &&
             !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(nextFile)) {
           errors.add(
-            '$path: invalid behaviour "$nextFile" (use a shelves/behaviours/<name>.js stem or "relate").',
+            '$path: invalid behaviour "$nextFile" (use a shelves/behaviours/<name>.js stem).',
           );
           return o;
         }
@@ -1226,7 +1199,7 @@ int _levenshtein(String a, String b) {
 /// Session-level MCP `initialize.instructions` (loaded once by compliant MCP clients).
 const motoliiMcpInstructions = '''
 Motolii live motion-graphics MCP server.
-- TOOLS: `get_scene` returns live JSON with stage rects (`rect`) and comp pixels (`pxRect`). `apply_ops` validates and applies ops atomically in one undo step. `render_frame` renders PNGs at `at` or `times`. `list_shelves` searches effects/fonts/recipes/relations, `reload_file` hot-reloads code files, and `analyze_reference` extracts exact HEX palettes from reference images.
+- TOOLS: `get_scene` returns live JSON with stage rects (`rect`) and comp pixels (`pxRect`). `apply_ops` validates and applies ops atomically in one undo step. `render_frame` renders PNGs at `at` or `times`. `list_shelves` searches effects/fonts/recipes, `reload_file` hot-reloads code files, and `analyze_reference` extracts exact HEX palettes from reference images.
 - UNITS: `x`/`y`/`size`/`width`/`height` = stage units (origin `(0,0)` center, `+x` right, `+y` up); `stroke_width`/`dash`/`dash_gap` = PIXELS (`1..4`); `letter_spacing` = 1/1000 em; `path` SVG `d` uses `+y` DOWN; `rotate` CCW deg; `fill:"none"` = hollow; `trim` 0=full / 1=hidden; `<prop>_loop` (`none`|`cycle`|`pingpong`|`offset`).
 ''';
 
@@ -1246,8 +1219,8 @@ String motoliiPropsReferenceByKind() {
     'Image & 2D p5.js Sketch (kind:"image", file:.png/.jpg/.webp/.svg/.js)': [
       'file (path to image, SVG, Lottie, or 2D p5.js `.js` sketch), space ("2d"), size (use `3.2154` for a 1:1 1920x1080 p5.js canvas aligned with `layer("Name").bounds`), opacity, blend, crop_left/crop_top/crop_right/crop_bottom, round. Header `// --track@name:Label,min,max,default` in `.js` exposes live Inspector sliders (`js_<name>`) readable in `draw()` via `<name>` or `params.<name>`.',
     ],
-    'Behaviour & Relation (kind:"behaviour" or op:"relate")': [
-      'Modulators: `{"op":"add","kind":"behaviour","file":"oscillator|noise|random|stagger","props":{"minimum":-0.2,"maximum":0.2,"frequency":1.2}}` then wire `<prop>_by: <id>` on any target layer. Relations: `{"op":"relate","file":"Around.js|Follow.js|spring.js|wave.js","layers":[1,2],"layer":1,"value":1.0}` (search via `list_shelves(kind:"relations")`).',
+    'Signals & Modulators (`signals` pipe or `kind:"behaviour"`)': [
+      'Unix signals: set `signals` word on any layer (`<prop> <+|*|=> <lo> <hi> <wave|audio|beat|ref|solved|index|field> ...`). Modulators: `{"op":"add","kind":"behaviour","file":"oscillator|noise|random|stagger","props":{"minimum":-0.2,"maximum":0.2,"frequency":1.2}}` then wire `<prop>_by: <id>`.',
     ],
     'Stage (layer: 0) & Environment': [
       'behind ("colour"|"image"|"hdr"), background (6-hex or space-separated gradient hexes), background_gradient ("linear"|"radial"), background_angle, background_media, room, hdr_file, environment, environment_rotate, bpm, bpm_from, frame_rate, layer_length',
@@ -1328,6 +1301,6 @@ For native layers, put ALL numeric & string properties in ONE flat `props` objec
 - `raise: -10` on a `group` moves the whole group + children behind the hero; `+10` brings forward.
 
 ## Supported Ops
-`group`, `import_svg`, `add`, `update`, `set`, `say`, `raise`, `key`, `fx`, `relate`, `create`, `pivot`, `explode`, `outline`, `remove`, `psd`, `select`, `time`, `play`, `undo`, `redo`, `reload_shelves`, `open_panel`, `later`.
+`group`, `import_svg`, `add`, `update`, `set`, `say`, `raise`, `key`, `fx`, `create`, `pivot`, `explode`, `outline`, `remove`, `psd`, `select`, `time`, `play`, `undo`, `redo`, `reload_shelves`, `open_panel`, `later`.
 Call `get_host_reference(topic:"props")` for the full property table by layer kind.
 ''';

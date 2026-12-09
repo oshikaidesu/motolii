@@ -1,4 +1,4 @@
-// Keyframe, easing, time-edit, drag/preview, relation, and audio commands for motolii_later.
+// Keyframe, easing, time-edit, drag/preview, and audio commands for motolii_later.
 #include "entry/calls_later_internal.h"
 
 #include <atomic>
@@ -16,7 +16,6 @@
 #include "document/edit/keys_put.h"
 #include "document/edit/parent.h"
 #include "document/edit/paths.h"
-#include "document/edit/relate.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/value_at.h"
@@ -285,30 +284,6 @@ int handle_time_align(LaterContext& ctx) {
                  (int)doc_time_align(doc(ctx.m), layers, how, ctx.number));
 }
 
-// word: space-separated layer numbers.
-int handle_relate(LaterContext& ctx) {
-  return changes(ctx.m, (int)doc_relate(doc(ctx.m), ctx.layer, ctx.word.c_str(),
-                                        ctx.m->playback.now));
-}
-
-// Makes `number` the leader without moving anything.
-int handle_lead(LaterContext& ctx) {
-  return changes(ctx.m, (int)doc_lead(doc(ctx.m), ctx.layer, (int)ctx.number,
-                                      ctx.m->playback.now));
-}
-
-// Removes the layer from relation `number`, reverting to what is under.
-int handle_free(LaterContext& ctx) {
-  return changes(ctx.m, (int)doc_free(doc(ctx.m), ctx.layer, (int)ctx.number,
-                                      ctx.m->playback.now, false));
-}
-
-// Dissolves the relation, baking each layer's current position.
-int handle_release(LaterContext& ctx) {
-  return changes(
-      ctx.m, (int)doc_release(doc(ctx.m), ctx.layer, ctx.m->playback.now));
-}
-
 int handle_duck(LaterContext& ctx) {
   return changes(ctx.m, (int)duck(ctx.m, ctx.layer));
 }
@@ -338,10 +313,6 @@ constexpr LaterEntry kAnimationHandlers[] = {
     {"set_easings", handle_set_easings},
     {"time_stretch", handle_time_stretch},
     {"time_align", handle_time_align},
-    {"relate", handle_relate},
-    {"lead", handle_lead},
-    {"free", handle_free},
-    {"release", handle_release},
     {"duck", handle_duck},
     {"extract_sound", handle_extract_sound},
 };

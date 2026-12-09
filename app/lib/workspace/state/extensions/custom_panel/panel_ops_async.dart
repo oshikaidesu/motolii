@@ -7,7 +7,6 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
-import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
     show fileExistsOnDisk, resolveAgentFontFile, resolveAgentWorkspacePath;
@@ -22,10 +21,7 @@ import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_ser
         applyPanelUiOps,
         isStandaloneUndoOp,
         normalizePanelColorWord,
-        resolveRelationScript,
         validatePanelOpPaths;
-import 'package:motolii/workspace/state/layers/relation_reads.dart'
-    show relationLabel;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
@@ -557,62 +553,6 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           } else if (o.sayMap.isNotEmpty) {
             ensureGroup();
             applyInlineProps(o.layer, o);
-          }
-        case 'relate':
-          final rawScript = o.file.isNotEmpty
-              ? o.file
-              : (o.word.isNotEmpty ? o.word : (o.sayMap['script'] ?? ''));
-          if (rawScript.isNotEmpty && o.layers.isNotEmpty) {
-            ensureGroup();
-            final scriptPath = resolveRelationScript(m.relations, rawScript);
-            final label = relationLabel(
-              scriptPath,
-              name: o.sayMap['name'] ?? o.name,
-            );
-            final (relId, _) = await track(
-              m.later('add', name: 'behaviour', word: 'relate'),
-              'relate(add "$label")',
-            );
-            if (relId > 0) {
-              created.add({'id': relId, 'name': label, 'kind': 'behaviour'});
-              emit.sendSay(relId, 'script', scriptPath);
-              emit.sendSay(relId, 'name', label);
-              final strength = o.value ?? o.setMap['strength'] ?? 1.0;
-              track(
-                m.later(
-                  'set',
-                  layer: relId,
-                  name: 'strength',
-                  number: strength,
-                ),
-                'set(layer:$relId, strength=$strength)',
-              );
-              track(
-                m.later('relate', layer: relId, word: o.layers.join(' ')),
-                'relate(layer:$relId, members="${o.layers.join(' ')}")',
-              );
-              applyInlineProps(
-                relId,
-                o.copyWith(
-                  name: '',
-                  sayMap: {
-                    for (final e in o.sayMap.entries)
-                      if (e.key != 'script' && e.key != 'name') e.key: e.value,
-                  },
-                  setMap: {
-                    for (final e in o.setMap.entries)
-                      if (e.key != 'strength') e.key: e.value,
-                  },
-                ),
-                includeRaise: false,
-              );
-              if (o.layer > 0) {
-                track(
-                  m.later('lead', layer: relId, number: o.layer.toDouble()),
-                  'lead(layer:$relId, leader=${o.layer})',
-                );
-              }
-            }
           }
       }
     }

@@ -347,22 +347,9 @@ class TimelineTracksPainter extends CustomPainter {
         ink = r.dim ? Grey.g56 : WindowTokens.onAccent,
         grip = Color.lerp(fill, Grey.g00, .28)!;
     final isGroup = r.kind == LayerKind.group;
-    final mix = r.mix;
     if (isGroup) {
       // Ableton-style Group Track overview: muted base filled with stacked child clip strips.
       _drawGroupBar(c, bar, rr, fill, r, view);
-    } else if (mix != null && mix.length > 1 && !r.dim) {
-      // A behaviour bar blends the colours of the layers it affects.
-      c.drawRRect(
-        rr,
-        Paint()
-          ..shader = LinearGradient(
-            colors: [
-              for (final m in mix)
-                r.selected ? Color.lerp(m, DarkGrey.g100, .18)! : m,
-            ],
-          ).createShader(bar),
-      );
     } else {
       c.drawRRect(rr, p..color = fill);
     }

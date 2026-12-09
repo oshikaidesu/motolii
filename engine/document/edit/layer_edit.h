@@ -30,12 +30,8 @@ int doc_add(Doc& d, const char* kind, const char* file);
 // Duplicate Layer. The new layer has the newest number, as for doc_add. Returns
 // it, or 0 on failure.
 int doc_duplicate(Doc& d, int layer);
-// Removes a layer. Fails if the layer is locked. Removing a relation frees its
-// layers back to what is under it, as deleting a constraint does in Blender.
-// Removing a leader first releases what it led. Returns true on success.
+// Removes a layer. Fails if the layer is locked. Returns true on success.
 bool doc_remove(Doc& d, int layer);
-// True while doc_lead itself is writing the leader.
-extern bool doc_leading;
 // Sets a value of a layer to one number that stays. Any keyframes it had are
 // removed. Returns false and sets d.error if the request is refused.
 bool doc_set(Doc& d, int layer, const char* name, double is);

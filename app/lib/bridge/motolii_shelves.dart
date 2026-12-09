@@ -109,17 +109,6 @@ extension MotoliiShelves on Motolii {
           ),
         );
 
-  /// The relations stored as files, each a name and file. A relation's script is its file.
-  List<(String, String)> get relations => isClosed
-      ? const []
-      : folders.putIfAbsent(
-          'relations',
-          () => _labelled(
-            bindings.motolii_relations(handle).toDartString(),
-            'relation',
-          ),
-        );
-
   /// The tile image of an effect or motion: a sample of what it does. Empty if none.
   /// Look it up by name or by file. A file-based effect can share a name with a built-in one, such as Datamosh and datamosh.wgsl.
   String tileImage(String name) {

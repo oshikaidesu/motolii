@@ -24,7 +24,6 @@
 #include "document/edit/fx_put.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/parent.h"
-#include "document/edit/relate.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/place.h"
@@ -298,11 +297,9 @@ int doc_add(Doc& d, const char* kind, const char* file) {
         name.find("..") == std::string::npos &&
         std::filesystem::is_regular_file(
             doc_engine("..") / "shelves" / "behaviours" / (name + ".js"), ec);
-    if (!doc_among("stagger oscillator noise random relate", name.c_str()) &&
+    if (!doc_among("stagger oscillator noise random", name.c_str()) &&
         !has_file)
-      return d.error =
-                 "a behaviour is relate or a script in shelves/behaviours/",
-             0;
+      return d.error = "a behaviour is a script in shelves/behaviours/", 0;
   }
   if (!strcmp(kind, "light") && !doc_among("sun point spot", file))
     return d.error = "a light is a sun, a point or a spot", 0;
@@ -367,53 +364,10 @@ int doc_duplicate(Doc& d, int layer) {
 bool doc_remove(Doc& d, int layer) {
   if (doc_knows(d, layer) && doc_number(d, layer, "lock", 0, 0) > 0.5)
     return d.error = "it is locked", false;
-  // A leader is being removed: the layers it led stay where they show, as After
-  // Effects keeps a child where it is when its parent goes.
-  if (doc_knows(d, layer) && doc_word(d, layer, "kind") != "behaviour") {
-    std::vector<int> led;
-    for (const int r : doc_layers(d))
-      if (doc_word(d, r, "kind") == "behaviour" &&
-          doc_among(doc_relations, doc_word(d, r, "file")) &&
-          doc_picks(d, r, layer))
-        led.push_back(r);
-    if (!led.empty()) {
-      doc_act(d);
-      bool ok = true;
-      for (const int r : led)
-        ok = ok && doc_release(d, r, d.stage ? d.stage->now : 0.0);
-      ok = ok && doc_erase_layer(d, layer);
-      if (!ok) d.act.ok = false;
-      return doc_acted(d) && ok;
-    }
-  }
-  // A relation is being removed: its layers go back to what is under them, as
-  // when a constraint is deleted in Blender. doc_release would keep them where
-  // they show instead.
-  if (doc_knows(d, layer) &&
-      doc_among(doc_relations, doc_word(d, layer, "file")) &&
-      doc_word(d, layer, "kind") == "behaviour") {
-    const std::vector<int> all = doc_members_of(d, layer);
-    doc_act(d);
-    bool ok = true;
-    for (const int t : all)
-      if (ok && t)
-        ok = doc_free(d, t, layer, d.stage ? d.stage->now : 0.0, false);
-    ok = ok && doc_erase_layer(d, layer);
-    if (!ok) d.act.ok = false;
-    return doc_acted(d) && ok;
-  }
   return doc_knows(d, layer) && doc_erase_layer(d, layer);
 }
-bool doc_leading = false;
 bool doc_set(Doc& d, int layer, const char* name, double is) {
   if (!strcmp(name, "parent")) return doc_parent(d, layer, is);
-  // A relation's leader changed by any caller goes through doc_lead, so that
-  // nothing jumps.
-  if (!strcmp(name, "js_leader") && !doc_leading && is >= 1 &&
-      doc_word(d, layer, "kind") == "behaviour" &&
-      doc_among(doc_relations, doc_word(d, layer, "file")) &&
-      !doc_word(d, layer, "members").empty())
-    return doc_lead(d, layer, (int)is, d.stage ? d.stage->now : 0.0);
   return doc_knows(d, layer, name, &is) && doc_write_number(d, layer, name, is);
 }
 bool doc_say(Doc& d, int layer, const char* name, const char* word) {

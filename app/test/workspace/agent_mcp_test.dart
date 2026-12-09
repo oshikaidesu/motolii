@@ -765,22 +765,15 @@ struct Params {
       expect(guide, contains('"kind":"image"'), reason: 'mode=$mode');
       expect(guide, contains('3.2154'), reason: 'mode=$mode');
       expect(guide, contains('setLineDash'), reason: 'mode=$mode');
-      expect(guide, contains('op:"relate"'), reason: 'mode=$mode');
+      expect(guide, contains('signals'), reason: 'mode=$mode');
       expect(guide, contains('strokes'), reason: 'mode=$mode');
       expect(guide, contains('--track@'), reason: 'mode=$mode');
     }
 
-    // Verify `op:"relate"` and `kind:"behaviour"` pass schema validation cleanly.
+    // Verify `kind:"behaviour"` passes schema validation cleanly (and `op:"relate"` is rejected).
     final relParsed = parsePanelOpsJson(
       jsonEncode({
         'ops': [
-          {
-            'op': 'relate',
-            'file': 'Around.js',
-            'layers': [1, 2],
-            'layer': 1,
-            'value': 0.85,
-          },
           {
             'op': 'add',
             'kind': 'behaviour',
@@ -793,13 +786,11 @@ struct Params {
     expect(relParsed.error, isNull);
     final relRes = validateAndNormalizeOps(relParsed.ops);
     expect(relRes.errors, isEmpty);
-    expect(relRes.ops.length, 2);
-    expect(relRes.ops[0].op, 'relate');
-    expect(relRes.ops[0].file, 'Around.js');
-    expect(relRes.ops[1].kind, 'behaviour');
-    expect(relRes.ops[1].file, 'oscillator');
+    expect(relRes.ops.length, 1);
+    expect(relRes.ops[0].kind, 'behaviour');
+    expect(relRes.ops[0].file, 'oscillator');
     // Behaviours have no `start` property in C++ doc_kinds; guardrail must NOT inject start:0.0!
-    expect(relRes.ops[1].setMap.containsKey('start'), isFalse);
+    expect(relRes.ops[0].setMap.containsKey('start'), isFalse);
   });
 
   test(
@@ -819,7 +810,7 @@ struct Params {
           .join('\n');
       expect(talkText, contains('Motolii Weapon Map'));
       expect(talkText, contains('layer("Name").bounds'));
-      expect(talkText, contains('op:"relate"'));
+      expect(talkText, contains('signals'));
       expect(talkText, contains('--track@'));
       expect(talkText, contains('MODE: TALK (read-only)'));
     },

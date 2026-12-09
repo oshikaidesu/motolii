@@ -124,19 +124,12 @@ std::string script_shelf_file(const std::string& file);
 // stays in front of the file it found.
 std::vector<std::string> script_files(const std::string& word);
 
-// Returns true if src is a relation that pushes layers: it defines force() and
-// has no draw(). See document/evaluate/world.h.
-inline bool script_pushes(const std::string& src) {
-  return src.find("function force(") != std::string::npos &&
-         src.find("function draw") == std::string::npos;
-}
 // Returns true if src is a p5.js sketch, written with setup() and draw(),
 // rather than one of our scripts, whose code is each().
 inline bool script_is_sketch(const std::string& src) {
   return src.find("function each") == std::string::npos &&
          (src.find("function draw") != std::string::npos ||
           src.find("function relate") != std::string::npos ||
-          script_pushes(src) ||
           src.find("function setup") != std::string::npos ||
           src.find("createCanvas") != std::string::npos);
 }

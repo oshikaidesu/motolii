@@ -9,10 +9,11 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <mutex>
+#include <set>
 
 #include "document/document.h"
 #include "document/edit/arrange.h"
-#include "document/edit/relate.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/place.h"
@@ -579,7 +580,14 @@ int doc_hits_at(Doc& d, double x, double y, double now, double slop, int* out,
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is) {
   if (!doc_value(d, layer, name, at, is)) return 0;
   if (!doc_driven_by(d, layer, name)) return 1;
-  *is = doc_literal(d, layer, doc_lasting(name), at, *is);
+  static std::mutex mu;
+  static std::set<std::string> kept;
+  const char* stable = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    stable = kept.emplace(name).first->c_str();
+  }
+  *is = doc_literal(d, layer, stable, at, *is);
   return 2;
 }
 

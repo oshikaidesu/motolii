@@ -118,7 +118,6 @@ abstract final class EffectTiles {
       'ae_plugins',
       'create',
       'expressions',
-      'relations',
       'solids',
       'materials',
     ])

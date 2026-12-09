@@ -22,10 +22,6 @@ List<(String, String)> presetsOf(WorkspaceController ws) =>
 List<(String, String)> animatorsOf(WorkspaceController ws) =>
     ws.inside?.animators ?? const [];
 
-/// The relations stored as files, each a name and file.
-List<(String, String)> relationsOf(WorkspaceController ws) =>
-    ws.inside?.relations ?? const [];
-
 /// The effects a layer can be given, each a name and the value that turns it on.
 List<(String, String)> layerEffectsOf(WorkspaceController ws) =>
     ws.inside?.layerEffects ?? const [];

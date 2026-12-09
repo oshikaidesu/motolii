@@ -68,25 +68,9 @@ abstract final class CopiesTiles {
         );
       }, shared: true);
 
-  static const _palette = ['ff5a5f', 'ffd166', '4ecdc4', '5b8cff', 'c084fc'];
   static const _copyFill = 'ff5a5f ffd166 4ecdc4 5b8cff c084fc';
 
-  static const _relationProps = <String, Map<String, double>>{
-    'group.js': {
-      'js_y': 0.75,
-      'js_spread': 0.25,
-      'js_rotate': 35,
-      'js_lag': 0.12,
-    },
-    'follow.js': {'js_lag': 0.14},
-    'push.js': {'js_radius': 0.78},
-    'gravity.js': {'js_floor': -0.82, 'js_bounce': 0.72, 'js_gravity': 12.0},
-    'collide.js': {'js_room': 1.25},
-    'flock.js': {'js_face': 1, 'js_speed': 2.4},
-    'spring.js': {'js_mass': 0.45, 'js_damping': 2.2},
-  };
-
-  /// Builds the tile's scene for expression/relation/CSS file [f].
+  /// Builds the tile's scene for expression/CSS file [f].
   /// Returns the target layer ID (> 0) on success, or 0 if the engine rejected [f].
   static int _put(Motolii m, String f, String folder) {
     m
@@ -95,7 +79,6 @@ abstract final class CopiesTiles {
 
     final sf = slashed(f);
     final stem = sf.split('/').last.toLowerCase();
-    if (sf.contains('/relations/')) return _putRelation(m, sf, stem);
     if (sf.endsWith('.css')) return _putCss(m, sf, stem);
 
     final dir = _shelvesRootOf(sf);
@@ -320,142 +303,6 @@ abstract final class CopiesTiles {
     return _answered(m, m.later('fx_file', layer: t, word: f)) ? t : 0;
   }
 
-  static int _putRelation(Motolii m, String f, String stem) {
-    final t0 = tileMoments.first, t1 = tileMoments.last;
-    final members = <int>[];
-    int? leader;
-
-    if (stem == 'letter.js') {
-      final txt = m.add('text', defaultTextFont);
-      final dir = _shelvesRootOf(f);
-      m
-        ..say(txt, 'text', 'WAVE')
-        ..say(txt, 'fill', '475569')
-        ..say(txt, 'split', 'letters')
-        ..set(txt, 'size', 0.66)
-        ..set(txt, 'align', 0.5);
-      _answered(
-        m,
-        m.later(
-          'fx_file',
-          layer: txt,
-          word: '$dir/expressions/hop_valhead.css',
-        ),
-      );
-      leader = txt;
-      members.addAll(_addRow(m, 4, size: 0.24, gap: 0.3));
-    } else if (stem == 'follow.js' || stem == 'push.js' || stem == 'look.js') {
-      final lead = m.add('shape', 'circle');
-      m
-        ..say(lead, 'fill', 'ff5a36')
-        ..set(lead, 'size', 0.34)
-        ..key(lead, 'x', 0.0, -0.85)
-        ..key(lead, 'x', 0.7, 0.35)
-        ..key(lead, 'x', 1.4, 0.85)
-        ..key(lead, 'y', 0.0, 0.52)
-        ..key(lead, 'y', 0.7, -0.52)
-        ..key(lead, 'y', 1.4, 0.45);
-      if (stem == 'look.js') {
-        members
-          ..add(lead)
-          ..addAll(
-            _addRow(m, 4, shape: 'polygon', size: 0.3, gap: 0.48, y: -0.5),
-          );
-      } else {
-        leader = lead;
-        members.addAll(_addRow(m, 5, size: 0.24, gap: 0.34));
-      }
-    } else if (stem == 'orient.js' ||
-        stem == 'spring.js' ||
-        stem == 'collide.js') {
-      final shape = stem == 'orient.js' ? 'polygon' : 'circle';
-      final count = stem == 'collide.js' ? 6 : 3;
-      for (var i = 0; i < count; i++) {
-        final id = m.add('shape', shape);
-        m
-          ..say(id, 'fill', _palette[i % _palette.length])
-          ..set(id, 'size', 0.34);
-        if (shape == 'polygon') m.set(id, 'points', 3);
-        if (stem == 'collide.js') {
-          final sx = (i.isEven ? -0.8 : 0.8) * (0.7 + (i % 3) * 0.15);
-          final sy = i < 3 ? 0.55 : -0.55;
-          m
-            ..key(id, 'x', t0, sx)
-            ..key(id, 'x', t1, 0.0)
-            ..key(id, 'y', t0, sy)
-            ..key(id, 'y', t1, 0.0);
-        } else {
-          final oy = (i - 1) * 0.52;
-          m
-            ..key(id, 'x', 0.0, -0.8)
-            ..key(id, 'x', stem == 'spring.js' ? 0.25 + i * 0.08 : 1.4, 0.75);
-          if (stem == 'orient.js') {
-            m
-              ..key(id, 'y', 0.0, oy - 0.32)
-              ..key(id, 'y', 0.7, oy + 0.38)
-              ..key(id, 'y', 1.4, oy - 0.32);
-          } else {
-            m.set(id, 'y', oy);
-          }
-        }
-        members.add(id);
-      }
-    } else {
-      final isRect = const {
-        'group.js',
-        'row.js',
-        'shove.js',
-        'turns.js',
-      }.contains(stem);
-      final shape = stem == 'flock.js'
-          ? 'polygon'
-          : (isRect ? 'rect' : 'circle');
-      members.addAll(
-        _addRow(
-          m,
-          stem == 'flock.js' ? 6 : 5,
-          shape: shape,
-          size: 0.27,
-          gap: 0.36,
-          y: stem == 'gravity.js' ? 0.65 : 0,
-        ),
-      );
-    }
-
-    final rel = m.add('behaviour', 'relate');
-    m
-      ..say(rel, 'script', f)
-      ..set(rel, 'strength', 1.0);
-    if (!_answered(m, m.later('relate', layer: rel, word: members.join(' ')))) {
-      return 0;
-    }
-    if (leader != null) {
-      _answered(m, m.later('lead', layer: rel, number: leader.toDouble()));
-      m.set(rel, 'js_leader', leader.toDouble());
-    }
-    if (_relationProps[stem] case final props?) _setProps(m, rel, props);
-    if (stem == 'group.js') {
-      m
-        ..key(rel, 'strength', t0, 1.0)
-        ..key(rel, 'strength', t1, 0.0);
-    } else if (stem == 'stay.js') {
-      final falloff = m.add('shape', 'circle');
-      m
-        ..say(falloff, 'fill', 'none')
-        ..say(falloff, 'stroke', '4ecdc4')
-        ..set(falloff, 'stroke_width', 4)
-        ..set(falloff, 'size', 0.75)
-        ..key(falloff, 'x', t0, -1.15)
-        ..key(falloff, 'x', t1, 1.15);
-      _setProps(m, rel, {
-        'falloff': falloff.toDouble(),
-        'js_grow': 1.9,
-        'js_lift': 0.35,
-      });
-    }
-    return rel;
-  }
-
   static int _addRepeated(
     Motolii m,
     String dir,
@@ -492,29 +339,6 @@ abstract final class CopiesTiles {
     return t;
   }
 
-  static List<int> _addRow(
-    Motolii m,
-    int count, {
-    String shape = 'circle',
-    double size = 0.28,
-    double gap = 0.42,
-    double y = 0,
-  }) {
-    final out = <int>[];
-    for (var i = 0; i < count; i++) {
-      final id = m.add('shape', shape);
-      m
-        ..say(id, 'fill', _palette[i % _palette.length])
-        ..set(id, 'size', size)
-        ..set(id, 'x', (i - (count - 1) / 2) * gap)
-        ..set(id, 'y', y);
-      if (shape == 'polygon') m.set(id, 'points', 3);
-      if (shape == 'rect') m.set(id, 'round', 0.16);
-      out.add(id);
-    }
-    return out;
-  }
-
   static void _setProps(Motolii m, int id, Map<String, double> props) {
     for (final e in props.entries) {
       m.set(id, e.key, e.value);
@@ -522,10 +346,9 @@ abstract final class CopiesTiles {
   }
 
   static String _shelvesRootOf(String f) {
-    for (final marker in const ['/expressions/', '/relations/']) {
-      final idx = f.lastIndexOf(marker);
-      if (idx >= 0) return f.substring(0, idx);
-    }
+    const marker = '/expressions/';
+    final idx = f.lastIndexOf(marker);
+    if (idx >= 0) return f.substring(0, idx);
     return motoliiShelves;
   }
 
