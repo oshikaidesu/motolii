@@ -48,6 +48,8 @@ import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/group_links.dart'
+    show createLinkedGroup, linkingGroupsOf, setLayersLinkedToGroup;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd, soundLayer;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
@@ -549,6 +551,12 @@ class _InspectorPanelState extends State<InspectorPane> {
           soloDimmed: isSoloDimmed,
           multiOp: multiEditOpOf(ws),
           mixed: mixed,
+          linkedByGroups: !isMulti && l != null
+              ? [
+                  for (final g in linkingGroupsOf(ws.layers, l.id))
+                    (id: g.id, name: g.name, color: g.tone),
+                ]
+              : const [],
         ),
         actions: CardActions(
           onCardMove: isMulti || !own || l == null
@@ -788,6 +796,21 @@ class _InspectorPanelState extends State<InspectorPane> {
               : null,
           onMultiKindFilter: own && scope.buckets.length >= 2
               ? (kind) => setMultiKindFilter(ws, kind)
+              : null,
+          onLinkGroup: own && isMulti && activeIds.length >= 2
+              ? () => createLinkedGroup(ws, activeIds)
+              : null,
+          onUnlinkGroup: own && !isMulti && l != null
+              ? (groupId) => setLayersLinkedToGroup(
+                  ws,
+                  groupId: groupId,
+                  memberIds: [l.id],
+                  linked: false,
+                  groupName: ws.layers
+                      .where((g) => g.id == groupId)
+                      .firstOrNull
+                      ?.name,
+                )
               : null,
           onPreviewSignals: !own || l == null
               ? null

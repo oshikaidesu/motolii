@@ -1,0 +1,217 @@
+// Tests linked-group state queries, timeline row link buttons/highlights, and Inspector header link/Linked-by UX.
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:motolii/inspector/card_actions.dart';
+import 'package:motolii/inspector/inspected_layer.dart';
+import 'package:motolii/inspector/inspector_edits.dart';
+import 'package:motolii/inspector/inspector_header.dart';
+import 'package:motolii/inspector/inspector_host.dart';
+import 'package:motolii/inspector/inspector_snapshot.dart';
+import 'package:motolii/inspector/inspector_state.dart';
+import 'package:motolii/skin/layer_colors.dart';
+import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/group_links.dart';
+import 'package:motolii/workspace/timeline/timeline_labels.dart';
+import 'package:motolii/workspace/timeline/timeline_metrics.dart';
+import 'package:motolii/workspace/timeline/timeline_paint.dart';
+
+InspectorEdits _noopEdits() => InspectorEdits(
+  onRoute: (_) {},
+  onAim: (_) {},
+  onWords: (_, {required live}) => true,
+  onAnimateAll: (_) {},
+  onValues: (_, {required live}) {},
+  onDrop: () {},
+  onKey: (_, _) {},
+  together: (tells) => tells(),
+);
+
+void main() {
+  group('group_links queries', () {
+    final layers = [
+      Layer(
+        10,
+        'Glow Group',
+        LayerKind.group,
+        0,
+        90,
+        const [],
+        links: const [('Linked', 1), ('Linked', 2), ('Linked', 10)],
+      ),
+      Layer(
+        11,
+        'Pulse Group',
+        LayerKind.group,
+        0,
+        90,
+        const [],
+        links: const [('Linked', 2)],
+      ),
+      Layer(1, 'Title', LayerKind.text, 0, 90, const []),
+      Layer(2, 'Ring', LayerKind.shape, 0, 90, const []),
+      Layer(3, 'BG', LayerKind.image, 0, 90, const []),
+    ];
+
+    test('linkedMembersOf ignores self-links and duplicates', () {
+      expect(linkedMembersOf(layers[0]), [1, 2]);
+      expect(linkedMembersOf(layers[2]), isEmpty);
+    });
+
+    test('linkingGroupsOf and groupsByLinkedMember resolve reverse links', () {
+      expect(linkingGroupsOf(layers, 1).map((g) => g.id), [10]);
+      expect(linkingGroupsOf(layers, 2).map((g) => g.id), [10, 11]);
+      expect(linkingGroupsOf(layers, 3), isEmpty);
+
+      final rev = groupsByLinkedMember(layers);
+      expect(rev[2]?.map((g) => g.name), ['Glow Group', 'Pulse Group']);
+    });
+
+    test('linkHighlightGroups highlights counterpart rows on selection', () {
+      final fromGroup = linkHighlightGroups(layers, const {10});
+      expect(fromGroup.keys.toSet(), {1, 2});
+      expect(fromGroup[1]?.id, 10);
+
+      final fromMember = linkHighlightGroups(layers, const {2});
+      expect(fromMember.keys.toSet(), {10, 11});
+      expect(fromMember[10]?.id, 10);
+
+      // Already-selected counterparts are not dimmed/highlighted as unselected peers.
+      final both = linkHighlightGroups(layers, const {10, 1});
+      expect(both.keys.toSet(), {2});
+    });
+  });
+
+  testWidgets('TimelineLabelRow renders link trigger and fires onLink', (
+    tester,
+  ) async {
+    Offset? menuPos;
+    final tone = layerLabelColor(10);
+    final row = TimelineRow(
+      id: 2,
+      name: 'Ring',
+      kind: LayerKind.shape,
+      inF: 0,
+      outF: 90,
+      keys: const [],
+      picked: const {},
+      linkedGroupColors: [tone],
+      linkHighlight: tone,
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox(
+          width: 260,
+          height: TimelineMetrics.row,
+          child: TimelineLabelRow(
+            index: 0,
+            depth: 0,
+            row: row,
+            hidden: false,
+            solo: false,
+            lanes: null,
+            onLanes: () {},
+            onSelect: () {},
+            onEye: () {},
+            onSolo: () {},
+            onLock: () {},
+            clip: false,
+            onClip: () {},
+            onLink: (pos) => menuPos = pos,
+          ),
+        ),
+      ),
+    );
+    final linkBtn = find.byKey(const ValueKey('ws-tl-link-2'));
+    expect(linkBtn, findsOneWidget);
+    await tester.tap(linkBtn);
+    await tester.pump();
+    expect(menuPos, isNotNull);
+  });
+
+  testWidgets(
+    'InspectorHeader exposes 1-click Link Group button in multi-select and Linked-by chips on members',
+    (tester) async {
+      final live =
+          ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
+            const {},
+            const {},
+          ));
+      addTearDown(live.dispose);
+
+      var linkGroupCalls = 0;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 340,
+            child: InspectorHost(
+              layer: const InspectedLayer(
+                kind: Kind.text,
+                title: 'Title',
+                pickedCount: 2,
+              ),
+              snapshot: const InspectorSnapshot(),
+              actions: CardActions(
+                onMultiOp: (_) {},
+                onLinkGroup: () => linkGroupCalls++,
+              ),
+              edits: _noopEdits(),
+              live: live,
+              child: const InspectorHeader(),
+            ),
+          ),
+        ),
+      );
+
+      final linkBtn = find.byKey(const ValueKey('inspector-link-group'));
+      expect(linkBtn, findsOneWidget);
+      await tester.tap(linkBtn);
+      await tester.pump();
+      expect(linkGroupCalls, 1);
+
+      int? jumped;
+      int? unlinked;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 340,
+            child: InspectorHost(
+              key: const ValueKey('member-hdr'),
+              layer: InspectedLayer(
+                kind: Kind.shape,
+                title: 'Ring',
+                linkedByGroups: [
+                  (id: 10, name: 'Glow Group', color: layerLabelColor(10)),
+                ],
+              ),
+              snapshot: const InspectorSnapshot(),
+              actions: CardActions(
+                onSelectLayer: (id) => jumped = id,
+                onUnlinkGroup: (id) => unlinked = id,
+              ),
+              edits: _noopEdits(),
+              live: live,
+              child: const InspectorHeader(),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byKey(const ValueKey('inspector-linked-by')), findsOneWidget);
+      expect(find.text('Glow Group'), findsOneWidget);
+
+      await tester.tap(find.text('Glow Group'));
+      await tester.pump();
+      expect(jumped, 10);
+
+      await tester.tap(
+        find.byKey(const ValueKey('inspector-linked-by-remove-10')),
+      );
+      await tester.pump();
+      expect(unlinked, 10);
+    },
+  );
+}

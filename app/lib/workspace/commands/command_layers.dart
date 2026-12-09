@@ -13,6 +13,8 @@ import 'package:motolii/workspace/state/media/create_service.dart'
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen, projectSession;
+import 'package:motolii/workspace/state/layers/group_links.dart'
+    show createLinkedGroup;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd, sayWord, setNumber;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
@@ -108,38 +110,7 @@ extension LayerCommands on WorkspaceState {
     }
 
     // Creates a group linked to the selected layers without changing their hierarchy or Z-order.
-    void linkGroup() {
-      final all = pickedLayers();
-      if (!projectOpen(ws) || all.isEmpty) return;
-      final order = stageLayers(ws), top = order.lastIndexWhere(all.contains);
-      if (top < 0) return;
-      groupBegin(ws);
-      ws.after(addLayer(ws, 'shape', 'null'), null, (g) => ws.select(g));
-      if (top + 1 < order.length) {
-        reorderLayer(ws, -1, (top + 1 - order.length).toDouble());
-      }
-      sayWord(ws, -1, 'name', 'Linked Group');
-      sayWord(ws, -1, 'group_apply', 'each');
-      sayWord(ws, -1, 'group_links', all.join(' '));
-      final from = all
-              .map((t) => layerValue(ws, t, 'start', 0) ?? 0)
-              .reduce(math.min),
-          ends = [
-            for (final t in all)
-              stageLasts(ws, t) < 0
-                  ? double.infinity
-                  : (layerValue(ws, t, 'start', 0) ?? 0) + stageLasts(ws, t),
-          ];
-      setNumber(ws, -1, 'start', from);
-      if (ends.reduce(math.max).isFinite) {
-        setNumber(ws, -1, 'duration', ends.reduce(math.max) - from);
-      }
-      ws.after(groupEnd(ws), (_, _) {
-        ws.reread();
-        ws.notice =
-            'Linked ${all.length} layer${all.length == 1 ? '' : 's'} to group';
-      });
-    }
+    void linkGroup() => createLinkedGroup(ws, pickedLayers());
 
     return {
       'thing.addAdjustment': () {

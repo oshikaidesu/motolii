@@ -294,6 +294,15 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     );
   }
 
+  void labelLink(Layer l, Offset global) {
+    final menu = labelMenu.currentState, ws = workspace;
+    if (menu == null || ws == null) return;
+    menu.show(
+      (menu.context.findRenderObject() as RenderBox).globalToLocal(global),
+      layerLinkMenu(ws, l),
+    );
+  }
+
   /// Adds a marker at the playhead; if one is there, deletes it.
   void setMark() {
     final ws = workspace;

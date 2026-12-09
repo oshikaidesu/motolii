@@ -108,6 +108,8 @@ class CardActions {
     this.onShow,
     this.onMultiOp,
     this.onMultiKindFilter,
+    this.onLinkGroup,
+    this.onUnlinkGroup,
     this.onPreviewSignals,
     this.baseValueOf,
   });
@@ -280,6 +282,12 @@ class CardActions {
 
   /// Switches the active kind filter inside a mixed multi-selection (`null` resets to All).
   final ValueChanged<String?>? onMultiKindFilter;
+
+  /// Creates a new `Each`-mode Linked Group referencing the currently targeted multi-selected layers.
+  final VoidCallback? onLinkGroup;
+
+  /// Removes the inspected member layer from the linked group with the given [groupId].
+  final ValueChanged<int>? onUnlinkGroup;
 
   /// Live-previews a candidate `signals` string on hover without writing to SQLite; null ends preview.
   final void Function(String? previewSignals)? onPreviewSignals;

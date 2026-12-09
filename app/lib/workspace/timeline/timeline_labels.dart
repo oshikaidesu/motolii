@@ -152,6 +152,7 @@ class TimelineLabelRow extends StatefulWidget {
     required this.onLock,
     required this.clip,
     required this.onClip,
+    this.onLink,
     this.onMenu,
   });
   final int index, depth;
@@ -159,7 +160,7 @@ class TimelineLabelRow extends StatefulWidget {
   final bool hidden, solo, clip;
   final bool? lanes; // Whether its keyframed properties are expanded; null if the layer has no keyframes.
   final VoidCallback onLanes, onSelect, onEye, onSolo, onLock, onClip;
-  final ValueChanged<Offset>? onMenu;
+  final ValueChanged<Offset>? onLink, onMenu;
   @override
   State<TimelineLabelRow> createState() => _LabelRowState();
 }
@@ -259,6 +260,21 @@ class _LabelRowState extends State<TimelineLabelRow> {
             tip: widget.clip ? 'Release Clipping Mask' : 'Clip to Layer Below',
             onTap: widget.onClip,
           ),
+          link:
+              widget.onLink != null ||
+                  r.linkedGroupColors.isNotEmpty ||
+                  (isGroup && r.linkedMemberCount > 0)
+              ? _LinkButton(
+                  key: ValueKey('ws-tl-link-${r.id}'),
+                  isGroup: isGroup,
+                  groupTone: r.tone ?? WindowTokens.accent,
+                  linkedGroupColors: r.linkedGroupColors,
+                  linkedMemberCount: r.linkedMemberCount,
+                  lit: _h || sel,
+                  onLink: widget.onLink,
+                )
+              : null,
+          linkAccent: r.linkHighlight,
           more: widget.onMenu == null
               ? null
               : _MenuButton(
@@ -317,6 +333,140 @@ class _Toggle extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Compact link button on a timeline row: shows group color dots when linked, a tinted link chip on linked groups,
+/// or a quiet link glyph on hover/selection, and opens the 1-click link popup menu.
+class _LinkButton extends StatelessWidget {
+  const _LinkButton({
+    super.key,
+    required this.isGroup,
+    required this.groupTone,
+    required this.linkedGroupColors,
+    required this.linkedMemberCount,
+    required this.lit,
+    required this.onLink,
+  });
+
+  final bool isGroup;
+  final Color groupTone;
+  final List<Color> linkedGroupColors;
+  final int linkedMemberCount;
+  final bool lit;
+  final ValueChanged<Offset>? onLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasMemberLinks = linkedGroupColors.isNotEmpty;
+    final hasGroupLinks = isGroup && linkedMemberCount > 0;
+    final tip = hasGroupLinks
+        ? 'Linked to $linkedMemberCount layer${linkedMemberCount == 1 ? '' : 's'} — click to manage'
+        : hasMemberLinks
+        ? 'Linked to ${linkedGroupColors.length == 1 ? 'group' : '${linkedGroupColors.length} groups'} — click to manage'
+        : isGroup
+        ? 'Link layers to this group'
+        : 'Link to group';
+    final linkInk = Grey.light && groupTone.computeLuminance() > 0.45
+        ? Color.lerp(groupTone, Grey.g100, 0.48)!
+        : groupTone;
+    final memberInk =
+        hasMemberLinks &&
+            Grey.light &&
+            linkedGroupColors.first.computeLuminance() > 0.45
+        ? Color.lerp(linkedGroupColors.first, Grey.g100, 0.48)!
+        : (hasMemberLinks ? linkedGroupColors.first : Grey.g76);
+    return Builder(
+      builder: (ctx) => Pressable(
+        tip: tip,
+        onTap: onLink == null
+            ? null
+            : () {
+                final box = ctx.findRenderObject() as RenderBox?;
+                final pos = box == null
+                    ? Offset.zero
+                    : box.localToGlobal(Offset(0, box.size.height));
+                onLink!(pos);
+              },
+        builder: (_, hot) => SizedBox(
+          width: Shape.z(20),
+          height: TimelineMetrics.row - 1,
+          child: Center(
+            child: Container(
+              width: Shape.z(17),
+              height: Shape.z(17),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: hot
+                    ? WindowTokens.raised
+                    : hasGroupLinks
+                    ? groupTone.withValues(alpha: Grey.light ? 0.26 : 0.20)
+                    : null,
+                border: !hot && hasGroupLinks && Grey.light
+                    ? Border.all(
+                        color: linkInk.withValues(alpha: 0.35),
+                        width: 0.75,
+                      )
+                    : null,
+                borderRadius: Shape.round(WindowTokens.chipRadius),
+              ),
+              child: hasMemberLinks && !hot
+                  ? _LinkDots(colors: linkedGroupColors)
+                  : Glyph(
+                      TimelineGlyphs.link,
+                      size: 10,
+                      color: hasGroupLinks
+                          ? linkInk
+                          : hasMemberLinks
+                          ? memberInk
+                          : (hot ? Grey.g95 : (lit ? Grey.g76 : Grey.g38)),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LinkDots extends StatelessWidget {
+  const _LinkDots({required this.colors});
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = colors.length > 3 ? colors.sublist(0, 3) : colors;
+    final rim = Grey.light
+        ? Border.all(color: Grey.g100.withValues(alpha: 0.24), width: 0.6)
+        : null;
+    if (shown.length == 1) {
+      return Container(
+        width: Shape.z(6),
+        height: Shape.z(6),
+        decoration: BoxDecoration(
+          color: shown.first,
+          shape: BoxShape.circle,
+          border: rim,
+        ),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < shown.length; i++) ...[
+          if (i > 0) SizedBox(width: Shape.s(1.5)),
+          Container(
+            width: Shape.z(4.5),
+            height: Shape.z(4.5),
+            decoration: BoxDecoration(
+              color: shown[i],
+              shape: BoxShape.circle,
+              border: rim,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 /// Compact three-dot menu trigger for layer/group actions, anchored under the button.

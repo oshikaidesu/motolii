@@ -1,5 +1,10 @@
+import 'dart:ui' show Color;
+
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspector_state.dart';
+
+/// A linked group that affects the currently inspected member layer via `group_links`.
+typedef LinkedByGroup = ({int id, String name, Color color});
 
 /// The layer the Inspector shows, as its caller describes it: its kind and name, and its cards.
 /// With no layer selected its kind is [Kind.none], and its cards are whatever the caller shows then.
@@ -22,6 +27,7 @@ class InspectedLayer {
     this.soloDimmed = false,
     this.multiOp = MultiEditOp.delta,
     this.mixed = const {},
+    this.linkedByGroups = const [],
   });
 
   /// The kind of the layer, or [Kind.none] when no layer is selected.
@@ -71,4 +77,7 @@ class InspectedLayer {
 
   /// Inspector parameter IDs (e.g. `v_x`) whose values differ across multi-selected layers.
   final Set<String> mixed;
+
+  /// Linked groups affecting this layer via `group_links` (shown on member layers for quick jump/unlink).
+  final List<LinkedByGroup> linkedByGroups;
 }

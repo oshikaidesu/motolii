@@ -2,8 +2,8 @@ import 'dart:async' show unawaited;
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/group/group_body.dart'
-    show formatGroupLinks, parseGroupLinks;
+import 'package:motolii/workspace/state/layers/group_links.dart'
+    show createLinkedGroup, linkedMembersOf, setLayersLinkedToGroup;
 import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
     show isDetachingAudio, runDetachAudio;
 
@@ -15,8 +15,6 @@ import 'package:motolii/workspace/edits/keyframe_edits.dart'
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraLockTarget, cameraReleaseTarget, cameraTargetOf;
 import 'package:motolii/workspace/state/layer.dart';
-import 'package:motolii/workspace/state/layers/layer_edits.dart'
-    show groupBegin, groupEnd, sayWord;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;
@@ -112,21 +110,16 @@ List<ContextMenuItem> layerContextMenu(
       keys: keys('thing.linkGroup'),
     ),
     for (final g in linkableGroups.take(3))
-      ContextMenuItem('Link to ${g.name}', () {
-        final existing = parseGroupLinks(layerWord(ws, g.id, 'group_links'));
-        final merged = [
-          ...existing,
-          for (final id in pickedIds)
-            if (id != g.id && !existing.contains(id)) id,
-        ];
-        groupBegin(ws);
-        sayWord(ws, g.id, 'group_apply', 'each');
-        sayWord(ws, g.id, 'group_links', formatGroupLinks(merged));
-        ws.after(groupEnd(ws), (_, _) {
-          ws.reread();
-          ws.notice = 'Linked to ${g.name}';
-        });
-      }),
+      ContextMenuItem(
+        'Link to ${g.name}',
+        () => setLayersLinkedToGroup(
+          ws,
+          groupId: g.id,
+          memberIds: pickedIds,
+          linked: true,
+          groupName: g.name,
+        ),
+      ),
     ContextMenuItem('Group and Mask', () => say('thing.groupMask')),
     if (canUngroup)
       ContextMenuItem(
@@ -254,6 +247,68 @@ List<ContextMenuItem> keyframeContextMenu(
       hasKeys ? () => removeKeyframes(ws, ws.keys) : null,
       keys: keys('thing.remove'),
       why: 'No keyframes selected',
+    ),
+  ];
+}
+
+/// 1-click link popup menu opened from a timeline layer row's link icon/dots.
+/// On a group row, toggles which layers are linked into it; on any other layer, toggles which groups link to it
+/// or creates a new linked group from the current selection.
+List<ContextMenuItem> layerLinkMenu(WorkspaceController ws, Layer l) {
+  if (l.kind == LayerKind.group) {
+    final current = linkedMembersOf(l).toSet();
+    final others = [
+      for (final other in ws.layers)
+        if (other.id != l.id) other,
+    ];
+    if (others.isEmpty) {
+      return const [ContextMenuItem('No other layers to link', null)];
+    }
+    return [
+      for (final other in others)
+        ContextMenuItem(
+          current.contains(other.id) ? '✓ ${other.name}' : other.name,
+          () => setLayersLinkedToGroup(
+            ws,
+            groupId: l.id,
+            memberIds: [other.id],
+            linked: !current.contains(other.id),
+            groupName: l.name,
+          ),
+          id: 'link-menu-member-${other.id}',
+        ),
+    ];
+  }
+  final targets = ws.many.contains(l.id) ? ws.many.toList() : <int>[l.id];
+  final targetSet = targets.toSet();
+  final groups = [
+    for (final g in ws.layers)
+      if (g.kind == LayerKind.group && !targetSet.contains(g.id)) g,
+  ];
+  return [
+    for (final g in groups)
+      () {
+        final members = linkedMembersOf(g).toSet();
+        final allLinked = targets.every(members.contains);
+        return ContextMenuItem(
+          allLinked ? '✓ ${g.name}' : g.name,
+          () => setLayersLinkedToGroup(
+            ws,
+            groupId: g.id,
+            memberIds: targets,
+            linked: !allLinked,
+            groupName: g.name,
+          ),
+          id: 'link-menu-group-${g.id}',
+        );
+      }(),
+    if (groups.isNotEmpty) const ContextMenuItem.rule(),
+    ContextMenuItem(
+      targets.length > 1
+          ? '+ New Linked Group (${targets.length})'
+          : '+ New Linked Group',
+      () => createLinkedGroup(ws, targets),
+      id: 'link-menu-new-group',
     ),
   ];
 }

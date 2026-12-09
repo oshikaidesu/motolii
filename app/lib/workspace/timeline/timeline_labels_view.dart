@@ -293,6 +293,7 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         },
                         clip: l.clipped,
                         onClip: () => flags.toggleClipped(l.id),
+                        onLink: (pos) => labelLink(l, pos),
                         onMenu: (pos) => labelRight(l, pos),
                       );
                       if (isDragged && lift > 0) {

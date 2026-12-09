@@ -274,21 +274,27 @@ abstract final class BaseControls {
           t.solo,
           t.lock,
           t.clip,
+          if (t.link != null) t.link!,
           if (t.more != null) t.more!,
         ],
       ),
     );
+    final baseBg = banded
+        ? (t.selected
+              ? Grey.g20
+              : (t.hot ? Grey.g15 : (t.index.isEven ? Grey.bandA : Grey.bandB)))
+        : null;
+    final linkedTint = banded && !t.selected && t.linkAccent != null
+        ? Color.alphaBlend(
+            t.linkAccent!.withValues(alpha: Grey.light ? 0.11 : 0.14),
+            baseBg!,
+          )
+        : baseBg;
     return NakedButton(
       onPressed: t.onSelect,
       enableFeedback: false,
       child: Container(
-        color: banded
-            ? (t.selected
-                  ? Grey.g20
-                  : (t.hot
-                        ? Grey.g15
-                        : (t.index.isEven ? Grey.bandA : Grey.bandB)))
-            : null,
+        color: linkedTint,
         padding: EdgeInsets.only(bottom: Shape.s(bottom)),
         child: !banded
             ? row
@@ -301,6 +307,16 @@ abstract final class BaseControls {
                       bottom: 0,
                       width: Shape.z(3),
                       child: ColoredBox(color: WindowTokens.accent),
+                    )
+                  else if (t.linkAccent != null)
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: Shape.z(2),
+                      child: ColoredBox(
+                        color: t.linkAccent!.withValues(alpha: 0.85),
+                      ),
                     ),
                   row,
                 ],

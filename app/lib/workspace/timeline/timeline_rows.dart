@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/group_links.dart'
+    show groupsByLinkedMember, linkHighlightGroups, linkedMembersOf;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
@@ -380,6 +382,9 @@ class TimelineRows extends ChangeNotifier {
     }
 
     final byId = {for (final l in ws.layers) l.id: l};
+    final groupsByMember = groupsByLinkedMember(ws.layers);
+    final selectedIds = <int>{?sel, ...ws.many};
+    final highlightByLayer = linkHighlightGroups(ws.layers, selectedIds);
     // Collect descendant preview clips and counts per group in one O(N * depth) pass.
     final groupClipsById = <int, List<GroupPreviewClip>>{};
     final groupCountById = <int, int>{};
@@ -487,6 +492,11 @@ class TimelineRows extends ChangeNotifier {
                   ws.groupOpen(l.id) &&
                   lastRowOfGroup.containsKey(l.id),
               groupRails: railsFor(i),
+              linkedGroupColors: [
+                for (final g in groupsByMember[l.id] ?? const <Layer>[]) g.tone,
+              ],
+              linkedMemberCount: isGroup ? linkedMembersOf(l).length : 0,
+              linkHighlight: highlightByLayer[l.id]?.tone,
             );
           }(),
     ];

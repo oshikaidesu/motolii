@@ -59,6 +59,9 @@ class TimelineRow {
     this.groupCount = 0,
     this.groupOpen = false,
     this.groupRails = const [],
+    this.linkedGroupColors = const [],
+    this.linkedMemberCount = 0,
+    this.linkHighlight,
   });
 
   final int id;
@@ -98,6 +101,11 @@ class TimelineRow {
   final int groupCount;
   final bool groupOpen;
   final List<GroupRail> groupRails;
+
+  /// Label tones of linked groups affecting this row, linked member count (for groups), and active link-selection highlight.
+  final List<Color> linkedGroupColors;
+  final int linkedMemberCount;
+  final Color? linkHighlight;
   @override
   bool operator ==(Object other) =>
       other is TimelineRow &&
@@ -130,6 +138,9 @@ class TimelineRow {
       other.groupCount == groupCount &&
       other.groupOpen == groupOpen &&
       listEquals(other.groupRails, groupRails) &&
+      listEquals(other.linkedGroupColors, linkedGroupColors) &&
+      other.linkedMemberCount == linkedMemberCount &&
+      other.linkHighlight == linkHighlight &&
       other.groupClips.length == groupClips.length &&
       [
         for (var i = 0; i < groupClips.length; i++)
