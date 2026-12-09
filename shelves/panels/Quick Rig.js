@@ -69,22 +69,28 @@ function onAction(action, ctx) {
 
   if (action.id === "audio_bounce") {
     return {
-      notice: "Rigged Audio Bounce on Macro 1",
+      notice: "Rigged Audio Bounce on Scale",
       ops: [
-        { op: "say", layer: id, name: "macro_sources", word: "1 audio 0 1.8 0.05" },
-        { op: "say", layer: id, name: "macro_names", word: "1\tBounce" },
-        { op: "say", layer: id, name: "macro_map", word: "1 scale_x 1 1.25\n1 scale_y 1 1.25" },
+        {
+          op: "say",
+          layer: id,
+          name: "signals",
+          word: "scale_x + 0 0.25 audio 0 1.8 0.05\nscale_y + 0 0.25 audio 0 1.8 0.05",
+        },
       ],
     };
   }
 
   if (action.id === "wave_spin") {
     return {
-      notice: "Rigged Wave Spin on Macro 2",
+      notice: "Rigged Wave Spin on Rotation",
       ops: [
-        { op: "say", layer: id, name: "macro_sources", word: "2 wave sine 0.5 0" },
-        { op: "say", layer: id, name: "macro_names", word: "2\tSpin" },
-        { op: "say", layer: id, name: "macro_map", word: "2 rotate -25 25" },
+        {
+          op: "say",
+          layer: id,
+          name: "signals",
+          word: "rotate + -25 25 wave sine 0.5 0",
+        },
       ],
     };
   }

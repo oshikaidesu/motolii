@@ -58,35 +58,23 @@ void main() {
     expect(parsed.serialize(), raw);
   });
 
-  test('upsertNoiseModPipes writes synchronized independent seeds for Position and shared seed for linked Scale', () {
+  test('upsertNoiseModPipes writes and removes Noise pipes while preserving other signals', () {
     final posRaw = upsertNoiseModPipes(
       rawSignals: 'opacity + 0 1 beat pulse 1 0 4',
       props: const ['x', 'y'],
       groupKey: 'position',
       speed: 0,
       seed: 1.25,
-      independentSeeds: true,
     );
     final posLines = parseSignalLines(posRaw);
     expect(posLines.length, 3);
     expect(posLines[0].pipe!.prop, 'opacity');
     expect(posLines[1].pipe!.prop, 'x');
     expect(posLines[2].pipe!.prop, 'y');
+    expect(posLines[1].pipe!.minProp, 'position_mod_min');
     expect(posLines[1].pipe!.amtProp, 'position_mod_amount');
     expect(posLines[2].pipe!.amtProp, 'position_mod_amount');
     expect(posLines[1].pipe!.phaseProp, 'position_mod_phase');
-    expect(posLines[1].pipe!.args[2], isNot(posLines[2].pipe!.args[2]));
-
-    final scaleRaw = upsertNoiseModPipes(
-      rawSignals: '',
-      props: const ['scale_x', 'scale_y'],
-      groupKey: 'scale',
-      speed: 1.5,
-      seed: 5.0,
-      independentSeeds: false,
-    );
-    final scaleLines = parseSignalLines(scaleRaw);
-    expect(scaleLines[0].pipe!.args[2], scaleLines[1].pipe!.args[2]);
 
     final removed = upsertNoiseModPipes(
       rawSignals: posRaw,
@@ -94,7 +82,6 @@ void main() {
       groupKey: 'position',
       speed: 0,
       seed: 1.25,
-      independentSeeds: true,
       remove: true,
     );
     expect(parseSignalLines(removed).length, 1);
@@ -153,7 +140,6 @@ void main() {
         groupKey: 'x',
         speed: 0.0,
         seed: 1.25,
-        independentSeeds: false,
       );
       final previews = <String?>[];
       var wordCommits = 0;
@@ -248,7 +234,6 @@ void main() {
         groupKey: 'x',
         speed: 0.0,
         seed: 1.25,
-        independentSeeds: false,
       );
       latestSignals = upsertNoiseModPipes(
         rawSignals: latestSignals,
@@ -256,7 +241,6 @@ void main() {
         groupKey: 'y',
         speed: 0.5,
         seed: 72.55,
-        independentSeeds: false,
       );
 
       final groupCard = CardDeclaration('Group', '''

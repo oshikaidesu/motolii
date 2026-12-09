@@ -104,9 +104,8 @@ struct Solid { color: vec4f };
   return u.color;
 }
 )";
-  auto solid_pass = DawnPass::create(*host, "solid", solid_wgsl,
-                                     WGPUTextureFormat_RGBA8Unorm, 0, 16,
-                                     DawnBlend::Replace, &err);
+  auto solid_pass =
+      DawnPass::create(*host, "solid", solid_wgsl, 0, 16, {}, &err);
   ASSERT_NE(solid_pass, nullptr) << err;
 
   WGPUTexture color_tex =

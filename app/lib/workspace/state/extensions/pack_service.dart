@@ -137,11 +137,11 @@ void _activateInstalledBundle(WorkspaceController ws, PackImportResult res) {
   }
 }
 
-/// Prompts the user for a `.vism` (or legacy `.motoliipack`) file and installs it with hot-reload.
+/// Prompts the user for a `.vism` file and installs it with hot-reload.
 Future<void> importPackFromDialog(WorkspaceController ws) async {
   final picked = await pickFile(
     prompt: 'Import Vism Pack (.vism)',
-    extensions: const ['vism', 'motoliipack', 'zip'],
+    extensions: const ['vism', 'zip'],
   );
   if (picked == null || picked.isEmpty || ws.isDisposed) return;
   await importPacksIntoWorkspace(ws, [picked]);

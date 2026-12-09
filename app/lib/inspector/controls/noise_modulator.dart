@@ -219,9 +219,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
         final muted = first.muted;
         final open = !(doc.flags[_foldFlag] ?? false);
         final curMax = doc.get(amtId) ?? 0.0;
-        final curMin = first.minProp != null
-            ? (doc.get(minId) ?? 0.0)
-            : -curMax;
+        final curMin = doc.get(minId) ?? 0.0;
         final sym = doc.flags[_symFlag] ?? ((curMin + curMax).abs() < 1e-3);
         final minParam = _boundParam(minProp, 'Min', groupKey);
         final maxParam = _boundParam(amtProp, 'Max', groupKey);
@@ -229,17 +227,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
         final modeLabel = (_draftSpeed ?? speed) <= 1e-4 ? 'Scatter' : 'Wiggle';
         final headerTitle = widget.label;
         final cellChip = _cellChipLook();
-
-        void ensureMinPipe() {
-          if (first.minProp != null) return;
-          _writeNoise(
-            doc,
-            groupKey: groupKey,
-            speed: speed,
-            seed: seed,
-            muted: muted,
-          );
-        }
 
         return Container(
           key: ValueKey('inline-noise:${widget.prop}'),
@@ -365,7 +352,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                             caption: 'Min',
                             compact: true,
                             onSet: (v) {
-                              ensureMinPipe();
                               if (sym) {
                                 doc.setMany({minId: v, amtId: -v});
                               } else {
@@ -393,7 +379,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                           final nextSym = !sym;
                           doc.flag(_symFlag, nextSym);
                           if (nextSym) {
-                            ensureMinPipe();
                             final v = (doc.get(amtId) ?? 0.0).abs();
                             doc.setMany({minId: -v, amtId: v});
                           }
@@ -410,7 +395,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                             caption: 'Max',
                             compact: true,
                             onSet: (v) {
-                              ensureMinPipe();
                               if (sym) {
                                 doc.setMany({minId: -v, amtId: v});
                               } else {

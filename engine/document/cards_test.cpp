@@ -595,7 +595,7 @@ TEST(Cards, StageAndEnvironmentSupportGradientImageAndHdrFile) {
   EXPECT_TRUE(doc_say(*st.d, 0, "background_media", "/tmp/bg.png"));
   EXPECT_TRUE(doc_say(*st.d, 0, "hdr_file", "/tmp/studio.hdr"));
   EXPECT_TRUE(doc_say(*st.d, 0, "behind", "hdr"));
-  EXPECT_TRUE(doc_say(*st.d, 0, "behind", "room"));  // legacy alias
+  EXPECT_FALSE(doc_say(*st.d, 0, "behind", "room"));
   EXPECT_TRUE(doc_say(*st.d, 0, "behind", "image"));
   EXPECT_FALSE(doc_say(*st.d, 0, "background", "not-a-hex"));
 

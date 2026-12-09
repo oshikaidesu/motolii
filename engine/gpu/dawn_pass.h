@@ -25,20 +25,6 @@ enum class DawnBlend : uint8_t {
   Multiply,   // multiply RGB (dst, 1 - srcA), src-over alpha
 };
 
-// Maps legacy integer blend code (0..6) with `over` flag to DawnBlend.
-inline DawnBlend dawn_blend_from_legacy(bool over, int blend) {
-  if (!over) return DawnBlend::Replace;
-  switch (blend) {
-    case 1: return DawnBlend::Add;
-    case 2: return DawnBlend::Mask;
-    case 3: return DawnBlend::Erase;
-    case 4: return DawnBlend::AlphaAdd;
-    case 5: return DawnBlend::Screen;
-    case 6: return DawnBlend::Multiply;
-    default: return DawnBlend::AlphaOver;
-  }
-}
-
 // Creation options for DawnPass beyond the standard 2D fullscreen case.
 struct DawnPassOptions {
   uint32_t layered_mask = 0;  // bit i: texture_2d_array<f32>
@@ -81,13 +67,6 @@ class DawnPass {
       const DawnHost& host, const char* label, const char* fragment_wgsl,
       int texture_count, uint32_t uniform_bytes = 0,
       const DawnPassOptions& opts = {}, std::string* error = nullptr);
-
-  // Compatibility overload preserving explicit target_format/blend call sites.
-  static std::unique_ptr<DawnPass> create(
-      const DawnHost& host, const char* label, const char* fragment_wgsl,
-      WGPUTextureFormat target_format, int texture_count,
-      uint32_t uniform_bytes = 0, DawnBlend blend = DawnBlend::Replace,
-      std::string* error = nullptr);
 
   bool draw_ex(const DawnHost& host, WGPUTexture const* inputs, int input_count,
                WGPUTexture target, const DawnDrawOptions& opts = {}) const;

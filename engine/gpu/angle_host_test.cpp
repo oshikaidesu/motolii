@@ -101,9 +101,8 @@ void main() {
   return vec4f(c.r, c.g, 0.75, 1.0);
 }
 )";
-  auto dawn_pass = DawnPass::create(*dawn, "angle_to_dawn_post", wgsl_post,
-                                    final_img->wgpu_format(), 1, 0,
-                                    DawnBlend::Replace, &err);
+  auto dawn_pass =
+      DawnPass::create(*dawn, "angle_to_dawn_post", wgsl_post, 1, 0, {}, &err);
   ASSERT_NE(dawn_pass, nullptr) << err;
 
   SharedImage* inputs[1] = {angle_img.get()};
@@ -153,9 +152,7 @@ TEST(AngleHost, ZeroStallDawnToAngleToDawnWithSharedFence) {
   return vec4f(0.25, 0.5, 0.0, 1.0);
 }
 )";
-  auto gen_pass = DawnPass::create(*dawn, "dawn_gen", wgsl_gen,
-                                   img_a->wgpu_format(), 0, 0,
-                                   DawnBlend::Replace, &err);
+  auto gen_pass = DawnPass::create(*dawn, "dawn_gen", wgsl_gen, 0, 0, {}, &err);
   ASSERT_NE(gen_pass, nullptr) << err;
   ASSERT_TRUE(gen_pass->draw_shared(*dawn, nullptr, 0, *img_a));
 
@@ -184,9 +181,8 @@ void main() {
   return textureSampleLevel(src_tex, src_smp, uv, 0.0);
 }
 )";
-  auto copy_pass = DawnPass::create(*dawn, "dawn_copy", wgsl_copy,
-                                    img_c->wgpu_format(), 1, 0,
-                                    DawnBlend::Replace, &err);
+  auto copy_pass =
+      DawnPass::create(*dawn, "dawn_copy", wgsl_copy, 1, 0, {}, &err);
   ASSERT_NE(copy_pass, nullptr) << err;
   SharedImage* in_b[1] = {img_b.get()};
   ASSERT_TRUE(copy_pass->draw_shared(*dawn, in_b, 1, *img_c));
@@ -238,9 +234,7 @@ void main() {
   return vec4f(c.r * 0.25, c.g, c.b, 1.0);
 }
 )";
-  auto pass = DawnPass::create(*dawn, "hdr_scale", wgsl_tonemap,
-                               out->wgpu_format(), 1, 0, DawnBlend::Replace,
-                               &err);
+  auto pass = DawnPass::create(*dawn, "hdr_scale", wgsl_tonemap, 1, 0, {}, &err);
   ASSERT_NE(pass, nullptr) << err;
   SharedImage* ins[1] = {hdr.get()};
   ASSERT_TRUE(pass->draw_shared(*dawn, ins, 1, *out));
@@ -289,8 +283,7 @@ void main() {
   return textureSampleLevel(src_tex, src_smp, uv, 0.0);
 }
 )";
-  auto pass = DawnPass::create(*dawn, "bench_blit", wgsl, out_img->wgpu_format(),
-                               1, 0, DawnBlend::Replace, &err);
+  auto pass = DawnPass::create(*dawn, "bench_blit", wgsl, 1, 0, {}, &err);
   ASSERT_NE(pass, nullptr) << err;
 
   AngleUniformValue ut;

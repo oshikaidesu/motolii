@@ -33,7 +33,7 @@ void aviutl_put(AviutlRun& r, WGPUTexture from, WGPUTexture to, uint32_t,
   DawnDrawOptions opts{};
   opts.uniform_data = k;
   opts.uniform_bytes = 64;
-  opts.blend_override = (int)dawn_blend_from_legacy(blend >= 0, std::max(blend, 0));
+  opts.blend_override = (int)aviutl_dawn_blend(blend);
   opts.clear_target = blend < 0;
   opts.sampler_mode = sampler;
   r.place->draw_ex(*r.s->dawn, &from, 1, to, opts);

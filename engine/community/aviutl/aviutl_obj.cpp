@@ -86,7 +86,7 @@ int aviutl_pixelshader(lua_State* L) {
   DawnDrawOptions opts{};
   opts.uniform_data = k.empty() ? nullptr : k.data();
   opts.uniform_bytes = (uint32_t)k.size() * 4u;
-  opts.blend_override = (int)dawn_blend_from_legacy(way >= 0, std::max(way, 0));
+  opts.blend_override = (int)aviutl_dawn_blend(way);
   opts.clear_target = way < 0;
   opts.sampler_mode = sampler == "dot"      ? 1
                       : sampler == "loop"   ? 2

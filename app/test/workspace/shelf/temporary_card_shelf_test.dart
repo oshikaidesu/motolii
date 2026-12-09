@@ -70,24 +70,25 @@ void main() {
   );
 
   test(
-    'pruneTileCache removes legacy prefixes and preserves active caches',
+    'pruneTileCache removes files older than maxAge and preserves fresh caches',
     () {
       final tmp = Directory.systemTemp.createTempSync('motolii_prune_test');
       addTearDown(() => tmp.deleteSync(recursive: true));
-      File('${tmp.path}/copies_abc.png').writeAsStringSync('old');
-      File('${tmp.path}/program24_xyz.png').writeAsStringSync('old');
-      File('${tmp.path}/copies4_keep.png').writeAsStringSync('new');
-      File('${tmp.path}/program16_keep.png').writeAsStringSync('new');
+      final oldFile = File('${tmp.path}/old_tile.png')
+        ..writeAsStringSync('old');
+      oldFile.setLastModifiedSync(
+        DateTime.now().subtract(const Duration(days: 60)),
+      );
+      final freshFile = File('${tmp.path}/fresh_tile.png')
+        ..writeAsStringSync('new');
 
       final removed = pruneTileCache(
         tmp.path,
-        legacyPrefixes: const ['copies_', 'program24_'],
+        maxAge: const Duration(days: 30),
       );
-      expect(removed, 2);
-      expect(File('${tmp.path}/copies_abc.png').existsSync(), isFalse);
-      expect(File('${tmp.path}/program24_xyz.png').existsSync(), isFalse);
-      expect(File('${tmp.path}/copies4_keep.png').existsSync(), isTrue);
-      expect(File('${tmp.path}/program16_keep.png').existsSync(), isTrue);
+      expect(removed, 1);
+      expect(oldFile.existsSync(), isFalse);
+      expect(freshFile.existsSync(), isTrue);
     },
   );
 

@@ -587,9 +587,7 @@ String upsertNoiseModPipes({
   required String groupKey,
   required double speed,
   required double seed,
-  bool independentSeeds = false,
   List<String>? clearProps,
-  bool useMinBound = true,
   bool muted = false,
   bool remove = false,
 }) {
@@ -602,19 +600,18 @@ String upsertNoiseModPipes({
         l,
   ];
   if (remove || props.isEmpty) return serializeSignalLines(kept);
-  final minProp = useMinBound ? modMinProp(groupKey) : null;
+  final minProp = modMinProp(groupKey);
   final amtProp = modAmountProp(groupKey);
   final phaseProp = modPhaseProp(groupKey);
   final nextLines = <SignalLine>[...kept];
-  for (var i = 0; i < props.length; i++) {
-    final axisSeed = independentSeeds ? seed + i * 71.3 : seed;
+  for (final prop in props) {
     final pipe = buildNoiseModPipe(
-      prop: props[i],
+      prop: prop,
       minProp: minProp,
       amtProp: amtProp,
       phaseProp: phaseProp,
       speed: speed,
-      seed: axisSeed,
+      seed: seed,
       muted: muted,
     );
     nextLines.add(

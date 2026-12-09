@@ -36,7 +36,6 @@ struct DocDagState {
 // Ensures `d.core` matches the current SQLite generation (O(1) when unchanged;
 // single sequential SQLite scan directly into CoreDocument on commit/undo).
 void doc_core_refresh(Doc& d);
-inline void doc_core_refresh_store(Doc& d) { doc_core_refresh(d); }
 
 // Reloads a single layer's properties from SQLite directly into `d.core`
 // without touching other layers.
@@ -44,7 +43,6 @@ void doc_core_reload_layer(Doc& d, int layer);
 
 // Marks `d.core` dirty so the next read refreshes from SQLite.
 void doc_core_invalidate(Doc& d);
-inline void doc_core_invalidate_store(Doc& d) { doc_core_invalidate(d); }
 
 // Clears all derived document caches (macros, relations, scripted place cache,
 // look JSON holders) when document revision advances. Set `include_place_layout`

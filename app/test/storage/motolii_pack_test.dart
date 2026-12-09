@@ -20,7 +20,7 @@ void main() {
     );
     File('${srcDir.path}/NeonPulse.vs').writeAsStringSync('// vertex shader');
 
-    final packOut = '${tmp.path}/out/NeonPulse.motoliipack';
+    final packOut = '${tmp.path}/out/NeonPulse.vism';
     final exported = exportMotoliiPack(
       sourceFile: fsFile.path,
       kind: 'effect',
@@ -80,7 +80,7 @@ void main() {
     final exported = exportMotoliiPack(
       sourceFile: panelJs.path,
       kind: 'panel',
-      outPath: '${tmp.path}/GridAlign.motoliipack',
+      outPath: '${tmp.path}/GridAlign.vism',
       name: 'Grid Align',
     );
     final cleanOwn = '${tmp.path}/clean_own';
@@ -102,7 +102,7 @@ void main() {
         'files': ['effects/../../pwned.txt'],
       }),
     );
-    final evilZip = '${tmp.path}/evil.motoliipack';
+    final evilZip = '${tmp.path}/evil.vism';
     final r = Process.runSync('zip', [
       '-rq',
       evilZip,

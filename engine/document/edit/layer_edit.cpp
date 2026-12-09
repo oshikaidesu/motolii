@@ -142,12 +142,10 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
       return d.error = std::string(name) + " is a number, told by set", false;
   }
   if (word && v->words && *v->words && !doc_among(v->words, word)) {
-    const bool behindRoomCompat =
-        !strcmp(name, "behind") && !strcmp(word, "room");
     const bool roomHdrFile = !strcmp(name, "room") && *word &&
                              (std::filesystem::path(word).extension() == ".hdr" ||
                               std::filesystem::path(word).extension() == ".HDR");
-    if (!behindRoomCompat && !roomHdrFile)
+    if (!roomHdrFile)
       return d.error = std::string(name) + " is one of: " + v->words, false;
   }
   // A name that the layer's file has.

@@ -119,27 +119,15 @@ class TileQueue<T> {
     }
   }
 
-  static const _legacyPrefixes = [
-    'copies_',
-    'copies2_',
-    'copies3_',
-    'program_',
-    'program24_',
-  ];
-
-  static void _pruneLegacyOnce() {
+  static void _pruneStaleOnce() {
     if (_pruned || envVar('FLUTTER_TEST') == 'true') return;
     _pruned = true;
     final cacheDir = '$userCacheFolder/tiles';
-    unawaited(
-      Isolate.run(
-        () => pruneTileCache(cacheDir, legacyPrefixes: _legacyPrefixes),
-      ).catchError((_) => 0),
-    );
+    unawaited(Isolate.run(() => pruneTileCache(cacheDir)).catchError((_) => 0));
   }
 
   Future<void> _work() async {
-    _pruneLegacyOnce();
+    _pruneStaleOnce();
     _drawing = true;
     final dir = motoliiDir, draw = this.draw;
     var done = 0;

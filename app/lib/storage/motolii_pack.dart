@@ -15,7 +15,6 @@ import 'package:path/path.dart' as p;
 
 const _packVersion = 1;
 const _vismExtension = '.vism';
-const _legacyPackExtension = '.motoliipack';
 const _allowedRoots = {'effects', 'expressions', 'panels', 'create'};
 const _companionSuffixes = [
   '.vs',
@@ -38,11 +37,11 @@ typedef PackImportResult = ({
   List<String> installedPaths,
 });
 
-/// True if [path] is a `.vism` (or legacy `.motoliipack`) archive, OR a dropped
-/// 1-folder `.vism/` / Vism bundle containing `vism.json`, `motoliipack.json`, `ui.js`, or `*.ui.js`.
+/// True if [path] is a `.vism` archive, OR a dropped 1-folder `.vism/` / Vism
+/// bundle containing `vism.json`, `motoliipack.json`, `ui.js`, or `*.ui.js`.
 bool isMotoliiPackPath(String path) {
   final lower = path.toLowerCase();
-  if (lower.endsWith(_vismExtension) || lower.endsWith(_legacyPackExtension)) {
+  if (lower.endsWith(_vismExtension)) {
     return true;
   }
   try {

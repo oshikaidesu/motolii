@@ -132,11 +132,10 @@ void pruneOldestFiles(
   }
 }
 
-/// Removes obsolete tile cache files under [cacheDir] matching [legacyPrefixes]
-/// or older than [maxAge]. Safe to run in a background isolate; ignores races.
+/// Removes stale tile cache files under [cacheDir] older than [maxAge].
+/// Safe to run in a background isolate; ignores races.
 int pruneTileCache(
   String cacheDir, {
-  required List<String> legacyPrefixes,
   Duration maxAge = const Duration(days: 30),
 }) {
   final dir = Directory(cacheDir);
@@ -145,15 +144,11 @@ int pruneTileCache(
   var removed = 0;
   for (final e in dir.listSync(followLinks: false)) {
     if (e is! File) continue;
-    final name = e.uri.pathSegments.last;
-    final legacy = legacyPrefixes.any(name.startsWith);
     var stale = false;
-    if (!legacy) {
-      try {
-        stale = e.statSync().modified.isBefore(cutoff);
-      } catch (_) {}
-    }
-    if (legacy || stale) {
+    try {
+      stale = e.statSync().modified.isBefore(cutoff);
+    } catch (_) {}
+    if (stale) {
       try {
         e.deleteSync();
         removed++;

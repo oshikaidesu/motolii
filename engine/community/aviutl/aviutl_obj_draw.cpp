@@ -76,7 +76,7 @@ void aviutl_mesh(AviutlRun& r, const AviutlBuf& from, const AviutlBuf& to,
   DawnDrawOptions opts{};
   opts.uniform_data = k;
   opts.uniform_bytes = sizeof k;
-  opts.blend_override = (int)dawn_blend_from_legacy(true, way);
+  opts.blend_override = (int)aviutl_dawn_blend(std::max(way, 0));
   opts.clear_target = false;
   opts.sampler_mode = sampler;
   opts.mesh_corners = corners.data();

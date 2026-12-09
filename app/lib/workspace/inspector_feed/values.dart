@@ -13,7 +13,7 @@ Map<String, bool> layerFlags(WorkspaceController ws, int? id) => {
 
 bool writeFlags(WorkspaceController ws, int? id, Map<String, bool> changed) {
   // View-only inspector flags (card folds, params drawer, range override,
-  // script code fold, transform link, OpenType fold, and macro panel modes).
+  // script code fold, transform link, OpenType fold, and noise row fold/mirror).
   bool looked(String k) =>
       k.endsWith('.open') ||
       k.endsWith('.adv') ||
@@ -21,7 +21,7 @@ bool writeFlags(WorkspaceController ws, int? id, Map<String, bool> changed) {
       k.endsWith('.past') ||
       k.endsWith('.params') ||
       k.startsWith('fold.') ||
-      k.startsWith('macros.') ||
+      k.startsWith('noise.') ||
       k == 'transform.link' ||
       k == 'text.ot';
   for (final e in changed.entries) {

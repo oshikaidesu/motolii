@@ -106,7 +106,7 @@ class EffectCommands {
       ContextMenuItem(revealLabel, () => revealFile(src)),
       if (existsFile(e.id))
         ContextMenuItem(
-          'Export Pack (.motoliipack)…',
+          'Export Pack (.vism)…',
           () => exportPackFromWorkspace(
             ws,
             sourceFile: e.id,

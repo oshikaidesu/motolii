@@ -323,23 +323,6 @@ std::unique_ptr<DawnPass> DawnPass::create(
   return std::unique_ptr<DawnPass>(new DawnPass(std::move(impl)));
 }
 
-std::unique_ptr<DawnPass> DawnPass::create(
-    const DawnHost& host, const char* label, const char* fragment_wgsl,
-    WGPUTextureFormat target_format, int texture_count, uint32_t uniform_bytes,
-    DawnBlend blend, std::string* error) {
-  DawnPassOptions opts{};
-  opts.default_blend = blend;
-  auto pass = create(host, label, fragment_wgsl, texture_count, uniform_bytes,
-                     opts, error);
-  if (!pass) return nullptr;
-  if (target_format != WGPUTextureFormat_Undefined &&
-      !pass->impl_->pipeline_for(host.device(), target_format, blend)) {
-    if (error) *error = "wgpuDeviceCreateRenderPipeline failed";
-    return nullptr;
-  }
-  return pass;
-}
-
 bool DawnPass::draw_ex(const DawnHost& host, WGPUTexture const* inputs,
                        int input_count, WGPUTexture target,
                        const DawnDrawOptions& opts) const {

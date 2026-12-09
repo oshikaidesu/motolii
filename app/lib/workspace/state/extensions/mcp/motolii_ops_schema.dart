@@ -581,11 +581,10 @@ OpsValidationResult validateAndNormalizeOps(
       if (spec.enumWords != null &&
           word.isNotEmpty &&
           !spec.enumWords!.contains(word)) {
-        // Mirror C++ doc_knows compatibility exceptions (layer_edit.cpp).
-        final behindRoomCompat = prop == 'behind' && word == 'room';
+        // Mirror C++ doc_knows exception for custom .hdr environment paths.
         final roomHdrFile =
             prop == 'room' && word.toLowerCase().endsWith('.hdr');
-        if (!behindRoomCompat && !roomHdrFile) {
+        if (!roomHdrFile) {
           final hint = _closestMatch(word, spec.enumWords!);
           final suggest = hint != null ? ' Did you mean "$hint"?' : '';
           errors.add(

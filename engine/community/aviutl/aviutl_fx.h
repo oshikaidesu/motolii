@@ -247,6 +247,20 @@ DawnPass* aviutl_interop(AviutlRun& r, const std::string& name, bool clip,
                          std::string& why,
                          const AviutlShader** built = nullptr);
 
+// Maps AviUtl integer blend mode (0..6, or < 0 for copy/replace) to DawnBlend.
+inline DawnBlend aviutl_dawn_blend(int blend) {
+  if (blend < 0) return DawnBlend::Replace;
+  switch (blend) {
+    case 1: return DawnBlend::Add;
+    case 2: return DawnBlend::Mask;
+    case 3: return DawnBlend::Erase;
+    case 4: return DawnBlend::AlphaAdd;
+    case 5: return DawnBlend::Screen;
+    case 6: return DawnBlend::Multiply;
+    default: return DawnBlend::AlphaOver;
+  }
+}
+
 }  // namespace motolii
 
 #endif  // MOTOLII_COMMUNITY_AVIUTL_AVIUTL_FX_H_
