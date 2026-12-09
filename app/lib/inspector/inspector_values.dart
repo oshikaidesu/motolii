@@ -197,20 +197,34 @@ class InspectorValues extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Bumps the per-key watcher for [id] if any widget is listening to it.
+  void notifyWatched(String id) {
+    _watched[id]?.value++;
+  }
+
   void str(String id, String x) {
+    final changed = strings[id] != x;
     strings[id] = x;
+    if (changed) _watched[id]?.value++;
     notifyListeners();
   }
 
   void flag(String id, bool x) {
+    final changed = flags[id] != x;
     flags[id] = x;
+    if (changed) _watched[id]?.value++;
     notifyListeners();
   }
 
   /// Updates several flags in one notification (e.g. Fold all / Expand).
   void setFlags(Map<String, bool> next) {
     if (next.isEmpty) return;
-    flags.addAll(next);
+    for (final e in next.entries) {
+      if (flags[e.key] != e.value) {
+        flags[e.key] = e.value;
+        _watched[e.key]?.value++;
+      }
+    }
     notifyListeners();
   }
 

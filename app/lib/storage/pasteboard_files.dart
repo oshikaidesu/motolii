@@ -106,10 +106,3 @@ void onDroppedPayload(void Function(DroppedPayload payload)? onPayload) {
     onPayload(payload);
   });
 }
-
-/// Legacy wrapper for callers that only need dropped file paths.
-void onDroppedFiles(void Function(List<String> paths) onPaths) {
-  onDroppedPayload((p) {
-    if (p.paths.isNotEmpty) onPaths(p.paths);
-  });
-}

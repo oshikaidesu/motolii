@@ -182,13 +182,9 @@ void main() {
               ),
               live: live,
               child: const InlineNoiseModulator(
-                showTargetLabel: true,
-                target: SignalPopoverTarget(
-                  label: 'Position X',
-                  props: ['x'],
-                  groupKey: 'x',
-                  unit: 'px',
-                ),
+                prop: 'x',
+                label: 'Position X',
+                unit: 'px',
               ),
             ),
           ),

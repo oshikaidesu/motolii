@@ -587,7 +587,7 @@ String upsertNoiseModPipes({
   required String groupKey,
   required double speed,
   required double seed,
-  required bool independentSeeds,
+  bool independentSeeds = false,
   List<String>? clearProps,
   bool useMinBound = true,
   bool muted = false,

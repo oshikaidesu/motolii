@@ -50,7 +50,6 @@ struct Params {
     groupKey: 'x',
     speed: 0.0,
     seed: 14.5,
-    independentSeeds: false,
   );
   rawSignals = upsertNoiseModPipes(
     rawSignals: rawSignals,
@@ -58,7 +57,6 @@ struct Params {
     groupKey: 'y',
     speed: 0.45,
     seed: 72.5,
-    independentSeeds: false,
   );
 
   return Container(

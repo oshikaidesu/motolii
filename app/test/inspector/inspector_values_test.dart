@@ -328,6 +328,25 @@ struct Media {
     });
   });
 
+  test('str, flag, setFlags and notifyWatched bump per-key watchers only on change', () {
+    final doc = _doc();
+    final sWatch = doc.watch('v_signals');
+    final fWatch = doc.watch('noise.fold.x');
+    final otherWatch = doc.watch('noise.fold.y');
+    doc.str('v_signals', 'x + -1 1 wave noise 0 1');
+    expect(sWatch.value, 1);
+    doc.str('v_signals', 'x + -1 1 wave noise 0 1');
+    expect(sWatch.value, 1);
+    doc.flag('noise.fold.x', true);
+    expect((fWatch.value, otherWatch.value), (1, 0));
+    doc.flag('noise.fold.x', true);
+    expect(fWatch.value, 1);
+    doc.setFlags({'noise.fold.x': false, 'noise.fold.y': false});
+    expect((fWatch.value, otherWatch.value), (2, 1));
+    doc.notifyWatched('v_signals');
+    expect(sWatch.value, 2);
+  });
+
   test('dispose shuts the field counters too', () {
     final doc = InspectorValues(Kind.shape), amount = doc.watch('v_amount');
     doc.dispose();

@@ -80,6 +80,12 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/workspace.dart';
 
+/// True when [name] is a dynamically created Noise modulator numeric property.
+bool isModNumericProp(String name) =>
+    (name.length > 11 && name.endsWith('_mod_amount')) ||
+    (name.length > 8 && name.endsWith('_mod_min')) ||
+    (name.length > 10 && name.endsWith('_mod_phase'));
+
 /// Returns true when a document change only mutated numeric, non-structural
 /// fields on [selectedLayerId] so the Inspector can push live numbers to
 /// individual watching fields instead of rebuilding the whole panel tree.
@@ -218,7 +224,6 @@ void addNoiseModPropToGroup(
     groupKey: prop,
     speed: 0.0,
     seed: seed,
-    independentSeeds: false,
   );
   final minId = InspectorKey.value(modMinProp(prop));
   final amtId = InspectorKey.value(modAmountProp(prop));
@@ -386,12 +391,32 @@ class _InspectorPanelState extends State<InspectorPane> {
       ));
   int? _frame;
   String? _cards; // (the picked thing's cards, titles and values, as last read)
+  // Only Inspector-relevant view keys trigger Inspector rebuilds (ignoring 60fps stage.eye orbits, zoom, tools, etc.).
+  Object _inspectorViewSig(WorkspaceController ws) {
+    final pinned = ws.viewOf<List<PinnedCardEntry>>(
+      inspectorPinnedCardsViewKey,
+      const [],
+    );
+    final unpinned = ws.viewOf<Set<PinnedCardEntry>>(
+      inspectorUnpinnedDefaultsViewKey,
+      const {},
+    );
+    return (
+      Object.hashAll(pinned),
+      Object.hashAllUnordered(unpinned),
+      ws.view[inspectorPickPropGroupViewKey],
+      ws.view[multiEditOpViewKey],
+      ws.view[multiKindFilterViewKey],
+      ws.view['stage.pickTarget'],
+    );
+  }
+
   Object _now(WorkspaceController ws) => (
     ws.rev,
     _id(ws),
     ws.selection.revision,
     ws.animating,
-    ws.on[WorkspaceAspect.view]!.value,
+    _inspectorViewSig(ws),
   );
 
   // Fast path: when only numeric, non-structural values changed, push live updates directly to watching fields.
@@ -416,7 +441,8 @@ class _InspectorPanelState extends State<InspectorPane> {
       previousCardsSignature: prevCards,
       changedValues: c.values,
       shapingNames: shapingNamesOf(ws),
-      hasNumericRange: (name) => layerRangeOf(ws, t, name) != null,
+      hasNumericRange: (name) =>
+          layerRangeOf(ws, t, name) != null || isModNumericProp(name),
       isLayerReference: (name) => shownFactOf(ws, name)?.look == 'thing',
       isColourPart: (name) => isColourPartOf(ws, name),
     );
@@ -437,17 +463,17 @@ class _InspectorPanelState extends State<InspectorPane> {
     if (now != _seen) {
       _seen = now;
       _frame = ws.frame;
-      if (was is (int, int?, int, bool, int) && was.$2 != _id(ws)) {
+      if (was is (int, int?, int, bool, Object) && was.$2 != _id(ws)) {
         _cards = null;
         // Drop any text range or character-class scope from the previous layer.
         wordsPicked.value = null;
         textClassPicked.value = null;
       }
-      if (was is (int, int?, int, bool, int) &&
+      if (was is (int, int?, int, bool, Object) &&
           was.$2 == _id(ws) &&
           was.$3 == ws.selection.revision &&
           was.$4 == ws.animating &&
-          was.$5 == ws.on[WorkspaceAspect.view]!.value &&
+          was.$5 == _inspectorViewSig(ws) &&
           ws.many.length <= 1 &&
           _onlyNumbers(ws)) {
         _tellLive(ws);
@@ -537,7 +563,7 @@ class _InspectorPanelState extends State<InspectorPane> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view});
+    final ws = WorkspaceScope.read(context);
     if (ws != _ws) {
       for (final a in _hears) {
         _ws?.on[a]!.removeListener(_changed);
@@ -574,7 +600,7 @@ class _InspectorPanelState extends State<InspectorPane> {
 
   @override
   Widget build(BuildContext context) {
-    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view}),
+    final ws = WorkspaceScope.read(context),
         l = _layerOf(ws),
         k = _kindOf(l),
         own = widget.only == null,

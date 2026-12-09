@@ -19,7 +19,7 @@ import 'package:motolii/storage/flutter_reload.dart'
 import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/motolii_pack.dart' show isMotoliiPackPath;
 import 'package:motolii/storage/pasteboard_files.dart'
-    show clipboardFilePaths, drainOpenedFiles, onDroppedFiles, onDroppedPayload;
+    show clipboardFilePaths, drainOpenedFiles, onDroppedPayload;
 import 'package:motolii/workspace/state/extensions/pack_service.dart'
     show importPacksIntoWorkspace;
 import 'package:motolii/storage/project_files.dart' show projectFilesIn;
@@ -98,7 +98,9 @@ class WorkspaceState extends State<Workspace> {
     ws.onReload = reloadApp;
     MotoliiMcpBridge.instance.attach(ws);
     customPanelBodyBuilder = JsPanelTool.new;
-    onDroppedFiles(_addDroppedPaths);
+    onDroppedPayload((p) {
+      if (p.paths.isNotEmpty) _addDroppedPaths(p.paths);
+    });
     final resumed = consumeRestartResume();
     final doc = resumed?.doc ?? widget.document ?? untitledProjectPath();
     home = resumed?.home ?? true;
@@ -159,10 +161,11 @@ class WorkspaceState extends State<Workspace> {
   (String?, String)? _framed;
 
   // A read of the document comes with every step of a drag: the window is built again only when what it shows
-  // of the document differs.
+  // of the document differs. Skip menu construction during active live scrubbing; the settled commit updates it.
   void _rebuildMenus() {
     if (!mounted) return;
     final open = projectOpen(ws);
+    if (open && ws.live.scrubbing.value && _framed != null) return;
     if (open) _menusNow = menus();
     final frame = open ? (ws.document, menusShown(_menusNow)) : null;
     if (frame != _framed) setState(() {});

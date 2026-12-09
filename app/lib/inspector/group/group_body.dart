@@ -246,18 +246,11 @@ class _GroupBodyState extends State<GroupBody> {
                 builder: (_) {
                   final param = _findParam(doc, prop);
                   return InlineNoiseModulator(
-                    showTargetLabel: true,
-                    target: SignalPopoverTarget(
-                      label: propDisplayLabel(
-                        prop,
-                        fallback: param?.label ?? '',
-                      ),
-                      props: [prop],
-                      groupKey: prop,
-                      unit: param?.unit ?? '',
-                      min: param?.min,
-                      max: param?.max,
-                    ),
+                    prop: prop,
+                    label: propDisplayLabel(prop, fallback: param?.label ?? ''),
+                    unit: param?.unit ?? '',
+                    min: param?.min,
+                    max: param?.max,
                   );
                 },
               ),

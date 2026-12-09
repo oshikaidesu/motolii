@@ -430,16 +430,11 @@ class Motolii {
   final layerSnapshots = <int, Map<String, dynamic>>{};
   Map<String, dynamic> momentSnapshot = const {'layer': {}};
   // Binary: [now, count, ids..., 26-doubles-per-layer..., the last frame's two times]. NaN = absent.
-  late final bool _hasTimeLayout = _lib!.providesSymbol('motolii_time_layout');
-  // The numbers read where the engine keeps them, with no copy (motolii_time_numbers). They stay as they are
-  // until they are asked for again, and are the engine's: gone when it is closed.
+  // Zero-copy view into the engine's TripleBuffer (valid until the next read or close).
   late final bool _hasTimeNumbers = _lib!.providesSymbol(
     'motolii_time_numbers',
   );
   late final _count = malloc<Int>();
-  // For an engine without that call: a copy, in a buffer as large as the layers need.
-  Pointer<Double>? _timeBuf;
-  int _timeRoom = 0;
   Float64List timeLayout = Float64List(0);
   Map<int, int> timeIndex = const {};
   int _documentAt = -1, _momentAt = -1;
@@ -595,33 +590,14 @@ class Motolii {
     }
     final documentTook = clock.elapsedMicroseconds;
     if (which & 2 != 0) {
-      var layoutSize = 0;
       if (_hasTimeNumbers) {
         final numbers = bindings.motolii_time_numbers(handle, _count);
-        layoutSize = _count.value;
-        if (layoutSize >= 2) timeLayout = numbers.asTypedList(layoutSize);
-      } else if (_hasTimeLayout) {
-        layoutSize = bindings.motolii_time_layout(
-          handle,
-          _timeBuf ?? nullptr,
-          _timeRoom,
-        );
-        if (layoutSize > _timeRoom) {
-          if (_timeBuf case final was?) malloc.free(was);
-          _timeBuf = malloc<Double>(_timeRoom = layoutSize);
-          layoutSize = bindings.motolii_time_layout(
-            handle,
-            _timeBuf!,
-            _timeRoom,
-          );
-        }
-        if (layoutSize >= 2) timeLayout = _timeBuf!.asTypedList(layoutSize);
-      }
-      if (_hasTimeNumbers || _hasTimeLayout) {
+        final layoutSize = _count.value;
         if (layoutSize < 2) {
           timeLayout = Float64List(0);
           timeIndex = const {};
         } else {
+          timeLayout = numbers.asTypedList(layoutSize);
           final n = timeLayout[1].toInt();
           final base = 2 + n;
           // Where each layer's numbers lie depends on the layers and their order alone: the index is made
@@ -728,10 +704,6 @@ class Motolii {
     _close(handle);
     malloc.free(_version);
     malloc.free(_count);
-    if (_timeBuf case final copy?) {
-      _timeBuf = null;
-      malloc.free(copy);
-    }
   }
 
   void close() {

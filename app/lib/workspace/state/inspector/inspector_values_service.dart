@@ -120,6 +120,27 @@ Map<String, double> layerPlacement(WorkspaceController ws, int id) {
   };
 }
 
+String _cachedSignalsRaw = '';
+List<String> _cachedSignalModProps = const [];
+
+List<String> _signalModPropsOf(String raw) {
+  if (raw.isEmpty) return const [];
+  if (identical(raw, _cachedSignalsRaw) || raw == _cachedSignalsRaw) {
+    return _cachedSignalModProps;
+  }
+  final out = <String>[];
+  for (final line in parseSignalLines(raw)) {
+    final p = line.pipe;
+    if (p == null) continue;
+    if (p.minProp case final m?) out.add(m);
+    if (p.amtProp case final a?) out.add(a);
+    if (p.phaseProp case final ph?) out.add(ph);
+  }
+  _cachedSignalsRaw = raw;
+  _cachedSignalModProps = out;
+  return out;
+}
+
 /// All card values for the selected layer, in the inspector's ids.
 Map<String, double> layerTransform(WorkspaceController ws, int? id) {
   if (ws.inside case final m?) {
@@ -134,17 +155,14 @@ Map<String, double> layerTransform(WorkspaceController ws, int? id) {
     final t = id, at = drawnTime(ws);
     // Adding 0 turns -0.0 into 0.0.
     double r1(double x) => (x * 10).roundToDouble() / 10 + 0;
+    final rawSignals = m.word(t, 'signals');
     final modProps = <String>{
       for (final n in m.values(t))
         if (n.endsWith('_mod_amount') ||
             n.endsWith('_mod_min') ||
             n.endsWith('_mod_phase'))
           n,
-      for (final line in parseSignalLines(m.word(t, 'signals'))) ...[
-        ?line.pipe?.minProp,
-        ?line.pipe?.amtProp,
-        ?line.pipe?.phaseProp,
-      ],
+      ..._signalModPropsOf(rawSignals),
     };
     return {
       // The depth in canvas points. A flat layer shows Flat.

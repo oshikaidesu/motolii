@@ -15,7 +15,7 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart'
     show InspectorCardCache, invalidateCardCache;
 import 'package:motolii/workspace/inspector_feed/panel.dart'
-    show isNumericOnlyInspectorDiff;
+    show isModNumericProp, isNumericOnlyInspectorDiff;
 
 Color _tone() => const Color(0xFF7FB8B0);
 
@@ -131,6 +131,25 @@ void main() {
         expect(eval(changedValues: const [(1, 'text')]), isFalse);
         expect(eval(changedValues: const [(1, 'parent')]), isFalse);
         expect(eval(changedValues: const [(1, 'tint_x')]), isFalse);
+      },
+    );
+
+    test(
+      'isModNumericProp recognizes dynamic Noise modulator bounds and phase',
+      () {
+        expect(isModNumericProp('x_mod_amount'), isTrue);
+        expect(isModNumericProp('x_mod_min'), isTrue);
+        expect(isModNumericProp('x_mod_phase'), isTrue);
+        expect(isModNumericProp('a1b2c3:blur_mod_min'), isTrue);
+        expect(isModNumericProp('_mod_min'), isFalse);
+        expect(isModNumericProp('signals'), isFalse);
+        expect(
+          eval(
+            changedValues: const [(1, 'x_mod_min'), (1, 'x_mod_amount')],
+            hasNumericRange: isModNumericProp,
+          ),
+          isTrue,
+        );
       },
     );
   });

@@ -54,57 +54,23 @@ String propDisplayLabel(String prop, {String fallback = ''}) {
   return prop;
 }
 
-/// One selectable axis inside a multi-axis [SignalPopoverTarget] (e.g. X / Y / Z).
-class SignalAxisOption {
-  const SignalAxisOption({
+/// Collapsible 1-property inline Noise (Scatter / Wiggle) modulator built on [NakedDisclosure].
+/// All parameter cells (Min, Max, Evol, Hz, Seed) and Shuffle share [InspectorSkin.cell] row height.
+class InlineNoiseModulator extends StatefulWidget {
+  const InlineNoiseModulator({
+    super.key,
     required this.prop,
     required this.label,
-    this.defaultOn = true,
+    this.unit = '',
+    this.min,
+    this.max,
   });
 
   final String prop;
   final String label;
-  final bool defaultOn;
-}
-
-/// Configuration describing what property (or grouped axes) an [InlineNoiseModulator] edits.
-class SignalPopoverTarget {
-  const SignalPopoverTarget({
-    required this.label,
-    required this.props,
-    required this.groupKey,
-    this.axes = const [],
-    this.unit = '',
-    this.min,
-    this.max,
-    this.independentSeeds = false,
-  });
-
-  final String label;
-  final List<String> props;
-  final String groupKey;
-  final List<SignalAxisOption> axes;
   final String unit;
   final double? min;
   final double? max;
-  final bool independentSeeds;
-
-  /// All candidate property names managed by this target (all axes when grouped, else [props]).
-  List<String> get allProps =>
-      axes.isEmpty ? props : [for (final a in axes) a.prop];
-}
-
-/// Collapsible 1-property inline Noise modulator built on [NakedDisclosure] with a flat hairline rule.
-/// All 4 parameter cells (± Amount, Evolution, Hz, Seed) and Shuffle share the same [InspectorSkin.cell] row height.
-class InlineNoiseModulator extends StatefulWidget {
-  const InlineNoiseModulator({
-    super.key,
-    required this.target,
-    this.showTargetLabel = false,
-  });
-
-  final SignalPopoverTarget target;
-  final bool showTargetLabel;
 
   @override
   State<InlineNoiseModulator> createState() => _InlineNoiseModulatorState();
@@ -116,15 +82,15 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
   double? _draftSeed;
 
   String get _signalsKey => InspectorKey.value('signals');
-  String get _foldFlag => 'noise.fold.${widget.target.groupKey}';
-  String get _symFlag => 'noise.sym.${widget.target.groupKey}';
+  String get _foldFlag => 'noise.fold.${widget.prop}';
+  String get _symFlag => 'noise.sym.${widget.prop}';
 
   Parameter _boundParam(String propId, String label, String groupKey) {
     final range = modAmountRangeFor(
       groupKey,
-      min: widget.target.min,
-      max: widget.target.max,
-      unit: widget.target.unit,
+      min: widget.min,
+      max: widget.max,
+      unit: widget.unit,
     );
     return Parameter(
       id: propId,
@@ -134,7 +100,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
       max: range.max,
       def: 0,
       dec: range.dec,
-      unit: widget.target.unit,
+      unit: widget.unit,
       open: true,
     );
   }
@@ -150,20 +116,16 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
     open: true,
   );
 
-  List<SignalPipe> _noisePipes(String raw) {
-    final set = widget.target.allProps.toSet();
-    return [
-      for (final l in parseSignalLines(raw))
-        if (l.pipe != null &&
-            set.contains(l.pipe!.prop) &&
-            isNoiseModPipe(l.pipe!))
-          l.pipe!,
-    ];
+  SignalPipe? _noisePipe(String raw) {
+    for (final l in parseSignalLines(raw)) {
+      final p = l.pipe;
+      if (p != null && p.prop == widget.prop && isNoiseModPipe(p)) return p;
+    }
+    return null;
   }
 
   String _candidateNoise(
     InspectorValues doc, {
-    required List<String> props,
     required String groupKey,
     required double speed,
     required double seed,
@@ -171,19 +133,16 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
     bool remove = false,
   }) => upsertNoiseModPipes(
     rawSignals: doc.strings[_signalsKey] ?? '',
-    props: props,
-    clearProps: widget.target.allProps,
+    props: [widget.prop],
     groupKey: groupKey,
     speed: speed,
     seed: seed,
-    independentSeeds: widget.target.independentSeeds,
     muted: muted,
     remove: remove,
   );
 
   void _writeNoise(
     InspectorValues doc, {
-    required List<String> props,
     required String groupKey,
     required double speed,
     required double seed,
@@ -192,7 +151,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
   }) {
     final next = _candidateNoise(
       doc,
-      props: props,
       groupKey: groupKey,
       speed: speed,
       seed: seed,
@@ -203,12 +161,11 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
     doc.str(_signalsKey, next);
   }
 
-  // Matches InspectorSkin.cell height so Shuffle and axis chips align cleanly with NumberField rows.
-  static ChipLook _cellChipLook({bool center = false}) => ChipLook(
+  // Matches InspectorSkin.cell height so Shuffle aligns cleanly with NumberField rows.
+  static ChipLook _cellChipLook() => ChipLook(
     height: 24,
     padX: 7,
     radius: 5,
-    center: center,
     fill: Grey.light ? Grey.g13 : Grey.g20,
     hoverFill: Grey.light ? Grey.g10 : Grey.g26,
     pressedFill: Grey.light ? Grey.g20 : Grey.g15,
@@ -224,17 +181,14 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
-    final defaultMinId = InspectorKey.value(modMinProp(widget.target.groupKey));
-    final defaultAmtId = InspectorKey.value(
-      modAmountProp(widget.target.groupKey),
-    );
-    final defaultPhaseId = InspectorKey.value(
-      modPhaseProp(widget.target.groupKey),
-    );
+    final defaultMinId = InspectorKey.value(modMinProp(widget.prop));
+    final defaultAmtId = InspectorKey.value(modAmountProp(widget.prop));
+    final defaultPhaseId = InspectorKey.value(modPhaseProp(widget.prop));
     return ListenableBuilder(
       listenable: Listenable.merge([
-        doc,
         doc.watch(_signalsKey),
+        doc.watch(_foldFlag),
+        doc.watch(_symFlag),
         doc.watch(defaultMinId),
         doc.watch(defaultAmtId),
         doc.watch(defaultPhaseId),
@@ -244,14 +198,13 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
       ]),
       builder: (context, _) {
         final raw = doc.strings[_signalsKey] ?? '';
-        final pipes = _noisePipes(raw);
-        if (pipes.isEmpty) return const SizedBox.shrink();
+        final first = _noisePipe(raw);
+        if (first == null) return const SizedBox.shrink();
 
-        final first = pipes.first;
-        final amtProp = first.amtProp ?? modAmountProp(widget.target.groupKey);
+        final amtProp = first.amtProp ?? modAmountProp(widget.prop);
         final groupKey = amtProp.endsWith('_mod_amount')
             ? amtProp.substring(0, amtProp.length - 11)
-            : widget.target.groupKey;
+            : widget.prop;
         final minProp = first.minProp ?? modMinProp(groupKey);
         final phaseProp = first.phaseProp ?? modPhaseProp(groupKey);
         final minId = InspectorKey.value(minProp);
@@ -263,9 +216,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
         final seed = first.args.length >= 3
             ? (double.tryParse(first.args[2]) ?? 1.25)
             : 1.25;
-        final muted = pipes.every((p) => p.muted);
-        final activeProps = [for (final p in pipes) p.prop];
-        final activeSet = activeProps.toSet();
+        final muted = first.muted;
         final open = !(doc.flags[_foldFlag] ?? false);
         final curMax = doc.get(amtId) ?? 0.0;
         final curMin = first.minProp != null
@@ -276,17 +227,13 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
         final maxParam = _boundParam(amtProp, 'Max', groupKey);
         final phaseParam = _phaseParam(phaseProp);
         final modeLabel = (_draftSpeed ?? speed) <= 1e-4 ? 'Scatter' : 'Wiggle';
-        final headerTitle = widget.showTargetLabel
-            ? widget.target.label
-            : 'Noise';
+        final headerTitle = widget.label;
         final cellChip = _cellChipLook();
-        final axisChip = _cellChipLook(center: true);
 
         void ensureMinPipe() {
           if (first.minProp != null) return;
           _writeNoise(
             doc,
-            props: activeProps,
             groupKey: groupKey,
             speed: speed,
             seed: seed,
@@ -295,7 +242,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
         }
 
         return Container(
-          key: ValueKey('inline-noise:${widget.target.groupKey}'),
+          key: ValueKey('inline-noise:${widget.prop}'),
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: Grey.g20)),
           ),
@@ -312,7 +259,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
             builder: (_, st, _) {
               final hot = st.isHovered || st.isFocused;
               return Container(
-                key: ValueKey('inline-noise-fold:${widget.target.groupKey}'),
+                key: ValueKey('inline-noise-fold:${widget.prop}'),
                 height: Shape.z(26),
                 color: DarkGrey.transparent,
                 padding: EdgeInsets.only(left: Shape.s(2)),
@@ -365,14 +312,11 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                         size: Shape.z(10),
                         color: muted ? Grey.g44 : ink,
                       ),
-                      key: ValueKey(
-                        'inline-noise-mute:${widget.target.groupKey}',
-                      ),
+                      key: ValueKey('inline-noise-mute:${widget.prop}'),
                       tip: muted ? 'Unmute Noise' : 'Mute Noise',
                       size: Shape.z(18),
                       onTap: () => _writeNoise(
                         doc,
-                        props: activeProps,
                         groupKey: groupKey,
                         speed: speed,
                         seed: seed,
@@ -382,14 +326,11 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                     IconPress(
                       (ink) =>
                           Glyph(AppGlyphs.close, size: Shape.z(8), color: ink),
-                      key: ValueKey(
-                        'inline-noise-remove:${widget.target.groupKey}',
-                      ),
+                      key: ValueKey('inline-noise-remove:${widget.prop}'),
                       tip: 'Remove Noise',
                       size: Shape.z(18),
                       onTap: () => _writeNoise(
                         doc,
-                        props: activeProps,
                         groupKey: groupKey,
                         speed: speed,
                         seed: seed,
@@ -411,50 +352,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (widget.target.axes.length > 1) ...[
-                    Row(
-                      children: [
-                        for (var i = 0; i < widget.target.axes.length; i++) ...[
-                          if (i > 0) SizedBox(width: Shape.s(4)),
-                          Expanded(
-                            child: Chip(
-                              key: ValueKey(
-                                'inline-axis:${widget.target.groupKey}:${widget.target.axes[i].prop}',
-                              ),
-                              label: widget.target.axes[i].label,
-                              on: activeSet.contains(
-                                widget.target.axes[i].prop,
-                              ),
-                              look: axisChip,
-                              onTap: () {
-                                final prop = widget.target.axes[i].prop;
-                                final nextSet = {...activeSet};
-                                if (nextSet.contains(prop)) {
-                                  if (nextSet.length <= 1) return;
-                                  nextSet.remove(prop);
-                                } else {
-                                  nextSet.add(prop);
-                                }
-                                final nextOrdered = [
-                                  for (final a in widget.target.axes)
-                                    if (nextSet.contains(a.prop)) a.prop,
-                                ];
-                                _writeNoise(
-                                  doc,
-                                  props: nextOrdered,
-                                  groupKey: groupKey,
-                                  speed: speed,
-                                  seed: seed,
-                                  muted: muted,
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    SizedBox(height: Shape.s(4)),
-                  ],
                   // Row 1: Keyframeable Min & Max bounds (negative/asymmetric allowed, with optional ± mirror link).
                   Row(
                     children: [
@@ -485,7 +382,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                           size: Shape.z(10),
                           color: sym ? Accent.ink : ink,
                         ),
-                        key: ValueKey('inline-sym:${widget.target.groupKey}'),
+                        key: ValueKey('inline-sym:${widget.prop}'),
                         tip: sym
                             ? 'Unlink Min / Max for asymmetric range'
                             : 'Mirror Min / Max symmetrically (±)',
@@ -544,9 +441,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                       SizedBox(width: Shape.s(4)),
                       Expanded(
                         child: NumberField(
-                          key: ValueKey(
-                            'inline-speed:${widget.target.groupKey}',
-                          ),
+                          key: ValueKey('inline-speed:${widget.prop}'),
                           inline: true,
                           height: InspectorSkin.cell,
                           caption: 'Hz',
@@ -560,7 +455,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                             _draftSpeed = clamped;
                             final cand = _candidateNoise(
                               doc,
-                              props: activeProps,
                               groupKey: groupKey,
                               speed: clamped,
                               seed: _draftSeed ?? seed,
@@ -574,7 +468,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                             if (v != null) {
                               _writeNoise(
                                 doc,
-                                props: activeProps,
                                 groupKey: groupKey,
                                 speed: v,
                                 seed: seed,
@@ -586,7 +479,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                             _draftSpeed = null;
                             _writeNoise(
                               doc,
-                              props: activeProps,
                               groupKey: groupKey,
                               speed: math.max(0.0, v),
                               seed: seed,
@@ -605,9 +497,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                     children: [
                       Expanded(
                         child: NumberField(
-                          key: ValueKey(
-                            'inline-seed:${widget.target.groupKey}',
-                          ),
+                          key: ValueKey('inline-seed:${widget.prop}'),
                           inline: true,
                           height: InspectorSkin.cell,
                           caption: 'Seed',
@@ -622,7 +512,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                             _draftSeed = v;
                             final cand = _candidateNoise(
                               doc,
-                              props: activeProps,
                               groupKey: groupKey,
                               speed: _draftSpeed ?? speed,
                               seed: v,
@@ -636,7 +525,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                             if (v != null) {
                               _writeNoise(
                                 doc,
-                                props: activeProps,
                                 groupKey: groupKey,
                                 speed: speed,
                                 seed: v,
@@ -648,7 +536,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                             _draftSeed = null;
                             _writeNoise(
                               doc,
-                              props: activeProps,
                               groupKey: groupKey,
                               speed: speed,
                               seed: v,
@@ -661,9 +548,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                       ),
                       SizedBox(width: Shape.s(4)),
                       Chip(
-                        key: ValueKey(
-                          'inline-reseed:${widget.target.groupKey}',
-                        ),
+                        key: ValueKey('inline-reseed:${widget.prop}'),
                         label: 'Shuffle',
                         look: cellChip,
                         onTap: () {
@@ -675,7 +560,6 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                               0.25;
                           _writeNoise(
                             doc,
-                            props: activeProps,
                             groupKey: groupKey,
                             speed: speed,
                             seed: nextSeed,

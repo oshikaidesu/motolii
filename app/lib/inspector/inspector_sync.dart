@@ -207,16 +207,22 @@ class InspectorSync {
       _seen.addAll(numbers);
     }
     if (edits.onFlags != null) {
-      if (snapshot.flags.entries.any((e) => doc.flags[e.key] != e.value)) {
-        rebuild = true;
+      for (final e in snapshot.flags.entries) {
+        if (doc.flags[e.key] != e.value) {
+          rebuild = true;
+          doc.flags[e.key] = e.value;
+          doc.notifyWatched(e.key);
+        }
       }
-      doc.flags.addAll(snapshot.flags);
       _seenFlags.addAll(snapshot.flags);
     }
-    if (snapshot.words.entries.any((e) => doc.strings[e.key] != e.value)) {
-      rebuild = true;
+    for (final e in snapshot.words.entries) {
+      if (doc.strings[e.key] != e.value) {
+        rebuild = true;
+        doc.strings[e.key] = e.value;
+        doc.notifyWatched(e.key);
+      }
     }
-    doc.strings.addAll(snapshot.words);
     _seenWords.addAll(snapshot.words);
     // Also cover the case where what is shown differs from the document. A key mark that was just pressed shows lit at once,
     // and an undo that removes the key leaves the document's marks as they were before the press, so only the shown one differs.

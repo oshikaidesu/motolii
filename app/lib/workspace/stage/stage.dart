@@ -119,10 +119,10 @@ class _StageState extends State<_Stage> {
 
   @override
   Widget build(BuildContext context) {
-    // The header and the tools around the image are built for these alone. What follows the playhead and the
-    // image being shown is built in [_AtFrame], on every frame.
-    final ws = WorkspaceScope.of(context, {
-      WorkspaceAspect.document,
+    // The header and the tools around the image are built for these alone (not numeric document scrubs).
+    // What follows the playhead and the image being shown is built in [_AtFrame], on every frame.
+    final ws = WorkspaceScope.of(context, const {
+      WorkspaceAspect.layers,
       WorkspaceAspect.picked,
       WorkspaceAspect.stage,
       WorkspaceAspect.view,

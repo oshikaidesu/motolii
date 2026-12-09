@@ -281,8 +281,11 @@ class TimelineRows extends ChangeNotifier {
     Layer l,
     String name, {
     List<GroupRail> groupRails = const [],
+    RowFlags? flags,
+    bool? anySolo,
   }) {
-    final ws = workspace!, flags = RowFlags(ws);
+    final ws = workspace!, f = flags ?? RowFlags(ws);
+    final solo = anySolo ?? f.anySolo;
     final lane = l.lanes.where((a) => a.name == name).firstOrNull;
     if (lane == null) {
       return TimelineRow(
@@ -315,10 +318,8 @@ class TimelineRows extends ChangeNotifier {
             k.frame,
       },
       tone: l.tone,
-      dim:
-          flags.isEffectivelyHidden(l.id) ||
-          (flags.anySolo && !flags.isEffectivelySolo(l.id)),
-      locked: flags.isEffectivelyLocked(l.id),
+      dim: f.isEffectivelyHidden(l.id) || (solo && !f.isEffectivelySolo(l.id)),
+      locked: f.isEffectivelyLocked(l.id),
       lane: [
         for (final (i, v) in lane.values.indexed)
           (keys[i], hi > lo ? (v - lo) / (hi - lo) : .5),
@@ -336,7 +337,7 @@ class TimelineRows extends ChangeNotifier {
   /// Places the rows of the project as it is now, and returns each row as it is drawn, in the same order as [order].
   List<TimelineRow> layOut() {
     final ws = workspace!;
-    final away = ws.foldedAway, flags = RowFlags(ws);
+    final away = ws.foldedAway, flags = RowFlags(ws), anySolo = flags.anySolo;
     final sel = ws.selected,
         picks = ws.keys,
         ids = {for (final l in ws.layers) l.id},
@@ -345,12 +346,17 @@ class TimelineRows extends ChangeNotifier {
           for (final p in [?sel, ...ws.many]) ?away[p],
         };
     _media.prune(ids);
-    // The lit layers are those selected together and the closed group a selected layer is in.
+    // Reuse ProjectReader's O(1) index when synchronized with ws.layers (falls back for tests mutating ws.layers directly).
+    final projById = ws.project.byId;
+    final byId =
+        projById.length == ws.layers.length &&
+            ws.layers.every((l) => identical(projById[l.id], l))
+        ? projById
+        : {for (final l in ws.layers) l.id: l};
 
     Set<int>? matched;
     if (_filter.isNotEmpty) {
       final q = _filter.toLowerCase();
-      final byId = {for (final l in ws.layers) l.id: l};
       matched = <int>{};
       for (final l in ws.layers) {
         if (l.name.toLowerCase().contains(q) ||
@@ -383,7 +389,6 @@ class TimelineRows extends ChangeNotifier {
       (picksByLayer[k.layer] ??= <int>{}).add(k.frame);
     }
 
-    final byId = {for (final l in ws.layers) l.id: l};
     final groupsByMember = groupsByLinkedMember(ws.layers);
     final selectedIds = <int>{?sel, ...ws.many};
     final highlightByLayer = linkHighlightGroups(ws.layers, selectedIds);
@@ -402,7 +407,7 @@ class TimelineRows extends ChangeNotifier {
           (l.kind == LayerKind.audio
               ? flags.isAudioMuted(l.id)
               : flags.isEffectivelyHidden(l.id)) ||
-          (flags.anySolo && !flags.isEffectivelySolo(l.id));
+          (anySolo && !flags.isEffectivelySolo(l.id));
       void addClip(int groupId) {
         if (l.kind == LayerKind.group) return;
         final seen = groupClipIdsById[groupId] ??= <int>{};
@@ -477,7 +482,7 @@ class TimelineRows extends ChangeNotifier {
             (l.kind == LayerKind.audio
                 ? audioMuted
                 : flags.isEffectivelyHidden(l.id)) ||
-            (flags.anySolo && !flags.isEffectivelySolo(l.id)),
+            (anySolo && !flags.isEffectivelySolo(l.id)),
         locked: flags.isEffectivelyLocked(l.id),
         clipped: l.clipped,
         hasAudio: audio,
@@ -516,7 +521,13 @@ class TimelineRows extends ChangeNotifier {
             when byId[memberId] != null)
           buildLayerRow(byId[memberId]!, i, linkedGhost: true)
         else if (order[i].value case final n?)
-          laneRow(ws.layers[order[i].layer], n, groupRails: railsFor(i))
+          laneRow(
+            ws.layers[order[i].layer],
+            n,
+            groupRails: railsFor(i),
+            flags: flags,
+            anySolo: anySolo,
+          )
         else
           buildLayerRow(ws.layers[order[i].layer], i),
     ];

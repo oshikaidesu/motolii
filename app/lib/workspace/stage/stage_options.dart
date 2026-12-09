@@ -280,6 +280,10 @@ class OptionsStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Only tools displaying live document properties (shape/text/brush/camera) listen to document ticks.
+    if (_tool != 0 || _cameraActive) {
+      WorkspaceScope.of(context, const {WorkspaceAspect.document});
+    }
     final items = _items(context);
     return LayoutBuilder(
       builder: (_, box) => ToolStrip(
