@@ -58,6 +58,7 @@ class TrackBarCommit {
     final Set<int> members;
     var childSpans = const <int, ({int inF, int outF})>{};
     var peerSpans = const <int, ({int inF, int outF})>{};
+    var peerSourceBounds = const <int, (int, int)>{};
     var minIn = layer.inF;
     var maxOut = layer.outF;
     if (kind == SpanDragKind.bar) {
@@ -98,6 +99,9 @@ class TrackBarCommit {
                   !flags.isEffectivelyLocked(id))
                 id: (inF: byId[id]!.inF, outF: byId[id]!.outF),
           };
+          peerSourceBounds = {
+            for (final id in peerSpans.keys) id: ?slip.wholeOf(ws, byId[id]!),
+          };
         }
         if (layer.kind == LayerKind.group) {
           final desc = timeline_service.expandWithDescendants(ws, [layer.id]);
@@ -132,6 +136,7 @@ class TrackBarCommit {
         sourceBounds: slip.whole,
         childSpans: childSpans,
         peerSpans: peerSpans,
+        peerSourceBounds: peerSourceBounds,
       ),
       grabFrame: viewport.view.frameAt(p.dx),
     );

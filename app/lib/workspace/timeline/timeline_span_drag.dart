@@ -23,6 +23,7 @@ class SpanBlock {
     this.sourceBounds,
     this.childSpans = const {},
     this.peerSpans = const {},
+    this.peerSourceBounds = const {},
   });
 
   final int leadId;
@@ -46,6 +47,9 @@ class SpanBlock {
 
   /// Original `(inF, outF)` of other multi-selected unlocked bars trimmed simultaneously with [leadId].
   final Map<int, ({int inF, int outF})> peerSpans;
+
+  /// Optional media source `(minIn, maxOut)` per peer layer so multi-bar trims clamp each video to its own source.
+  final Map<int, (int, int)> peerSourceBounds;
 
   bool get isMulti => memberIds.length > 1;
 }
@@ -380,11 +384,16 @@ class TimelineSpanDrag {
     if (_kind != SpanDragKind.head && _kind != SpanDragKind.tail) return null;
     final orig = b.peerSpans[peerId];
     if (orig == null) return null;
+    final bounds = b.peerSourceBounds[peerId];
     if (_kind == SpanDragKind.head) {
-      final nextIn = (orig.inF + _delta).clamp(0, orig.outF - 1);
+      final lo = bounds != null ? math.max(0, bounds.$1) : 0;
+      final nextIn = (orig.inF + _delta).clamp(lo, orig.outF - 1);
       return nextIn == orig.inF ? null : (inF: nextIn, outF: orig.outF);
     }
-    final nextOut = math.max(orig.inF + 1, orig.outF + _delta);
+    var nextOut = math.max(orig.inF + 1, orig.outF + _delta);
+    if (bounds != null && nextOut > bounds.$2) {
+      nextOut = math.max(orig.inF + 1, bounds.$2);
+    }
     return nextOut == orig.outF ? null : (inF: orig.inF, outF: nextOut);
   }
 

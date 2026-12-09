@@ -14,6 +14,7 @@ import 'package:motolii/workspace/state/document/document_reads.dart'
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/live_edit.dart' show LiveEdit;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/row_flags.dart' show RowFlags;
 
 /// The time of the frame on the canvas (available without waiting for the playhead to sync).
 double drawnTime(WorkspaceController ws) =>
@@ -121,7 +122,13 @@ void writeNumbers(
 }) {
   final m = ws.inside;
   if (m == null) return;
-  final t = id ?? 0;
+  var t = id ?? 0;
+  final flags = RowFlags(ws);
+  if (t > 0 && flags.isEffectivelyLocked(t)) {
+    final unlocked = _withIt(ws, t);
+    if (unlocked.isEmpty) return;
+    t = unlocked.first;
+  }
   ws.live.scrubbing.value = live;
   // A word chosen on one of the engine's own cards is written as that word.
   final said = {
@@ -222,13 +229,58 @@ void writeNumbers(
   }
 }
 
-/// The other layers in the multi-selection besides [t].
-List<int> _withIt(WorkspaceController ws, int t) => ws.many.contains(t)
-    ? [
-        for (final id in ws.many)
-          if (id != t) id,
-      ]
-    : const [];
+/// Unlocked peers in the multi-selection besides [t].
+List<int> _withIt(WorkspaceController ws, int t) {
+  if (!ws.many.contains(t)) return const [];
+  final flags = RowFlags(ws);
+  return [
+    for (final id in ws.many)
+      if (id != t && !flags.isEffectivelyLocked(id)) id,
+  ];
+}
+
+/// Applies only the per-property changes between [oldLead] and [newLead] onto
+/// [peerExisting] so unrelated signal pipes on other selected layers survive.
+String mergeSignalsDiff(String oldLead, String newLead, String peerExisting) {
+  Map<String, List<String>> groupByProp(String raw) {
+    final map = <String, List<String>>{};
+    for (final line in raw.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      final sp = trimmed.indexOf(' ');
+      final prop = sp < 0 ? trimmed : trimmed.substring(0, sp);
+      (map[prop] ??= <String>[]).add(trimmed);
+    }
+    return map;
+  }
+
+  final oldMap = groupByProp(oldLead);
+  final newMap = groupByProp(newLead);
+  final touched = <String>{};
+  for (final prop in {...oldMap.keys, ...newMap.keys}) {
+    final a = oldMap[prop] ?? const <String>[];
+    final b = newMap[prop] ?? const <String>[];
+    var same = a.length == b.length;
+    for (var i = 0; same && i < a.length; i++) {
+      same = a[i] == b[i];
+    }
+    if (!same) touched.add(prop);
+  }
+  if (touched.isEmpty) return peerExisting;
+
+  final out = <String>[];
+  for (final line in peerExisting.split('\n')) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) continue;
+    final sp = trimmed.indexOf(' ');
+    final prop = sp < 0 ? trimmed : trimmed.substring(0, sp);
+    if (!touched.contains(prop)) out.add(trimmed);
+  }
+  for (final prop in touched) {
+    if (newMap[prop] case final lines?) out.addAll(lines);
+  }
+  return out.join('\n');
+}
 
 /// Writes words to the document. While [live], held in engine memory (zero SQLite writes);
 /// on release, committed as one undo step via drag_end.
@@ -240,13 +292,24 @@ bool writeWords(
 }) {
   final m = ws.inside;
   if (m == null) return false;
-  final t = id ?? 0;
+  var t = id ?? 0;
+  final flags = RowFlags(ws);
+  final also = _withIt(ws, t);
+  if (t > 0 && flags.isEffectivelyLocked(t)) {
+    if (also.isEmpty) return false;
+    t = also.first;
+  }
+  final peers = _withIt(ws, t);
+  final hasSignals = changed.keys.any(
+    (k) => InspectorKey.stripValue(k) == 'signals',
+  );
   final wasDragging = ws.live.carriedLayer == t;
   if (live) {
     if (!wasDragging) {
       if (ws.live.isCarry) ws.live.letGo(keep: true);
       if (ws.live.isOpen) ws.live.done();
-      ws.live.hold(t, scrub: true, peers: _withIt(ws, t));
+      // Live previewing `signals` stays on the lead layer so peer pipes are not overwritten.
+      ws.live.hold(t, scrub: true, peers: hasSignals ? const [] : peers);
     }
     for (final e in changed.entries) {
       if (InspectorKey.stripValue(e.key) case final prop?) {
@@ -255,7 +318,7 @@ bool writeWords(
     }
     return true;
   }
-  if (wasDragging) {
+  if (wasDragging && !hasSignals) {
     for (final e in changed.entries) {
       if (InspectorKey.stripValue(e.key) case final prop?) {
         ws.live.updateWord(prop, e.value);
@@ -267,13 +330,25 @@ bool writeWords(
     );
     return true;
   }
+  if (wasDragging && hasSignals) {
+    // Discard lead-only hover preview before writing merged per-layer signals.
+    ws.live.cancel();
+  }
   if (ws.playing) ws.playing = false;
-  final targets = [t, ..._withIt(ws, t)];
+  final targets = [t, ...peers];
+  final oldLeadSignals = hasSignals ? m.word(t, 'signals') : '';
   Iterable<int> say(Motolii m) {
     for (final target in targets) {
       for (final e in changed.entries) {
         if (InspectorKey.stripValue(e.key) case final prop?) {
-          m.sayLater(target, prop, e.value);
+          final value = (prop == 'signals' && target != t)
+              ? mergeSignalsDiff(
+                  oldLeadSignals,
+                  e.value,
+                  m.word(target, 'signals'),
+                )
+              : e.value;
+          m.sayLater(target, prop, value);
         }
       }
     }

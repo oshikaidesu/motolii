@@ -69,9 +69,38 @@ List<SlideEntry> cacheSlide(
   return out;
 }
 
+/// Time-reverses a Bezier easing (`Bezier x1 y1 x2 y2` -> `Bezier (1-x2) (1-y2) (1-x1) (1-y1)`),
+/// preserving any optional leading transition operator prefix.
+String reverseEasingCurve(String easing) {
+  final trimmed = easing.trim();
+  if (trimmed.isEmpty) return easing;
+  final parts = trimmed.split(RegExp(r'\s+'));
+  final bezIdx = parts.indexOf('Bezier');
+  if (bezIdx < 0 || bezIdx + 4 >= parts.length) return easing;
+  final x1 = double.tryParse(parts[bezIdx + 1]);
+  final y1 = double.tryParse(parts[bezIdx + 2]);
+  final x2 = double.tryParse(parts[bezIdx + 3]);
+  final y2 = double.tryParse(parts[bezIdx + 4]);
+  if (x1 == null || y1 == null || x2 == null || y2 == null) return easing;
+  String fmt(double v) {
+    final r = (v * 10000).round() / 10000;
+    return r == r.roundToDouble() ? '${r.round()}' : '$r';
+  }
+
+  final out = List<String>.of(parts);
+  out[bezIdx + 1] = fmt(1.0 - x2);
+  out[bezIdx + 2] = fmt(1.0 - y2);
+  out[bezIdx + 3] = fmt(1.0 - x1);
+  out[bezIdx + 4] = fmt(1.0 - y1);
+  return out.join(' ');
+}
+
 /// Packs a list of (from, to) moves into the tab-delimited format that the
 /// engine's "slide_keys" call reads, and sends it in one FFI call.
 /// When [useExactFrom] is true, each prop sends its exact stored timestamp [p.at].
+/// When a property's moved keyframes invert their chronological order (e.g. stretch
+/// dragged across its anchor), segment easings shift onto the new start keys and
+/// Bezier curves mirror symmetrically.
 Iterable<int> _slideKeysPacked(
   Motolii m,
   List<SlideEntry> cache,
@@ -79,19 +108,76 @@ Iterable<int> _slideKeysPacked(
   List<double> toTimes, {
   bool useExactFrom = false,
 }) {
-  final buf = StringBuffer();
+  final records =
+      <
+        ({
+          int layer,
+          String name,
+          double from,
+          double to,
+          double value,
+          String easing,
+        })
+      >[];
   var i = 0;
   for (final e in cache) {
     for (final p in e.props) {
-      final from = useExactFrom ? p.at : fromTimes[i];
-      buf.write('${e.layer}\t${p.name}\t$from\t${toTimes[i]}\t${p.value}');
-      if (p.easing.isNotEmpty) buf.write('\t${p.easing}');
-      buf.writeln();
+      records.add((
+        layer: e.layer,
+        name: p.name,
+        from: useExactFrom ? p.at : fromTimes[i],
+        to: toTimes[i],
+        value: p.value,
+        easing: p.easing,
+      ));
     }
     i++;
   }
+
+  // Group records by (layer, prop) to detect reversed order and shift/mirror segment easings.
+  final byProp = <(int, String), List<int>>{};
+  for (var idx = 0; idx < records.length; idx++) {
+    final r = records[idx];
+    (byProp[(r.layer, r.name)] ??= <int>[]).add(idx);
+  }
+  final resolvedEasings = [for (final r in records) r.easing];
+  for (final idxs in byProp.values) {
+    if (idxs.length < 2) continue;
+    final origOrder = List<int>.of(idxs)
+      ..sort((a, b) => records[a].from.compareTo(records[b].from));
+    var reversed = true;
+    for (var k = 0; k + 1 < origOrder.length; k++) {
+      if (records[origOrder[k]].to <= records[origOrder[k + 1]].to) {
+        reversed = false;
+        break;
+      }
+    }
+    if (!reversed) continue;
+    // Original segment [k -> k+1] carried origOrder[k].easing; after reversal the
+    // same segment starts at origOrder[k+1] and ends at origOrder[k].
+    final lastOrigEasing = records[origOrder.last].easing;
+    for (var k = 0; k + 1 < origOrder.length; k++) {
+      resolvedEasings[origOrder[k + 1]] = reverseEasingCurve(
+        records[origOrder[k]].easing,
+      );
+    }
+    resolvedEasings[origOrder.first] = lastOrigEasing;
+  }
+
+  final buf = StringBuffer();
+  final touchedLayers = <int>{};
+  for (var idx = 0; idx < records.length; idx++) {
+    final r = records[idx];
+    final ease = resolvedEasings[idx];
+    if ((r.to - r.from).abs() < 1e-9 && ease == r.easing) continue;
+    buf.write('${r.layer}\t${r.name}\t${r.from}\t${r.to}\t${r.value}');
+    if (ease.isNotEmpty) buf.write('\t$ease');
+    buf.writeln();
+    touchedLayers.add(r.layer);
+  }
+  if (touchedLayers.isEmpty) return const [];
   m.later('slide_keys', word: buf.toString());
-  return {for (final e in cache) e.layer};
+  return touchedLayers;
 }
 
 /// Commits all cached keyframes in one `slide_keys` batch from their original frames to [targetFrameOf].
@@ -105,16 +191,17 @@ Iterable<int> commitCachedKeyMoves(
   final frameRate = _frameRateOf(m, fps);
   final fromTimes = <double>[];
   final toTimes = <double>[];
-  final moved = <SlideEntry>[];
+  var anyMoved = false;
   for (final e in cache) {
     final target = targetFrameOf(e.layer, e.frame, e.property);
-    if (target == e.frame) continue;
-    moved.add(e);
+    if (target != e.frame) anyMoved = true;
     fromTimes.add(math.max(0, e.frame) / frameRate);
     toTimes.add(math.max(0, target) / frameRate);
   }
-  if (moved.isEmpty) return const [];
-  return _slideKeysPacked(m, moved, fromTimes, toTimes, useExactFrom: true);
+  if (!anyMoved) return const [];
+  // Pass all cached entries (including an unmoved stretch anchor) so segment
+  // easings shift and mirror cleanly when keys reverse across the anchor.
+  return _slideKeysPacked(m, cache, fromTimes, toTimes, useExactFrom: true);
 }
 
 /// The writes that slide [keys] by [by] frames, for [WorkspaceController.live] to apply at each step of a drag.

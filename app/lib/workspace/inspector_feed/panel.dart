@@ -159,7 +159,7 @@ class _InspectorPanelState extends State<InspectorPane> {
   Object _now(WorkspaceController ws) => (
     ws.rev,
     _id(ws),
-    ws.many.length,
+    ws.selection.revision,
     ws.animating,
     ws.on[WorkspaceAspect.view]!.value,
   );
@@ -364,7 +364,11 @@ class _InspectorPanelState extends State<InspectorPane> {
           () => cardGuideOf(ws, l?.id ?? 0, title, names),
         );
     final flags = RowFlags(ws);
-    final isLocked = l != null && flags.isEffectivelyLocked(l.id);
+    final isLocked =
+        l != null &&
+        (ws.many.length > 1 && ws.many.contains(l.id)
+            ? ws.many.every(flags.isEffectivelyLocked)
+            : flags.isEffectivelyLocked(l.id));
     final isHidden =
         l != null &&
         l.kind != LayerKind.audio &&

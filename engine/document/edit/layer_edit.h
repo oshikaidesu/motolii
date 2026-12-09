@@ -16,6 +16,9 @@ bool doc_knows(Doc& d, int layer, const char* name = nullptr,
                const double* number = nullptr, const char* word = nullptr,
                bool key = false);
 
+// Returns true when `layer` or any ancestor along its `parent` chain is locked.
+bool doc_effectively_locked(Doc& d, int layer);
+
 // Returns the kind of layer that a file makes, by the end of its name, or ""
 // for none. This is the one place that decides it. A sound is a video that is
 // heard and not seen, see doc_add.

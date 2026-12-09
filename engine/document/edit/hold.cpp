@@ -61,7 +61,8 @@ bool doc_hold_layers(Doc& d, int lead, const std::vector<int>& peers) {
   std::vector<int> clean;
   clean.reserve(peers.size());
   for (const int id : peers) {
-    if (id == lead || !doc_knows(d, id)) continue;
+    if (id == lead || !doc_knows(d, id) || doc_effectively_locked(d, id))
+      continue;
     if (std::find(clean.begin(), clean.end(), id) == clean.end())
       clean.push_back(id);
   }
@@ -93,6 +94,16 @@ bool peer_has_held_ancestor(Doc& d, const DocHeld& h, int id) {
   return false;
 }
 
+// Properties inherited along the parent transform/opacity chain; applying a
+// delta to both an ancestor and its descendant would double-apply it.
+bool is_inherited_prop(const char* name) {
+  return !strcmp(name, "x") || !strcmp(name, "y") || !strcmp(name, "z") ||
+         !strcmp(name, "scale_x") || !strcmp(name, "scale_y") ||
+         !strcmp(name, "scale_z") || !strcmp(name, "size") ||
+         !strcmp(name, "rotate") || !strcmp(name, "rotate_x") ||
+         !strcmp(name, "rotate_y") || !strcmp(name, "opacity");
+}
+
 }  // namespace
 
 bool doc_carry_defer_set(bool on) {
@@ -117,11 +128,12 @@ bool doc_hold_bars(Doc& d, const std::vector<int>& layers) {
   DocHeld next;
   next.from[" bar"] = 1.0;
   for (const int id : layers) {
-    if (!doc_knows(d, id)) continue;
+    if (!doc_knows(d, id) || doc_effectively_locked(d, id)) continue;
     if (next.layer < 0) next.layer = id;
     if (!next.bar_from_start.count(id))
       next.bar_from_start[id] = doc_number(d, id, "start", 0, 0);
     for (const int child : doc_under(d, id)) {
+      if (doc_effectively_locked(d, child)) continue;
       if (!next.bar_from_start.count(child))
         next.bar_from_start[child] = doc_number(d, child, "start", 0, 0);
     }
@@ -167,8 +179,13 @@ bool doc_carry_keys(Doc& d, const std::string& spec) {
 }
 
 double doc_own_clock(Doc& d, int t, double by) {
-  if (doc_word(d, t, "kind") == "video")
-    return by * std::fabs(doc_number(d, t, "speed", 0, 1));
+  const std::string kind = doc_word(d, t, "kind");
+  if (kind == "video" || kind == "sound") {
+    // Reversed clips play backward from `from + length * |speed|` down to `from`,
+    // so trimming the head shortens the top end without advancing `begin`.
+    const double spd = doc_number(d, t, "speed", 0, 1);
+    return spd > 0.0 ? by * spd : 0.0;
+  }
   return doc_word(d, t, "script").empty() ? 0.0 : by;
 }
 
@@ -238,6 +255,36 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
   const auto peer_tries = [&](DocHeld::Peer& p, const char* name, double is) {
     return doc_knows(d, p.layer, name, &is) && (p.tried[name] = is, true);
   };
+  // Pre-signal Base(t) capture for multi-layer property drags so signal-driven
+  // leads/peers exchange Base deltas without double-applying signal offsets.
+  const auto was_base = [&](const char* name) {
+    const std::string key = std::string(" base:") + name;
+    auto found = h.from.find(key);
+    if (found == h.from.end()) {
+      const double usual = doc_usual_on(d, h.layer, name);
+      double base = 0.0;
+      const double v = doc_signal_base(d, h.layer, name, now, usual, &base)
+                           ? base
+                           : doc_number(d, h.layer, name, now, usual);
+      found = h.from.emplace(key, v).first;
+    }
+    return found->second;
+  };
+  const auto peer_was_base = [&](DocHeld::Peer& p, const char* name) {
+    const std::string key = std::string(" base:") + name;
+    auto found = p.from.find(key);
+    if (found == p.from.end()) {
+      const double usual = doc_usual_on(d, p.layer, name);
+      double base = 0.0;
+      const double v = doc_signal_base(d, p.layer, name, now, usual, &base)
+                           ? base
+                           : doc_number(d, p.layer, name, now, usual);
+      found = p.from.emplace(key, v).first;
+    }
+    return found->second;
+  };
+  const bool leadHasAncestor =
+      !h.peers.empty() && peer_has_held_ancestor(d, h, h.layer);
   bool ok = true;
   bool matched = false;
   if (!strcmp(by, "place")) {
@@ -252,8 +299,10 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     const math::double3 delta =
         inverse(doc_above(d, h.layer, now).upperLeft()) *
         (cameraWays * math::double3{a / point, -b / point, 0.0});
-    ok = tries("x", x + delta.x) && tries("y", y + delta.y) &&
-         (!moveZ || tries("z", z + delta.z));
+    if (!leadHasAncestor) {
+      ok = tries("x", x + delta.x) && tries("y", y + delta.y) &&
+           (!moveZ || tries("z", z + delta.z));
+    }
     if (ok) {
       for (auto& p : h.peers) {
         if (peer_has_held_ancestor(d, h, p.layer)) continue;
@@ -332,17 +381,19 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       const bool uniform3d = h.from.count(" uniform3d") &&
                              h.from[" uniform3d"] > 0.5;
       if (even || uniform3d) alike(k0, k1, on0, on1, g0, g1, n0, n1);
-      ok = tries("scale_x", on0 ? was("scale_x") * k0 : was("scale_x")) &&
-           tries("scale_y", on1 ? was("scale_y") * k1 : was("scale_y"));
-      if (ok && doc_knows(d, h.layer, "scale_z") && was("scale_z") != 0.0 &&
-          (uniform3d || h.tried.count("scale_z")))
-        ok = tries("scale_z",
-                   uniform3d && (on0 || on1) ? was("scale_z") * k0
-                                             : was("scale_z"));
-      // Reset position if switching from "side" to "scale" (Alt) mid-drag.
-      if (ok && h.tried.count("x")) ok = tries("x", was("x"));
-      if (ok && h.tried.count("y")) ok = tries("y", was("y"));
-      if (ok && h.tried.count("z")) ok = tries("z", was("z"));
+      if (!leadHasAncestor) {
+        ok = tries("scale_x", on0 ? was("scale_x") * k0 : was("scale_x")) &&
+             tries("scale_y", on1 ? was("scale_y") * k1 : was("scale_y"));
+        if (ok && doc_knows(d, h.layer, "scale_z") && was("scale_z") != 0.0 &&
+            (uniform3d || h.tried.count("scale_z")))
+          ok = tries("scale_z",
+                     uniform3d && (on0 || on1) ? was("scale_z") * k0
+                                               : was("scale_z"));
+        // Reset position if switching from "side" to "scale" (Alt) mid-drag.
+        if (ok && h.tried.count("x")) ok = tries("x", was("x"));
+        if (ok && h.tried.count("y")) ok = tries("y", was("y"));
+        if (ok && h.tried.count("z")) ok = tries("z", was("z"));
+      }
       if (ok) {
         for (auto& p : h.peers) {
           if (peer_has_held_ancestor(d, h, p.layer)) continue;
@@ -365,7 +416,7 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
       const double sweep = std::atan2(hy, hx) - std::atan2(gy, gx),
                    rawTo = was("rotate") - sweep * 360.0 / (double)TAU,
                    to = even ? std::round(rawTo / 15.0) * 15.0 : rawTo;
-      ok = tries("rotate", to);
+      if (!leadHasAncestor) ok = tries("rotate", to);
       if (ok) {
         const double delta = to - was("rotate");
         for (auto& p : h.peers) {
@@ -691,14 +742,16 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
         ok && (on != 0.0 || h.from.count("begin")))
       ok = tries("begin", std::max(0.0, was("begin") + on));
   } else {
-    // `by` is the name of a property. Save its original value first, so that it
-    // can be restored when the drag is discarded.
-    const double before = was(by);
+    // `by` is the name of a property. Save its original Base(t) value first so
+    // cancellation restores cleanly and multi-layer peers receive Base deltas.
+    const double beforeBase = was_base(by);
     // `a` is the value the user sees. Subtract macro and signal pipe
     // contributions so dragging edits Base(t) without double-applying them.
     const double nextVal = doc_signal_own(
         d, h.layer, by, now, doc_macro_own(d, h.layer, by, now, a));
-    ok = tries(by, nextVal);
+    const bool inherited = is_inherited_prop(by);
+    const bool skipLead = inherited && leadHasAncestor;
+    ok = skipLead ? true : tries(by, nextVal);
     // Rebuild automatically whenever the layer's recorded build dependencies
     // read this property (or when a mesh shape toggles stroke_width 0 <-> >0).
     const auto needsStrokeToggle = [&](int lid, double prev, double next) {
@@ -708,13 +761,14 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
              it->second.drawn && it->second.drawn->cut;
     };
     bool needsMatch =
-        ok && d.stage &&
+        ok && !skipLead && d.stage &&
         (doc_needs_match_for(d, h.layer, by) ||
-         needsStrokeToggle(h.layer, before, nextVal));
+         needsStrokeToggle(h.layer, beforeBase, nextVal));
     if (ok && !h.peers.empty()) {
-      const double delta = nextVal - before;
+      const double delta = nextVal - beforeBase;
       for (auto& p : h.peers) {
-        const double pBefore = peer_was(p, by);
+        if (inherited && peer_has_held_ancestor(d, h, p.layer)) continue;
+        const double pBefore = peer_was_base(p, by);
         const double pNext = pBefore + delta;
         if (peer_tries(p, by, pNext) && d.stage && !needsMatch &&
             (doc_needs_match_for(d, p.layer, by) ||

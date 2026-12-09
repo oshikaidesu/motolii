@@ -88,6 +88,15 @@ class Selection {
     }
   }
 
+  /// Monotonic counter bumped on every selection mutation so observers detect
+  /// peer swaps even when lead id and selection count stay unchanged.
+  int revision = 0;
+
+  void _notifyChanged() {
+    revision++;
+    _onChanged();
+  }
+
   /// Selects the layer [id], or clears the selection when null.
   void select(int? id) {
     if (id == _selected &&
@@ -102,7 +111,7 @@ class Selection {
     _aim = null;
     _clearTimeItems();
     _onLayerSelected();
-    _onChanged();
+    _notifyChanged();
   }
 
   /// Selects several layers. With [inOrder] the first one leads.
@@ -119,7 +128,7 @@ class Selection {
     } else if (_selected == null || !many.contains(_selected)) {
       _selected = many.last;
     }
-    _onChanged();
+    _notifyChanged();
   }
 
   /// Selects one keyframe, or adds it to the selection when [add] is true.
@@ -131,7 +140,7 @@ class Selection {
     _setTimeItems(keys: next, keyLead: k);
     _selected = k.layer;
     _onLayerSelected();
-    _onChanged();
+    _notifyChanged();
   }
 
   /// Selects exactly these keyframes, for example after a box selection.
@@ -142,14 +151,14 @@ class Selection {
     _setTimeItems(keys: ks, keyLead: lead);
     if (_keys.isNotEmpty) _selected = _keys.first.layer;
     _onLayerSelected();
-    _onChanged();
+    _notifyChanged();
   }
 
   /// Deselects all keyframes and stretches.
   void clearKeys() {
     if (_keys.isEmpty && _stretches.isEmpty) return;
     _clearTimeItems();
-    _onChanged();
+    _notifyChanged();
   }
 
   /// Deselects the selected stretch without touching keyframes.
@@ -157,7 +166,7 @@ class Selection {
     if (_stretches.isEmpty) return;
     _stretches.clear();
     stretchLead = null;
-    _onChanged();
+    _notifyChanged();
   }
 
   /// Resolves the stretch on [layer].[name] starting at frame [from], or null.
@@ -190,7 +199,7 @@ class Selection {
     );
     _selected = layer;
     _onLayerSelected();
-    _onChanged();
+    _notifyChanged();
     if (s != null) _onStretchSelected();
   }
 
@@ -204,7 +213,7 @@ class Selection {
       _selected = (lead ?? _stretches.last).layer;
       _onLayerSelected();
     }
-    _onChanged();
+    _notifyChanged();
     if (_stretches.isNotEmpty) _onStretchSelected();
   }
 
@@ -216,7 +225,7 @@ class Selection {
   set aim(String? to) {
     if (to == _aim) return;
     _aim = to;
-    _onChanged();
+    _notifyChanged();
   }
 
   /// Clears all selection state when switching projects.
@@ -240,11 +249,13 @@ class Selection {
     _stretches.clear();
     stretchLead = null;
     _aim = null;
-    if (had) _onChanged();
+    if (had) _notifyChanged();
   }
 
   /// Brings the selection in line with the layers after they were read again. It tells no one: the reader does.
   void syncWithLayers() {
+    final prevSelected = _selected;
+    final prevManyLen = many.length;
     final layers = _layers();
     final alive = {for (final l in layers) l.id};
     many.removeWhere((id) => !alive.contains(id));
@@ -256,6 +267,9 @@ class Selection {
       // The selected layer is gone: prefer a surviving multi-selected layer, else the first.
       // With nothing selected, the selection stays empty.
       _selected = many.isNotEmpty ? many.last : layers.firstOrNull?.id;
+    }
+    if (_selected != prevSelected || many.length != prevManyLen) {
+      revision++;
     }
     // A selected keyframe stays selected while it exists; a selected stretch moves to that property's next keyframe.
     _keys.removeWhere((k) {

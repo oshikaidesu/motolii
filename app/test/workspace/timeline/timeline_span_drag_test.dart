@@ -347,5 +347,35 @@ void main() {
         });
       },
     );
+
+    test('multi-bar trim clamps each peer video to its own sourceBounds', () {
+      final drag = TimelineSpanDrag();
+      drag.beginBar(
+        kind: SpanDragKind.tail,
+        block: const SpanBlock(
+          leadId: 1,
+          leadIn: 10,
+          leadOut: 50,
+          memberIds: {1},
+          minIn: 10,
+          maxOut: 50,
+          sourceBounds: (10, 200),
+          peerSpans: {2: (inF: 10, outF: 50), 3: (inF: 10, outF: 50)},
+          peerSourceBounds: {
+            2: (10, 65), // video 2 has only 15 frames of headroom left
+          },
+        ),
+        grabFrame: 50,
+      );
+
+      // Extending tail by +40 moves lead (1) and shape peer (3) to 90,
+      // while video peer (2) clamps cleanly at its own source end (65).
+      expect(drag.updateBar(90), isTrue);
+      expect(drag.targetLeadSpan, (inF: 10, outF: 90));
+      expect(drag.targetPeerSpans, {
+        2: (inF: 10, outF: 65),
+        3: (inF: 10, outF: 90),
+      });
+    });
   });
 }

@@ -218,7 +218,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
            false;
   }
   if ((number || word || key) && strcmp(name, "lock") &&
-      doc_number(d, layer, "lock", 0, 0) > 0.5)
+      doc_effectively_locked(d, layer))
     return d.error = "it is locked", false;
   if (number &&
       (!strcmp(name, "connect") || !strcmp(name, "connect_to") ||
@@ -357,12 +357,21 @@ int doc_add(Doc& d, const char* kind, const char* file) {
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? layer : 0;
 }
+bool doc_effectively_locked(Doc& d, int layer) {
+  if (layer <= 0) return false;
+  int cur = layer;
+  for (int hop = 0; cur > 0 && hop < 64; ++hop) {
+    if (doc_number(d, cur, "lock", 0, 0) > 0.5) return true;
+    cur = (int)doc_number(d, cur, "parent", 0, 0);
+  }
+  return false;
+}
 int doc_duplicate(Doc& d, int layer) {
   if (!doc_knows(d, layer)) return d.error = "that is no layer", 0;
   return doc_duplicate_layer(d, layer);
 }
 bool doc_remove(Doc& d, int layer) {
-  if (doc_knows(d, layer) && doc_number(d, layer, "lock", 0, 0) > 0.5)
+  if (doc_knows(d, layer) && doc_effectively_locked(d, layer))
     return d.error = "it is locked", false;
   return doc_knows(d, layer) && doc_erase_layer(d, layer);
 }

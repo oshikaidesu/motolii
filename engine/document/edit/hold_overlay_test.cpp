@@ -11,6 +11,7 @@
 #include "document/edit/easings_put.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
+#include "document/edit/layer_edit.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/relations.h"
@@ -566,6 +567,109 @@ TEST(HoldOverlay, Uniform3DResizePreservesFlatShapeZeroScaleZ) {
   EXPECT_FALSE(h.d->held.tried.count("scale_z"));
   ASSERT_TRUE(doc_let_go(*h.d, true));
   EXPECT_NEAR(doc_number(*h.d, 1, "scale_z", 0.0, 0.0), 0.0, 1e-6);
+}
+
+TEST(HoldOverlay, MultiDragSignalBaseDeltaNoJumpOrDoubleApply) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.AddLayer(2, "shape", 0.0);
+  h.AddLayer(3, "shape", 0.0);
+  h.Put(1, "x", 0.0, 1.0);
+  h.Put(2, "x", 0.0, 2.0);
+  h.Put(3, "x", 0.0, 3.0);
+  // Layer 1 has +0.5 constant signal, layer 2 has none, layer 3 has +0.2.
+  ASSERT_TRUE(doc_say(*h.d, 1, "signals", "x + 0.5 0.5 wave square 1 0 0"));
+  ASSERT_TRUE(doc_say(*h.d, 3, "signals", "x + 0.2 0.2 wave square 1 0 0"));
+  doc_forget(*h.d);
+
+  // At t=0: effective x values are 1.5, 2.0, 3.2.
+  EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 1.5, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 2.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 3, "x", 0.0, 0.0), 3.2, 1e-6);
+
+  // Dragging lead effective x from 1.5 to 1.6 (+0.1) must move every layer's
+  // Base(t) by +0.1 without jumping peer 2 or double-applying peer 3's signal.
+  ASSERT_TRUE(doc_hold_layers(*h.d, 1, {2, 3}));
+  ASSERT_TRUE(doc_carry(*h.d, "x", 1.6, 0.0));
+  EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 1.6, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 2.1, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 3, "x", 0.0, 0.0), 3.3, 1e-6);
+  ASSERT_TRUE(doc_let_go(*h.d, true));
+
+  double b1 = 0, b3 = 0;
+  ASSERT_TRUE(doc_signal_base(*h.d, 1, "x", 0.0, 0.0, &b1));
+  ASSERT_TRUE(doc_signal_base(*h.d, 3, "x", 0.0, 0.0, &b3));
+  EXPECT_NEAR(b1, 1.1, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 2.1, 1e-6);
+  EXPECT_NEAR(b3, 3.1, 1e-6);
+}
+
+TEST(HoldOverlay, ParentAndChildSelectedDoNotDoubleMoveInEitherOrder) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.AddLayer(2, "shape", 0.0);
+  h.Put(1, "x", 0.0, 1.0);
+  h.Put(2, "x", 0.0, 0.5);
+  h.Put(2, "parent", 0.0, 1.0);
+  doc_forget(*h.d);
+
+  // Parent as lead, child as peer: child local x stays unchanged.
+  ASSERT_TRUE(doc_hold_layers(*h.d, 1, {2}));
+  ASSERT_TRUE(doc_carry(*h.d, "x", 1.4, 0.0));
+  EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 1.4, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 0.5, 1e-6);
+  ASSERT_TRUE(doc_let_go(*h.d, false));
+
+  // Child as lead, parent as peer: parent receives +0.4 delta, child stays at 0.5.
+  ASSERT_TRUE(doc_hold_layers(*h.d, 2, {1}));
+  ASSERT_TRUE(doc_carry(*h.d, "x", 0.9, 0.0));
+  EXPECT_NEAR(doc_number(*h.d, 1, "x", 0.0, 0.0), 1.4, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "x", 0.0, 0.0), 0.5, 1e-6);
+  ASSERT_TRUE(doc_let_go(*h.d, false));
+}
+
+TEST(HoldOverlay, InheritedLockProtectsChildrenInHoldBarsAndTimeAlign) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.AddLayer(2, "shape", 1.0);
+  h.AddLayer(3, "shape", 2.0);
+  h.Put(2, "parent", 0.0, 1.0);
+  h.Put(1, "lock", 0.0, 1.0);
+  doc_forget(*h.d);
+
+  EXPECT_TRUE(doc_effectively_locked(*h.d, 1));
+  EXPECT_TRUE(doc_effectively_locked(*h.d, 2));
+  EXPECT_FALSE(doc_effectively_locked(*h.d, 3));
+  EXPECT_FALSE(doc_set(*h.d, 2, "x", 5.0));
+
+  // doc_hold_bars skips locked group & inherited-locked child, moves unlocked layer 3.
+  ASSERT_TRUE(doc_hold_bars(*h.d, {1, 2, 3}));
+  ASSERT_TRUE(doc_carry(*h.d, "bar", 1.5, 0.0));
+  ASSERT_TRUE(doc_let_go(*h.d, true));
+  EXPECT_NEAR(doc_number(*h.d, 1, "start", 0.0, 0.0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "start", 0.0, 0.0), 1.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 3, "start", 0.0, 0.0), 3.5, 1e-6);
+
+  // doc_time_align skips locked layers instead of failing the whole batch.
+  ASSERT_TRUE(doc_time_align(*h.d, {1, 2, 3}, "playhead", 0.5));
+  EXPECT_NEAR(doc_number(*h.d, 1, "start", 0.0, 0.0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 2, "start", 0.0, 0.0), 1.0, 1e-6);
+  EXPECT_NEAR(doc_number(*h.d, 3, "start", 0.0, 0.0), 0.5, 1e-6);
+}
+
+TEST(HoldOverlay, OwnClockAdvancesForwardSoundAndSkipsReverseVideo) {
+  HeldDoc h;
+  h.AddLayer(1, "video", 0.0);
+  h.Put(1, "speed", 0.0, 2.0);
+  h.AddLayer(2, "video", 0.0);
+  h.Put(2, "speed", 0.0, -1.5);
+  h.AddLayer(3, "sound", 0.0);
+  h.Put(3, "speed", 0.0, 1.0);
+  doc_forget(*h.d);
+
+  EXPECT_NEAR(doc_own_clock(*h.d, 1, 0.5), 1.0, 1e-6);
+  EXPECT_NEAR(doc_own_clock(*h.d, 2, 0.5), 0.0, 1e-6);
+  EXPECT_NEAR(doc_own_clock(*h.d, 3, 0.5), 0.5, 1e-6);
 }
 
 }  // namespace

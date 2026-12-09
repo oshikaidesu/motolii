@@ -55,7 +55,7 @@ int doc_copy_above(Doc& d, int layer) {
 }
 
 int doc_split(Doc& d, int layer, double at) {
-  if (doc_knows(d, layer) && doc_number(d, layer, "lock", 0, 0) > 0.5)
+  if (doc_knows(d, layer) && doc_effectively_locked(d, layer))
     return d.error = "it is locked", 0;
   const double start = doc_number(d, layer, "start", 0, 0),
                lasts = doc_number(d, layer, "duration", 0, -1),
@@ -189,21 +189,32 @@ bool doc_let_go(Doc& d, bool keep) {
   doc_act(d);
   const bool prev_together = d.act.together;
   d.act.together = true;
+  bool ok = true;
   if (has_bar_move) {
     for (const auto& [t, s0] : h.bar_from_start) {
+      if (doc_effectively_locked(d, t)) continue;
       const double s1 = std::max(0.0, s0 + h.bar_shift);
       const double actual_by = s1 - s0;
       const double lasts = doc_lasts(d, t);
-      if (!doc_set(d, t, "start", s1)) break;
+      if (!doc_set(d, t, "start", s1)) {
+        ok = false;
+        break;
+      }
       // Moving an open-ended layer right preserves its visible span instead of clipping it at old_seconds.
       if (lasts < 0.0 && actual_by > 1e-9 &&
-          !doc_set(d, t, "duration", std::max(1e-3, old_seconds - s0)))
+          !doc_set(d, t, "duration", std::max(1e-3, old_seconds - s0))) {
+        ok = false;
         break;
-      if (std::fabs(actual_by) > 1e-9 && !doc_keys_by(d, t, actual_by)) break;
+      }
+      if (std::fabs(actual_by) > 1e-9 && !doc_keys_by(d, t, actual_by)) {
+        ok = false;
+        break;
+      }
     }
   }
   const auto commitLayer = [&](int lid, const std::map<std::string, double>& tr,
                                const std::map<std::string, std::string>& sd) {
+    if (tr.empty() && sd.empty()) return true;
     const double at = d.stage ? d.stage->now : 0.0;
     for (const auto& [name, is] : tr) {
       if (has_bar_move && name == "start") continue;
@@ -228,19 +239,23 @@ bool doc_let_go(Doc& d, bool keep) {
         return false;
     return true;
   };
-  if (commitLayer(h.layer, h.tried, h.said)) {
+  if (ok) {
+    ok = commitLayer(h.layer, h.tried, h.said);
     for (const auto& p : h.peers) {
-      if (!commitLayer(p.layer, p.tried, p.said)) break;
+      if (!ok) break;
+      if (doc_effectively_locked(d, p.layer)) continue;
+      ok = commitLayer(p.layer, p.tried, p.said);
     }
   }
   // Carry a full-length stored work area along when a drag extends the project end.
-  if (work_was_full) {
+  if (ok && work_was_full) {
     const double new_seconds = doc_seconds(d);
     if (new_seconds > old_seconds + 1e-3)
       doc_work_is(d, old_work_in, new_seconds);
   }
+  if (!ok) d.act.ok = false;
   d.act.together = prev_together;
-  return doc_acted(d);
+  return doc_acted(d) && ok;
 }
 
 bool doc_sequence(Doc& d, double overlap, double rate) {
@@ -277,6 +292,30 @@ bool doc_sequence(Doc& d, double overlap, double rate) {
 bool doc_time_align(Doc& d, const std::vector<int>& layers,
                     const std::string& how, double now) {
   if (layers.empty()) return d.error = "nothing to line up", false;
+  // Filter out locked layers (including inherited locks) and descendants whose
+  // ancestor is already in the alignment set to avoid double-shifting or rollbacks.
+  std::vector<int> editable;
+  editable.reserve(layers.size());
+  for (const int t : layers) {
+    if (!doc_knows(d, t) || doc_effectively_locked(d, t)) continue;
+    if (std::find(editable.begin(), editable.end(), t) == editable.end())
+      editable.push_back(t);
+  }
+  std::vector<int> active;
+  active.reserve(editable.size());
+  for (const int t : editable) {
+    bool hasAncestorInSet = false;
+    int up = (int)doc_number(d, t, "parent", 0, 0);
+    for (int hop = 0; up > 0 && hop < 64; ++hop) {
+      if (std::find(editable.begin(), editable.end(), up) != editable.end()) {
+        hasAncestorInSet = true;
+        break;
+      }
+      up = (int)doc_number(d, up, "parent", 0, 0);
+    }
+    if (!hasAncestorInSet) active.push_back(t);
+  }
+  if (active.empty()) return d.error = "nothing unlocked to line up", false;
   const double whole = doc_seconds(d);
   // A layer without a duration, such as one drawn in the app, lasts to the end
   // of the project. doc_time_stretch reads it the same way.
@@ -286,13 +325,13 @@ bool doc_time_align(Doc& d, const std::vector<int>& layers,
                : std::max(1e-3, whole - doc_number(d, t, "start", 0, 0));
   };
   double first = 1e18, last = -1e18;
-  for (const int t : layers)
+  for (const int t : active)
     first = std::min(first, doc_number(d, t, "start", 0, 0)),
     last = std::max(last, doc_number(d, t, "start", 0, 0) + lasting(t));
   doc_act(d);
   bool ok = true;
-  double after = doc_number(d, layers[0], "start", 0, 0);
-  for (const int t : layers) {
+  double after = doc_number(d, active[0], "start", 0, 0);
+  for (const int t : active) {
     if (!ok) break;
     const double was = doc_number(d, t, "start", 0, 0), lasts = lasting(t);
     double to = was;

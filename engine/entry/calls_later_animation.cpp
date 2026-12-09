@@ -1,9 +1,12 @@
 // Keyframe, easing, time-edit, drag/preview, and audio commands for motolii_later.
 #include "entry/calls_later_internal.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -203,11 +206,22 @@ int handle_slide_keys(LaterContext& ctx) {
     const auto& [t, prop, from, to, val, easing] = entries[i];
     removed[i] = doc_unkey(d, t, prop.c_str(), from);
   }
+  // Keep colliding target timestamps separated by a sub-frame epsilon so
+  // compressing multiple keys to the same frame never silently drops earlier keys.
+  std::map<std::pair<int, std::string>, std::vector<double>> placed;
   for (size_t i = 0; i < entries.size(); ++i) {
     if (!removed[i]) continue;
     const auto& [t, prop, from, to, val, easing] = entries[i];
-    doc_key(d, t, prop.c_str(), to, val);
-    if (!easing.empty()) doc_easing(d, t, prop.c_str(), to, easing.c_str());
+    auto& used = placed[{t, prop}];
+    double target = to;
+    while (std::any_of(used.begin(), used.end(), [&](double u) {
+      return std::fabs(u - target) < 1e-6;
+    })) {
+      target += 1e-4;
+    }
+    used.push_back(target);
+    doc_key(d, t, prop.c_str(), target, val);
+    if (!easing.empty()) doc_easing(d, t, prop.c_str(), target, easing.c_str());
   }
   return 1;
 }
