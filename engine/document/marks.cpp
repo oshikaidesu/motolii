@@ -87,9 +87,9 @@ bool doc_mark_colour(Doc& d, double at, int colour) {
                            at),
            [&](sqlite3_stmt*) { there = true; });
   if (!there) return d.error = "there is no mark at that moment", false;
-  return colour ? doc_write_key(d, 0, "mark_colour", at, (double)colour, "",
-                                false, false)
-                : doc_erase_key(d, 0, "mark_colour", at, false);
+  return colour
+             ? doc_write_key(d, 0, "mark_colour", at, (double)colour, "", false)
+             : doc_erase_key(d, 0, "mark_colour", at);
 }
 bool doc_guide(Doc& d, const char* axis, double at, bool on) {
   if (strcmp(axis, "x") && strcmp(axis, "y"))
@@ -97,8 +97,8 @@ bool doc_guide(Doc& d, const char* axis, double at, bool on) {
   if (!(std::fabs(at) <= 1e5))
     return d.error = "a guide is within the picture's reach", false;
   const std::string prop = std::string("guide_") + axis;
-  return on ? doc_write_key(d, 0, prop.c_str(), at, 1.0, "", false, false)
-            : doc_erase_key(d, 0, prop.c_str(), at, false);
+  return on ? doc_write_key(d, 0, prop.c_str(), at, 1.0, "", false)
+            : doc_erase_key(d, 0, prop.c_str(), at);
 }
 std::string doc_guides(Doc& d) {
   std::string all;

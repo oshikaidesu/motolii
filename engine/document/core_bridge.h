@@ -98,10 +98,9 @@ bool doc_erase_layer(Doc& d, int layer);
 bool doc_write_batch(Doc& d, const std::function<bool()>& fn);
 bool doc_write_word(Doc& d, int layer, const char* name, const char* word);
 bool doc_write_number(Doc& d, int layer, const char* name, double value);
-// Trailing bool retained only for legacy call sites outside document/edit/.
 bool doc_write_key(Doc& d, int layer, const char* name, double at, double value,
                    const char* explicit_easing = nullptr,
-                   bool replace_stayed = false, bool = false);
+                   bool replace_stayed = false);
 bool doc_write_word_key(Doc& d, int layer, const char* name, double at,
                         const char* word, const char* explicit_easing = nullptr,
                         bool replace_stayed = false);
@@ -118,8 +117,7 @@ bool doc_transform_prop(Doc& d, int layer, const char* name, double scale,
 bool doc_erase_prop(Doc& d, int layer, const char* name);
 bool doc_copy_prop(Doc& d, int layer, const char* src_name,
                    const char* dst_name);
-bool doc_erase_key(Doc& d, int layer, const char* name, double at,
-                   bool = false);
+bool doc_erase_key(Doc& d, int layer, const char* name, double at);
 
 bool doc_write_easing(Doc& d, const char* name, const char* expression);
 bool doc_erase_easing(Doc& d, const char* name);

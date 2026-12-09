@@ -1051,7 +1051,7 @@ bool doc_write_number(Doc& d, int layer, const char* name, double value) {
 }
 
 bool doc_write_key(Doc& d, int layer, const char* name, double at, double value,
-                   const char* explicit_easing, bool replace_stayed, bool) {
+                   const char* explicit_easing, bool replace_stayed) {
   return doc_mutate_prop(
       d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
@@ -1181,7 +1181,7 @@ bool doc_copy_prop(Doc& d, int layer, const char* src_name,
       });
 }
 
-bool doc_erase_key(Doc& d, int layer, const char* name, double at, bool) {
+bool doc_erase_key(Doc& d, int layer, const char* name, double at) {
   return doc_mutate_prop(
       d, layer, name,
       [&](core::PropertyMap& props, const std::string& key) {
