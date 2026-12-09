@@ -159,7 +159,20 @@ class _ValuesCardState extends State<ValuesCard> {
                       ),
                       label: pinnedSource.name,
                       dot: pinnedSource.color,
-                      look: ChipLook.tool,
+                      look: ChipLook(
+                        height: 17,
+                        padX: 5,
+                        radius: 4,
+                        fill: Grey.g15,
+                        hoverFill: Grey.g20,
+                        ink: Grey.g76,
+                        hoverInk: Grey.g100,
+                        edge: Grey.g26,
+                        hoverEdge: Grey.g38,
+                        text: (c) =>
+                            TextStyles.micro(c)
+                                .copyWith(fontSize: TextStyles.px(9.5)),
+                      ),
                       onTap: doc.actions.onSelectLayer == null
                           ? null
                           : () => doc.actions.onSelectLayer!(
@@ -180,7 +193,7 @@ class _ValuesCardState extends State<ValuesCard> {
                         AppGlyphs.pin,
                         size: 12,
                         color: isPinned
-                            ? WindowTokens.accent
+                            ? Accent.ink
                             : (h ? Grey.g95 : Grey.g44),
                         fade: !isPinned,
                       ),

@@ -169,11 +169,7 @@ unknown_syntax_kept_verbatim
         await tester.tap(find.byKey(const ValueKey('signal-dot:v_radius')));
         await tester.pumpAndSettle();
 
-        // Switch from Noise tab to Signals tab inside the unified SignalPopover.
-        await tester.tap(find.byKey(const ValueKey('signal-tab-other')));
-        await tester.pumpAndSettle();
-
-        final waveItem = find.byKey(const ValueKey('signal-preset-wave-sine'));
+        final waveItem = find.byKey(const ValueKey('sig-add-wave-sine:radius'));
         expect(waveItem, findsOneWidget);
 
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);

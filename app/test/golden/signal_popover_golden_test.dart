@@ -1,11 +1,11 @@
-// Golden sheet for the unified Noise (Scatter / Wiggle) SignalPopoverCard in Dark & Light.
+// Golden sheet for the pinned Group card with 1-property InlineNoiseModulator rows in Dark & Light.
 // Run with:
 //   cd app && flutter test --dart-define=MOTOLII_RUN_EVERY_TEST=yes --update-goldens test/golden/signal_popover_golden_test.dart
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/controls/signal_popover.dart';
+import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
@@ -13,6 +13,7 @@ import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
+import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/font_files.dart' show loadFontFile;
@@ -36,14 +37,30 @@ Widget _sheet({
   live,
 }) {
   Grey.shade.value = light ? Shade.light : Shade.dark;
-  final rawSignals = upsertNoiseModPipes(
+  final groupCard = CardDeclaration('Group', '''
+struct Params {
+  /// @label(Apply) @ui(select) @words(composite each)
+  group_apply: f32,
+}
+''', toneOf: () => const Color(0xFF7B9DFF));
+
+  var rawSignals = upsertNoiseModPipes(
     rawSignals: '',
-    props: const ['x', 'y'],
-    groupKey: 'position',
+    props: const ['x'],
+    groupKey: 'x',
     speed: 0.0,
     seed: 14.5,
-    independentSeeds: true,
+    independentSeeds: false,
   );
+  rawSignals = upsertNoiseModPipes(
+    rawSignals: rawSignals,
+    props: const ['y'],
+    groupKey: 'y',
+    speed: 0.45,
+    seed: 72.5,
+    independentSeeds: false,
+  );
+
   return Container(
     width: 300,
     padding: const EdgeInsets.all(16),
@@ -55,80 +72,48 @@ Widget _sheet({
         Text(light ? 'Light' : 'Dark', style: TextStyles.micro(Grey.g63)),
         const SizedBox(height: 8),
         InspectorHost(
-          key: ValueKey('sig-pop-$light'),
-          layer: const InspectedLayer(kind: Kind.group, title: 'Linked Group'),
+          key: ValueKey('group-noise-$light'),
+          layer: InspectedLayer(
+            kind: Kind.group,
+            title: 'Group',
+            cards: [groupCard],
+          ),
           snapshot: InspectorSnapshot(
             numbers: {
-              InspectorKey.value('position_mod_amount'): 240.0,
-              InspectorKey.value('position_mod_phase'): 1.25,
-              InspectorKey.value('radius_mod_amount'): 18.0,
-              InspectorKey.value('radius_mod_phase'): 0.75,
+              InspectorKey.value('group_apply'): 1.0,
+              InspectorKey.value('x_mod_amount'): 240.0,
+              InspectorKey.value('x_mod_phase'): 1.25,
+              InspectorKey.value('y_mod_amount'): 80.0,
+              InspectorKey.value('y_mod_phase'): 0.75,
             },
             words: {
-              InspectorKey.value('signals'): upsertNoiseModPipes(
-                rawSignals: rawSignals,
-                props: const ['radius'],
-                groupKey: 'radius',
-                speed: 0.4,
-                seed: 7.5,
-                independentSeeds: false,
-              ),
+              InspectorKey.value('group_links'): '2 3',
+              InspectorKey.value('signals'): rawSignals,
             },
             keyMarks: {
-              InspectorKey.value('position_mod_amount'): KeyframeState.at,
-              InspectorKey.value('position_mod_phase'): KeyframeState.anim,
-              InspectorKey.value('radius_mod_amount'): KeyframeState.at,
+              InspectorKey.value('x_mod_amount'): KeyframeState.at,
+              InspectorKey.value('x_mod_phase'): KeyframeState.anim,
+              InspectorKey.value('y_mod_amount'): KeyframeState.at,
             },
           ),
-          actions: const CardActions(),
+          actions: CardActions(
+            layerChoices: () => const [
+              (id: 2, name: 'Circle', hasAudio: false),
+              (id: 3, name: 'Rect', hasAudio: false),
+              (id: 4, name: 'Title', hasAudio: false),
+            ],
+            isCardPinned: (n) => n == 'Group',
+            onToggleCardPin: (_) {},
+            pinnedSource: (
+              layerId: 5,
+              name: 'Group',
+              color: const Color(0xFF4ADE80),
+            ),
+            onTogglePickProp: () {},
+          ),
           edits: _noopEdits(),
           live: live,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: const [
-              SignalPopoverCard(
-                target: SignalPopoverTarget(
-                  label: 'Position',
-                  props: ['x', 'y'],
-                  axes: [
-                    SignalAxisOption(prop: 'x', label: 'X'),
-                    SignalAxisOption(prop: 'y', label: 'Y'),
-                    SignalAxisOption(prop: 'z', label: 'Z', defaultOn: false),
-                  ],
-                  groupKey: 'position',
-                  unit: 'px',
-                  independentSeeds: true,
-                ),
-              ),
-              SizedBox(height: 12),
-              InlineNoiseModulator(
-                target: SignalPopoverTarget(
-                  label: 'Position',
-                  props: ['x', 'y'],
-                  axes: [
-                    SignalAxisOption(prop: 'x', label: 'X'),
-                    SignalAxisOption(prop: 'y', label: 'Y'),
-                    SignalAxisOption(prop: 'z', label: 'Z', defaultOn: false),
-                  ],
-                  groupKey: 'position',
-                  unit: 'px',
-                  independentSeeds: true,
-                ),
-              ),
-              InlineNoiseModulator(
-                showTargetLabel: true,
-                target: SignalPopoverTarget(
-                  label: 'Radius',
-                  props: ['radius'],
-                  groupKey: 'radius',
-                  unit: 'px',
-                  min: 0,
-                  max: 100,
-                ),
-              ),
-            ],
-          ),
+          child: ValuesCard(groupCard),
         ),
       ],
     ),
@@ -137,9 +122,11 @@ Widget _sheet({
 
 void main() {
   if (skipUnlessEveryTest()) return;
-  testWidgets('SignalPopoverCard Dark & Light golden', (tester) async {
+  testWidgets('Group card InlineNoiseModulator Dark & Light golden', (
+    tester,
+  ) async {
     await tester.runAsync(() => loadFontFile('fonts/NotoSansJP-Regular.otf'));
-    await tester.binding.setSurfaceSize(const Size(332, 570));
+    await tester.binding.setSurfaceSize(const Size(332, 470));
     addTearDown(() async {
       Grey.shade.value = Shade.dark;
       await tester.binding.setSurfaceSize(null);
@@ -156,9 +143,16 @@ void main() {
         textDirection: TextDirection.ltr,
         child: DefaultTextStyle(
           style: const TextStyle(),
-          child: ColoredBox(
-            color: const Color(0xFF0E0E10),
-            child: Center(child: _sheet(light: false, live: live)),
+          child: Overlay(
+            key: const ValueKey('overlay-dark'),
+            initialEntries: [
+              OverlayEntry(
+                builder: (_) => ColoredBox(
+                  color: const Color(0xFF0E0E10),
+                  child: Center(child: _sheet(light: false, live: live)),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -174,9 +168,16 @@ void main() {
         textDirection: TextDirection.ltr,
         child: DefaultTextStyle(
           style: const TextStyle(),
-          child: ColoredBox(
-            color: const Color(0xFFF2F2F4),
-            child: Center(child: _sheet(light: true, live: live)),
+          child: Overlay(
+            key: const ValueKey('overlay-light'),
+            initialEntries: [
+              OverlayEntry(
+                builder: (_) => ColoredBox(
+                  color: const Color(0xFFF2F2F4),
+                  child: Center(child: _sheet(light: true, live: live)),
+                ),
+              ),
+            ],
           ),
         ),
       ),

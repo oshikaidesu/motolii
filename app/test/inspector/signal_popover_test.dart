@@ -1,4 +1,5 @@
 // Tests unified Noise (Scatter/Wiggle) signal pipe helpers, keyframeable Amount/Evolution popover, and Transform row entry.
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -136,7 +137,7 @@ void main() {
   });
 
   testWidgets(
-    'SignalPopoverCard enables Noise with default Amount, shuffles seed, mutes, and removes',
+    'InlineNoiseModulator shuffles seed, mutes, removes, and commits Hz scrub once on drop',
     (tester) async {
       final live =
           ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
@@ -145,8 +146,16 @@ void main() {
           ));
       addTearDown(live.dispose);
 
-      String latestSignals = '';
-      double? latestAmount;
+      var latestSignals = upsertNoiseModPipes(
+        rawSignals: '',
+        props: const ['x'],
+        groupKey: 'x',
+        speed: 0.0,
+        seed: 1.25,
+        independentSeeds: false,
+      );
+      final previews = <String?>[];
+      var wordCommits = 0;
 
       await tester.pumpWidget(
         Directionality(
@@ -155,28 +164,29 @@ void main() {
             width: 260,
             child: InspectorHost(
               layer: const InspectedLayer(kind: Kind.group, title: 'Group'),
-              snapshot: const InspectorSnapshot(),
-              actions: const CardActions(),
+              snapshot: InspectorSnapshot(
+                numbers: {
+                  InspectorKey.value('x_mod_amount'): 120.0,
+                  InspectorKey.value('x_mod_phase'): 0.0,
+                },
+                words: {InspectorKey.value('signals'): latestSignals},
+              ),
+              actions: CardActions(onPreviewSignals: previews.add),
               edits: _noopEdits(
-                onWords: (w) => latestSignals =
-                    w[InspectorKey.value('signals')] ?? latestSignals,
-                onValues: (v) => latestAmount =
-                    v[InspectorKey.value('position_mod_amount')] ??
-                    latestAmount,
+                onWords: (w) {
+                  wordCommits++;
+                  latestSignals =
+                      w[InspectorKey.value('signals')] ?? latestSignals;
+                },
               ),
               live: live,
-              child: const SignalPopoverCard(
+              child: const InlineNoiseModulator(
+                showTargetLabel: true,
                 target: SignalPopoverTarget(
-                  label: 'Position',
-                  props: ['x', 'y'],
-                  axes: [
-                    SignalAxisOption(prop: 'x', label: 'X'),
-                    SignalAxisOption(prop: 'y', label: 'Y'),
-                    SignalAxisOption(prop: 'z', label: 'Z', defaultOn: false),
-                  ],
-                  groupKey: 'position',
+                  label: 'Position X',
+                  props: ['x'],
+                  groupKey: 'x',
                   unit: 'px',
-                  independentSeeds: true,
                 ),
               ),
             ),
@@ -184,41 +194,42 @@ void main() {
         ),
       );
 
-      // 1. Enable Noise writes x & y pipes referencing shared Amount/Evolution + seeds default 120px.
-      await tester.tap(find.byKey(const ValueKey('signal-noise-enable')));
+      // 1. Scrubbing Hz previews live without committing until pointer-up (1 commit total).
+      final hz = find.byKey(const ValueKey('inline-speed:x'));
+      final start = tester.getCenter(hz);
+      final mouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        buttons: kPrimaryButton,
+      );
+      await mouse.addPointer(location: start);
+      await mouse.down(start);
       await tester.pump();
-      expect(latestSignals, contains('amt=position_mod_amount'));
-      expect(latestSignals, contains('phase=position_mod_phase'));
-      expect(latestSignals, isNot(contains('\nz ')));
-      expect(latestAmount, 120.0);
-
-      // 2. Toggle Z axis ON adds z synchronized to position_mod_amount/phase; toggling OFF removes z.
-      await tester.tap(find.byKey(const ValueKey('signal-axis-z')));
+      await mouse.moveTo(start + const Offset(20, 0));
+      await tester.pump();
+      await mouse.moveTo(start + const Offset(40, 0));
+      await tester.pump();
+      expect(wordCommits, 0);
+      await mouse.up();
       await tester.pump();
       expect(
-        parseSignalLines(latestSignals).map((l) => l.pipe?.prop),
-        containsAll(['x', 'y', 'z']),
+        previews.any((p) => p != null && p.contains('wave noise')),
+        isTrue,
       );
-      await tester.tap(find.byKey(const ValueKey('signal-axis-z')));
-      await tester.pump();
-      expect(
-        parseSignalLines(latestSignals).map((l) => l.pipe?.prop),
-        isNot(contains('z')),
-      );
+      expect(wordCommits, 1);
 
-      // 3. Shuffle changes seed.
+      // 2. Shuffle changes seed.
       final beforeShuffle = latestSignals;
-      await tester.tap(find.byKey(const ValueKey('signal-noise-reseed')));
+      await tester.tap(find.byKey(const ValueKey('inline-reseed:x')));
       await tester.pump();
       expect(latestSignals, isNot(beforeShuffle));
 
-      // 3. Mute toggles !+ prefix on both axes.
-      await tester.tap(find.byKey(const ValueKey('signal-popover-mute')));
+      // 3. Mute toggles !+ prefix.
+      await tester.tap(find.byKey(const ValueKey('inline-noise-mute:x')));
       await tester.pump();
       expect(latestSignals, contains('!+'));
 
-      // 5. Remove clears noise lines.
-      await tester.tap(find.byKey(const ValueKey('signal-popover-remove')));
+      // 4. Remove clears noise line.
+      await tester.tap(find.byKey(const ValueKey('inline-noise-remove:x')));
       await tester.pump();
       expect(latestSignals, isEmpty);
     },

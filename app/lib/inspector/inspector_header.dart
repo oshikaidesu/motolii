@@ -319,7 +319,7 @@ class _LinkedByChip extends StatelessWidget {
     height: Shape.z(19),
     padding: EdgeInsets.only(
       left: Shape.s(6),
-      right: onUnlink == null ? Shape.s(6) : Shape.s(2),
+      right: onUnlink == null ? Shape.s(6) : Shape.s(1),
     ),
     decoration: BoxDecoration(
       color: bg,
@@ -362,8 +362,7 @@ class _LinkedByChip extends StatelessWidget {
             ],
           ),
         ),
-        if (onUnlink != null) ...[
-          SizedBox(width: Shape.s(2)),
+        if (onUnlink != null)
           IconPress(
             (ink) => Glyph(AppGlyphs.close, size: Shape.z(8), color: ink),
             key: ValueKey('inspector-linked-by-remove-${group.id}'),
@@ -371,7 +370,6 @@ class _LinkedByChip extends StatelessWidget {
             size: Shape.z(16),
             onTap: onUnlink,
           ),
-        ],
       ],
     ),
   );
@@ -391,44 +389,61 @@ class _MultiKindFilterStrip extends StatelessWidget {
   final String? active;
   final ValueChanged<String?> onSelect;
 
-  @override
-  Widget build(BuildContext context) => Container(
-    key: const ValueKey('inspector-kind-filter'),
-    width: double.infinity,
-    height: Shape.z(26),
-    alignment: Alignment.centerLeft,
-    padding: EdgeInsets.symmetric(horizontal: InspectorSkin.inset),
-    decoration: BoxDecoration(
-      color: Grey.g10,
-      border: Border(top: BorderSide(color: Grey.g20)),
-    ),
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          Chip(
-            key: const ValueKey('inspector-kind-all'),
-            label: 'All $total',
-            on: active == null,
-            look: ChipLook.tool,
-            onTap: () {
-              if (active != null) onSelect(null);
-            },
-          ),
-          for (final b in buckets) ...[
-            SizedBox(width: Shape.s(4)),
-            Chip(
-              key: ValueKey('inspector-kind-${b.kind.toLowerCase()}'),
-              label: '${b.kind} ${b.count}',
-              on: active == b.kind,
-              look: ChipLook.tool,
-              onTap: () => onSelect(active == b.kind ? null : b.kind),
-            ),
-          ],
-        ],
-      ),
-    ),
+  static ChipLook _filterTabLook() => ChipLook(
+    height: 19,
+    padX: 6,
+    radius: 4,
+    fill: null,
+    hoverFill: Grey.g15,
+    onFill: Grey.light ? Grey.g13 : Grey.g20,
+    ink: Grey.light ? Grey.g76 : Grey.g63,
+    hoverInk: Grey.g95,
+    onInk: Accent.ink,
+    onWeight: FontWeight.w600,
+    text: (c) => TextStyles.micro(c).copyWith(fontWeight: FontWeight.w500),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final tabLook = _filterTabLook();
+    return Container(
+      key: const ValueKey('inspector-kind-filter'),
+      width: double.infinity,
+      height: Shape.z(26),
+      alignment: Alignment.centerLeft,
+      padding: EdgeInsets.symmetric(horizontal: InspectorSkin.inset),
+      decoration: BoxDecoration(
+        color: Grey.g10,
+        border: Border(top: BorderSide(color: Grey.g20)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            Chip(
+              key: const ValueKey('inspector-kind-all'),
+              label: 'All $total',
+              on: active == null,
+              look: tabLook,
+              onTap: () {
+                if (active != null) onSelect(null);
+              },
+            ),
+            for (final b in buckets) ...[
+              SizedBox(width: Shape.s(2)),
+              Chip(
+                key: ValueKey('inspector-kind-${b.kind.toLowerCase()}'),
+                label: '${b.kind} ${b.count}',
+                on: active == b.kind,
+                look: tabLook,
+                onTap: () => onSelect(active == b.kind ? null : b.kind),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Quiet flat status strip pinned directly under [InspectorHeader] for locked, hidden, or solo-muted layers.

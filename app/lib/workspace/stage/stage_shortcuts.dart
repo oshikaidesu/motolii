@@ -123,7 +123,7 @@ bool handleStageKeyEvent(
       return true;
     }
     final k = HardwareKeyboard.instance;
-    if (e is KeyDownEvent &&
+    final plainSpaceAllowed =
         !ModalCard.isAnyOpen &&
         !isEditableTextFocused() &&
         primaryFocus?.context?.findAncestorWidgetOfExactType<CodeField>() ==
@@ -131,8 +131,13 @@ bool handleStageKeyEvent(
         !k.isAltPressed &&
         !k.isMetaPressed &&
         !k.isControlPressed &&
-        !k.isShiftPressed) {
-      // Fallback pause when KeymapShortcuts did not receive focus.
+        !k.isShiftPressed;
+    if (plainSpaceAllowed && (e is KeyRepeatEvent || e is KeyUpEvent)) {
+      return true;
+    }
+    if (e is KeyDownEvent && plainSpaceAllowed) {
+      // Authoritative plain Space play/pause so focused NakedButton/Disclosure controls
+      // or unfocused panes never swallow Space before KeymapShortcuts.
       if (ws.playing) {
         ws.playing = false;
         if (spaceHeld || spacePanning || spaceDragged) {
@@ -144,6 +149,8 @@ bool handleStageKeyEvent(
         onSpace(held: true, dragged: false);
         return true;
       }
+      ws.playing = true;
+      return true;
     }
   }
   if (e is! KeyDownEvent) return false;
