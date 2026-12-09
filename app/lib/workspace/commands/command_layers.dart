@@ -107,6 +107,40 @@ extension LayerCommands on WorkspaceState {
       ws.after(groupEnd(ws), (_, _) => ws.reread());
     }
 
+    // Creates a group linked to the selected layers without changing their hierarchy or Z-order.
+    void linkGroup() {
+      final all = pickedLayers();
+      if (!projectOpen(ws) || all.isEmpty) return;
+      final order = stageLayers(ws), top = order.lastIndexWhere(all.contains);
+      if (top < 0) return;
+      groupBegin(ws);
+      ws.after(addLayer(ws, 'shape', 'null'), null, (g) => ws.select(g));
+      if (top + 1 < order.length) {
+        reorderLayer(ws, -1, (top + 1 - order.length).toDouble());
+      }
+      sayWord(ws, -1, 'name', 'Linked Group');
+      sayWord(ws, -1, 'group_apply', 'each');
+      sayWord(ws, -1, 'group_links', all.join(' '));
+      final from = all
+              .map((t) => layerValue(ws, t, 'start', 0) ?? 0)
+              .reduce(math.min),
+          ends = [
+            for (final t in all)
+              stageLasts(ws, t) < 0
+                  ? double.infinity
+                  : (layerValue(ws, t, 'start', 0) ?? 0) + stageLasts(ws, t),
+          ];
+      setNumber(ws, -1, 'start', from);
+      if (ends.reduce(math.max).isFinite) {
+        setNumber(ws, -1, 'duration', ends.reduce(math.max) - from);
+      }
+      ws.after(groupEnd(ws), (_, _) {
+        ws.reread();
+        ws.notice =
+            'Linked ${all.length} layer${all.length == 1 ? '' : 's'} to group';
+      });
+    }
+
     return {
       'thing.addAdjustment': () {
         if (!projectOpen(ws)) return;
@@ -268,6 +302,7 @@ extension LayerCommands on WorkspaceState {
         ws.after(extractSoundOf(ws, t), null, (made) => ws.select(made));
       },
       'thing.group': () => group(''),
+      'thing.linkGroup': linkGroup,
       'thing.groupMask': () => group('mask'),
       'thing.groupExclude': () => group('exclude'),
       'thing.ungroup': () {

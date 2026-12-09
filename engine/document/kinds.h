@@ -68,6 +68,11 @@ inline const DocValue doc_values[] = {
     // Clipped by the flat layer before it (the render code's matte).
     // clip_matte: alpha or luma. clip_feather: edge softness in screen points.
     {"group_mask", "shape", 0, 0, false, "none mask exclude"},
+    // How a group layer applies transforms, opacity, and effects: combined
+    // offscreen pass ("composite", default) or per member individually ("each").
+    {"group_apply", "shape", 0, 0, false, "composite each"},
+    // Space-separated layer IDs linked to a group without changing hierarchy or Z-order.
+    {"group_links", "shape", 0, 0, false, ""},
     {"clip_matte", doc_visible_kinds, 0, 0, false, "alpha luma"},
     {"clip_invert", doc_visible_kinds, 0, 1, false, nullptr},
     {"clip_feather", doc_visible_kinds, 0, 500, true, nullptr},

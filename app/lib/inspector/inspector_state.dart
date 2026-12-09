@@ -4,6 +4,9 @@ enum KeyframeState { off, anim, at }
 
 enum Kind { shape, text, camera, group, none }
 
+/// How multi-selected numeric edits apply to peer layers: relative offset ([delta]) or exact alignment ([set]).
+enum MultiEditOp { delta, set }
+
 /// The property that a value belongs to. All values of one property share one key mark.
 /// The document's x, y, z belong to position; scale_x to scale_z to scale; rotate_x, rotate_y and rotate to rotation; anchor_x to anchor_z to anchor.
 String propOf(String id) => _place.hasMatch(id)

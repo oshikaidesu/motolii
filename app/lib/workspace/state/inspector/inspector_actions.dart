@@ -11,6 +11,8 @@ import 'package:motolii/inspector/inspector_state.dart'
 import 'package:motolii/storage/disk.dart' show existsFile;
 import 'package:motolii/storage/script_files.dart' show filesUnder;
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
+import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
+import 'package:motolii/workspace/state/layer.dart' show Layer;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -166,14 +168,96 @@ void keepCardPreset(
   );
 }
 
-/// Sets the values of the cards [names] of layer [t] back to their defaults.
+/// Sets the values of [names] back to their defaults on [t] (or all unlocked
+/// layers in [ws.many] as one undo step during multi-selection).
 void resetCardValues(WorkspaceController ws, int t, List<String> names) {
   final m = ws.inside;
+  if (m == null || names.isEmpty) return;
+  final targets = activeUnlockedTargets(ws, t);
+  if (targets.isEmpty) return;
+  if (targets.length == 1) {
+    ws.after(
+      m.later('reset', layer: targets.first, word: names.join(' ')),
+      (_, _) => ws.reread(),
+    );
+    return;
+  }
+  m.beginUndoGroup();
+  for (final target in targets) {
+    final known = {
+      for (final (_, cardNames) in layerCardsOf(ws, target)) ...cardNames,
+    };
+    final valid = known.isEmpty
+        ? names
+        : [
+            for (final n in names)
+              if (known.contains(n)) n,
+          ];
+    if (valid.isNotEmpty) {
+      m.later('reset', layer: target, word: valid.join(' '));
+    }
+  }
+  ws.after(m.endUndoGroup(), (_, _) => ws.reread());
+}
+
+/// Collects every layer in [ids] and any ancestor group carrying the flag matched by [hasFlag].
+Set<int> flagClearTargets(
+  Iterable<int> ids,
+  Map<int, Layer> byId, {
+  required bool Function(Layer layer) hasFlag,
+}) {
+  final targets = <int>{};
+  for (final id in ids) {
+    final layer = byId[id];
+    if (layer == null) continue;
+    if (hasFlag(layer)) targets.add(layer.id);
+    for (final ancestor in layer.ancestors(byId)) {
+      if (hasFlag(ancestor)) targets.add(ancestor.id);
+    }
+  }
+  return targets;
+}
+
+/// Unlocks every locked layer (and any locking ancestor group) across [ids] as one undo step.
+void unlockLayers(WorkspaceController ws, Iterable<int> ids) {
+  final m = ws.inside;
   if (m == null) return;
-  ws.after(
-    m.later('reset', layer: t, word: names.join(' ')),
-    (_, _) => ws.reread(),
+  final targets = flagClearTargets(
+    ids,
+    ws.project.byId,
+    hasFlag: (l) => l.locked,
   );
+  if (targets.isEmpty) return;
+  if (targets.length == 1) {
+    ws.after(m.setLater(targets.first, 'lock', 0));
+    return;
+  }
+  m.beginUndoGroup();
+  for (final id in targets) {
+    m.setLater(id, 'lock', 0);
+  }
+  ws.after(m.endUndoGroup());
+}
+
+/// Makes every hidden layer (and any hiding ancestor group) across [ids] visible as one undo step.
+void showLayers(WorkspaceController ws, Iterable<int> ids) {
+  final m = ws.inside;
+  if (m == null) return;
+  final targets = flagClearTargets(
+    ids,
+    ws.project.byId,
+    hasFlag: (l) => l.hidden,
+  );
+  if (targets.isEmpty) return;
+  if (targets.length == 1) {
+    ws.after(m.setLater(targets.first, 'visible', 1));
+    return;
+  }
+  m.beginUndoGroup();
+  for (final id in targets) {
+    m.setLater(id, 'visible', 1);
+  }
+  ws.after(m.endUndoGroup());
 }
 
 /// Copies the values of the cards [names] of layer [t] to the clipboard file [file]. Returns the ticket.
@@ -216,7 +300,8 @@ void applyKeyframeMark(
   final t = id ?? 0;
   if (ws.playing) ws.playing = false;
   final at = ws.frame / ws.composition.frameRate;
-  final targets = ws.many.contains(t) ? ws.many.toList() : [t];
+  final scope = activeInspectorScope(ws, t);
+  final targets = scope.targets.isNotEmpty ? scope.targets : [t];
   // Only values each layer has are keyed. A flat layer has no scale_z, and asking for a key on it was refused,
   // which rolled back the whole undo step including the number just released.
   m.beginUndoGroup();

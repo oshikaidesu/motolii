@@ -8,13 +8,44 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
+import 'package:motolii/inspector/inspector_state.dart' show MultiEditOp;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfRgbFloats;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow;
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
+import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
 import 'package:motolii/workspace/state/live_edit.dart' show LiveEdit;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart' show RowFlags;
+
+/// View key storing the explicit multi-select numeric edit mode (`delta` or `set`).
+const multiEditOpViewKey = 'inspector.multiOp';
+
+/// Reads the active multi-select numeric edit mode from [ws.view] (defaults to [MultiEditOp.delta]).
+MultiEditOp multiEditOpOf(WorkspaceController ws) =>
+    ws.viewOf<String>(multiEditOpViewKey, 'delta') == 'set'
+    ? MultiEditOp.set
+    : MultiEditOp.delta;
+
+/// Computes a peer layer's target value under [MultiEditOp.delta] or [MultiEditOp.set],
+/// clamping relative offsets to [range] when the property is bounded and not open-ended.
+double multiEditPeerValue({
+  required MultiEditOp op,
+  required double peerCurrent,
+  required double oldLead,
+  required double newLead,
+  (double, double)? range,
+  bool open = false,
+}) {
+  if (op == MultiEditOp.set) return newLead;
+  final next = peerCurrent + (newLead - oldLead);
+  if (!open && range != null) {
+    final lo = math.min(range.$1, range.$2);
+    final hi = math.max(range.$1, range.$2);
+    return next.clamp(lo, hi).toDouble();
+  }
+  return next;
+}
 
 /// The time of the frame on the canvas (available without waiting for the playhead to sync).
 double drawnTime(WorkspaceController ws) =>
@@ -177,24 +208,68 @@ void writeNumbers(
     if (changed.isEmpty) return;
   }
   final now = ws.frame / ws.composition.frameRate,
-      dragged = ws.live.carriedLayer == t,
-      also = _withIt(ws, t);
+      also = _withIt(ws, t),
+      op = multiEditOpOf(ws);
+  if (also.isNotEmpty && op == MultiEditOp.set) {
+    String? why;
+    final carried = <String, double>{};
+    for (final e in changed.entries) {
+      final to = _asDocument(ws, t, e.key, e.value);
+      if (to != null) {
+        carried[to.$1] = to.$2;
+      } else {
+        why ??= 'the document has no ${e.key}: ';
+      }
+    }
+    final targets = [t, ...also];
+    Iterable<int> writeAll(Motolii m) {
+      for (final target in targets) {
+        final values = target == t
+            ? carried
+            : {
+                for (final MapEntry(:key, :value) in carried.entries)
+                  if (m.value(target, key, now) != null) key: value,
+              };
+        if (values.isNotEmpty) {
+          LiveEdit.queueAtomicDrag(m, target, values);
+        }
+      }
+      return targets;
+    }
+
+    if (live) {
+      if (ws.playing) ws.playing = false;
+      if (carried.isNotEmpty) ws.live.move(writeAll);
+      if (why != null) tellRefusal(ws, why);
+    } else {
+      ws.live.done(
+        carried.isNotEmpty ? writeAll : null,
+        (no) => tellRefusal(ws, why ?? no),
+      );
+    }
+    return;
+  }
+  final dragged = ws.live.carriedLayer == t;
   if (!dragged) {
     // The drag starts once through LiveEdit so Esc/cancel/project-switch all share one owner.
     if (ws.live.isCarry) ws.live.letGo(keep: true);
     if (ws.live.isOpen) ws.live.done();
-    // Live drags hold all multi-selected peers in engine memory so every selected
-    // layer updates live every frame; settled typed edits apply absolute values below.
+    // Under MultiEditOp.delta, live drags hold all multi-selected peers in engine memory so
+    // every selected layer moves by the same relative delta; settled typed edits apply the
+    // same relative delta below.
     ws.live.hold(t, scrub: live, peers: live ? also : const []);
   } else {
     ws.live.scrubbing.value = live;
   }
   String? why;
   final carried = <String, double>{};
+  final leadStart = <String, double>{};
   for (final e in changed.entries) {
     final to = _asDocument(ws, t, e.key, e.value);
     if (to != null) {
-      ws.live.carryStart[to.$1] ??= m.value(t, to.$1, now) ?? to.$2;
+      final base = ws.live.carryStart[to.$1] ??=
+          m.value(t, to.$1, now) ?? to.$2;
+      leadStart[to.$1] = base;
       carried[to.$1] = to.$2;
       if (live) {
         if (!ws.live.update(to.$1, to.$2)) why ??= m.error;
@@ -222,22 +297,34 @@ void writeNumbers(
     }
     ws.live.commitCarryBatch((m) {
       for (final o in also) {
-        // Settled typed value on multi-selection sets the same absolute value on every peer.
-        LiveEdit.queueAtomicDrag(m, o, carried);
+        final peerValues = <String, double>{};
+        for (final MapEntry(:key, :value) in carried.entries) {
+          final peerCur = m.value(o, key, now);
+          if (peerCur == null) continue;
+          final fact = shownFactOf(ws, key);
+          if (fact?.look == 'thing') {
+            peerValues[key] = value;
+          } else {
+            peerValues[key] = multiEditPeerValue(
+              op: MultiEditOp.delta,
+              peerCurrent: peerCur,
+              oldLead: leadStart[key] ?? value,
+              newLead: value,
+              range: m.range(o, key),
+              open: fact?.open ?? false,
+            );
+          }
+        }
+        if (peerValues.isNotEmpty) {
+          LiveEdit.queueAtomicDrag(m, o, peerValues);
+        }
       }
     }, then: (done, no) => tellRefusal(ws, why ?? (done ? null : no)));
   }
 }
 
-/// Unlocked peers in the multi-selection besides [t].
-List<int> _withIt(WorkspaceController ws, int t) {
-  if (!ws.many.contains(t)) return const [];
-  final flags = RowFlags(ws);
-  return [
-    for (final id in ws.many)
-      if (id != t && !flags.isEffectivelyLocked(id)) id,
-  ];
-}
+/// Unlocked peers in the active Inspector scope besides [t].
+List<int> _withIt(WorkspaceController ws, int t) => activeInspectorPeers(ws, t);
 
 /// Applies only the per-property changes between [oldLead] and [newLead] onto
 /// [peerExisting] so unrelated signal pipes on other selected layers survive.

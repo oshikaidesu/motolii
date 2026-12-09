@@ -1234,5 +1234,62 @@ TEST(Cards, ThreeDCompositingShadingIblAndDepthComposite) {
   EXPECT_EQ(doc_word(*doc.d, 2, "depth_composite"), "layer");
 }
 
+TEST(Cards, LinkedGroupEachAppliesLocalTransformsOpacityAndEffects) {
+  Layer doc("shape");
+  // Layer 1: group (shape == "null"), Layer 2 & 3: independent unparented shapes.
+  doc.Say("shape", "null", 1);
+  doc.Say("kind", "shape", 2);
+  doc.Say("shape", "rect", 2);
+  doc.Say("kind", "shape", 3);
+  doc.Say("shape", "circle", 3);
+
+  // Group card exposes group_apply ("composite each") and group_links.
+  EXPECT_NE(doc_cards_of(*doc.d, 1).find("Group: group_apply group_links"),
+            std::string::npos);
+  EXPECT_EQ(doc_words(*doc.d, 1, "group_apply"), "composite each");
+
+  // Validation rejects self-link and non-existent layer IDs.
+  EXPECT_FALSE(doc_say(*doc.d, 1, "group_links", "1"));
+  EXPECT_FALSE(doc_say(*doc.d, 1, "group_links", "999"));
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_links", "2 3"));
+
+  // Under default composite mode, group holds its own FX and does not push to links.
+  doc.Say("fx", "shelves/effects/key/matte_merge.wgsl", 1);
+  EXPECT_TRUE(doc_holds_fx(*doc.d, 1));
+  EXPECT_FALSE(doc_own_fx(*doc.d, 2));
+  EXPECT_FALSE(doc_own_fx(*doc.d, 3));
+
+  // Under each mode, group stops offscreen compositing and fans FX out to each linked member.
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_apply", "each"));
+  EXPECT_FALSE(doc_holds_fx(*doc.d, 1));
+  EXPECT_FALSE(doc_own_fx(*doc.d, 1));
+  EXPECT_TRUE(doc_own_fx(*doc.d, 2));
+  EXPECT_TRUE(doc_own_fx(*doc.d, 3));
+
+  // Linked members keep their own positions and apply group transforms around their own pivots.
+  EXPECT_TRUE(doc_set(*doc.d, 2, "x", -1.0));
+  EXPECT_TRUE(doc_set(*doc.d, 3, "x", 1.0));
+  EXPECT_TRUE(doc_set(*doc.d, 1, "x", 0.5));
+  EXPECT_TRUE(doc_set(*doc.d, 1, "rotate", 90.0));
+  EXPECT_TRUE(doc_set(*doc.d, 1, "size", 2.0));
+  EXPECT_TRUE(doc_set(*doc.d, 1, "opacity", 0.4));
+
+  const auto m2 = doc_place(*doc.d, 2, 0.0);
+  const auto m3 = doc_place(*doc.d, 3, 0.0);
+  // Translation is relative per member without orbiting around the group origin.
+  EXPECT_NEAR(m2[3].x, -0.5, 1e-4);
+  EXPECT_NEAR(m3[3].x, 1.5, 1e-4);
+  // Each member rotated 90 deg and scaled 2x about its own pivot.
+  EXPECT_NEAR(m2[0].x, 0.0, 1e-4);
+  EXPECT_NEAR(m2[0].y, 2.0, 1e-4);
+  EXPECT_NEAR(m3[0].x, 0.0, 1e-4);
+  EXPECT_NEAR(m3[0].y, 2.0, 1e-4);
+  // Group opacity and visibility flow to linked members.
+  EXPECT_NEAR(doc_group_opacity(*doc.d, 2, 0.0), 0.4, 1e-6);
+  EXPECT_NEAR(doc_group_opacity(*doc.d, 3, 0.0), 0.4, 1e-6);
+  EXPECT_TRUE(doc_set(*doc.d, 1, "visible", 0.0));
+  EXPECT_NEAR(doc_group_opacity(*doc.d, 2, 0.0), 0.0, 1e-6);
+}
+
 }  // namespace
 }  // namespace motolii

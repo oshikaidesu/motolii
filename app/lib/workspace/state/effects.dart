@@ -10,6 +10,7 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/unique_name.dart' show firstFree;
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
+import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 class _TryOnScrub {
@@ -82,9 +83,10 @@ extension WorkspaceEffects on WorkspaceController {
       adjustment(file);
       return true;
     }
-    final targets = many.length > 1 && many.contains(t) ? many.toList() : [t];
+    final targets = activeUnlockedTargets(this, t);
+    if (targets.isEmpty) return false;
     if (targets.length == 1) {
-      after(m.later('fx_file', layer: t, word: file), _refused);
+      after(m.later('fx_file', layer: targets.first, word: file), _refused);
     } else {
       m.beginUndoGroup();
       for (final target in targets) {
@@ -100,9 +102,10 @@ extension WorkspaceEffects on WorkspaceController {
     _cancelTry();
     final m = inside, t = selected;
     if (m == null || t == null) return false;
-    final targets = many.length > 1 && many.contains(t) ? many.toList() : [t];
+    final targets = activeUnlockedTargets(this, t);
+    if (targets.isEmpty) return false;
     if (targets.length == 1) {
-      after(m.later('fx_out', layer: t, word: file), _refused);
+      after(m.later('fx_out', layer: targets.first, word: file), _refused);
     } else {
       m.beginUndoGroup();
       for (final target in targets) {

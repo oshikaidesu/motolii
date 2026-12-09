@@ -279,6 +279,8 @@ inline const DocShown doc_shown[] = {
     {"depth_composite", "", "", "Depth", 0, 0, nullptr},
     {"post_process", "onoff", "", "Post Process", 0, 1, nullptr},
     {"background_media", "file", "", "Image", 0, 0, nullptr},
+    {"group_apply", "", "", "Apply", 0, 0, nullptr},
+    {"group_links", "words", "", "Linked", 0, 0, nullptr},
 };
 
 }  // namespace motolii

@@ -19,6 +19,7 @@ import 'package:motolii/workspace/timeline/timeline_overview.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_ruler_painter.dart';
 import 'package:motolii/workspace/timeline/timeline_requests.dart';
+import 'package:motolii/workspace/timeline/timeline_summary_row.dart';
 import 'package:motolii/workspace/timeline/timeline_tracks_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 import 'package:motolii/workspace/timeline/track_drag.dart';
@@ -52,118 +53,129 @@ mixin TimelineTracksView<T extends StatefulWidget>
 
   // The tracks area: the ruler, the painted rows with their pointer handling, the overview strip, and the playhead
   // drawn over them.
-  Widget tracks(
-    WorkspaceController ws,
-    List<TimelineRow> drawn,
-  ) => LayoutBuilder(
-    builder: (context, box) {
-      viewport.layout(
-        trackWidth: box.maxWidth,
-        rowsHeight: math.max(
-          0,
-          box.maxHeight - TimelineMetrics.ruler - TimelineMetrics.overview,
-        ),
-        rows: drawn.length,
-      );
-      return ClipRect(
-        child: Stack(
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ContextMenu(
-                  key: rulerMenu,
-                  child: SinglePointerSurface(
-                    key: const ValueKey('ws-tl-ruler'),
-                    onDown: ruler.pointerDown,
-                    onMove: ruler.pointerMove,
-                    onUp: (pointer, p) => ruler.pointerUp(
-                      pointer,
-                      p,
-                      onTap: rulerTap,
-                      onDoubleTap: rulerDouble,
-                    ),
-                    onCancel: ruler.pointerCancel,
-                    onSecondaryDown: rulerRight,
-                    child: ClipRect(
-                      child: SizedBox(
-                        height: TimelineMetrics.ruler,
-                        child: CustomPaint(
-                          painter: TimelineRulerPainter(
-                            viewport: viewport,
-                            ruler: ruler,
-                            fps: ws.composition.frameRate,
-                            beats: media.beatsOf(ws),
-                            tempo: ws.beats,
+  Widget tracks(WorkspaceController ws, List<TimelineRow> drawn) {
+    final summary = TimelineSummaryData.of(ws);
+    final summaryHeight = summary != null ? TimelineMetrics.row : 0.0;
+    return LayoutBuilder(
+      builder: (context, box) {
+        viewport.layout(
+          trackWidth: box.maxWidth,
+          rowsHeight: math.max(
+            0,
+            box.maxHeight -
+                TimelineMetrics.ruler -
+                summaryHeight -
+                TimelineMetrics.overview,
+          ),
+          rows: drawn.length,
+        );
+        return ClipRect(
+          child: Stack(
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ContextMenu(
+                    key: rulerMenu,
+                    child: SinglePointerSurface(
+                      key: const ValueKey('ws-tl-ruler'),
+                      onDown: ruler.pointerDown,
+                      onMove: ruler.pointerMove,
+                      onUp: (pointer, p) => ruler.pointerUp(
+                        pointer,
+                        p,
+                        onTap: rulerTap,
+                        onDoubleTap: rulerDouble,
+                      ),
+                      onCancel: ruler.pointerCancel,
+                      onSecondaryDown: rulerRight,
+                      child: ClipRect(
+                        child: SizedBox(
+                          height: TimelineMetrics.ruler,
+                          child: CustomPaint(
+                            painter: TimelineRulerPainter(
+                              viewport: viewport,
+                              ruler: ruler,
+                              fps: ws.composition.frameRate,
+                              beats: media.beatsOf(ws),
+                              tempo: ws.beats,
+                            ),
+                            foregroundPainter: TimelineCachePainter(
+                              viewport: viewport,
+                              kept: ws.kept,
+                            ), // Marks the frames cached on disk for playback.
                           ),
-                          foregroundPainter: TimelineCachePainter(
-                            viewport: viewport,
-                            kept: ws.kept,
-                          ), // Marks the frames cached on disk for playback.
                         ),
                       ),
                     ),
                   ),
-                ),
-                Expanded(
-                  // Cursor updates only rebuild MouseRegion when the cursor icon itself changes.
-                  child: ValueListenableBuilder<MouseCursor>(
-                    valueListenable: drag.cursorNotifier,
-                    builder: (_, cursor, child) => Listener(
-                      onPointerDown: (e) {
-                        if (e.buttons == kMiddleMouseButton) {
-                          setState(() => _midPanning = true);
-                        }
-                      },
-                      onPointerMove: (e) {
-                        if (_midPanning &&
-                            (e.buttons & kMiddleMouseButton) != 0) {
-                          viewport.scrollBy(-e.delta.dx);
-                          viewport.scrollRowsBy(-e.delta.dy);
-                        }
-                      },
-                      onPointerUp: (_) {
-                        if (_midPanning) setState(() => _midPanning = false);
-                      },
-                      onPointerCancel: (_) {
-                        if (_midPanning) setState(() => _midPanning = false);
-                      },
-                      child: MouseRegion(
-                        cursor: _midPanning
-                            ? SystemMouseCursors.grabbing
-                            : cursor,
-                        onHover: (e) => drag.hover(e.localPosition),
-                        onExit: (_) => drag.clearHover(),
-                        child: child,
-                      ),
+                  if (summary != null)
+                    TimelineSummaryTrack(
+                      ws: ws,
+                      data: summary,
+                      viewport: viewport,
+                      drag: drag,
                     ),
-                    child: TwoFingerGestures(
-                      onWheelAt: (d, at) => scrollBy(d, at: at),
-                      onPanStart: fingersStart,
-                      onPan: fingers,
-                      onPanEnd: fingersEnd,
-                      onPinch: pinch,
-                      child: ContextMenu(
-                        key: trackMenu,
-                        child: SinglePointerSurface(
-                          key: const ValueKey('ws-tl-tracks'),
-                          onDown: drag.pointerDown,
-                          onMove: drag.pointerMove,
-                          onUp: drag.pointerUp,
-                          onCancel: drag.pointerCancel,
-                          onSecondaryDown: trackRight,
-                          child: RepaintBoundary(
-                            child: ClipRect(
-                              child: CustomPaint(
-                                size: Size.infinite,
-                                painter: TimelineTracksPainter(
-                                  rows: drawn,
-                                  viewport: viewport,
-                                  fps: ws.composition.frameRate,
-                                  drag: drag,
-                                  rowsState: rows,
-                                  slip: slip,
-                                  tempo: ws.beats,
+                  Expanded(
+                    // Cursor updates only rebuild MouseRegion when the cursor icon itself changes.
+                    child: ValueListenableBuilder<MouseCursor>(
+                      valueListenable: drag.cursorNotifier,
+                      builder: (_, cursor, child) => Listener(
+                        onPointerDown: (e) {
+                          if (e.buttons == kMiddleMouseButton) {
+                            setState(() => _midPanning = true);
+                          }
+                        },
+                        onPointerMove: (e) {
+                          if (_midPanning &&
+                              (e.buttons & kMiddleMouseButton) != 0) {
+                            viewport.scrollBy(-e.delta.dx);
+                            viewport.scrollRowsBy(-e.delta.dy);
+                          }
+                        },
+                        onPointerUp: (_) {
+                          if (_midPanning) setState(() => _midPanning = false);
+                        },
+                        onPointerCancel: (_) {
+                          if (_midPanning) setState(() => _midPanning = false);
+                        },
+                        child: MouseRegion(
+                          cursor: _midPanning
+                              ? SystemMouseCursors.grabbing
+                              : cursor,
+                          onHover: (e) => drag.hover(e.localPosition),
+                          onExit: (_) => drag.clearHover(),
+                          child: child,
+                        ),
+                      ),
+                      child: TwoFingerGestures(
+                        onWheelAt: (d, at) => scrollBy(d, at: at),
+                        onPanStart: fingersStart,
+                        onPan: fingers,
+                        onPanEnd: fingersEnd,
+                        onPinch: pinch,
+                        child: ContextMenu(
+                          key: trackMenu,
+                          child: SinglePointerSurface(
+                            key: const ValueKey('ws-tl-tracks'),
+                            onDown: drag.pointerDown,
+                            onMove: drag.pointerMove,
+                            onUp: drag.pointerUp,
+                            onCancel: drag.pointerCancel,
+                            onSecondaryDown: trackRight,
+                            child: RepaintBoundary(
+                              child: ClipRect(
+                                child: CustomPaint(
+                                  size: Size.infinite,
+                                  painter: TimelineTracksPainter(
+                                    rows: drawn,
+                                    viewport: viewport,
+                                    fps: ws.composition.frameRate,
+                                    drag: drag,
+                                    rowsState: rows,
+                                    slip: slip,
+                                    tempo: ws.beats,
+                                  ),
                                 ),
                               ),
                             ),
@@ -172,123 +184,123 @@ mixin TimelineTracksView<T extends StatefulWidget>
                       ),
                     ),
                   ),
-                ),
-                // The overview strip listens only to horizontal/zoom viewport changes and repaints playhead via moment.
-                ListenableBuilder(
-                  listenable: viewport.horizontalChanged,
-                  builder: (_, _) => TimelineOverview(
-                    from: viewport.scroll,
-                    to: viewport.scroll + viewport.visible,
-                    total: viewport.overviewSpan,
-                    span: viewport.span.toDouble(),
-                    duration: ws.composition.duration,
-                    frame: ws.frame,
-                    moment: ws.moment,
-                    work: (
-                      (ws.work.$1 * ws.composition.frameRate).round(),
-                      (ws.work.$2 * ws.composition.frameRate).round(),
+                  // The overview strip listens only to horizontal/zoom viewport changes and repaints playhead via moment.
+                  ListenableBuilder(
+                    listenable: viewport.horizontalChanged,
+                    builder: (_, _) => TimelineOverview(
+                      from: viewport.scroll,
+                      to: viewport.scroll + viewport.visible,
+                      total: viewport.overviewSpan,
+                      span: viewport.span.toDouble(),
+                      duration: ws.composition.duration,
+                      frame: ws.frame,
+                      moment: ws.moment,
+                      work: (
+                        (ws.work.$1 * ws.composition.frameRate).round(),
+                        (ws.work.$2 * ws.composition.frameRate).round(),
+                      ),
+                      onScrollTo: overviewScrollTo,
+                      onZoom: overviewZoom,
                     ),
-                    onScrollTo: overviewScrollTo,
-                    onZoom: overviewZoom,
                   ),
-                ),
-              ],
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              bottom: TimelineMetrics.overview,
-              child: IgnorePointer(
-                child: RepaintBoundary(
-                  child: ClipRect(
-                    child: CustomPaint(
-                      painter: TimelinePlayheadPainter(
-                        viewport: viewport,
-                        frame: ws.frame,
-                        headTop: TimelineMetrics.band + 1,
-                        moment: ws.moment,
-                      ), // Repainted as the playhead moves; no widgets are rebuilt.
+                ],
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: TimelineMetrics.overview,
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: ClipRect(
+                      child: CustomPaint(
+                        painter: TimelinePlayheadPainter(
+                          viewport: viewport,
+                          frame: ws.frame,
+                          headTop: TimelineMetrics.band + 1,
+                          moment: ws.moment,
+                        ), // Repainted as the playhead moves; no widgets are rebuilt.
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            // Draggable vertical scrollbar for navigating 500+ timeline rows without endless wheeling.
-            Positioned(
-              right: 2,
-              top: TimelineMetrics.ruler + 2,
-              bottom: TimelineMetrics.overview + 2,
-              width: Shape.z(10),
-              child: ListenableBuilder(
-                listenable: viewport.verticalChanged,
-                builder: (_, _) => _TimelineVerticalScrollbar(
-                  viewport: viewport,
-                  totalRows: drawn.length,
+              // Draggable vertical scrollbar for navigating 500+ timeline rows without endless wheeling.
+              Positioned(
+                right: 2,
+                top: TimelineMetrics.ruler + summaryHeight + 2,
+                bottom: TimelineMetrics.overview + 2,
+                width: Shape.z(10),
+                child: ListenableBuilder(
+                  listenable: viewport.verticalChanged,
+                  builder: (_, _) => _TimelineVerticalScrollbar(
+                    viewport: viewport,
+                    totalRows: drawn.length,
+                  ),
                 ),
               ),
-            ),
-            // The selection box rebuilds only while a lasso drag is active, never during bar/keyframe drags.
-            ValueListenableBuilder<(Offset, Offset)?>(
-              valueListenable: drag.selectionBoxNotifier,
-              builder: (_, box, _) {
-                if (box case (final a, final b)?) {
-                  return Positioned.fromRect(
-                    rect: Rect.fromPoints(
-                      a,
-                      b,
-                    ).shift(Offset(0, TimelineMetrics.ruler)),
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: WindowTokens.accent.withAlpha(14),
-                          border: Border.all(
-                            color: WindowTokens.accent.withValues(alpha: .7),
-                            width: 1,
+              // The selection box rebuilds only while a lasso drag is active, never during bar/keyframe drags.
+              ValueListenableBuilder<(Offset, Offset)?>(
+                valueListenable: drag.selectionBoxNotifier,
+                builder: (_, box, _) {
+                  if (box case (final a, final b)?) {
+                    return Positioned.fromRect(
+                      rect: Rect.fromPoints(
+                        a,
+                        b,
+                      ).shift(Offset(0, TimelineMetrics.ruler + summaryHeight)),
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: WindowTokens.accent.withAlpha(14),
+                            border: Border.all(
+                              color: WindowTokens.accent.withValues(alpha: .7),
+                              width: 1,
+                            ),
                           ),
                         ),
                       ),
+                    );
+                  }
+                  return const SizedBox.shrink();
+                },
+              ),
+              // The flag name is edited in place, as wide as its text, like renaming a layer in Figma.
+              if (naming case (final at, _)?)
+                Positioned(
+                  left: viewport.view
+                      .x((at * ws.composition.frameRate).round())
+                      .roundToDouble(),
+                  top: TimelineMetrics.band + 2,
+                  height: 12,
+                  child: ListenableBuilder(
+                    listenable: markText,
+                    builder: (_, child) => Container(
+                      width: markerFlagWidth('${markText.value}  '),
+                      color: WindowTokens.toneText,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: child,
                     ),
-                  );
-                }
-                return const SizedBox.shrink();
-              },
-            ),
-            // The flag name is edited in place, as wide as its text, like renaming a layer in Figma.
-            if (naming case (final at, _)?)
-              Positioned(
-                left: viewport.view
-                    .x((at * ws.composition.frameRate).round())
-                    .roundToDouble(),
-                top: TimelineMetrics.band + 2,
-                height: 12,
-                child: ListenableBuilder(
-                  listenable: markText,
-                  builder: (_, child) => Container(
-                    width: markerFlagWidth('${markText.value}  '),
-                    color: WindowTokens.toneText,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: child,
-                  ),
-                  // The app's one text field: Return or clicking away says the name, Esc says null.
-                  child: TypedField(
-                    key: const ValueKey('ws-tl-mark-name'),
-                    text: markText.value,
-                    style: TextStyles.micro(Grey.g13).bold,
-                    cursor: Grey.g13,
-                    selection: Grey.g13.withValues(alpha: .3),
-                    take: true,
-                    escapes: true,
-                    onPick: (v) => markText.value = v.text,
-                    onDone: nameDone,
+                    // The app's one text field: Return or clicking away says the name, Esc says null.
+                    child: TypedField(
+                      key: const ValueKey('ws-tl-mark-name'),
+                      text: markText.value,
+                      style: TextStyles.micro(Grey.g13).bold,
+                      cursor: Grey.g13,
+                      selection: Grey.g13.withValues(alpha: .3),
+                      take: true,
+                      escapes: true,
+                      onPick: (v) => markText.value = v.text,
+                      onDone: nameDone,
+                    ),
                   ),
                 ),
-              ),
-          ],
-        ),
-      );
-    },
-  );
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _TimelineVerticalScrollbar extends StatefulWidget {

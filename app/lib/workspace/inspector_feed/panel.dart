@@ -5,6 +5,7 @@ import 'dart:developer' show Timeline;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
+import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/card_meta_row.dart' show CardMetaInfo;
 import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
@@ -44,6 +45,7 @@ import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show cardGuideOf, cardHintOf, cardIoSummaryOf, cardPreviewPathOf;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart';
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
+import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
@@ -108,6 +110,61 @@ bool isNumericOnlyInspectorDiff({
   return true;
 }
 
+final _instanceParamPrefix = RegExp(r'^[0-9a-f]{6}:');
+
+/// Whether any parameter on [card] carries an instance-specific `<6-hex>:` prefix.
+bool isInstanceSpecificCard(CardDeclaration card) =>
+    card.params.any((p) => _instanceParamPrefix.hasMatch(p.id));
+
+/// Filters [leadCards] to cards shared by every selected peer layer, excluding
+/// instance-specific `<6-hex>:` effect cards whose parameter names cannot fan out.
+List<CardDeclaration> commonMultiSelectCards(
+  List<CardDeclaration> leadCards,
+  Iterable<Set<String>> peerCardNames,
+) => [
+  for (final card in leadCards)
+    if (!isInstanceSpecificCard(card) &&
+        peerCardNames.every((names) => names.contains(card.name)))
+      card,
+];
+
+/// Returns inspector parameter keys (e.g. `v_x`, `v_fill`) on [cards] whose values
+/// differ between the lead layer and any peer (`> 1e-4` for numbers, `!=` for words).
+Set<String> computeMixedKeys({
+  required List<CardDeclaration> cards,
+  required Map<String, double> leadNumbers,
+  required Map<String, String> leadWords,
+  required Iterable<({Map<String, double> numbers, Map<String, String> words})>
+  peers,
+}) {
+  final mixed = <String>{};
+  final keys = <String>{};
+  for (final card in cards) {
+    for (final p in card.params) {
+      keys.add(InspectorKey.value(p.id));
+    }
+  }
+  for (final key in keys) {
+    final leadNum = leadNumbers[key];
+    final leadWord = leadWords[key];
+    for (final peer in peers) {
+      if (leadNum != null) {
+        final peerNum = peer.numbers[key];
+        if (peerNum == null || (leadNum - peerNum).abs() > 1e-4) {
+          mixed.add(key);
+          break;
+        }
+      } else if (leadWord != null) {
+        if (peer.words[key] != leadWord) {
+          mixed.add(key);
+          break;
+        }
+      }
+    }
+  }
+  return mixed;
+}
+
 /// The Inspector of the lab, fed by the workspace's selection; its panel links open the dock's shelves or the tool panel.
 class InspectorPane extends StatefulWidget {
   const InspectorPane({super.key, this.layer, this.only}); // (no layer: the Inspector; a layer and the titles of its cards: LayerCards)
@@ -125,10 +182,19 @@ class _InspectorPanelState extends State<InspectorPane> {
   final _cardCache = InspectorCardCache();
   final _panelMemory = InspectorPanelMemory();
   final _tempBucketCache = <String, (int, String)>{};
-  int? _id(WorkspaceController ws) => widget.layer ?? ws.selected;
-  Layer? _layerOf(WorkspaceController ws) => widget.layer == null
-      ? ws.layer
-      : ws.layers.where((x) => x.id == widget.layer).firstOrNull;
+  int? _id(WorkspaceController ws) {
+    if (widget.layer != null) return widget.layer;
+    if (widget.only != null) return ws.selected;
+    return activeInspectorScope(ws, ws.selected).lead;
+  }
+
+  Layer? _layerOf(WorkspaceController ws) {
+    final id = _id(ws);
+    if (id == null) return null;
+    return ws.project.byId[id] ??
+        ws.layers.where((x) => x.id == id).firstOrNull;
+  }
+
   Object? _seen;
   (int, bool)? _stageKeyed;
   bool _keyed(WorkspaceController ws) {
@@ -171,6 +237,7 @@ class _InspectorPanelState extends State<InspectorPane> {
         c == null ||
         c.layers ||
         t == null ||
+        ws.many.length > 1 ||
         const bool.fromEnvironment('NOPOUR')) {
       return false;
     }
@@ -214,9 +281,10 @@ class _InspectorPanelState extends State<InspectorPane> {
       }
       if (was is (int, int?, int, bool, int) &&
           was.$2 == _id(ws) &&
-          was.$3 == ws.many.length &&
+          was.$3 == ws.selection.revision &&
           was.$4 == ws.animating &&
           was.$5 == ws.on[WorkspaceAspect.view]!.value &&
+          ws.many.length <= 1 &&
           _onlyNumbers(ws)) {
         _tellLive(ws);
         return;
@@ -364,17 +432,38 @@ class _InspectorPanelState extends State<InspectorPane> {
           () => cardGuideOf(ws, l?.id ?? 0, title, names),
         );
     final flags = RowFlags(ws);
+    final scope = own && widget.layer == null
+        ? activeInspectorScope(ws, ws.selected)
+        : (
+            lead: l?.id,
+            targets: l == null ? const <int>[] : [l.id],
+            totalPicked: l == null ? 0 : 1,
+            activeKind: null,
+            buckets: const <MultiKindBucket>[],
+          );
+    final activeIds = scope.targets;
+    final isMulti = own && l != null && activeIds.length > 1;
     final isLocked =
         l != null &&
-        (ws.many.length > 1 && ws.many.contains(l.id)
-            ? ws.many.every(flags.isEffectivelyLocked)
+        (isMulti
+            ? activeIds.every(flags.isEffectivelyLocked)
             : flags.isEffectivelyLocked(l.id));
     final isHidden =
         l != null &&
-        l.kind != LayerKind.audio &&
-        flags.isEffectivelyHidden(l.id);
+        (isMulti
+            ? activeIds.every((id) {
+                final layer = ws.project.byId[id];
+                return layer != null &&
+                    layer.kind != LayerKind.audio &&
+                    flags.isEffectivelyHidden(id);
+              })
+            : l.kind != LayerKind.audio && flags.isEffectivelyHidden(l.id));
     final isSoloDimmed =
-        l != null && flags.anySolo && !flags.isEffectivelySolo(l.id);
+        l != null &&
+        flags.anySolo &&
+        (isMulti
+            ? activeIds.every((id) => !flags.isEffectivelySolo(id))
+            : !flags.isEffectivelySolo(l.id));
     // Key by (kind, layer id) so switching layers of the same kind resets InspectorHost and its subtree state.
     Widget host(Widget child) {
       var inBatch = false;
@@ -386,51 +475,92 @@ class _InspectorPanelState extends State<InspectorPane> {
         }
       }
 
+      final shownCards = WorkspaceController.timed('value cards', () {
+        final all = valueCards(
+          ws,
+          l?.id,
+          cache: _cardCache,
+        )?.where((c) => own || widget.only!.contains(c.name)).toList();
+        if (all == null) return null;
+        final filtered = isMulti
+            ? commonMultiSelectCards(all, [
+                for (final peerId in activeIds)
+                  if (peerId != l.id)
+                    {
+                      for (final c
+                          in valueCards(ws, peerId, cache: _cardCache) ??
+                              const <CardDeclaration>[])
+                        if (!isInstanceSpecificCard(c)) c.name,
+                    },
+              ])
+            : all;
+        return [
+          ...filtered.where((c) => hostCards.containsKey(c.name)),
+          ...filtered.where((c) => !hostCards.containsKey(c.name)),
+        ];
+      });
+      final leadNumbers = WorkspaceController.timed(
+        'transform',
+        () => layerTransform(ws, l?.id),
+      );
+      final leadWords = WorkspaceController.timed(
+        'words',
+        () => inspectorWords(ws, l?.id),
+      );
+      final mixed = isMulti && shownCards != null
+          ? computeMixedKeys(
+              cards: shownCards,
+              leadNumbers: leadNumbers,
+              leadWords: leadWords,
+              peers: [
+                for (final peerId in activeIds)
+                  if (peerId != l.id)
+                    (
+                      numbers: layerTransform(ws, peerId),
+                      words: inspectorWords(ws, peerId),
+                    ),
+              ],
+            )
+          : const <String>{};
+
       return InspectorHost(
         key: ValueKey((k, l?.id)),
         layer: InspectedLayer(
           kind: k,
           kindWord: _kindWord(ws, l?.id),
-          cards: WorkspaceController.timed('value cards', () {
-            final all = valueCards(
-              ws,
-              l?.id,
-              cache: _cardCache,
-            )?.where((c) => own || widget.only!.contains(c.name)).toList();
-            if (all == null) return null;
-            return [
-              ...all.where((c) => hostCards.containsKey(c.name)),
-              ...all.where((c) => !hostCards.containsKey(c.name)),
-            ];
-          }),
+          cards: shownCards,
           title: l?.name,
-          movable: !own || l == null
+          movable: isMulti || !own || l == null
               ? const []
               : effectTitles(ws, l.id), // (its effects, up or down their stack)
-          moreCards: !own || l == null
+          moreCards: isMulti || !own || l == null
               ? const []
               : [
                   for (final c in moreCardTitles(ws, l.id))
                     if (l.kind != LayerKind.audio || c == 'Media') c,
                 ], // (a sound's speed, Alight Motion's; nothing else)
-          cardsOff: l == null ? const [] : effectsOff(ws, l.id),
-          pickedCount: ws.many.length > 1
-              ? ws.many.length
-              : (l != null ? 1 : 0),
+          cardsOff: isMulti || l == null ? const [] : effectsOff(ws, l.id),
+          pickedCount: isMulti ? activeIds.length : (l != null ? 1 : 0),
+          totalPickedCount: scope.totalPicked,
+          multiKinds: scope.buckets,
+          activeMultiKind: scope.activeKind,
           locked: isLocked,
           hidden: isHidden,
           soloDimmed: isSoloDimmed,
+          multiOp: multiEditOpOf(ws),
+          mixed: mixed,
         ),
         actions: CardActions(
-          onCardMove: !own || l == null
+          onCardMove: isMulti || !own || l == null
               ? null
               : (title, by) => moveEffect(ws, l.id, title, by),
           onSum: (sum) => workOutSum(ws, sum),
-          onMoreCard: !own || l == null
+          onMoreCard: isMulti || !own || l == null
               ? null
               : (title) => askMoreCard(ws, l.id, title),
           onAddEffect:
-              !own ||
+              isMulti ||
+                  !own ||
                   (l != null &&
                       (l.kind == LayerKind.audio ||
                           layerWord(ws, l.id, 'kind') == 'light'))
@@ -440,11 +570,12 @@ class _InspectorPanelState extends State<InspectorPane> {
                   ws.front('Effects');
                   ws.requests.askDockSearch();
                 },
-          onCardRemove: l == null
+          onCardRemove: isMulti || l == null
               ? null
               : (title, names) => removeCard(ws, l.id, title, names),
           onAddStroke:
-              l == null ||
+              isMulti ||
+                  l == null ||
                   !const {
                     LayerKind.text,
                     LayerKind.shape,
@@ -458,7 +589,7 @@ class _InspectorPanelState extends State<InspectorPane> {
                 ? null
                 : () => EffectCode.show(ws, title, tab: 'code');
           },
-          cardTemporary: l == null
+          cardTemporary: isMulti || l == null
               ? null
               : (title, names) {
                   final info = codeOfCard(ws, l.id, title, names);
@@ -517,22 +648,22 @@ class _InspectorPanelState extends State<InspectorPane> {
               ),
             );
           },
-          onCardEye: l == null
+          onCardEye: isMulti || l == null
               ? null
               : (title) => toggleEffect(ws, l.id, title),
-          onCardDuplicate: l == null
+          onCardDuplicate: isMulti || l == null
               ? null
               : (title) => duplicateEffect(ws, l.id, title),
           onCardInfo: (title) => ws.notice = aboutEffect(ws, title).isEmpty
               ? '$title: no words of its maker\'s'
               : '$title: ${aboutEffect(ws, title)}', // (in its maker's words, as the shelf searches them)
-          onCardSave: l == null
+          onCardSave: isMulti || l == null
               ? null
               : (title, names) => keepCardPreset(ws, l.id, title, names),
           onCardReset: !own || l == null
               ? null
               : (names) => resetCardValues(ws, l.id, names),
-          onCardCopy: !own || l == null
+          onCardCopy: isMulti || !own || l == null
               ? null
               : (names) => copyCardValues(
                   ws,
@@ -540,7 +671,7 @@ class _InspectorPanelState extends State<InspectorPane> {
                   names,
                   WorkspaceState.clipboard('card'),
                 ), // (that card's values alone: Alight Motion's copy of one effect)
-          onCardPaste: !own || l == null
+          onCardPaste: isMulti || !own || l == null
               ? null
               : () =>
                     pasteCardValues(ws, l.id, WorkspaceState.clipboard('card')),
@@ -562,10 +693,12 @@ class _InspectorPanelState extends State<InspectorPane> {
               ),
           textClasses: (words) => textClassesOf(ws, words),
           hasTextStyleExpr:
+              !isMulti &&
               l != null &&
               l.kind == LayerKind.text &&
               hasTextStyleExpression(ws, l.id),
-          onTextStyleExpr: !own || l == null || l.kind != LayerKind.text
+          onTextStyleExpr:
+              isMulti || !own || l == null || l.kind != LayerKind.text
               ? null
               : (scope) => textStyleExpressionPut(ws, activeScope: scope),
           propScale: l == null ? null : (prop) => propScaleOf(ws, l.id, prop),
@@ -593,24 +726,25 @@ class _InspectorPanelState extends State<InspectorPane> {
                       : buildCardCustomContent(context, card, ui);
                 },
           pickingTarget:
+              !isMulti &&
               l?.kind == LayerKind.camera &&
               ws.viewOf('stage.pickTarget', false),
-          onPickTarget: l?.kind != LayerKind.camera
+          onPickTarget: isMulti || l?.kind != LayerKind.camera
               ? null
               : () => ws.setView(
                   'stage.pickTarget',
                   !ws.viewOf('stage.pickTarget', false),
                 ),
-          onReleaseTarget: l?.kind != LayerKind.camera
+          onReleaseTarget: isMulti || l?.kind != LayerKind.camera
               ? null
               : () => cameraReleaseTarget(ws, l!.id),
           behaviourChoices: behaviourChoicesOf,
           drivenBy: l == null ? null : (prop) => drivenByOf(ws, l.id, prop),
-          onDriveBy: l == null
+          onDriveBy: isMulti || l == null
               ? null
               : (prop, behaviour) =>
                     drivePropByBehaviour(ws, l.id, prop, behaviour),
-          onUndriveBy: l == null
+          onUndriveBy: isMulti || l == null
               ? null
               : (prop) => undrivePropByBehaviour(ws, l.id, prop),
           onSelectLayer: (id) => ws.select(id),
@@ -622,20 +756,22 @@ class _InspectorPanelState extends State<InspectorPane> {
                   l.kind == LayerKind.environment
               ? null
               : (how) {
-                  final all = ws.many.length > 1 ? ws.many.toList() : [l.id];
+                  final all = activeIds.length > 1 ? activeIds : [l.id];
                   if (projectOpen(ws) && all.isNotEmpty) {
                     ws.after(alignPicked(ws, how, all));
                   }
                 },
           onDetachAudio:
-              !own ||
+              isMulti ||
+                  !own ||
                   l == null ||
                   l.kind == LayerKind.audio ||
                   layerWord(ws, l.id, 'kind') != 'video'
               ? null
               : () => unawaited(runDetachAudio(ws, l.id)),
           detachingAudio:
-              !own ||
+              isMulti ||
+                  !own ||
                   l == null ||
                   l.kind == LayerKind.audio ||
                   layerWord(ws, l.id, 'kind') != 'video'
@@ -643,28 +779,16 @@ class _InspectorPanelState extends State<InspectorPane> {
               : LayerDetachingListenable(l.id),
           onUnlock: !own || l == null || !isLocked
               ? null
-              : () {
-                  final f = RowFlags(ws);
-                  if (f.isLocked(l.id)) {
-                    f.toggle('lock', l.id);
-                  } else {
-                    for (final p in l.ancestors(ws.project.byId)) {
-                      if (p.locked) f.toggle('lock', p.id);
-                    }
-                  }
-                },
+              : () => unlockLayers(ws, isMulti ? activeIds : [l.id]),
           onShow: !own || l == null || !isHidden
               ? null
-              : () {
-                  final f = RowFlags(ws);
-                  if (f.isHidden(l.id)) {
-                    f.toggleHidden(l.id);
-                  } else {
-                    for (final p in l.ancestors(ws.project.byId)) {
-                      if (p.hidden) f.toggleHidden(p.id);
-                    }
-                  }
-                },
+              : () => showLayers(ws, isMulti ? activeIds : [l.id]),
+          onMultiOp: isMulti
+              ? (op) => ws.setView(multiEditOpViewKey, op.name)
+              : null,
+          onMultiKindFilter: own && scope.buckets.length >= 2
+              ? (kind) => setMultiKindFilter(ws, kind)
+              : null,
           onPreviewSignals: !own || l == null
               ? null
               : (preview) {
@@ -680,14 +804,8 @@ class _InspectorPanelState extends State<InspectorPane> {
               : (prop) => signalBaseOf(ws, l.id, prop),
         ),
         snapshot: InspectorSnapshot(
-          numbers: WorkspaceController.timed(
-            'transform',
-            () => layerTransform(ws, l?.id),
-          ),
-          words: WorkspaceController.timed(
-            'words',
-            () => inspectorWords(ws, l?.id),
-          ),
+          numbers: leadNumbers,
+          words: leadWords,
           animating: ws.animating,
           flags: own
               ? WorkspaceController.timed('flags', () => layerFlags(ws, l?.id))

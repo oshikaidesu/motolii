@@ -522,15 +522,39 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
   if (member && !copiedOn && (middle.x != 0.0 || middle.y != 0.0))
     own = math::mat4::translation(middle) * own *
           math::mat4::translation(-middle);
+  math::double3 eachShift{0.0};
+  math::mat4 eachRot;
+  math::double3 eachScale{1.0};
+  if (!doc_group_is_each(d, layer)) {
+    for (const int g : doc_each_groups_for(d, layer)) {
+      eachShift += doc_position(d, g, now);
+      eachRot = eachRot *
+                math::mat4::rotation(
+                    doc_literal(d, g, "rotate", now, 0) * (double)TAU / 360.0,
+                    math::double3{0, 0, 1}) *
+                math::mat4::rotation(
+                    doc_literal(d, g, "rotate_y", now, 0) * (double)TAU / 360.0,
+                    math::double3{0, 1, 0}) *
+                math::mat4::rotation(
+                    doc_literal(d, g, "rotate_x", now, 0) * (double)TAU / 360.0,
+                    math::double3{1, 0, 0});
+      const double gs = doc_literal(d, g, "size", now, 1);
+      eachScale *= math::double3{
+          gs * doc_literal(d, g, "scale_x", now, 1),
+          gs * doc_literal(d, g, "scale_y", now, 1),
+          gs * doc_literal(d, g, "scale_z", now, 1)};
+    }
+  }
   math::mat4 place =
-      there * helped * turned("rotate", {0, 0, 1}) *
-      turned("rotate_y", {0, 1, 0}) * turned("rotate_x", {1, 0, 0}) *
+      there * math::mat4::translation(eachShift) * helped *
+      turned("rotate", {0, 0, 1}) * turned("rotate_y", {0, 1, 0}) *
+      turned("rotate_x", {1, 0, 0}) * eachRot *
       math::mat4::translation(shift) *
       math::mat4::scaling(doc_literal(d, layer, "size", now, 1)) *
       math::mat4::scaling(
-          math::double3{doc_literal(d, layer, "scale_x", now, 1),
-                        doc_literal(d, layer, "scale_y", now, 1),
-                        doc_scale_z(d, layer, now)}) *
+          math::double3{doc_literal(d, layer, "scale_x", now, 1) * eachScale.x,
+                        doc_literal(d, layer, "scale_y", now, 1) * eachScale.y,
+                        doc_scale_z(d, layer, now) * eachScale.z}) *
       own * math::mat4::translation(-anchor);
   // Space set by the user: 2D sticks to the camera; 2.5D stays in the world and
   // is smaller when far, but keeps the angle it was given on the screen; 3D,

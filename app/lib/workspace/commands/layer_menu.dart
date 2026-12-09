@@ -2,6 +2,8 @@ import 'dart:async' show unawaited;
 
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/inspector/group/group_body.dart'
+    show formatGroupLinks, parseGroupLinks;
 import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
     show isDetachingAudio, runDetachAudio;
 
@@ -13,6 +15,8 @@ import 'package:motolii/workspace/edits/keyframe_edits.dart'
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraLockTarget, cameraReleaseTarget, cameraTargetOf;
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart'
+    show groupBegin, groupEnd, sayWord;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;
@@ -47,6 +51,10 @@ List<ContextMenuItem> layerContextMenu(
   final canUngroup =
       l.kind == LayerKind.group ||
       pickedIds.any((id) => layerWord(ws, id, 'shape') == 'null');
+  final linkableGroups = [
+    for (final g in ws.layers)
+      if (g.kind == LayerKind.group && !pickedIds.contains(g.id)) g,
+  ];
   return [
     if (canFocus || focusedHere) ...[
       ContextMenuItem(
@@ -98,6 +106,27 @@ List<ContextMenuItem> layerContextMenu(
       () => say('thing.group'),
       keys: keys('thing.group'),
     ),
+    ContextMenuItem(
+      'Link as Group',
+      () => say('thing.linkGroup'),
+      keys: keys('thing.linkGroup'),
+    ),
+    for (final g in linkableGroups.take(3))
+      ContextMenuItem('Link to ${g.name}', () {
+        final existing = parseGroupLinks(layerWord(ws, g.id, 'group_links'));
+        final merged = [
+          ...existing,
+          for (final id in pickedIds)
+            if (id != g.id && !existing.contains(id)) id,
+        ];
+        groupBegin(ws);
+        sayWord(ws, g.id, 'group_apply', 'each');
+        sayWord(ws, g.id, 'group_links', formatGroupLinks(merged));
+        ws.after(groupEnd(ws), (_, _) {
+          ws.reread();
+          ws.notice = 'Linked to ${g.name}';
+        });
+      }),
     ContextMenuItem('Group and Mask', () => say('thing.groupMask')),
     if (canUngroup)
       ContextMenuItem(

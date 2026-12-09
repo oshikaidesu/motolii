@@ -1,7 +1,8 @@
 // Owns the panel's values (InspectorValues) and provides them again whenever they change. A different kind makes a new document, so give the widget a key.
 // The look follows docs/app/DESIGN.md: hairlines, type carries hierarchy, grey levels, and an accent only for Role.selected.
 
-import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, listEquals, setEquals;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
@@ -125,11 +126,16 @@ class _InspectorHostState extends State<InspectorHost> {
     if (was.title != now.title ||
         was.kindWord != now.kindWord ||
         was.pickedCount != now.pickedCount ||
+        was.totalPickedCount != now.totalPickedCount ||
+        was.activeMultiKind != now.activeMultiKind ||
+        !listEquals(was.multiKinds, now.multiKinds) ||
         was.locked != now.locked ||
         was.hidden != now.hidden ||
         was.soloDimmed != now.soloDimmed ||
+        was.multiOp != now.multiOp ||
+        !setEquals(was.mixed, now.mixed) ||
         !listEquals(was.cardsOff, now.cardsOff)) {
-      // Header or card state changed (e.g. lock/hide/solo, multi-select count, or effect eye), so rebuild InspectorScope.
+      // Header or card state changed (e.g. lock/hide/solo, multi-select mode/mixed, or effect eye), so rebuild InspectorScope.
       _tick++;
     }
     _wire(doc);

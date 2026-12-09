@@ -123,6 +123,15 @@ std::string doc_text_metrics_sig(Doc& d, int layer, double now);
 // If so, `open` receives how long the shutter is open in seconds at the stage's
 // 60 frames a second, and `moves` whether the motion path is smeared.
 bool doc_shutter(Doc& d, int layer, double now, double* open, bool* moves);
+// Returns true when `group` is a group layer (`shape == "null"`) set to
+// per-member application (`group_apply == "each"`).
+bool doc_group_is_each(Doc& d, int group);
+// Parses `group_links` of `group` into deduplicated existing layer IDs
+// excluding `group` itself.
+std::vector<int> doc_group_linked_ids(Doc& d, int group);
+// Returns all `group_apply == "each"` groups affecting `layer` (ancestor groups
+// plus any group linking `layer` or its ancestor), deduplicated in stack order.
+std::vector<int> doc_each_groups_for(Doc& d, int layer);
 // Returns the opacity that the layer inherits from its groups, following Alight
 // Motion, where the opacity and visibility of a group apply to everything in
 // it. The groups are the Null layers that the layer is parented to, up to the

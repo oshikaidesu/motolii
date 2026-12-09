@@ -6,6 +6,7 @@ import 'package:motolii/inspector/blend/blend_preview.dart';
 import 'package:motolii/inspector/camera/camera_view.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/fill/fill_body.dart';
+import 'package:motolii/inspector/group/group_body.dart';
 import 'package:motolii/inspector/paths/paths_body.dart';
 import 'package:motolii/inspector/room/room_body.dart';
 import 'package:motolii/inspector/text/text_body.dart';
@@ -80,6 +81,12 @@ final hostCards =
         drawn: AudioBody.drawn,
         absorbs: const {},
         body: (card) => AudioBody(card),
+        fold: null,
+      ),
+      'Group': (
+        drawn: GroupBody.drawn,
+        absorbs: const {},
+        body: (card) => GroupBody(card),
         fold: null,
       ),
     };

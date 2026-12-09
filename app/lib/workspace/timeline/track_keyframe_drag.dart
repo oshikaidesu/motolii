@@ -82,12 +82,29 @@ class TrackKeyframeDrag {
     final held = (layer: layerId, frame: frame, property: property);
     final all = ws.keys.contains(held) ? ws.keys.toList() : [held];
     if (!ws.keys.contains(held)) ws.pickKey(held);
+    return beginKeyBatchSlide(
+      ws,
+      span,
+      keys: all,
+      grabFrame: frame,
+      onCancel: onCancel,
+    );
+  }
+
+  /// Starts sliding an explicit batch of [keys] (e.g. a vertical multi-layer slice from the Summary row).
+  List<SnapTarget> beginKeyBatchSlide(
+    WorkspaceController ws,
+    TimelineSpanDrag span, {
+    required List<SelectedKeyframe> keys,
+    required int grabFrame,
+    required VoidCallback onCancel,
+  }) {
     ws.live.holdKeyOverlay(onCancel: onCancel);
-    _slideKeys = all;
+    _slideKeys = keys;
     _slideStretches = const [];
-    _slideCache = timeline_service.cacheSelectedSlide(ws, all);
-    span.beginKeySlide(keys: all, grabFrame: frame);
-    return ws.snapTargets(skip: {for (final k in all) k.layer});
+    _slideCache = timeline_service.cacheSelectedSlide(ws, keys);
+    span.beginKeySlide(keys: keys, grabFrame: grabFrame);
+    return ws.snapTargets(skip: {for (final k in keys) k.layer});
   }
 
   /// Starts sliding all unlocked selected ease stretches together, or returns null if [frameAt] missed them.

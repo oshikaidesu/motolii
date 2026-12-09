@@ -195,6 +195,7 @@ extension WorkspaceMenuItems on WorkspaceState {
             item('Duplicate Linked', 'thing.duplicateLinked', enabled: hasSel),
             item('Convert to Outline', 'thing.outline', enabled: canOutline),
             item('Group', 'thing.group', enabled: hasSel),
+            item('Link as Group', 'thing.linkGroup', enabled: hasSel),
             item('Group and Mask', 'thing.groupMask', enabled: hasSel),
             item('Group and Exclude', 'thing.groupExclude', enabled: hasSel),
             item('Ungroup', 'thing.ungroup', enabled: canUngroup),

@@ -263,7 +263,8 @@ inline const char* const doc_making =
     "'font_palette','tab_stops','box_shape','avoid_shape','avoid_pad',"
     "'text_bg','text_bg_mode','text_bg_pad_x','text_bg_pad_y','text_bg_radius',"
     "'split','ior','"
-    "dispersion','swim','dark','vivid','marker','mosh','mosh_with','mosh_at'";
+    "dispersion','swim','dark','vivid','marker','mosh','mosh_with','mosh_at','"
+    "group_apply','group_links'";
 
 // Returns the unprefixed property name ("a1b2c3:stroke_width" -> "stroke_width").
 inline std::string doc_prop_base(const std::string& name) {

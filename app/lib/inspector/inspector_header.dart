@@ -40,16 +40,22 @@ class InspectorHeader extends StatelessWidget {
             Kind.group => ('Group', Glyphs.grid),
             Kind.none => ('', null),
           };
-    final title = multi ? '${doc.layer.pickedCount} layers' : doc.name;
+    final title = multi
+        ? (doc.layer.activeMultiKind != null &&
+                  doc.layer.totalPickedCount > doc.layer.pickedCount
+              ? '${doc.layer.pickedCount}/${doc.layer.totalPickedCount} ${doc.layer.activeMultiKind}'
+              : '${doc.layer.pickedCount} layers')
+        : doc.name;
     final showWord =
         word.isNotEmpty && word.toLowerCase() != title.toLowerCase();
+    final onMultiOp = multi ? doc.actions.onMultiOp : null;
     final header = Container(
       height: Shape.z(34),
       padding: EdgeInsets.symmetric(horizontal: InspectorSkin.inset),
       color: InspectorSkin.card,
       child: LayoutBuilder(
         builder: (context, box) {
-          final compact = box.maxWidth < 260;
+          final compact = box.maxWidth < (onMultiOp != null ? 295 : 260);
           return Row(
             children: [
               Container(
@@ -98,6 +104,10 @@ class InspectorHeader extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onMultiOp != null) ...[
+                SizedBox(width: Shape.s(6)),
+                _MultiOpToggle(value: doc.layer.multiOp, onChanged: onMultiOp),
+              ],
               SizedBox(width: Shape.s(8)),
               Tip(
                 'Animate all',
@@ -147,10 +157,22 @@ class InspectorHeader extends StatelessWidget {
       ),
     );
     final layer = doc.layer;
+    final showKindFilter =
+        layer.multiKinds.length >= 2 && doc.actions.onMultiKindFilter != null;
+    final Widget? kindStrip = showKindFilter
+        ? _MultiKindFilterStrip(
+            total: layer.totalPickedCount > 0
+                ? layer.totalPickedCount
+                : layer.pickedCount,
+            buckets: layer.multiKinds,
+            active: layer.activeMultiKind,
+            onSelect: doc.actions.onMultiKindFilter!,
+          )
+        : null;
     final Widget? statusStrip = layer.locked
         ? _InspectorStatusStrip(
             glyph: TimelineGlyphs.lock,
-            label: 'Layer is locked',
+            label: multi ? 'Layers are locked' : 'Layer is locked',
             actionKey: const ValueKey('inspector-unlock'),
             actionLabel: 'Unlock',
             onAction: doc.actions.onUnlock,
@@ -169,10 +191,120 @@ class InspectorHeader extends StatelessWidget {
             label: 'Muted by Solo',
           )
         : null;
-    if (statusStrip == null) return header;
+    if (kindStrip == null && statusStrip == null) return header;
     return Column(
       mainAxisSize: MainAxisSize.min,
-      children: [header, statusStrip],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [header, ?kindStrip, ?statusStrip],
+    );
+  }
+}
+
+/// Quiet flat kind-filter bar pinned under [InspectorHeader] when >= 2 layer kinds are selected together.
+class _MultiKindFilterStrip extends StatelessWidget {
+  const _MultiKindFilterStrip({
+    required this.total,
+    required this.buckets,
+    required this.active,
+    required this.onSelect,
+  });
+
+  final int total;
+  final List<({String kind, int count})> buckets;
+  final String? active;
+  final ValueChanged<String?> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeBg = Grey.light ? Grey.g13 : Grey.g20;
+    final idleInk = Grey.light ? Grey.g76 : Grey.g63;
+
+    Widget tab({
+      required Key key,
+      required String label,
+      required int count,
+      required bool selected,
+      required VoidCallback onTap,
+    }) => Semantics(
+      button: true,
+      selected: selected,
+      label: '$label ($count)',
+      child: Pressable(
+        key: key,
+        tip: selected
+            ? 'Editing $label ($count)'
+            : 'Filter Inspector to $label ($count)',
+        onTap: onTap,
+        builder: (_, hot) => Container(
+          height: Shape.z(19),
+          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? activeBg : (hot ? Grey.g15 : null),
+            borderRadius: Shape.round(3),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                style:
+                    TextStyles.micro(
+                      selected ? Accent.ink : (hot ? Grey.g95 : idleInk),
+                    ).copyWith(
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+              ),
+              SizedBox(width: Shape.s(3)),
+              Text(
+                '$count',
+                maxLines: 1,
+                style: TextStyles.micro(selected ? Grey.g91 : Grey.g56)
+                    .copyWith(fontSize: TextStyles.px(10)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    return Container(
+      key: const ValueKey('inspector-kind-filter'),
+      width: double.infinity,
+      height: Shape.z(26),
+      alignment: Alignment.centerLeft,
+      padding: EdgeInsets.symmetric(horizontal: InspectorSkin.inset),
+      decoration: BoxDecoration(
+        color: Grey.g10,
+        border: Border(top: BorderSide(color: Grey.g20)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            tab(
+              key: const ValueKey('inspector-kind-all'),
+              label: 'All',
+              count: total,
+              selected: active == null,
+              onTap: () {
+                if (active != null) onSelect(null);
+              },
+            ),
+            for (final b in buckets) ...[
+              SizedBox(width: Shape.s(2)),
+              tab(
+                key: ValueKey('inspector-kind-${b.kind.toLowerCase()}'),
+                label: b.kind,
+                count: b.count,
+                selected: active == b.kind,
+                onTap: () => onSelect(active == b.kind ? null : b.kind),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -402,4 +534,105 @@ class _AlignGlyph extends CustomPainter {
 
   @override
   bool shouldRepaint(_AlignGlyph old) => old.how != how || old.ink != ink;
+}
+
+/// Quiet 1-stroke glyph toggle `[Δ | =]` choosing relative offset vs exact alignment in multi-selection.
+class _MultiOpToggle extends StatelessWidget {
+  const _MultiOpToggle({required this.value, required this.onChanged});
+
+  final MultiEditOp value;
+  final ValueChanged<MultiEditOp> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = Grey.light ? Grey.g15 : Grey.g10;
+    final activeBg = Grey.light ? Grey.g13 : Grey.g20;
+    final idleInk = Grey.light ? Grey.g76 : Grey.g63;
+
+    Widget segment(MultiEditOp op, Key key, String tip, String semantic) {
+      final selected = value == op;
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: semantic,
+        child: Pressable(
+          key: key,
+          tip: tip,
+          onTap: () {
+            if (!selected) onChanged(op);
+          },
+          builder: (_, hot) => Container(
+            width: Shape.z(20),
+            height: Shape.z(17),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? activeBg : (hot ? Grey.g20 : null),
+              borderRadius: Shape.round(3),
+            ),
+            child: CustomPaint(
+              size: Size(Shape.z(11), Shape.z(9)),
+              painter: _MultiOpGlyph(
+                op,
+                selected ? Accent.ink : (hot ? Grey.g95 : idleInk),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const ValueKey('inspector-multi-op'),
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(color: track, borderRadius: Shape.round(4)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          segment(
+            MultiEditOp.delta,
+            const ValueKey('inspector-multi-op-delta'),
+            'Relative edit (Δ) — preserve differences across layers',
+            'Relative multi-edit',
+          ),
+          segment(
+            MultiEditOp.set,
+            const ValueKey('inspector-multi-op-set'),
+            'Set edit (=) — align all selected layers to one value',
+            'Set multi-edit',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MultiOpGlyph extends CustomPainter {
+  const _MultiOpGlyph(this.op, this.ink);
+  final MultiEditOp op;
+  final Color ink;
+
+  @override
+  void paint(Canvas c, Size s) {
+    final stroke = Paint()
+      ..color = ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final w = s.width, h = s.height;
+    if (op == MultiEditOp.delta) {
+      final path = Path()
+        ..moveTo(w * 0.5, 1.0)
+        ..lineTo(w - 1.2, h - 1.0)
+        ..lineTo(1.2, h - 1.0)
+        ..close();
+      c.drawPath(path, stroke);
+      return;
+    }
+    c.drawLine(Offset(1.4, h * 0.30), Offset(w - 1.4, h * 0.30), stroke);
+    c.drawLine(Offset(1.4, h * 0.72), Offset(w - 1.4, h * 0.72), stroke);
+  }
+
+  @override
+  bool shouldRepaint(_MultiOpGlyph old) => old.op != op || old.ink != ink;
 }

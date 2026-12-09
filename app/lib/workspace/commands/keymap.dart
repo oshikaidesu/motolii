@@ -152,6 +152,7 @@ const commandTitles = <String, String>{
   'thing.duplicate': 'Duplicate Layer',
   'thing.duplicateLinked': 'Duplicate Linked',
   'thing.group': 'Group Layers',
+  'thing.linkGroup': 'Link as Group',
   'thing.ungroup': 'Ungroup Layers',
   'thing.forward': 'Bring Forward',
   'thing.backward': 'Send Backward',

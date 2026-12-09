@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "stage/canvas/canvas_cache.h"
@@ -102,6 +103,9 @@ struct ThingFx {
   uint32_t cacheW = 0, cacheH = 0;
   // Placement without scale; the camera films from here.
   filament::math::mat4 square;
+  // Parameter owner layer per effect step (`layer` itself, or an `each` group).
+  std::vector<int> stepOwners;
+  std::unordered_map<std::string, int> fxOwnerByFile;
   // Solid: stays in the world, shows the image on its faces.
   bool shell = false;
   // Original face materials, saved while the effect image is on them.

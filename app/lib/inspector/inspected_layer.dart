@@ -14,9 +14,14 @@ class InspectedLayer {
     this.moreCards = const [],
     this.cardsOff = const [],
     this.pickedCount = 1,
+    this.totalPickedCount = 0,
+    this.multiKinds = const [],
+    this.activeMultiKind,
     this.locked = false,
     this.hidden = false,
     this.soloDimmed = false,
+    this.multiOp = MultiEditOp.delta,
+    this.mixed = const {},
   });
 
   /// The kind of the layer, or [Kind.none] when no layer is selected.
@@ -40,8 +45,17 @@ class InspectedLayer {
   /// Titles of the effects that are turned off.
   final List<String> cardsOff;
 
-  /// Number of layers currently selected (> 1 indicates multi-selection).
+  /// Number of layers currently targeted by the Inspector (> 1 indicates multi-selection).
   final int pickedCount;
+
+  /// Total layers selected in the workspace before any multi-select kind filter (0 defaults to [pickedCount]).
+  final int totalPickedCount;
+
+  /// Kind buckets across a mixed multi-selection (empty unless >= 2 distinct kinds are selected).
+  final List<({String kind, int count})> multiKinds;
+
+  /// Active kind filter inside a mixed multi-selection, or null when editing all selected kinds.
+  final String? activeMultiKind;
 
   /// Whether the layer (or an ancestor group) is locked from editing.
   final bool locked;
@@ -51,4 +65,10 @@ class InspectedLayer {
 
   /// Whether another layer's Solo switch currently mutes this layer.
   final bool soloDimmed;
+
+  /// How multi-selected numeric edits apply to peer layers ([MultiEditOp.delta] or [MultiEditOp.set]).
+  final MultiEditOp multiOp;
+
+  /// Inspector parameter IDs (e.g. `v_x`) whose values differ across multi-selected layers.
+  final Set<String> mixed;
 }

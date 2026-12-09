@@ -42,6 +42,8 @@ inline const DocCard doc_cards[] = {
     {"Transform",
      "space post_process parent anchor_x anchor_y anchor_z x y z scale_x "
      "scale_y scale_z rotate_x rotate_y rotate opacity"},
+    // Group application mode ("composite" vs "each") and non-hierarchical linked members.
+    {"Group", "group_apply group_links", "shape", "null"},
     // After Effects' camera lens. Where the camera is and how it is turned live
     // on the Transform card above, like every other placed layer.
     {"Camera",

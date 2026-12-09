@@ -395,6 +395,7 @@ class LiveEdit {
     _moveGen++;
     _going = false;
     _waiting = null;
+    carryStart.clear();
     if (!_open && last == null) return;
     if (!_open) m.beginUndoGroup();
     _open = false;
@@ -463,6 +464,7 @@ class LiveEdit {
       return true;
     }
     _open = false;
+    carryStart.clear();
     scrubbing.value = false;
     ws.after(m.cancelUndoGroup());
     cb?.call();

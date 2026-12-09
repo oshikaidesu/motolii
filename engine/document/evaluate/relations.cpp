@@ -555,19 +555,80 @@ bool doc_shutter(Doc& d, int layer, double now, double* open, bool* moves) {
                         open, moves);
 }
 
+bool doc_group_is_each(Doc& d, int group) {
+  return group > 0 && doc_literal_word(d, group, "shape") == "null" &&
+         doc_literal_word(d, group, "group_apply") == "each";
+}
+
+std::vector<int> doc_group_linked_ids(Doc& d, int group) {
+  std::vector<int> out;
+  if (group <= 0 || doc_literal_word(d, group, "shape") != "null") return out;
+  const std::string& raw = doc_literal_word(d, group, "group_links");
+  if (raw.empty()) return out;
+  std::istringstream ss(raw);
+  for (std::string tok; ss >> tok;) {
+    char* end = nullptr;
+    const long id = std::strtol(tok.c_str(), &end, 10);
+    if (*end || id <= 0 || id == group) continue;
+    const int lid = (int)id;
+    if (doc_literal_word(d, lid, "kind").empty()) continue;
+    if (std::find(out.begin(), out.end(), lid) == out.end()) out.push_back(lid);
+  }
+  return out;
+}
+
+std::vector<int> doc_each_groups_for(Doc& d, int layer) {
+  std::vector<int> out;
+  if (layer <= 0 || doc_group_is_each(d, layer)) return out;
+  // Collect layer + parent chain so a linked parent group also reaches its children.
+  std::vector<int> chain;
+  chain.push_back(layer);
+  for (int up = (int)doc_literal(d, layer, "parent", 0, 0), n = 0;
+       up > 0 && n < 64; up = (int)doc_literal(d, up, "parent", 0, 0), ++n) {
+    if (std::find(chain.begin(), chain.end(), up) != chain.end()) break;
+    chain.push_back(up);
+    if (doc_group_is_each(d, up) &&
+        std::find(out.begin(), out.end(), up) == out.end())
+      out.push_back(up);
+  }
+  // Also include any `each` group that references a layer in `chain` via `group_links`.
+  for (const int g : doc_laid(d)) {
+    if (g == layer || !doc_group_is_each(d, g)) continue;
+    if (std::find(out.begin(), out.end(), g) != out.end()) continue;
+    const std::vector<int> links = doc_group_linked_ids(d, g);
+    for (const int id : links) {
+      if (std::find(chain.begin(), chain.end(), id) != chain.end()) {
+        out.push_back(g);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 double doc_group_opacity(Doc& d, int layer, double now) {
   double k = 1.0;
+  std::vector<int> seen;
   // Stop after 64 levels so that a cycle of parents terminates.
   for (int cur = layer, up = (int)doc_number(d, layer, "parent", 0, 0), n = 0;
        up && n < 64 && k > 0.0;
        cur = up, up = (int)doc_number(d, up, "parent", 0, 0), ++n)
     if (doc_word(d, up, "shape") == "null") {
+      seen.push_back(up);
       k *= doc_number(d, up, "visible", 0, 1) > 0.5
                ? std::clamp(doc_number(d, up, "opacity", now, 1), 0.0, 1.0)
                : 0.0;
       if (ScriptCopy grpCopy; doc_group_array_copy(d, cur, now, &grpCopy))
         k *= std::clamp(grpCopy.opacity, 0.0, 1.0);
     }
+  for (const int g : doc_each_groups_for(d, layer)) {
+    if (k <= 0.0) break;
+    if (std::find(seen.begin(), seen.end(), g) != seen.end()) continue;
+    seen.push_back(g);
+    k *= doc_number(d, g, "visible", 0, 1) > 0.5
+             ? std::clamp(doc_number(d, g, "opacity", now, 1), 0.0, 1.0)
+             : 0.0;
+  }
   return k;
 }
 
@@ -604,7 +665,13 @@ double doc_delay(Doc& d, int layer, int nth) {
 }
 
 math::mat4 doc_above(Doc& d, int layer, double now, int deeper) {
-  const int parent = (int)doc_literal(d, layer, "parent", 0, 0);
+  int parent = (int)doc_literal(d, layer, "parent", 0, 0);
+  // Skip `each` parent groups here: their transforms apply locally around each
+  // member's own pivot in doc_place rather than orbiting around the group.
+  for (int hop = 0; parent > 0 && hop < 64 && doc_group_is_each(d, parent);
+       ++hop) {
+    parent = (int)doc_literal(d, parent, "parent", 0, 0);
+  }
   const auto up = d.on_stage.shown.find(parent),
              self = d.on_stage.shown.find(layer);
   if (up != d.on_stage.shown.end() && up->second.camera &&

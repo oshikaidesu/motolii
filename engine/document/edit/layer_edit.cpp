@@ -137,6 +137,19 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     if (!doc_among(has.c_str(), word))
       return d.error = std::string(name) + " is one of: " + has, false;
   }
+  // group_links is space-separated positive layer IDs other than this layer itself.
+  if (word && *word && !strcmp(name, "group_links")) {
+    std::istringstream all(word);
+    for (std::string tok; all >> tok;) {
+      char* end = nullptr;
+      const long id = std::strtol(tok.c_str(), &end, 10);
+      if (*end || id <= 0 || id == layer ||
+          doc_word(d, (int)id, "kind").empty())
+        return d.error =
+                   "group_links must list existing layer ids other than itself",
+               false;
+    }
+  }
   // copy_tall is numbers, one for each copy in their order.
   if (word && *word && !strcmp(name, "copy_tall") && strcmp(word, "none")) {
     std::istringstream all(word);

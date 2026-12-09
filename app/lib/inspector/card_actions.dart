@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/card_meta_row.dart' show CardMetaInfo;
+import 'package:motolii/inspector/inspector_state.dart' show MultiEditOp;
 import 'package:motolii/skin/panel_style.dart' show PanelStyle;
 
 /// One layer entry offered as an Audio or Layer signal source in the Macros card.
@@ -105,6 +106,8 @@ class CardActions {
     this.detachingAudio,
     this.onUnlock,
     this.onShow,
+    this.onMultiOp,
+    this.onMultiKindFilter,
     this.onPreviewSignals,
     this.baseValueOf,
   });
@@ -271,6 +274,12 @@ class CardActions {
 
   /// Makes a hidden inspected layer visible on stage again.
   final VoidCallback? onShow;
+
+  /// Switches multi-select numeric edit mode between relative ([MultiEditOp.delta]) and align/set ([MultiEditOp.set]).
+  final ValueChanged<MultiEditOp>? onMultiOp;
+
+  /// Switches the active kind filter inside a mixed multi-selection (`null` resets to All).
+  final ValueChanged<String?>? onMultiKindFilter;
 
   /// Live-previews a candidate `signals` string on hover without writing to SQLite; null ends preview.
   final void Function(String? previewSignals)? onPreviewSignals;

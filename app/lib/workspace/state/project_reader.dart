@@ -441,6 +441,10 @@ class ProjectReader {
       if (m.shown(n) case final s? when s.look == 'thing')
         if ((m.value(t, n, 0) ?? 0).round() case final o when m.has(o))
           (s.label, o),
+    if (m.word(t, 'shape') == 'null')
+      for (final tok in m.word(t, 'group_links').split(RegExp(r'\s+')))
+        if (int.tryParse(tok) case final o? when o > 0 && o != t && m.has(o))
+          ('Linked', o),
   ];
 
   // Properties with keyframes (and a sketch's lines), in the layer's own order.

@@ -519,6 +519,7 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
 
   // Whether the keyframe mark is drawn, and its state.
   bool _marked = false;
+  bool _dragging = false;
   KeyframeState _keys = KeyframeState.off;
 
   // True = handled here, false = handled as selection, null = leave to the field.
@@ -629,7 +630,21 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         // Strip the value prefix so the field shows the engine's name.
         name: InspectorKey.rawName(widget.id),
         value: () => _x.doc.get(widget.id),
-        text: (v, w) => formatNumber(v, _p.dec, tight: w < decimalsMinWidth),
+        text: (v, w) {
+          final formatted = formatNumber(
+            v,
+            _p.dec,
+            tight: w < decimalsMinWidth,
+          );
+          // NumberField passes infinite room when seeding the text editor; keep editor input numeric.
+          if (w.isFinite &&
+              !_dragging &&
+              !_x.doc.inGesture &&
+              _x.doc.layer.mixed.contains(widget.id)) {
+            return '~$formatted';
+          }
+          return formatted;
+        },
         // A compact field's row names the unit once, before its cells.
         unit: (v, w) => w < unitMinWidth || widget.compact
             ? ''
@@ -643,7 +658,10 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         reach: (to, from) =>
             from == null ? _p.typed(to) : _p.scrubbed(to, from, past: _going),
         parse: _typed,
-        onGrab: () => _x.doc.beginGesture(),
+        onGrab: () {
+          _dragging = true;
+          _x.doc.beginGesture();
+        },
         onChange: _apply,
         onBy: (d) {
           final cur = _x.doc.get(widget.id);
@@ -654,7 +672,13 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
           }
         },
         onType: (v) => _apply(v, same: true),
-        onDrop: () => _x.doc.endGesture(),
+        onDrop: () {
+          if (_dragging) {
+            _dragging = false;
+            if (mounted) setState(() {});
+          }
+          _x.doc.endGesture();
+        },
         onReset: _reset,
         onPress: _press,
         ownsPress: _ownsPointer,

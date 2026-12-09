@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:motolii/widgets/gestures.dart' show Gestures;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
+import 'package:motolii/workspace/state/layer.dart' show SelectedKeyframe;
 import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -227,6 +228,55 @@ class TrackDrag extends ChangeNotifier {
     _clearPointerState();
     _tap.clearPending();
     if (wasDragging) up(keep: false);
+  }
+
+  /// Starts sliding a vertical slice of keyframes from the pinned Summary row.
+  bool beginSummarySlide(List<SelectedKeyframe> keys, int grabFrame) {
+    final ws = workspace;
+    if (ws == null || !isConnected(ws) || keys.isEmpty) return false;
+    final wasPending = _commit.isPending;
+    _commit.reset();
+    if (wasPending) {
+      _keys.clear();
+      _span.clear();
+    }
+    _targets = _keys.beginKeyBatchSlide(
+      ws,
+      _span,
+      keys: keys,
+      grabFrame: grabFrame,
+      onCancel: _onLiveCancelled,
+    );
+    onDragStateChanged?.call();
+    notifyListeners();
+    return true;
+  }
+
+  /// Starts stretching the currently selected keyframes from the pinned Summary row.
+  bool beginSummaryStretch({
+    required bool isLeft,
+    required int lo,
+    required int hi,
+  }) {
+    final ws = workspace;
+    if (ws == null || !isConnected(ws) || ws.keys.length < 2) return false;
+    final wasPending = _commit.isPending;
+    _commit.reset();
+    if (wasPending) {
+      _keys.clear();
+      _span.clear();
+    }
+    _targets = _keys.beginKeyStretch(
+      ws,
+      _span,
+      isLeft: isLeft,
+      lo: lo,
+      hi: hi,
+      onCancel: _onLiveCancelled,
+    );
+    onDragStateChanged?.call();
+    notifyListeners();
+    return true;
   }
 
   /// Drag start: bar, keyframe, or selection box.
