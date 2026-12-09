@@ -57,7 +57,8 @@ enum AppGlyphs implements GlyphKind {
   person,
   guideBook,
   translate,
-  sparkle;
+  sparkle,
+  pin;
 
   @override
   String get skin => 'dock.$name';
@@ -434,6 +435,19 @@ enum AppGlyphs implements GlyphKind {
           ..close();
         cv.drawPath(star, st);
         cv.drawCircle(p(.8, .22), w * .065, fl);
+      case AppGlyphs.pin:
+        // Tilted push-pin for pinning any Inspector card to the top dock across layers.
+        final head = Path()
+          ..moveTo(w * .54, w * .14)
+          ..lineTo(w * .86, w * .46)
+          ..lineTo(w * .74, w * .56)
+          ..lineTo(w * .62, w * .54)
+          ..lineTo(w * .46, w * .38)
+          ..lineTo(w * .44, w * .26)
+          ..close();
+        cv.drawPath(head, st);
+        cv.drawLine(p(.35, .65), p(.14, .86), st);
+        cv.drawLine(p(.28, .44), p(.56, .72), st);
     }
   }
 }

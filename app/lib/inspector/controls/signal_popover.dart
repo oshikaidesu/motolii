@@ -21,6 +21,121 @@ import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/number_field.dart' show NumberField;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 
+/// Drag payload created when long-pressing any numeric property block in a Group
+/// layer inspector to drop it onto the pinned Group card as a 1-property modulator row.
+class InspectorPropDrag {
+  const InspectorPropDrag({
+    required this.prop,
+    required this.label,
+    this.unit = '',
+    this.min,
+    this.max,
+    this.valueText = '',
+  });
+
+  final String prop;
+  final String label;
+  final String unit;
+  final double? min;
+  final double? max;
+  final String valueText;
+}
+
+/// Human-readable 1-property label for Transform axes and arbitrary effect/layer properties.
+String propDisplayLabel(String prop, {String fallback = ''}) {
+  switch (prop) {
+    case 'x':
+      return 'Position X';
+    case 'y':
+      return 'Position Y';
+    case 'z':
+      return 'Position Z';
+    case 'scale_x':
+      return 'Scale X';
+    case 'scale_y':
+      return 'Scale Y';
+    case 'scale_z':
+      return 'Scale Z';
+    case 'rotate':
+      return 'Rotation Z';
+    case 'rotate_x':
+      return 'Rotation X';
+    case 'rotate_y':
+      return 'Rotation Y';
+    case 'opacity':
+      return 'Opacity';
+  }
+  if (fallback.isNotEmpty) return fallback;
+  final clean = formatModLaneLabel('${prop}_mod_amount');
+  return clean.endsWith(' Amount')
+      ? clean.substring(0, clean.length - 7)
+      : prop;
+}
+
+/// Floating elevated visual shown under the cursor when a number block is lifted by long-press.
+class FloatingPropBlock extends StatelessWidget {
+  const FloatingPropBlock({super.key, required this.drag});
+  final InspectorPropDrag drag;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = Grey.light ? Grey.g00 : Grey.g15;
+    final shadow = Grey.light
+        ? Grey.g100.withValues(alpha: 0.18)
+        : Grey.g00.withValues(alpha: 0.6);
+    return DefaultTextStyle(
+      style: TextStyles.value(Grey.g95),
+      child: Transform.scale(
+        scale: 1.04,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: Shape.s(10),
+            vertical: Shape.s(6),
+          ),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: Shape.round(6),
+            border: Border.all(
+              color: Accent.ink.withValues(alpha: 0.75),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: shadow,
+                blurRadius: 16,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: Shape.z(6),
+                height: Shape.z(6),
+                decoration: BoxDecoration(
+                  color: Accent.ink,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              SizedBox(width: Shape.s(6)),
+              Text(
+                drag.label,
+                style: TextStyles.micro(Grey.g95)
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+              if (drag.valueText.isNotEmpty) ...[
+                SizedBox(width: Shape.s(8)),
+                Text(drag.valueText, style: TextStyles.value(Accent.ink)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// One selectable axis inside a multi-axis [SignalPopoverTarget] (e.g. X / Y / Z).
 class SignalAxisOption {
   const SignalAxisOption({

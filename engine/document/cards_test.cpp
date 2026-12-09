@@ -1394,6 +1394,18 @@ TEST(Cards, NoiseScatterCoversEffectsAndStandaloneMultiLayers) {
   const double r2 = doc_number(*doc.d, 2, "round", 0.0, 0.25);
   const double r3 = doc_number(*doc.d, 3, "round", 0.0, 0.25);
   EXPECT_GT(std::fabs(r2 - r3), 0.01);
+
+  // 3) Member-owned property (`points`) dropped onto an Each Group scatters per member via universal passthrough.
+  EXPECT_TRUE(doc_set(*doc.d, 2, "points", 5.0));
+  EXPECT_TRUE(doc_set(*doc.d, 3, "points", 5.0));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "points_mod_amount", 0.0, 3.0));
+  EXPECT_TRUE(doc_say(
+      *doc.d, 1, "signals",
+      "points + -1 1 wave noise 0 1.25 13.7 amt=points_mod_amount "
+      "phase=points_mod_phase"));
+  const double p2 = doc_number(*doc.d, 2, "points", 0.0, 5.0);
+  const double p3 = doc_number(*doc.d, 3, "points", 0.0, 5.0);
+  EXPECT_GT(std::fabs(p2 - p3), 0.1);
 }
 
 }  // namespace

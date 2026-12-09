@@ -167,11 +167,89 @@ Set<String> computeMixedKeys({
   return mixed;
 }
 
+/// One pinned card entry `(layerId, cardName)` kept at the top of the Inspector across layer switches.
+typedef PinnedCardEntry = ({int layerId, String cardName});
+
+const inspectorPinnedCardsViewKey = 'inspector.pinnedCards';
+const inspectorUnpinnedDefaultsViewKey = 'inspector.unpinnedDefaultCards';
+
+/// Returns the active list of pinned cards for [ws], pruning deleted layers and applying
+/// the default-ON pin rule for a Group layer's `Group` card (and any group linking [selected])
+/// unless the user explicitly unpinned it.
+List<PinnedCardEntry> resolvedPinnedCardsOf(
+  WorkspaceController ws,
+  Layer? selected,
+) {
+  final raw = ws.viewOf<List<PinnedCardEntry>>(
+    inspectorPinnedCardsViewKey,
+    const [],
+  );
+  final unpinnedDefaults = ws.viewOf<Set<PinnedCardEntry>>(
+    inspectorUnpinnedDefaultsViewKey,
+    const {},
+  );
+  final out = <PinnedCardEntry>[
+    for (final p in raw)
+      if (ws.project.byId.containsKey(p.layerId)) p,
+  ];
+  void addDefaultGroup(int groupId) {
+    final def = (layerId: groupId, cardName: 'Group');
+    if (!unpinnedDefaults.contains(def) && !out.contains(def)) {
+      out.insert(0, def);
+    }
+  }
+
+  if (selected != null) {
+    if (selected.kind == LayerKind.group) {
+      addDefaultGroup(selected.id);
+    } else {
+      for (final g in linkingGroupsOf(ws.layers, selected.id)) {
+        addDefaultGroup(g.id);
+      }
+    }
+  }
+  return out;
+}
+
+/// Toggles pin ON/OFF for `(layerId, cardName)`. Unpinning a default-ON `Group` card records
+/// the user's choice so it stays unpinned until explicitly pinned again.
+void togglePinnedCard(
+  WorkspaceController ws,
+  int layerId,
+  String cardName, {
+  required Layer? selected,
+}) {
+  final current = resolvedPinnedCardsOf(ws, selected);
+  final entry = (layerId: layerId, cardName: cardName);
+  final unpinnedDefaults = {
+    ...ws.viewOf<Set<PinnedCardEntry>>(
+      inspectorUnpinnedDefaultsViewKey,
+      const {},
+    ),
+  };
+  final next = <PinnedCardEntry>[...current];
+  if (next.contains(entry)) {
+    next.remove(entry);
+    if (cardName == 'Group') unpinnedDefaults.add(entry);
+  } else {
+    next.add(entry);
+    unpinnedDefaults.remove(entry);
+  }
+  ws.setView(inspectorUnpinnedDefaultsViewKey, unpinnedDefaults);
+  ws.setView(inspectorPinnedCardsViewKey, next);
+}
+
 /// The Inspector of the lab, fed by the workspace's selection; its panel links open the dock's shelves or the tool panel.
 class InspectorPane extends StatefulWidget {
-  const InspectorPane({super.key, this.layer, this.only}); // (no layer: the Inspector; a layer and the titles of its cards: LayerCards)
+  const InspectorPane({
+    super.key,
+    this.layer,
+    this.only,
+    this.pinnedForeign = false,
+  }); // (no layer: the Inspector; a layer and the titles of its cards: LayerCards)
   final int? layer;
   final List<String>? only;
+  final bool pinnedForeign;
   @override
   State<InspectorPane> createState() => _InspectorPanelState();
 }
@@ -415,7 +493,15 @@ class _InspectorPanelState extends State<InspectorPane> {
     final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view}),
         l = _layerOf(ws),
         k = _kindOf(l),
-        own = widget.only == null;
+        own = widget.only == null,
+        pinnedForeign = widget.pinnedForeign;
+    final selectedLayer = own
+        ? l
+        : (ws.selected == null ? null : ws.project.byId[ws.selected!]);
+    final pinnedList = resolvedPinnedCardsOf(ws, selectedLayer);
+    final hasAnyGroupCardVisible =
+        (selectedLayer?.kind == LayerKind.group) ||
+        pinnedList.any((p) => p.cardName == 'Group');
     final project = openProjectToken(ws);
     if (!identical(_projectToken, project)) {
       _resetProjectCaches(project);
@@ -812,7 +898,7 @@ class _InspectorPanelState extends State<InspectorPane> {
                       ?.name,
                 )
               : null,
-          onPreviewSignals: !own || l == null
+          onPreviewSignals: (!own && !pinnedForeign) || l == null
               ? null
               : (preview) {
                   if (preview == null) {
@@ -825,12 +911,37 @@ class _InspectorPanelState extends State<InspectorPane> {
           baseValueOf: l == null
               ? null
               : (prop) => signalBaseOf(ws, l.id, prop),
+          isCardPinned: l == null
+              ? null
+              : (name) => pinnedList.contains((layerId: l.id, cardName: name)),
+          onToggleCardPin: (!own && !pinnedForeign) || l == null
+              ? null
+              : (name) =>
+                    togglePinnedCard(ws, l.id, name, selected: selectedLayer),
+          pinnedSource: pinnedForeign && l != null
+              ? (layerId: l.id, name: l.name, color: l.tone)
+              : null,
+          foreignPinnedCards: !own
+              ? null
+              : () => [
+                  for (final pin in pinnedList)
+                    if (pin.layerId != l?.id)
+                      LayerCards(
+                        key: ValueKey(
+                          'pinned-foreign:${pin.layerId}:${pin.cardName}',
+                        ),
+                        layer: pin.layerId,
+                        only: [pin.cardName],
+                        pinnedForeign: true,
+                      ),
+                ],
+          canLiftProp: hasAnyGroupCardVisible,
         ),
         snapshot: InspectorSnapshot(
           numbers: leadNumbers,
           words: leadWords,
           animating: ws.animating,
-          flags: own
+          flags: (own || pinnedForeign)
               ? WorkspaceController.timed('flags', () => layerFlags(ws, l?.id))
               : const {},
           keyMarks: WorkspaceController.timed(
@@ -846,7 +957,9 @@ class _InspectorPanelState extends State<InspectorPane> {
             return writeWords(ws, l?.id, changed, live: live);
           },
           onAnimateAll: (on) => ws.animating = on,
-          onFlags: own ? (changed) => writeFlags(ws, l?.id, changed) : null,
+          onFlags: (own || pinnedForeign)
+              ? (changed) => writeFlags(ws, l?.id, changed)
+              : null,
           onValues: (changed, {required live}) {
             if (!live) ensureGroup();
             writeNumbers(ws, l?.id, changed, live: live);
@@ -901,12 +1014,22 @@ class _Cards extends StatelessWidget {
 
 /// A layer's own cards by their titles, drawn as the Inspector draws them and written the same way (a tool shows the engine's card, not its own number).
 class LayerCards extends StatelessWidget {
-  const LayerCards({super.key, required this.layer, required this.only});
+  const LayerCards({
+    super.key,
+    required this.layer,
+    required this.only,
+    this.pinnedForeign = false,
+  });
   final int layer;
   final List<String> only;
+  final bool pinnedForeign;
   @override
-  Widget build(BuildContext context) =>
-      InspectorPane(key: ValueKey(layer), layer: layer, only: only);
+  Widget build(BuildContext context) => InspectorPane(
+    key: ValueKey((layer, pinnedForeign, only.join('|'))),
+    layer: layer,
+    only: only,
+    pinnedForeign: pinnedForeign,
+  );
 }
 
 /// The document's name for a layer's kind, for kinds the inspector's own [Kind] has no entry for (video, image, solid).

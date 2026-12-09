@@ -112,6 +112,11 @@ class CardActions {
     this.onUnlinkGroup,
     this.onPreviewSignals,
     this.baseValueOf,
+    this.isCardPinned,
+    this.onToggleCardPin,
+    this.pinnedSource,
+    this.foreignPinnedCards,
+    this.canLiftProp = false,
   });
 
   /// Moves a card that can move (see [InspectedLayer.movable]) by that many places in its stack.
@@ -294,4 +299,19 @@ class CardActions {
 
   /// Returns the pre-signal Base(t) value in inspector display units when [prop] has an active numeric signal pipe.
   final double? Function(String prop)? baseValueOf;
+
+  /// True when the card named [cardName] on the current layer is pinned to the top dock.
+  final bool Function(String cardName)? isCardPinned;
+
+  /// Toggles pin state ON/OFF for the card named [cardName] on the current layer.
+  final void Function(String cardName)? onToggleCardPin;
+
+  /// Non-null when this card is pinned from another layer and travelling into the current Inspector.
+  final ({int layerId, String name, Color color})? pinnedSource;
+
+  /// Pinned cards from other layers travelling into the top dock of the current Inspector.
+  final List<Widget> Function()? foreignPinnedCards;
+
+  /// True when a pinned/visible Group card can accept long-pressed numeric blocks via D&D.
+  final bool canLiftProp;
 }

@@ -11,11 +11,11 @@ import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart'
     show Parameter;
-import 'package:motolii/inspector/controls/signal_popover.dart';
 import 'package:motolii/inspector/effect_drag_ghost.dart';
 import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_state.dart' show Kind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
@@ -109,34 +109,14 @@ class _ValuesCardState extends State<ValuesCard> {
       for (final line in parseSignalLines(rawSignals))
         if (line.pipe != null && cardProps.containsKey(line.pipe!.prop)) line,
     ];
-    // TransformBody already renders inline Noise directly beneath each axis row.
-    const transformInlineProps = {
-      'x',
-      'y',
-      'z',
-      'scale_x',
-      'scale_y',
-      'scale_z',
-      'rotate',
-      'rotate_x',
-      'rotate_y',
-      'opacity',
-    };
-    final isTransformCard = card.name == 'Transform';
-    final inlineNoiseProps = <String>[];
-    final footerSignals = <SignalLine>[];
-    for (final line in cardSignals) {
-      final p = line.pipe!;
-      final isInlineNoise = isNoiseModPipe(p) && p.amtProp != null;
-      if (isInlineNoise) {
-        if (!(isTransformCard && transformInlineProps.contains(p.prop)) &&
-            !inlineNoiseProps.contains(p.prop)) {
-          inlineNoiseProps.add(p.prop);
-        }
-      } else {
-        footerSignals.add(line);
-      }
-    }
+    // On a Group layer, Noise modulator pipes live inside the Group card itself.
+    final footerSignals = [
+      for (final line in cardSignals)
+        if (!(doc.kind == Kind.group &&
+            isNoiseModPipe(line.pipe!) &&
+            line.pipe!.amtProp != null))
+          line,
+    ];
     final hasSignals = cardSignals.isNotEmpty;
     final hasActiveSignals = cardSignals.any((l) => !l.pipe!.muted);
     final signalLayers = hasSignals
@@ -146,6 +126,9 @@ class _ValuesCardState extends State<ValuesCard> {
     final hasBrokenSignals = cardSignals.any(
       (l) => l.pipe!.isBroken(signalLayerIds),
     );
+    final isPinned = doc.actions.isCardPinned?.call(card.name) ?? false;
+    final onTogglePin = doc.actions.onToggleCardPin;
+    final pinnedSource = doc.actions.pinnedSource;
     final sect = Section(
       title: card.name,
       tone: card.tone,
@@ -154,6 +137,8 @@ class _ValuesCardState extends State<ValuesCard> {
       bypassed: bypassed,
       trailing:
           !hasSignals &&
+              onTogglePin == null &&
+              pinnedSource == null &&
               temp == null &&
               editCode == null &&
               !canInlineGuide &&
@@ -165,6 +150,71 @@ class _ValuesCardState extends State<ValuesCard> {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (pinnedSource != null)
+                  Padding(
+                    padding: EdgeInsets.only(right: Shape.s(6)),
+                    child: Pressable(
+                      key: ValueKey(
+                        'card-pinned-source:${pinnedSource.layerId}:${card.name}',
+                      ),
+                      tip: 'Pinned from ${pinnedSource.name} · Click to select',
+                      onTap: doc.actions.onSelectLayer == null
+                          ? null
+                          : () => doc.actions.onSelectLayer!(
+                              pinnedSource.layerId,
+                            ),
+                      builder: (_, hot) => Container(
+                        height: Shape.z(16),
+                        padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+                        decoration: BoxDecoration(
+                          color: hot ? Grey.g20 : Grey.g15,
+                          borderRadius: Shape.round(4),
+                          border: Border.all(color: hot ? Grey.g38 : Grey.g26),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: Shape.z(5),
+                              height: Shape.z(5),
+                              decoration: BoxDecoration(
+                                color: pinnedSource.color,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            SizedBox(width: Shape.s(4)),
+                            Text(
+                              pinnedSource.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyles.micro(
+                                hot ? Grey.g100 : Grey.g76,
+                              ).copyWith(fontSize: TextStyles.px(9)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                if (onTogglePin != null)
+                  Padding(
+                    padding: EdgeInsets.only(right: Shape.s(5)),
+                    child: Pressable(
+                      key: ValueKey('card-pin:${card.name}'),
+                      tip: isPinned
+                          ? 'Unpin ${card.name} from top'
+                          : 'Pin ${card.name} to top (stays visible across layers)',
+                      onTap: () => onTogglePin(card.name),
+                      builder: (_, h) => Glyph(
+                        AppGlyphs.pin,
+                        size: 12,
+                        color: isPinned
+                            ? WindowTokens.accent
+                            : (h ? Grey.g95 : Grey.g44),
+                        fade: !isPinned,
+                      ),
+                    ),
+                  ),
                 if (hasSignals)
                   Padding(
                     padding: EdgeInsets.only(right: Shape.s(6)),
@@ -476,19 +526,6 @@ class _ValuesCardState extends State<ValuesCard> {
               ),
           ];
         }(),
-        for (final prop in inlineNoiseProps)
-          if (cardProps[prop] case final param?)
-            InlineNoiseModulator(
-              showTargetLabel: true,
-              target: SignalPopoverTarget(
-                label: param.label.isNotEmpty ? param.label : prop,
-                props: [prop],
-                groupKey: prop,
-                unit: param.unit,
-                min: param.min,
-                max: param.max,
-              ),
-            ),
         if (footerSignals.isNotEmpty)
           _CardSignalFooter(
             key: ValueKey('card-signals:${card.name}'),

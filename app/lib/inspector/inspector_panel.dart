@@ -272,6 +272,9 @@ class _InspectorPanelState extends State<InspectorPanel> {
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc, k = doc.kind;
     // Build lightweight item descriptors in O(N) and materialize ValuesCard lazily via ListView.builder.
+    // Pinned cards (from this layer or travelling from another layer) live in the top pinned dock.
+    final isCardPinned = doc.actions.isCardPinned;
+    final localPinned = <CardDeclaration>[];
     final items = <CardDeclaration?>[];
     if (k != Kind.none) {
       final absorbed = _absorbedNames(doc.cards);
@@ -280,6 +283,10 @@ class _InspectorPanelState extends State<InspectorPanel> {
       for (final (i, c) in doc.cards.indexed) {
         if (i == addAt && q.isEmpty) items.add(null);
         if (absorbed.contains(c.name)) continue;
+        if (isCardPinned?.call(c.name) ?? false) {
+          localPinned.add(c);
+          continue;
+        }
         if (q.isNotEmpty) {
           final hit =
               c.name.toLowerCase().contains(q) ||
@@ -294,6 +301,8 @@ class _InspectorPanelState extends State<InspectorPanel> {
       }
       if (addAt >= doc.cards.length && q.isEmpty) items.add(null);
     }
+    final foreignPinned = doc.actions.foreignPinnedCards?.call() ?? const [];
+    final hasPinnedDock = localPinned.isNotEmpty || foreignPinned.isNotEmpty;
     final showTools =
         k != Kind.none && (doc.cards.length >= 6 || _filter.isNotEmpty);
     final allFolded =
@@ -408,6 +417,45 @@ class _InspectorPanelState extends State<InspectorPanel> {
                         },
                       ),
                     ],
+                  ),
+                ),
+              if (hasPinnedDock)
+                Container(
+                  key: const ValueKey('inspector-pinned-dock'),
+                  decoration: BoxDecoration(
+                    color: Grey.g07,
+                    border: Border(bottom: BorderSide(color: Grey.g20)),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: widget.height * 0.46,
+                    ),
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        InspectorSkin.gap,
+                        Shape.s(6),
+                        InspectorSkin.gap,
+                        0,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final c in localPinned)
+                            IgnorePointer(
+                              ignoring: doc.layer.locked,
+                              child: ExcludeFocus(
+                                excluding: doc.layer.locked,
+                                child: Opacity(
+                                  opacity: doc.layer.locked ? 0.48 : 1.0,
+                                  child: ValuesCard(c),
+                                ),
+                              ),
+                            ),
+                          ...foreignPinned,
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               Expanded(

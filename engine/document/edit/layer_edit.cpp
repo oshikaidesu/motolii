@@ -98,8 +98,10 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
       prefix = sv.substr(0, sv.size() - 10);
     if (!prefix.empty()) {
       const std::string pfx(prefix);
-      if (pfx == "position" || pfx == "scale" || pfx == "rotation" ||
-          doc_knows(d, layer, pfx.c_str()))
+      const bool is_group =
+          kind == "shape" && doc_word(d, layer, "shape") == "null";
+      if (is_group || pfx == "position" || pfx == "scale" ||
+          pfx == "rotation" || doc_knows(d, layer, pfx.c_str()))
         v = &mod_num;
       d.error.clear();
     }

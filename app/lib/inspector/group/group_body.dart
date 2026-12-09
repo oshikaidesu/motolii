@@ -2,8 +2,13 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
+import 'package:motolii/inspector/controls/parameter_inference.dart'
+    show Parameter;
+import 'package:motolii/inspector/controls/signal_popover.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
+import 'package:motolii/inspector/inspector_values.dart';
+import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -16,6 +21,7 @@ import 'package:motolii/widgets/glyphs.dart' show Glyph;
 
 const _applyId = '${InspectorKey.valuePrefix}group_apply';
 const _linksId = '${InspectorKey.valuePrefix}group_links';
+const _signalsId = '${InspectorKey.valuePrefix}signals';
 
 /// Parses space-separated positive layer IDs from `group_links`, preserving order without duplicates.
 List<int> parseGroupLinks(String raw) {
@@ -78,14 +84,65 @@ class _GroupBodyState extends State<GroupBody> {
     );
   }
 
+  Parameter? _findParam(InspectorValues doc, String prop) {
+    for (final c in doc.cards) {
+      for (final p in c.params) {
+        if (p.id == prop) return p;
+      }
+    }
+    return null;
+  }
+
+  void _acceptDroppedProp(InspectorValues doc, InspectorPropDrag drag) {
+    final raw = doc.strings[_signalsId] ?? '';
+    final existing = [
+      for (final l in parseSignalLines(raw))
+        if (l.pipe != null && isNoiseModPipe(l.pipe!)) l.pipe!,
+    ];
+    // Already present: simply ensure it is expanded so the user sees it immediately.
+    if (existing.any((p) => p.prop == drag.prop)) {
+      doc.flag('noise.fold.${drag.prop}', false);
+      return;
+    }
+    final seed = 1.25 + existing.length * 71.3;
+    final next = upsertNoiseModPipes(
+      rawSignals: raw,
+      props: [drag.prop],
+      groupKey: drag.prop,
+      speed: 0.0,
+      seed: seed,
+      independentSeeds: false,
+    );
+    doc.actions.onPreviewSignals?.call(null);
+    doc.str(_signalsId, next);
+    final amtId = InspectorKey.value(modAmountProp(drag.prop));
+    final phaseId = InspectorKey.value(modPhaseProp(drag.prop));
+    final curAmt = doc.get(amtId) ?? 0.0;
+    if (curAmt.abs() < 1e-6) {
+      doc.set(
+        amtId,
+        defaultModAmountFor(drag.prop, min: drag.min, max: drag.max),
+      );
+    }
+    if (doc.get(phaseId) == null) {
+      doc.set(phaseId, 0.0);
+    }
+    doc.flag('noise.fold.${drag.prop}', false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
     return ListenableBuilder(
-      listenable: Listenable.merge([doc.watch(_applyId), doc.watch(_linksId)]),
+      listenable: Listenable.merge([
+        doc.watch(_applyId),
+        doc.watch(_linksId),
+        doc.watch(_signalsId),
+      ]),
       builder: (context, _) {
         final applyIdx = (doc.get(_applyId) ?? 0).round().clamp(0, 1);
         final rawLinks = doc.strings[_linksId] ?? '';
+        final rawSignals = doc.strings[_signalsId] ?? '';
         final linkedIds = parseGroupLinks(rawLinks);
         final choices = doc.actions.layerChoices?.call() ?? const [];
         final namesById = {for (final c in choices) c.id: c.name};
@@ -93,6 +150,15 @@ class _GroupBodyState extends State<GroupBody> {
           for (final c in choices)
             if (!linkedIds.contains(c.id)) c,
         ];
+        // Collect unique 1-property Noise modulators in order so each axis/property
+        // gets its own collapsible row inside the pinned Group card.
+        final noiseProps = <String>[];
+        for (final l in parseSignalLines(rawSignals)) {
+          final p = l.pipe;
+          if (p != null && isNoiseModPipe(p) && !noiseProps.contains(p.prop)) {
+            noiseProps.add(p.prop);
+          }
+        }
 
         void setLinks(List<int> next, {bool ensureEach = false}) {
           doc.str(_linksId, formatGroupLinks(next));
@@ -101,110 +167,197 @@ class _GroupBodyState extends State<GroupBody> {
           }
         }
 
-        return ContextMenu(
-          key: _menu,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Segmented(
-                items: const ['Composite', 'Each'],
-                glyphs: const [_drawCompositeGlyph, _drawEachGlyph],
-                itemKeys: const [
-                  ValueKey('group-apply-composite'),
-                  ValueKey('group-apply-each'),
-                ],
-                index: applyIdx,
-                subtle: true,
-                onChanged: (i) {
-                  if (i != applyIdx) doc.set(_applyId, i.toDouble());
-                },
-              ),
-              SizedBox(height: Shape.s(6)),
-              for (final id in linkedIds)
-                _LinkedMemberRow(
-                  layerId: id,
-                  name: namesById[id] ?? 'Layer #$id',
-                  missing: choices.isNotEmpty && !namesById.containsKey(id),
-                  onSelect: doc.actions.onSelectLayer == null
-                      ? null
-                      : () => doc.actions.onSelectLayer!(id),
-                  onRemove: () => setLinks([
-                    for (final other in linkedIds)
-                      if (other != id) other,
-                  ]),
-                ),
-              Builder(
-                builder: (btnContext) => Pressable(
-                  key: const ValueKey('group-link-add'),
-                  tip: available.isEmpty
-                      ? 'No other layers available to link'
-                      : 'Link a layer without moving it into this group',
-                  onTap: available.isEmpty
-                      ? null
-                      : () {
-                          final box =
-                              btnContext.findRenderObject() as RenderBox?;
-                          final at = box == null
-                              ? Offset.zero
-                              : box.localToGlobal(
-                                  Offset(0, box.size.height + 2),
-                                );
-                          _menu.currentState?.show(at, [
-                            for (final c in available)
-                              ContextMenuItem(
-                                c.name,
-                                () => setLinks([
-                                  ...linkedIds,
-                                  c.id,
-                                ], ensureEach: true),
-                                id: 'group-link-pick-${c.id}',
-                              ),
-                          ]);
-                        },
-                  builder: (_, hot) => Container(
-                    height: Shape.z(24),
-                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                    decoration: BoxDecoration(
-                      color: hot && available.isNotEmpty ? Grey.g15 : null,
-                      border: Border(top: BorderSide(color: Grey.g20)),
+        return DragTarget<InspectorPropDrag>(
+          key: const ValueKey('group-prop-drop-target'),
+          onWillAcceptWithDetails: (_) => true,
+          onAcceptWithDetails: (d) => _acceptDroppedProp(doc, d.data),
+          builder: (context, candidates, _) {
+            final hovered = candidates.isNotEmpty ? candidates.first : null;
+            return AnimatedContainer(
+              duration: Motion.effectsDur,
+              decoration: hovered == null
+                  ? null
+                  : BoxDecoration(
+                      color: Accent.ink.withValues(alpha: 0.08),
+                      borderRadius: Shape.round(6),
+                      border: Border.all(
+                        color: Accent.ink.withValues(alpha: 0.65),
+                        width: 1.2,
+                      ),
                     ),
-                    child: Row(
-                      children: [
-                        Glyph(
-                          AppGlyphs.plus,
-                          size: Shape.z(10),
-                          color: available.isEmpty
-                              ? Grey.g38
-                              : (hot ? Grey.g100 : Grey.g63),
-                        ),
-                        SizedBox(width: Shape.s(6)),
-                        Expanded(
-                          child: Text(
-                            linkedIds.isEmpty
-                                ? 'Link layer…'
-                                : 'Link another layer…',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyles.micro(
-                              available.isEmpty
-                                  ? Grey.g38
-                                  : (hot ? Grey.g100 : Grey.g76),
-                            ),
-                          ),
-                        ),
-                        if (linkedIds.isNotEmpty)
-                          Text(
-                            '${linkedIds.length}',
-                            style: TextStyles.micro(Grey.g56),
-                          ),
+              child: ContextMenu(
+                key: _menu,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Segmented(
+                      items: const ['Composite', 'Each'],
+                      glyphs: const [_drawCompositeGlyph, _drawEachGlyph],
+                      itemKeys: const [
+                        ValueKey('group-apply-composite'),
+                        ValueKey('group-apply-each'),
                       ],
+                      index: applyIdx,
+                      subtle: true,
+                      onChanged: (i) {
+                        if (i != applyIdx) doc.set(_applyId, i.toDouble());
+                      },
                     ),
-                  ),
+                    SizedBox(height: Shape.s(6)),
+                    for (final id in linkedIds)
+                      _LinkedMemberRow(
+                        layerId: id,
+                        name: namesById[id] ?? 'Layer #$id',
+                        missing:
+                            choices.isNotEmpty && !namesById.containsKey(id),
+                        onSelect: doc.actions.onSelectLayer == null
+                            ? null
+                            : () => doc.actions.onSelectLayer!(id),
+                        onRemove: () => setLinks([
+                          for (final other in linkedIds)
+                            if (other != id) other,
+                        ]),
+                      ),
+                    Builder(
+                      builder: (btnContext) => Pressable(
+                        key: const ValueKey('group-link-add'),
+                        tip: available.isEmpty
+                            ? 'No other layers available to link'
+                            : 'Link a layer without moving it into this group',
+                        onTap: available.isEmpty
+                            ? null
+                            : () {
+                                final box =
+                                    btnContext.findRenderObject() as RenderBox?;
+                                final at = box == null
+                                    ? Offset.zero
+                                    : box.localToGlobal(
+                                        Offset(0, box.size.height + 2),
+                                      );
+                                _menu.currentState?.show(at, [
+                                  for (final c in available)
+                                    ContextMenuItem(
+                                      c.name,
+                                      () => setLinks([
+                                        ...linkedIds,
+                                        c.id,
+                                      ], ensureEach: true),
+                                      id: 'group-link-pick-${c.id}',
+                                    ),
+                                ]);
+                              },
+                        builder: (_, hot) => Container(
+                          height: Shape.z(24),
+                          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                          decoration: BoxDecoration(
+                            color: hot && available.isNotEmpty
+                                ? Grey.g15
+                                : null,
+                            border: Border(top: BorderSide(color: Grey.g20)),
+                          ),
+                          child: Row(
+                            children: [
+                              Glyph(
+                                AppGlyphs.plus,
+                                size: Shape.z(10),
+                                color: available.isEmpty
+                                    ? Grey.g38
+                                    : (hot ? Grey.g100 : Grey.g63),
+                              ),
+                              SizedBox(width: Shape.s(6)),
+                              Expanded(
+                                child: Text(
+                                  linkedIds.isEmpty
+                                      ? 'Link layer…'
+                                      : 'Link another layer…',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyles.micro(
+                                    available.isEmpty
+                                        ? Grey.g38
+                                        : (hot ? Grey.g100 : Grey.g76),
+                                  ),
+                                ),
+                              ),
+                              if (linkedIds.isNotEmpty)
+                                Text(
+                                  '${linkedIds.length}',
+                                  style: TextStyles.micro(Grey.g56),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Integrated collapsible 1-property Scatter / Noise modulator rows.
+                    if (noiseProps.isNotEmpty) ...[
+                      Container(
+                        height: 1,
+                        color: Grey.g20,
+                        margin: EdgeInsets.only(top: Shape.s(2)),
+                      ),
+                      SizedBox(height: Shape.s(4)),
+                      for (final prop in noiseProps)
+                        Builder(
+                          builder: (_) {
+                            final param = _findParam(doc, prop);
+                            return InlineNoiseModulator(
+                              showTargetLabel: true,
+                              target: SignalPopoverTarget(
+                                label: propDisplayLabel(
+                                  prop,
+                                  fallback: param?.label ?? '',
+                                ),
+                                props: [prop],
+                                groupKey: prop,
+                                unit: param?.unit ?? '',
+                                min: param?.min,
+                                max: param?.max,
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                    // Quiet drop zone / active drop cue for long-pressed numeric blocks.
+                    Container(
+                      key: const ValueKey('group-mod-drop-hint'),
+                      height: Shape.z(hovered != null ? 26 : 22),
+                      margin: EdgeInsets.only(top: Shape.s(4)),
+                      padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: hovered != null
+                            ? Accent.ink.withValues(alpha: 0.16)
+                            : Grey.g10,
+                        borderRadius: Shape.round(4),
+                        border: Border.all(
+                          color: hovered != null
+                              ? Accent.ink.withValues(alpha: 0.7)
+                              : Grey.g20,
+                        ),
+                      ),
+                      child: Text(
+                        hovered != null
+                            ? '+ Drop "${hovered.label}" to scatter / wiggle'
+                            : 'Long-press any value & drop here',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            TextStyles.micro(
+                              hovered != null ? Accent.ink : Grey.g56,
+                            ).copyWith(
+                              fontWeight: hovered != null
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );

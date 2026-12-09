@@ -164,6 +164,10 @@ class NumberField extends StatefulWidget {
     });
   }
 
+  /// True while an enclosing LongPressDraggable is lifting this block for D&D,
+  /// suppressing horizontal scrub and tap-to-type until the drag finishes.
+  static bool externalDragActive = false;
+
   /// Pending typeInto request; cleared when opened or after 5 s.
   static final asked = ValueNotifier<(Object, DateTime)?>(null);
 

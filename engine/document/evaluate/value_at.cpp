@@ -1923,6 +1923,47 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
     apply_pipes_to_sample(d, layer, name, pipes, ctx, s);
     val = s.number();
   }
+  // Universal Each-group signal passthrough for member-owned properties (e.g. shape `round`,
+  // text `letter_spacing`, member effects) dropped onto a Group card.
+  // Transform & opacity are already applied per-member in `place.cpp` and `doc_group_opacity`.
+  static thread_local bool in_each_prop_pass = false;
+  if (!in_each_prop_pass && layer > 0 && name && *name) {
+    const std::string_view sv(name);
+    const bool skip =
+        sv == "x" || sv == "y" || sv == "z" || sv == "size" ||
+        sv == "scale_x" || sv == "scale_y" || sv == "scale_z" ||
+        sv == "rotate" || sv == "rotate_x" || sv == "rotate_y" ||
+        sv == "opacity" || sv == "parent" || sv == "start" || sv == "end" ||
+        sv == "order" || sv == "visible" || sv == "solo" || sv == "lock" ||
+        sv == "target" ||
+        (sv.size() > 11 && sv.substr(sv.size() - 11) == "_mod_amount") ||
+        (sv.size() > 10 && sv.substr(sv.size() - 10) == "_mod_phase");
+    if (!skip) {
+      in_each_prop_pass = true;
+      for (const EachGroupMember& gm : doc_each_group_members_for(d, layer)) {
+        auto gpipes = doc_pipes_copy(d, gm.group, name);
+        const char* matchProp = name;
+        std::string stripped;
+        if (gpipes.empty()) {
+          stripped = fx_entry_path(name);
+          if (!stripped.empty() && stripped != name) {
+            gpipes = doc_pipes_copy(d, gm.group, stripped.c_str());
+            matchProp = stripped.c_str();
+          }
+        }
+        if (!gpipes.empty()) {
+          EvalCtx gctx = ctx;
+          gctx.index = gm.index;
+          gctx.count = gm.count;
+          DocSample s;
+          s.a_num = s.b_num = val;
+          apply_pipes_to_sample(d, gm.group, matchProp, gpipes, gctx, s);
+          val = s.number();
+        }
+      }
+      in_each_prop_pass = false;
+    }
+  }
   return record(val);
 }
 

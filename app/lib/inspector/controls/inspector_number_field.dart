@@ -597,39 +597,81 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
         ? InspectorSkin.glyph + _pad
         : _pad - 3;
     final showSignalDot = !widget.compact && propName != null;
-    if (!isModified && !showSignalDot) return field;
-    return Stack(
-      children: [
-        field,
-        if (showSignalDot)
-          Positioned(
-            top: Shape.s(4),
-            left: 0.5,
-            child: _SignalSocketDot(
-              key: ValueKey('signal-dot:${widget.id}'),
-              count: sigLines.length,
-              active: hasAnyActiveSignal,
-              broken: hasBrokenSignal,
-              onTap: () {
-                if (HardwareKeyboard.instance.isAltPressed) {
-                  _quickConnectLastSignal(_x.doc, propName);
-                } else {
-                  _openSignalPopover(Offset(Shape.z(8), Shape.z(22)));
-                }
-              },
-            ),
-          ),
-        if (isModified)
-          Positioned(
-            top: 4,
-            right: revertRight,
-            child: _RevertDot(
-              key: ValueKey('revert:${widget.id}'),
-              defaultLabel: formatNumber(_p.def, _p.dec),
-              onReset: _reset,
-            ),
-          ),
-      ],
+    final Widget body = !isModified && !showSignalDot
+        ? field
+        : Stack(
+            children: [
+              field,
+              if (showSignalDot)
+                Positioned(
+                  top: Shape.s(4),
+                  left: 0.5,
+                  child: _SignalSocketDot(
+                    key: ValueKey('signal-dot:${widget.id}'),
+                    count: sigLines.length,
+                    active: hasAnyActiveSignal,
+                    broken: hasBrokenSignal,
+                    onTap: () {
+                      if (HardwareKeyboard.instance.isAltPressed) {
+                        _quickConnectLastSignal(_x.doc, propName);
+                      } else {
+                        _openSignalPopover(Offset(Shape.z(8), Shape.z(22)));
+                      }
+                    },
+                  ),
+                ),
+              if (isModified)
+                Positioned(
+                  top: 4,
+                  right: revertRight,
+                  child: _RevertDot(
+                    key: ValueKey('revert:${widget.id}'),
+                    defaultLabel: formatNumber(_p.def, _p.dec),
+                    onReset: _reset,
+                  ),
+                ),
+            ],
+          );
+
+    // Whenever a Group card is active or pinned at the top, long-pressing any numeric
+    // block lifts it so it can be dropped onto the Group card as a 1-property modulator row.
+    final canLiftToGroup =
+        (x.doc.actions.canLiftProp || x.doc.kind == Kind.group) &&
+        propName != null &&
+        !propName.endsWith('_mod_amount') &&
+        !propName.endsWith('_mod_phase') &&
+        Overlay.maybeOf(context) != null;
+    if (!canLiftToGroup) return body;
+
+    final dragData = InspectorPropDrag(
+      prop: propName,
+      label: propDisplayLabel(propName, fallback: _p.label),
+      unit: _p.unit,
+      min: _p.min,
+      max: _p.max,
+      valueText: curVal == null
+          ? ''
+          : '${formatNumber(curVal, _p.dec)}${_p.unit.isNotEmpty ? ' ${_p.unit}' : ''}',
+    );
+    return LongPressDraggable<InspectorPropDrag>(
+      delay: const Duration(milliseconds: 260),
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      data: dragData,
+      onDragStarted: () {
+        NumberField.externalDragActive = true;
+      },
+      onDragEnd: (_) {
+        NumberField.externalDragActive = false;
+      },
+      onDraggableCanceled: (_, _) {
+        NumberField.externalDragActive = false;
+      },
+      feedback: Transform.translate(
+        offset: const Offset(-24, -18),
+        child: FloatingPropBlock(drag: dragData),
+      ),
+      childWhenDragging: Opacity(opacity: 0.35, child: body),
+      child: body,
     );
   }
 }

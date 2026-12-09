@@ -114,6 +114,11 @@ class NumberFieldState extends State<NumberField> {
   }
 
   void _onMove(PointerMoveEvent e) {
+    if (NumberField.externalDragActive) {
+      _drag = false;
+      _moved = false;
+      return;
+    }
     if (!_drag || _cancelled || widget.perPx == null) return;
     if (!_moved && (e.position - _down).distance < Gestures.dragSlop) return;
     if (!_moved) {
@@ -140,6 +145,11 @@ class NumberFieldState extends State<NumberField> {
   }
 
   void _onUp(PointerUpEvent e) {
+    if (NumberField.externalDragActive) {
+      _drag = false;
+      _moved = false;
+      return;
+    }
     if (!_drag) return;
     _drag = false;
     if (_moved) {

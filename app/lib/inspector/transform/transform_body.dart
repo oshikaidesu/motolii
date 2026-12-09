@@ -6,11 +6,9 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/chooser.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/controls/signal_popover.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
-import 'package:motolii/inspector/signal_pipes.dart' show parseSignalLines;
 import 'package:motolii/inspector/transform/row_marks.dart';
 import 'package:motolii/inspector/transform/transform_canvas.dart';
 import 'package:motolii/inspector/transform/transform_layout.dart';
@@ -63,7 +61,6 @@ class TransformBody extends StatelessWidget {
     final opacityId = InspectorKey.value('opacity');
     final parentId = InspectorKey.value('parent');
     final postProcessId = InspectorKey.value('post_process');
-    final signalsId = InspectorKey.value('signals');
     final space = params[spaceId];
     final linked = doc.flags['transform.link'] ?? true;
     Widget field(String id, {ValueChanged<double>? onSet}) =>
@@ -76,14 +73,8 @@ class TransformBody extends StatelessWidget {
         doc.watch(parentId),
         doc.watch(postProcessId),
         doc.watch(spaceId),
-        doc.watch(signalsId),
       ]),
       builder: (context, _) {
-        final rawSignals = doc.strings[signalsId] ?? '';
-        final activeSignalProps = {
-          for (final l in parseSignalLines(rawSignals))
-            if (l.pipe != null && !l.pipe!.muted) l.pipe!.prop,
-        };
         final pos = [
           for (final id in [xId, yId, zId])
             if (params.containsKey(id)) id,
@@ -96,83 +87,6 @@ class TransformBody extends StatelessWidget {
           for (final id in [rotateXId, rotateYId, rotateId])
             if (params.containsKey(id)) id,
         ];
-        final posTarget = pos.isEmpty
-            ? null
-            : SignalPopoverTarget(
-                label: 'Position',
-                props: const ['x', 'y'],
-                axes: [
-                  if (params.containsKey(xId))
-                    const SignalAxisOption(prop: 'x', label: 'X'),
-                  if (params.containsKey(yId))
-                    const SignalAxisOption(prop: 'y', label: 'Y'),
-                  if (params.containsKey(zId))
-                    const SignalAxisOption(
-                      prop: 'z',
-                      label: 'Z',
-                      defaultOn: false,
-                    ),
-                ],
-                groupKey: 'position',
-                unit: params[xId]?.unit ?? 'px',
-                independentSeeds: true,
-              );
-        final scaleTarget = scale.isEmpty
-            ? null
-            : SignalPopoverTarget(
-                label: linked ? 'Scale · Linked' : 'Scale',
-                props: const ['scale_x', 'scale_y'],
-                axes: [
-                  if (params.containsKey(scaleXId))
-                    const SignalAxisOption(prop: 'scale_x', label: 'X'),
-                  if (params.containsKey(scaleYId))
-                    const SignalAxisOption(prop: 'scale_y', label: 'Y'),
-                  if (params.containsKey(scaleZId))
-                    const SignalAxisOption(
-                      prop: 'scale_z',
-                      label: 'Z',
-                      defaultOn: false,
-                    ),
-                ],
-                groupKey: 'scale',
-                unit: params[scaleXId]?.unit ?? '%',
-                independentSeeds: !linked,
-              );
-        final rotateTarget = rotate.isEmpty
-            ? null
-            : SignalPopoverTarget(
-                label: 'Rotation',
-                props: const ['rotate'],
-                axes: [
-                  if (params.containsKey(rotateXId))
-                    const SignalAxisOption(
-                      prop: 'rotate_x',
-                      label: 'X',
-                      defaultOn: false,
-                    ),
-                  if (params.containsKey(rotateYId))
-                    const SignalAxisOption(
-                      prop: 'rotate_y',
-                      label: 'Y',
-                      defaultOn: false,
-                    ),
-                  if (params.containsKey(rotateId))
-                    const SignalAxisOption(prop: 'rotate', label: 'Z'),
-                ],
-                groupKey: 'rotation',
-                unit: (params[rotateId] ?? params[rotate.first])!.unit,
-                independentSeeds: true,
-              );
-        final opacityTarget = params[opacityId] == null
-            ? null
-            : SignalPopoverTarget(
-                label: 'Opacity',
-                props: const ['opacity'],
-                groupKey: 'opacity',
-                unit: params[opacityId]!.unit,
-                min: params[opacityId]!.min,
-                max: params[opacityId]!.max,
-              );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -202,28 +116,15 @@ class TransformBody extends StatelessWidget {
             ],
             if (pos.isNotEmpty || scale.isNotEmpty || rotate.isNotEmpty)
               const AxisHeader(),
-            if (posTarget != null) ...[
+            if (pos.isNotEmpty)
               TransformRow(
                 mark: (c, s) => drawMove(c, s, _lit(TransformZone.move)),
                 hot: TransformZone.move,
                 label: 'Position',
                 unit: params[xId]?.unit ?? '',
-                signalKey: const ValueKey('transform-signal-position'),
-                signalActive:
-                    activeSignalProps.contains('x') ||
-                    activeSignalProps.contains('y') ||
-                    activeSignalProps.contains('z'),
-                signalTip: 'Noise / Scatter / Wiggle for Position (X / Y / Z)',
-                onSignal: (at) => SignalPopover.show(
-                  context: context,
-                  globalAnchor: at,
-                  target: posTarget,
-                ),
                 cells: [for (final id in pos) field(id)],
               ),
-              InlineNoiseModulator(target: posTarget),
-            ],
-            if (scaleTarget != null) ...[
+            if (scale.isNotEmpty)
               TransformRow(
                 mark: (c, s) => drawScale(
                   c,
@@ -235,17 +136,6 @@ class TransformBody extends StatelessWidget {
                 hot: TransformZone.scale,
                 label: 'Scale',
                 unit: params[scaleXId]?.unit ?? '',
-                signalKey: const ValueKey('transform-signal-scale'),
-                signalActive:
-                    activeSignalProps.contains('scale_x') ||
-                    activeSignalProps.contains('scale_y') ||
-                    activeSignalProps.contains('scale_z'),
-                signalTip: 'Noise / Scatter / Wiggle for Scale (X / Y / Z)',
-                onSignal: (at) => SignalPopover.show(
-                  context: context,
-                  globalAnchor: at,
-                  target: scaleTarget,
-                ),
                 trail: _Link(
                   on: linked,
                   onTap: () => doc.flag('transform.link', !linked),
@@ -270,9 +160,7 @@ class TransformBody extends StatelessWidget {
                     ),
                 ],
               ),
-              InlineNoiseModulator(target: scaleTarget),
-            ],
-            if (rotateTarget != null) ...[
+            if (rotate.isNotEmpty)
               TransformRow(
                 mark: (c, s) => drawRotation(
                   c,
@@ -283,39 +171,16 @@ class TransformBody extends StatelessWidget {
                 hot: TransformZone.rotate,
                 label: 'Rotation',
                 unit: (params[rotateId] ?? params[rotate.first])!.unit,
-                signalKey: const ValueKey('transform-signal-rotation'),
-                signalActive:
-                    activeSignalProps.contains('rotate') ||
-                    activeSignalProps.contains('rotate_x') ||
-                    activeSignalProps.contains('rotate_y'),
-                signalTip: 'Noise / Scatter / Wiggle for Rotation (X / Y / Z)',
-                onSignal: (at) => SignalPopover.show(
-                  context: context,
-                  globalAnchor: at,
-                  target: rotateTarget,
-                ),
                 cells: [for (final id in rotate) field(id)],
               ),
-              InlineNoiseModulator(target: rotateTarget),
-            ],
-            if (opacityTarget != null) ...[
+            if (params[opacityId] case final op?)
               TransformRow(
                 mark: (c, s) =>
                     drawOpacity(c, s, Grey.g76, doc.get(opacityId) ?? 100),
                 label: 'Opacity',
-                signalKey: const ValueKey('transform-signal-opacity'),
-                signalActive: activeSignalProps.contains('opacity'),
-                signalTip: 'Noise / Scatter / Wiggle for Opacity',
-                onSignal: (at) => SignalPopover.show(
-                  context: context,
-                  globalAnchor: at,
-                  target: opacityTarget,
-                ),
-                unit: opacityTarget.unit,
+                unit: op.unit,
                 cells: [field(opacityId)],
               ),
-              InlineNoiseModulator(target: opacityTarget),
-            ],
             if (params[parentId] case final p?)
               TransformRow(
                 mark: (c, s) => drawChain(

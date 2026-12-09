@@ -5,9 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/signal_popover.dart';
+import 'package:motolii/inspector/group/group_body.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';
+import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
@@ -223,7 +225,7 @@ void main() {
   );
 
   testWidgets(
-    'InlineNoiseModulator stays hidden when off, stays resident when on, toggles Z, folds, and embeds in ValuesCard',
+    'GroupBody renders 1-property collapsible Noise rows and InspectorPanel supports multi-card pinning',
     (tester) async {
       final live =
           ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
@@ -232,15 +234,29 @@ void main() {
           ));
       addTearDown(live.dispose);
 
-      String latestSignals = upsertNoiseModPipes(
+      var latestSignals = upsertNoiseModPipes(
         rawSignals: '',
-        props: const ['radius'],
-        groupKey: 'radius',
+        props: const ['x'],
+        groupKey: 'x',
         speed: 0.0,
-        seed: 5.5,
+        seed: 1.25,
+        independentSeeds: false,
+      );
+      latestSignals = upsertNoiseModPipes(
+        rawSignals: latestSignals,
+        props: const ['y'],
+        groupKey: 'y',
+        speed: 0.5,
+        seed: 72.55,
         independentSeeds: false,
       );
 
+      final groupCard = CardDeclaration('Group', '''
+struct Params {
+  /// @label(Apply) @ui(select) @words(composite each)
+  group_apply: f32,
+}
+''', toneOf: () => const Color(0xFF7B9DFF));
       final blurCard = CardDeclaration('Blur', '''
 struct Params {
   /// @label(Radius) @ui(bar) @range(0, 100) @unit(px) @default(12)
@@ -248,69 +264,124 @@ struct Params {
 }
 ''', toneOf: () => const Color(0xFF7B9DFF));
 
+      final pinned = <String>{'Group', 'Blur'};
+
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: SizedBox(
-            width: 260,
-            child: InspectorHost(
-              layer: const InspectedLayer(
-                kind: Kind.group,
-                title: 'Each Group',
+          child: Overlay(
+            initialEntries: [
+              OverlayEntry(
+                builder: (_) => StatefulBuilder(
+                  builder: (context, setState) => Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: 280,
+                      height: 600,
+                      child: InspectorHost(
+                        layer: InspectedLayer(
+                          kind: Kind.group,
+                          title: 'Group',
+                          cards: [groupCard, blurCard],
+                        ),
+                        snapshot: InspectorSnapshot(
+                          numbers: {
+                            InspectorKey.value('group_apply'): 1.0,
+                            InspectorKey.value('x_mod_amount'): 120.0,
+                            InspectorKey.value('x_mod_phase'): 0.0,
+                            InspectorKey.value('y_mod_amount'): 80.0,
+                            InspectorKey.value('y_mod_phase'): 0.5,
+                            InspectorKey.value('radius'): 12.0,
+                          },
+                          words: {InspectorKey.value('signals'): latestSignals},
+                        ),
+                        actions: CardActions(
+                          isCardPinned: pinned.contains,
+                          onToggleCardPin: (name) => setState(() {
+                            if (!pinned.remove(name)) pinned.add(name);
+                          }),
+                          canLiftProp: true,
+                        ),
+                        edits: _noopEdits(
+                          onWords: (w) => latestSignals =
+                              w[InspectorKey.value('signals')] ?? latestSignals,
+                        ),
+                        live: live,
+                        child: InspectorPanel(width: 280, height: 600),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-              snapshot: InspectorSnapshot(
-                numbers: {
-                  InspectorKey.value('radius'): 12.0,
-                  InspectorKey.value('radius_mod_amount'): 24.0,
-                  InspectorKey.value('radius_mod_phase'): 0.5,
-                },
-                words: {InspectorKey.value('signals'): latestSignals},
-              ),
-              actions: const CardActions(),
-              edits: _noopEdits(
-                onWords: (w) => latestSignals =
-                    w[InspectorKey.value('signals')] ?? latestSignals,
-              ),
-              live: live,
-              child: ValuesCard(blurCard),
-            ),
+            ],
           ),
         ),
       );
       await tester.pump();
 
-      // Resident inline Noise block appears directly inside the Blur ValuesCard.
-      expect(find.byKey(const ValueKey('inline-noise:radius')), findsOneWidget);
+      // Both Group and Blur cards live inside the top pinned dock simultaneously.
+      final dock = find.byKey(const ValueKey('inspector-pinned-dock'));
+      expect(dock, findsOneWidget);
       expect(
-        find.byKey(const ValueKey('inline-amt:v_radius_mod_amount')),
+        find.descendant(
+          of: dock,
+          matching: find.byKey(const ValueKey('card-pin:Group')),
+        ),
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey('inline-phase:v_radius_mod_phase')),
+        find.descendant(
+          of: dock,
+          matching: find.byKey(const ValueKey('card-pin:Blur')),
+        ),
         findsOneWidget,
       );
 
-      // Collapse hides fields; expanding restores them.
-      await tester.tap(find.byKey(const ValueKey('inline-noise-fold:radius')));
+      // Separate 1-property rows for X and Y inside GroupBody.
+      expect(find.byKey(const ValueKey('inline-noise:x')), findsOneWidget);
+      expect(find.byKey(const ValueKey('inline-noise:y')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('inline-amt:v_x_mod_amount')),
+        findsOneWidget,
+      );
+
+      // Folding X hides only X's fields while Y stays expanded.
+      await tester.tap(find.byKey(const ValueKey('inline-noise-fold:x')));
       await tester.pump();
       expect(
-        find.byKey(const ValueKey('inline-amt:v_radius_mod_amount')),
+        find.byKey(const ValueKey('inline-amt:v_x_mod_amount')),
         findsNothing,
       );
-      await tester.tap(find.byKey(const ValueKey('inline-noise-fold:radius')));
-      await tester.pump();
       expect(
-        find.byKey(const ValueKey('inline-amt:v_radius_mod_amount')),
+        find.byKey(const ValueKey('inline-amt:v_y_mod_amount')),
         findsOneWidget,
       );
 
-      // Remove clears the Noise pipe and hides the inline block completely.
-      await tester.tap(
-        find.byKey(const ValueKey('inline-noise-remove:radius')),
-      );
+      // Removing X clears only X, leaving Y intact.
+      await tester.tap(find.byKey(const ValueKey('inline-noise-remove:x')));
       await tester.pump();
-      expect(latestSignals, isEmpty);
-      expect(find.byKey(const ValueKey('inline-noise:radius')), findsNothing);
+      expect(find.byKey(const ValueKey('inline-noise:x')), findsNothing);
+      expect(find.byKey(const ValueKey('inline-noise:y')), findsOneWidget);
+
+      // Unpinning Blur moves it out of the top dock while Group remains pinned.
+      await tester.tap(find.byKey(const ValueKey('card-pin:Blur')));
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: dock,
+          matching: find.byKey(const ValueKey('card-pin:Blur')),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: dock,
+          matching: find.byKey(const ValueKey('card-pin:Group')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(GroupBody), findsOneWidget);
+      expect(find.byType(ValuesCard), findsNWidgets(2));
     },
   );
 }
