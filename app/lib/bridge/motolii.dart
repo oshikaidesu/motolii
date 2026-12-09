@@ -562,7 +562,7 @@ class Motolii {
   }
 
   void takeSnapshots(int which) {
-    if (_closed) return;
+    if (_closed || (_lib == null && _bindingsOverride == null)) return;
     // An answer arrived: read both snapshots.
     if (which & 8 != 0) which |= 3;
     // Opening reads the whole document once: that take is not one to keep short.

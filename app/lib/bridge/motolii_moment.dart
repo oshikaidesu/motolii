@@ -155,7 +155,7 @@ extension MotoliiMoment on Motolii {
       if (v.isNaN) return null;
       return (v, timeLayout[base + 12 + off + 1] != 0);
     }
-    // JSON fallback (old dylib without motolii_time_layout).
+    // JSON fallback for headless test fixtures.
     final v =
         (_momentOf(layer)?['shows'] as Map<String, dynamic>?)?[name]
             as List<dynamic>?;
