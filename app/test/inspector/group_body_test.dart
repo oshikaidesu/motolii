@@ -165,5 +165,113 @@ void main() {
         expect(applyIdx, 0.0);
       },
     );
+
+    testWidgets(
+      'anchors Link layer menu beneath its button when offset and keeps Segmented widths constant on press',
+      (tester) async {
+        final live =
+            ValueNotifier<(Map<String, double>, Map<String, KeyframeState>)>((
+              const {},
+              const {},
+            ));
+        addTearDown(live.dispose);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(800, 600)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: DefaultTextStyle(
+                style: const TextStyle(),
+                child: Overlay(
+                  initialEntries: [
+                    OverlayEntry(
+                      builder: (_) => Padding(
+                        padding: const EdgeInsets.only(left: 220, top: 140),
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: SizedBox(
+                            width: 280,
+                            child: InspectorHost(
+                              layer: InspectedLayer(
+                                kind: Kind.group,
+                                title: 'Group',
+                                cards: [_groupCard()],
+                              ),
+                              snapshot: InspectorSnapshot(
+                                numbers: {
+                                  InspectorKey.value('group_apply'): 0.0,
+                                },
+                                words: const {},
+                              ),
+                              actions: CardActions(
+                                layerChoices: () => const [
+                                  (id: 2, name: 'Rect', hasAudio: false),
+                                ],
+                              ),
+                              edits: InspectorEdits(
+                                onRoute: (_) {},
+                                onAim: (_) {},
+                                onWords: (_, {required live}) => true,
+                                onAnimateAll: (_) {},
+                                onValues: (_, {required live}) {},
+                                onDrop: () {},
+                                onKey: (_, _) {},
+                                together: (tells) => tells(),
+                              ),
+                              live: live,
+                              child: GroupBody(_groupCard()),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Pressing a segment must not change segment widths.
+        final compBefore = tester.getRect(
+          find.byKey(const ValueKey('group-apply-composite')),
+        );
+        final eachBefore = tester.getRect(
+          find.byKey(const ValueKey('group-apply-each')),
+        );
+        final press = await tester.startGesture(eachBefore.center);
+        await tester.pump();
+        final compDown = tester.getRect(
+          find.byKey(const ValueKey('group-apply-composite')),
+        );
+        final eachDown = tester.getRect(
+          find.byKey(const ValueKey('group-apply-each')),
+        );
+        expect(compDown.width, closeTo(compBefore.width, 0.01));
+        expect(eachDown.width, closeTo(eachBefore.width, 0.01));
+        await press.up();
+        await tester.pumpAndSettle();
+
+        // Opening the Link layer menu anchors right beneath the button, not double-offset.
+        final addRect = tester.getRect(
+          find.byKey(const ValueKey('group-link-add')),
+        );
+        await tester.tap(find.byKey(const ValueKey('group-link-add')));
+        await tester.pumpAndSettle();
+        final menuRect = tester.getRect(find.byKey(const ValueKey('ws-menu')));
+        expect(
+          (menuRect.left - addRect.left).abs(),
+          lessThan(16),
+          reason: 'Menu left should align with button left',
+        );
+        expect(
+          (menuRect.top - addRect.bottom).abs(),
+          lessThan(16),
+          reason: 'Menu top should sit directly below button bottom',
+        );
+      },
+    );
   });
 }

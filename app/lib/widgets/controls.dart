@@ -519,8 +519,7 @@ class Chip extends StatelessWidget {
 }
 
 /// A row of mutually exclusive options. The option at [index] is selected.
-/// Quiet and dense at rest; while pressed, the touched segment springs slightly
-/// wider (neighbor-squeeze) and morphs its corner radius toward a soft pill.
+/// Equal-width segments with a smoothly sliding selection pill and quiet press feedback.
 class Segmented extends StatefulWidget {
   const Segmented({
     super.key,
@@ -566,10 +565,6 @@ class Segmented extends StatefulWidget {
 }
 
 class _SegmentedState extends State<Segmented> {
-  int? _pressed;
-
-  int? get _activePress => widget.previewPressedIndex ?? _pressed;
-
   @override
   Widget build(BuildContext context) {
     final items = widget.items;
@@ -577,31 +572,8 @@ class _SegmentedState extends State<Segmented> {
     final outerR = widget.compact ? 6.0 : WindowTokens.controlRadius;
     final innerR = widget.compact ? 4.0 : WindowTokens.innerRadius;
     final barH = Shape.z(widget.compact ? 20 : (widget.subtle ? 24 : 26));
-    final pillR = (barH - Shape.s(4)) * 0.5;
     final sliding = widget.expand && items.length > 1;
     final safeIdx = items.isEmpty ? 0 : widget.index.clamp(0, items.length - 1);
-    final pressedIdx = _activePress;
-
-    // Subtle Pro-App neighbor-squeeze weights: quiet equal split at rest, gentle
-    // 1.16× expansion on the pressed segment while neighbors compress symmetrically.
-    final weights = <double>[
-      for (var i = 0; i < items.length; i++)
-        if (pressedIdx == null || items.length < 2)
-          1.0
-        else if (i == pressedIdx)
-          1.16
-        else
-          1.0 - (0.16 / (items.length - 1)),
-    ];
-    final totalW = weights.fold<double>(0.0, (a, b) => a + b);
-    final selStart = [for (var i = 0; i < safeIdx; i++) weights[i]]
-        .fold<double>(0.0, (a, b) => a + b);
-    final selWidthFrac = totalW > 0 ? weights[safeIdx] / totalW : 1.0;
-    final selCenterFrac = totalW > 0
-        ? (selStart + weights[safeIdx] * 0.5) / totalW
-        : 0.5;
-    final selPressed = pressedIdx == safeIdx;
-    final selRadius = selPressed ? pillR : innerR;
 
     BoxDecoration pillDecor(double radius) => BoxDecoration(
       color: widget.subtle ? (Grey.light ? Grey.g13 : Grey.g26) : Accent.fill,
@@ -624,95 +596,73 @@ class _SegmentedState extends State<Segmented> {
       borderRadius: Shape.round(radius),
     );
 
-    Widget seg(int i) => Listener(
-      onPointerDown: active
-          ? (_) {
-              if (_pressed != i) setState(() => _pressed = i);
-            }
-          : null,
-      onPointerUp: active
-          ? (_) {
-              if (_pressed != null) setState(() => _pressed = null);
-            }
-          : null,
-      onPointerCancel: active
-          ? (_) {
-              if (_pressed != null) setState(() => _pressed = null);
-            }
-          : null,
-      child: NakedToggleOption<int>(
-        key: widget.itemKeys?.elementAtOrNull(i),
-        value: i,
-        enabled: active,
-        enableFeedback: false,
-        mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
-        semanticLabel: items[i],
-        builder: (context, st, _) {
-          final selected = i == safeIdx;
-          final down =
-              (active && st.isPressed) || widget.previewPressedIndex == i;
-          final hot = active && !selected && (st.isHovered || st.isFocused);
-          final fg = selected
-              ? (widget.subtle ? Grey.g95 : Accent.on)
-              : (hot || down ? Grey.g95 : (Grey.light ? Grey.g76 : Grey.g63));
-          final segR = (selected && down)
-              ? pillR
-              : (down ? innerR + 2.0 : innerR);
-          final keepCase = widget.subtle || widget.compact || items.length >= 4;
-          final padH = items.length >= 4
-              ? Shape.s(4)
-              : Shape.s(widget.compact ? 6 : 8);
-          final g = widget.glyphs?.elementAtOrNull(i);
-          final showText =
-              !(widget.glyphOnly && g != null) && items[i].isNotEmpty;
-          final tile = AnimatedContainer(
-            duration: Motion.spatialFastDur,
-            curve: Motion.spatialCurve,
-            padding: EdgeInsets.symmetric(horizontal: padH),
-            alignment: Alignment.center,
-            decoration: (!sliding && selected)
-                ? pillDecor(segR)
-                : BoxDecoration(
-                    color: (!selected && down)
-                        ? Grey.g26
-                        : (hot ? (Grey.light ? Grey.g20 : Grey.g15) : null),
-                    borderRadius: Shape.round(segR),
+    Widget seg(int i) => NakedToggleOption<int>(
+      key: widget.itemKeys?.elementAtOrNull(i),
+      value: i,
+      enabled: active,
+      enableFeedback: false,
+      mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
+      semanticLabel: items[i],
+      builder: (context, st, _) {
+        final selected = i == safeIdx;
+        final down =
+            (active && st.isPressed) || widget.previewPressedIndex == i;
+        final hot = active && !selected && (st.isHovered || st.isFocused);
+        final fg = selected
+            ? (widget.subtle ? Grey.g95 : Accent.on)
+            : (hot || down ? Grey.g95 : (Grey.light ? Grey.g76 : Grey.g63));
+        final keepCase = widget.subtle || widget.compact || items.length >= 4;
+        final padH = items.length >= 4
+            ? Shape.s(4)
+            : Shape.s(widget.compact ? 6 : 8);
+        final g = widget.glyphs?.elementAtOrNull(i);
+        final showText =
+            !(widget.glyphOnly && g != null) && items[i].isNotEmpty;
+        final tile = AnimatedContainer(
+          duration: Motion.spatialFastDur,
+          curve: Motion.spatialCurve,
+          padding: EdgeInsets.symmetric(horizontal: padH),
+          alignment: Alignment.center,
+          decoration: (!sliding && selected)
+              ? pillDecor(innerR)
+              : BoxDecoration(
+                  color: (!selected && down)
+                      ? Grey.g26
+                      : (hot ? (Grey.light ? Grey.g20 : Grey.g15) : null),
+                  borderRadius: Shape.round(innerR),
+                ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (g != null) ...[
+                  CustomPaint(
+                    size: widget.glyphOnly
+                        ? const Size(20, 13)
+                        : const Size(15, 13),
+                    painter: _StrokeGlyph(g, fg),
                   ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (g != null) ...[
-                    CustomPaint(
-                      size: widget.glyphOnly
-                          ? const Size(20, 13)
-                          : const Size(15, 13),
-                      painter: _StrokeGlyph(g, fg),
-                    ),
-                    if (showText) SizedBox(width: Shape.s(5)),
-                  ],
-                  if (showText)
-                    Text(
-                      keepCase ? items[i] : items[i].toUpperCase(),
-                      maxLines: 1,
-                      softWrap: false,
-                      style: TextStyles.micro(fg).copyWith(
-                        letterSpacing: keepCase ? 0 : .35,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                      ),
-                    ),
+                  if (showText) SizedBox(width: Shape.s(5)),
                 ],
-              ),
+                if (showText)
+                  Text(
+                    keepCase ? items[i] : items[i].toUpperCase(),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyles.micro(fg).copyWith(
+                      letterSpacing: keepCase ? 0 : .35,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+              ],
             ),
-          );
-          return (widget.glyphOnly && g != null && items[i].isNotEmpty)
-              ? Tip(items[i], child: tile)
-              : tile;
-        },
-      ),
+          ),
+        );
+        return (widget.glyphOnly && g != null && items[i].isNotEmpty)
+            ? Tip(items[i], child: tile)
+            : tile;
+      },
     );
 
     final row = Flex(
@@ -720,9 +670,7 @@ class _SegmentedState extends State<Segmented> {
       mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
       children: [
         for (var i = 0; i < items.length; i++)
-          widget.expand
-              ? Expanded(flex: (weights[i] * 100).round(), child: seg(i))
-              : seg(i),
+          widget.expand ? Expanded(child: seg(i)) : seg(i),
       ],
     );
 
@@ -741,16 +689,14 @@ class _SegmentedState extends State<Segmented> {
         child: sliding
             ? LayoutBuilder(
                 builder: (_, box) {
-                  final pillW = box.maxWidth * selWidthFrac;
-                  final pillLeft = (box.maxWidth * selCenterFrac - pillW * 0.5)
-                      .clamp(
-                        0.0,
-                        (box.maxWidth - pillW).clamp(0.0, double.infinity),
-                      );
+                  final pillW = box.maxWidth / items.length;
+                  final pillLeft = (safeIdx * pillW).clamp(
+                    0.0,
+                    (box.maxWidth - pillW).clamp(0.0, double.infinity),
+                  );
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      // Spatial sliding selection pill tracks neighbor-squeeze width & morphs corners.
                       AnimatedPositioned(
                         left: pillLeft,
                         top: 0,
@@ -758,11 +704,7 @@ class _SegmentedState extends State<Segmented> {
                         width: pillW,
                         duration: Motion.spatialDur,
                         curve: Motion.spatialCurve,
-                        child: AnimatedContainer(
-                          duration: Motion.spatialFastDur,
-                          curve: Motion.spatialCurve,
-                          decoration: pillDecor(selRadius),
-                        ),
+                        child: DecoratedBox(decoration: pillDecor(innerR)),
                       ),
                       row,
                     ],

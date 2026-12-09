@@ -1,5 +1,8 @@
 // Layer 1 (Pure UI): scrollable Inspector card stack driven by InspectorScope (fed by inspector_feed/panel.dart).
+import 'dart:async' show Timer;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/widgets/number_field.dart' show NumberField;
 
@@ -203,6 +206,13 @@ class _InspectorPanelState extends State<InspectorPanel> {
   InspectorValues? _doc;
   Object? _stateKey;
   String _filter = '';
+  Object? _prevPinStateKey;
+  Set<String> _prevLocalPinned = const {};
+  String? _justMovedCard;
+  bool _justMovedToDock = false;
+  int _pinMoveSeq = 0;
+  Timer? _pinHighlightTimer;
+  final Map<String, GlobalKey> _listCardKeys = {};
 
   @override
   void initState() {
@@ -236,6 +246,9 @@ class _InspectorPanelState extends State<InspectorPanel> {
     if (_stateKey != nextKey) {
       _stateKey = nextKey;
       _filter = _memory.filterOf(nextKey);
+      _listCardKeys.clear();
+      _justMovedCard = null;
+      _pinHighlightTimer?.cancel();
       final savedOffset = _memory.scrollOf(nextKey);
       if (savedOffset != null && savedOffset > 0) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -255,6 +268,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
 
   @override
   void dispose() {
+    _pinHighlightTimer?.cancel();
     textToTypeRequest.removeListener(_onTextToTypeRequest);
     if (_doc case final prev? when !prev.isDisposed && prev.inGesture) {
       prev.endGesture();
@@ -303,6 +317,62 @@ class _InspectorPanelState extends State<InspectorPanel> {
     }
     final foreignPinned = doc.actions.foreignPinnedCards?.call() ?? const [];
     final hasPinnedDock = localPinned.isNotEmpty || foreignPinned.isNotEmpty;
+    final currentLocalPinned = {for (final c in localPinned) c.name};
+    if (_prevPinStateKey == _stateKey) {
+      final newlyPinned = currentLocalPinned.difference(_prevLocalPinned);
+      final newlyUnpinned = _prevLocalPinned.difference(currentLocalPinned);
+      final moved = newlyPinned.firstOrNull ?? newlyUnpinned.firstOrNull;
+      if (moved != null) {
+        final toDock = newlyPinned.isNotEmpty;
+        _justMovedCard = moved;
+        _justMovedToDock = toDock;
+        _pinMoveSeq++;
+        _pinHighlightTimer?.cancel();
+        _pinHighlightTimer = Timer(const Duration(milliseconds: 850), () {
+          if (mounted) setState(() => _justMovedCard = null);
+        });
+        if (!toDock) {
+          final targetIdx = items.indexWhere((c) => c?.name == moved);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            final ctx = _listCardKeys[moved]?.currentContext;
+            if (ctx != null) {
+              Scrollable.ensureVisible(
+                ctx,
+                duration: Motion.spatialDur,
+                curve: Motion.spatialCurve,
+                alignment: 0.12,
+              );
+            } else if (_scroll.hasClients && targetIdx >= 0) {
+              final approx = (targetIdx * 160.0).clamp(
+                0.0,
+                _scroll.position.maxScrollExtent,
+              );
+              _scroll
+                  .animateTo(
+                    approx,
+                    duration: Motion.spatialDur,
+                    curve: Motion.spatialCurve,
+                  )
+                  .then((_) {
+                    if (!mounted) return;
+                    final laterCtx = _listCardKeys[moved]?.currentContext;
+                    if (laterCtx != null && laterCtx.mounted) {
+                      Scrollable.ensureVisible(
+                        laterCtx,
+                        duration: Motion.spatialFastDur,
+                        curve: Motion.spatialCurve,
+                        alignment: 0.12,
+                      );
+                    }
+                  });
+            }
+          });
+        }
+      }
+    }
+    _prevPinStateKey = _stateKey;
+    _prevLocalPinned = currentLocalPinned;
     final showTools =
         k != Kind.none && (doc.cards.length >= 6 || _filter.isNotEmpty);
     final allFolded =
@@ -311,6 +381,15 @@ class _InspectorPanelState extends State<InspectorPanel> {
 
     final panel = Focus(
       focusNode: _node,
+      onKeyEvent: (_, e) {
+        if (e is KeyDownEvent &&
+            e.logicalKey == LogicalKeyboardKey.escape &&
+            doc.actions.propPickActive) {
+          doc.actions.onCancelPickProp?.call();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
       child: TapRegion(
         onTapInside: (_) {
           // Do not fight focus handoff when a button inside the Inspector (e.g. + Add Effect) opens shelf search.
@@ -419,45 +498,59 @@ class _InspectorPanelState extends State<InspectorPanel> {
                     ],
                   ),
                 ),
-              if (hasPinnedDock)
-                Container(
-                  key: const ValueKey('inspector-pinned-dock'),
-                  decoration: BoxDecoration(
-                    color: Grey.g07,
-                    border: Border(bottom: BorderSide(color: Grey.g20)),
-                  ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: widget.height * 0.46,
-                    ),
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(
-                        InspectorSkin.gap,
-                        Shape.s(6),
-                        InspectorSkin.gap,
-                        0,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final c in localPinned)
-                            IgnorePointer(
-                              ignoring: doc.layer.locked,
-                              child: ExcludeFocus(
-                                excluding: doc.layer.locked,
-                                child: Opacity(
-                                  opacity: doc.layer.locked ? 0.48 : 1.0,
-                                  child: ValuesCard(c),
-                                ),
-                              ),
+              AnimatedSize(
+                duration: Motion.spatialDur,
+                curve: Motion.spatialCurve,
+                alignment: Alignment.topCenter,
+                clipBehavior: Clip.hardEdge,
+                child: hasPinnedDock
+                    ? Container(
+                        key: const ValueKey('inspector-pinned-dock'),
+                        decoration: BoxDecoration(
+                          color: Grey.g07,
+                          border: Border(bottom: BorderSide(color: Grey.g20)),
+                        ),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: widget.height * 0.46,
+                          ),
+                          child: SingleChildScrollView(
+                            padding: EdgeInsets.fromLTRB(
+                              InspectorSkin.gap,
+                              Shape.s(6),
+                              InspectorSkin.gap,
+                              0,
                             ),
-                          ...foreignPinned,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final c in localPinned)
+                                  IgnorePointer(
+                                    ignoring: doc.layer.locked,
+                                    child: ExcludeFocus(
+                                      excluding: doc.layer.locked,
+                                      child: Opacity(
+                                        opacity: doc.layer.locked ? 0.48 : 1.0,
+                                        child: _PinMoveCard(
+                                          moved:
+                                              _justMovedCard == c.name &&
+                                              _justMovedToDock,
+                                          fromBelow: true,
+                                          seq: _pinMoveSeq,
+                                          child: ValuesCard(c),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ...foreignPinned,
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
               Expanded(
                 child: k == Kind.none
                     ? ListView(
@@ -485,9 +578,23 @@ class _InspectorPanelState extends State<InspectorPanel> {
                                 itemCount: items.length,
                                 itemBuilder: (_, i) {
                                   final card = items[i];
-                                  return card == null
-                                      ? const AddEffectRow()
-                                      : ValuesCard(card);
+                                  if (card == null) {
+                                    return const AddEffectRow();
+                                  }
+                                  return KeyedSubtree(
+                                    key: _listCardKeys.putIfAbsent(
+                                      card.name,
+                                      GlobalKey.new,
+                                    ),
+                                    child: _PinMoveCard(
+                                      moved:
+                                          _justMovedCard == card.name &&
+                                          !_justMovedToDock,
+                                      fromBelow: false,
+                                      seq: _pinMoveSeq,
+                                      child: ValuesCard(card),
+                                    ),
+                                  );
                                 },
                               ),
                             ),
@@ -501,5 +608,65 @@ class _InspectorPanelState extends State<InspectorPanel> {
       ),
     );
     return panel;
+  }
+}
+
+/// Smooth arrival slide + brief accent ring when a card pins to or unpins from the top dock.
+class _PinMoveCard extends StatelessWidget {
+  const _PinMoveCard({
+    required this.moved,
+    required this.fromBelow,
+    required this.seq,
+    required this.child,
+  });
+
+  final bool moved;
+  final bool fromBelow;
+  final int seq;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!moved) return child;
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(('pin-move', seq, fromBelow)),
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 650),
+      curve: Curves.easeOutCubic,
+      builder: (_, t, inner) {
+        final slideT = (t * 2.4).clamp(0.0, 1.0);
+        final dy = (fromBelow ? 12.0 : -12.0) * (1.0 - slideT);
+        final ringAlpha = (1.0 - t).clamp(0.0, 1.0) * 0.85;
+        return Transform.translate(
+          offset: Offset(0, dy),
+          child: Opacity(
+            opacity: 0.55 + 0.45 * slideT,
+            child: Stack(
+              children: [
+                inner!,
+                if (ringAlpha > 0.02)
+                  Positioned.fill(
+                    bottom: InspectorSkin.gap,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: Shape.round(8),
+                          border: Border.all(
+                            color: WindowTokens.accent.withValues(
+                              alpha: ringAlpha,
+                            ),
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+      child: child,
+    );
   }
 }

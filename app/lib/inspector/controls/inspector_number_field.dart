@@ -406,8 +406,29 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
   bool _dragging = false;
   KeyframeState _keys = KeyframeState.off;
 
+  bool get _isPickableProp {
+    final prop = _propName;
+    return prop != null &&
+        !prop.endsWith('_mod_amount') &&
+        !prop.endsWith('_mod_phase');
+  }
+
   // True = handled here, false = handled as selection, null = leave to the field.
   bool? _press(PointerDownEvent e, double w) {
+    final doc = _x.doc;
+    if (doc.actions.propPickActive && _isPickableProp) {
+      if (e.buttons == kPrimaryButton) {
+        doc.actions.onPickProp?.call(
+          _propName!,
+          min: _p.min,
+          max: _p.max,
+          keepPicking: HardwareKeyboard.instance.isShiftPressed,
+        );
+      } else if (e.buttons == kSecondaryButton) {
+        doc.actions.onCancelPickProp?.call();
+      }
+      return true;
+    }
     if (e.buttons == kSecondaryButton) {
       _menu.currentState?.show(e.localPosition, [
         for (final (k, l, f) in _menuItems())
@@ -439,7 +460,6 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     if (_inGlyph(e.localPosition, w) || e.buttons != kPrimaryButton) {
       return true;
     }
-    final doc = _x.doc;
     final k = clickKeys();
     if (k.add || k.span) {
       // Shift = span, Cmd = toggle (picks.dart).
@@ -455,6 +475,11 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
   double get _pad => widget.compact ? 7 : InspectorSkin.tilePad;
 
   KeyEventResult _key(KeyEvent e) {
+    if (e.logicalKey == LogicalKeyboardKey.escape &&
+        _x.doc.actions.propPickActive) {
+      _x.doc.actions.onCancelPickProp?.call();
+      return KeyEventResult.handled;
+    }
     if (e.logicalKey != LogicalKeyboardKey.escape ||
         _x.doc.fields.picked.length <= 1) {
       return KeyEventResult.ignored;
@@ -633,47 +658,45 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
             ],
           );
 
-    // Whenever a Group card is active or pinned at the top, long-pressing any numeric
-    // block lifts it so it can be dropped onto the Group card as a 1-property modulator row.
-    final canLiftToGroup =
-        (x.doc.actions.canLiftProp || x.doc.kind == Kind.group) &&
-        propName != null &&
-        !propName.endsWith('_mod_amount') &&
-        !propName.endsWith('_mod_phase') &&
-        Overlay.maybeOf(context) != null;
-    if (!canLiftToGroup) return body;
-
-    final dragData = InspectorPropDrag(
-      prop: propName,
-      label: propDisplayLabel(propName, fallback: _p.label),
-      unit: _p.unit,
-      min: _p.min,
-      max: _p.max,
-      valueText: curVal == null
-          ? ''
-          : '${formatNumber(curVal, _p.dec)}${_p.unit.isNotEmpty ? ' ${_p.unit}' : ''}',
-    );
-    return LongPressDraggable<InspectorPropDrag>(
-      delay: const Duration(milliseconds: 260),
-      dragAnchorStrategy: pointerDragAnchorStrategy,
-      data: dragData,
-      onDragStarted: () {
-        NumberField.externalDragActive = true;
-      },
-      onDragEnd: (_) {
-        NumberField.externalDragActive = false;
-      },
-      onDraggableCanceled: (_, _) {
-        NumberField.externalDragActive = false;
-      },
-      feedback: Transform.translate(
-        offset: const Offset(-24, -18),
-        child: FloatingPropBlock(drag: dragData),
-      ),
-      childWhenDragging: Opacity(opacity: 0.35, child: body),
+    // While Click-to-Pick is armed on a Group card, highlight linkable numeric fields cleanly.
+    if (!x.doc.actions.propPickActive || !_isPickableProp) return body;
+    return _PropPickFrame(
+      label: propDisplayLabel(propName!, fallback: _p.label),
       child: body,
     );
   }
+}
+
+/// Hairline click-target outline shown on numeric fields while Click-to-Pick is armed.
+class _PropPickFrame extends StatefulWidget {
+  const _PropPickFrame({required this.label, required this.child});
+  final String label;
+  final Widget child;
+  @override
+  State<_PropPickFrame> createState() => _PropPickFrameState();
+}
+
+class _PropPickFrameState extends State<_PropPickFrame> {
+  bool _hot = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    onEnter: (_) => setState(() => _hot = true),
+    onExit: (_) => setState(() => _hot = false),
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: Shape.round(4),
+        border: Border.all(
+          color: _hot
+              ? WindowTokens.accent
+              : WindowTokens.accent.withValues(alpha: 0.35),
+          width: _hot ? 1.5 : 1.0,
+        ),
+      ),
+      child: widget.child,
+    ),
+  );
 }
 
 /// Quiet left-edge signal socket inside the 8px tile margin; never overlaps caption or right-edge marks.

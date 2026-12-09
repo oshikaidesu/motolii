@@ -116,7 +116,11 @@ class CardActions {
     this.onToggleCardPin,
     this.pinnedSource,
     this.foreignPinnedCards,
-    this.canLiftProp = false,
+    this.pickingProp = false,
+    this.propPickActive = false,
+    this.onTogglePickProp,
+    this.onCancelPickProp,
+    this.onPickProp,
   });
 
   /// Moves a card that can move (see [InspectedLayer.movable]) by that many places in its stack.
@@ -312,6 +316,24 @@ class CardActions {
   /// Pinned cards from other layers travelling into the top dock of the current Inspector.
   final List<Widget> Function()? foreignPinnedCards;
 
-  /// True when a pinned/visible Group card can accept long-pressed numeric blocks via D&D.
-  final bool canLiftProp;
+  /// True while this Group card is armed to pick a property by clicking any numeric field.
+  final bool pickingProp;
+
+  /// True across the Inspector while any Group card is waiting for a property click.
+  final bool propPickActive;
+
+  /// Toggles Click-to-Pick property linking mode for this Group card.
+  final VoidCallback? onTogglePickProp;
+
+  /// Cancels any active Click-to-Pick property linking mode (e.g. on Esc).
+  final VoidCallback? onCancelPickProp;
+
+  /// Links a clicked numeric property to the armed Group card as a 1-property modulator row.
+  final void Function(
+    String prop, {
+    double? min,
+    double? max,
+    bool keepPicking,
+  })?
+  onPickProp;
 }

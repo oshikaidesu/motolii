@@ -107,40 +107,45 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                                     ),
                                   ),
                                 ),
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  left: rails.isEmpty
-                                      ? Shape.s(34)
-                                      : Shape.z(45) +
-                                            rails.length * Shape.z(10) +
-                                            Shape.s(6),
-                                  right: Shape.s(8),
-                                ),
-                                child: Pressable(
-                                  cursor: SystemMouseCursors.click,
-                                  // Pressing selects the target layer
-                                  onTap: () => ws.select(other),
-                                  builder: (_, hot) => Row(
-                                    children: [
-                                      Text(
-                                        said,
-                                        maxLines: 1,
-                                        style: TextStyles.label(
-                                          hot ? Grey.g76 : Grey.g56,
-                                        ),
-                                      ),
-                                      SizedBox(width: Shape.s(5)),
-                                      Flexible(
-                                        child: Text(
-                                          numbered(ws, other),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyles.label(
-                                            hot ? Grey.g100 : Grey.g91,
+                              Positioned.fill(
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    left: rails.isEmpty
+                                        ? Shape.s(34)
+                                        : Shape.z(45) +
+                                              rails.length * Shape.z(10) +
+                                              Shape.s(6),
+                                    right: Shape.s(8),
+                                  ),
+                                  child: Pressable(
+                                    cursor: SystemMouseCursors.click,
+                                    // Pressing selects the target layer
+                                    onTap: () => ws.select(other),
+                                    builder: (_, hot) => Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        children: [
+                                          Text(
+                                            said,
+                                            maxLines: 1,
+                                            style: TextStyles.label(
+                                              hot ? Grey.g76 : Grey.g56,
+                                            ),
                                           ),
-                                        ),
+                                          SizedBox(width: Shape.s(5)),
+                                          Flexible(
+                                            child: Text(
+                                              numbered(ws, other),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyles.label(
+                                                hot ? Grey.g100 : Grey.g91,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -173,55 +178,61 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                                     ),
                                   ),
                                 ),
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  left: rails.isEmpty
-                                      ? Shape.s(34)
-                                      : Shape.z(45) +
-                                            rails.length * Shape.z(10) +
-                                            Shape.s(6),
-                                  right: Shape.s(8),
-                                ),
-                                child: Pressable(
-                                  cursor:
-                                      RowFlags(ws).isEffectivelyLocked(layerId)
-                                      ? MouseCursor.defer
-                                      : SystemMouseCursors.click,
-                                  onTap: () {
-                                    if (RowFlags(ws)
-                                        .isEffectivelyLocked(layerId)) {
-                                      ws.notice = 'Layer is locked';
-                                      return;
-                                    }
-                                    selectTimelineLaneKeys(ws, layerId, n);
-                                  },
-                                  builder: (_, hot) => Row(
-                                    children: [
-                                      if (_lane(ws, i, n)?.card
-                                          case final card?) ...[
-                                        Flexible(
-                                          child: Text(
-                                            card,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyles.label(
-                                              hot ? Grey.g76 : Grey.g56,
+                              Positioned.fill(
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    left: rails.isEmpty
+                                        ? Shape.s(34)
+                                        : Shape.z(45) +
+                                              rails.length * Shape.z(10) +
+                                              Shape.s(6),
+                                    right: Shape.s(8),
+                                  ),
+                                  child: Pressable(
+                                    cursor:
+                                        RowFlags(ws)
+                                            .isEffectivelyLocked(layerId)
+                                        ? MouseCursor.defer
+                                        : SystemMouseCursors.click,
+                                    onTap: () {
+                                      if (RowFlags(ws)
+                                          .isEffectivelyLocked(layerId)) {
+                                        ws.notice = 'Layer is locked';
+                                        return;
+                                      }
+                                      selectTimelineLaneKeys(ws, layerId, n);
+                                    },
+                                    builder: (_, hot) => Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        children: [
+                                          if (_lane(ws, i, n)?.card
+                                              case final card?) ...[
+                                            Flexible(
+                                              child: Text(
+                                                card,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyles.label(
+                                                  hot ? Grey.g76 : Grey.g56,
+                                                ),
+                                              ),
+                                            ),
+                                            SizedBox(width: Shape.s(5)),
+                                          ],
+                                          Flexible(
+                                            child: Text(
+                                              _lane(ws, i, n)?.label ?? n,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyles.label(
+                                                hot ? Grey.g95 : Grey.g76,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        SizedBox(width: Shape.s(5)),
-                                      ],
-                                      Flexible(
-                                        child: Text(
-                                          _lane(ws, i, n)?.label ?? n,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyles.label(
-                                            hot ? Grey.g95 : Grey.g76,
-                                          ),
-                                        ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),

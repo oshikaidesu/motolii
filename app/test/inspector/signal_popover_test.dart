@@ -265,6 +265,8 @@ struct Params {
 ''', toneOf: () => const Color(0xFF7B9DFF));
 
       final pinned = <String>{'Group', 'Blur'};
+      var picking = false;
+      final pickedProps = <String>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -300,7 +302,17 @@ struct Params {
                           onToggleCardPin: (name) => setState(() {
                             if (!pinned.remove(name)) pinned.add(name);
                           }),
-                          canLiftProp: true,
+                          pickingProp: picking,
+                          propPickActive: picking,
+                          onTogglePickProp: () =>
+                              setState(() => picking = !picking),
+                          onCancelPickProp: () =>
+                              setState(() => picking = false),
+                          onPickProp: (prop, {min, max, keepPicking = false}) =>
+                              setState(() {
+                                pickedProps.add(prop);
+                                if (!keepPicking) picking = false;
+                              }),
                         ),
                         edits: _noopEdits(
                           onWords: (w) => latestSignals =
@@ -363,9 +375,9 @@ struct Params {
       expect(find.byKey(const ValueKey('inline-noise:x')), findsNothing);
       expect(find.byKey(const ValueKey('inline-noise:y')), findsOneWidget);
 
-      // Unpinning Blur moves it out of the top dock while Group remains pinned.
+      // Unpinning Blur moves it out of the top dock into the lower stack while Group remains pinned.
       await tester.tap(find.byKey(const ValueKey('card-pin:Blur')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(
         find.descendant(
           of: dock,
@@ -382,6 +394,18 @@ struct Params {
       );
       expect(find.byType(GroupBody), findsOneWidget);
       expect(find.byType(ValuesCard), findsNWidgets(2));
+
+      // Click-to-Pick arms pick mode; clicking Blur's Radius in the lower list links it and exits pick mode.
+      final pickBtn = find.byKey(const ValueKey('group-pick-prop'));
+      await tester.ensureVisible(pickBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(pickBtn);
+      await tester.pump();
+      expect(picking, isTrue);
+      await tester.tap(find.text('Radius'));
+      await tester.pump();
+      expect(pickedProps, ['radius']);
+      expect(picking, isFalse);
     },
   );
 }

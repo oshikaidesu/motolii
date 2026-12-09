@@ -16,6 +16,14 @@ import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
+import 'package:motolii/inspector/signal_pipes.dart'
+    show
+        defaultModAmountFor,
+        isNoiseModPipe,
+        modAmountProp,
+        modPhaseProp,
+        parseSignalLines,
+        upsertNoiseModPipes;
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart' show Shape;
 import 'package:motolii/storage/disk.dart' show modifiedOf;
@@ -172,6 +180,64 @@ typedef PinnedCardEntry = ({int layerId, String cardName});
 
 const inspectorPinnedCardsViewKey = 'inspector.pinnedCards';
 const inspectorUnpinnedDefaultsViewKey = 'inspector.unpinnedDefaultCards';
+const inspectorPickPropGroupViewKey = 'inspector.pickPropGroupId';
+
+/// Binds a 1-property Noise modulator row onto [groupLayerId] (preserving existing rows
+/// and independent seeds), initializing `± Amount` and `Evolution` in display units.
+void addNoiseModPropToGroup(
+  WorkspaceController ws,
+  int groupLayerId, {
+  required String prop,
+  double? min,
+  double? max,
+}) {
+  if (!projectOpen(ws) || !ws.project.byId.containsKey(groupLayerId)) return;
+  final raw = layerWord(ws, groupLayerId, 'signals');
+  final existing = [
+    for (final l in parseSignalLines(raw))
+      if (l.pipe != null && isNoiseModPipe(l.pipe!)) l.pipe!,
+  ];
+  if (existing.any((p) => p.prop == prop)) {
+    writeFlags(ws, groupLayerId, {
+      'fold.Group': false,
+      'noise.fold.$prop': false,
+    });
+    return;
+  }
+  final seed = 1.25 + existing.length * 71.3;
+  final next = upsertNoiseModPipes(
+    rawSignals: raw,
+    props: [prop],
+    groupKey: prop,
+    speed: 0.0,
+    seed: seed,
+    independentSeeds: false,
+  );
+  final amtId = InspectorKey.value(modAmountProp(prop));
+  final phaseId = InspectorKey.value(modPhaseProp(prop));
+  final curNums = layerTransform(ws, groupLayerId);
+  final curAmt = curNums[amtId] ?? 0.0;
+  final numsToWrite = <String, double>{
+    if (curAmt.abs() < 1e-6)
+      amtId: defaultModAmountFor(prop, min: min, max: max),
+    if (!curNums.containsKey(phaseId)) phaseId: 0.0,
+  };
+  groupBegin(ws);
+  try {
+    writeWords(ws, groupLayerId, {
+      InspectorKey.value('signals'): next,
+    }, live: false);
+    if (numsToWrite.isNotEmpty) {
+      writeNumbers(ws, groupLayerId, numsToWrite, live: false);
+    }
+    writeFlags(ws, groupLayerId, {
+      'fold.Group': false,
+      'noise.fold.$prop': false,
+    });
+  } finally {
+    ws.after(groupEnd(ws));
+  }
+}
 
 /// Returns the active list of pinned cards for [ws], pruning deleted layers and applying
 /// the default-ON pin rule for a Group layer's `Group` card (and any group linking [selected])
@@ -499,9 +565,11 @@ class _InspectorPanelState extends State<InspectorPane> {
         ? l
         : (ws.selected == null ? null : ws.project.byId[ws.selected!]);
     final pinnedList = resolvedPinnedCardsOf(ws, selectedLayer);
-    final hasAnyGroupCardVisible =
-        (selectedLayer?.kind == LayerKind.group) ||
-        pinnedList.any((p) => p.cardName == 'Group');
+    final rawPickGroup = ws.viewOf<int?>(inspectorPickPropGroupViewKey, null);
+    final pickPropGroupId =
+        rawPickGroup != null && ws.project.byId.containsKey(rawPickGroup)
+        ? rawPickGroup
+        : null;
     final project = openProjectToken(ws);
     if (!identical(_projectToken, project)) {
       _resetProjectCaches(project);
@@ -935,7 +1003,31 @@ class _InspectorPanelState extends State<InspectorPane> {
                         pinnedForeign: true,
                       ),
                 ],
-          canLiftProp: hasAnyGroupCardVisible,
+          pickingProp: l != null && pickPropGroupId == l.id,
+          propPickActive: pickPropGroupId != null,
+          onTogglePickProp: (!own && !pinnedForeign) || l == null
+              ? null
+              : () => ws.setView(
+                  inspectorPickPropGroupViewKey,
+                  pickPropGroupId == l.id ? null : l.id,
+                ),
+          onCancelPickProp: pickPropGroupId == null
+              ? null
+              : () => ws.setView(inspectorPickPropGroupViewKey, null),
+          onPickProp: pickPropGroupId == null
+              ? null
+              : (prop, {min, max, keepPicking = false}) {
+                  addNoiseModPropToGroup(
+                    ws,
+                    pickPropGroupId,
+                    prop: prop,
+                    min: min,
+                    max: max,
+                  );
+                  if (!keepPicking) {
+                    ws.setView(inspectorPickPropGroupViewKey, null);
+                  }
+                },
         ),
         snapshot: InspectorSnapshot(
           numbers: leadNumbers,

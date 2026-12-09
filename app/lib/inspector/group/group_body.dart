@@ -93,43 +93,6 @@ class _GroupBodyState extends State<GroupBody> {
     return null;
   }
 
-  void _acceptDroppedProp(InspectorValues doc, InspectorPropDrag drag) {
-    final raw = doc.strings[_signalsId] ?? '';
-    final existing = [
-      for (final l in parseSignalLines(raw))
-        if (l.pipe != null && isNoiseModPipe(l.pipe!)) l.pipe!,
-    ];
-    // Already present: simply ensure it is expanded so the user sees it immediately.
-    if (existing.any((p) => p.prop == drag.prop)) {
-      doc.flag('noise.fold.${drag.prop}', false);
-      return;
-    }
-    final seed = 1.25 + existing.length * 71.3;
-    final next = upsertNoiseModPipes(
-      rawSignals: raw,
-      props: [drag.prop],
-      groupKey: drag.prop,
-      speed: 0.0,
-      seed: seed,
-      independentSeeds: false,
-    );
-    doc.actions.onPreviewSignals?.call(null);
-    doc.str(_signalsId, next);
-    final amtId = InspectorKey.value(modAmountProp(drag.prop));
-    final phaseId = InspectorKey.value(modPhaseProp(drag.prop));
-    final curAmt = doc.get(amtId) ?? 0.0;
-    if (curAmt.abs() < 1e-6) {
-      doc.set(
-        amtId,
-        defaultModAmountFor(drag.prop, min: drag.min, max: drag.max),
-      );
-    }
-    if (doc.get(phaseId) == null) {
-      doc.set(phaseId, 0.0);
-    }
-    doc.flag('noise.fold.${drag.prop}', false);
-  }
-
   @override
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
@@ -151,7 +114,7 @@ class _GroupBodyState extends State<GroupBody> {
             if (!linkedIds.contains(c.id)) c,
         ];
         // Collect unique 1-property Noise modulators in order so each axis/property
-        // gets its own collapsible row inside the pinned Group card.
+        // gets its own collapsible row inside the Group card.
         final noiseProps = <String>[];
         for (final l in parseSignalLines(rawSignals)) {
           final p = l.pipe;
@@ -159,6 +122,7 @@ class _GroupBodyState extends State<GroupBody> {
             noiseProps.add(p.prop);
           }
         }
+        final picking = doc.actions.pickingProp;
 
         void setLinks(List<int> next, {bool ensureEach = false}) {
           doc.str(_linksId, formatGroupLinks(next));
@@ -167,197 +131,203 @@ class _GroupBodyState extends State<GroupBody> {
           }
         }
 
-        return DragTarget<InspectorPropDrag>(
-          key: const ValueKey('group-prop-drop-target'),
-          onWillAcceptWithDetails: (_) => true,
-          onAcceptWithDetails: (d) => _acceptDroppedProp(doc, d.data),
-          builder: (context, candidates, _) {
-            final hovered = candidates.isNotEmpty ? candidates.first : null;
-            return AnimatedContainer(
-              duration: Motion.effectsDur,
-              decoration: hovered == null
-                  ? null
-                  : BoxDecoration(
-                      color: Accent.ink.withValues(alpha: 0.08),
-                      borderRadius: Shape.round(6),
-                      border: Border.all(
-                        color: Accent.ink.withValues(alpha: 0.65),
-                        width: 1.2,
-                      ),
-                    ),
-              child: ContextMenu(
-                key: _menu,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Segmented(
-                      items: const ['Composite', 'Each'],
-                      glyphs: const [_drawCompositeGlyph, _drawEachGlyph],
-                      itemKeys: const [
-                        ValueKey('group-apply-composite'),
-                        ValueKey('group-apply-each'),
-                      ],
-                      index: applyIdx,
-                      subtle: true,
-                      onChanged: (i) {
-                        if (i != applyIdx) doc.set(_applyId, i.toDouble());
-                      },
-                    ),
-                    SizedBox(height: Shape.s(6)),
-                    for (final id in linkedIds)
-                      _LinkedMemberRow(
-                        layerId: id,
-                        name: namesById[id] ?? 'Layer #$id',
-                        missing:
-                            choices.isNotEmpty && !namesById.containsKey(id),
-                        onSelect: doc.actions.onSelectLayer == null
-                            ? null
-                            : () => doc.actions.onSelectLayer!(id),
-                        onRemove: () => setLinks([
-                          for (final other in linkedIds)
-                            if (other != id) other,
-                        ]),
-                      ),
-                    Builder(
-                      builder: (btnContext) => Pressable(
-                        key: const ValueKey('group-link-add'),
-                        tip: available.isEmpty
-                            ? 'No other layers available to link'
-                            : 'Link a layer without moving it into this group',
-                        onTap: available.isEmpty
-                            ? null
-                            : () {
-                                final box =
-                                    btnContext.findRenderObject() as RenderBox?;
-                                final at = box == null
-                                    ? Offset.zero
-                                    : box.localToGlobal(
-                                        Offset(0, box.size.height + 2),
-                                      );
-                                _menu.currentState?.show(at, [
-                                  for (final c in available)
-                                    ContextMenuItem(
-                                      c.name,
-                                      () => setLinks([
-                                        ...linkedIds,
-                                        c.id,
-                                      ], ensureEach: true),
-                                      id: 'group-link-pick-${c.id}',
-                                    ),
-                                ]);
-                              },
-                        builder: (_, hot) => Container(
-                          height: Shape.z(24),
-                          padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                          decoration: BoxDecoration(
-                            color: hot && available.isNotEmpty
-                                ? Grey.g15
-                                : null,
-                            border: Border(top: BorderSide(color: Grey.g20)),
-                          ),
-                          child: Row(
-                            children: [
-                              Glyph(
-                                AppGlyphs.plus,
-                                size: Shape.z(10),
-                                color: available.isEmpty
-                                    ? Grey.g38
-                                    : (hot ? Grey.g100 : Grey.g63),
-                              ),
-                              SizedBox(width: Shape.s(6)),
-                              Expanded(
-                                child: Text(
-                                  linkedIds.isEmpty
-                                      ? 'Link layer…'
-                                      : 'Link another layer…',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyles.micro(
-                                    available.isEmpty
-                                        ? Grey.g38
-                                        : (hot ? Grey.g100 : Grey.g76),
+        return ContextMenu(
+          key: _menu,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Segmented(
+                items: const ['Composite', 'Each'],
+                glyphs: const [_drawCompositeGlyph, _drawEachGlyph],
+                itemKeys: const [
+                  ValueKey('group-apply-composite'),
+                  ValueKey('group-apply-each'),
+                ],
+                index: applyIdx,
+                subtle: true,
+                onChanged: (i) {
+                  if (i != applyIdx) doc.set(_applyId, i.toDouble());
+                },
+              ),
+              SizedBox(height: Shape.s(6)),
+              for (final id in linkedIds)
+                _LinkedMemberRow(
+                  layerId: id,
+                  name: namesById[id] ?? 'Layer #$id',
+                  missing: choices.isNotEmpty && !namesById.containsKey(id),
+                  onSelect: doc.actions.onSelectLayer == null
+                      ? null
+                      : () => doc.actions.onSelectLayer!(id),
+                  onRemove: () => setLinks([
+                    for (final other in linkedIds)
+                      if (other != id) other,
+                  ]),
+                ),
+              Builder(
+                builder: (btnContext) => Pressable(
+                  key: const ValueKey('group-link-add'),
+                  tip: available.isEmpty
+                      ? 'No other layers available to link'
+                      : 'Link a layer without moving it into this group',
+                  onTap: available.isEmpty
+                      ? null
+                      : () {
+                          final btnBox =
+                              btnContext.findRenderObject() as RenderBox?;
+                          final menuBox =
+                              _menu.currentContext?.findRenderObject()
+                                  as RenderBox?;
+                          // ContextMenu.show expects coordinates local to the ContextMenu widget.
+                          final at = (btnBox != null && menuBox != null)
+                              ? menuBox.globalToLocal(
+                                  btnBox.localToGlobal(
+                                    Offset(0, btnBox.size.height + 2),
                                   ),
-                                ),
+                                )
+                              : Offset.zero;
+                          _menu.currentState?.show(at, [
+                            for (final c in available)
+                              ContextMenuItem(
+                                c.name,
+                                () => setLinks([
+                                  ...linkedIds,
+                                  c.id,
+                                ], ensureEach: true),
+                                id: 'group-link-pick-${c.id}',
                               ),
-                              if (linkedIds.isNotEmpty)
-                                Text(
-                                  '${linkedIds.length}',
-                                  style: TextStyles.micro(Grey.g56),
-                                ),
-                            ],
+                          ]);
+                        },
+                  builder: (_, hot) => Container(
+                    height: Shape.z(24),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                    decoration: BoxDecoration(
+                      color: hot && available.isNotEmpty ? Grey.g15 : null,
+                      border: Border(top: BorderSide(color: Grey.g20)),
+                    ),
+                    child: Row(
+                      children: [
+                        Glyph(
+                          AppGlyphs.plus,
+                          size: Shape.z(10),
+                          color: available.isEmpty
+                              ? Grey.g38
+                              : (hot ? Grey.g100 : Grey.g63),
+                        ),
+                        SizedBox(width: Shape.s(6)),
+                        Expanded(
+                          child: Text(
+                            linkedIds.isEmpty
+                                ? 'Link layer…'
+                                : 'Link another layer…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyles.micro(
+                              available.isEmpty
+                                  ? Grey.g38
+                                  : (hot ? Grey.g100 : Grey.g76),
+                            ),
                           ),
                         ),
-                      ),
+                        if (linkedIds.isNotEmpty)
+                          Text(
+                            '${linkedIds.length}',
+                            style: TextStyles.micro(Grey.g56),
+                          ),
+                      ],
                     ),
-                    // Integrated collapsible 1-property Scatter / Noise modulator rows.
-                    if (noiseProps.isNotEmpty) ...[
-                      Container(
-                        height: 1,
-                        color: Grey.g20,
-                        margin: EdgeInsets.only(top: Shape.s(2)),
-                      ),
-                      SizedBox(height: Shape.s(4)),
-                      for (final prop in noiseProps)
-                        Builder(
-                          builder: (_) {
-                            final param = _findParam(doc, prop);
-                            return InlineNoiseModulator(
-                              showTargetLabel: true,
-                              target: SignalPopoverTarget(
-                                label: propDisplayLabel(
-                                  prop,
-                                  fallback: param?.label ?? '',
-                                ),
-                                props: [prop],
-                                groupKey: prop,
-                                unit: param?.unit ?? '',
-                                min: param?.min,
-                                max: param?.max,
-                              ),
-                            );
-                          },
-                        ),
-                    ],
-                    // Quiet drop zone / active drop cue for long-pressed numeric blocks.
-                    Container(
-                      key: const ValueKey('group-mod-drop-hint'),
-                      height: Shape.z(hovered != null ? 26 : 22),
-                      margin: EdgeInsets.only(top: Shape.s(4)),
-                      padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: hovered != null
-                            ? Accent.ink.withValues(alpha: 0.16)
-                            : Grey.g10,
-                        borderRadius: Shape.round(4),
-                        border: Border.all(
-                          color: hovered != null
-                              ? Accent.ink.withValues(alpha: 0.7)
-                              : Grey.g20,
-                        ),
-                      ),
-                      child: Text(
-                        hovered != null
-                            ? '+ Drop "${hovered.label}" to scatter / wiggle'
-                            : 'Long-press any value & drop here',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            TextStyles.micro(
-                              hovered != null ? Accent.ink : Grey.g56,
-                            ).copyWith(
-                              fontWeight: hovered != null
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            );
-          },
+              // Integrated collapsible 1-property Scatter / Noise modulator rows.
+              if (noiseProps.isNotEmpty) ...[
+                Container(
+                  height: 1,
+                  color: Grey.g20,
+                  margin: EdgeInsets.only(top: Shape.s(2)),
+                ),
+                SizedBox(height: Shape.s(4)),
+                for (final prop in noiseProps)
+                  Builder(
+                    builder: (_) {
+                      final param = _findParam(doc, prop);
+                      return InlineNoiseModulator(
+                        showTargetLabel: true,
+                        target: SignalPopoverTarget(
+                          label: propDisplayLabel(
+                            prop,
+                            fallback: param?.label ?? '',
+                          ),
+                          props: [prop],
+                          groupKey: prop,
+                          unit: param?.unit ?? '',
+                          min: param?.min,
+                          max: param?.max,
+                        ),
+                      );
+                    },
+                  ),
+              ],
+              // Click-to-Pick property linking trigger (replaces long-press D&D).
+              Pressable(
+                key: const ValueKey('group-pick-prop'),
+                tip: picking
+                    ? 'Click any numeric property to link (⇧Click for multiple, Esc to cancel)'
+                    : 'Click, then click any numeric property to add a Scatter / Noise row',
+                onTap: doc.actions.onTogglePickProp,
+                builder: (_, hot) => AnimatedContainer(
+                  duration: Motion.effectsDur,
+                  height: Shape.z(24),
+                  margin: EdgeInsets.only(top: Shape.s(4)),
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: picking
+                        ? Accent.fill
+                        : (hot ? Grey.g15 : InspectorSkin.well),
+                    borderRadius: Shape.round(4),
+                    border: Border.all(
+                      color: picking
+                          ? Accent.fill
+                          : (hot ? Grey.g38 : Grey.g20),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (!picking) ...[
+                        Glyph(
+                          AppGlyphs.plus,
+                          size: Shape.z(10),
+                          color: hot ? Grey.g100 : Grey.g63,
+                        ),
+                        SizedBox(width: Shape.s(5)),
+                      ],
+                      Flexible(
+                        child: Text(
+                          picking
+                              ? 'Click any property to link · Esc'
+                              : 'Link property…',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              TextStyles.micro(
+                                picking
+                                    ? Accent.on
+                                    : (hot ? Grey.g100 : Grey.g76),
+                              ).copyWith(
+                                fontWeight: picking
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
