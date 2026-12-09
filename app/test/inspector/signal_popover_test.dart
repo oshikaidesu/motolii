@@ -96,11 +96,39 @@ void main() {
     expect(parseSignalLines(removed).single.pipe!.prop, 'opacity');
   });
 
-  test('formatModLaneLabel produces readable timeline lane labels', () {
+  test('formatModLaneLabel & modAmountRangeFor handle effects and transforms cleanly', () {
     expect(formatModLaneLabel('position_mod_amount'), 'Position Amount');
     expect(formatModLaneLabel('position_mod_phase'), 'Position Evolution');
     expect(formatModLaneLabel('rotate_mod_amount'), 'Rotation Amount');
     expect(formatModLaneLabel('scale_mod_phase'), 'Scale Evolution');
+    expect(
+      formatModLaneLabel('a1b2c3:js_blur_size_mod_amount'),
+      'Blur Size Amount',
+    );
+    expect(
+      formatModLaneLabel('a1b2c3:effect_opacity_mod_phase'),
+      'Effect Opacity Evolution',
+    );
+
+    final fxRange = modAmountRangeFor('a1b2c3:js_strength', min: 0, max: 1);
+    expect(fxRange.max, 1.0);
+    expect(fxRange.dec, 2);
+    expect(defaultModAmountFor('a1b2c3:js_strength', min: 0, max: 1), 0.25);
+
+    final scatterPipe = buildNoiseModPipe(
+      prop: 'a1b2c3:js_strength',
+      amtProp: 'a1b2c3:js_strength_mod_amount',
+      phaseProp: 'a1b2c3:js_strength_mod_phase',
+      speed: 0.0,
+    );
+    expect(scatterPipe.shortSource(), 'scatter');
+    final wigglePipe = buildNoiseModPipe(
+      prop: 'a1b2c3:js_strength',
+      amtProp: 'a1b2c3:js_strength_mod_amount',
+      phaseProp: 'a1b2c3:js_strength_mod_phase',
+      speed: 1.0,
+    );
+    expect(wigglePipe.shortSource(), 'wiggle');
   });
 
   testWidgets(
@@ -135,8 +163,13 @@ void main() {
               live: live,
               child: const SignalPopoverCard(
                 target: SignalPopoverTarget(
-                  label: 'Position · X, Y',
+                  label: 'Position',
                   props: ['x', 'y'],
+                  axes: [
+                    SignalAxisOption(prop: 'x', label: 'X'),
+                    SignalAxisOption(prop: 'y', label: 'Y'),
+                    SignalAxisOption(prop: 'z', label: 'Z', defaultOn: false),
+                  ],
                   groupKey: 'position',
                   unit: 'px',
                   independentSeeds: true,
@@ -152,9 +185,24 @@ void main() {
       await tester.pump();
       expect(latestSignals, contains('amt=position_mod_amount'));
       expect(latestSignals, contains('phase=position_mod_phase'));
+      expect(latestSignals, isNot(contains('\nz ')));
       expect(latestAmount, 120.0);
 
-      // 2. Shuffle changes seed.
+      // 2. Toggle Z axis ON adds z synchronized to position_mod_amount/phase; toggling OFF removes z.
+      await tester.tap(find.byKey(const ValueKey('signal-axis-z')));
+      await tester.pump();
+      expect(
+        parseSignalLines(latestSignals).map((l) => l.pipe?.prop),
+        containsAll(['x', 'y', 'z']),
+      );
+      await tester.tap(find.byKey(const ValueKey('signal-axis-z')));
+      await tester.pump();
+      expect(
+        parseSignalLines(latestSignals).map((l) => l.pipe?.prop),
+        isNot(contains('z')),
+      );
+
+      // 3. Shuffle changes seed.
       final beforeShuffle = latestSignals;
       await tester.tap(find.byKey(const ValueKey('signal-noise-reseed')));
       await tester.pump();

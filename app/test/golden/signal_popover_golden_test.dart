@@ -73,8 +73,13 @@ Widget _sheet({
           live: live,
           child: const SignalPopoverCard(
             target: SignalPopoverTarget(
-              label: 'Position · X, Y',
+              label: 'Position',
               props: ['x', 'y'],
+              axes: [
+                SignalAxisOption(prop: 'x', label: 'X'),
+                SignalAxisOption(prop: 'y', label: 'Y'),
+                SignalAxisOption(prop: 'z', label: 'Z', defaultOn: false),
+              ],
               groupKey: 'position',
               unit: 'px',
               independentSeeds: true,
@@ -90,7 +95,7 @@ void main() {
   if (skipUnlessEveryTest()) return;
   testWidgets('SignalPopoverCard Dark & Light golden', (tester) async {
     await tester.runAsync(() => loadFontFile('fonts/NotoSansJP-Regular.otf'));
-    await tester.binding.setSurfaceSize(const Size(332, 260));
+    await tester.binding.setSurfaceSize(const Size(332, 288));
     addTearDown(() async {
       Grey.shade.value = Shade.dark;
       await tester.binding.setSurfaceSize(null);

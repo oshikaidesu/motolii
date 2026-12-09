@@ -1102,8 +1102,12 @@ double eval_signal_source(Doc& d, int layer, const char* owner_prop,
           p.phase_prop.empty()
               ? 0.0
               : doc_number(d, layer, p.phase_prop.c_str(), ctx.time, 0.0);
+      // Use member index for Each groups/copies, or layer ID when multi-selecting standalone layers.
+      const double seedIdx = (ctx.count <= 1 && p.sub == "noise")
+                                 ? (double)layer
+                                 : (double)ctx.index;
       return clamp01(eval_wave_signal(
-          p.sub, p.a, p.b + phaseOff + (double)ctx.index * p.c, ctx.time));
+          p.sub, p.a, p.b + phaseOff + seedIdx * p.c, ctx.time));
     }
     case DocValueCache::SignalPipe::Source::Audio:
       return clamp01(eval_audio_signal(d, p.ref, p.a, p.b, ctx.time));

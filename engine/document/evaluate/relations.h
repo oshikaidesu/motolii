@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "community/absent_motion/absent_motion.h"
+#include "document/evaluate/value_at.h"
 
 namespace filament {
 class MaterialInstance;
@@ -142,6 +143,9 @@ std::vector<int> doc_each_groups_for(Doc& d, int layer);
 // Same as `doc_each_groups_for`, plus each group's member index and total count
 // so group-level signals (`wave` phase spread, `index`, etc.) evaluate per member.
 std::vector<EachGroupMember> doc_each_group_members_for(Doc& d, int layer);
+// Builds the per-member EvalCtx when `member` evaluates a property or effect
+// owned by an `Each` group `owner` (returns plain time-only context when owner == member).
+EvalCtx doc_each_eval_ctx(Doc& d, int owner, int member, double now);
 // Returns the opacity that the layer inherits from its groups, following Alight
 // Motion, where the opacity and visibility of a group apply to everything in
 // it. The groups are the Null layers that the layer is parented to, up to the

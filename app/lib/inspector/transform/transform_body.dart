@@ -134,14 +134,27 @@ class TransformBody extends StatelessWidget {
                 signalKey: const ValueKey('transform-signal-position'),
                 signalActive:
                     activeSignalProps.contains('x') ||
-                    activeSignalProps.contains('y'),
-                signalTip: 'Noise / Scatter / Wiggle for Position (X & Y)',
+                    activeSignalProps.contains('y') ||
+                    activeSignalProps.contains('z'),
+                signalTip: 'Noise / Scatter / Wiggle for Position (X / Y / Z)',
                 onSignal: (at) => SignalPopover.show(
                   context: context,
                   globalAnchor: at,
                   target: SignalPopoverTarget(
-                    label: 'Position · X, Y',
+                    label: 'Position',
                     props: const ['x', 'y'],
+                    axes: [
+                      if (params.containsKey(xId))
+                        const SignalAxisOption(prop: 'x', label: 'X'),
+                      if (params.containsKey(yId))
+                        const SignalAxisOption(prop: 'y', label: 'Y'),
+                      if (params.containsKey(zId))
+                        const SignalAxisOption(
+                          prop: 'z',
+                          label: 'Z',
+                          defaultOn: false,
+                        ),
+                    ],
                     groupKey: 'position',
                     unit: params[xId]?.unit ?? 'px',
                     independentSeeds: true,
@@ -164,14 +177,27 @@ class TransformBody extends StatelessWidget {
                 signalKey: const ValueKey('transform-signal-scale'),
                 signalActive:
                     activeSignalProps.contains('scale_x') ||
-                    activeSignalProps.contains('scale_y'),
-                signalTip: 'Noise / Scatter / Wiggle for Scale (X & Y)',
+                    activeSignalProps.contains('scale_y') ||
+                    activeSignalProps.contains('scale_z'),
+                signalTip: 'Noise / Scatter / Wiggle for Scale (X / Y / Z)',
                 onSignal: (at) => SignalPopover.show(
                   context: context,
                   globalAnchor: at,
                   target: SignalPopoverTarget(
-                    label: linked ? 'Scale · Linked X, Y' : 'Scale · X, Y',
+                    label: linked ? 'Scale · Linked' : 'Scale',
                     props: const ['scale_x', 'scale_y'],
+                    axes: [
+                      if (params.containsKey(scaleXId))
+                        const SignalAxisOption(prop: 'scale_x', label: 'X'),
+                      if (params.containsKey(scaleYId))
+                        const SignalAxisOption(prop: 'scale_y', label: 'Y'),
+                      if (params.containsKey(scaleZId))
+                        const SignalAxisOption(
+                          prop: 'scale_z',
+                          label: 'Z',
+                          defaultOn: false,
+                        ),
+                    ],
                     groupKey: 'scale',
                     unit: params[scaleXId]?.unit ?? '%',
                     independentSeeds: !linked,
@@ -213,16 +239,36 @@ class TransformBody extends StatelessWidget {
                 label: 'Rotation',
                 unit: (params[rotateId] ?? params[rotate.first])!.unit,
                 signalKey: const ValueKey('transform-signal-rotation'),
-                signalActive: activeSignalProps.contains('rotate'),
-                signalTip: 'Noise / Scatter / Wiggle for Rotation',
+                signalActive:
+                    activeSignalProps.contains('rotate') ||
+                    activeSignalProps.contains('rotate_x') ||
+                    activeSignalProps.contains('rotate_y'),
+                signalTip: 'Noise / Scatter / Wiggle for Rotation (X / Y / Z)',
                 onSignal: (at) => SignalPopover.show(
                   context: context,
                   globalAnchor: at,
                   target: SignalPopoverTarget(
                     label: 'Rotation',
                     props: const ['rotate'],
-                    groupKey: 'rotate',
+                    axes: [
+                      if (params.containsKey(rotateXId))
+                        const SignalAxisOption(
+                          prop: 'rotate_x',
+                          label: 'X',
+                          defaultOn: false,
+                        ),
+                      if (params.containsKey(rotateYId))
+                        const SignalAxisOption(
+                          prop: 'rotate_y',
+                          label: 'Y',
+                          defaultOn: false,
+                        ),
+                      if (params.containsKey(rotateId))
+                        const SignalAxisOption(prop: 'rotate', label: 'Z'),
+                    ],
+                    groupKey: 'rotation',
                     unit: (params[rotateId] ?? params[rotate.first])!.unit,
+                    independentSeeds: true,
                   ),
                 ),
                 cells: [for (final id in rotate) field(id)],

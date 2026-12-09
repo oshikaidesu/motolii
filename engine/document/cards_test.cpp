@@ -1344,5 +1344,57 @@ TEST(Cards, EachGroupSignalsScatterAndEvolutionKeyframes) {
   EXPECT_LE(std::fabs(m3_t2[3].x), 2.0 + 1e-4);
 }
 
+TEST(Cards, NoiseScatterCoversEffectsAndStandaloneMultiLayers) {
+  Layer doc("shape");
+  doc.Say("shape", "null", 1);
+  doc.Say("kind", "shape", 2);
+  doc.Say("shape", "rect", 2);
+  doc.Say("kind", "shape", 3);
+  doc.Say("shape", "circle", 3);
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_apply", "each"));
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_links", "2 3"));
+
+  // 1) Each-group effect parameter (instance-prefixed) scatters per member via doc_each_eval_ctx.
+  EXPECT_TRUE(doc_set(*doc.d, 1, "a1b2c3:effect_opacity", 0.5));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "a1b2c3:effect_opacity_mod_amount", 0.0, 0.4));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "a1b2c3:effect_opacity_mod_phase", 0.0, 0.0));
+  EXPECT_TRUE(doc_key(*doc.d, 1, "a1b2c3:effect_opacity_mod_phase", 1.0, 2.0));
+  EXPECT_TRUE(doc_say(
+      *doc.d, 1, "signals",
+      "a1b2c3:effect_opacity + -1 1 wave noise 0 1.25 13.7 "
+      "amt=a1b2c3:effect_opacity_mod_amount "
+      "phase=a1b2c3:effect_opacity_mod_phase"));
+
+  const EvalCtx ctx2_t0 = doc_each_eval_ctx(*doc.d, 1, 2, 0.0);
+  const EvalCtx ctx3_t0 = doc_each_eval_ctx(*doc.d, 1, 3, 0.0);
+  EXPECT_EQ(ctx2_t0.index, 0);
+  EXPECT_EQ(ctx3_t0.index, 1);
+  EXPECT_EQ(ctx2_t0.count, 2);
+  const double fx2_t0 =
+      doc_number(*doc.d, 1, "a1b2c3:effect_opacity", ctx2_t0, 0.5);
+  const double fx3_t0 =
+      doc_number(*doc.d, 1, "a1b2c3:effect_opacity", ctx3_t0, 0.5);
+  EXPECT_GT(std::fabs(fx2_t0 - fx3_t0), 0.02);
+
+  const EvalCtx ctx2_t1 = doc_each_eval_ctx(*doc.d, 1, 2, 1.0);
+  const double fx2_t1 =
+      doc_number(*doc.d, 1, "a1b2c3:effect_opacity", ctx2_t1, 0.5);
+  EXPECT_GT(std::fabs(fx2_t1 - fx2_t0), 0.02);
+
+  // 2) Standalone multi-selected layers with identical Noise pipes scatter via layer ID.
+  EXPECT_TRUE(doc_set(*doc.d, 2, "round", 0.25));
+  EXPECT_TRUE(doc_set(*doc.d, 3, "round", 0.25));
+  EXPECT_TRUE(doc_set(*doc.d, 2, "round_mod_amount", 0.2));
+  EXPECT_TRUE(doc_set(*doc.d, 3, "round_mod_amount", 0.2));
+  const char* samePipe =
+      "round + -1 1 wave noise 0 1.25 13.7 amt=round_mod_amount "
+      "phase=round_mod_phase";
+  EXPECT_TRUE(doc_say(*doc.d, 2, "signals", samePipe));
+  EXPECT_TRUE(doc_say(*doc.d, 3, "signals", samePipe));
+  const double r2 = doc_number(*doc.d, 2, "round", 0.0, 0.25);
+  const double r3 = doc_number(*doc.d, 3, "round", 0.0, 0.25);
+  EXPECT_GT(std::fabs(r2 - r3), 0.01);
+}
+
 }  // namespace
 }  // namespace motolii

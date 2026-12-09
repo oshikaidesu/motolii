@@ -7,7 +7,7 @@ Motolii の本質は 3D ソフトではなくコンポジットソフトであ�
 
 1. **エンジンは最小コア。表現を最大限そのまま解放する。** エフェクト・式・シェーダー・形状は `shelves/`・外部コード・スクリプト側に置き、エンジンは動かす骨組みだけを持つ。独自の C++ 再実装より既存ランタイム（QuickJS / LuaJIT / ThorVG / Skia / glslang / Dawn Tint / Stylo）で動かす。制限が要るなら元の仕様に従う。
 2. **情報を二重に持たない。** コードから UI を作り、変更は元のコードへ書き戻す。アプリに WebView を埋めない。**コードから機械的に分かる構造・一覧表・数値を Markdown に写さない**（構造探索は `codebase-memory-mcp` を使い、入口シンボルは [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) を見る）。
-3. **役割を重複させない。** Dart は見た目に集中し、押し・重ね・選択・OS 連携は既存ライブラリやエンジンに任せる。正本はエフェクトのカード（`ValuesCard`）。
+3. **役割を重複させず、既存の汎用口を最初から通す。** Dart は見た目に集中し、押し・重ね・選択・OS 連携は既存ライブラリやエンジンに任せる。正本はエフェクトのカード（`ValuesCard`）。**Motolii には全プロパティ／全エフェクト／3D 軸（X・Y・Z）／`Each` グループ／複数選択を横断する汎用口（`doc_number`＋`EvalCtx`・`signals`・`doc_knows`・`doc_shown_of`・`InspectorNumberField`／`ValuesCard`）がすでにある。新機能を Transform 専用・2D 専用・単体専用に決め打ちして後から汎用化せず、最初から既存の汎用口に載せる。**
 4. **小さく直す・交換しやすくする。** 外部コード（`shelves/`・`engine/third_party/`）、パッチ（`engine/deps/patches/<lib>/`）、アダプタ（`engine/community/`）を分離。命名は After Effects・Filament・Flutter・Blender の言葉（番号名・3文字略語は禁止）。自前は 1 フォルダ 40 本まで。
 5. **実際に動かして確かめる。** 静的解析・テストだけでなく、見える出力（ゴールデン PNG・映像・実アプリ）で確認する。
 

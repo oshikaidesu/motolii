@@ -21,12 +21,26 @@ import 'package:motolii/widgets/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/number_field.dart' show NumberField;
 import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
 
-/// Configuration describing what property (or grouped axes like Position X+Y) a [SignalPopover] edits.
+/// One selectable axis inside a multi-axis [SignalPopoverTarget] (e.g. X / Y / Z).
+class SignalAxisOption {
+  const SignalAxisOption({
+    required this.prop,
+    required this.label,
+    this.defaultOn = true,
+  });
+
+  final String prop;
+  final String label;
+  final bool defaultOn;
+}
+
+/// Configuration describing what property (or grouped axes like Position X+Y+Z) a [SignalPopover] edits.
 class SignalPopoverTarget {
   const SignalPopoverTarget({
     required this.label,
     required this.props,
     required this.groupKey,
+    this.axes = const [],
     this.unit = '',
     this.min,
     this.max,
@@ -36,10 +50,15 @@ class SignalPopoverTarget {
   final String label;
   final List<String> props;
   final String groupKey;
+  final List<SignalAxisOption> axes;
   final String unit;
   final double? min;
   final double? max;
   final bool independentSeeds;
+
+  /// All candidate property names managed by this target (all axes when grouped, else [props]).
+  List<String> get allProps =>
+      axes.isEmpty ? props : [for (final a in axes) a.prop];
 }
 
 /// Overlay controller that presents [SignalPopoverCard] anchored near a socket dot or Transform row icon.
@@ -127,6 +146,33 @@ class SignalPopoverCard extends StatefulWidget {
 class _SignalPopoverCardState extends State<SignalPopoverCard> {
   int _tab = 0; // 0 = Noise (Scatter/Wiggle), 1 = Signals (Wave/Beat/Audio/Stagger/Ref)
   int _seedBump = 0;
+  late Set<String> _pickedAxes;
+
+  @override
+  void initState() {
+    super.initState();
+    _pickedAxes = _defaultAxes();
+  }
+
+  Set<String> _defaultAxes() => widget.target.axes.isEmpty
+      ? widget.target.props.toSet()
+      : {
+          for (final a in widget.target.axes)
+            if (a.defaultOn) a.prop,
+        };
+
+  List<String> _effectiveProps(String raw) {
+    if (widget.target.axes.isEmpty) return widget.target.props;
+    final activeInDoc = {
+      for (final l in _matchingLines(raw))
+        if (isNoiseModPipe(l.pipe!)) l.pipe!.prop,
+    };
+    final chosen = activeInDoc.isNotEmpty ? activeInDoc : _pickedAxes;
+    return [
+      for (final a in widget.target.axes)
+        if (chosen.contains(a.prop)) a.prop,
+    ];
+  }
 
   String get _signalsKey => InspectorKey.value('signals');
   String get _amtProp => modAmountProp(widget.target.groupKey);
@@ -135,19 +181,20 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
   String get _phaseId => InspectorKey.value(_phaseProp);
 
   Parameter _amountParam() {
-    final def = defaultModAmountFor(
+    final range = modAmountRangeFor(
       widget.target.groupKey,
       min: widget.target.min,
       max: widget.target.max,
+      unit: widget.target.unit,
     );
     return Parameter(
       id: _amtProp,
       label: 'Amount',
       look: ParameterLook.scrub,
       min: 0,
-      max: math.max(def * 4, 100),
+      max: range.max,
       def: 0,
-      dec: widget.target.unit == 'px' || widget.target.unit == '%' ? 0 : 1,
+      dec: range.dec,
       unit: widget.target.unit,
       open: true,
     );
@@ -165,7 +212,7 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
   );
 
   List<SignalLine> _matchingLines(String raw) {
-    final set = widget.target.props.toSet();
+    final set = widget.target.allProps.toSet();
     return [
       for (final l in parseSignalLines(raw))
         if (l.pipe != null && set.contains(l.pipe!.prop)) l,
@@ -196,14 +243,17 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
     InspectorValues doc, {
     required double speed,
     required double seed,
+    List<String>? propsOverride,
     bool muted = false,
     bool ensureAmount = false,
     bool remove = false,
   }) {
     final raw = doc.strings[_signalsKey] ?? '';
+    final activeProps = propsOverride ?? _effectiveProps(raw);
     final next = upsertNoiseModPipes(
       rawSignals: raw,
-      props: widget.target.props,
+      props: activeProps,
+      clearProps: widget.target.allProps,
       groupKey: widget.target.groupKey,
       speed: speed,
       seed: seed,
@@ -395,7 +445,13 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
                 ),
               ),
               if (_tab == 0)
-                _buildNoiseTab(doc, noise: noise, speed: speed, seed: seed)
+                _buildNoiseTab(
+                  doc,
+                  raw: raw,
+                  noise: noise,
+                  speed: speed,
+                  seed: seed,
+                )
               else
                 _buildOtherTab(doc, raw: raw, lines: allLines),
             ],
@@ -407,6 +463,7 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
 
   Widget _buildNoiseTab(
     InspectorValues doc, {
+    required String raw,
     required SignalPipe? noise,
     required double speed,
     required double seed,
@@ -414,6 +471,8 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
     final amtParam = _amountParam();
     final phaseParam = _phaseParam();
     final enabled = noise != null;
+    final activeProps = _effectiveProps(raw);
+    final activeSet = activeProps.toSet();
     return Padding(
       padding: EdgeInsets.fromLTRB(
         Shape.s(8),
@@ -425,6 +484,54 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.target.axes.length > 1) ...[
+            _LabeledField(
+              label: 'Axes',
+              child: Row(
+                children: [
+                  for (var i = 0; i < widget.target.axes.length; i++) ...[
+                    if (i > 0) SizedBox(width: Shape.s(4)),
+                    Expanded(
+                      child: _AxisToggleChip(
+                        key: ValueKey(
+                          'signal-axis-${widget.target.axes[i].prop}',
+                        ),
+                        label: widget.target.axes[i].label,
+                        selected: activeSet.contains(
+                          widget.target.axes[i].prop,
+                        ),
+                        onTap: () {
+                          final prop = widget.target.axes[i].prop;
+                          final nextSet = {...activeSet};
+                          if (nextSet.contains(prop)) {
+                            if (nextSet.length <= 1) return;
+                            nextSet.remove(prop);
+                          } else {
+                            nextSet.add(prop);
+                          }
+                          final nextOrdered = [
+                            for (final a in widget.target.axes)
+                              if (nextSet.contains(a.prop)) a.prop,
+                          ];
+                          setState(() => _pickedAxes = nextSet);
+                          if (enabled) {
+                            _writeNoise(
+                              doc,
+                              speed: speed,
+                              seed: seed,
+                              propsOverride: nextOrdered,
+                              muted: noise.muted,
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            SizedBox(height: Shape.s(5)),
+          ],
           if (!enabled) ...[
             Pressable(
               key: const ValueKey('signal-noise-enable'),
@@ -605,7 +712,10 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
     final layers = doc.actions.layerChoices?.call() ?? const [];
     final layerNames = {for (final l in layers) l.id: l.name};
     final preview = doc.actions.onPreviewSignals;
-    final primaryProp = widget.target.props.first;
+    final activeProps = _effectiveProps(raw);
+    final primaryProp = activeProps.isNotEmpty
+        ? activeProps.first
+        : widget.target.allProps.first;
     final presets = signalPresetsFor(
       min: widget.target.min,
       max: widget.target.max,
@@ -658,7 +768,7 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
                     ? null
                     : (_) {
                         var cand = raw;
-                        for (final p in widget.target.props) {
+                        for (final p in activeProps) {
                           cand = appendSignalPipe(
                             cand,
                             SignalPipe(
@@ -680,7 +790,7 @@ class _SignalPopoverCardState extends State<SignalPopoverCard> {
                   onTap: () {
                     var next = raw;
                     SignalPipe? remembered;
-                    for (final p in widget.target.props) {
+                    for (final p in activeProps) {
                       final pipe = SignalPipe(
                         prop: p,
                         muted: false,
@@ -771,6 +881,46 @@ class _PopoverTab extends StatelessWidget {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AxisToggleChip extends StatelessWidget {
+  const _AxisToggleChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeBg = Accent.ink.withValues(alpha: Grey.light ? 0.16 : 0.22);
+    return Pressable(
+      onTap: onTap,
+      builder: (_, hot) => Container(
+        height: Shape.z(19),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? activeBg : (hot ? Grey.g15 : Grey.g10),
+          borderRadius: Shape.round(4),
+          border: Border.all(
+            color: selected
+                ? Accent.ink.withValues(alpha: 0.55)
+                : (hot ? Grey.g38 : Grey.g20),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyles.micro(
+            selected ? Accent.ink : (hot ? Grey.g91 : Grey.g56),
+          ).copyWith(fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
         ),
       ),
     );

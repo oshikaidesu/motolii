@@ -69,6 +69,12 @@ class SignalPipe {
   String shortSource([Map<int, String> layerNames = const {}]) {
     switch (source) {
       case 'wave':
+        if (args.isNotEmpty && args.first == 'noise' && amtProp != null) {
+          final spd = args.length >= 2
+              ? (double.tryParse(args[1]) ?? 0.0)
+              : 0.0;
+          return spd <= 1e-4 ? 'scatter' : 'wiggle';
+        }
         return args.isNotEmpty ? 'wave:${args.first}' : 'wave';
       case 'beat':
         return args.isNotEmpty ? 'beat:${args.first}' : 'beat';
@@ -440,28 +446,40 @@ String modPhaseProp(String key) => '${key}_mod_phase';
 bool isNoiseModPipe(SignalPipe pipe) =>
     pipe.source == 'wave' && pipe.args.isNotEmpty && pipe.args.first == 'noise';
 
-/// Formats a keyframeable modulator property name (`position_mod_amount`, `rotate_mod_phase`, etc.) for timeline lanes.
+/// Formats a keyframeable modulator property name (`position_mod_amount`, `a1b2c3:js_blur_size_mod_phase`, etc.) for timeline lanes.
 String formatModLaneLabel(String name) {
-  String titleOf(String base) => switch (base) {
-    'position' => 'Position',
-    'scale' => 'Scale',
-    'rotation' || 'rotate' => 'Rotation',
-    'rotate_x' => 'Rotation X',
-    'rotate_y' => 'Rotation Y',
-    'scale_x' => 'Scale X',
-    'scale_y' => 'Scale Y',
-    'scale_z' => 'Scale Z',
-    'opacity' => 'Opacity',
-    'x' => 'Position X',
-    'y' => 'Position Y',
-    'z' => 'Position Z',
-    _ =>
-      base
-          .split(RegExp(r'[_-]+'))
-          .where((w) => w.isNotEmpty)
-          .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
-          .join(' '),
-  };
+  String stripEffectPrefix(String raw) {
+    var s = raw;
+    final colon = s.indexOf(':');
+    if (colon > 0 && colon < s.length - 1) s = s.substring(colon + 1);
+    if (s.startsWith('js_') && s.length > 3) s = s.substring(3);
+    return s;
+  }
+
+  String titleOf(String raw) {
+    final base = stripEffectPrefix(raw);
+    return switch (base) {
+      'position' => 'Position',
+      'scale' => 'Scale',
+      'rotation' || 'rotate' => 'Rotation',
+      'rotate_x' => 'Rotation X',
+      'rotate_y' => 'Rotation Y',
+      'scale_x' => 'Scale X',
+      'scale_y' => 'Scale Y',
+      'scale_z' => 'Scale Z',
+      'opacity' => 'Opacity',
+      'x' => 'Position X',
+      'y' => 'Position Y',
+      'z' => 'Position Z',
+      _ =>
+        base
+            .split(RegExp(r'[_-]+'))
+            .where((w) => w.isNotEmpty)
+            .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+            .join(' '),
+    };
+  }
+
   if (name.endsWith('_mod_amount')) {
     return '${titleOf(name.substring(0, name.length - 11))} Amount';
   }
@@ -480,11 +498,39 @@ double defaultModAmountFor(String groupKey, {double? min, double? max}) =>
       'opacity' => 30.0,
       _ => () {
         if (min != null && max != null && max > min) {
-          return _niceStep((max - min) * 0.2);
+          final span = max - min;
+          if (span <= 2.0) {
+            return double.parse((span * 0.25).toStringAsFixed(2));
+          }
+          return _niceStep(span * 0.2);
         }
         return 20.0;
       }(),
     };
+
+/// Slider upper bound and decimal precision for the ±Amount field of [groupKey],
+/// adapting smoothly to narrow effect parameters (e.g. 0..1) as well as wide transforms.
+({double max, int dec}) modAmountRangeFor(
+  String groupKey, {
+  double? min,
+  double? max,
+  String unit = '',
+}) {
+  if (min != null && max != null && max > min) {
+    final span = max - min;
+    final dec = span <= 2.0
+        ? 2
+        : span <= 20.0
+        ? 1
+        : (unit == 'px' || unit == '%' ? 0 : 1);
+    return (max: span, dec: dec);
+  }
+  final def = defaultModAmountFor(groupKey, min: min, max: max);
+  return (
+    max: def * 4 > 100 ? def * 4 : 100.0,
+    dec: unit == 'px' || unit == '%' ? 0 : 1,
+  );
+}
 
 /// Builds a unified Noise (Scatter when speed == 0, Wiggle/Evolution when speed > 0 or Evolution is keyed) pipe.
 SignalPipe buildNoiseModPipe({
@@ -514,7 +560,8 @@ SignalPipe buildNoiseModPipe({
   );
 }
 
-/// Replaces or removes every Noise modulator pipe targeting [props], preserving all other signal lines untouched.
+/// Replaces or removes every Noise modulator pipe targeting [clearProps] (default [props])
+/// and writes synchronized Noise pipes for [props], preserving all other signal lines untouched.
 String upsertNoiseModPipes({
   required String rawSignals,
   required List<String> props,
@@ -522,18 +569,19 @@ String upsertNoiseModPipes({
   required double speed,
   required double seed,
   required bool independentSeeds,
+  List<String>? clearProps,
   bool muted = false,
   bool remove = false,
 }) {
-  final targetSet = props.toSet();
+  final clearSet = (clearProps ?? props).toSet();
   final kept = [
     for (final l in parseSignalLines(rawSignals))
       if (!(l.pipe != null &&
-          targetSet.contains(l.pipe!.prop) &&
+          clearSet.contains(l.pipe!.prop) &&
           isNoiseModPipe(l.pipe!)))
         l,
   ];
-  if (remove) return serializeSignalLines(kept);
+  if (remove || props.isEmpty) return serializeSignalLines(kept);
   final amtProp = modAmountProp(groupKey);
   final phaseProp = modPhaseProp(groupKey);
   final nextLines = <SignalLine>[...kept];

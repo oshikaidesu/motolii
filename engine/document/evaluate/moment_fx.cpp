@@ -394,6 +394,7 @@ std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
   std::vector<PointsStep> out;
   const double now = d.stage ? d.stage->now : 0.0;
   const auto collectFrom = [&](int owner) {
+    const EvalCtx ctx = doc_each_eval_ctx(d, owner, layer, now);
     for (const std::string& entry : doc_fx_entries(d, owner)) {
       const std::string path = fx_entry_path(entry);
       if (!points_is(path)) continue;
@@ -407,7 +408,7 @@ std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
         if (sc->parameters[i].kind == "select") continue;
         const std::string key =
             id.empty() ? sc->names[i] : id + ":" + sc->names[i];
-        st.knobs.push_back((float)doc_number(d, owner, key.c_str(), now,
+        st.knobs.push_back((float)doc_number(d, owner, key.c_str(), ctx,
                                              sc->parameters[i].usual));
       }
       out.push_back(std::move(st));
@@ -685,10 +686,15 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
     if (atPos != std::string::npos) {
       const std::string varName = name.substr(13, atPos - 13);
       const double sec = std::strtod(name.c_str() + atPos + 1, nullptr);
+      const auto ownerIt = e.fxOwnerByFile.find(file);
+      const int paramLayer =
+          ownerIt != e.fxOwnerByFile.end() ? ownerIt->second : layer;
       const double start = doc_number(d, layer, "start", 0, 0);
       const std::string paramKey = doc_screen_parameter(
           fx_entry_path(file), varName, fx_entry_id(file));
-      return doc_number(d, layer, paramKey.c_str(), start + sec, usual);
+      const EvalCtx ctx =
+          doc_each_eval_ctx(d, paramLayer, layer, start + sec);
+      return doc_number(d, paramLayer, paramKey.c_str(), ctx, usual);
     }
   }
   // An AviUtl2 script asking about the other layers.
@@ -758,7 +764,8 @@ ScreenNumbers make_layer_fx_numbers(Doc& d, int layer, ThingFx& e) {
       }
     }
   }
-  return doc_number(d, paramLayer, paramKey.c_str(), d.stage->now, usual);
+  const EvalCtx ctx = doc_each_eval_ctx(d, paramLayer, layer, d.stage->now);
+  return doc_number(d, paramLayer, paramKey.c_str(), ctx, usual);
 };
 }
 
@@ -1273,6 +1280,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
     for (size_t si = 0; si < e.st.rack.size(); ++si) {
       const int stepOwner =
           si < e.stepOwners.size() ? e.stepOwners[si] : layer;
+      const EvalCtx stepCtx = doc_each_eval_ctx(d, stepOwner, layer, now);
       const std::string& sid =
           si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
       const auto k = [&](const char* prop) {
@@ -1315,7 +1323,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
         ea = doc_word(d, stepOwner, "effect_mask_apply");
       c.maskLift = (ea == "lift");
       c.maskInvert =
-          doc_number(d, stepOwner, k("effect_mask_invert").c_str(), now, 0) >
+          doc_number(d, stepOwner, k("effect_mask_invert").c_str(), stepCtx, 0) >
           0.5;
       const std::string ow = doc_word(d, stepOwner, k("effect_output").c_str());
       c.outputMode = ow == "luma_mask"  ? StepComposite::OutputLumaMask
@@ -1324,13 +1332,13 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
                      : ow == "key_black" ? StepComposite::OutputKeyBlack
                                          : StepComposite::OutputEffect;
       c.outputInvert =
-          doc_number(d, stepOwner, k("effect_output_invert").c_str(), now, 0) >
-          0.5;
+          doc_number(d, stepOwner, k("effect_output_invert").c_str(), stepCtx,
+                     0) > 0.5;
       parse_hex_rgb(doc_word(d, stepOwner, k("effect_background").c_str()),
                     c.bgColor);
       c.bgOpacity = (float)std::clamp(
-          doc_number(d, stepOwner, k("effect_background_opacity").c_str(), now,
-                     0),
+          doc_number(d, stepOwner, k("effect_background_opacity").c_str(),
+                     stepCtx, 0),
           0.0, 1.0);
       const std::string bw = doc_word(d, stepOwner, k("effect_blend").c_str());
       c.blendMode = bw == "add"        ? StepComposite::BlendAdd
@@ -1339,12 +1347,13 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
                     : bw == "overlay"  ? StepComposite::BlendOverlay
                                        : StepComposite::BlendNormal;
       c.opacity = (float)std::clamp(
-          doc_number(d, stepOwner, k("effect_opacity").c_str(), now, 1.0), 0.0,
-          1.0);
+          doc_number(d, stepOwner, k("effect_opacity").c_str(), stepCtx, 1.0),
+          0.0, 1.0);
     }
     for (size_t si = 0; si < e.st.rack.size(); ++si) {
       const int stepOwner =
           si < e.stepOwners.size() ? e.stepOwners[si] : layer;
+      const EvalCtx stepCtx = doc_each_eval_ctx(d, stepOwner, layer, now);
       ScreenFx* fx = e.st.rack[si] ? e.st.rack[si]->gpuFx() : nullptr;
       if (!fx) continue;
       screen_fresh(s, *fx);
@@ -1362,7 +1371,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
         }
         for (uint32_t i = 0; i < f.floats && i < 4; ++i) {
           f.paramVal[i] = (float)doc_number(
-              d, stepOwner, f.docParamKeys[i].c_str(), now, f.usual[i]);
+              d, stepOwner, f.docParamKeys[i].c_str(), stepCtx, f.usual[i]);
         }
         f.useCachedVal = true;
       }

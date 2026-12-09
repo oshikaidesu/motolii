@@ -632,6 +632,23 @@ std::vector<int> doc_each_groups_for(Doc& d, int layer) {
   return out;
 }
 
+EvalCtx doc_each_eval_ctx(Doc& d, int owner, int member, double now) {
+  EvalCtx ctx;
+  ctx.time = now;
+  if (owner <= 0 || member <= 0 || owner == member) return ctx;
+  for (const EachGroupMember& gm : doc_each_group_members_for(d, member)) {
+    if (gm.group == owner) {
+      ctx.index = gm.index;
+      ctx.count = gm.count;
+      ctx.x = doc_number(d, member, "x", now, 0);
+      ctx.y = doc_number(d, member, "y", now, 0);
+      ctx.z = doc_number(d, member, "z", now, 0);
+      break;
+    }
+  }
+  return ctx;
+}
+
 double doc_group_opacity(Doc& d, int layer, double now) {
   double k = 1.0;
   std::vector<int> seen;
