@@ -177,7 +177,6 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
       }
       if (oi < fx.othersWgpu.size() && fx.othersWgpu[oi]) {
         read[k] = fx.othersWgpu[oi];
-        fx.othersOwn.resize(fx.others.size()), fx.othersOwn[oi] = false;
         continue;
       }
       const bool end = fx.others[oi] == "endImage";
@@ -190,9 +189,6 @@ void screen_draw_wgpu(Stage& s, ScreenStack& st, ScreenFx& fx, WGPUTexture fromW
                       : from;
       WGPUTexture wtex = resolved ? stage_wgpu_of(s, resolved) : fromW;
       read[k] = wtex ? wtex : fromW;
-      fx.othersOwn.resize(fx.others.size()),
-          fx.othersOwn[oi] =
-              read[k] == fromW || (st.backdropSrgb && resolved == st.backdropSrgb);
     }
   };
   uint32_t liftOff = 0, liftBytes = 0;

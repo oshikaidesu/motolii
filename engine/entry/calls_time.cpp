@@ -247,17 +247,6 @@ int motolii_rate(Motolii* m) {
     return r > 0.5 ? (int)std::lround(r) : RATE;
   });
 }
-// Watches the app's main thread, in the manner of Chromium's ThreadRestrictions
-// and its DisallowBlocking. While on, any change the main thread waits for and
-// any read that waits on the project for more than 2 ms is recorded with its
-// name and duration. motolii_broken returns the records, the last 200. Watching
-// is on from the time the project is opened, and turning it on again clears the
-// records.
-void motolii_watch(Motolii* m, int on) {
-  std::lock_guard<std::mutex> h(m->render_thread.asked_lock);
-  if (on) m->watch.broke.clear(), m->watch.broken = 0;
-  m->watch.watching = on != 0;
-}
 // Takes no lock, because the app may ask for this on every frame.
 long motolii_broken_count(Motolii* m) { return m->watch.broken.load(); }
 // Returns the records made while watching, one per line, or "" if none. Valid

@@ -339,7 +339,6 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
   const bool hasResolution = std::any_of(
       fx.fields.begin(), fx.fields.end(),
       [](const ScreenFx::Field& f) { return f.name == "resolution"; });
-  const bool isFs = isf_is(fx.file);
   for (ScreenFx::Field& f : fx.fields) {
     using K = ScreenFx::FieldKind;
     if (f.name == "time")
@@ -350,12 +349,7 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
       f.kind = K::FrameRect;
     else if (f.name == "passRect")
       f.kind = K::PassRect;
-    else if (f.name.rfind("isf_other_", 0) == 0) {
-      f.kind = K::IsfOther;
-      const auto it =
-          std::find(fx.others.begin(), fx.others.end(), f.name.substr(10));
-      f.otherIdx = it == fx.others.end() ? -1 : (int)(it - fx.others.begin());
-    } else if (f.name == "aspect")
+    else if (f.name == "aspect")
       f.kind = K::Aspect;
     else if (f.name == "resolution")
       f.kind = K::Resolution;
@@ -368,16 +362,10 @@ bool screen_read(ScreenFx& fx, std::string& code, WgslAnalysis* analysisOut,
                             return one.name.rfind(f.name, 0) == 0;
                           }))
       f.kind = f.name == "duration" ? K::Duration : K::Layer;
-    else if ((f.name == "width" || f.name == "height") && !hasResolution &&
-             !(isFs && std::any_of(fx.parameters.begin(), fx.parameters.end(),
-                                   [&](const ScriptParameter& one) {
-                                     return one.name == f.name;
-                                   })))
+    else if ((f.name == "width" || f.name == "height") && !hasResolution)
       f.kind = f.name == "width" ? K::Width : K::Height;
     else if (f.name == "frame")
       f.kind = K::Frame;
-    else if (f.name == "isf_rate")
-      f.kind = K::IsfRate;
     else if (f.name == "passindex")
       f.kind = K::PassIndex;
     else if (f.name == "history_head")

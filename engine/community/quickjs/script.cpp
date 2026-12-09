@@ -67,14 +67,9 @@ std::string script_shelf_file(const std::string& file) {
     const std::string kind = p.filename().generic_string();
     if (kind != "effects" && kind != "create" &&
         kind != "expressions" && kind != "solids" && kind != "looks" &&
-        kind != "audio_fx" && kind != "samples" && kind != "recipes" &&
-        kind != "animators")
+        kind != "audio_fx" && kind != "samples")
       continue;
-    // A project saved before the shelves were renamed names the old folders:
-    // recipes is now create and animators is now expressions.
-    const std::string now = kind == "recipes"     ? "create"
-                            : kind == "animators" ? "expressions"
-                                                  : kind;
+    const std::string& now = kind;
     if (!by.count(now)) {
       // Found as doc_folders finds it, so the open app's hot-swapped copy of
       // the library (out/live/) reaches the same shelves.

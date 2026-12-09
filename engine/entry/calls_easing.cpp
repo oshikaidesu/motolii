@@ -77,32 +77,6 @@ const char* motolii_easings(Motolii* m) {
 // for each one its name, its lowest and its highest value, such as "seed 1 999
 // grain 0 0.5". Returns "" for a kind with none. The kinds are built into the
 // engine, so this does not wait for the render thread.
-static bool ascii_ieq(const char* a, const char* b) {
-  if (!a || !b) return false;
-  while (*a && *b) {
-    if (std::tolower((unsigned char)*a) != std::tolower((unsigned char)*b))
-      return false;
-    ++a, ++b;
-  }
-  return *a == '\0' && *b == '\0';
-}
-
-const char* motolii_easing_numbers(Motolii*, const char* kind) {
-  static thread_local std::string said;
-  said.clear();
-  if (!kind || !*kind) return said.c_str();
-  for (const auto& k : interp_kinds) {
-    if (!ascii_ieq(k.name, kind)) continue;
-    std::istringstream names(k.names);
-    std::string name;
-    char one[96];
-    for (int j = 0; j < k.numbers && names >> name; ++j)
-      std::snprintf(one, sizeof one, "%s%s %.9g %.9g", said.empty() ? "" : " ",
-                    name.c_str(), k.lo[j], k.hi[j]),
-          said += one;
-  }
-  return said.c_str();
-}
 // Returns the names of the easings that can be put on a keyframe, separated by
 // spaces: the nine built-in kinds, then the easings defined in the project,
 // then the user's own easings that the project does not have yet.
@@ -144,12 +118,5 @@ double motolii_easing_at(Motolii* m, const char* easing, double u) {
     // An easing defined in the project, evaluated as between a keyframe of 0
     // and a keyframe of 1 that are one second apart.
     return doc_went_by(d, easing, u, u, 1.0, 0.0, 1.0);
-  });
-}
-// Returns the easing of the keyframe of property `name` at time `at`.
-const char* motolii_easing_of(Motolii* m, int layer, const char* name,
-                              double at) {
-  return by_look(m, [=] {
-    return (said_word() = doc_easing_of(*m->d, layer, name, at)).c_str();
   });
 }

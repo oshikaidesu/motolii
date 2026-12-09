@@ -179,20 +179,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         if (m->render_thread.closing) break;
         todo.swap(m->render_thread.asked);
         beat = m->display.beats;
-        if (m->display.seen_beat && beat > m->display.seen_beat + 1)
-          m->timing.beats_unseen += (long)(beat - m->display.seen_beat - 1);
-        m->display.seen_beat = beat;
       }
-      auto lap_at = std::chrono::steady_clock::now();
-      const auto round_at = lap_at;
-      const auto lap = [&](int i) {
-        const auto n = std::chrono::steady_clock::now();
-        const double ms =
-            1e3 * std::chrono::duration<double>(n - lap_at).count();
-        m->timing.part_ms[i] += ms;
-        m->timing.part_most[i] = std::max(m->timing.part_most[i], ms);
-        lap_at = n;
-      };
+      const auto round_at = std::chrono::steady_clock::now();
       // Check for changed shader/script files. During playback, only when the
       // window reports a file change.
       if (todo.empty() && m->live &&
@@ -203,7 +191,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         if (doc_files_moved(*m->d))
           doc_match(*m->d), m->render_thread.changed = true;
       }
-      lap(0);
       m->render_thread.status = "doing the changes asked";
       breadcrumb("changes");
       bool hadDocWrite = false;
@@ -213,8 +200,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         for (auto& does : todo) does();
         if (doc_carry_defer_take() && !m->live)
           doc_evaluate(*m->d, m->playback.now);
-        if (!todo.empty()) ++m->display.writes_on_beat;
-        lap(6);
         // User's own easings folder → tile appears at once. Otherwise
         // re-snapshot once after draining todo if rows or live-drag state changed.
         if (doc_own_easings(), doc_own_easings_made() != m->snapshots.easings)
@@ -232,18 +217,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           m->revision.fetch_add(1, std::memory_order_release);
         }
       }
-      lap(1);
       if (mosh_done.exchange(false)) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-        doc_match(*m->d);
-        m->render_thread.changed = true;
-      }
-      // Path operator dragged past sheet edge. Grow once; place_canvas headroom
-      // prevents this from firing every frame.
-      if (m->s->bent &&
-          m->s->bent->overflow.exchange(false, std::memory_order_acq_rel)) {
-        std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-        m->d->place_cache.halves.clear();
         doc_match(*m->d);
         m->render_thread.changed = true;
       }
@@ -257,7 +232,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           h.has_seeked = false;
           h.wanted = -1.0;
         }
-      lap(2);
       const auto finished = [m] {
         return m->live ? m->live->frames.load() +
                              (m->live->desk ? m->live->desk->frames.load() : 0)
@@ -280,7 +254,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         }
         if (listener) listener(with);
       }
-      lap(3);
       m->render_thread.status = "keeping pictures ahead";
       breadcrumb("cache");
       const auto t = std::chrono::steady_clock::now();
@@ -319,7 +292,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           }
         }
       }
-      lap(4);
       // Redraw at full size after playback stops.
       if (m->live && !m->playback.playing && m->resolution.scale != 1.0 &&
           !std::getenv("MOTOLII_SCALE"))
@@ -327,7 +299,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (m->live && beat != m->display.drew_at &&
           (m->playback.playing || m->render_thread.changed) && !ready &&
           beat != m->display.busy_at) {
-        m->display.busy_at = beat, ++m->timing.beats_gpu_busy;
+        m->display.busy_at = beat;
         // GPU missed this beat: still finishing the previous frame.
         if (moving(m->display.drew_at, beat)) {
           const auto last = m->s->renderer->getFrameInfoHistory(1);
@@ -345,9 +317,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           broke_one(m, why);
         }
       }
-      if (m->live && beat != m->display.drew_at && !m->playback.playing &&
-          !m->render_thread.changed && beat != m->display.still_at)
-        m->display.still_at = beat, ++m->timing.beats_still;
       if (!m->live || beat == m->display.drew_at ||
           !(m->playback.playing || m->render_thread.changed) || !ready) {
         last = m->playback.playing || !ready ? last : t;
@@ -402,9 +371,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
         m->display.drew_at = beat;
       }
-      ++m->timing.beats_rendered;
-      if (m->display.writes_on_beat > 1) ++m->timing.beats_two;
-      m->display.writes_on_beat = 0;
       // Keep live preview non-blocking even when paused/scrubbing so video
       // decoders never stall the render thread for 500ms or flushAndWait; the
       // `again` redraw picks up decoded frames on the next beat.
@@ -439,7 +405,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         if (m->playback.playing) sounds = heard_told(*m->s, m->playback.now);
       }
       if (!frameSyncSeq) snapshot_notify(m);
-      const auto videos_from = std::chrono::steady_clock::now();
       const long late_before = video_late;
       m->render_thread.status = "putting the films at the moment";
       breadcrumb("films");
@@ -447,15 +412,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       // No frame yet or seek in flight → redraw next beat.
       const bool again =
           (!m->playback.playing && video_late != late_before) || behind;
-
-      {
-        const double ms =
-            1e3 * std::chrono::duration<double>(
-                      std::chrono::steady_clock::now() - videos_from)
-                      .count();
-        m->timing.videos_ms += ms;
-        m->timing.videos_most = std::max(m->timing.videos_most, ms);
-      }
       if (m->playback.playing) {
         m->render_thread.status = "putting the sounds at the moment";
         breadcrumb("sounds");
@@ -533,7 +489,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           snapshot_commit_through(m, frameSyncSeq), snapshot_notify(m);
       }
       const auto rendered = std::chrono::steady_clock::now();
-      lap(5);
       // Measure GPU time every frame (median of recent frames) so the meter tracks reality instead of holding stale spikes.
       {
         std::vector<int64_t> took;
@@ -553,12 +508,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       }
       // Adjust dynamic resolution every 30 frames to avoid thrashing.
       if (++m->resolution.judged % 30 == 0) stage_scale(m);
-      m->timing.spent[2] +=
-          std::chrono::duration<double>(evaluated - t).count(),
-          m->timing.many[2]++;
-      m->timing.spent[3] +=
-          std::chrono::duration<double>(rendered - evaluated).count(),
-          m->timing.many[3]++;
       const auto ms = [](auto a, auto b) {
         return 1e3 * std::chrono::duration<double>(b - a).count();
       };
@@ -596,7 +545,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         std::lock_guard<std::recursive_timed_mutex> hold(m->d->lock);
         m->error = std::string("the hand's round threw: ") + e.what();
       }
-      ++m->timing.rounds_threw;
       m->render_thread.evaluating = false;
       m->render_thread.changed = false;
       m->playback.playing = false;
@@ -608,7 +556,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         std::lock_guard<std::recursive_timed_mutex> hold(m->d->lock);
         m->error = "the hand's round threw (unknown)";
       }
-      ++m->timing.rounds_threw;
       m->render_thread.evaluating = false;
       m->render_thread.changed = false;
       m->playback.playing = false;

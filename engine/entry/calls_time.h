@@ -11,14 +11,10 @@
 
 namespace motolii {
 
-// The watch on the app's main thread (motolii_watch).
+// Watches the app's main thread for blocking waits on the render thread.
 struct MainThreadWatch {
-  // Set by motolii_watch. The window's thread must not wait on the render
-  // thread. Calls that did wait are recorded in broke, which keeps the last
-  // 200. Watching is on from the start.
   std::atomic<bool> watching{true};
   std::deque<std::string> broke;
-  // The number of entries added to broke since watching began.
   std::atomic<long> broken{0};
 };
 

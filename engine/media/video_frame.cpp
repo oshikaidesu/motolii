@@ -21,9 +21,6 @@ using filament::math::float3;
 using filament::math::float4;
 using filament::math::mat4f;
 
-// Number of decoder surfaces that are currently shared with Filament.
-std::atomic<long> video_shared{0};
-
 // Releases a batch of shared surfaces with a single filament_sync_submit.
 void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
   if (batch.empty()) return;
@@ -49,7 +46,6 @@ void video_give_back_batch(Stage& s, const std::vector<Video::Planes*>& batch) {
     IOSurfaceRef ioSurface = p->ioSurface;
     p->ioSurface = nullptr;
 #endif
-    if (shared || lent) --video_shared;
     if (p->light || p->colour) {
       if (p->light) stage_destroy_texture(s, p->light);
       if (p->colour) stage_destroy_texture(s, p->colour);
@@ -449,7 +445,6 @@ bool video_show(Stage& s, Video* v) {
     }
     Video::Planes* planes = &v->seen[id];
     planes->used = g_get_monotonic_time();
-    ++video_shared;
     const uint32_t w = (uint32_t)v->w, h = (uint32_t)v->h;
     WGPUSharedTextureMemoryIOSurfaceDescriptor from{};
     from.chain.sType = WGPUSType_SharedTextureMemoryIOSurfaceDescriptor;
@@ -461,7 +456,6 @@ bool video_show(Stage& s, Video* v) {
             ? wgpuDeviceImportSharedTextureMemory(s.dawn_device(), &what)
             : nullptr;
     if (!memory) {
-      --video_shared;
       planes->failed.store(true, std::memory_order_release);
       return false;
     }
@@ -476,7 +470,6 @@ bool video_show(Stage& s, Video* v) {
     WGPUTexture shared = wgpuSharedTextureMemoryCreateTexture(memory, &like);
     if (!shared) {
       wgpuSharedTextureMemoryRelease(memory);
-      --video_shared;
       planes->failed.store(true, std::memory_order_release);
       return false;
     }

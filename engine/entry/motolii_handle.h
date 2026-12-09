@@ -15,7 +15,6 @@
 #include "entry/render_thread.h"
 #include "entry/render_thread_loop.h"
 #include "entry/snapshot.h"
-#include "entry/timing.h"
 #include "entry/window.h"
 
 namespace motolii {
@@ -58,8 +57,6 @@ struct Motolii {
   motolii::LaterCalls later;
   // The watch on the app's main thread (calls_time.h).
   motolii::MainThreadWatch watch;
-  // Where the engine spends its time (timing.h).
-  motolii::Timing timing;
   // The window's snapshots of the document (snapshot.h).
   motolii::Snapshots snapshots;
 };

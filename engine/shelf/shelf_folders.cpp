@@ -77,8 +77,6 @@ std::string resolve_shelf_path(const std::string& raw) {
   return raw;
 }
 std::vector<std::filesystem::path> doc_folders(const char* folder) {
-  static const std::map<std::string, const char*> before{
-      {"create", "recipes"}, {"expressions", "animators"}, {"ease", "ways"}};
   static const std::map<std::string, const char*> engine_kept{
       {"words", "third_party/wordnet_ja"},
       {"fonts", "third_party/noto_sans_jp"}};
@@ -105,8 +103,6 @@ std::vector<std::filesystem::path> doc_folders(const char* folder) {
           "Motolii";
 #endif
   if (own.empty()) return at;
-  if (const auto old = before.find(folder); old != before.end())
-    at.push_back(own / old->second);
   at.push_back(own / folder);
   return at;
 }

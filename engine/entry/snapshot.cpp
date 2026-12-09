@@ -525,8 +525,8 @@ void snapshot_time(Motolii* m, uint64_t deferSyncSeq) {
                       m->window.watched.count(t);
     for (const char* name : show_names) {
       double v = 0;
-      if (const int got = read ? doc_shows(d, t, name, at, &v) : 0)
-        layout.push_back(v), layout.push_back(got == 2 ? 1.0 : 0.0);
+      if (read && doc_shows(d, t, name, at, &v))
+        layout.push_back(v), layout.push_back(0.0);
       else
         layout.push_back(NAN), layout.push_back(NAN);
     }

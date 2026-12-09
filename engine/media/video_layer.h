@@ -229,10 +229,8 @@ struct VideoCoreVideoMeta {
 // Explains why the last video that could not be shown failed. Read by the
 // caller when video() returns null.
 extern const char* video_trouble;
-// Counters for the statistics line. `video_asked` counts requests for a frame
-// at a time. `video_late` counts requests where the decoder could not yet
-// provide the frame for that time.
-extern long video_asked, video_late;
+// Counts requests where the decoder could not yet provide the frame for that time.
+extern long video_late;
 
 // Pre-populates the GStreamer discoverer probe cache in parallel for a batch of
 // video files before opening their pipelines sequentially.
@@ -267,10 +265,6 @@ void key_own(Video* v, bool always);
 // by then, judged by the video's own timestamps.
 void video_at(Stage& s, Video* v, float seconds);
 
-// The frame-showing part of the layer, used by video_layer.cpp and defined in
-// video_frame.cpp.
-// Number of decoder surfaces that are currently shared with Filament.
-extern std::atomic<long> video_shared;
 // Releases a surface that was shared: Filament's two texture views are
 // destroyed first, then Dawn's end of the shared access is closed.
 void video_give_back(Stage& s, Video::Planes& planes);

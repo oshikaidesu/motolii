@@ -267,122 +267,13 @@ int motolii_loop(Motolii* m, int on) {
 }
 // Returns the names of the layer properties that decide which cards the
 // inspector shows. The cards belong to the engine, not the document, so nothing
-// waits on the render thread, as in motolii_easing_numbers. The window asks
-// this when it opens, and waiting for the render thread once cost 22 ms.
+// waits on the render thread.
 const char* motolii_shaping(Motolii*) {
   // name is included because the inspector shows it.
   std::string all = "kind script shape file split name";
   for (const DocCard& c : doc_cards)
     if (c.when && !doc_among(all, c.when)) all += std::string(" ") + c.when;
   return (said_word() = all).c_str();
-}
-// Returns a one-line text report of where the engine spent its time. It covers
-// changes, reads, evaluations and draws, beat statistics, the parts of the
-// render thread's loop, waits for the document, the calls made from the
-// window's thread, and the 20 most expensive calls. It also resets the longest
-// time of each part of the loop.
-const char* motolii_spent(Motolii* m) {
-  if (!m) return "";
-  said_word() = asked(
-      m,
-      [=] {
-        double liveWaitedMs = 0.0;
-        {
-          std::lock_guard<std::mutex> hold(m->live_lock);
-          if (m->live) liveWaitedMs = 1e3 * m->live->waited;
-        }
-        char line[400];
-        std::snprintf(
-            line, sizeof line,
-            "changes %ld %.0f ms, reads %ld %.0f ms, moments %ld %.0f "
-            "ms, draws %ld %.0f ms (waiting for the GPU %.0f ms); beats "
-            "drawn on %ld, the GPU not done at %ld, nothing new at %ld, "
-            "two changes in one %ld, unseen %ld; films put %.0f ms (most "
-            "%.1f)",
-            m->timing.many[0], 1e3 * m->timing.spent[0], m->timing.many[1],
-            1e3 * m->timing.spent[1], m->timing.many[2],
-            1e3 * m->timing.spent[2], m->timing.many[3],
-            1e3 * m->timing.spent[3], liveWaitedMs, m->timing.beats_rendered,
-            m->timing.beats_gpu_busy, m->timing.beats_still,
-            m->timing.beats_two, m->timing.beats_unseen, m->timing.videos_ms,
-            m->timing.videos_most);
-        std::vector<std::pair<double, std::string>> calls;
-        for (const auto& [name, cost] : m->timing.by_call) {
-          char one[160];
-          std::snprintf(one, sizeof one, "%s %ld %.0f ms (slowest %.1f)",
-                        name.c_str(), cost.first, 1e3 * cost.second,
-                        1e3 * m->timing.worst[name]);
-          calls.push_back({cost.second, one});
-        }
-        std::sort(calls.rbegin(), calls.rend());
-        std::string report = line;
-        if (m->timing.rounds_threw)
-          report += "; the hand's round threw " +
-                    std::to_string(m->timing.rounds_threw) + " times";
-        {
-          char parts[300];
-          std::snprintf(
-              parts, sizeof parts,
-              "; the hand's round: files %.0f ms (most %.1f), changes %.0f "
-              "(%.1f) "
-              "of which done %.0f (%.1f), telling %.0f (%.1f), GPU asked %.0f "
-              "(%.1f), ahead %.0f (%.1f), moment and draw %.0f (%.1f)",
-              m->timing.part_ms[0], m->timing.part_most[0],
-              m->timing.part_ms[1], m->timing.part_most[1],
-              m->timing.part_ms[6], m->timing.part_most[6],
-              m->timing.part_ms[2], m->timing.part_most[2],
-              m->timing.part_ms[3], m->timing.part_most[3],
-              m->timing.part_ms[4], m->timing.part_most[4],
-              m->timing.part_ms[5], m->timing.part_most[5]);
-          report += parts;
-          for (double& x : m->timing.part_most) x = 0;
-        }
-        char waits[260];
-        std::snprintf(waits, sizeof waits,
-                      "; reads waited for the document %.0f ms, the longest "
-                      "%.1f "
-                      "ms, %ld over 2 ms; the GPU took %.1f ms a picture, at "
-                      "most "
-                      "%.1f, of %.0f it may",
-                      1e3 * m->timing.read_waited,
-                      1e3 * m->timing.read_waited_most, m->timing.read_waits,
-                      m->resolution.gpu_ms, m->resolution.gpu_most,
-                      m->resolution.budget);
-        report += waits;
-        // What the window's own thread asked, with the most waited on first.
-        {
-          std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-          std::vector<std::pair<std::string, std::array<double, 4>>> all(
-              m->timing.window.begin(), m->timing.window.end());
-          std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) {
-            return a.second[1] + a.second[3] > b.second[1] + b.second[3];
-          });
-          report += "; FROM THE WINDOW";
-          for (const auto& [name, w] : all) {
-            char one[200];
-            std::snprintf(
-                one, sizeof one,
-                "; %s %.0f calls, waited %.1f ms (most %.2f), took %.1f ms",
-                name.c_str(), w[0], 1e3 * w[1], 1e3 * w[2], 1e3 * w[3]);
-            report += one;
-          }
-          for (const auto& [name, r] : m->timing.rounds)
-            if (r.second) {
-              char one[160];
-              std::snprintf(
-                  one, sizeof one,
-                  "; %s waited for the hand up to %.1f ms, %ld over 4 ms",
-                  name.c_str(), 1e3 * r.first, r.second);
-              report += one;
-            }
-        }
-        // The most expensive calls.
-        for (size_t i = 0; i < calls.size() && i < 20; ++i)
-          report += "; " + calls[i].second;
-        return report;
-      },
-      false, "motolii_spent");
-  return said_word().c_str();
 }
 // Starts or stops playback. The call is queued and does not wait.
 int motolii_play(Motolii* m, int playing) {

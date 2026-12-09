@@ -219,41 +219,21 @@ const char* motolii_effect_names(Motolii* m);
    it is already on. This is one undo step. The effect's card is shown while it
    is on (motolii_cards). */
 int motolii_effect(Motolii* m, int layer, const char* name, double at);
-/* Returns the easing of the span that begins at the keyframe at that time, as
-   text, or "" if there is no keyframe there. Valid until the next call. */
-const char* motolii_easing_of(Motolii* m, int layer, const char* name,
-                              double at);
-/* Returns every span between keyframes of a layer's keyed properties, one per
-   line, "from\tto\teasing". Valid until the next call. */
-const char* motolii_layer_stretches(Motolii* m, int layer);
 /* Returns the easings the project knows. Valid until the next call. */
 const char* motolii_easings(Motolii* m);
 /* Returns the names alone, separated by spaces: the nine built-in kinds, then
    the easings defined in the project. Valid until the next call. */
 const char* motolii_easing_names(Motolii* m);
-/* Returns the numbers of a kind as the app takes them: a name, lowest and
-   highest for each, such as "seed 1 999 grain 0 0.5 ...". Returns "" for a kind
-   with no numbers and for an easing defined in the project. */
-const char* motolii_easing_numbers(Motolii* m, const char* kind);
 /* Evaluates an easing, either one of the nine built-in kinds or one defined in
    the project, at progress u through the span. Returns how far the value has
    gone, 0 at the beginning and 1 at the end. */
 double motolii_easing_at(Motolii* m, const char* easing, double u);
 /* Reads a property as the preview shows it at a time, and writes it to *is.
-   Returns 2 if the value is driven (by a relation or a behavior), 1 if it is
-   the property's own, and 0 if the property has none. */
+   Returns 1 if the property has a value, and 0 if it has none. */
 int motolii_shows(Motolii* m, int layer, const char* name, double at,
                   double* is);
-/* What the app reads to draw its lists. motolii_layers writes the numbers of
-   the layers into `layers`, as many as fit in `room`, and returns how many
-   layers there are. motolii_word returns a layer's word property by name (kind,
-   file, shape, blend, text, fill), or "" if it has none. With the name "name"
-   it returns what the layer is called in lists: a text layer's text, a shape
-   layer's shape, or a file layer's file name. It is valid until the next call.
-   motolii_lasts returns how long a layer is on, in seconds, or a value below 0
-   if it is on for good. motolii_key_times writes the times of the keyframes of
-   a property, and none if the property has none. */
-int motolii_layers(Motolii* m, int* layers, int room);
+/* Returns a layer's word property by name (kind, file, shape, blend, text,
+   fill), or "" if it has none. Valid until the next call. */
 const char* motolii_word(Motolii* m, int layer, const char* name);
 /* Returns a property's discrete/word value evaluated at time `at`. */
 const char* motolii_word_at(Motolii* m, int layer, const char* name, double at);
@@ -265,12 +245,6 @@ const char* motolii_sample(Motolii* m, int layer, const char* name, double at);
    the origin, 1 unit high (-0.5..+0.5 in y, -0.5*wide..+0.5*wide in x). Returns
    "" when the layer is not a drawable shape. Valid until the next call. */
 const char* motolii_shape_svg(Motolii* m, int layer);
-double motolii_lasts(Motolii* m, int layer);
-int motolii_key_times(Motolii* m, int layer, const char* name, double* at,
-                      int room);
-/* Writes every keyframe time of any of a layer's properties, each once and in
-   time order, at most `room` of them. Returns how many there are. */
-int motolii_layer_key_times(Motolii* m, int layer, double* at, int room);
 /* Samples how a layer moves over time, with the placement of its copy: the
    layer's script, its expressions and its keyframes are all included. There are
    n samples at evenly spaced times from `from` up to but not including `to`.
@@ -390,9 +364,6 @@ void motolii_worker_set_path(const char* runner_id, const char* path);
    "name\tpath\tlabel". Valid until the next call. A layer's script is the path
    of the one it has. A text layer that is given one moves letter by letter. */
 const char* motolii_animators(Motolii* m);
-/* Returns a line of words saying what the render thread has spent its time on
-   since the engine was opened, for measuring. */
-const char* motolii_spent(Motolii* m);
 /* Returns what the project's undo steps changed since the last call, one per
    line: "layers" when a layer was added or removed, then "layer name" for each
    changed property. Asking forgets them. It also returns the names of the
@@ -497,13 +468,8 @@ const double* motolii_time_numbers(Motolii* m, int* count);
    closes itself, as motolii_close does. post NULL: no listener. */
 void motolii_add_listener(Motolii* m, bool (*post)(int64_t port, void* message),
                           int64_t port);
-/* While on, the app's main thread must not wait on the render thread. A change
-   it waits for, or a read that waits on the project for more than 2 ms, is
-   recorded. Watching is on from the time the project is opened. */
-void motolii_watch(Motolii* m, int on);
-/* Returns what was recorded since motolii_watch(1), one per line, each starting
-   with its clock time (hh:mm:ss.mmm), then its name and duration, or "" if
-   nothing was recorded. */
+/* Returns main-thread stalls or missed frames recorded since open, one per
+   line ("hh:mm:ss.mmm <name> <duration>"), or "" if none. */
 const char* motolii_broken(Motolii* m);
 /* Returns how many times the app's thread waited, or the engine took over 1/60
    s to draw a frame, by its own clock or the GPU's, since watching began. Reads

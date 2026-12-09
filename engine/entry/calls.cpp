@@ -138,15 +138,6 @@ int motolii_shows(Motolii* m, int layer, const char* name, double at,
                   double* is) {
   return by_look(m, [=] { return doc_shows(*m->d, layer, name, at, is); });
 }
-// Layers in stacking order (furthest back first). Returns total count.
-int motolii_layers(Motolii* m, int* layers, int room) {
-  return by_look(m, [=] {
-    const std::vector<int> all = doc_layers(*m->d);
-    for (int i = 0; i < room && i < (int)all.size(); ++i)
-      layers[i] = all[(size_t)i];
-    return (int)all.size();
-  });
-}
 // Synchronous camera-projected exact hit test; non-blocking (16 ms cap).
 int motolii_hits_at(Motolii* m, double x, double y, double slop, int* out,
                     int room) {
@@ -208,19 +199,6 @@ const char* motolii_sample(Motolii* m, int layer, const char* name, double at) {
     return (said_word() = buf).c_str();
   });
   return r ? r : "";
-}
-double motolii_lasts(Motolii* m, int layer) {
-  return by_look(m, [=] { return doc_lasts(*m->d, layer); });
-}
-// Returns total keyframe count (may exceed `room`).
-int motolii_key_times(Motolii* m, int layer, const char* name, double* at,
-                      int room) {
-  return by_look(m, [=] {
-    const std::vector<double> all = doc_key_times(*m->d, layer, name);
-    for (int i = 0; i < room && i < (int)all.size(); ++i)
-      at[i] = all[(size_t)i];
-    return (int)all.size();
-  });
 }
 // Fills `path` with n×(x, y, rotate_z, scale) samples from `from` to `to`.
 int motolii_path(Motolii* m, int layer, int copy, double from, double to, int n,
@@ -341,26 +319,6 @@ const char* motolii_words(Motolii* m, int layer, const char* name) {
   return by_look(
       m, [=] { return (said_word() = doc_words(*m->d, layer, name)).c_str(); });
 }
-// All distinct keyframe times of the layer's keyframed properties, ascending.
-// Served directly from CoreDocument (`d.core`).
-int motolii_layer_key_times(Motolii* m, int layer, double* at, int room) {
-  return by_look(m, [=] {
-    doc_core_refresh(*m->d);
-    const core::Layer* l = doc_core_committed_layer(*m->d, layer);
-    if (!l) return 0;
-    std::vector<double> times;
-    for (const auto& [_, prop] : l->properties) {
-      if (!doc_core_is_keyed(prop)) continue;
-      const size_t n = prop.key_count();
-      for (size_t i = 0; i < n; ++i) times.push_back(prop.key_time(i));
-    }
-    std::sort(times.begin(), times.end());
-    times.erase(std::unique(times.begin(), times.end()), times.end());
-    for (int i = 0; i < room && i < (int)times.size(); ++i)
-      at[i] = times[(size_t)i];
-    return (int)times.size();
-  });
-}
 const char* motolii_moving(Motolii* m, int layer) {
   return by_look(
       m, [=] { return (said_word() = doc_moving(*m->d, layer)).c_str(); });
@@ -398,41 +356,6 @@ int motolii_together(Motolii* m, int on) {
       } catch (...) {}
     }
     return done;
-  });
-}
-// Format: "from\tto\teasing\n" per segment. The app draws; the engine decides.
-const char* motolii_layer_stretches(Motolii* m, int layer) {
-  return by_look(m, [=] {
-    doc_core_refresh(*m->d);
-    const core::Layer* l = doc_core_committed_layer(*m->d, layer);
-    if (!l) return (said_word() = "").c_str();
-    struct Stretch {
-      double from, to;
-      const std::string* name;
-      std::string easing;
-    };
-    std::vector<Stretch> segs;
-    for (const auto& [name, prop] : l->properties) {
-      if (!prop.hasNumeric || prop.keyframes.size() < 2) continue;
-      for (size_t i = 0; i + 1 < prop.keyframes.size(); ++i) {
-        segs.push_back({prop.keyframes[i].time, prop.keyframes[i + 1].time,
-                        &name, doc_core_easing_word(prop, i)});
-      }
-    }
-    std::sort(segs.begin(), segs.end(), [](const Stretch& a, const Stretch& b) {
-      if (a.from != b.from) return a.from < b.from;
-      return *a.name < *b.name;
-    });
-    std::string all;
-    all.reserve(segs.size() * 32);
-    for (const Stretch& s : segs) {
-      char line[64];
-      std::snprintf(line, sizeof line, "%.17g\t%.17g\t", s.from, s.to);
-      all += line;
-      all += s.easing;
-      all.push_back('\n');
-    }
-    return (said_word() = std::move(all)).c_str();
   });
 }
 

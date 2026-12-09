@@ -26,11 +26,9 @@ using filament::math::float4;
 using filament::math::mat4f;
 
 const char* video_trouble = "";
-long video_asked = 0, video_late = 0;
+long video_late = 0;
 
 namespace {
-
-bool video_counted = false;
 
 // Returns the time at which a frame is due, in seconds of running time,
 // including repeats. This is the frame's own timestamp.
@@ -514,20 +512,6 @@ Video* video(Stage& s, const char* file, const mat4f& place, float high,
     s.sounding[v] = [v, name = std::string(file)] {
       return Stage::Sound{name, v->from, v->to, v->speed, v->starts, 0.0, -1.0};
     };
-  if (s.said_after.empty() || !video_counted) {
-    video_counted = true;
-    // Reports, for the requests in that period, how often a video could not yet
-    // provide the frame for the requested time.
-    s.said_after.push_back([] {
-      std::printf(
-          "    films late %ld of %ld times asked (%.2f %%); surfaces shared "
-          "now %ld\n",
-          video_late, video_asked,
-          video_asked ? 100.0 * (double)video_late / (double)video_asked : 0.0,
-          video_shared.load());
-      video_asked = video_late = 0;
-    });
-  }
   return v;
 }
 
@@ -753,7 +737,6 @@ void video_at(Stage& s, Video* v, float seconds) {
       if (g_get_monotonic_time() >= until) break;
     }
   }
-  ++video_asked;
   video_late += !sure;
   video_put(s, v);
 }

@@ -23,12 +23,8 @@ struct DisplayBeats {
   // The number of beats received so far, and the beat the last frame was drawn
   // on. Both are guarded by the render thread's asked_lock.
   uint64_t beats = 0, drew_at = 0;
-  // The number of loop iterations that ran a change since the last frame was
-  // drawn.
-  long writes_on_beat = 0;
-  // The last beat counted as one where the GPU was busy, as one with nothing
-  // new to draw, and as seen, so a beat is counted once.
-  uint64_t busy_at = 0, still_at = 0, seen_beat = 0;
+  // The last beat counted as one where the GPU was busy, so it logs once.
+  uint64_t busy_at = 0;
 };
 
 // Body of the render thread. Opens the stage and the document at the given

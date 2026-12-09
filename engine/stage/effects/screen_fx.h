@@ -50,7 +50,6 @@ struct ScreenFx {
     ClipTime,
     FrameRect,
     PassRect,
-    IsfOther,
     Aspect,
     Resolution,
     Screen,
@@ -59,7 +58,6 @@ struct ScreenFx {
     Width,
     Height,
     Frame,
-    IsfRate,
     PassIndex,
     HistoryHead,
     HistoryCount,
@@ -75,7 +73,6 @@ struct ScreenFx {
     uint32_t at = 0, floats = 1;
     bool whole = false;
     FieldKind kind = FieldKind::Param;
-    int otherIdx = -1;
     double usual[4] = {0, 0, 0, 0};
     std::string paramNames[4];
     // Precomputed document parameter key ("js_<stem>_<param>" with optional
@@ -196,7 +193,6 @@ struct ScreenFx {
   // nullptr = effect's own input.
   std::vector<filament::Texture*> othersNow;
   std::vector<WGPUTexture> othersWgpu;
-  std::vector<bool> othersOwn;
   // `// --image@name:file` (ISF IMPORTED). Empty = not an image file.
   std::vector<std::string> images;
   std::vector<WGPUTexture> imagesBuilt;

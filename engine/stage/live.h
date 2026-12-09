@@ -45,8 +45,6 @@ struct Live {
   std::atomic<int> front{-1};
   // Number of frames finished so far.
   std::atomic<uint64_t> frames{0};
-  // Seconds spent waiting for the GPU to finish frames. Used for measuring.
-  double waited = 0;
   // Ring of frames submitted to the GPU whose fences have not yet signalled.
   // Up to N - 1 frames may run in flight so CPU and GPU overlap cleanly.
   struct InFlight {

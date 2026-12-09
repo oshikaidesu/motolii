@@ -144,14 +144,6 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
       case K::PassRect:
         for (int i = 0; i < 4; ++i) v[i] = (float)fx.pass[i];
         break;
-      case K::IsfOther: {
-        const bool own = f.otherIdx >= 0 &&
-                         (size_t)f.otherIdx < fx.othersOwn.size() &&
-                         fx.othersOwn[(size_t)f.otherIdx];
-        for (int i = 0; i < 4; ++i)
-          v[i] = own ? (float)fx.frame[i] : i < 2 ? 0.f : 1.f;
-        break;
-      }
       case K::Aspect:
         v[0] = (float)(w / h);
         break;
@@ -176,9 +168,6 @@ void screen_fill_parameters(Stage& s, ScreenFx& fx,
         break;
       case K::Frame:
         v[0] = (float)std::lround(s.now * screen_rate(s));
-        break;
-      case K::IsfRate:
-        v[0] = (float)screen_rate(s);
         break;
       case K::PassIndex:
         v[0] = (float)pass;

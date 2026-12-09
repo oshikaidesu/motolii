@@ -315,8 +315,6 @@ struct Stage {
   std::map<const void*, std::function<Sound()>> sounding;
   // Auto-advancing callbacks (videos, images), keyed by layer.
   std::map<const void*, std::function<void(double)>> playing;
-  // Callbacks that add their own output after each line of `clock`.
-  std::vector<std::function<void()>> said_after;
   // One entity on the stage. matte: lives in its own scene for matte rendering.
   // many: Filament instancing buffer (move updates all at once).
   struct Renderable {
@@ -493,11 +491,10 @@ struct Stage {
   SharedImage* outShared = nullptr;
   // SharedImage produced by `vizOver` for desk placement or direct readback.
   SharedImage* vizOut = nullptr;
-  // Incremented when a bent outline moves and flagged on texture overflow.
+  // Incremented when a bent outline moves.
   // Shared atomics keep Stage movable while eliminating driver↔render races.
   struct BentSync {
     std::atomic<uint64_t> changes{0};
-    std::atomic<bool> overflow{false};
   };
   std::shared_ptr<BentSync> bent = std::make_shared<BentSync>();
   // Incremented each time `begins(s)` starts a rendered frame; used by shared

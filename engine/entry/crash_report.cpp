@@ -202,9 +202,4 @@ const char* last_breadcrumb() {
   return crumb_buf[crumb_idx.load(std::memory_order_acquire)];
 }
 
-const char* crash_report_path() {
-  if (!report_path[0]) make_dir();
-  return report_path;
-}
-
 }  // namespace motolii

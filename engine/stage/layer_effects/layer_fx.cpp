@@ -171,11 +171,13 @@ void thing_effects(Stage& s, ScreenStack& st, const std::string& files) {
       slot = find_prev(rt->reuseKey(entry, path));
       if (!slot)
         slot = rt->createPlugin(s, entry, id, path, prevRack, st.rack);
-    } else if (kind == FxKind::Isf && s.ensure_angle() != nullptr) {
-      slot = find_prev(entry);
-      if (!slot)
-        slot = std::make_shared<AnglePlugin>(entry, id,
-                                             angle_plugin_open(s, entry));
+    } else if (kind == FxKind::Isf) {
+      if (s.ensure_angle() != nullptr) {
+        slot = find_prev(entry);
+        if (!slot)
+          slot = std::make_shared<AnglePlugin>(entry, id,
+                                               angle_plugin_open(s, entry));
+      }
     } else if (fx_is_gpu_shader(kind)) {
       ScreenFx* built = screen_built(s, st, entry);
       if (built->gpuPass || (built->isCompute && built->computeProg)) {
