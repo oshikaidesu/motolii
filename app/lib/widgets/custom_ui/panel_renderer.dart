@@ -12,16 +12,16 @@ import 'package:naked_ui/naked_ui.dart'
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_canvas.dart';
 import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_knob.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
-import 'package:motolii/widgets/disclosure_triangle.dart';
-import 'package:motolii/widgets/list_select.dart';
-import 'package:motolii/widgets/number_field.dart';
-import 'package:motolii/widgets/number_format.dart';
-import 'package:motolii/widgets/text_gestures.dart' show TypedField;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
+import 'package:motolii/widgets/primitives/list_select.dart';
+import 'package:motolii/widgets/primitives/number_field.dart';
+import 'package:motolii/widgets/primitives/number_format.dart';
+import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 
 export 'package:motolii/widgets/custom_ui/panel_framed_surface.dart'
     show PanelActionCallback;

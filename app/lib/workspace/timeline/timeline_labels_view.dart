@@ -5,12 +5,13 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/picks.dart' show clickKeys;
-import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
-import 'package:motolii/widgets/two_finger_gestures.dart';
+import 'package:motolii/widgets/overlays/context_menu.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
+import 'package:motolii/widgets/painting/timeline_painters.dart'
+    show TimelineGlyphs;
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';

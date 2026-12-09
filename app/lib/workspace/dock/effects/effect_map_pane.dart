@@ -1,8 +1,8 @@
 // What the Effects shelf draws besides its tiles: a deck's cover and the map of every effect.
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/storage/picture_files.dart' show likenessModel;
-import 'package:motolii/widgets/tile_loading.dart';
+import 'package:motolii/storage/media/picture_files.dart' show likenessModel;
+import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/dock/map/shelf_map_view.dart';

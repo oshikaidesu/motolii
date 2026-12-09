@@ -5,9 +5,9 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
 /// What the Inspector shows when nothing is selected.
 /// A centered hint tells the user why the inspector is empty (After Effects' Effect Controls belongs to a layer, and

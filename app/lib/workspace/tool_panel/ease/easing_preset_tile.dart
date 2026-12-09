@@ -10,7 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_numbers.dart'
     show easeIsUsual;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
 /// A square thumbnail of [ease] that the user can click to pick it, or drag onto the graph or the card flow.
 class EasingPresetTile extends StatelessWidget {

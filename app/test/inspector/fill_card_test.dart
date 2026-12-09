@@ -18,7 +18,7 @@ import 'package:motolii/inspector/inspector_host.dart';
 import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
-import 'package:motolii/widgets/disclosure_triangle.dart'
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart'
     show DisclosureTriangle;
 
 import 'wgsl_card_fixture.dart' show wgslCard;

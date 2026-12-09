@@ -20,6 +20,20 @@ Motolii pairs a Flutter desktop frontend (`app/`) with a C++ engine (`engine/`, 
 | **C++ ↔ Rust** (IPC) | `engine/community/after_effects_plugin/ae_worker_proc.h` ↔ `src/main.rs` (`aexlo`) | Out-of-process `motolii_ae_worker` over timed stdin/stdout RGBA8 pipe; hard-kill teardown isolates native `.plugin`/`.aex` crashes. |
 | **C++ ↔ JS / Lua** | `engine/community/quickjs/`, `engine/community/aviutl/`, `engine/community/worker/` | Per-script `JSRuntime`/`lua_State` with user-configurable limits ([`CODING.md`](CODING.md)); WebGPU/TSL runs via `shelves/runners/dawn_webgpu_runner.mjs` (`dawn.node` zero-copy `IOSurface`). |
 
+## Reusable building-block map (check before writing new code)
+
+Before writing a new control, overlay, gesture handler, card, or disk helper, look in these domain folders first:
+
+| Need | Folder | Reusable entry points |
+|---|---|---|
+| **Buttons, chips, switches, number fields, headers** | `app/lib/widgets/primitives/` | `controls.dart` (`Pressable`, `Chip`, `Segmented`, `IconPress`), `number_field.dart`, `panel_header.dart`, `tool_strip.dart` |
+| **Modals, context menus, popovers, tooltips** | `app/lib/widgets/overlays/` | `modal_card.dart`, `context_menu.dart`, `more_menu.dart`, `tip.dart` |
+| **Gestures, trackpad, text & IME guards** | `app/lib/widgets/gestures/` | `gestures.dart`, `two_finger_gestures.dart`, `text_gestures.dart`, `ime_guard.dart` |
+| **Glyphs, painters, bento layout** | `app/lib/widgets/painting/` | `app_glyphs.dart`, `glyphs.dart`, `paint_helpers.dart`, `grid_columns.dart` |
+| **Skinnable forms & JS Custom UI** | `app/lib/widgets/forms/`, `app/lib/widgets/custom_ui/` | `forms.dart`, `panel_renderer.dart` |
+| **Inspector core, reusable controls & cards** | `app/lib/inspector/`, `controls/`, `cards/` | `values_card.dart`, `inspector_number_field.dart`, `noise_modulator.dart`, `parameter_grid.dart` |
+| **Disk, OS, project, media & shelf storage** | `app/lib/storage/{io,project,media,fonts,shelf,agent}/` | `disk.dart`, `json_file.dart`, `pasteboard_files.dart`, `project_files.dart`, `script_watch.dart` |
+
 ## Code Graph entry map
 
 Start `search_graph` / `trace_path` from these root symbols instead of scanning folders:
@@ -28,7 +42,7 @@ Start `search_graph` / `trace_path` from these root symbols instead of scanning 
 |---|---|---|
 | **App root & state** | `Workspace` (`app/lib/workspace/workspace.dart`), `WorkspaceController` (`app/lib/workspace/state/workspace_controller.dart`) | [`app/README.md`](../app/README.md) |
 | **App ↔ Engine FFI** | `Motolii` (`app/lib/bridge/motolii.dart`), `ProjectReader` (`app/lib/workspace/state/project_reader.dart`), `snapshot_update` (`engine/entry/snapshot.h`) | [`app/BRIDGE.md`](app/BRIDGE.md) |
-| **Gestures & input** | `Gestures` (`app/lib/widgets/gestures.dart`), `Keymap` (`app/lib/workspace/commands/keymap.dart`) | [`app/GESTURES.md`](app/GESTURES.md) |
+| **Gestures & input** | `Gestures` (`app/lib/widgets/gestures/gestures.dart`), `Keymap` (`app/lib/workspace/commands/keymap.dart`) | [`app/GESTURES.md`](app/GESTURES.md) |
 | **Document & undo** | `Doc` (`engine/document/document.h`), `doc_match` (`engine/document/match.cpp`), `doc_evaluate` (`engine/document/evaluate/evaluate.h`) | [`design/document_model.md`](design/document_model.md) |
 | **Live 60fps drag & deps** | `DocHeld` / `doc_hold` (`engine/document/edit/hold.h`), `DocBuildDeps` (`engine/document/evaluate/evaluate.h`), `LiveEdit` (`app/lib/workspace/state/live_edit.dart`) | [`design/live_updates.md`](design/live_updates.md) |
 | **GPU effect pipeline** | `StageFxCache` (`engine/stage/effects/screen_pool.h`), `wgsl_frontend.h`, `screen_fuse.cpp`, `layer_fx.cpp`, `dawn_pass.h` | [`design/effect_pipeline.md`](design/effect_pipeline.md) |

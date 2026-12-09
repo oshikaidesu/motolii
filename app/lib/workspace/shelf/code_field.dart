@@ -20,10 +20,10 @@ import 'package:re_highlight/re_highlight.dart' show Mode;
 import 'package:motolii/skin/code_colors.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/wgsl_language.dart' show langWgsl;
-import 'package:motolii/storage/text_file.dart' show readTextNow;
+import 'package:motolii/storage/io/text_file.dart' show readTextNow;
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 import 'package:motolii/workspace/code/expression_prompts.dart';
 
 /// A stretch of code that is wrong: its line, counted from 1, and its columns.

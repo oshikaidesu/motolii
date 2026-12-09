@@ -11,7 +11,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/text_gestures.dart';
+import 'package:motolii/widgets/gestures/text_gestures.dart';
 import 'package:motolii/workspace/dock/create/create_catalog.dart'
     show createNames;
 import 'package:motolii/workspace/state/media/shelf_items.dart';

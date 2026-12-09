@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/tile_loading.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 
 void main() {

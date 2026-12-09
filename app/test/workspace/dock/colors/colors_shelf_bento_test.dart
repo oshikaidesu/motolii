@@ -11,7 +11,7 @@ import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
+import 'package:motolii/storage/project/saved_colors_file.dart' show colorsAt;
 import 'package:motolii/workspace/dock/colors/color_bento.dart';
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';

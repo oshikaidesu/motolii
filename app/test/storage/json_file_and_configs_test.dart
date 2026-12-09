@@ -3,14 +3,14 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/storage/free_space.dart';
-import 'package:motolii/storage/host_platform.dart' show userCacheFolder;
-import 'package:motolii/storage/json_file.dart';
-import 'package:motolii/storage/panel_presets_file.dart';
-import 'package:motolii/storage/saved_colors_file.dart';
+import 'package:motolii/storage/io/free_space.dart';
+import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
+import 'package:motolii/storage/io/json_file.dart';
+import 'package:motolii/storage/project/panel_presets_file.dart';
+import 'package:motolii/storage/project/saved_colors_file.dart';
 import 'package:motolii/storage/shelf/shelf_tags_file.dart';
-import 'package:motolii/storage/snapshot_files.dart';
-import 'package:motolii/storage/window_paths.dart';
+import 'package:motolii/storage/project/snapshot_files.dart';
+import 'package:motolii/storage/project/window_paths.dart';
 
 void main() {
   late Directory tmp;

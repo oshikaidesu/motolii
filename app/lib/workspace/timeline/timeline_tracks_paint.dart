@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/timeline_painters.dart'
+import 'package:motolii/widgets/painting/timeline_painters.dart'
     show fineTickSpacing, majorTickSpacing;
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/state/layer.dart';

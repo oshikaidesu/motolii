@@ -5,12 +5,14 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show IconPress, Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph, GlyphKind;
-import 'package:motolii/widgets/panel_header.dart';
-import 'package:motolii/widgets/text_gestures.dart' show TypedField;
-import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph, GlyphKind;
+import 'package:motolii/widgets/primitives/panel_header.dart';
+import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
+import 'package:motolii/widgets/painting/timeline_painters.dart'
+    show TimelineGlyphs;
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';

@@ -5,13 +5,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
+    show pressingDevices;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
-import 'package:motolii/widgets/media.dart' show Draw;
-import 'package:motolii/widgets/number_format.dart';
+import 'package:motolii/widgets/painting/media.dart' show Draw;
+import 'package:motolii/widgets/primitives/number_format.dart';
 
 /// Rotary dial widget supporting 4 VST skins: `arc`, `pop`, `hardware`, `minimal`.
 /// Drag vertically to turn (Shift = 4x fine precision); double-tap resets to [def].

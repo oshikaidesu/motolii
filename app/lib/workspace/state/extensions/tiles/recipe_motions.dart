@@ -7,7 +7,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:motolii/skin/hex_color.dart' show argbOfRgb;
-import 'package:motolii/storage/halt_flag.dart';
+import 'package:motolii/storage/project/halt_flag.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
 import 'package:motolii/bridge/motolii.dart';

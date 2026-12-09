@@ -15,7 +15,7 @@ import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/inspector/signal_pipes.dart' show formatModLaneLabel;
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/layer_colors.dart';
-import 'package:motolii/storage/window_settings.dart' show WindowFile;
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/workspace/state/ease/ease_curves.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/playhead.dart';

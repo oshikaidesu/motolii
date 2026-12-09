@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/workspace_controller.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart';
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 

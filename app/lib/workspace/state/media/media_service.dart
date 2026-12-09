@@ -9,7 +9,7 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
+import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, runToolAsync;
 import 'package:motolii/workspace/state/media/media_preview_cache.dart'

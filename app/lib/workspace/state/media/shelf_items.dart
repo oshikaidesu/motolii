@@ -7,15 +7,16 @@
 // Nothing is overwritten: a name already on the shelf, or an existing file of that name, is refused.
 // A rename writes the name beside the file (<file>.name, as pasted code does: CodeFile.rename in dock/create/code_file.dart).
 // The file stays where it is, so documents that use it still find it.
-import 'package:motolii/storage/host_platform.dart' show isRooted;
+import 'package:motolii/storage/io/host_platform.dart' show isRooted;
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiOwn, motoliiShelves;
-import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/folder_entries.dart' show folderThere;
-import 'package:motolii/storage/folder_files.dart' show filesIn;
-import 'package:motolii/storage/script_files.dart' show linesOf, filesUnder;
+import 'package:motolii/storage/io/disk.dart' show existsFile;
+import 'package:motolii/storage/io/folder_entries.dart' show folderThere;
+import 'package:motolii/storage/io/folder_files.dart' show filesIn;
+import 'package:motolii/storage/media/script_files.dart'
+    show linesOf, filesUnder;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
-import 'package:motolii/storage/text_file.dart' show readTextNow;
+import 'package:motolii/storage/io/text_file.dart' show readTextNow;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';

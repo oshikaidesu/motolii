@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/workspace/dock/colors/saved_colors.dart';
 
 /// What the Colors shelf keeps while the window is open: the color on the picker, the gradient stop it edits, the

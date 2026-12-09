@@ -4,8 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/text_gestures.dart' show TypedField;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 
 /// Attribution metadata rendered under a card's heading (injected from shelf `meta.yaml`).
 class CardMetaInfo {

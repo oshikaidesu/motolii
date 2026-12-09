@@ -38,9 +38,8 @@ Dependencies flow strictly downward toward `bridge/`. Folders may import themsel
 | `widgets/` | `skin/` |
 | `inspector/` | `skin/`, `widgets/` (never `bridge/` or `workspace/`) |
 | `workspace/easing/` | `bridge/` |
-| `workspace/state/` | `bridge/`, `storage/`, `skin/`, `widgets/glyphs.dart`, `workspace/easing/` |
-| `workspace/edits/` | `workspace/state/` (and its allowed imports) |
-| `workspace/commands/` | `workspace/edits/`, `widgets/` |
+| `workspace/state/` | `bridge/`, `storage/`, `skin/`, `widgets/painting/glyphs.dart`, `workspace/easing/` |
+| `workspace/commands/` | `workspace/state/`, `widgets/` |
 | `workspace/shelf/` | `workspace/commands/` (never `inspector/`) |
 | `workspace/inspector_feed/` | `workspace/shelf/`, `inspector/` |
 | `workspace/{dock,code,stage,timeline,tool_panel,top_bar,window}/` | `workspace/inspector_feed/` (these 7 never import each other; share state via `WorkspaceController`) |

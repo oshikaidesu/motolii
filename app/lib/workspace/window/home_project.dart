@@ -1,12 +1,12 @@
 // A project as the home screen lists it, and what is said or done about one: the facts and sizes as text, the day it is filed under,
 // copying it, and moving it to the Trash. None of it draws.
-import 'package:motolii/storage/host_platform.dart' show hostIsWindows;
+import 'package:motolii/storage/io/host_platform.dart' show hostIsWindows;
 
 import 'dart:math' as math;
 
-import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/project_files.dart';
-import 'package:motolii/storage/unique_name.dart' show firstFree;
+import 'package:motolii/storage/io/disk.dart' show existsFile;
+import 'package:motolii/storage/project/project_files.dart';
+import 'package:motolii/storage/io/unique_name.dart' show firstFree;
 import 'package:motolii/workspace/state/document/project_session.dart'
     show ProjectFacts;
 

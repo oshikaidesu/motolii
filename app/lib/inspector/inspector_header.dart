@@ -9,13 +9,14 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
-import 'package:motolii/widgets/controls.dart'
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, IconPress, Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/glyphs.dart';
-import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
-import 'package:motolii/widgets/tip.dart' show Tip;
+import 'package:motolii/widgets/painting/glyphs.dart';
+import 'package:motolii/widgets/painting/timeline_painters.dart'
+    show TimelineGlyphs;
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 
 /// The Inspector's header: the layer's kind icon, name and kind, and the Animate all switch.
 class InspectorHeader extends StatelessWidget {

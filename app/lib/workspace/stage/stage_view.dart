@@ -8,10 +8,10 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/gestures.dart' show Gestures;
-import 'package:motolii/widgets/single_pointer.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart';
+import 'package:motolii/widgets/overlays/context_menu.dart';
+import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
+import 'package:motolii/widgets/gestures/single_pointer.dart';
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/selection_handles.dart';

@@ -3,12 +3,12 @@ import 'dart:convert' show jsonEncode;
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
-import 'package:motolii/storage/host_platform.dart' show userHomeFolder;
-import 'package:motolii/storage/disk.dart' show existsFolder;
-import 'package:motolii/storage/folder_entries.dart' show entriesKept;
+import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
+import 'package:motolii/storage/io/disk.dart' show existsFolder;
+import 'package:motolii/storage/io/folder_entries.dart' show entriesKept;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show keepText, readJsonList;
-import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/state/media/media_service.dart';

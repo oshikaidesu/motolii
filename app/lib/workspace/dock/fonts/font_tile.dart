@@ -4,8 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
-import 'package:motolii/widgets/font_files.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Chip, ChipLook;
+import 'package:motolii/widgets/painting/font_files.dart';
 import 'package:motolii/workspace/dock/common/star_button.dart';
 import 'package:motolii/workspace/dock/fonts/font_commands.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';

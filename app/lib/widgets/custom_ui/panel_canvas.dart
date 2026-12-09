@@ -14,9 +14,10 @@ import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_shader.dart';
-import 'package:motolii/widgets/media.dart' show Draw;
-import 'package:motolii/widgets/number_format.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
+import 'package:motolii/widgets/painting/media.dart' show Draw;
+import 'package:motolii/widgets/primitives/number_format.dart';
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
+    show pressingDevices;
 
 BoxFit _parseBoxFit(String fit) => switch (fit) {
   'fill' => BoxFit.fill,

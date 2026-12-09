@@ -8,7 +8,7 @@ import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/inspector/audio/audio_body.dart' show audioFxSummary;
+import 'package:motolii/inspector/cards/audio_body.dart' show audioFxSummary;
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart' show CardDeclaration;
 import 'package:motolii/inspector/controls/parameter_inference.dart';

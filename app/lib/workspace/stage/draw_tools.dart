@@ -13,7 +13,7 @@ import 'package:perfect_freehand/perfect_freehand.dart'
 import 'package:perfect_freehand/src/get_stroke_radius.dart'
     show getStrokeRadius;
 
-import 'package:motolii/widgets/text_gestures.dart' show textToType;
+import 'package:motolii/widgets/gestures/text_gestures.dart' show textToType;
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart';

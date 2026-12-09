@@ -5,17 +5,17 @@ import 'package:motolii/skin/layer_colors.dart' show labelColor;
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/guide_translator.dart'
+import 'package:motolii/storage/media/guide_translator.dart'
     show supportedAppLanguages;
-import 'package:motolii/storage/window_settings.dart' show WindowFile;
-import 'package:motolii/storage/window_shade.dart' show syncWindowShade;
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/controls.dart' show Chip, Pressable;
-import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
+import 'package:motolii/storage/project/window_shade.dart' show syncWindowShade;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/controls.dart' show Chip, Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/list_select.dart';
-import 'package:motolii/widgets/number_field.dart';
+import 'package:motolii/widgets/primitives/list_select.dart';
+import 'package:motolii/widgets/primitives/number_field.dart';
 import 'package:motolii/workspace/commands/keymap.dart'
     show Keymap, commandTitle, keyLabel, primaryModLabel;
 import 'package:motolii/workspace/state/window/window_zoom.dart';

@@ -11,13 +11,13 @@ rule:
 files:
   - lib/**
 ignores:
-  - lib/storage/host_platform.dart
+  - lib/storage/io/host_platform.dart
   # Legitimate nullable checks where fallback to temp dir would be wrong.
-  - lib/storage/open_in_host.dart
+  - lib/storage/io/open_in_host.dart
   - lib/workspace/dock/media/folder_navigation.dart
   - lib/workspace/window/home_sidebar.dart
   # baseline
   - lib/skin/theme.dart
-  - lib/storage/project_files.dart
+  - lib/storage/project/project_files.dart
   - lib/workspace/state/extensions/tiles/effect_decks_store.dart
   - lib/workspace/state/media/fonts_service.dart

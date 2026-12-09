@@ -4,12 +4,14 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show Clipboard;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/storage/pasteboard_files.dart' show clipboardFilePaths;
-import 'package:motolii/storage/window_paths.dart' show clipboardFileThere;
+import 'package:motolii/storage/io/pasteboard_files.dart'
+    show clipboardFilePaths;
+import 'package:motolii/storage/project/window_paths.dart'
+    show clipboardFileThere;
 import 'package:motolii/workspace/commands/keymap.dart' show isTextInputFocused;
 import 'package:motolii/workspace/commands/undo_step_name.dart'
     show undoStepName;
-import 'package:motolii/workspace/edits/keyframe_edits.dart';
+import 'package:motolii/workspace/commands/keyframe_edits.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart';
 import 'package:motolii/workspace/state/media/create_service.dart'
     show adaptCode;

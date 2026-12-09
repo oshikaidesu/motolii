@@ -6,7 +6,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha1;
 import 'package:html/parser.dart' as html_parser;
-import 'package:motolii/storage/safe_http.dart' show fetchBoundedBytes;
+import 'package:motolii/storage/io/safe_http.dart' show fetchBoundedBytes;
 
 final _urlPattern = RegExp(r'https?://[^\s<>"\)\]]+', caseSensitive: false);
 final _imageExtPattern = RegExp(

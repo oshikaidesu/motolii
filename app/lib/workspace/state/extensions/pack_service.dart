@@ -1,8 +1,8 @@
 // Workspace actions for exporting and importing `.vism` / `.motoliipack` archives and bundles
 // with automatic shelf hot-reload and immediate open/apply.
 // 詳細: docs/design/motoliipack.md
-import 'package:motolii/storage/motolii_pack.dart';
-import 'package:motolii/storage/open_in_host.dart'
+import 'package:motolii/storage/project/motolii_pack.dart';
+import 'package:motolii/storage/io/open_in_host.dart'
     show openInEditor, pickFile, saveFile;
 import 'package:motolii/widgets/custom_ui/panel_node.dart' show parsePanelList;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'

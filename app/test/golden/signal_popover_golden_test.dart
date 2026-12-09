@@ -15,7 +15,7 @@ import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/font_files.dart' show loadFontFile;
+import 'package:motolii/widgets/painting/font_files.dart' show loadFontFile;
 
 import '../main_tests_only.dart';
 import '../inspector/wgsl_card_fixture.dart' show wgslCard;

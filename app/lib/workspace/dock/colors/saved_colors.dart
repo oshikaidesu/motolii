@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
-import 'package:motolii/storage/saved_colors_file.dart'
+import 'package:motolii/storage/project/saved_colors_file.dart'
     show keepSavedColors, savedColorsJson;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 

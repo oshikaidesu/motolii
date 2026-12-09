@@ -1,7 +1,7 @@
 // The engine calls the workspace commands make on the selected layers: arrange, time, layer, group and edit. Each is one
 // request to the engine, returning its ticket for WorkspaceController.after. The commands in workspace/commands/ call these.
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/window_paths.dart';
+import 'package:motolii/storage/project/window_paths.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// Aligns the layers [layers] (in the order selected) by [how]: left, top, across and the rest.

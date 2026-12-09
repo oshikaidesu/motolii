@@ -5,8 +5,8 @@
 // and the user's keybindings.json can override that mapping.
 import 'dart:math' as math;
 
-import 'package:motolii/widgets/gestures.dart';
-import 'package:motolii/workspace/edits/keyframe_edits.dart';
+import 'package:motolii/widgets/gestures/gestures.dart';
+import 'package:motolii/workspace/commands/keyframe_edits.dart';
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraAlignToView;
 import 'package:motolii/workspace/state/document/engine_access.dart'

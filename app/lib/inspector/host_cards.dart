@@ -1,17 +1,17 @@
 // The cards whose inside the window draws itself, by the engine's card name.
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/audio/audio_body.dart';
-import 'package:motolii/inspector/blend/blend_preview.dart';
-import 'package:motolii/inspector/camera/camera_view.dart';
+import 'package:motolii/inspector/cards/audio_body.dart';
+import 'package:motolii/inspector/cards/blend_preview.dart';
+import 'package:motolii/inspector/cards/camera_view.dart';
 import 'package:motolii/inspector/card_declaration.dart';
-import 'package:motolii/inspector/fill/fill_body.dart';
-import 'package:motolii/inspector/group/group_body.dart';
-import 'package:motolii/inspector/paths/paths_body.dart';
-import 'package:motolii/inspector/room/room_body.dart';
-import 'package:motolii/inspector/text/text_body.dart';
-import 'package:motolii/inspector/transform/anchor_box.dart';
-import 'package:motolii/inspector/transform/transform_body.dart';
+import 'package:motolii/inspector/cards/fill/fill_body.dart';
+import 'package:motolii/inspector/cards/group_body.dart';
+import 'package:motolii/inspector/cards/paths/paths_body.dart';
+import 'package:motolii/inspector/cards/room_body.dart';
+import 'package:motolii/inspector/cards/text/text_body.dart';
+import 'package:motolii/inspector/cards/transform/anchor_box.dart';
+import 'package:motolii/inspector/cards/transform/transform_body.dart';
 
 /// A card is here only when the window can show its values as a picture that is pulled to edit them, which a block
 /// per value cannot (the author's rule, 2026-11-12). The card keeps its standard frame; [drawn] names the values the

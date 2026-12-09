@@ -12,7 +12,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_handle.dart';
 
-import 'package:motolii/widgets/two_finger_gestures.dart';
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 
 /// The graph: value up, time across.
 /// The user drags handles, and only a drag or hover repaints it. The two ends each stand on a bar, left and right,

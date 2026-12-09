@@ -5,7 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/picks.dart' show clickKeys;
+import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/noise_modulator.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
@@ -17,11 +17,11 @@ import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/context_menu.dart'
+import 'package:motolii/widgets/overlays/context_menu.dart'
     show ContextMenu, ContextMenuItem, ContextMenuState;
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/number_field.dart';
-import 'package:motolii/widgets/number_format.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/number_field.dart';
+import 'package:motolii/widgets/primitives/number_format.dart';
 
 /// A [NumberField] wired to the document, with a caption and an optional glyph.
 class InspectorNumberField extends StatefulWidget {

@@ -11,11 +11,12 @@ import 'package:flutter/services.dart'
         LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
-import 'package:motolii/widgets/modal_card.dart' show ModalCard;
-import 'package:motolii/widgets/picks.dart' show clickKeys;
-import 'package:motolii/widgets/text_gestures.dart' show textToType;
+import 'package:motolii/widgets/overlays/context_menu.dart';
+import 'package:motolii/widgets/gestures/ime_guard.dart'
+    show isEditableTextFocused;
+import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
+import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
+import 'package:motolii/widgets/gestures/text_gestures.dart' show textToType;
 import 'package:motolii/workspace/commands/layer_menu.dart';
 import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
 import 'package:motolii/workspace/stage/camera_gestures.dart';

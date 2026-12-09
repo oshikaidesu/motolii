@@ -5,9 +5,10 @@
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/host_platform.dart' show slashed;
-import 'package:motolii/storage/script_files.dart' show linesOf, writtenAt;
+import 'package:motolii/storage/io/disk.dart' show existsFile;
+import 'package:motolii/storage/io/host_platform.dart' show slashed;
+import 'package:motolii/storage/media/script_files.dart'
+    show linesOf, writtenAt;
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_knob.dart';

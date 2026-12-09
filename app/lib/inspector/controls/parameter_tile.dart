@@ -20,10 +20,11 @@ import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/controls.dart';
+import 'package:motolii/widgets/primitives/controls.dart';
 import 'package:motolii/widgets/forms/forms.dart' show Forms, SwitchSpec;
-import 'package:motolii/widgets/number_field_state.dart' show dragRate;
-import 'package:motolii/widgets/two_finger_gestures.dart';
+import 'package:motolii/widgets/primitives/number_field_state.dart'
+    show dragRate;
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 
 /// One parameter as a block: the name on top, the number large under it, a picture of the value in the top-right corner.
 /// Every block still shows the number and takes typing, scrubbing and the sideways slide. The picture is added, never a replacement.

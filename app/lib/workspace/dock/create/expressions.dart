@@ -1,8 +1,8 @@
 // The Expression group of the Create shelf: which files are expressions, and their tiles.
 import 'package:motolii/skin/inspector_tokens.dart';
-import 'package:motolii/storage/script_files.dart'
+import 'package:motolii/storage/media/script_files.dart'
     show filesUnder, linesOf, textOf;
-import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/workspace/dock/create/create_tile.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart'
     show EffectTiles;

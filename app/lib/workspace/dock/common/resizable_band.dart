@@ -5,7 +5,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart';
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 
 /// A band whose height the user sets by dragging the grip on its lower edge.
 /// The height is clamped to 44..[max]. A double-click on the grip sets it back to [reset].

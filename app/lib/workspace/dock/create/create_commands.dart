@@ -1,5 +1,5 @@
 // What the Create shelf asks the engine to do when a tile is run: make a layer, wear a material, put on an expression.
-import 'package:motolii/storage/script_files.dart' show linesOf;
+import 'package:motolii/storage/media/script_files.dart' show linesOf;
 import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
 import 'package:motolii/workspace/dock/create/code_file.dart';
 import 'package:motolii/workspace/dock/create/create_catalog.dart'

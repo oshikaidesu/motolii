@@ -6,12 +6,13 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/dice_painter.dart';
-import 'package:motolii/widgets/media.dart' show MiniSlider;
-import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
-import 'package:motolii/widgets/panel_header.dart';
-import 'package:motolii/widgets/tip.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/dice_painter.dart';
+import 'package:motolii/widgets/painting/media.dart' show MiniSlider;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show IconPress, Pressable;
+import 'package:motolii/widgets/primitives/panel_header.dart';
+import 'package:motolii/widgets/overlays/tip.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/colors_shelf.dart';

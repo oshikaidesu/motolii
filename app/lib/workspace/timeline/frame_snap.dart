@@ -7,7 +7,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/gestures.dart';
+import 'package:motolii/widgets/gestures/gestures.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 
 /// The frames a drag can snap to, at one zoom of the timeline.

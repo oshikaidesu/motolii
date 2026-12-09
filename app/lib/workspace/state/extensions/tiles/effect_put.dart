@@ -5,8 +5,8 @@
 import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/inspector/text/text_ranges.dart' show isRegexRule;
-import 'package:motolii/storage/disk.dart' show modifiedOf;
+import 'package:motolii/inspector/cards/text/text_ranges.dart' show isRegexRule;
+import 'package:motolii/storage/io/disk.dart' show modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, readTextIfThere, writeText;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'

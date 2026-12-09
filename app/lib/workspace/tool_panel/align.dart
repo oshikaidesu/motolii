@@ -5,12 +5,13 @@
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, IconPress;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Chip, ChipLook, IconPress;
 
 import 'package:motolii/skin/tokens.dart';
 
-import 'package:motolii/widgets/tool_strip.dart';
-import 'package:motolii/widgets/paint_helpers.dart';
+import 'package:motolii/widgets/primitives/tool_strip.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show alignPicked;
 import 'package:motolii/workspace/state/document/engine_access.dart'

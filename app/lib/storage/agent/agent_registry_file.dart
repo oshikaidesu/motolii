@@ -7,8 +7,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'package:motolii/storage/json_file.dart' show fileKeep;
-import 'package:motolii/storage/safe_http.dart'
+import 'package:motolii/storage/io/json_file.dart' show fileKeep;
+import 'package:motolii/storage/io/safe_http.dart'
     show BoundedHttpResult, fetchBoundedBytes, fetchBoundedText;
 
 const _maxIconBytes = 64 * 1024;

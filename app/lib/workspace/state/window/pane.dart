@@ -2,7 +2,7 @@
 import 'package:docking/docking.dart' show DockingArea;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/glyphs.dart' show GlyphKind;
+import 'package:motolii/widgets/painting/glyphs.dart' show GlyphKind;
 
 /// The strip a tab starts on; [catalog] is on no strip: it is opened inside the Tool Panel.
 enum PaneStrip { shelves, stage, timeline, ease, inspector, tools, catalog }

@@ -2,7 +2,7 @@
 // Uses the same 16-frame JPEG + still PNG pipeline and shared 24 fps TileMoving
 // beat as Effects, Create, Expression, and Material tiles.
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/disk.dart' show existsFile, modifiedOf;
+import 'package:motolii/storage/io/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_media.dart';

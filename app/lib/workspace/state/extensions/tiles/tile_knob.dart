@@ -4,7 +4,7 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/io/disk.dart' show existsFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show deleteFile;
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_media.dart';

@@ -1,10 +1,12 @@
 // The menu bar, built from the workspace's commands (menu_bar.dart): the items, their shortcuts, and the skins offered.
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/theme.dart';
-import 'package:motolii/storage/open_in_host.dart';
-import 'package:motolii/storage/window_paths.dart' show clipboardFileThere;
-import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
-import 'package:motolii/widgets/modal_card.dart' show ModalCard;
+import 'package:motolii/storage/io/open_in_host.dart';
+import 'package:motolii/storage/project/window_paths.dart'
+    show clipboardFileThere;
+import 'package:motolii/widgets/gestures/ime_guard.dart'
+    show isEditableTextFocused;
+import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/extensions/update_check.dart';

@@ -6,10 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/forms/own_forms.dart';
-import 'package:motolii/widgets/number_field.dart';
-import 'package:motolii/widgets/panel_header.dart';
-import 'package:motolii/widgets/tip.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart';
+import 'package:motolii/widgets/primitives/number_field.dart';
+import 'package:motolii/widgets/primitives/panel_header.dart';
+import 'package:motolii/widgets/overlays/tip.dart';
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/keymap.dart'
     show commandTitle, defaultKeys;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';

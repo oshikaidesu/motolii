@@ -2,8 +2,8 @@
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
@@ -11,7 +11,7 @@ import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_ser
 import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
-import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart';
+import 'package:motolii/workspace/tool_panel/js_panel_tool.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 
 /// All tools in the Tool Panel catalog: built-in tools followed by `.js` Vism custom panels.

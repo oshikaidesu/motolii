@@ -5,7 +5,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/overlays/context_menu.dart';
 
 final _menu = GlobalKey<ContextMenuState>();
 final _ran = <String>[];

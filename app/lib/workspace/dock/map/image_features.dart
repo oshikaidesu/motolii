@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:motolii/storage/picture_files.dart';
+import 'package:motolii/storage/media/picture_files.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

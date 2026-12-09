@@ -5,14 +5,15 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
+    show pressingDevices;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/bounded_map.dart' show putBounded;
+import 'package:motolii/widgets/painting/bounded_map.dart' show putBounded;
 import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
-import 'package:motolii/widgets/media.dart' show Draw;
+import 'package:motolii/widgets/painting/media.dart' show Draw;
 
 /// Declarative spec for a `ui.shader` GPU visualizer node.
 class PanelShaderSpec {

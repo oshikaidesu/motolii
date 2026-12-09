@@ -9,9 +9,9 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:motolii/storage/host_platform.dart' show hostIsMacOS;
-import 'package:motolii/storage/keybindings_file.dart';
-import 'package:motolii/widgets/modal_card.dart' show ModalCard;
+import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
+import 'package:motolii/storage/project/keybindings_file.dart';
+import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 
 /// The default keys: Ableton Live 12's (manual chapter 42; command_actions.dart says where each comes from),
 /// the standard Mac ones (New, Undo, Cut, Copy, Paste, Select All), and the canvas tools.

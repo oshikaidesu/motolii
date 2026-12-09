@@ -6,7 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'package:motolii/widgets/gestures.dart' show Gestures;
+import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart' show SelectedKeyframe;

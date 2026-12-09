@@ -1,7 +1,7 @@
 // One tile of the Create shelf.
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
 
 /// One tile of the Create shelf. [key] is the keyboard shortcut shown on the tile and [what] the line shown in the footer.
 class CreateTile {

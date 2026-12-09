@@ -1,6 +1,6 @@
 // POSIX `df -Pk` available-space parsing, including paths and filesystems with spaces.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/storage/free_space.dart';
+import 'package:motolii/storage/io/free_space.dart';
 
 void main() {
   test('parses standard POSIX df -Pk output', () {

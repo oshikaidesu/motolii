@@ -4,9 +4,9 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/card_actions.dart' show CardTemporary;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/media.dart' show glyph;
-import 'package:motolii/widgets/text_gestures.dart' show TypedField;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/media.dart' show glyph;
+import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 
 /// Compact `AI` / `TEMP` status badge and Save-to-Shelf trigger shown in a temporary card's header.
 class AgentCodeHeaderControls extends StatelessWidget {

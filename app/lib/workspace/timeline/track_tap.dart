@@ -6,7 +6,7 @@ import 'dart:ui' show Offset, Rect;
 import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 
-import 'package:motolii/widgets/picks.dart' show clickKeys;
+import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart';

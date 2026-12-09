@@ -6,8 +6,9 @@ import 'package:naked_ui/naked_ui.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/painting/timeline_painters.dart'
+    show TimelineGlyphs;
 
 abstract final class BaseControls {
   /// A row of round options in a well, with the selected one filled.

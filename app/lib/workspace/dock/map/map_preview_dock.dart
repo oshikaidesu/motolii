@@ -4,9 +4,10 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
-import 'package:motolii/widgets/tip.dart' show Tip;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/primitives/controls.dart'
+    show IconPress, Pressable;
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/workspace/shelf/tile_colors.dart';
 
 class MiniToolButton extends StatelessWidget {

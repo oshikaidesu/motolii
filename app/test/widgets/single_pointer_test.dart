@@ -10,7 +10,7 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/widgets/single_pointer.dart';
+import 'package:motolii/widgets/gestures/single_pointer.dart';
 
 class _SwallowMember extends GestureArenaMember {
   @override

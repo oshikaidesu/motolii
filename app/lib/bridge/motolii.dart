@@ -1,5 +1,5 @@
 // The app's side of the engine's C API (engine/motolii.h), via dart:ffi.
-import 'package:motolii/storage/host_platform.dart'
+import 'package:motolii/storage/io/host_platform.dart'
     show slashed, userCacheFolder;
 
 import 'dart:async';

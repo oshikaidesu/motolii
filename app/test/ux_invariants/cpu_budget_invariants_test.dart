@@ -11,7 +11,7 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/dock/shelf_pane.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show analyzeCardSource, clearCardGuidanceCache;
@@ -308,7 +308,7 @@ void main() {
 
   group('CPU Budget 4: Background Timer Lifecycle Guards', () {
     test('TileLoading pauses periodic timers when window is hidden/paused', () {
-      for (final path in const ['lib/widgets/tile_loading.dart']) {
+      for (final path in const ['lib/widgets/primitives/tile_loading.dart']) {
         final text = File(path).readAsStringSync();
         expect(
           text.contains('AppLifecycleState.hidden') &&

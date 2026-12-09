@@ -15,13 +15,15 @@ import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, IconPress;
-import 'package:motolii/widgets/disclosure_triangle.dart'
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Chip, ChipLook, IconPress;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart'
     show DisclosureTriangle;
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/number_field.dart' show NumberField;
-import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/number_field.dart' show NumberField;
+import 'package:motolii/widgets/painting/timeline_painters.dart'
+    show TimelineGlyphs;
 
 /// Human-readable 1-property label for Transform axes and arbitrary effect/layer properties.
 String propDisplayLabel(String prop, {String fallback = ''}) {

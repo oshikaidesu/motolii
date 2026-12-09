@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
-import 'package:motolii/storage/font_recent.dart';
+import 'package:motolii/storage/fonts/font_recent.dart';
 import 'package:motolii/storage/fonts/composite_presets_file.dart';
 import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/fonts/composite_presets.dart';

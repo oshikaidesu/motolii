@@ -1,7 +1,7 @@
 // The stage's tools: the list the tool column shows, and the active one with the options chosen for it.
 import 'package:flutter/foundation.dart' show immutable;
 
-import 'package:motolii/widgets/glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart';
 
 /// The tools of the stage's tool column, in order: each one's glyph, its name and the letter that selects it.
 const stageTools = [

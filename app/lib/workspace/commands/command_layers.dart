@@ -3,8 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/storage/unique_name.dart' show firstFree;
-import 'package:motolii/workspace/edits/keyframe_edits.dart';
+import 'package:motolii/storage/io/unique_name.dart' show firstFree;
+import 'package:motolii/workspace/commands/keyframe_edits.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart';
 import 'package:motolii/workspace/state/effects.dart' show WorkspaceEffects;
 import 'package:motolii/workspace/state/media/create_service.dart'

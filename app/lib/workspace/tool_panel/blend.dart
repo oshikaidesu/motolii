@@ -3,7 +3,8 @@
 // Clicking a layer name selects it. Expanding a row shows every blend mode of that layer and the engine's Blending card (blend, clip).
 // The list of modes comes from the engine (motolii_words); this file only draws them.
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable, IconPress;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Pressable, IconPress;
 
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
@@ -11,8 +12,8 @@ import 'package:naked_ui/naked_ui.dart'
 
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/paint_helpers.dart';
-import 'package:motolii/widgets/tip.dart' show Tip;
+import 'package:motolii/widgets/painting/paint_helpers.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';

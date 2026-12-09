@@ -10,7 +10,7 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
-import 'package:motolii/storage/guide_translator.dart';
+import 'package:motolii/storage/media/guide_translator.dart';
 import 'package:motolii/storage/shelf/shelf_meta.dart'
     show clearShelfMetaCache, shelfMetaOfFile;
 import 'package:motolii/workspace/code/code_guide_view.dart';

@@ -4,7 +4,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/inspector/camera/camera_view.dart';
+import 'package:motolii/inspector/cards/camera_view.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';

@@ -3,9 +3,9 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
 /// A list row for the shelves, such as a folder in Media or a place in Effects.
 /// [depth] indents the row. [open] shows a chevron (null shows none) and [onToggle] is called when the chevron is clicked.

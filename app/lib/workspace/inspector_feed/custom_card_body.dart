@@ -1,7 +1,7 @@
 // Evaluates and renders an effect's custom JS Inspector card UI (`<effect>.ui.js`
 // sidecar or co-located `renderCard(ctx)` in a `.js`/TSL effect).
 // 詳細: docs/design/custom_panels.md
-import 'package:motolii/storage/script_watch.dart' show ScriptFileWatcher;
+import 'package:motolii/storage/media/script_watch.dart' show ScriptFileWatcher;
 
 import 'dart:convert';
 
@@ -14,9 +14,9 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/panel_presets_file.dart'
+import 'package:motolii/storage/project/panel_presets_file.dart'
     show readPanelPresets, writePanelPresets;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
 import 'package:motolii/widgets/custom_ui/script_watch.dart';

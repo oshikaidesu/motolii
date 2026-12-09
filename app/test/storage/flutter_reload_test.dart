@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/storage/flutter_reload.dart';
+import 'package:motolii/storage/project/flutter_reload.dart';
 
 void main() {
   test('saveRestartResume and consumeRestartResume round-trip once', () {

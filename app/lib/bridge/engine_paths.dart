@@ -1,7 +1,7 @@
 // Where the engine, the shelves, the user's own folder and the project to open are on disk.
 import 'dart:io';
 
-import 'package:motolii/storage/host_platform.dart'
+import 'package:motolii/storage/io/host_platform.dart'
     show resolveProgramPath, slashed, userHomeFolder;
 
 /// The engine folder: --dart-define=MOTOLII_DIR=/path/to/motolii/engine, then a bundled app's Resources/engine

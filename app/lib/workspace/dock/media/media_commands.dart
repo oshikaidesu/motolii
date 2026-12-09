@@ -1,7 +1,7 @@
 // What the Media shelf asks the engine to do: place files, levels and timesheets on the canvas, and replace what a layer shows.
 import 'dart:async';
 
-import 'package:motolii/storage/text_file.dart' show readTextOrEmpty;
+import 'package:motolii/storage/io/text_file.dart' show readTextOrEmpty;
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
 import 'package:motolii/workspace/dock/media/timesheet.dart';

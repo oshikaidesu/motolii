@@ -3,8 +3,8 @@
 // so a glance says what is being rendered); under it the file name, chosen format tabs and the destination folder;
 // then two ChipGroups for the picture (resolution, rate, quality) and options (motion blur, background); a summary
 // line (work area, frame count, rough size) and the Cancel / Render buttons. See [RenderButton] class comment.
-import 'package:motolii/storage/host_platform.dart' show isRooted;
-import 'package:motolii/widgets/modal_card.dart';
+import 'package:motolii/storage/io/host_platform.dart' show isRooted;
+import 'package:motolii/widgets/overlays/modal_card.dart';
 
 import 'dart:math' as math;
 
@@ -12,10 +12,11 @@ import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/free_space.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable, Segmented;
+import 'package:motolii/storage/io/free_space.dart';
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Pressable, Segmented;
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
+import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
 import 'package:motolii/workspace/state/document/document_reads.dart';

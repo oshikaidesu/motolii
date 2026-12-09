@@ -7,9 +7,9 @@ import 'package:naked_ui/naked_ui.dart'
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/window/home_card.dart'
     show homeButton, homeCaps;
 

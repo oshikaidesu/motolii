@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
-import 'package:motolii/storage/window_settings.dart' show WindowFile;
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 
 class WorkerStatus {
   const WorkerStatus({

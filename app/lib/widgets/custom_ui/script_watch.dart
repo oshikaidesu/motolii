@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
 /// Readable, non-crashing error banner for JS syntax/runtime errors in custom UI scripts.
 class CustomUiErrorBanner extends StatelessWidget {

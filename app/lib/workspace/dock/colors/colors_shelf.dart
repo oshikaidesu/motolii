@@ -3,13 +3,15 @@ import 'package:motolii/workspace/dock/colors/color_saved_bar.dart';
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/text/text_ranges.dart' show labelForClass;
+import 'package:motolii/inspector/cards/text/text_ranges.dart'
+    show labelForClass;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, IconPress, Segmented;
-import 'package:motolii/widgets/media.dart' show glyph;
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Chip, IconPress, Segmented;
+import 'package:motolii/widgets/painting/media.dart' show glyph;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/colors/color_bento.dart';
 import 'package:motolii/workspace/dock/colors/color_commands.dart';

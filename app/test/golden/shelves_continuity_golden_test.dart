@@ -21,12 +21,13 @@ import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/disk.dart' show imageFile;
+import 'package:motolii/storage/io/disk.dart' show imageFile;
 import 'package:motolii/storage/fonts/composite_presets_file.dart'
     show compositePresetsAt;
-import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
-import 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/storage/media/guide_translator.dart'
+    show GuideTranslator;
+import 'package:motolii/storage/project/saved_colors_file.dart' show colorsAt;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/colors/color_bento.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';

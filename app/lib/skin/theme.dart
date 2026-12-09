@@ -7,13 +7,14 @@ import 'dart:typed_data' show ByteData;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/font_bytes.dart' show readFontBytes;
-import 'package:motolii/storage/host_platform.dart' show homeFolder, isRooted;
-import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
-import 'package:motolii/storage/skin_folders.dart';
-import 'package:motolii/storage/text_file.dart' show readTextNow;
-import 'package:motolii/storage/window_settings.dart' show WindowFile;
+import 'package:motolii/storage/io/disk.dart' show existsFile;
+import 'package:motolii/storage/fonts/font_bytes.dart' show readFontBytes;
+import 'package:motolii/storage/io/host_platform.dart'
+    show homeFolder, isRooted;
+import 'package:motolii/storage/io/parent_folder.dart' show parentFolderOf;
+import 'package:motolii/storage/media/skin_folders.dart';
+import 'package:motolii/storage/io/text_file.dart' show readTextNow;
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 
 /// The colour roles and number/word roles read from the current skin's theme file.

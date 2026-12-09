@@ -8,11 +8,13 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/shelf/shelf_tags_file.dart' show ownTagsVersion;
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
-import 'package:motolii/widgets/disclosure_triangle.dart';
-import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/overlays/context_menu.dart';
+import 'package:motolii/widgets/primitives/controls.dart'
+    show IconPress, Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
+import 'package:motolii/widgets/gestures/ime_guard.dart'
+    show isEditableTextFocused;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/resizable_band.dart';

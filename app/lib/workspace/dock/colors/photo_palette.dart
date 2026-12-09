@@ -7,7 +7,7 @@ import 'package:material_color_utilities/material_color_utilities.dart'
     show QuantizerCelebi;
 
 import 'package:motolii/skin/hex_color.dart' show argbOfRgb;
-import 'package:motolii/storage/saved_colors_file.dart'
+import 'package:motolii/storage/project/saved_colors_file.dart'
     show keepReference, photoBytes;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/saved_colors.dart';

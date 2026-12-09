@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/widgets/modal_card.dart';
+import 'package:motolii/widgets/overlays/modal_card.dart';
 
 class _Host extends StatefulWidget {
   const _Host();

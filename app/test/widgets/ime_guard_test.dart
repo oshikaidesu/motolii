@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/ime_guard.dart';
-import 'package:motolii/widgets/text_gestures.dart';
+import 'package:motolii/widgets/gestures/ime_guard.dart';
+import 'package:motolii/widgets/gestures/text_gestures.dart';
 
 void main() {
   group('ImeGuard', () {

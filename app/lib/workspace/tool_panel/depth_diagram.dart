@@ -7,9 +7,9 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/gestures.dart' show Gestures;
-import 'package:motolii/widgets/paint_helpers.dart';
-import 'package:motolii/widgets/single_pointer.dart';
+import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
+import 'package:motolii/widgets/painting/paint_helpers.dart';
+import 'package:motolii/widgets/gestures/single_pointer.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/tool_panel/depth_lens.dart';
 

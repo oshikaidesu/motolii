@@ -27,8 +27,8 @@ import 'package:motolii/inspector/signal_pipes.dart'
         upsertNoiseModPipes;
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart' show Shape;
-import 'package:motolii/storage/disk.dart' show modifiedOf;
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/storage/io/disk.dart' show modifiedOf;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 import 'package:motolii/workspace/inspector_feed/cards.dart';

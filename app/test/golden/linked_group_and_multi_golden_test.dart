@@ -20,7 +20,7 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/font_files.dart' show loadFontFile;
+import 'package:motolii/widgets/painting/font_files.dart' show loadFontFile;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/timeline/timeline_labels.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';

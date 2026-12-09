@@ -16,9 +16,10 @@ import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/window_settings.dart';
-import 'package:motolii/widgets/gestures.dart' show Gestures;
-import 'package:motolii/widgets/ime_guard.dart' show isEditableTextFocused;
+import 'package:motolii/storage/project/window_settings.dart';
+import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
+import 'package:motolii/widgets/gestures/ime_guard.dart'
+    show isEditableTextFocused;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'

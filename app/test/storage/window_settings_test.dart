@@ -2,7 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/storage/window_settings.dart';
+import 'package:motolii/storage/project/window_settings.dart';
 
 void main() {
   late Directory dir;

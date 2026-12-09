@@ -2,10 +2,10 @@
 // 詳細: docs/design/release_and_delta_updates.md
 import 'dart:convert';
 
-import 'package:motolii/storage/host_platform.dart'
+import 'package:motolii/storage/io/host_platform.dart'
     show hostIsMacOS, hostIsWindows, userCacheFolder;
-import 'package:motolii/storage/open_in_host.dart' show openInHost;
-import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
+import 'package:motolii/storage/io/open_in_host.dart' show openInHost;
+import 'package:motolii/storage/io/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/storage/shelf/shelves_sync.dart'
     show fetchTextUrl, syncShelvesFromUrl, updateFeedBaseUrl;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'

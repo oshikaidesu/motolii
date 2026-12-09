@@ -5,10 +5,11 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/disk.dart' show existsFile;
-import 'package:motolii/storage/script_files.dart' show filesUnder, linesOf;
+import 'package:motolii/storage/io/disk.dart' show existsFile;
+import 'package:motolii/storage/media/script_files.dart'
+    show filesUnder, linesOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show folderAbove;
-import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
 import 'package:motolii/workspace/dock/create/code_file.dart';
 import 'package:motolii/workspace/dock/create/create_tile.dart';

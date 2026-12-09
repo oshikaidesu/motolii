@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Badge;
+import 'package:motolii/widgets/primitives/controls.dart' show Badge;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';

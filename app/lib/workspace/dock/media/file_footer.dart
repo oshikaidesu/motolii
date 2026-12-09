@@ -3,9 +3,9 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/sound_play.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/storage/media/sound_play.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/file_tile.dart';

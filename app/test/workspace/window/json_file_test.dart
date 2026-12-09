@@ -4,8 +4,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/storage/unique_name.dart' show firstFree;
-import 'package:motolii/storage/json_file.dart'
+import 'package:motolii/storage/io/unique_name.dart' show firstFree;
+import 'package:motolii/storage/io/json_file.dart'
     show fileKeep, fileJson, fileList;
 
 import '../../main_tests_only.dart';

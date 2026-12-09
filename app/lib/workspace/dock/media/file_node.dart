@@ -1,11 +1,11 @@
 // A file or folder as the Media shelf shows it, and the words the shelf uses for the kinds of media.
-import 'package:motolii/storage/host_platform.dart'
+import 'package:motolii/storage/io/host_platform.dart'
     show isRooted, hostIsWindows;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
 
 /// A file or folder in the Media shelf's tree.
 class FileNode {

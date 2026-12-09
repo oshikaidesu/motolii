@@ -2,7 +2,7 @@
 // The zoom is saved in ~/.motolii/window.xml, beside the skin setting.
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
-import 'package:motolii/storage/window_settings.dart' show WindowFile;
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 
 /// The window zoom factor.
 abstract final class WindowZoom {

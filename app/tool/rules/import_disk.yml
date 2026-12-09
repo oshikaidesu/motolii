@@ -1,5 +1,5 @@
 # Only these touch the disk or native memory (dart:io, dart:ffi, package:ffi): lib/bridge, lib/main.dart, and lib/storage, which
-# a panel reads through (lib/storage/disk.dart).
+# a panel reads through (lib/storage/io/disk.dart).
 # `ignores` has two parts. The first is permanent. The second is the baseline: files that imported them before the rule
 # existed. Delete a line when the file is fixed; never add one (a new file that does must go through lib/storage instead).
 id: import-disk

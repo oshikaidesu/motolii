@@ -28,10 +28,10 @@ import 'package:motolii/storage/agent/agent_files.dart'
     show fileImageProvider, imageMimeForPath, tryFileUriToPath;
 import 'package:motolii/storage/agent/agent_registry_file.dart'
     show cachedAgentIconSvg, clearFailedAgentIconCache, fetchAgentIconSvg;
-import 'package:motolii/storage/disk.dart' show modifiedOf;
-import 'package:motolii/storage/folder_files.dart';
-import 'package:motolii/storage/open_in_host.dart' show pickFile;
-import 'package:motolii/storage/pasteboard_files.dart'
+import 'package:motolii/storage/io/disk.dart' show modifiedOf;
+import 'package:motolii/storage/io/folder_files.dart';
+import 'package:motolii/storage/io/open_in_host.dart' show pickFile;
+import 'package:motolii/storage/io/pasteboard_files.dart'
     show
         DroppedPayload,
         addDropInterceptor,
@@ -43,16 +43,17 @@ import 'package:motolii/storage/agent/reference_intake.dart'
         fetchReferenceFromUrl,
         isReferenceImageUrl,
         keepReferenceImageCopy;
-import 'package:motolii/storage/script_files.dart' show textOf;
+import 'package:motolii/storage/media/script_files.dart' show textOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
-import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
-import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show IconPress, Pressable;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 import 'package:motolii/workspace/agent/agent_media.dart';
 import 'package:motolii/workspace/agent/agent_registry.dart';

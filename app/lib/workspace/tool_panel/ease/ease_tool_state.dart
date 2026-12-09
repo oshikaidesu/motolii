@@ -20,7 +20,7 @@ import 'package:flutter/services.dart'
         LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/ease_kept.dart';
+import 'package:motolii/storage/project/ease_kept.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_cards.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_ends.dart';

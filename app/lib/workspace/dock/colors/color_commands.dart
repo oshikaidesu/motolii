@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/hex_color.dart' show colorOfRgb, hexOfColor;
-import 'package:motolii/inspector/text/text_ranges.dart';
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/inspector/cards/text/text_ranges.dart';
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';

@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/single_pointer.dart';
+import 'package:motolii/widgets/gestures/single_pointer.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 
 /// Parses a gradient's fill word, such as "ff3366@0.35 ...", into colors and their positions.

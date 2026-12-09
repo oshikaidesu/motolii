@@ -7,10 +7,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Badge, Chip, ChipLook;
-import 'package:motolii/widgets/disclosure_triangle.dart';
-import 'package:motolii/widgets/panel_header.dart';
-import 'package:motolii/widgets/switch_track.dart';
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Badge, Chip, ChipLook;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
+import 'package:motolii/widgets/primitives/panel_header.dart';
+import 'package:motolii/widgets/primitives/switch_track.dart';
 
 import '../main_tests_only.dart';
 

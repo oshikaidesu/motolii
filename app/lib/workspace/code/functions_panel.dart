@@ -11,9 +11,9 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/disk.dart' show modifiedOf;
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/storage/io/disk.dart' show modifiedOf;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 import 'package:motolii/workspace/state/document/expression_reference.dart';
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/shelf/code_field.dart';

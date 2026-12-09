@@ -11,9 +11,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, libraryExtension;
 import 'package:motolii/skin/theme.dart' show ColorTheme;
-import 'package:motolii/storage/ease_kept.dart' show easeKeptAt;
-import 'package:motolii/storage/font_recent.dart' show fontRecentAt;
-import 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
+import 'package:motolii/storage/project/ease_kept.dart' show easeKeptAt;
+import 'package:motolii/storage/fonts/font_recent.dart' show fontRecentAt;
+import 'package:motolii/storage/project/saved_colors_file.dart' show colorsAt;
 import 'package:motolii/storage/shelf/map_cache.dart' show shelfMapsAt;
 import 'package:motolii/workspace/state/extensions/tiles/recipe_motions.dart'
     show RecipeMotions;

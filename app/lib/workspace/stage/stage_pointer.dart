@@ -4,8 +4,8 @@
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/gestures.dart' show Gestures;
-import 'package:motolii/widgets/picks.dart' show clickKeys;
+import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
+import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';

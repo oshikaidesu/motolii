@@ -7,7 +7,7 @@
 // console completes a name by looking at the object itself.
 import 'dart:convert';
 
-import 'package:motolii/storage/text_file.dart';
+import 'package:motolii/storage/io/text_file.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 
 /// One name of the reference: a function or a value of [owner].

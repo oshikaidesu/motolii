@@ -16,7 +16,7 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/font_files.dart' show loadFontFile;
+import 'package:motolii/widgets/painting/font_files.dart' show loadFontFile;
 
 import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 

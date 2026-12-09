@@ -12,7 +12,7 @@ import 'package:motolii/bridge/engine_paths.dart';
 import 'package:motolii/bridge/worker_status.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/window_shade.dart';
+import 'package:motolii/storage/project/window_shade.dart';
 import 'package:motolii/workspace/workspace.dart';
 
 void main() {

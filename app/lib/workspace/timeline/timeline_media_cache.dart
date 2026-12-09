@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/widgets.dart'
     show ChangeNotifier, VoidCallback, WidgetsBinding;
 
-import 'package:motolii/storage/media_cache_files.dart';
+import 'package:motolii/storage/media/media_cache_files.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart';

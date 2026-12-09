@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/text_gestures.dart' show TypedField;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show ExternalWorkers, WorkerStatus;
 import 'package:motolii/workspace/window/home_card.dart' show homeCaps;

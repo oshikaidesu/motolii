@@ -2,7 +2,7 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
-import 'package:motolii/widgets/number_field.dart' show NumberField;
+import 'package:motolii/widgets/primitives/number_field.dart' show NumberField;
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/empty_state.dart';
@@ -15,10 +15,11 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/bounded_map.dart' show putBounded;
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
-import 'package:motolii/widgets/more_menu.dart';
-import 'package:motolii/widgets/text_gestures.dart';
+import 'package:motolii/widgets/painting/bounded_map.dart' show putBounded;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Chip, ChipLook, Pressable;
+import 'package:motolii/widgets/overlays/more_menu.dart';
+import 'package:motolii/widgets/gestures/text_gestures.dart';
 
 // Every card follows one rule. The engine declares the cards (card_table.h, sent by motolii_cards and
 // written as a WGSL uniform struct by the feed adapter), and [ValuesCard] draws each one the way it draws an effect.

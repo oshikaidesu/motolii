@@ -12,9 +12,9 @@ import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show CardCustomUi;
 import 'package:motolii/storage/agent/agent_files.dart'
     show resolveAgentWorkspacePath;
-import 'package:motolii/storage/host_platform.dart'
+import 'package:motolii/storage/io/host_platform.dart'
     show systemFontFolders, tempFolder;
-import 'package:motolii/storage/panel_presets_file.dart';
+import 'package:motolii/storage/project/panel_presets_file.dart';
 import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show

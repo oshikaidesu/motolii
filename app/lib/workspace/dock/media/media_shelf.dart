@@ -1,16 +1,16 @@
 // The Media shelf, in the style of AEViewer 2: one browser for the project's files and media.
 // A folder tree (locations, then folders only) sits beside or above the open folder's contents, shown as thumbnails or a list.
 // Wide: tree | contents. Narrow: the tree band (its height set by dragging) over the contents.
-import 'package:motolii/storage/disk.dart' show existsFolder;
-import 'package:motolii/storage/host_platform.dart' show isRooted;
-import 'package:motolii/storage/pasteboard_files.dart'
+import 'package:motolii/storage/io/disk.dart' show existsFolder;
+import 'package:motolii/storage/io/host_platform.dart' show isRooted;
+import 'package:motolii/storage/io/pasteboard_files.dart'
     show DroppedPayload, addDropInterceptor, removeDropInterceptor;
-import 'package:motolii/storage/reveal_in_finder.dart';
+import 'package:motolii/storage/io/reveal_in_finder.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/workspace/dock/common/folder_row.dart';
 import 'package:motolii/workspace/dock/common/resizable_band.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';

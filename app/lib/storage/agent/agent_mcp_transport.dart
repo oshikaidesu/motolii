@@ -7,7 +7,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:motolii/storage/json_file.dart' show fileKeep;
+import 'package:motolii/storage/io/json_file.dart' show fileKeep;
 
 const _maxMcpRequestBytes = 16 * 1024 * 1024;
 

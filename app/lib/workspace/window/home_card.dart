@@ -8,10 +8,11 @@ import 'package:naked_ui/naked_ui.dart'
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/disk.dart' show imageFile;
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
+import 'package:motolii/storage/io/disk.dart' show imageFile;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Chip, ChipLook, Pressable;
 import 'package:motolii/workspace/window/home_project.dart';
 
 /// The width of every outline on the home screen.

@@ -7,10 +7,11 @@ import 'package:motolii/workspace/state/layers/group_links.dart'
 import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
     show isDetachingAudio, runDetachAudio;
 
-import 'package:motolii/widgets/context_menu.dart' show ContextMenuItem;
+import 'package:motolii/widgets/overlays/context_menu.dart'
+    show ContextMenuItem;
 import 'package:motolii/workspace/commands/keymap.dart'
     show CommandIntent, keyLabel;
-import 'package:motolii/workspace/edits/keyframe_edits.dart'
+import 'package:motolii/workspace/commands/keyframe_edits.dart'
     show copiedKeyframes, removeKeyframes;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraLockTarget, cameraReleaseTarget, cameraTargetOf;

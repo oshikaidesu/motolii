@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/inspector_scope.dart';
-import 'package:motolii/widgets/more_menu.dart';
+import 'package:motolii/widgets/overlays/more_menu.dart';
 
 /// Overflow ⋮ menu in the head of a layer's built-in card, matching effect cards so headers stay calm.
 class CardWords extends StatelessWidget {

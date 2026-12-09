@@ -11,9 +11,10 @@ import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/grid_columns.dart' show BentoItem, bentoPack;
+import 'package:motolii/widgets/overlays/context_menu.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/grid_columns.dart'
+    show BentoItem, bentoPack;
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';

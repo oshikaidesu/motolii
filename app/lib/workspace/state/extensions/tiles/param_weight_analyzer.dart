@@ -9,7 +9,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:motolii/storage/disk.dart' show modifiedOf;
+import 'package:motolii/storage/io/disk.dart' show modifiedOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show readBytes;
 
 /// Lightweight descriptor for metadata-only weighting when no script source is

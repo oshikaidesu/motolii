@@ -1,6 +1,6 @@
 // The sizes of the timeline's parts, scaled by the skin.
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/gestures.dart';
+import 'package:motolii/widgets/gestures/gestures.dart';
 
 /// The timeline panel's own sizes.
 abstract final class TimelineMetrics {

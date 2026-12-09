@@ -15,7 +15,7 @@ import 'package:naked_ui/naked_ui.dart'
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
+import 'package:motolii/widgets/primitives/controls.dart' show Chip, ChipLook;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart';

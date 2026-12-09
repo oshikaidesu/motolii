@@ -1,6 +1,6 @@
 // A pasted code file on the Create shelf: code that came from outside, kept as written (the group Code).
-import 'package:motolii/storage/disk.dart' show existsFile, existsFolder;
-import 'package:motolii/storage/script_files.dart'
+import 'package:motolii/storage/io/disk.dart' show existsFile, existsFolder;
+import 'package:motolii/storage/media/script_files.dart'
     show filesUnder, linesOf, writtenAt;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show deleteFile, removeFolder;

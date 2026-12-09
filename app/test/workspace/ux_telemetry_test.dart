@@ -6,7 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/storage/feedback_store.dart'
+import 'package:motolii/storage/project/feedback_store.dart'
     show appendTelemetryLines, flushTelemetryWrites;
 import 'package:motolii/workspace/feedback/feedback_controller.dart';
 import 'package:motolii/workspace/feedback/feedback_overlay.dart';
@@ -23,7 +23,7 @@ void main() {
       persist: false,
       onResolveTarget: (_) => (
         target: 'FillPreview',
-        source: 'app/lib/inspector/fill/fill_preview.dart:159',
+        source: 'app/lib/inspector/cards/fill/fill_preview.dart:159',
       ),
     );
     // Simulate orbiting around (1200, 320) over ~2 seconds.
@@ -38,7 +38,10 @@ void main() {
         .where((f) => f.kind == FrictionKind.circling)
         .firstOrNull;
     expect(circling, isNotNull);
-    expect(circling!.source, 'app/lib/inspector/fill/fill_preview.dart:159');
+    expect(
+      circling!.source,
+      'app/lib/inspector/cards/fill/fill_preview.dart:159',
+    );
     expect(summary.totalTravelPx, greaterThan(220));
   });
 

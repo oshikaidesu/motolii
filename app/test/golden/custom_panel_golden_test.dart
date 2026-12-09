@@ -19,7 +19,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
-import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show buildCardCustomContent;
 

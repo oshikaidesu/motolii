@@ -7,7 +7,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show Offset, Size;
 
-import 'package:motolii/storage/feedback_store.dart' show appendTelemetryLines;
+import 'package:motolii/storage/project/feedback_store.dart'
+    show appendTelemetryLines;
 
 /// Broad workspace region inferred from normalized window coordinates.
 String classifyWindowZone(Offset p, Size windowSize) {

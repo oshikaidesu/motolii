@@ -3,23 +3,23 @@
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/controls.dart'
+import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, IconPress, Pressable;
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/open_in_host.dart' show openInEditor;
-import 'package:motolii/storage/reveal_in_finder.dart' show revealFile;
+import 'package:motolii/storage/io/open_in_host.dart' show openInEditor;
+import 'package:motolii/storage/io/reveal_in_finder.dart' show revealFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show makeFolder;
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder;
 import 'package:motolii/workspace/state/extensions/pack_service.dart'
     show createNewVismPanel, exportPackFromWorkspace, importPackFromDialog;
 import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/tool_panel/tool_sticker.dart';
-import 'package:motolii/widgets/grid_columns.dart';
-import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/widgets/painting/grid_columns.dart';
+import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
 class ToolPanel extends StatelessWidget {

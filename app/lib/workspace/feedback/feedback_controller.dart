@@ -12,7 +12,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/feedback_store.dart';
+import 'package:motolii/storage/project/feedback_store.dart';
 import 'package:motolii/workspace/feedback/trail_painter.dart';
 import 'package:motolii/workspace/feedback/ux_telemetry.dart';
 import 'package:motolii/workspace/feedback/widget_resolver.dart';

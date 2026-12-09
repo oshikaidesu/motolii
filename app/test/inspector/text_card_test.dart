@@ -18,7 +18,7 @@ import 'package:motolii/inspector/inspector_host.dart';
 import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 
 import 'wgsl_card_fixture.dart' show wgslCard;

@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Badge, Pressable;
+import 'package:motolii/widgets/primitives/controls.dart' show Badge, Pressable;
 
 /// Top-bar notice: a coloured dot, a label, and an optional slim progress bar underneath.
 /// When [onGo] is set the label is underlined and tappable (e.g. "Cancel" during export).

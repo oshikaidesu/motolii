@@ -11,4 +11,4 @@ files:
 ignores:
   - lib/bridge/motolii_bindings.dart
   # Win32 kernel32.dll GetDiskFreeSpaceExW (OS API outside motolii.h).
-  - lib/storage/free_space.dart
+  - lib/storage/io/free_space.dart

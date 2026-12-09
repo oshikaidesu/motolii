@@ -9,7 +9,7 @@ import 'package:acpd_io/acpd_io.dart' show AcpAgentConfig;
 import 'package:motolii/storage/agent/agent_files.dart'
     show readCustomAgentsFile;
 import 'package:motolii/storage/agent/agent_registry_file.dart';
-import 'package:motolii/storage/host_platform.dart';
+import 'package:motolii/storage/io/host_platform.dart';
 
 const _registry =
     'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';

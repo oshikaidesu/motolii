@@ -6,8 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, Segmented;
-import 'package:motolii/widgets/modal_card.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Chip, Segmented;
+import 'package:motolii/widgets/overlays/modal_card.dart';
 
 import '../main_tests_only.dart';
 

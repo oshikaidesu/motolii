@@ -9,7 +9,7 @@ import 'package:motolii/widgets/forms/lighttable_forms.dart';
 import 'package:motolii/widgets/forms/own_forms.dart';
 import 'package:motolii/widgets/forms/poster_forms.dart';
 import 'package:motolii/widgets/forms/sheet_forms.dart';
-import 'package:motolii/widgets/number_field_look.dart';
+import 'package:motolii/widgets/primitives/number_field_look.dart';
 
 /// Every form the app knows, by the name a skin uses.
 const forms = <String, Forms>{

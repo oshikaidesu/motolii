@@ -19,17 +19,17 @@ import 'package:motolii/inspector/inspector_header.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
-import 'package:motolii/inspector/paths/paths_picker.dart';
+import 'package:motolii/inspector/cards/paths/paths_picker.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/inspector/rows/section.dart';
-import 'package:motolii/inspector/text/text_body.dart';
+import 'package:motolii/inspector/cards/text/text_body.dart';
 import 'package:motolii/workspace/inspector_feed/custom_card_body.dart';
 import 'package:motolii/workspace/stage/hud.dart';
 import 'package:motolii/workspace/window/settings/settings_popover.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart'
     show PanelTreeView;
-import 'package:motolii/widgets/number_field.dart' show NumberField;
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/widgets/primitives/number_field.dart' show NumberField;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textToType, wordsPicked;
 
 import 'wgsl_card_fixture.dart' show wgslCard;

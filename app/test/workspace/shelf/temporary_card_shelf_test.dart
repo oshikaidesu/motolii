@@ -10,7 +10,7 @@ import 'package:motolii/inspector/inspector_state.dart' show Kind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
-import 'package:motolii/storage/reveal_in_finder.dart'
+import 'package:motolii/storage/io/reveal_in_finder.dart'
     show revealCommandFor, revealLabelForOs;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show pruneTileCache;
 import 'package:motolii/workspace/state/media/shelf_items.dart'

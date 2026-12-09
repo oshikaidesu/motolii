@@ -6,7 +6,7 @@ import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 
 import 'package:motolii/skin/layer_colors.dart';
-import 'package:motolii/widgets/gestures.dart' show Gestures;
+import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/live_edit.dart';

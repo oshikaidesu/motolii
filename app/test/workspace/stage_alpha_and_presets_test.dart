@@ -13,7 +13,7 @@ import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
-import 'package:motolii/storage/panel_presets_file.dart'
+import 'package:motolii/storage/project/panel_presets_file.dart'
     show readPanelPresets, writePanelPresets;
 import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show buildCardCustomContent;

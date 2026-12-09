@@ -7,9 +7,9 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/media.dart' show glyph;
-import 'package:motolii/widgets/number_field.dart' show blockValue;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/media.dart' show glyph;
+import 'package:motolii/widgets/primitives/number_field.dart' show blockValue;
 
 /// Routes the inspector to [to]'s shelf aimed at parameter [id].
 void openPanelLink(InspectorValues doc, String id, LinkTo to) {

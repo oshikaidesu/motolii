@@ -30,7 +30,7 @@ Before designing or reviewing any screen or shared control, read the relevant Ap
   - Status / subject labels → borderless text + semantic dot or `2px` bar (`ChipLook.status` / `ChipLook.flat`).
 - **Content leads; chrome recedes.** Sliders and editable parameters stay at the top of Inspector cards; secondary hints sit quietly below or inline.
 - **One accent, spent sparingly.** Reserve lime (`WindowTokens.accent`) for at most 1–2 focal elements per view (`buttons.md › Style`). Secondary controls stay monochromatic with clear hover and **pressed** states (`buttons.md › Best practices`).
-- **Same role, one primitive.** Never hand-roll one-off button/chip containers inside cards or panels; use `app/lib/widgets/controls.dart`.
+- **Same role, one primitive.** Never hand-roll one-off button/chip containers inside cards or panels; use `app/lib/widgets/primitives/controls.dart`.
 
 ## 3. Non-verbal shape craft & anti-text-bias
 

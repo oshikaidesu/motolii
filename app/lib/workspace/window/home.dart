@@ -11,14 +11,16 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/disk.dart' show existsFile, imageFile;
-import 'package:motolii/storage/open_in_host.dart' show pickFolder;
-import 'package:motolii/storage/project_files.dart';
-import 'package:motolii/storage/thumbnail_folder.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/ime_guard.dart' show ImeSafeDismissAction;
-import 'package:motolii/widgets/picks.dart' show clickKeys, pickOnClick;
+import 'package:motolii/storage/io/disk.dart' show existsFile, imageFile;
+import 'package:motolii/storage/io/open_in_host.dart' show pickFolder;
+import 'package:motolii/storage/project/project_files.dart';
+import 'package:motolii/storage/media/thumbnail_folder.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/gestures/ime_guard.dart'
+    show ImeSafeDismissAction;
+import 'package:motolii/widgets/primitives/picks.dart'
+    show clickKeys, pickOnClick;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show shelvesFolder;
 import 'package:motolii/workspace/state/document/project_session.dart';

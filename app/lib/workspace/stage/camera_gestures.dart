@@ -7,7 +7,7 @@ import 'dart:ui' show Offset, Path;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 
-import 'package:motolii/widgets/gestures.dart';
+import 'package:motolii/widgets/gestures/gestures.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';

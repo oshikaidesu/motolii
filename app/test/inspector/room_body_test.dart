@@ -10,7 +10,7 @@ import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
-import 'package:motolii/inspector/room/room_body.dart';
+import 'package:motolii/inspector/cards/room_body.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/window_tokens.dart';
 

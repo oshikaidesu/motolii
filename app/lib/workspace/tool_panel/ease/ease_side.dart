@@ -5,14 +5,15 @@ import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/widgets/controls.dart' show Pressable, IconPress;
-import 'package:motolii/widgets/media.dart' show Draw, glyph;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Pressable, IconPress;
+import 'package:motolii/widgets/painting/media.dart' show Draw, glyph;
 
-import 'package:motolii/widgets/more_menu.dart';
+import 'package:motolii/widgets/overlays/more_menu.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/easing_preset_tile.dart';
-import 'package:motolii/widgets/paint_helpers.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
 /// The easing shapes shown in one row, one click each.

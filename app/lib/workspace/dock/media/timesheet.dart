@@ -2,9 +2,9 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:motolii/storage/folder_entries.dart'
+import 'package:motolii/storage/io/folder_entries.dart'
     show filesInNow, folderThere;
-import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
+import 'package:motolii/storage/io/parent_folder.dart' show parentFolderOf;
 import 'package:motolii/workspace/dock/media/file_node.dart';
 
 /// Reads the columns of an XDTS timesheet, CELSYS's open exchange format: a header line followed by JSON.

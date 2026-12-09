@@ -12,18 +12,20 @@ import 'package:motolii/skin/skin_parts.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/open_in_host.dart' show pickFolder;
-import 'package:motolii/widgets/ime_guard.dart' show ImeSafeDismissAction;
-import 'package:motolii/storage/flutter_reload.dart'
+import 'package:motolii/storage/io/open_in_host.dart' show pickFolder;
+import 'package:motolii/widgets/gestures/ime_guard.dart'
+    show ImeSafeDismissAction;
+import 'package:motolii/storage/project/flutter_reload.dart'
     show consumeRestartResume, saveRestartResume, triggerFlutterReload;
-import 'package:motolii/storage/parent_folder.dart' show parentFolderOf;
-import 'package:motolii/storage/motolii_pack.dart' show isMotoliiPackPath;
-import 'package:motolii/storage/pasteboard_files.dart'
+import 'package:motolii/storage/io/parent_folder.dart' show parentFolderOf;
+import 'package:motolii/storage/project/motolii_pack.dart'
+    show isMotoliiPackPath;
+import 'package:motolii/storage/io/pasteboard_files.dart'
     show clipboardFilePaths, drainOpenedFiles, onDroppedPayload;
 import 'package:motolii/workspace/state/extensions/pack_service.dart'
     show importPacksIntoWorkspace;
-import 'package:motolii/storage/project_files.dart' show projectFilesIn;
-import 'package:motolii/storage/window_paths.dart';
+import 'package:motolii/storage/project/project_files.dart' show projectFilesIn;
+import 'package:motolii/storage/project/window_paths.dart';
 import 'package:motolii/workspace/commands/keymap.dart';
 import 'package:motolii/workspace/commands/menu_bar.dart';
 import 'package:motolii/workspace/commands/menu_items.dart';
@@ -42,7 +44,7 @@ import 'package:motolii/workspace/state/media/media_service.dart'
 import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/window/pane.dart';
-import 'package:motolii/storage/window_settings.dart' show WindowFile;
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/workspace/state/extensions/effect_credits.dart'
     show writeCreditsFile;
 import 'package:motolii/workspace/state/document/project_session.dart';
@@ -52,7 +54,7 @@ import 'package:motolii/workspace/state/stage/stage_service.dart'
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show customPanelBodyBuilder;
-import 'package:motolii/workspace/tool_panel/custom_panel/js_panel_tool.dart'
+import 'package:motolii/workspace/tool_panel/js_panel_tool.dart'
     show JsPanelTool;
 import 'package:motolii/workspace/feedback/feedback_overlay.dart'
     show FeedbackHost;

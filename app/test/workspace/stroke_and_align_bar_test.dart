@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/fill/stroke_details_view.dart';
+import 'package:motolii/inspector/cards/fill/stroke_details_view.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart'
     show KeyframeState, Kind;

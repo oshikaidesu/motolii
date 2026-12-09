@@ -1,5 +1,5 @@
 // File-level helpers for user-saved Looks and Elements (ownership, rename, delete, thumbnail path).
-import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/io/disk.dart' show existsFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show deleteFile, moveFile;
 import 'package:motolii/workspace/state/document/engine_access.dart'

@@ -7,7 +7,7 @@ import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/window_settings.dart';
+import 'package:motolii/storage/project/window_settings.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// The engine a window has open. It is opened for a document, joined to the window's controller, and closed when another

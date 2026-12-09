@@ -6,10 +6,10 @@ import 'package:naked_ui/naked_ui.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/skin_frame.dart';
-import 'package:motolii/widgets/switch_track.dart';
+import 'package:motolii/widgets/primitives/skin_frame.dart';
+import 'package:motolii/widgets/primitives/switch_track.dart';
 
 class OwnForms extends Forms {
   const OwnForms();

@@ -11,10 +11,10 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/tool_strip.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/tool_strip.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Chip, ChipLook;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show ensureCameraLayer;
 import 'package:motolii/workspace/state/layer.dart';

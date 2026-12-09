@@ -22,15 +22,18 @@ import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
-import 'package:motolii/widgets/context_menu.dart'
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/overlays/context_menu.dart'
     show ContextMenu, ContextMenuItem, ContextMenuState;
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/media.dart' show Draw, glyph;
-import 'package:motolii/widgets/more_menu.dart';
-import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
-import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Chip, ChipLook, Pressable;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/painting/media.dart' show Draw, glyph;
+import 'package:motolii/widgets/overlays/more_menu.dart';
+import 'package:motolii/widgets/painting/timeline_painters.dart'
+    show TimelineGlyphs;
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
+    show pressingDevices;
 
 /// Draws every card of the panel the same way: one field per Parameter of its declaration, keyed `v_` plus the param name.
 class ValuesCard extends StatefulWidget {

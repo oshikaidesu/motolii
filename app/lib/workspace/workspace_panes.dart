@@ -2,7 +2,7 @@
 import 'package:docking/docking.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/workspace/agent/agent_pane.dart';
 import 'package:motolii/workspace/code/code_pane.dart';
 import 'package:motolii/workspace/dock/shelf_pane.dart';

@@ -9,8 +9,8 @@ import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/dice_painter.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/dice_painter.dart';
 
 /// An effect's parameters as blocks that fill the panel's width.
 /// A normal panel shows three blocks across, and a wider one shows more, so thirty parameters stay a short list.

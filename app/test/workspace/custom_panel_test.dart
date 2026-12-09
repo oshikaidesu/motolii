@@ -18,13 +18,13 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/motolii_pack.dart'
+import 'package:motolii/storage/project/motolii_pack.dart'
     show createVismPanelStarter, importMotoliiPack, isMotoliiPackPath;
-import 'package:motolii/storage/script_files.dart'
+import 'package:motolii/storage/media/script_files.dart'
     show readRelativeBytes, relativeImageProvider;
 import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
     show PanelCurveEditor, PanelGradientBar, PanelRigPicker;
-import 'package:motolii/widgets/media.dart' show Draw;
+import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
 import 'package:motolii/storage/shelf/shelf_tags.dart';

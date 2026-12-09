@@ -14,7 +14,7 @@ import 'package:motolii/storage/agent/agent_files.dart'
         resolveAgentWorkspacePath,
         tryFileUriToPath,
         writeAgentTextFile;
-import 'package:motolii/storage/host_platform.dart' show isRooted, slashed;
+import 'package:motolii/storage/io/host_platform.dart' show isRooted, slashed;
 import 'package:motolii/workspace/agent/agent_sign_in.dart';
 
 /// Who said a line of the conversation.

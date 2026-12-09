@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/text/text_ranges.dart'
+import 'package:motolii/inspector/cards/text/text_ranges.dart'
     show
         charMatchesClass,
         cleanFontDisplayName,
@@ -12,11 +12,13 @@ import 'package:motolii/inspector/text/text_ranges.dart'
         readClassRules;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook, Pressable;
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/storage/media/guide_translator.dart'
+    show GuideTranslator;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Chip, ChipLook, Pressable;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show TypedField, textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/fonts/composite_presets.dart';
 import 'package:motolii/workspace/dock/fonts/font_commands.dart';

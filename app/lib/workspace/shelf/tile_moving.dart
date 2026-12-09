@@ -2,8 +2,8 @@
 // while playing (24 fps for 32-frame caches, 12 fps for 16-frame caches), otherwise its still.
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import 'package:motolii/storage/disk.dart';
-import 'package:motolii/widgets/tile_loading.dart';
+import 'package:motolii/storage/io/disk.dart';
+import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 
 /// Shared VSync ticker exposing raw elapsed time so tiles compute drift-free

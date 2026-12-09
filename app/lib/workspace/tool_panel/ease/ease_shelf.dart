@@ -8,16 +8,16 @@ import 'package:motolii/skin/window_tokens.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/ease_kept.dart';
+import 'package:motolii/storage/project/ease_kept.dart';
 import 'package:motolii/workspace/state/ease/ease_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_cards.dart';
 import 'package:motolii/workspace/tool_panel/ease/easing_preset_tile.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_side.dart'
     show drawEaseChevron;
-import 'package:motolii/widgets/media.dart' show Draw;
+import 'package:motolii/widgets/painting/media.dart' show Draw;
 
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
 // Each saved easing is parsed once, so fifty of them are not parsed again whenever a handle moves.
 final _tiles = <String, Ease>{};

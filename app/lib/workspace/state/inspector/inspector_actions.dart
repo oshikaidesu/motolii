@@ -7,7 +7,7 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/inspector_protocol.dart' show InspectorKey;
 import 'package:motolii/inspector/inspector_state.dart'
     show KeyframeState, propOf;
-import 'package:motolii/storage/disk.dart' show existsFile;
+import 'package:motolii/storage/io/disk.dart' show existsFile;
 import 'package:motolii/workspace/state/inspector/inspector_reads.dart';
 import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
 import 'package:motolii/workspace/state/layer.dart' show Layer;

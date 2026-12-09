@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/picks.dart' show clickKeys;
+import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 
 /// Hover and tap handling for a tile. It rebuilds only when the pointer enters or leaves.
 class DockHover extends StatefulWidget {

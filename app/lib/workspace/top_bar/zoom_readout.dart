@@ -2,8 +2,8 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/number_field.dart';
-import 'package:motolii/widgets/tip.dart';
+import 'package:motolii/widgets/primitives/number_field.dart';
+import 'package:motolii/widgets/overlays/tip.dart';
 import 'package:motolii/workspace/state/window/window_zoom.dart';
 
 /// The zoom readout in the top bar.

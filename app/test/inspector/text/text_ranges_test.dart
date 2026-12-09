@@ -2,7 +2,7 @@
 // characters as After Effects' style.setFontSize(value, startIndex, numOfCharacters) counts them, the declarations in
 // CSS. Where ranges overlap the later line wins, as a later CSS rule does. Needs no engine.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/inspector/text/text_ranges.dart';
+import 'package:motolii/inspector/cards/text/text_ranges.dart';
 
 /// The ranges [styles] holds, as lists, so the matcher compares the maps by content and not by the order of their keys.
 List<List<Object>> _read(String styles) => [

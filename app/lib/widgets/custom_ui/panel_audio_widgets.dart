@@ -5,15 +5,16 @@ import 'package:motolii/skin/panel_style.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
+    show pressingDevices;
 import 'package:naked_ui/naked_ui.dart' show NakedSlider;
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
-import 'package:motolii/widgets/media.dart' show Draw;
-import 'package:motolii/widgets/number_format.dart';
+import 'package:motolii/widgets/painting/media.dart' show Draw;
+import 'package:motolii/widgets/primitives/number_format.dart';
 
 /// Audio waveform display (`ui.waveform`) with playhead, beat strike markers,
 /// and optional draggable threshold line.

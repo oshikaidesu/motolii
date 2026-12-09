@@ -10,11 +10,11 @@ import 'package:naked_ui/naked_ui.dart'
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/media.dart' show MiniSlider;
-import 'package:motolii/widgets/tile_loading.dart';
-import 'package:motolii/widgets/tip.dart' show Tip;
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/media.dart' show MiniSlider;
+import 'package:motolii/widgets/primitives/tile_loading.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/workspace/dock/map/map_layout.dart';
 import 'package:motolii/workspace/dock/map/map_painter.dart';
 import 'package:motolii/workspace/dock/map/map_preview_dock.dart';

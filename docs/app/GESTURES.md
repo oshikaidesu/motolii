@@ -1,20 +1,20 @@
 # Gestures & Interaction Spec
 
-Unified input rules across every panel. Shared numeric constants live **only** in `Gestures` (`app/lib/widgets/gestures.dart`) — never duplicate pixel/ms numbers in docs or panels. Build panels from `app/lib/widgets/` to inherit these rules automatically.
+Unified input rules across every panel. Shared numeric constants live **only** in `Gestures` (`app/lib/widgets/gestures/gestures.dart`) — never duplicate pixel/ms numbers in docs or panels. Build panels from `app/lib/widgets/` to inherit these rules automatically.
 
 ## 1. Cross-app modifiers
 
 | Modifier | Meaning | Source of truth |
 |---|---|---|
-| **Shift** | **10× coarse** (number scrub/arrows, knobs, timeline nudge) · constrain (aspect, axis, 15°/45°) · range select | `app/lib/widgets/number_field_state.dart`, `app/lib/widgets/gestures.dart` |
-| **Option / Alt** | **0.1× fine** (scrub/arrows/knobs; scrub passes visible range end) · **click resets number to default** · center resize · fold all siblings | `app/lib/widgets/number_field_state.dart`, `app/lib/widgets/gestures.dart` |
-| **Cmd** (Ctrl on Win/Linux) | Toggle item in multi-select (never mix macOS `Control+click` right-click) · disable drag snapping · wheel zoom | `app/lib/widgets/picks.dart`, `app/lib/workspace/commands/keymap.dart`, `app/lib/workspace/timeline/timeline.dart` |
+| **Shift** | **10× coarse** (number scrub/arrows, knobs, timeline nudge) · constrain (aspect, axis, 15°/45°) · range select | `app/lib/widgets/primitives/number_field_state.dart`, `app/lib/widgets/gestures/gestures.dart` |
+| **Option / Alt** | **0.1× fine** (scrub/arrows/knobs; scrub passes visible range end) · **click resets number to default** · center resize · fold all siblings | `app/lib/widgets/primitives/number_field_state.dart`, `app/lib/widgets/gestures/gestures.dart` |
+| **Cmd** (Ctrl on Win/Linux) | Toggle item in multi-select (never mix macOS `Control+click` right-click) · disable drag snapping · wheel zoom | `app/lib/widgets/primitives/picks.dart`, `app/lib/workspace/commands/keymap.dart`, `app/lib/workspace/timeline/timeline.dart` |
 
 ## 2. Focus, keyboard, modals & IME
 
 - **Return / blur** commits text; empty or invalid input keeps old value (invalid shows red border + reason).
 - **Escape** discards edits, cancels in-progress drag (restoring initial value with 0 undo steps), closes topmost popover/modal, or returns focus from non-editing number / empty search field to workspace.
-- **IME composing protection:** While composing (`isImeComposing`), `Enter` never submits/closes and `Escape` cancels composition only (`app/lib/widgets/modal_card.dart`, `app/lib/widgets/number_field_state.dart`, `app/lib/workspace/agent/agent_composer.dart`).
+- **IME composing protection:** While composing (`isImeComposing`), `Enter` never submits/closes and `Escape` cancels composition only (`app/lib/widgets/overlays/modal_card.dart`, `app/lib/widgets/primitives/number_field_state.dart`, `app/lib/workspace/agent/agent_composer.dart`).
 - **Modal & text-input isolation:** While Home or a modal (`ModalCard.isAnyOpen`) is open, workspace shortcuts are blocked. While editing text/code, only global file & undo commands pass through (`_allowedInTextInput` in `keymap.dart`).
 - **Clipboard precedence:** Internal copy (layers/keyframes/cuts) snapshots OS clipboard text+files (`snapshotOsClipboard` in `app/lib/workspace/workspace.dart`); paste prefers internal copy unless OS clipboard changed since.
 

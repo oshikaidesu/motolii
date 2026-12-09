@@ -4,8 +4,8 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:motolii/widgets/controls.dart';
-import 'package:motolii/widgets/tip.dart';
+import 'package:motolii/widgets/primitives/controls.dart';
+import 'package:motolii/widgets/overlays/tip.dart';
 
 Widget _window(Widget child) => WidgetsApp(
   color: const Color(0xFF000000),

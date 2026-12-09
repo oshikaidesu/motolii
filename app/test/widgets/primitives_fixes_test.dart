@@ -9,9 +9,9 @@ import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
-import 'package:motolii/widgets/media.dart';
-import 'package:motolii/widgets/number_field.dart';
-import 'package:motolii/widgets/text_gestures.dart';
+import 'package:motolii/widgets/painting/media.dart';
+import 'package:motolii/widgets/primitives/number_field.dart';
+import 'package:motolii/widgets/gestures/text_gestures.dart';
 
 Widget _app(Widget child) => WidgetsApp(
   color: const Color(0xFF000000),

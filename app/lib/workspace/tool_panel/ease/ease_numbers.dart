@@ -9,10 +9,10 @@ import 'package:motolii/workspace/easing/ease_text.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
-import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip;
-import 'package:motolii/widgets/number_field.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Chip;
+import 'package:motolii/widgets/primitives/number_field.dart';
 
 typedef _Number = ({String name, int at, double lo, double hi, bool many});
 _Number _n(String name, int at, double lo, double hi, {bool many = false}) =>

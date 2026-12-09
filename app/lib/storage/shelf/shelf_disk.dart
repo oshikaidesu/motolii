@@ -6,8 +6,8 @@ import 'dart:convert' show utf8;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:motolii/storage/host_platform.dart' show slashed;
-import 'package:motolii/storage/json_file.dart'
+import 'package:motolii/storage/io/host_platform.dart' show slashed;
+import 'package:motolii/storage/io/json_file.dart'
     show fileJson, fileKeep, fileList;
 
 /// The environment variable [name], or null when it is not set.

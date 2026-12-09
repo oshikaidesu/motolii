@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/storage/project_files.dart';
+import 'package:motolii/storage/project/project_files.dart';
 import 'package:motolii/workspace/agent/agent_pane.dart';
 import 'package:motolii/workspace/window/home_project.dart';
 

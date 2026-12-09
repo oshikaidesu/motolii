@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/disk.dart' show imageFile;
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/storage/io/disk.dart' show imageFile;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/window/home_card.dart';
 import 'package:motolii/workspace/window/home_project.dart';
 

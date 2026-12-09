@@ -1,7 +1,7 @@
 // Linked-group membership queries and one-step link/unlink edits shared by timeline, menus, and Inspector.
 import 'dart:math' as math;
 
-import 'package:motolii/inspector/group/group_body.dart'
+import 'package:motolii/inspector/cards/group_body.dart'
     show formatGroupLinks, parseGroupLinks;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;

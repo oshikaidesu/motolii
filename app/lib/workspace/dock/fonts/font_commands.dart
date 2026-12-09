@@ -1,6 +1,6 @@
 // What the Fonts shelf asks the engine to do: set a text layer's font, clear composite class overrides, or add a text layer.
-import 'package:motolii/inspector/text/text_ranges.dart' show styleClass;
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/inspector/cards/text/text_ranges.dart' show styleClass;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/fonts/composite_presets.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/widgets/picks.dart';
+import 'package:motolii/widgets/primitives/picks.dart';
 
 const order = ['a', 'b', 'c', 'd', 'e'];
 

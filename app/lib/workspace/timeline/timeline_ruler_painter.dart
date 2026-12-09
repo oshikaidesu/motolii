@@ -7,7 +7,7 @@ import 'package:motolii/workspace/timeline/timeline_paint.dart'
     show markerFlagRoom;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/timeline_painters.dart'
+import 'package:motolii/widgets/painting/timeline_painters.dart'
     show fineTickSpacing, majorTickSpacing;
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';

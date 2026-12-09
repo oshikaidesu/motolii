@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_handle.dart';
-import 'package:motolii/widgets/paint_helpers.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// For a drag or a hover: below this is a handle's index in easeHandles, this is the start end and this + 1 the end end.
 const easeEnd = 100;

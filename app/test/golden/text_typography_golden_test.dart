@@ -14,11 +14,11 @@ import 'package:motolii/inspector/inspector_host.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
-import 'package:motolii/inspector/text/text_typeset_bar.dart';
+import 'package:motolii/inspector/cards/text/text_typeset_bar.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/font_files.dart' show loadFontFile;
-import 'package:motolii/widgets/text_gestures.dart' show wordsPicked;
+import 'package:motolii/widgets/painting/font_files.dart' show loadFontFile;
+import 'package:motolii/widgets/gestures/text_gestures.dart' show wordsPicked;
 
 import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 

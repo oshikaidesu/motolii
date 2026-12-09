@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/storage/motolii_pack.dart';
-import 'package:motolii/storage/panel_presets_file.dart';
+import 'package:motolii/storage/project/motolii_pack.dart';
+import 'package:motolii/storage/project/panel_presets_file.dart';
 
 void main() {
   test('exports effect with .ui.js companion and imports cleanly into fresh ownFolder', () {

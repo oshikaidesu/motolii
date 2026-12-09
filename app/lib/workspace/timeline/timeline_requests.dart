@@ -5,8 +5,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/context_menu.dart';
-import 'package:motolii/widgets/text_gestures.dart';
+import 'package:motolii/widgets/overlays/context_menu.dart';
+import 'package:motolii/widgets/gestures/text_gestures.dart';
 import 'package:motolii/workspace/commands/layer_menu.dart';
 import 'package:motolii/workspace/commands/keymap.dart'
     show deleteKeyLabel, keyLabel;

@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/app_glyphs.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/workspace/dock/create/create_catalog.dart'
     show isSolidFile;
 import 'package:motolii/workspace/dock/create/create_commands.dart';

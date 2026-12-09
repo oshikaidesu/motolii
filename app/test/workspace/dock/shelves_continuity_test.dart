@@ -20,9 +20,9 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/fonts/composite_presets_file.dart'
     show compositePresetsAt;
-import 'package:motolii/storage/saved_colors_file.dart' show colorsAt;
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/storage/project/saved_colors_file.dart' show colorsAt;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/colors_shelf.dart';

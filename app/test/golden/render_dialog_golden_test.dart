@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Segmented;
-import 'package:motolii/widgets/modal_card.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Segmented;
+import 'package:motolii/widgets/overlays/modal_card.dart';
 import 'package:motolii/workspace/top_bar/render_button.dart' show RenderHeader;
 
 import '../main_tests_only.dart';

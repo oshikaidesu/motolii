@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart' show BuildContext;
 
 import 'package:motolii/skin/panel_style.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
-import 'package:motolii/storage/disk.dart' show putBounded;
-import 'package:motolii/storage/script_files.dart'
+import 'package:motolii/storage/io/disk.dart' show putBounded;
+import 'package:motolii/storage/media/script_files.dart'
     show maxRelativeFileBytes, relativeImageProvider;
 
 /// Active custom-UI theme, stripped to neutral defaults when `ColorTheme.customCardSkins` is off.

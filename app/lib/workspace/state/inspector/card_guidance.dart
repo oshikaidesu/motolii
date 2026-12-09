@@ -9,11 +9,11 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/host_cards.dart' show hostCards;
-import 'package:motolii/storage/disk.dart'
+import 'package:motolii/storage/io/disk.dart'
     show existsFile, modifiedMicrosOf, putBounded;
-import 'package:motolii/storage/guide_translator.dart'
+import 'package:motolii/storage/media/guide_translator.dart'
     show GuideTranslator, detectGuideLanguage, supportedAppLanguages;
-import 'package:motolii/storage/script_files.dart' show textOf;
+import 'package:motolii/storage/media/script_files.dart' show textOf;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
     show aboutEffect;

@@ -10,8 +10,8 @@ import 'package:naked_ui/naked_ui.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/forms/base_controls.dart';
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/media.dart' show Draw;
-import 'package:motolii/widgets/number_field_look.dart';
+import 'package:motolii/widgets/painting/media.dart' show Draw;
+import 'package:motolii/widgets/primitives/number_field_look.dart';
 
 enum _Mark { dot, ring, quarter }
 

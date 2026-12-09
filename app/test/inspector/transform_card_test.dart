@@ -16,7 +16,8 @@ import 'package:motolii/inspector/inspector_host.dart';
 import 'package:motolii/inspector/inspector_panel.dart';
 import 'package:motolii/inspector/inspector_snapshot.dart';
 import 'package:motolii/inspector/inspector_state.dart';
-import 'package:motolii/inspector/transform/anchor_box.dart' show AnchorView;
+import 'package:motolii/inspector/cards/transform/anchor_box.dart'
+    show AnchorView;
 
 import 'wgsl_card_fixture.dart' show wgslCard;
 

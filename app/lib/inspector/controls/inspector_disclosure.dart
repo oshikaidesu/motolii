@@ -5,7 +5,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/panel_style.dart' show PanelThemeScope;
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/disclosure_triangle.dart';
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 
 /// Standard 24px collapsible fold row with a top hairline rule, optional
 /// collapsed inline summary, and [DisclosureTriangle], delegated to [NakedDisclosure].

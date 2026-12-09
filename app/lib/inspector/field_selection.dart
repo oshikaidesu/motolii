@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 
-import 'package:motolii/widgets/picks.dart' show pickOnClick;
+import 'package:motolii/widgets/primitives/picks.dart' show pickOnClick;
 
 /// The number fields of the Inspector that are selected together, so that an edit of one changes them all.
 /// Shift-click selects a rectangle of the grid of fields, one row per card with its fields in order, like a spreadsheet.

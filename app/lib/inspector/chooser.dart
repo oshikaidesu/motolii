@@ -4,8 +4,8 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/disclosure_triangle.dart';
-import 'package:motolii/widgets/list_select.dart';
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
+import 'package:motolii/widgets/primitives/list_select.dart';
 
 /// A dropdown for choosing one of [options]. The value under [id] is the option's index, kept once, in numbers,
 /// as a segmented control keeps it; the words are only what [options] says that index is.

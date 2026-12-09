@@ -6,13 +6,14 @@ import 'package:motolii/skin/panel_style.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart' show pressingDevices;
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
+    show pressingDevices;
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
-import 'package:motolii/widgets/media.dart' show Draw;
+import 'package:motolii/widgets/painting/media.dart' show Draw;
 
 /// One control point on `ui.curve`.
 typedef CurvePoint = ({double x, double y, String label});

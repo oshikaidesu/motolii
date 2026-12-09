@@ -3,9 +3,9 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/media.dart' show Draw;
-import 'package:motolii/widgets/tip.dart' show Tip;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/media.dart' show Draw;
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 
 /// Wraps [child] in a [Tip] only when an [Overlay] ancestor exists, so
 /// lightweight widget tests without an overlay mount cleanly.

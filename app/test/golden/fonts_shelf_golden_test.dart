@@ -19,8 +19,9 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/fonts/composite_presets_file.dart'
     show compositePresetsAt, compositePresetsKeep;
-import 'package:motolii/storage/guide_translator.dart' show GuideTranslator;
-import 'package:motolii/widgets/text_gestures.dart'
+import 'package:motolii/storage/media/guide_translator.dart'
+    show GuideTranslator;
+import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';

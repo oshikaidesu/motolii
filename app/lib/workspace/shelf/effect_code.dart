@@ -3,9 +3,9 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
-import 'package:motolii/storage/text_file.dart' show readTextNow;
+import 'package:motolii/storage/io/text_file.dart' show readTextNow;
 import 'package:motolii/workspace/code/expression_prompts.dart';
 import 'package:motolii/workspace/code/expression_result.dart';
 import 'package:motolii/workspace/shelf/code_field.dart';

@@ -5,8 +5,8 @@ import 'dart:ui' show Offset, Rect;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 
-import 'package:motolii/widgets/gestures.dart';
-import 'package:motolii/widgets/picks.dart' show clickKeys;
+import 'package:motolii/widgets/gestures/gestures.dart';
+import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 import 'package:motolii/workspace/stage/draw_tools.dart' show snapAngle45;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';

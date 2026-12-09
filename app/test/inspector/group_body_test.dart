@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/group/group_body.dart';
+import 'package:motolii/inspector/cards/group_body.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_edits.dart';
 import 'package:motolii/inspector/inspector_host.dart';

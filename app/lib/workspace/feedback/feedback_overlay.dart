@@ -13,9 +13,10 @@ import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show IconPress, Pressable;
-import 'package:motolii/widgets/ime_guard.dart' show ImeGuard;
-import 'package:motolii/widgets/media.dart' show glyph;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show IconPress, Pressable;
+import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
+import 'package:motolii/widgets/painting/media.dart' show glyph;
 import 'package:motolii/workspace/feedback/feedback_controller.dart';
 import 'package:motolii/workspace/feedback/trail_painter.dart';
 import 'package:motolii/workspace/feedback/ux_telemetry.dart';

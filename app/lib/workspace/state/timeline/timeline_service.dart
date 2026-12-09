@@ -6,7 +6,7 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/window_settings.dart';
+import 'package:motolii/storage/project/window_settings.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
     show SlideEntry, cacheSlide;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'

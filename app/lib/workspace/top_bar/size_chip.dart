@@ -1,5 +1,5 @@
 // The top bar's size chip: shows the project size, lets the user scrub or type it, and offers common shapes and resolutions.
-import 'package:motolii/widgets/modal_card.dart';
+import 'package:motolii/widgets/overlays/modal_card.dart';
 
 import 'dart:math' as math;
 
@@ -7,10 +7,10 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/controls.dart' show Chip, ChipLook;
-import 'package:motolii/widgets/text_gestures.dart';
-import 'package:motolii/widgets/tip.dart';
-import 'package:motolii/widgets/two_finger_gestures.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Chip, ChipLook;
+import 'package:motolii/widgets/gestures/text_gestures.dart';
+import 'package:motolii/widgets/overlays/tip.dart';
+import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
 import 'package:motolii/workspace/state/document/document_reads.dart';

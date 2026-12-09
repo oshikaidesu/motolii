@@ -2,8 +2,8 @@
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/storage/reveal_in_finder.dart';
-import 'package:motolii/widgets/context_menu.dart';
+import 'package:motolii/storage/io/reveal_in_finder.dart';
+import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/storage/shelf/shelf_tags.dart';

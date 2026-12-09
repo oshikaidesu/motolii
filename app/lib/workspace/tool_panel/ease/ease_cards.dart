@@ -10,8 +10,8 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/easing_preset_tile.dart';
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/media.dart' show Draw;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/painting/media.dart' show Draw;
 
 // Drag data of the tile at the foot of the flow, which stands for all the cards (EaseShapes.onKeep).
 const _all = -1;

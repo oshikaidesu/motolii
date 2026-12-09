@@ -7,11 +7,12 @@ import 'package:naked_ui/naked_ui.dart'
 import 'package:motolii/workspace/commands/command_keys.dart' show keysOf;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/context_menu.dart'
+import 'package:motolii/widgets/overlays/context_menu.dart'
     show ContextMenuItem, MenuHost;
-import 'package:motolii/widgets/controls.dart' show Pressable, IconPress;
-import 'package:motolii/widgets/glyphs.dart';
-import 'package:motolii/widgets/panel_header.dart';
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Pressable, IconPress;
+import 'package:motolii/widgets/painting/glyphs.dart';
+import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show ensureCameraLayer;
 import 'package:motolii/workspace/stage/selection_handles.dart';
@@ -21,7 +22,7 @@ import 'package:motolii/workspace/stage/stage_view.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/toggle.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
-import 'package:motolii/storage/snapshot_files.dart';
+import 'package:motolii/storage/project/snapshot_files.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/effects.dart';

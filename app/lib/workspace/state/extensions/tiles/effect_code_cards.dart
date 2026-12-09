@@ -4,10 +4,10 @@ import 'dart:convert' show jsonDecode;
 import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/disk.dart'
+import 'package:motolii/storage/io/disk.dart'
     show existsFile, modifiedMicrosOf, putBounded;
-import 'package:motolii/storage/folder_entries.dart' show folderThere;
-import 'package:motolii/storage/script_files.dart' show linesOf, textOf;
+import 'package:motolii/storage/io/folder_entries.dart' show folderThere;
+import 'package:motolii/storage/media/script_files.dart' show linesOf, textOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show copyFile, makeFolder, makeFolderOf, writeText;
 import 'package:motolii/workspace/state/document/expression_engine.dart'

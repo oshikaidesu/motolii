@@ -20,19 +20,20 @@ import 'package:motolii/inspector/card_meta_row.dart';
 import 'package:motolii/inspector/values_card.dart' show CardBin, CardGrip;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/open_in_host.dart'
+import 'package:motolii/storage/io/open_in_host.dart'
     show externalEditorName, openInEditor;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
-import 'package:motolii/storage/text_file.dart' show readText;
-import 'package:motolii/widgets/app_glyphs.dart' show AppGlyphs;
-import 'package:motolii/widgets/controls.dart' show Pressable;
-import 'package:motolii/widgets/disclosure_triangle.dart';
-import 'package:motolii/widgets/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/panel_header.dart';
-import 'package:motolii/widgets/timeline_painters.dart' show TimelineGlyphs;
-import 'package:motolii/widgets/tip.dart' show Tip;
+import 'package:motolii/storage/io/text_file.dart' show readText;
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/panel_header.dart';
+import 'package:motolii/widgets/painting/timeline_painters.dart'
+    show TimelineGlyphs;
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 import 'package:motolii/workspace/code/expression_result.dart';
 import 'package:motolii/workspace/code/functions_panel.dart';
