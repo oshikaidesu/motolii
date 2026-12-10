@@ -69,7 +69,8 @@ class TimelineSpanDrag {
   // Keyframe slide / stagger / stretch state.
   List<SpanKey> _keys = const [];
   Map<SpanKey, int> _keyTargets = const {};
-  int _keyGrab = 0;
+  double _keyGrab = 0;
+  int _keySnapAnchor = 0;
   bool _stagger = false;
   int _stretchAnchor = 0;
   int _stretchFrom = 0;
@@ -202,11 +203,19 @@ class TimelineSpanDrag {
   }
 
   /// Begins a keyframe slide (or Control+Alt stagger) drag for [keys].
-  void beginKeySlide({required List<SpanKey> keys, required int grabFrame}) {
+  /// [grabFrame] keeps continuous pointer precision so initial pickup never jumps by ±1 frame,
+  /// while [snapAnchorFrame] anchors magnetic snap checks to the grabbed keyframe's exact frame.
+  void beginKeySlide({
+    required List<SpanKey> keys,
+    required num grabFrame,
+    int? snapAnchorFrame,
+  }) {
     clear();
     _kind = SpanDragKind.keySlide;
     _keys = List<SpanKey>.of(keys)..sort((a, b) => a.frame.compareTo(b.frame));
-    _keyGrab = grabFrame;
+    _keyGrab = grabFrame.toDouble();
+    _keySnapAnchor = snapAnchorFrame ?? grabFrame.round();
+    _lastDelta = 0;
     _keyTargets = {for (final k in _keys) k: k.frame};
   }
 
@@ -218,8 +227,8 @@ class TimelineSpanDrag {
     ({int by, SnapTarget? caught})? Function(int by, List<int> ends)? snap,
   }) {
     if (_kind != SpanDragKind.keySlide) return false;
-    var by = frameAtPointer.round() - _keyGrab;
-    final snapped = snap?.call(by, [_keyGrab]);
+    var by = (frameAtPointer - _keyGrab).round();
+    final snapped = snap?.call(by, [_keySnapAnchor]);
     final nextSnap = snapped?.caught;
     if (snapped != null) by = snapped.by;
 
@@ -501,6 +510,7 @@ class TimelineSpanDrag {
     _keys = const [];
     _keyTargets = const {};
     _keyGrab = 0;
+    _keySnapAnchor = 0;
     _stagger = false;
     _stretchAnchor = 0;
     _stretchFrom = 0;

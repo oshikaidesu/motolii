@@ -130,7 +130,27 @@ int? closestKeyFrame(
   return topY < botY ? (top: topY, bottom: botY) : null;
 }
 
+/// Horizontal offset (px) placing outer `[` / `]` stretch grips cleanly outside
+/// the leftmost/rightmost selected keyframe diamonds so direct keyframe drags
+/// always slide instead of being hijacked by stretch handles.
+const double stretchHandleOffsetPx = 11.0;
+
+/// Half-width hit reach (px) centered on each outer `[` / `]` stretch grip.
+const double stretchHandleReachPx = 5.5;
+
+/// Screen X coordinates `(leftX, rightX)` of the outer stretch grips for `[lo, hi]`.
+({double leftX, double rightX}) stretchHandlePositions(
+  TimelineView view,
+  int lo,
+  int hi,
+) => (
+  leftX: view.x(lo) - stretchHandleOffsetPx,
+  rightX: view.x(hi) + stretchHandleOffsetPx,
+);
+
 /// Hit-tests point [p] on the timeline tracks area, returning a typed [TrackHit].
+/// Priority follows reference timeline UX: direct keyframe hits always win over
+/// outer stretch brackets, followed by bar edges/bodies and blank marquee space.
 TrackHit hitTestTrack({
   required WorkspaceController ws,
   required TimelineViewport viewport,
@@ -141,46 +161,53 @@ TrackHit hitTestTrack({
 }) {
   final view = viewport.view;
 
-  // 1. Multi-keyframe stretch handles within the vertical span of selected keyframe rows.
-  if (stretchHandles case (final lo, final hi)?) {
-    final flags = RowFlags(ws);
-    final pickedLayers = {
-      for (final k in ws.keys)
-        if (!flags.isEffectivelyLocked(k.layer)) k.layer,
-    };
-    if (pickedLayers.isNotEmpty) {
-      final span = stretchHandleRowSpan(
-        rowLayerIds: [
-          for (final entry in rows.order)
-            if (entry.aim case ('Linked', final memberId)?)
-              memberId
-            else if (entry.layer >= 0 && entry.layer < ws.layers.length)
-              ws.layers[entry.layer].id
-            else
-              -1,
-        ],
-        pickedLayers: pickedLayers,
-        verticalScroll: viewport.verticalScroll,
-      );
-      if (span != null && p.dy >= span.top && p.dy <= span.bottom) {
-        final lx = view.x(lo), hx = view.x(hi);
-        if ((p.dx - lx).abs() <= 6) {
-          return StretchHandleHit(isLeft: true, lo: lo, hi: hi);
-        }
-        if ((p.dx - hx).abs() <= 6) {
-          return StretchHandleHit(isLeft: false, lo: lo, hi: hi);
+  StretchHandleHit? checkOuterStretchHandles() {
+    if (stretchHandles case (final lo, final hi)?) {
+      final flags = RowFlags(ws);
+      final pickedLayers = {
+        for (final k in ws.keys)
+          if (!flags.isEffectivelyLocked(k.layer)) k.layer,
+      };
+      if (pickedLayers.isNotEmpty) {
+        final span = stretchHandleRowSpan(
+          rowLayerIds: [
+            for (final entry in rows.order)
+              if (entry.aim case ('Linked', final memberId)?)
+                memberId
+              else if (entry.layer >= 0 && entry.layer < ws.layers.length)
+                ws.layers[entry.layer].id
+              else
+                -1,
+          ],
+          pickedLayers: pickedLayers,
+          verticalScroll: viewport.verticalScroll,
+        );
+        if (span != null && p.dy >= span.top && p.dy <= span.bottom) {
+          final grips = stretchHandlePositions(view, lo, hi);
+          final dL = (p.dx - grips.leftX).abs();
+          final dR = (p.dx - grips.rightX).abs();
+          if (dL <= stretchHandleReachPx &&
+              (dL <= dR || dR > stretchHandleReachPx)) {
+            return StretchHandleHit(isLeft: true, lo: lo, hi: hi);
+          }
+          if (dR <= stretchHandleReachPx) {
+            return StretchHandleHit(isLeft: false, lo: lo, hi: hi);
+          }
         }
       }
     }
+    return null;
   }
 
-  // 2. Row lookup.
+  // 1. Row lookup.
   final row = rows.rowAt(p.dy);
-  if (row == null) return const EmptyTrackHit();
+  if (row == null) {
+    return checkOuterStretchHandles() ?? const EmptyTrackHit();
+  }
   final l = row.l;
   final locked = RowFlags(ws).isEffectivelyLocked(l.id);
 
-  // 3. Property lane row (or relation link row where value == '').
+  // 2. Property lane row (or relation link row where value == '').
   if (row.value case final prop?) {
     if (prop.isEmpty || locked) return EmptyTrackHit(layer: l, locked: locked);
     final lane = l.lanes.where((a) => a.name == prop).firstOrNull;
@@ -188,9 +215,11 @@ TrackHit hitTestTrack({
         ? const <int>[]
         : ([for (final sec in lane.at) (sec * ws.composition.frameRate).round()]
             ..sort());
+    // Direct keyframe grab ALWAYS wins over outer stretch brackets.
     if (closestKeyFrame(frames, view, p.dx) case final frame?) {
       return LaneKeyHit(layer: l, property: prop, frame: frame);
     }
+    if (checkOuterStretchHandles() case final sh?) return sh;
     final f = view.frameAt(p.dx);
     final from = frames.where((kf) => kf <= f).lastOrNull;
     if (from != null && frames.any((kf) => kf > f)) {
@@ -204,13 +233,14 @@ TrackHit hitTestTrack({
     return LaneBlankHit(layer: l, property: prop, frame: f);
   }
 
-  // 4. Layer bar row.
+  // 3. Layer bar row.
   final a = view.x(l.inF), b = view.x(l.outF);
   final off = p.dx < a - 8 || p.dx > b + 8;
   if (locked) {
     return EmptyTrackHit(layer: l, locked: true);
   }
   if (off) {
+    if (checkOuterStretchHandles() case final sh?) return sh;
     final whole = slipRangeOf?.call(l);
     if (whole != null && p.dx >= view.x(whole.$1) && p.dx <= view.x(whole.$2)) {
       return BarSlipHit(layer: l);
@@ -224,7 +254,7 @@ TrackHit hitTestTrack({
       TimelineMetrics.row / 2;
   final barW = b - a;
 
-  // 4a. Head/tail trim handles take priority on bar edges (generous 10px reach; no fade handles stealing edges).
+  // 3a. Head/tail trim handles on bar edges.
   final trimReach = barW < 28 ? math.max(3.0, barW * 0.28) : 10.0;
   if (p.dx >= b - trimReach && p.dx <= b + 8) {
     return BarTrimHit(layer: l, isHead: false);
@@ -233,12 +263,14 @@ TrackHit hitTestTrack({
     return BarTrimHit(layer: l, isHead: true);
   }
 
-  // 4b. Bar keyframe diamond.
+  // 3b. Direct bar keyframe diamond ALWAYS wins over outer stretch brackets.
   if ((p.dy - cy).abs() <= TimelineMetrics.bar / 2 + 2) {
     if (closestKeyFrame(l.keys, view, p.dx) case final frame?) {
       return BarKeyHit(layer: l, frame: frame);
     }
   }
+
+  if (checkOuterStretchHandles() case final sh?) return sh;
 
   return BarBodyHit(layer: l);
 }

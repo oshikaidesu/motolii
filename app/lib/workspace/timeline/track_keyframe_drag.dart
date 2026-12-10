@@ -76,6 +76,7 @@ class TrackKeyframeDrag {
     TimelineSpanDrag span, {
     required int layerId,
     required int frame,
+    double? grabFrame,
     String? property,
     required VoidCallback onCancel,
   }) {
@@ -86,7 +87,8 @@ class TrackKeyframeDrag {
       ws,
       span,
       keys: all,
-      grabFrame: frame,
+      grabFrame: grabFrame ?? frame.toDouble(),
+      snapAnchorFrame: frame,
       onCancel: onCancel,
     );
   }
@@ -96,14 +98,19 @@ class TrackKeyframeDrag {
     WorkspaceController ws,
     TimelineSpanDrag span, {
     required List<SelectedKeyframe> keys,
-    required int grabFrame,
+    required num grabFrame,
+    int? snapAnchorFrame,
     required VoidCallback onCancel,
   }) {
     ws.live.holdKeyOverlay(onCancel: onCancel);
     _slideKeys = keys;
     _slideStretches = const [];
     _slideCache = timeline_service.cacheSelectedSlide(ws, keys);
-    span.beginKeySlide(keys: keys, grabFrame: grabFrame);
+    span.beginKeySlide(
+      keys: keys,
+      grabFrame: grabFrame,
+      snapAnchorFrame: snapAnchorFrame,
+    );
     return ws.snapTargets(skip: {for (final k in keys) k.layer});
   }
 
@@ -140,7 +147,11 @@ class TrackKeyframeDrag {
     _slideKeys = boundary;
     _slideStretches = activeStretches;
     _slideCache = timeline_service.cacheSelectedSlide(ws, boundary);
-    span.beginKeySlide(keys: boundary, grabFrame: frameAt.round());
+    span.beginKeySlide(
+      keys: boundary,
+      grabFrame: frameAt,
+      snapAnchorFrame: activeStretches.first.from,
+    );
     return ws.snapTargets(
       skip: {for (final s in activeStretches) s.layer, ...ws.many},
     );

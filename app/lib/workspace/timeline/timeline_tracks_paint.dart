@@ -15,7 +15,7 @@ import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_hit.dart'
-    show stretchHandleRowSpan;
+    show stretchHandlePositions, stretchHandleRowSpan;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
@@ -266,19 +266,30 @@ class TimelineTracksPainter extends CustomPainter {
         final y1 = span.bottom.clamp(0.0, s.height);
         final h = y1 - y0;
         if (h > 0) {
-          for (final f in [lo, hi]) {
-            final hx = view.x(f).roundToDouble();
+          // Outer `[` and `]` bracket grips aligned with hitTestTrack's stretchHandlePositions,
+          // kept clear of keyframe diamonds so sliding a selected keyframe is never obstructed.
+          final grips = stretchHandlePositions(view, lo, hi);
+          final bracketPaint = Paint()
+            ..color = WindowTokens.accent
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..strokeCap = StrokeCap.square;
+          const cap = 4.0;
+          for (final (gx, dir) in [(grips.leftX, 1.0), (grips.rightX, -1.0)]) {
+            final hx = gx.roundToDouble();
             c.drawRRect(
               RRect.fromRectAndRadius(
                 Rect.fromLTWH(hx - 2.5, y0, 5, h),
                 const Radius.circular(2),
               ),
-              p..color = WindowTokens.accent.withValues(alpha: .5),
+              p..color = WindowTokens.accent.withValues(alpha: .22),
             );
-            c.drawRect(
-              Rect.fromLTWH(hx - .5, y0, 1, h),
-              p..color = WindowTokens.accent,
-            );
+            final path = Path()
+              ..moveTo(hx + dir * cap, y0 + 1)
+              ..lineTo(hx, y0 + 1)
+              ..lineTo(hx, y1 - 1)
+              ..lineTo(hx + dir * cap, y1 - 1);
+            c.drawPath(path, bracketPaint);
           }
         }
       }

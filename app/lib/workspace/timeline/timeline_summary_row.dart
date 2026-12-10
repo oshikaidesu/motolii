@@ -13,6 +13,8 @@ import 'package:motolii/widgets/gestures/single_pointer.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/row_flags.dart';
+import 'package:motolii/workspace/timeline/timeline_hit.dart'
+    show stretchHandlePositions, stretchHandleReachPx;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 import 'package:motolii/workspace/timeline/track_drag.dart';
@@ -148,6 +150,7 @@ final class SummaryBlankHit extends SummaryHit {
 }
 
 /// Pure hit-test at horizontal coordinate [dx] on the Summary track.
+/// Direct keyframe diamonds always win over the outer `[` / `]` stretch grips.
 SummaryHit hitTestSummaryTrack({
   required TimelineSummaryData data,
   required TimelineView view,
@@ -155,18 +158,6 @@ SummaryHit hitTestSummaryTrack({
   required (int, int)? stretchHandles,
   int Function(int layerId, int frame)? previewFrameOf,
 }) {
-  if (stretchHandles case (final lo, final hi)?) {
-    final lx = view.x(lo);
-    final rx = view.x(hi);
-    final hitL = (dx - lx).abs() <= Shape.z(8);
-    final hitR = (dx - rx).abs() <= Shape.z(8);
-    if (hitL && (!hitR || (dx - lx).abs() <= (dx - rx).abs())) {
-      return SummaryStretchHit(isLeft: true, lo: lo, hi: hi);
-    }
-    if (hitR) {
-      return SummaryStretchHit(isLeft: false, lo: lo, hi: hi);
-    }
-  }
   int? bestFrame;
   var bestDist = Shape.z(8);
   for (final f in data.frames) {
@@ -180,7 +171,19 @@ SummaryHit hitTestSummaryTrack({
       bestFrame = f;
     }
   }
-  return bestFrame != null ? SummaryKeyHit(bestFrame) : const SummaryBlankHit();
+  if (bestFrame != null) return SummaryKeyHit(bestFrame);
+  if (stretchHandles case (final lo, final hi)?) {
+    final grips = stretchHandlePositions(view, lo, hi);
+    final dL = (dx - grips.leftX).abs();
+    final dR = (dx - grips.rightX).abs();
+    if (dL <= stretchHandleReachPx && (dL <= dR || dR > stretchHandleReachPx)) {
+      return SummaryStretchHit(isLeft: true, lo: lo, hi: hi);
+    }
+    if (dR <= stretchHandleReachPx) {
+      return SummaryStretchHit(isLeft: false, lo: lo, hi: hi);
+    }
+  }
+  return const SummaryBlankHit();
 }
 
 /// Left label-column row aligned with [TimelineSummaryTrack].
@@ -473,10 +476,11 @@ class _TimelineSummaryPainter extends CustomPainter {
       }
     }
 
-    // Selected stretch span + edge handles.
+    // Selected stretch span + outer `[` / `]` bracket grips (kept clear of diamonds).
     if (drag.stretchHandles case (final lo, final hi)?) {
       final lx = v.x(lo);
       final rx = v.x(hi);
+      final grips = stretchHandlePositions(v, lo, hi);
       canvas.drawLine(
         Offset(lx, cy),
         Offset(rx, cy),
@@ -484,19 +488,20 @@ class _TimelineSummaryPainter extends CustomPainter {
           ..color = Accent.ink.withValues(alpha: 0.7)
           ..strokeWidth = 2,
       );
-      final handlePaint = Paint()..color = Accent.ink;
-      for (final x in [lx, rx]) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(
-              center: Offset(x, cy),
-              width: Shape.z(3),
-              height: Shape.z(12),
-            ),
-            Shape.r(1),
-          ),
-          handlePaint,
-        );
+      final bracketPaint = Paint()
+        ..color = Accent.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.square;
+      final halfH = Shape.z(6);
+      const cap = 3.5;
+      for (final (gx, dir) in [(grips.leftX, 1.0), (grips.rightX, -1.0)]) {
+        final path = Path()
+          ..moveTo(gx + dir * cap, cy - halfH)
+          ..lineTo(gx, cy - halfH)
+          ..lineTo(gx, cy + halfH)
+          ..lineTo(gx + dir * cap, cy + halfH);
+        canvas.drawPath(path, bracketPaint);
       }
     }
 

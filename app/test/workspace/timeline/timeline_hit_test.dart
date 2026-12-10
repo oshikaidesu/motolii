@@ -143,12 +143,12 @@ void main() {
     expect(laneBlankHit, isA<LaneBlankHit>());
     expect(cursorForTrackHit(laneBlankHit), SystemMouseCursors.precise);
 
-    // Multi-keyframe stretch handles take priority within selected rows.
+    // Direct keyframe diamond grab ALWAYS wins over outer stretch brackets even with >= 2 keys selected.
     ws.pickKeys(const [
       (layer: 1, frame: 30, property: null),
       (layer: 1, frame: 90, property: null),
     ]);
-    final stretchHit = hitTestTrack(
+    final directKeyHit = hitTestTrack(
       ws: ws,
       viewport: viewport,
       rows: rows,
@@ -156,9 +156,41 @@ void main() {
       stretchHandles: (30, 90),
     );
     expect(
-      stretchHit,
+      directKeyHit,
+      isA<LaneKeyHit>()
+          .having((h) => h.property, 'property', 'x')
+          .having((h) => h.frame, 'frame', 30),
+    );
+    expect(cursorForTrackHit(directKeyHit), SystemMouseCursors.click);
+
+    // Outer `[` and `]` bracket grips hit StretchHandleHit cleanly without stealing diamond grabs.
+    final grips = stretchHandlePositions(v, 30, 90);
+    final leftStretchHit = hitTestTrack(
+      ws: ws,
+      viewport: viewport,
+      rows: rows,
+      p: Offset(grips.leftX, laneY),
+      stretchHandles: (30, 90),
+    );
+    expect(
+      leftStretchHit,
       isA<StretchHandleHit>().having((h) => h.isLeft, 'isLeft', isTrue),
     );
-    expect(cursorForTrackHit(stretchHit), SystemMouseCursors.resizeLeftRight);
+    expect(
+      cursorForTrackHit(leftStretchHit),
+      SystemMouseCursors.resizeLeftRight,
+    );
+
+    final rightStretchHit = hitTestTrack(
+      ws: ws,
+      viewport: viewport,
+      rows: rows,
+      p: Offset(grips.rightX, barY),
+      stretchHandles: (30, 90),
+    );
+    expect(
+      rightStretchHit,
+      isA<StretchHandleHit>().having((h) => h.isLeft, 'isLeft', isFalse),
+    );
   });
 }

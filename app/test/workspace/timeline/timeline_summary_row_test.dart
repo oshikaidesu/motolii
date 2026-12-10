@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/timeline/timeline_hit.dart'
+    show stretchHandlePositions;
 import 'package:motolii/workspace/timeline/timeline_summary_row.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
@@ -55,7 +57,7 @@ void main() {
   });
 
   group('hitTestSummaryTrack', () {
-    test('prefers stretch handles before diamond hits and returns blank away from keys', () {
+    test('prefers direct diamond hits over outer stretch brackets and returns blank away from keys', () {
       final data = TimelineSummaryData.fromLayers(
         selectedLayers: [
           _layer(1, [10, 40]),
@@ -76,10 +78,22 @@ void main() {
       expect(hitKey, isA<SummaryKeyHit>());
       expect((hitKey as SummaryKeyHit).frame, 40);
 
-      final hitStretch = hitTestSummaryTrack(
+      // Direct diamond hit at frame 10 wins even when stretch handles are active on (10, 60).
+      final directKeyWithStretch = hitTestSummaryTrack(
         data: data,
         view: view,
         dx: view.x(10),
+        stretchHandles: (10, 60),
+      );
+      expect(directKeyWithStretch, isA<SummaryKeyHit>());
+      expect((directKeyWithStretch as SummaryKeyHit).frame, 10);
+
+      // Outer `[` grip hits SummaryStretchHit cleanly.
+      final grips = stretchHandlePositions(view, 10, 60);
+      final hitStretch = hitTestSummaryTrack(
+        data: data,
+        view: view,
+        dx: grips.leftX,
         stretchHandles: (10, 60),
       );
       expect(hitStretch, isA<SummaryStretchHit>());

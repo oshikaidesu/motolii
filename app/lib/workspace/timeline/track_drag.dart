@@ -24,6 +24,20 @@ import 'package:motolii/workspace/timeline/track_tap.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 
+/// Explicit interaction phase of the single timeline pointer state machine.
+enum TimelineDragPhase {
+  idle,
+  armed,
+  barMove,
+  barTrimHead,
+  barTrimTail,
+  barSlip,
+  keySlide,
+  keyStretch,
+  marquee,
+  committing,
+}
+
 /// Pointer handling on the track area: bar/keyframe drags, selection box, snap guides.
 class TrackDrag extends ChangeNotifier {
   TrackDrag({
@@ -154,6 +168,26 @@ class TrackDrag extends ChangeNotifier {
   /// Callback invoked when a track drag starts/ends so the pane can drive continuous horizontal edge auto-scroll.
   VoidCallback? onDragStateChanged;
 
+  /// Current explicit phase of the timeline pointer state machine.
+  TimelineDragPhase get phase {
+    if (_commit.isPending) return TimelineDragPhase.committing;
+    if (selectionBox != null) return TimelineDragPhase.marquee;
+    if (_span.active) {
+      return switch (_span.kind) {
+        SpanDragKind.bar => TimelineDragPhase.barMove,
+        SpanDragKind.head => TimelineDragPhase.barTrimHead,
+        SpanDragKind.tail => TimelineDragPhase.barTrimTail,
+        SpanDragKind.slip => TimelineDragPhase.barSlip,
+        SpanDragKind.keySlide => TimelineDragPhase.keySlide,
+        SpanDragKind.keyStretch => TimelineDragPhase.keyStretch,
+        SpanDragKind.none => TimelineDragPhase.idle,
+      };
+    }
+    return _activePointer != null
+        ? TimelineDragPhase.armed
+        : TimelineDragPhase.idle;
+  }
+
   /// True while a primary pointer is held on the tracks (before or during drag).
   bool get isPointerActive => _activePointer != null;
 
@@ -246,8 +280,10 @@ class TrackDrag extends ChangeNotifier {
       _span,
       keys: keys,
       grabFrame: grabFrame,
+      snapAnchorFrame: grabFrame,
       onCancel: _onLiveCancelled,
     );
+    _viewport.freezeScale();
     onDragStateChanged?.call();
     notifyListeners();
     return true;
@@ -275,6 +311,7 @@ class TrackDrag extends ChangeNotifier {
       hi: hi,
       onCancel: _onLiveCancelled,
     );
+    _viewport.freezeScale();
     onDragStateChanged?.call();
     notifyListeners();
     return true;
@@ -294,10 +331,9 @@ class TrackDrag extends ChangeNotifier {
     _dragPointer = p;
     if (!_grabHit(p, hit)) {
       selectionBoxNotifier.value = (p, p);
-    } else if (_span.kind == SpanDragKind.bar ||
-        _span.kind == SpanDragKind.head ||
-        _span.kind == SpanDragKind.tail ||
-        _span.kind == SpanDragKind.slip) {
+    } else if (_span.active) {
+      // Lock horizontal scale across ALL bar and keyframe drags so extending right
+      // never shrinks pixelsPerFrame mid-gesture.
       _viewport.freezeScale();
     }
     onDragStateChanged?.call();
@@ -436,6 +472,7 @@ class TrackDrag extends ChangeNotifier {
           _span,
           layerId: layer.id,
           frame: frame,
+          grabFrame: v.frameAt(p.dx),
           property: property,
           onCancel: _onLiveCancelled,
         );
@@ -463,6 +500,7 @@ class TrackDrag extends ChangeNotifier {
           _span,
           layerId: layer.id,
           frame: frame,
+          grabFrame: v.frameAt(p.dx),
           onCancel: _onLiveCancelled,
         );
         return true;
