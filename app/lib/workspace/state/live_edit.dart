@@ -222,23 +222,6 @@ class LiveEdit {
     letGo(keep: true);
   }
 
-  /// Executes a single atomic 2D carry update on [layer] (e.g. `place` alignment step),
-  /// settling any active hover or carry gesture first so drag state never collides.
-  void applyAtomicUpdate(
-    int layer,
-    String name,
-    double a,
-    double b, {
-    void Function(bool done, String why)? then,
-  }) {
-    _settleActiveBeforeNewGesture();
-    final m = ws.inside;
-    if (m == null) return;
-    m.dragStart(layer);
-    m.dragUpdate(name, a, b);
-    ws.after(m.dragEnd(keep: true), then ?? _defaultRefusal);
-  }
-
   /// Runs a settled multi-layer atomic drag batch inside one undo group, closing any active
   /// hover or carry gesture first. Returns the `endUndoGroup` ticket (or 0 when disconnected).
   int commitAtomicBatch(void Function(Motolii m) writes) {

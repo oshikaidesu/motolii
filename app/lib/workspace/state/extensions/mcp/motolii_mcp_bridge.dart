@@ -9,6 +9,8 @@ import 'dart:ui' as ui;
 import 'package:acpd/acpd.dart' show HttpHeader, McpServer, McpServerHttp;
 
 import 'package:motolii/bridge/motolii.dart' show Motolii;
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerBoundsOf;
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
@@ -28,7 +30,7 @@ import 'package:motolii/workspace/inspector_feed/cards.dart' show valueCards;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show codeOfCard;
 import 'package:motolii/workspace/state/extensions/mcp/agent_context.dart'
-    show cardValueLines;
+    show cardValueLines, sceneHasAudio;
 import 'package:motolii/workspace/state/extensions/mcp/shelf_curation.dart'
     show
         AgentEffectEntry,
@@ -40,8 +42,6 @@ import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_ser
         customPanelCtxJson,
         customPanelListRaw,
         invalidateShelfCaches,
-        layerPxRect,
-        layerStageRect,
         openVismPanelInDock;
 import 'package:motolii/workspace/state/extensions/custom_panel/panel_ops_async.dart'
     show applyPanelOpsAsync;

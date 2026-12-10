@@ -3,9 +3,9 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+    show documentPoint;
 import 'package:motolii/workspace/state/document/engine_access.dart'
-    show projectSession;
+    show projectOpen, projectSession;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
@@ -24,7 +24,7 @@ class StageTrail {
   (Object?, List<Offset>?) _trail = (null, null);
   List<Offset>? of(WorkspaceController ws, int? selected) {
     final t = selected;
-    if (!isConnected(ws) ||
+    if (!projectOpen(ws) ||
         t == null ||
         const {'camera', 'light'}.contains(layerWord(ws, t, 'kind')) ||
         (layerWord(ws, t, 'kind') == 'text' &&
@@ -51,7 +51,7 @@ class StageTrail {
               final c = ws.composition.size.center(Offset.zero),
                   pts = [
                     for (var i = 0; i + 1 < p.length; i += 4)
-                      c + Offset(p[i], -p[i + 1]) * stagePointsPerUnit(ws),
+                      c + Offset(p[i], -p[i + 1]) * (documentPoint(ws) ?? 1),
                   ];
               rebuild(
                 () => _trail = (

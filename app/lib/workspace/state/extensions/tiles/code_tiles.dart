@@ -20,24 +20,30 @@ abstract final class CodeTiles {
   /// The cache path of a code file's still PNG (with `_0.jpg`…`_15.jpg` beside it).
   static String home(String file) => tileHome('program16', file);
 
-  /// True while [file]'s code thumbnail is queued or rendering.
-  static bool isPending(String file) {
+  static ({String key, bool fresh, bool busy})? _statusOf(String file) {
     final written = modifiedOf(file);
-    if (written == null) return false;
+    if (written == null) return null;
     final to = home(file);
     bool since(String p) {
       final mt = modifiedOf(p);
       return mt != null && !mt.isBefore(written);
     }
 
-    if (since(to) || since('$to.none')) return false;
-    final key = '$file $written';
+    final fresh = since(to) || since('$to.none');
+    // Treat a leftover .trying marker older than 2 minutes as stale so a prior crash can retry.
     final tryingAt = modifiedOf('$to.trying');
     final busy =
         tryingAt != null &&
         !tryingAt.isBefore(written) &&
         DateTime.now().difference(tryingAt) < const Duration(minutes: 2);
-    return _tiles.isPendingKey(key) || busy;
+    return (key: '$file $written', fresh: fresh, busy: busy);
+  }
+
+  /// True while [file]'s code thumbnail is queued or rendering.
+  static bool isPending(String file) {
+    final st = _statusOf(file);
+    if (st == null || st.fresh) return false;
+    return _tiles.isPendingKey(st.key) || st.busy;
   }
 
   /// Queues the code files whose tile has not been drawn since the file last changed.
@@ -46,23 +52,9 @@ abstract final class CodeTiles {
     if (envVar('FLUTTER_TEST') == 'true') return;
     _tiles.onDrawn = (_) => changed();
     for (final f in files) {
-      final written = modifiedOf(f);
-      if (written == null) continue;
-      final to = home(f);
-      bool since(String p) {
-        final mt = modifiedOf(p);
-        return mt != null && !mt.isBefore(written);
-      }
-
-      // Treat a leftover .trying marker older than 2 minutes as stale so a prior crash can retry.
-      final trying = '$to.trying';
-      final tryingAt = modifiedOf(trying);
-      final busy =
-          tryingAt != null &&
-          !tryingAt.isBefore(written) &&
-          DateTime.now().difference(tryingAt) < const Duration(minutes: 2);
-      if (!since(to) && !since('$to.none') && !busy) {
-        _tiles.ask('$f $written', (f, to));
+      final st = _statusOf(f);
+      if (st != null && !st.fresh && !st.busy) {
+        _tiles.ask(st.key, (f, home(f)));
       }
     }
     _tiles.start();

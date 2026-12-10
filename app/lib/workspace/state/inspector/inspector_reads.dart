@@ -94,9 +94,6 @@ bool stageHasKeys(WorkspaceController ws) =>
 Set<String> shapingNamesOf(WorkspaceController ws) =>
     ws.inside?.shaping ?? const {};
 
-/// What identifies the open project: a new one differs from the one before, so the panel keeps its cards per project.
-Object? openProjectToken(WorkspaceController ws) => ws.inside;
-
 /// True when [name] is an ISF transition's `endImage` layer input.
 bool isEndImageParam(String name) =>
     name == 'endImage' || name.endsWith('_endImage');

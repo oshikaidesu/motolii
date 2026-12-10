@@ -16,12 +16,13 @@ import 'package:motolii/workspace/stage/stage_previews.dart';
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/view_painter.dart';
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stagePathHandles, stagePathPoints;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 /// Maps a handle axis vector [dir] to the nearest 45-degree directional resize cursor.
@@ -299,7 +300,7 @@ class StageCanvasStack extends StatelessWidget {
             ),
           ),
         ),
-      if (!quiet && editingPath && selected != null && isConnected(ws))
+      if (!quiet && editingPath && selected != null && projectOpen(ws))
         IgnorePointer(
           child: CustomPaint(
             size: Size.infinite,

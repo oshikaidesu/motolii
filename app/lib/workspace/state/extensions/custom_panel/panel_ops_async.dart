@@ -19,12 +19,11 @@ import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_ser
         PanelOpEmitter,
         applyPanelUiOps,
         isStandaloneUndoOp,
-        normalizePanelColorWord,
         validatePanelOpPaths;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder, shelvesFolder;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
-    show validateAndNormalizeOps;
+    show validateAndNormalizeOps, normalizePropWord;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/storage/io/disk.dart' show existsFile;
 
@@ -537,7 +536,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
                   layer: o.layer,
                   name: o.name,
                   number: o.value ?? 0,
-                  word: normalizePanelColorWord(o.name, o.word),
+                  word: normalizePropWord(o.name, o.word),
                 ),
                 'set(layer:${o.layer}, ${o.name}=${o.value})',
               );

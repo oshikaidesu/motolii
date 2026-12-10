@@ -31,3 +31,8 @@ int addElement(WorkspaceController ws, String file, double at) =>
 /// or 0 for none) as the layer it is made from. Returns its ticket.
 int adaptCode(WorkspaceController ws, int layer, String file) =>
     ws.inside?.later('adapter', layer: layer, word: file) ?? 0;
+
+/// Attaches a custom `.mat` shader or procedural `solids/*.js` [file] to [layer]
+/// (`-1` targets the layer just created in an active undo group).
+int addEffectFile(WorkspaceController ws, int layer, String file) =>
+    ws.inside?.later('fx_file', layer: layer, word: file) ?? 0;

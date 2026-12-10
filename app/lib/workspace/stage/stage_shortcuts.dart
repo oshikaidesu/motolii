@@ -24,11 +24,12 @@ import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_pointer.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection, clickLayer;
 
@@ -252,7 +253,7 @@ class StageTapDispatcher {
       return; // A stroke is drawn, not clicked.
     }
     if (toolMake == 'camera') {
-      if (isConnected(ws) && !ws.hasCamera) {
+      if (projectOpen(ws) && !ws.hasCamera) {
         ensureCameraLayer(ws, keepTool: true);
         return;
       }

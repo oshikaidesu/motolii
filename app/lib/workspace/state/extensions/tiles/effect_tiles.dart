@@ -107,7 +107,6 @@ abstract final class EffectTiles {
 
   /// Its moving pictures: home_0.jpg … home_15.jpg beside its still (none for a tile not drawn here).
   static String frame(String home, int k) => tileFrame(home, k);
-  static String drawnFrame(String home, int k) => tileDrawnFrame(home, k);
 
   static String get own => motoliiOwn;
 
@@ -202,13 +201,6 @@ abstract final class EffectTiles {
         again,
       ); // A copy is several events, so read once it has settled.
     });
-  }
-
-  /// Draws the tiles of effects on the shelf that are not drawn yet. One drawn before (in this run or another) is shown at once. The rest are queued,
-  /// the user's own at the head (they were just put in), drawn a few at a time and shown as each batch finishes.
-  static void ask(WorkspaceController ws, void Function() changed) {
-    final m = ws.inside;
-    if (m != null) _ask(m, changed);
   }
 
   static void _ask(Motolii m, void Function() changed) {

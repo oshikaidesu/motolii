@@ -7,8 +7,7 @@ import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 
 import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
@@ -19,6 +18,8 @@ import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// Owns non-drag click selection, double-click lane keyframing, and marquee box selection.
 class TrackTapSelection {
@@ -149,7 +150,7 @@ class TrackTapSelection {
     _downAlt = false;
     clearPending();
 
-    if (wasAlt && isConnected(ws)) {
+    if (wasAlt && projectOpen(ws)) {
       final hit = latchedHit ?? hitAt(p);
       if (hit case BarBodyHit(:final layer) || BarTrimHit(:final layer)) {
         timeline_service.toggleWorkClamp(ws, target: layer);
@@ -171,7 +172,7 @@ class TrackTapSelection {
       return;
     }
     if (pending?.clear == true) {
-      if (isConnected(ws)) {
+      if (projectOpen(ws)) {
         final hit = latchedHit ?? hitAt(p);
         if (hit is LaneBlankHit) {
           if (_checkLaneDoubleClick(
@@ -192,7 +193,7 @@ class TrackTapSelection {
       return;
     }
 
-    if (!isConnected(ws)) return;
+    if (!projectOpen(ws)) return;
     switch (latchedHit ?? hitAt(p)) {
       case LaneStretchHit(:final layer, :final property) ||
           LaneBlankHit(:final layer, :final property):

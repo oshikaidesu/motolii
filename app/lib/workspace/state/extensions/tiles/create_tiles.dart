@@ -14,12 +14,7 @@ import 'package:motolii/workspace/state/extensions/tiles/tile_knob.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_queue.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart'
-    show WorkspaceController, defaultTextFont;
-
-/// Attaches a custom `.mat` shader or procedural `solids/*.js` [file] to [layer]
-/// (`-1` targets the layer just created in an active undo group).
-int addEffectFile(WorkspaceController ws, int layer, String file) =>
-    ws.inside?.later('fx_file', layer: layer, word: file) ?? 0;
+    show defaultTextFont;
 
 typedef _CreateJob = ({String kind, String name, String file, String home});
 

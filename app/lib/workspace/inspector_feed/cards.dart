@@ -35,7 +35,7 @@ List<CardDeclaration>? valueCards(
   // The inspector takes a card's current value (its @default) only when it builds the cards anew.
   final shape =
       '${layerCardsOf(ws, t)}|${soundLayer(ws, t)}|${(layerValue(ws, t, 'clip', 0) ?? 0) > .5}|${ws.layers.map((l) => l.name).join(',')}';
-  final project = openProjectToken(ws);
+  final project = projectSession(ws);
   if (cache.lookup(t, shape, project) case final hit?) {
     return hit;
   }

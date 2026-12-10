@@ -20,6 +20,8 @@ import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 final _panelListCache = Expando<(int, List<PanelDescriptor>)>('jsPanelList');
 
@@ -99,7 +101,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
     _panelGestureActive = false;
     final ws = _liveWs;
     _liveWs = null;
-    if (ws != null && customPanelsReady(ws)) {
+    if (ws != null && projectOpen(ws)) {
       if (ws.live.isCarry) {
         ws.live.letGo(keep: true);
       } else if (ws.live.isOpen) {
@@ -114,7 +116,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
     Object? value, {
     bool live = false,
   }) {
-    if (!customPanelsReady(ws)) return;
+    if (!projectOpen(ws)) return;
     final presets = readPanelPresets(widget.panel.name);
     final ctxJson = customPanelCtxJson(ws, _stateOf(ws), presets: presets);
     final actionJson = jsonEncode({'id': id, 'value': value, 'live': live});
@@ -154,7 +156,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
       WorkspaceAspect.picked,
       WorkspaceAspect.view,
     });
-    if (!customPanelsReady(ws)) {
+    if (!projectOpen(ws)) {
       return Center(
         child: Text(
           'Open a project to run panels',

@@ -11,25 +11,26 @@ import 'package:motolii/widgets/gestures/gestures.dart';
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
+import 'package:motolii/workspace/state/layers/layer_edits.dart'
+    show groupBegin, groupEnd;
+import 'package:motolii/workspace/state/media/create_service.dart'
+    show addLayer;
 
 /// Creates and selects a camera layer immediately when none exists yet.
 /// When [keepTool] is true (e.g. triggered from the Camera tool), stays on the Camera tool.
 void ensureCameraLayer(WorkspaceController ws, {bool keepTool = false}) {
-  if (!isConnected(ws) || ws.hasCamera) return;
-  stageBeginUndoStep(ws);
+  if (!projectOpen(ws) || ws.hasCamera) return;
+  groupBegin(ws);
   var made = 0;
-  ws.after(
-    stageAddLayer(ws, name: 'camera', word: 'camera'),
-    null,
-    (t) => made = t,
-  );
-  ws.after(stageEndUndoStep(ws), (done, _) {
+  ws.after(addLayer(ws, 'camera', 'camera'), null, (t) => made = t);
+  ws.after(groupEnd(ws), (done, _) {
     if (!done || made <= 0) return;
     ws.select(made);
     if (!keepTool) ws.setView('stage.tool', 0);
@@ -49,7 +50,7 @@ Offset? cameraFrameRollKnob(List<Offset> frame) {
 
 /// The layer ID camera [cam] is currently locked onto, or null when free.
 int? cameraTargetOf(WorkspaceController ws, int cam) {
-  if (!isConnected(ws)) return null;
+  if (!projectOpen(ws)) return null;
   final at = ws.frame / ws.composition.frameRate;
   final id = (layerValue(ws, cam, 'target', at) ?? 0).round();
   return id > 0 ? id : null;
@@ -66,7 +67,7 @@ void _putCameraValues(
 /// Locks camera [cam] onto [targetId] (Z-target), resetting frame offset so the subject sits centered.
 /// Keys `target` and offsets at the playhead when animating or already keyed, enabling smooth A->B transitions.
 void cameraLockTarget(WorkspaceController ws, int cam, int targetId) {
-  if (!isConnected(ws) || cam == targetId) return;
+  if (!projectOpen(ws) || cam == targetId) return;
   _putCameraValues(ws, cam, {
     'target': targetId.toDouble(),
     'x': 0,
@@ -77,7 +78,7 @@ void cameraLockTarget(WorkspaceController ws, int cam, int targetId) {
 
 /// Releases Z-target on [cam] without jumping by baking the target's current position into the camera frame.
 void cameraReleaseTarget(WorkspaceController ws, int cam) {
-  if (!isConnected(ws)) return;
+  if (!projectOpen(ws)) return;
   final targetId = cameraTargetOf(ws, cam);
   if (targetId == null) return;
   final at = ws.frame / ws.composition.frameRate;
@@ -97,14 +98,14 @@ void cameraReleaseTarget(WorkspaceController ws, int cam) {
 
 /// Resets 3D look-in tilt/pan back to flat 0°/0° (pure Boxcam view).
 void cameraResetTilt(WorkspaceController ws, int cam) {
-  if (!isConnected(ws)) return;
+  if (!projectOpen(ws)) return;
   _putCameraValues(ws, cam, {'rotate_x': 0, 'rotate_y': 0});
 }
 
 /// Aligns camera [cam]'s look-in angle (`rotate_y`, `rotate_x`) to face the current
 /// 3D View angle squarely, keeping frame size and position/Z-target intact.
 void cameraAlignToView(WorkspaceController ws, int cam) {
-  if (!isConnected(ws) || !ws.freeEye) return;
+  if (!projectOpen(ws) || !ws.freeEye) return;
   final yaw = ws.eye[0];
   final pitch = ws.eye[1].clamp(-89.0, 89.0);
   _putCameraValues(ws, cam, {'rotate_y': yaw, 'rotate_x': pitch});
@@ -209,7 +210,7 @@ class CameraGestures extends ChangeNotifier {
       _dollyAt = null;
       _dollyWs = null;
       _dollyToken = null;
-      if (isConnected(ws)) {
+      if (projectOpen(ws)) {
         ws.live.letGo(keep: true, token: token);
       }
     });
@@ -226,7 +227,7 @@ class CameraGestures extends ChangeNotifier {
       _dollyAt = null;
       _dollyWs = null;
       _dollyToken = null;
-      if (ws != null && isConnected(ws)) {
+      if (ws != null && projectOpen(ws)) {
         ws.live.letGo(keep: keep, token: token);
       }
     }
@@ -355,7 +356,7 @@ class CameraGestures extends ChangeNotifier {
   /// Returns false, having done nothing, when the drag in progress is not an orbit or a gizmo's.
   bool dragUpdate(Offset local) {
     final h = _drag.held, ws = _stage.workspace;
-    if (h == null || !isConnected(ws)) return false;
+    if (h == null || !projectOpen(ws)) return false;
     if (h.by == 'gizmo roll' && _rollFrom != null) {
       final r = _rollFrom!;
       final now = local - r.middle;

@@ -296,7 +296,6 @@ void main() {
 
     // Inside circle center: hits Circle (4) then UnderRect (6), skipping locked 1 & 3.
     expect(ArtGeometry.hits(scene, const Offset(100, 100)), [4, 6]);
-    expect(ArtGeometry.hit(scene, const Offset(100, 100)), 4);
 
     // Corner of circle's bounding box (145, 145): outside circle AND outside UnderRect's tight seen rect.
     expect(ArtGeometry.hits(scene, const Offset(145, 145)), isEmpty);

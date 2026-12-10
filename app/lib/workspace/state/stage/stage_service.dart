@@ -18,9 +18,6 @@ double stageLasts(WorkspaceController ws, int layer) =>
 /// Project length in seconds.
 double stageSeconds(WorkspaceController ws) => ws.inside?.seconds ?? 0;
 
-/// Canvas points per stage unit at z = 0.
-double stagePointsPerUnit(WorkspaceController ws) => ws.inside?.point ?? 1;
-
 /// Layers in document order.
 List<int> stageLayers(WorkspaceController ws) => ws.inside?.layers ?? const [];
 
@@ -102,37 +99,6 @@ Future<List<double>?> stageMotionPath(
 }) => ws.inside?.path(layer, from: from, to: to, n: n) ?? Future.value(null);
 
 // ---- writes: each is one engine call, queued without waiting (see MotoliiWrites) -----------------------------------------
-
-void stageBeginUndoStep(WorkspaceController ws) => ws.inside?.beginUndoGroup();
-
-int stageEndUndoStep(WorkspaceController ws) => ws.inside?.endUndoGroup() ?? 0;
-
-/// Layer -1 = the one just added.
-int stageSetValue(
-  WorkspaceController ws, {
-  required int layer,
-  required String name,
-  required double number,
-}) => ws.inside?.setLater(layer, name, number) ?? 0;
-
-int stageSetWord(
-  WorkspaceController ws, {
-  required int layer,
-  required String name,
-  required String word,
-}) => ws.inside?.sayLater(layer, name, word) ?? 0;
-
-int stageAddLayer(
-  WorkspaceController ws, {
-  required String name,
-  required String word,
-}) => ws.inside?.addLater(name: name, word: word) ?? 0;
-
-int stageRaiseLayer(
-  WorkspaceController ws, {
-  required int layer,
-  required double number,
-}) => ws.inside?.raiseLater(layer, number) ?? 0;
 
 /// [word] 'off' removes the guide.
 int stageGuide(

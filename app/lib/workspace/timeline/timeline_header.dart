@@ -17,8 +17,7 @@ import 'package:motolii/widgets/gestures/text_gestures.dart';
 import 'package:motolii/widgets/painting/timeline_painters.dart'
     show TimelineGlyphs;
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -27,6 +26,8 @@ import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_speed.dart';
 import 'package:motolii/widgets/primitives/mini_slider.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// The timeline header. Narrow widths drop the total time, then the project name and layer summary, then the zoom slider.
 class TimelineHeader extends StatelessWidget {
@@ -463,7 +464,7 @@ class _TempoState extends State<_Tempo> {
   @override
   Widget build(BuildContext context) {
     final ws = widget.ws, bpm = ws.bpm;
-    if (!isConnected(ws)) return const SizedBox.shrink();
+    if (!projectOpen(ws)) return const SizedBox.shrink();
     if (!_typing) {
       return Pressable(
         key: const ValueKey('ws-tl-bpm'),

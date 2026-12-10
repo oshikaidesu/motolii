@@ -4,9 +4,6 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-/// Whether the window is connected to an engine. False for the sample document.
-bool isConnected(WorkspaceController ws) => ws.inside != null;
-
 /// The time of the frame the stage last drew, in seconds. Null when not connected.
 double? documentNow(WorkspaceController ws) => ws.inside?.now;
 

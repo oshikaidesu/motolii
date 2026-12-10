@@ -6,13 +6,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// The slip edit of a video layer: where its whole source file lies along the row, and the drag that moves it.
 /// It notifies its listeners each time a drag has slipped the layer.
@@ -33,7 +33,7 @@ class SlipEdit extends ChangeNotifier {
   /// It is null when the layer is not a video or the file's length has not been read yet.
   (int, int)? wholeOf(WorkspaceController ws, Layer l) {
     final media = l.media;
-    if (!isConnected(ws) || media == null || media.still) {
+    if (!projectOpen(ws) || media == null || media.still) {
       return null;
     }
     final seconds = _media.secondsOf(ws, media.file);

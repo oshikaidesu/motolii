@@ -6,21 +6,15 @@ import 'package:motolii/workspace/state/layer.dart';
 /// Which rows the user has opened in the timeline: the lanes of keyframed properties under a layer, and the members of a group.
 /// Only the rows fold. The document does not know of it and the file does not save it.
 class RowFolds {
-  /// Creates it with every row closed. [animating] says whether Animate is on, which opens every layer's lanes.
-  /// [onChanged] is called after every change.
-  RowFolds({
-    required this._animating,
-    required this._layers,
-    required this._onChanged,
-  });
+  /// Creates it with every row closed. [onChanged] is called after every change.
+  RowFolds({required this._layers, required this._onChanged});
 
-  final bool Function() _animating;
   final List<Layer> Function() _layers;
   final VoidCallback _onChanged;
 
-  // Which layers show their keyframed properties in lanes under their rows. The user opens them (After Effects' twirl,
-  // Ableton's unfolded track). With Animate on, every layer is open and only the ones the user shut are tracked.
-  final _lanesOpen = <int>{}, _lanesShut = <int>{};
+  // Which layers show their keyframed properties in lanes under their rows (After Effects' twirl,
+  // Ableton's unfolded track).
+  final _lanesOpen = <int>{};
   final _seenLanes = <int, Set<String>>{};
   final _seenLinks = <int, Set<int>>{};
   bool _hasSeen = false;
@@ -30,18 +24,12 @@ class RowFolds {
   /// timeline scroll position does not jump away from the layer being edited.
   bool lanesOpen(int id) => _lanesOpen.contains(id);
 
-  /// Whether the user opened the lanes of what a relation aims at.
-  bool aimsOpen(int id) => _lanesOpen.contains(id);
-
   /// Opens the lanes of the layers [ids] when none of them is open, else shuts them all.
   void twirl(Iterable<int> ids) {
     final open = ids.any(lanesOpen);
     open ? _lanesOpen.removeAll(ids) : _lanesOpen.addAll(ids);
     _onChanged();
   }
-
-  /// Forgets which lanes the user shut while Animate held every layer open. It tells no one: the caller does.
-  void forgetShut() => _lanesShut.clear();
 
   /// Auto-opens a layer's keyframe lanes when a new animated property appears on an already-known layer.
   /// Initial project reads only seed the baseline so opening an animated project never expands every row.
@@ -102,12 +90,8 @@ class RowFolds {
 
   /// Closes all unfolded lanes and groups when switching projects.
   void reset() {
-    final had =
-        _lanesOpen.isNotEmpty ||
-        _lanesShut.isNotEmpty ||
-        _groupsOpen.isNotEmpty;
+    final had = _lanesOpen.isNotEmpty || _groupsOpen.isNotEmpty;
     _lanesOpen.clear();
-    _lanesShut.clear();
     _groupsOpen.clear();
     _seenLanes.clear();
     _seenLinks.clear();
@@ -129,10 +113,8 @@ class RowFolds {
     // The group's own keyframe lanes follow it: one triangle per row
     if (open) {
       _lanesOpen.add(id);
-      _lanesShut.remove(id);
     } else {
       _lanesOpen.remove(id);
-      if (_animating()) _lanesShut.add(id);
     }
     _onChanged();
   }

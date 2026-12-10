@@ -283,11 +283,7 @@ void main() {
       Layer(10, 'Group', LayerKind.group, 0, 90, const []),
       Layer(1, 'Circle', LayerKind.shape, 0, 90, const []),
     ];
-    final folds = RowFolds(
-      animating: () => false,
-      layers: () => layers,
-      onChanged: () {},
-    );
+    final folds = RowFolds(layers: () => layers, onChanged: () {});
     folds.syncWithLayers();
     expect(folds.groupOpen(10), isFalse);
 

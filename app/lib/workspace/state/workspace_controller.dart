@@ -114,7 +114,6 @@ class WorkspaceController extends ChangeNotifier {
 
   List<Layer> get layers => project.layers;
   Map<int, int> get labelColors => project.labelColors;
-  Color labelColorOf(int id) => project.labelColorOf(id);
   Motolii? get inside => project.inside;
   VoidCallback? get refit => project.refit;
   set refit(VoidCallback? reopen) => project.refit = reopen;
@@ -433,18 +432,15 @@ class WorkspaceController extends ChangeNotifier {
   bool get animating => inside?.keyingNow ?? false;
   set animating(bool on) {
     inside?.keying(on);
-    if (!on) folds.forgetShut();
     _tell(WorkspaceAspect.animating);
   }
 
   /// Which timeline rows are expanded.
   late final folds = RowFolds(
-    animating: () => animating,
     layers: () => layers,
     onChanged: () => _tell(WorkspaceAspect.animating),
   );
   bool lanesOpen(int id) => folds.lanesOpen(id);
-  bool aimsOpen(int id) => folds.aimsOpen(id);
   void twirl(Iterable<int> ids) => folds.twirl(ids);
   bool groupOpen(int id) => folds.groupOpen(id);
   void turnGroup(int id) {

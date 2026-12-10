@@ -59,18 +59,8 @@ void configureMediaPreviewForTest({
 
 /// Clears in-memory preview caches and optionally resets test overrides.
 void resetMediaPreviewCachesForTest({bool clearOverrides = false}) {
-  _waveCache.clear();
-  _waveInFlight.clear();
-  for (final (_, c) in _waveQueue) {
-    if (!c.isCompleted) c.complete(const (peaks: <double>[], rms: <double>[]));
-  }
-  _waveQueue.clear();
-  _spriteCache.clear();
-  _spriteInFlight.clear();
-  for (final (_, c) in _spriteQueue) {
-    if (!c.isCompleted) c.complete(null);
-  }
-  _spriteQueue.clear();
+  _waveLoader.clear();
+  _spriteLoader.clear();
   _waveWrites = 0;
   _spriteWrites = 0;
   if (clearOverrides) {
@@ -164,63 +154,97 @@ WaveformEnvelope computeWaveformFromPcm(Uint8List pcmBytes, {int bars = 64}) {
   return (peaks: peaks, rms: rms);
 }
 
-final _waveCache = <String, WaveformEnvelope>{};
-final _waveInFlight = <String, Future<WaveformEnvelope>>{};
-final _waveQueue =
-    <(({String file, String key}), Completer<WaveformEnvelope>)>[];
-int _waveRunning = 0;
+class _AsyncCacheQueue<T> {
+  _AsyncCacheQueue({
+    required this.tag,
+    required this.emptyValue,
+    required this.shouldCache,
+    required this.compute,
+    this.isHitValid,
+  });
+
+  final String tag;
+  final T emptyValue;
+  final bool Function(T value) shouldCache;
+  final Future<T> Function(String file, String key) compute;
+  final bool Function(T value)? isHitValid;
+
+  final _cache = <String, T>{};
+  final _inFlight = <String, Future<T>>{};
+  final _queue = <(({String file, String key}), Completer<T>)>[];
+  int _running = 0;
+
+  void clear() {
+    _cache.clear();
+    _inFlight.clear();
+    for (final (_, c) in _queue) {
+      if (!c.isCompleted) c.complete(emptyValue);
+    }
+    _queue.clear();
+  }
+
+  Future<T> fetch(String prefix, String file) {
+    final stat = fileStatBrief(file);
+    if (stat == null) {
+      developer.log(
+        '$tag skipped (file missing): $file',
+        name: 'motolii.media',
+      );
+      return Future.value(emptyValue);
+    }
+    final key = mediaPreviewCacheKey(prefix, file, stat: stat);
+    if (_cache[key] case final hit? when (isHitValid?.call(hit) ?? true)) {
+      return Future.value(hit);
+    }
+    if (_inFlight[key] case final pend?) return pend;
+    final c = Completer<T>();
+    _inFlight[key] = c.future;
+    _queue.add(((file: file, key: key), c));
+    _pump();
+    return c.future;
+  }
+
+  void _pump() {
+    while (_running < _maxConcurrent && _queue.isNotEmpty) {
+      final (job, comp) = _queue.removeLast();
+      _running++;
+      unawaited(
+        compute(job.file, job.key)
+            .then((value) {
+              if (shouldCache(value)) _cache[job.key] = value;
+              _inFlight.remove(job.key);
+              if (!comp.isCompleted) comp.complete(value);
+            })
+            .catchError((Object error, StackTrace stack) {
+              developer.log(
+                '$tag job failed for ${job.file}: $error',
+                name: 'motolii.media',
+                error: error,
+                stackTrace: stack,
+              );
+              _inFlight.remove(job.key);
+              if (!comp.isCompleted) comp.complete(emptyValue);
+            })
+            .whenComplete(() {
+              _running--;
+              _pump();
+            }),
+      );
+    }
+  }
+}
+
+final _waveLoader = _AsyncCacheQueue<WaveformEnvelope>(
+  tag: 'waveform',
+  emptyValue: const (peaks: <double>[], rms: <double>[]),
+  shouldCache: (env) => env.peaks.isNotEmpty,
+  compute: _computeWaveJob,
+);
 int _waveWrites = 0;
 
 /// Returns a cached 64-bin `(peaks, rms)` envelope for audio [file].
-Future<WaveformEnvelope> mediaWaveformEnvelope(String file) {
-  final stat = fileStatBrief(file);
-  if (stat == null) {
-    developer.log(
-      'waveform skipped (file missing): $file',
-      name: 'motolii.media',
-    );
-    return Future.value(const (peaks: <double>[], rms: <double>[]));
-  }
-  final key = mediaPreviewCacheKey('wave_v2', file, stat: stat);
-  if (_waveCache[key] case final hit?) return Future.value(hit);
-  if (_waveInFlight[key] case final pend?) return pend;
-  final c = Completer<WaveformEnvelope>();
-  _waveInFlight[key] = c.future;
-  _waveQueue.add(((file: file, key: key), c));
-  _pumpWaveQueue();
-  return c.future;
-}
-
-void _pumpWaveQueue() {
-  while (_waveRunning < _maxConcurrent && _waveQueue.isNotEmpty) {
-    final (job, comp) = _waveQueue.removeLast();
-    _waveRunning++;
-    unawaited(
-      _computeWaveJob(job.file, job.key)
-          .then((env) {
-            if (env.peaks.isNotEmpty) _waveCache[job.key] = env;
-            _waveInFlight.remove(job.key);
-            if (!comp.isCompleted) comp.complete(env);
-          })
-          .catchError((Object error, StackTrace stack) {
-            developer.log(
-              'waveform job failed for ${job.file}: $error',
-              name: 'motolii.media',
-              error: error,
-              stackTrace: stack,
-            );
-            _waveInFlight.remove(job.key);
-            if (!comp.isCompleted) {
-              comp.complete(const (peaks: <double>[], rms: <double>[]));
-            }
-          })
-          .whenComplete(() {
-            _waveRunning--;
-            _pumpWaveQueue();
-          }),
-    );
-  }
-}
+Future<WaveformEnvelope> mediaWaveformEnvelope(String file) =>
+    _waveLoader.fetch('wave_v2', file);
 
 WaveformEnvelope? _readWaveDisk(String cachePath) {
   if (!existsFile(cachePath)) return null;
@@ -298,63 +322,18 @@ Future<WaveformEnvelope> _computeWaveJob(String file, String key) async {
   return env;
 }
 
-final _spriteCache = <String, VideoPreviewSprite>{};
-final _spriteInFlight = <String, Future<VideoPreviewSprite?>>{};
-final _spriteQueue =
-    <(({String file, String key}), Completer<VideoPreviewSprite?>)>[];
-int _spriteRunning = 0;
+final _spriteLoader = _AsyncCacheQueue<VideoPreviewSprite?>(
+  tag: 'sprite',
+  emptyValue: null,
+  shouldCache: (sprite) => sprite != null,
+  isHitValid: (hit) => hit != null && existsFile(hit.path),
+  compute: _computeSpriteJob,
+);
 int _spriteWrites = 0;
 
 /// Extracts and caches a single 8x6 JPEG sprite sheet (up to 3s @ 16fps) for video [file].
-Future<VideoPreviewSprite?> mediaVideoPreviewSprite(String file) {
-  final stat = fileStatBrief(file);
-  if (stat == null) {
-    developer.log(
-      'sprite skipped (file missing): $file',
-      name: 'motolii.media',
-    );
-    return Future.value(null);
-  }
-  final key = mediaPreviewCacheKey('sprite_v1', file, stat: stat);
-  if (_spriteCache[key] case final hit? when existsFile(hit.path)) {
-    return Future.value(hit);
-  }
-  if (_spriteInFlight[key] case final pend?) return pend;
-  final c = Completer<VideoPreviewSprite?>();
-  _spriteInFlight[key] = c.future;
-  _spriteQueue.add(((file: file, key: key), c));
-  _pumpSpriteQueue();
-  return c.future;
-}
-
-void _pumpSpriteQueue() {
-  while (_spriteRunning < _maxConcurrent && _spriteQueue.isNotEmpty) {
-    final (job, comp) = _spriteQueue.removeLast();
-    _spriteRunning++;
-    unawaited(
-      _computeSpriteJob(job.file, job.key)
-          .then((sprite) {
-            if (sprite != null) _spriteCache[job.key] = sprite;
-            _spriteInFlight.remove(job.key);
-            if (!comp.isCompleted) comp.complete(sprite);
-          })
-          .catchError((Object error, StackTrace stack) {
-            developer.log(
-              'sprite job failed for ${job.file}: $error',
-              name: 'motolii.media',
-              error: error,
-              stackTrace: stack,
-            );
-            _spriteInFlight.remove(job.key);
-            if (!comp.isCompleted) comp.complete(null);
-          })
-          .whenComplete(() {
-            _spriteRunning--;
-            _pumpSpriteQueue();
-          }),
-    );
-  }
-}
+Future<VideoPreviewSprite?> mediaVideoPreviewSprite(String file) =>
+    _spriteLoader.fetch('sprite_v1', file);
 
 bool _hasJpegHeader(String path) {
   final head = readBytesAt(path, 0, 2);

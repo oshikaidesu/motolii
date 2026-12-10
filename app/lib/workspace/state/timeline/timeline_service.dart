@@ -1,14 +1,13 @@
 // Engine calls the timeline makes: switches, keys, markers, work area, tempo, drags and media reads.
 import 'dart:math' as math;
 
-import 'package:motolii/bridge/motolii.dart' show Motolii, mediaSecondsOf;
+import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_document.dart';
-import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/project/window_settings.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
-    show SlideEntry, cacheSlide;
+    show SlideEntry, cacheSlide, frameRateOf;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/layer.dart';
@@ -158,12 +157,6 @@ int moveMarker(WorkspaceController ws, double from, double to, String name) {
 int setWorkArea(WorkspaceController ws, double from, double to) =>
     ws.inside?.later('work', number: from, word: '$to') ?? 0;
 
-int _frameRateOf(Motolii m, int? fps) {
-  if (fps != null && fps > 0) return fps;
-  final docFps = (m.value(0, 'frame_rate', 0) ?? 0).round();
-  return docFps > 0 ? docFps : CompositionSettings.defaultFrameRate;
-}
-
 /// Appends the companion writes of an Option+drag group bulk trim inside an open
 /// [LiveEdit.commitCarryBatch] transaction: updates `element_length` on affected
 /// groups so extended children play instead of freezing, and applies head/tail
@@ -180,7 +173,7 @@ void appendGroupBulkTrimWrites(
   Map<int, ({int inF, int outF})> nextPeerSpans = const {},
   int? fps,
 }) {
-  final frameRate = _frameRateOf(m, fps);
+  final frameRate = frameRateOf(m, fps);
   m.setLater(
     leadId,
     'element_length',
@@ -225,7 +218,7 @@ void appendMultiBarTrimWrites(
   required Map<int, ({int inF, int outF})> nextPeerSpans,
   int? fps,
 }) {
-  final frameRate = _frameRateOf(m, fps);
+  final frameRate = frameRateOf(m, fps);
   for (final MapEntry(key: peerId, value: next) in nextPeerSpans.entries) {
     final orig = origPeerSpans[peerId];
     if (orig == null) continue;
@@ -358,12 +351,6 @@ List<SlideEntry> cacheSelectedSlide(
   return m == null
       ? const []
       : cacheSlide(m, keys, property: property, fps: ws.composition.frameRate);
-}
-
-/// Length of [file] in seconds (0 for images or unreadable files).
-Future<double> filmSeconds(WorkspaceController ws, String file) {
-  final m = ws.inside;
-  return m == null ? Future.value(0.0) : mediaSecondsOf(m.libPath, file);
 }
 
 /// The PNG path of the video frame at [seconds], or null.

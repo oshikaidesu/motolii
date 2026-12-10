@@ -60,9 +60,7 @@ extension _McpSceneTools on MotoliiMcpBridge {
           },
       ],
       'isolatedGroup': ws.isolatedGroup,
-      'hasAudio': ws.layers.any(
-        (l) => l.kind.name == 'audio' || isSoundLayer(liveNow, l.id),
-      ),
+      'hasAudio': sceneHasAudio(ws),
       'hasCamera': ws.layers.any((l) => l.kind.name == 'camera'),
     };
     scene['paths'] = {

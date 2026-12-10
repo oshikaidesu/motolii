@@ -282,10 +282,6 @@ abstract final class ArtGeometry {
     }
     return fuzzy.isEmpty ? exact : [...exact, ...fuzzy];
   }
-
-  /// The topmost pickable layer under [p] (document px), or null.
-  static int? hit(ArtScene s, Offset p, {double slop = 0}) =>
-      hits(s, p, slop: slop).firstOrNull;
 }
 
 bool _containsLayer(ArtLayer l, ArtBox b, Rect? seen, Offset p, double pad) {

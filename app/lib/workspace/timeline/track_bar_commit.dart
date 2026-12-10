@@ -3,8 +3,6 @@ import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
@@ -15,6 +13,8 @@ import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_span_drag.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// Owns bar/trim/slip drag startup, throttled live span updates, and 1-shot batch commits.
 class TrackBarCommit {
@@ -188,7 +188,7 @@ class TrackBarCommit {
     final block = span.block;
     final moved = span.moved;
 
-    if (block == null || !isConnected(ws)) {
+    if (block == null || !projectOpen(ws)) {
       span.clear();
       onDragStateChanged?.call();
       onNotify();

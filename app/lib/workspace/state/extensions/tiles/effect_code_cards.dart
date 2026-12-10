@@ -10,8 +10,6 @@ import 'package:motolii/storage/io/disk.dart' show existsFolder;
 import 'package:motolii/storage/media/script_files.dart' show linesOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show copyFile, makeFolder, makeFolderOf, writeText;
-import 'package:motolii/workspace/state/document/expression_engine.dart'
-    show supportedIn;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfCopyImages;
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
@@ -578,10 +576,6 @@ void showCodeCell(WorkspaceController ws, String title, {String? tab}) {
   ));
   ws.front('Code');
 }
-
-/// The expression prompts the running expression in [file] supports, asked of the engine (null when it is not a script).
-Future<Map<String, String>?> codeSupport(WorkspaceController ws, String file) =>
-    supportedIn(ws, file);
 
 /// Tells [told] what the engine said of the code [file] it was written as (the last one it accepted stays shown if not),
 /// then reads the workspace again.

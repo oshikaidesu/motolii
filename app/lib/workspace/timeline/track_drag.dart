@@ -7,8 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/layer.dart' show SelectedKeyframe;
 import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
@@ -22,6 +21,8 @@ import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 import 'package:motolii/workspace/timeline/track_bar_commit.dart';
 import 'package:motolii/workspace/timeline/track_keyframe_drag.dart';
 import 'package:motolii/workspace/timeline/track_tap.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// Pointer handling on the track area: bar/keyframe drags, selection box, snap guides.
 class TrackDrag extends ChangeNotifier {
@@ -233,7 +234,7 @@ class TrackDrag extends ChangeNotifier {
   /// Starts sliding a vertical slice of keyframes from the pinned Summary row.
   bool beginSummarySlide(List<SelectedKeyframe> keys, int grabFrame) {
     final ws = workspace;
-    if (ws == null || !isConnected(ws) || keys.isEmpty) return false;
+    if (ws == null || !projectOpen(ws) || keys.isEmpty) return false;
     final wasPending = _commit.isPending;
     _commit.reset();
     if (wasPending) {
@@ -259,7 +260,7 @@ class TrackDrag extends ChangeNotifier {
     required int hi,
   }) {
     final ws = workspace;
-    if (ws == null || !isConnected(ws) || ws.keys.length < 2) return false;
+    if (ws == null || !projectOpen(ws) || ws.keys.length < 2) return false;
     final wasPending = _commit.isPending;
     _commit.reset();
     if (wasPending) {
@@ -335,7 +336,7 @@ class TrackDrag extends ChangeNotifier {
       }
       return;
     }
-    if (!isConnected(ws)) return;
+    if (!projectOpen(ws)) return;
     final snapper = _snapTo(_targets);
     if (!_span.updateBar(
       frameAt,
@@ -415,7 +416,7 @@ class TrackDrag extends ChangeNotifier {
 
   bool _grabHit(Offset p, TrackHit hit) {
     final ws = workspace!, v = _viewport.view;
-    if (!isConnected(ws)) return false;
+    if (!projectOpen(ws)) return false;
 
     switch (hit) {
       case StretchHandleHit(:final isLeft, :final lo, :final hi):

@@ -170,11 +170,7 @@ CardSourceAnalysis analyzeCardSource(String word) {
 
 String? _packageReadmeOf(String src, {String? preferredLang}) {
   final dir = isVismPackPath(src)
-      ? (src.endsWith('.vism')
-            ? src
-            : (src.contains('/')
-                  ? src.substring(0, src.lastIndexOf('/'))
-                  : '.'))
+      ? vismPackDir(src)
       : () {
           final slash = src.lastIndexOf('/');
           if (slash <= 0) return null;

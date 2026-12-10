@@ -36,8 +36,6 @@ import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
     show putDownValue;
 import 'package:motolii/workspace/state/inspector/inspector_values_service.dart'
     show writeNumbers, writeWords;
-import 'package:motolii/workspace/state/layers/layer_edits.dart'
-    show moveLayerBy;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show shiftLayersBy;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -823,7 +821,7 @@ struct VismDemo {
       );
     });
 
-    test('Hover preview, putDownValue, moveLayerBy, and shiftLayersBy all route through LiveEdit without collisions', () {
+    test('Hover preview, putDownValue, and shiftLayersBy all route through LiveEdit without collisions', () {
       final (:ws, :spy) = _makeWorkspace();
       addTearDown(ws.dispose);
 
@@ -883,19 +881,7 @@ struct VismDemo {
       expect(ws.live.isHover, isFalse);
       ws.live.letGo(keep: true);
 
-      // 4. moveLayerBy & shiftLayersBy discard any open hover preview before atomic commit.
-      spy.clear();
-      expect(ws.live.holdHover(1), isTrue);
-      moveLayerBy(ws, 1, 10.0, -5.0, (_, _) {});
-      expect(ws.live.isHover, isFalse);
-      expect(spy.laterCalls.map((e) => '${e.call}:${e.number}').toList(), [
-        'drag_start:0.0',
-        'drag_end:0.0',
-        'drag_start:0.0',
-        'drag_end:1.0',
-      ]);
-      expect(spy.dragUpdates.last.by, 'place');
-
+      // 4. shiftLayersBy discards any open hover preview before atomic commit.
       spy.clear();
       expect(ws.live.holdHover(1), isTrue);
       shiftLayersBy(ws, [1, 2], 0.5);

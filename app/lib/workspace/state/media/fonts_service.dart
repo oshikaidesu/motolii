@@ -66,12 +66,6 @@ String wholeFontPath(WorkspaceController ws, String path) {
   return m.whole(path);
 }
 
-Future<({List<int> first, Map<String, Set<String>> tags})> _scanFontsInIsolate(
-  String lib,
-  List<String> files,
-  List<String> probeTexts,
-) => scanFontsInIsolate(lib, files, probeTexts);
-
 /// Reads the font files the engine can set text in: the fonts of this machine, the bundled fallback font, the user's own and
 /// the document's folder. A font is named after its file. A collection (.ttc) is one row and only its first face is used,
 /// because ThorVG sets no other (see thorvg_ttc.patch).
@@ -128,7 +122,7 @@ Future<FontsRead> readFontFiles(
   }
   final probes = buildFontScriptProbes(scripts, sampleLine);
   final probeTexts = [for (final p in probes) p.text];
-  final scanned = await _scanFontsInIsolate(m.libPath, files, probeTexts);
+  final scanned = await scanFontsInIsolate(m.libPath, files, probeTexts);
   final first = scanned.first;
   final tags = scanned.tags;
   if (!m.isClosed) {
@@ -303,13 +297,6 @@ void addTextIn(
   });
   applyChosenInks(ws, 'text', '');
   ws.after(m.endUndoGroup(), told);
-}
-
-/// Sets the font file of the text layer [layer] to [face], the font of a role.
-void setLayerFace(WorkspaceController ws, int layer, String face) {
-  final m = ws.inside;
-  if (m == null) return;
-  ws.after(m.sayLater(layer, 'file', face));
 }
 
 String fontKindOf(WorkspaceController ws, String path) {

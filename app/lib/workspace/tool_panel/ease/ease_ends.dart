@@ -3,12 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/ease/ease_writes.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool_state.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// For each span whose ends the user has moved, each property's two key values as they first were, and the scale of its bars.
 /// The ends stay where they were left. Their position is read from the keys, so an undo moves them back.
@@ -59,7 +60,7 @@ mixin EaseEnds on State<EaseTool> {
 
   // Where the two ends stand on their bars.
   (double, double) endsOf(WorkspaceController ws, EaseSpan? span) {
-    if (!isConnected(ws) || span == null || _from(ws, span).isEmpty) {
+    if (!projectOpen(ws) || span == null || _from(ws, span).isEmpty) {
       return (0, 1);
     }
     final from = _from(ws, span);
@@ -115,7 +116,7 @@ mixin EaseEnds on State<EaseTool> {
     double by, {
     bool done = false,
   }) {
-    if (!isConnected(ws) || span == null) return;
+    if (!projectOpen(ws) || span == null) return;
     if (_pullCancelled) {
       if (done) _pullCancelled = false;
       return;
@@ -209,7 +210,7 @@ mixin EaseEnds on State<EaseTool> {
     bool start,
     double by,
   ) {
-    if (!isConnected(ws) || span == null) return null;
+    if (!projectOpen(ws) || span == null) return null;
     final t = span.layer.id;
     for (final (name, _, vs, i) in _pull ?? [..._ends(ws, span, start)]) {
       final now = _from(ws, span).containsKey(name)

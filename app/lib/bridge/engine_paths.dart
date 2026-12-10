@@ -2,7 +2,7 @@
 import 'dart:io';
 
 import 'package:motolii/storage/io/host_platform.dart'
-    show resolveProgramPath, slashed, userHomeFolder;
+    show slashed, userHomeFolder;
 
 /// The engine folder: --dart-define=MOTOLII_DIR=/path/to/motolii/engine, then a bundled app's Resources/engine
 /// (macOS .app) or adjacent engine/ (Windows release), or else the nearest engine/ found by walking up from cwd/exe.
@@ -103,22 +103,3 @@ String get motoliiDoc {
 
 /// The separator of a PATH value's folders.
 final String pathSeparator = Platform.isWindows ? ';' : ':';
-
-/// The full path of the program [name], found the way execvp does: the first regular file named [name] with an execute
-/// bit set, in the folders of [path] (a [pathSeparator]-separated PATH value, in order; empty entries are skipped), then
-/// in [fallbacks]. On Windows the file is [name].exe, and any file counts. A [name] containing '/' is returned as it
-/// is; so is [name] when nothing matches.
-/// An app started from Finder has PATH=/usr/bin:/bin, which has no Homebrew in it.
-String findProgram(
-  String name,
-  String path, {
-  List<String> fallbacks = const ['/opt/homebrew/bin', '/usr/local/bin'],
-}) {
-  if (name.contains('/') || name.contains(r'\')) return name;
-  return resolveProgramPath(
-        name,
-        pathEnv: path,
-        fallbacks: Platform.isWindows ? const [] : fallbacks,
-      ) ??
-      name;
-}

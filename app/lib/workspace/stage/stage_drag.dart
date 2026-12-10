@@ -13,10 +13,14 @@ import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
-    show documentNow, isConnected;
+    show documentNow;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerBounds, layerValue;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
+import 'package:motolii/workspace/state/layers/layer_edits.dart'
+    show groupBegin, groupEnd;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
 
@@ -73,7 +77,7 @@ class StageDrag extends ChangeNotifier {
   /// Adjusts `path_falloff` live with the scroll wheel during a path-point drag (Blender Proportional Editing style).
   void adjustPointFalloff(StageViewport v, double wheelDy, Offset lastLocal) {
     final ws = _stage.workspace;
-    if (held?.by != 'point' || !isConnected(ws)) return;
+    if (held?.by != 'point' || !projectOpen(ws)) return;
     _pointFalloff = (_pointFalloff - wheelDy * 0.0012).clamp(0.0, 1.0);
     ws.live.update('path_falloff', _pointFalloff);
     dragUpdate(v, lastLocal);
@@ -98,7 +102,7 @@ class StageDrag extends ChangeNotifier {
   void _snapFrom(int id) {
     final boxes = _stage.scene.boxes, ws = _stage.workspace;
     final grabbed = boxes[id];
-    if (grabbed == null || !isConnected(ws)) {
+    if (grabbed == null || !projectOpen(ws)) {
       return _snapTo = null;
     }
     final mine = stageOutermost(ws, id), c = ws.composition.size;
@@ -301,7 +305,7 @@ class StageDrag extends ChangeNotifier {
   /// Starts pulling a guide from a ruler or grabbing an existing one.
   bool guideDragStart(StageViewport v, Offset local) {
     final ws = _stage.workspace;
-    if (!isConnected(ws)) return false;
+    if (!projectOpen(ws)) return false;
     final at = v.toComposition(local), tol = 4 / v.scale;
     if (local.dy < v.area.top || local.dx < v.area.left) {
       _pulling = (axis: local.dy < v.area.top ? 'y' : 'x', was: null);
@@ -319,11 +323,11 @@ class StageDrag extends ChangeNotifier {
   void guideDragEnd(StageViewport v, Offset local) {
     final p = _pulling, ws = _stage.workspace;
     _pulling = null;
-    if (p == null || !isConnected(ws)) return;
+    if (p == null || !projectOpen(ws)) return;
     final over = p.axis == 'y' ? local.dy < v.area.top : local.dx < v.area.left,
         at = v.toComposition(local);
     // Group the guide changes into one undo step.
-    stageBeginUndoStep(ws);
+    groupBegin(ws);
     if (p.was != null) {
       stageGuide(ws, axis: p.axis, number: p.was!, word: 'off');
     }
@@ -334,7 +338,7 @@ class StageDrag extends ChangeNotifier {
         number: ((p.axis == 'x' ? at.dx : at.dy)).roundToDouble(),
       );
     }
-    ws.after(stageEndUndoStep(ws));
+    ws.after(groupEnd(ws));
   }
 
   void guideDragCancel() {
@@ -345,7 +349,7 @@ class StageDrag extends ChangeNotifier {
   (String, String?)? findHandle(StageViewport v, Offset local) {
     final ws = _stage.workspace;
     final picked = _stage.selected;
-    if (!isConnected(ws) || picked == null) return null;
+    if (!projectOpen(ws) || picked == null) return null;
     String? by, grip;
     var near = 10.0;
     if (_stage.editingPath) {
@@ -430,7 +434,7 @@ class StageDrag extends ChangeNotifier {
     if (findHandle(v, local) != null) return true;
     if (local.dy < v.area.top || local.dx < v.area.left) return true;
     final ws = _stage.workspace;
-    if (!isConnected(ws)) return false;
+    if (!projectOpen(ws)) return false;
     final at = v.toComposition(local), tol = 4 / v.scale;
     for (final (axis, g) in stageGuides(ws)) {
       if (((axis == 'x' ? at.dx : at.dy) - g).abs() <= tol) return true;
@@ -442,7 +446,7 @@ class StageDrag extends ChangeNotifier {
   bool handleDragStart(StageViewport v, Offset local) {
     final ws = _stage.workspace;
     final picked = _stage.selected;
-    if (isConnected(ws) && picked != null) {
+    if (projectOpen(ws) && picked != null) {
       final found = findHandle(v, local);
       final by = found?.$1;
       final grip = found?.$2;
@@ -511,7 +515,7 @@ class StageDrag extends ChangeNotifier {
   /// Grabs the whole layer and selects it, preserving multi-selection when grabbing an already picked layer.
   void layerDragStart(int id, Offset local) {
     final ws = _stage.workspace;
-    if (!isConnected(ws)) return;
+    if (!projectOpen(ws)) return;
     final mods = clickKeys();
     if (ws.many.length > 1 && ws.many.contains(id)) {
       if (ws.selected != id) {
@@ -548,7 +552,7 @@ class StageDrag extends ChangeNotifier {
 
   void dragUpdate(StageViewport v, Offset local) {
     final h = held, ws = _stage.workspace;
-    if (h == null || !isConnected(ws)) return;
+    if (h == null || !projectOpen(ws)) return;
     final all = (local - h.from) / v.scale; // Screen pixels to canvas points.
     if (h.by case final way? when way.startsWith('crop c')) {
       // A crop corner moves its two sides at once from the drag-start snapshot.
@@ -692,7 +696,7 @@ class StageDrag extends ChangeNotifier {
         ws = _stage.workspace,
         free = h?.by == 'orbit' && ws.freeEye;
     _clearDragUi();
-    if (h == null || !isConnected(ws) || free) return;
+    if (h == null || !projectOpen(ws) || free) return;
     if (keep && h.moved) {
       ws.live.letGo(keep: true);
     } else {

@@ -114,8 +114,12 @@ extension _McpEditTools on MotoliiMcpBridge {
         Map<String, double>? rect;
         Map<String, int>? pxRect;
         if (c['id'] case final int id when c['kind'] != 'group') {
-          rect = layerStageRect(ws, id);
-          pxRect = layerPxRect(ws, id);
+          if (layerBoundsOf(cur, id) case final box?) {
+            rect = box.stageRect;
+            if (box.pxRect['w']! > 0 && box.pxRect['h']! > 0) {
+              pxRect = box.pxRect;
+            }
+          }
         }
         createdWithRects.add({...c, 'rect': ?rect, 'pxRect': ?pxRect});
       }

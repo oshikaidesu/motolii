@@ -92,15 +92,6 @@ String? shelfSidecarText(String file) {
 void shelfSidecarWrite(String file, String text) =>
     writeText(shelfSidecarPath(file), text);
 
-/// Shelf items matching [query], best first. Items below [least] are dropped.
-List<String> nearShelfItems(
-  WorkspaceController ws,
-  String query,
-  Iterable<(String, String, String)> items, {
-  double least = 0,
-  int limit = 24,
-}) => ws.inside?.find(query, items, least: least, limit: limit) ?? const [];
-
 /// Removes the name kept beside [file], if there is one.
 void shelfSidecarDelete(String file) {
   final p = shelfSidecarPath(file);

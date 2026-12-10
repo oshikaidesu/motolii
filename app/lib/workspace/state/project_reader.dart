@@ -14,7 +14,6 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/inspector/signal_pipes.dart' show formatModLaneLabel;
 import 'package:motolii/skin/hex_color.dart';
-import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/workspace/state/ease/ease_curves.dart';
 import 'package:motolii/workspace/state/layer.dart';
@@ -98,9 +97,6 @@ class ProjectReader {
 
   /// Chosen label colour index (0..15) per layer id for this project instance.
   Map<int, int> get labelColors => Map.unmodifiable(_labelColors);
-
-  /// Resolves layer [id]'s label colour from this project's own label map.
-  Color labelColorOf(int id) => layerLabelColor(id, chosen: _labelColors);
 
   bool _setLabelColor(int id, int? colorIndex) {
     if (_labelColors[id] == colorIndex) return false;

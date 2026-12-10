@@ -17,6 +17,8 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/expression_engine.dart'
+    show supportedIn;
 
 class EffectCode extends StatefulWidget {
   const EffectCode(
@@ -140,7 +142,7 @@ class _EffectCodeState extends State<EffectCode> {
   void _askPrompts(String file) {
     if (!projectOpen(widget.ws) || file == _promptsFor) return;
     _promptsFor = file;
-    cards.codeSupport(widget.ws, file).then((runs) {
+    supportedIn(widget.ws, file).then((runs) {
       if (mounted && _promptsFor == file) {
         setState(
           () => _prompts = runs == null ? null : ExpressionPrompts.of(runs),

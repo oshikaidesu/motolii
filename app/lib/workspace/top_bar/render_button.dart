@@ -19,12 +19,13 @@ import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
-import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/document/document_writes.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/top_bar/size_chip.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// The one loud action: a flat lime pill with dark ink.
 /// Pressing it opens the render dialog. The dialog follows the Mac export panel pattern used by Final Cut Pro and iMovie:
@@ -355,7 +356,7 @@ class _RenderState extends State<RenderButton> {
                           ValueKey('render-$name-$v'),
                       ],
                       index: idx < 0 ? 0 : idx,
-                      onChanged: !isConnected(ws)
+                      onChanged: !projectOpen(ws)
                           ? null
                           : (i) => setDocumentNumber(
                               ws,

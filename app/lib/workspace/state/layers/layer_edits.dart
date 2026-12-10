@@ -23,17 +23,6 @@ void sayLayer(WorkspaceController ws, int layer, String name, String word) {
   ws.after(m.sayLater(layer, name, word));
 }
 
-/// Moves [layer] by ([dx], [dy]) canvas points as a drag on the stage, one undo step.
-void moveLayerBy(
-  WorkspaceController ws,
-  int layer,
-  double dx,
-  double dy,
-  void Function(bool done, String why) then,
-) {
-  ws.live.applyAtomicUpdate(layer, 'place', dx, dy, then: then);
-}
-
 /// Starts an undo step: every change queued until [groupEnd] is one step. Returns its ticket.
 int groupBegin(WorkspaceController ws) => ws.inside?.beginUndoGroup() ?? 0;
 

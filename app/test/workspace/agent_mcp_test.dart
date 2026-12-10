@@ -56,14 +56,15 @@ import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
 import 'package:motolii/workspace/state/extensions/mcp/shelf_curation.dart'
     show AgentEffectEntry, AgentFontEntry, rankFonts, rankSimilarEffects;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
-    show normalizePanelColorWord;
+    show normalizePropWord;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart'
     show MotoliiMcpBridge;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
     show
         motoliiMcpInstructions,
         motoliiPropsReferenceByKind,
-        validateAndNormalizeOps;
+        validateAndNormalizeOps,
+        normalizePropWord;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show isVismPackPath, readVismPack, vismPackCells;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -281,15 +282,12 @@ void main() {
     expect(g.children[1].sayMap['text'], '01/04');
   });
 
-  test('normalizePanelColorWord strips leading # on color properties only', () {
-    expect(normalizePanelColorWord('fill', '#ff3366'), 'ff3366');
-    expect(normalizePanelColorWord('background', '#1A2B3C'), '1A2B3C');
-    expect(
-      normalizePanelColorWord('copy_fill', '#ff3366 #1b2fd8'),
-      'ff3366 1b2fd8',
-    );
-    expect(normalizePanelColorWord('1:stroke', '#abcdef'), 'abcdef');
-    expect(normalizePanelColorWord('text', '#ff3366 tag'), '#ff3366 tag');
+  test('normalizePropWord strips leading # on color properties only', () {
+    expect(normalizePropWord('fill', '#ff3366'), 'ff3366');
+    expect(normalizePropWord('background', '#1A2B3C'), '1A2B3C');
+    expect(normalizePropWord('copy_fill', '#ff3366 #1b2fd8'), 'ff3366 1b2fd8');
+    expect(normalizePropWord('1:stroke', '#abcdef'), 'abcdef');
+    expect(normalizePropWord('text', '#ff3366 tag'), '#ff3366 tag');
   });
 
   test('buildMotoliiGuide documents exact engine shapes, stage props, and ops_result', () {

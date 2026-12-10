@@ -27,11 +27,12 @@ import 'package:motolii/workspace/tool_panel/ease/ease_ends.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_graph.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_shelf.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_side.dart';
-import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/ease/ease_reads.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// The curve copied in the Ease tool, kept until the app closes. Like Copy Curve in Alight Motion.
 Ease? easeCopied;
@@ -123,7 +124,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
         span = easeSpan(ws),
         store = eases[ws] ??= {},
         id = spanId(span);
-    if (span != null && isConnected(ws)) {
+    if (span != null && projectOpen(ws)) {
       final at = keysAt(ws, span);
       final inDocument = at.isEmpty
           ? easingPreset('Linear')
@@ -171,7 +172,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       );
     }
     // No segment: the panel keeps its own easing, so the user can make and save presets. The document is not changed.
-    final own = store[id] ?? easingPreset(isConnected(ws) ? 'Linear' : 'Ease');
+    final own = store[id] ?? easingPreset(projectOpen(ws) ? 'Linear' : 'Ease');
     return _body(
       ws,
       span,
@@ -226,7 +227,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
 
     void over(Ease? e) {
       setState(() => _held = e);
-      if (!isConnected(ws) || span == null) return;
+      if (!projectOpen(ws) || span == null) return;
       if (e == null) return writer.giveUp(ws);
       writer.base ??= ease;
       writer.live(ws, e);
@@ -278,13 +279,13 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
       onChanged: put,
       jump: easeJump,
       overshoot: overshoot && !whole,
-      onEnd: !isConnected(ws)
+      onEnd: !projectOpen(ws)
           ? null
           : (start, by) => toEnd(ws, span, start, by, done: true),
-      onEndMove: !isConnected(ws)
+      onEndMove: !projectOpen(ws)
           ? null
           : (start, by) => toEnd(ws, span, start, by),
-      onEndCancel: !isConnected(ws) ? null : () => cancelEnd(ws),
+      onEndCancel: !projectOpen(ws) ? null : () => cancelEnd(ws),
       endSays: (start, by) => endSays(ws, span, start, by),
       trial: trial,
       cancelSeq: _cancelSeq,
@@ -325,7 +326,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
               ),
               // Pastes the curve copied in the app, or a cubic-bezier() or linear() from a web page. See easeFromText.
               ('paste', 'Paste Curve', () => paste(set)),
-              if (easeCopied != null && isConnected(ws))
+              if (easeCopied != null && projectOpen(ws))
                 (
                   'all',
                   'Paste Curve to All Keyframes',

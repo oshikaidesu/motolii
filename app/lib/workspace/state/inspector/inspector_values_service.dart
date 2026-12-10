@@ -188,7 +188,7 @@ void writeNumbers(
   var t = id ?? 0;
   final flags = RowFlags(ws);
   if (t > 0 && flags.isEffectivelyLocked(t)) {
-    final unlocked = _withIt(ws, t);
+    final unlocked = activeInspectorPeers(ws, t);
     if (unlocked.isEmpty) return;
     t = unlocked.first;
   }
@@ -207,7 +207,7 @@ void writeNumbers(
     for (final e in said.entries) {
       final prop = InspectorKey.stripValue(e.key)!;
       final ways = m.words(t, prop);
-      for (final o in [t, ..._withIt(ws, t)]) {
+      for (final o in [t, ...activeInspectorPeers(ws, t)]) {
         m.sayLater(o, prop, ways[e.value.round().clamp(0, ways.length - 1)]);
       }
     }
@@ -240,7 +240,7 @@ void writeNumbers(
     if (changed.isEmpty) return;
   }
   final now = ws.frame / ws.composition.frameRate,
-      also = _withIt(ws, t),
+      also = activeInspectorPeers(ws, t),
       op = multiEditOpOf(ws);
   if (also.isNotEmpty && op == MultiEditOp.set) {
     String? why;
@@ -355,9 +355,6 @@ void writeNumbers(
   }
 }
 
-/// Unlocked peers in the active Inspector scope besides [t].
-List<int> _withIt(WorkspaceController ws, int t) => activeInspectorPeers(ws, t);
-
 /// Applies only the per-property changes between [oldLead] and [newLead] onto
 /// [peerExisting] so unrelated signal pipes on other selected layers survive.
 String mergeSignalsDiff(String oldLead, String newLead, String peerExisting) {
@@ -413,12 +410,12 @@ bool writeWords(
   if (m == null) return false;
   var t = id ?? 0;
   final flags = RowFlags(ws);
-  final also = _withIt(ws, t);
+  final also = activeInspectorPeers(ws, t);
   if (t > 0 && flags.isEffectivelyLocked(t)) {
     if (also.isEmpty) return false;
     t = also.first;
   }
-  final peers = _withIt(ws, t);
+  final peers = activeInspectorPeers(ws, t);
   final hasSignals = changed.keys.any(
     (k) => InspectorKey.stripValue(k) == 'signals',
   );

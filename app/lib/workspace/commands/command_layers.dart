@@ -19,7 +19,7 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerBounds, layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
-    show stageLasts, stageLayers, stageParentOf, stagePointsPerUnit;
+    show stageLasts, stageLayers, stageParentOf;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show loudnessOf, removeMarker, reorderLayer, setLayerVisible;
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
@@ -27,6 +27,8 @@ import 'package:motolii/workspace/timeline/timeline_selection.dart'
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
     show easeStretches;
 import 'package:motolii/workspace/workspace.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show documentPoint;
 
 /// Normalizes a layer name into a valid element filename stem (engine forbids `/`, `\`, `:`).
 String sanitizeElementName(String raw) {
@@ -60,7 +62,7 @@ extension LayerCommands on WorkspaceState {
             );
       final order = stageLayers(ws), top = order.lastIndexWhere(all.contains);
       if (top < 0) return;
-      final rawPpu = stagePointsPerUnit(ws);
+      final rawPpu = (documentPoint(ws) ?? 1);
       final ppu = rawPpu.isFinite && rawPpu > 0 ? rawPpu : 1.0;
       groupBegin(ws);
       // The group's row takes the place of the top layer and the rest gather under it.

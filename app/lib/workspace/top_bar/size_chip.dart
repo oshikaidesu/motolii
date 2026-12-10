@@ -18,6 +18,8 @@ import 'package:motolii/workspace/state/document/document_writes.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// Shows the project size.
 /// A click opens the project box. A double-click turns the chip into a text field: a width alone keeps the aspect
@@ -202,7 +204,7 @@ class _SizeChipState extends State<SizeChip> {
               ])
                 (r, '$r fps'),
             ],
-            onChanged: !isConnected(ws)
+            onChanged: !projectOpen(ws)
                 ? null
                 : (r) => setDocumentNumber(
                     ws,
@@ -226,7 +228,7 @@ class _SizeChipState extends State<SizeChip> {
                 key: ValueKey('size-bg-$label'),
                 label: label,
                 on: layerWord(ws, 0, 'background') == hex,
-                onTap: !isConnected(ws) ? null : () => setBackground(ws, hex),
+                onTap: !projectOpen(ws) ? null : () => setBackground(ws, hex),
               ),
           ]),
           SizedBox(height: Shape.s(12)),
@@ -257,7 +259,7 @@ class _SizeChipState extends State<SizeChip> {
               ])
                 (n, '${n}s'),
             ],
-            onChanged: !isConnected(ws)
+            onChanged: !projectOpen(ws)
                 ? null
                 : (n) => setDocumentNumber(
                     ws,
@@ -278,7 +280,7 @@ class _SizeChipState extends State<SizeChip> {
                 key: ValueKey('size-ae-preview-$mode'),
                 label: label,
                 on: (layerValue(ws, 0, 'ae_preview', 0) ?? 0).round() == mode,
-                onTap: !isConnected(ws)
+                onTap: !projectOpen(ws)
                     ? null
                     : () => setDocumentNumber(
                         ws,

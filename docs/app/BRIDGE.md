@@ -16,7 +16,7 @@ Contract between Flutter (`app/`) and C++ (`engine/`, via `engine/entry/motolii.
 7. **Long/off-time queries return `Future`:** Never awaited in `build()`; only the requesting widget rebuilds on completion.
 8. **Startup & shelf data:** Bundled/user shelf discovery runs off the UI thread once at startup; user folder (`$MOTOLII_OWN`) is watched for live hot-reload. Effect preview tiles render in a background isolate into `~/Library/Caches/Motolii/tiles/` (driven by `app/lib/workspace/state/extensions/tiles/effect_tiles.dart` and `visual_sensitivity.dart`).
 9. **UI owns playhead, selection, and zoom** and sends them to the engine as writes.
-10. **Watchdog must stay 0:** `brokenCount` (`app/lib/bridge/motolii_watch.dart`) and `SnapshotWatch` (`app/lib/bridge/snapshot_watch.dart`) flag any UI-thread wait > 2 ms or over-budget snapshot read.
+10. **Watchdog must stay 0:** `brokenCount` (`app/lib/bridge/motolii_watch.dart`) flags any UI-thread wait > 2 ms.
 
 ## Incremental delta protocol
 

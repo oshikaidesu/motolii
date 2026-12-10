@@ -565,7 +565,7 @@ class _InspectorPanelState extends State<InspectorPane> {
       _ws?.seen.removeListener(_seenNow);
       _ws = ws;
       _panel = null;
-      _resetProjectCaches(openProjectToken(ws));
+      _resetProjectCaches(projectSession(ws));
       ws.moment.addListener(
         _changed,
       ); // (the playhead too: the inspector's numbers are at the moment)
@@ -606,7 +606,7 @@ class _InspectorPanelState extends State<InspectorPane> {
         rawPickGroup != null && ws.project.byId.containsKey(rawPickGroup)
         ? rawPickGroup
         : null;
-    final project = openProjectToken(ws);
+    final project = projectSession(ws);
     if (!identical(_projectToken, project)) {
       _resetProjectCaches(project);
     }

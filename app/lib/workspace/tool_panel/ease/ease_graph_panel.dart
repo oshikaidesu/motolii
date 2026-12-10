@@ -6,12 +6,13 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
-import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_numbers.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_side.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_trial.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 class EaseGraphPanel extends StatelessWidget {
   const EaseGraphPanel({
@@ -74,7 +75,7 @@ class EaseGraphPanel extends StatelessWidget {
               ),
             ),
           )
-        else if (span == null && isConnected(ws))
+        else if (span == null && projectOpen(ws))
           Positioned(
             left: Shape.s(8),
             top: Shape.s(6),

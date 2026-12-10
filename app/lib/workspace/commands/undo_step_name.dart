@@ -1,16 +1,17 @@
 // A plain-words name for the last undo or redo step
 // ("Undo Change Warmth"). Reads [WorkspaceController.lastChange].
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show propertyLook;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// Returns [verb] alone when there is no change to describe (project just opened, not connected), or
 /// "[verb]: Stage distance · Layer 1 rotate" and so on when the last change reports layers and values.
 String undoStepName(WorkspaceController ws, String verb) {
   final c = ws.lastChange;
-  if (c == null || !isConnected(ws)) return verb;
+  if (c == null || !projectOpen(ws)) return verb;
   if (c.layers) return '$verb: layers';
   final byThing = <int, Set<String>>{};
   for (final (t, n) in c.values) {

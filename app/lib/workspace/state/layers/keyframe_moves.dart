@@ -20,10 +20,29 @@ typedef SlideEntry = ({
   List<({String name, double at, double value, String easing})> props,
 });
 
-int _frameRateOf(Motolii m, int? fps) {
+int frameRateOf(Motolii m, int? fps) {
   if (fps != null && fps > 0) return fps;
   final docFps = (m.value(0, 'frame_rate', 0) ?? 0).round();
   return docFps > 0 ? docFps : CompositionSettings.defaultFrameRate;
+}
+
+double? _nearestKeyTime(
+  Motolii m,
+  int layer,
+  String prop,
+  double at,
+  double halfFrame,
+) {
+  double? exactAt;
+  var bestDist = halfFrame;
+  for (final s in m.keyTimes(layer, prop)) {
+    final d = (s - at).abs();
+    if (d < bestDist) {
+      bestDist = d;
+      exactAt = s;
+    }
+  }
+  return exactAt;
 }
 
 /// Snapshots which properties each selected keyframe carries, their exact stored
@@ -36,7 +55,7 @@ List<SlideEntry> cacheSlide(
   int? fps,
 }) {
   final out = <SlideEntry>[];
-  final frameRate = _frameRateOf(m, fps);
+  final frameRate = frameRateOf(m, fps);
   final halfFrame = 0.5 / frameRate;
   for (final k in keys) {
     final t = k.layer;
@@ -45,15 +64,7 @@ List<SlideEntry> cacheSlide(
     final props = <({String name, double at, double value, String easing})>[];
     final names = scoped != null ? [scoped] : m.moving(t);
     for (final n in names) {
-      double? exactAt;
-      var bestDist = halfFrame;
-      for (final s in m.keyTimes(t, n)) {
-        final d = (s - at).abs();
-        if (d < bestDist) {
-          bestDist = d;
-          exactAt = s;
-        }
-      }
+      final exactAt = _nearestKeyTime(m, t, n, at, halfFrame);
       if (exactAt == null) continue;
       props.add((
         name: n,
@@ -188,7 +199,7 @@ Iterable<int> commitCachedKeyMoves(
   int Function(int layer, int origFrame, String? property) targetFrameOf, {
   int? fps,
 }) {
-  final frameRate = _frameRateOf(m, fps);
+  final frameRate = frameRateOf(m, fps);
   final fromTimes = <double>[];
   final toTimes = <double>[];
   var anyMoved = false;
@@ -223,7 +234,7 @@ Iterable<int> slideWrites(
   if (clampedBy == 0) return const [];
   final buf = StringBuffer();
   final layers = <int>{};
-  final frameRate = _frameRateOf(m, fps);
+  final frameRate = frameRateOf(m, fps);
   final halfFrame = 0.5 / frameRate;
   for (final k in list) {
     final t = k.layer;
@@ -231,15 +242,7 @@ Iterable<int> slideWrites(
     final to = math.max(0, k.frame + clampedBy) / frameRate;
     final names = k.property != null ? [k.property!] : m.moving(t);
     for (final n in names) {
-      double? exactAt;
-      var bestDist = halfFrame;
-      for (final s in m.keyTimes(t, n)) {
-        final d = (s - at).abs();
-        if (d < bestDist) {
-          bestDist = d;
-          exactAt = s;
-        }
-      }
+      final exactAt = _nearestKeyTime(m, t, n, at, halfFrame);
       if (exactAt == null) continue;
       buf.write('$t\t$n\t$exactAt\t$to\t${m.value(t, n, exactAt) ?? 0}');
       final way = m.easingOf(t, n, exactAt);
@@ -263,7 +266,7 @@ Iterable<int> duplicateCachedKeyMoves(
 }) {
   final buf = StringBuffer();
   final layers = <int>{};
-  final frameRate = _frameRateOf(m, fps);
+  final frameRate = frameRateOf(m, fps);
   for (final e in cache) {
     final targetFrame = targetFrameOf(e.layer, e.frame, e.property);
     if (targetFrame == e.frame) continue;
@@ -294,15 +297,7 @@ void unkeyAtKeyframes(WorkspaceController ws, Iterable<SelectedKeyframe> keys) {
     final at = k.frame / fps;
     final names = k.property != null ? [k.property!] : m.moving(t);
     for (final n in names) {
-      double? exactAt;
-      var bestDist = halfFrame;
-      for (final s in m.keyTimes(t, n)) {
-        final d = (s - at).abs();
-        if (d < bestDist) {
-          bestDist = d;
-          exactAt = s;
-        }
-      }
+      final exactAt = _nearestKeyTime(m, t, n, at, halfFrame);
       if (exactAt != null) {
         buf.writeln('$t\t$n\t$exactAt');
       }
@@ -326,15 +321,7 @@ List<(String, int, double, String)> keyframeCopies(
     final at = k.frame / fps;
     final names = k.property != null ? [k.property!] : m.moving(k.layer);
     for (final n in names) {
-      double? exactAt;
-      var bestDist = halfFrame;
-      for (final s in m.keyTimes(k.layer, n)) {
-        final d = (s - at).abs();
-        if (d < bestDist) {
-          bestDist = d;
-          exactAt = s;
-        }
-      }
+      final exactAt = _nearestKeyTime(m, k.layer, n, at, halfFrame);
       if (exactAt == null) continue;
       out.add((
         n,

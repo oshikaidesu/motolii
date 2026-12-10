@@ -6,6 +6,8 @@ import 'package:motolii/workspace/state/document/document_reads.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// Default reach of the focus slider and radar distance readout, in canvas points.
 const depthZMax = 3000.0;
@@ -69,7 +71,7 @@ Layer? activeDepthCamera(WorkspaceController ws) {
   DepthLens lens,
 ) {
   final cam = activeDepthCamera(ws);
-  if (!isConnected(ws) || cam == null) return null;
+  if (!projectOpen(ws) || cam == null) return null;
   final t = cam.id,
       at = ws.frame / ws.composition.frameRate,
       p = documentPoint(ws) ?? 1.0;
@@ -126,7 +128,7 @@ typedef DepthSlab = ({
 
 /// Returns world-space XZ slabs for all spatial (non-2D, non-camera, non-audio) layers at the current playhead time.
 List<DepthSlab> depthSlabsOf(WorkspaceController ws, DepthLens lens) {
-  if (!isConnected(ws)) return const [];
+  if (!projectOpen(ws)) return const [];
   final at = ws.frame / ws.composition.frameRate, p = documentPoint(ws) ?? 1.0;
   final (fx, fz) = lens.forward;
   final out = <DepthSlab>[];

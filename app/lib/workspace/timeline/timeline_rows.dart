@@ -2,8 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/group_links.dart'
     show groupsByLinkedMember, linkHighlightGroups, linkedMembersOf;
@@ -19,6 +18,8 @@ import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// The timeline's rows as they are laid out: each layer's own row, then, while it is expanded, a row naming each of
 /// its targets and a lane for each of its animated properties.
@@ -374,7 +375,7 @@ class TimelineRows extends ChangeNotifier {
           (layer: i, value: null, aim: null),
           if (l.kind == LayerKind.group
               ? ws.groupOpen(l.id)
-              : ws.aimsOpen(l.id))
+              : ws.lanesOpen(l.id))
             for (final a in l.links) (layer: i, value: '', aim: a),
           if (ws.lanesOpen(l.id))
             for (final a in l.lanes) (layer: i, value: a.name, aim: null),
@@ -459,7 +460,7 @@ class TimelineRows extends ChangeNotifier {
           l.kind == LayerKind.audio ||
           (l.media != null && !l.media!.still) ||
           wave != null;
-      final vol = audio && isConnected(ws)
+      final vol = audio && projectOpen(ws)
           ? layerValue(ws, l.id, 'volume', ws.frame / ws.composition.frameRate)
           : null;
       final audioMuted =
@@ -699,7 +700,7 @@ class TimelineRows extends ChangeNotifier {
     if (commitLayer != null &&
         dragRow != null &&
         ws != null &&
-        isConnected(ws) &&
+        projectOpen(ws) &&
         by != 0) {
       final movingIds = <int>{commitLayer.id, ..._draggingDescendants};
       final boundary = _targetBoundaryRow(dragRow, by);

@@ -20,9 +20,9 @@ import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
-import 'package:motolii/workspace/state/media/shelf_items.dart'
-    show nearShelfItems;
+
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/state/media/shelf_reads.dart' show findIn;
 
 const _maxInlineChips = 10;
 const _browserTriggerMin = 9;
@@ -388,7 +388,7 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
       final ws = WorkspaceScope.maybeRead(context);
       final ascii = q.runes.every((r) => r < 128);
       if (ws != null) {
-        final near = nearShelfItems(
+        final near = findIn(
           ws,
           q,
           [

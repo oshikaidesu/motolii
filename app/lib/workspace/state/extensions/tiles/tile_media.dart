@@ -1,7 +1,5 @@
 // Runs ffmpeg for the effect tiles, and measures how far an effect changed its picture
 // does, so that a tile which shows nothing is told so.
-import 'package:motolii/bridge/engine_paths.dart'
-    show findProgram, motoliiDir, pathSeparator;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
@@ -9,6 +7,8 @@ import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart'
     show tileMoments, tileStill;
+import 'package:motolii/workspace/state/media/media_preview_cache.dart'
+    show resolveFfmpegBin;
 
 /// Shrinks tile PNG(s) in place to at most 192 px on the longer edge (sips on macOS, ffmpeg elsewhere).
 void shrinkTilePictures(List<String> pngPaths) {
@@ -132,10 +132,7 @@ bool looksSame(String a, String b) {
 /// ffmpeg is missing;
 /// the tile is then its still alone. With [raw] its output is the bytes, not text.
 ToolRun? ffmpeg(List<String> also, {bool raw = false}) => runToolIfThere(
-  findProgram(
-    'ffmpeg',
-    '$motoliiDir/third_party/ffmpeg_lgpl/bin$pathSeparator${envVar('PATH') ?? ''}',
-  ),
+  resolveFfmpegBin() ?? 'ffmpeg',
   ['-hide_banner', '-loglevel', 'error', '-y', ...also],
   raw: raw,
 );

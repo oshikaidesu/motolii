@@ -39,9 +39,6 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:flutter/widgets.dart' show SizedBox, Widget;
 
-/// True when the engine handle is open and can evaluate QuickJS panels.
-bool customPanelsReady(WorkspaceController ws) => ws.inside != null;
-
 /// Lists discovered custom panels from `shelves/panels/` and user `panels/`.
 String customPanelListRaw(WorkspaceController ws) =>
     ws.inside?.panelListRaw() ?? '';
@@ -439,12 +436,6 @@ String? openVismPanelInDock(
   ws.openDockTab(customPanelPane(hit));
   return hit.name;
 }
-
-/// Strips leading `#` (and normalizes CSS color names / 3-digit hex) on color
-/// properties via the canonical schema helper so scripts/agents match the engine's
-/// bare `rrggbb` format without rolling back an undo group.
-String normalizePanelColorWord(String name, String word) =>
-    normalizePropWord(name, word);
 
 /// Non-document panel ops executed on UI/workspace state rather than engine transactions.
 const panelNonDocOps = {
@@ -1186,26 +1177,3 @@ void applyCustomPanelOps(
   }
   applyPanelUiOps(ws, m, ops);
 }
-
-/// Returns the live stage-unit bounding box `{left, right, bottom, top}` for [layerId],
-/// or null if the layer has no measurable bounds yet (or is a null group).
-Map<String, double>? layerStageRect(WorkspaceController ws, int layerId) {
-  final m = ws.inside;
-  if (m == null || m.isClosed) return null;
-  return layerBoundsOf(m, layerId)?.stageRect;
-}
-
-/// Returns the live composition-pixel bounding box `{x, y, w, h, right, bottom}`
-/// matching SVG `viewBox="0 0 compW compH"` (+y down), or null for groups/unmeasured layers.
-Map<String, int>? layerPxRect(WorkspaceController ws, int layerId) {
-  final m = ws.inside;
-  if (m == null || m.isClosed) return null;
-  final box = layerBoundsOf(m, layerId);
-  if (box == null || box.pxRect['w']! <= 0 || box.pxRect['h']! <= 0) {
-    return null;
-  }
-  return box.pxRect;
-}
-
-/// Result of [applyPanelOpsAsync]: atomic undo outcome, newly created layer IDs,
-/// and any auto-normalizations or non-fatal warnings.

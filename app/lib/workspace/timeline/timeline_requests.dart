@@ -10,8 +10,7 @@ import 'package:motolii/workspace/commands/layer_menu.dart';
 import 'package:motolii/workspace/commands/keymap.dart' show deleteKeyLabel;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
@@ -23,6 +22,8 @@ import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show selectTimelineStretch;
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   WorkspaceController? get workspace;
@@ -43,7 +44,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     final was = naming, ws = workspace!, words = said?.trim() ?? '';
     if (was == null) return;
     setState(() => naming = null);
-    if (words.isNotEmpty && words != was.$2 && isConnected(ws)) {
+    if (words.isNotEmpty && words != was.$2 && projectOpen(ws)) {
       ws.after(timeline_service.addMarker(ws, was.$1, words));
     }
   }
@@ -71,7 +72,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
 
   void _heard() {
     final ws = workspace;
-    if (!mounted || ws == null || !isConnected(ws)) return;
+    if (!mounted || ws == null || !projectOpen(ws)) return;
     switch (ws.requests.timelineRequest.value.$1) {
       case 'loop':
         setState(() => timeline_service.toggleLooping(ws));
@@ -136,7 +137,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       return _rename();
     }
     if (p.dy <= TimelineMetrics.band + 2) {
-      if (ws != null && isConnected(ws)) {
+      if (ws != null && projectOpen(ws)) {
         final total = ws.composition.duration / ws.composition.frameRate;
         ws.after(timeline_service.setWorkArea(ws, 0.0, total));
       }
@@ -148,7 +149,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   /// Right-click on the ruler: marker menu or add-marker menu.
   void rulerRight(Offset p) {
     final ws = workspace;
-    if (ws == null || !isConnected(ws)) return;
+    if (ws == null || !projectOpen(ws)) return;
     final fps = ws.composition.frameRate;
     final duration = ws.composition.duration;
     if (ruler.flagAt(p) case final flag?) {
@@ -292,7 +293,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   /// Adds a marker at the playhead; if one is there, deletes it.
   void setMark() {
     final ws = workspace;
-    if (ws == null || !isConnected(ws)) return;
+    if (ws == null || !projectOpen(ws)) return;
     final fps = ws.composition.frameRate;
     if (ws.marks.where((k) => (k.$1 * fps).round() == ws.frame).firstOrNull
         case (final was, _)?) {
@@ -337,7 +338,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     final ws = workspace, words = said?.trim() ?? '';
     setState(() => _renaming = null);
     final was = ws?.layers.where((l) => l.id == id).firstOrNull?.name;
-    if (words.isNotEmpty && words != was && ws != null && isConnected(ws)) {
+    if (words.isNotEmpty && words != was && ws != null && projectOpen(ws)) {
       ws.after(timeline_service.renameLayer(ws, id, words));
     }
   }

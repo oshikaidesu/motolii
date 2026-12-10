@@ -351,7 +351,7 @@ void main() {
       final ws = _ws();
       expect(_told(ws, () => ws.twirl([3, 4])), {WorkspaceAspect.animating: 1});
       expect(
-        (ws.lanesOpen(3), ws.lanesOpen(4), ws.aimsOpen(3)),
+        (ws.lanesOpen(3), ws.lanesOpen(4), ws.lanesOpen(3)),
         (true, true, true),
       );
       ws.twirl([3]);
@@ -369,26 +369,24 @@ void main() {
       expect((ws.groupOpen(1), ws.lanesOpen(1)), (false, false));
     });
 
-    test('RowFolds keeps lanes closed when Animate all is on and toggles with turnGroup', () {
-      var animating = true;
-      var changes = 0;
-      final folds = RowFolds(
-        animating: () => animating,
-        layers: () => const [],
-        onChanged: () => changes++,
-      );
-      expect(folds.lanesOpen(1), isFalse);
-      folds.turnGroup(1);
-      expect((folds.groupOpen(1), folds.lanesOpen(1)), (true, true));
-      folds.turnGroup(1);
-      expect((folds.groupOpen(1), folds.lanesOpen(1)), (false, false));
-      folds.turnGroup(1);
-      expect((folds.groupOpen(1), folds.lanesOpen(1)), (true, true));
-      animating = false;
-      folds.forgetShut();
-      expect(folds.lanesOpen(1), isTrue);
-      expect(changes, 3);
-    });
+    test(
+      'RowFolds keeps lanes closed initially and toggles with turnGroup',
+      () {
+        var changes = 0;
+        final folds = RowFolds(
+          layers: () => const [],
+          onChanged: () => changes++,
+        );
+        expect(folds.lanesOpen(1), isFalse);
+        folds.turnGroup(1);
+        expect((folds.groupOpen(1), folds.lanesOpen(1)), (true, true));
+        folds.turnGroup(1);
+        expect((folds.groupOpen(1), folds.lanesOpen(1)), (false, false));
+        folds.turnGroup(1);
+        expect((folds.groupOpen(1), folds.lanesOpen(1)), (true, true));
+        expect(changes, 3);
+      },
+    );
 
     test('RowFolds.syncWithLayers seeds baseline on first read and auto-opens layers when a new animated lane appears', () {
       Lane lane(String name) => Lane(
@@ -416,11 +414,7 @@ void main() {
         Layer(3, 'Group', LayerKind.group, 0, 90, const []),
       ];
       var changes = 0;
-      final folds = RowFolds(
-        animating: () => false,
-        layers: () => current,
-        onChanged: () => changes++,
-      );
+      final folds = RowFolds(layers: () => current, onChanged: () => changes++);
 
       // Initial read must not expand pre-existing animated layers.
       folds.syncWithLayers();

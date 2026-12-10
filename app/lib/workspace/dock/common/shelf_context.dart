@@ -5,9 +5,9 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/workspace/dock/common/tile_hover.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart'
     show starsKeep, starsRead;
-import 'package:motolii/workspace/state/media/shelf_items.dart'
-    show nearShelfItems;
+
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/media/shelf_reads.dart' show findIn;
 
 /// What the dock remembers per shelf while the user switches between shelves (selection, chip, folds).
 /// It lives in the dock's state, never in [WorkspaceController].
@@ -133,7 +133,7 @@ class ShelfContext {
     int limit = 24,
   }) => query.trim().isEmpty
       ? const []
-      : nearShelfItems(ws, query, items, least: least, limit: limit);
+      : findIn(ws, query, items, least: least, limit: limit);
   Set<String> get _stars => mem.starred;
   bool starred(String id) => _stars.contains(id);
   void star(String id) => set(() {

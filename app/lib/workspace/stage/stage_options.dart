@@ -24,13 +24,15 @@ import 'package:motolii/workspace/stage/stroke_smooth.dart'
 import 'package:motolii/workspace/stage/toggle.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
-    show documentNow, isConnected;
+    show documentPoint, documentNow;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue, layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 
 /// A document colour (six hex digits) as a Flutter [Color], or null when there is none.
 /// A gradient is read as its first stop, with the stop's position left out.
@@ -81,7 +83,7 @@ paintOf(WorkspaceController ws) {
           ).split('/').last.replaceFirst(RegExp(r'\.ttf$'), '')
         : '—',
     size: text
-        ? '${((layerValue(ws, t, 'size', at) ?? 1) * stagePointsPerUnit(ws)).round()} px'
+        ? '${((layerValue(ws, t, 'size', at) ?? 1) * (documentPoint(ws) ?? 1)).round()} px'
         : '—',
     align: ((layerValue(ws, t, 'align', at) ?? 0) * 2).round().clamp(0, 2),
   );
@@ -141,7 +143,7 @@ class OptionsStrip extends StatelessWidget {
           key: const ValueKey('ws-camera-add-chip'),
           label: '+ Camera',
           look: ChipLook.action,
-          onTap: !isConnected(ws) ? null : () => ensureCameraLayer(ws),
+          onTap: !projectOpen(ws) ? null : () => ensureCameraLayer(ws),
         ),
       ];
     }
@@ -264,7 +266,7 @@ class OptionsStrip extends StatelessWidget {
             // Aligns the selected text's lines and anchor in one undo step, respecting Animate all via doc_put.
             final t = ws.selected;
             if (t == null ||
-                !isConnected(ws) ||
+                !projectOpen(ws) ||
                 layerWord(ws, t, 'kind') != 'text') {
               return;
             }

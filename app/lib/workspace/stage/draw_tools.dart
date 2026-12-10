@@ -17,12 +17,21 @@ import 'package:motolii/widgets/gestures/text_gestures.dart' show textToType;
 import 'package:motolii/workspace/stage/stage_context.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/stroke_smooth.dart';
-import 'package:motolii/workspace/state/document/document_reads.dart'
-    show isConnected;
+
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/document/document_reads.dart'
+    show documentPoint;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
+import 'package:motolii/workspace/state/layers/layer_edits.dart'
+    show groupBegin, groupEnd, sayWord, setNumber;
+import 'package:motolii/workspace/state/media/create_service.dart'
+    show addLayer;
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
+    show reorderLayer;
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection, applyMarqueeSelection, currentLayerSelection;
 
@@ -239,7 +248,7 @@ class DrawTools extends ChangeNotifier {
     final from = _drawFrom, ws = _stage.workspace, kind = _stage.tool.make;
     _drawFrom = null;
     notifyListeners();
-    if (from == null || !isConnected(ws) || kind == null) return;
+    if (from == null || !projectOpen(ws) || kind == null) return;
     final end =
         HardwareKeyboard.instance.isShiftPressed &&
             (kind == 'rect' || kind == 'circle')
@@ -247,7 +256,7 @@ class DrawTools extends ChangeNotifier {
         : to;
     final a = v.toComposition(from),
         b = v.toComposition(end),
-        p = stagePointsPerUnit(ws),
+        p = (documentPoint(ws) ?? 1),
         c = ws.composition.size;
     // Drawn out from its centre: twice the drag, centred on where the drag started.
     final centred = kind == 'circle' && _stage.tool.fromCentre;
@@ -259,64 +268,45 @@ class DrawTools extends ChangeNotifier {
     final cut = _stage.tool.mask ? ws.selected : null;
     // Queue everything as one undo step. Layer -1 refers to the layer just added, which is selected once it exists.
     final before = stageLayers(ws).length;
-    stageBeginUndoStep(ws);
+    groupBegin(ws);
     var made = 0;
     ws.after(
-      stageAddLayer(
+      addLayer(
         ws,
-        name: kind == 'text' ? '' : 'shape',
-        word: kind == 'text' ? ws.bodyFace : kind,
+        kind == 'text' ? '' : 'shape',
+        kind == 'text' ? ws.bodyFace : kind,
       ),
       null,
       (t) => made = t,
     );
-    stageSetValue(ws, layer: -1, name: 'x', number: x);
-    stageSetValue(ws, layer: -1, name: 'y', number: y);
+    setNumber(ws, -1, 'x', x);
+    setNumber(ws, -1, 'y', y);
     // Apply the current drawing colours.
     applyChosenInks(ws, kind == 'text' ? 'text' : 'shape', kind);
     if (kind == 'text') {
       // The text starts at the drag origin (anchor_x = -1 = left edge).
-      stageSetValue(ws, layer: -1, name: 'anchor_x', number: -1);
+      setNumber(ws, -1, 'anchor_x', -1);
     }
     if (cut != null) {
       // Mask: sits behind the selected layer and clips it. Invisible itself.
       final all = stageLayers(ws);
       if (all.contains(cut)) {
-        stageRaiseLayer(
-          ws,
-          layer: -1,
-          number: (all.indexOf(cut) - before).toDouble(),
-        );
-        stageSetValue(ws, layer: cut, name: 'clip', number: 1);
-        stageSetValue(ws, layer: -1, name: 'opacity', number: 0);
+        reorderLayer(ws, -1, (all.indexOf(cut) - before).toDouble());
+        setNumber(ws, cut, 'clip', 1);
+        setNumber(ws, -1, 'opacity', 0);
       }
     }
     if (!tiny && kind != 'text') {
       if (kind == 'line') {
         // A line is 1/25 of a unit thick, as long as the drag and rotated to match it.
-        stageSetValue(
-          ws,
-          layer: -1,
-          name: 'wide',
-          number: d.distance / p / .04,
-        );
-        stageSetValue(
-          ws,
-          layer: -1,
-          name: 'rotate',
-          number: math.atan2(d.dy, d.dx) * 180 / math.pi,
-        );
+        setNumber(ws, -1, 'wide', d.distance / p / .04);
+        setNumber(ws, -1, 'rotate', math.atan2(d.dy, d.dx) * 180 / math.pi);
       } else {
-        stageSetValue(ws, layer: -1, name: 'size', number: d.dy.abs() / p);
-        stageSetValue(
-          ws,
-          layer: -1,
-          name: 'wide',
-          number: d.dx.abs() / math.max(d.dy.abs(), 1e-3),
-        );
+        setNumber(ws, -1, 'size', d.dy.abs() / p);
+        setNumber(ws, -1, 'wide', d.dx.abs() / math.max(d.dy.abs(), 1e-3));
       }
     }
-    ws.after(stageEndUndoStep(ws), (done, _) {
+    ws.after(groupEnd(ws), (done, _) {
       if (!done || made <= 0) return;
       // The new text's field takes the keyboard at once (see parameter_tile.dart).
       if (kind == 'text') textToType = true;
@@ -334,7 +324,7 @@ class DrawTools extends ChangeNotifier {
     _penWay = null;
     _penStartShift = false;
     notifyListeners();
-    if (!isConnected(ws)) return;
+    if (!projectOpen(ws)) return;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     if (way != null && scribbled(way, down, up)) {
       return _fit(v, shift ? [down, snapAngle45(down, up)] : way);
@@ -351,7 +341,7 @@ class DrawTools extends ChangeNotifier {
     final before = first ? stageLayers(ws).length : 0;
     _penning = true;
     _penLast = a;
-    if (first) stageBeginUndoStep(ws);
+    if (first) groupBegin(ws);
     var made = 0;
     ws.after(
       stagePenPoint(
@@ -376,17 +366,13 @@ class DrawTools extends ChangeNotifier {
       if (cut != null) {
         final all = stageLayers(ws);
         if (all.contains(cut)) {
-          stageRaiseLayer(
-            ws,
-            layer: -1,
-            number: (all.indexOf(cut) - before).toDouble(),
-          );
-          stageSetValue(ws, layer: cut, name: 'clip', number: 1);
-          stageSetValue(ws, layer: -1, name: 'opacity', number: 0);
+          reorderLayer(ws, -1, (all.indexOf(cut) - before).toDouble());
+          setNumber(ws, cut, 'clip', 1);
+          setNumber(ws, -1, 'opacity', 0);
         }
       }
       ws.after(
-        stageEndUndoStep(ws),
+        groupEnd(ws),
         (done, _) => done && made > 0 ? ws.select(made) : null,
       );
     }
@@ -421,7 +407,7 @@ class DrawTools extends ChangeNotifier {
     final closed = (points.first - points.last).distance < 4 * error;
     final cut = _stage.tool.mask ? ws.selected : null;
     final before = stageLayers(ws).length;
-    stageBeginUndoStep(ws);
+    groupBegin(ws);
     var made = 0;
     ws.after(
       stageFitCurve(
@@ -434,29 +420,25 @@ class DrawTools extends ChangeNotifier {
     if (closed || cut != null) {
       applyChosenInks(ws, 'shape', 'path');
     } else {
-      stageSetWord(ws, layer: -1, name: 'fill', word: 'none');
-      stageSetWord(
+      sayWord(ws, -1, 'fill', 'none');
+      sayWord(
         ws,
-        layer: -1,
-        name: 'stroke',
-        word: ws.ink.isEmpty || ws.ink.contains(' ') ? 'ffffff' : ws.ink,
+        -1,
+        'stroke',
+        ws.ink.isEmpty || ws.ink.contains(' ') ? 'ffffff' : ws.ink,
       );
-      stageSetValue(ws, layer: -1, name: 'stroke_width', number: 6);
+      setNumber(ws, -1, 'stroke_width', 6);
     }
     if (cut != null) {
       final all = stageLayers(ws);
       if (all.contains(cut)) {
-        stageRaiseLayer(
-          ws,
-          layer: -1,
-          number: (all.indexOf(cut) - before).toDouble(),
-        );
-        stageSetValue(ws, layer: cut, name: 'clip', number: 1);
-        stageSetValue(ws, layer: -1, name: 'opacity', number: 0);
+        reorderLayer(ws, -1, (all.indexOf(cut) - before).toDouble());
+        setNumber(ws, cut, 'clip', 1);
+        setNumber(ws, -1, 'opacity', 0);
       }
     }
     ws.after(
-      stageEndUndoStep(ws),
+      groupEnd(ws),
       (done, _) => done && made > 0 ? ws.select(made) : null,
     );
     ws.setView('stage.tool', 0);
@@ -469,7 +451,7 @@ class DrawTools extends ChangeNotifier {
     _brushStart = null;
     _brushStraight = false;
     notifyListeners();
-    if (way == null || way.length < 2 || !isConnected(ws)) return;
+    if (way == null || way.length < 2 || !projectOpen(ws)) return;
     final smooth = _stage.tool.smooth;
     final stabilized = straight
         ? [
@@ -514,7 +496,7 @@ class DrawTools extends ChangeNotifier {
       );
       return;
     }
-    stageBeginUndoStep(ws);
+    groupBegin(ws);
     var made = 0;
     ws.after(
       stageBrushStroke(
@@ -525,14 +507,9 @@ class DrawTools extends ChangeNotifier {
       (t) => made = t,
     );
     // An outline with no fill shows nothing, so default to white.
-    stageSetWord(
-      ws,
-      layer: -1,
-      name: 'fill',
-      word: ws.ink.isEmpty ? 'ffffff' : ws.ink,
-    );
+    sayWord(ws, -1, 'fill', ws.ink.isEmpty ? 'ffffff' : ws.ink);
     ws.after(
-      stageEndUndoStep(ws),
+      groupEnd(ws),
       (done, _) => done && made > 0 ? ws.select(made) : null,
     );
   }
