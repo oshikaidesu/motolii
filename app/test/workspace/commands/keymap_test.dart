@@ -2,7 +2,9 @@
 // command. The expected values are what the code gave when this was written, so a move that changes one fails here.
 // Needs no engine. Keymap.load reads the maker's own ~/.motolii/keybindings.json and is not tested here.
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/commands/command_actions.dart';
 import 'package:motolii/workspace/commands/keymap.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -143,4 +145,64 @@ void main() {
     toggle();
     expect(ws.playing, isFalse);
   });
+
+  testWidgets(
+    'KeymapShortcuts Space toggles play/pause even when a NakedButton has focus, and yields to EditableText',
+    (tester) async {
+      var plays = 0;
+      var buttonClicks = 0;
+      final btnFocus = FocusNode();
+      final textFocus = FocusNode();
+      final textCtrl = TextEditingController();
+      addTearDown(() {
+        btnFocus.dispose();
+        textFocus.dispose();
+        textCtrl.dispose();
+      });
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: KeymapShortcuts(
+            keymap: Keymap([(activatorOf('space')!, 'play.continue')]),
+            commands: {'play.continue': () => plays++},
+            child: Column(
+              children: [
+                Focus(
+                  focusNode: btnFocus,
+                  child: Pressable(
+                    onTap: () => buttonClicks++,
+                    builder: (_, _) => const Text('Btn'),
+                  ),
+                ),
+                EditableText(
+                  controller: textCtrl,
+                  focusNode: textFocus,
+                  style: const TextStyle(),
+                  cursorColor: const Color(0xFFFFFFFF),
+                  backgroundCursorColor: const Color(0xFF000000),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // Even with a button focused, Space runs play.continue instead of clicking the button.
+      btnFocus.requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      expect(plays, 1);
+      expect(buttonClicks, 0);
+
+      // Inside EditableText, Space is yielded so the user can type spaces normally.
+      textFocus.requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      expect(plays, 1);
+    },
+  );
 }

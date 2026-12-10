@@ -170,15 +170,7 @@ TrackHit hitTestTrack({
       };
       if (pickedLayers.isNotEmpty) {
         final span = stretchHandleRowSpan(
-          rowLayerIds: [
-            for (final entry in rows.order)
-              if (entry.aim case ('Linked', final memberId)?)
-                memberId
-              else if (entry.layer >= 0 && entry.layer < ws.layers.length)
-                ws.layers[entry.layer].id
-              else
-                -1,
-          ],
+          rowLayerIds: rows.rowLayerIds,
           pickedLayers: pickedLayers,
           verticalScroll: viewport.verticalScroll,
         );
@@ -254,20 +246,29 @@ TrackHit hitTestTrack({
       TimelineMetrics.row / 2;
   final barW = b - a;
 
-  // 3a. Head/tail trim handles on bar edges.
+  // 3a. Outer overhang trim handles (always reachable even when a keyframe sits right on inF/outF).
+  if (p.dx > b + 2 && p.dx <= b + 8) {
+    return BarTrimHit(layer: l, isHead: false);
+  }
+  if (p.dx >= a - 8 && p.dx < a - 2) {
+    return BarTrimHit(layer: l, isHead: true);
+  }
+
+  // 3b. Direct bar keyframe diamond ALWAYS wins over inner trim and outer stretch brackets,
+  // so keyframes sitting at layer start (inF) or end (outF) can be grabbed cleanly.
+  if ((p.dy - cy).abs() <= TimelineMetrics.bar / 2 + 2) {
+    if (closestKeyFrame(l.keys, view, p.dx) case final frame?) {
+      return BarKeyHit(layer: l, frame: frame);
+    }
+  }
+
+  // 3c. Inner head/tail trim handles when no keyframe diamond is under the pointer.
   final trimReach = barW < 28 ? math.max(3.0, barW * 0.28) : 10.0;
   if (p.dx >= b - trimReach && p.dx <= b + 8) {
     return BarTrimHit(layer: l, isHead: false);
   }
   if (p.dx >= a - 8 && p.dx <= a + trimReach) {
     return BarTrimHit(layer: l, isHead: true);
-  }
-
-  // 3b. Direct bar keyframe diamond ALWAYS wins over outer stretch brackets.
-  if ((p.dy - cy).abs() <= TimelineMetrics.bar / 2 + 2) {
-    if (closestKeyFrame(l.keys, view, p.dx) case final frame?) {
-      return BarKeyHit(layer: l, frame: frame);
-    }
   }
 
   if (checkOuterStretchHandles() case final sh?) return sh;

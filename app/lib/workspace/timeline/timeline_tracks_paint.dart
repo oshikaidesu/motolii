@@ -3,7 +3,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
@@ -14,6 +14,7 @@ import 'package:motolii/widgets/painting/timeline_painters.dart'
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/ruler_marks.dart';
 import 'package:motolii/workspace/timeline/timeline_hit.dart'
     show stretchHandlePositions, stretchHandleRowSpan;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
@@ -130,6 +131,8 @@ class TimelineTracksPainter extends CustomPainter {
     required this.drag,
     this.rowsState,
     this.slip,
+    this.ruler,
+    this.loopNotifier,
     this.tempo,
   }) : view = viewport.view,
        vscroll = viewport.verticalScroll,
@@ -142,6 +145,8 @@ class TimelineTracksPainter extends CustomPainter {
            drag.hoveredTrimNotifier,
            ?rowsState,
            ?slip,
+           ?ruler,
+           ?loopNotifier,
          ]),
        );
   final List<TimelineRow> rows;
@@ -149,6 +154,8 @@ class TimelineTracksPainter extends CustomPainter {
   final TrackDrag drag;
   final TimelineRows? rowsState;
   final SlipEdit? slip;
+  final RulerMarks? ruler;
+  final ValueListenable<bool>? loopNotifier;
   final Beats? tempo;
   final TimelineView view;
   final int fps;
@@ -211,6 +218,43 @@ class TimelineTracksPainter extends CustomPainter {
           Rect.fromLTWH(end.roundToDouble(), 0, 1, s.height),
           p..color = Grey.g38,
         );
+      }
+    }
+    // Ableton-style out-of-loop dimming veil when Loop is ON and narrowed inside the composition.
+    if (ruler case final r? when (loopNotifier?.value ?? false)) {
+      final wIn = r.workIn, wOut = r.workOut;
+      if (wOut > wIn && (wIn > 0 || wOut < duration)) {
+        final veil = (Grey.light ? Grey.g00 : Grey.g00).withValues(
+          alpha: Grey.light ? 0.08 : 0.28,
+        );
+        final xIn = view.x(wIn);
+        final xOut = view.x(wOut);
+        final compEnd = math.min(s.width, math.max(0.0, end));
+        if (xIn > 0) {
+          c.drawRect(
+            Rect.fromLTRB(0, 0, math.min(xIn, compEnd), s.height),
+            p..color = veil,
+          );
+        }
+        if (xOut < compEnd) {
+          c.drawRect(
+            Rect.fromLTRB(math.max(0.0, xOut), 0, compEnd, s.height),
+            p..color = veil,
+          );
+        }
+        final lineColor = WindowTokens.accent.withValues(alpha: 0.38);
+        if (xIn >= 0 && xIn <= s.width) {
+          c.drawRect(
+            Rect.fromLTWH(xIn.roundToDouble(), 0, 1, s.height),
+            p..color = lineColor,
+          );
+        }
+        if (xOut >= 0 && xOut <= s.width) {
+          c.drawRect(
+            Rect.fromLTWH(xOut.roundToDouble(), 0, 1, s.height),
+            p..color = lineColor,
+          );
+        }
       }
     }
     final reordering = rowsState?.isReordering == true;

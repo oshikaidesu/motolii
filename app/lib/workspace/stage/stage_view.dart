@@ -224,15 +224,37 @@ class _StageViewState extends State<StageView>
     onClearCropping: () => setState(() => _cropping = null),
   );
 
+  void _clearSpaceHoldOnPlayChange() {
+    if (_spaceHeld || _spacePanning || _spaceDragged) {
+      if (mounted) {
+        setState(() {
+          _spaceHeld = false;
+          _spacePanning = false;
+          _spaceDragged = false;
+        });
+      } else {
+        _spaceHeld = false;
+        _spacePanning = false;
+        _spaceDragged = false;
+      }
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final nextWs = WorkspaceScope.read(context);
     if (!identical(_ws, nextWs)) {
+      _ws?.on[WorkspaceAspect.playing]!.removeListener(
+        _clearSpaceHoldOnPlayChange,
+      );
       if (identical(_ws?.onStageSpaceHold, _tryStartSpaceHold)) {
         _ws?.onStageSpaceHold = null;
       }
       _ws = nextWs;
+      nextWs.on[WorkspaceAspect.playing]!.addListener(
+        _clearSpaceHoldOnPlayChange,
+      );
     }
     nextWs.onStageSpaceHold = _tryStartSpaceHold;
   }
@@ -292,6 +314,9 @@ class _StageViewState extends State<StageView>
 
   @override
   void deactivate() {
+    _ws?.on[WorkspaceAspect.playing]!.removeListener(
+      _clearSpaceHoldOnPlayChange,
+    );
     if (identical(_ws?.onStageSpaceHold, _tryStartSpaceHold)) {
       _ws?.onStageSpaceHold = null;
     }
@@ -304,6 +329,9 @@ class _StageViewState extends State<StageView>
 
   @override
   void dispose() {
+    _ws?.on[WorkspaceAspect.playing]!.removeListener(
+      _clearSpaceHoldOnPlayChange,
+    );
     if (identical(_ws?.onStageSpaceHold, _tryStartSpaceHold)) {
       _ws?.onStageSpaceHold = null;
     }

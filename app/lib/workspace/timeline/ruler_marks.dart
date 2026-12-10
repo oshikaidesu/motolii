@@ -17,6 +17,9 @@ import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 
+/// Which interactive zone of the 2-tier ruler the pointer is hovering over.
+enum RulerHover { none, loopIn, loopOut, loopBody, loopLane, marker, scrub }
+
 /// The work area and the markers as the ruler draws them, and the drag in hand on the ruler.
 /// It notifies its listeners when a drag changes what the ruler draws.
 class RulerMarks extends ChangeNotifier {
@@ -43,14 +46,94 @@ class RulerMarks extends ChangeNotifier {
   int get workOut => _workOut;
   int _workOut = 0;
 
-  int? _workDrag; // 0 in, 1 out, 2 both, null scrub
+  int? _workDrag; // 0 in, 1 out, 2 slide body, 3 paint new range, null scrub
   double _workGrab = 0;
+  int _workPaintAnchor = 0;
   final _workCommit = PendingCommit();
   int? _activePointer;
   Offset? _downPos;
   bool _pointerDragging = false;
   DateTime? _lastTapAt;
   Offset _lastTapPos = Offset.zero;
+
+  /// Current hovered zone on the ruler (for loop handle/body highlights).
+  RulerHover get hoverZone => _hoverZone;
+  RulerHover _hoverZone = RulerHover.none;
+
+  /// Active loop drag mode (`0` in, `1` out, `2` slide, `3` paint-new), or null.
+  int? get activeLoopDrag => _workDrag;
+
+  /// Cursor for the ruler's MouseRegion (updates without rebuilding timeline widgets).
+  final ValueNotifier<MouseCursor> cursorNotifier = ValueNotifier(
+    MouseCursor.defer,
+  );
+
+  static const double _handleHitPx = 10.0;
+
+  @override
+  void dispose() {
+    cursorNotifier.dispose();
+    super.dispose();
+  }
+
+  /// Classifies which zone of the 2-tier ruler lies under [p].
+  RulerHover hitZone(Offset p) {
+    final ws = workspace;
+    if (ws == null) return RulerHover.none;
+    if (p.dy <= TimelineMetrics.band + 1) {
+      final v = _viewport.view;
+      final a = v.x(_workIn), b = v.x(_workOut);
+      final isNarrowed = (_workOut - _workIn) < ws.composition.duration;
+      // Prefer the nearest handle when the loop range is very narrow.
+      final da = (p.dx - a).abs(), db = (p.dx - b).abs();
+      if (da <= _handleHitPx && da <= db) return RulerHover.loopIn;
+      if (db <= _handleHitPx) return RulerHover.loopOut;
+      if (p.dx > a && p.dx < b && isNarrowed) return RulerHover.loopBody;
+      return RulerHover.loopLane;
+    }
+    if (flagAt(p) != null) return RulerHover.marker;
+    return RulerHover.scrub;
+  }
+
+  MouseCursor _cursorFor(RulerHover z) {
+    if (_workDrag == 0 || _workDrag == 1) {
+      return SystemMouseCursors.resizeLeftRight;
+    }
+    if (_workDrag == 2) return SystemMouseCursors.grabbing;
+    if (_workDrag == 3) return SystemMouseCursors.resizeLeftRight;
+    if (_markHeld != null) return SystemMouseCursors.grabbing;
+    return switch (z) {
+      RulerHover.loopIn ||
+      RulerHover.loopOut => SystemMouseCursors.resizeLeftRight,
+      RulerHover.loopBody || RulerHover.marker => SystemMouseCursors.grab,
+      RulerHover.loopLane => SystemMouseCursors.click,
+      RulerHover.scrub || RulerHover.none => MouseCursor.defer,
+    };
+  }
+
+  void _syncCursor() {
+    final next = _cursorFor(_hoverZone);
+    if (cursorNotifier.value != next) cursorNotifier.value = next;
+  }
+
+  /// Updates ruler hover highlight and cursor without rebuilding widgets.
+  void hover(Offset p) {
+    final next = hitZone(p);
+    if (next != _hoverZone) {
+      _hoverZone = next;
+      notifyListeners();
+    }
+    _syncCursor();
+  }
+
+  /// Clears hover highlight when pointer exits the ruler.
+  void clearHover() {
+    if (_hoverZone != RulerHover.none) {
+      _hoverZone = RulerHover.none;
+      notifyListeners();
+    }
+    _syncCursor();
+  }
 
   (double, String)? _markHeld;
   int _markTo = 0;
@@ -177,23 +260,36 @@ class RulerMarks extends ChangeNotifier {
       _markOff = false;
       return;
     }
-    if (p.dy <= TimelineMetrics.band + 2) {
+    if (p.dy <= TimelineMetrics.band + 1) {
       final a = v.x(_workIn), b = v.x(_workOut);
       _workStartIn = _workIn;
       _workStartOut = _workOut;
-      if ((p.dx - a).abs() <= 6) {
+      final isNarrowed = (_workOut - _workIn) < ws.composition.duration;
+      final da = (p.dx - a).abs(), db = (p.dx - b).abs();
+      if (da <= _handleHitPx && da <= db) {
         _workDrag = 0;
         _workGrab = f - _workIn;
+        _syncCursor();
         return;
-      } else if ((p.dx - b).abs() <= 6) {
+      } else if (db <= _handleHitPx) {
         _workDrag = 1;
         _workGrab = f - _workOut;
+        _syncCursor();
         return;
-      } else if (p.dx > a &&
-          p.dx < b &&
-          (_workOut - _workIn) < ws.composition.duration) {
+      } else if (p.dx > a && p.dx < b && isNarrowed) {
         _workDrag = 2;
         _workGrab = f - _workIn;
+        _syncCursor();
+        return;
+      } else {
+        // Dragging on empty loop lane (or across a full-comp brace) paints a new loop range;
+        // releasing without drag routes to rulerTap which toggles Loop ON/OFF.
+        _workDrag = 3;
+        var anchor = f.round().clamp(0, ws.composition.duration);
+        final snapped = _snapTo(ws.snapTargets())?.nearest(anchor);
+        if (snapped != null) anchor = snapped.frame;
+        _workPaintAnchor = anchor;
+        _syncCursor();
         return;
       }
     }
@@ -240,13 +336,42 @@ class RulerMarks extends ChangeNotifier {
         notifyListeners();
       case 2:
         final len = (_workOut - _workIn).clamp(0, totalDur),
-            maxStart = totalDur - len,
-            a = (_viewport.view.frameAt(p.dx) - _workGrab).round().clamp(
-              0,
-              maxStart < 0 ? 0 : maxStart,
-            );
+            maxStart = totalDur - len;
+        var a = (_viewport.view.frameAt(p.dx) - _workGrab).round().clamp(
+          0,
+          maxStart < 0 ? 0 : maxStart,
+        );
+        final snap = _snapTo(ws.snapTargets());
+        if (snap != null) {
+          final snapIn = snap.nearest(a);
+          final snapOut = snap.nearest(a + len);
+          if (snapIn != null &&
+              (snapOut == null ||
+                  (snapIn.frame - a).abs() <=
+                      (snapOut.frame - (a + len)).abs())) {
+            a = snapIn.frame.clamp(0, maxStart < 0 ? 0 : maxStart);
+          } else if (snapOut != null) {
+            a = (snapOut.frame - len).clamp(0, maxStart < 0 ? 0 : maxStart);
+          }
+        }
         _workIn = a;
         _workOut = a + len;
+        notifyListeners();
+      case 3:
+        var target = _viewport.view.frameAt(p.dx).round().clamp(0, totalDur);
+        final snapped = _snapTo(ws.snapTargets())?.nearest(target);
+        if (snapped != null) target = snapped.frame;
+        var lo = target < _workPaintAnchor ? target : _workPaintAnchor;
+        var hi = target < _workPaintAnchor ? _workPaintAnchor : target;
+        if (hi - lo < minSpan) {
+          if (target >= _workPaintAnchor) {
+            hi = (lo + minSpan).clamp(0, totalDur);
+          } else {
+            lo = (hi - minSpan).clamp(0, totalDur);
+          }
+        }
+        _workIn = lo;
+        _workOut = hi;
         notifyListeners();
       default:
         // Stop active playback when scrubbing the ruler so the engine seeks instead of snapping back.
@@ -287,10 +412,16 @@ class RulerMarks extends ChangeNotifier {
     }
     if (_workDrag != null &&
         (_workIn != _workStartIn || _workOut != _workStartOut)) {
+      // Defining or adjusting a loop range on the ruler automatically activates Loop
+      // (Ableton / Logic Cycle convention) so Space plays the framed range at once.
+      if (_workIn > 0 || _workOut < ws.composition.duration) {
+        timeline_service.setLooping(ws, true);
+      }
       // Work-area drag previews locally and commits once on release via PendingCommit
       // (no LiveEdit gesture is needed because work-in/out does not mutate rendered layer values).
       final token = _workCommit.start();
       _workDrag = null;
+      _syncCursor();
       ws.after(
         timeline_service.setWorkArea(ws, _workIn / fps, _workOut / fps),
         (_, _) {
@@ -302,6 +433,7 @@ class RulerMarks extends ChangeNotifier {
       return;
     }
     _workDrag = null;
+    _syncCursor();
   }
 
   /// Escape pressed while dragging: cancel without writing.
@@ -314,6 +446,7 @@ class RulerMarks extends ChangeNotifier {
     _workDrag = null;
     _workCommit.reset();
     takeWorkArea();
+    _syncCursor();
     notifyListeners();
   }
 

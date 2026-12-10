@@ -37,25 +37,27 @@ class Pressable extends StatelessWidget {
     return Tip(
       tip,
       keys: keys,
-      child: NakedButton(
-        enabled: active,
-        onPressed: onTap ?? (onPressChange != null ? () {} : null),
-        onPressChange: onPressChange,
-        mouseCursor: active ? cursor : MouseCursor.defer,
-        enableFeedback: false,
-        builder: (context, st, _) {
-          final body = builder(
-            context,
-            active && (st.isHovered || st.isFocused || st.isPressed),
-          );
-          if (!tactile || !active) return body;
-          return AnimatedScale(
-            scale: st.isPressed ? Motion.pressScale : 1.0,
-            duration: Motion.spatialFastDur,
-            curve: Motion.spatialCurve,
-            child: body,
-          );
-        },
+      child: ExcludeFocus(
+        child: NakedButton(
+          enabled: active,
+          onPressed: onTap ?? (onPressChange != null ? () {} : null),
+          onPressChange: onPressChange,
+          mouseCursor: active ? cursor : MouseCursor.defer,
+          enableFeedback: false,
+          builder: (context, st, _) {
+            final body = builder(
+              context,
+              active && (st.isHovered || st.isFocused || st.isPressed),
+            );
+            if (!tactile || !active) return body;
+            return AnimatedScale(
+              scale: st.isPressed ? Motion.pressScale : 1.0,
+              duration: Motion.spatialFastDur,
+              curve: Motion.spatialCurve,
+              child: body,
+            );
+          },
+        ),
       ),
     );
   }
@@ -99,53 +101,55 @@ class IconPress extends StatelessWidget {
     return Tip(
       tip,
       keys: keys,
-      child: NakedButton(
-        enabled: active,
-        onPressed: onTap,
-        mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
-        enableFeedback: false,
-        builder: (context, st, _) {
-          final h = active && (st.isHovered || st.isFocused);
-          final down = active && st.isPressed;
-          final body = AnimatedContainer(
-            duration: tile || down ? Duration.zero : Motion.dur,
-            curve: Motion.ease,
-            width: width ?? size ?? Shape.z(20),
-            height: size ?? Shape.z(20),
-            margin: tile ? null : EdgeInsets.only(left: Shape.s(2)),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: tile
-                  ? (on
-                        ? WindowTokens.accent
-                        : down
-                        ? WindowTokens.well
-                        : (lit ? Grey.g26 : (h ? WindowTokens.raised : rest)))
-                  : (on
-                        ? WindowTokens.raised
-                        : down
-                        ? WindowTokens.well
-                        : (h ? WindowTokens.card : null)),
-              borderRadius: Shape.round(
-                tile ? WindowTokens.radius : WindowTokens.chipRadius,
+      child: ExcludeFocus(
+        child: NakedButton(
+          enabled: active,
+          onPressed: onTap,
+          mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
+          enableFeedback: false,
+          builder: (context, st, _) {
+            final h = active && (st.isHovered || st.isFocused);
+            final down = active && st.isPressed;
+            final body = AnimatedContainer(
+              duration: tile || down ? Duration.zero : Motion.dur,
+              curve: Motion.ease,
+              width: width ?? size ?? Shape.z(20),
+              height: size ?? Shape.z(20),
+              margin: tile ? null : EdgeInsets.only(left: Shape.s(2)),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: tile
+                    ? (on
+                          ? WindowTokens.accent
+                          : down
+                          ? WindowTokens.well
+                          : (lit ? Grey.g26 : (h ? WindowTokens.raised : rest)))
+                    : (on
+                          ? WindowTokens.raised
+                          : down
+                          ? WindowTokens.well
+                          : (h ? WindowTokens.card : null)),
+                borderRadius: Shape.round(
+                  tile ? WindowTokens.radius : WindowTokens.chipRadius,
+                ),
               ),
-            ),
-            child: glyph(
-              tile
-                  ? (on
-                        ? WindowTokens.onAccent
-                        : (h || lit ? Grey.g95 : restInk))
-                  : (on || h ? Grey.g95 : Grey.g63),
-            ),
-          );
-          if (!active) return body;
-          return AnimatedScale(
-            scale: down ? Motion.pressScale : 1.0,
-            duration: Motion.spatialFastDur,
-            curve: Motion.spatialCurve,
-            child: body,
-          );
-        },
+              child: glyph(
+                tile
+                    ? (on
+                          ? WindowTokens.onAccent
+                          : (h || lit ? Grey.g95 : restInk))
+                    : (on || h ? Grey.g95 : Grey.g63),
+              ),
+            );
+            if (!active) return body;
+            return AnimatedScale(
+              scale: down ? Motion.pressScale : 1.0,
+              duration: Motion.spatialFastDur,
+              curve: Motion.spatialCurve,
+              child: body,
+            );
+          },
+        ),
       ),
     );
   }
@@ -473,15 +477,17 @@ class Chip extends StatelessWidget {
 
     if (!l.press && onTap == null) return chip(false, false);
     final active = onTap != null;
-    return NakedButton(
-      enabled: active,
-      onPressed: onTap,
-      mouseCursor:
-          l.cursor ?? (active ? SystemMouseCursors.click : MouseCursor.defer),
-      enableFeedback: false,
-      builder: (_, st, _) => chip(
-        active && (st.isHovered || st.isFocused),
-        active && st.isPressed,
+    return ExcludeFocus(
+      child: NakedButton(
+        enabled: active,
+        onPressed: onTap,
+        mouseCursor:
+            l.cursor ?? (active ? SystemMouseCursors.click : MouseCursor.defer),
+        enableFeedback: false,
+        builder: (_, st, _) => chip(
+          active && (st.isHovered || st.isFocused),
+          active && st.isPressed,
+        ),
       ),
     );
   }

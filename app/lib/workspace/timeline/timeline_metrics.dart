@@ -16,12 +16,14 @@ abstract final class TimelineMetrics {
   /// The width of the divider's grab area between the names and the tracks
   /// (`Gestures.grab`).
   static double get grip => Shape.z(Gestures.grab);
-  static double get ruler => Shape.z(30.0);
+
+  /// 2-tier ruler: top Loop Brace lane (`band`) + bottom timecode & scrub lane.
+  static double get ruler => Shape.z(36.0);
   static double get row => Shape.z(24.0);
   static double get overview => Shape.z(12.0);
 
-  /// The work-area band on top of the ruler, and the room left of frame 0 / right of the last frame.
-  static double get band => Shape.z(12.0);
+  /// The dedicated Loop Brace lane at the top of the ruler, and the room left of frame 0 / right of the last frame.
+  static double get band => Shape.z(14.0);
   static double get padL => Shape.s(10.0);
   static double get padR => Shape.s(14.0);
   static double get bar => Shape.z(18.0);

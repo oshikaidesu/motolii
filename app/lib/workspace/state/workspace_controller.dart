@@ -343,6 +343,8 @@ class WorkspaceController extends ChangeNotifier {
     },
   );
   ValueNotifier<int> get moment => playhead.moment;
+  ValueNotifier<bool> get loopNotifier => playhead.looping;
+  bool get looping => playhead.looping.value;
   ValueNotifier<double> get previewRateListenable => playhead.previewRate;
   double get previewRate => playhead.rate;
   set previewRate(double v) => playhead.rate = v;
@@ -357,17 +359,15 @@ class WorkspaceController extends ChangeNotifier {
       final wIn = (wFrom * rate).round().clamp(0, total);
       final wOut = (wTo * rate).round().clamp(0, total);
       final hasWork = wOut > wIn;
-      final looping = inside?.looping ?? true;
-      if (looping) {
+      final loopOn = inside?.looping ?? playhead.looping.value;
+      if (loopOn) {
         if (hasWork && (frame >= wOut || frame < wIn)) {
           playhead.frame = wIn;
         } else if (!hasWork && frame >= total) {
           playhead.frame = 0;
         }
       } else if (frame >= total) {
-        playhead.frame = hasWork && wOut >= total ? wIn : 0;
-      } else if (hasWork && frame == wOut) {
-        playhead.frame = wIn;
+        playhead.frame = 0;
       }
     }
     playhead.playing = p;

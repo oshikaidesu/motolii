@@ -276,7 +276,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
             std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
             inputQueued = !m->render_thread.asked.empty();
           }
-          if (!inputQueued) {
+          if (!inputQueued &&
+              !m->playback.playing.load(std::memory_order_acquire)) {
             m->render_thread.ahead = stage_cache_one(
                 m->playback.cache, *m->d, *m->s, cacheRateInt,
                 m->resolution.budget);
@@ -292,38 +293,31 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         last = m->playback.playing || !ready ? last : t;
         continue;
       }
-      // Advance by wall clock; loop at the end of the work area.
+      // Advance by wall clock; when Loop is ON wrap inside the work area,
+      // when Loop is OFF play freely to composition end without stopping early
+      // at an inactive loop brace.
       if (m->playback.playing) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
         const double runs = doc_seconds(*m->d);
         double from = 0.0, to = runs;
         doc_work(*m->d, &from, &to);
+        const bool looping = m->playback.loop.load(std::memory_order_acquire);
         if (m->playback.fresh) {
           // Never add stale idle wall time on the first frame after play starts.
           m->playback.fresh = false;
           const double now = m->playback.now;
-          if (m->playback.loop) {
-            m->playback.past_work = false;
+          if (looping) {
             if (now >= to - 1e-4 || now < from) m->playback.now = from;
           } else if (now >= runs - 1e-4) {
-            m->playback.past_work = false;
-            m->playback.now = (to >= runs - 1e-4) ? from : 0.0;
-          } else if (now > to + 1e-4) {
-            m->playback.past_work = true;
-          } else if (now >= to - 1e-4) {
-            m->playback.past_work = false;
-            m->playback.now = from;
-          } else {
-            m->playback.past_work = false;
+            m->playback.now = 0.0;
           }
         } else {
           const double dt = std::clamp(
               std::chrono::duration<double>(t - last).count(), 0.0, 0.25);
           const double on = m->playback.now + dt;
-          if (!m->playback.loop) {
-            const double limit = m->playback.past_work ? runs : to;
-            if (on >= limit)
-              m->playback.now = limit, m->playback.playing = false;
+          if (!looping) {
+            if (on >= runs)
+              m->playback.now = runs, m->playback.playing = false;
             else
               m->playback.now = on;
           } else if (on >= to || on < from) {
@@ -437,11 +431,11 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (m->playback.playing && !m->d->working_camera.asked &&
           m->d->isolated_group <= 0 && !m->window.second &&
           !m->s->transparentStage) {
-        usedCache = stage_cache_show(m->playback.cache, *m->s, m->live,
-                                     m->playback.now,
-                                     (int)std::lround(cacheRate),
-                                     cacheWorkStart, cacheWorkEnd,
-                                     m->playback.loop.load());
+        const bool loopOn = m->playback.loop.load(std::memory_order_acquire);
+        usedCache = stage_cache_show(
+            m->playback.cache, *m->s, m->live, m->playback.now,
+            (int)std::lround(cacheRate), loopOn ? cacheWorkStart : 0,
+            loopOn ? cacheWorkEnd : -1, loopOn);
       }
       if (!usedCache) {
         if (m->playback.cache.dirty_scene) {

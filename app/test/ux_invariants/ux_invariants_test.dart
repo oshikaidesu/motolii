@@ -76,7 +76,6 @@ void main() {
                   width: w,
                   child: TimelineHeader(
                     ws: ws,
-                    loop: false,
                     zoom: 1,
                     onToggle: () {},
                     onStep: (_) {},

@@ -26,6 +26,7 @@ class TimelineOverview extends StatefulWidget {
     required this.onScrollTo,
     required this.onZoom,
     this.work,
+    this.loopNotifier,
   });
   final double from, to, total, span;
   final int? duration;
@@ -34,6 +35,7 @@ class TimelineOverview extends StatefulWidget {
   final ValueChanged<double> onScrollTo;
   final void Function(double zoom, int anchor) onZoom;
   final (int, int)? work;
+  final ValueListenable<bool>? loopNotifier;
   @override
   State<TimelineOverview> createState() => _OverviewState();
 }
@@ -158,6 +160,7 @@ class _OverviewState extends State<TimelineOverview> {
             moment: widget.moment,
             hot: _h,
             work: widget.work,
+            loopNotifier: widget.loopNotifier,
           ),
         ),
       ),

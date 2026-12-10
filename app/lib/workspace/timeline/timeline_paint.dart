@@ -263,7 +263,7 @@ class TimelinePlayheadPainter extends CustomPainter {
 
 /// Paints the overview strip: the whole project in miniature with layer bars, work range, visible window, and playhead.
 class TimelineOverviewPainter extends CustomPainter {
-  const TimelineOverviewPainter({
+  TimelineOverviewPainter({
     required this.from,
     required this.to,
     required this.total,
@@ -272,12 +272,14 @@ class TimelineOverviewPainter extends CustomPainter {
     this.moment,
     required this.hot,
     this.work,
-  }) : super(repaint: moment);
+    this.loopNotifier,
+  }) : super(repaint: Listenable.merge([?moment, ?loopNotifier]));
   final double from, to, total;
   final int duration, frame;
   final ValueListenable<int>? moment;
   final bool hot;
   final (int, int)? work;
+  final ValueListenable<bool>? loopNotifier;
 
   @override
   void paint(Canvas c, Size s) {
@@ -288,11 +290,16 @@ class TimelineOverviewPainter extends CustomPainter {
       RRect.fromLTRBR(4, 3, s.width - 4, s.height - 3, Shape.r(3)),
       p..color = Grey.g13,
     );
-    // Clamped work-area band inside the overview track.
+    // Active loop-brace range inside the overview strip: accent when Loop is ON and narrowed, muted otherwise.
     if (work case (final wIn, final wOut)? when wOut > wIn) {
+      final loopOn = loopNotifier?.value ?? false;
+      final narrowed = wIn > 0 || wOut < duration;
       c.drawRect(
         Rect.fromLTRB(x(wIn.toDouble()), 3, x(wOut.toDouble()), s.height - 3),
-        p..color = Grey.g20.withValues(alpha: 0.7),
+        p
+          ..color = (loopOn && narrowed)
+              ? WindowTokens.accent.withValues(alpha: 0.34)
+              : Grey.g20.withValues(alpha: 0.7),
       );
     }
     if (duration < span) {
@@ -337,7 +344,8 @@ class TimelineOverviewPainter extends CustomPainter {
       o.moment != moment ||
       (moment == null && o.frame != frame) ||
       o.hot != hot ||
-      o.work != work;
+      o.work != work ||
+      o.loopNotifier != loopNotifier;
 }
 
 // ---------------------------------------------------------------- kind chip

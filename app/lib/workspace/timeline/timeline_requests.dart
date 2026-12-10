@@ -75,9 +75,9 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     if (!mounted || ws == null || !projectOpen(ws)) return;
     switch (ws.requests.timelineRequest.value.$1) {
       case 'loop':
-        setState(() => timeline_service.toggleLooping(ws));
+        timeline_service.toggleLooping(ws);
       case 'loopSync':
-        setState(() => timeline_service.syncLoopPreference(ws));
+        timeline_service.syncLoopPreference(ws);
       case 'in':
         setZoom(viewport.zoom * 1.5);
       case 'out':
@@ -112,10 +112,15 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     ws.playing = true;
   }
 
-  /// On a marker: selects it. Elsewhere (including work-area band click): moves the playhead and stops playback.
+  /// Top tier (Loop Brace lane): toggles Loop ON/OFF.
+  /// Bottom tier: selects marker under pointer, or moves playhead and stops playback.
   void rulerTap(Offset p) {
     final ws = workspace;
     if (ws == null) return;
+    if (p.dy <= TimelineMetrics.band + 1) {
+      timeline_service.toggleLooping(ws);
+      return;
+    }
     final int f;
     if (ruler.flagAt(p) case final flag?) {
       ws.requests.selectedMarker.value = flag;
@@ -129,14 +134,14 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       ..frame = f;
   }
 
-  /// Double-click: on a marker renames it, on the work-area band resets the work area, elsewhere fits the timeline.
+  /// Double-click: on a marker renames it, on the Loop Brace lane resets loop range to full comp, elsewhere fits view.
   void rulerDouble(Offset p) {
     final ws = workspace;
     if (ruler.flagAt(p) case final flag?) {
       ws?.requests.selectedMarker.value = flag;
       return _rename();
     }
-    if (p.dy <= TimelineMetrics.band + 2) {
+    if (p.dy <= TimelineMetrics.band + 1) {
       if (ws != null && projectOpen(ws)) {
         final total = ws.composition.duration / ws.composition.frameRate;
         ws.after(timeline_service.setWorkArea(ws, 0.0, total));
@@ -182,17 +187,30 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     final total = duration / fps;
     rulerMenu.currentState?.show(p, [
       ContextMenuItem(
-        'Set Work Area Start Here',
+        timeline_service.isLooping(ws) ? 'Disable Loop' : 'Enable Loop',
+        () => timeline_service.toggleLooping(ws),
+        keys: keysOf(context, 'loop.toggle'),
+      ),
+      ContextMenuItem(
+        timeline_service.isWorkClamped(ws)
+            ? 'Reset Loop Range'
+            : 'Loop Selection',
+        () => timeline_service.toggleWorkClamp(ws),
+        keys: keysOf(context, 'edit.clampToggle'),
+      ),
+      const ContextMenuItem.rule(),
+      ContextMenuItem(
+        'Set Loop Start Here',
         () => ws.after(timeline_service.setWorkAreaStartAt(ws, at)),
         keys: keysOf(context, 'edit.workStart'),
       ),
       ContextMenuItem(
-        'Set Work Area End Here',
+        'Set Loop End Here',
         () => ws.after(timeline_service.setWorkAreaEndAt(ws, at)),
         keys: keysOf(context, 'edit.workEnd'),
       ),
       ContextMenuItem(
-        'Reset Work Area',
+        'Reset Loop Range to Full Comp',
         () => ws.after(timeline_service.setWorkArea(ws, 0.0, total)),
         keys: keysOf(context, 'edit.workReset'),
       ),

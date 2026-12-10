@@ -54,13 +54,13 @@ void main() {
     });
   });
 
-  group('TimelineHeader clamp & preview rate controls', () {
-    testWidgets('cycles preview speed and fires clamp callback', (
+  group('TimelineHeader loop & preview rate controls', () {
+    testWidgets('cycles preview speed and fires loop toggle callback', (
       tester,
     ) async {
       final ws = WorkspaceController();
       addTearDown(ws.dispose);
-      var clampCalls = 0;
+      var loopCalls = 0;
 
       await tester.pumpWidget(
         Directionality(
@@ -72,13 +72,10 @@ void main() {
               height: 40,
               child: TimelineHeader(
                 ws: ws,
-                loop: true,
-                clamped: false,
                 zoom: 1.0,
                 onToggle: () {},
                 onStep: (_) {},
-                onLoop: () {},
-                onClamp: () => clampCalls++,
+                onLoop: () => loopCalls++,
                 onZoom: (_, {anchor, animate = true}) {},
                 onFit: () {},
                 onMark: () {},
@@ -108,9 +105,9 @@ void main() {
       expect(ws.previewRate, 1.0);
       expect(find.text('1×'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('ws-tl-clamp')));
+      await tester.tap(find.byKey(const ValueKey('ws-tl-loop')));
       await tester.pump();
-      expect(clampCalls, 1);
+      expect(loopCalls, 1);
     });
   });
 }

@@ -34,22 +34,17 @@ class TimelineHeader extends StatelessWidget {
   const TimelineHeader({
     super.key,
     required this.ws,
-    required this.loop,
-    this.clamped = false,
     required this.zoom,
     required this.onToggle,
     required this.onStep,
     required this.onLoop,
-    this.onClamp,
     required this.onZoom,
     required this.onFit,
     required this.onMark,
   });
   final WorkspaceController ws;
-  final bool loop, clamped;
   final double zoom;
   final VoidCallback onToggle, onLoop, onFit, onMark;
-  final VoidCallback? onClamp;
   final ValueChanged<int> onStep;
   final void Function(double z, {int? anchor, bool animate}) onZoom;
 
@@ -122,26 +117,17 @@ class TimelineHeader extends StatelessWidget {
                 onTap: () => onStep(ws.composition.duration - ws.frame),
               ),
               SizedBox(width: Shape.s(2)),
-              _RoundButton(
-                TimelineGlyphs.loop,
-                key: const ValueKey('ws-tl-loop'),
-                tip: 'Loop',
-                keys: keysOf(context, 'loop.toggle'),
-                on: loop,
-                onTap: onLoop,
-              ),
-              if (onClamp != null) ...[
-                SizedBox(width: Shape.s(2)),
-                _RoundButton(
-                  TimelineGlyphs.clamp,
-                  key: const ValueKey('ws-tl-clamp'),
-                  tip: clamped ? 'Reset Loop Range' : 'Clamp Loop to Selection',
-                  keys: keysOf(context, 'edit.clampToggle'),
-                  lit: clamped,
-                  rest: clamped ? Grey.g95 : null,
-                  onTap: onClamp,
+              ValueListenableBuilder<bool>(
+                valueListenable: ws.loopNotifier,
+                builder: (_, loopOn, _) => _RoundButton(
+                  TimelineGlyphs.loop,
+                  key: const ValueKey('ws-tl-loop'),
+                  tip: loopOn ? 'Loop On' : 'Loop Off',
+                  keys: keysOf(context, 'loop.toggle'),
+                  on: loopOn,
+                  onTap: onLoop,
                 ),
-              ],
+              ),
               SizedBox(width: Shape.s(2)),
               ListenableBuilder(
                 // Like the Set button in Ableton Live: adds a marker at the playhead, or removes the one already there.

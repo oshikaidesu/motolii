@@ -1,9 +1,13 @@
 // Reference state-machine and mathematical invariant tests for timeline pointer interactions:
 // continuous grab precision, scale freeze across right-edge extension, direct-diamond vs outer-bracket
 // priority, and clean idle reset on cancel/Escape.
+import 'package:flutter/services.dart' show SystemMouseCursors;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
+    as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/ruler_marks.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_hit.dart';
 import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
@@ -218,5 +222,81 @@ void main() {
       ),
       isA<StretchHandleHit>().having((h) => h.isLeft, 'isLeft', isFalse),
     );
+  });
+
+  test('Ableton 2-tier ruler: hover zones/cursors, paint new loop range activates Loop, and Loop ON/OFF playback start', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    ws.composition.frameRate = 60;
+    ws.composition.duration = 600;
+    timeline_service.setLooping(ws, false);
+
+    final vp = TimelineViewport(() => ws.composition.duration)
+      ..layout(trackWidth: 600, rowsHeight: 200, rows: 1);
+    addTearDown(vp.dispose);
+
+    final ruler = RulerMarks(
+      workspaceOf: () => ws,
+      viewport: vp,
+      snapTo: (_) => null,
+    );
+    addTearDown(ruler.dispose);
+    ruler.takeWorkArea();
+
+    final v = vp.view;
+    final topY = TimelineMetrics.band * 0.5;
+    final scrubY = TimelineMetrics.band + 10.0;
+
+    // Hovering left/right loop handles gives resize cursor; bottom tier is scrub.
+    ruler.hover(Offset(v.x(0), topY));
+    expect(ruler.hoverZone, RulerHover.loopIn);
+    expect(ruler.cursorNotifier.value, SystemMouseCursors.resizeLeftRight);
+
+    ruler.hover(Offset(v.x(600), topY));
+    expect(ruler.hoverZone, RulerHover.loopOut);
+    expect(ruler.cursorNotifier.value, SystemMouseCursors.resizeLeftRight);
+
+    ruler.hover(Offset(v.x(300), scrubY));
+    expect(ruler.hoverZone, RulerHover.scrub);
+
+    // Dragging across the top Loop Brace lane paints a new loop range and activates Loop ON.
+    var tapped = false;
+    ruler.pointerDown(1, Offset(v.x(120), topY));
+    ruler.pointerMove(1, Offset(v.x(300), topY));
+    expect(ruler.workIn, 120);
+    expect(ruler.workOut, 300);
+
+    // Hovering the narrowed loop body shows grab cursor.
+    ruler.hover(Offset(v.x(210), topY));
+    expect(ruler.hoverZone, RulerHover.loopBody);
+
+    ruler.pointerUp(
+      1,
+      Offset(v.x(300), topY),
+      onTap: (_) => tapped = true,
+      onDoubleTap: (_) {},
+    );
+    expect(tapped, isFalse);
+    expect(timeline_service.isLooping(ws), isTrue);
+
+    // Dragging left handle resizes workIn cleanly; dragging right handle resizes workOut cleanly.
+    ruler.pointerDown(2, Offset(v.x(0), topY));
+    ruler.pointerMove(2, Offset(v.x(120), topY));
+    expect(ruler.workIn, 120);
+    expect(ruler.workOut, 600);
+    ruler.pointerCancel(2);
+
+    // Playback start at end rewinds cleanly when Loop is ON or OFF.
+    timeline_service.setLooping(ws, false);
+    ws.frame = 600;
+    ws.playing = true;
+    expect(ws.frame, 0);
+    ws.playing = false;
+
+    timeline_service.setLooping(ws, true);
+    ws.frame = 600;
+    ws.playing = true;
+    expect(ws.frame, 0);
+    ws.playing = false;
   });
 }

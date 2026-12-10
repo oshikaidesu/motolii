@@ -19,6 +19,10 @@ class Playhead {
   final CompositionSettings _composition;
   final VoidCallback _onPlayingChanged;
 
+  /// Whether preview playback loops inside the work area.
+  /// Separate notifier so ruler, tracks, and transport stay in sync without rebuilding the panel.
+  final looping = ValueNotifier<bool>(true);
+
   /// The playhead frame. It is a separate notifier, so only widgets that show the current time listen to it
   /// (`WorkspaceScope.frameOf`) and the rest of the window is not rebuilt as it moves.
   final moment = ValueNotifier<int>(0);
@@ -102,9 +106,10 @@ class Playhead {
     return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}:${fr.toString().padLeft(2, '0')}';
   }
 
-  /// Releases the frame and preview-rate notifiers.
+  /// Releases the frame, loop, and preview-rate notifiers.
   void dispose() {
     moment.dispose();
+    looping.dispose();
     previewRate.dispose();
   }
 }

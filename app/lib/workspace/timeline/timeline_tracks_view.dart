@@ -77,33 +77,43 @@ mixin TimelineTracksView<T extends StatefulWidget>
                 children: [
                   ContextMenu(
                     key: rulerMenu,
-                    child: SinglePointerSurface(
-                      key: const ValueKey('ws-tl-ruler'),
-                      onDown: ruler.pointerDown,
-                      onMove: ruler.pointerMove,
-                      onUp: (pointer, p) => ruler.pointerUp(
-                        pointer,
-                        p,
-                        onTap: rulerTap,
-                        onDoubleTap: rulerDouble,
+                    child: ValueListenableBuilder<MouseCursor>(
+                      valueListenable: ruler.cursorNotifier,
+                      builder: (_, cursor, child) => MouseRegion(
+                        cursor: cursor,
+                        onHover: (e) => ruler.hover(e.localPosition),
+                        onExit: (_) => ruler.clearHover(),
+                        child: child,
                       ),
-                      onCancel: ruler.pointerCancel,
-                      onSecondaryDown: rulerRight,
-                      child: ClipRect(
-                        child: SizedBox(
-                          height: TimelineMetrics.ruler,
-                          child: CustomPaint(
-                            painter: TimelineRulerPainter(
-                              viewport: viewport,
-                              ruler: ruler,
-                              fps: ws.composition.frameRate,
-                              beats: media.beatsOf(ws),
-                              tempo: ws.beats,
+                      child: SinglePointerSurface(
+                        key: const ValueKey('ws-tl-ruler'),
+                        onDown: ruler.pointerDown,
+                        onMove: ruler.pointerMove,
+                        onUp: (pointer, p) => ruler.pointerUp(
+                          pointer,
+                          p,
+                          onTap: rulerTap,
+                          onDoubleTap: rulerDouble,
+                        ),
+                        onCancel: ruler.pointerCancel,
+                        onSecondaryDown: rulerRight,
+                        child: ClipRect(
+                          child: SizedBox(
+                            height: TimelineMetrics.ruler,
+                            child: CustomPaint(
+                              painter: TimelineRulerPainter(
+                                viewport: viewport,
+                                ruler: ruler,
+                                fps: ws.composition.frameRate,
+                                loopNotifier: ws.loopNotifier,
+                                beats: media.beatsOf(ws),
+                                tempo: ws.beats,
+                              ),
+                              foregroundPainter: TimelineCachePainter(
+                                viewport: viewport,
+                                kept: ws.kept,
+                              ), // Marks the frames cached on disk for playback.
                             ),
-                            foregroundPainter: TimelineCachePainter(
-                              viewport: viewport,
-                              kept: ws.kept,
-                            ), // Marks the frames cached on disk for playback.
                           ),
                         ),
                       ),
@@ -174,6 +184,8 @@ mixin TimelineTracksView<T extends StatefulWidget>
                                     drag: drag,
                                     rowsState: rows,
                                     slip: slip,
+                                    ruler: ruler,
+                                    loopNotifier: ws.loopNotifier,
                                     tempo: ws.beats,
                                   ),
                                 ),
@@ -184,9 +196,12 @@ mixin TimelineTracksView<T extends StatefulWidget>
                       ),
                     ),
                   ),
-                  // The overview strip listens only to horizontal/zoom viewport changes and repaints playhead via moment.
+                  // The overview strip listens to horizontal viewport & live ruler loop edits.
                   ListenableBuilder(
-                    listenable: viewport.horizontalChanged,
+                    listenable: Listenable.merge([
+                      viewport.horizontalChanged,
+                      ruler,
+                    ]),
                     builder: (_, _) => TimelineOverview(
                       from: viewport.scroll,
                       to: viewport.scroll + viewport.visible,
@@ -195,10 +210,8 @@ mixin TimelineTracksView<T extends StatefulWidget>
                       duration: ws.composition.duration,
                       frame: ws.frame,
                       moment: ws.moment,
-                      work: (
-                        (ws.work.$1 * ws.composition.frameRate).round(),
-                        (ws.work.$2 * ws.composition.frameRate).round(),
-                      ),
+                      work: (ruler.workIn, ruler.workOut),
+                      loopNotifier: ws.loopNotifier,
                       onScrollTo: overviewScrollTo,
                       onZoom: overviewZoom,
                     ),

@@ -13,12 +13,12 @@ namespace motolii {
 struct Playback {
   // True while the project plays (motolii_play).
   std::atomic<bool> playing{false};
+  // Monotonic sequence bumped on every motolii_play call so an older queued
+  // play(true) cannot resurrect playback after a newer immediate play(false).
+  std::atomic<uint64_t> playSeq{0};
   // True on the first render-thread frame after playback starts so stale idle
   // time is never added to playback.now.
   bool fresh{false};
-  // True when non-looping playback started past work-out and should run to
-  // composition end rather than snapping back to work-in.
-  bool past_work{false};
   // True if playback goes round the work area. False if it stops at the end.
   // Atomic so it can be read without the document lock.
   std::atomic<bool> loop{true};

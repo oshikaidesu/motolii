@@ -77,7 +77,6 @@ void main() {
                     const PanelHeader('Inspector'),
                     TimelineHeader(
                       ws: ws,
-                      loop: false,
                       zoom: 1,
                       onToggle: () {},
                       onStep: (_) {},

@@ -193,4 +193,71 @@ void main() {
       isA<StretchHandleHit>().having((h) => h.isLeft, 'isLeft', isFalse),
     );
   });
+
+  test('direct keyframe at layer start (inF) or end (outF) wins over inner bar trim while outer overhang still trims', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    ws.layers.add(
+      Layer(1, 'EdgeKeys', LayerKind.shape, 30, 150, const [30, 150]),
+    );
+
+    final viewport = TimelineViewport(() => ws.composition.duration)
+      ..layout(trackWidth: 600, rowsHeight: 200, rows: 1);
+    addTearDown(viewport.dispose);
+    final media = TimelineMediaCache();
+    addTearDown(media.dispose);
+    final slip = SlipEdit(media: media);
+    addTearDown(slip.dispose);
+    final rows = TimelineRows(
+      workspaceOf: () => ws,
+      viewport: viewport,
+      media: media,
+      slip: slip,
+    );
+    addTearDown(rows.dispose);
+    rows.layOut();
+
+    final v = viewport.view;
+    final barY = TimelineMetrics.row * 0.5;
+
+    // Directly on the keyframe diamond at inF / outF -> grabs the keyframe, NOT BarTrimHit.
+    expect(
+      hitTestTrack(
+        ws: ws,
+        viewport: viewport,
+        rows: rows,
+        p: Offset(v.x(30), barY),
+      ),
+      isA<BarKeyHit>().having((h) => h.frame, 'frame', 30),
+    );
+    expect(
+      hitTestTrack(
+        ws: ws,
+        viewport: viewport,
+        rows: rows,
+        p: Offset(v.x(150), barY),
+      ),
+      isA<BarKeyHit>().having((h) => h.frame, 'frame', 150),
+    );
+
+    // Outer trim overhang outside the bar edge still trims cleanly.
+    expect(
+      hitTestTrack(
+        ws: ws,
+        viewport: viewport,
+        rows: rows,
+        p: Offset(v.x(30) - 5, barY),
+      ),
+      isA<BarTrimHit>().having((h) => h.isHead, 'isHead', isTrue),
+    );
+    expect(
+      hitTestTrack(
+        ws: ws,
+        viewport: viewport,
+        rows: rows,
+        p: Offset(v.x(150) + 5, barY),
+      ),
+      isA<BarTrimHit>().having((h) => h.isHead, 'isHead', isFalse),
+    );
+  });
 }

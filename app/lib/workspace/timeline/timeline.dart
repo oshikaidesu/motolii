@@ -255,24 +255,27 @@ class _TimelinePaneState extends State<TimelinePane>
   void _tick(Duration e) => Timeline.timeSync('ws tick', () => _tickNow(e));
 
   void _tickNow(Duration e) {
-    final ws = workspace!;
+    final ws = workspace;
+    if (ws == null || !ws.playing) return;
     final fps = ws.composition.frameRate;
     final duration = ws.composition.duration;
     final rate = ws.previewRate;
+    final loopOn = timeline_service.isLooping(ws);
+    final (wFrom, wTo) = ws.work;
+    final wIn = (wFrom * fps).round().clamp(0, duration);
+    final wOut = (wTo * fps).round().clamp(0, duration);
+    final useWork = loopOn && wOut > wIn;
+    final startF = useWork ? wIn : 0;
+    final endF = useWork ? wOut : duration;
+
     if ((rate - 1.0).abs() >= 1e-4) {
       final dt = _slowLastTick == null
           ? 0.0
           : ((e - _slowLastTick!).inMicroseconds / 1e6).clamp(0.0, 0.1);
       _slowLastTick = e;
-      final (wFrom, wTo) = ws.work;
-      final wIn = (wFrom * fps).round().clamp(0, duration);
-      final wOut = (wTo * fps).round().clamp(0, duration);
-      final hasWork = wOut > wIn;
-      final startF = hasWork ? wIn : 0;
-      final endF = hasWork && _startFrame <= wOut ? wOut : duration;
       _slowFrame += dt * fps * rate;
       if (_slowFrame >= endF) {
-        if (timeline_service.isLooping(ws)) {
+        if (loopOn) {
           final span = math.max(1, endF - startF);
           _slowFrame = startF + ((_slowFrame - startF) % span);
         } else {
@@ -292,17 +295,12 @@ class _TimelinePaneState extends State<TimelinePane>
     // The engine keeps the clock. The playhead shows the time of the last frame it drew.
     final nowSec = documentNow(ws) ?? 0.0;
     final candidate = (nowSec * fps).round().clamp(0, duration);
-    final (wFrom, wTo) = ws.work;
-    final wIn = (wFrom * fps).round().clamp(0, duration);
-    final wOut = (wTo * fps).round().clamp(0, duration);
-    final hasWork = wOut > wIn;
-    final endFrame = hasWork && _startFrame <= wOut ? wOut : duration;
-    final rewindingFromEnd = _startFrame >= endFrame;
+    final rewindingFromEnd = _startFrame >= endF;
     // Ignore stale pre-rewind snapshot frames right after play starts so a
     // rewind from the end or slow first video seek never triggers false instant stop.
     if (!_clockCaughtUp) {
       if (rewindingFromEnd) {
-        if (candidate < endFrame || (nowSec - _startClockSec).abs() > 1e-4) {
+        if (candidate < endF || (nowSec - _startClockSec).abs() > 1e-4) {
           _clockCaughtUp = true;
         } else if (e.inMilliseconds < 600) {
           return;
@@ -317,13 +315,13 @@ class _TimelinePaneState extends State<TimelinePane>
         return;
       }
     }
-    if (candidate < endFrame) _sawNonEndFrame = true;
+    if (candidate < endF) _sawNonEndFrame = true;
     _lastFrame = candidate;
     ws.frame = _lastFrame;
     _follow(_lastFrame);
-    if (!timeline_service.isLooping(ws)) {
+    if (!loopOn) {
       final clockMoved = (nowSec - _startClockSec).abs() > 1e-4;
-      if (_lastFrame >= endFrame &&
+      if (_lastFrame >= endF &&
           (_sawNonEndFrame || (clockMoved && !rewindingFromEnd))) {
         ws.playing = false;
       }
@@ -638,15 +636,10 @@ class _TimelinePaneState extends State<TimelinePane>
                 listenable: viewport.zoomChanged,
                 builder: (_, _) => TimelineHeader(
                   ws: ws,
-                  loop: timeline_service.isLooping(ws),
-                  clamped: timeline_service.isWorkClamped(ws),
                   zoom: viewport.zoom,
                   onToggle: _toggle,
                   onStep: _step,
-                  onLoop: () =>
-                      setState(() => timeline_service.toggleLooping(ws)),
-                  onClamp: () =>
-                      setState(() => timeline_service.toggleWorkClamp(ws)),
+                  onLoop: () => timeline_service.toggleLooping(ws),
                   onZoom: (z, {anchor, animate = true}) =>
                       setZoom(z, anchor: anchor, animate: animate),
                   onFit: fitView,

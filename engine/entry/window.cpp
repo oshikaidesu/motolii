@@ -276,10 +276,17 @@ const char* motolii_shaping(Motolii*) {
     if (c.when && !doc_among(all, c.when)) all += std::string(" ") + c.when;
   return (said_word() = all).c_str();
 }
-// Starts or stops playback. The call is queued and does not wait.
+// Starts or stops playback. Stop clears playback.playing immediately so cache
+// or render passes never advance another frame before the queue drains.
 int motolii_play(Motolii* m, int playing) {
   if (!m) return 0;
-  return posted(m, "play", [m, playing] {
+  const uint64_t seq =
+      m->playback.playSeq.fetch_add(1, std::memory_order_acq_rel) + 1;
+  if (playing == 0) {
+    m->playback.playing.store(false, std::memory_order_release);
+  }
+  return posted(m, "play", [m, playing, seq] {
+    if (m->playback.playSeq.load(std::memory_order_acquire) != seq) return;
     if (playing != 0 && !m->playback.playing) m->playback.fresh = true;
     m->playback.playing = playing != 0;
   });

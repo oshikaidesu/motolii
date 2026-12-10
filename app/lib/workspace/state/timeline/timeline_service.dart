@@ -14,29 +14,30 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/live_edit.dart' show LiveEdit;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
-bool isLooping(WorkspaceController ws) => ws.inside?.looping ?? true;
+bool isLooping(WorkspaceController ws) =>
+    ws.inside?.looping ?? ws.playhead.looping.value;
 
 /// Applies the persisted `PlaybackLoop` setting once when a workspace attaches.
 void syncLoopPreference(WorkspaceController ws) {
   final m = ws.inside;
   final saved = WindowFile.get('PlaybackLoop');
-  if (m == null || saved == null) return;
-  m.looping = saved == 'true';
+  final on = saved != null ? saved == 'true' : (m?.looping ?? true);
+  if (m != null) m.looping = on;
+  ws.playhead.looping.value = on;
 }
 
 void setLooping(WorkspaceController ws, bool on) {
   final m = ws.inside;
-  if (m == null || m.looping == on) return;
-  m.looping = on;
-  WindowFile.set('PlaybackLoop', '${m.looping}');
+  if (m != null && m.looping != on) {
+    m.looping = on;
+  }
+  if (ws.playhead.looping.value != on) {
+    ws.playhead.looping.value = on;
+  }
+  WindowFile.set('PlaybackLoop', '$on');
 }
 
-void toggleLooping(WorkspaceController ws) {
-  final m = ws.inside;
-  if (m == null) return;
-  m.looping = !m.looping;
-  WindowFile.set('PlaybackLoop', '${m.looping}');
-}
+void toggleLooping(WorkspaceController ws) => setLooping(ws, !isLooping(ws));
 
 /// True when the work area is narrower than the full composition.
 bool isWorkClamped(WorkspaceController ws) {
@@ -403,22 +404,26 @@ int stretchLayerSpeed(
   double now,
 ) => ws.inside?.timeStretchLater(layer, speed, hold, now) ?? 0;
 
-/// Moves the work-area start to [at] seconds, clamping to keep at least one frame / 0.1s span.
+/// Moves the work-area start to [at] seconds, clamping to keep at least one frame / 0.1s span,
+/// and activates Loop so pressing Space immediately loops the framed range.
 int setWorkAreaStartAt(WorkspaceController ws, double at) {
   final total = ws.composition.duration / ws.composition.frameRate;
   final minSpan = math.max(1 / ws.composition.frameRate, 0.1);
   final (_, wTo) = ws.work;
   final start = at.clamp(0.0, math.max(0.0, total - minSpan)).toDouble();
   final end = wTo > start + minSpan ? wTo : math.min(total, start + minSpan);
+  if (start > 0.0 || end < total) setLooping(ws, true);
   return setWorkArea(ws, start, end);
 }
 
-/// Moves the work-area end to [at] seconds, clamping to keep at least one frame / 0.1s span.
+/// Moves the work-area end to [at] seconds, clamping to keep at least one frame / 0.1s span,
+/// and activates Loop so pressing Space immediately loops the framed range.
 int setWorkAreaEndAt(WorkspaceController ws, double at) {
   final total = ws.composition.duration / ws.composition.frameRate;
   final minSpan = math.max(1 / ws.composition.frameRate, 0.1);
   final (wFrom, _) = ws.work;
   final end = at.clamp(math.min(total, minSpan), total).toDouble();
   final start = wFrom < end - minSpan ? wFrom : math.max(0.0, end - minSpan);
+  if (start > 0.0 || end < total) setLooping(ws, true);
   return setWorkArea(ws, start, end);
 }

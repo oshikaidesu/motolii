@@ -378,7 +378,9 @@ class CommandIntent extends Intent {
 }
 
 /// Installs the shortcuts of [keymap] over [child]. [commands] maps each command name to what it does.
-class KeymapShortcuts extends StatelessWidget {
+/// Space-based playback shortcuts are also intercepted via [HardwareKeyboard] before widget focus so
+/// focused buttons (e.g. `NakedButton`) or empty focus can never swallow Space play/pause.
+class KeymapShortcuts extends StatefulWidget {
   const KeymapShortcuts({
     super.key,
     required this.keymap,
@@ -390,15 +392,64 @@ class KeymapShortcuts extends StatelessWidget {
   final Map<String, VoidCallback> commands;
   final Widget child;
   final bool enabled;
+
+  @override
+  State<KeymapShortcuts> createState() => _KeymapShortcutsState();
+}
+
+class _KeymapShortcutsState extends State<KeymapShortcuts> {
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleGlobalSpace);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalSpace);
+    super.dispose();
+  }
+
+  bool _handleGlobalSpace(KeyEvent event) {
+    if (!widget.enabled || ModalCard.isAnyOpen || isTextInputFocused()) {
+      return false;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.space) return false;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    final hw = HardwareKeyboard.instance;
+    for (final (activator, cmd) in widget.keymap.pairs) {
+      if (activator.trigger != LogicalKeyboardKey.space) continue;
+      if (activator.meta != hw.isMetaPressed ||
+          activator.control != hw.isControlPressed ||
+          activator.alt != hw.isAltPressed ||
+          activator.shift != hw.isShiftPressed) {
+        continue;
+      }
+      final fn = widget.commands[cmd];
+      if (fn == null) continue;
+      if (event is KeyRepeatEvent) {
+        if (!activator.includeRepeats) return true;
+      }
+      fn();
+      return true;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) => Shortcuts(
     shortcuts: {
-      for (final (a, c) in keymap.pairs)
-        a: CommandIntent(c, !a.meta && !a.control && !a.alt),
+      // Space-triggered commands are owned exclusively by _handleGlobalSpace above
+      // so they fire exactly once even when focus is empty or on a non-text control.
+      for (final (a, c) in widget.keymap.pairs)
+        if (a.trigger != LogicalKeyboardKey.space)
+          a: CommandIntent(c, !a.meta && !a.control && !a.alt),
     },
     child: Actions(
-      actions: {CommandIntent: _Command(commands, enabled: enabled)},
-      child: child,
+      actions: {
+        CommandIntent: _Command(widget.commands, enabled: widget.enabled),
+      },
+      child: widget.child,
     ),
   );
 }

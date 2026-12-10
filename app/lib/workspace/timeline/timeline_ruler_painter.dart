@@ -1,7 +1,8 @@
 // The timeline's ruler: work-area band, time ticks, beats, retimed ends and marker flags.
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, listEquals, mapEquals;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart'
     show markerFlagRoom;
@@ -25,19 +26,23 @@ class TimelineRulerPainter extends CustomPainter {
     required this.viewport,
     required this.ruler,
     required this.fps,
+    this.loopNotifier,
     this.beats = const [],
     this.tempo,
   }) : view = viewport.view,
        workIn = ruler.workIn,
        workOut = ruler.workOut,
+       loopOn = loopNotifier?.value ?? true,
        markers = ruler.markers,
        markColors = ruler.markerColors,
        retimed = ruler.retimed,
-       super(repaint: Listenable.merge([viewport, ruler]));
+       super(repaint: Listenable.merge([viewport, ruler, ?loopNotifier]));
   final TimelineViewport viewport;
   final RulerMarks ruler;
+  final ValueListenable<bool>? loopNotifier;
   final TimelineView view;
   final int fps, workIn, workOut;
+  final bool loopOn;
   final List<(int, String)> markers;
   final Map<int, Color>
   markColors; // A marker's colour by its frame, if it has one.
@@ -64,48 +69,65 @@ class TimelineRulerPainter extends CustomPainter {
     final duration =
         ruler.workspace?.composition.duration ??
         CompositionSettings.defaultDuration;
+    final loopActive = loopNotifier?.value ?? loopOn;
+    final band = TimelineMetrics.band;
     final p = Paint(), end = view.x(duration);
     c.drawRect(Offset.zero & s, p..color = Grey.g10);
-    c.drawRect(
-      Rect.fromLTRB(0, 0, s.width, TimelineMetrics.band),
-      p..color = Grey.g07,
-    );
+    // Top tier: dedicated Loop Brace lane.
+    c.drawRect(Rect.fromLTRB(0, 0, s.width, band), p..color = Grey.g07);
     if (end < s.width) {
       c.drawRect(
-        Rect.fromLTRB(end, TimelineMetrics.band, s.width, s.height),
+        Rect.fromLTRB(end, band, s.width, s.height),
         p..color = Grey.g07,
       );
     }
 
+    // Ableton-style Loop Brace: unmistakable accent fill + top rail + bracket end caps when Loop is ON,
+    // quiet neutral bar when Loop is OFF.
     final a = view.x(workIn), b = view.x(workOut);
-    c.drawRRect(
-      RRect.fromLTRBR(a, 2, b, TimelineMetrics.band - 1, Shape.r(3)),
-      p..color = Grey.g38,
-    );
-    for (final x in [a, b - 5]) {
+    final hz = ruler.hoverZone;
+    final dragMode = ruler.activeLoopDrag;
+    final bodyHot = hz == RulerHover.loopBody || dragMode == 2 || dragMode == 3;
+    final inHot = hz == RulerHover.loopIn || dragMode == 0;
+    final outHot = hz == RulerHover.loopOut || dragMode == 1;
+    final braceColor = loopActive
+        ? WindowTokens.accent.withValues(alpha: bodyHot ? 0.34 : 0.22)
+        : (bodyHot ? Grey.g26 : Grey.g20);
+    final railColor = loopActive
+        ? WindowTokens.accent
+        : (bodyHot ? Grey.g56 : Grey.g38);
+    if (b > a) {
       c.drawRRect(
-        RRect.fromLTRBR(x, 1, x + 5, TimelineMetrics.band, Shape.r(2)),
-        p..color = Grey.g91,
+        RRect.fromLTRBR(a, 1.5, b, band - 1.5, Shape.r(2.5)),
+        p..color = braceColor,
+      );
+      c.drawRect(Rect.fromLTRB(a, 1.5, b, 3.5), p..color = railColor);
+    }
+    // Left and right bracket caps (`⌈` / `⌉`).
+    const capW = 6.0;
+    for (final (x, hot) in [(a, inHot), (b - capW, outHot)]) {
+      final capColor = loopActive
+          ? (hot ? Grey.g100 : WindowTokens.accent)
+          : (hot ? Grey.g76 : Grey.g44);
+      c.drawRRect(
+        RRect.fromLTRBR(x, 1, x + capW, band - 1, Shape.r(2)),
+        p..color = capColor,
+      );
+      final notchColor = loopActive ? WindowTokens.onAccent : Grey.g15;
+      c.drawRect(
+        Rect.fromLTWH(x + 2.0, band * 0.28, 0.9, band * 0.44),
+        p..color = notchColor.withValues(alpha: 0.7),
       );
       c.drawRect(
-        Rect.fromLTWH(
-          x + 1.5,
-          TimelineMetrics.band * .3,
-          0.8,
-          TimelineMetrics.band * .4,
-        ),
-        p..color = Grey.g44,
-      );
-      c.drawRect(
-        Rect.fromLTWH(
-          x + 2.8,
-          TimelineMetrics.band * .3,
-          0.8,
-          TimelineMetrics.band * .4,
-        ),
-        p..color = Grey.g44,
+        Rect.fromLTWH(x + 3.4, band * 0.28, 0.9, band * 0.44),
+        p..color = notchColor.withValues(alpha: 0.7),
       );
     }
+    // Subtle divider between the Loop Brace tier and the Timecode scrub tier.
+    c.drawRect(
+      Rect.fromLTWH(0, band - 0.5, s.width, 1),
+      p..color = WindowTokens.line.withValues(alpha: 0.65),
+    );
 
     final mj = majorTickSpacing(view.pixelsPerFrame, fps),
         fn = fineTickSpacing(view.pixelsPerFrame, fps, mj),
@@ -246,6 +268,7 @@ class TimelineRulerPainter extends CustomPainter {
       o.fps != fps ||
       o.workIn != workIn ||
       o.workOut != workOut ||
+      o.loopOn != loopOn ||
       !listEquals(o.markers, markers) ||
       !mapEquals(o.markColors, markColors) ||
       !identical(o.beats, beats) ||

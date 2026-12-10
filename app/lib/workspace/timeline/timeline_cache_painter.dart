@@ -21,14 +21,14 @@ class TimelineCachePainter extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     final view = viewport.view;
-    final ink = Paint()..color = WindowTokens.accent;
+    final ink = Paint()..color = WindowTokens.accent.withValues(alpha: 0.72);
     for (final (from, to) in kept.value) {
       c.drawRect(
         Rect.fromLTRB(
           view.x(from).clamp(0, s.width),
-          TimelineMetrics.band,
+          TimelineMetrics.band - 1,
           view.x(to).clamp(0, s.width),
-          TimelineMetrics.band + Shape.z(3),
+          TimelineMetrics.band + Shape.z(1.5),
         ),
         ink,
       );

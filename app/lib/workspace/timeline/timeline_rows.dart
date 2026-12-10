@@ -48,6 +48,13 @@ class TimelineRows extends ChangeNotifier {
   List<({int layer, String? value, (String, int)? aim})> get order => _order;
   List<({int layer, String? value, (String, int)? aim})> _order = const [];
 
+  /// Most recent laid-out rows produced by [layOut], shared by painter and hit-testing.
+  List<TimelineRow> get laidOut => _laidOut;
+  List<TimelineRow> _laidOut = const [];
+
+  /// Resolved layer ID per visible row (including pulled-in linked reference bars).
+  List<int> get rowLayerIds => [for (final r in _laidOut) r.id];
+
   double _lift = 0; // how far a label row has been carried up or down
   int? _draggingLayerId;
   int? _draggingRowIndex;
@@ -514,7 +521,7 @@ class TimelineRows extends ChangeNotifier {
       );
     }
 
-    return <TimelineRow>[
+    return _laidOut = <TimelineRow>[
       for (var i = 0; i < order.length; i++)
         if (order[i].aim case ('Linked', final memberId)?
             when byId[memberId] != null)
