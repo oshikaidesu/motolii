@@ -92,6 +92,10 @@ class _FeedbackHostState extends State<FeedbackHost> {
   Timer? _hudTick;
   int _lastRev = -1;
   int? _lastSelected;
+  int _downRev = -1;
+  int? _downSelected;
+  int _downUiSig = 0;
+  FocusNode? _downFocus;
 
   @override
   void initState() {
@@ -217,6 +221,10 @@ class _FeedbackHostState extends State<FeedbackHost> {
 
   void _onPointerDown(PointerDownEvent e, Size size) {
     if (_ctrl.markMode) return;
+    _downRev = widget.ws.rev;
+    _downSelected = widget.ws.selected;
+    _downUiSig = _uiStateSignature();
+    _downFocus = FocusManager.instance.primaryFocus;
     final pos = e.localPosition;
     final target = kDebugMode
         ? resolveTargetAt(context, pos, size, rootBox: _captureRootBox())
@@ -269,15 +277,18 @@ class _FeedbackHostState extends State<FeedbackHost> {
   void _onPointerUp(PointerUpEvent e, Size size) {
     if (_ctrl.markMode) return;
     final pos = e.localPosition;
-    final beforeRev = widget.ws.rev;
-    final beforeSel = widget.ws.selected;
-    final beforeUi = _uiStateSignature();
-    final beforeFocus = FocusManager.instance.primaryFocus;
+    // Compare against the state snapshotted on pointer DOWN so interactions that
+    // take effect immediately on pointerDown (ruler seek, keyframe pick, bar select)
+    // are never falsely reported as dead clicks.
+    final beforeRev = _downRev >= 0 ? _downRev : widget.ws.rev;
+    final beforeSel = _downSelected ?? widget.ws.selected;
+    final beforeUi = _downUiSig;
+    final beforeFocus = _downFocus ?? FocusManager.instance.primaryFocus;
     final wasClick = _ctrl.telemetry.recordPointerUp(
       pos,
       size,
-      docRev: beforeRev,
-      selectedLayer: beforeSel,
+      docRev: widget.ws.rev,
+      selectedLayer: widget.ws.selected,
     );
     if (!wasClick) return;
     final target = kDebugMode
