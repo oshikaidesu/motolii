@@ -169,6 +169,7 @@ class UxTelemetry {
   static const int maxTrailPoints = 1800;
   static const int maxEvents = 160;
   static const int maxFrictions = 40;
+  static const int defaultWindowMs = 15000;
 
   final int Function() _clock;
   final bool persist;
@@ -370,12 +371,14 @@ class UxTelemetry {
     required int? beforeSelected,
     required int? afterSelected,
     required bool focusChanged,
+    bool stateChanged = false,
     String? target,
     String? source,
   }) {
     if (beforeRev != afterRev ||
         beforeSelected != afterSelected ||
-        focusChanged) {
+        focusChanged ||
+        stateChanged) {
       return;
     }
     // Stage clicks often deselect or inspect without mutating the document.
@@ -460,7 +463,7 @@ class UxTelemetry {
 
   /// Computes flow statistics and friction hotspots across the last [windowMs]
   /// anchored at [untilMs] (or the latest recorded sample when omitted).
-  UxFlowSummary summarize({int windowMs = 120000, int? untilMs}) {
+  UxFlowSummary summarize({int windowMs = defaultWindowMs, int? untilMs}) {
     final anchor = untilMs ?? (_trail.isNotEmpty ? _trail.last.atMs : _clock());
     final cutoff = anchor - windowMs;
     final pts = [

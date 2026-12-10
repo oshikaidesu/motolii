@@ -15,7 +15,7 @@ class UxTrailPainter extends CustomPainter {
   const UxTrailPainter({
     required this.trail,
     required this.frictions,
-    this.windowMs = 120000,
+    this.windowMs = UxTelemetry.defaultWindowMs,
   });
 
   final List<TrailPoint> trail;
@@ -41,7 +41,7 @@ class UxTrailPainter extends CustomPainter {
             0.0,
             1.0,
           );
-          final alpha = 0.08 + ageT * 0.58;
+          final alpha = 0.04 + ageT * ageT * 0.44;
           final speed = (b.pos - a.pos).distance / math.max(16, dt);
           final color = b.down
               ? WindowTokens.accent
@@ -51,14 +51,32 @@ class UxTrailPainter extends CustomPainter {
             b.pos,
             Paint()
               ..color = color.withValues(alpha: alpha)
-              ..strokeWidth = b.down ? 2.4 : 1.5
+              ..strokeWidth = b.down ? 1.8 : 1.1
               ..strokeCap = StrokeCap.round,
           );
         }
       }
     }
 
+    // Cluster nearby identical frictions so tags never pile on top of each other.
+    final clusters = <({UxFriction lead, int count})>[];
     for (final f in frictions) {
+      var merged = false;
+      for (var i = 0; i < clusters.length; i++) {
+        final c = clusters[i];
+        if (c.lead.kind == f.kind &&
+            (c.lead.center - f.center).distance <= 36) {
+          clusters[i] = (lead: f, count: c.count + 1);
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) clusters.add((lead: f, count: 1));
+    }
+
+    for (final (:lead, :count) in clusters) {
+      final f = lead;
+      final mult = count > 1 ? ' ×$count' : '';
       switch (f.kind) {
         case FrictionKind.circling:
         case FrictionKind.hesitation:
@@ -68,23 +86,24 @@ class UxTrailPainter extends CustomPainter {
           canvas.drawCircle(
             f.center,
             f.radius,
-            Paint()..color = col.withValues(alpha: 0.14),
+            Paint()..color = col.withValues(alpha: 0.10),
           );
           _drawDashedCircle(
             canvas,
             f.center,
             f.radius,
             Paint()
-              ..color = col.withValues(alpha: 0.85)
+              ..color = col.withValues(alpha: 0.72)
               ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.6,
+              ..strokeWidth = 1.4,
           );
           _drawTag(
             canvas,
             f.center + Offset(0, -f.radius - 10),
-            f.kind == FrictionKind.circling
-                ? 'Circling ×${f.metric.toStringAsFixed(1)}'
-                : 'Wait ${f.metric.toStringAsFixed(1)}s',
+            (f.kind == FrictionKind.circling
+                    ? 'Circling ×${f.metric.toStringAsFixed(1)}'
+                    : 'Wait ${f.metric.toStringAsFixed(1)}s') +
+                mult,
             col,
             size,
           );
@@ -101,20 +120,20 @@ class UxTrailPainter extends CustomPainter {
             canvas.drawPath(
               path,
               Paint()
-                ..color = WindowTokens.usuki.withValues(alpha: 0.8)
+                ..color = WindowTokens.usuki.withValues(alpha: 0.72)
                 ..style = PaintingStyle.stroke
-                ..strokeWidth = 2.0,
+                ..strokeWidth = 1.6,
             );
             canvas.drawCircle(
               f.center,
-              4.5,
+              4.0,
               Paint()..color = WindowTokens.usuki,
             );
-            canvas.drawCircle(p2, 4.5, Paint()..color = WindowTokens.usuki);
+            canvas.drawCircle(p2, 4.0, Paint()..color = WindowTokens.usuki);
             _drawTag(
               canvas,
               mid,
-              'Ping-Pong ${(f.metric / 1000).toStringAsFixed(1)}k px',
+              'Ping-Pong ${(f.metric / 1000).toStringAsFixed(1)}k px$mult',
               WindowTokens.usuki,
               size,
             );
@@ -122,10 +141,10 @@ class UxTrailPainter extends CustomPainter {
         case FrictionKind.deadClick:
         case FrictionKind.rageClick:
           final col = WindowTokens.alert;
-          const r = 7.0;
+          const r = 6.0;
           final p = Paint()
             ..color = col
-            ..strokeWidth = 2.2
+            ..strokeWidth = 2.0
             ..strokeCap = StrokeCap.round;
           canvas
             ..drawLine(
@@ -140,10 +159,11 @@ class UxTrailPainter extends CustomPainter {
             );
           _drawTag(
             canvas,
-            f.center + const Offset(0, -16),
-            f.kind == FrictionKind.rageClick
-                ? 'Rage ×${f.metric.round()}'
-                : 'Dead click',
+            f.center + const Offset(0, -15),
+            (f.kind == FrictionKind.rageClick
+                    ? 'Rage ×${f.metric.round()}'
+                    : 'Dead click') +
+                mult,
             col,
             size,
           );
@@ -151,16 +171,16 @@ class UxTrailPainter extends CustomPainter {
           final col = WindowTokens.seiji;
           canvas.drawCircle(
             f.center,
-            10,
+            9,
             Paint()
-              ..color = col.withValues(alpha: 0.85)
+              ..color = col.withValues(alpha: 0.8)
               ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.8,
+              ..strokeWidth = 1.6,
           );
           _drawTag(
             canvas,
-            f.center + const Offset(0, -18),
-            'Undo ${f.metric.toStringAsFixed(1)}s',
+            f.center + const Offset(0, -17),
+            'Undo ${f.metric.toStringAsFixed(1)}s$mult',
             col,
             size,
           );
@@ -220,6 +240,7 @@ class UxTrailPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(UxTrailPainter old) =>
+      old.windowMs != windowMs ||
       old.trail.length != trail.length ||
       old.frictions.length != frictions.length ||
       (trail.isNotEmpty &&

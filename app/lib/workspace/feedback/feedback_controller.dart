@@ -124,6 +124,12 @@ class FeedbackController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Clears accumulated pointer trail and friction badges immediately.
+  void clearTrail() {
+    telemetry.clear();
+    notifyListeners();
+  }
+
   /// Freezes the current window pixel buffer via [captureKey] and enters
   /// red-pen annotation mode so hover states and popovers stay intact.
   Future<void> enterMarkMode(GlobalKey captureKey) async {
@@ -226,7 +232,7 @@ class FeedbackController extends ChangeNotifier {
     try {
       final size = _frozenSize.isEmpty ? windowSize : _frozenSize;
       final summary = telemetry.summarize(
-        windowMs: 120000,
+        windowMs: UxTelemetry.defaultWindowMs,
         untilMs: _markEnteredMs,
       );
       telemetry.flushToDisk();
@@ -286,6 +292,8 @@ class FeedbackController extends ChangeNotifier {
       ws.notice = kDebugMode
           ? 'Feedback saved -> docs/internal/feedback/latest (copied)'
           : 'Feedback saved & copied';
+      // Clear accumulated trails after export so the next capture starts clean.
+      telemetry.clear();
       exitMarkMode();
       return saved;
     } finally {

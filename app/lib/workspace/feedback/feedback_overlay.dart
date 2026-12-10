@@ -249,11 +249,29 @@ class _FeedbackHostState extends State<FeedbackHost> {
     _ctrl.telemetry.recordPointerMove(e.localPosition, size, down: false);
   }
 
+  int _uiStateSignature() {
+    final ws = widget.ws;
+    return Object.hash(
+      ws.frame,
+      ws.playing,
+      ws.selection.revision,
+      Object.hashAllUnordered(ws.keys),
+      Object.hashAllUnordered(ws.stretches),
+      Object.hashAllUnordered(ws.many),
+      Object.hashAllUnordered(ws.view.entries.map((e) => (e.key, e.value))),
+      Object.hashAllUnordered(
+        ws.foldedAway.entries.map((e) => (e.key, e.value)),
+      ),
+      Object.hashAll([for (final l in ws.layers) ws.lanesOpen(l.id)]),
+    );
+  }
+
   void _onPointerUp(PointerUpEvent e, Size size) {
     if (_ctrl.markMode) return;
     final pos = e.localPosition;
     final beforeRev = widget.ws.rev;
     final beforeSel = widget.ws.selected;
+    final beforeUi = _uiStateSignature();
     final beforeFocus = FocusManager.instance.primaryFocus;
     final wasClick = _ctrl.telemetry.recordPointerUp(
       pos,
@@ -268,6 +286,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
     // Do not flag the feedback toolbar/toggle buttons themselves as dead clicks.
     final k = target?.keyLabel ?? '';
     if (k == 'ws-ux-trail' ||
+        k == 'ws-ux-trail-clear' ||
         k == 'ws-feedback-mark' ||
         k.startsWith('feedback-')) {
       return;
@@ -284,6 +303,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
         beforeSelected: beforeSel,
         afterSelected: widget.ws.selected,
         focusChanged: FocusManager.instance.primaryFocus != beforeFocus,
+        stateChanged: _uiStateSignature() != beforeUi,
         target: target == null ? zone : (target.keyLabel ?? target.widgetName),
         source: target == null || target.primarySource.isEmpty
             ? null
@@ -405,6 +425,27 @@ class TopBarFeedbackControls extends StatelessWidget {
                   : DarkGrey.transparent,
               ink: Grey.g63,
             ),
+            if (ctrl.showLiveTrail || hasFriction) ...[
+              SizedBox(width: Shape.s(2)),
+              Pressable(
+                key: const ValueKey('ws-ux-trail-clear'),
+                tip: 'UX軌跡と赤丸マーカーを消去',
+                onTap: ctrl.clearTrail,
+                builder: (_, hot) => Container(
+                  height: Shape.z(20),
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: hot ? WindowTokens.raised : WindowTokens.well,
+                    borderRadius: Shape.round(999),
+                  ),
+                  child: Text(
+                    '× 軌跡消去',
+                    style: TextStyles.micro(hot ? Grey.g95 : Grey.g63),
+                  ),
+                ),
+              ),
+            ],
             SizedBox(width: Shape.s(4)),
             Pressable(
               key: const ValueKey('ws-feedback-mark'),
@@ -464,7 +505,7 @@ class _LiveTrailHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = controller.telemetry.summarize(windowMs: 120000);
+    final s = controller.telemetry.summarize();
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: Shape.s(10),
@@ -498,11 +539,7 @@ class _LiveTrailHud extends StatelessWidget {
           SizedBox(width: Shape.s(8)),
           _HudAction('Mark', onMark, accent: true),
           SizedBox(width: Shape.s(4)),
-          _HudAction('Clear', () {
-            controller.telemetry.clear();
-            controller.toggleLiveTrail();
-            controller.toggleLiveTrail();
-          }),
+          _HudAction('Clear', controller.clearTrail),
           SizedBox(width: Shape.s(4)),
           _HudAction('Hide', controller.toggleLiveTrail),
         ],
@@ -647,7 +684,7 @@ class _MarkCanvasOverlayState extends State<_MarkCanvasOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final summary = _ctrl.telemetry.summarize(windowMs: 120000);
+    final summary = _ctrl.telemetry.summarize();
     final editingMark = _ctrl.editingMarkId == null
         ? null
         : _ctrl.marks.where((m) => m.id == _ctrl.editingMarkId).firstOrNull;
@@ -847,6 +884,24 @@ class _MarkToolbar extends StatelessWidget {
                 style: TextStyles.micro(
                   controller.includeTrailInMark ? Grey.g95 : Grey.g56,
                 ),
+              ),
+            ),
+          ),
+          SizedBox(width: Shape.s(4)),
+          Pressable(
+            key: const ValueKey('feedback-clear-trail'),
+            onTap: controller.clearTrail,
+            builder: (_, hot) => Container(
+              height: Shape.z(24),
+              padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: hot ? WindowTokens.raised : DarkGrey.transparent,
+                borderRadius: Shape.round(5),
+              ),
+              child: Text(
+                'Clear Trail',
+                style: TextStyles.micro(hot ? Grey.g95 : Grey.g56),
               ),
             ),
           ),

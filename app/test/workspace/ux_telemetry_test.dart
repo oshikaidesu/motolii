@@ -90,7 +90,7 @@ void main() {
     }
     expect(tel.frictions.any((f) => f.kind == FrictionKind.rageClick), isTrue);
 
-    // Dead click when rev, selection, and focus do not change.
+    // Dead click when rev, selection, focus, and UI state do not change.
     tel.checkDeadClick(
       pos: const Offset(1200, 260),
       zone: 'Inspector',
@@ -103,11 +103,50 @@ void main() {
     );
     expect(tel.frictions.any((f) => f.kind == FrictionKind.deadClick), isTrue);
 
+    // Non-document UI state change (e.g. playhead seek or keyframe pick) must NOT flag dead click.
+    final beforeDeadCount = tel.frictions
+        .where((f) => f.kind == FrictionKind.deadClick)
+        .length;
+    tel.checkDeadClick(
+      pos: const Offset(400, 720),
+      zone: 'Timeline',
+      beforeRev: 1,
+      afterRev: 1,
+      beforeSelected: 1,
+      afterSelected: 1,
+      focusChanged: false,
+      stateChanged: true,
+      target: 'TimelineTracks',
+    );
+    expect(
+      tel.frictions.where((f) => f.kind == FrictionKind.deadClick).length,
+      beforeDeadCount,
+    );
+
     // Edit followed by undo within 3.5s -> undo bounce.
     tel.recordSemantic('edit', zone: 'Inspector', detail: 'v_fill');
     t += 1200;
     tel.recordSemantic('undo', zone: 'Workspace');
     expect(tel.frictions.any((f) => f.kind == FrictionKind.undoBounce), isTrue);
+  });
+
+  test('default 15s window ages out stale trails and clearTrail resets', () {
+    var t = 1000;
+    final ctrl = FeedbackController(
+      telemetry: UxTelemetry(clock: () => t, persist: false),
+    );
+    addTearDown(ctrl.dispose);
+    ctrl.telemetry.recordPointerMove(const Offset(100, 100), win, down: false);
+    t += 20000; // older than 15s default window
+    ctrl.telemetry.recordPointerMove(const Offset(500, 100), win, down: false);
+    t += 100;
+    ctrl.telemetry.recordPointerMove(const Offset(540, 100), win, down: false);
+    final s = ctrl.telemetry.summarize();
+    expect(s.totalTravelPx, closeTo(40, 0.1));
+
+    ctrl.clearTrail();
+    expect(ctrl.telemetry.trail, isEmpty);
+    expect(ctrl.telemetry.frictions, isEmpty);
   });
 
   testWidgets(
