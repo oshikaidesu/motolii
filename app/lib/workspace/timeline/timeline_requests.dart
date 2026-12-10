@@ -134,7 +134,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         }
         final a = frames.reduce((p, q) => p < q ? p : q),
             b = frames.reduce((p, q) => p > q ? p : q),
-            span = (b - a).clamp(6, viewport.span);
+            span = (b - a) < 6 ? 6 : (b - a);
         _before ??= (viewport.zoom, viewport.scroll);
         setZoom(viewport.span / (span * 1.2), scroll: a - span * .1);
       case 'back':
@@ -168,13 +168,14 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       f = (flag.$1 * ws.composition.frameRate).round();
     } else {
       ws.requests.selectedMarker.value = null;
-      f = viewport.view.frameAt(p.dx).round().clamp(0, ws.composition.duration);
+      final raw = viewport.view.frameAt(p.dx).round();
+      f = raw < 0 ? 0 : raw;
     }
     resumeFollow();
     ws.seek(f, setInsert: true);
   }
 
-  /// Double-click: on a marker renames it, on the Loop Brace lane resets loop range to full comp, elsewhere fits view.
+  /// Double-click: on a marker renames it, on the Loop Brace lane resets loop range to auto-end, elsewhere fits view.
   void rulerDouble(Offset p) {
     final ws = workspace;
     if (ruler.flagAt(p) case final flag?) {
@@ -183,8 +184,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     }
     if (p.dy <= TimelineMetrics.band + 1) {
       if (ws != null && projectOpen(ws)) {
-        final total = ws.composition.duration / ws.composition.frameRate;
-        ws.after(timeline_service.setWorkArea(ws, 0.0, total));
+        ws.after(timeline_service.resetWorkArea(ws));
       }
       return;
     }
@@ -196,7 +196,6 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     final ws = workspace;
     if (ws == null || !projectOpen(ws)) return;
     final fps = ws.composition.frameRate;
-    final duration = ws.composition.duration;
     if (ruler.flagAt(p) case final flag?) {
       ws.requests.selectedMarker.value = flag;
       return rulerMenu.currentState?.show(p, [
@@ -222,9 +221,9 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         ),
       ]);
     }
-    final at = viewport.view.frameAt(p.dx).round().clamp(0, duration) / fps,
+    final rawAt = viewport.view.frameAt(p.dx).round();
+    final at = (rawAt < 0 ? 0 : rawAt) / fps,
         taken = ws.marks.any((k) => (k.$1 - at).abs() < 0.5 / fps);
-    final total = duration / fps;
     rulerMenu.currentState?.show(p, [
       ContextMenuItem(
         timeline_service.isLooping(ws) ? 'Disable Loop' : 'Enable Loop',
@@ -250,8 +249,8 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         keys: keysOf(context, 'edit.workEnd'),
       ),
       ContextMenuItem(
-        'Reset Loop Range to Full Comp',
-        () => ws.after(timeline_service.setWorkArea(ws, 0.0, total)),
+        'Reset Loop Range to Auto End',
+        () => ws.after(timeline_service.resetWorkArea(ws)),
         keys: keysOf(context, 'edit.workReset'),
       ),
       if (timeline_service.activeTimeRange(ws)

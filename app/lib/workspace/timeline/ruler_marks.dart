@@ -304,6 +304,7 @@ class RulerMarks extends ChangeNotifier {
       final a = v.x(_workIn), b = v.x(_workOut);
       _workStartIn = _workIn;
       _workStartOut = _workOut;
+      _viewport.freezeScale();
       final isNarrowed = (_workOut - _workIn) < ws.composition.duration;
       final da = (p.dx - a).abs(), db = (p.dx - b).abs();
       if (da <= _handleHitPx && da <= db) {
@@ -325,7 +326,8 @@ class RulerMarks extends ChangeNotifier {
         // Dragging on empty loop lane (or across a full-comp brace) paints a new loop range;
         // releasing without drag routes to rulerTap which toggles Loop ON/OFF.
         _workDrag = 3;
-        var anchor = f.round().clamp(0, ws.composition.duration);
+        final rawAnchor = f.round();
+        var anchor = rawAnchor < 0 ? 0 : rawAnchor;
         final snapped = _snapTo(ws.snapTargets())?.nearest(anchor);
         if (snapped != null) anchor = snapped.frame;
         _workPaintAnchor = anchor;
@@ -335,7 +337,8 @@ class RulerMarks extends ChangeNotifier {
     }
     if (HardwareKeyboard.instance.isAltPressed) {
       _timeSelecting = true;
-      var anchor = f.round().clamp(0, ws.composition.duration);
+      final rawAnchor = f.round();
+      var anchor = rawAnchor < 0 ? 0 : rawAnchor;
       if (HardwareKeyboard.instance.isShiftPressed) {
         final snapped = _snapTo(ws.snapTargets())?.nearest(anchor);
         if (snapped != null) anchor = snapped.frame;
@@ -352,11 +355,10 @@ class RulerMarks extends ChangeNotifier {
   void move(Offset p) {
     if (_cancelled) return;
     final ws = workspace!;
-    final duration = ws.composition.duration;
     final fps = ws.composition.frameRate;
     final f = _viewport.view.frameAt(p.dx).round();
     if (_timeSelecting) {
-      var target = f.clamp(0, duration);
+      var target = f < 0 ? 0 : f;
       if (HardwareKeyboard.instance.isShiftPressed) {
         final snapped = _snapTo(ws.snapTargets())?.nearest(target);
         if (snapped != null) target = snapped.frame;
@@ -365,10 +367,8 @@ class RulerMarks extends ChangeNotifier {
       return;
     }
     if (_markHeld != null) {
-      _markTo = (_viewport.view.frameAt(p.dx) - _markGrab).round().clamp(
-        0,
-        duration,
-      );
+      final rawMark = (_viewport.view.frameAt(p.dx) - _markGrab).round();
+      _markTo = rawMark < 0 ? 0 : rawMark;
       // Dragged off the ruler: the marker is deleted on release.
       _markOff =
           p.dy < -TimelineMetrics.ruler * .6 ||
@@ -376,32 +376,29 @@ class RulerMarks extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final totalDur = duration < 1 ? 1 : duration;
-    final minSpan = (fps ~/ 10).clamp(1, totalDur);
+    final minSpan = fps >= 10 ? fps ~/ 10 : 1;
     switch (_workDrag) {
       case 0:
         // Allow short ~0.1s work areas for looping tight micro-motions; snap edge to timeline stops.
         var target = (_viewport.view.frameAt(p.dx) - _workGrab).round();
         final snapped = _snapTo(workspace!.snapTargets())?.nearest(target);
         if (snapped != null) target = snapped.frame;
-        _workIn = target.clamp(0, (_workOut - minSpan).clamp(0, totalDur));
+        final maxIn = _workOut - minSpan;
+        _workIn = target < 0
+            ? 0
+            : (target > maxIn ? (maxIn < 0 ? 0 : maxIn) : target);
         notifyListeners();
       case 1:
         var target = (_viewport.view.frameAt(p.dx) - _workGrab).round();
         final snapped = _snapTo(workspace!.snapTargets())?.nearest(target);
         if (snapped != null) target = snapped.frame;
-        _workOut = target.clamp(
-          (_workIn + minSpan).clamp(0, totalDur),
-          totalDur,
-        );
+        final minOut = _workIn + minSpan;
+        _workOut = target < minOut ? minOut : target;
         notifyListeners();
       case 2:
-        final len = (_workOut - _workIn).clamp(0, totalDur),
-            maxStart = totalDur - len;
-        var a = (_viewport.view.frameAt(p.dx) - _workGrab).round().clamp(
-          0,
-          maxStart < 0 ? 0 : maxStart,
-        );
+        final len = _workOut - _workIn < minSpan ? minSpan : _workOut - _workIn;
+        final rawA = (_viewport.view.frameAt(p.dx) - _workGrab).round();
+        var a = rawA < 0 ? 0 : rawA;
         final snap = _snapTo(ws.snapTargets());
         if (snap != null) {
           final snapIn = snap.nearest(a);
@@ -410,25 +407,28 @@ class RulerMarks extends ChangeNotifier {
               (snapOut == null ||
                   (snapIn.frame - a).abs() <=
                       (snapOut.frame - (a + len)).abs())) {
-            a = snapIn.frame.clamp(0, maxStart < 0 ? 0 : maxStart);
+            a = snapIn.frame < 0 ? 0 : snapIn.frame;
           } else if (snapOut != null) {
-            a = (snapOut.frame - len).clamp(0, maxStart < 0 ? 0 : maxStart);
+            final s = snapOut.frame - len;
+            a = s < 0 ? 0 : s;
           }
         }
         _workIn = a;
         _workOut = a + len;
         notifyListeners();
       case 3:
-        var target = _viewport.view.frameAt(p.dx).round().clamp(0, totalDur);
+        final rawTarget = _viewport.view.frameAt(p.dx).round();
+        var target = rawTarget < 0 ? 0 : rawTarget;
         final snapped = _snapTo(ws.snapTargets())?.nearest(target);
         if (snapped != null) target = snapped.frame;
         var lo = target < _workPaintAnchor ? target : _workPaintAnchor;
         var hi = target < _workPaintAnchor ? _workPaintAnchor : target;
         if (hi - lo < minSpan) {
           if (target >= _workPaintAnchor) {
-            hi = (lo + minSpan).clamp(0, totalDur);
+            hi = lo + minSpan;
           } else {
-            lo = (hi - minSpan).clamp(0, totalDur);
+            lo = hi - minSpan < 0 ? 0 : hi - minSpan;
+            if (hi - lo < minSpan) hi = lo + minSpan;
           }
         }
         _workIn = lo;
@@ -484,9 +484,7 @@ class RulerMarks extends ChangeNotifier {
         (_workIn != _workStartIn || _workOut != _workStartOut)) {
       // Defining or adjusting a loop range on the ruler automatically activates Loop
       // (Ableton / Logic Cycle convention) so Space plays the framed range at once.
-      if (_workIn > 0 || _workOut < ws.composition.duration) {
-        timeline_service.setLooping(ws, true);
-      }
+      timeline_service.setLooping(ws, true);
       // Work-area drag previews locally and commits once on release via PendingCommit
       // (no LiveEdit gesture is needed because work-in/out does not mutate rendered layer values).
       final token = _workCommit.start();

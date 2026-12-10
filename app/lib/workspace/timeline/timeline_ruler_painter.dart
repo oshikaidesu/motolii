@@ -73,14 +73,8 @@ class TimelineRulerPainter extends CustomPainter {
     final band = TimelineMetrics.band;
     final p = Paint(), end = view.x(duration);
     c.drawRect(Offset.zero & s, p..color = Grey.g10);
-    // Top tier: dedicated Loop Brace lane.
+    // Top tier: dedicated Loop Brace lane (uniform open-ended scrub tier below).
     c.drawRect(Rect.fromLTRB(0, 0, s.width, band), p..color = Grey.g07);
-    if (end < s.width) {
-      c.drawRect(
-        Rect.fromLTRB(end, band, s.width, s.height),
-        p..color = Grey.g07,
-      );
-    }
 
     // Ableton-style Loop Brace: unmistakable accent fill + top rail + bracket end caps when Loop is ON,
     // quiet neutral bar when Loop is OFF.
@@ -205,13 +199,9 @@ class TimelineRulerPainter extends CustomPainter {
       final x = view.x(f).roundToDouble();
       if (x > s.width) break;
       final isMajor = f % mj == 0;
-      final pastEnd = f > duration;
       c.drawRect(
         Rect.fromLTWH(x, bottom - (isMajor ? 9 : 5), 1, isMajor ? 9 : 5),
-        p
-          ..color = pastEnd
-              ? (isMajor ? Grey.g44 : Grey.g26)
-              : (isMajor ? Grey.g63 : Grey.g44),
+        p..color = isMajor ? Grey.g63 : Grey.g44,
       );
       if (isMajor) {
         if (flags.any(
@@ -224,12 +214,27 @@ class TimelineRulerPainter extends CustomPainter {
         final sec = f ~/ fps, fr = (f % fps).round();
         final t = lineText(
           mj >= fps ? '${sec}s' : '$sec:${fr.toString().padLeft(2, '0')}',
-          TextStyles.value(pastEnd ? Grey.g44 : Grey.g76)
-              .copyWith(fontSize: TextStyles.px(10)),
+          TextStyles.value(Grey.g76).copyWith(fontSize: TextStyles.px(10)),
         );
         t.paint(c, Offset(x + 3, TimelineMetrics.band + 3));
         t.dispose();
       }
+    }
+    // Quiet auto-end hairline & bottom caret on the scrub tier (no dark wall past end).
+    if (end >= 0 && end <= s.width) {
+      final ex = end.roundToDouble();
+      c.drawRect(
+        Rect.fromLTWH(ex, band + 1, 1, bottom - band - 1),
+        p..color = Grey.g44.withValues(alpha: 0.8),
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(ex - 3, bottom)
+          ..lineTo(ex + 4, bottom)
+          ..lineTo(ex + 0.5, bottom - 4.5)
+          ..close(),
+        p..color = Grey.g56,
+      );
     }
 
     for (final (r, t, ink) in flags) {

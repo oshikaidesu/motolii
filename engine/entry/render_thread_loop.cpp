@@ -294,39 +294,34 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         continue;
       }
       // Advance by wall clock; when Loop is ON wrap inside the work area,
-      // when Loop is OFF play freely to composition end without stopping early
-      // at an inactive loop brace.
+      // when Loop is OFF play freely forward without hitting an artificial wall
+      // (Ableton-style open timeline).
       if (m->playback.playing) {
         std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-        const double runs = doc_seconds(*m->d);
-        double from = 0.0, to = runs;
-        doc_work(*m->d, &from, &to);
         const bool looping = m->playback.loop.load(std::memory_order_acquire);
+        double from = 0.0, to = 0.0;
+        if (looping) doc_work(*m->d, &from, &to);
         if (m->playback.fresh) {
           // Never add stale idle wall time on the first frame after play starts.
           m->playback.fresh = false;
           const double now = m->playback.now;
-          if (looping) {
-            if (now >= to - 1e-4 || now < from) m->playback.now = from;
-          } else if (now >= runs - 1e-4) {
-            m->playback.now = 0.0;
+          if (looping && (now >= to - 1e-4 || now < from)) {
+            m->playback.now = from;
           }
         } else {
           const double dt = std::clamp(
               std::chrono::duration<double>(t - last).count(), 0.0, 0.25);
-          const double on = m->playback.now + dt;
+          const double on = std::min(1e6, m->playback.now + dt);
           if (!looping) {
-            if (on >= runs)
-              m->playback.now = runs, m->playback.playing = false;
-            else
-              m->playback.now = on;
+            m->playback.now = on;
           } else if (on >= to || on < from) {
             const double span = to - from;
             m->playback.now = span > 1e-6 && on >= to
                                   ? from + std::fmod(on - from, span)
                                   : from;
-          } else
+          } else {
             m->playback.now = on;
+          }
         }
       }
       last = t;

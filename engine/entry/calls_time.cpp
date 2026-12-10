@@ -35,20 +35,13 @@ using namespace motolii;
 double motolii_seconds(Motolii* m) {
   return by_look(m, [m] { return doc_seconds(*m->d); });
 }
-// Sets the preview's time. The change is posted to the render thread and not
-// waited for, and a newer one that is still waiting replaces it. The app reads
-// what was drawn and the time it was drawn at from the snapshot
-// (entry/snapshot.h), so it need not wait. A time outside the project, from 0
-// to its length, is refused when the render thread handles it, and the reason
-// is set as the error.
+// Sets the preview's time. Posted to the render thread without blocking; a
+// newer seek replaces a queued one. Time is open-ended (0 to 1e6 s) so users
+// can freely scrub, place keys, or play past the current auto-end.
 int motolii_at(Motolii* m, double seconds) {
   return posted(m, "at", [m, seconds] {
-    if (!(seconds >= 0.0 && seconds <= doc_seconds(*m->d))) {
-      char runs[80];
-      std::snprintf(runs, sizeof runs,
-                    "the document runs from 0 to %.2f seconds",
-                    doc_seconds(*m->d));
-      m->d->error = runs;
+    if (!(seconds >= 0.0 && seconds <= 1e6)) {
+      m->d->error = "time must be from 0 to 1000000 seconds";
       return;
     }
     // The preview's videos are updated in the render thread's loop after the

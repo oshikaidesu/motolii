@@ -114,9 +114,9 @@ class TimelineViewport extends ChangeNotifier {
   /// Extra vertical scroll headroom below the last row so the bottom row never sticks to the edge.
   static double get verticalHeadroom => TimelineMetrics.row * 3;
 
-  double clampScroll(double s) => s
-      .clamp(0.0, math.max(0.0, span - visible) + horizontalHeadroom)
-      .toDouble();
+  /// Open-ended rightward scroll: only clamped at frame 0 on the left so the
+  /// timeline behaves as an infinite Ableton-style canvas (`0 → ∞`).
+  double clampScroll(double s) => (!s.isFinite || s <= 0.0) ? 0.0 : s;
 
   double clampVerticalScroll(int rows) => _verticalScroll
       .clamp(
@@ -176,11 +176,15 @@ class TimelineViewport extends ChangeNotifier {
   }
 
   /// Keeps frame [f] in view: jumps when it leaves, nudges in the outer 8 %.
+  /// Automatically detaches from initial Fit when playback runs past the right edge.
   void follow(int f) {
-    if (_pixelsPerFrame == null && _scroll <= 0) return;
     if (_trackWidth <= 0) return;
     final v = view, x = v.x(f);
     final right = _trackWidth - TimelineMetrics.padR;
+    if (_pixelsPerFrame == null && _scroll <= 0) {
+      if (x <= right) return;
+      freezeScale();
+    }
     final was = _scroll;
     if (x < 0 || x > right) {
       _scroll = clampScroll(f - visible * .1);

@@ -98,7 +98,8 @@ class _TimelinePaneState extends State<TimelinePane>
         (workspace?.composition.frameRate ??
             CompositionSettings.defaultFrameRate) *
         10,
-    dragExtent: () => drag.liveMaxFrame ?? 0,
+    dragExtent: () =>
+        math.max(drag.liveMaxFrame ?? 0, ruler.isDragging ? ruler.workOut : 0),
   );
 
   /// The beats, video frames, thumbnails and waveforms read for the rows.
@@ -224,7 +225,6 @@ class _TimelinePaneState extends State<TimelinePane>
   int _startFrame = -1;
   int _seenSeekEpoch = -1;
   bool _clockCaughtUp = false;
-  bool _sawNonEndFrame = false;
   bool _followPaused = false;
   double _startClockSec = 0.0;
   double _slowFrame = 0.0;
@@ -243,7 +243,6 @@ class _TimelinePaneState extends State<TimelinePane>
     _startFrame = ws.frame;
     _seenSeekEpoch = ws.playhead.seekEpoch;
     _clockCaughtUp = false;
-    _sawNonEndFrame = false;
     _startClockSec = documentNow(ws) ?? 0.0;
     _slowFrame = ws.frame.toDouble();
     _slowLastTick = null;
@@ -258,7 +257,6 @@ class _TimelinePaneState extends State<TimelinePane>
       _startFrame = ws.frame;
       _seenSeekEpoch = ws.playhead.seekEpoch;
       _clockCaughtUp = false;
-      _sawNonEndFrame = false;
       _startClockSec = documentNow(ws) ?? 0.0;
       _slowFrame = ws.frame.toDouble();
       _slowLastTick = null;
@@ -281,18 +279,16 @@ class _TimelinePaneState extends State<TimelinePane>
       _startClockSec = documentNow(ws) ?? 0.0;
       _slowFrame = ws.frame.toDouble();
       _clockCaughtUp = false;
-      _sawNonEndFrame = false;
     }
     final fps = ws.composition.frameRate;
-    final duration = ws.composition.duration;
     final rate = ws.previewRate;
     final loopOn = timeline_service.isLooping(ws);
     final (wFrom, wTo) = ws.work;
-    final wIn = (wFrom * fps).round().clamp(0, duration);
-    final wOut = (wTo * fps).round().clamp(0, duration);
+    final wIn = math.max(0, (wFrom * fps).round());
+    final wOut = math.max(0, (wTo * fps).round());
     final useWork = loopOn && wOut > wIn;
     final startF = useWork ? wIn : 0;
-    final endF = useWork ? wOut : duration;
+    final endF = useWork ? wOut : math.max(1, ws.composition.duration);
 
     if ((rate - 1.0).abs() >= 1e-4) {
       final dt = _slowLastTick == null
@@ -300,19 +296,11 @@ class _TimelinePaneState extends State<TimelinePane>
           : ((e - _slowLastTick!).inMicroseconds / 1e6).clamp(0.0, 0.1);
       _slowLastTick = e;
       _slowFrame += dt * fps * rate;
-      if (_slowFrame >= endF) {
-        if (loopOn) {
-          final span = math.max(1, endF - startF);
-          _slowFrame = startF + ((_slowFrame - startF) % span);
-        } else {
-          _slowFrame = endF.toDouble();
-          ws.playhead.stepPreview(endF);
-          _follow(endF);
-          ws.playing = false;
-          return;
-        }
+      if (loopOn && _slowFrame >= endF) {
+        final span = math.max(1, endF - startF);
+        _slowFrame = startF + ((_slowFrame - startF) % span);
       }
-      final next = _slowFrame.round().clamp(0, duration);
+      final next = math.max(0, _slowFrame.round());
       _lastFrame = next;
       ws.playhead.stepPreview(next);
       _follow(next);
@@ -320,8 +308,8 @@ class _TimelinePaneState extends State<TimelinePane>
     }
     // The engine keeps the clock. The playhead shows the time of the last frame it drew.
     final nowSec = documentNow(ws) ?? 0.0;
-    final candidate = (nowSec * fps).round().clamp(0, duration);
-    final rewindingFromEnd = _startFrame >= endF;
+    final candidate = math.max(0, (nowSec * fps).round());
+    final rewindingFromEnd = loopOn && _startFrame >= endF;
     // Ignore stale pre-rewind snapshot frames right after play starts so a
     // rewind from the end or slow first video seek never triggers false instant stop.
     if (!_clockCaughtUp) {
@@ -341,17 +329,9 @@ class _TimelinePaneState extends State<TimelinePane>
         return;
       }
     }
-    if (candidate < endF) _sawNonEndFrame = true;
     _lastFrame = candidate;
     ws.frame = _lastFrame;
     _follow(_lastFrame);
-    if (!loopOn) {
-      final clockMoved = (nowSec - _startClockSec).abs() > 1e-4;
-      if (_lastFrame >= endF &&
-          (_sawNonEndFrame || (clockMoved && !rewindingFromEnd))) {
-        ws.playing = false;
-      }
-    }
   }
 
   void _toggle() {
@@ -542,7 +522,12 @@ class _TimelinePaneState extends State<TimelinePane>
     final metrics = horiz
         ? FixedScrollMetrics(
             minScrollExtent: 0,
-            maxScrollExtent: viewport.clampScroll(double.infinity) * ppf,
+            maxScrollExtent:
+                math.max(
+                  viewport.overviewSpan,
+                  viewport.scroll + viewport.visible * 3,
+                ) *
+                ppf,
             pixels: viewport.scroll * ppf,
             viewportDimension: viewport.trackWidth,
             axisDirection: AxisDirection.right,

@@ -353,9 +353,8 @@ class WorkspaceController extends ChangeNotifier {
       playhead.timeSelection.value = null;
       return;
     }
-    final dur = composition.duration;
-    final a = from.clamp(0, dur);
-    final b = to.clamp(0, dur);
+    final a = from < 0 ? 0 : from;
+    final b = to < 0 ? 0 : to;
     final lo = a < b ? a : b;
     final hi = a < b ? b : a;
     playhead.timeSelection.value = hi > lo ? (lo, hi) : null;
@@ -371,21 +370,17 @@ class WorkspaceController extends ChangeNotifier {
   bool get playing => playhead.playing;
   set playing(bool p) {
     if (p && !playhead.playing) {
-      final (wFrom, wTo) = work;
-      final rate = composition.frameRate;
-      final total = composition.duration;
-      final wIn = (wFrom * rate).round().clamp(0, total);
-      final wOut = (wTo * rate).round().clamp(0, total);
-      final hasWork = wOut > wIn;
       final loopOn = inside?.looping ?? playhead.looping.value;
       if (loopOn) {
-        if (hasWork && (frame >= wOut || frame < wIn)) {
+        final (wFrom, wTo) = work;
+        final rate = composition.frameRate;
+        final rawIn = (wFrom * rate).round();
+        final rawOut = (wTo * rate).round();
+        final wIn = rawIn < 0 ? 0 : rawIn;
+        final wOut = rawOut < 0 ? 0 : rawOut;
+        if (wOut > wIn && (frame >= wOut || frame < wIn)) {
           playhead.frame = wIn;
-        } else if (!hasWork && frame >= total) {
-          playhead.frame = 0;
         }
-      } else if (frame >= total) {
-        playhead.frame = 0;
       }
     }
     playhead.playing = p;

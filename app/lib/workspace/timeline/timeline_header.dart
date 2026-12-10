@@ -169,9 +169,7 @@ class TimelineHeader extends StatelessWidget {
                     ws.composition.frameRate,
                   )?.toDouble(),
                   sayOnLeave: false,
-                  onType: (to) => onStep(
-                    to.round().clamp(0, ws.composition.duration) - ws.frame,
-                  ),
+                  onType: (to) => onStep(math.max(0, to.round()) - ws.frame),
                   paint: (_, shown, typing) => typing
                       ? SizedBox(width: Shape.z(72), child: shown)
                       : Text(
@@ -182,9 +180,12 @@ class TimelineHeader extends StatelessWidget {
               ),
               SizedBox(width: Shape.s(8)),
               if (roomy) ...[
-                Text(
-                  '/ ${ws.timecode(ws.composition.duration)}',
-                  style: TextStyles.value(Grey.g56),
+                Tip(
+                  'Auto end — grows and shrinks with your timeline',
+                  child: Text(
+                    '/ ${ws.timecode(ws.composition.duration)}',
+                    style: TextStyles.value(Grey.g56),
+                  ),
                 ),
                 SizedBox(width: Shape.s(10)),
               ],

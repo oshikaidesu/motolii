@@ -12,9 +12,8 @@ namespace motolii {
 
 struct Doc;
 
-// Returns how long the project is, in seconds: to the end of what ends last. A
-// layer with no duration plays once through itself. Returns 8 if nothing in the
-// project ends.
+// Returns the project's automatic end in seconds: the furthest explicit layer
+// end, keyframe, stage marker, or explicit work_out. Returns 8 if empty.
 double doc_seconds(Doc& d);
 
 // The composition's width and height in project pixels. Defaults are 1920 and
@@ -42,6 +41,9 @@ void doc_work(Doc& d, double* from, double* to);
 // Sets the work area. Fails unless 0 <= from, from < to and to <= 1000000
 // seconds.
 bool doc_work_is(Doc& d, double from, double to);
+// Clears explicit work_in/work_out so the work area tracks [0, doc_seconds]
+// automatically again.
+bool doc_work_clear(Doc& d);
 // Sets the mark at a time to a name, or removes the mark and its color if word
 // is empty. Fails if the time is outside 0 to 1000000 seconds or the name is
 // more than one line.

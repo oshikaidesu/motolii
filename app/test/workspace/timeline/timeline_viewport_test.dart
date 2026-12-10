@@ -137,24 +137,25 @@ void main() {
       expect(withFloor.zoom, 1);
     });
 
-    test('clampScroll keeps a scroll between the start and the last full '
-        'view plus horizontal headroom', () {
-      final viewport = viewportOf();
-      // Zoom 1 shows 240 frames; 25% headroom allows scrolling up to 60 frames past the end.
-      expect(viewport.clampScroll(50), 50);
-      expect(viewport.clampScroll(90), 60);
-      viewport.setZoom(4, anchor: 0);
-      // Zoom 4 shows 60 frames, so furthest scroll is (240 - 60) + 60 * 0.25 = 195.
-      expect(viewport.clampScroll(-5), 0);
-      expect(viewport.clampScroll(90), 90);
-      expect(viewport.clampScroll(200), 195);
-      final withFloor = TimelineViewport(() => 240, minSpan: () => 300)
-        ..layout(trackWidth: 984, rowsHeight: 100, rows: 10);
-      // 10 s floor (300 frames at 30 fps) sets the initial span to 300 frames and adds 300 frames of headroom.
-      expect(withFloor.span, 300);
-      expect(withFloor.visible, 300);
-      expect(withFloor.clampScroll(500), 300);
-    });
+    test(
+      'clampScroll floors at 0 and stays open-ended rightward (0 -> inf)',
+      () {
+        final viewport = viewportOf();
+        expect(viewport.clampScroll(-5), 0);
+        expect(viewport.clampScroll(50), 50);
+        expect(viewport.clampScroll(900), 900);
+        expect(viewport.clampScroll(double.infinity), 0);
+        viewport.setZoom(4, anchor: 0);
+        expect(viewport.clampScroll(-5), 0);
+        expect(viewport.clampScroll(90), 90);
+        expect(viewport.clampScroll(2000), 2000);
+        // Following a playhead past the initial fit detaches scale and scrolls right automatically.
+        final autoFollow = viewportOf();
+        autoFollow.follow(400);
+        expect(autoFollow.scroll, greaterThan(0));
+        expect(autoFollow.overviewSpan, greaterThan(400));
+      },
+    );
 
     test(
       'freezeScale keeps pixelsPerFrame fixed when duration grows past minSpan',
@@ -176,12 +177,12 @@ void main() {
       },
     );
 
-    test('scrollTo scrolls to a frame, kept inside the project headroom', () {
+    test('scrollTo scrolls freely rightward and floors at 0 on the left', () {
       final viewport = viewportOf()..setZoom(4, anchor: 0);
       viewport.scrollTo(42.5);
       expect(viewport.scroll, 42.5);
       viewport.scrollTo(999);
-      expect(viewport.scroll, 195); // (240 - 60) + 60 * 0.25
+      expect(viewport.scroll, 999);
       viewport.scrollTo(-1);
       expect(viewport.scroll, 0);
     });
@@ -215,7 +216,7 @@ void main() {
       expect(few.clampVerticalScroll(1), 0);
     });
 
-    test('layout keeps the scroll inside a project that became shorter', () {
+    test('layout preserves the user scroll position when auto-end shrinks', () {
       var frames = 240;
       final viewport = TimelineViewport(() => frames)
         ..layout(trackWidth: 984, rowsHeight: 100, rows: 1)
@@ -223,8 +224,8 @@ void main() {
         ..scrollTo(180);
       frames = 120;
       viewport.layout(trackWidth: 984, rowsHeight: 100, rows: 1);
-      // Scale stays at 16 px/frame (visible = 60), so max scroll is (120 - 60) + 60 * 0.25.
-      expect(viewport.scroll, 75);
+      // Open-ended canvas never yanks the viewport left when content shortens.
+      expect(viewport.scroll, 180);
     });
 
     test('a gesture tells the listeners once, laying out does not', () {

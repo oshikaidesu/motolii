@@ -286,11 +286,12 @@ void main() {
     expect(ruler.workOut, 600);
     ruler.pointerCancel(2);
 
-    // Playback start at end rewinds cleanly when Loop is ON or OFF.
+    // Loop OFF continues freely from current frame (even at/past auto-end);
+    // Loop ON rewinds into the loop range.
     timeline_service.setLooping(ws, false);
     ws.frame = 600;
     ws.playing = true;
-    expect(ws.frame, 0);
+    expect(ws.frame, 600);
     ws.playing = false;
 
     timeline_service.setLooping(ws, true);
@@ -358,5 +359,50 @@ void main() {
       onDoubleTap: (_) {},
     );
     ws.playing = false;
+  });
+
+  test('infinite open canvas: playhead, time selection, loop brace, and Loop OFF playback never hit a duration wall', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    ws.composition.frameRate = 60;
+    ws.composition.duration = 480; // 8s current auto-end
+
+    // Playhead seeks freely past current auto-end (e.g. 20s = 1200f), floored at 0.
+    ws.seek(1200, setInsert: true);
+    expect(ws.frame, 1200);
+    expect(ws.playhead.insertFrame, 1200);
+    ws.frame = -30;
+    expect(ws.frame, 0);
+
+    // Loop OFF playback starting past auto-end stays at 1200f without rewinding to 0.
+    ws.playhead.looping.value = false;
+    ws.frame = 1200;
+    ws.playing = true;
+    expect(ws.playing, isTrue);
+    expect(ws.frame, 1200);
+    ws.playing = false;
+
+    // Time Selection extends freely past current auto-end.
+    ws.setTimeSelection(600, 1500);
+    expect(ws.timeSelection, (600, 1500));
+
+    // Dragging the Loop Brace right handle extends cleanly past auto-end (480f -> 960f).
+    final vp = TimelineViewport(() => ws.composition.duration)
+      ..layout(trackWidth: 1000, rowsHeight: 200, rows: 1)
+      ..setZoom(0.4, anchor: 0);
+    addTearDown(vp.dispose);
+    final ruler = RulerMarks(
+      workspaceOf: () => ws,
+      viewport: vp,
+      snapTo: (_) => null,
+    )..takeWorkArea();
+    addTearDown(ruler.dispose);
+    expect(ruler.workOut, 480);
+
+    final outPos = Offset(vp.view.x(480), 6);
+    ruler.down(outPos);
+    ruler.move(Offset(vp.view.x(960), 6));
+    expect(ruler.workOut, 960);
+    ruler.cancel();
   });
 }

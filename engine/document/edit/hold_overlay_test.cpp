@@ -672,5 +672,45 @@ TEST(HoldOverlay, OwnClockAdvancesForwardAndSkipsReverseVideo) {
   EXPECT_NEAR(doc_own_clock(*h.d, 3, 0.5), 0.5, 1e-6);
 }
 
+TEST(HoldOverlay, AutoEndGrowsWithKeyframesMarkersAndWorkOutAndShrinksOnClear) {
+  HeldDoc h;
+  h.AddLayer(1, "shape", 0.0);
+  h.d->on_stage.shown[1] = DocShownLayer{};
+  // Empty open-ended project falls back to 8s.
+  EXPECT_NEAR(doc_seconds(*h.d), 8.0, 1e-6);
+
+  // Placing a keyframe at 14s grows auto-end automatically.
+  ASSERT_TRUE(doc_write_key(*h.d, 1, "x", 14.0, 200.0));
+  EXPECT_NEAR(doc_seconds(*h.d), 14.0, 1e-6);
+
+  // Placing a stage marker further right grows auto-end further.
+  ASSERT_TRUE(doc_mark(*h.d, 18.0, "Outro"));
+  EXPECT_NEAR(doc_seconds(*h.d), 18.0, 1e-6);
+
+  // Extending the Loop Brace past current content is never clamped back to 8s.
+  ASSERT_TRUE(doc_work_is(*h.d, 2.0, 22.0));
+  EXPECT_NEAR(doc_seconds(*h.d), 22.0, 1e-6);
+  double w_in = 0.0, w_out = 0.0;
+  doc_work(*h.d, &w_in, &w_out);
+  EXPECT_NEAR(w_in, 2.0, 1e-6);
+  EXPECT_NEAR(w_out, 22.0, 1e-6);
+
+  // Clearing explicit work range returns auto-end to content (18s marker).
+  ASSERT_TRUE(doc_work_clear(*h.d));
+  EXPECT_NEAR(doc_seconds(*h.d), 18.0, 1e-6);
+  doc_work(*h.d, &w_in, &w_out);
+  EXPECT_NEAR(w_in, 0.0, 1e-6);
+  EXPECT_NEAR(w_out, 18.0, 1e-6);
+
+  // Deleting the 18s marker shrinks auto-end back to the 14s keyframe.
+  ASSERT_TRUE(doc_mark(*h.d, 18.0, ""));
+  EXPECT_NEAR(doc_seconds(*h.d), 14.0, 1e-6);
+
+  // Moving the furthest keyframe inward to 5s shrinks auto-end to 5s.
+  ASSERT_TRUE(doc_erase_key(*h.d, 1, "x", 14.0));
+  ASSERT_TRUE(doc_write_key(*h.d, 1, "x", 5.0, 100.0));
+  EXPECT_NEAR(doc_seconds(*h.d), 5.0, 1e-6);
+}
+
 }  // namespace
 }  // namespace motolii

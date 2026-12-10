@@ -210,38 +210,30 @@ class TimelineTracksPainter extends CustomPainter {
       fine: Grey.g15.withValues(alpha: 0.45),
       beats: tempo,
     );
-    // Dim the headroom past the current project duration lightly while keeping rows and grid visible.
-    if (end < s.width) {
-      c.drawRect(
-        Rect.fromLTRB(math.max(0.0, end), 0, s.width, s.height),
-        p..color = Grey.g00.withValues(alpha: 0.22),
-      );
-      if (end >= 0) {
-        c.drawRect(
-          Rect.fromLTWH(end.roundToDouble(), 0, 1, s.height),
-          p..color = Grey.g38,
-        );
+    // Quiet dashed hairline at the current auto-end so the canvas stays open (`0 → ∞`) without a dead wall.
+    if (end >= 0 && end <= s.width) {
+      final ex = end.roundToDouble();
+      p.color = Grey.g38.withValues(alpha: 0.72);
+      for (double y = 2; y < s.height; y += 8) {
+        c.drawRect(Rect.fromLTWH(ex, y, 1, math.min(4, s.height - y)), p);
       }
     }
-    // Ableton-style out-of-loop dimming veil when Loop is ON and narrowed inside the composition.
+    // Ableton-style out-of-loop dimming veil when Loop is ON and narrowed to a focused range.
     if (ruler case final r? when (loopNotifier?.value ?? false)) {
       final wIn = r.workIn, wOut = r.workOut;
       if (wOut > wIn && (wIn > 0 || wOut < duration)) {
-        final veil = (Grey.light ? Grey.g00 : Grey.g00).withValues(
-          alpha: Grey.light ? 0.08 : 0.28,
-        );
+        final veil = Grey.g00.withValues(alpha: Grey.light ? 0.08 : 0.28);
         final xIn = view.x(wIn);
         final xOut = view.x(wOut);
-        final compEnd = math.min(s.width, math.max(0.0, end));
         if (xIn > 0) {
           c.drawRect(
-            Rect.fromLTRB(0, 0, math.min(xIn, compEnd), s.height),
+            Rect.fromLTRB(0, 0, math.min(xIn, s.width), s.height),
             p..color = veil,
           );
         }
-        if (xOut < compEnd) {
+        if (xOut < s.width) {
           c.drawRect(
-            Rect.fromLTRB(math.max(0.0, xOut), 0, compEnd, s.height),
+            Rect.fromLTRB(math.max(0.0, xOut), 0, s.width, s.height),
             p..color = veil,
           );
         }

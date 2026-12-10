@@ -37,10 +37,10 @@ class Playhead {
   /// Incremented on every explicit [seek] so the timeline ticker re-syncs cleanly without stalling.
   int seekEpoch = 0;
 
-  /// The playhead frame. Setting it keeps it inside the composition and, while stopped, moves the preview there.
+  /// The playhead frame (0 → ∞). While stopped, moves the engine preview immediately.
   int get frame => moment.value;
   set frame(int f) {
-    final v = f.clamp(0, _composition.duration);
+    final v = f < 0 ? 0 : f;
     if (v == moment.value) return;
     moment.value = v;
     if (!_playing) {
@@ -49,10 +49,10 @@ class Playhead {
     }
   }
 
-  /// Moves the playhead to [f] and jumps the engine clock immediately WITHOUT stopping playback
+  /// Moves the playhead to [f] (0 → ∞) and jumps the engine clock immediately WITHOUT stopping playback
   /// (Ableton Live Scrub Area / non-stop transport behavior).
   void seek(int f, {bool setInsert = false}) {
-    final v = f.clamp(0, _composition.duration);
+    final v = f < 0 ? 0 : f;
     if (setInsert) insertFrame = v;
     seekEpoch++;
     if (v != moment.value) moment.value = v;
@@ -91,7 +91,7 @@ class Playhead {
 
   /// Steps the playhead during non-1x ticker-driven preview playback and seeks the engine.
   void stepPreview(int f) {
-    final v = f.clamp(0, _composition.duration);
+    final v = f < 0 ? 0 : f;
     if (v != moment.value) moment.value = v;
     _engine()?.at(v / _composition.frameRate);
   }

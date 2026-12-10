@@ -35,12 +35,32 @@ double doc_seconds(Doc& d) {
                            ? (double)fs->second
                            : 0.0,
                  lasts = doc_number(d, layer, "duration", 0, own);
-    // Here `lasts` defaults to `own` (the video/image/solid's intrinsic length,
-    // or 0), not to -1 like the other duration reads, so a shape layer with no
-    // explicit duration contributes nothing. Only lengths past 0 extend the
-    // composition.
     if (lasts > 0.0)
       all = std::max(all, doc_number(d, layer, "start", 0, 0) + lasts);
+  }
+  doc_core_refresh(d);
+  // Derive auto-end from all timeline content (keyframes, markers, explicit
+  // work_out) so dragging anything further right extends the project freely.
+  for (const auto& [lid, committed] : d.core.layers()) {
+    const core::Layer* live = d.core.layer(lid);
+    const core::Layer& src = live ? *live : committed;
+    if (lid == 0) {
+      if (const auto mit = src.properties.find("mark");
+          mit != src.properties.end() && !mit->second.keyframes.empty()) {
+        all = std::max(all, mit->second.keyframes.back().time);
+      }
+      if (const auto wit = src.properties.find("work_out");
+          wit != src.properties.end() && wit->second.hasNumeric &&
+          wit->second.number > 0.0) {
+        all = std::max(all, wit->second.number);
+      }
+      continue;
+    }
+    for (const auto& [pname, prop] : src.properties) {
+      if (!prop.keyframes.empty()) {
+        all = std::max(all, prop.keyframes.back().time);
+      }
+    }
   }
   return all > 0.0 ? all : 8.0;
 }
@@ -57,6 +77,17 @@ bool doc_work_is(Doc& d, double from, double to) {
   return doc_write_batch(d, [&] {
     return doc_write_number(d, 0, "work_in", from) &&
            doc_write_number(d, 0, "work_out", to);
+  });
+}
+bool doc_work_clear(Doc& d) {
+  const bool has_in = doc_core_prop(d, 0, "work_in") != nullptr;
+  const bool has_out = doc_core_prop(d, 0, "work_out") != nullptr;
+  if (!has_in && !has_out) return true;
+  return doc_write_batch(d, [&] {
+    bool ok = true;
+    if (has_in) ok = doc_erase_prop(d, 0, "work_in") && ok;
+    if (has_out) ok = doc_erase_prop(d, 0, "work_out") && ok;
+    return ok;
   });
 }
 bool doc_mark(Doc& d, double at, const char* word) {

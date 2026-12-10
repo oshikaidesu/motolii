@@ -226,10 +226,14 @@ int handle_guide(LaterContext& ctx) {
                                        ctx.word != "off"));
 }
 
-// number: start, word: end.
+// number: start, word: end (or "auto"/empty/<=0 to clear back to auto-end).
 int handle_work(LaterContext& ctx) {
-  return changes(ctx.m, (int)doc_work_is(doc(ctx.m), ctx.number,
-                                         std::atof(ctx.word.c_str())));
+  if (ctx.word.empty() || ctx.word == "auto")
+    return changes(ctx.m, (int)doc_work_clear(doc(ctx.m)));
+  const double end = std::atof(ctx.word.c_str());
+  if (end <= 0.0 && ctx.number <= 0.0)
+    return changes(ctx.m, (int)doc_work_clear(doc(ctx.m)));
+  return changes(ctx.m, (int)doc_work_is(doc(ctx.m), ctx.number, end));
 }
 
 // Not an undo step (see doc_setting).

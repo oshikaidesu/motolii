@@ -55,11 +55,10 @@ bool isWorkClamped(WorkspaceController ws) {
 }
 
 /// Clamps the work area to [target] (or selected layers) and enables looping;
-/// calling again on the same range (or with nothing selected while clamped) resets to the full composition.
+/// calling again on the same range (or with nothing selected while clamped) resets to auto-end.
 bool toggleWorkClamp(WorkspaceController ws, {Layer? target}) {
   if (ws.inside == null) return false;
   final fps = ws.composition.frameRate;
-  final total = ws.composition.duration / fps;
   final eps = 0.5 / fps;
   final (wFrom, wTo) = ws.work;
   final bars = target != null
@@ -70,16 +69,16 @@ bool toggleWorkClamp(WorkspaceController ws, {Layer? target}) {
         ];
   if (bars.isEmpty) {
     if (!isWorkClamped(ws)) return false;
-    ws.after(setWorkArea(ws, 0.0, total));
+    ws.after(resetWorkArea(ws));
     return false;
   }
   final inF = bars.map((l) => l.inF).reduce(math.min);
   final outF = bars.map((l) => l.outF).reduce(math.max);
-  final from = (inF / fps).clamp(0.0, total).toDouble();
-  final to = (outF / fps).clamp(from + 1 / fps, total).toDouble();
+  final from = math.max(0.0, inF / fps);
+  final to = math.max(from + 1 / fps, outF / fps);
   final sameSpan = (wFrom - from).abs() <= eps && (wTo - to).abs() <= eps;
   if (sameSpan) {
-    ws.after(setWorkArea(ws, 0.0, total));
+    ws.after(resetWorkArea(ws));
     return false;
   }
   setLooping(ws, true);
@@ -162,6 +161,10 @@ int moveMarker(WorkspaceController ws, double from, double to, String name) {
 
 int setWorkArea(WorkspaceController ws, double from, double to) =>
     ws.inside?.later('work', number: from, word: '$to') ?? 0;
+
+/// Clears explicit work_in/work_out so the Loop Brace automatically tracks [0, auto-end].
+int resetWorkArea(WorkspaceController ws) =>
+    ws.inside?.later('work', number: 0.0, word: 'auto') ?? 0;
 
 /// Appends the companion writes of an Option+drag group bulk trim inside an open
 /// [LiveEdit.commitCarryBatch] transaction: updates `element_length` on affected
@@ -409,27 +412,23 @@ int stretchLayerSpeed(
   double now,
 ) => ws.inside?.timeStretchLater(layer, speed, hold, now) ?? 0;
 
-/// Moves the work-area start to [at] seconds, clamping to keep at least one frame / 0.1s span,
-/// and activates Loop so pressing Space immediately loops the framed range.
+/// Moves the work-area start to [at] seconds (open-ended rightward) and activates Loop.
 int setWorkAreaStartAt(WorkspaceController ws, double at) {
-  final total = ws.composition.duration / ws.composition.frameRate;
   final minSpan = math.max(1 / ws.composition.frameRate, 0.1);
   final (_, wTo) = ws.work;
-  final start = at.clamp(0.0, math.max(0.0, total - minSpan)).toDouble();
-  final end = wTo > start + minSpan ? wTo : math.min(total, start + minSpan);
-  if (start > 0.0 || end < total) setLooping(ws, true);
+  final start = math.max(0.0, at);
+  final end = wTo > start + minSpan ? wTo : start + minSpan;
+  setLooping(ws, true);
   return setWorkArea(ws, start, end);
 }
 
-/// Moves the work-area end to [at] seconds, clamping to keep at least one frame / 0.1s span,
-/// and activates Loop so pressing Space immediately loops the framed range.
+/// Moves the work-area end to [at] seconds (open-ended rightward) and activates Loop.
 int setWorkAreaEndAt(WorkspaceController ws, double at) {
-  final total = ws.composition.duration / ws.composition.frameRate;
   final minSpan = math.max(1 / ws.composition.frameRate, 0.1);
   final (wFrom, _) = ws.work;
-  final end = at.clamp(math.min(total, minSpan), total).toDouble();
+  final end = math.max(minSpan, at);
   final start = wFrom < end - minSpan ? wFrom : math.max(0.0, end - minSpan);
-  if (start > 0.0 || end < total) setLooping(ws, true);
+  setLooping(ws, true);
   return setWorkArea(ws, start, end);
 }
 
@@ -439,10 +438,9 @@ int setWorkAreaEndAt(WorkspaceController ws, double at) {
   if (ws.timeSelection case (final a, final b)? when b > a) return (a, b);
   if (isWorkClamped(ws)) {
     final fps = ws.composition.frameRate;
-    final dur = ws.composition.duration;
     final (wFrom, wTo) = ws.work;
-    final a = (wFrom * fps).round().clamp(0, dur);
-    final b = (wTo * fps).round().clamp(0, dur);
+    final a = math.max(0, (wFrom * fps).round());
+    final b = math.max(0, (wTo * fps).round());
     if (b > a) return (a, b);
   }
   return null;

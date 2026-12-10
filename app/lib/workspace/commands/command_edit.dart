@@ -23,10 +23,13 @@ import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
-import 'package:motolii/workspace/state/stage/stage_service.dart'
-    show stageSeconds;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
-    show setWorkArea, setWorkAreaEndAt, setWorkAreaStartAt, toggleWorkClamp;
+    show
+        resetWorkArea,
+        setWorkArea,
+        setWorkAreaEndAt,
+        setWorkAreaStartAt,
+        toggleWorkClamp;
 import 'package:motolii/workspace/easing/ease_text.dart' show heard, said;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
@@ -266,13 +269,13 @@ extension EditCommands on WorkspaceState {
               for (final l in ws.layers)
                 if (picked.contains(l.id)) l,
             ];
+        if (bars.isEmpty) {
+          ws.after(resetWorkArea(ws));
+          return;
+        }
         final fps = ws.composition.frameRate;
-        final (from, to) = bars.isEmpty
-            ? (0.0, stageSeconds(ws))
-            : (
-                bars.map((l) => l.inF).reduce(math.min) / fps,
-                bars.map((l) => l.outF).reduce(math.max) / fps,
-              );
+        final from = bars.map((l) => l.inF).reduce(math.min) / fps;
+        final to = bars.map((l) => l.outF).reduce(math.max) / fps;
         ws.after(setWorkArea(ws, from, to));
       },
       'edit.workStart': () {
@@ -285,7 +288,7 @@ extension EditCommands on WorkspaceState {
       },
       'edit.workReset': () {
         if (!projectOpen(ws)) return;
-        ws.after(setWorkArea(ws, 0.0, stageSeconds(ws)));
+        ws.after(resetWorkArea(ws));
       },
       'edit.clampToggle': () => toggleWorkClamp(ws),
     };
