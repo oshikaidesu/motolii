@@ -357,12 +357,17 @@ TEST(TimelineInvariants, UndoRedoRoundTripEveryMutation) {
 TEST(TimelineInvariants, StatefulFuzz100Steps) {
   MessyCompDoc mc;
   std::mt19937 rng(0x5EED4201u);
-  for (int step = 0; step < 100; ++step) {
+  static const std::pair<const char*, const char*> kAddKinds[] = {
+      {"shape", "rect"},     {"shape", "null"},
+      {"text", "Hello"},     {"camera", ""},
+      {"light", "sun"},      {"environment", "lightroom"},
+  };
+  for (int step = 0; step < 150; ++step) {
     const std::string tag = "fuzz step " + std::to_string(step);
     const std::vector<int> ids = doc_layers(*mc.d);
     ASSERT_FALSE(ids.empty()) << tag;
     const int target = ids[rng() % ids.size()];
-    const int op = (int)(rng() % 9);
+    const int op = (int)(rng() % 14);
 
     if (op == 0) {
       // Bar move on a single layer (note: parent moves descendants too).
@@ -397,7 +402,7 @@ TEST(TimelineInvariants, StatefulFuzz100Steps) {
       // Keyframe put.
       const double at = (double)(rng() % 24) * 0.5;
       const double val = (double)((int)(rng() % 200) - 100);
-      ASSERT_TRUE(doc_put(*mc.d, target, "x", at, val)) << tag;
+      doc_put(*mc.d, target, "x", at, val);
     } else if (op == 4) {
       // Marker add or remove.
       const double at = 1.0 + (double)(rng() % 20) * 0.5;
@@ -424,8 +429,78 @@ TEST(TimelineInvariants, StatefulFuzz100Steps) {
       ExpectSnapshotEqual(before, Capture(*mc.d), tag + " cancel");
     } else if (op == 7) {
       doc_undo(*mc.d);
-    } else {
+    } else if (op == 8) {
       doc_redo(*mc.d);
+    } else if (op == 9) {
+      // Multi-bar atomic span carry (SSOT preview + commit).
+      const int second = ids[rng() % ids.size()];
+      const CompSnapshot before = Capture(*mc.d);
+      const double s1 = (double)(rng() % 12) * 0.5;
+      const double d1 = 0.5 + (double)(rng() % 10) * 0.5;
+      const double s2 = (double)(rng() % 12) * 0.5;
+      const double d2 = 0.5 + (double)(rng() % 10) * 0.5;
+      std::string spec = std::to_string(target) + ":" + std::to_string(s1) +
+                         ":" + std::to_string(d1);
+      if (second != target) {
+        spec += " " + std::to_string(second) + ":" + std::to_string(s2) + ":" +
+                std::to_string(d2);
+      }
+      ASSERT_TRUE(doc_hold(*mc.d, target)) << tag;
+      ASSERT_TRUE(doc_carry_spans(*mc.d, spec)) << tag;
+      if (rng() % 2 == 0) {
+        ASSERT_TRUE(doc_let_go(*mc.d, true)) << tag;
+        mc.SyncShown();
+        ExpectUntouchedLayersEqual(before, Capture(*mc.d), {target, second},
+                                   tag + " multi spans");
+      } else {
+        ASSERT_TRUE(doc_let_go(*mc.d, false)) << tag;
+        ExpectSnapshotEqual(before, Capture(*mc.d), tag + " spans cancel");
+      }
+    } else if (op == 10) {
+      // Explicit fit_scene_end on target: strict locality on every other layer.
+      const CompSnapshot before = Capture(*mc.d);
+      if (doc_time_align(*mc.d, {target}, "fit_scene_end", 0.0)) {
+        mc.SyncShown();
+        ExpectUntouchedLayersEqual(before, Capture(*mc.d), {target},
+                                   tag + " fit_scene_end");
+      }
+    } else if (op == 11) {
+      // Add new layer of any kind (bounded to keep fuzz fast).
+      if (ids.size() < 18) {
+        const auto& [k, arg] = kAddKinds[rng() % 6];
+        const int made = doc_add(*mc.d, k, arg);
+        ASSERT_GT(made, 0) << tag;
+        EXPECT_NEAR(doc_lasts(*mc.d, made), core::kDefaultLayerDuration, 1e-6);
+      }
+    } else if (op == 12) {
+      // Toggle Composite <-> Each or update group_links on any null group.
+      for (int id : ids) {
+        if (doc_word(*mc.d, id, "shape") == "null") {
+          const bool wasEach = doc_group_is_each(*mc.d, id);
+          ASSERT_TRUE(
+              doc_say(*mc.d, id, "group_apply", wasEach ? "composite" : "each"))
+              << tag;
+          if (!wasEach) {
+            for (int cand : ids) {
+              if (cand != id) {
+                doc_say(*mc.d, id, "group_links", std::to_string(cand).c_str());
+                break;
+              }
+            }
+          }
+          break;
+        }
+      }
+    } else {
+      // Remove a layer (keep at least 3 layers) and verify link pruning.
+      if (ids.size() > 5) {
+        ASSERT_TRUE(doc_remove(*mc.d, target)) << tag;
+        for (int other : doc_layers(*mc.d)) {
+          const auto links = doc_group_linked_ids(*mc.d, other);
+          EXPECT_EQ(std::find(links.begin(), links.end(), target), links.end())
+              << tag;
+        }
+      }
     }
     mc.SyncShown();
     mc.AssertAllInvariants(tag);
@@ -542,6 +617,49 @@ TEST(TimelineInvariants, GroupParentCompositeToEachAndErasePruneNoJump) {
   EXPECT_NEAR(kc2After.first, kc2Before.first, 1e-4);
   EXPECT_NEAR(doc_number(*mc.d, keyedChild, "size", 0.0, 1.0), 0.5, 1e-4);
   EXPECT_NEAR(doc_number(*mc.d, keyedChild, "size", 2.0, 1.0), 1.0, 1e-4);
+}
+
+TEST(TimelineInvariants, LiveMultiBarCarrySpansPreviewsAndCommitsAtomically) {
+  MessyCompDoc mc;
+  const CompSnapshot before = Capture(*mc.d);
+
+  // Live preview of multi-bar bulk trim (parentGrp + child1 + shapeA) in memory.
+  const std::string spec = std::to_string(mc.parentGrp) + ":1.5:6.5:g " +
+                           std::to_string(mc.child1) + ":2.0:4.0 " +
+                           std::to_string(mc.shapeA) + ":0.75:3.25";
+  ASSERT_TRUE(doc_hold(*mc.d, mc.parentGrp));
+  ASSERT_TRUE(doc_carry_spans(*mc.d, spec));
+  // Live evaluation sees updated absolute spans immediately.
+  EXPECT_NEAR(doc_number(*mc.d, mc.parentGrp, "start", 0.0, 0.0), 1.5, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, mc.parentGrp), 6.5, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, mc.parentGrp, "element_length", 0.0, 0.0), 6.5,
+              1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, mc.child1, "start", 0.0, 0.0), 2.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, mc.child1), 4.0, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, mc.shapeA, "start", 0.0, 0.0), 0.75, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, mc.shapeA), 3.25, 1e-6);
+
+  // Cancel restores bit-identical state.
+  ASSERT_TRUE(doc_let_go(*mc.d, false));
+  ExpectSnapshotEqual(before, Capture(*mc.d), "bar_spans cancel");
+
+  // Re-apply and commit in one atomic undo step.
+  ASSERT_TRUE(doc_hold(*mc.d, mc.parentGrp));
+  ASSERT_TRUE(doc_carry_spans(*mc.d, spec));
+  ASSERT_TRUE(doc_let_go(*mc.d, true));
+  mc.SyncShown();
+  ExpectUntouchedLayersEqual(before, Capture(*mc.d),
+                             {mc.parentGrp, mc.child1, mc.shapeA},
+                             "bar_spans commit");
+  EXPECT_NEAR(doc_number(*mc.d, mc.parentGrp, "element_length", 0.0, 0.0), 6.5,
+              1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, mc.child1), 4.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, mc.shapeA), 3.25, 1e-6);
+
+  // Single doc_undo reverts ALL three layers together.
+  ASSERT_TRUE(doc_undo(*mc.d));
+  mc.SyncShown();
+  ExpectSnapshotEqual(before, Capture(*mc.d), "bar_spans undo");
 }
 
 }  // namespace

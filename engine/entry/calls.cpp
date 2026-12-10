@@ -240,6 +240,12 @@ int motolii_drag_update(Motolii* m, const char* by, double a, double b) {
       doc_carry_keys(doc(m), spec);
     });
   }
+  if (by && !strncmp(by, "spans:", 6)) {
+    return posted(m, "carry spans", [m, spec = std::string(by + 6)] {
+      const CarryEvalDeferGuard defer(m->live != nullptr);
+      doc_carry_spans(doc(m), spec);
+    });
+  }
   if (by && !strncmp(by, "say:", 4)) {
     const char* eq = strchr(by + 4, '=');
     if (eq && eq > by + 4) {

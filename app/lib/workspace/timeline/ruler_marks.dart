@@ -301,6 +301,7 @@ class RulerMarks extends ChangeNotifier {
       return;
     }
     if (p.dy <= TimelineMetrics.band + 1) {
+      if (ws.live.isOpen) ws.live.cancel();
       final a = v.x(_workIn), b = v.x(_workOut);
       _workStartIn = _workIn;
       _workStartOut = _workOut;
@@ -376,7 +377,7 @@ class RulerMarks extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final minSpan = fps >= 10 ? fps ~/ 10 : 1;
+    final minSpan = math.max(1, fps >= 10 ? fps ~/ 10 : 1);
     switch (_workDrag) {
       case 0:
         // Allow short ~0.1s work areas for looping tight micro-motions; snap edge to timeline stops.

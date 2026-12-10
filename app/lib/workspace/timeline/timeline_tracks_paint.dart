@@ -42,15 +42,25 @@ void _wayLine(
   double width,
   double Function(double) y,
 ) {
-  final n = way.length - 1, wide = xb - xa;
-  if (wide <= 0) return;
-  final every = math.max(1, (n * .7 / wide).floor());
-  final from = ((-xa / wide * n).floor() - every).clamp(0, n),
-      to = (((width - xa) / wide * n).ceil() + every).clamp(0, n);
-  for (var i = from + every; i < to; i += every) {
-    p.lineTo(xa + wide * i / n, y(way[i]));
+  final n = way.length - 1, wide = xb - xa, absWide = wide.abs();
+  if (n <= 0 || absWide <= 0) return;
+  final every = math.max(1, (n * .7 / absWide).floor());
+  if (wide > 0) {
+    final from = ((-xa / wide * n).floor() - every).clamp(0, n),
+        to = (((width - xa) / wide * n).ceil() + every).clamp(0, n);
+    for (var i = from + every; i < to; i += every) {
+      p.lineTo(xa + wide * i / n, y(way[i]));
+    }
+    p.lineTo(xa + wide * to / n, y(way[to]));
+  } else {
+    // Reverse-stretch preview: xa > xb, sample from xa back to xb cleanly.
+    final from = (((width - xa) / wide * n).floor() - every).clamp(0, n),
+        to = ((-xa / wide * n).ceil() + every).clamp(0, n);
+    for (var i = from + every; i < to; i += every) {
+      p.lineTo(xa + wide * i / n, y(way[i]));
+    }
+    p.lineTo(xa + wide * to / n, y(way[to]));
   }
-  p.lineTo(xa + wide * to / n, y(way[to]));
 }
 
 void _vLines(

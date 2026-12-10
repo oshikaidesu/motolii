@@ -16,20 +16,16 @@ import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 
-/// Owns bar/trim/slip drag startup, throttled live span updates, and 1-shot batch commits.
+/// Owns bar/trim/slip drag startup, live span updates, and 1-shot atomic commits.
 class TrackBarCommit {
-  DateTime? _lastTrimPush;
-  (double, double)? _pendingTrimSpan;
   int? _slipWasFrame;
 
-  /// Restores any temporary slip-edit playhead seek and clears pending trim throttle state.
+  /// Restores any temporary slip-edit playhead seek on cancel.
   void clearOnCancel(WorkspaceController? ws) {
     if (_slipWasFrame != null && ws != null) {
       ws.frame = _slipWasFrame!;
     }
     _slipWasFrame = null;
-    _pendingTrimSpan = null;
-    _lastTrimPush = null;
   }
 
   /// Starts a bar move, head/tail trim, or slip drag and returns snap targets for it.
@@ -154,19 +150,45 @@ class TrackBarCommit {
       return false;
     }
     final fps = ws.composition.frameRate;
-    // Coalesce engine span pushes to ~33ms while repainting Flutter immediately so video trim drags stay fluid.
     if (span.kind == SpanDragKind.head || span.kind == SpanDragKind.tail) {
       final target = span.targetLeadSpan!;
-      final startSec = target.inF / fps;
-      final durSec = (target.outF - target.inF) / fps;
-      final now = DateTime.now();
-      if (_lastTrimPush == null ||
-          now.difference(_lastTrimPush!).inMilliseconds >= 33) {
-        _lastTrimPush = now;
-        _pendingTrimSpan = null;
-        ws.live.updateBarSpan(startSec, durSec);
+      final nextChildren = span.isTrimmingChildren
+          ? span.targetChildSpans
+          : const <int, ({int inF, int outF})>{};
+      final nextPeers = span.targetPeerSpans;
+      if (nextChildren.isEmpty && nextPeers.isEmpty) {
+        ws.live.updateBarSpan(
+          target.inF / fps,
+          (target.outF - target.inF) / fps,
+        );
       } else {
-        _pendingTrimSpan = (startSec, durSec);
+        final groupIds = span.isTrimmingChildren
+            ? {
+                for (final l in ws.layers)
+                  if (l.kind == LayerKind.group) l.id,
+              }
+            : const <int>{};
+        final spans = <int, ({double start, double duration, bool group})>{
+          b.leadId: (
+            start: target.inF / fps,
+            duration: (target.outF - target.inF) / fps,
+            group: span.isTrimmingChildren,
+          ),
+          for (final MapEntry(key: id, value: sp) in nextChildren.entries)
+            id: (
+              start: sp.inF / fps,
+              duration: (sp.outF - sp.inF) / fps,
+              group: groupIds.contains(id),
+            ),
+          for (final MapEntry(key: id, value: sp) in nextPeers.entries)
+            if (!nextChildren.containsKey(id))
+              id: (
+                start: sp.inF / fps,
+                duration: (sp.outF - sp.inF) / fps,
+                group: groupIds.contains(id),
+              ),
+        };
+        ws.live.updateBarSpans(spans);
       }
     } else {
       ws.live.updateBarPart('bar', span.delta / fps);
@@ -200,74 +222,19 @@ class TrackBarCommit {
       onNotify();
     }
 
-    final pendingSpan = _pendingTrimSpan;
-    _pendingTrimSpan = null;
-    _lastTrimPush = null;
     if (keep && moved && ws.live.isOpen) {
-      if (pendingSpan != null &&
-          (kind == SpanDragKind.head || kind == SpanDragKind.tail)) {
-        ws.live.updateBarSpan(pendingSpan.$1, pendingSpan.$2);
-      }
       final token = commitGate.start();
       _slipWasFrame = null;
       onDragStateChanged?.call();
-      final fps = ws.composition.frameRate;
-      if (span.isTrimmingChildren && span.targetLeadSpan != null) {
-        final leadSpan = span.targetLeadSpan!;
-        final nextChildren = span.targetChildSpans;
-        final nextPeers = span.targetPeerSpans;
-        final groupIds = {
-          for (final l in ws.layers)
-            if (l.kind == LayerKind.group) l.id,
-        };
-        ws.live.commitCarryBatch(
-          (m) => timeline_service.appendGroupBulkTrimWrites(
-            m,
-            leadId: block.leadId,
-            leadSpan: leadSpan,
-            isHead: kind == SpanDragKind.head,
-            origChildSpans: block.childSpans,
-            nextChildSpans: nextChildren,
-            groupIds: groupIds,
-            origPeerSpans: block.peerSpans,
-            nextPeerSpans: nextPeers,
-            fps: fps,
-          ),
-          then: (done, why) {
-            finishClear(token);
-            if (!done && why.isNotEmpty) {
-              ws.notice = 'Not taken: ${why.split(':').first}';
-            }
-          },
-        );
-      } else if (span.targetPeerSpans.isNotEmpty) {
-        final nextPeers = span.targetPeerSpans;
-        ws.live.commitCarryBatch(
-          (m) => timeline_service.appendMultiBarTrimWrites(
-            m,
-            isHead: kind == SpanDragKind.head,
-            origPeerSpans: block.peerSpans,
-            nextPeerSpans: nextPeers,
-            fps: fps,
-          ),
-          then: (done, why) {
-            finishClear(token);
-            if (!done && why.isNotEmpty) {
-              ws.notice = 'Not taken: ${why.split(':').first}';
-            }
-          },
-        );
-      } else {
-        ws.live.letGo(
-          keep: true,
-          then: (done, why) {
-            finishClear(token);
-            if (!done && why.isNotEmpty) {
-              ws.notice = 'Not taken: ${why.split(':').first}';
-            }
-          },
-        );
-      }
+      ws.live.letGo(
+        keep: true,
+        then: (done, why) {
+          finishClear(token);
+          if (!done && why.isNotEmpty) {
+            ws.notice = 'Not taken: ${why.split(':').first}';
+          }
+        },
+      );
     } else {
       if (!ws.live.cancel()) {
         if (!keep && _slipWasFrame != null) {

@@ -149,6 +149,28 @@ class LiveEdit {
   bool updateBarSpan(double startSeconds, double durationSeconds) =>
       update('span', startSeconds, durationSeconds);
 
+  /// Updates multiple layers' absolute `(start, duration)` spans in memory (SSOT for
+  /// both live stage preview and atomic `letGo` commit during multi-bar or group bulk trims).
+  bool updateBarSpans(
+    Map<int, ({double start, double duration, bool group})> spans,
+  ) {
+    if (!_carry) return false;
+    final buf = StringBuffer('spans:');
+    var first = true;
+    for (final MapEntry(key: id, value: sp) in spans.entries) {
+      if (!first) buf.write(' ');
+      first = false;
+      buf
+        ..write(id)
+        ..write(':')
+        ..write(sp.start)
+        ..write(':')
+        ..write(sp.duration);
+      if (sp.group) buf.write(':g');
+    }
+    return ws.inside?.dragUpdate(buf.toString(), 0, 0) ?? false;
+  }
+
   /// Updates part [part] of a held bar (`head`, `tail`, `bar`, `begin`) by [seconds].
   bool updateBarPart(String part, double seconds) => update(part, seconds);
 

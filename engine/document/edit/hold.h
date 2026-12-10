@@ -82,11 +82,23 @@ struct DocHeld {
   std::unordered_map<int, double> bar_from_start;
   double bar_shift = 0.0;
 
+  // In-memory absolute `(start, duration)` spans for multi-bar or Option+group
+  // bulk trims (single SSOT for both stage preview and atomic doc_let_go commit).
+  struct BarSpan {
+    double start = 0.0;
+    double duration = 5.0;
+    bool hasBegin = false;
+    double begin = 0.0;
+    bool updateElementLength = false;
+  };
+  std::unordered_map<int, BarSpan> bar_spans;
+
   // In-memory keyframe time remap for live keyframe slide/stretch drags.
   std::unordered_map<int, std::vector<KeyMove>> key_moves;
 
   bool active() const {
-    return layer >= 0 || !bar_from_start.empty() || !key_moves.empty();
+    return layer >= 0 || !bar_from_start.empty() || !bar_spans.empty() ||
+           !key_moves.empty();
   }
   bool holds_layer(int id) const {
     if (layer == id) return true;
@@ -108,7 +120,7 @@ struct DocHeld {
   }
   bool touches(int id) const {
     return holds_layer(id) || bar_from_start.count(id) != 0 ||
-           key_moves.count(id) != 0;
+           bar_spans.count(id) != 0 || key_moves.count(id) != 0;
   }
 };
 
@@ -127,6 +139,11 @@ bool doc_hold_bars(Doc& d, const std::vector<int>& layers);
 // "<layer>|<prop>|<from>:<to>" (empty spec clears the overlay) and evaluates
 // the stage immediately without touching SQLite.
 bool doc_carry_keys(Doc& d, const std::string& spec);
+// Updates in-memory absolute `(start, duration)` spans for one or more layers
+// from space-separated tokens "<layer>:<start>:<duration>[:g]" (":g" also
+// updates `element_length` on bulk-trimmed groups) so stage preview and
+// doc_let_go commit share one absolute SSOT.
+bool doc_carry_spans(Doc& d, const std::string& spec);
 // Returns how far the layer's own clock advances when `by` seconds of its
 // beginning are cut away. A video's clock runs at its speed. A layer with a
 // script runs at the stage's rate. Returns 0 for a layer without a clock of its

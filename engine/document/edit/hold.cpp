@@ -45,7 +45,8 @@ bool doc_hold(Doc& d, int layer) {
                "that is done",
            false;
   if (d.held.layer != layer || !d.held.peers.empty() ||
-      !d.held.bar_from_start.empty() || !d.held.key_moves.empty()) {
+      !d.held.bar_from_start.empty() || !d.held.bar_spans.empty() ||
+      !d.held.key_moves.empty()) {
     d.held = DocHeld{};
     d.held.layer = layer;
   }
@@ -69,7 +70,8 @@ bool doc_hold_layers(Doc& d, int lead, const std::vector<int>& peers) {
   }
   if (clean.empty()) return doc_hold(d, lead);
   bool same = d.held.layer == lead && d.held.bar_from_start.empty() &&
-              d.held.key_moves.empty() && d.held.peers.size() == clean.size();
+              d.held.bar_spans.empty() && d.held.key_moves.empty() &&
+              d.held.peers.size() == clean.size();
   for (size_t i = 0; same && i < clean.size(); ++i)
     same = d.held.peers[i].layer == clean[i];
   if (same) return true;
@@ -166,6 +168,62 @@ bool doc_carry_keys(Doc& d, const std::string& spec) {
         const double to = std::stod(tok.substr(colon + 1));
         if (layer > 0 && std::isfinite(from) && std::isfinite(to) && to >= 0.0)
           d.held.key_moves[layer].push_back({std::move(prop), from, to});
+      } catch (...) {
+      }
+    }
+  }
+  if (d.stage) {
+    if (g_defer_carry_eval)
+      g_carry_eval_deferred = true;
+    else
+      doc_evaluate(d, d.stage->now);
+  }
+  return true;
+}
+
+bool doc_carry_spans(Doc& d, const std::string& spec) {
+  if (d.video_export.writing) return false;
+  d.held.bar_spans.clear();
+  if (!spec.empty()) {
+    doc_core_refresh(d);
+    std::istringstream in(spec);
+    std::string tok;
+    while (in >> tok) {
+      // Token format: "<layer>:<start>:<duration>[:g]"
+      const size_t c1 = tok.find(':');
+      if (c1 == std::string::npos) continue;
+      const size_t c2 = tok.find(':', c1 + 1);
+      if (c2 == std::string::npos) continue;
+      const size_t c3 = tok.find(':', c2 + 1);
+      try {
+        const int lid = std::stoi(tok.substr(0, c1));
+        const double rawStart = std::stod(tok.substr(c1 + 1, c2 - c1 - 1));
+        const double rawDur = std::stod(
+            c3 == std::string::npos ? tok.substr(c2 + 1)
+                                    : tok.substr(c2 + 1, c3 - c2 - 1));
+        const bool isGroup =
+            c3 != std::string::npos && tok.substr(c3 + 1) == "g";
+        if (lid <= 0 || !std::isfinite(rawStart) || !std::isfinite(rawDur))
+          continue;
+        if (!doc_knows(d, lid) || doc_effectively_locked(d, lid)) continue;
+        const double nextStart = std::max(0.0, rawStart);
+        const double nextDur = std::max(core::kMinLayerDuration, rawDur);
+        const core::Layer* committed = d.core.committed_layer(lid);
+        const double origStart = committed ? committed->start : 0.0;
+        double origBegin = 0.0;
+        if (committed) {
+          if (const auto bit = committed->properties.find("begin");
+              bit != committed->properties.end() && bit->second.hasNumeric)
+            origBegin = bit->second.key_value(0);
+        }
+        const double on = doc_own_clock(d, lid, nextStart - origStart);
+        DocHeld::BarSpan sp;
+        sp.start = nextStart;
+        sp.duration = nextDur;
+        sp.hasBegin = (on != 0.0);
+        sp.begin = std::max(0.0, origBegin + on);
+        sp.updateElementLength = isGroup;
+        d.held.bar_spans[lid] = sp;
       } catch (...) {
       }
     }

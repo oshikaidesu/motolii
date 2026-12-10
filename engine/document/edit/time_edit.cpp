@@ -140,6 +140,7 @@ bool doc_let_go(Doc& d, bool keep) {
   if (!h.active()) return d.error = "nothing is held", false;
   const bool has_bar_move =
       !h.bar_from_start.empty() && std::fabs(h.bar_shift) > 1e-9;
+  const bool has_bar_spans = !h.bar_spans.empty();
   bool has_peer_edit = false;
   for (const auto& p : h.peers) {
     if (!p.tried.empty() || !p.said.empty()) {
@@ -148,8 +149,8 @@ bool doc_let_go(Doc& d, bool keep) {
     }
   }
   // Revert or no-op: only rebuild stage meshes if a build-dep property was previewed.
-  if (!keep ||
-      (h.tried.empty() && h.said.empty() && !has_peer_edit && !has_bar_move)) {
+  if (!keep || (h.tried.empty() && h.said.empty() && !has_peer_edit &&
+                !has_bar_move && !has_bar_spans)) {
     const auto layerNeedsMatch = [&](int lid,
                                      const std::map<std::string, double>& tr,
                                      const std::map<std::string, std::string>& sd) {
@@ -193,12 +194,36 @@ bool doc_let_go(Doc& d, bool keep) {
       }
     }
   }
+  if (has_bar_spans && ok) {
+    for (const auto& [t, sp] : h.bar_spans) {
+      if (doc_effectively_locked(d, t)) continue;
+      if (!doc_set(d, t, "start", sp.start) ||
+          !doc_set(d, t, "duration", sp.duration)) {
+        ok = false;
+        break;
+      }
+      if (sp.hasBegin && !doc_set(d, t, "begin", sp.begin)) {
+        ok = false;
+        break;
+      }
+      if (sp.updateElementLength &&
+          !doc_set(d, t, "element_length", sp.duration)) {
+        ok = false;
+        break;
+      }
+    }
+  }
   const auto commitLayer = [&](int lid, const std::map<std::string, double>& tr,
                                const std::map<std::string, std::string>& sd) {
     if (tr.empty() && sd.empty()) return true;
     const double at = d.stage ? d.stage->now : 0.0;
+    const bool spanCovered = h.bar_spans.count(lid) != 0;
     for (const auto& [name, is] : tr) {
       if (has_bar_move && name == "start") continue;
+      if (spanCovered &&
+          (name == "start" || name == "duration" || name == "begin" ||
+           name == "element_length"))
+        continue;
       const std::string base = doc_prop_base(name);
       bool moves = false;
       for (const DocValue& one : doc_values)

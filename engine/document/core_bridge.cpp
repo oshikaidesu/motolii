@@ -209,6 +209,7 @@ std::vector<int> collect_held_layers(const DocHeld& h) {
   pushUnique(h.layer);
   for (const auto& p : h.peers) pushUnique(p.layer);
   for (const auto& [lid, _] : h.bar_from_start) pushUnique(lid);
+  for (const auto& [lid, _] : h.bar_spans) pushUnique(lid);
   for (const auto& [lid, moves] : h.key_moves)
     if (!moves.empty()) pushUnique(lid);
   return out;
@@ -421,6 +422,13 @@ void apply_hold_overlay_to_props(const DocHeld& held, int lid, double fps,
   if (const auto bit = held.bar_from_start.find(lid);
       bit != held.bar_from_start.end()) {
     set_static_number(props["start"], std::max(0.0, bit->second + held.bar_shift));
+  }
+  if (const auto sit = held.bar_spans.find(lid); sit != held.bar_spans.end()) {
+    set_static_number(props["start"], sit->second.start);
+    set_static_number(props["duration"], sit->second.duration);
+    if (sit->second.hasBegin) set_static_number(props["begin"], sit->second.begin);
+    if (sit->second.updateElementLength)
+      set_static_number(props["element_length"], sit->second.duration);
   }
   if (const auto kit = held.key_moves.find(lid);
       kit != held.key_moves.end() && !kit->second.empty()) {

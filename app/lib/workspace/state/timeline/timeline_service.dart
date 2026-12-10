@@ -1,7 +1,6 @@
 // Engine calls the timeline makes: switches, keys, markers, work area, tempo, drags and media reads.
 import 'dart:math' as math;
 
-import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
@@ -165,79 +164,6 @@ int setWorkArea(WorkspaceController ws, double from, double to) =>
 /// Clears explicit work_in/work_out so the Loop Brace automatically tracks [0, auto-end].
 int resetWorkArea(WorkspaceController ws) =>
     ws.inside?.later('work', number: 0.0, word: 'auto') ?? 0;
-
-/// Appends the companion writes of an Option+drag group bulk trim inside an open
-/// [LiveEdit.commitCarryBatch] transaction: updates `element_length` on affected
-/// groups so extended children play instead of freezing, and applies head/tail
-/// trims to every affected descendant and peer layer.
-void appendGroupBulkTrimWrites(
-  Motolii m, {
-  required int leadId,
-  required ({int inF, int outF}) leadSpan,
-  required bool isHead,
-  required Map<int, ({int inF, int outF})> origChildSpans,
-  required Map<int, ({int inF, int outF})> nextChildSpans,
-  required Set<int> groupIds,
-  Map<int, ({int inF, int outF})> origPeerSpans = const {},
-  Map<int, ({int inF, int outF})> nextPeerSpans = const {},
-  int? fps,
-}) {
-  final frameRate = frameRateOf(m, fps);
-  m.setLater(
-    leadId,
-    'element_length',
-    math.max(1e-3, (leadSpan.outF - leadSpan.inF) / frameRate),
-  );
-  void applyTrim(
-    int id,
-    ({int inF, int outF}) orig,
-    ({int inF, int outF}) next,
-  ) {
-    final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
-    if (deltaF == 0) return;
-    LiveEdit.queueAtomicDrag(m, id, {
-      isHead ? 'head' : 'tail': deltaF / frameRate,
-    });
-    if (groupIds.contains(id)) {
-      m.setLater(
-        id,
-        'element_length',
-        math.max(1e-3, (next.outF - next.inF) / frameRate),
-      );
-    }
-  }
-
-  for (final MapEntry(key: childId, value: next) in nextChildSpans.entries) {
-    final orig = origChildSpans[childId];
-    if (orig != null) applyTrim(childId, orig, next);
-  }
-  for (final MapEntry(key: peerId, value: next) in nextPeerSpans.entries) {
-    if (nextChildSpans.containsKey(peerId)) continue;
-    final orig = origPeerSpans[peerId];
-    if (orig != null) applyTrim(peerId, orig, next);
-  }
-}
-
-/// Appends the companion writes of a multi-selected bar head/tail trim inside an
-/// open [LiveEdit.commitCarryBatch] transaction.
-void appendMultiBarTrimWrites(
-  Motolii m, {
-  required bool isHead,
-  required Map<int, ({int inF, int outF})> origPeerSpans,
-  required Map<int, ({int inF, int outF})> nextPeerSpans,
-  int? fps,
-}) {
-  final frameRate = frameRateOf(m, fps);
-  for (final MapEntry(key: peerId, value: next) in nextPeerSpans.entries) {
-    final orig = origPeerSpans[peerId];
-    if (orig == null) continue;
-    final deltaF = isHead ? next.inF - orig.inF : next.outF - orig.outF;
-    if (deltaF == 0) continue;
-    LiveEdit.queueAtomicDrag(m, peerId, {
-      isHead ? 'head' : 'tail': deltaF / frameRate,
-    });
-  }
-}
 
 /// Expands [seeds] with all unlocked descendant layers (so moving a group moves its children together).
 List<int> expandWithDescendants(

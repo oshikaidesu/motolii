@@ -1641,6 +1641,27 @@ DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
     s.a_num = s.b_num = otherwise;
     return s;
   }
+  if (!d.held.bar_spans.empty()) {
+    if (const auto it = d.held.bar_spans.find(layer);
+        it != d.held.bar_spans.end()) {
+      if (!strcmp(name, "start")) {
+        s.a_num = s.b_num = it->second.start;
+        return s;
+      }
+      if (!strcmp(name, "duration")) {
+        s.a_num = s.b_num = it->second.duration;
+        return s;
+      }
+      if (it->second.hasBegin && !strcmp(name, "begin")) {
+        s.a_num = s.b_num = it->second.begin;
+        return s;
+      }
+      if (it->second.updateElementLength && !strcmp(name, "element_length")) {
+        s.a_num = s.b_num = it->second.duration;
+        return s;
+      }
+    }
+  }
   if (!d.held.bar_from_start.empty() && !strcmp(name, "start")) {
     if (const auto it = d.held.bar_from_start.find(layer);
         it != d.held.bar_from_start.end()) {
@@ -1944,6 +1965,17 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
     }
     return v;
   };
+  if (!d.held.bar_spans.empty()) {
+    if (const auto it = d.held.bar_spans.find(layer);
+        it != d.held.bar_spans.end()) {
+      if (!strcmp(name, "start")) return record(it->second.start);
+      if (!strcmp(name, "duration")) return record(it->second.duration);
+      if (it->second.hasBegin && !strcmp(name, "begin"))
+        return record(it->second.begin);
+      if (it->second.updateElementLength && !strcmp(name, "element_length"))
+        return record(it->second.duration);
+    }
+  }
   if (!d.held.bar_from_start.empty() && !strcmp(name, "start")) {
     if (const auto it = d.held.bar_from_start.find(layer);
         it != d.held.bar_from_start.end())
