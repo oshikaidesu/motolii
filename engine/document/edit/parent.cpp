@@ -56,13 +56,18 @@ bool doc_parent(Doc& d, int layer, double to) {
   chain(oldParent, &turnWas, &sizeWas);
   chain(newParent, &turnTo, &sizeTo);
 
-  // Also capture additive `each` parent offset at any timestamp `t`.
-  const auto eachOffset = [&](int parentId, double t) -> math::double3 {
-    if (parentId <= 0 || !doc_group_is_each(d, parentId))
-      return {0.0, 0.0, 0.0};
-    return {doc_number(d, parentId, "x", t, 0.0),
-            doc_number(d, parentId, "y", t, 0.0),
-            doc_number(d, parentId, "z", t, 0.0)};
+  // Capture total additive `each` shift affecting `layer` at timestamp `t`
+  // (covers direct parents, ancestor Each groups, and linked Each groups),
+  // matching doc_place() where `world = above * T(pos + eachShift)`.
+  const auto eachOffset = [&](double t) -> math::double3 {
+    math::double3 sum{0.0, 0.0, 0.0};
+    for (const EachGroupMember& gm : doc_each_group_members_ref(d, layer)) {
+      const EvalCtx gctx = doc_each_eval_ctx(d, gm.group, layer, t);
+      sum.x += doc_number(d, gm.group, "x", gctx, 0.0);
+      sum.y += doc_number(d, gm.group, "y", gctx, 0.0);
+      sum.z += doc_number(d, gm.group, "z", gctx, 0.0);
+    }
+    return sum;
   };
 
   // Record where the layer stands and its parent transform at every position
@@ -70,14 +75,13 @@ bool doc_parent(Doc& d, int layer, double to) {
   const char* const xyz[] = {"x", "y", "z"};
   std::map<double, math::double4> stood;
   std::map<double, math::mat4> wasAbove;
-  std::map<double, math::double3> wasEach;
   const auto sampleAt = [&](double at) {
     if (stood.count(at)) return;
-    stood[at] = {doc_number(d, layer, "x", at, 0),
-                 doc_number(d, layer, "y", at, 0),
-                 doc_number(d, layer, "z", at, 0), 1.0};
+    const math::double3 oldEach = eachOffset(at);
+    stood[at] = {doc_number(d, layer, "x", at, 0) + oldEach.x,
+                 doc_number(d, layer, "y", at, 0) + oldEach.y,
+                 doc_number(d, layer, "z", at, 0) + oldEach.z, 1.0};
     wasAbove[at] = doc_above(d, layer, at);
-    wasEach[at] = eachOffset(oldParent, at);
   };
   sampleAt(now);
   for (const char* name : xyz)
@@ -87,9 +91,7 @@ bool doc_parent(Doc& d, int layer, double to) {
   bool ok = doc_write_number(d, layer, "parent", to);
   const auto compensated = [&](double at) -> math::double3 {
     const math::mat4 into = inverse(doc_above(d, layer, at)) * wasAbove[at];
-    const math::double3 local = (into * stood[at]).xyz;
-    const math::double3 shift = wasEach[at] - eachOffset(newParent, at);
-    return local + shift;
+    return (into * stood[at]).xyz - eachOffset(at);
   };
   const math::double3 atNow = compensated(now);
   for (int k = 0; ok && k < 3; ++k) {

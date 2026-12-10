@@ -236,10 +236,13 @@ class _SizeChipState extends State<SizeChip> {
           MenuRow<int>(
             menuKey: const ValueKey('size-len'),
             label: 'New layer length',
-            value: (layerValue(ws, 0, 'layer_length', 0) ?? 5).round().clamp(
-              1,
-              60,
-            ),
+            value: () {
+              final raw = layerValue(ws, 0, 'layer_length', 0);
+              return (raw == null || raw < 0.1 ? 5.0 : raw).round().clamp(
+                1,
+                60,
+              );
+            }(),
             options: [
               for (final n in const [
                 1,

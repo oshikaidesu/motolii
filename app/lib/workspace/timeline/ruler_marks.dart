@@ -301,7 +301,7 @@ class RulerMarks extends ChangeNotifier {
       return;
     }
     if (p.dy <= TimelineMetrics.band + 1) {
-      if (ws.live.isOpen) ws.live.cancel();
+      if (ws.live.isOpen) ws.live.settle();
       final a = v.x(_workIn), b = v.x(_workOut);
       _workStartIn = _workIn;
       _workStartOut = _workOut;

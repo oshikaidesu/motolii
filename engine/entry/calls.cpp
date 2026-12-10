@@ -188,8 +188,9 @@ int motolii_path(Motolii* m, int layer, int copy, double from, double to, int n,
                  double* path) {
   return by_look(m, [=] {
     if (!doc_knows(doc(m), layer) || n < 1) return 0;
+    const int denom = n > 1 ? n - 1 : 1;
     for (int i = 0; i < n; ++i) {
-      const double at = from + (to - from) * i / n;
+      const double at = from + (to - from) * i / denom;
       const math::mat4 p =
           doc_place(*m->d, layer, at, 0, copy,
                     copy > 0 || doc_staggered(*m->d, layer, at));
@@ -205,8 +206,9 @@ int motolii_path3(Motolii* m, int layer, int copy, double from, double to,
                   int n, double* path) {
   return by_look(m, [=] {
     if (!doc_knows(doc(m), layer) || n < 1) return 0;
+    const int denom = n > 1 ? n - 1 : 1;
     for (int i = 0; i < n; ++i) {
-      const double at = from + (to - from) * i / n;
+      const double at = from + (to - from) * i / denom;
       const math::mat4 p =
           doc_place(*m->d, layer, at, 0, copy,
                     copy > 0 || doc_staggered(*m->d, layer, at));

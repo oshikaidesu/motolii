@@ -235,6 +235,8 @@ extern long video_late;
 // Pre-populates the GStreamer discoverer probe cache in parallel for a batch of
 // video files before opening their pipelines sequentially.
 void video_prewarm_probes(const std::vector<std::string>& files);
+// Returns the cached media duration of `file` in seconds, or 0 if unavailable.
+double video_probe_duration(const char* file);
 
 // Adds the video in `file` to the stage as a quad `high` tall, as wide as the
 // video's aspect ratio makes it, centered at `place` and facing along the z

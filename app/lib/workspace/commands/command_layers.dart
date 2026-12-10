@@ -310,9 +310,9 @@ extension LayerCommands on WorkspaceState {
         final groupSet = groups.toSet();
         final kids = <int>[];
         groupBegin(ws);
+        // Pass 1: reparent every kept child while all groups still exist so
+        // doc_parent preserves full ancestor world transforms across nested groups.
         for (final g in groups) {
-          // Walk past any ancestor group that is also being ungrouped so no child
-          // ever receives a deleted group as its new parent.
           var grandParent = stageParentOf(ws, g);
           for (
             var hop = 0;
@@ -327,6 +327,9 @@ extension LayerCommands on WorkspaceState {
               kids.add(t);
             }
           }
+        }
+        // Pass 2: remove all ungrouped null layers after reparenting completes.
+        for (final g in groups) {
           removeLayer(ws, g);
         }
         ws.after(groupEnd(ws), (_, _) {

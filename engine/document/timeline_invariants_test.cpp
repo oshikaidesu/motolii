@@ -15,6 +15,7 @@
 
 #include "document/core_bridge.h"
 #include "document/document.h"
+#include "document/edit/arrange.h"
 #include "document/edit/hold.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
@@ -621,10 +622,17 @@ TEST(TimelineInvariants, GroupParentCompositeToEachAndErasePruneNoJump) {
 
 TEST(TimelineInvariants, LiveMultiBarCarrySpansPreviewsAndCommitsAtomically) {
   MessyCompDoc mc;
+  // Give parentGrp an element_length so `:g` retiming updates it; add a plain
+  // group without element_length to verify `:g` never converts plain groups.
+  ASSERT_TRUE(doc_set(*mc.d, mc.parentGrp, "element_length", 5.0));
+  const int plainGrp = doc_add(*mc.d, "shape", "null");
+  ASSERT_GT(plainGrp, 0);
+  mc.SyncShown();
   const CompSnapshot before = Capture(*mc.d);
 
-  // Live preview of multi-bar bulk trim (parentGrp + child1 + shapeA) in memory.
+  // Live preview of multi-bar bulk trim (parentGrp + plainGrp + child1 + shapeA).
   const std::string spec = std::to_string(mc.parentGrp) + ":1.5:6.5:g " +
+                           std::to_string(plainGrp) + ":1.0:4.0:g " +
                            std::to_string(mc.child1) + ":2.0:4.0 " +
                            std::to_string(mc.shapeA) + ":0.75:3.25";
   ASSERT_TRUE(doc_hold(*mc.d, mc.parentGrp));
@@ -634,10 +642,20 @@ TEST(TimelineInvariants, LiveMultiBarCarrySpansPreviewsAndCommitsAtomically) {
   EXPECT_NEAR(doc_lasts(*mc.d, mc.parentGrp), 6.5, 1e-6);
   EXPECT_NEAR(doc_number(*mc.d, mc.parentGrp, "element_length", 0.0, 0.0), 6.5,
               1e-6);
+  // Plain group without prior element_length stays a plain group on `:g`.
+  EXPECT_NEAR(doc_number(*mc.d, plainGrp, "element_length", 0.0, 0.0), 0.0,
+              1e-6);
   EXPECT_NEAR(doc_number(*mc.d, mc.child1, "start", 0.0, 0.0), 2.0, 1e-6);
   EXPECT_NEAR(doc_lasts(*mc.d, mc.child1), 4.0, 1e-6);
   EXPECT_NEAR(doc_number(*mc.d, mc.shapeA, "start", 0.0, 0.0), 0.75, 1e-6);
   EXPECT_NEAR(doc_lasts(*mc.d, mc.shapeA), 3.25, 1e-6);
+
+  // Releasing Option mid-drag (switching back to single-layer carry("span"))
+  // must clear stale child spans immediately.
+  ASSERT_TRUE(doc_carry(*mc.d, "span", 1.25, 5.25));
+  EXPECT_NEAR(doc_lasts(*mc.d, mc.parentGrp), 5.25, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, mc.child1), before.layers.at(mc.child1).duration,
+              1e-6);
 
   // Cancel restores bit-identical state.
   ASSERT_TRUE(doc_let_go(*mc.d, false));
@@ -649,17 +667,98 @@ TEST(TimelineInvariants, LiveMultiBarCarrySpansPreviewsAndCommitsAtomically) {
   ASSERT_TRUE(doc_let_go(*mc.d, true));
   mc.SyncShown();
   ExpectUntouchedLayersEqual(before, Capture(*mc.d),
-                             {mc.parentGrp, mc.child1, mc.shapeA},
+                             {mc.parentGrp, plainGrp, mc.child1, mc.shapeA},
                              "bar_spans commit");
   EXPECT_NEAR(doc_number(*mc.d, mc.parentGrp, "element_length", 0.0, 0.0), 6.5,
+              1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, plainGrp, "element_length", 0.0, 0.0), 0.0,
               1e-6);
   EXPECT_NEAR(doc_lasts(*mc.d, mc.child1), 4.0, 1e-6);
   EXPECT_NEAR(doc_lasts(*mc.d, mc.shapeA), 3.25, 1e-6);
 
-  // Single doc_undo reverts ALL three layers together.
+  // Single doc_undo reverts ALL four layers together.
   ASSERT_TRUE(doc_undo(*mc.d));
   mc.SyncShown();
   ExpectSnapshotEqual(before, Capture(*mc.d), "bar_spans undo");
+}
+
+TEST(TimelineInvariants, BlindAuditEdgeCasesHold) {
+  MessyCompDoc mc;
+
+  // 1. Multi-bar bar_spans commit succeeds even when a camera/light is included
+  // (no `begin` property -> doc_own_clock returns 0.0 instead of NaN).
+  const int cam = doc_add(*mc.d, "camera", "");
+  const int sun = doc_add(*mc.d, "light", "sun");
+  ASSERT_GT(cam, 0);
+  ASSERT_GT(sun, 0);
+  ASSERT_TRUE(doc_hold(*mc.d, cam));
+  ASSERT_TRUE(doc_carry_spans(*mc.d, std::to_string(cam) + ":0.5:4.0 " +
+                                         std::to_string(sun) + ":1.0:6.0"));
+  ASSERT_TRUE(doc_let_go(*mc.d, true));
+  EXPECT_NEAR(doc_number(*mc.d, cam, "start", 0.0, 0.0), 0.5, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, cam), 4.0, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, sun, "start", 0.0, 0.0), 1.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, sun), 6.0, 1e-6);
+
+  // 2. Composite -> Each ignores locked children rather than aborting.
+  const int grp = doc_add(*mc.d, "shape", "null");
+  const int lockedKid = doc_add(*mc.d, "shape", "rect");
+  const int freeKid = doc_add(*mc.d, "shape", "circle");
+  ASSERT_TRUE(doc_set(*mc.d, grp, "x", 0.3));
+  ASSERT_TRUE(doc_parent(*mc.d, lockedKid, grp));
+  ASSERT_TRUE(doc_parent(*mc.d, freeKid, grp));
+  ASSERT_TRUE(doc_set(*mc.d, lockedKid, "lock", 1.0));
+  mc.SyncShown();
+  const auto freeBefore = doc_place(*mc.d, freeKid, 0.0);
+  ASSERT_TRUE(doc_say(*mc.d, grp, "group_apply", "each"));
+  mc.SyncShown();
+  EXPECT_TRUE(doc_group_is_each(*mc.d, grp));
+  const auto freeAfter = doc_place(*mc.d, freeKid, 0.0);
+  EXPECT_NEAR(freeAfter[3][0], freeBefore[3][0], 1e-5);
+
+  // 3. Parenting a layer inside an Each group onto a rotated+scaled parent
+  // preserves world XY cleanly.
+  const int eachGrp = doc_add(*mc.d, "shape", "null");
+  const int rotParent = doc_add(*mc.d, "shape", "rect");
+  const int mover = doc_add(*mc.d, "shape", "circle");
+  ASSERT_TRUE(doc_say(*mc.d, eachGrp, "group_apply", "each"));
+  ASSERT_TRUE(doc_set(*mc.d, eachGrp, "x", 0.25));
+  ASSERT_TRUE(doc_set(*mc.d, eachGrp, "y", -0.15));
+  ASSERT_TRUE(doc_say(*mc.d, eachGrp, "group_links",
+                      std::to_string(mover).c_str()));
+  ASSERT_TRUE(doc_set(*mc.d, rotParent, "x", 0.1));
+  ASSERT_TRUE(doc_set(*mc.d, rotParent, "y", 0.2));
+  ASSERT_TRUE(doc_set(*mc.d, rotParent, "rotate", 45.0));
+  ASSERT_TRUE(doc_set(*mc.d, rotParent, "size", 1.5));
+  ASSERT_TRUE(doc_set(*mc.d, mover, "x", -0.2));
+  ASSERT_TRUE(doc_set(*mc.d, mover, "y", 0.3));
+  mc.SyncShown();
+  const auto moverBefore = doc_place(*mc.d, mover, 0.0);
+  ASSERT_TRUE(doc_parent(*mc.d, mover, rotParent));
+  mc.SyncShown();
+  const auto moverAfter = doc_place(*mc.d, mover, 0.0);
+  EXPECT_NEAR(moverAfter[3][0], moverBefore[3][0], 1e-4);
+  EXPECT_NEAR(moverAfter[3][1], moverBefore[3][1], 1e-4);
+
+  // 4. doc_time_stretch high-speed clamp preserves kMinLayerDuration.
+  const int fast = doc_add(*mc.d, "shape", "rect");
+  ASSERT_TRUE(doc_set(*mc.d, fast, "duration", 0.2));
+  ASSERT_TRUE(doc_time_stretch(*mc.d, fast, 1000.0, "start", 0.0));
+  EXPECT_GE(doc_lasts(*mc.d, fast), core::kMinLayerDuration);
+  EXPECT_FALSE(doc_time_stretch(*mc.d, fast, 0.0, "start", 0.0));
+
+  // 5. CoreDocument::sync_layer normalizes negative duration/start on insert.
+  core::CoreDocument cd;
+  cd.sync_layer(1, "shape", "Bad", 0, core::LayerSpace::Screen2D, false, -3.0,
+                -1.0, true, {}, {});
+  const core::Layer* synced = cd.layer(1);
+  ASSERT_NE(synced, nullptr);
+  EXPECT_GE(synced->start, 0.0);
+  EXPECT_NEAR(synced->duration, core::kDefaultLayerDuration, 1e-6);
+
+  // 6. doc_usual("layer_length") matches kDefaultLayerDuration.
+  EXPECT_NEAR(doc_usual(*mc.d, "layer_length"), core::kDefaultLayerDuration,
+              1e-6);
 }
 
 }  // namespace

@@ -233,8 +233,10 @@ bool CoreDocument::sync_layer(
     l.name = name;
     l.space = space;
     l.postProcess = postProcess;
-    l.start = start;
-    l.duration = duration;
+    l.start = std::max(0.0, std::isfinite(start) ? start : 0.0);
+    l.duration = (std::isfinite(duration) && duration > 0.0)
+                     ? std::max(kMinLayerDuration, duration)
+                     : kDefaultLayerDuration;
     l.visible = visible;
     l.groupApply =
         explicitId > 0 ? extract_group_apply(properties) : GroupApply::Composite;

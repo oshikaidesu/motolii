@@ -209,6 +209,14 @@ gint64 video_discovered(const char* file) { return video_probe(file).duration; }
 
 }  // namespace
 
+double video_probe_duration(const char* file) {
+  if (!file || !*file || !std::filesystem::is_regular_file(file)) return 0.0;
+  const gint64 ns = video_discovered(file);
+  if (ns <= 0) return 0.0;
+  const double sec = (double)ns / (double)GST_SECOND;
+  return std::isfinite(sec) && sec > 0.0 ? sec : 0.0;
+}
+
 void video_prewarm_probes(const std::vector<std::string>& files) {
   std::vector<std::string> todo;
   std::set<std::string> seen;

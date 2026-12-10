@@ -305,15 +305,16 @@ double doc_usual(Doc& d, const char* name) {
     for (const auto& [file, sc] : doc_scripts(d))
       for (size_t i = 0; i < sc.names.size(); ++i)
         if (sc.names[i] == name) return sc.parameters[i].usual;
-  // Properties that default to 1 are listed here. duration defaults to -1 and
-  // any property not named below defaults to 0.
+  // Properties that default to 1 are listed here. duration and layer_length
+  // default to kDefaultLayerDuration and any property not named below defaults to 0.
   return doc_among(
              "parent_rotate parent_size scale_x scale_y scale_z size speed "
              "volume opacity effect_opacity wide tall visible distance "
              "copies blur_level environment gradient_scale",
              name)
              ? 1.0
-         : !strcmp(name, "duration")     ? core::kDefaultLayerDuration
+         : (!strcmp(name, "duration") || !strcmp(name, "layer_length"))
+             ? core::kDefaultLayerDuration
          : !strcmp(name, "focal_length") ? 45.0
          : !strcmp(name, "path_falloff") ? 0.35
          // CSS's usual line height: the 1.2 Blitz takes for line-height: normal

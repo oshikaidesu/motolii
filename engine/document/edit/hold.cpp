@@ -211,10 +211,14 @@ bool doc_carry_spans(Doc& d, const std::string& spec) {
         const core::Layer* committed = d.core.committed_layer(lid);
         const double origStart = committed ? committed->start : 0.0;
         double origBegin = 0.0;
+        double origElemLen = 0.0;
         if (committed) {
           if (const auto bit = committed->properties.find("begin");
               bit != committed->properties.end() && bit->second.hasNumeric)
             origBegin = bit->second.key_value(0);
+          if (const auto eit = committed->properties.find("element_length");
+              eit != committed->properties.end() && eit->second.hasNumeric)
+            origElemLen = eit->second.key_value(0);
         }
         const double on = doc_own_clock(d, lid, nextStart - origStart);
         DocHeld::BarSpan sp;
@@ -222,7 +226,9 @@ bool doc_carry_spans(Doc& d, const std::string& spec) {
         sp.duration = nextDur;
         sp.hasBegin = (on != 0.0);
         sp.begin = std::max(0.0, origBegin + on);
-        sp.updateElementLength = isGroup;
+        // Only update `element_length` for groups that are already retimed
+        // elements so bulk-trimming a plain group never turns it into one.
+        sp.updateElementLength = isGroup && origElemLen > 0.0;
         d.held.bar_spans[lid] = sp;
       } catch (...) {
       }
@@ -238,6 +244,7 @@ bool doc_carry_spans(Doc& d, const std::string& spec) {
 }
 
 double doc_own_clock(Doc& d, int t, double by) {
+  if (!doc_knows(d, t, "begin")) return 0.0;
   const std::string kind = doc_word(d, t, "kind");
   if (kind == "video") {
     // Reversed clips play backward from `from + length * |speed|` down to `from`,
@@ -786,6 +793,8 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     ok = tries("duration", std::max(core::kMinLayerDuration, lasts + a));
   } else if (!strcmp(by, "span")) {
     // Absolute (start, duration) from drag-start snapshot so Dart and C++ never drift.
+    // Clear any prior multi-bar `bar_spans` (e.g. releasing Option mid-trim).
+    h.bar_spans.clear();
     const double start0 = was("start");
     const double next_start = std::max(0.0, a);
     const double next_duration = std::max(core::kMinLayerDuration, b);

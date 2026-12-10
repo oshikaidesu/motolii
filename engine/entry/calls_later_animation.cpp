@@ -74,6 +74,7 @@ int handle_drag_end(LaterContext& ctx) {
   std::vector<int> bar_ids;
   for (const auto& [id, _] : doc(ctx.m).held.bar_from_start)
     bar_ids.push_back(id);
+  for (const auto& [id, _] : doc(ctx.m).held.bar_spans) bar_ids.push_back(id);
   const int ok = changes(ctx.m, (int)doc_let_go(doc(ctx.m), ctx.number != 0.0));
   if (ctx.number == 0.0 &&
       (held >= 0 || !peer_ids.empty() || !bar_ids.empty())) {

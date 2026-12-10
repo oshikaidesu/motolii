@@ -38,6 +38,7 @@
 #include "document/scripts/scripts.h"
 #include "document/undo.h"
 #include "shelf/shelf_folders.h"
+#include "media/video_layer.h"
 #include "stage/render/render_stage.h"
 
 namespace motolii {
@@ -321,6 +322,12 @@ int doc_add(Doc& d, const char* kind, const char* file) {
           defaultLen = kf.value;
     }
   }
+  if (!strcmp(kind, "video") && file && *file) {
+    // Media clips initialize to their actual probed length (falling back to
+    // defaultLen only when the file cannot be probed).
+    const double probed = video_probe_duration(file);
+    if (probed >= core::kMinLayerDuration) defaultLen = probed;
+  }
   // The layer comes on at the stage's present time, the playhead, as in
   // AbsentMotion's addAudio and addText: startTime is frameStart(frame).
   doc_act(d);
@@ -513,7 +520,8 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
         doc_core_refresh(d);
         std::vector<int> directKids;
         for (const auto& [cid, cl] : d.core.layers()) {
-          if (cid > 0 && cl.parent == layer) directKids.push_back(cid);
+          if (cid > 0 && cl.parent == layer && !doc_effectively_locked(d, cid))
+            directKids.push_back(cid);
         }
         doc_act(d);
         bool ok = doc_write_word(d, layer, name, word);

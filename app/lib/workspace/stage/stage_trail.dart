@@ -59,6 +59,7 @@ class StageTrail {
         (layerWord(ws, t, 'kind') == 'text' &&
             layerWord(ws, t, 'split').isNotEmpty &&
             layerWord(ws, t, 'fx').isNotEmpty)) {
+      _trail = (null, null);
       return null;
     }
     final session = projectSession(ws);

@@ -76,6 +76,10 @@ class LiveEdit {
     ws.inside?.dragKeys('');
   }
 
+  /// Settles any active gesture (hover, carry, key overlay, or open live edit)
+  /// cleanly before starting an unrelated interaction.
+  void settle() => _settleActiveBeforeNewGesture();
+
   void _settleActiveBeforeNewGesture() {
     if (_hover) endHover();
     if (_carry) letGo(keep: true);

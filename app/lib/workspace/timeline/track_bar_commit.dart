@@ -156,7 +156,12 @@ class TrackBarCommit {
           ? span.targetChildSpans
           : const <int, ({int inF, int outF})>{};
       final nextPeers = span.targetPeerSpans;
-      if (nextChildren.isEmpty && nextPeers.isEmpty) {
+      // Stay on the unified bar_spans channel whenever this drag has multi-bar
+      // or child-trim participants so releasing Option clears child spans atomically.
+      if (b.childSpans.isEmpty &&
+          b.peerSpans.isEmpty &&
+          nextChildren.isEmpty &&
+          nextPeers.isEmpty) {
         ws.live.updateBarSpan(
           target.inF / fps,
           (target.outF - target.inF) / fps,

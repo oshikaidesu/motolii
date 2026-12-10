@@ -170,6 +170,14 @@ bool doc_let_go(Doc& d, bool keep) {
         doc_match(d);
       else
         doc_evaluate(d, d.stage->now);
+    } else if (d.core.has_any_live_overlay()) {
+      for (int lid : d.dag_state.synced_held_layers) {
+        if (d.core.clear_live_overlay(lid)) ++d.dag_state.core_layer_sync_count;
+      }
+      if (d.core.has_any_live_overlay()) d.core.clear_all_live_overlays();
+      d.dag_state.synced_had_hold = false;
+      d.dag_state.synced_held_layers.clear();
+      d.dag_state.derived_cache_revision = d.core.revision();
     }
     return true;
   }
@@ -379,7 +387,8 @@ bool doc_time_stretch(Doc& d, int layer, double speed, const std::string& hold,
                       double now) {
   const double was = std::fabs(doc_number(d, layer, "speed", 0, 1)),
                to = std::fabs(speed);
-  if (to < 1e-3) return d.error = "a speed of nothing goes nowhere", false;
+  if (!(to >= 1e-3) || !std::isfinite(to) || !(was >= 1e-3))
+    return d.error = "a speed of nothing goes nowhere", false;
   if (hold != "start" && hold != "now" && hold != "end")
     return d.error = "held at start, now or end", false;
   const double start = doc_number(d, layer, "start", 0, 0),
@@ -392,7 +401,8 @@ bool doc_time_stretch(Doc& d, int layer, double speed, const std::string& hold,
   doc_act(d);
   bool ok = doc_set(d, layer, "speed", speed) &&
             doc_set(d, layer, "start", std::max(0.0, at + (start - at) * f)) &&
-            doc_set(d, layer, "duration", lasts * f) &&
+            doc_set(d, layer, "duration",
+                    std::max(core::kMinLayerDuration, lasts * f)) &&
             doc_retime_layer_keys(d, layer, at, f, 0.0);
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;

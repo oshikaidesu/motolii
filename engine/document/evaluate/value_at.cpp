@@ -496,8 +496,9 @@ double doc_element_clock(Doc& d, int el, double at) {
     return p ? doc_prop_at(d, *p, 0.0, def) : def;
   };
   const double origin = doc_number(d, el, "start", 0, 0),
-               scene_end = propAt0("element_length", 0.0);
-  const double lasts = propAt0("duration", core::kDefaultLayerDuration),
+               scene_end = doc_number(d, el, "element_length", 0, 0.0);
+  const double lasts =
+      doc_number(d, el, "duration", 0, core::kDefaultLayerDuration),
                layer_end = lasts > 0.0 ? lasts : scene_end;
   const std::string method = doc_word(d, el, "retime");
   const double local = at - origin;
