@@ -25,24 +25,22 @@ class InspectorHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final doc = InspectorScope.of(context).doc;
     final multi = doc.layer.pickedCount > 1;
-    // The name the app gives the layer kind, for kinds that have no word of their own.
     final w = doc.layer.kindWord;
     final (word, glyph) = multi
         ? (doc.name, Glyphs.grid)
         : switch (doc.kind) {
-            Kind.shape when w != null => (
-              w,
-              w == 'Video' || w == 'Image'
-                  ? Glyphs.image
-                  : w == 'Sound'
-                  ? Glyphs.media
-                  : Glyphs.shape,
+            null => ('', null),
+            final k => (
+              w ?? k.displayName,
+              switch (k) {
+                LayerKind.text => Glyphs.text,
+                LayerKind.camera || LayerKind.environment => Glyphs.camera,
+                LayerKind.group => Glyphs.grid,
+                LayerKind.image || LayerKind.video => Glyphs.image,
+                LayerKind.audio => Glyphs.media,
+                _ => Glyphs.shape,
+              },
             ),
-            Kind.shape => ('Shape', Glyphs.shape),
-            Kind.text => ('Text', Glyphs.text),
-            Kind.camera => ('Camera', Glyphs.camera),
-            Kind.group => ('Group', Glyphs.grid),
-            Kind.none => ('', null),
           };
     final title = multi
         ? (doc.layer.activeMultiKind != null &&

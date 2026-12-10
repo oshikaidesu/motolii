@@ -108,7 +108,7 @@ unknown_syntax_kept_verbatim
                   width: 300,
                   child: InspectorHost(
                     layer: InspectedLayer(
-                      kind: Kind.shape,
+                      kind: LayerKind.shape,
                       title: 'Card',
                       cards: [card],
                     ),

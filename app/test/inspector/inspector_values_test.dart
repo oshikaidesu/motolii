@@ -34,7 +34,7 @@ Color _tone() => const Color(0xFF000000);
 
 InspectorValues _doc() {
   final doc = InspectorValues(
-    Kind.shape,
+    LayerKind.shape,
     cards: [
       wgslCard('First', _first, toneOf: _tone),
       wgslCard('Second', _second, toneOf: _tone),
@@ -82,7 +82,7 @@ struct Media {
 }
 ''';
       final doc = InspectorValues(
-        Kind.text,
+        LayerKind.text,
         cards: [wgslCard('Media', decl, toneOf: _tone)],
       );
       addTearDown(doc.dispose);
@@ -340,7 +340,8 @@ struct Media {
   });
 
   test('dispose shuts the field counters too', () {
-    final doc = InspectorValues(Kind.shape), amount = doc.watch('v_amount');
+    final doc = InspectorValues(LayerKind.shape),
+        amount = doc.watch('v_amount');
     doc.dispose();
     expect(() => amount.addListener(() {}), throwsFlutterError);
   });

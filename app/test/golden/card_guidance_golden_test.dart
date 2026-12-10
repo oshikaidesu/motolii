@@ -65,7 +65,7 @@ Widget _cardHost(
   );
   return InspectorHost(
     layer: InspectedLayer(
-      kind: Kind.text,
+      kind: LayerKind.text,
       title: 'Title',
       cards: cards,
       movable: movable,

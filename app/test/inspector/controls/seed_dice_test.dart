@@ -6,7 +6,7 @@ import 'package:motolii/inspector/controls/parameter_grid.dart'
     show rollSeedValue;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
-import 'package:motolii/inspector/inspector_state.dart' show Kind;
+import 'package:motolii/inspector/inspector_state.dart' show LayerKind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -39,7 +39,7 @@ void main() {
   testWidgets('tapping Dice in ValuesCard rolls a new whole-number seed', (
     tester,
   ) async {
-    final doc = InspectorValues(Kind.shape);
+    final doc = InspectorValues(LayerKind.shape);
     doc.set('v_seed', 1);
     final card = CardDeclaration.fromParams('Torus Knot', const [
       Parameter(

@@ -26,24 +26,7 @@ namespace motolii {
 struct Doc;
 
 using core::Transition;
-
-inline const char* transition_name(Transition t) {
-  switch (t) {
-    case Transition::Step: return "step";
-    case Transition::Crossfade: return "crossfade";
-    case Transition::Morph: return "morph";
-    case Transition::Lag: return "lag";
-    case Transition::Scramble: return "scramble";
-    case Transition::Quantum: return "quantum";
-    case Transition::Ising: return "ising";
-    case Transition::Cell: return "cell";
-    case Transition::Ortho: return "ortho";
-    case Transition::Lift: return "lift";
-    case Transition::Causal: return "causal";
-    case Transition::Auto:
-    default: return "auto";
-  }
-}
+using core::transition_name;
 
 // Unified evaluation context: time (1D), element index (text split / copies),
 // and spatial coordinates (field falloff).
@@ -110,7 +93,8 @@ struct DocValueCache {
       Index,
       Field,
       Beat,
-      Solved
+      Solved,
+      Count
     } source = Source::Wave;
     bool muted = false;
     Transition how = Transition::Auto;

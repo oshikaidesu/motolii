@@ -48,9 +48,9 @@ void main() {
     (tester) async {
       var unlocked = 0;
       final card = wgslCard('Look', _toggleWgsl, toneOf: _tone);
-      final doc = InspectorValues(Kind.shape, cards: [card])
+      final doc = InspectorValues(LayerKind.shape, cards: [card])
         ..layer = InspectedLayer(
-          kind: Kind.shape,
+          kind: LayerKind.shape,
           title: 'Hero Shape',
           cards: [card],
           locked: true,
@@ -107,9 +107,9 @@ void main() {
     (tester) async {
       var shown = 0;
       final card = wgslCard('Look', _toggleWgsl, toneOf: _tone);
-      final doc = InspectorValues(Kind.shape, cards: [card])
+      final doc = InspectorValues(LayerKind.shape, cards: [card])
         ..layer = InspectedLayer(
-          kind: Kind.shape,
+          kind: LayerKind.shape,
           title: 'Badge',
           cards: [card],
           hidden: true,
@@ -142,7 +142,7 @@ void main() {
 
       // Solo-muted state (when not hidden or locked) renders Muted by Solo.
       doc.layer = InspectedLayer(
-        kind: Kind.shape,
+        kind: LayerKind.shape,
         title: 'Badge',
         cards: [card],
         soloDimmed: true,
@@ -202,18 +202,22 @@ void main() {
         ),
       );
 
-      await pumpLayer(const InspectedLayer(kind: Kind.shape, title: 'A'));
+      await pumpLayer(const InspectedLayer(kind: LayerKind.shape, title: 'A'));
       expect(builds, 1);
       await pumpLayer(
-        const InspectedLayer(kind: Kind.shape, title: 'A', locked: true),
+        const InspectedLayer(kind: LayerKind.shape, title: 'A', locked: true),
       );
       expect(builds, 2);
       await pumpLayer(
-        const InspectedLayer(kind: Kind.shape, title: 'A', hidden: true),
+        const InspectedLayer(kind: LayerKind.shape, title: 'A', hidden: true),
       );
       expect(builds, 3);
       await pumpLayer(
-        const InspectedLayer(kind: Kind.shape, title: 'A', soloDimmed: true),
+        const InspectedLayer(
+          kind: LayerKind.shape,
+          title: 'A',
+          soloDimmed: true,
+        ),
       );
       expect(builds, 4);
     },

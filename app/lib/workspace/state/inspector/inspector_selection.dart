@@ -11,22 +11,12 @@ const multiKindFilterViewKey = 'inspector.multiKindFilter';
 typedef MultiKindBucket = ({String kind, int count});
 
 /// Canonical human-readable bucket name for [layer] in multi-select filtering.
-String layerKindBucketOf(Layer layer, String? docKindWord) {
+String layerKindBucketOf(Layer layer, [String? docKindWord]) {
   final w = docKindWord ?? '';
-  return switch (layer.kind) {
-    LayerKind.text => 'Text',
-    LayerKind.group => 'Group',
-    LayerKind.camera => 'Camera',
-    LayerKind.environment => 'Environment',
-    LayerKind.audio => 'Audio',
-    LayerKind.particles => 'Particles',
-    LayerKind.image => w == 'video' ? 'Video' : 'Image',
-    LayerKind.shape => switch (w) {
-      'light' => 'Light',
-      'solid' => 'Solid',
-      _ => 'Shape',
-    },
-  };
+  if (layer.kind == LayerKind.image && w == 'video') return 'Video';
+  if (layer.kind == LayerKind.shape && w == 'light') return 'Light';
+  if (layer.kind == LayerKind.shape && w == 'solid') return 'Solid';
+  return layer.kind.displayName;
 }
 
 /// Pure bucket aggregation across [ids]. Returns an empty list when fewer than 2 distinct kinds exist.

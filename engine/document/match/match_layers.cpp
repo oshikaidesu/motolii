@@ -187,7 +187,10 @@ void layer_words(LayerBuild& build) {
       build.shape = build.word("shape");
     }
   }
-  if (!doc_among("video image text solid shape", build.kind)) return;
+  const std::string ext =
+      std::filesystem::path(build.file).extension().generic_string();
+  build.traits = core::layer_traits_for(build.kind, build.shape, ext);
+  if (!build.traits.hasBlend) return;
   build.laid = build.word("blend");
   const std::string& laid = build.laid;
   const bool blendMoves =
@@ -232,48 +235,49 @@ bool effect_file_refuses(Rebuild& rebuild, LayerBuild& build) {
 
 // Keeps the units the layer is made in, and for a flat layer how it is placed.
 void layer_units_and_space(LayerBuild& build) {
-  const std::string& kind = build.kind;
   DocShownLayer& made = build.made;
-  const double units = build.units;
-  made.units = units;
-  // Every visible layer chooses its space, a sheet and a solid alike, so the
-  // camera reveals or flattens it. Unset falls to 2.5d (25): a billboard in the
-  // world facing the viewer, not stuck to the screen. doc_add writes 2.5d on a
-  // new layer; a layer saved before this read none here and falls to the same.
-  if (doc_among("video image text solid shape", kind)) {
+  made.units = build.units;
+  if (build.traits.hasSpace) {
     const std::string space = build.word("space");
     made.space = space == "2d" ? 2 : space == "3d" ? 3 : 25;
   }
 }
 
-// Builds what the layer is on the stage, as its kind says. When nothing can be
-// built, `why` of the layer says why.
+void build_camera(LayerBuild& build) { build.made.camera = true; }
+void build_environment(LayerBuild& build) { build.made.environment = true; }
+
+using LayerBuilderFn = void (*)(LayerBuild&);
+
+// Compile-time dispatch table indexed by core::LayerKind (zero if/else chains).
+constexpr std::array<LayerBuilderFn,
+                     static_cast<size_t>(core::LayerKind::Count)>
+    kLayerBuilders = {
+        nullptr,            // Unknown
+        &match_video,       // Video
+        &match_image,       // Image
+        &match_text,        // Text
+        &match_model,       // Solid
+        &match_shape,       // Shape
+        &build_camera,      // Camera
+        &match_light,       // Light
+        &build_environment, // Environment
+        nullptr,            // Stage
+};
+
 void build_by_kind(LayerBuild& build) {
-  const std::string &kind = build.kind, &file = build.file,
-                    &shape = build.shape;
-  DocShownLayer& made = build.made;
-  std::string& why = build.why;
-  // A camera draws nothing; it is the viewpoint of the rest.
-  if (kind == "camera")
-    made.camera = true;
-  else if (kind == "environment")
-    made.environment = true;
-  else if (kind == "light")
-    match_light(build);
-  else if (shape.empty() && !std::filesystem::is_regular_file(file))
-    why = "there is no such file";
-  else if (kind == "video")
-    match_video(build);
-  else if (kind == "image")
-    match_image(build);
-  else if (kind == "text")
-    match_text(build);
-  else if (kind == "shape")
-    match_shape(build);
-  else if (kind == "solid")
-    match_model(build);
-  else
-    why = std::string("its kind is one of: ") + doc_kinds;
+  const auto idx = static_cast<size_t>(build.traits.kind);
+  const LayerBuilderFn fn = idx < kLayerBuilders.size() ? kLayerBuilders[idx]
+                                                        : nullptr;
+  if (!fn) {
+    build.why = std::string("its kind is one of: ") + doc_kinds;
+    return;
+  }
+  if (build.traits.requiresFileIfNoShape && build.shape.empty() &&
+      !std::filesystem::is_regular_file(build.file)) {
+    build.why = "there is no such file";
+    return;
+  }
+  fn(build);
 }
 
 // Returns false when nothing was made of the layer: d.error then holds the
@@ -338,21 +342,11 @@ void build_layer(Rebuild& rebuild, int layer, const std::string& of) {
                build.s.camera->getViewMatrix() *
                filament::math::double4{0, 1, 0, 1};
     build.units = 0.5 * build.s.h * build.up.y / build.up.w;
-    const bool is_null = build.kind == "shape" && build.shape == "null";
-    const std::string ext =
-        std::filesystem::path(build.file).extension().generic_string();
-    const bool is_photo =
-        build.kind == "image" &&
-        doc_among(".jpg .jpeg .png .webp .bmp .JPG .JPEG .PNG", ext);
-    if (build.kind == "text" || (build.kind == "shape" && !is_null) ||
-        build.kind == "solid" || build.kind == "light")
-      match_fill(build);
-    if (build.kind == "text" || (build.kind == "shape" && !is_null) || is_photo)
-      match_stroke(build);
-    if (build.kind == "video" || build.kind == "image" ||
-        build.kind == "text" || (build.kind == "shape" && !is_null))
+    if (build.traits.canFill) match_fill(build);
+    if (build.traits.canStroke) match_stroke(build);
+    if (build.traits.canFlatLook)
       match_flat_look(build);
-    else if (build.kind == "solid")
+    else if (build.traits.canSolidFx)
       build.fxOk =
           doc_fx(build.d, build.layer, build.s.now, true, build.fx, build.why);
     else

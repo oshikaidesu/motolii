@@ -14,7 +14,6 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/ruler_marks.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
-import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_span_drag.dart';
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';

@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "core/layer_traits.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/value_at.h"
 #include "stage/canvas/canvas_cache.h"
@@ -46,6 +47,7 @@ struct LayerBuild {
   DocShownLayer made;
   // The layer's kind, its file, its blend mode and its built-in shape.
   std::string kind, file, laid, shape;
+  core::LayerTraits traits;
   // The blend mode for the GPU, or null when the layer is drawn as normal.
   const char* lay = nullptr;
   // Why the layer could not be made, for d.error.

@@ -249,7 +249,7 @@ Only Guide:
             def: 0.8,
           ),
         ], toneOf: () => const Color(0xFF4488FF));
-        final doc = InspectorValues(Kind.shape, cards: [card])
+        final doc = InspectorValues(LayerKind.shape, cards: [card])
           ..numbers['js_field_radius'] = 0.8
           ..actions = CardActions(
             cardEdit: (_, _) =>

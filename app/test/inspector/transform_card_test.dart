@@ -76,7 +76,7 @@ void main() {
           data: const MediaQueryData(size: Size(372, 900)),
           child: InspectorHost(
             layer: InspectedLayer(
-              kind: Kind.shape,
+              kind: LayerKind.shape,
               title: 'Rectangle 1',
               cards: [
                 wgslCard(

@@ -74,7 +74,7 @@ void main() {
             PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
         home: InspectorHost(
           layer: InspectedLayer(
-            kind: Kind.shape,
+            kind: LayerKind.shape,
             title: 'Star 1',
             cards: [
               wgslCard('Paths', _paths, toneOf: () => const Color(0xFF9AA4B2)),
@@ -189,7 +189,7 @@ struct Params {
             PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
         home: InspectorHost(
           layer: InspectedLayer(
-            kind: Kind.shape,
+            kind: LayerKind.shape,
             title: 'Photo',
             cards: [
               wgslCard(

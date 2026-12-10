@@ -263,11 +263,7 @@ abstract final class ArtGeometry {
     final fuzzy = <int>[];
     for (final l in s.layers) {
       if (s.isLocked(l.id)) continue;
-      if (l.kind == LayerKind.audio ||
-          l.kind == LayerKind.environment ||
-          l.kind == LayerKind.group ||
-          l.kind == LayerKind.camera ||
-          l.kind == LayerKind.particles ||
+      if (!l.kind.hasTransformBox ||
           (l.kind == LayerKind.shape && l.shape == 'null')) {
         continue;
       }

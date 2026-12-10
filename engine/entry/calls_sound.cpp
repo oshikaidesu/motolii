@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/layer_traits.h"
 #include "document/document.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
@@ -58,9 +59,9 @@ const std::vector<float>* loudness_of(const std::string& file,
 static std::string video_file(Motolii* m, int layer) {
   return by_look(m, [=] {
     if (!doc_knows(doc(m), layer)) return std::string();
-    const std::string kind = doc_word(*m->d, layer, "kind");
-    return (kind == "video" || kind == "audio") ? doc_word(*m->d, layer, "file")
-                                                : std::string();
+    return core::is_audio_kind(doc_word(*m->d, layer, "kind"))
+               ? doc_word(*m->d, layer, "file")
+               : std::string();
   });
 }
 
@@ -100,17 +101,16 @@ int motolii_loudness_over(Motolii* m, int layer, double from, double to, int n,
     Doc& d = *m->d;
     if (target <= 0) {
       for (const int id : doc_layers(d)) {
-        const std::string kind = doc_word(d, id, "kind");
-        if ((kind == "video" || kind == "audio") &&
+        if (core::is_audio_kind(doc_word(d, id, "kind")) &&
             !doc_word(d, id, "file").empty()) {
           target = id;
           break;
         }
       }
     }
-    if (target > 0 && doc_knows(d, target)) {
-      const std::string kind = doc_word(d, target, "kind");
-      if (kind == "video" || kind == "audio") file = doc_word(d, target, "file");
+    if (target > 0 && doc_knows(d, target) &&
+        core::is_audio_kind(doc_word(d, target, "kind"))) {
+      file = doc_word(d, target, "file");
     }
     return 0;
   });
@@ -146,8 +146,7 @@ int motolii_sound_spectrum(Motolii* m, int layer, double at, float* out,
     int target = layer;
     if (target <= 0) {
       for (const int id : doc_layers(d)) {
-        const std::string kind = doc_word(d, id, "kind");
-        if ((kind == "video" || kind == "audio") &&
+        if (core::is_audio_kind(doc_word(d, id, "kind")) &&
             !doc_word(d, id, "file").empty()) {
           target = id;
           break;
@@ -190,9 +189,7 @@ namespace motolii {
 
 bool duck(Motolii* m, int layer) {
   Doc& d = *m->d;
-  const std::string targetKind =
-      doc_knows(d, layer) ? doc_word(d, layer, "kind") : std::string();
-  if (targetKind != "video" && targetKind != "audio")
+  if (!doc_knows(d, layer) || !core::is_audio_kind(doc_word(d, layer, "kind")))
     return d.error = "a film or a sound is ducked", false;
   if (doc_keys(d, layer, "volume"))
     return d.error = "its volume has keys already", false;
@@ -204,8 +201,7 @@ bool duck(Motolii* m, int layer) {
   bool any = false;
   for (const int t : doc_layers(d)) {
     if (t == layer) continue;
-    const std::string kind = doc_word(d, t, "kind");
-    if (kind != "video" && kind != "audio") continue;
+    if (!core::is_audio_kind(doc_word(d, t, "kind"))) continue;
     const std::string file = doc_word(d, t, "file");
     if (file.empty()) continue;
     const std::vector<float>* all = loudness_of(file, false);

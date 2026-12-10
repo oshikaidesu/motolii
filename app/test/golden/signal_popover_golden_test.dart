@@ -72,7 +72,7 @@ struct Params {
         InspectorHost(
           key: ValueKey('group-noise-$light'),
           layer: InspectedLayer(
-            kind: Kind.group,
+            kind: LayerKind.group,
             title: 'Group',
             cards: [groupCard],
           ),

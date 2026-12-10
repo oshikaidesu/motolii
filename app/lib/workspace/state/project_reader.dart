@@ -352,8 +352,11 @@ class ProjectReader {
       'text' => LayerKind.text,
       'camera' => LayerKind.camera,
       'environment' => LayerKind.environment,
+      'solid' => LayerKind.solid,
+      'light' => LayerKind.light,
       'video' when isSound(m, t) => LayerKind.audio,
-      'video' || 'image' => LayerKind.image,
+      'video' => LayerKind.video,
+      'image' => LayerKind.image,
       'shape'
           when m.word(t, 'shape') == 'null' &&
               (_holding.contains(t) || groupEach || groupLinks.isNotEmpty) =>

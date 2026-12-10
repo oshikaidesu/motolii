@@ -200,15 +200,16 @@ void main() {
           for (var i = 1; i <= 6; i++)
             wgslCard('Card$i', _sampleWgsl, toneOf: _tone),
         ];
-        InspectorValues makeDoc() => InspectorValues(Kind.shape, cards: cards)
-          ..layer = InspectedLayer(
-            kind: Kind.shape,
-            title: 'Hero',
-            cards: cards,
-          );
+        InspectorValues makeDoc() =>
+            InspectorValues(LayerKind.shape, cards: cards)
+              ..layer = InspectedLayer(
+                kind: LayerKind.shape,
+                title: 'Hero',
+                cards: cards,
+              );
 
         final memory = InspectorPanelMemory();
-        memory.saveFilter((Kind.shape, 'Hero'), 'Card6');
+        memory.saveFilter((LayerKind.shape, 'Hero'), 'Card6');
 
         // Without shared memory, a standalone InspectorPanel starts with empty filter.
         final docIsolated = makeDoc();
@@ -250,7 +251,7 @@ void main() {
 
         // Clearing memory resets subsequent mounts cleanly.
         memory.clear();
-        expect(memory.filterOf((Kind.shape, 'Hero')), '');
+        expect(memory.filterOf((LayerKind.shape, 'Hero')), '');
       },
     );
 
@@ -260,9 +261,9 @@ void main() {
         final saved = <String>[];
         var nextError = 'Name already exists';
         final card = wgslCard('CustomFx', _sampleWgsl, toneOf: _tone);
-        final doc = InspectorValues(Kind.shape, cards: [card])
+        final doc = InspectorValues(LayerKind.shape, cards: [card])
           ..layer = InspectedLayer(
-            kind: Kind.shape,
+            kind: LayerKind.shape,
             title: 'Layer',
             cards: [card],
           )

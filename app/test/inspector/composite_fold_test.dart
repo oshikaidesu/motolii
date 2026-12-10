@@ -89,7 +89,7 @@ void main() {
           data: const MediaQueryData(size: Size(372, 900)),
           child: InspectorHost(
             layer: InspectedLayer(
-              kind: Kind.shape,
+              kind: LayerKind.shape,
               title: 'Shape 1',
               cards: [card],
               movable: const ['ASCII Boxes'],

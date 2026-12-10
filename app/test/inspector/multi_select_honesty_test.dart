@@ -275,7 +275,7 @@ void main() {
         }) => _surface(
           InspectorHost(
             layer: InspectedLayer(
-              kind: Kind.shape,
+              kind: LayerKind.shape,
               title: 'Shape A',
               cards: [card],
               pickedCount: pickedCount,
@@ -338,7 +338,7 @@ void main() {
           _surface(
             InspectorHost(
               layer: InspectedLayer(
-                kind: Kind.shape,
+                kind: LayerKind.shape,
                 title: 'Shape A',
                 cards: [card],
                 pickedCount: 2,
@@ -377,7 +377,7 @@ void main() {
         Widget buildHost(Set<String> mixed) => _surface(
           InspectorHost(
             layer: InspectedLayer(
-              kind: Kind.shape,
+              kind: LayerKind.shape,
               title: 'Shape A',
               cards: [card],
               pickedCount: 2,
@@ -417,10 +417,10 @@ void main() {
       tester,
     ) async {
       final card = _card('Look', ['amount']);
-      final doc = InspectorValues(Kind.shape, cards: [card])
+      final doc = InspectorValues(LayerKind.shape, cards: [card])
         ..numbers['v_amount'] = 50
         ..layer = InspectedLayer(
-          kind: Kind.shape,
+          kind: LayerKind.shape,
           title: 'Shape A',
           cards: [card],
           pickedCount: 2,

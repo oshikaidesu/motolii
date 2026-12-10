@@ -486,6 +486,44 @@ class _KindPainter extends CustomPainter {
           f,
         );
         c.drawCircle(o(.68, .28), w * .09, f);
+      case LayerKind.video:
+        c.drawRRect(
+          RRect.fromLTRBR(w * .16, w * .24, w * .84, w * .76, Shape.r(1.5)),
+          st,
+        );
+        c.drawPath(
+          Path()
+            ..moveTo(w * .42, w * .36)
+            ..lineTo(w * .66, w * .5)
+            ..lineTo(w * .42, w * .64)
+            ..close(),
+          f,
+        );
+      case LayerKind.solid:
+        c.drawPath(
+          Path()
+            ..moveTo(w * .5, w * .16)
+            ..lineTo(w * .82, w * .34)
+            ..lineTo(w * .82, w * .66)
+            ..lineTo(w * .5, w * .84)
+            ..lineTo(w * .18, w * .66)
+            ..lineTo(w * .18, w * .34)
+            ..close(),
+          st,
+        );
+        c.drawLine(o(.5, .5), o(.5, .84), st);
+        c.drawLine(o(.5, .5), o(.82, .34), st);
+        c.drawLine(o(.5, .5), o(.18, .34), st);
+      case LayerKind.light:
+        c.drawCircle(o(.5, .5), w * .18, f);
+        for (final (x1, y1, x2, y2) in const [
+          (.5, .14, .5, .24),
+          (.5, .76, .5, .86),
+          (.14, .5, .24, .5),
+          (.76, .5, .86, .5),
+        ]) {
+          c.drawLine(o(x1, y1), o(x2, y2), st);
+        }
       case LayerKind.camera:
         c.drawRRect(
           RRect.fromLTRBR(w * .16, w * .32, w * .64, w * .7, Shape.r(1.5)),

@@ -542,20 +542,125 @@ double doc_stepped(Doc& d, int layer, const DocKeys& k, double at) {
 
 namespace {
 
-Transition parse_transition_word(std::string_view s) {
-  if (s == "step") return Transition::Step;
-  if (s == "crossfade") return Transition::Crossfade;
-  if (s == "morph") return Transition::Morph;
-  if (s == "lag") return Transition::Lag;
-  if (s == "scramble") return Transition::Scramble;
-  if (s == "quantum") return Transition::Quantum;
-  if (s == "ising") return Transition::Ising;
-  if (s == "cell") return Transition::Cell;
-  if (s == "ortho") return Transition::Ortho;
-  if (s == "lift") return Transition::Lift;
-  if (s == "causal") return Transition::Causal;
-  return Transition::Auto;
+struct SignalEvalStack;
+
+using SignalParseFn = void (*)(std::istringstream&, DocValueCache::SignalPipe&);
+using SignalEvalFn = double (*)(Doc&, int, const DocValueCache::SignalPipe&,
+                                const EvalCtx&, const SignalEvalStack&);
+
+void parse_sig_wave(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.sub = "sine";
+  p.a = 1.0;
+  p.b = 0.0;
+  p.c = 0.0;
+  in >> p.sub >> p.a >> p.b >> p.c;
 }
+
+void parse_sig_audio(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.ref = 0;
+  p.a = 1.5;
+  p.b = 0.05;
+  in >> p.ref >> p.a >> p.b;
+}
+
+void parse_sig_midi(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.sub = "vel";
+  p.ref = -1;
+  in >> p.sub >> p.ref;
+  std::string rest;
+  std::getline(in, rest);
+  const size_t first = rest.find_first_not_of(" \t\r");
+  const size_t last = rest.find_last_not_of(" \t\r");
+  if (first != std::string::npos && last != std::string::npos && last >= first)
+    p.path = rest.substr(first, last - first + 1);
+}
+
+void parse_sig_osc(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.path = "/slider/1";
+  p.a = 0.0;
+  p.b = 1.0;
+  in >> p.path >> p.a >> p.b;
+}
+
+void parse_sig_lipsync(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.ref = 0;
+  p.sub = "open";
+  p.a = 1.5;
+  in >> p.ref >> p.sub >> p.a;
+}
+
+void parse_sig_ref(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.ref = 0;
+  p.sub = "rotate";
+  p.a = 0.0;
+  p.b = 1.0;
+  in >> p.ref >> p.sub >> p.a >> p.b;
+}
+
+void parse_sig_index(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.sub = "linear";
+  p.a = 0.1;
+  p.b = 1.0;
+  in >> p.sub >> p.a >> p.b;
+}
+
+void parse_sig_field(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.sub = "radial";
+  p.a = 0.0;
+  p.b = 0.0;
+  p.c = 1.0;
+  std::string first;
+  if (in >> first) {
+    if (first == "linear_x" || first == "linear_y" || first == "linear_z" ||
+        first == "radial" || first == "sphere") {
+      p.sub = first;
+      if (first == "radial" || first == "sphere")
+        in >> p.a >> p.b >> p.c;
+      else
+        in >> p.a >> p.b;
+    } else {
+      p.a = std::strtod(first.c_str(), nullptr);
+      in >> p.b >> p.c;
+    }
+  }
+}
+
+void parse_sig_beat(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.sub = "pulse";
+  p.a = 1.0;
+  p.b = 0.0;
+  p.c = 4.0;
+  in >> p.sub >> p.a >> p.b >> p.c;
+}
+
+void parse_sig_solved(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.ref = 0;
+  p.sub = "speed";
+  p.a = 0.0;
+  p.b = 1.0;
+  in >> p.ref >> p.sub >> p.a >> p.b;
+}
+
+struct SignalSourceParserDesc {
+  DocValueCache::SignalPipe::Source source;
+  const char* name;
+  SignalParseFn parse;
+};
+
+constexpr std::array<SignalSourceParserDesc,
+                     static_cast<size_t>(DocValueCache::SignalPipe::Source::Count)>
+    kSignalSourceParsers = {{
+        {DocValueCache::SignalPipe::Source::Wave, "wave", &parse_sig_wave},
+        {DocValueCache::SignalPipe::Source::Audio, "audio", &parse_sig_audio},
+        {DocValueCache::SignalPipe::Source::Midi, "midi", &parse_sig_midi},
+        {DocValueCache::SignalPipe::Source::Osc, "osc", &parse_sig_osc},
+        {DocValueCache::SignalPipe::Source::Lipsync, "lipsync", &parse_sig_lipsync},
+        {DocValueCache::SignalPipe::Source::Ref, "ref", &parse_sig_ref},
+        {DocValueCache::SignalPipe::Source::Index, "index", &parse_sig_index},
+        {DocValueCache::SignalPipe::Source::Field, "field", &parse_sig_field},
+        {DocValueCache::SignalPipe::Source::Beat, "beat", &parse_sig_beat},
+        {DocValueCache::SignalPipe::Source::Solved, "solved", &parse_sig_solved},
+    }};
 
 // Parses a layer's `signals` word property once per cache revision:
 //   <prop> [!]<+|*|=> <lo> <hi> <source> [args...]
@@ -602,7 +707,7 @@ DocValueCache::LayerPipesEntry parse_signals_word(const std::string& raw) {
       pipe.op = DocValueCache::SignalPipe::Op::Morph;
       std::string howTok;
       if (!(in >> howTok >> pipe.to_word)) continue;
-      pipe.how = parse_transition_word(howTok);
+      pipe.how = core::parse_transition(howTok);
     } else if (opTok == "@") {
       pipe.op = DocValueCache::SignalPipe::Op::Switch;
       std::string listTok;
@@ -616,93 +721,16 @@ DocValueCache::LayerPipesEntry parse_signals_word(const std::string& raw) {
     }
     std::string kind;
     if (!(in >> pipe.lo >> pipe.hi >> kind)) continue;
-    if (kind == "wave") {
-      pipe.source = DocValueCache::SignalPipe::Source::Wave;
-      pipe.sub = "sine";
-      pipe.a = 1.0;
-      pipe.b = 0.0;
-      pipe.c = 0.0;
-      in >> pipe.sub >> pipe.a >> pipe.b >> pipe.c;
-    } else if (kind == "audio") {
-      pipe.source = DocValueCache::SignalPipe::Source::Audio;
-      pipe.ref = 0;
-      pipe.a = 1.5;
-      pipe.b = 0.05;
-      in >> pipe.ref >> pipe.a >> pipe.b;
-    } else if (kind == "midi") {
-      pipe.source = DocValueCache::SignalPipe::Source::Midi;
-      pipe.sub = "vel";
-      pipe.ref = -1;
-      in >> pipe.sub >> pipe.ref;
-      std::string rest;
-      std::getline(in, rest);
-      const size_t first = rest.find_first_not_of(" \t\r");
-      const size_t last = rest.find_last_not_of(" \t\r");
-      if (first != std::string::npos && last != std::string::npos &&
-          last >= first)
-        pipe.path = rest.substr(first, last - first + 1);
-    } else if (kind == "osc") {
-      pipe.source = DocValueCache::SignalPipe::Source::Osc;
-      pipe.path = "/slider/1";
-      pipe.a = 0.0;
-      pipe.b = 1.0;
-      in >> pipe.path >> pipe.a >> pipe.b;
-    } else if (kind == "lipsync") {
-      pipe.source = DocValueCache::SignalPipe::Source::Lipsync;
-      pipe.ref = 0;
-      pipe.sub = "open";
-      pipe.a = 1.5;
-      in >> pipe.ref >> pipe.sub >> pipe.a;
-    } else if (kind == "ref") {
-      pipe.source = DocValueCache::SignalPipe::Source::Ref;
-      pipe.ref = 0;
-      pipe.sub = "rotate";
-      pipe.a = 0.0;
-      pipe.b = 1.0;
-      in >> pipe.ref >> pipe.sub >> pipe.a >> pipe.b;
-    } else if (kind == "index") {
-      pipe.source = DocValueCache::SignalPipe::Source::Index;
-      pipe.sub = "linear";
-      pipe.a = 0.1;
-      pipe.b = 1.0;
-      in >> pipe.sub >> pipe.a >> pipe.b;
-    } else if (kind == "field") {
-      pipe.source = DocValueCache::SignalPipe::Source::Field;
-      pipe.sub = "radial";
-      pipe.a = 0.0;
-      pipe.b = 0.0;
-      pipe.c = 1.0;
-      std::string first;
-      if (in >> first) {
-        if (first == "linear_x" || first == "linear_y" || first == "linear_z" ||
-            first == "radial" || first == "sphere") {
-          pipe.sub = first;
-          if (first == "radial" || first == "sphere")
-            in >> pipe.a >> pipe.b >> pipe.c;
-          else
-            in >> pipe.a >> pipe.b;
-        } else {
-          pipe.a = std::strtod(first.c_str(), nullptr);
-          in >> pipe.b >> pipe.c;
-        }
+    bool matched = false;
+    for (const auto& desc : kSignalSourceParsers) {
+      if (kind == desc.name) {
+        pipe.source = desc.source;
+        desc.parse(in, pipe);
+        matched = true;
+        break;
       }
-    } else if (kind == "beat") {
-      pipe.source = DocValueCache::SignalPipe::Source::Beat;
-      pipe.sub = "pulse";
-      pipe.a = 1.0;  // beat subdivision (1=quarter, 2=8th, 4=16th, 0.25=bar)
-      pipe.b = 0.0;  // phase offset in beats
-      pipe.c = 4.0;  // cycle count for step mode
-      in >> pipe.sub >> pipe.a >> pipe.b >> pipe.c;
-    } else if (kind == "solved") {
-      pipe.source = DocValueCache::SignalPipe::Source::Solved;
-      pipe.ref = 0;
-      pipe.sub = "speed";
-      pipe.a = 0.0;
-      pipe.b = 1.0;
-      in >> pipe.ref >> pipe.sub >> pipe.a >> pipe.b;
-    } else {
-      continue;
     }
+    if (!matched) continue;
     if (!std::isfinite(pipe.lo) || !std::isfinite(pipe.hi) ||
         !std::isfinite(pipe.a) || !std::isfinite(pipe.b) ||
         !std::isfinite(pipe.c))
@@ -1093,6 +1121,132 @@ double eval_post_solver_metric(Doc& d, int target, const std::string& metric,
   return 0.0;
 }
 
+double eval_sig_wave(Doc& d, int layer, const DocValueCache::SignalPipe& p,
+                     const EvalCtx& ctx, const SignalEvalStack&) {
+  const double phaseOff =
+      p.phase_prop.empty()
+          ? 0.0
+          : doc_number(d, layer, p.phase_prop.c_str(), ctx.time, 0.0);
+  const double seedIdx =
+      (ctx.count <= 1 && p.sub == "noise") ? (double)layer : (double)ctx.index;
+  return eval_wave_signal(p.sub, p.a, p.b + phaseOff + seedIdx * p.c, ctx.time);
+}
+
+double eval_sig_audio(Doc& d, int, const DocValueCache::SignalPipe& p,
+                      const EvalCtx& ctx, const SignalEvalStack&) {
+  return eval_audio_signal(d, p.ref, p.a, p.b, ctx.time);
+}
+
+double eval_sig_midi(Doc& d, int layer, const DocValueCache::SignalPipe& p,
+                     const EvalCtx& ctx, const SignalEvalStack&) {
+  return eval_midi_signal(d, layer, p.sub, p.ref, p.path, ctx.time);
+}
+
+double eval_sig_osc(Doc&, int, const DocValueCache::SignalPipe& p,
+                    const EvalCtx&, const SignalEvalStack&) {
+  osc_ensure_started();
+  const double span = p.b - p.a;
+  if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
+  return (osc_get(p.path, p.a) - p.a) / span;
+}
+
+double eval_sig_lipsync(Doc& d, int, const DocValueCache::SignalPipe& p,
+                        const EvalCtx& ctx, const SignalEvalStack&) {
+  return eval_lipsync_signal(d, p.ref, p.sub, p.a, ctx.time);
+}
+
+double eval_sig_ref(Doc& d, int layer, const DocValueCache::SignalPipe& p,
+                    const EvalCtx& ctx, const SignalEvalStack& st) {
+  if (p.sub.empty()) return 0.0;
+  const int target = p.ref > 0 ? p.ref : layer;
+  if (target <= 0 || st.contains(target, p.sub)) return 0.0;
+  const double span = p.b - p.a;
+  if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
+  const double v = is_post_solver_metric(p.sub)
+                       ? eval_post_solver_metric(d, target, p.sub, ctx)
+                       : doc_number(d, target, p.sub.c_str(), ctx, p.a);
+  return (v - p.a) / span;
+}
+
+double eval_sig_index(Doc&, int, const DocValueCache::SignalPipe& p,
+                      const EvalCtx& ctx, const SignalEvalStack&) {
+  if (p.sub == "stagger") {
+    const double dur = std::max(1e-6, p.b);
+    return (ctx.time - (double)ctx.index * p.a) / dur;
+  }
+  if (ctx.count <= 1) return 0.0;
+  return (double)ctx.index / (double)(ctx.count - 1);
+}
+
+double eval_sig_field(Doc&, int, const DocValueCache::SignalPipe& p,
+                      const EvalCtx& ctx, const SignalEvalStack&) {
+  if (p.sub == "linear_x" || p.sub == "linear_y" || p.sub == "linear_z") {
+    const double span = p.b - p.a;
+    if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
+    const double coord = p.sub == "linear_x"   ? ctx.x
+                         : p.sub == "linear_y" ? ctx.y
+                                               : ctx.z;
+    return (coord - p.a) / span;
+  }
+  const double r = std::max(1e-6, p.c);
+  const double dist = p.sub == "sphere"
+                          ? std::sqrt((ctx.x - p.a) * (ctx.x - p.a) +
+                                      (ctx.y - p.b) * (ctx.y - p.b) +
+                                      ctx.z * ctx.z)
+                          : std::hypot(ctx.x - p.a, ctx.y - p.b);
+  return 1.0 - dist / r;
+}
+
+double eval_sig_beat(Doc& d, int, const DocValueCache::SignalPipe& p,
+                     const EvalCtx& ctx, const SignalEvalStack&) {
+  const double bpm =
+      std::clamp(doc_number(d, 0, "bpm", ctx.time, 120.0), 1.0, 960.0);
+  const double origin = doc_number(d, 0, "bpm_from", 0.0, 0.0);
+  const double div = std::clamp(p.a, 1e-4, 1e6);
+  const double phaseOff = std::clamp(p.b, -1e9, 1e9);
+  const double beats = (ctx.time - origin) * (bpm / 60.0) * div + phaseOff;
+  if (!std::isfinite(beats)) return 0.0;
+  const double fl = std::floor(beats);
+  const double frac = beats - fl;
+  const double wrapped = std::fmod(fl, 1e12);
+  const int64_t bi = std::isfinite(wrapped) ? (int64_t)wrapped : 0;
+  if (p.sub == "phase" || p.sub == "trigger") return frac;
+  if (p.sub == "toggle") return ((bi & 1LL) != 0) ? 1.0 : 0.0;
+  if (p.sub == "hash") return signal_hash01(bi);
+  if (p.sub == "step" || p.sub == "count") {
+    const int64_t n = (int64_t)std::llround(std::clamp(p.c, 2.0, 1e6));
+    const int64_t m = ((bi % n) + n) % n;
+    return (double)m / (double)(n - 1);
+  }
+  return std::pow(1.0 - frac, 3.0);
+}
+
+double eval_sig_solved(Doc& d, int layer, const DocValueCache::SignalPipe& p,
+                       const EvalCtx& ctx, const SignalEvalStack& st) {
+  if (p.sub.empty()) return 0.0;
+  const int target = p.ref > 0 ? p.ref : layer;
+  if (target <= 0 || st.contains(target, p.sub)) return 0.0;
+  const double span = p.b - p.a;
+  if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
+  const double v = eval_post_solver_metric(d, target, p.sub, ctx);
+  return (v - p.a) / span;
+}
+
+constexpr std::array<SignalEvalFn,
+                     static_cast<size_t>(DocValueCache::SignalPipe::Source::Count)>
+    kSignalSourceEvals = {
+        &eval_sig_wave,    // Wave
+        &eval_sig_audio,   // Audio
+        &eval_sig_midi,    // Midi
+        &eval_sig_osc,     // Osc
+        &eval_sig_lipsync, // Lipsync
+        &eval_sig_ref,     // Ref
+        &eval_sig_index,   // Index
+        &eval_sig_field,   // Field
+        &eval_sig_beat,    // Beat
+        &eval_sig_solved,  // Solved
+};
+
 // Evaluates one normalized 0..1 signal source under `ctx`, cycle- and DoS-guarded.
 double eval_signal_source(Doc& d, int layer, const char* owner_prop,
                           const DocValueCache::SignalPipe& p,
@@ -1120,107 +1274,10 @@ double eval_signal_source(Doc& d, int layer, const char* owner_prop,
     }
   } guard(st, layer, owner);
 
-  const auto clamp01 = [](double v) {
-    return std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0;
-  };
-
-  switch (p.source) {
-    case DocValueCache::SignalPipe::Source::Wave: {
-      const double phaseOff =
-          p.phase_prop.empty()
-              ? 0.0
-              : doc_number(d, layer, p.phase_prop.c_str(), ctx.time, 0.0);
-      // Use member index for Each groups/copies, or layer ID when multi-selecting standalone layers.
-      const double seedIdx = (ctx.count <= 1 && p.sub == "noise")
-                                 ? (double)layer
-                                 : (double)ctx.index;
-      return clamp01(eval_wave_signal(
-          p.sub, p.a, p.b + phaseOff + seedIdx * p.c, ctx.time));
-    }
-    case DocValueCache::SignalPipe::Source::Audio:
-      return clamp01(eval_audio_signal(d, p.ref, p.a, p.b, ctx.time));
-    case DocValueCache::SignalPipe::Source::Midi:
-      return clamp01(eval_midi_signal(d, layer, p.sub, p.ref, p.path, ctx.time));
-    case DocValueCache::SignalPipe::Source::Osc: {
-      osc_ensure_started();
-      const double span = p.b - p.a;
-      if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
-      return clamp01((osc_get(p.path, p.a) - p.a) / span);
-    }
-    case DocValueCache::SignalPipe::Source::Lipsync:
-      return clamp01(eval_lipsync_signal(d, p.ref, p.sub, p.a, ctx.time));
-    case DocValueCache::SignalPipe::Source::Ref: {
-      if (p.sub.empty()) return 0.0;
-      const int target = p.ref > 0 ? p.ref : layer;
-      if (target <= 0 || st.contains(target, p.sub)) return 0.0;
-      const double span = p.b - p.a;
-      if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
-      const double v = is_post_solver_metric(p.sub)
-                           ? eval_post_solver_metric(d, target, p.sub, ctx)
-                           : doc_number(d, target, p.sub.c_str(), ctx, p.a);
-      return clamp01((v - p.a) / span);
-    }
-    case DocValueCache::SignalPipe::Source::Solved: {
-      if (p.sub.empty()) return 0.0;
-      const int target = p.ref > 0 ? p.ref : layer;
-      if (target <= 0 || st.contains(target, p.sub)) return 0.0;
-      const double span = p.b - p.a;
-      if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
-      const double v = eval_post_solver_metric(d, target, p.sub, ctx);
-      return clamp01((v - p.a) / span);
-    }
-    case DocValueCache::SignalPipe::Source::Index: {
-      if (p.sub == "stagger") {
-        const double dur = std::max(1e-6, p.b);
-        return clamp01((ctx.time - (double)ctx.index * p.a) / dur);
-      }
-      if (ctx.count <= 1) return 0.0;
-      return clamp01((double)ctx.index / (double)(ctx.count - 1));
-    }
-    case DocValueCache::SignalPipe::Source::Field: {
-      if (p.sub == "linear_x" || p.sub == "linear_y" || p.sub == "linear_z") {
-        const double span = p.b - p.a;
-        if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
-        const double coord = p.sub == "linear_x"   ? ctx.x
-                             : p.sub == "linear_y" ? ctx.y
-                                                   : ctx.z;
-        return clamp01((coord - p.a) / span);
-      }
-      const double r = std::max(1e-6, p.c);
-      const double dist = p.sub == "sphere"
-                              ? std::sqrt((ctx.x - p.a) * (ctx.x - p.a) +
-                                          (ctx.y - p.b) * (ctx.y - p.b) +
-                                          ctx.z * ctx.z)
-                              : std::hypot(ctx.x - p.a, ctx.y - p.b);
-      return clamp01(1.0 - dist / r);
-    }
-    case DocValueCache::SignalPipe::Source::Beat: {
-      const double bpm =
-          std::clamp(doc_number(d, 0, "bpm", ctx.time, 120.0), 1.0, 960.0);
-      const double origin = doc_number(d, 0, "bpm_from", 0.0, 0.0);
-      const double div = std::clamp(p.a, 1e-4, 1e6);
-      const double phaseOff = std::clamp(p.b, -1e9, 1e9);
-      const double beats = (ctx.time - origin) * (bpm / 60.0) * div + phaseOff;
-      if (!std::isfinite(beats)) return 0.0;
-      const double fl = std::floor(beats);
-      const double frac = beats - fl;
-      // Wrap large beat indices safely into int64 range to prevent float->int64 UB.
-      const double wrapped = std::fmod(fl, 1e12);
-      const int64_t bi = std::isfinite(wrapped) ? (int64_t)wrapped : 0;
-      if (p.sub == "phase" || p.sub == "trigger") return clamp01(frac);
-      if (p.sub == "toggle") return ((bi & 1LL) != 0) ? 1.0 : 0.0;
-      if (p.sub == "hash") return clamp01(signal_hash01(bi));
-      if (p.sub == "step" || p.sub == "count") {
-        const int64_t n =
-            (int64_t)std::llround(std::clamp(p.c, 2.0, 1e6));
-        const int64_t m = ((bi % n) + n) % n;
-        return clamp01((double)m / (double)(n - 1));
-      }
-      // Default "pulse": sharp percussive transient peaking at beat onset.
-      return clamp01(std::pow(1.0 - frac, 3.0));
-    }
-  }
-  return 0.0;
+  const auto idx = static_cast<size_t>(p.source);
+  if (idx >= kSignalSourceEvals.size() || !kSignalSourceEvals[idx]) return 0.0;
+  const double raw = kSignalSourceEvals[idx](d, layer, p, ctx, st);
+  return std::isfinite(raw) ? std::clamp(raw, 0.0, 1.0) : 0.0;
 }
 
 // Evaluates a Property's base keyframe curve (numeric or word) into a unified

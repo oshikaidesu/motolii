@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
-import 'package:motolii/inspector/inspector_state.dart' show Kind;
+import 'package:motolii/inspector/inspector_state.dart' show LayerKind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -18,7 +18,7 @@ void main() {
   if (skipUnlessEveryTest()) return;
 
   testWidgets('Torus Knot card with Seed dice tile', (tester) async {
-    final doc = InspectorValues(Kind.shape);
+    final doc = InspectorValues(LayerKind.shape);
     doc.set('v_twist', 1.8);
     doc.set('v_warp', 0.20);
     doc.set('v_cutout', 0.36);

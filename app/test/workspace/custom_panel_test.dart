@@ -234,7 +234,7 @@ struct Params {
               PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
           home: InspectorHost(
             layer: InspectedLayer(
-              kind: Kind.shape,
+              kind: LayerKind.shape,
               title: 'Shape',
               cards: [
                 wgslCard('Diagonal Blur', diagBlur, toneOf: () => Grey.g76),
@@ -492,7 +492,7 @@ struct Params {
               PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
           home: InspectorHost(
             layer: InspectedLayer(
-              kind: Kind.text,
+              kind: LayerKind.text,
               title: 'Title',
               cards: [decl],
               movable: const ['Sound'],

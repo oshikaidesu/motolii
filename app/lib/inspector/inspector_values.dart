@@ -31,7 +31,7 @@ class InspectorValues extends ChangeNotifier {
     }
   }
 
-  final Kind kind;
+  final LayerKind? kind;
 
   /// The numbers shown, by value id.
   final Map<String, double> numbers = {};

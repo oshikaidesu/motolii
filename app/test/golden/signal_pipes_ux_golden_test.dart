@@ -49,7 +49,7 @@ Widget _buildCard({
     width: 300,
     child: InspectorHost(
       layer: InspectedLayer(
-        kind: Kind.shape,
+        kind: LayerKind.shape,
         title: 'Glow Layer',
         cards: [card],
       ),

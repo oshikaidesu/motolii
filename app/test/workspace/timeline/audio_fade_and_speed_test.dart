@@ -91,7 +91,7 @@ Future<void> _pumpAudioInspector(
         data: const MediaQueryData(size: Size(372, 900)),
         child: InspectorHost(
           layer: InspectedLayer(
-            kind: Kind.shape,
+            kind: LayerKind.shape,
             kindWord: kindWord,
             title: kindWord == 'audio' ? 'Track 1' : 'Clip 1',
             cards: [_audioCard()],

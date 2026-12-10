@@ -6,7 +6,7 @@ import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/cards/fill/stroke_details_view.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart'
-    show KeyframeState, Kind;
+    show KeyframeState, LayerKind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 
@@ -15,7 +15,7 @@ void main() {
     testWidgets('updates cap/join via geometry icons and labels dash fields', (
       tester,
     ) async {
-      final doc = InspectorValues(Kind.shape)
+      final doc = InspectorValues(LayerKind.shape)
         ..str('v_stroke', '#F2C94C')
         ..set('v_cap', 0)
         ..set('v_join', 0)

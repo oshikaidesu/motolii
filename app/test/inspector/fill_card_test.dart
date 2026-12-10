@@ -70,7 +70,7 @@ void main() {
           data: const MediaQueryData(size: Size(372, 900)),
           child: InspectorHost(
             layer: InspectedLayer(
-              kind: Kind.shape,
+              kind: LayerKind.shape,
               title: 'Rectangle 1',
               cards: [
                 wgslCard('Fill', _fill, toneOf: () => const Color(0xFF9AA4B2)),
@@ -251,7 +251,7 @@ struct Params {
             data: const MediaQueryData(size: Size(372, 900)),
             child: InspectorHost(
               layer: InspectedLayer(
-                kind: Kind.shape,
+                kind: LayerKind.shape,
                 title: 'Rect',
                 cards: [
                   wgslCard(

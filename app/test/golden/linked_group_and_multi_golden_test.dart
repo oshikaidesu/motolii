@@ -148,7 +148,7 @@ Widget _column({
           child: InspectorHost(
             key: ValueKey('hdr-$light'),
             layer: const InspectedLayer(
-              kind: Kind.text,
+              kind: LayerKind.text,
               title: 'Title',
               pickedCount: 3,
               totalPickedCount: 6,
@@ -181,7 +181,7 @@ Widget _column({
           child: InspectorHost(
             key: ValueKey('member-hdr-$light'),
             layer: InspectedLayer(
-              kind: Kind.shape,
+              kind: LayerKind.shape,
               title: 'Background Neon',
               linkedByGroups: [
                 (id: 10, name: 'Glow Group', color: glowTone),
@@ -230,7 +230,7 @@ Widget _column({
         InspectorHost(
           key: ValueKey('group-card-$light'),
           layer: InspectedLayer(
-            kind: Kind.group,
+            kind: LayerKind.group,
             title: 'Glow Group',
             cards: [_groupCard()],
           ),

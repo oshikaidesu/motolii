@@ -222,7 +222,7 @@ class _SpyEngine implements Motolii {
           },
           'value': {
             'start': 0.0,
-            'duration': -1.0,
+            'duration': 5.0,
             'visible': 1.0,
             'lock': 0.0,
             'parent': 0.0,
@@ -249,7 +249,7 @@ class _SpyEngine implements Motolii {
           },
           'value': {
             'start': 0.0,
-            'duration': -1.0,
+            'duration': 5.0,
             'visible': 1.0,
             'lock': 0.0,
             'parent': 0.0,
@@ -453,7 +453,7 @@ struct VismDemo {
           toneOf: () => const Color(0xFF000000),
         );
         final names = CardParamNames(card);
-        final doc = InspectorValues(Kind.shape, cards: [card]);
+        final doc = InspectorValues(LayerKind.shape, cards: [card]);
         addTearDown(doc.dispose);
         final sync = InspectorSync()
           ..start(

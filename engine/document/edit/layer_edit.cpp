@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "base/color.h"
+#include "core/layer_traits.h"
 #include "document/card_table.h"
 #include "document/cards.h"
 #include "document/core_bridge.h"
@@ -95,7 +96,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
   }
   // A parameter of the layer's script, or of a camera's motion.
   if (!v && !strncmp(base, "js_", 3) &&
-      doc_among("video image text shape solid stage camera", kind))
+      core::layer_traits(kind).canScriptParams)
     for (const DocScript* sc : doc_scripts_on(d, layer))
       for (const DocValue& one : sc->values)
         if (!strcmp(one.name, base)) v = &one;
@@ -106,7 +107,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     for (const DocValue& one : doc_values)
       if (doc_among(one.kinds, kind) && (!moves || one.moves))
         all += std::string(all.empty() ? "" : ", ") + one.name;
-    if (doc_among("video image text shape solid stage camera", kind))
+    if (core::layer_traits(kind).canScriptParams)
       for (const DocScript* sc : doc_scripts_on(d, layer))
         for (const DocValue& one : sc->values)
           if (!moves || one.moves)

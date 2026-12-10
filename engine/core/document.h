@@ -54,7 +54,26 @@ enum class Transition : uint8_t {
   Ortho = 9,    // Orthogonal multiplication (structure/edge x chroma/tone)
   Lift = 10,    // Compiler Spatial Lifting: A's GPU field drives B's scalar params per-pixel
   Causal = 11,  // Non-commutative causal inversion: (A->B) vs (B->A) commutator phase split
+  Count = 12,
 };
+
+inline constexpr std::array<const char*, static_cast<size_t>(Transition::Count)>
+    kTransitionNames = {
+        "auto",   "step",  "crossfade", "morph", "lag",  "scramble",
+        "quantum", "ising", "cell",     "ortho", "lift", "causal",
+};
+
+constexpr const char* transition_name(Transition t) {
+  const size_t idx = static_cast<size_t>(t);
+  return idx < kTransitionNames.size() ? kTransitionNames[idx] : "auto";
+}
+
+constexpr Transition parse_transition(std::string_view s) {
+  for (size_t i = 1; i < kTransitionNames.size(); ++i) {
+    if (s == kTransitionNames[i]) return static_cast<Transition>(i);
+  }
+  return Transition::Auto;
+}
 
 struct Keyframe {
   double time = 0.0;

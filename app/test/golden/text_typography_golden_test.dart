@@ -106,7 +106,7 @@ Widget _card({
     width: 340,
     child: InspectorHost(
       layer: InspectedLayer(
-        kind: Kind.text,
+        kind: LayerKind.text,
         title: 'Typography',
         cards: [card],
       ),
@@ -133,7 +133,7 @@ InspectorValues _doc({
   Map<String, String> words = const {},
   Map<String, bool> flags = const {},
 }) {
-  final d = InspectorValues(Kind.text);
+  final d = InspectorValues(LayerKind.text);
   for (final e in numbers.entries) {
     d.set(e.key, e.value);
   }

@@ -117,7 +117,7 @@ void main() {
             PageRouteBuilder<T>(pageBuilder: (c, _, _) => builder(c)),
         home: InspectorHost(
           layer: InspectedLayer(
-            kind: Kind.shape,
+            kind: LayerKind.shape,
             title: 'Layer',
             cards: [decl],
             movable: [cardName],

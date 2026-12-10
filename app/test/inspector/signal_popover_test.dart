@@ -151,7 +151,10 @@ void main() {
           child: SizedBox(
             width: 260,
             child: InspectorHost(
-              layer: const InspectedLayer(kind: Kind.group, title: 'Group'),
+              layer: const InspectedLayer(
+                kind: LayerKind.group,
+                title: 'Group',
+              ),
               snapshot: InspectorSnapshot(
                 numbers: {
                   InspectorKey.value('x_mod_amount'): 120.0,
@@ -275,7 +278,7 @@ struct Params {
                       height: 600,
                       child: InspectorHost(
                         layer: InspectedLayer(
-                          kind: Kind.group,
+                          kind: LayerKind.group,
                           title: 'Group',
                           cards: [groupCard, blurCard],
                         ),

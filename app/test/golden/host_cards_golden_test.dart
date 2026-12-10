@@ -196,7 +196,7 @@ struct Params {
 
 Widget _host(
   List<CardDeclaration> cards, {
-  Kind kind = Kind.shape,
+  LayerKind kind = LayerKind.shape,
   Map<String, double> numbers = const {},
   Map<String, String> words = const {},
   Map<String, bool> flags = const {},
@@ -340,7 +340,7 @@ void main() {
                       ),
                       _host(
                         [decl('Audio', _audio)],
-                        kind: Kind.shape,
+                        kind: LayerKind.shape,
                         numbers: const {'v_volume': 100, 'v_beats': 6},
                       ),
                     ],
@@ -373,7 +373,7 @@ void main() {
                       ),
                       _host(
                         [decl('Text', _text)],
-                        kind: Kind.text,
+                        kind: LayerKind.text,
                         numbers: const {
                           'v_align': 0.5,
                           'v_metrics': 1,
@@ -401,7 +401,7 @@ void main() {
                       ),
                       _host(
                         [decl('Camera', _camera)],
-                        kind: Kind.camera,
+                        kind: LayerKind.camera,
                         numbers: const {
                           'v_rotate_x': -12,
                           'v_rotate_y': 24,

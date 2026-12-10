@@ -96,7 +96,7 @@ Widget _vstCardColumn({
         ),
         InspectorHost(
           layer: InspectedLayer(
-            kind: Kind.shape,
+            kind: LayerKind.shape,
             title: 'Hero Layer',
             cards: [decl],
             movable: [cardTitle],

@@ -113,7 +113,7 @@ void main() {
     test(
       'InspectorValues.setFlags batches multiple flag changes into 1 notify',
       () {
-        final doc = InspectorValues(Kind.shape);
+        final doc = InspectorValues(LayerKind.shape);
         addTearDown(doc.dispose);
         var notifies = 0;
         doc.addListener(() => notifies++);

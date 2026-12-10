@@ -149,11 +149,12 @@ static void append_mod_props(Doc& d, int layer, std::string& names) {
 
 std::string doc_moving(Doc& d, int layer) {
   const std::string kind = doc_word(d, layer, "kind");
+  const core::LayerKind lk = core::parse_layer_kind(kind);
   std::string names;
   for (const DocValue& one : doc_values)
     if (one.moves && doc_among(one.kinds, kind))
       names += std::string(names.empty() ? "" : " ") + one.name;
-  if (doc_among("video image text shape solid stage camera", kind))
+  if (core::layer_traits(lk).canScriptParams)
     // Also the script parameters that take keyframes, as doc_has lists them.
     for (const DocScript* sc : doc_scripts_on(d, layer))
       for (const DocValue& one : sc->values)
@@ -165,11 +166,12 @@ std::string doc_moving(Doc& d, int layer) {
 
 std::string doc_has(Doc& d, int layer) {
   const std::string kind = doc_word(d, layer, "kind");
+  const core::LayerKind lk = core::parse_layer_kind(kind);
   std::string names;
   for (const DocValue& one : doc_values)
     if (doc_among(one.kinds, kind))
       names += std::string(names.empty() ? "" : " ") + one.name;
-  if (doc_among("video image text shape solid stage camera", kind))
+  if (core::layer_traits(lk).canScriptParams)
     for (const DocScript* sc : doc_scripts_on(d, layer))
       for (const DocValue& one : sc->values)
         names += std::string(names.empty() ? "" : " ") + one.name;
@@ -319,6 +321,9 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
   // sit below ten mostly unused cards.
   std::string all, besides;
   const std::string kind = doc_word(d, layer, "kind");
+  const core::LayerKind lk = core::parse_layer_kind(kind);
+  const bool isNullGroup =
+      lk == core::LayerKind::Shape && doc_word(d, layer, "shape") == "null";
   // Once the engine has built and evaluated this layer, only expose properties
   // the renderer actually read (plus any already set/keyed on the layer), so
   // inapplicable cards/properties hide automatically with no manual table.
@@ -328,31 +333,31 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
         it != d.on_stage.shown.end() && it->second.eval_used)
       shown = &it->second;
   }
+  struct PathOpExtras {
+    const char* op;
+    const char* extra1;
+    const char* extra2;
+  };
+  static constexpr PathOpExtras kPathOpExtras[] = {
+      {"zigzag", "zigzag_ridges", "zigzag_smooth"},
+      {"rough", "rough_detail", "rough_seed"},
+      {"trim", "trim_begin", "trim_offset"},
+      {"morph", "morph_to", "morph_steps"},
+      {"trail", "trail_length", nullptr},
+  };
   bool past = false;
   for (const DocCard& card : doc_cards) {
     past = past || card.later;
-    if (!strcmp(card.title, "Paths") && kind == "shape" &&
-        doc_word(d, layer, "shape") == "null")
+    if (card.kindsMask != 0 && !core::kind_in_mask(lk, card.kindsMask))
       continue;
+    if (card.excludeNull && isNullGroup) continue;
     if (card.when && card_reads(d, layer, card) == (card.is[0] == '!'))
       continue;
     std::string names;
-    // Cards marked "added" are hidden until asked for. By default the user sees
-    // Alight Motion's tiles for the layer kind (see LayerTools.kt in
-    // AbsentMotion: Color & Fill, Blending, Transform, Edit, Effects, and Speed
-    // for a video). The rest are shown by More. The canvas's own cards are
-    // shown together by Stage settings.
-    // Paths on text/image and Fill (stroke-only) on image stay tucked under More
-    // until a value is set so non-shape layers stay clean.
     const bool optional_for_kind =
-        (!strcmp(card.title, "Paths") && (kind == "image" || kind == "text")) ||
-        (!strcmp(card.title, "Fill") && kind == "image");
-    // Document/UI-driven cards are not read inside single-frame stage render.
-    const bool stage_driven =
-        shown != nullptr && strcmp(card.title, "Field Bus") != 0 &&
-        !doc_among("Audio Connect Element Group Datamosh Parent Drawing Room "
-                   "Temporal Lighting",
-                   card.title);
+        card.optionalForKinds != 0 &&
+        core::kind_in_mask(lk, card.optionalForKinds);
+    const bool stage_driven = shown != nullptr && card.stageDriven;
     bool said = (!card.added && !optional_for_kind) || layer == 0;
     for (const char* at = card.names; *at;) {
       const size_t len = strcspn(at, " ");
@@ -365,7 +370,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
         said = said || has_value;
         // A solid with no animation of its own has nothing to play.
         const bool still = (n == "animation" || n == "speed") &&
-                           kind == "solid" &&
+                           lk == core::LayerKind::Solid &&
                            doc_words(d, layer, "animation").empty();
         if (has.find(" " + n + " ") != std::string::npos && !still)
           names += (names.empty() ? "" : " ") + n;
@@ -385,16 +390,13 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
             names += (names.empty() ? "" : " ") + id + ":" + p;
         };
         add_prop(op);
-        if (op == "zigzag")
-          add_prop("zigzag_ridges"), add_prop("zigzag_smooth");
-        else if (op == "rough")
-          add_prop("rough_detail"), add_prop("rough_seed");
-        else if (op == "trim")
-          add_prop("trim_begin"), add_prop("trim_offset");
-        else if (op == "morph")
-          add_prop("morph_to"), add_prop("morph_steps");
-        else if (op == "trail")
-          add_prop("trail_length");
+        for (const auto& ex : kPathOpExtras) {
+          if (op == ex.op) {
+            if (ex.extra1) add_prop(ex.extra1);
+            if (ex.extra2) add_prop(ex.extra2);
+            break;
+          }
+        }
       }
     }
     if (!names.empty() && !said && more)
@@ -454,7 +456,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
       // Pixel image effects get a shared Composite fold (mask, output mode,
       // background colour, blend, opacity) so any shelf shader works cleanly on
       // objects without modifying its source.
-      const bool pixelFx = doc_among(doc_visible_kinds, kind) &&
+      const bool pixelFx = core::layer_traits(lk).isVisual &&
                            doc_fx_files({w}) && !doc_expression(d, w) &&
                            !solid_is(w) && !points_is(w);
       if (pixelFx) {
@@ -495,8 +497,7 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
              id + ":dash " + id + ":dash_offset " + id + ":stroke_align";
     }
   if (!besides.empty()) all += (all.empty() ? "" : "; ") + besides;
-  if (doc_among("video image text shape solid stage camera light",
-                doc_word(d, layer, "kind")))
+  if (core::kind_in_mask(lk, core::kMaskScriptCard))
     // The script's own card, holding the parameters its header declares.
     if (const std::vector<DocScript*> scs = doc_scripts_on(d, layer);
         !scs.empty()) {

@@ -14,7 +14,7 @@ import 'package:motolii/inspector/effect_drag_ghost.dart';
 import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
-import 'package:motolii/inspector/inspector_state.dart' show Kind;
+import 'package:motolii/inspector/inspector_state.dart' show LayerKind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/section.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
@@ -116,7 +116,7 @@ class _ValuesCardState extends State<ValuesCard> {
     // On a Group layer, Noise modulator pipes live inside the Group card itself.
     final footerSignals = [
       for (final line in cardSignals)
-        if (!(doc.kind == Kind.group &&
+        if (!(doc.kind == LayerKind.group &&
             isNoiseModPipe(line.pipe!) &&
             line.pipe!.amtProp != null))
           line,

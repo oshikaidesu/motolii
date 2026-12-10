@@ -155,7 +155,7 @@ void main() {
             width: 340,
             child: InspectorHost(
               layer: const InspectedLayer(
-                kind: Kind.text,
+                kind: LayerKind.text,
                 title: 'Title',
                 pickedCount: 2,
               ),
@@ -188,7 +188,7 @@ void main() {
             child: InspectorHost(
               key: const ValueKey('member-hdr'),
               layer: InspectedLayer(
-                kind: Kind.shape,
+                kind: LayerKind.shape,
                 title: 'Ring',
                 linkedByGroups: [
                   (id: 10, name: 'Glow Group', color: layerLabelColor(10)),

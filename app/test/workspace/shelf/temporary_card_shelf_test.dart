@@ -6,7 +6,7 @@ import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/inspected_layer.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
-import 'package:motolii/inspector/inspector_state.dart' show Kind;
+import 'package:motolii/inspector/inspector_state.dart' show LayerKind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
@@ -162,9 +162,9 @@ void main() {
         'struct Params {\n  /// @label(Ring) @range(0, 1) @default(0.5)\n  js_ring: f32,\n}',
         toneOf: () => InspectorSkin.toneLayer,
       );
-      final doc = InspectorValues(Kind.shape, cards: [card])
+      final doc = InspectorValues(LayerKind.shape, cards: [card])
         ..layer = InspectedLayer(
-          kind: Kind.shape,
+          kind: LayerKind.shape,
           cards: [card],
           movable: const ['HUD'],
         )

@@ -86,7 +86,7 @@ void main() {
             width: 300,
             child: InspectorHost(
               layer: InspectedLayer(
-                kind: Kind.group,
+                kind: LayerKind.group,
                 title: 'Linked Group',
                 cards: [_groupCard()],
               ),
@@ -194,7 +194,7 @@ void main() {
                             width: 280,
                             child: InspectorHost(
                               layer: InspectedLayer(
-                                kind: Kind.group,
+                                kind: LayerKind.group,
                                 title: 'Group',
                                 cards: [_groupCard()],
                               ),

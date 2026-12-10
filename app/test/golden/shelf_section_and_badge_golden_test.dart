@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
-import 'package:motolii/inspector/inspector_state.dart' show Kind;
+import 'package:motolii/inspector/inspector_state.dart' show LayerKind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart';
@@ -21,7 +21,7 @@ void main() {
   testWidgets('ShelfSection Title Case and ValuesCard flat badges', (
     tester,
   ) async {
-    final doc = InspectorValues(Kind.shape);
+    final doc = InspectorValues(LayerKind.shape);
     doc.actions = CardActions(
       cardTemporary: (name, _) => (
         isAgent: name == 'AgentDistort',

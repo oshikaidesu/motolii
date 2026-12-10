@@ -74,7 +74,7 @@ class SyncOwner {
 
 InspectorValues syncDoc() {
   final doc = InspectorValues(
-    Kind.shape,
+    LayerKind.shape,
     cards: [wgslCard('First', syncCard, toneOf: syncTone)],
   );
   addTearDown(doc.dispose);

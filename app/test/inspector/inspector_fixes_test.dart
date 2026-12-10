@@ -85,7 +85,7 @@ struct Fx {
 }
 ''';
         final card = wgslCard('Fx', wgsl, toneOf: _tone);
-        final doc = InspectorValues(Kind.shape, cards: [card]);
+        final doc = InspectorValues(LayerKind.shape, cards: [card]);
         addTearDown(doc.dispose);
         var returnError = false;
         final CardCustomUi ui = (
@@ -180,7 +180,7 @@ struct Text {
       'forwards route and route.at from _RangeValues to parent doc and safely retires ranges',
       (tester) async {
         final card = wgslCard('Text', textWgsl, toneOf: _tone);
-        final doc = InspectorValues(Kind.text, cards: [card]);
+        final doc = InspectorValues(LayerKind.text, cards: [card]);
         doc.strings['v_text'] = 'Hello World';
         doc.strings['v_fill'] = '#FFFFFF';
         addTearDown(() {
@@ -223,7 +223,7 @@ struct Text {
 
     testWidgets('TextNotebook consumes textToType on build', (tester) async {
       final card = wgslCard('Text', textWgsl, toneOf: _tone);
-      final doc = InspectorValues(Kind.text, cards: [card]);
+      final doc = InspectorValues(LayerKind.text, cards: [card]);
       doc.strings['v_text'] = 'Title';
       textToType = true;
       addTearDown(() {
@@ -259,7 +259,7 @@ struct Params {
       're-subscribes watchers when widget.id changes without remounting',
       (tester) async {
         final card = wgslCard('Params', wgsl, toneOf: _tone);
-        final doc = InspectorValues(Kind.shape, cards: [card]);
+        final doc = InspectorValues(LayerKind.shape, cards: [card]);
         addTearDown(doc.dispose);
         final paramA = card.params[0];
         final paramB = card.params[1];
@@ -297,7 +297,7 @@ struct Params {
       'clamps multi-field FieldSelection edits through each parameter typed() bounds',
       (tester) async {
         final card = wgslCard('Params', wgsl, toneOf: _tone);
-        final doc = InspectorValues(Kind.shape, cards: [card]);
+        final doc = InspectorValues(LayerKind.shape, cards: [card]);
         addTearDown(doc.dispose);
         doc.fields.pick('v_a');
         doc.fields.pick('v_opacity', add: true);
@@ -342,7 +342,7 @@ struct Flags {
 }
 ''';
       final card = wgslCard('Flags', wgsl, toneOf: _tone);
-      final doc = InspectorValues(Kind.shape, cards: [card]);
+      final doc = InspectorValues(LayerKind.shape, cards: [card]);
       addTearDown(doc.dispose);
 
       await tester.pumpWidget(
@@ -369,7 +369,7 @@ struct Stage {
 }
 ''';
       final card = wgslCard('Stage', wgsl, toneOf: _tone);
-      final doc = InspectorValues(Kind.none, cards: [card]);
+      final doc = InspectorValues(null, cards: [card]);
       addTearDown(doc.dispose);
 
       await tester.pumpWidget(
@@ -445,7 +445,7 @@ struct Text {
 }
 ''';
         final card = wgslCard('Text', textWgsl, toneOf: _tone);
-        final doc = InspectorValues(Kind.text, cards: [card]);
+        final doc = InspectorValues(LayerKind.text, cards: [card]);
         doc.strings['v_text'] = 'Text';
         addTearDown(() {
           textToType = false;
@@ -486,9 +486,9 @@ struct Text {
     );
 
     testWidgets('InspectorHeader shows multi-select count', (tester) async {
-      final doc = InspectorValues(Kind.text)
+      final doc = InspectorValues(LayerKind.text)
         ..layer = const InspectedLayer(
-          kind: Kind.text,
+          kind: LayerKind.text,
           title: 'Hero Title',
           pickedCount: 2,
         );
@@ -504,7 +504,7 @@ struct Text {
       expect(find.text('Hero Title'), findsOneWidget);
 
       doc.layer = const InspectedLayer(
-        kind: Kind.text,
+        kind: LayerKind.text,
         title: 'Hero Title',
         pickedCount: 3,
       );
@@ -517,7 +517,7 @@ struct Text {
     });
 
     test('InspectorValues.setKey syncs scale_x and scale_y when transform.link is active', () {
-      final doc = InspectorValues(Kind.shape)
+      final doc = InspectorValues(LayerKind.shape)
         ..numbers['v_scale_x'] = 100
         ..numbers['v_scale_y'] = 100;
       addTearDown(doc.dispose);
@@ -535,7 +535,7 @@ struct Text {
     });
 
     testWidgets('Section dims body when bypassed is true', (tester) async {
-      final doc = InspectorValues(Kind.shape);
+      final doc = InspectorValues(LayerKind.shape);
       addTearDown(doc.dispose);
       await tester.pumpWidget(
         _surface(
@@ -608,7 +608,7 @@ struct Text {
           'struct Transform {\n  x: f32,\n  y: f32,\n}',
           toneOf: () => const Color(0xFF000000),
         );
-        final doc = InspectorValues(Kind.shape, cards: [card])
+        final doc = InspectorValues(LayerKind.shape, cards: [card])
           ..actions = CardActions(
             onCardReset: (ids) => called.add('reset:${ids.join(",")}'),
             onCardCopy: (ids) => called.add('copy:${ids.join(",")}'),
@@ -668,8 +668,8 @@ struct Text {
     testWidgets(
       'InspectorHeader omits duplicate kind word and avoids FittedBox squish',
       (tester) async {
-        final doc = InspectorValues(Kind.text)
-          ..layer = const InspectedLayer(kind: Kind.text, title: 'Text');
+        final doc = InspectorValues(LayerKind.text)
+          ..layer = const InspectedLayer(kind: LayerKind.text, title: 'Text');
         addTearDown(doc.dispose);
 
         await tester.pumpWidget(

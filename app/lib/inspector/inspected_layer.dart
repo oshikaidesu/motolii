@@ -7,7 +7,7 @@ import 'package:motolii/inspector/inspector_state.dart';
 typedef LinkedByGroup = ({int id, String name, Color color});
 
 /// The layer the Inspector shows, as its caller describes it: its kind and name, and its cards.
-/// With no layer selected its kind is [Kind.none], and its cards are whatever the caller shows then.
+/// With no layer selected its kind is `null`, and its cards are whatever the caller shows then.
 class InspectedLayer {
   /// Creates the description of the layer an Inspector shows.
   const InspectedLayer({
@@ -30,8 +30,8 @@ class InspectedLayer {
     this.linkedByGroups = const [],
   });
 
-  /// The kind of the layer, or [Kind.none] when no layer is selected.
-  final Kind kind;
+  /// The kind of the layer, or `null` when no layer is selected.
+  final LayerKind? kind;
 
   /// The caller's name for the layer kind where the six kinds have none, such as video, image or solid. Null uses the kind's own name.
   final String? kindWord;

@@ -112,7 +112,7 @@ Future<void> _renderThemeGolden(
     int? detachingLayerId,
     KeyframeState keyState = KeyframeState.off,
   }) {
-    final doc = InspectorValues(Kind.shape, cards: [card])
+    final doc = InspectorValues(LayerKind.shape, cards: [card])
       ..numbers['v_volume'] = volume
       ..numbers['v_beats'] = 6
       ..strings['v_audio_fx'] = audioFx

@@ -61,21 +61,10 @@ void parse_transition_easing(const std::string& raw, core::Transition& out_tr,
   while (s < raw.size() && (raw[s] == ' ' || raw[s] == '\t')) ++s;
   size_t e = s;
   while (e < raw.size() && raw[e] != ' ' && raw[e] != '\t') ++e;
-  std::string head = raw.substr(s, e - s);
-  std::string low = head;
+  std::string low = raw.substr(s, e - s);
   for (char& ch : low)
     if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
-  if (low == "step") out_tr = core::Transition::Step;
-  else if (low == "crossfade") out_tr = core::Transition::Crossfade;
-  else if (low == "morph") out_tr = core::Transition::Morph;
-  else if (low == "lag") out_tr = core::Transition::Lag;
-  else if (low == "scramble") out_tr = core::Transition::Scramble;
-  else if (low == "quantum") out_tr = core::Transition::Quantum;
-  else if (low == "ising") out_tr = core::Transition::Ising;
-  else if (low == "cell") out_tr = core::Transition::Cell;
-  else if (low == "ortho") out_tr = core::Transition::Ortho;
-  else if (low == "lift") out_tr = core::Transition::Lift;
-  else if (low == "causal") out_tr = core::Transition::Causal;
+  out_tr = core::parse_transition(low);
   if (out_tr != core::Transition::Auto) {
     while (e < raw.size() && (raw[e] == ' ' || raw[e] == '\t')) ++e;
     out_curve = raw.substr(e);

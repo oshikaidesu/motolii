@@ -157,12 +157,7 @@ class _StageViewState extends State<StageView>
   bool _croppable(int? id) {
     if (id == null) return false;
     final l = widget.scene.layer(id);
-    return l != null &&
-        const {
-          LayerKind.shape,
-          LayerKind.text,
-          LayerKind.image,
-        }.contains(l.kind);
+    return l != null && l.kind.canCrop;
   }
 
   // Double-clicking a path layer enters vertex/handle edit mode; double-clicking another

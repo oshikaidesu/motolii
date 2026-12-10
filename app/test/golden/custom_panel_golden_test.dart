@@ -304,7 +304,7 @@ void main() {
                 padding: EdgeInsets.all(WindowTokens.gap),
                 child: InspectorHost(
                   layer: InspectedLayer(
-                    kind: Kind.shape,
+                    kind: LayerKind.shape,
                     title: 'Sample',
                     cards: [blurDecl],
                     movable: const ['Diagonal Blur'],

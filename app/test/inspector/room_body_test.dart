@@ -48,7 +48,7 @@ void main() {
     'RoomBody drags environment_rotate, cancels on Escape, resets on double-tap, and eliminates duplicate tiles in ValuesCard',
     (tester) async {
       final card = _roomCard();
-      final doc = InspectorValues(Kind.shape)
+      final doc = InspectorValues(LayerKind.shape)
         ..numbers['v_environment_rotate'] = 0
         ..numbers['v_environment'] = 1.5;
       addTearDown(doc.dispose);

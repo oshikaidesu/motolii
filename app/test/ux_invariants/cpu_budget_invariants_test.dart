@@ -49,7 +49,7 @@ void main() {
       'idle TimelineHeader, PanelHeader, and ValuesCard schedule 0 rebuilds over 60 frames',
       (tester) async {
         final ws = WorkspaceController();
-        final doc = InspectorValues(Kind.shape)..numbers['v_amount'] = 0.5;
+        final doc = InspectorValues(LayerKind.shape)..numbers['v_amount'] = 0.5;
         addTearDown(() {
           doc.dispose();
           ws.dispose();
@@ -237,7 +237,7 @@ void main() {
     testWidgets(
       'dragging 1 slider 60 steps does not rebuild sibling ValuesCards',
       (tester) async {
-        final doc = InspectorValues(Kind.shape)
+        final doc = InspectorValues(LayerKind.shape)
           ..numbers['v_blur'] = 4
           ..numbers['v_glow'] = 0.5
           ..numbers['v_grain'] = 0.2;

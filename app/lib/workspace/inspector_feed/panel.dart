@@ -58,7 +58,7 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/group_links.dart'
     show createLinkedGroup, linkingGroupsOf, setLayersLinkedToGroup;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
-    show groupBegin, groupEnd, soundLayer;
+    show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show
@@ -594,7 +594,7 @@ class _InspectorPanelState extends State<InspectorPane> {
   Widget build(BuildContext context) {
     final ws = WorkspaceScope.read(context),
         l = _layerOf(ws),
-        k = _kindOf(l),
+        k = l?.kind,
         own = widget.only == null,
         pinnedForeign = widget.pinnedForeign;
     final selectedLayer = own
@@ -719,7 +719,6 @@ class _InspectorPanelState extends State<InspectorPane> {
         key: ValueKey((k, l?.id)),
         layer: InspectedLayer(
           kind: k,
-          kindWord: _kindWord(ws, l?.id),
           cards: shownCards,
           title: l?.name,
           movable: isMulti || !own || l == null
@@ -760,8 +759,7 @@ class _InspectorPanelState extends State<InspectorPane> {
               isMulti ||
                   !own ||
                   (l != null &&
-                      (l.kind == LayerKind.audio ||
-                          layerWord(ws, l.id, 'kind') == 'light'))
+                      (l.kind == LayerKind.audio || l.kind == LayerKind.light))
               ? null
               : () {
                   // Opens Effects shelf for both layers and Stage (layer 0).
@@ -771,14 +769,7 @@ class _InspectorPanelState extends State<InspectorPane> {
           onCardRemove: isMulti || l == null
               ? null
               : (title, names) => removeCard(ws, l.id, title, names),
-          onAddStroke:
-              isMulti ||
-                  l == null ||
-                  !const {
-                    LayerKind.text,
-                    LayerKind.shape,
-                    LayerKind.image,
-                  }.contains(l.kind)
+          onAddStroke: isMulti || l == null || !l.kind.canStroke
               ? null
               : () => addStroke(ws, l.id),
           cardEdit: (title, names) {
@@ -1154,25 +1145,6 @@ class LayerCards extends StatelessWidget {
     pinnedForeign: pinnedForeign,
   );
 }
-
-/// The document's name for a layer's kind, for kinds the inspector's own [Kind] has no entry for (video, image, solid).
-String? _kindWord(WorkspaceController ws, int? id) {
-  if (id == null) return null;
-  final w = layerWord(ws, id, 'kind');
-  if (w == 'video' && soundLayer(ws, id)) return 'Sound';
-  return const {'video', 'image', 'solid', 'light'}.contains(w)
-      ? w.replaceRange(0, 1, w[0].toUpperCase())
-      : null;
-}
-
-Kind _kindOf(Layer? l) => switch (l?.kind) {
-  null => Kind.none,
-  LayerKind.text => Kind.text,
-  LayerKind.camera => Kind.camera,
-  LayerKind.environment => Kind.camera,
-  LayerKind.group => Kind.group,
-  _ => Kind.shape,
-};
 
 CardMetaInfo? _cardMetaOf(ShelfMeta? m) => m == null
     ? null

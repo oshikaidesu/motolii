@@ -4,30 +4,9 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/layer_colors.dart';
-import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/skin/layer_kind.dart';
 
-/// The kinds of layer the timeline distinguishes.
-enum LayerKind {
-  shape,
-  text,
-  image,
-  camera,
-  environment,
-  group,
-  particles,
-  audio,
-}
-
-Color layerKindColor(LayerKind k) => switch (k) {
-  LayerKind.shape => WindowTokens.toneShape,
-  LayerKind.text => WindowTokens.toneText,
-  LayerKind.image => WindowTokens.toneImage,
-  LayerKind.camera => WindowTokens.toneCamera,
-  LayerKind.environment => WindowTokens.toneText,
-  LayerKind.group => WindowTokens.toneGroup,
-  LayerKind.particles => WindowTokens.toneParticles,
-  LayerKind.audio => WindowTokens.toneAudio,
-};
+export 'package:motolii/skin/layer_kind.dart' show LayerKind, layerKindColor;
 
 /// One layer of the composition: when it is on, and where its keyframes are, in frames.
 class Layer {

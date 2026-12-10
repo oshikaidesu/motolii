@@ -111,7 +111,7 @@ void main() {
         }) => _surface(
           InspectorHost(
             layer: InspectedLayer(
-              kind: Kind.shape,
+              kind: LayerKind.shape,
               title: 'Lead',
               pickedCount: picked,
               totalPickedCount: total,

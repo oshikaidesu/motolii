@@ -8,7 +8,6 @@ import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/empty_state.dart';
 import 'package:motolii/inspector/inspector_header.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
-import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/host_cards.dart';
 import 'package:motolii/inspector/values_card.dart';
@@ -278,7 +277,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
     final isCardPinned = doc.actions.isCardPinned;
     final localPinned = <CardDeclaration>[];
     final items = <CardDeclaration?>[];
-    if (k != Kind.none) {
+    if (k != null) {
       final absorbed = _absorbedNames(doc.cards);
       final addAt = doc.actions.onAddEffect != null ? _addAt(doc) : -1;
       final q = _filter.trim().toLowerCase();
@@ -306,7 +305,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
     final foreignPinned = doc.actions.foreignPinnedCards?.call() ?? const [];
     final hasPinnedDock = localPinned.isNotEmpty || foreignPinned.isNotEmpty;
     final showTools =
-        k != Kind.none && (doc.cards.length >= 6 || _filter.isNotEmpty);
+        k != null && (doc.cards.length >= 6 || _filter.isNotEmpty);
     final allFolded =
         doc.cards.isNotEmpty &&
         doc.cards.every((c) => doc.flags['fold.${c.name}'] ?? false);
@@ -349,7 +348,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
           child: Column(
             children: [
               // The name and Animate switch stay pinned while the cards scroll under them.
-              if (k != Kind.none)
+              if (k != null)
                 Padding(
                   padding: EdgeInsets.fromLTRB(
                     InspectorSkin.gap,
@@ -486,7 +485,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
                 ),
               ),
               Expanded(
-                child: k == Kind.none
+                child: k == null
                     ? ListView(
                         controller: _scroll,
                         padding: EdgeInsets.all(InspectorSkin.gap),

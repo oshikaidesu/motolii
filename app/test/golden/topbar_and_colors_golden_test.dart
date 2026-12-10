@@ -183,7 +183,7 @@ class _GoldenEngine implements Motolii {
             },
             'value': {
               'start': 0.0,
-              'duration': -1.0,
+              'duration': 5.0,
               'visible': 1.0,
               'lock': 0.0,
               'parent': 0.0,

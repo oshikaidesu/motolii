@@ -2,6 +2,7 @@
 // drag overlays, in-place property mutations, and Reactive DAG updates.
 #include "core/dag.h"
 #include "core/document.h"
+#include "core/layer_traits.h"
 
 #include <gtest/gtest.h>
 
@@ -321,6 +322,32 @@ TEST(CoreDocument, HierarchyIndexAndEachGroupDagPropagation) {
             transformed.end());
   EXPECT_EQ(std::find(transformed.begin(), transformed.end(), 4),
             transformed.end());
+}
+
+TEST(CoreTraits, LayerTraitsAndTransitionTablesAreComplete) {
+  for (size_t i = 1; i < static_cast<size_t>(LayerKind::Count); ++i) {
+    const LayerKind k = static_cast<LayerKind>(i);
+    const LayerTraits& t = layer_traits(k);
+    EXPECT_EQ(t.kind, k);
+    EXPECT_EQ(parse_layer_kind(t.name), k);
+  }
+  EXPECT_EQ(parse_layer_kind("unknown"), LayerKind::Unknown);
+  EXPECT_TRUE(is_audio_kind("video"));
+  EXPECT_TRUE(is_audio_kind("audio"));
+  EXPECT_FALSE(is_audio_kind("shape"));
+  const LayerTraits nullTraits = layer_traits_for("shape", "null", "");
+  EXPECT_FALSE(nullTraits.canFill);
+  EXPECT_FALSE(nullTraits.canStroke);
+  EXPECT_FALSE(nullTraits.canFlatLook);
+  EXPECT_TRUE(layer_traits_for("image", "", ".png").canStroke);
+  EXPECT_FALSE(layer_traits_for("image", "", ".svg").canStroke);
+
+  for (size_t i = 0; i < static_cast<size_t>(Transition::Count); ++i) {
+    const Transition tr = static_cast<Transition>(i);
+    const char* name = transition_name(tr);
+    ASSERT_NE(name, nullptr);
+    EXPECT_EQ(parse_transition(name), tr);
+  }
 }
 
 }  // namespace

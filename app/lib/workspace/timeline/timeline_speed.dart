@@ -62,9 +62,7 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
   final _popover = MenuController();
   double? _draft;
 
-  bool get _canStretch =>
-      widget.layer.kind != LayerKind.camera &&
-      widget.layer.kind != LayerKind.group;
+  bool get _canStretch => widget.layer.kind.canTimeStretch;
 
   double _currentSpeed() => projectOpen(widget.ws)
       ? timeline_service.layerSpeed(widget.ws, widget.layer.id)

@@ -1,8 +1,8 @@
 import 'package:motolii/inspector/inspector_protocol.dart';
 
-enum KeyframeState { off, anim, at }
+export 'package:motolii/skin/layer_kind.dart' show LayerKind;
 
-enum Kind { shape, text, camera, group, none }
+enum KeyframeState { off, anim, at }
 
 /// How multi-selected numeric edits apply to peer layers: relative offset ([delta]) or exact alignment ([set]).
 enum MultiEditOp { delta, set }

@@ -43,7 +43,7 @@ void main() {
     ], toneOf: () => WindowTokens.toneText);
 
     InspectorValues makeDoc(double deg, double bright) {
-      final doc = InspectorValues(Kind.shape)
+      final doc = InspectorValues(LayerKind.shape)
         ..numbers['v_environment_rotate'] = deg
         ..numbers['v_environment'] = bright;
       addTearDown(doc.dispose);

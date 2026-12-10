@@ -134,7 +134,7 @@ void main() {
       data: const MediaQueryData(size: Size(372, 900)),
       child: InspectorHost(
         layer: InspectedLayer(
-          kind: Kind.text,
+          kind: LayerKind.text,
           title: 'Hello',
           cards: [
             wgslCard('Text', _text, toneOf: () => const Color(0xFF9AA4B2)),

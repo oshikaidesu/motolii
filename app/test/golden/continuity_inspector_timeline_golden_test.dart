@@ -143,9 +143,9 @@ Future<void> _renderContinuityGolden(
 
   final card = _transformCard();
 
-  final lockedDoc = InspectorValues(Kind.shape, cards: [card])
+  final lockedDoc = InspectorValues(LayerKind.shape, cards: [card])
     ..layer = InspectedLayer(
-      kind: Kind.shape,
+      kind: LayerKind.shape,
       kindWord: 'Video',
       title: 'Interview_A.mp4',
       cards: [card],
@@ -154,18 +154,18 @@ Future<void> _renderContinuityGolden(
     ..actions = CardActions(onUnlock: () {});
   addTearDown(lockedDoc.dispose);
 
-  final hiddenDoc = InspectorValues(Kind.text)
+  final hiddenDoc = InspectorValues(LayerKind.text)
     ..layer = const InspectedLayer(
-      kind: Kind.text,
+      kind: LayerKind.text,
       title: 'Lower Third',
       hidden: true,
     )
     ..actions = CardActions(onShow: () {});
   addTearDown(hiddenDoc.dispose);
 
-  final soloDoc = InspectorValues(Kind.shape)
+  final soloDoc = InspectorValues(LayerKind.shape)
     ..layer = const InspectedLayer(
-      kind: Kind.shape,
+      kind: LayerKind.shape,
       title: 'Background Plate',
       soloDimmed: true,
     );

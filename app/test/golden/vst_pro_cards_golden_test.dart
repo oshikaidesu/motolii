@@ -109,7 +109,7 @@ Widget _cardCol({
         ),
         InspectorHost(
           layer: InspectedLayer(
-            kind: Kind.shape,
+            kind: LayerKind.shape,
             title: 'Hero Layer',
             cards: [decl],
             movable: [cardTitle],

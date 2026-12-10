@@ -26,7 +26,7 @@ void main() {
     );
 
     InspectorValues makeDoc({int target = 0, bool picking = false}) {
-      final doc = InspectorValues(Kind.camera)
+      final doc = InspectorValues(LayerKind.camera)
         ..numbers['v_rotate_x'] = -12
         ..numbers['v_rotate_y'] = 24
         ..numbers['v_rotate'] = 0

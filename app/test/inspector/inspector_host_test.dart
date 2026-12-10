@@ -41,7 +41,7 @@ struct First {
 ''';
 
 InspectedLayer _layer({
-  Kind kind = Kind.shape,
+  LayerKind kind = LayerKind.shape,
   String wgsl = _card,
   String? title,
   String? kindWord,
@@ -147,7 +147,7 @@ void main() {
       expect(bench.seen.builds, 1);
       expect(
         (doc.kind, doc.name, doc.numbers['v_amount'], doc.numbers['v_x']),
-        (Kind.shape, 'Blob', 7, 0),
+        (LayerKind.shape, 'Blob', 7, 0),
       );
       expect(doc.layer, same(layer));
       expect(doc.actions, same(actions));
@@ -190,10 +190,10 @@ void main() {
       expect(() => first.addListener(() {}), throwsFlutterError);
 
       await bench.pump(
-        layer: _layer(kind: Kind.text, wgsl: _cardOneMore),
+        layer: _layer(kind: LayerKind.text, wgsl: _cardOneMore),
       );
       expect(bench.seen.doc, isNot(same(second)));
-      expect((bench.seen.doc.kind, bench.seen.builds), (Kind.text, 3));
+      expect((bench.seen.doc.kind, bench.seen.builds), (LayerKind.text, 3));
       expect(() => second.addListener(() {}), throwsFlutterError);
     },
   );
@@ -382,7 +382,7 @@ void main() {
       bench.owner.told.clear();
 
       await bench.pump(
-        layer: _layer(kind: Kind.text, wgsl: _cardOneMore),
+        layer: _layer(kind: LayerKind.text, wgsl: _cardOneMore),
         edits: nextOwner.edits,
       );
       expect(secondDoc.inGesture, isFalse);

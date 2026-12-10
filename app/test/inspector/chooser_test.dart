@@ -14,7 +14,7 @@ import '../main_tests_only.dart';
 const _options = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta'];
 
 Future<InspectorValues> _show(WidgetTester tester, {double? at}) async {
-  final doc = InspectorValues(Kind.shape);
+  final doc = InspectorValues(LayerKind.shape);
   addTearDown(doc.dispose);
   if (at != null) doc.numbers['v_mode'] = at;
   await tester.pumpWidget(
