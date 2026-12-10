@@ -2,7 +2,7 @@
 // prepends pure spec-compliant GLSL ES 1.00 / 3.00 preludes for Google ANGLE.
 #include "gpu/angle_prelude.h"
 
-#include <rapidjson/document.h>
+#include "base/json.h"
 
 #include <cctype>
 #include <set>

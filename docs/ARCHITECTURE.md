@@ -17,7 +17,7 @@ Motolii pairs a Flutter desktop frontend (`app/`) with a C++ engine (`engine/`, 
 |---|---|---|
 | **Dart ↔ C++** (`dart:ffi`) | `engine/entry/motolii.h` → `app/lib/bridge/motolii_bindings.dart` → `app/lib/bridge/motolii.dart` | Single render thread (`engine/entry/render_thread.h`) owns SQLite + GPU. Async write queue + immutable snapshots ([`app/BRIDGE.md`](app/BRIDGE.md)). Zero-copy preview via `engine/stage/live.h` ↔ `app/macos/Runner/MainFlutterWindow.swift`. |
 | **C++ ↔ Rust** (staticlib) | **Only** `engine/community/css/`: 4 headers (`css.h`, `svg.h`, `text.h`, `sys_load.h`) ↔ `.rs` via Corrosion (`LOCKED`) | Plain C ABI (`*_new` / `*_at` / `*_free`, caller buffers). **Zero Rust→C++ callbacks**, **zero GPU/SQLite access**. Standalone: `cd engine/community/css && cargo test`. |
-| **C++ ↔ Rust** (IPC) | `engine/community/after_effects_plugin/ae_worker_proc.h` ↔ `src/main.rs` (`aexlo`) | Out-of-process `motolii_ae_worker` over timed stdin/stdout RGBA8 pipe; hard-kill teardown isolates native `.plugin`/`.aex` crashes. |
+| **C++ ↔ Rust** (IPC) | `engine/base/worker_proc.h` (`ae_plugin.h`) ↔ `src/main.rs` (`aexlo`) | Out-of-process `motolii_ae_worker` over timed stdin/stdout RGBA8 pipe under shared `WorkerProc` OS sandbox; hard-kill teardown isolates native `.plugin`/`.aex` crashes. |
 | **C++ ↔ JS / Lua** | `engine/community/quickjs/`, `engine/community/aviutl/`, `engine/community/worker/` | Per-script `JSRuntime`/`lua_State` with user-configurable limits ([`CODING.md`](CODING.md)); WebGPU/TSL runs via `shelves/runners/dawn_webgpu_runner.mjs` (`dawn.node` zero-copy `IOSurface`). |
 
 ## Reusable building-block map (check before writing new code)
@@ -26,13 +26,14 @@ Before writing a new control, overlay, gesture handler, card, or disk helper, lo
 
 | Need | Folder | Reusable entry points |
 |---|---|---|
-| **Buttons, chips, switches, number fields, headers** | `app/lib/widgets/primitives/` | `controls.dart` (`Pressable`, `Chip`, `Segmented`, `IconPress`), `number_field.dart`, `panel_header.dart`, `tool_strip.dart` |
+| **Buttons, chips, switches, number fields, search, headers** | `app/lib/widgets/primitives/` | `controls.dart` (`Pressable`, `Chip`, `Segmented`, `IconPress`), `number_field.dart`, `mini_slider.dart`, `search_field.dart`, `grid_columns.dart`, `panel_header.dart`, `tool_strip.dart` |
 | **Modals, context menus, popovers, tooltips** | `app/lib/widgets/overlays/` | `modal_card.dart`, `context_menu.dart`, `more_menu.dart`, `tip.dart` |
 | **Gestures, trackpad, text & IME guards** | `app/lib/widgets/gestures/` | `gestures.dart`, `two_finger_gestures.dart`, `text_gestures.dart`, `ime_guard.dart` |
-| **Glyphs, painters, bento layout** | `app/lib/widgets/painting/` | `app_glyphs.dart`, `glyphs.dart`, `paint_helpers.dart`, `grid_columns.dart` |
-| **Skinnable forms & JS Custom UI** | `app/lib/widgets/forms/`, `app/lib/widgets/custom_ui/` | `forms.dart`, `panel_renderer.dart` |
-| **Inspector core, reusable controls & cards** | `app/lib/inspector/`, `controls/`, `cards/` | `values_card.dart`, `inspector_number_field.dart`, `noise_modulator.dart`, `parameter_grid.dart` |
-| **Disk, OS, project, media & shelf storage** | `app/lib/storage/{io,project,media,fonts,shelf,agent}/` | `disk.dart`, `json_file.dart`, `pasteboard_files.dart`, `project_files.dart`, `script_watch.dart` |
+| **Glyphs & painters** | `app/lib/widgets/painting/` | `app_glyphs.dart`, `glyphs.dart`, `paint_helpers.dart` |
+| **Skinnable forms & JS Custom UI** | `app/lib/widgets/forms/`, `app/lib/widgets/custom_ui/` | `forms.dart`, `panel_renderer.dart`, `error_banner.dart` |
+| **Inspector core, reusable controls & cards** | `app/lib/inspector/`, `controls/`, `cards/` | `values_card.dart`, `inspector_number_field.dart`, `controls/chooser.dart`, `noise_modulator.dart`, `parameter_grid.dart` |
+| **Disk, OS, project, media & shelf storage** | `app/lib/storage/{io,project,media,fonts,shelf,agent}/` | `io/disk.dart`, `io/bounded_map.dart`, `io/open_in_host.dart`, `io/json_file.dart`, `project/project_files.dart`, `media/picture_files.dart` |
+| **C++ engine shared base utilities** | `engine/base/` | `worker_proc.h`, `subprocess.h`, `color.h`, `hash.h`, `text_util.h`, `file_read.h`, `json.h`, `search_path.h` |
 
 ## Code Graph entry map
 
@@ -51,6 +52,6 @@ Start `search_graph` / `trace_path` from these root symbols instead of scanning 
 | **Expressions & AE** | `host_prelude.js`, `lottie_shim.js`, `script_reads.cpp`, `shelves/motolii-host.d.ts` | [`design/expression_host_api.md`](design/expression_host_api.md) |
 | **Signals & Morph** | `doc_sample` / `doc_number` (`engine/document/evaluate/value_at.cpp`), `doc_key_word` (`engine/document/edit/keys_put.cpp`) | [`design/signals.md`](design/signals.md) |
 | **Camera & Depth** | `doc_view_camera_of` (`engine/document/evaluate/camera.cpp`), `camera_gestures.dart`, `depth.dart` | [`design/camera_target_mode.md`](design/camera_target_mode.md) |
-| **ACP & System-1 router** | `AcpChatSession` (`app/lib/workspace/agent/acp_chat_session.dart`), `MotoliiMcpBridge` (`app/lib/workspace/state/extensions/mcp/motolii_mcp_bridge.dart`), `motolii_embed_texts` (`engine/entry/calls_map.cpp`) | [`design/acp_system1_routing.md`](design/acp_system1_routing.md) |
+| **ACP & System-1 router** | `AcpChatSession` (`app/lib/workspace/agent/acp_chat_session.dart`), `MotoliiMcpBridge` (`app/lib/workspace/state/extensions/mcp/motolii_mcp_bridge.dart`) | [`design/acp_system1_routing.md`](design/acp_system1_routing.md) |
 | **Shelves, packs & credits** | `doc_folders` (`engine/shelf/shelf_folders.h`), `motoliiShelves` (`app/lib/bridge/engine_paths.dart`), `ShelfMeta`, `writeCreditsFile` | [`design/effect_licences.md`](design/effect_licences.md), [`design/motoliipack.md`](design/motoliipack.md) |
 | **Upstream patches & release** | `engine/deps/patches/`, `packaging/macos/bundle_app.sh`, `packaging/shelves_manifest.py` | [`design/release_and_delta_updates.md`](design/release_and_delta_updates.md), [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) |

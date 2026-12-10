@@ -9,9 +9,6 @@ headers:
 functions:
   include:
     - 'motolii_.*'
-  leaf:
-    include:
-      - 'motolii_broken_count'   # (read every picture, no wait: as the hand wrote it)
 structs:
   include:
     - 'Motolii.*'   # (the engine's own types only: not those stdint.h brings in)

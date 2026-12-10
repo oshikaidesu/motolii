@@ -127,11 +127,6 @@ int motolii_map(const float* points, int n, int dims, double* xy);
    file. Any thread. Returns 0 on failure. */
 int motolii_likeness(const char* model, const unsigned char* rgba, int n,
                      int dims, float* out);
-/* Encodes each of n UTF-8 texts into a dims-float L2-normalized embedding using
-   a local ONNX text encoder (e.g. multilingual_e5_small_int8.onnx with sibling
-   *_vocab.tsv). Any thread. Returns n on success, or 0 if unavailable. */
-int motolii_embed_texts(const char* model, const char* const* texts, int n,
-                        int dims, float* out);
 /* Writes a thumbnail .png of the video, `wide` pixels wide, taken `fraction` (0
    to 1) of the way through it. */
 int motolii_thumbnail_at(const char* video, const char* png, int wide,
@@ -228,15 +223,9 @@ const char* motolii_easing_names(Motolii* m);
    the project, at progress u through the span. Returns how far the value has
    gone, 0 at the beginning and 1 at the end. */
 double motolii_easing_at(Motolii* m, const char* easing, double u);
-/* Reads a property as the preview shows it at a time, and writes it to *is.
-   Returns 1 if the property has a value, and 0 if it has none. */
-int motolii_shows(Motolii* m, int layer, const char* name, double at,
-                  double* is);
 /* Returns a layer's word property by name (kind, file, shape, blend, text,
    fill), or "" if it has none. Valid until the next call. */
 const char* motolii_word(Motolii* m, int layer, const char* name);
-/* Returns a property's discrete/word value evaluated at time `at`. */
-const char* motolii_word_at(Motolii* m, int layer, const char* name, double at);
 /* Returns the unified Sample of ANY property at time `at` as a single TSV line:
    "word\t<a>\t<b>\t<u>\t<how>" or "num\t<a>\t<b>\t<u>\t<how>". */
 const char* motolii_sample(Motolii* m, int layer, const char* name, double at);
@@ -468,13 +457,6 @@ const double* motolii_time_numbers(Motolii* m, int* count);
    closes itself, as motolii_close does. post NULL: no listener. */
 void motolii_add_listener(Motolii* m, bool (*post)(int64_t port, void* message),
                           int64_t port);
-/* Returns main-thread stalls or missed frames recorded since open, one per
-   line ("hh:mm:ss.mmm <name> <duration>"), or "" if none. */
-const char* motolii_broken(Motolii* m);
-/* Returns how many times the app's thread waited, or the engine took over 1/60
-   s to draw a frame, by its own clock or the GPU's, since watching began. Reads
-   without waiting. */
-long motolii_broken_count(Motolii* m);
 /* Returns every keyframe of the project, one per line. Valid until the next
  * call. */
 const char* motolii_list(Motolii* m);
@@ -521,8 +503,6 @@ const char* motolii_fx_titles(Motolii* m, int layer);
 int motolii_play(Motolii* m, int playing);
 /* Returns the preview's current time. */
 double motolii_now(Motolii* m);
-/* Samples process CPU %, busiest-core CPU %, and system RAM % (0..100) via sysinfo. */
-void motolii_sys_load(double* cpu_pct, double* peak_core_pct, double* ram_pct);
 /* Returns the engine layer/property schema JSON derived directly from kinds.h. */
 const char* motolii_schema_json();
 #if defined(_WIN32) && defined(MOTOLII_EXPORTS)

@@ -73,23 +73,6 @@ bool placed(const char* name) {
   return std::filesystem::is_directory(
       std::filesystem::absolute(name, ec).parent_path(), ec);
 }
-void broke_one(Motolii* m, const char* why) {
-  const auto now = std::chrono::system_clock::now();
-  const std::time_t at = std::chrono::system_clock::to_time_t(now);
-  std::tm tm{};
-  localtime_r(&at, &tm);
-  char line[240];
-  std::snprintf(line, sizeof line, "%02d:%02d:%02d.%03d %s", tm.tm_hour,
-                tm.tm_min, tm.tm_sec,
-                (int)(std::chrono::duration_cast<std::chrono::milliseconds>(
-                          now.time_since_epoch())
-                          .count() %
-                      1000),
-                why);
-  m->watch.broke.push_back(line);
-  if (m->watch.broke.size() > 200) m->watch.broke.pop_front();
-  m->watch.broken++;
-}
 
 }  // namespace motolii
 
@@ -246,17 +229,4 @@ int motolii_rate(Motolii* m) {
     const double r = doc_number(*m->d, 0, "frame_rate", 0, (double)RATE);
     return r > 0.5 ? (int)std::lround(r) : RATE;
   });
-}
-// Takes no lock, because the app may ask for this on every frame.
-long motolii_broken_count(Motolii* m) { return m->watch.broken.load(); }
-// Returns the records made while watching, one per line, or "" if none. Valid
-// until the next call.
-const char* motolii_broken(Motolii* m) {
-  if (!m) return "";
-  std::lock_guard<std::mutex> h(m->render_thread.asked_lock);
-  std::string& out = said_word();
-  out.clear();
-  for (const std::string& one : m->watch.broke)
-    out += (out.empty() ? "" : "\n") + one;
-  return out.c_str();
 }

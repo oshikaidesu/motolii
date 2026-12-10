@@ -66,7 +66,9 @@ enum class ParamTag : uint8_t {
 
 bool ensure_worker(AePluginRun& r) {
   if (r.proc.alive()) return true;
-  if (!r.proc.start(ae_plugin_worker(), "--serve", r.file)) {
+  const std::string exe = ae_plugin_worker();
+  const WorkerLaunchPolicy pol = ae_worker_policy(exe, r.file);
+  if (!r.proc.start({exe, "--serve", r.file}, &pol)) {
     r.trouble = "motolii_ae_worker failed to start";
     return false;
   }
@@ -75,7 +77,7 @@ bool ensure_worker(AePluginRun& r) {
   if (!r.proc.read_all(magic, 4, kRenderTimeoutMs) ||
       std::memcmp(magic, "AEW3", 4) != 0) {
     r.trouble = "worker failed to load plugin";
-    r.proc.stop();
+    r.proc.stop(0);
     return false;
   }
   return true;

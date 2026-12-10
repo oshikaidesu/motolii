@@ -11,11 +11,10 @@
 #include <string>
 #include <vector>
 
-#include <rapidjson/document.h>
-#include <rapidjson/stringbuffer.h>
-#include <rapidjson/writer.h>
+#include "base/json.h"
 
 #include "base/file_read.h"
+#include "base/text_util.h"
 #include "community/quickjs/script.h"
 #include "shelf/shelf_folders.h"
 
@@ -23,18 +22,9 @@ namespace motolii {
 
 namespace {
 
-std::string json_str(const std::string& s) {
-  rapidjson::StringBuffer sb;
-  rapidjson::Writer<rapidjson::StringBuffer> w(sb);
-  w.String(s.data(), (rapidjson::SizeType)s.size());
-  return sb.GetString();
-}
+std::string json_str(const std::string& s) { return json_quote(s); }
 
-std::string trim_cell(std::string s) {
-  while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.erase(0, 1);
-  while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.pop_back();
-  return s;
-}
+std::string trim_cell(const std::string& s) { return trim_ascii(s); }
 
 // Parses RFC-4180 CSV (supports quoted fields, embedded commas/newlines, ""
 // escapes, and UTF-8 BOM).

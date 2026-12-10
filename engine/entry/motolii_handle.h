@@ -55,8 +55,6 @@ struct Motolii {
   motolii::Playback playback;
   // The changes queued by motolii_later and their answers (calls_later.h).
   motolii::LaterCalls later;
-  // The watch on the app's main thread (calls_time.h).
-  motolii::MainThreadWatch watch;
   // The window's snapshots of the document (snapshot.h).
   motolii::Snapshots snapshots;
 };

@@ -37,6 +37,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "base/color.h"
 #include "base/file_read.h"
 #include "community/quickjs/script.h"
 #include "document/document.h"
@@ -569,20 +570,12 @@ void doc_look(Doc& d) {
       std::vector<float> rampAt;
       for (std::string tok; tokens >> tok;) {
         const size_t mark = tok.find('@');
-        const std::string hex = tok.substr(0, mark);
-        if ((hex.size() != 6 && hex.size() != 8) ||
-            hex.find_first_not_of("0123456789abcdefABCDEF") !=
-                std::string::npos)
-          continue;
-        const long rgb = std::strtol(hex.substr(0, 6).c_str(), nullptr, 16);
-        const float a = hex.size() == 8
-                            ? (float)std::strtol(hex.substr(6).c_str(), nullptr,
-                                                 16) /
-                                  255.f
-                            : 1.f;
-        ramp.push_back(float4{(float)((rgb >> 16) & 255) / 255.f,
-                              (float)((rgb >> 8) & 255) / 255.f,
-                              (float)(rgb & 255) / 255.f, a});
+        const std::string_view hex =
+            mark == std::string::npos ? std::string_view(tok)
+                                      : std::string_view(tok).substr(0, mark);
+        float rgba[4];
+        if (!parse_hex_rgba(hex, rgba)) continue;
+        ramp.push_back(float4{rgba[0], rgba[1], rgba[2], rgba[3]});
         rampAt.push_back(
             mark == std::string::npos
                 ? -1.f

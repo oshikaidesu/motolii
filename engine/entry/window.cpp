@@ -17,7 +17,6 @@
 
 #include "base/posix.h"
 #include "base/search_path.h"
-#include "community/css/sys_load.h"
 #include "document/card_table.h"
 #include "document/document.h"
 #include "entry/motolii.h"
@@ -285,6 +284,3 @@ int motolii_play(Motolii* m, int playing) {
 }
 // Returns the current time in seconds.
 double motolii_now(Motolii* m) { return m ? m->playback.now.load() : 0.0; }
-void motolii_sys_load(double* cpu_pct, double* peak_core_pct, double* ram_pct) {
-  motolii_sys_load_raw(cpu_pct, peak_core_pct, ram_pct);
-}

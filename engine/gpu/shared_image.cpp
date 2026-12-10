@@ -123,7 +123,6 @@ struct SharedImage::Impl {
   uint64_t dxgi_fence_value = 0;
   bool use_keyed_mutex = false;
   std::vector<DxgiFencePoint> pending_for_dawn;
-  std::vector<DxgiFencePoint> pending_for_external;
 #endif
 
   WGPUSharedTextureMemory dawn_mem = nullptr;
@@ -308,7 +307,6 @@ struct SharedImage::Impl {
     if (iosurface) CFRelease(iosurface);
 #elif defined(_WIN32)
     clear_dxgi_fences(pending_for_dawn);
-    clear_dxgi_fences(pending_for_external);
     if (dxgi_fence_handle) CloseHandle(dxgi_fence_handle);
     if (dxgi_fence) dxgi_fence->Release();
     if (dxgi_handle) CloseHandle(dxgi_handle);
@@ -342,114 +340,11 @@ SharedImageOrigin SharedImage::origin() const {
 void SharedImage::set_origin(SharedImageOrigin o) {
   if (impl_) impl_->origin = o;
 }
-bool SharedImage::is_cleared() const { return impl_ && impl_->cleared; }
 void SharedImage::set_cleared(bool cleared) {
   if (impl_) impl_->cleared = cleared;
 }
 bool SharedImage::last_sync_used_shared_fence() const {
   return impl_ && impl_->last_used_shared_fence;
-}
-bool SharedImage::uses_keyed_mutex() const {
-#if defined(_WIN32)
-  return impl_ && impl_->use_keyed_mutex;
-#else
-  return false;
-#endif
-}
-const std::string& SharedImage::external_fence_name() const {
-  static const std::string empty;
-#if defined(_WIN32)
-  return impl_ ? impl_->dxgi_fence_name : empty;
-#else
-  return empty;
-#endif
-}
-bool SharedImage::enqueue_external_fence(void* native_fence_handle,
-                                         uint64_t signaled_value) {
-  if (!impl_ || !native_fence_handle) return false;
-#if defined(__APPLE__)
-  CFRetain(native_fence_handle);
-  impl_->pending_for_dawn.push_back({native_fence_handle, signaled_value});
-  return true;
-#elif defined(_WIN32)
-  HANDLE dup = nullptr;
-  if (!DuplicateHandle(GetCurrentProcess(),
-                       static_cast<HANDLE>(native_fence_handle),
-                       GetCurrentProcess(), &dup, 0, FALSE,
-                       DUPLICATE_SAME_ACCESS) ||
-      !dup) {
-    return false;
-  }
-  impl_->pending_for_dawn.push_back({dup, signaled_value});
-  return true;
-#else
-  (void)signaled_value;
-  return false;
-#endif
-}
-bool SharedImage::export_dawn_fence(void** native_fence_handle_out,
-                                    uint64_t* signaled_value_out) const {
-  if (native_fence_handle_out) *native_fence_handle_out = nullptr;
-  if (signaled_value_out) *signaled_value_out = 0;
-  if (!impl_) return false;
-#if defined(__APPLE__)
-  if (impl_->pending_for_angle.empty()) return false;
-  const auto& fp = impl_->pending_for_angle.back();
-  if (!fp.mtl_event) return false;
-  if (native_fence_handle_out) {
-    CFRetain(fp.mtl_event);
-    *native_fence_handle_out = fp.mtl_event;
-  }
-  if (signaled_value_out) *signaled_value_out = fp.value;
-  return true;
-#elif defined(_WIN32)
-  if (impl_->pending_for_external.empty()) return false;
-  const auto& fp = impl_->pending_for_external.back();
-  if (!fp.handle) return false;
-  if (native_fence_handle_out) {
-    HANDLE dup = nullptr;
-    if (!DuplicateHandle(GetCurrentProcess(), fp.handle, GetCurrentProcess(),
-                         &dup, 0, FALSE, DUPLICATE_SAME_ACCESS) ||
-        !dup) {
-      return false;
-    }
-    *native_fence_handle_out = dup;
-  }
-  if (signaled_value_out) *signaled_value_out = fp.value;
-  return true;
-#else
-  return false;
-#endif
-}
-bool SharedImage::wait_dawn_fence_cpu(uint32_t timeout_ms) {
-#if defined(_WIN32)
-  if (!impl_) return false;
-  if (impl_->pending_for_external.empty()) return true;
-  Microsoft::WRL::ComPtr<ID3D12Device> d3d =
-      dawn::native::d3d12::GetD3D12Device(impl_->dawn_device);
-  if (!d3d) return false;
-  for (const auto& fp : impl_->pending_for_external) {
-    if (!fp.handle) continue;
-    Microsoft::WRL::ComPtr<ID3D12Fence> fence;
-    if (FAILED(d3d->OpenSharedHandle(fp.handle, IID_PPV_ARGS(&fence))) ||
-        !fence) {
-      return false;
-    }
-    if (fence->GetCompletedValue() >= fp.value) continue;
-    HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!ev) return false;
-    const HRESULT hr = fence->SetEventOnCompletion(fp.value, ev);
-    const DWORD waited =
-        SUCCEEDED(hr) ? WaitForSingleObject(ev, timeout_ms) : WAIT_FAILED;
-    CloseHandle(ev);
-    if (waited != WAIT_OBJECT_0) return false;
-  }
-  clear_dxgi_fences(impl_->pending_for_external);
-  return true;
-#else
-  (void)timeout_ms;
-  return true;
-#endif
 }
 WGPUTexture SharedImage::dawn_texture() const {
   return impl_ ? impl_->dawn_tex : nullptr;
@@ -828,8 +723,6 @@ void SharedImage::end_dawn() {
       }
     }
 #elif defined(_WIN32)
-    // Clear stale exported fences so repeated end_dawn() calls do not leak handles.
-    clear_dxgi_fences(impl_->pending_for_external);
     for (size_t i = 0; i < ended.fenceCount && i < ended.signaledValueCount;
          ++i) {
       if (!ended.fences[i]) continue;
@@ -840,16 +733,8 @@ void SharedImage::end_dawn() {
       wgpuSharedFenceExportInfo(ended.fences[i], &exp);
       if (exp.type == WGPUSharedFenceType_DXGISharedHandle &&
           dxgi_info.handle) {
-        HANDLE dup = nullptr;
-        if (DuplicateHandle(GetCurrentProcess(),
-                            static_cast<HANDLE>(dxgi_info.handle),
-                            GetCurrentProcess(), &dup, 0, FALSE,
-                            DUPLICATE_SAME_ACCESS) &&
-            dup) {
-          impl_->pending_for_external.push_back({dup, ended.signaledValues[i]});
-          impl_->dxgi_fence_value = ended.signaledValues[i];
-          impl_->last_used_shared_fence = true;
-        }
+        impl_->dxgi_fence_value = ended.signaledValues[i];
+        impl_->last_used_shared_fence = true;
       }
     }
 #endif

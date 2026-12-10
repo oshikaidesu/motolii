@@ -14,8 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "base/worker_proc.h"
 #include "community/quickjs/script.h"
-#include "community/worker/worker_proc.h"
 #include "community/worker/worker_shm.h"
 #include "gpu/shared_image.h"
 #include "stage/effects/screen_fx.h"

@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "base/worker_proc.h"
 #include "community/after_effects_plugin/ae_plugin.h"
-#include "community/after_effects_plugin/ae_worker_proc.h"
 #include "stage/effects/screen_fx.h"
 #include "stage/render/render_stage.h"
 
@@ -24,7 +24,7 @@ struct AePluginRun {
   AePluginInfo info;
 
   // Persistent isolated worker process (POSIX + Windows).
-  AeWorkerProc proc;
+  WorkerProc proc;
 
   // Reusable staging buffers on the Filament side to avoid per-frame allocs.
   Stage* stage = nullptr;

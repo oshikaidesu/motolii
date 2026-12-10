@@ -9,6 +9,8 @@
 #include <glslang/Include/intermediate.h>
 #include <glslang/MachineIndependent/localintermediate.h>
 #include <glslang/Public/ShaderLang.h>
+
+#include "base/text_util.h"
 #include "sca/builtinResource.h"
 
 namespace motolii {
@@ -18,13 +20,6 @@ namespace {
 void glsl_init() {
   static std::once_flag once;
   std::call_once(once, [] { glslang::InitializeProcess(); });
-}
-
-bool is_ident_start(char c) {
-  return std::isalpha((unsigned char)c) || c == '_';
-}
-bool is_ident_char(char c) {
-  return std::isalnum((unsigned char)c) || c == '_';
 }
 
 // Strips #version, #extension, and #line directives from source text.

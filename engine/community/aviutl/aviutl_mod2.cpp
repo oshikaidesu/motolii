@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -11,14 +9,13 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
-#include <set>
-#include <sstream>
 #include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
 
 #include "base/text_util.h"
+#include "base/worker_proc.h"
 #include "community/aviutl/aviutl.h"
 #include "community/aviutl/aviutl_fx.h"
 #include "community/aviutl/aviutl_mod2_proto.h"
@@ -32,16 +29,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#else
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#ifdef __APPLE__
-#include <pwd.h>
-#endif
 #endif
 
 namespace motolii {
@@ -99,120 +86,6 @@ std::string find_mod2_file(const std::string& script_file,
 #ifndef _WIN32
 
 constexpr uint32_t kMaxMod2ReplyBytes = 256u * 1024u * 1024u;
-
-std::vector<std::string> build_clean_mod2_env() {
-  std::string tmpdir = "/tmp";
-  if (const char* env_tmp = std::getenv("TMPDIR"); env_tmp && env_tmp[0] == '/')
-    tmpdir = env_tmp;
-  return {
-      "PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
-      "LANG=C.UTF-8",
-      "LC_ALL=C.UTF-8",
-      "TMPDIR=" + tmpdir,
-      "HOME=/nonexistent",
-  };
-}
-
-#ifdef __APPLE__
-bool sbpl_escape(const std::string& raw, std::string& out) {
-  out.clear();
-  out.reserve(raw.size() + 8);
-  for (unsigned char c : raw) {
-    if (c < 0x20 || c == 0x7f) return false;
-    if (c == '\\' || c == '"') out.push_back('\\');
-    out.push_back(static_cast<char>(c));
-  }
-  return !out.empty();
-}
-
-void collect_path_variants(const std::string& raw,
-                           std::set<std::string>& out) {
-  if (raw.empty()) return;
-  out.insert(raw);
-  std::error_code ec;
-  const auto canon = std::filesystem::weakly_canonical(raw, ec);
-  if (!ec && !canon.empty()) out.insert(canon.generic_string());
-}
-
-void emit_path_rules(std::ostringstream& sb, const char* op,
-                     const std::set<std::string>& paths, bool is_literal) {
-  if (paths.empty()) return;
-  sb << "(" << op;
-  const char* pred = is_literal ? "literal" : "subpath";
-  std::string esc;
-  for (const auto& p : paths) {
-    if (sbpl_escape(p, esc)) sb << " (" << pred << " \"" << esc << "\")";
-  }
-  sb << ")\n";
-}
-
-std::string resolve_user_home() {
-  if (const char* h = std::getenv("HOME"); h && h[0] == '/') return h;
-  if (struct passwd* pw = getpwuid(getuid()); pw && pw->pw_dir && pw->pw_dir[0])
-    return pw->pw_dir;
-  return {};
-}
-
-// Denies network, fork, file writes (except /dev/null), and sensitive home
-// credential stores while allowing read of arbitrary user/test .mod2 paths.
-std::string build_mod2_seatbelt_profile(const std::string& worker_exe) {
-  std::ostringstream sb;
-  sb << "(version 1)\n"
-     << "(deny default)\n"
-     << "(import \"system.sb\")\n"
-     << "(deny network*)\n"
-     << "(deny process-fork)\n";
-
-  std::set<std::string> exec_literals;
-  collect_path_variants(worker_exe, exec_literals);
-  emit_path_rules(sb, "allow process-exec", exec_literals, true);
-
-  sb << "(allow mach-lookup)\n"
-     << "(allow sysctl-read)\n"
-     << "(allow file-read-metadata)\n";
-
-  std::set<std::string> dylib_dirs = {"/System", "/usr", "/Library"};
-  {
-    std::error_code ec;
-    const auto exe_real = std::filesystem::weakly_canonical(worker_exe, ec);
-    const auto parent =
-        (!ec && !exe_real.empty())
-            ? exe_real.parent_path()
-            : std::filesystem::path(worker_exe).parent_path();
-    if (!parent.empty())
-      collect_path_variants(parent.generic_string(), dylib_dirs);
-  }
-  emit_path_rules(sb, "allow file-map-executable", dylib_dirs, false);
-
-  sb << "(allow file-read* (subpath \"/\"))\n";
-  if (const std::string home = resolve_user_home(); !home.empty()) {
-    static constexpr const char* kSensitiveRel[] = {
-        ".ssh",
-        ".aws",
-        ".gnupg",
-        ".kube",
-        ".netrc",
-        ".config",
-        ".docker",
-        ".npmrc",
-        ".pypirc",
-        ".git-credentials",
-        "Library/Keychains",
-        "Library/Cookies",
-    };
-    std::set<std::string> denied_reads;
-    for (const char* rel : kSensitiveRel)
-      collect_path_variants(
-          (std::filesystem::path(home) / rel).generic_string(), denied_reads);
-    emit_path_rules(sb, "deny file-read*", denied_reads, false);
-  }
-
-  sb << "(deny file-write*)\n"
-     << "(allow file-write* (literal \"/dev/null\") "
-        "(literal \"/dev/dtracehelper\"))\n";
-  return sb.str();
-}
-#endif
 
 struct ByteWriter {
   std::vector<uint8_t> buf;
@@ -346,7 +219,7 @@ class Mod2Host {
   bool load(const std::string& path, Mod2Loaded& out, std::string& err) {
     std::lock_guard<std::mutex> lock(mtx_);
     if (auto it = cache_.find(path);
-        it != cache_.end() && pid_ > 0 && it->second.gen == gen_) {
+        it != cache_.end() && proc_.alive() && it->second.gen == gen_) {
       out = it->second;
       return true;
     }
@@ -386,7 +259,7 @@ class Mod2Host {
     (void)mod_id;
     (void)fn_idx;
     std::lock_guard<std::mutex> lock(mtx_);
-    if (pid_ <= 0 || gen != gen_) {
+    if (!proc_.alive() || gen != gen_) {
       err = ".mod2 worker restarted; reload required";
       return false;
     }
@@ -395,159 +268,54 @@ class Mod2Host {
 
  private:
   bool ensure_started_locked(std::string& err) {
-    if (pid_ > 0) return true;
+    if (proc_.alive()) return true;
     const std::filesystem::path exe = doc_engine("out/motolii_mod2_worker");
     std::error_code ec;
     if (!std::filesystem::is_regular_file(exe, ec)) {
       err = "motolii_mod2_worker not found at " + exe.generic_string();
       return false;
     }
-    int p2c[2] = {-1, -1}, c2p[2] = {-1, -1};
-    if (pipe(p2c) != 0 || pipe(c2p) != 0) {
-      if (p2c[0] >= 0) close(p2c[0]), close(p2c[1]);
-      err = "pipe() failed";
-      return false;
-    }
-    fcntl(p2c[1], F_SETFD, FD_CLOEXEC);
-    fcntl(c2p[0], F_SETFD, FD_CLOEXEC);
-#ifdef F_SETNOSIGPIPE
-    fcntl(p2c[1], F_SETNOSIGPIPE, 1);
-#endif
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, p2c[0], STDIN_FILENO);
-    posix_spawn_file_actions_adddup2(&fa, c2p[1], STDOUT_FILENO);
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    posix_spawn_file_actions_addinherit_np(&fa, STDERR_FILENO);
-    posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
-#endif
     const std::string worker_path = exe.generic_string();
-    std::vector<std::string> arg_storage;
-#ifdef __APPLE__
+    WorkerLaunchPolicy pol;
     const char* unsandboxed = std::getenv("MOTOLII_UNSANDBOXED_MOD2");
-    const bool use_sandbox =
-        !(unsandboxed && std::strcmp(unsandboxed, "1") == 0);
-    if (use_sandbox) {
-      arg_storage = {
-          "/usr/bin/sandbox-exec",
-          "-p",
-          build_mod2_seatbelt_profile(worker_path),
-          "--",
-          worker_path,
-      };
-    } else {
-      arg_storage = {worker_path};
-    }
-#else
-    arg_storage = {worker_path};
-#endif
-    std::vector<char*> argv;
-    argv.reserve(arg_storage.size() + 1);
-    for (auto& a : arg_storage) argv.push_back(a.data());
-    argv.push_back(nullptr);
-
-    std::vector<std::string> env_storage = build_clean_mod2_env();
-    std::vector<char*> envp;
-    envp.reserve(env_storage.size() + 1);
-    for (auto& e : env_storage) envp.push_back(e.data());
-    envp.push_back(nullptr);
-
-    pid_t pid = -1;
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    const int sp = posix_spawn(&pid, argv[0], &fa, &attr, argv.data(),
-                               envp.data());
-    posix_spawnattr_destroy(&attr);
-#else
-    posix_spawn_file_actions_addclose(&fa, p2c[0]);
-    posix_spawn_file_actions_addclose(&fa, p2c[1]);
-    posix_spawn_file_actions_addclose(&fa, c2p[0]);
-    posix_spawn_file_actions_addclose(&fa, c2p[1]);
-    const int sp = posix_spawn(&pid, argv[0], &fa, nullptr, argv.data(),
-                               envp.data());
-#endif
-    posix_spawn_file_actions_destroy(&fa);
-    close(p2c[0]);
-    close(c2p[1]);
-    if (sp != 0 || pid <= 0) {
-      close(p2c[1]);
-      close(c2p[0]);
-      err = "posix_spawn() failed";
+    pol.sandbox = !(unsandboxed && std::strcmp(unsandboxed, "1") == 0);
+    pol.allow_gpu = false;
+    pol.allow_read_all_except_secrets = true;
+    std::string tmpdir = "/tmp";
+    if (const char* env_tmp = std::getenv("TMPDIR");
+        env_tmp && env_tmp[0] == '/')
+      tmpdir = env_tmp;
+    pol.env["TMPDIR"] = tmpdir;
+    const auto exe_real = std::filesystem::weakly_canonical(exe, ec);
+    const auto parent =
+        (!ec && !exe_real.empty()) ? exe_real.parent_path() : exe.parent_path();
+    if (!parent.empty()) pol.allow_dylib.push_back(parent.generic_string());
+    if (!proc_.start({worker_path}, &pol)) {
+      err = "motolii_mod2_worker failed to start";
       return false;
     }
-    pid_ = pid;
-    to_child_ = p2c[1];
-    from_child_ = c2p[0];
     ++gen_;
     cache_.clear();
     return true;
   }
 
   void stop_locked() {
-    if (to_child_ >= 0) close(to_child_), to_child_ = -1;
-    if (from_child_ >= 0) close(from_child_), from_child_ = -1;
-    if (pid_ > 0) {
-      kill(pid_, SIGKILL);
-      waitpid(pid_, nullptr, 0);
-      pid_ = -1;
-    }
+    proc_.stop(0);
     cache_.clear();
-  }
-
-  bool write_timed(const uint8_t* p, size_t n, int timeout_ms,
-                   std::string& err) {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-    while (n > 0) {
-      const int rem = (int)std::chrono::duration_cast<std::chrono::milliseconds>(
-                          deadline - std::chrono::steady_clock::now())
-                          .count();
-      if (rem <= 0) return err = ".mod2 worker write timeout", false;
-      struct pollfd pfd{to_child_, POLLOUT, 0};
-      const int pr = poll(&pfd, 1, rem);
-      if (pr < 0 && errno == EINTR) continue;
-      if (pr <= 0) return err = ".mod2 worker write failed", false;
-      const ssize_t w = write(to_child_, p, n);
-      if (w < 0 && errno == EINTR) continue;
-      if (w <= 0) return err = ".mod2 worker closed pipe", false;
-      p += w;
-      n -= (size_t)w;
-    }
-    return true;
-  }
-
-  bool read_timed(uint8_t* p, size_t n, int timeout_ms, std::string& err) {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-    while (n > 0) {
-      const int rem = (int)std::chrono::duration_cast<std::chrono::milliseconds>(
-                          deadline - std::chrono::steady_clock::now())
-                          .count();
-      if (rem <= 0) return err = ".mod2 worker read timeout", false;
-      struct pollfd pfd{from_child_, POLLIN, 0};
-      const int pr = poll(&pfd, 1, rem);
-      if (pr < 0 && errno == EINTR) continue;
-      if (pr <= 0) return err = ".mod2 worker read failed", false;
-      const ssize_t r = read(from_child_, p, n);
-      if (r < 0 && errno == EINTR) continue;
-      if (r <= 0) return err = ".mod2 worker exited unexpectedly", false;
-      p += r;
-      n -= (size_t)r;
-    }
-    return true;
   }
 
   bool rpc_locked(const std::vector<uint8_t>& req, std::vector<uint8_t>& reply,
                   int timeout_ms, std::string& err) {
     const uint32_t req_len = (uint32_t)req.size();
-    if (!write_timed((const uint8_t*)&req_len, 4, timeout_ms, err) ||
-        (req_len && !write_timed(req.data(), req_len, timeout_ms, err))) {
+    if (!proc_.write_all((const uint8_t*)&req_len, 4, timeout_ms) ||
+        (req_len && !proc_.write_all(req.data(), req_len, timeout_ms))) {
+      err = ".mod2 worker write failed";
       stop_locked();
       return false;
     }
     uint32_t rep_len = 0;
-    if (!read_timed((uint8_t*)&rep_len, 4, timeout_ms, err)) {
+    if (!proc_.read_all((uint8_t*)&rep_len, 4, timeout_ms)) {
+      err = ".mod2 worker read failed";
       stop_locked();
       return false;
     }
@@ -557,7 +325,8 @@ class Mod2Host {
       return false;
     }
     reply.resize(rep_len);
-    if (rep_len && !read_timed(reply.data(), rep_len, timeout_ms, err)) {
+    if (rep_len && !proc_.read_all(reply.data(), rep_len, timeout_ms)) {
+      err = ".mod2 worker read failed";
       stop_locked();
       return false;
     }
@@ -565,9 +334,7 @@ class Mod2Host {
   }
 
   std::mutex mtx_;
-  pid_t pid_ = -1;
-  int to_child_ = -1;
-  int from_child_ = -1;
+  WorkerProc proc_;
   uint64_t gen_ = 0;
   std::map<std::string, Mod2Loaded> cache_;
 };

@@ -108,15 +108,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   // Draw once more when a bend changes the outline after the snapshot, so the
   // window's box catches up without waiting for the drag to end.
   uint64_t bent_seen = 0;
-  // Skip judging the first frames while materials compile.
-  const auto opened_at = last;
-  // True while something moves. False in the first 2 s (material compile).
-  const auto moving = [m, opened_at](uint64_t drew_before, uint64_t beat) {
-    return m->watch.watching &&
-           std::chrono::steady_clock::now() - opened_at >
-               std::chrono::seconds(2) &&
-           (m->playback.playing || (drew_before && beat - drew_before <= 2));
-  };
   // Drive live preview at the display's native VSync (0 = uncapped); project
   // frame_rate only governs final export and timeline frame numbering.
   m->display.beat.reset(thermion::FrameScheduler::create(0));
@@ -296,27 +287,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       if (m->live && !m->playback.playing && m->resolution.scale != 1.0 &&
           !std::getenv("MOTOLII_SCALE"))
         stage_scale(m), m->render_thread.changed = true;
-      if (m->live && beat != m->display.drew_at &&
-          (m->playback.playing || m->render_thread.changed) && !ready &&
-          beat != m->display.busy_at) {
-        m->display.busy_at = beat;
-        // GPU missed this beat: still finishing the previous frame.
-        if (moving(m->display.drew_at, beat)) {
-          const auto last = m->s->renderer->getFrameInfoHistory(1);
-          const double gpu = !last.empty() && last[0].gpuFrameComplete > 0
-                                 ? (double)(last[0].gpuFrameComplete -
-                                            last[0].backendBeginFrame) /
-                                       1e6
-                                 : 0.0;
-          char why[160];
-          std::snprintf(why, sizeof why,
-                        "the inside's picture on the GPU: not done at the beat "
-                        "(its last took %.1f ms)",
-                        gpu);
-          std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-          broke_one(m, why);
-        }
-      }
       if (!m->live || beat == m->display.drew_at ||
           !(m->playback.playing || m->render_thread.changed) || !ready) {
         last = m->playback.playing || !ready ? last : t;
@@ -366,7 +336,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         }
       }
       last = t;
-      const uint64_t drew_before = m->display.drew_at;
       {
         std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
         m->display.drew_at = beat;
@@ -519,19 +488,6 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
            m->resolution.gpu_ms > m->resolution.budget)) {
         if (++m->playback.cache.heavy_streak >= 2)
           stage_cache_mark_needed(m->playback.cache);
-      }
-      // A frame took the render thread longer than a beat to make, so the next
-      // beat came while it was busy. That is a missed 60 fps. It is reported
-      // with the time of each part.
-      if (ms(round_at, rendered) > BEAT_MS && moving(drew_before, beat)) {
-        char why[200];
-        std::snprintf(why, sizeof why,
-                      "the inside's picture %.1f ms (changes %.1f, the moment "
-                      "%.1f, drawing %.1f)",
-                      ms(round_at, rendered), ms(round_at, t), ms(t, evaluated),
-                      ms(evaluated, rendered));
-        std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-        broke_one(m, why);
       }
       // Redraw if a bend changed the outline after this frame's snapshot.
       m->render_thread.changed =

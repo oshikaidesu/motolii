@@ -65,8 +65,8 @@ filament::math::mat4 doc_shown_at(Doc& d, int layer, double now);
 bool doc_frame(Doc& d, int layer, double now, double* frame);
 // The value `name` of a layer as the stage shows it at `at`, into *is. Returns
 // 0 if the layer has no such value, 1 if the value is its own, 2 if a relation
-// or behaviour gives it. motolii_shows is this behind the C API's lock and
-// timing; the time snapshot asks it seven times a layer on every frame.
+// or behaviour gives it. The time snapshot asks it seven times a layer on every
+// frame.
 int doc_shows(Doc& d, int layer, const char* name, double at, double* is);
 // Camera-projected exact hit test at composition coordinates (x, y) in pixels
 // with edge tolerance `slop`. Writes up to `room` hit layer ids front-to-back

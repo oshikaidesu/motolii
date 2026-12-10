@@ -63,16 +63,6 @@ math::mat4 host_place(Doc& d, int layer, double now, int deeper = 0,
   return fn ? fn(d, layer, now, deeper, copy, member) : math::mat4{};
 }
 
-double host_stage_pixel(Doc& d, int layer, double at) {
-  const auto fn = doc_eval_host().stage_pixel;
-  return fn ? fn(d, layer, at) : 2.0 / std::max(1.0, doc_comp_high(d));
-}
-
-bool host_half(Doc& d, int layer, float2* half) {
-  const auto fn = doc_eval_host().half;
-  return fn && fn(d, layer, half, nullptr);
-}
-
 std::vector<int> host_layers(Doc& d) {
   const auto fn = doc_eval_host().layers;
   return fn ? fn(d) : doc_laid(d);
@@ -347,7 +337,7 @@ const ImagePixels* layer_pixels(Doc& d, int layer, double t,
 // when available, else composition-pixel dimensions from doc_half.
 bool layer_pixel_size(Doc& d, int layer, double t, float2* half, double* w,
                       double* h) {
-  if (!host_half(d, layer, half) || half->x <= 0.f || half->y <= 0.f)
+  if (!doc_eval_half(d, layer, half) || half->x <= 0.f || half->y <= 0.f)
     return false;
   // Fast-path: a shown p5.js sketch already knows its logical canvas pixel
   // dimensions without re-entering draw() or rasterizing a frame.
@@ -367,7 +357,7 @@ bool layer_pixel_size(Doc& d, int layer, double t, float2* half, double* w,
     *w = picture->w, *h = picture->h;
     return *w > 0 && *h > 0;
   }
-  const double px = host_stage_pixel(d, layer, t);
+  const double px = doc_eval_stage_pixel(d, layer, t);
   if (px <= 1e-9) return false;
   *w = 2.0 * (double)half->x / px;
   *h = 2.0 * (double)half->y / px;
@@ -561,8 +551,8 @@ void doc_script_reads(Doc& d, Script& run) {
     if (layer <= 0) return {kNaN, kNaN, kNaN, kNaN, kNaN, kNaN, kNaN, kNaN};
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     float2 half{0.f};
-    const bool has_half = host_half(d, layer, &half);
-    const double px = host_stage_pixel(d, layer, t);
+    const bool has_half = doc_eval_half(d, layer, &half);
+    const double px = doc_eval_stage_pixel(d, layer, t);
     double frame[8] = {};
     const auto frame_fn = doc_eval_host().frame;
     if (d.stage && d.stage->camera && frame_fn &&
@@ -590,7 +580,7 @@ void doc_script_reads(Doc& d, Script& run) {
     double w = 0, h = 0;
     if (!layer_pixel_size(d, layer, t, &half, &w, &h))
       return {std::nan(""), std::nan(""), std::nan("")};
-    const double px = host_stage_pixel(d, layer, t);
+    const double px = doc_eval_stage_pixel(d, layer, t);
     const math::double4 local{((x + 0.5) / w * 2.0 - 1.0) * (double)half.x,
                               (1.0 - (y + 0.5) / h * 2.0) * (double)half.y,
                               z * px, 1.0};
@@ -1076,6 +1066,16 @@ void doc_script_reads(Doc& d, Script& run) {
     return data_bind_json(target, row);
   };
   run.reads_host(std::move(host));
+}
+
+bool doc_eval_half(Doc& d, int layer, float2* half) {
+  const auto fn = doc_eval_host().half;
+  return fn && fn(d, layer, half, nullptr);
+}
+
+double doc_eval_stage_pixel(Doc& d, int layer, double at) {
+  const auto fn = doc_eval_host().stage_pixel;
+  return fn ? fn(d, layer, at) : 2.0 / std::max(1.0, doc_comp_high(d));
 }
 
 }  // namespace motolii

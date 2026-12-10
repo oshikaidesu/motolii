@@ -5,20 +5,16 @@
 #include <cmath>
 #include <cstring>
 
+#include "base/hash.h"
+
 namespace motolii::core {
 
 namespace {
 
-inline void mix_u64(uint64_t& h, uint64_t v) {
-  h ^= v;
-  h *= 1099511628211ull;
-}
+inline void mix_u64(uint64_t& h, uint64_t v) { fnv1a64_mix_u64(h, v); }
 
 inline void mix_str(uint64_t& h, const std::string& s) {
-  for (unsigned char c : s) {
-    h ^= c;
-    h *= 1099511628211ull;
-  }
+  h = fnv1a64(s, h);
   mix_u64(h, 0xff);
 }
 
@@ -276,8 +272,8 @@ uint64_t double_bits(double v) {
 bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
                           DagLayerCache& lc) {
   bool anyChanged = false;
-  uint64_t transformHash = 14695981039346656037ull;
-  uint64_t sourceHash = 14695981039346656037ull;
+  uint64_t transformHash = kFnv1aOffset;
+  uint64_t sourceHash = kFnv1aOffset;
   mix_str(sourceHash, l.kind);
   mix_u64(transformHash, (uint64_t)l.space);
   mix_u64(transformHash, l.postProcess ? 1ull : 0ull);
@@ -324,7 +320,7 @@ bool hash_layer_externals(DagGraph& graph, const Layer& l, uint64_t timeKey,
   for (const EffectStep& step : l.effects) {
     if (!step.enabled) continue;
     if (fxIdx >= lc.fx.size()) break;
-    uint64_t fxHash = 14695981039346656037ull;
+    uint64_t fxHash = kFnv1aOffset;
     mix_str(fxHash, step.file);
     mix_u64(fxHash, step.version);
     for (const auto& [pname, prop] : l.properties) {

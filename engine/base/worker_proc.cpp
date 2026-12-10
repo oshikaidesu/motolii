@@ -1,5 +1,5 @@
 // WorkerLaunchPolicy translation (macOS Seatbelt, Linux bwrap/prlimit, Win32 Job + sanitized env).
-#include "community/worker/worker_proc.h"
+#include "base/worker_proc.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -10,10 +10,13 @@
 #include <system_error>
 #include <unordered_map>
 
+#include "base/text_util.h"
+
 #ifdef _WIN32
 #include <cwchar>
-
-#include "base/text_util.h"
+#elif defined(__APPLE__)
+#include <pwd.h>
+#include <unistd.h>
 #elif defined(__linux__)
 #include <sys/resource.h>
 #include <unistd.h>
@@ -80,7 +83,7 @@ bool is_safe_runtime_prefix(const std::filesystem::path& raw) {
 // Exposes a custom runtime prefix (<prefix>/bin -> <prefix> and <prefix>/lib)
 // read-only so asdf/pyenv/conda/uv/mise/nvm runtimes can load their stdlib/libs.
 void collect_runtime_paths(const std::string& exe,
-                           std::set<std::string>& read_paths,
+                           std::set<std::string>* read_paths,
                            std::set<std::string>* dylib_dirs) {
   if (exe.empty()) return;
   std::set<std::filesystem::path> exe_variants;
@@ -93,19 +96,21 @@ void collect_runtime_paths(const std::string& exe,
     const auto parent = variant.parent_path();
     if (parent.empty()) continue;
     if (is_safe_runtime_prefix(parent)) {
-      collect_path_variants(parent.generic_string(), read_paths);
+      if (read_paths)
+        collect_path_variants(parent.generic_string(), *read_paths);
       if (dylib_dirs)
         collect_path_variants(parent.generic_string(), *dylib_dirs);
     }
     if (parent.filename() == "bin") {
       const auto prefix = parent.parent_path();
       if (is_safe_runtime_prefix(prefix)) {
-        collect_path_variants(prefix.generic_string(), read_paths);
+        if (read_paths)
+          collect_path_variants(prefix.generic_string(), *read_paths);
         const auto lib_dir = prefix / "lib";
         std::error_code lec;
         const bool has_lib = std::filesystem::is_directory(lib_dir, lec);
-        if (has_lib)
-          collect_path_variants(lib_dir.generic_string(), read_paths);
+        if (has_lib && read_paths)
+          collect_path_variants(lib_dir.generic_string(), *read_paths);
         if (dylib_dirs) {
           collect_path_variants(prefix.generic_string(), *dylib_dirs);
           if (has_lib)
@@ -141,9 +146,15 @@ void emit_path_rules(std::ostringstream& sb, const char* op,
   sb << ")\n";
 }
 
-// Builds a strict macOS Seatbelt profile: deny-default, no network, no fork,
-// read only system/runtime/Motolii/target-script paths, write only to explicit
-// non-executable SHM directories.
+std::string resolve_user_home() {
+  if (const char* h = std::getenv("HOME"); h && h[0] == '/') return h;
+  if (struct passwd* pw = getpwuid(getuid()); pw && pw->pw_dir && pw->pw_dir[0])
+    return pw->pw_dir;
+  return {};
+}
+
+// Builds a strict macOS Seatbelt profile: deny-default, no network (unless
+// requested), no fork, and explicit read/write/dylib allowlists.
 std::string build_seatbelt_profile(const std::string& exe,
                                    const WorkerLaunchPolicy& policy) {
   std::ostringstream sb;
@@ -166,11 +177,17 @@ std::string build_seatbelt_profile(const std::string& exe,
   emit_path_rules(sb, "allow process-exec", exec_literals, true);
   emit_path_rules(sb, "allow process-exec", exec_subpaths, false);
 
-  // Metal / Dawn / IOSurface GPU access requires IOKit + Mach compiler lookup.
-  sb << "(allow iokit-open)\n"
-     << "(allow mach-lookup)\n"
-     << "(allow ipc-posix-shm*)\n"
-     << "(allow file-read-metadata)\n";
+  if (policy.allow_gpu) {
+    // Metal / Dawn / IOSurface GPU access requires IOKit + Mach compiler lookup.
+    sb << "(allow iokit-open)\n"
+       << "(allow mach-lookup)\n"
+       << "(allow ipc-posix-shm*)\n"
+       << "(allow file-read-metadata)\n";
+  } else {
+    sb << "(allow mach-lookup)\n"
+       << "(allow sysctl-read)\n"
+       << "(allow file-read-metadata)\n";
+  }
   if (!policy.allow_issue_ext.empty()) {
     std::set<std::string> ext_paths;
     for (const auto& p : policy.allow_issue_ext)
@@ -178,32 +195,58 @@ std::string build_seatbelt_profile(const std::string& exe,
     emit_path_rules(sb, "allow file-issue-extension", ext_paths, false);
   }
 
-  std::set<std::string> dylib_dirs = {
-      "/System",
-      "/usr",
-      "/Library",
-      "/Applications/Xcode.app",
-      "/opt/homebrew",
-      "/usr/local",
-  };
-  std::set<std::string> read_paths = {
-      "/System",
-      "/usr",
-      "/Library",
-      "/Applications/Xcode.app",
-      "/opt/homebrew",
-      "/usr/local",
-      "/private/etc",
-      "/private/var/db",
-      "/dev",
-  };
-  collect_runtime_paths(exe, read_paths, &dylib_dirs);
+  std::set<std::string> dylib_dirs =
+      policy.allow_gpu
+          ? std::set<std::string>{"/System", "/usr", "/Library",
+                                  "/Applications/Xcode.app", "/opt/homebrew",
+                                  "/usr/local"}
+          : std::set<std::string>{"/System", "/usr", "/Library"};
   for (const auto& p : policy.allow_dylib) collect_path_variants(p, dylib_dirs);
-  emit_path_rules(sb, "allow file-map-executable", dylib_dirs, false);
 
-  for (const auto& p : policy.allow_read) collect_path_variants(p, read_paths);
-  for (const auto& p : policy.allow_write) collect_path_variants(p, read_paths);
-  emit_path_rules(sb, "allow file-read*", read_paths, false);
+  if (policy.allow_read_all_except_secrets) {
+    collect_runtime_paths(exe, nullptr, &dylib_dirs);
+    emit_path_rules(sb, "allow file-map-executable", dylib_dirs, false);
+    sb << "(allow file-read* (subpath \"/\"))\n";
+    if (const std::string home = resolve_user_home(); !home.empty()) {
+      static constexpr const char* kSensitiveRel[] = {
+          ".ssh",
+          ".aws",
+          ".gnupg",
+          ".kube",
+          ".netrc",
+          ".config",
+          ".docker",
+          ".npmrc",
+          ".pypirc",
+          ".git-credentials",
+          "Library/Keychains",
+          "Library/Cookies",
+      };
+      std::set<std::string> denied_reads;
+      for (const char* rel : kSensitiveRel)
+        collect_path_variants(
+            (std::filesystem::path(home) / rel).generic_string(), denied_reads);
+      emit_path_rules(sb, "deny file-read*", denied_reads, false);
+    }
+  } else {
+    std::set<std::string> read_paths = {
+        "/System",
+        "/usr",
+        "/Library",
+        "/Applications/Xcode.app",
+        "/opt/homebrew",
+        "/usr/local",
+        "/private/etc",
+        "/private/var/db",
+        "/dev",
+    };
+    collect_runtime_paths(exe, &read_paths, &dylib_dirs);
+    emit_path_rules(sb, "allow file-map-executable", dylib_dirs, false);
+
+    for (const auto& p : policy.allow_read) collect_path_variants(p, read_paths);
+    for (const auto& p : policy.allow_write) collect_path_variants(p, read_paths);
+    emit_path_rules(sb, "allow file-read*", read_paths, false);
+  }
 
   std::set<std::string> write_paths;
   for (const auto& p : policy.allow_write)
@@ -216,18 +259,6 @@ std::string build_seatbelt_profile(const std::string& exe,
   return sb.str();
 }
 #elif defined(_WIN32)
-std::string wide_to_utf8(const std::wstring& w) {
-  if (w.empty()) return {};
-  const int need = WideCharToMultiByte(
-      CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr,
-      nullptr);
-  if (need <= 0) return {};
-  std::string out(static_cast<size_t>(need), '\0');
-  WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
-                      out.data(), need, nullptr, nullptr);
-  return out;
-}
-
 bool is_win32_allowed_env(const std::wstring& name) {
   static constexpr const wchar_t* kAllowed[] = {
       L"SystemRoot", L"WINDIR", L"PATH", L"PATHEXT",
@@ -406,7 +437,7 @@ std::vector<std::string> wrap_linux_bwrap(const std::string& bwrap,
     collect_path_variants(p, write_paths);
 
   std::set<std::string> read_paths;
-  collect_runtime_paths(argv[0], read_paths, nullptr);
+  collect_runtime_paths(argv[0], &read_paths, nullptr);
   if (!policy.cwd.empty()) collect_path_variants(policy.cwd, read_paths);
   for (const auto& p : policy.allow_read) collect_path_variants(p, read_paths);
   for (const auto& p : policy.allow_exec) collect_path_variants(p, read_paths);
@@ -452,8 +483,10 @@ void apply_linux_rlimits(int pid) {
 
 }  // namespace
 
-WorkerProc::~WorkerProc() {
-  stop();
+WorkerProc::~WorkerProc() { stop(); }
+
+void WorkerProc::stop(int grace_ms) {
+  proc_.stop(grace_ms);
 #ifdef _WIN32
   close_win32_job(this);
 #endif
@@ -462,10 +495,17 @@ WorkerProc::~WorkerProc() {
 bool WorkerProc::start(const std::vector<std::string>& argv,
                        const WorkerLaunchPolicy* policy) {
   stop();
-#ifdef _WIN32
-  close_win32_job(this);
-#endif
   if (argv.empty() || argv[0].empty()) return false;
+  if (policy && policy->check_exe_exists) {
+    std::error_code ec;
+#ifdef _WIN32
+    if (!std::filesystem::exists(std::filesystem::path(utf8_to_wide(argv[0])),
+                                 ec))
+      return false;
+#else
+    if (!std::filesystem::exists(argv[0], ec)) return false;
+#endif
+  }
 
   std::vector<std::string> exec_args;
 #ifdef __APPLE__
@@ -482,18 +522,22 @@ bool WorkerProc::start(const std::vector<std::string>& argv,
 #elif defined(__linux__)
   if (policy && policy->sandbox) {
     const std::string bwrap =
-        find_linux_exe("bwrap", {"/usr/bin/bwrap", "/bin/bwrap",
-                                 "/usr/local/bin/bwrap"});
+        policy->allow_read_all_except_secrets
+            ? std::string{}
+            : find_linux_exe("bwrap", {"/usr/bin/bwrap", "/bin/bwrap",
+                                       "/usr/local/bin/bwrap"});
     if (!bwrap.empty()) {
       exec_args = wrap_linux_bwrap(bwrap, argv, *policy);
     } else {
-      static std::once_flag warn_once;
-      std::call_once(warn_once, [] {
-        std::fprintf(
-            stderr,
-            "[motolii] worker sandbox: bwrap unavailable on PATH; using "
-            "no-new-privs + prlimit fallback\n");
-      });
+      if (!policy->allow_read_all_except_secrets) {
+        static std::once_flag warn_once;
+        std::call_once(warn_once, [] {
+          std::fprintf(
+              stderr,
+              "[motolii] worker sandbox: bwrap unavailable on PATH; using "
+              "no-new-privs + prlimit fallback\n");
+        });
+      }
       const std::string setpriv =
           find_linux_exe("setpriv", {"/usr/bin/setpriv", "/bin/setpriv"});
       if (!setpriv.empty()) {
@@ -516,18 +560,22 @@ bool WorkerProc::start(const std::vector<std::string>& argv,
   SubprocessOptions opts;
   if (policy) {
     opts.cwd = policy->cwd;
-    opts.clean_env = true;
+    if (policy->clean_env) {
+      opts.clean_env = true;
 #ifdef _WIN32
-    build_win32_clean_env(*policy, opts.env);
+      build_win32_clean_env(*policy, opts.env);
 #else
-    opts.env = {
-        {"PATH", "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"},
-        {"LANG", "C.UTF-8"},
-        {"LC_ALL", "C.UTF-8"},
-        {"HOME", "/nonexistent"},
-    };
-    for (const auto& [k, v] : policy->env) opts.env[k] = v;
+      opts.env = {
+          {"PATH", "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"},
+          {"LANG", "C.UTF-8"},
+          {"LC_ALL", "C.UTF-8"},
+          {"HOME", "/nonexistent"},
+      };
+      for (const auto& [k, v] : policy->env) opts.env[k] = v;
 #endif
+    } else {
+      opts.env = policy->env;
+    }
   } else {
     opts.search_path = true;
   }

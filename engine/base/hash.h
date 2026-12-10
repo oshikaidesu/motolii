@@ -9,12 +9,13 @@
 // cache keys and change checks only.
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 
 namespace motolii {
 
-constexpr uint64_t kFnv1aOffset = 1469598103934665603ull;
+constexpr uint64_t kFnv1aOffset = 14695981039346656037ull;
 constexpr uint64_t kFnv1aPrime = 1099511628211ull;
 
 // Hashes [bytes, bytes+size).
@@ -44,6 +45,19 @@ inline uint64_t fnv1a64_mix(uint64_t h, uint8_t b) {
 inline void fnv1a64_mix(uint64_t& h, const void* bytes, size_t size) {
   h = fnv1a64(bytes, size, h);
 }
+
+// Mixes one 64-bit value into `h` in place.
+inline void fnv1a64_mix_u64(uint64_t& h, uint64_t v) {
+  h = (h ^ v) * kFnv1aPrime;
+}
+
+// Transparent string_view hash for zero-allocation unordered lookups.
+struct TransparentStringHash {
+  using is_transparent = void;
+  size_t operator()(std::string_view n) const {
+    return std::hash<std::string_view>{}(n);
+  }
+};
 
 }  // namespace motolii
 

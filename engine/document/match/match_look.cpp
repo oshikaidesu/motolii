@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "base/color.h"
 #include "community/absent_motion/absent_motion.h"
 #include "document/card_table.h"
 #include "document/cards.h"
@@ -58,20 +59,13 @@ void fill_colours(const std::string& fill, std::vector<float4>& ramp,
             ? -1.f
             : std::clamp(std::strtof(word.c_str() + mark + 1, nullptr), 0.f,
                          1.f));
-    const bool hex =
-        (one.size() == 6 || one.size() == 8) &&
-        one.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
-    const long c =
-        hex ? std::strtol(one.substr(0, 6).c_str(), nullptr, 16) : -1;
-    if (c < 0) {
+    long c = -1;
+    float there = 1.f;
+    if (!parse_hex_rgb24(one, c, &there)) {
       ramp.clear(), rgb = -1;
       break;
     }
     if (ramp.empty()) rgb = c;
-    const float there =
-        one.size() == 8
-            ? (float)std::strtol(one.substr(6).c_str(), nullptr, 16) / 255.f
-            : 1.f;
     ramp.push_back(float4{(float)((c >> 16) & 255) / 255.f,
                           (float)((c >> 8) & 255) / 255.f,
                           (float)(c & 255) / 255.f, there});

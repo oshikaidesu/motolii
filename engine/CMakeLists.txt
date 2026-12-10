@@ -205,9 +205,10 @@ target_include_directories(motolii_flags INTERFACE
 # ---- Modules: one target a folder, lowest first. A module lists the modules it includes headers from; CMake refuses
 # a cycle between them. To add a file, add it to its module below.
 
-# Small parts every module may use (JSON, subprocess, hashing, text/alpha utils).
+# Small parts every module may use (JSON, subprocess, sandboxed worker, hashing, text/alpha utils).
 add_library(motolii_base STATIC
-  base/subprocess.cpp)
+  base/subprocess.cpp
+  base/worker_proc.cpp)
 target_link_libraries(motolii_base PUBLIC motolii_flags)
 
 # Minimal single-source document and reactive differential DAG core.
@@ -350,7 +351,7 @@ target_link_libraries(motolii_shelf PUBLIC motolii_flags)
 
 # Shared glslang preprocessor and AST reflection frontend (zero-regex GLSL analysis).
 add_library(motolii_community_glsl STATIC $<TARGET_OBJECTS:glsl_frontend>)
-target_link_libraries(motolii_community_glsl PUBLIC motolii_flags filament_libraries)
+target_link_libraries(motolii_community_glsl PUBLIC motolii_flags motolii_base filament_libraries)
 
 # Adapter: sites code run as it is.
 add_library(motolii_community_sites STATIC
@@ -410,7 +411,7 @@ add_library(motolii_community_aviutl STATIC
   community/aviutl/aviutl_obj_effect.cpp
   community/aviutl/aviutl_pixels.cpp
   community/aviutl/aviutl_run.cpp)
-target_link_libraries(motolii_community_aviutl PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_shelf motolii_stage_render motolii_stage_effects)
+target_link_libraries(motolii_community_aviutl PUBLIC motolii_flags motolii_base motolii_community_quickjs motolii_gpu motolii_shelf motolii_community_isf motolii_stage_render motolii_stage_effects)
 target_sources(motolii_community_aviutl PRIVATE $<TARGET_OBJECTS:aviutl_translation>)
 if(APPLE)
   target_link_directories(motolii_community_aviutl PUBLIC ${HOMEBREW}/opt/luajit/lib)
@@ -478,13 +479,12 @@ endif()
 find_package(Jolt REQUIRED CONFIG PATHS ${THIRD_PARTY}/physics/JoltPhysics/Build/install NO_DEFAULT_PATH)
 add_library(motolii_community_jolt STATIC
   community/jolt/rigid_bodies.cpp)
-target_link_libraries(motolii_community_jolt PUBLIC motolii_flags)
+target_link_libraries(motolii_community_jolt PUBLIC motolii_flags motolii_base)
 target_link_libraries(motolii_community_jolt PRIVATE Jolt::Jolt)
 
 # Adapter: external expression workers (Python, Deno WebGPU, vork, etc.).
 add_library(motolii_community_worker STATIC
   community/worker/worker_shm.cpp
-  community/worker/worker_proc.cpp
   community/worker/worker_fx.cpp
   community/worker/worker_fx_runtime.cpp)
 target_link_libraries(motolii_community_worker PUBLIC motolii_flags motolii_base motolii_shelf motolii_community_quickjs motolii_gpu motolii_stage_effects)

@@ -1,8 +1,8 @@
 #ifndef MOTOLII_COMMUNITY_ISF_ISF_H_
 #define MOTOLII_COMMUNITY_ISF_ISF_H_
 
-// Reads ISF effect files (.fs) as .wgsl effect files. The conversion is done in
-// isf.cpp and cached on disk, so each file is converted only once per change.
+// Translates ISF (.fs) and GLSL/Shadertoy shaders to WGSL via glslang + Dawn
+// Tint and caches converted sources on disk.
 #include <cstdint>
 #include <string>
 #include <vector>

@@ -20,6 +20,7 @@
 #include "base/cache_folder.h"
 #include "base/file_read.h"
 #include "base/hash.h"
+#include "base/text_util.h"
 #include "community/quickjs/tgpu_compile.h"
 #include "gpu/angle_host.h"
 #include "gpu/angle_prelude.h"
@@ -47,19 +48,6 @@ std::string fx_source(const std::string& f) {
 }
 
 namespace {
-
-bool has_ident_word(const std::string& body, const char* w) {
-  const size_t len = std::strlen(w);
-  for (size_t p = 0; (p = body.find(w, p)) != std::string::npos; p += len) {
-    const bool leftOk = p == 0 || !(std::isalnum((unsigned char)body[p - 1]) ||
-                                    body[p - 1] == '_');
-    const bool rightOk =
-        p + len >= body.size() ||
-        !(std::isalnum((unsigned char)body[p + len]) || body[p + len] == '_');
-    if (leftOk && rightOk) return true;
-  }
-  return false;
-}
 
 bool is_transition_prep(const AnglePreparedGlsl& prep) {
   bool hasStart = false, hasEnd = false, hasProg = false;

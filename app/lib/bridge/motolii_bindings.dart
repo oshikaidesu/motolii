@@ -159,30 +159,6 @@ class MotoliiBindings {
         int Function(ffi.Pointer<Motolii>, int, ffi.Pointer<ffi.Double>)
       >();
 
-  ffi.Pointer<pkg_ffi.Utf8> motolii_broken(ffi.Pointer<Motolii> m) {
-    return _motolii_broken(m);
-  }
-
-  late final _motolii_brokenPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Pointer<Motolii>)
-        >
-      >('motolii_broken');
-  late final _motolii_broken = _motolii_brokenPtr
-      .asFunction<ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Pointer<Motolii>)>();
-
-  int motolii_broken_count(ffi.Pointer<Motolii> m) {
-    return _motolii_broken_count(m);
-  }
-
-  late final _motolii_broken_countPtr =
-      _lookup<ffi.NativeFunction<ffi.Long Function(ffi.Pointer<Motolii>)>>(
-        'motolii_broken_count',
-      );
-  late final _motolii_broken_count = _motolii_broken_countPtr
-      .asFunction<int Function(ffi.Pointer<Motolii>)>(isLeaf: true);
-
   ffi.Pointer<pkg_ffi.Utf8> motolii_cache(ffi.Pointer<Motolii> m) {
     return _motolii_cache(m);
   }
@@ -560,39 +536,6 @@ class MotoliiBindings {
       >('motolii_effects');
   late final _motolii_effects = _motolii_effectsPtr
       .asFunction<ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Pointer<Motolii>)>();
-
-  int motolii_embed_texts(
-    ffi.Pointer<pkg_ffi.Utf8> model,
-    ffi.Pointer<ffi.Pointer<pkg_ffi.Utf8>> texts,
-    int n,
-    int dims,
-    ffi.Pointer<ffi.Float> out,
-  ) {
-    return _motolii_embed_texts(model, texts, n, dims, out);
-  }
-
-  late final _motolii_embed_textsPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Int Function(
-            ffi.Pointer<pkg_ffi.Utf8>,
-            ffi.Pointer<ffi.Pointer<pkg_ffi.Utf8>>,
-            ffi.Int,
-            ffi.Int,
-            ffi.Pointer<ffi.Float>,
-          )
-        >
-      >('motolii_embed_texts');
-  late final _motolii_embed_texts = _motolii_embed_textsPtr
-      .asFunction<
-        int Function(
-          ffi.Pointer<pkg_ffi.Utf8>,
-          ffi.Pointer<ffi.Pointer<pkg_ffi.Utf8>>,
-          int,
-          int,
-          ffi.Pointer<ffi.Float>,
-        )
-      >();
 
   ffi.Pointer<pkg_ffi.Utf8> motolii_error(ffi.Pointer<Motolii> m) {
     return _motolii_error(m);
@@ -1869,39 +1812,6 @@ class MotoliiBindings {
         )
       >();
 
-  int motolii_shows(
-    ffi.Pointer<Motolii> m,
-    int layer,
-    ffi.Pointer<pkg_ffi.Utf8> name,
-    double at,
-    ffi.Pointer<ffi.Double> is$,
-  ) {
-    return _motolii_shows(m, layer, name, at, is$);
-  }
-
-  late final _motolii_showsPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Int Function(
-            ffi.Pointer<Motolii>,
-            ffi.Int,
-            ffi.Pointer<pkg_ffi.Utf8>,
-            ffi.Double,
-            ffi.Pointer<ffi.Double>,
-          )
-        >
-      >('motolii_shows');
-  late final _motolii_shows = _motolii_showsPtr
-      .asFunction<
-        int Function(
-          ffi.Pointer<Motolii>,
-          int,
-          ffi.Pointer<pkg_ffi.Utf8>,
-          double,
-          ffi.Pointer<ffi.Double>,
-        )
-      >();
-
   int motolii_size_of(
     ffi.Pointer<Motolii> m,
     ffi.Pointer<ffi.Int> wide,
@@ -2040,33 +1950,6 @@ class MotoliiBindings {
           int,
           ffi.Pointer<ffi.Double>,
           int,
-        )
-      >();
-
-  void motolii_sys_load(
-    ffi.Pointer<ffi.Double> cpu_pct,
-    ffi.Pointer<ffi.Double> peak_core_pct,
-    ffi.Pointer<ffi.Double> ram_pct,
-  ) {
-    return _motolii_sys_load(cpu_pct, peak_core_pct, ram_pct);
-  }
-
-  late final _motolii_sys_loadPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Void Function(
-            ffi.Pointer<ffi.Double>,
-            ffi.Pointer<ffi.Double>,
-            ffi.Pointer<ffi.Double>,
-          )
-        >
-      >('motolii_sys_load');
-  late final _motolii_sys_load = _motolii_sys_loadPtr
-      .asFunction<
-        void Function(
-          ffi.Pointer<ffi.Double>,
-          ffi.Pointer<ffi.Double>,
-          ffi.Pointer<ffi.Double>,
         )
       >();
 
@@ -2268,36 +2151,6 @@ class MotoliiBindings {
           ffi.Pointer<Motolii>,
           int,
           ffi.Pointer<pkg_ffi.Utf8>,
-        )
-      >();
-
-  ffi.Pointer<pkg_ffi.Utf8> motolii_word_at(
-    ffi.Pointer<Motolii> m,
-    int layer,
-    ffi.Pointer<pkg_ffi.Utf8> name,
-    double at,
-  ) {
-    return _motolii_word_at(m, layer, name, at);
-  }
-
-  late final _motolii_word_atPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<pkg_ffi.Utf8> Function(
-            ffi.Pointer<Motolii>,
-            ffi.Int,
-            ffi.Pointer<pkg_ffi.Utf8>,
-            ffi.Double,
-          )
-        >
-      >('motolii_word_at');
-  late final _motolii_word_at = _motolii_word_atPtr
-      .asFunction<
-        ffi.Pointer<pkg_ffi.Utf8> Function(
-          ffi.Pointer<Motolii>,
-          int,
-          ffi.Pointer<pkg_ffi.Utf8>,
-          double,
         )
       >();
 

@@ -1,7 +1,6 @@
 #include "entry/calls.h"
 
-#include <rapidjson/stringbuffer.h>
-#include <rapidjson/writer.h>
+#include "base/json.h"
 #include <thorvg.h>
 
 #include <cmath>
@@ -132,12 +131,6 @@ int motolii_work_out(Motolii*, const char* sum, double* is) {
   *is = out;
   return 1;
 }
-// Returns 0 (no such property), 1 (own value), or 2 (driven; *is is the own
-// value, not the driven one).
-int motolii_shows(Motolii* m, int layer, const char* name, double at,
-                  double* is) {
-  return by_look(m, [=] { return doc_shows(*m->d, layer, name, at, is); });
-}
 // Synchronous camera-projected exact hit test; non-blocking (16 ms cap).
 int motolii_hits_at(Motolii* m, double x, double y, double slop, int* out,
                     int room) {
@@ -159,16 +152,6 @@ const char* motolii_word(Motolii* m, int layer, const char* name) {
     if (w.empty()) w = doc_script_default_word(*m->d, layer, name);
     return (said_word() = std::move(w)).c_str();
   });
-}
-const char* motolii_word_at(Motolii* m, int layer, const char* name,
-                            double at) {
-  if (!name) return "";
-  const char* r = by_look(m, [=] {
-    std::string w = doc_word_at(*m->d, layer, name, at);
-    if (w.empty()) w = doc_script_default_word(*m->d, layer, name);
-    return (said_word() = std::move(w)).c_str();
-  });
-  return r ? r : "";
 }
 static std::string escape_tsv_field(const std::string& s) {
   std::string out;

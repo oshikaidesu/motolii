@@ -81,8 +81,6 @@ struct DynamicResolution {
   double scale = 1.0;
 };
 
-// Length of one beat in milliseconds. A frame that takes longer misses a beat.
-inline constexpr double BEAT_MS = 1000.0 / 60.0;
 // Draws the stage's frame for this beat. With the Camera View tab open, the
 // stage's own frame is the camera's, whichever camera the tool panel is using.
 // This is After Effects' Two Views: one composition seen through two cameras.

@@ -146,7 +146,6 @@ class CoreDocument {
   }
   const std::string* find_easing(std::string_view name) const;
   void set_easing(const std::string& name, const std::string& expression);
-  void remove_easing(const std::string& name);
   bool sync_easings(
       const std::unordered_map<std::string, std::string>& easings);
 

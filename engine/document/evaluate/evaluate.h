@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/hash.h"
 #include "stage/render/render_stage.h"
 
 namespace filament {
@@ -51,15 +52,8 @@ struct DocBuildDeps {
   }
 };
 
-// Transparent string_view hash for zero-allocation steady-state lookups.
-struct DocNameHash {
-  using is_transparent = void;
-  size_t operator()(std::string_view n) const {
-    return std::hash<std::string_view>{}(n);
-  }
-};
 using DocUsedSet =
-    std::unordered_set<std::string, DocNameHash, std::equal_to<>>;
+    std::unordered_set<std::string, TransparentStringHash, std::equal_to<>>;
 
 // Active dependency and usage recorder while build_layer / doc_evaluate run.
 struct DocBuildTrack {

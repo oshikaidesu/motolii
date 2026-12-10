@@ -16,7 +16,7 @@
 #include "base/cache_folder.h"
 #include "base/hash.h"
 #include "base/text_util.h"
-#include "community/after_effects_plugin/ae_worker_proc.h"
+#include "base/worker_proc.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -41,21 +41,6 @@ std::string sanitize_id(const std::string& raw, uint32_t index) {
   return out;
 }
 
-std::vector<std::string> split_tab(const std::string& line) {
-  std::vector<std::string> out;
-  size_t pos = 0;
-  while (true) {
-    const size_t tab = line.find('\t', pos);
-    if (tab == std::string::npos) {
-      out.push_back(line.substr(pos));
-      break;
-    }
-    out.push_back(line.substr(pos, tab - pos));
-    pos = tab + 1;
-  }
-  return out;
-}
-
 AePluginInfo parse_probe(const std::string& text) {
   AePluginInfo info;
   if (text.empty()) return info;
@@ -73,7 +58,7 @@ AePluginInfo parse_probe(const std::string& text) {
   bool saw_caps = false;
   for (std::string line; std::getline(in, line);) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
-    const auto f = split_tab(line);
+    const auto f = split_char(line, '\t');
     if (f.empty()) continue;
     if (f[0] == "ABOUT" && f.size() >= 2) {
       info.about = f[1];
@@ -193,8 +178,10 @@ AePluginInfo parse_probe(const std::string& text) {
 
 // Runs the worker with `--probe` and returns stdout, or empty on failure/timeout.
 std::string run_probe_worker(const std::string& plugin_path, int timeout_ms) {
-  AeWorkerProc proc;
-  if (!proc.start(ae_plugin_worker(), "--probe", plugin_path)) return "";
+  const std::string exe = ae_plugin_worker();
+  const WorkerLaunchPolicy pol = ae_worker_policy(exe, plugin_path);
+  WorkerProc proc;
+  if (!proc.start({exe, "--probe", plugin_path}, &pol)) return "";
   std::string out;
   int exit_code = -1;
   if (!proc.read_until_eof(out, timeout_ms, exit_code) || exit_code != 0)
@@ -234,6 +221,37 @@ std::string ae_plugin_worker() {
 #else
   return doc_engine("out/motolii_ae_worker").generic_string();
 #endif
+}
+
+WorkerLaunchPolicy ae_worker_policy(const std::string& exe,
+                                    const std::string& plugin_path) {
+  WorkerLaunchPolicy pol;
+  const char* opt_out = std::getenv("MOTOLII_UNSANDBOXED_AE");
+  const bool sandbox =
+      !(opt_out && opt_out[0] != '\0' && std::strcmp(opt_out, "0") != 0);
+  pol.sandbox = sandbox;
+  pol.clean_env = sandbox;
+  pol.check_exe_exists = true;
+  auto add_parent = [&](const std::string& raw) {
+    if (raw.empty()) return;
+    std::error_code ec;
+    const auto canon = std::filesystem::weakly_canonical(raw, ec);
+    const auto parent = (!ec && !canon.empty())
+                            ? canon.parent_path()
+                            : std::filesystem::path(raw).parent_path();
+    if (!parent.empty()) {
+      const std::string p = parent.generic_string();
+      pol.allow_read.push_back(p);
+      pol.allow_dylib.push_back(p);
+    }
+  };
+  add_parent(exe);
+  if (!plugin_path.empty()) {
+    pol.allow_read.push_back(plugin_path);
+    pol.allow_dylib.push_back(plugin_path);
+    add_parent(plugin_path);
+  }
+  return pol;
 }
 
 std::string ae_plugin_title(const std::string& path) {

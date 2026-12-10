@@ -359,7 +359,7 @@ void doc_evaluate(Doc& d, double now) {
     const uint64_t scriptsGen = (uint64_t)doc_scripts_made(d);
     const uint64_t dragTag = d.held.active() ? ++liveDragNonce : 0ull;
     const uint64_t rev =
-        (sqlChanges * 1099511628211ull) ^ (scriptsGen * 14695981039346656037ull) ^
+        (sqlChanges * kFnv1aPrime) ^ (scriptsGen * kFnv1aOffset) ^
         (dragTag * 2654435761ull);
     s.docFeedbackRev = rev ? rev : 1ull;
   }

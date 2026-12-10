@@ -390,10 +390,6 @@ void CoreDocument::set_easing(const std::string& name,
   touch_document();
 }
 
-void CoreDocument::remove_easing(const std::string& name) {
-  if (easings_.erase(name) > 0) touch_document();
-}
-
 bool CoreDocument::sync_easings(
     const std::unordered_map<std::string, std::string>& easings) {
   if (easings_ == easings) return false;

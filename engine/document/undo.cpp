@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "base/json.h"
 #include "community/quickjs/script.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
@@ -142,32 +143,7 @@ bool changeset_is_eval_only(Doc& d, int size, void* changeset,
   return pure && !touched_layers.empty();
 }
 
-std::string json_escape(std::string_view s) {
-  std::string out;
-  out.reserve(s.size() + 2);
-  out.push_back('"');
-  for (unsigned char c : s) {
-    if (c == '"')
-      out += "\\\"";
-    else if (c == '\\')
-      out += "\\\\";
-    else if (c == '\n')
-      out += "\\n";
-    else if (c == '\r')
-      out += "\\r";
-    else if (c == '\t')
-      out += "\\t";
-    else if (c < 0x20) {
-      char buf[8];
-      std::snprintf(buf, sizeof(buf), "\\u%04x", (unsigned)c);
-      out += buf;
-    } else {
-      out.push_back((char)c);
-    }
-  }
-  out.push_back('"');
-  return out;
-}
+std::string json_escape(std::string_view s) { return json_quote(s); }
 
 std::string json_sqlite_val(sqlite3_value* v) {
   if (!v) return "null";
@@ -795,17 +771,6 @@ bool doc_jump_history(Doc& d, int target_n) {
     cur = next;
   }
   return true;
-}
-
-std::string doc_easing_of(Doc& d, int layer, const char* name, double at) {
-  if (!name) return "";
-  const core::Property* p = doc_core_prop(d, layer, std::string_view(name));
-  if (!p || !doc_core_is_keyed(*p)) return "";
-  const size_t n = p->key_count();
-  for (size_t i = 0; i < n; ++i) {
-    if (p->key_time(i) == at) return doc_core_easing_word(*p, i);
-  }
-  return "";
 }
 
 }  // namespace motolii

@@ -82,7 +82,7 @@ class WorkerPlugin final : public FxPlugin {
       for (int c = 0; c < 4; ++c)
         for (int r = 0; r < 4; ++r)
           meshIn.model[c * 4 + r] = (float)ctx.meshModel[c][r];
-      uint64_t mh = 14695981039346656037ull;
+      uint64_t mh = kFnv1aOffset;
       const size_t np = m.pos.size(), ni = m.idx.size();
       fnv1a64_mix(mh, &np, sizeof(np));
       fnv1a64_mix(mh, &ni, sizeof(ni));

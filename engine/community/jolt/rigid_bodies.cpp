@@ -1,5 +1,7 @@
 #include "community/jolt/rigid_bodies.h"
 
+#include "base/hash.h"
+
 // clang-format off
 #include <Jolt/Jolt.h>
 // clang-format on
@@ -102,8 +104,8 @@ JPH::RVec3 body_target_pos(const RigidBodyTold& t, float cx, float cy) {
 }
 
 uint64_t shape_hash(const RigidBodyTold& t, float cx = 0.f, float cy = 0.f) {
-  uint64_t h = 14695981039346656037ull;
-  const auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+  uint64_t h = kFnv1aOffset;
+  const auto mix = [&](uint64_t v) { fnv1a64_mix_u64(h, v); };
   const auto mix_f = [&](float v) {
     uint32_t bits = 0;
     // Quantize to 0.25mm so sub-pixel centroid drift does not churn shapes.

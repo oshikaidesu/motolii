@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "base/color.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
 #include "document/edit/layer_edit.h"
@@ -806,18 +807,12 @@ bool doc_carry_word(Doc& d, const char* name, const char* word) {
   if (d.stage) {
     // Fast path: solid 6-hex fill/stroke on a cut flat_mesh only updates the GPU wash uniform.
     const bool isFill = !strcmp(name, "fill"), isStroke = !strcmp(name, "stroke");
+    float rgba[4];
     const bool isHex6 =
-        (isFill || isStroke) && std::strlen(safe) == 6 &&
-        std::strspn(safe, "0123456789abcdefABCDEF") == 6;
-    filament::math::float3 colour{0.f};
-    if (isHex6) {
-      const long rgb = std::strtol(safe, nullptr, 16);
-      colour = {
-          (float)((rgb >> 16) & 255) / 255.f,
-          (float)((rgb >> 8) & 255) / 255.f,
-          (float)(rgb & 255) / 255.f,
-      };
-    }
+        (isFill || isStroke) && parse_hex_rgba(safe, rgba, /*allow_alpha=*/false);
+    const filament::math::float3 colour =
+        isHex6 ? filament::math::float3{rgba[0], rgba[1], rgba[2]}
+               : filament::math::float3{0.f};
     const auto tryRecolor = [&](int lid) {
       if (!isHex6) return false;
       const auto it = d.on_stage.shown.find(lid);

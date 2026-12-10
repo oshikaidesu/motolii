@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "base/worker_proc.h"
 #include "community/quickjs/script.h"
 
 namespace motolii {
@@ -41,6 +42,10 @@ bool ae_plugin_is(const std::string& path);
 
 // Returns the path to the isolated worker binary beside libmotolii.
 std::string ae_plugin_worker();
+
+// Builds the sandboxed WorkerLaunchPolicy for motolii_ae_worker.
+WorkerLaunchPolicy ae_worker_policy(const std::string& exe,
+                                    const std::string& plugin_path);
 
 // Returns a clean display title derived from the plugin's file name.
 std::string ae_plugin_title(const std::string& path);

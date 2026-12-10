@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "base/file_read.h"
+#include "base/search_path.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -93,19 +94,6 @@ struct SolidRuntimeState {
   std::filesystem::path entry_file;
   std::filesystem::path script_dir;
 };
-
-bool path_within_root(const std::filesystem::path& canon_target,
-                      const std::filesystem::path& root) {
-  if (root.empty()) return false;
-  std::error_code ec;
-  const auto canon_root = std::filesystem::weakly_canonical(root, ec);
-  if (ec || canon_root.empty() || canon_root == canon_root.root_path())
-    return false;
-  const auto rel = canon_target.lexically_relative(canon_root);
-  if (rel.empty()) return false;
-  auto it = rel.begin();
-  return it != rel.end() && *it != "..";
-}
 
 // QuickJS module-name normalizer. Resolves the import `name` found in the
 // module `base` to a full path. The bare name 'three' maps to the three.core.js

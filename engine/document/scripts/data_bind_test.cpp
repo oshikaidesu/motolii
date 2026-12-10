@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <rapidjson/document.h>
+#include "base/json.h"
 
 #include <filesystem>
 #include <fstream>

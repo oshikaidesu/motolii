@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "base/color.h"
 #include "document/card_table.h"
 #include "document/cards.h"
 #include "document/core_bridge.h"
@@ -170,8 +171,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     std::istringstream all(word);
     int n = 0;
     for (std::string one; all >> one; ++n)
-      if (one.size() != 6 ||
-          one.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+      if (!is_hex_color(one, /*allow_alpha=*/false))
         return d.error = "copy_fill is colours of six digits, as ff3366 1b2fd8",
                false;
     if (n < 1)
@@ -190,9 +190,10 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     std::istringstream all(word);
     for (std::string tok; all >> tok;) {
       const size_t at = tok.find('@');
-      const std::string hex = tok.substr(0, at);
-      if ((hex.size() != 6 && hex.size() != 8) ||
-          hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+      const std::string_view hex =
+          at == std::string::npos ? std::string_view(tok)
+                                  : std::string_view(tok).substr(0, at);
+      if (!is_hex_color(hex))
         return d.error =
                    "background is one or more hex colours, as 0b1018 or "
                    "0b1018 1e3a5f",
@@ -202,7 +203,7 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
   if (word && *word &&
       (doc_among("bevel_color side_color back_color", name) ||
        is_extra_stroke || (!strcmp(name, "fill") && kind == "light")))
-    if (strlen(word) != 6 || strspn(word, "0123456789abcdefABCDEF") != 6)
+    if (!is_hex_color(word, /*allow_alpha=*/false))
       return d.error = std::string(name) + " is six digits, as ff3366", false;
   // low and high say how far a control goes, not how far the user may go. A
   // number typed, keyed or set beyond them is accepted
@@ -513,16 +514,15 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
   // if the value has keyframes (doc_put). The alpha stays as it was. After
   // Effects' and Alight Motion's effect color is one color.
   if (!name || !word) return false;
-  const std::string base(name), hex(word), why = d.error;
-  if (hex.size() != 6 ||
-      hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos ||
+  const std::string base(name), why = d.error;
+  double rgba[4];
+  if (!parse_hex_rgba(word, rgba, /*allow_alpha=*/false) ||
       !doc_knows(d, layer, (base + "_x").c_str()))
     return d.error = why, false;
   doc_act(d);
   for (int i = 0; i < 3; ++i)
     doc_put(d, layer, (base + "_" + "xyz"[i]).c_str(),
-            d.stage ? d.stage->now : 0.0,
-            std::stoi(hex.substr(2 * (size_t)i, 2), nullptr, 16) / 255.0);
+            d.stage ? d.stage->now : 0.0, rgba[i]);
   return doc_acted(d);
 }
 

@@ -196,7 +196,7 @@ inline void solid_hash_mix(uint64_t& h1, uint64_t& h2, const void* data,
 
 std::array<char, 16> solid_cache_key(const ThingFx& e, long long mtime,
                                      int coverTimes) {
-  uint64_t h1 = 14695981039346656037ull;
+  uint64_t h1 = kFnv1aOffset;
   uint64_t h2 = 0x9e3779b97f4a7c15ull;
   const auto mixStr = [&](const std::string& s) {
     const size_t len = s.size();

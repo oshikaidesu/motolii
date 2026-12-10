@@ -31,7 +31,7 @@ namespace motolii {
 // the stage is drawn again afterwards. who names the call in the timing
 // statistics.
 template <class Does>
-auto asked(Motolii* m, Does does, bool changes, const char* who)
+auto asked(Motolii* m, Does does, bool changes, const char* /*who*/ = nullptr)
     -> decltype(does()) {
   if (!m) return decltype(does()){};
   auto why = std::make_shared<std::string>();
@@ -64,7 +64,6 @@ auto asked(Motolii* m, Does does, bool changes, const char* who)
     });
   }
   m->render_thread.asked_now.notify_one();
-  const auto sent = std::chrono::steady_clock::now();
   decltype(does()) out{};
   try {
     out = done.get();
@@ -74,18 +73,6 @@ auto asked(Motolii* m, Does does, bool changes, const char* who)
     *why = "internal error";
   }
   why_asked = *why;
-  if (pthread_main_np() && m->watch.watching) {
-    const double round =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - sent)
-            .count();
-    char msg[160];
-    std::snprintf(msg, sizeof msg,
-                  "%s waited %.1f ms for the hand (a change the window may "
-                  "only send: motolii_later)",
-                  who, 1e3 * round);
-    std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-    broke_one(m, msg);
-  }
   return out;
 }
 // Runs does() on the render thread. Use on_render_thread for calls that may
@@ -133,19 +120,10 @@ auto on_render_thread(Motolii* m, Does does,
 // snapshots (snapshot.h), by questions asked on another isolate, and by checks.
 // The window's thread asks none. See docs/app/BRIDGE.md.
 template <class Does>
-auto by_look(Motolii* m, Does does, const char* who = __builtin_FUNCTION())
+auto by_look(Motolii* m, Does does, const char* /*who*/ = nullptr)
     -> decltype(does()) {
   if (!m || !m->d) return decltype(does()){};
-  const bool checkMain = pthread_main_np() && m->watch.watching;
-  const auto asked = checkMain ? std::chrono::steady_clock::now()
-                               : std::chrono::steady_clock::time_point{};
   std::unique_lock<std::recursive_timed_mutex> hold(m->d->lock);
-  const double waited =
-      checkMain
-          ? std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                          asked)
-                .count()
-          : 0.0;
   decltype(does()) out{};
   try {
     out = does();
@@ -155,13 +133,6 @@ auto by_look(Motolii* m, Does does, const char* who = __builtin_FUNCTION())
     if (m->d) m->d->error = "internal error";
   }
   why_asked = motolii_why(m);
-  if (checkMain && waited > 0.002) {
-    std::lock_guard<std::mutex> h(m->render_thread.asked_lock);
-    char msg[160];
-    std::snprintf(msg, sizeof msg, "%s waited %.1f ms for the document", who,
-                  1e3 * waited);
-    broke_one(m, msg);
-  }
   return out;
 }
 

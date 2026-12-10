@@ -15,18 +15,13 @@
 #include <vector>
 
 #include "base/file_read.h"
+#include "base/text_util.h"
 #include "community/subtitles/subtitles.h"
 
 namespace motolii {
 
 namespace {
 
-bool is_ident_start(char c) {
-  return std::isalpha((unsigned char)c) || c == '_';
-}
-bool is_ident_char(char c) {
-  return std::isalnum((unsigned char)c) || c == '_';
-}
 size_t skip_ws(std::string_view s, size_t i) {
   while (i < s.size() && std::isspace((unsigned char)s[i])) ++i;
   return i;

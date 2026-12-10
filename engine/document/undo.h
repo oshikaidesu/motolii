@@ -119,11 +119,6 @@ std::string doc_history_json(Doc& d);
 // Jumps directly to history step `target_n` (0 = initial state before step 1)
 // by stepping undo/redo cleanly through persistent history.
 bool doc_jump_history(Doc& d, int target_n);
-// Returns the easing that runs from the keyframe at time `at` to the next
-// keyframe, in one form: the name of a built-in kind as the table writes it,
-// with all its numbers, however the easing was written. Returns "" if the
-// property has no keyframe at that time.
-std::string doc_easing_of(Doc& d, int layer, const char* name, double at);
 
 }  // namespace motolii
 

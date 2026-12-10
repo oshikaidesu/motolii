@@ -82,7 +82,7 @@ TEST(CoreDocument, UnifiedSyncInPlaceMutationAndEasings) {
   doc.set_easing("Snap", "u < 0.5 ? a : b");
   ASSERT_NE(doc.find_easing("Snap"), nullptr);
   EXPECT_EQ(*doc.find_easing("Snap"), "u < 0.5 ? a : b");
-  doc.remove_easing("Snap");
+  EXPECT_TRUE(doc.sync_easings({}));
   EXPECT_EQ(doc.find_easing("Snap"), nullptr);
 
   // Erasing a layer removes it from committed state and layer order.

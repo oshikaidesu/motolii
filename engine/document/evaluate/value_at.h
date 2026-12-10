@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/hash.h"
 #include "core/document.h"
 #include "motion/easing_curves.h"
 
@@ -94,12 +95,6 @@ struct DocKeys {
 // word property. Primary layer/property/keyframe/easing reads live in
 // CoreDocument (`d.core`) and auto-refresh on SQLite generation changes.
 struct DocValueCache {
-  struct NameHash {
-    using is_transparent = void;
-    size_t operator()(std::string_view n) const {
-      return std::hash<std::string_view>{}(n);
-    }
-  };
   // One stage in a property's Unix signal pipe:
   //   `<prop> [!]<+|*|=|~ [how to_word]|@ w0|w1|...> <lo> <hi> <source> [args...]`
   struct SignalPipe {
@@ -135,7 +130,7 @@ struct DocValueCache {
   };
   using SignalPipeList = std::shared_ptr<const std::vector<SignalPipe>>;
   using LayerPipes =
-      std::unordered_map<std::string, SignalPipeList, NameHash,
+      std::unordered_map<std::string, SignalPipeList, TransparentStringHash,
                          std::equal_to<>>;
   struct LayerPipesEntry {
     LayerPipes pipes;

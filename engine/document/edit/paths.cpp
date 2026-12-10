@@ -27,6 +27,7 @@ extern "C" {
 #include "community/absent_motion/absent_motion.h"
 #include "community/css/text.h"
 #include "community/psd/psd_layers.h"
+#include "base/color.h"
 #include "base/hash.h"
 #include "document/cards.h"
 #include "document/core_bridge.h"
@@ -326,12 +327,12 @@ bool has_valid_hex_color(const std::string& word) {
   bool singleAlpha = false;
   for (std::string tok; said >> tok;) {
     const size_t mark = tok.find('@');
-    const std::string one = tok.substr(0, mark);
-    if ((one.size() != 6 && one.size() != 8) ||
-        one.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
-      return false;
-    if (count == 0 && one.size() == 8)
-      singleAlpha = std::strtol(one.substr(6).c_str(), nullptr, 16) < 255;
+    const std::string_view one =
+        mark == std::string::npos ? std::string_view(tok)
+                                  : std::string_view(tok).substr(0, mark);
+    float rgba[4];
+    if (!parse_hex_rgba(one, rgba)) return false;
+    if (count == 0 && one.size() == 8) singleAlpha = rgba[3] < 1.f;
     ++count;
   }
   return count > 0 && !(count == 1 && singleAlpha);

@@ -462,8 +462,8 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
         DocPlaceCache::Along& kept = d.place_cache.along[layer];
         // Key by outlineRev + copy count + offset so static paths reuse
         // sk_along across frames in O(1) while any path mutation invalidates.
-        uint64_t h = 14695981039346656037ull;
-        const auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+        uint64_t h = kFnv1aOffset;
+        const auto mix = [&](uint64_t v) { fnv1a64_mix_u64(h, v); };
         const auto mix_f = [&](float v) {
           uint32_t bits = 0;
           std::memcpy(&bits, &v, sizeof(bits));

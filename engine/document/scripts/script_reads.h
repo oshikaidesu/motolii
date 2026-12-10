@@ -103,6 +103,10 @@ struct DocEvalHost {
 void doc_set_eval_host(const DocEvalHost& host);
 const DocEvalHost& doc_eval_host();
 
+// Shared DocEvalHost convenience lookups used across scripts & expressions.
+bool doc_eval_half(Doc& d, int layer, filament::math::float2* half);
+double doc_eval_stage_pixel(Doc& d, int layer, double at);
+
 // Makes `run` ask the project `d` for layerValue, sampleImage, fromWorld and
 // the three that read sound.
 // `d` must outlive the calls of `run`, which are made on the thread that holds

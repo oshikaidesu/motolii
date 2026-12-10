@@ -41,16 +41,6 @@ const std::string& host_literal_word(Doc& d, int layer, const char* literal) {
   return fn ? fn(d, layer, literal) : doc_word_ref(d, layer, literal);
 }
 
-bool host_half(Doc& d, int layer, filament::math::float2* half) {
-  const auto fn = doc_eval_host().half;
-  return fn && fn(d, layer, half, nullptr);
-}
-
-double host_stage_pixel(Doc& d, int layer, double at) {
-  const auto fn = doc_eval_host().stage_pixel;
-  return fn ? fn(d, layer, at) : 2.0 / std::max(1.0, doc_comp_high(d));
-}
-
 }  // namespace
 
 bool doc_expression(Doc& d, const std::string& file) {
@@ -218,7 +208,7 @@ std::vector<ScriptCopy> doc_css_group_lay(Doc& d, int group, DocScript& sc,
   for (size_t i = 0; i < m; ++i) {
     const int k = kids[i];
     filament::math::float2 half{0.5f};
-    host_half(d, k, &half);
+    doc_eval_half(d, k, &half);
     const double sz = std::fabs(host_literal(d, k, "size", said, 1));
     const double sx = std::fabs(host_literal(d, k, "scale_x", said, 1));
     const double sy = std::fabs(host_literal(d, k, "scale_y", said, 1));
@@ -268,7 +258,7 @@ std::vector<ScriptCopy> doc_css_lay(Doc& d, int layer, DocScript& sc, int n,
   const std::string words = doc_word(d, layer, "text");
   const bool by_words = doc_word(d, layer, "split") == "words";
   filament::math::float2 half{0.5f};
-  host_half(d, layer, &half);
+  doc_eval_half(d, layer, &half);
   // The size the letters are drawn at, in project pixels: the page's em.
   const float font = (float)(sh->second.drawn->em * 2.0 * half.y / px);
   DocScript::Page& p = sc.pages[layer];
@@ -414,7 +404,7 @@ std::vector<ScriptCopy> doc_expressions_lay(Doc& d, int layer,
     // The fourth argument is the size of one project pixel in stage units at
     // the layer's depth. The last argument is the copies laid by the earlier
     // scripts, the fifth argument of each(); see script_runner.h.
-    const double px = host_stage_pixel(d, layer, said);
+    const double px = doc_eval_stage_pixel(d, layer, said);
     // A page's pixel is a project pixel as the letters are seen. The letters
     // are laid at size 1 and the layer's size scales them afterwards, so
     // one such pixel is that many times smaller where they are laid.

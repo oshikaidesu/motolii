@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "base/color.h"
 #include "base/hash.h"
 #include "community/three/solid_three.h"
 #include "document/card_table.h"
@@ -58,16 +59,13 @@ namespace {
 void parse_hex_rgb(const std::string& word, float out[3]) {
   out[0] = out[1] = out[2] = 0.f;
   const size_t sp = word.find_first_of(" @");
-  const std::string tok = sp == std::string::npos ? word : word.substr(0, sp);
-  const std::string hex =
-      (!tok.empty() && tok[0] == '#') ? tok.substr(1) : tok;
-  if (hex.size() < 6) return;
-  char* end = nullptr;
-  const unsigned long v = std::strtoul(hex.substr(0, 6).c_str(), &end, 16);
-  if (!end || *end != '\0') return;
-  out[0] = (float)((v >> 16) & 0xFF) / 255.f;
-  out[1] = (float)((v >> 8) & 0xFF) / 255.f;
-  out[2] = (float)(v & 0xFF) / 255.f;
+  const std::string_view tok =
+      sp == std::string::npos ? std::string_view(word)
+                              : std::string_view(word).substr(0, sp);
+  float rgba[4];
+  if (parse_hex_rgba(tok, rgba, /*allow_alpha=*/true, /*allow_hash=*/true)) {
+    out[0] = rgba[0], out[1] = rgba[1], out[2] = rgba[2];
+  }
 }
 
 bool invert_3x3(const double h[3][3], float outH[12]) {
@@ -635,7 +633,7 @@ void sync_layer_fx_solid(Doc& d, Stage& s, int layer, ThingFx& e) {
     if (solid_reads(e.solidFile) && shownIt != d.on_stage.shown.end() &&
         shownIt->second.drawn &&
         canvas_vector_contours(shownIt->second.drawn, e.contours)) {
-      uint64_t h = 14695981039346656037ull;
+      uint64_t h = kFnv1aOffset;
       for (const auto& ring : e.contours) {
         const size_t n = ring.size();
         h = fnv1a64(&n, sizeof n, h);
@@ -1064,11 +1062,8 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     e.cacheEligible = layerCacheable;
     e.cacheNeedsGeneratorHead = layerCacheable && needsGeneratorHead;
     if (layerCacheable) {
-      uint64_t h = 14695981039346656037ull;
-      const auto mix = [&](const void* p, size_t n) {
-        const auto* b = static_cast<const uint8_t*>(p);
-        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
-      };
+      uint64_t h = kFnv1aOffset;
+      const auto mix = [&](const void* p, size_t n) { fnv1a64_mix(h, p, n); };
       const DocShownLayer& sh = found->second;
       mix(&sh.drawn, sizeof(sh.drawn));
       mix(&sh.shape, sizeof(sh.shape));

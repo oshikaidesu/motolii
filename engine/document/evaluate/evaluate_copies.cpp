@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "base/color.h"
 #include "community/absent_motion/absent_motion.h"
 #include "community/quickjs/script.h"
 #include "document/card_table.h"
@@ -82,11 +83,12 @@ std::vector<float3> copy_fill_ramp(Doc& d, int layer) {
   std::istringstream said(doc_word(d, layer, "copy_fill"));
   for (std::string one; said >> one;) {
     if (one == "none") break;
-    const long rgb = std::strtol(one.c_str(), nullptr, 16);
+    float rgba[4];
+    if (!parse_hex_rgba(one, rgba)) {
+      rgba[0] = rgba[1] = rgba[2] = 0.f;
+    }
     ramp.push_back(Color::toLinear<ACCURATE>(
-        sRGBColor{float3{(float)((rgb >> 16) & 255), (float)((rgb >> 8) & 255),
-                         (float)(rgb & 255)} /
-                  255.f}));
+        sRGBColor{float3{rgba[0], rgba[1], rgba[2]}}));
   }
   // With one colour, every copy uses it.
   if (ramp.size() == 1) ramp.push_back(ramp[0]);
@@ -163,21 +165,16 @@ void copy_filled(const CopyLooks& looks, const Stage::Renderable& made,
   } else if (looks.hasSignals) {
     // Signal-driven per-copy `fill` (e.g. index/field/wave OKLab morph).
     const std::string fw = doc_word_at(d, looks.layer, "fill", now);
-    const size_t s = (!fw.empty() && fw[0] == '#') ? 1 : 0;
-    const size_t sp = fw.find(' ', s);
-    const std::string tok =
-        sp == std::string::npos ? fw.substr(s) : fw.substr(s, sp - s);
-    const bool isHex =
-        (tok.size() == 6 || tok.size() == 8) &&
-        tok.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
-    if (isHex) {
-      const long rgb = std::strtol(tok.substr(0, 6).c_str(), nullptr, 16);
+    const size_t sp = fw.find(' ');
+    const std::string_view tok =
+        sp == std::string::npos ? std::string_view(fw)
+                                : std::string_view(fw).substr(0, sp);
+    float rgba[4];
+    if (parse_hex_rgba(tok, rgba, /*allow_alpha=*/true, /*allow_hash=*/true)) {
       own->setParameter(
           "wash",
-          float4{Color::toLinear<ACCURATE>(sRGBColor{
-                     float3{(float)((rgb >> 16) & 255),
-                            (float)((rgb >> 8) & 255), (float)(rgb & 255)} /
-                     255.f}),
+          float4{Color::toLinear<ACCURATE>(
+                     sRGBColor{float3{rgba[0], rgba[1], rgba[2]}}),
                  1.f});
     } else {
       own->setParameter("wash", t.drawn ? t.drawn->wash : float4{0.f});

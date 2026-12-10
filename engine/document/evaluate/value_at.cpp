@@ -19,6 +19,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/color.h"
+#include "base/text_util.h"
 #include "community/quickjs/script.h"
 #include "document/document.h"
 #include "document/scripts/script_reads.h"
@@ -568,7 +570,7 @@ DocValueCache::LayerPipesEntry parse_signals_word(const std::string& raw) {
   DocValueCache::LayerPipesEntry entry;
   if (raw.empty()) return entry;
   std::unordered_map<std::string, std::shared_ptr<std::vector<DocValueCache::SignalPipe>>,
-                     DocValueCache::NameHash, std::equal_to<>>
+                     TransparentStringHash, std::equal_to<>>
       building;
   std::istringstream lines(raw);
   for (std::string line; std::getline(lines, line);) {
@@ -1628,35 +1630,8 @@ namespace {
 
 bool parse_hex_color(const std::string& raw, bool& has_hash, bool& has_alpha,
                      double rgba[4]) {
-  size_t s = 0;
-  while (s < raw.size() && (raw[s] == ' ' || raw[s] == '\t')) ++s;
-  size_t e = raw.size();
-  while (e > s && (raw[e - 1] == ' ' || raw[e - 1] == '\t')) --e;
-  if (e <= s) return false;
-  has_hash = (raw[s] == '#');
-  if (has_hash) ++s;
-  const size_t len = e - s;
-  if (len != 6 && len != 8) return false;
-  for (size_t i = s; i < e; ++i) {
-    const char c = raw[i];
-    const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
-                    (c >= 'A' && c <= 'F');
-    if (!ok) return false;
-  }
-  auto byte_at = [&](size_t off) -> double {
-    const auto hex = [](char c) -> int {
-      if (c >= '0' && c <= '9') return c - '0';
-      if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
-      return 10 + (c - 'A');
-    };
-    return (double)(hex(raw[s + off]) * 16 + hex(raw[s + off + 1])) / 255.0;
-  };
-  rgba[0] = byte_at(0);
-  rgba[1] = byte_at(2);
-  rgba[2] = byte_at(4);
-  has_alpha = (len == 8);
-  rgba[3] = has_alpha ? byte_at(6) : 1.0;
-  return true;
+  return parse_hex_rgba(trim_ascii(raw), rgba, /*allow_alpha=*/true,
+                        /*allow_hash=*/true, &has_alpha, &has_hash);
 }
 
 double srgb_to_linear(double c) {

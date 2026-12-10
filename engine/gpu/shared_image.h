@@ -70,9 +70,6 @@ class SharedImage {
   SharedImageOrigin origin() const;
   void set_origin(SharedImageOrigin origin);
 
-  // Chromium IOSurfaceImageBacking IsCleared() tracking: true once any
-  // producer (Dawn, ANGLE, Filament, external worker) has written valid pixels.
-  bool is_cleared() const;
   void set_cleared(bool cleared);
 
   // Cross-process handle (IOSurfaceID on macOS) for dawn.node / workers.
@@ -104,20 +101,6 @@ class SharedImage {
 
   // True when GPU-to-GPU SharedFence sync was used on the last handoff.
   bool last_sync_used_shared_fence() const;
-  // True when DXGI KeyedMutex synchronization is active (Windows).
-  bool uses_keyed_mutex() const;
-  // Named shared ID3D12Fence handle created alongside this image (Windows).
-  const std::string& external_fence_name() const;
-  // Queues an external GPU fence (DXGI shared HANDLE / MTLSharedEvent) for
-  // GPU-side wait on the next begin_dawn().
-  bool enqueue_external_fence(void* native_fence_handle,
-                              uint64_t signaled_value);
-  // Exports the latest Dawn end_dawn() GPU fence (caller owns duplicated
-  // HANDLE on Windows or retained MTLSharedEvent on macOS).
-  bool export_dawn_fence(void** native_fence_handle_out,
-                         uint64_t* signaled_value_out) const;
-  // Waits on CPU for pending Dawn end_dawn() DXGI fences (Windows fallback).
-  bool wait_dawn_fence_cpu(uint32_t timeout_ms = 5000);
 
  private:
   struct Impl;

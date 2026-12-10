@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "base/color.h"
 #include "community/after_effects/lottie_slots.h"
 #include "community/script_runner/script_runner.h"
 #include "document/document.h"
@@ -206,8 +207,8 @@ void sketch_host_sync(Doc& d, int layer, DocShownLayer& t, double now) {
     }
   }
   if (!t.drawn->sketchLive) return;
-  uint64_t h = 14695981039346656037ull;
-  const auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+  uint64_t h = kFnv1aOffset;
+  const auto mix = [&](uint64_t v) { fnv1a64_mix_u64(h, v); };
   const auto mix_d = [&](double v) {
     uint64_t bits = 0;
     std::memcpy(&bits, &v, sizeof(bits));
@@ -310,10 +311,7 @@ void layer_evaluated(const Evaluation& evaluation, size_t i) {
               sp == std::string::npos ? word : word.substr(0, sp);
           const size_t at = first.find('@');
           if (at != std::string::npos) first.resize(at);
-          if ((first.size() != 6 && first.size() != 8) ||
-              first.find_first_not_of("0123456789abcdefABCDEF") !=
-                  std::string::npos)
-            continue;
+          if (!is_hex_color(first)) continue;
           rimW.push_back(
               (float)(std::max(0.0,
                                doc_number(d, layer,

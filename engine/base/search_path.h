@@ -5,7 +5,9 @@
 // start. The engine adds those two folders to its own PATH once, and its
 // children (ffmpeg, ffprobe, the shell) inherit it.
 #include <cstdlib>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "base/posix.h"
@@ -56,6 +58,20 @@ inline void add_to_path(const std::vector<std::string>& more = {
                             "/opt/homebrew/bin", "/usr/local/bin"}) {
   const char* now = std::getenv("PATH");
   setenv("PATH", path_with(now ? now : "", more).c_str(), 1);
+}
+
+// Returns true when `canon_target` (already weakly_canonical) lies inside `root`.
+inline bool path_within_root(const std::filesystem::path& canon_target,
+                             const std::filesystem::path& root) {
+  if (root.empty()) return false;
+  std::error_code ec;
+  const auto canon_root = std::filesystem::weakly_canonical(root, ec);
+  if (ec || canon_root.empty() || canon_root == canon_root.root_path())
+    return false;
+  const auto rel = canon_target.lexically_relative(canon_root);
+  if (rel.empty()) return false;
+  auto it = rel.begin();
+  return it != rel.end() && *it != "..";
 }
 
 }  // namespace motolii
