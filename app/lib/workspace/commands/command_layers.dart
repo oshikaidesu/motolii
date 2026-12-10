@@ -80,23 +80,19 @@ extension LayerCommands on WorkspaceState {
         reorderLayer(ws, -1, (top + 1 - order.length).toDouble());
       }
       sayWord(ws, -1, 'name', mask.isEmpty ? 'Group' : 'Group and Mask');
-      // The group's bar spans the bars of its layers, as a precomposed layer's does.
+      // The group's bar spans the finite bars of its members.
       final from = all
               .map((t) => layerValue(ws, t, 'start', 0) ?? 0)
               .reduce(math.min),
-          ends = [
-            for (final t in all)
-              stageLasts(ws, t) < 0
-                  ? double.infinity
-                  : (layerValue(ws, t, 'start', 0) ?? 0) + stageLasts(ws, t),
-          ];
+          maxEnd = all
+              .map(
+                (t) => (layerValue(ws, t, 'start', 0) ?? 0) + stageLasts(ws, t),
+              )
+              .reduce(math.max);
       setNumber(ws, -1, 'start', from);
-      // The group also keeps the length of its contents. Its Element card's Re-timing plays that content longer or shorter.
-      // In Alight Motion a group is a scene of that length.
-      if (ends.reduce(math.max).isFinite) {
-        for (final n in const ['duration', 'element_length']) {
-          setNumber(ws, -1, n, ends.reduce(math.max) - from);
-        }
+      final span = math.max(1e-3, maxEnd - from);
+      for (final n in const ['duration', 'element_length']) {
+        setNumber(ws, -1, n, span);
       }
       if (mask.isNotEmpty) {
         sayWord(ws, -1, 'group_mask', mask);

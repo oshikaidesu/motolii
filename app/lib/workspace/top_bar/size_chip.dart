@@ -232,13 +232,15 @@ class _SizeChipState extends State<SizeChip> {
               ),
           ]),
           SizedBox(height: Shape.s(12)),
-          // How long a new layer lasts. End runs to the end of the project.
+          // Default finite duration for newly added layers (always positive, default 5s).
           MenuRow<int>(
             menuKey: const ValueKey('size-len'),
             label: 'New layer length',
-            value: (layerValue(ws, 0, 'layer_length', 0) ?? 0).round(),
+            value: (layerValue(ws, 0, 'layer_length', 0) ?? 5).round().clamp(
+              1,
+              60,
+            ),
             options: [
-              (0, 'End'),
               for (final n in const [
                 1,
                 2,

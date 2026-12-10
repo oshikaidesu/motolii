@@ -701,7 +701,7 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     if (h.bar_from_start.empty()) {
       h.bar_from_start[h.layer] = was("start");
       for (const int child : doc_under(d, h.layer)) {
-        if (!h.bar_from_start.count(child))
+        if (!doc_effectively_locked(d, child) && !h.bar_from_start.count(child))
           h.bar_from_start[child] = doc_number(d, child, "start", 0, 0);
       }
     }
@@ -715,29 +715,22 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     }
   } else if (!strcmp(by, "head")) {
     const double start = was("start"), lasts = was("duration");
-    // Freeze the initial composition length once per drag so open-ended layers never
-    // re-read their own changing h.tried["duration"] through doc_seconds(d).
-    if (!h.from.count(" seconds")) h.from[" seconds"] = doc_seconds(d);
-    const double base_end =
-        lasts >= 0.0 ? start + lasts : std::max(start + 1e-3, h.from[" seconds"]);
-    const double max_start = std::max(0.0, base_end - 1e-3);
+    const double base_end = start + std::max(core::kMinLayerDuration, lasts);
+    const double max_start = std::max(0.0, base_end - core::kMinLayerDuration);
     const double to = std::clamp(start + a, 0.0, max_start);
     ok = tries("start", to) &&
-         (lasts < 0.0 || tries("duration", start + lasts - to));
+         tries("duration", std::max(core::kMinLayerDuration, base_end - to));
     if (const double on = doc_own_clock(d, h.layer, to - start);
         ok && on != 0.0)
       ok = tries("begin", std::max(0.0, was("begin") + on));
   } else if (!strcmp(by, "tail")) {
-    const double start = was("start"), lasts = was("duration");
-    if (!h.from.count(" seconds")) h.from[" seconds"] = doc_seconds(d);
-    const double base_lasts =
-        lasts >= 0.0 ? lasts : std::max(1e-3, h.from[" seconds"] - start);
-    ok = tries("duration", std::max(1e-3, base_lasts + a));
+    const double lasts = std::max(core::kMinLayerDuration, was("duration"));
+    ok = tries("duration", std::max(core::kMinLayerDuration, lasts + a));
   } else if (!strcmp(by, "span")) {
     // Absolute (start, duration) from drag-start snapshot so Dart and C++ never drift.
     const double start0 = was("start");
     const double next_start = std::max(0.0, a);
-    const double next_duration = std::max(1e-3, b);
+    const double next_duration = std::max(core::kMinLayerDuration, b);
     ok = tries("start", next_start) && tries("duration", next_duration);
     if (const double on = doc_own_clock(d, h.layer, next_start - start0);
         ok && (on != 0.0 || h.from.count("begin")))

@@ -1174,7 +1174,7 @@ int doc_text_explode(Doc& d, int layer, const char* mode) {
   style.fontFeatures = doc_word(d, layer, "font_features");
   style.strokeWidth = doc_number(d, layer, "stroke_width", now, 0.0);
   style.start = doc_number(d, layer, "start", 0.0, 0.0);
-  style.duration = doc_number(d, layer, "duration", 0.0, -1.0);
+  style.duration = doc_lasts(d, layer);
   style.opacity = doc_number(d, layer, "opacity", now, 1.0);
   style.italic = doc_number(d, layer, "italic", now, 0.0);
   style.cx = lay.x0 + 0.5f * lay.wide;

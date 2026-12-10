@@ -220,7 +220,7 @@ class _StillSeconds extends StatelessWidget {
         Text('for', style: TextStyles.label(Grey.g56)),
         step('less', -1),
         Text(
-          s == 0 ? 'End' : '${s % 1 == 0 ? s.round() : s} s',
+          '${s % 1 == 0 ? s.round() : s} s',
           key: const ValueKey('media-still-seconds'),
           style: TextStyles.label(Grey.g91),
         ),
@@ -230,15 +230,7 @@ class _StillSeconds extends StatelessWidget {
   }
 }
 
-const _stillSteps = [
-  0.5,
-  1.0,
-  2.0,
-  3.0,
-  5.0,
-  10.0,
-  0.0,
-]; // Seconds. 0 means until the end of the project.
+const _stillSteps = [0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 15.0, 30.0];
 
 /// Circular 22x22 scrim badge for play/stop over an audio waveform preview.
 class AudioPlayScrim extends StatelessWidget {

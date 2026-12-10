@@ -250,6 +250,10 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
               "and p.id != %d"
               " and not exists (select 1 from preset.keyframe where layer = "
               "p.was and name = 'start');"
+              "insert or replace into keyframe(layer, name, at, value) select "
+              "p.id, 'duration', 0, 5.0 from pasted_as as p where p.id != %d "
+              "and not exists (select 1 from keyframe where layer = p.id and "
+              "name = 'duration' and value > 0);"
               "update keyframe set value = (select id from pasted_as where was "
               "= cast(keyframe.value as integer)) where layer in (select id "
               "from pasted_as) and layer != %d"
@@ -258,8 +262,8 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
               "pasted_as);"
               "insert or ignore into easing select * from preset.easing;%s",
               before, made_all.c_str(), by, by, roots.first.c_str(),
-              roots.second.c_str(), into, by, by, into, into, doc_preset_links,
-              also)))
+              roots.second.c_str(), into, by, by, into, into, into,
+              doc_preset_links, also)))
     doc_rows(d, sqlite3_mprintf("select id from pasted_as where was = 1"),
              [&](sqlite3_stmt* row) { made = sqlite3_column_int(row, 0); });
   doc_preset_detach(d);

@@ -19,28 +19,17 @@ double doc_comp_high(Doc& d) { return doc_number(d, 0, "high", 0, 1080); }
 
 double doc_layer_ends(Doc& d, int layer) {
   const double begins = doc_literal(d, layer, "start", 0, 0),
-               lasts = doc_literal(d, layer, "duration", 0, -1);
-  return begins + (lasts >= 0.0 ? lasts : doc_seconds(d));
+               lasts = doc_literal(d, layer, "duration", 0,
+                                   core::kDefaultLayerDuration);
+  return core::range_end_sec(core::make_finite_range(begins, lasts));
 }
 
 double doc_seconds(Doc& d) {
   double all = 0.0;
-  for (const auto& [layer, t] : d.on_stage.shown) {
-    const auto fs = d.on_stage.file_seconds.find(layer);
-    const double own = t.video ? (double)t.video->seconds
-                       : t.drawn
-                           ? (t.drawn->sketch ? 0.0 : (double)t.drawn->seconds)
-                       : t.solid ? (double)t.solid->seconds
-                       : fs != d.on_stage.file_seconds.end()
-                           ? (double)fs->second
-                           : 0.0,
-                 lasts = doc_number(d, layer, "duration", 0, own);
-    if (lasts > 0.0)
-      all = std::max(all, doc_number(d, layer, "start", 0, 0) + lasts);
-  }
   doc_core_refresh(d);
-  // Derive auto-end from all timeline content (keyframes, markers, explicit
-  // work_out) so dragging anything further right extends the project freely.
+  // Pure read-only auto-end derived strictly from timeline content (finite
+  // layer TimeRanges, keyframes, stage markers). Never reads LoopRange
+  // (work_out), so loop edits cannot mutate project length or layers.
   for (const auto& [lid, committed] : d.core.layers()) {
     const core::Layer* live = d.core.layer(lid);
     const core::Layer& src = live ? *live : committed;
@@ -49,27 +38,30 @@ double doc_seconds(Doc& d) {
           mit != src.properties.end() && !mit->second.keyframes.empty()) {
         all = std::max(all, mit->second.keyframes.back().time);
       }
-      if (const auto wit = src.properties.find("work_out");
-          wit != src.properties.end() && wit->second.hasNumeric &&
-          wit->second.number > 0.0) {
-        all = std::max(all, wit->second.number);
-      }
       continue;
     }
+    all = std::max(all, src.end_time());
     for (const auto& [pname, prop] : src.properties) {
       if (!prop.keyframes.empty()) {
         all = std::max(all, prop.keyframes.back().time);
       }
     }
   }
-  return all > 0.0 ? all : 8.0;
+  return all > 0.0 ? all : core::kEmptyProjectDuration;
 }
 void doc_work(Doc& d, double* from, double* to) {
-  const double all = doc_seconds(d);
-  const double in = doc_number(d, 0, "work_in", 0, 0.0);
-  const double out = doc_number(d, 0, "work_out", 0, all);
-  *from = std::clamp(in, 0.0, std::max(0.0, all - 1e-3));
-  *to = std::clamp(out, *from + 1e-3, all);
+  const core::Property* wi = doc_core_prop(d, 0, "work_in");
+  const core::Property* wo = doc_core_prop(d, 0, "work_out");
+  if ((wi && wi->hasNumeric) || (wo && wo->hasNumeric)) {
+    const double in = std::max(0.0, wi && wi->hasNumeric ? wi->number : 0.0);
+    const double rawOut =
+        wo && wo->hasNumeric ? wo->number : std::max(doc_seconds(d), in + 1e-3);
+    *from = in;
+    *to = std::max(in + core::kMinLayerDuration, rawOut);
+    return;
+  }
+  *from = 0.0;
+  *to = doc_seconds(d);
 }
 bool doc_work_is(Doc& d, double from, double to) {
   if (!(from >= 0.0 && to > from + 1e-3 && to <= 1e6))

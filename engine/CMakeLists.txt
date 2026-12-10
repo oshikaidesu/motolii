@@ -40,6 +40,7 @@ set(THORVG ${THIRD_PARTY}/thorvg_src)
 set(SKIA ${THIRD_PARTY}/skia_src)
 set(ABSENT_MOTION ${THIRD_PARTY}/AbsentMotion/app/src/main/cpp)
 set(IRIS ${THIRD_PARTY}/iris)
+set(OPENTIME ${THIRD_PARTY}/opentime)
 
 # Where the libraries the engine links come from: Homebrew's on a Mac (Brewfile); on Windows GStreamer's official
 # MSVC installer (GSTREAMER, with its pkg-config, libass) and vcpkg's x64-windows (LIBRARIES: SQLite with its session
@@ -211,11 +212,19 @@ add_library(motolii_base STATIC
   base/worker_proc.cpp)
 target_link_libraries(motolii_base PUBLIC motolii_flags)
 
+if(NOT EXISTS ${OPENTIME}/src/opentime/rationalTime.cpp)
+  message(FATAL_ERROR "third_party/opentime is not fetched: run engine/deps/opentime.sh")
+endif()
+add_library(opentime STATIC
+  ${OPENTIME}/src/opentime/errorStatus.cpp
+  ${OPENTIME}/src/opentime/rationalTime.cpp)
+target_include_directories(opentime PUBLIC ${OPENTIME}/src)
+
 # Minimal single-source document and reactive differential DAG core.
 add_library(motolii_core STATIC
   core/document.cpp
   core/dag.cpp)
-target_link_libraries(motolii_core PUBLIC motolii_flags motolii_base)
+target_link_libraries(motolii_core PUBLIC motolii_flags motolii_base opentime)
 
 # Adapter: absent motion code run as it is.
 # Only part of AbsentMotion is compiled: what its scene.cpp would call to draw a whole scene is never reached, and

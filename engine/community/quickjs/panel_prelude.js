@@ -92,7 +92,7 @@ const ui = {
         return list.filter((l) => l && (l.parent | 0) === id).map(wrapLayer);
       },
       start: num("start", 0),
-      duration: num("duration", -1),
+      duration: num("duration", 5),
       x: num("x", 0), y: num("y", 0), z: num("z", 0),
       pos: [num("x", 0), num("y", 0), num("z", 0)],
       size: num("size", 1),

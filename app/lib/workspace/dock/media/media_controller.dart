@@ -137,7 +137,7 @@ class MediaController {
   /// The files selected together with Cmd and click, as Finder adds to a selection. They are placed together.
   final picked = <String>{};
 
-  /// How many seconds a still image lasts when it is placed. 0 lasts to the end of the project.
+  /// How many seconds a still image lasts when it is placed (always finite positive).
   var stillSeconds = 2.0;
 
   /// The files being placed whose layer the engine has not made yet.

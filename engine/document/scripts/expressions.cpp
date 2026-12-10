@@ -384,8 +384,10 @@ std::vector<ScriptCopy> doc_expressions_lay(Doc& d, int layer,
     numbers["index"] = (double)stack_index;
     numbers["numLayers"] = (double)laid.size();
     // How long the layer lasts. An Out ends it earlier, hence `gone`.
-    const double dur = host_literal(d, layer, "duration", 0, -1);
-    numbers["duration"] = dur + (dur > 0.0 ? gone : 0.0);
+    const double dur =
+        host_literal(d, layer, "duration", 0, core::kDefaultLayerDuration);
+    numbers["duration"] =
+        std::max(core::kMinLayerDuration, dur) + gone;
     // How long the project runs, so that a flow goes round a whole number of
     // times in it.
     numbers["round"] = d.on_stage.round;

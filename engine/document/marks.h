@@ -12,8 +12,9 @@ namespace motolii {
 
 struct Doc;
 
-// Returns the project's automatic end in seconds: the furthest explicit layer
-// end, keyframe, stage marker, or explicit work_out. Returns 8 if empty.
+// Returns the project's read-only automatic end in seconds: the furthest
+// explicit layer end, keyframe, or stage marker. Never reads work_out.
+// Returns 8 if completely empty.
 double doc_seconds(Doc& d);
 
 // The composition's width and height in project pixels. Defaults are 1920 and
@@ -24,9 +25,7 @@ double doc_comp_wide(Doc& d);
 double doc_comp_high(Doc& d);
 
 // Returns the time (in seconds, measured from 0) at which the layer stops being
-// shown: its `start` plus its `duration`, or `start` plus [doc_seconds] if the
-// layer has no `duration` keyframe. For AbsentMotion effects
-// (community/absent_motion) multiply the result by 1000 to get milliseconds.
+// shown: its finite `start` plus its finite `duration` (`opentime::TimeRange`).
 double doc_layer_ends(Doc& d, int layer);
 
 // The work area is the stretch of the project that is played round and exported
@@ -35,8 +34,9 @@ double doc_layer_ends(Doc& d, int layer);
 // markers. Both are keyframes of layer 0, the stage itself, and every change to
 // them is an undo step.
 
-// Returns the work area through from and to, in seconds, clamped to the
-// project.
+// Returns the independent LoopRange through from and to in seconds. When
+// explicit work_in/work_out are stored they are returned unclamped (never
+// coupled to doc_seconds); when cleared, defaults to [0, doc_seconds(d)].
 void doc_work(Doc& d, double* from, double* to);
 // Sets the work area. Fails unless 0 <= from, from < to and to <= 1000000
 // seconds.

@@ -503,8 +503,8 @@ double doc_element_clock(Doc& d, int el, double at) {
   };
   const double origin = doc_number(d, el, "start", 0, 0),
                scene_end = propAt0("element_length", 0.0);
-  const double lasts = propAt0("duration", -1.0),
-               layer_end = lasts >= 0.0 ? lasts : scene_end;
+  const double lasts = propAt0("duration", core::kDefaultLayerDuration),
+               layer_end = lasts > 0.0 ? lasts : scene_end;
   const std::string method = doc_word(d, el, "retime");
   const double local = at - origin;
   if (method == "blank") return local < scene_end ? at : -1e9;
@@ -803,8 +803,10 @@ double eval_audio_layer_rms(Doc& d, int src_layer, double at, double smooth) {
   const SoundRead* read = sound_of(file);
   if (!read) return 0.0;
   const double start = doc_number(d, src_layer, "start", 0, 0),
-               lasts = doc_number(d, src_layer, "duration", 0, -1);
-  if (at < start || (lasts >= 0 && at >= start + lasts)) return 0.0;
+               lasts = doc_number(d, src_layer, "duration", 0,
+                                  core::kDefaultLayerDuration);
+  if (!core::range_contains_sec(core::make_finite_range(start, lasts), at))
+    return 0.0;
   const double begin = doc_number(d, src_layer, "begin", 0, 0),
                speed = doc_number(d, src_layer, "speed", 0, 1),
                vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));
@@ -841,8 +843,10 @@ double eval_lipsync_layer(Doc& d, int src_layer, const std::string& vowel,
   const SoundRead* read = sound_of(file);
   if (!read) return 0.0;
   const double start = doc_number(d, src_layer, "start", 0, 0),
-               lasts = doc_number(d, src_layer, "duration", 0, -1);
-  if (at < start || (lasts >= 0 && at >= start + lasts)) return 0.0;
+               lasts = doc_number(d, src_layer, "duration", 0,
+                                  core::kDefaultLayerDuration);
+  if (!core::range_contains_sec(core::make_finite_range(start, lasts), at))
+    return 0.0;
   const double begin = doc_number(d, src_layer, "begin", 0, 0),
                speed = doc_number(d, src_layer, "speed", 0, 1),
                vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));

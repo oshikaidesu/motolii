@@ -67,12 +67,23 @@ bool doc_half_now(Doc& d, int layer, float2* half, float* deep) {
 std::vector<int> doc_layers(Doc& d) { return doc_laid(d); }
 
 double doc_lasts(Doc& d, int layer) {
-  const double lasts = doc_number(d, layer, "duration", 0, -1);
-  return lasts >= 0.0 ? lasts : -1.0;
+  const double lasts =
+      doc_number(d, layer, "duration", 0, core::kDefaultLayerDuration);
+  return std::max(core::kMinLayerDuration,
+                  lasts > 0.0 ? lasts : core::kDefaultLayerDuration);
 }
 
 bool doc_visible(Doc& d, int layer, double at) {
   return doc_number(d, layer, "visible", at, 1) > 0.5;
+}
+
+bool doc_layer_active_at(Doc& d, int layer, double at) {
+  const double start = doc_number(d, layer, "start", 0, 0);
+  const double lasts = doc_lasts(d, layer);
+  const double localNow = doc_element_now(d, layer, at);
+  return core::range_contains_sec(core::make_finite_range(start, lasts),
+                                  localNow) &&
+         doc_visible(d, layer);
 }
 
 std::vector<double> doc_key_times(Doc& d, int layer, const char* name) {

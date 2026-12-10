@@ -140,7 +140,7 @@ std::string doc_text_shown(Doc& d, int layer, double now, bool* moves) {
     numbers["bpm_from"] = bpm_from;
     numbers["beat"] = bpm > 0.0 ? (now - bpm_from) * bpm / 60.0 : 0.0;
     numbers["start"] = doc_literal(d, layer, "start", 0, 0);
-    numbers["duration"] = doc_literal(d, layer, "duration", 0, -1);
+    numbers["duration"] = doc_lasts(d, layer);
     numbers["round"] = d.on_stage.round;
     numbers["id"] = layer;
     numbers["wide"] = doc_comp_wide(d);
@@ -205,7 +205,7 @@ std::string doc_text_styles_shown(Doc& d, int layer, double now, bool* moves,
     numbers["bpm_from"] = bpm_from;
     numbers["beat"] = bpm > 0.0 ? (now - bpm_from) * bpm / 60.0 : 0.0;
     numbers["start"] = doc_literal(d, layer, "start", 0, 0);
-    numbers["duration"] = doc_literal(d, layer, "duration", 0, -1);
+    numbers["duration"] = doc_lasts(d, layer);
     numbers["round"] = d.on_stage.round;
     numbers["id"] = layer;
     numbers["wide"] = doc_comp_wide(d);

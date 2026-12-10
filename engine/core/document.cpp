@@ -60,10 +60,15 @@ bool CoreDocument::apply_layer_diff(
   structChanged = explicitId > 0 &&
                   (prev.parent != parent || prev.visible != visible ||
                    prev.kind != normKind);
+  const double normStart = std::max(0.0, std::isfinite(start) ? start : 0.0);
+  const double normDuration =
+      (std::isfinite(duration) && duration > 0.0)
+          ? std::max(kMinLayerDuration, duration)
+          : kDefaultLayerDuration;
   const bool metaChanged =
       prev.parent != parent || prev.kind != normKind || prev.name != name ||
       prev.space != space || prev.postProcess != postProcess ||
-      prev.start != start || prev.duration != duration ||
+      prev.start != normStart || prev.duration != normDuration ||
       prev.visible != visible;
   dst.id = explicitId;
   dst.parent = parent;
@@ -71,8 +76,8 @@ bool CoreDocument::apply_layer_diff(
   dst.name = name;
   dst.space = space;
   dst.postProcess = postProcess;
-  dst.start = start;
-  dst.duration = duration;
+  dst.start = normStart;
+  dst.duration = normDuration;
   dst.visible = visible;
   if (metaChanged) anyChanged = true;
 

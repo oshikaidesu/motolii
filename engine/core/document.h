@@ -13,6 +13,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/timeline.h"
+
 namespace motolii::core {
 
 enum class LayerSpace : uint8_t {
@@ -102,7 +104,11 @@ struct Layer {
   // Screen2D defaults to overlay (false); World25D/3D participate in camera post-FX.
   bool postProcess = true;
   double start = 0.0;
-  double duration = -1.0;
+  double duration = kDefaultLayerDuration;
+  opentime::TimeRange time_range(double rate = 60.0) const {
+    return make_finite_range(start, duration, rate);
+  }
+  double end_time() const { return range_end_sec(time_range()); }
   bool visible = true;
   uint64_t version = 1;
   PropertyMap properties;

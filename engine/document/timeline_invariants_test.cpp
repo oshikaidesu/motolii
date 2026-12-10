@@ -1,0 +1,468 @@
+// Messy Comp architectural invariants & 100-step stateful fuzzing:
+// enforces locality (untouched layers never drift), LoopRange independence,
+// visual-model parity, positive finite durations, and exact Undo/Redo round-trips.
+
+#include <gtest/gtest.h>
+#include <sqlite3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "document/core_bridge.h"
+#include "document/document.h"
+#include "document/edit/hold.h"
+#include "document/edit/keys_put.h"
+#include "document/edit/layer_edit.h"
+#include "document/edit/parent.h"
+#include "document/edit/time_edit.h"
+#include "document/evaluate/evaluate.h"
+#include "document/evaluate/shown.h"
+#include "document/evaluate/value_at.h"
+#include "document/marks.h"
+#include "document/undo.h"
+
+namespace motolii {
+namespace {
+
+struct LayerSnap {
+  int id = 0;
+  std::string kind;
+  double start = 0.0;
+  double duration = 0.0;
+  int parent = 0;
+  std::string group_links;
+  std::map<std::string, std::vector<std::pair<double, double>>> num_keys;
+};
+
+struct CompSnapshot {
+  std::map<int, LayerSnap> layers;
+  std::string marks;
+  double work_in = 0.0;
+  double work_out = 0.0;
+  double seconds = 0.0;
+};
+
+CompSnapshot Capture(Doc& d) {
+  CompSnapshot s;
+  doc_core_refresh(d);
+  for (int id : doc_layers(d)) {
+    LayerSnap ls;
+    ls.id = id;
+    ls.kind = doc_word(d, id, "kind");
+    ls.start = doc_number(d, id, "start", 0.0, 0.0);
+    ls.duration = doc_lasts(d, id);
+    ls.parent = (int)std::lround(doc_number(d, id, "parent", 0.0, 0.0));
+    ls.group_links = doc_word(d, id, "group_links");
+    if (const core::Layer* cl = doc_core_committed_layer(d, id)) {
+      for (const auto& [pname, prop] : cl->properties) {
+        if (!prop.hasNumeric || prop.keyframes.empty()) continue;
+        std::vector<std::pair<double, double>> ks;
+        ks.reserve(prop.keyframes.size());
+        for (const auto& kf : prop.keyframes) {
+          if (!kf.isWord) ks.emplace_back(kf.time, kf.value);
+        }
+        if (!ks.empty()) ls.num_keys[pname] = std::move(ks);
+      }
+    }
+    s.layers[id] = std::move(ls);
+  }
+  s.marks = doc_marks(d);
+  doc_work(d, &s.work_in, &s.work_out);
+  s.seconds = doc_seconds(d);
+  return s;
+}
+
+void ExpectLayerEqual(const LayerSnap& a, const LayerSnap& b,
+                      const std::string& ctx) {
+  EXPECT_EQ(a.id, b.id) << ctx;
+  EXPECT_EQ(a.kind, b.kind) << ctx;
+  EXPECT_NEAR(a.start, b.start, 1e-6) << ctx;
+  EXPECT_NEAR(a.duration, b.duration, 1e-6) << ctx;
+  EXPECT_EQ(a.parent, b.parent) << ctx;
+  EXPECT_EQ(a.group_links, b.group_links) << ctx;
+  ASSERT_EQ(a.num_keys.size(), b.num_keys.size()) << ctx;
+  for (const auto& [k, va] : a.num_keys) {
+    auto it = b.num_keys.find(k);
+    ASSERT_NE(it, b.num_keys.end()) << ctx << " prop=" << k;
+    ASSERT_EQ(va.size(), it->second.size()) << ctx << " prop=" << k;
+    for (size_t i = 0; i < va.size(); ++i) {
+      EXPECT_NEAR(va[i].first, it->second[i].first, 1e-5)
+          << ctx << " prop=" << k;
+      EXPECT_NEAR(va[i].second, it->second[i].second, 1e-5)
+          << ctx << " prop=" << k;
+    }
+  }
+}
+
+void ExpectSnapshotEqual(const CompSnapshot& a, const CompSnapshot& b,
+                         const std::string& ctx) {
+  ASSERT_EQ(a.layers.size(), b.layers.size()) << ctx;
+  for (const auto& [id, la] : a.layers) {
+    auto it = b.layers.find(id);
+    ASSERT_NE(it, b.layers.end()) << ctx << " missing layer=" << id;
+    ExpectLayerEqual(la, it->second, ctx + " layer=" + std::to_string(id));
+  }
+  EXPECT_EQ(a.marks, b.marks) << ctx;
+  EXPECT_NEAR(a.work_in, b.work_in, 1e-6) << ctx;
+  EXPECT_NEAR(a.work_out, b.work_out, 1e-6) << ctx;
+  EXPECT_NEAR(a.seconds, b.seconds, 1e-6) << ctx;
+}
+
+void ExpectUntouchedLayersEqual(const CompSnapshot& before,
+                                const CompSnapshot& after,
+                                const std::vector<int>& allowedChangedIds,
+                                const std::string& ctx) {
+  for (const auto& [id, lb] : before.layers) {
+    if (std::find(allowedChangedIds.begin(), allowedChangedIds.end(), id) !=
+        allowedChangedIds.end())
+      continue;
+    auto it = after.layers.find(id);
+    ASSERT_NE(it, after.layers.end()) << ctx << " lost layer=" << id;
+    ExpectLayerEqual(lb, it->second,
+                     ctx + " untouched layer=" + std::to_string(id));
+  }
+}
+
+class MessyCompDoc {
+ public:
+  MessyCompDoc() : d(new Doc) {
+    sqlite3_open(":memory:", &d->file);
+    sqlite3_exec(
+        d->file,
+        "create table keyframe(layer integer, name text, at numeric, "
+        "value, easing text, primary key(layer, name, at)) without rowid;"
+        "create table easing(name text primary key, expression text) without "
+        "rowid;"
+        "create table undo_step(n integer primary key, change blob, undone "
+        "integer default 0, made real);"
+        "create table history_step(n integer primary key, made real, title text, "
+        "detail text);"
+        "create table layer(id integer primary key autoincrement);"
+        "create table setting(name text primary key, value text) without rowid;",
+        nullptr, nullptr, nullptr);
+    BuildMessyScene();
+  }
+  ~MessyCompDoc() {
+    if (d->file) sqlite3_close(d->file);
+    delete d;
+  }
+
+  void SyncShown() {
+    d->on_stage.shown.clear();
+    for (int id : doc_layers(*d)) d->on_stage.shown[id] = DocShownLayer{};
+  }
+
+  void AssertAllInvariants(const std::string& ctx) {
+    EXPECT_FALSE(d->held.active()) << ctx;
+    const double secs = doc_seconds(*d);
+    EXPECT_TRUE(std::isfinite(secs) && secs > 0.0) << ctx;
+    double w_in = 0.0, w_out = 0.0;
+    doc_work(*d, &w_in, &w_out);
+    EXPECT_TRUE(std::isfinite(w_in) && w_in >= 0.0) << ctx;
+    EXPECT_TRUE(std::isfinite(w_out) && w_out > w_in) << ctx;
+    for (int id : doc_layers(*d)) {
+      const double start = doc_number(*d, id, "start", 0.0, 0.0);
+      const double dur = doc_lasts(*d, id);
+      EXPECT_TRUE(std::isfinite(start) && start >= 0.0)
+          << ctx << " layer=" << id;
+      EXPECT_TRUE(std::isfinite(dur) && dur >= 1e-3)
+          << ctx << " layer=" << id << " dur=" << dur;
+      if (doc_visible(*d, id)) {
+        EXPECT_TRUE(doc_layer_active_at(*d, id, start + 0.5 * dur))
+            << ctx << " layer=" << id;
+        EXPECT_FALSE(doc_layer_active_at(*d, id, start + dur + 0.5))
+            << ctx << " layer=" << id;
+        if (start >= 0.5) {
+          EXPECT_FALSE(doc_layer_active_at(*d, id, start - 0.5))
+              << ctx << " layer=" << id;
+        }
+      }
+    }
+  }
+
+  Doc* d = nullptr;
+  int shapeA = 0, shapeB = 0, textA = 0, textB = 0;
+  int parentGrp = 0, child1 = 0, child2 = 0, linkedGrp = 0;
+
+ private:
+  int AddFinite(const char* kind, const char* file, double start, double dur) {
+    const int id = doc_add(*d, kind, file);
+    EXPECT_GT(id, 0);
+    EXPECT_TRUE(doc_set(*d, id, "start", start));
+    EXPECT_TRUE(doc_set(*d, id, "duration", dur));
+    return id;
+  }
+
+  void BuildMessyScene() {
+    shapeA = AddFinite("shape", "rect", 0.5, 3.0);
+    EXPECT_TRUE(doc_put(*d, shapeA, "x", 0.5, 0.0));
+    EXPECT_TRUE(doc_put(*d, shapeA, "x", 2.0, 120.0));
+    EXPECT_TRUE(doc_put(*d, shapeA, "x", 3.5, 240.0));
+
+    shapeB = AddFinite("shape", "circle", 2.0, 4.0);
+    EXPECT_TRUE(doc_put(*d, shapeB, "y", 2.5, 50.0));
+    EXPECT_TRUE(doc_put(*d, shapeB, "y", 5.0, -50.0));
+
+    textA = AddFinite("text", "Hello", 1.0, 2.5);
+    EXPECT_TRUE(doc_put(*d, textA, "rotate", 1.0, 0.0));
+    EXPECT_TRUE(doc_put(*d, textA, "rotate", 3.0, 45.0));
+
+    textB = AddFinite("text", "World", 4.0, 3.5);
+    EXPECT_TRUE(doc_put(*d, textB, "size", 4.5, 1.0));
+    EXPECT_TRUE(doc_put(*d, textB, "size", 7.0, 1.5));
+
+    parentGrp = AddFinite("shape", "null", 1.0, 5.0);
+    child1 = AddFinite("shape", "rect", 1.5, 2.0);
+    child2 = AddFinite("shape", "circle", 2.5, 2.5);
+    EXPECT_TRUE(doc_parent(*d, child1, (double)parentGrp));
+    EXPECT_TRUE(doc_parent(*d, child2, (double)parentGrp));
+    EXPECT_TRUE(doc_put(*d, child1, "x", 1.5, 10.0));
+    EXPECT_TRUE(doc_put(*d, child1, "x", 3.0, 40.0));
+
+    linkedGrp = AddFinite("shape", "null", 0.0, 6.0);
+    const std::string links =
+        std::to_string(shapeA) + " " + std::to_string(textA);
+    EXPECT_TRUE(doc_say(*d, linkedGrp, "group_links", links.c_str()));
+    EXPECT_TRUE(doc_put(*d, linkedGrp, "opacity", 0.0, 1.0));
+    EXPECT_TRUE(doc_put(*d, linkedGrp, "opacity", 4.0, 0.5));
+
+    EXPECT_TRUE(doc_mark(*d, 1.5, "Intro"));
+    EXPECT_TRUE(doc_mark(*d, 4.5, "Beat"));
+    EXPECT_TRUE(doc_work_is(*d, 1.0, 5.0));
+    SyncShown();
+  }
+};
+
+TEST(TimelineInvariants, LocalityAndLoopRangeIndependence) {
+  MessyCompDoc mc;
+  mc.AssertAllInvariants("initial");
+
+  // 1. Moving shapeA right must NEVER mutate any other layer or work range.
+  const CompSnapshot beforeMove = Capture(*mc.d);
+  ASSERT_TRUE(doc_hold(*mc.d, mc.shapeA));
+  ASSERT_TRUE(doc_carry(*mc.d, "bar", 6.0, 0.0));
+  ASSERT_TRUE(doc_let_go(*mc.d, true));
+  mc.SyncShown();
+  const CompSnapshot afterMove = Capture(*mc.d);
+  ExpectUntouchedLayersEqual(beforeMove, afterMove, {mc.shapeA}, "move shapeA");
+  EXPECT_NEAR(afterMove.layers.at(mc.shapeA).start, 6.5, 1e-6);
+  EXPECT_NEAR(afterMove.layers.at(mc.shapeA).duration, 3.0, 1e-6);
+  EXPECT_NEAR(afterMove.work_in, beforeMove.work_in, 1e-6);
+  EXPECT_NEAR(afterMove.work_out, beforeMove.work_out, 1e-6);
+  mc.AssertAllInvariants("after move");
+
+  // 2. Trimming textA must NEVER mutate any other layer.
+  const CompSnapshot beforeTrim = Capture(*mc.d);
+  ASSERT_TRUE(doc_hold(*mc.d, mc.textA));
+  ASSERT_TRUE(doc_carry(*mc.d, "span", 1.25, 4.0));
+  ASSERT_TRUE(doc_let_go(*mc.d, true));
+  mc.SyncShown();
+  const CompSnapshot afterTrim = Capture(*mc.d);
+  ExpectUntouchedLayersEqual(beforeTrim, afterTrim, {mc.textA}, "trim textA");
+  EXPECT_NEAR(afterTrim.layers.at(mc.textA).start, 1.25, 1e-6);
+  EXPECT_NEAR(afterTrim.layers.at(mc.textA).duration, 4.0, 1e-6);
+  mc.AssertAllInvariants("after trim");
+
+  // 3. Splitting shapeB must NEVER mutate any other layer.
+  const CompSnapshot beforeSplit = Capture(*mc.d);
+  const int rightHalf = doc_split(*mc.d, mc.shapeB, 3.5);
+  ASSERT_GT(rightHalf, 0);
+  mc.SyncShown();
+  const CompSnapshot afterSplit = Capture(*mc.d);
+  ExpectUntouchedLayersEqual(beforeSplit, afterSplit, {mc.shapeB, rightHalf},
+                             "split shapeB");
+  EXPECT_NEAR(afterSplit.layers.at(mc.shapeB).duration, 1.5, 1e-6);
+  EXPECT_NEAR(afterSplit.layers.at(rightHalf).start, 3.5, 1e-6);
+  EXPECT_NEAR(afterSplit.layers.at(rightHalf).duration, 2.5, 1e-6);
+  mc.AssertAllInvariants("after split");
+
+  // 4. Changing LoopRange — even far past auto-end — must NEVER mutate layers or doc_seconds!
+  const CompSnapshot beforeLoop = Capture(*mc.d);
+  ASSERT_TRUE(doc_work_is(*mc.d, 2.0, 18.0));
+  const CompSnapshot afterLoop = Capture(*mc.d);
+  ExpectUntouchedLayersEqual(beforeLoop, afterLoop, {}, "loop extend");
+  EXPECT_NEAR(afterLoop.seconds, beforeLoop.seconds, 1e-6);
+  EXPECT_NEAR(afterLoop.work_in, 2.0, 1e-6);
+  EXPECT_NEAR(afterLoop.work_out, 18.0, 1e-6);
+  ASSERT_TRUE(doc_work_clear(*mc.d));
+  const CompSnapshot afterClear = Capture(*mc.d);
+  ExpectUntouchedLayersEqual(beforeLoop, afterClear, {}, "loop clear");
+  EXPECT_NEAR(afterClear.seconds, beforeLoop.seconds, 1e-6);
+  EXPECT_NEAR(afterClear.work_in, 0.0, 1e-6);
+  EXPECT_NEAR(afterClear.work_out, beforeLoop.seconds, 1e-6);
+  mc.AssertAllInvariants("after loop clear");
+}
+
+TEST(TimelineInvariants, VisualModelParityAndPositiveDuration) {
+  MessyCompDoc mc;
+  mc.AssertAllInvariants("initial");
+
+  // Extreme trims always preserve strictly positive duration and visual-model parity.
+  ASSERT_TRUE(doc_hold(*mc.d, mc.shapeA));
+  ASSERT_TRUE(doc_carry(*mc.d, "tail", -999.0, 0.0));
+  ASSERT_TRUE(doc_let_go(*mc.d, true));
+  mc.SyncShown();
+  EXPECT_GE(doc_lasts(*mc.d, mc.shapeA), 1e-3);
+  mc.AssertAllInvariants("extreme tail trim");
+
+  ASSERT_TRUE(doc_hold(*mc.d, mc.textA));
+  ASSERT_TRUE(doc_carry(*mc.d, "span", 2.0, 0.0));
+  ASSERT_TRUE(doc_let_go(*mc.d, true));
+  mc.SyncShown();
+  EXPECT_GE(doc_lasts(*mc.d, mc.textA), 1e-3);
+  mc.AssertAllInvariants("zero span trim");
+}
+
+TEST(TimelineInvariants, UndoRedoRoundTripEveryMutation) {
+  MessyCompDoc mc;
+  const auto checkRoundTrip = [&](const std::string& label, auto&& op) {
+    const CompSnapshot before = Capture(*mc.d);
+    ASSERT_TRUE(op()) << label;
+    mc.SyncShown();
+    const CompSnapshot after = Capture(*mc.d);
+    mc.AssertAllInvariants(label + " after");
+    ASSERT_TRUE(doc_undo(*mc.d)) << label << " undo";
+    mc.SyncShown();
+    ExpectSnapshotEqual(before, Capture(*mc.d), label + " after undo");
+    ASSERT_TRUE(doc_redo(*mc.d)) << label << " redo";
+    mc.SyncShown();
+    ExpectSnapshotEqual(after, Capture(*mc.d), label + " after redo");
+    ASSERT_TRUE(doc_undo(*mc.d)) << label << " restore";
+    mc.SyncShown();
+    ExpectSnapshotEqual(before, Capture(*mc.d), label + " restored");
+  };
+
+  checkRoundTrip("bar move", [&] {
+    return doc_hold(*mc.d, mc.shapeA) && doc_carry(*mc.d, "bar", 2.25, 0.0) &&
+           doc_let_go(*mc.d, true);
+  });
+  checkRoundTrip("span trim", [&] {
+    return doc_hold(*mc.d, mc.textA) && doc_carry(*mc.d, "span", 1.5, 3.25) &&
+           doc_let_go(*mc.d, true);
+  });
+  checkRoundTrip("split", [&] { return doc_split(*mc.d, mc.shapeB, 3.0) > 0; });
+  checkRoundTrip("key put", [&] {
+    return doc_put(*mc.d, mc.shapeA, "x", 9.0, 300.0);
+  });
+  checkRoundTrip("mark set", [&] { return doc_mark(*mc.d, 10.5, "Bridge"); });
+  checkRoundTrip("loop set", [&] { return doc_work_is(*mc.d, 2.0, 14.0); });
+  checkRoundTrip("loop clear", [&] { return doc_work_clear(*mc.d); });
+}
+
+TEST(TimelineInvariants, StatefulFuzz100Steps) {
+  MessyCompDoc mc;
+  std::mt19937 rng(0x5EED4201u);
+  for (int step = 0; step < 100; ++step) {
+    const std::string tag = "fuzz step " + std::to_string(step);
+    const std::vector<int> ids = doc_layers(*mc.d);
+    ASSERT_FALSE(ids.empty()) << tag;
+    const int target = ids[rng() % ids.size()];
+    const int op = (int)(rng() % 9);
+
+    if (op == 0) {
+      // Bar move on a single layer (note: parent moves descendants too).
+      const double delta = ((int)(rng() % 17) - 8) * 0.25;
+      ASSERT_TRUE(doc_hold(*mc.d, target)) << tag;
+      ASSERT_TRUE(doc_carry(*mc.d, "bar", delta, 0.0)) << tag;
+      ASSERT_TRUE(doc_let_go(*mc.d, true)) << tag;
+    } else if (op == 1) {
+      // Span trim on a single layer: strict locality on every other layer.
+      const CompSnapshot before = Capture(*mc.d);
+      const double nextStart = (double)(rng() % 20) * 0.5;
+      const double nextDur = 0.25 + (double)(rng() % 16) * 0.5;
+      ASSERT_TRUE(doc_hold(*mc.d, target)) << tag;
+      ASSERT_TRUE(doc_carry(*mc.d, "span", nextStart, nextDur)) << tag;
+      ASSERT_TRUE(doc_let_go(*mc.d, true)) << tag;
+      mc.SyncShown();
+      ExpectUntouchedLayersEqual(before, Capture(*mc.d), {target},
+                                 tag + " span trim");
+    } else if (op == 2) {
+      // Split inside active span if long enough.
+      const double s = doc_number(*mc.d, target, "start", 0.0, 0.0);
+      const double l = doc_lasts(*mc.d, target);
+      if (l > 0.5) {
+        const CompSnapshot before = Capture(*mc.d);
+        const int made = doc_split(*mc.d, target, s + 0.5 * l);
+        ASSERT_GT(made, 0) << tag;
+        mc.SyncShown();
+        ExpectUntouchedLayersEqual(before, Capture(*mc.d), {target, made},
+                                   tag + " split");
+      }
+    } else if (op == 3) {
+      // Keyframe put.
+      const double at = (double)(rng() % 24) * 0.5;
+      const double val = (double)((int)(rng() % 200) - 100);
+      ASSERT_TRUE(doc_put(*mc.d, target, "x", at, val)) << tag;
+    } else if (op == 4) {
+      // Marker add or remove.
+      const double at = 1.0 + (double)(rng() % 20) * 0.5;
+      ASSERT_TRUE(doc_mark(*mc.d, at, (rng() % 2) ? "M" : "")) << tag;
+    } else if (op == 5) {
+      // LoopRange change: strict locality + doc_seconds invariance.
+      const CompSnapshot before = Capture(*mc.d);
+      if (rng() % 3 == 0) {
+        ASSERT_TRUE(doc_work_clear(*mc.d)) << tag;
+      } else {
+        const double a = (double)(rng() % 12) * 0.5;
+        const double b = a + 0.5 + (double)(rng() % 20) * 0.5;
+        ASSERT_TRUE(doc_work_is(*mc.d, a, b)) << tag;
+      }
+      const CompSnapshot after = Capture(*mc.d);
+      ExpectUntouchedLayersEqual(before, after, {}, tag + " loop");
+      EXPECT_NEAR(after.seconds, before.seconds, 1e-6) << tag + " loop";
+    } else if (op == 6) {
+      // Cancelled drag must leave document bit-identical.
+      const CompSnapshot before = Capture(*mc.d);
+      ASSERT_TRUE(doc_hold(*mc.d, target)) << tag;
+      ASSERT_TRUE(doc_carry(*mc.d, "bar", 3.5, 0.0)) << tag;
+      ASSERT_TRUE(doc_let_go(*mc.d, false)) << tag;
+      ExpectSnapshotEqual(before, Capture(*mc.d), tag + " cancel");
+    } else if (op == 7) {
+      doc_undo(*mc.d);
+    } else {
+      doc_redo(*mc.d);
+    }
+    mc.SyncShown();
+    mc.AssertAllInvariants(tag);
+  }
+}
+
+TEST(TimelineInvariants, EveryAddedKindGetsFiniteDurationAndFitSceneEndActionWorks) {
+  MessyCompDoc mc;
+  const int cam = doc_add(*mc.d, "camera", "");
+  const int light = doc_add(*mc.d, "light", "sun");
+  const int env = doc_add(*mc.d, "environment", "lightroom");
+  const int plain = doc_add(*mc.d, "shape", "rect");
+  ASSERT_GT(cam, 0);
+  ASSERT_GT(light, 0);
+  ASSERT_GT(env, 0);
+  ASSERT_GT(plain, 0);
+  for (int id : {cam, light, env, plain}) {
+    EXPECT_NEAR(doc_lasts(*mc.d, id), core::kDefaultLayerDuration, 1e-6);
+    EXPECT_FALSE(doc_set(*mc.d, id, "duration", -1.0));
+    EXPECT_FALSE(doc_set(*mc.d, id, "duration", 0.0));
+  }
+  // Sliding plain far right to 12s..17s NEVER drags cam/light/env along!
+  ASSERT_TRUE(doc_hold(*mc.d, plain));
+  ASSERT_TRUE(doc_carry(*mc.d, "bar", 12.0, 0.0));
+  ASSERT_TRUE(doc_let_go(*mc.d, true));
+  EXPECT_NEAR(doc_seconds(*mc.d), 17.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, cam), core::kDefaultLayerDuration, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, env), core::kDefaultLayerDuration, 1e-6);
+
+  // Explicit "fit_scene_end" action expands only the targeted layer to [0, auto_end].
+  ASSERT_TRUE(doc_time_align(*mc.d, {cam, env}, "fit_scene_end", 0.0));
+  EXPECT_NEAR(doc_number(*mc.d, cam, "start", 0.0, 0.0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, cam), 17.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, env), 17.0, 1e-6);
+  // Untouched light still stays at its own 5s duration.
+  EXPECT_NEAR(doc_lasts(*mc.d, light), core::kDefaultLayerDuration, 1e-6);
+}
+
+}  // namespace
+}  // namespace motolii

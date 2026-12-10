@@ -104,8 +104,8 @@ inline const DocValue doc_values[] = {
      "none cycle pingpong offset"},
     // Below 0 means where the playhead was left.
     {"poster_at", "stage", -1, 1e6, false, nullptr},
-    // 0 means to the end of the project.
-    {"layer_length", "stage", 0, 3600, false, nullptr},
+    // Default duration in seconds for newly added layers (always finite positive).
+    {"layer_length", "stage", 0.1, 3600, false, nullptr},
     // 0 = Auto (Half + FSR 1.0 when >16ms), 1 = Full, 2 = Half (FSR 1.0).
     {"ae_preview", "stage", 0, 2, false, nullptr},
     // 0 means no tempo. The timeline grid and 1D beat signals follow this.

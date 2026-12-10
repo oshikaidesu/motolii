@@ -18,6 +18,7 @@ const workspaceTimes = [
   ('Stagger', 'stagger'),
   ('Extend Start to Playhead', 'extend'),
   ('Trim End to Playhead', 'trim_end'),
+  ('Fit to Scene End', 'fit_scene_end'),
 ];
 
 const workspaceAligns = [

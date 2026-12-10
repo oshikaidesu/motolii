@@ -18,11 +18,13 @@ struct Stage;
 
 // Returns the layers in the order they lie, the one furthest back first.
 std::vector<int> doc_layers(Doc& d);
-// Returns how long the layer is on, in seconds, or -1 when it never ends.
+// Returns the layer's finite positive duration in seconds.
 double doc_lasts(Doc& d, int layer);
 // Whether the layer's `visible` toggle is on at time `at` (default 0). A
 // hidden layer is drawn by nothing and stops interacting on the stage.
 bool doc_visible(Doc& d, int layer, double at = 0.0);
+// Whether the layer is both within its active time range and visible at `at`.
+bool doc_layer_active_at(Doc& d, int layer, double at);
 // Returns the times of the keyframes of a property. A property with one
 // keyframe has none.
 std::vector<double> doc_key_times(Doc& d, int layer, const char* name);

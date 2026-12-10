@@ -73,8 +73,7 @@ struct VideoClock {
 static VideoClock video_clock(Doc& d, int layer) {
   return {doc_number(d, layer, "start", 0, 0),
           doc_number(d, layer, "begin", 0, 0),
-          doc_number(d, layer, "speed", 0, 1),
-          doc_number(d, layer, "duration", 0, -1)};
+          doc_number(d, layer, "speed", 0, 1), doc_lasts(d, layer)};
 }
 
 // Copies the loudness of a video layer's sound, in dB, to db: 100 samples per
@@ -198,8 +197,8 @@ bool duck(Motolii* m, int layer) {
   if (doc_keys(d, layer, "volume"))
     return d.error = "its volume has keys already", false;
   const double rate = 100.0, from = doc_number(d, layer, "start", 0, 0),
-               lasts = doc_number(d, layer, "duration", 0, -1),
-               to = lasts >= 0.0 ? from + lasts : doc_seconds(d);
+               lasts = doc_lasts(d, layer),
+               to = from + lasts;
   std::vector<char> loud((size_t)std::max(0.0, std::ceil((to - from) * rate)),
                          0);
   bool any = false;
@@ -216,7 +215,7 @@ bool duck(Motolii* m, int layer) {
     for (size_t i = 0; i < loud.size(); ++i) {
       const double s = from + (double)i / rate;
       const long k = std::lround((begin + (s - start) * speed) * 100.0);
-      if (s >= start && (its <= 0.0 || s < start + its) && k >= 0 &&
+      if (s >= start && s < start + its && k >= 0 &&
           k < (long)all->size() && (*all)[(size_t)k] > -30.f)
         loud[i] = any = true;
     }

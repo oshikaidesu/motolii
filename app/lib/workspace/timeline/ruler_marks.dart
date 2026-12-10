@@ -96,12 +96,12 @@ class RulerMarks extends ChangeNotifier {
     if (p.dy <= TimelineMetrics.band + 1) {
       final v = _viewport.view;
       final a = v.x(_workIn), b = v.x(_workOut);
-      final isNarrowed = (_workOut - _workIn) < ws.composition.duration;
+      final isCustom = _workIn > 0 || _workOut != ws.composition.duration;
       // Prefer the nearest handle when the loop range is very narrow.
       final da = (p.dx - a).abs(), db = (p.dx - b).abs();
       if (da <= _handleHitPx && da <= db) return RulerHover.loopIn;
       if (db <= _handleHitPx) return RulerHover.loopOut;
-      if (p.dx > a && p.dx < b && isNarrowed) return RulerHover.loopBody;
+      if (p.dx > a && p.dx < b && isCustom) return RulerHover.loopBody;
       return RulerHover.loopLane;
     }
     if (flagAt(p) != null) return RulerHover.marker;
@@ -305,7 +305,7 @@ class RulerMarks extends ChangeNotifier {
       _workStartIn = _workIn;
       _workStartOut = _workOut;
       _viewport.freezeScale();
-      final isNarrowed = (_workOut - _workIn) < ws.composition.duration;
+      final isCustom = _workIn > 0 || _workOut != ws.composition.duration;
       final da = (p.dx - a).abs(), db = (p.dx - b).abs();
       if (da <= _handleHitPx && da <= db) {
         _workDrag = 0;
@@ -317,7 +317,7 @@ class RulerMarks extends ChangeNotifier {
         _workGrab = f - _workOut;
         _syncCursor();
         return;
-      } else if (p.dx > a && p.dx < b && isNarrowed) {
+      } else if (p.dx > a && p.dx < b && isCustom) {
         _workDrag = 2;
         _workGrab = f - _workIn;
         _syncCursor();

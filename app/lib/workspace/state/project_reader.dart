@@ -167,10 +167,10 @@ class ProjectReader {
   /// Like [rev] but without drags. Structure-dependent panels rebuild on this.
   int reads = 0;
 
-  // Negative lasts = runs to the document's end. Positive lasts is never capped to the current composition duration so live bar drags visibly extend past the end.
-  int _outF(int from, double lasts) => lasts < 0
-      ? math.max(from + 1, _composition.duration)
-      : math.max(from + 1, from + (lasts * _frameRate).round());
+  // Every layer has a finite positive duration (opentime::TimeRange SSOT);
+  // never couple layer ends to _composition.duration (auto-end).
+  int _outF(int from, double lasts) =>
+      math.max(from + 1, from + (lasts * _frameRate).round());
 
   bool _gone = false;
 
@@ -239,13 +239,12 @@ class ProjectReader {
     rev++;
     reads++;
     final wasListed = _listed;
-    final oldDuration = _composition.duration;
     _composition.duration = Timeline.timeSync(
       'MARK seconds',
       () => (m.seconds * _frameRate).round().clamp(1, 1 << 20),
     );
     final tl = TimelineTask()..start('MARK layers');
-    final timesKept = !frameRateChanged && _composition.duration == oldDuration;
+    final timesKept = !frameRateChanged;
     // With the list of layers and their parents as they were, only the layers that came are made again: a read
     // costs what changed, not how many layers there are.
     final same =

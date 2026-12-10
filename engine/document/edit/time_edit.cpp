@@ -58,8 +58,8 @@ int doc_split(Doc& d, int layer, double at) {
   if (doc_knows(d, layer) && doc_effectively_locked(d, layer))
     return d.error = "it is locked", 0;
   const double start = doc_number(d, layer, "start", 0, 0),
-               lasts = doc_number(d, layer, "duration", 0, -1),
-               end = lasts >= 0.0 ? start + lasts : doc_seconds(d);
+               lasts = doc_lasts(d, layer),
+               end = start + lasts;
   if (!(at > start + 1e-3 && at < end - 1e-3))
     return d.error = "the moment is not inside it", 0;
   doc_act(d);
@@ -101,11 +101,9 @@ bool doc_extract(Doc& d) {
   doc_act(d);
   bool ok = true;
   for (const int t : layers) {
-    // `e` is the end of the layer. A layer with no duration lasts to the end of
-    // the project.
     const double s = doc_number(d, t, "start", 0, 0),
-                 lasts = doc_number(d, t, "duration", 0, -1),
-                 e = lasts >= 0.0 ? s + lasts : all;
+                 lasts = doc_lasts(d, t),
+                 e = s + lasts;
     // `after` is the part of the layer that lies after the work area and moves
     // earlier. It is the layer itself if it starts after the work area.
     int after = s >= out - 1e-3 ? t : 0;
@@ -176,14 +174,6 @@ bool doc_let_go(Doc& d, bool keep) {
   }
   // Everything the drag changed becomes one undo step. Batch inside together
   // so doc_acted inspects the full changeset once and takes the fast eval path.
-  const double old_seconds = doc_seconds(d);
-  const core::Property* wo = doc_core_prop(d, 0, "work_out");
-  const bool had_work_out = wo && wo->hasNumeric;
-  double old_work_in = 0.0, old_work_out = old_seconds;
-  if (had_work_out) doc_work(d, &old_work_in, &old_work_out);
-  const bool work_was_full =
-      had_work_out && old_work_out >= old_seconds - 1e-3;
-
   doc_act(d);
   const bool prev_together = d.act.together;
   d.act.together = true;
@@ -193,14 +183,7 @@ bool doc_let_go(Doc& d, bool keep) {
       if (doc_effectively_locked(d, t)) continue;
       const double s1 = std::max(0.0, s0 + h.bar_shift);
       const double actual_by = s1 - s0;
-      const double lasts = doc_lasts(d, t);
       if (!doc_set(d, t, "start", s1)) {
-        ok = false;
-        break;
-      }
-      // Moving an open-ended layer right preserves its visible span instead of clipping it at old_seconds.
-      if (lasts < 0.0 && actual_by > 1e-9 &&
-          !doc_set(d, t, "duration", std::max(1e-3, old_seconds - s0))) {
         ok = false;
         break;
       }
@@ -244,12 +227,6 @@ bool doc_let_go(Doc& d, bool keep) {
       if (doc_effectively_locked(d, p.layer)) continue;
       ok = commitLayer(p.layer, p.tried, p.said);
     }
-  }
-  // Carry a full-length stored work area along when a drag extends the project end.
-  if (ok && work_was_full) {
-    const double new_seconds = doc_seconds(d);
-    if (new_seconds > old_seconds + 1e-3)
-      doc_work_is(d, old_work_in, new_seconds);
   }
   if (!ok) d.act.ok = false;
   d.act.together = prev_together;
@@ -314,24 +291,18 @@ bool doc_time_align(Doc& d, const std::vector<int>& layers,
     if (!hasAncestorInSet) active.push_back(t);
   }
   if (active.empty()) return d.error = "nothing unlocked to line up", false;
-  const double whole = doc_seconds(d);
-  // A layer without a duration, such as one drawn in the app, lasts to the end
-  // of the project. doc_time_stretch reads it the same way.
-  const auto lasting = [&](int t) {
-    return doc_lasts(d, t) > 0.0
-               ? doc_lasts(d, t)
-               : std::max(1e-3, whole - doc_number(d, t, "start", 0, 0));
-  };
   double first = 1e18, last = -1e18;
   for (const int t : active)
     first = std::min(first, doc_number(d, t, "start", 0, 0)),
-    last = std::max(last, doc_number(d, t, "start", 0, 0) + lasting(t));
+    last = std::max(last, doc_number(d, t, "start", 0, 0) + doc_lasts(d, t));
+  // Snapshot scene auto-end once if explicitly fitting layers to scene length.
+  const double sceneEnd = how == "fit_scene_end" ? doc_seconds(d) : 0.0;
   doc_act(d);
   bool ok = true;
   double after = doc_number(d, active[0], "start", 0, 0);
   for (const int t : active) {
     if (!ok) break;
-    const double was = doc_number(d, t, "start", 0, 0), lasts = lasting(t);
+    const double was = doc_number(d, t, "start", 0, 0), lasts = doc_lasts(d, t);
     double to = was;
     if (how == "start")
       to = first;
@@ -360,10 +331,15 @@ bool doc_time_align(Doc& d, const std::vector<int>& layers,
       if (now > was + 1e-3 && now < was + lasts - 1e-3)
         ok = doc_set(d, t, "duration", now - was);
       continue;
+    } else if (how == "fit_scene_end") {
+      // Explicit user action: match the layer's finite duration to the full scene span.
+      ok = doc_set(d, t, "start", 0.0) &&
+           doc_set(d, t, "duration", std::max(core::kMinLayerDuration, sceneEnd));
+      continue;
     } else {
       ok = false, d.error =
                       "lined up by start, end, playhead, playhead_end, "
-                      "stagger, extend or trim_end";
+                      "stagger, extend, trim_end or fit_scene_end";
       break;
     }
     to = std::max(0.0, to);
@@ -381,13 +357,8 @@ bool doc_time_stretch(Doc& d, int layer, double speed, const std::string& hold,
   if (to < 1e-3) return d.error = "a speed of nothing goes nowhere", false;
   if (hold != "start" && hold != "now" && hold != "end")
     return d.error = "held at start, now or end", false;
-  // A layer without a duration lasts to the end of the project, as doc_split
-  // counts it. `f` is the old speed divided by the new speed, which scales
-  // times about the fixed point.
   const double start = doc_number(d, layer, "start", 0, 0),
-               lasts = doc_lasts(d, layer) > 0.0
-                           ? doc_lasts(d, layer)
-                           : std::max(1e-3, doc_seconds(d) - start),
+               lasts = doc_lasts(d, layer),
                f = was / to;
   // `at` is the fixed point of the stretch.
   const double at = hold == "start" ? start

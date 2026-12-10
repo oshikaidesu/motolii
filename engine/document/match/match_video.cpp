@@ -9,6 +9,7 @@
 #include "document/cards.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/match/rebuild.h"
@@ -31,7 +32,7 @@ Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
   const bool liveOnly = !d.video_export.writing && heard_live_query(&liveNow);
   const double on = doc_number(d, layer, "start", 0, 0) -
                     d.video_export.written_from,
-               lasts = doc_number(d, layer, "duration", 0, -1),
+               lasts = doc_lasts(d, layer),
                late = std::max(0.0, -on);
   Stage::Sound a{file,
                  v->from,
@@ -39,17 +40,14 @@ Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
                  v->speed,
                  late,
                  std::max(0.0, on),
-                 lasts < 0.0 ? lasts : std::max(1e-3, lasts - late),
+                 std::max(core::kMinLayerDuration, lasts - late),
                  doc_number(d, layer, "volume", liveOnly ? liveNow : 0.0, 1)};
   a.audio_fx = doc_word(d, layer, "audio_fx");
   if (!liveOnly) {
     // With keyframes on volume, sample Alight Motion's Volume with its
     // keyframes and easing every 1/30 s, as the document reads it.
     if (doc_keys_of(d, layer, "volume").at.size() > 1)
-      for (double t = 0.0,
-                  end = a.lasts >= 0.0
-                            ? a.lasts
-                            : doc_seconds(d) - d.video_export.written_from - a.on;
+      for (double t = 0.0, end = a.lasts;
            t <= end + 1e-9 && a.loud.size() < 30 * 3600; t += 1.0 / 30.0)
         a.loud.push_back((float)doc_number(
             d, layer, "volume", d.video_export.written_from + a.on + t, 1));
@@ -84,11 +82,11 @@ void match_video(LayerBuild& build) {
   // its start.
   const std::string moshed = doc_mosh(d, layer);
   const double from = moshed.empty() ? build.number("begin", 0) : 0.0,
-               length = build.number("duration", -1),
+               length = doc_lasts(d, layer),
                speed = build.number("speed", 1);
   made.video = video(
       s, (moshed.empty() ? file : moshed).c_str(), mat4f{}, 1.f, (float)from,
-      length < 0 ? -1.f : (float)(from + length * std::fabs(speed)),
+      (float)(from + length * std::fabs(speed)),
       (float)speed, lay, fx.lit, fx.wear);
   if (!made.video) {
     why = video_trouble;

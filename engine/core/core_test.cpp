@@ -33,7 +33,7 @@ void add_synced_layer(CoreDocument& doc, int id, const std::string& kind,
                       const std::vector<EffectStep>& effects = {},
                       const PropertyMap& props = {}) {
   doc.sync_layer(id, kind, name, 0, space, space != LayerSpace::Screen2D, 0.0,
-                 -1.0, true, effects, props);
+                 kDefaultLayerDuration, true, effects, props);
   std::vector<int> ord = doc.layer_order();
   if (std::find(ord.begin(), ord.end(), id) == ord.end()) {
     ord.push_back(id);
@@ -97,9 +97,10 @@ TEST(CoreDag, DraggingOneLayerOfHundredSkipsAllOtherLayersAndOwnEffects) {
   std::vector<int> ids;
   ids.reserve(kLayers);
   for (int i = 1; i <= kLayers; ++i) {
-    doc.sync_layer(i, "shape", "", 0, LayerSpace::World25D, true, 0.0, -1.0,
-                   true, {{"fx_1", "shelves/effects/stylize/sl_ascii_boxes.wgsl",
-                           true, 1}},
+    doc.sync_layer(i, "shape", "", 0, LayerSpace::World25D, true, 0.0,
+                   kDefaultLayerDuration, true,
+                   {{"fx_1", "shelves/effects/stylize/sl_ascii_boxes.wgsl", true,
+                     1}},
                    {});
     ids.push_back(i);
   }
@@ -198,7 +199,8 @@ TEST(CoreDag, ExternalMaskOrdersProducerBeforeConsumerAndUsesEvalCallback) {
   mProps["fx_2:effect_mask"] = word_prop("layer");
   mProps["fx_2:effect_mask_layer"] = num_prop(consumer);
   doc.sync_layer(maskSrc, "shape", "Mask", 0, LayerSpace::World25D, true, 0.0,
-                 -1.0, true, {{"fx_2", "blur.wgsl", true, 1}}, mProps);
+                 kDefaultLayerDuration, true, {{"fx_2", "blur.wgsl", true, 1}},
+                 mProps);
   boards = sync_document_dag(dag, doc, 0.5, consumer, hooks, evalNum);
   for (uint32_t b : boards) dag.eval(b);
   EXPECT_TRUE(dag.saw_cycle());

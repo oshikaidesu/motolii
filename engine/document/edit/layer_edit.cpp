@@ -217,6 +217,12 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
   const bool flag = doc_among(
                  "keyed clip visible solo lock shadows clip_invert", name),
              held = doc_among("opacity copy_opacity_end", name);
+  if (number && !strcmp(name, "start") &&
+      (!std::isfinite(*number) || *number < 0.0))
+    return d.error = "start must be >= 0", false;
+  if (number && !strcmp(name, "duration") &&
+      (!std::isfinite(*number) || *number < core::kMinLayerDuration))
+    return d.error = "duration must be strictly positive", false;
   if (number &&
       (!std::isfinite(*number) || (flag && *number != 0.0 && *number != 1.0) ||
        (held && (*number < v->low || *number > v->high))))
@@ -301,17 +307,17 @@ int doc_add(Doc& d, const char* kind, const char* file) {
   if (!strcmp(kind, "light") && !doc_among("sun point spot", file))
     return d.error = "a light is a sun, a point or a spot", 0;
   if (!strcmp(kind, "environment") && (!file || !*file)) file = "lightroom";
-  // Read stage default layer_length before opening the act so d.core is primed.
-  double defaultLen = 0.0;
-  if (doc_among("image text solid shape", kind) && strcmp(file, "null")) {
-    if (const core::Property* lp = doc_core_prop(d, 0, "layer_length");
-        lp && lp->hasNumeric) {
-      if (lp->keyframes.empty()) {
-        if (lp->number > 0.0) defaultLen = lp->number;
-      } else {
-        for (const core::Keyframe& kf : lp->keyframes)
-          if (kf.time == 0.0 && kf.value > 0.0) defaultLen = kf.value;
-      }
+  // Every layer gets an explicit finite positive duration on creation (no -1
+  // open-ended sentinel exists in the model).
+  double defaultLen = core::kDefaultLayerDuration;
+  if (const core::Property* lp = doc_core_prop(d, 0, "layer_length");
+      lp && lp->hasNumeric) {
+    if (lp->keyframes.empty()) {
+      if (lp->number >= core::kMinLayerDuration) defaultLen = lp->number;
+    } else {
+      for (const core::Keyframe& kf : lp->keyframes)
+        if (kf.time == 0.0 && kf.value >= core::kMinLayerDuration)
+          defaultLen = kf.value;
     }
   }
   // The layer comes on at the stage's present time, the playhead, as in
@@ -348,8 +354,7 @@ int doc_add(Doc& d, const char* kind, const char* file) {
       ok = doc_write_word(d, layer, "room", file);
     }
   }
-  if (ok && defaultLen > 0.0)
-    ok = doc_write_number(d, layer, "duration", defaultLen);
+  if (ok) ok = doc_write_number(d, layer, "duration", defaultLen);
   if (ok && sound) ok = doc_write_number(d, layer, "visible", 0.0);
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? layer : 0;

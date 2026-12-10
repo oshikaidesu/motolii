@@ -117,9 +117,11 @@ extension MotoliiDocument on Motolii {
   String word(int layer, String name) =>
       (partOf(layer, 'word', name) as String?) ?? '';
 
-  /// How long a layer is on, in seconds. A negative value means it never ends.
-  double lasts(int layer) =>
-      (layerSnapshot(layer)['lasts'] as num?)?.toDouble() ?? -1;
+  /// How long a layer is on, in seconds (always strictly positive).
+  double lasts(int layer) {
+    final v = (layerSnapshot(layer)['lasts'] as num?)?.toDouble();
+    return (v != null && v > 0) ? v : 5.0;
+  }
 
   /// The time of every keyframe of any property of a layer, each once and in order. The timeline bar draws these.
   List<double> layerKeyTimes(int layer) => _layerOnce(layer, 'keys', numbers);

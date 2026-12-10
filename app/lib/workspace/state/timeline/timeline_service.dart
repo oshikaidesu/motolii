@@ -44,14 +44,14 @@ void setLooping(WorkspaceController ws, bool on) {
 
 void toggleLooping(WorkspaceController ws) => setLooping(ws, !isLooping(ws));
 
-/// True when the work area is narrower than the full composition.
+/// True when the independent LoopRange differs from the default [0, auto-end].
 bool isWorkClamped(WorkspaceController ws) {
   final fps = ws.composition.frameRate;
   final total = ws.composition.duration / fps;
   if (total <= 0) return false;
   final (wFrom, wTo) = ws.work;
   final eps = 0.5 / fps;
-  return wTo > wFrom + eps && (wFrom > eps || wTo < total - eps);
+  return wTo > wFrom + eps && (wFrom > eps || (wTo - total).abs() > eps);
 }
 
 /// Clamps the work area to [target] (or selected layers) and enables looping;

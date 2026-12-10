@@ -309,8 +309,11 @@ void sync_layer_meta_for_prop(core::Layer& l, const std::string& key,
   l.parent = parent;
   l.space = space;
   l.postProcess = prop_num_or(l.properties, "post_process", defPost) > 0.5;
-  l.start = prop_num_or(l.properties, "start", 0.0);
-  l.duration = prop_num_or(l.properties, "duration", -1.0);
+  l.start = std::max(0.0, prop_num_or(l.properties, "start", 0.0));
+  const double rawDur =
+      prop_num_or(l.properties, "duration", core::kDefaultLayerDuration);
+  l.duration = rawDur > 0.0 ? std::max(core::kMinLayerDuration, rawDur)
+                            : core::kDefaultLayerDuration;
   l.visible = visible;
   if (key == "fx" || key == "fx_off") {
     std::vector<core::EffectStep> nextEffects =
@@ -346,10 +349,11 @@ void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
   if (lid == 0) {
     if (asOverlay)
       d.core.set_live_overlay(0, "stage", "", 0, core::LayerSpace::World25D,
-                              true, 0.0, -1.0, true, {}, props);
+                              true, 0.0, core::kDefaultLayerDuration, true, {},
+                              props);
     else
       d.core.sync_layer(0, "stage", "", 0, core::LayerSpace::World25D, true,
-                        0.0, -1.0, true, {}, props);
+                        0.0, core::kDefaultLayerDuration, true, {}, props);
     return;
   }
 
@@ -359,8 +363,12 @@ void sync_layer_from_props(Doc& d, int lid, const core::PropertyMap& props,
   const core::LayerSpace space = parse_space(prop_word_or(props, "space"), kind);
   const double defPost = space == core::LayerSpace::Screen2D ? 0.0 : 1.0;
   const bool postProcess = prop_num_or(props, "post_process", defPost) > 0.5;
-  const double start = prop_num_or(props, "start", 0.0);
-  const double duration = prop_num_or(props, "duration", -1.0);
+  const double start = std::max(0.0, prop_num_or(props, "start", 0.0));
+  const double rawDur =
+      prop_num_or(props, "duration", core::kDefaultLayerDuration);
+  const double duration = rawDur > 0.0
+                              ? std::max(core::kMinLayerDuration, rawDur)
+                              : core::kDefaultLayerDuration;
   const bool visible = prop_num_or(props, "visible", 1.0) > 0.5;
   const std::vector<core::EffectStep> effects = parse_effects_from_props(props);
 

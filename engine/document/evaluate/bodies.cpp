@@ -112,8 +112,8 @@ BodyBox doc_body_box(Doc& d, int layer, int copy) {
 // Whether the layer is on at `at`: between its start and its end, and shown.
 bool doc_body_layer_on(Doc& d, int layer, double at) {
   const double start = doc_literal(d, layer, "start", 0, 0),
-               lasts = doc_literal(d, layer, "duration", 0, -1);
-  return at >= start && (lasts < 0.0 || at < start + lasts) &&
+               lasts = doc_lasts(d, layer);
+  return core::range_contains_sec(core::make_finite_range(start, lasts), at) &&
          doc_visible(d, layer);
 }
 

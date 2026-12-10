@@ -626,8 +626,9 @@ std::vector<float> doc_sound_now(Doc& d, int layer, const std::string& file,
           doc_number(d, t, "volume", now, 1) <= 0)
         continue;
       const double start = doc_number(d, t, "start", 0, 0),
-                   lasts = doc_number(d, t, "duration", 0, -1);
-      if (now < start || (lasts >= 0 && now >= start + lasts)) continue;
+                   lasts = doc_lasts(d, t);
+      if (!core::range_contains_sec(core::make_finite_range(start, lasts), now))
+        continue;
       const std::string heard = doc_word(d, t, "file");
       const SoundRead* read = heard.empty() ? nullptr : sound_of(heard);
       if (!read) continue;

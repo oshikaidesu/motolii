@@ -11,9 +11,9 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 
 // ---- reads ---------------------------------------------------------------------------------------------------------------
 
-/// Layer duration in seconds. Negative = infinite.
+/// Layer duration in seconds (always finite positive).
 double stageLasts(WorkspaceController ws, int layer) =>
-    ws.inside?.lasts(layer) ?? -1;
+    ws.inside?.lasts(layer) ?? 5.0;
 
 /// Project length in seconds.
 double stageSeconds(WorkspaceController ws) => ws.inside?.seconds ?? 0;

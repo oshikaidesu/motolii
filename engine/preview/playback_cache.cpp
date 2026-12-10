@@ -328,8 +328,11 @@ void stage_cache_fresh(StageCache& k, Doc& d, Stage& s, long revision,
     return;
   }
   const uint64_t nextKey = stage_cache_key(d, s.w, s.h);
+  double wFrom = 0.0, wTo = 0.0;
+  doc_work(d, &wFrom, &wTo);
   const size_t expectedFrames =
-      (size_t)std::max(1.0, std::ceil(doc_seconds(d) * rate)) + 1;
+      (size_t)std::max(1.0, std::ceil(std::max(doc_seconds(d), wTo) * rate)) +
+      1;
   // Non-visual edits (guides, markers, work area) leave nextKey unchanged,
   // preserving both RAM and SSD playback caches intact.
   if (sameSize && nextKey == k.key && k.state.size() == expectedFrames) return;

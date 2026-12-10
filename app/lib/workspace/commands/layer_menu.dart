@@ -156,6 +156,11 @@ List<ContextMenuItem> layerContextMenu(
       keys: keys('time.trim_end'),
       why: 'The playhead is already at the end',
     ),
+    ContextMenuItem(
+      'Fit to Scene End',
+      () => say('time.fit_scene_end'),
+      keys: keys('time.fit_scene_end'),
+    ),
     if (l.kind != LayerKind.audio &&
         layerWord(ws, l.id, 'kind') == 'video') ...[
       const ContextMenuItem.rule(),

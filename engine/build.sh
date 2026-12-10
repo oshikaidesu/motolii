@@ -19,9 +19,10 @@ _build_sig() {
 import hashlib, os, sys
 mode = sys.argv[1]
 h = hashlib.sha256()
-roots = ['base', 'community', 'deps', 'document', 'entry', 'gpu', 'materials',
+roots = ['base', 'community', 'core', 'deps', 'document', 'entry', 'gpu', 'materials',
          'media', 'motion', 'preview', 'shelf', 'stage',
-         'third_party/js/lottie', 'third_party/stylo_src']
+         'third_party/js/lottie', 'third_party/opentime/src/opentime',
+         'third_party/stylo_src']
 singles = ['CMakeLists.txt', 'build.sh', 'out/deps.stamp', 'out/cmake/build.ninja']
 ext = '.dll' if sys.platform in ('win32', 'msys', 'cygwin') else '.dylib'
 outputs = [f'out/libmotolii{ext}'] + (['out/edit_wgpu' + ('.exe' if ext == '.dll' else '')] if mode == 'edit' else [])
@@ -71,6 +72,7 @@ if [ ! -f out/deps.stamp ] || [ -n "$(find build.sh deps materials -newer out/de
     PKG_CONFIG_PATH=$THORVG/dawn_pc meson configure $THORVG/build_dawn -Dengines=cpu,wg -Dextra=lottie_exp   # meson falls back to the CPU engine alone when it reconfigures itself
     ninja -C $THORVG/build_dawn
     ./deps/libtess2.sh
+    ./deps/opentime.sh
     ./deps/psd_sdk.sh
     ./deps/jolt.sh
     ./deps/curve_fit_nd.sh

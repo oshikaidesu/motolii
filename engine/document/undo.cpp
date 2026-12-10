@@ -17,6 +17,7 @@
 #include "community/quickjs/script.h"
 #include "document/document.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
 #include "motion/easing_curves.h"
@@ -414,9 +415,10 @@ Doc* doc_open(Stage& s, const char* path) {
       for (const auto& [layer, e] : d->effects.layerFx) {
         if (e.st.rack.empty()) continue;
         const double lstart = doc_number(*d, layer, "start", 0, 0);
-        const double ldur = doc_number(*d, layer, "duration", 0, -1);
-        const double since = st.now - lstart;
-        if (since < 0.0 || (ldur >= 0.0 && since >= ldur)) continue;
+        const double ldur = doc_lasts(*d, layer);
+        if (!core::range_contains_sec(core::make_finite_range(lstart, ldur),
+                                      st.now))
+          continue;
         if (doc_number(*d, layer, "visible", 0, 1) <= 0.5) continue;
         const int layer_start =
             (int)std::llround(std::max(0.0, lstart) * fps);

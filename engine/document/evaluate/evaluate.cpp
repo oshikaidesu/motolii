@@ -141,11 +141,8 @@ void evaluate_layer_states(Evaluation& evaluation) {
   for (int layer : lie) {
     const auto found = d.on_stage.shown.find(layer);
     if (found == d.on_stage.shown.end() || found->second.camera) continue;
-    // `since` is the time since the layer started, as an element placed inside
-    // it sees it. `lasts` is the layer's duration, negative for unlimited.
     const double since = doc_element_now(d, layer, now) -
-                         doc_number(d, layer, "start", 0, 0),
-                 lasts = doc_number(d, layer, "duration", 0, -1);
+                         doc_number(d, layer, "start", 0, 0);
     // The box is open when the layer has depth and its Scale Z is not 0. At
     // Scale Z 0 the box is shut and the layer is one flat sheet; see
     // engine/materials/deep.glsl.
@@ -159,8 +156,7 @@ void evaluate_layer_states(Evaluation& evaluation) {
     // placed.
     EvaluatedLayer one{layer,
                        &found->second,
-                       since >= 0.0 && (lasts < 0.0 || since < lasts) &&
-                           doc_visible(d, layer) &&
+                       doc_layer_active_at(d, layer, now) &&
                            (!solo || solo_of(d, layer)) &&
                            in_isolated(d, layer),
                        !doc_holds_fx(d, layer) && found->second.space != 2,

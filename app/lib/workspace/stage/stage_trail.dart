@@ -38,7 +38,7 @@ class StageTrail {
       _trail = (key, null);
       final start = layerValue(ws, t, 'start', 0) ?? 0,
           lasts = stageLasts(ws, t),
-          end = lasts > 0 ? start + lasts : stageSeconds(ws);
+          end = start + lasts;
       if (end > start) {
         stageMotionPath(ws, t, from: start, to: end, n: 90)
             .then((p) {

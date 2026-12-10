@@ -884,11 +884,9 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
         }
       }
     }
-    const double start = doc_number(d, layer, "start", 0, 0),
-                 lasts = doc_number(d, layer, "duration", 0, -1);
+    const double start = doc_number(d, layer, "start", 0, 0);
     e.cachedClipTime = d.stage->now - start;
-    e.cachedClipLength =
-        lasts >= 0 ? lasts : std::max(0.0, doc_seconds(d) - start);
+    e.cachedClipLength = doc_lasts(d, layer);
     double frame[8];
     if (doc_fx_frame(d, layer, e, frame)) {
       const double ppp = thing_fx_ppp(s);
@@ -1851,11 +1849,9 @@ void doc_layer_solid_aim(Doc& d, int layer, ThingFx& e) {
     // Render callback runs mid-draw; lock first.
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     place = doc_place(d, layer, d.stage->now), doc_half(d, layer, &half);
-    const double start = doc_number(d, layer, "start", 0, 0),
-                 lasts = doc_number(d, layer, "duration", 0, -1);
+    const double start = doc_number(d, layer, "start", 0, 0);
     e.cachedClipTime = d.stage->now - start;
-    e.cachedClipLength =
-        lasts >= 0 ? lasts : std::max(0.0, doc_seconds(d) - start);
+    e.cachedClipLength = doc_lasts(d, layer);
     e.hasCachedLayerRect = false;
   }
   thing_fx_face(s, e, place, half);

@@ -101,9 +101,7 @@ bool doc_key_here(Doc& d, int layer, const char* name, double at) {
   if (!strcmp(name, "time_remap") && !doc_keys(d, layer, name)) {
     const double gone = doc_number(d, layer, "begin", 0, 0),
                  start = doc_number(d, layer, "start", 0, 0),
-                 lasts = doc_lasts(d, layer) > 0.0
-                             ? doc_lasts(d, layer)
-                             : std::max(1e-3, doc_seconds(d) - start);
+                 lasts = doc_lasts(d, layer);
     doc_act(d);
     const bool ok = doc_key(d, layer, name, start, gone) &&
                     doc_key(d, layer, name, start + lasts, gone + lasts) &&

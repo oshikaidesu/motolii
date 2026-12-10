@@ -92,16 +92,11 @@ void createLinkedGroup(WorkspaceController ws, List<int> memberIds) {
   final from = unique
       .map((t) => layerValue(ws, t, 'start', 0) ?? 0)
       .reduce(math.min);
-  final ends = [
-    for (final t in unique)
-      stageLasts(ws, t) < 0
-          ? double.infinity
-          : (layerValue(ws, t, 'start', 0) ?? 0) + stageLasts(ws, t),
-  ];
+  final maxEnd = unique
+      .map((t) => (layerValue(ws, t, 'start', 0) ?? 0) + stageLasts(ws, t))
+      .reduce(math.max);
   setNumber(ws, -1, 'start', from);
-  if (ends.reduce(math.max).isFinite) {
-    setNumber(ws, -1, 'duration', ends.reduce(math.max) - from);
-  }
+  setNumber(ws, -1, 'duration', math.max(1e-3, maxEnd - from));
   ws.after(groupEnd(ws), (_, _) {
     ws.reread();
     ws.notice =

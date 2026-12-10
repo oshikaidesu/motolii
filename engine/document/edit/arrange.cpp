@@ -313,7 +313,7 @@ double doc_usual(Doc& d, const char* name) {
              "copies blur_level environment gradient_scale",
              name)
              ? 1.0
-         : !strcmp(name, "duration")     ? -1.0
+         : !strcmp(name, "duration")     ? core::kDefaultLayerDuration
          : !strcmp(name, "focal_length") ? 45.0
          : !strcmp(name, "path_falloff") ? 0.35
          // CSS's usual line height: the 1.2 Blitz takes for line-height: normal

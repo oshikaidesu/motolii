@@ -204,12 +204,7 @@ void doc_look(Doc& d) {
   int envLayer = 0;
   for (int layer : doc_layers(d)) {
     if (doc_word(d, layer, "kind") != "environment") continue;
-    const double since = s.now - doc_number(d, layer, "start", 0, 0),
-                 lasts = doc_number(d, layer, "duration", 0, -1);
-    if (since >= 0.0 && (lasts < 0.0 || since < lasts) &&
-        doc_visible(d, layer)) {
-      envLayer = layer;
-    }
+    if (doc_layer_active_at(d, layer, s.now)) envLayer = layer;
   }
   const auto envWord = [&](const char* name) {
     const std::string w = doc_word(d, envLayer, name);
@@ -239,10 +234,7 @@ void doc_look(Doc& d) {
   for (const int h : d.look.jsonHolders) {
     if (h > 0) {
       if (doc_word(d, h, "kind") != "environment") continue;
-      const double since = s.now - doc_number(d, h, "start", 0, 0),
-                   lasts = doc_number(d, h, "duration", 0, -1);
-      if (since < 0.0 || (lasts >= 0.0 && since >= lasts) || !doc_visible(d, h))
-        continue;
+      if (!doc_layer_active_at(d, h, s.now)) continue;
     }
     for (const std::string& file : h == 0
                                        ? script_files(doc_word(d, 0, "script"))
@@ -697,13 +689,9 @@ namespace {
 int camera_layer_now(Doc& d, const std::vector<int>& lie, double now) {
   int camera = 0;
   for (int layer : lie)
-    if (d.on_stage.shown.count(layer) && d.on_stage.shown[layer].camera) {
-      const double since = now - doc_number(d, layer, "start", 0, 0),
-                   lasts = doc_number(d, layer, "duration", 0, -1);
-      if (since >= 0.0 && (lasts < 0.0 || since < lasts) &&
-          doc_visible(d, layer))
-        camera = layer;
-    }
+    if (d.on_stage.shown.count(layer) && d.on_stage.shown[layer].camera &&
+        doc_layer_active_at(d, layer, now))
+      camera = layer;
   return camera;
 }
 

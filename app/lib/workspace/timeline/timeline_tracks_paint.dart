@@ -218,10 +218,10 @@ class TimelineTracksPainter extends CustomPainter {
         c.drawRect(Rect.fromLTWH(ex, y, 1, math.min(4, s.height - y)), p);
       }
     }
-    // Ableton-style out-of-loop dimming veil when Loop is ON and narrowed to a focused range.
+    // Ableton-style out-of-loop dimming veil when Loop is ON with a custom LoopRange.
     if (ruler case final r? when (loopNotifier?.value ?? false)) {
       final wIn = r.workIn, wOut = r.workOut;
-      if (wOut > wIn && (wIn > 0 || wOut < duration)) {
+      if (wOut > wIn && (wIn > 0 || wOut != duration)) {
         final veil = Grey.g00.withValues(alpha: Grey.light ? 0.08 : 0.28);
         final xIn = view.x(wIn);
         final xOut = view.x(wOut);

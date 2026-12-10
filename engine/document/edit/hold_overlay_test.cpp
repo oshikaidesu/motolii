@@ -15,6 +15,7 @@
 #include "document/edit/time_edit.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/relations.h"
+#include "document/evaluate/shown.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/undo.h"
@@ -271,77 +272,80 @@ TEST(HoldOverlay, AutoBuildDepsTracksReadsAndCarryWordWritesZeroSqlite) {
   EXPECT_EQ(doc_word(*h.d, 1, "fill"), "ff0000");
 }
 
-TEST(HoldOverlay, BarRightShiftPreservesOpenEndedSpanAndExtendsFullWorkArea) {
+TEST(HoldOverlay, BarRightShiftPreservesFiniteDurationAndLeavesWorkAreaIndependent) {
   HeldDoc h;
   h.AddLayer(1, "shape", 0.0);
+  h.Put(1, "duration", 0.0, 8.0);
+  h.AddLayer(2, "text", 0.0);
+  h.Put(2, "duration", 0.0, 4.0);
   h.d->on_stage.shown[1] = DocShownLayer{};
+  h.d->on_stage.shown[2] = DocShownLayer{};
   ASSERT_TRUE(doc_work_is(*h.d, 0.0, 8.0));
 
-  // Shift an open-ended layer (no explicit duration, default comp = 8s) right by 5s.
+  // Shift layer 1 right by 5s: keeps its own 8s duration, extends auto-end to 13s,
+  // and leaves layer 2 AND the explicit LoopRange untouched.
   ASSERT_TRUE(doc_hold(*h.d, 1));
   ASSERT_TRUE(doc_carry(*h.d, "bar", 5.0, 0.0));
   ASSERT_TRUE(doc_let_go(*h.d, true));
 
   EXPECT_NEAR(doc_number(*h.d, 1, "start", 0.0, 0.0), 5.0, 1e-6);
-  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 8.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*h.d, 1), 8.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*h.d, 2), 4.0, 1e-6);
   EXPECT_NEAR(doc_seconds(*h.d), 13.0, 1e-6);
 
   double w_in = 0.0, w_out = 0.0;
   doc_work(*h.d, &w_in, &w_out);
   EXPECT_NEAR(w_in, 0.0, 1e-6);
-  EXPECT_NEAR(w_out, 13.0, 1e-6);
+  EXPECT_NEAR(w_out, 8.0, 1e-6);
 
-  // Tail-extending past the current end also carries a full work area along.
+  // Tail-extending layer 1 further grows auto-end to 20s without mutating LoopRange.
   ASSERT_TRUE(doc_hold(*h.d, 1));
   ASSERT_TRUE(doc_carry(*h.d, "tail", 7.0, 0.0));
   ASSERT_TRUE(doc_let_go(*h.d, true));
   EXPECT_NEAR(doc_seconds(*h.d), 20.0, 1e-6);
   doc_work(*h.d, &w_in, &w_out);
-  EXPECT_NEAR(w_out, 20.0, 1e-6);
+  EXPECT_NEAR(w_out, 8.0, 1e-6);
 
-  // A custom sub-range work area stays untouched when a bar extends past the end.
-  ASSERT_TRUE(doc_work_is(*h.d, 2.0, 6.0));
-  ASSERT_TRUE(doc_hold(*h.d, 1));
-  ASSERT_TRUE(doc_carry(*h.d, "tail", 5.0, 0.0));
-  ASSERT_TRUE(doc_let_go(*h.d, true));
-  EXPECT_NEAR(doc_seconds(*h.d), 25.0, 1e-6);
+  // Clearing LoopRange makes doc_work track [0, auto-end] again.
+  ASSERT_TRUE(doc_work_clear(*h.d));
   doc_work(*h.d, &w_in, &w_out);
-  EXPECT_NEAR(w_in, 2.0, 1e-6);
-  EXPECT_NEAR(w_out, 6.0, 1e-6);
+  EXPECT_NEAR(w_in, 0.0, 1e-6);
+  EXPECT_NEAR(w_out, 20.0, 1e-6);
 }
 
-TEST(HoldOverlay, RepeatedTailAndHeadTrimOnOpenEndedShapeDoesNotCollapseToZero) {
+TEST(HoldOverlay, RepeatedTailAndHeadTrimOnFiniteShapeStayExact) {
   HeldDoc h;
   h.AddLayer(1, "shape", 0.0);
+  h.Put(1, "duration", 0.0, 8.0);
   h.d->on_stage.shown[1] = DocShownLayer{};
   ASSERT_NEAR(doc_seconds(*h.d), 8.0, 1e-6);
 
-  // Repeated tail drag updates (total delta from drag start) must subtract once from initial 8s,
-  // never cumulatively shrinking through doc_seconds(d) down to 0s.
+  // Repeated tail drag updates (total delta from drag start) subtract once from initial 8s.
   ASSERT_TRUE(doc_hold(*h.d, 1));
   for (int i = 1; i <= 10; ++i) {
     ASSERT_TRUE(doc_carry(*h.d, "tail", -0.2 * i, 0.0));
   }
-  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 6.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*h.d, 1), 6.0, 1e-6);
   ASSERT_TRUE(doc_let_go(*h.d, true));
-  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 6.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*h.d, 1), 6.0, 1e-6);
 
-  // Extending an open-ended shape right across multiple updates must not explode exponentially either.
+  // Extending a finite shape right across multiple updates stays linear (7.0 + 4.0 = 11.0s).
   HeldDoc h2;
   h2.AddLayer(1, "shape", 1.0);
+  h2.Put(1, "duration", 0.0, 7.0);
   h2.d->on_stage.shown[1] = DocShownLayer{};
   ASSERT_TRUE(doc_hold(*h2.d, 1));
   for (int i = 1; i <= 8; ++i) {
     ASSERT_TRUE(doc_carry(*h2.d, "tail", 0.5 * i, 0.0));
   }
-  // Initial open-ended span was 8.0 - 1.0 = 7.0s; +4.0s total delta => 11.0s.
-  EXPECT_NEAR(doc_number(*h2.d, 1, "duration", 0.0, -1.0), 11.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*h2.d, 1), 11.0, 1e-6);
   ASSERT_TRUE(doc_let_go(*h2.d, true));
-  EXPECT_NEAR(doc_number(*h2.d, 1, "duration", 0.0, -1.0), 11.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*h2.d, 1), 11.0, 1e-6);
 
-  // Head trim on an open-ended shape clamps cleanly inside the initial 8.0s composition end.
+  // Head trim clamps cleanly inside the layer's finite end.
   HeldDoc h3;
   h3.AddLayer(1, "shape", 0.0);
+  h3.Put(1, "duration", 0.0, 8.0);
   h3.d->on_stage.shown[1] = DocShownLayer{};
   ASSERT_TRUE(doc_hold(*h3.d, 1));
   ASSERT_TRUE(doc_carry(*h3.d, "head", 20.0, 0.0));
@@ -352,9 +356,10 @@ TEST(HoldOverlay, RepeatedTailAndHeadTrimOnOpenEndedShapeDoesNotCollapseToZero) 
 TEST(HoldOverlay, SpanAbsoluteTrimSetsExactBoundsAndAdjustsVideoClock) {
   HeldDoc h;
   h.AddLayer(1, "shape", 0.0);
+  h.Put(1, "duration", 0.0, 5.0);
   h.d->on_stage.shown[1] = DocShownLayer{};
 
-  // Repeated absolute span updates on an open-ended shape stay exact with zero SQLite writes.
+  // Repeated absolute span updates stay exact with zero SQLite writes.
   const long before = sqlite3_total_changes(h.d->file);
   ASSERT_TRUE(doc_hold(*h.d, 1));
   ASSERT_TRUE(doc_carry(*h.d, "span", 0.0, 6.0));
@@ -362,10 +367,10 @@ TEST(HoldOverlay, SpanAbsoluteTrimSetsExactBoundsAndAdjustsVideoClock) {
   ASSERT_TRUE(doc_carry(*h.d, "span", 1.5, 3.0));
   EXPECT_EQ(sqlite3_total_changes(h.d->file), before);
   EXPECT_NEAR(doc_number(*h.d, 1, "start", 0.0, 0.0), 1.5, 1e-6);
-  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 3.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*h.d, 1), 3.0, 1e-6);
   ASSERT_TRUE(doc_let_go(*h.d, true));
   EXPECT_NEAR(doc_number(*h.d, 1, "start", 0.0, 0.0), 1.5, 1e-6);
-  EXPECT_NEAR(doc_number(*h.d, 1, "duration", 0.0, -1.0), 3.0, 1e-6);
+  EXPECT_NEAR(doc_lasts(*h.d, 1), 3.0, 1e-6);
 
   // Head trim on a video layer advances begin by speed * deltaStart and restores when dragged back.
   HeldDoc hv;
@@ -672,12 +677,16 @@ TEST(HoldOverlay, OwnClockAdvancesForwardAndSkipsReverseVideo) {
   EXPECT_NEAR(doc_own_clock(*h.d, 3, 0.5), 0.5, 1e-6);
 }
 
-TEST(HoldOverlay, AutoEndGrowsWithKeyframesMarkersAndWorkOutAndShrinksOnClear) {
+TEST(HoldOverlay, AutoEndTracksContentOnlyAndDecouplesFromLoopRange) {
   HeldDoc h;
-  h.AddLayer(1, "shape", 0.0);
-  h.d->on_stage.shown[1] = DocShownLayer{};
-  // Empty open-ended project falls back to 8s.
+  // Truly empty document falls back to 8s.
   EXPECT_NEAR(doc_seconds(*h.d), 8.0, 1e-6);
+
+  // Adding a finite 5s layer sets auto-end to 5s.
+  h.AddLayer(1, "shape", 0.0);
+  h.Put(1, "duration", 0.0, 5.0);
+  h.d->on_stage.shown[1] = DocShownLayer{};
+  EXPECT_NEAR(doc_seconds(*h.d), 5.0, 1e-6);
 
   // Placing a keyframe at 14s grows auto-end automatically.
   ASSERT_TRUE(doc_write_key(*h.d, 1, "x", 14.0, 200.0));
@@ -687,15 +696,15 @@ TEST(HoldOverlay, AutoEndGrowsWithKeyframesMarkersAndWorkOutAndShrinksOnClear) {
   ASSERT_TRUE(doc_mark(*h.d, 18.0, "Outro"));
   EXPECT_NEAR(doc_seconds(*h.d), 18.0, 1e-6);
 
-  // Extending the Loop Brace past current content is never clamped back to 8s.
+  // Extending LoopRange past auto-end works unclamped AND NEVER mutates doc_seconds!
   ASSERT_TRUE(doc_work_is(*h.d, 2.0, 22.0));
-  EXPECT_NEAR(doc_seconds(*h.d), 22.0, 1e-6);
+  EXPECT_NEAR(doc_seconds(*h.d), 18.0, 1e-6);
   double w_in = 0.0, w_out = 0.0;
   doc_work(*h.d, &w_in, &w_out);
   EXPECT_NEAR(w_in, 2.0, 1e-6);
   EXPECT_NEAR(w_out, 22.0, 1e-6);
 
-  // Clearing explicit work range returns auto-end to content (18s marker).
+  // Clearing explicit work range returns doc_work to [0, auto-end] (18s).
   ASSERT_TRUE(doc_work_clear(*h.d));
   EXPECT_NEAR(doc_seconds(*h.d), 18.0, 1e-6);
   doc_work(*h.d, &w_in, &w_out);
@@ -706,9 +715,9 @@ TEST(HoldOverlay, AutoEndGrowsWithKeyframesMarkersAndWorkOutAndShrinksOnClear) {
   ASSERT_TRUE(doc_mark(*h.d, 18.0, ""));
   EXPECT_NEAR(doc_seconds(*h.d), 14.0, 1e-6);
 
-  // Moving the furthest keyframe inward to 5s shrinks auto-end to 5s.
+  // Moving the furthest keyframe inward shrinks auto-end back to layer's 5s end.
   ASSERT_TRUE(doc_erase_key(*h.d, 1, "x", 14.0));
-  ASSERT_TRUE(doc_write_key(*h.d, 1, "x", 5.0, 100.0));
+  ASSERT_TRUE(doc_write_key(*h.d, 1, "x", 3.0, 100.0));
   EXPECT_NEAR(doc_seconds(*h.d), 5.0, 1e-6);
 }
 

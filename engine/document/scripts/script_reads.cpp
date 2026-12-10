@@ -98,8 +98,10 @@ bool audio_second(Doc& d, int layer, double t, double* second) {
   const std::string kind = doc_word(d, layer, "kind");
   if (kind != "video") return false;
   const double start = doc_number(d, layer, "start", 0, 0),
-               lasts = doc_number(d, layer, "duration", 0, -1);
-  if (t < start || (lasts >= 0 && t >= start + lasts)) return false;
+               lasts = doc_number(d, layer, "duration", 0,
+                                  core::kDefaultLayerDuration);
+  if (!core::range_contains_sec(core::make_finite_range(start, lasts), t))
+    return false;
   if (kind == "video") {
     const auto shown = d.on_stage.shown.find(layer);
     const Video* v =
@@ -614,10 +616,13 @@ void doc_script_reads(Doc& d, Script& run) {
     for (const int id : ordered_layers(d)) {
       if (doc_word(d, id, "kind") != "camera") continue;
       const double start = doc_number(d, id, "start", 0, 0),
-                   lasts = doc_number(d, id, "duration", 0, -1);
+                   lasts = doc_number(d, id, "duration", 0,
+                                      core::kDefaultLayerDuration);
       const bool vis = eval.visible ? eval.visible(d, id, 0.0)
                                     : doc_number(d, id, "visible", 0.0, 1.0) > 0.5;
-      if (t >= start && (lasts < 0.0 || t < start + lasts) && vis) cam = id;
+      if (core::range_contains_sec(core::make_finite_range(start, lasts), t) &&
+          vis)
+        cam = id;
     }
     const DocEvalViewCamera v = eval.view_camera ? eval.view_camera(d, cam, t)
                                                  : DocEvalViewCamera{};

@@ -37,7 +37,7 @@ thread_local double g_heard_live_now = 0.0;
 // if the sound is not heard at that time, before it comes on or after it ends.
 bool heard_where(const Stage::Sound& a, double now, double* at) {
   const double t = now - a.on;
-  if (t < 0.0 || (a.lasts >= 0.0 && t > a.lasts)) return false;
+  if (t < 0.0 || t > a.lasts) return false;
   if (std::fabs(a.speed) < 1e-4) return false;
   // Support reverse playback (negative speed) cleanly within the clip range.
   const double fast = std::fabs(a.speed),
