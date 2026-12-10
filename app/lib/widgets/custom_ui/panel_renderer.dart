@@ -811,7 +811,6 @@ class PanelTreeView extends StatelessWidget {
                     escapes: true,
                     style: TextStyles.micro(fgCol),
                     cursor: fgCol,
-                    backgroundCursor: Grey.g20,
                     selection: Role.selected.withValues(alpha: 0.4),
                     onDone: (said) {
                       if (said != null) onAction(n.id, said);

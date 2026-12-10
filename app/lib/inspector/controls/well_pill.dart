@@ -5,23 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/overlays/tip.dart' show Tip;
-
-/// Wraps [child] in a [Tip] only when an [Overlay] ancestor exists, so
-/// lightweight widget tests without an overlay mount cleanly.
-Widget maybeTip(BuildContext context, String text, Widget child) =>
-    Overlay.maybeOf(context) != null ? Tip(text, child: child) : child;
-
-/// Paints a thin 1.2px diagonal cross (remove icon) inside [s].
-void drawThinCross(Canvas c, Size s, Color color) {
-  final p = Paint()
-    ..color = color
-    ..strokeWidth = 1.2
-    ..strokeCap = StrokeCap.round;
-  c
-    ..drawLine(const Offset(1, 1), Offset(s.width - 1, s.height - 1), p)
-    ..drawLine(Offset(s.width - 1, 1), Offset(1, s.height - 1), p);
-}
 
 /// Frosted dark pill seated inside a preview well. Set [active] for binary
 /// toggles (e.g. Invert) so the enabled state reads at a glance.

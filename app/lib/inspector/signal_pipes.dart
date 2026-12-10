@@ -460,48 +460,46 @@ String modPhaseProp(String key) => '${key}_mod_phase';
 bool isNoiseModPipe(SignalPipe pipe) =>
     pipe.source == 'wave' && pipe.args.isNotEmpty && pipe.args.first == 'noise';
 
+/// Human-readable 1-property label for Transform axes and arbitrary effect/layer properties.
+String propDisplayLabel(String raw, {String fallback = ''}) {
+  var base = raw;
+  final colon = base.indexOf(':');
+  if (colon > 0 && colon < base.length - 1) base = base.substring(colon + 1);
+  if (base.startsWith('js_') && base.length > 3) base = base.substring(3);
+  final known = switch (base) {
+    'position' => 'Position',
+    'scale' => 'Scale',
+    'rotation' || 'rotate' => 'Rotation',
+    'rotate_x' => 'Rotation X',
+    'rotate_y' => 'Rotation Y',
+    'scale_x' => 'Scale X',
+    'scale_y' => 'Scale Y',
+    'scale_z' => 'Scale Z',
+    'opacity' => 'Opacity',
+    'x' => 'Position X',
+    'y' => 'Position Y',
+    'z' => 'Position Z',
+    _ => null,
+  };
+  if (known != null) return known;
+  if (fallback.isNotEmpty) return fallback;
+  return base
+      .split(RegExp(r'[_-]+'))
+      .where((w) => w.isNotEmpty)
+      .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+      .join(' ');
+}
+
 /// Formats a keyframeable modulator property name (`position_mod_amount`, `a1b2c3:js_blur_size_mod_phase`, etc.) for timeline lanes.
 String formatModLaneLabel(String name) {
-  String stripEffectPrefix(String raw) {
-    var s = raw;
-    final colon = s.indexOf(':');
-    if (colon > 0 && colon < s.length - 1) s = s.substring(colon + 1);
-    if (s.startsWith('js_') && s.length > 3) s = s.substring(3);
-    return s;
-  }
-
-  String titleOf(String raw) {
-    final base = stripEffectPrefix(raw);
-    return switch (base) {
-      'position' => 'Position',
-      'scale' => 'Scale',
-      'rotation' || 'rotate' => 'Rotation',
-      'rotate_x' => 'Rotation X',
-      'rotate_y' => 'Rotation Y',
-      'scale_x' => 'Scale X',
-      'scale_y' => 'Scale Y',
-      'scale_z' => 'Scale Z',
-      'opacity' => 'Opacity',
-      'x' => 'Position X',
-      'y' => 'Position Y',
-      'z' => 'Position Z',
-      _ =>
-        base
-            .split(RegExp(r'[_-]+'))
-            .where((w) => w.isNotEmpty)
-            .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
-            .join(' '),
-    };
-  }
-
   if (name.endsWith('_mod_amount')) {
-    return '${titleOf(name.substring(0, name.length - 11))} Max';
+    return '${propDisplayLabel(name.substring(0, name.length - 11))} Max';
   }
   if (name.endsWith('_mod_min')) {
-    return '${titleOf(name.substring(0, name.length - 8))} Min';
+    return '${propDisplayLabel(name.substring(0, name.length - 8))} Min';
   }
   if (name.endsWith('_mod_phase')) {
-    return '${titleOf(name.substring(0, name.length - 10))} Evolution';
+    return '${propDisplayLabel(name.substring(0, name.length - 10))} Evolution';
   }
   return name;
 }

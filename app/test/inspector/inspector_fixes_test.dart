@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:motolii/inspector/card_actions.dart';
-import 'package:motolii/inspector/card_words.dart';
+import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/link_line.dart' show LinkTo;
 import 'package:motolii/inspector/controls/parameter_grid.dart'
@@ -600,10 +600,15 @@ struct Text {
     );
 
     testWidgets(
-      'CardWords consolidates Copy/Paste/Reset into overflow menu and invokes callbacks',
+      'ValuesCard consolidates Copy/Paste/Reset into overflow menu and invokes callbacks',
       (tester) async {
         final called = <String>[];
-        final doc = InspectorValues(Kind.shape)
+        final card = wgslCard(
+          'Transform',
+          'struct Transform {\n  x: f32,\n  y: f32,\n}',
+          toneOf: () => const Color(0xFF000000),
+        );
+        final doc = InspectorValues(Kind.shape, cards: [card])
           ..actions = CardActions(
             onCardReset: (ids) => called.add('reset:${ids.join(",")}'),
             onCardCopy: (ids) => called.add('copy:${ids.join(",")}'),
@@ -622,10 +627,13 @@ struct Text {
                   initialEntries: [
                     OverlayEntry(
                       builder: (_) => Center(
-                        child: InspectorScope(
-                          doc: doc,
-                          tick: 0,
-                          child: const CardWords('Transform', ['v_x', 'v_y']),
+                        child: SizedBox(
+                          width: 300,
+                          child: InspectorScope(
+                            doc: doc,
+                            tick: 0,
+                            child: ValuesCard(card),
+                          ),
                         ),
                       ),
                     ),
@@ -653,7 +661,7 @@ struct Text {
 
         await tester.tap(find.text('Reset to Defaults'));
         await tester.pumpAndSettle();
-        expect(called, ['reset:v_x,v_y']);
+        expect(called, ['reset:x,y']);
       },
     );
 

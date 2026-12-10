@@ -8,6 +8,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart'
+    show DisclosureTriangle;
 
 /// What the Inspector shows when nothing is selected.
 /// A centered hint tells the user why the inspector is empty (After Effects' Effect Controls belongs to a layer, and
@@ -79,15 +81,7 @@ class EmptyState extends StatelessWidget {
                     style: TextStyles.label(h ? Grey.g95 : Grey.g76),
                   ),
                   const Spacer(),
-                  // The chevron rotates a quarter turn down when the panel is open, so the control reads as "expandable" at a glance.
-                  RotatedBox(
-                    quarterTurns: open ? 1 : 0,
-                    child: Glyph(
-                      AppGlyphs.chevron,
-                      size: Shape.z(10),
-                      color: h ? Grey.g91 : Grey.g56,
-                    ),
-                  ),
+                  DisclosureTriangle(open: open, hot: h),
                 ],
               ),
             );

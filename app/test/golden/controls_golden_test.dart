@@ -113,17 +113,6 @@ void main() {
                       ),
                     ],
                   ),
-                  SizedBox(height: Shape.s(10)),
-
-                  // --- Chips: relate ---
-                  _label('Chip — relate'),
-                  Wrap(
-                    spacing: Shape.s(4),
-                    children: [
-                      Chip(label: 'Group', on: false, look: ChipLook.relate),
-                      Chip(label: 'Group', on: true, look: ChipLook.relate),
-                    ],
-                  ),
                   SizedBox(height: Shape.s(14)),
 
                   // --- PopSwitch ---

@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/controls/noise_modulator.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
@@ -34,6 +33,7 @@ class InspectorNumberField extends StatefulWidget {
     this.glyphOwnsPointer = false,
     this.glyphTall = false,
     this.compact = false,
+    this.showUnitWhenCompact = false,
     this.onSet,
   });
 
@@ -57,6 +57,9 @@ class InspectorNumberField extends StatefulWidget {
 
   /// One row high, the number alone.
   final bool compact;
+
+  /// Keeps the parameter unit visible even in [compact] mode when width allows.
+  final bool showUnitWhenCompact;
 
   /// Sets a new value instead of this field's id alone (for linked axes).
   final ValueChanged<double>? onSet;
@@ -672,8 +675,9 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
           }
           return formatted;
         },
-        // A compact field's row names the unit once, before its cells.
-        unit: (v, w) => w < unitMinWidth || widget.compact
+        // A compact field's row names the unit once unless [showUnitWhenCompact] is set.
+        unit: (v, w) =>
+            w < unitMinWidth || (widget.compact && !widget.showUnitWhenCompact)
             ? ''
             : (_turns && v.abs() >= 360 && w >= 120
                   ? '° ${(v / 360).truncate()}x ${formatNumber(v.remainder(360), 0)}'

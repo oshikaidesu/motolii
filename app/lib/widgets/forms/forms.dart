@@ -49,20 +49,19 @@ class SwitchSpec {
 /// An inspector card spec. [head] and [own] are the app's default header/card.
 class CardSpec {
   const CardSpec({
-    this.title,
+    required this.title,
     this.tone,
     required this.open,
     this.onToggle,
     this.trailing,
     required this.body,
-    this.head,
     required this.own,
   });
-  final String? title;
+  final String title;
   final Color? tone;
   final bool open;
   final VoidCallback? onToggle;
-  final Widget? trailing, head;
+  final Widget? trailing;
   final List<Widget> body;
   final Widget own;
 }

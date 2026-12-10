@@ -12,12 +12,12 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/controls/link_line.dart'
     show LinkTo, openPanelLink;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/controls/well_pill.dart'
-    show WellPill, maybeTip;
+import 'package:motolii/inspector/controls/well_pill.dart' show WellPill;
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/widgets/painting/paint_helpers.dart' show drawWell;
 
@@ -282,10 +282,9 @@ class _FillPreviewState extends State<FillPreview> {
                   Positioned(
                     left: 16,
                     bottom: 15,
-                    child: maybeTip(
-                      context,
+                    child: Tip(
                       'Gradient type ($modeLabel)',
-                      WellPill(
+                      child: WellPill(
                         key: const ValueKey('fill-mode-pill'),
                         label: modeLabel,
                         icon: (c, s, col) =>
@@ -300,10 +299,9 @@ class _FillPreviewState extends State<FillPreview> {
                   Positioned(
                     right: 16,
                     bottom: 15,
-                    child: maybeTip(
-                      context,
+                    child: Tip(
                       'Past end ($spreadLabel)',
-                      WellPill(
+                      child: WellPill(
                         key: const ValueKey('fill-spread-pill'),
                         label: spreadLabel,
                         icon: (c, s, col) => _drawSpreadGlyph(
@@ -359,10 +357,9 @@ class FillGradientPills extends StatelessWidget {
     return Row(
       children: [
         if (gradOptions.length >= 2)
-          maybeTip(
-            context,
+          Tip(
             'Gradient type ($modeLabel)',
-            WellPill(
+            child: WellPill(
               key: const ValueKey('fill-mode-pill'),
               label: modeLabel,
               icon: (c, s, col) => _drawModeGlyph(c, s, col, radial: radial),
@@ -375,10 +372,9 @@ class FillGradientPills extends StatelessWidget {
         if (gradOptions.length >= 2 && spreadOptions.length >= 2)
           SizedBox(width: Shape.s(6)),
         if (spreadOptions.length >= 2)
-          maybeTip(
-            context,
+          Tip(
             'Past end ($spreadLabel)',
-            WellPill(
+            child: WellPill(
               key: const ValueKey('fill-spread-pill'),
               label: spreadLabel,
               icon: (c, s, col) =>

@@ -7,9 +7,9 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:path_parsing/path_parsing.dart';
 
-import 'package:motolii/inspector/controls/well_pill.dart'
-    show WellPill, maybeTip;
+import 'package:motolii/inspector/controls/well_pill.dart' show WellPill;
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/painting/paint_helpers.dart'
     show Draw, drawWell;
@@ -66,10 +66,9 @@ class PathsPreview extends StatelessWidget {
             Positioned(
               right: compact ? 5 : 10,
               bottom: compact ? 5 : 8,
-              child: maybeTip(
-                context,
+              child: Tip(
                 tipText,
-                compact
+                child: compact
                     ? _CompactFillRuleBadge(
                         key: const ValueKey('paths-fill-rule'),
                         evenOdd: isEvenOdd,

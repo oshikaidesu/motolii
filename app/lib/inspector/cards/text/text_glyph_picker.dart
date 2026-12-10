@@ -3,10 +3,10 @@
 // macOS, Windows, and Linux — including unencoded glyphs with no Unicode codepoint.
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/cards/text/text_meta.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Pressable, Segmented;
 
@@ -152,10 +152,9 @@ class _AlternateTile extends StatelessWidget {
     final tip = alt.tag == 'default'
         ? 'Default glyph (GID #${alt.gid})'
         : '${alt.tag}=${alt.index} (GID #${alt.gid})';
-    return maybeTip(
-      context,
+    return Tip(
       tip,
-      Pressable(
+      child: Pressable(
         key: ValueKey('text:alt:${alt.tag}:${alt.index}'),
         onTap: onTap,
         tactile: true,
@@ -280,10 +279,9 @@ class _GlyphPaletteBodyState extends State<GlyphPaletteBody> {
                 final tip = g.codepointHex != null
                     ? 'U+${g.codepointHex} · GID #${g.gid}'
                     : 'Unencoded · GID #${g.gid}';
-                return maybeTip(
-                  context,
+                return Tip(
                   tip,
-                  Pressable(
+                  child: Pressable(
                     key: ValueKey('text:glyph:${g.gid}'),
                     onTap: () => widget.onSelect(g.gid),
                     tactile: true,

@@ -5,13 +5,13 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// How the inspector is displayed, such as its folds and whether an effect's Advanced section is open.
 /// This is part of the app's view, not the document.
-Map<String, bool> layerFlags(WorkspaceController ws, int? id) => {
+Map<String, bool> layerFlags(WorkspaceController ws) => {
   for (final e in ws.view.entries)
     if (e.key.startsWith('inspector.') && e.value is bool)
       e.key.substring(10): e.value as bool,
 };
 
-bool writeFlags(WorkspaceController ws, int? id, Map<String, bool> changed) {
+bool writeFlags(WorkspaceController ws, Map<String, bool> changed) {
   // View-only inspector flags (card folds, params drawer, range override,
   // script code fold, transform link, OpenType fold, and noise row fold/mirror).
   bool looked(String k) =>

@@ -12,11 +12,12 @@ import 'package:motolii/inspector/inspector_values.dart';
 import '../main_tests_only.dart';
 import 'wgsl_card_fixture.dart' show wgslCard;
 
-// Two cards. The fields of the first, in order: v_amount, v_center.x, v_center.y, v_mode, v_x (a colour has no number).
+// Two cards. The fields of the first, in order: v_amount, v_cx, v_cy, v_mode, v_x (a colour has no number).
 const _first = '''
 struct First {
   amount: f32, // @range(0, 10) @default(4)
-  center: vec2f, // @default(0.5, 0.25)
+  cx: f32, // @default(0.5)
+  cy: f32, // @default(0.25)
   tint: vec3f, // @default(1, 0.5, 0)
   mode: i32, // @enum(Low, Med, High) @default(1)
   x: f32,
@@ -49,8 +50,8 @@ void main() {
     final doc = _doc();
     expect(doc.numbers, {
       'v_amount': 4,
-      'v_center.x': .5,
-      'v_center.y': .25,
+      'v_cx': .5,
+      'v_cy': .25,
       'v_mode': 1,
       'v_x': 0,
       'v_radius': 0,
@@ -256,12 +257,7 @@ struct Media {
       doc.addListener(() => told++);
       doc.fields.pick('v_amount');
       doc.fields.pick('v_mode', span: true);
-      expect(doc.fields.picked, {
-        'v_amount',
-        'v_center.x',
-        'v_center.y',
-        'v_mode',
-      });
+      expect(doc.fields.picked, {'v_amount', 'v_cx', 'v_cy', 'v_mode'});
       expect(
         (doc.fields.isPicked('v_mode'), doc.fields.isPicked('v_x'), told),
         (true, false, 1),
@@ -270,12 +266,7 @@ struct Media {
         'v_angle',
         span: true,
       ); // Still from v_amount: the first two fields of both cards.
-      expect(doc.fields.picked, {
-        'v_amount',
-        'v_center.x',
-        'v_radius',
-        'v_angle',
-      });
+      expect(doc.fields.picked, {'v_amount', 'v_cx', 'v_radius', 'v_angle'});
       expect(told, 2);
     });
 
@@ -285,8 +276,8 @@ struct Media {
       doc.fields.pick('v_radius', span: true);
       expect(doc.fields.picked, {
         'v_amount',
-        'v_center.x',
-        'v_center.y',
+        'v_cx',
+        'v_cy',
         'v_mode',
         'v_x',
         'v_radius',

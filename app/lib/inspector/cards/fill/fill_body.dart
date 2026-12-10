@@ -1,7 +1,6 @@
 // The Fill card's inside: live fill & stacked-stroke preview instrument,
 // compact fill/gradient controls, and a slim unified stroke stack.
 import 'package:flutter/widgets.dart';
-import 'package:naked_ui/naked_ui.dart' show NakedDisclosure;
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
@@ -9,8 +8,7 @@ import 'package:motolii/inspector/controls/link_line.dart' show ColorLink;
 import 'package:motolii/inspector/controls/parameter_grid.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
-import 'package:motolii/inspector/controls/well_pill.dart'
-    show drawThinCross, maybeTip;
+
 import 'package:motolii/inspector/cards/fill/fill_preview.dart';
 import 'package:motolii/inspector/cards/fill/stroke_details_view.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
@@ -20,7 +18,10 @@ import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/painting/paint_helpers.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
 /// The Fill card's inside (see host_cards.dart).
@@ -344,10 +345,9 @@ class _FillRowState extends State<_FillRow> {
           ),
         ),
         SizedBox(width: Shape.s(4)),
-        maybeTip(
-          context,
+        Tip(
           isNone ? 'Restore fill color' : 'Transparent (no fill)',
-          Pressable(
+          child: Pressable(
             key: const ValueKey('fill:transparent'),
             onTap: () => widget.doc.str(
               InspectorKey.value('fill'),
@@ -549,10 +549,9 @@ class _StrokeLineState extends State<_StrokeLine> {
                 ),
               ),
               if (alignP != null && alignOpts.length >= 2)
-                maybeTip(
-                  context,
+                Tip(
                   alignTip,
-                  Pressable(
+                  child: Pressable(
                     key: ValueKey('stroke-align:${widget.alignId}'),
                     onTap: () => _cycleAlign(alignIdx, alignOpts.length),
                     builder: (_, hot) => SizedBox(
@@ -580,32 +579,22 @@ class _StrokeLineState extends State<_StrokeLine> {
               else if (widget.reserveAlignSlot)
                 SizedBox(width: Shape.z(24)),
               if (widget.details.isNotEmpty)
-                NakedDisclosure(
-                  expanded: _open,
-                  onExpandedChanged: (v) => setState(() => _open = v),
-                  enableFeedback: false,
-                  semanticLabel: 'Stroke details',
-                  animationStyle: const AnimationStyle(
-                    duration: Duration.zero,
-                    reverseDuration: Duration.zero,
-                  ),
-                  builder: (_, st, _) {
-                    final hot = st.isHovered || st.isFocused;
-                    return SizedBox(
-                      key: ValueKey('stroke-more:${widget.widthId}'),
-                      width: Shape.z(22),
-                      height: Shape.z(24),
-                      child: Center(
-                        child: Text(
-                          '⋯',
-                          style: TextStyles.label(
-                            _open || hot ? Grey.g91 : Grey.g44,
-                          ),
+                Pressable(
+                  key: ValueKey('stroke-more:${widget.widthId}'),
+                  tip: 'Stroke details',
+                  onTap: () => setState(() => _open = !_open),
+                  builder: (_, hot) => SizedBox(
+                    width: Shape.z(22),
+                    height: Shape.z(24),
+                    child: Center(
+                      child: Text(
+                        '⋯',
+                        style: TextStyles.label(
+                          _open || hot ? Grey.g91 : Grey.g44,
                         ),
                       ),
-                    );
-                  },
-                  panel: const SizedBox.shrink(),
+                    ),
+                  ),
                 )
               else if (widget.reserveDetailsSlot)
                 SizedBox(width: Shape.z(22)),
@@ -617,13 +606,10 @@ class _StrokeLineState extends State<_StrokeLine> {
                     width: Shape.z(22),
                     height: Shape.z(24),
                     child: Center(
-                      child: CustomPaint(
-                        size: const Size(8, 8),
-                        painter: Draw(
-                          (c, s) =>
-                              drawThinCross(c, s, hot ? Grey.g91 : Grey.g44),
-                          hot,
-                        ),
+                      child: Glyph(
+                        AppGlyphs.close,
+                        size: Shape.z(10),
+                        color: hot ? Grey.g91 : Grey.g44,
                       ),
                     ),
                   ),

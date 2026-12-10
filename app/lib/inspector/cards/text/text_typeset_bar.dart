@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/controls/link_line.dart'
     show LinkTo, openPanelLink;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/cards/text/text_craft.dart';
@@ -20,6 +20,7 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, IconPress, Pressable, Segmented;
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
@@ -78,10 +79,9 @@ class TextBackdropStrip extends StatelessWidget {
                 final (label, hex) = swatches[i];
                 final selected = bgRaw.toUpperCase() == hex.toUpperCase();
                 final parsed = colorOfHex(hex);
-                return maybeTip(
-                  context,
+                return Tip(
                   '$label ($hex)',
-                  Pressable(
+                  child: Pressable(
                     key: ValueKey('text:backdrop:swatch:${i + 1}'),
                     onTap: () => doc.str(bgKey, hex),
                     tactile: true,
@@ -123,10 +123,9 @@ class TextBackdropStrip extends StatelessWidget {
               ),
             ),
             SizedBox(width: Shape.s(4)),
-            maybeTip(
-              context,
+            Tip(
               'Pick backdrop color in Colors shelf',
-              Pressable(
+              child: Pressable(
                 key: const ValueKey('text:backdrop:colors'),
                 tactile: true,
                 onTap: () => openPanelLink(doc, bgKey, LinkTo.colors),
@@ -395,12 +394,11 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
         child: Row(
           children: [
             if (hasBg)
-              maybeTip(
-                context,
+              Tip(
                 bgOn
                     ? 'Backdrop ON ($bgRaw) — click to turn off'
                     : 'Add auto-sizing Backdrop box behind text',
-                Pressable(
+                child: Pressable(
                   key: const ValueKey('text:backdrop:toggle'),
                   tactile: true,
                   onTap: () =>
@@ -458,12 +456,11 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
             Expanded(
               child: CompositedTransformTarget(
                 link: _link,
-                child: maybeTip(
-                  context,
+                child: Tip(
                   widget.scoped
                       ? 'OpenType & Glyphs for selection'
                       : 'Type Details — Typesetting, Flow, OpenType & Glyphs',
-                  Pressable(
+                  child: Pressable(
                     key: const ValueKey('text:details:open'),
                     tactile: true,
                     onTap: _toggle,
@@ -928,12 +925,11 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
         ],
         if (hasPalette) ...[
           SizedBox(height: Shape.s(6)),
-          maybeTip(
-            context,
+          Tip(
             widget.colorKind.isEmpty
                 ? 'Color font palette (OpenType CPAL)'
                 : 'Color font palette (${widget.colorKind.toUpperCase()} CPAL)',
-            Row(
+            child: Row(
               children: [
                 SizedBox(
                   width: Shape.z(40),
@@ -973,10 +969,9 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
             children: [
               if (widget.onApplyBalance case final onBal?)
                 for (final r in balanceRecipes)
-                  maybeTip(
-                    context,
+                  Tip(
                     r.tip,
-                    Chip(
+                    child: Chip(
                       key: ValueKey('text:balance:${r.id}'),
                       label: r.label,
                       look: ChipLook.tool,
@@ -1296,7 +1291,6 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
               placeholderStyle: TextStyles.micro(Grey.g63),
               style: TextStyles.micro(Grey.g95),
               cursor: Grey.g95,
-              backgroundCursor: Grey.g20,
               selection: Role.selected.withValues(alpha: 0.4),
               onDone: (said) {
                 if (said != null && said.trim().isNotEmpty) {
@@ -1307,10 +1301,9 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
             ),
           )
         else
-          maybeTip(
-            context,
+          Tip(
             'Add any OpenType tag (e.g. ss05, -kern, cv01=2, salt=3)',
-            _QuietAddRow(
+            child: _QuietAddRow(
               key: const ValueKey('text:ot:add'),
               label: '+ Tag',
               onTap: () => setState(() => _addingTag = true),
@@ -1344,10 +1337,9 @@ class _LabeledToggleTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => maybeTip(
-    context,
+  Widget build(BuildContext context) => Tip(
     tip,
-    Pressable(
+    child: Pressable(
       onTap: onTap,
       tactile: true,
       builder: (_, hot) {
@@ -1436,10 +1428,9 @@ class _IconBar extends StatelessWidget {
       children: [
         for (var i = 0; i < painters.length; i++)
           Expanded(
-            child: maybeTip(
-              context,
+            child: Tip(
               tips[i],
-              Pressable(
+              child: Pressable(
                 key: ValueKey('$itemKeyPrefix:$i'),
                 tactile: true,
                 onTap: () => onChanged(i),
@@ -1549,7 +1540,6 @@ class _InlineField extends StatelessWidget {
       placeholderStyle: TextStyles.micro(Grey.g63),
       style: TextStyles.micro(Grey.g91),
       cursor: Grey.g95,
-      backgroundCursor: Grey.g20,
       selection: Role.selected.withValues(alpha: 0.4),
       onDone: (said) {
         if (said != null) onDone(said.trim());
@@ -1622,7 +1612,6 @@ class _TabPosFieldState extends State<_TabPosField> {
           align: TextAlign.center,
           style: TextStyles.micro(Grey.g95),
           cursor: Grey.g95,
-          backgroundCursor: Grey.g20,
           selection: Role.selected.withValues(alpha: 0.4),
           onDone: (said) {
             if (said != null) {
@@ -1637,10 +1626,9 @@ class _TabPosFieldState extends State<_TabPosField> {
         ),
       );
     }
-    return maybeTip(
-      context,
+    return Tip(
       'Tab position in em — drag horizontally to scrub or click to type',
-      MouseRegion(
+      child: MouseRegion(
         cursor: SystemMouseCursors.resizeLeftRight,
         child: GestureDetector(
           supportedDevices: pressingDevices,
@@ -1721,10 +1709,9 @@ class _TabStopRow extends StatelessWidget {
           ),
         ),
         SizedBox(width: Shape.s(4)),
-        maybeTip(
-          context,
+        Tip(
           'Tab leader — click to cycle (None / ... / --- / ___ / ・・・)',
-          Pressable(
+          child: Pressable(
             key: ValueKey('text:tab:$index:leader'),
             onTap: onCycleLeader,
             tactile: true,
@@ -1873,10 +1860,9 @@ class _FeatureCompareRow extends StatelessWidget {
               ),
             ),
             if (active && onCycleVariant != null)
-              maybeTip(
-                context,
+              Tip(
                 'Step alternate variant index (1 → 2 → 3…)',
-                Pressable(
+                child: Pressable(
                   key: ValueKey('text:ot:$tag:step'),
                   tactile: true,
                   onTap: onCycleVariant,

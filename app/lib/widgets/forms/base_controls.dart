@@ -9,59 +9,18 @@ import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/painting/timeline_painters.dart'
     show TimelineGlyphs;
+import 'package:motolii/widgets/primitives/controls.dart' show Segmented;
 
 abstract final class BaseControls {
   /// A row of round options in a well, with the selected one filled.
-  static Widget segment(BuildContext context, ChoiceSpec c) =>
-      NakedToggleGroup<int>(
-        selectedValue: c.selected,
-        onChanged: (v) {
-          if (v != null) c.onSelect(v);
-        },
-        child: Container(
-          height: Shape.z(20),
-          padding: EdgeInsets.all(Shape.s(2)),
-          decoration: BoxDecoration(
-            color: WindowTokens.well,
-            borderRadius: Shape.round(WindowTokens.radius),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < c.labels.length; i++)
-                NakedToggleOption<int>(
-                  value: i,
-                  enableFeedback: false,
-                  mouseCursor: SystemMouseCursors.click,
-                  semanticLabel: c.labels[i],
-                  builder: (_, st, _) {
-                    final on = st.isSelected;
-                    final h = st.isHovered || st.isFocused;
-                    return AnimatedContainer(
-                      duration: Motion.dur,
-                      curve: Motion.ease,
-                      height: Shape.z(16),
-                      padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: on
-                            ? Grey.g91
-                            : (h ? WindowTokens.raised : WindowTokens.well),
-                        borderRadius: Shape.round(WindowTokens.chipRadius),
-                      ),
-                      child: Text(
-                        c.labels[i],
-                        style: TextStyles.label(
-                          on ? Grey.g07 : (h ? Grey.g95 : Grey.g76),
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-        ),
-      );
+  static Widget segment(BuildContext context, ChoiceSpec c) => Segmented(
+    items: c.labels,
+    index: c.selected,
+    onChanged: c.onSelect,
+    compact: true,
+    expand: false,
+    subtle: true,
+  );
 
   /// The press, the hover and the dimming of a switch that is off limits, shared by the skins that draw their own look.
   /// [look] draws the switch; it is told whether the pointer is over it.

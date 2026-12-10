@@ -163,7 +163,7 @@ class PosterForms extends Forms {
   /// The colour is one of the poster blocks, chosen from the title. The rows sit on paper beneath, framed by a black rule.
   @override
   Widget card(BuildContext context, CardSpec c) {
-    final title = c.title ?? '',
+    final title = c.title,
         block =
             _blocks[title.codeUnits.fold(7, (a, b) => (a * 31 + b) & 0xffff) %
                 _blocks.length];
@@ -208,8 +208,7 @@ class PosterForms extends Forms {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // A card with no title may still have a head, which is whatever sits at its end.
-          if (c.title != null) head else ?c.head,
+          head,
           if (c.open && c.body.isNotEmpty)
             Padding(
               padding: EdgeInsets.symmetric(

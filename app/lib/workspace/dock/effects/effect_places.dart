@@ -192,7 +192,6 @@ class EffectPlacesState extends State<EffectPlaces> {
           text: _search ? d.words : d.name,
           style: TextStyles.name(Grey.g13),
           cursor: Grey.g13,
-          backgroundCursor: Grey.g38,
           selection: Grey.g63,
           take: true,
           escapes: true,

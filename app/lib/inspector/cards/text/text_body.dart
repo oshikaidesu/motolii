@@ -14,7 +14,7 @@ import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/link_line.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart' show Swatch;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
@@ -34,6 +34,7 @@ import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/painting/font_files.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 
 /// The Text card's inside (see host_cards.dart).
 class TextBody extends StatefulWidget {
@@ -217,7 +218,7 @@ class _TextBodyState extends State<TextBody> {
             label: label ?? param.label,
             mark: mark,
           );
-          return tip == null ? cell : maybeTip(context, tip, cell);
+          return tip == null ? cell : Tip(tip, child: cell);
         }
 
         // Compact 24px rows: 1 primary row (Size / Track / Line) for whole layer;

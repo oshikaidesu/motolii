@@ -202,58 +202,51 @@ class LightTableForms extends Forms {
   @override
   Widget card(BuildContext context, CardSpec c) {
     final strip = Shape.z(12);
-    final head = c.title == null
-        ? c.head
-        : NakedButton(
-            onPressed: c.onToggle,
-            builder: (context, st, _) => SizedBox(
-              height: Shape.z(30),
-              child: Row(
-                children: [
-                  Container(
-                    width: Shape.z(9),
-                    height: Shape.z(9),
-                    decoration: BoxDecoration(
-                      color: c.tone ?? _loupe,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  SizedBox(width: Shape.s(7)),
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        c.title!,
-                        maxLines: 1,
-                        style: TextStyles.name(
-                          _graphite,
-                          17,
-                          FontWeight.w600,
-                          1.1,
-                        ),
-                      ),
-                    ),
-                  ),
-                  ?c.trailing,
-                  SizedBox.square(
-                    dimension: Shape.z(22),
-                    child: CustomPaint(
-                      painter: Draw(
-                        (cv, s) => _drawArrow(
-                          cv,
-                          s,
-                          c.open,
-                          st.isHovered ? _grease : _loupe,
-                        ),
-                        (c.open, st.isHovered),
-                      ),
-                    ),
-                  ),
-                ],
+    final head = NakedButton(
+      onPressed: c.onToggle,
+      builder: (context, st, _) => SizedBox(
+        height: Shape.z(30),
+        child: Row(
+          children: [
+            Container(
+              width: Shape.z(9),
+              height: Shape.z(9),
+              decoration: BoxDecoration(
+                color: c.tone ?? _loupe,
+                shape: BoxShape.circle,
               ),
             ),
-          );
+            SizedBox(width: Shape.s(7)),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  c.title,
+                  maxLines: 1,
+                  style: TextStyles.name(_graphite, 17, FontWeight.w600, 1.1),
+                ),
+              ),
+            ),
+            ?c.trailing,
+            SizedBox.square(
+              dimension: Shape.z(22),
+              child: CustomPaint(
+                painter: Draw(
+                  (cv, s) => _drawArrow(
+                    cv,
+                    s,
+                    c.open,
+                    st.isHovered ? _grease : _loupe,
+                  ),
+                  (c.open, st.isHovered),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
     return CustomPaint(
       painter: _Sprockets(down: true, strip: strip),
       child: Container(
@@ -268,7 +261,7 @@ class LightTableForms extends Forms {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
-          children: [?head, if (c.open) ...c.body],
+          children: [head, if (c.open) ...c.body],
         ),
       ),
     );

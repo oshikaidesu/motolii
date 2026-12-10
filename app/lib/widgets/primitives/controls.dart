@@ -160,19 +160,7 @@ class Badge extends StatelessWidget {
     this.mark,
     this.size = 20,
     this.radius,
-  }) : onTap = null,
-       _round = false;
-
-  /// Circle badge, 18 across.
-  const Badge.round(
-    this.color, {
-    super.key,
-    required CustomPainter this.mark,
-    this.onTap,
-  }) : child = null,
-       size = 18,
-       radius = null,
-       _round = true;
+  });
   final Color color;
   final Widget? child;
 
@@ -180,34 +168,20 @@ class Badge extends StatelessWidget {
   final CustomPainter? mark;
   final double size;
   final Radius? radius;
-  final VoidCallback? onTap;
-  final bool _round;
 
   @override
-  Widget build(BuildContext context) {
-    final tile = Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.all(
-          radius ??
-              (_round
-                  ? Radius.circular(size / 2)
-                  : Shape.r(WindowTokens.chipRadius)),
-        ),
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.all(
+        radius ?? Shape.r(WindowTokens.chipRadius),
       ),
-      child: child ?? CustomPaint(size: Size.square(size), painter: mark),
-    );
-    return onTap == null
-        ? tile
-        : Pressable(
-            cursor: SystemMouseCursors.basic,
-            onTap: onTap,
-            builder: (_, _) => tile,
-          );
-  }
+    ),
+    child: child ?? CustomPaint(size: Size.square(size), painter: mark),
+  );
 }
 
 /// How a [Chip] looks. Heights, paddings and the dot are in design pixels, scaled by Shape.
@@ -351,33 +325,29 @@ class ChipLook {
     text: (c) => TextStyles.label(c),
   );
 
-  /// A word on the panel's background, not pressable.
-  static ChipLook get said => ChipLook(
-    padX: 8,
-    padY: 5,
-    radius: 12,
-    fill: WindowTokens.body,
-    ink: Grey.g91,
-    margin: EdgeInsets.only(right: Shape.s(6)),
-    press: false,
-    text: (c) => TextStyles.label(c),
-  );
-
-  /// An operation for selected items. Full pill geometry; outlined when showing an existing relation.
-  static ChipLook get relate => ChipLook(
-    padX: 11,
-    padY: 5,
-    radius: WindowTokens.pillRadius,
-    fill: WindowTokens.body,
-    onFill: WindowTokens.accent,
-    ink: WindowTokens.accentInk,
-    onInk: WindowTokens.onAccent,
-    edge: Grey.light
-        ? WindowTokens.accentInk.withValues(alpha: 0.55)
-        : WindowTokens.accent,
-    cursor: SystemMouseCursors.basic,
-    margin: EdgeInsets.only(right: Shape.s(4)),
-    text: (c) => TextStyles.label(c),
+  ChipLook copyWith({double? height, double? padX, double? padY}) => ChipLook(
+    ink: ink,
+    text: text,
+    height: height ?? this.height,
+    padX: padX ?? this.padX,
+    padY: padY ?? this.padY,
+    radius: radius,
+    edgeWidth: edgeWidth,
+    center: center,
+    fill: fill,
+    hoverFill: hoverFill,
+    pressedFill: pressedFill,
+    onFill: onFill,
+    hoverInk: hoverInk,
+    onInk: onInk,
+    edge: edge,
+    hoverEdge: hoverEdge,
+    bezel: bezel,
+    leadBar: leadBar,
+    onWeight: onWeight,
+    margin: margin,
+    cursor: cursor,
+    press: press,
   );
 }
 

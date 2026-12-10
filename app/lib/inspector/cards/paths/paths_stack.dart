@@ -5,13 +5,15 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/controls/well_pill.dart' show drawThinCross;
+
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
@@ -192,12 +194,10 @@ class PathsStackItem extends StatelessWidget {
                 width: Shape.z(24),
                 height: Shape.z(24),
                 child: Center(
-                  child: CustomPaint(
-                    size: const Size(8, 8),
-                    painter: Draw(
-                      (c, s) => drawThinCross(c, s, hot ? Grey.g91 : Grey.g44),
-                      hot,
-                    ),
+                  child: Glyph(
+                    AppGlyphs.close,
+                    size: Shape.z(10),
+                    color: hot ? Grey.g91 : Grey.g44,
                   ),
                 ),
               ),

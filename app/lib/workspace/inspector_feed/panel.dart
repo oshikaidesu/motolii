@@ -209,10 +209,7 @@ void addNoiseModPropToGroup(
         InspectorKey.value('group_apply'): 'each',
       }, live: false);
     }
-    writeFlags(ws, groupLayerId, {
-      'fold.Group': false,
-      'noise.fold.$prop': false,
-    });
+    writeFlags(ws, {'fold.Group': false, 'noise.fold.$prop': false});
     return;
   }
   final seed = 1.25 + existing.length * 71.3;
@@ -244,10 +241,7 @@ void addNoiseModPropToGroup(
     if (numsToWrite.isNotEmpty) {
       writeNumbers(ws, groupLayerId, numsToWrite, live: false);
     }
-    writeFlags(ws, groupLayerId, {
-      'fold.Group': false,
-      'noise.fold.$prop': false,
-    });
+    writeFlags(ws, {'fold.Group': false, 'noise.fold.$prop': false});
   } finally {
     ws.after(groupEnd(ws));
   }
@@ -1053,7 +1047,7 @@ class _InspectorPanelState extends State<InspectorPane> {
           words: leadWords,
           animating: ws.animating,
           flags: (own || pinnedForeign)
-              ? WorkspaceController.timed('flags', () => layerFlags(ws, l?.id))
+              ? WorkspaceController.timed('flags', () => layerFlags(ws))
               : const {},
           keyMarks: WorkspaceController.timed(
             'key marks',
@@ -1069,7 +1063,7 @@ class _InspectorPanelState extends State<InspectorPane> {
           },
           onAnimateAll: (on) => ws.animating = on,
           onFlags: (own || pinnedForeign)
-              ? (changed) => writeFlags(ws, l?.id, changed)
+              ? (changed) => writeFlags(ws, changed)
               : null,
           onValues: (changed, {required live}) {
             if (!live) ensureGroup();

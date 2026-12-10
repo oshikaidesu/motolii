@@ -9,7 +9,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
 import 'package:motolii/inspector/cards/text/text_marks.dart'
     show drawEmphasisMark, drawRubyMark, drawTatechuyokoMark;
 import 'package:motolii/inspector/cards/text/text_ranges.dart';
@@ -17,6 +16,7 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/painting/dice_painter.dart' show DicePainter;
@@ -242,7 +242,6 @@ class _TextSelectionDecorStripState extends State<TextSelectionDecorStrip> {
                     placeholderStyle: TextStyles.micro(Grey.g63),
                     style: TextStyles.micro(Grey.g95),
                     cursor: Grey.g95,
-                    backgroundCursor: Grey.g20,
                     selection: Role.selected.withValues(alpha: 0.4),
                     onDone: (said) {
                       if (said != null) {
@@ -253,12 +252,11 @@ class _TextSelectionDecorStripState extends State<TextSelectionDecorStrip> {
                     },
                   ),
                 )
-              : maybeTip(
-                  context,
+              : Tip(
                   hasRuby
                       ? 'Ruby reading: ${widget.ruby} — click to edit or clear'
                       : 'Add Ruby (furigana) above/beside selected characters',
-                  _DecorIconPill(
+                  child: _DecorIconPill(
                     key: const ValueKey('text:ruby:btn'),
                     icon: drawRubyMark,
                     text: hasRuby ? widget.ruby! : 'Ruby',
@@ -268,10 +266,9 @@ class _TextSelectionDecorStripState extends State<TextSelectionDecorStrip> {
                 ),
         ),
         SizedBox(width: Shape.s(4)),
-        maybeTip(
-          context,
+        Tip(
           emp.$3,
-          _DecorIconButton(
+          child: _DecorIconButton(
             key: const ValueKey('text:emphasis:btn'),
             active: empIdx != 0,
             onTap: () {
@@ -292,12 +289,11 @@ class _TextSelectionDecorStripState extends State<TextSelectionDecorStrip> {
         ),
         if (widget.vertical) ...[
           SizedBox(width: Shape.s(4)),
-          maybeTip(
-            context,
+          Tip(
             widget.tatechuyoko
                 ? 'Tatechuyoko ON (縦中横) — click to disable'
                 : 'Tatechuyoko (縦中横) — set 1–4 selected chars horizontally',
-            _DecorIconButton(
+            child: _DecorIconButton(
               key: const ValueKey('text:tcy:btn'),
               active: widget.tatechuyoko,
               onTap: () => widget.onTatechuyoko(!widget.tatechuyoko),
@@ -432,10 +428,9 @@ class JitterDiceButton extends StatelessWidget {
   final VoidCallback onRoll;
 
   @override
-  Widget build(BuildContext context) => maybeTip(
-    context,
+  Widget build(BuildContext context) => Tip(
     'Playful Jitter — roll tasteful per-character size & baseline rhythm',
-    Chip(
+    child: Chip(
       key: const ValueKey('text:jitter:roll'),
       label: 'Jitter',
       look: ChipLook.tool,

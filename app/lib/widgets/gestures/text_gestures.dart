@@ -49,7 +49,6 @@ class TypedField extends StatefulWidget {
     required this.cursor,
     required this.onDone,
     this.selection,
-    this.backgroundCursor,
     this.cursorWidth = 2.0,
     this.align = TextAlign.start,
     this.lines = 1,
@@ -71,7 +70,7 @@ class TypedField extends StatefulWidget {
   final String text;
   final TextStyle style;
   final Color cursor;
-  final Color? selection, backgroundCursor;
+  final Color? selection;
   final double cursorWidth;
   final TextAlign align;
   final int lines;

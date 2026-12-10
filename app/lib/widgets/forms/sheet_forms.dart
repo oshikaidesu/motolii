@@ -105,56 +105,48 @@ class SheetForms extends Forms {
   /// A card drawn as a title, a dot for its kind and a hairline. The rows sit on the same surface with no frame.
   @override
   Widget card(BuildContext context, CardSpec c) {
-    final head = c.title == null
-        ? c.head
-        : NakedButton(
-            onPressed: c.onToggle,
-            builder: (context, st, _) => SizedBox(
-              height: Shape.z(28),
-              child: Row(
-                children: [
-                  if (c.tone != null) ...[
-                    SizedBox.square(
-                      dimension: Shape.z(6),
-                      child: _mark(_Mark.dot, c.tone!),
-                    ),
-                    SizedBox(width: Shape.s(8)),
-                  ],
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        c.title!,
-                        maxLines: 1,
-                        style: TextStyles.name(
-                          Grey.g95,
-                          13,
-                          FontWeight.w500,
-                          1.15,
-                        ),
-                      ),
-                    ),
-                  ),
-                  ?c.trailing,
-                  SizedBox.square(
-                    dimension: Shape.z(12),
-                    child: _mark(
-                      c.open ? _Mark.quarter : _Mark.ring,
-                      st.isHovered ? Accent.key : Grey.g38,
-                    ),
-                  ),
-                ],
+    final head = NakedButton(
+      onPressed: c.onToggle,
+      builder: (context, st, _) => SizedBox(
+        height: Shape.z(28),
+        child: Row(
+          children: [
+            if (c.tone != null) ...[
+              SizedBox.square(
+                dimension: Shape.z(6),
+                child: _mark(_Mark.dot, c.tone!),
+              ),
+              SizedBox(width: Shape.s(8)),
+            ],
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  c.title,
+                  maxLines: 1,
+                  style: TextStyles.name(Grey.g95, 13, FontWeight.w500, 1.15),
+                ),
               ),
             ),
-          );
+            ?c.trailing,
+            SizedBox.square(
+              dimension: Shape.z(12),
+              child: _mark(
+                c.open ? _Mark.quarter : _Mark.ring,
+                st.isHovered ? Accent.key : Grey.g38,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ?head,
-        if (c.title != null)
-          ColoredBox(color: Grey.g20, child: SizedBox(height: 1)),
+        head,
+        ColoredBox(color: Grey.g20, child: SizedBox(height: 1)),
         if (c.open && c.body.isNotEmpty)
           Padding(
             padding: EdgeInsets.only(top: Shape.s(6)),
@@ -354,10 +346,7 @@ class SheetForms extends Forms {
                 ),
                 SizedBox(width: Shape.s(6)),
                 if (n.caption != null) ...[
-                  Text(
-                    n.caption!,
-                    style: TextStyles.micro(n.on ? Grey.g63 : Grey.g44),
-                  ),
+                  Text(n.caption!, style: TextStyles.micro(Grey.g63)),
                   SizedBox(width: Shape.s(6)),
                 ],
                 if (n.lead != null) Flexible(child: n.lead!),

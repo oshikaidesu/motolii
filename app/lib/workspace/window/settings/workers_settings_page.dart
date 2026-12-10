@@ -248,7 +248,6 @@ class _WorkersSettingsViewState extends State<WorkersSettingsView> {
                       text: _draftPath,
                       style: TextStyles.micro(Grey.g95),
                       cursor: WindowTokens.accent,
-                      backgroundCursor: Grey.g38,
                       take: true,
                       sayOnLeave: false,
                       placeholder: '/path/to/executable',

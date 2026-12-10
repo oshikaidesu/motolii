@@ -10,9 +10,10 @@ import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
     show NakedDisclosure, NakedFocusableDetector;
 
+import 'package:motolii/inspector/cards/blend_preview.dart'
+    show exactBlendColor, nativeBlendModeOf;
 import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
@@ -130,9 +131,7 @@ class _RowState extends State<_Row> {
                       : (hot ? WindowTokens.raised : WindowTokens.well),
                   borderRadius: Shape.round(WindowTokens.radius),
                 ),
-                child: paintInk((ink) => _Way(now, ink))(
-                  open ? WindowTokens.onAccent : (hot ? Grey.g95 : Grey.g76),
-                ),
+                child: SizedBox.expand(child: CustomPaint(painter: _Way(now))),
               ),
             ),
           ],
@@ -185,7 +184,9 @@ class _RowState extends State<_Row> {
                           onHoverChange: (over) =>
                               setState(() => _hover = over ? w : null),
                           child: IconPress(
-                            paintInk((ink) => _Way(w, ink)),
+                            (_) => SizedBox.expand(
+                              child: CustomPaint(painter: _Way(w)),
+                            ),
                             rest: WindowTokens.well,
                             ink: Grey.g76,
                             key: ValueKey('blend.${l.id}.$w'),
@@ -250,37 +251,9 @@ const _order = [
 /// Draws a blend mode as two overlapping discs: a warm one below and a cool one above.
 /// The overlap uses the color the engine produces for that mode with the same two colors.
 class _Way extends CustomPainter {
-  _Way(this.way, this.ink);
+  _Way(this.way);
   final String way;
-  final Color ink;
   static final _under = colorOfRgb(0xCC4D33), _over = colorOfRgb(0x3380E6);
-  static final _meets = <String, Color>{
-    'normal': colorOfRgb(0x3380E6),
-    'add': colorOfRgb(0xD193EA),
-    'multiply': colorOfRgb(0x27222D),
-    'screen': colorOfRgb(0xCE8FE7),
-    'darken': colorOfRgb(0x334D33),
-    'lighten': colorOfRgb(0xCC80E6),
-    'overlay': colorOfRgb(0xAD4D5C),
-    'soft_light': colorOfRgb(0xB34D66),
-    'hard_light': colorOfRgb(0x524ED7),
-    'color_dodge': colorOfRgb(0xFF9BFF),
-    'color_burn': colorOfRgb(0x00001D),
-    'difference': colorOfRgb(0x9933B3),
-    'exclusion': colorOfRgb(0xAD80BD),
-    'hue': colorOfRgb(0x397AD2),
-    'saturation': colorOfRgb(0xDC4729),
-    'color': colorOfRgb(0x2F7CE2),
-    'luminosity': colorOfRgb(0xD05137),
-    'linear_burn': colorOfRgb(0x00001A),
-    'linear_light': colorOfRgb(0x334EFF),
-    'vivid_light': colorOfRgb(0x804DFF),
-    'pin_light': colorOfRgb(0x664DCD),
-    'darker_color': colorOfRgb(0xCC4D33),
-    'lighter_color': colorOfRgb(0x3380E6),
-    'subtract': colorOfRgb(0x990000),
-    'divide': colorOfRgb(0xFF9939),
-  };
   @override
   void paint(Canvas c, Size s) {
     final r = s.shortestSide * .27,
@@ -293,9 +266,21 @@ class _Way extends CustomPainter {
       Path()..addOval(Rect.fromCircle(center: a, radius: r)),
       Path()..addOval(Rect.fromCircle(center: b, radius: r)),
     );
-    c.drawPath(lens, Paint()..color = _meets[way] ?? _over);
+    if (nativeBlendModeOf(way) case final mode?) {
+      c.saveLayer(Offset.zero & s, Paint());
+      c.drawPath(lens, Paint()..color = _under);
+      c.drawPath(
+        lens,
+        Paint()
+          ..color = _over
+          ..blendMode = mode,
+      );
+      c.restore();
+    } else {
+      c.drawPath(lens, Paint()..color = exactBlendColor(way, _under, _over));
+    }
   }
 
   @override
-  bool shouldRepaint(_Way o) => o.way != way || o.ink != ink;
+  bool shouldRepaint(_Way o) => o.way != way;
 }

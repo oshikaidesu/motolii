@@ -2,8 +2,6 @@
 // document and the code never drift apart (UAT 188–191).
 // Add a value here instead of writing it in a part. If a part needs a value
 // that is not here, add it here first with the same name as in the document.
-import 'package:motolii/skin/tokens.dart';
-
 abstract final class Gestures {
   /// `drag.1` A press becomes a drag when the pointer moves this far from
   /// where it went down.
@@ -21,9 +19,6 @@ abstract final class Gestures {
   /// this many screen pixels (divided by the view scale when compared to
   /// document distances).
   static const double snapStage = 6.0;
-
-  /// `hover.3` How long a state change takes. One motion with [Motion.dur].
-  static Duration get change => Motion.dur;
 
   /// Section 12 `nudgeShift`: how many units Shift+arrow moves an item or
   /// the time.

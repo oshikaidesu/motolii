@@ -7,7 +7,7 @@ import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/skin/hex_color.dart' show hexOfRgbFloats;
 
-enum _WgslType { f32, i32, u32, boolean, vec2, vec3, vec4 }
+enum _WgslType { f32, i32, u32, boolean, vec3, vec4 }
 
 final _structRe = RegExp(r'struct\s+\w+\s*\{([\s\S]*?)\}');
 final _fieldRe = RegExp(
@@ -20,7 +20,6 @@ _WgslType? _parseType(String t) => switch (t) {
   'i32' => _WgslType.i32,
   'u32' => _WgslType.u32,
   'bool' => _WgslType.boolean,
-  'vec2f' || 'vec2<f32>' || 'vec2h' => _WgslType.vec2,
   'vec3f' || 'vec3<f32>' || 'vec3h' => _WgslType.vec3,
   'vec4f' || 'vec4<f32>' || 'vec4h' => _WgslType.vec4,
   _ => null,
@@ -84,7 +83,6 @@ List<Parameter> parseWgslFixtureParams(String src) {
     final unit = a['unit']?.firstOrNull ?? '';
     final def = a['default'];
     final d0 = _num(def?.elementAtOrNull(0)) ?? 0;
-    final d1 = _num(def?.elementAtOrNull(1)) ?? d0;
     final lab = a['label']?.join(', ') ?? paramLabel(w);
     final ui = a['ui']?.firstOrNull;
     final whole = t == _WgslType.i32 || t == _WgslType.u32;
@@ -106,7 +104,6 @@ List<Parameter> parseWgslFixtureParams(String src) {
         min: l,
         max: h,
         def: d0 / scale,
-        defY: d1 / scale,
         unit: u ?? unit,
         dec: scale == 1
             ? inferDecimals(
@@ -145,8 +142,6 @@ List<Parameter> parseWgslFixtureParams(String src) {
       out.add(make(ParameterLook.toggle, lo: 0, hi: 1));
     } else if (t == _WgslType.vec3 || t == _WgslType.vec4) {
       out.add(make(ParameterLook.color, defaultColor: _colorDefault(a)));
-    } else if (t == _WgslType.vec2) {
-      out.add(make(ParameterLook.point, lo: min ?? -1, hi: max ?? 1));
     } else {
       final rad =
           unit == 'rad' ||

@@ -5,7 +5,6 @@ import 'package:motolii/inspector/agent_code_badge.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/card_meta_row.dart';
-import 'package:motolii/inspector/card_words.dart';
 import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
 import 'package:motolii/inspector/controls/parameter_grid.dart';
@@ -292,15 +291,28 @@ class _ValuesCardState extends State<ValuesCard> {
                     ),
                   ),
                 if (at < 0)
-                  CardWords(
-                    card.name,
-                    [for (final p in card.params) p.id],
-                    more: [
+                  CardMore(
+                    name: card.name,
+                    items: [
                       (
                         'past',
                         past ? 'Stop at Range Ends' : 'Go Past Range Ends',
                         () => doc.flag('$k.past', !past),
                       ),
+                      if (doc.actions.onCardReset case final reset?)
+                        (
+                          'reset',
+                          'Reset to Defaults',
+                          () => reset([for (final p in card.params) p.id]),
+                        ),
+                      if (doc.actions.onCardCopy case final copy?)
+                        (
+                          'copy',
+                          'Copy',
+                          () => copy([for (final p in card.params) p.id]),
+                        ),
+                      if (doc.actions.onCardPaste case final paste?)
+                        ('paste', 'Paste', paste),
                     ],
                   ),
                 // A script is added like an effect and removed the same way.

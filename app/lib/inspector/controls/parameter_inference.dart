@@ -18,18 +18,6 @@ enum ParameterLook {
   /// A direction or turn, drawn as a dial you turn.
   angle,
 
-  /// A horizontal amount: dragged sideways.
-  horizontal,
-
-  /// A vertical amount: pictured as a level (the number still scrubs sideways like every other).
-  vertical,
-
-  /// A point (vec2): a pad you place it on, X dragged sideways, Y up and down.
-  point,
-
-  /// A size (vec2): width dragged sideways, height up and down, linkable.
-  size,
-
   /// A small whole number: minus, the count, plus.
   stepper,
 
@@ -55,7 +43,6 @@ class Parameter {
     this.min,
     this.max,
     this.def = 0,
-    this.defY = 0,
     this.unit = '',
     this.dec = 0,
     this.options = const [],
@@ -70,7 +57,7 @@ class Parameter {
   final String id, label, unit, defaultColor;
   final ParameterLook look;
   final double? min, max;
-  final double def, defY;
+  final double def;
   final int dec;
   final List<String> options;
   final bool advanced;

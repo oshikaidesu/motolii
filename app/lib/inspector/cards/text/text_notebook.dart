@@ -12,7 +12,7 @@ import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
     show pressingDevices;
 
 import 'package:motolii/inspector/controls/parameter_inference.dart';
-import 'package:motolii/inspector/controls/well_pill.dart' show maybeTip;
+
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/cards/text/text_craft.dart'
@@ -30,6 +30,7 @@ import 'package:motolii/inspector/cards/text/text_ranges.dart'
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/skin/window_tokens.dart' show WindowTokens;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/gestures/text_gestures.dart'
@@ -374,7 +375,6 @@ class _TextNotebookState extends State<TextNotebook> {
                                   : TextAlign.start,
                               style: widget.base,
                               cursor: Grey.g95,
-                              backgroundCursor: Grey.g20,
                               selection: Role.selected.withValues(alpha: .4),
                               styled: widget.styled,
                               transform: (doc.flags['text.smart'] ?? false)
@@ -399,10 +399,9 @@ class _TextNotebookState extends State<TextNotebook> {
                         top: 0,
                         bottom: 0,
                         width: 14,
-                        child: maybeTip(
-                          context,
+                        child: Tip(
                           'Drag margin to adjust Wrap at — tap to cycle wrap mode',
-                          MouseRegion(
+                          child: MouseRegion(
                             cursor: SystemMouseCursors.resizeColumn,
                             child: GestureDetector(
                               supportedDevices: pressingDevices,
@@ -434,12 +433,11 @@ class _TextNotebookState extends State<TextNotebook> {
                           math.max(0.0, w - 18),
                         ),
                         top: Shape.s(6) + notebookRowStep - 15,
-                        child: maybeTip(
-                          context,
+                        child: Tip(
                           hanging
                               ? 'Hanging punctuation ON (、。，． hang past margin)'
                               : 'Hanging punctuation OFF — click to hang 、。，． past margin',
-                          Pressable(
+                          child: Pressable(
                             onTap: () => doc.set(
                               InspectorKey.value('hanging'),
                               hanging ? 0 : 1,
@@ -574,10 +572,9 @@ class _ClassScopeFooterState extends State<_ClassScopeFooter> {
     }) {
       final selected = active == id;
       final hasRule = id != null && widget.customized.contains(id);
-      return maybeTip(
-        context,
+      return Tip(
         tip,
-        Pressable(
+        child: Pressable(
           key: key ?? ValueKey('text:class:${id ?? 'all'}'),
           onTap: () => widget.onSelect(selected && id != null ? null : id),
           builder: (_, hot) {
@@ -673,10 +670,9 @@ class _ClassScopeFooterState extends State<_ClassScopeFooter> {
               ),
             ),
             SizedBox(width: Shape.s(4)),
-            maybeTip(
-              context,
+            Tip(
               'Add regex style rule (e.g. /\\d+/ or /sale/i)',
-              Pressable(
+              child: Pressable(
                 key: const ValueKey('text:regex:add'),
                 onTap: () => setState(() {
                   _addingRegex = true;
@@ -699,12 +695,11 @@ class _ClassScopeFooterState extends State<_ClassScopeFooter> {
           ],
           if (widget.onStyleExpr != null) ...[
             SizedBox(width: Shape.s(2)),
-            maybeTip(
-              context,
+            Tip(
               widget.hasStyleExpr
                   ? 'Open textStyles() expression in Code'
                   : 'Drive text_styles with a JS expression',
-              Pressable(
+              child: Pressable(
                 key: const ValueKey('text:style:fx'),
                 onTap: widget.onStyleExpr,
                 builder: (_, hot) {
@@ -799,10 +794,9 @@ class _NotebookRuler extends StatelessWidget {
           const Spacer(),
           if (scoped) ...[
             if (canClearScope) ...[
-              maybeTip(
-                context,
+              Tip(
                 'Clear style overrides for $scopeLabel',
-                Pressable(
+                child: Pressable(
                   key: const ValueKey('text:scope:reset'),
                   onTap: onClearScope,
                   builder: (_, hot) => Padding(
@@ -819,10 +813,9 @@ class _NotebookRuler extends StatelessWidget {
               ),
               SizedBox(width: Shape.s(4)),
             ],
-            maybeTip(
-              context,
+            Tip(
               'Click to return to whole layer',
-              Pressable(
+              child: Pressable(
                 key: const ValueKey('text:scope:exit'),
                 tactile: true,
                 onTap: onExitScope,
@@ -906,10 +899,9 @@ class _RulerMark extends StatelessWidget {
   final void Function(Canvas, Size, Color)? icon;
 
   @override
-  Widget build(BuildContext context) => maybeTip(
-    context,
+  Widget build(BuildContext context) => Tip(
     tip,
-    Pressable(
+    child: Pressable(
       onTap: onTap,
       builder: (_, hot) {
         final col = active ? Accent.ink : (hot ? Grey.g95 : Grey.g63);
@@ -960,12 +952,11 @@ class _AlignRuler extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       for (var i = 0; i < 3; i++)
-        maybeTip(
-          context,
+        Tip(
           vertical
               ? const ['Align top', 'Align middle', 'Align bottom'][i]
               : const ['Align left', 'Align center', 'Align right'][i],
-          Pressable(
+          child: Pressable(
             key: ValueKey('text:align:$i'),
             onTap: () => onSelect(i),
             builder: (_, hot) {

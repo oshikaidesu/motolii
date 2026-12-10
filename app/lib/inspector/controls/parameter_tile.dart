@@ -1,11 +1,9 @@
 // One parameter as a block: the name on top, the number large under it, a picture of the value in the top-right corner.
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kPrimaryButton;
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/inspector/chooser.dart';
+import 'package:motolii/inspector/controls/chooser.dart';
 import 'package:motolii/inspector/controls/angle_dial.dart';
 import 'package:motolii/inspector/controls/gauge.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart';
@@ -22,8 +20,6 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/primitives/controls.dart';
 import 'package:motolii/widgets/forms/forms.dart' show Forms, SwitchSpec;
-import 'package:motolii/widgets/primitives/number_field_state.dart'
-    show dragRate;
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 
 /// One parameter as a block: the name on top, the number large under it, a picture of the value in the top-right corner.
@@ -274,8 +270,6 @@ class ParameterTile extends StatelessWidget {
           owns: true,
         );
       case ParameterLook.percent ||
-          ParameterLook.vertical ||
-          ParameterLook.horizontal ||
           ParameterLook.bipolar ||
           ParameterLook.bar ||
           ParameterLook.scrub:
@@ -298,141 +292,7 @@ class ParameterTile extends StatelessWidget {
           owns: true,
           tall: true,
         );
-      case ParameterLook.point || ParameterLook.size:
-        final point = p.look == ParameterLook.point;
-        return Row(
-          children: [
-            _PadGlyph(id: id, p: p, size: !point),
-            SizedBox(width: InspectorSkin.tileGap),
-            Expanded(
-              child: _num(
-                context,
-                sub: 'x',
-                caption: '${p.label} ${point ? 'X' : 'W'}',
-              ),
-            ),
-            SizedBox(width: InspectorSkin.tileGap),
-            Expanded(
-              child: _num(context, sub: 'y', caption: point ? 'Y' : 'H'),
-            ),
-          ],
-        );
     }
-  }
-}
-
-/// A handle for a 2D value that the user drags like a trackpad. Sideways changes X (or width), up and down changes Y (or height).
-/// The picture shows the current value. One drag is one undo step. For a point, Y follows the canvas (down increases it);
-/// for a size, up increases the height.
-class _PadGlyph extends StatefulWidget {
-  const _PadGlyph({required this.id, required this.p, required this.size});
-  final String id;
-  final Parameter p;
-  final bool size;
-  @override
-  State<_PadGlyph> createState() => _PadGlyphState();
-}
-
-class _PadGlyphState extends State<_PadGlyph> {
-  final _focus = FocusNode(debugLabel: 'pad-glyph');
-  bool _drag = false, _hot = false;
-  double? _startX, _startY;
-  InspectorValues? _dragDoc;
-
-  void _finish({required bool cancel}) {
-    if (!_drag) return;
-    final doc = _dragDoc;
-    final sx = _startX, sy = _startY;
-    _drag = false;
-    _dragDoc = null;
-    _startX = null;
-    _startY = null;
-    if (cancel && doc != null) {
-      final restore = <String, double>{
-        '${widget.id}.x': ?sx,
-        '${widget.id}.y': ?sy,
-      };
-      if (restore.isNotEmpty) doc.setMany(restore);
-    }
-    if (doc != null && !doc.isDisposed) doc.endGesture();
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    if (_drag) _finish(cancel: true);
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final x = InspectorScope.of(context), doc = x.doc, p = widget.p;
-    final ix = '${widget.id}.x', iy = '${widget.id}.y';
-    double step(double v, double d) => double.parse(
-      p
-          .scrubbed(
-            v + d * p.perPx * dragRate(),
-            v,
-            past: goingPast(context, doc),
-          )
-          .toStringAsFixed(math.max(p.dec, 2)),
-    );
-    return Focus(
-      focusNode: _focus,
-      skipTraversal: true,
-      onKeyEvent: (_, e) {
-        if (e is KeyDownEvent &&
-            e.logicalKey == LogicalKeyboardKey.escape &&
-            _drag) {
-          _finish(cancel: true);
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: MouseRegion(
-        cursor: SystemMouseCursors.move,
-        onEnter: (_) => setState(() => _hot = true),
-        onExit: (_) => setState(() => _hot = false),
-        child: Listener(
-          onPointerDown: (e) {
-            if (e.buttons != kPrimaryButton) return;
-            _focus.requestFocus();
-            _startX = doc.get(ix);
-            _startY = doc.get(iy);
-            _dragDoc = doc;
-            doc.beginGesture();
-            setState(() => _drag = true);
-          },
-          onPointerMove: (e) {
-            if (!_drag) return;
-            doc.setMany({
-              ix: step(doc.get(ix) ?? 0, e.delta.dx),
-              iy: step(
-                doc.get(iy) ?? 0,
-                widget.size ? -e.delta.dy : e.delta.dy,
-              ),
-            });
-          },
-          onPointerUp: (_) => _finish(cancel: false),
-          onPointerCancel: (_) => _finish(cancel: true),
-          child: Container(
-            width: InspectorSkin.tile,
-            height: InspectorSkin.tile,
-            decoration: BoxDecoration(
-              color: _drag || _hot ? Grey.g20 : InspectorSkin.well,
-              borderRadius: Shape.round(6),
-            ),
-            child: ListenableBuilder(
-              listenable: Listenable.merge([doc.watch(ix), doc.watch(iy)]),
-              builder: (_, _) => FittedBox(
-                child: Gauge(null, p, x: doc.get(ix), y: doc.get(iy)),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

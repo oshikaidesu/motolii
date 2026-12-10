@@ -6,19 +6,19 @@ import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/skin/tokens.dart';
 
 /// A small live picture of a value, shown beside its label.
-/// It draws a pie for a percentage, a bar for a level and a dot for a point.
+/// It draws a pie for a percentage, a bar for a range, and arrows for an unbounded scrub.
 class Gauge extends StatelessWidget {
-  const Gauge(this.v, this.p, {super.key, this.x, this.y});
-  final double? v, x, y;
+  const Gauge(this.v, this.p, {super.key});
+  final double? v;
   final Parameter p;
   @override
   Widget build(BuildContext context) =>
-      CustomPaint(size: const Size(22, 22), painter: _GaugePainter(v, p, x, y));
+      CustomPaint(size: const Size(22, 22), painter: _GaugePainter(v, p));
 }
 
 class _GaugePainter extends CustomPainter {
-  const _GaugePainter(this.v, this.p, this.x, this.y);
-  final double? v, x, y;
+  const _GaugePainter(this.v, this.p);
+  final double? v;
   final Parameter p;
 
   double _t(double? val) {
@@ -58,28 +58,6 @@ class _GaugePainter extends CustomPainter {
                 : (p.max!.abs() > 100 ? p.max!.abs() : 100));
         c.drawArc(r, -math.pi / 2, 2 * math.pi * t.clamp(-1.0, 1.0), true, lit);
         if (t.abs() > 1) c.drawCircle(o, 8, line..color = Grey.g91);
-      case ParameterLook.vertical:
-        final box = slot(8, 18);
-        final h = box.height * _t(v);
-        final fill = Rect.fromLTRB(
-          box.left,
-          box.bottom - h,
-          box.right,
-          box.bottom,
-        );
-        c.drawRRect(RRect.fromRectAndRadius(fill, Shape.r(2)), lit);
-        final tip = box.top - 1;
-        c.drawLine(Offset(o.dx - 2.5, tip + 2.5), Offset(o.dx, tip), line);
-        c.drawLine(Offset(o.dx + 2.5, tip + 2.5), Offset(o.dx, tip), line);
-      case ParameterLook.horizontal:
-        final box = slot(18, 8);
-        c.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(box.left, box.top, box.width * _t(v), box.height),
-            Shape.r(2),
-          ),
-          lit,
-        );
       case ParameterLook.bipolar:
         final box = slot(18, 8);
         final z = box.left + box.width * _t(0),
@@ -106,38 +84,10 @@ class _GaugePainter extends CustomPainter {
           c.drawLine(tip, tip + Offset(-d * 3, -3), line);
           c.drawLine(tip, tip + Offset(-d * 3, 3), line);
         }
-      case ParameterLook.point:
-        final box = Rect.fromCenter(
-          center: o,
-          width: Shape.z(18),
-          height: Shape.z(18),
-        );
-        c.drawRRect(RRect.fromRectAndRadius(box, Shape.r(3)), dim);
-        final px = box.left + box.width * _t(x),
-            py = box.top + box.height * _t(y);
-        c.drawLine(Offset(px, box.top), Offset(px, box.bottom), line);
-        c.drawLine(Offset(box.left, py), Offset(box.right, py), line);
-        c.drawCircle(Offset(px, py), 2.6, lit);
-      case ParameterLook.size:
-        final mx = math.max(x ?? 1, y ?? 1).abs();
-        final w = mx == 0 ? 0.0 : 18 * (x ?? 0).abs() / mx,
-            h = mx == 0 ? 0.0 : 18 * (y ?? 0).abs() / mx;
-        c.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(
-              center: o,
-              width: math.max(w, 1.5),
-              height: math.max(h, 1.5),
-            ),
-            Shape.r(2),
-          ),
-          lit,
-        );
       default:
     }
   }
 
   @override
-  bool shouldRepaint(_GaugePainter o) =>
-      o.v != v || o.x != x || o.y != y || o.p != p;
+  bool shouldRepaint(_GaugePainter o) => o.v != v || o.p != p;
 }

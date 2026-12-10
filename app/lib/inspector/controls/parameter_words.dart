@@ -25,7 +25,6 @@ class ParameterWords extends StatelessWidget {
       lines: 2,
       style: TextStyles.name(Grey.g95).copyWith(fontWeight: FontWeight.w400),
       cursor: Grey.g95,
-      backgroundCursor: Grey.g20,
       selection: Role.selected.withValues(alpha: .4),
       onDone: (said) =>
           said == null ? null : InspectorScope.read(context).doc.str(id, said),

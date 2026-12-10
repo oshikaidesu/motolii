@@ -9,7 +9,6 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/panel_style.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 import 'package:motolii/widgets/forms/forms.dart';
 
@@ -103,7 +102,6 @@ class Section extends StatelessWidget {
         ],
       ),
     );
-    final head = Pressable(onTap: toggle, builder: (_, h) => headRow(h));
     final body = open ? children : const <Widget>[];
     final pad =
         surf?.resolvePadding() ??
@@ -168,7 +166,6 @@ class Section extends StatelessWidget {
           onToggle: toggle,
           trailing: trailing,
           body: body,
-          head: head,
           own: content,
         ),
       ),

@@ -13,8 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/controls/parameter_tile.dart';
-import 'package:motolii/inspector/controls/well_pill.dart'
-    show WellPill, maybeTip;
+import 'package:motolii/inspector/controls/well_pill.dart' show WellPill;
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
@@ -23,6 +22,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/widgets/primitives/list_select.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/painting/paint_helpers.dart' show drawWell;
 
 /// The Blending card's inside (see host_cards.dart).
@@ -411,10 +411,9 @@ class _MatteWellState extends State<_MatteWell> {
               Positioned(
                 left: 10,
                 top: (BlendPreview.matteHeight - Shape.z(20)) / 2,
-                child: maybeTip(
-                  context,
+                child: Tip(
                   'Cut by $matteLabel',
-                  WellPill(
+                  child: WellPill(
                     key: const ValueKey('choice:clip_matte'),
                     label: matteLabel,
                     icon: (c, s, col) =>
@@ -426,10 +425,9 @@ class _MatteWellState extends State<_MatteWell> {
               Positioned(
                 right: 10,
                 top: (BlendPreview.matteHeight - Shape.z(20)) / 2,
-                child: maybeTip(
-                  context,
+                child: Tip(
                   widget.inverted ? 'Invert matte: On' : 'Invert matte: Off',
-                  WellPill(
+                  child: WellPill(
                     key: const ValueKey('toggle:clip_invert'),
                     label: 'Invert',
                     active: widget.inverted,
@@ -614,7 +612,7 @@ class _MattePaint extends CustomPainter {
 
 /// Flutter BlendMode for the 17 standard compositing modes. The remaining 8
 /// modes use exact `blend_way.glsl` math below instead of approximations.
-ui.BlendMode? _nativeBlendOf(String word) => switch (word) {
+ui.BlendMode? nativeBlendModeOf(String word) => switch (word) {
   'normal' => ui.BlendMode.srcOver,
   'add' => ui.BlendMode.plus,
   'multiply' => ui.BlendMode.multiply,
@@ -645,7 +643,7 @@ double _wayBurn(double b, double s) => b >= 0.99999
     ? 1.0
     : (s <= 0.0 ? 0.0 : 1.0 - math.min(1.0, (1.0 - b) / math.max(s, 1e-5)));
 
-Color _exactBlendColor(String word, Color under, Color over) {
+Color exactBlendColor(String word, Color under, Color over) {
   final br = under.r, bg = under.g, bb = under.b;
   final sr = over.r, sg = over.g, sb = over.b;
   double ch(double b, double s) => switch (word) {
@@ -704,7 +702,7 @@ class _BlendPaint extends CustomPainter {
         final bx = ((x - box.left) / box.width).clamp(0.0, 1.0);
         final under = Color.lerp(_bgLeft, _bgRight, bx)!;
         positions.add(Offset(x, y));
-        colors.add(_exactBlendColor(word, under, over));
+        colors.add(exactBlendColor(word, under, over));
       }
     }
     for (var row = 0; row < n; row++) {
@@ -744,7 +742,7 @@ class _BlendPaint extends CustomPainter {
       center: box.centerRight.translate(-box.height * 0.55, 0),
       radius: box.height * 0.42,
     );
-    if (_nativeBlendOf(word) case final native?) {
+    if (nativeBlendModeOf(word) case final native?) {
       c.drawCircle(
         disc.center,
         disc.width / 2,

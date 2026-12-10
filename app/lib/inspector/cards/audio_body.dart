@@ -2,27 +2,22 @@
 // Detach Audio action with re-entrancy lock, and per-DSP Audio FX sliders backed by `audio_fx`.
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryButton;
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/inspector/controls/inspector_disclosure.dart';
 import 'package:motolii/inspector/controls/inspector_number_field.dart'
-    show goingPast, parseRelativeNumber, unitMinWidth;
+    show InspectorNumberField;
 import 'package:motolii/inspector/controls/parameter_inference.dart';
 import 'package:motolii/inspector/inspector_protocol.dart';
 import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
-import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/overlays/context_menu.dart'
-    show ContextMenu, ContextMenuItem, ContextMenuState;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/primitives/number_field.dart';
 import 'package:motolii/widgets/primitives/number_format.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
@@ -293,7 +288,13 @@ class _AudioBodyState extends State<AudioBody> {
                   width: Shape.z(76),
                   child: RowInfo(
                     keys: doc.keys[_volId] ?? KeyframeState.off,
-                    child: _VolumeReadout(param: volParam, unity: unity),
+                    child: InspectorNumberField(
+                      volParam,
+                      id: _volId,
+                      caption: '',
+                      compact: true,
+                      showUnitWhenCompact: true,
+                    ),
                   ),
                 ),
               ],
@@ -629,114 +630,6 @@ class _UnityFaderPainter extends CustomPainter {
       o.tickColor != tickColor ||
       o.thumbColor != thumbColor ||
       o.thumbEdge != thumbEdge;
-}
-
-/// Compact 24px volume numeric readout keeping `%` unit visible alongside the keyframe diamond.
-class _VolumeReadout extends StatefulWidget {
-  const _VolumeReadout({required this.param, required this.unity});
-  final Parameter param;
-  final double unity;
-
-  @override
-  State<_VolumeReadout> createState() => _VolumeReadoutState();
-}
-
-class _VolumeReadoutState extends State<_VolumeReadout> {
-  final _menu = GlobalKey<ContextMenuState>();
-
-  @override
-  Widget build(BuildContext context) {
-    final doc = InspectorScope.of(context).doc;
-    final p = widget.param;
-    final ks = doc.keys[_volId] ?? RowInfo.of(context).keys;
-    final marked = ks != KeyframeState.off || doc.keys.containsKey(_volId);
-    const pad = 6.0;
-
-    bool? onPress(PointerDownEvent e, double w) {
-      if (e.buttons == kSecondaryButton) {
-        final now = doc.keys[_volId] ?? ks;
-        _menu.currentState?.show(e.localPosition, [
-          ContextMenuItem('Reset', () => doc.set(_volId, widget.unity)),
-          ContextMenuItem('Copy', () {
-            if (doc.get(_volId) case final v?) {
-              Clipboard.setData(ClipboardData(text: formatNumber(v, p.dec)));
-            }
-          }),
-          ContextMenuItem('Paste', () async {
-            final t = double.tryParse(
-              (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ??
-                  '',
-            );
-            if (t != null && mounted) doc.set(_volId, p.typed(t));
-          }),
-          if (now != KeyframeState.at)
-            ContextMenuItem(
-              'Key this frame',
-              () => doc.setKey(_volId, KeyframeState.at),
-            ),
-          if (now == KeyframeState.at)
-            ContextMenuItem(
-              'Remove key',
-              () => doc.setKey(_volId, KeyframeState.anim),
-            ),
-          if (now != KeyframeState.off)
-            ContextMenuItem(
-              'Remove animation',
-              () => doc.setKey(_volId, KeyframeState.off),
-            ),
-        ]);
-        return true;
-      }
-      if (marked &&
-          e.buttons == kPrimaryButton &&
-          e.localPosition.dx >= w - pad - Shape.z(14)) {
-        final now = doc.keys[_volId] ?? ks;
-        doc.setKey(
-          _volId,
-          now == KeyframeState.at ? KeyframeState.anim : KeyframeState.at,
-        );
-        return true;
-      }
-      if (e.buttons != kPrimaryButton) return true;
-      return null;
-    }
-
-    return ContextMenu(
-      key: _menu,
-      child: NumberField(
-        name: 'volume',
-        value: () => doc.get(_volId) ?? widget.unity,
-        text: (v, _) => formatNumber(v, p.dec),
-        unit: (_, w) => w < unitMinWidth ? '' : p.unit,
-        keys: true,
-        typeOnTap: true,
-        perPx: p.perPx,
-        step: 1,
-        reach: (to, from) => from == null
-            ? p.typed(to)
-            : p.scrubbed(to, from, past: goingPast(context, doc)),
-        parse: (said) =>
-            parseRelativeNumber(said, doc.get(_volId), doc.actions.onSum),
-        onGrab: () => doc.beginGesture(),
-        onChange: (v) => doc.set(_volId, p.typed(v)),
-        onType: (v) => doc.set(_volId, p.typed(v)),
-        onDrop: () => doc.endGesture(),
-        onReset: () => doc.set(_volId, widget.unity),
-        onPress: onPress,
-        inline: true,
-        height: Shape.z(24),
-        pad: pad,
-        keyDot: !marked
-            ? null
-            : (ks == KeyframeState.at
-                  ? InspectorSkin.keyDot
-                  : (ks == KeyframeState.anim
-                        ? InspectorSkin.keyDot.withValues(alpha: .5)
-                        : Grey.g56)),
-        keyEmpty: ks == KeyframeState.off,
-      ),
-    );
-  }
 }
 
 /// Full-width hairline action button matching FillBody._AddStrokeButton, locked while detaching.

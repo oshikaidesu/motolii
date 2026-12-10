@@ -80,11 +80,6 @@ class ContextMenuList extends StatelessWidget {
 
   static double get _row => Shape.z(Gestures.menuRow);
   static double get _swatch => Shape.z(20);
-  static double high(ContextMenuItem it) => it.colors.isNotEmpty
-      ? (it.colors.length / 8).ceil() * (_swatch + Shape.s(4)) + Shape.s(4)
-      : it.label.isEmpty
-      ? Shape.s(8) + 1
-      : _row;
 
   Widget _one(ContextMenuItem it) => it.colors.isNotEmpty
       ? Padding(

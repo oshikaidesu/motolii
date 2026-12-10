@@ -1,13 +1,12 @@
 // The app's default forms: each control drawn the way the app has always drawn it.
 import 'package:flutter/widgets.dart';
 
-import 'package:naked_ui/naked_ui.dart';
-
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/forms/base_controls.dart';
 import 'package:motolii/widgets/forms/forms.dart';
+import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/primitives/skin_frame.dart';
 import 'package:motolii/widgets/primitives/switch_track.dart';
 
@@ -50,14 +49,9 @@ class OwnForms extends Forms {
   /// The word On or Off next to a switch, so the state is never shown by colour alone.
   /// The word and the switch are one control
   @override
-  Widget onOff(BuildContext context, SwitchSpec s) => NakedToggle(
-    value: s.on,
-    asSwitch: true,
-    enabled: s.enabled,
-    enableFeedback: false,
-    mouseCursor: s.enabled ? SystemMouseCursors.click : MouseCursor.defer,
-    onChanged: s.onChanged,
-    child: Row(
+  Widget onOff(BuildContext context, SwitchSpec s) => BaseControls.toggle(
+    s,
+    (_) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
@@ -69,10 +63,7 @@ class OwnForms extends Forms {
           ),
         ),
         SizedBox(width: Shape.s(8)),
-        Opacity(
-          opacity: s.enabled ? 1 : .5,
-          child: PopSwitch(on: s.on),
-        ),
+        PopSwitch(on: s.on),
       ],
     ),
   );

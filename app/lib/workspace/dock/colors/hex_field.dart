@@ -34,7 +34,6 @@ class HexField extends StatelessWidget {
     pickOnFocus: true,
     style: TextStyles.value(Grey.g91).copyWith(fontWeight: FontWeight.w600),
     cursor: WindowTokens.accent,
-    backgroundCursor: Grey.g44,
     selection: Grey.g38,
     cursorWidth: 1.5,
     onDone: _tell,

@@ -472,7 +472,7 @@ typedef PanelRenderResult = ({
 
 bool _hasLiveVisualNode(PanelNode node) {
   if (node.type == 'waveform' ||
-      node.type == 'spectrum' ||
+      node.type == 'vu' ||
       node.type == 'meter' ||
       node.type == 'shader') {
     return true;

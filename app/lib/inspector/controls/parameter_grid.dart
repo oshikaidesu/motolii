@@ -21,7 +21,6 @@ class ParameterGrid extends StatelessWidget {
 
   /// How many columns the block for [p] takes.
   static int span(Parameter p) => switch (p.look) {
-    ParameterLook.point || ParameterLook.size => 2,
     ParameterLook.choice =>
       p.options.length == 4 &&
               p.options.fold<int>(0, (a, s) => a + s.length) >= 22
@@ -109,10 +108,6 @@ List<Color> parseFillColors(String? raw) => [
 
 /// The default value of every id a parameter owns, for a fresh layer and for Reset.
 Map<String, double> paramDefaults(Parameter p) => switch (p.look) {
-  ParameterLook.point || ParameterLook.size => {
-    InspectorKey.subValue(p.id, 'x'): p.def,
-    InspectorKey.subValue(p.id, 'y'): p.defY,
-  },
   ParameterLook.color => const {},
   _ => {InspectorKey.value(p.id): p.def},
 };

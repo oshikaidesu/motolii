@@ -27,7 +27,6 @@ class NumberSpec {
     this.bipolar = false,
     this.editing = false,
     this.glyphTall = false,
-    this.on = true,
     this.hot = false,
     this.live = false,
     this.keyDot,
@@ -51,7 +50,7 @@ class NumberSpec {
 
   /// Pre-signal Base(t) position from 0 to 1 when a signal pipe modulates this field.
   final double? baseFill;
-  final bool bipolar, editing, glyphTall, on, hot, live;
+  final bool bipolar, editing, glyphTall, hot, live;
   final Color fillColor, borderColor, rangeColor;
   final Color? keyDot, modColor;
 
@@ -202,8 +201,7 @@ Widget usualNumber(BuildContext context, NumberSpec n) {
                         maxLines: 1,
                         style: n.inline
                             ? TextStyles.label(Grey.g63)
-                            : TextStyles.micro(n.on ? Grey.g63 : Grey.g44)
-                                  .copyWith(height: 1.1),
+                            : TextStyles.micro(Grey.g63).copyWith(height: 1.1),
                       ),
                     ),
                   if (n.inline)

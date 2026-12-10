@@ -25,37 +25,6 @@ import 'package:motolii/widgets/primitives/number_field.dart' show NumberField;
 import 'package:motolii/widgets/painting/timeline_painters.dart'
     show TimelineGlyphs;
 
-/// Human-readable 1-property label for Transform axes and arbitrary effect/layer properties.
-String propDisplayLabel(String prop, {String fallback = ''}) {
-  switch (prop) {
-    case 'x':
-      return 'Position X';
-    case 'y':
-      return 'Position Y';
-    case 'z':
-      return 'Position Z';
-    case 'scale_x':
-      return 'Scale X';
-    case 'scale_y':
-      return 'Scale Y';
-    case 'scale_z':
-      return 'Scale Z';
-    case 'rotate':
-      return 'Rotation Z';
-    case 'rotate_x':
-      return 'Rotation X';
-    case 'rotate_y':
-      return 'Rotation Y';
-    case 'opacity':
-      return 'Opacity';
-  }
-  if (fallback.isNotEmpty) return fallback;
-  final clean = formatModLaneLabel('${prop}_mod_amount');
-  if (clean.endsWith(' Max')) return clean.substring(0, clean.length - 4);
-  if (clean.endsWith(' Amount')) return clean.substring(0, clean.length - 7);
-  return prop;
-}
-
 /// Collapsible 1-property inline Noise (Scatter / Wiggle) modulator built on [NakedDisclosure].
 /// All parameter cells (Min, Max, Evol, Hz, Seed) and Shuffle share [InspectorSkin.cell] row height.
 class InlineNoiseModulator extends StatefulWidget {
@@ -164,21 +133,8 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
   }
 
   // Matches InspectorSkin.cell height so Shuffle aligns cleanly with NumberField rows.
-  static ChipLook _cellChipLook() => ChipLook(
-    height: 24,
-    padX: 7,
-    radius: 5,
-    fill: Grey.light ? Grey.g13 : Grey.g20,
-    hoverFill: Grey.light ? Grey.g10 : Grey.g26,
-    pressedFill: Grey.light ? Grey.g20 : Grey.g15,
-    onFill: Grey.g91,
-    ink: Grey.g91,
-    hoverInk: Grey.g100,
-    onInk: Grey.g07,
-    bezel: true,
-    onWeight: FontWeight.w600,
-    text: (c) => TextStyles.micro(c).copyWith(fontWeight: FontWeight.w500),
-  );
+  static ChipLook _cellChipLook() =>
+      ChipLook.tool.copyWith(height: 24, padX: 7);
 
   @override
   Widget build(BuildContext context) {

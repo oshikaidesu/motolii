@@ -32,7 +32,7 @@ class InspectorHeader extends StatelessWidget {
         : switch (doc.kind) {
             Kind.shape when w != null => (
               w,
-              w == 'Film' || w == 'Picture'
+              w == 'Video' || w == 'Image'
                   ? Glyphs.image
                   : w == 'Sound'
                   ? Glyphs.media
