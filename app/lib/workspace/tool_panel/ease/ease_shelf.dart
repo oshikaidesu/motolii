@@ -13,9 +13,9 @@ import 'package:motolii/workspace/state/ease/ease_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_cards.dart';
 import 'package:motolii/workspace/tool_panel/ease/easing_preset_tile.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_side.dart'
     show drawEaseChevron;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 

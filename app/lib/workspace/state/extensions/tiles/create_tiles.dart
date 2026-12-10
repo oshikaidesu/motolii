@@ -6,8 +6,8 @@ import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/media/script_files.dart' show writtenAt;
+import 'package:motolii/storage/io/disk.dart' show existsFile, modifiedOf;
+
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_knob.dart';
@@ -113,7 +113,8 @@ abstract final class CreateTiles {
   static String homeRecipe(String name, {String? file}) =>
       _homeCache.putIfAbsent('r|$name|${file ?? ''}', () {
         final stamp = (file != null && existsFile(file))
-            ? writtenAt(file).microsecondsSinceEpoch
+            ? (modifiedOf(file) ?? DateTime.fromMillisecondsSinceEpoch(0))
+                  .microsecondsSinceEpoch
             : 0;
         return tileHome('create', '$_version|recipe|$name|$stamp');
       });
@@ -121,7 +122,8 @@ abstract final class CreateTiles {
   static String homeElement(String name, String file) =>
       _homeCache.putIfAbsent('e|$name|$file', () {
         final stamp = existsFile(file)
-            ? writtenAt(file).microsecondsSinceEpoch
+            ? (modifiedOf(file) ?? DateTime.fromMillisecondsSinceEpoch(0))
+                  .microsecondsSinceEpoch
             : 0;
         return tileHome('create', '$_version|element|$name|$file|$stamp');
       });
@@ -129,7 +131,8 @@ abstract final class CreateTiles {
   static String homeSolid(String name, String file) =>
       _homeCache.putIfAbsent('s|$name|$file', () {
         final stamp = existsFile(file)
-            ? writtenAt(file).microsecondsSinceEpoch
+            ? (modifiedOf(file) ?? DateTime.fromMillisecondsSinceEpoch(0))
+                  .microsecondsSinceEpoch
             : 0;
         return tileHome('create', '$_version|solid|$name|$file|$stamp');
       });
@@ -137,7 +140,8 @@ abstract final class CreateTiles {
   static String homeCustomMaterial(String name, String file) =>
       _homeCache.putIfAbsent('m|$name|$file', () {
         final stamp = existsFile(file)
-            ? writtenAt(file).microsecondsSinceEpoch
+            ? (modifiedOf(file) ?? DateTime.fromMillisecondsSinceEpoch(0))
+                  .microsecondsSinceEpoch
             : 0;
         return tileHome('create', '$_version|mat|$name|$file|$stamp');
       });

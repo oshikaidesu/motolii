@@ -10,7 +10,6 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, IconPress, Segmented;
-import 'package:motolii/widgets/painting/media.dart' show glyph;
 import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/dock/colors/color_bento.dart';
@@ -25,6 +24,7 @@ import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// The Colors shelf. It stays small however many colors are saved, and one press applies a color. From the top it shows:
 /// - the target in one line;
@@ -138,7 +138,7 @@ class _ColorsShelfState extends State<ColorsShelf> {
         });
       }
     }
-    String hexOf(Color col) => hexOfColor(col).substring(1).toLowerCase();
+    String hexOf(Color col) => hexOfColor(col, hash: false, upper: false);
     final whom = t == null
         ? 'new layers'
         : t == 0

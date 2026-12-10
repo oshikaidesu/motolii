@@ -9,7 +9,7 @@ import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
-    show fileExistsOnDisk, resolveAgentFontFile, resolveAgentWorkspacePath;
+    show resolveAgentFontFile, resolveAgentWorkspacePath;
 import 'package:motolii/storage/io/host_platform.dart' show tempFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show makeFolder, writeText;
@@ -26,6 +26,7 @@ import 'package:motolii/workspace/state/document/engine_access.dart'
 import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
     show validateAndNormalizeOps;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/storage/io/disk.dart' show existsFile;
 
 /// Returns the ID of the bottom-most layer if it is a full-frame opaque
 /// background shape/image covering >=90% of the stage, or null otherwise.
@@ -94,7 +95,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
           );
           continue;
         }
-        if (inlineSvg.isEmpty && !fileExistsOnDisk(svgPath)) {
+        if (inlineSvg.isEmpty && !existsFile(svgPath)) {
           svgErrors.add('ops[$i] import_svg: file not found "${o.file}"');
           continue;
         }
@@ -167,7 +168,7 @@ Future<PanelOpsBatchResult> applyPanelOpsAsync(
       documentFolder: ws.documentFolder,
       preferredFont: ws.inks.titleFace,
     ),
-    fileExists: fileExistsOnDisk,
+    fileExists: existsFile,
   );
   // Enforce workspace path boundary and strict `later` allowlist AFTER normalization.
   final pathErrors = validatePanelOpPaths(ws, checked.ops);

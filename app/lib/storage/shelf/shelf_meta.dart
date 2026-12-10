@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:yaml/yaml.dart';
 
 import 'package:motolii/storage/io/host_platform.dart' show slashed;
-import 'package:motolii/storage/io/text_file.dart' show readText;
+import 'package:motolii/storage/io/disk.dart' show readText;
 
 /// What a shelf's meta.yaml says about one item: who made it, under what licence, where it came from, and an optional Markdown guide.
 class ShelfMeta {

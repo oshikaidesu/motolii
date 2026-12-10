@@ -16,13 +16,13 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
 import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
-import 'package:motolii/widgets/painting/media.dart' show glyph;
 import 'package:motolii/workspace/feedback/feedback_controller.dart';
 import 'package:motolii/workspace/feedback/trail_painter.dart';
 import 'package:motolii/workspace/feedback/ux_telemetry.dart';
 import 'package:motolii/workspace/feedback/widget_resolver.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// Provides [FeedbackController] and [FeedbackHostState] to top-bar buttons.
 class FeedbackScope extends InheritedWidget {

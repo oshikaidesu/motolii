@@ -27,7 +27,7 @@ import 'package:motolii/inspector/signal_pipes.dart'
         upsertNoiseModPipes;
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/tokens.dart' show Shape;
-import 'package:motolii/storage/io/disk.dart' show modifiedOf;
+import 'package:motolii/storage/io/disk.dart' show modifiedOf, readText;
 import 'package:motolii/widgets/gestures/text_gestures.dart'
     show textClassPicked, wordsPicked;
 import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
@@ -69,7 +69,7 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
         isTemporaryCodeFile;
 import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
     show hasTextStyleExpression, textStyleExpressionPut;
-import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
+
 import 'package:motolii/storage/shelf/shelf_meta.dart'
     show ShelfMeta, shelfMetaByName;
 import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
@@ -543,7 +543,7 @@ class _InspectorPanelState extends State<InspectorPane> {
     final stamp = modifiedOf(src)?.microsecondsSinceEpoch ?? 0;
     final hit = _tempBucketCache[src];
     if (hit != null && hit.$1 == stamp) return hit.$2;
-    final bucket = shelfBucketForCode(src, readTextIfThere(src) ?? '');
+    final bucket = shelfBucketForCode(src, readText(src) ?? '');
     if (_tempBucketCache.length >= 64) {
       _tempBucketCache.remove(_tempBucketCache.keys.first);
     }

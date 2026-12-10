@@ -23,8 +23,9 @@ import 'package:motolii/bridge/engine_paths.dart'
     show motoliiDir, motoliiOwn, motoliiShelves;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
+import 'package:motolii/storage/io/disk.dart' show readText;
 import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/io/folder_entries.dart' show folderThere;
+import 'package:motolii/storage/io/disk.dart' show existsFolder;
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart'
@@ -102,7 +103,7 @@ abstract final class EffectTiles {
   /// The saved .tells of [home]. Null when it was drawn before tiles were told anything.
   static String? _toldOf(String home) => _toldCache.containsKey(home)
       ? _toldCache[home]
-      : (_toldCache[home] = readTextIfThere('$home.tells'));
+      : (_toldCache[home] = readText('$home.tells'));
 
   /// Its moving pictures: home_0.jpg … home_15.jpg beside its still (none for a tile not drawn here).
   static String frame(String home, int k) => tileFrame(home, k);
@@ -174,7 +175,7 @@ abstract final class EffectTiles {
       },
     );
     try {
-      for (final p in [own, ...library.where((p) => folderThere(p))]) {
+      for (final p in [own, ...library.where((p) => existsFolder(p))]) {
         inner.add(watchFolder(p).listen(merged.add, onError: (Object _) {}));
       }
     } catch (_) {

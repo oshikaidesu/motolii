@@ -7,6 +7,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart' show sha1;
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/io/disk.dart' show modifiedOf;
 import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
@@ -165,12 +166,8 @@ abstract final class EmpiricalWeightsStore {
     String filePath,
     int mtime,
     EmpiricalEffectProfile? profile,
-  ) {
-    if (!_mem.containsKey(filePath) && _mem.length >= maxCacheEntries) {
-      _mem.remove(_mem.keys.first);
-    }
-    _mem[filePath] = (mtime, profile);
-  }
+  ) =>
+      putBounded(_mem, filePath, (mtime, profile), maxEntries: maxCacheEntries);
 
   static String _entryPath(String filePath) {
     final digest = sha1.convert(utf8.encode(filePath)).toString();

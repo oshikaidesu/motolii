@@ -7,12 +7,11 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/hex_color.dart' show colorOfRgb, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/disk.dart' show existsFile, imageFile;
+import 'package:motolii/storage/io/disk.dart' show existsFile;
 import 'package:motolii/storage/io/open_in_host.dart' show pickFile;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, IconPress, Pressable;
 import 'package:motolii/widgets/painting/dice_painter.dart';
-import 'package:motolii/widgets/painting/media.dart' show MiniSlider, glyph;
 import 'package:motolii/widgets/overlays/tip.dart';
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
@@ -21,6 +20,9 @@ import 'package:motolii/workspace/dock/colors/photo_palette.dart';
 import 'package:motolii/workspace/dock/colors/saved_colors.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/widgets/primitives/mini_slider.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
+import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 /// Recent colors row (1:1 squares): starts with recently picked colors, then
 /// falls back to colors currently used in the video and basic neutrals.

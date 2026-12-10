@@ -39,7 +39,7 @@ extension _McpShelfTools on MotoliiMcpBridge {
         );
         if (sheetPath != null) {
           try {
-            pruneOldestFiles(dir, extension: '.png', keep: 40);
+            pruneCacheEntries(dir, extension: '.png', keep: 40, maxAge: null);
           } catch (_) {}
           _emitVisual(
             tool: 'list_shelves',
@@ -102,7 +102,10 @@ extension _McpShelfTools on MotoliiMcpBridge {
         rows.add({'name': n, 'about': what});
       }
     } else if (kind == 'expressions') {
-      for (final path in listFilesIn('${shelvesFolder()}/expressions')) {
+      for (final path in filesIn(
+        '${shelvesFolder()}/expressions',
+        sorted: true,
+      )) {
         final base = path.split('/').last;
         if ((!base.endsWith('.js') && !base.endsWith('.css')) ||
             base.endsWith('.ui.js')) {
@@ -241,18 +244,14 @@ extension _McpShelfTools on MotoliiMcpBridge {
     }
     if (topic == 'host') {
       return MotoliiMcpBridge._text(
-        readOptionalTextFile(hostPath) ?? 'Not found: $hostPath',
+        readText(hostPath) ?? 'Not found: $hostPath',
       );
     }
     if (topic == 'ui') {
-      return MotoliiMcpBridge._text(
-        readOptionalTextFile(uiPath) ?? 'Not found: $uiPath',
-      );
+      return MotoliiMcpBridge._text(readText(uiPath) ?? 'Not found: $uiPath');
     }
     if (topic == 'ae') {
-      return MotoliiMcpBridge._text(
-        readOptionalTextFile(aePath) ?? 'Not found: $aePath',
-      );
+      return MotoliiMcpBridge._text(readText(aePath) ?? 'Not found: $aePath');
     }
     return MotoliiMcpBridge._text(
       jsonEncode({

@@ -29,9 +29,9 @@ import 'package:motolii/inspector/cards/text/text_ranges.dart'
         styledRegexRules;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/skin/window_tokens.dart' show WindowTokens;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/widgets/gestures/text_gestures.dart'
     show TypedField, textToType, textToTypeRequest;
 

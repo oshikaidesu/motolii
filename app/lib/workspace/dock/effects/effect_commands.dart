@@ -4,7 +4,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/io/reveal_in_finder.dart';
+import 'package:motolii/storage/io/open_in_host.dart';
 import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';

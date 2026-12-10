@@ -1,7 +1,6 @@
 // The Expression group of the Create shelf: which files are expressions, and their tiles.
 import 'package:motolii/skin/inspector_tokens.dart';
-import 'package:motolii/storage/media/script_files.dart'
-    show filesUnder, linesOf, textOf;
+import 'package:motolii/storage/media/script_files.dart' show linesOf;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/workspace/dock/create/create_tile.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart'
@@ -13,6 +12,7 @@ import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_ser
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/storage/io/disk.dart' show filesIn, readTextNow;
 
 // ---- The Expression group: every JS file that goes on a layer and moves its values (docs/design/create_and_program_shelves.md).
 // It gathers three kinds in one place:
@@ -40,11 +40,11 @@ List<(String, String)> expressionRecipes() {
   }
   final by = <String, String>{};
   for (final dir in ['${key.$1}/create', '${key.$2}/create']) {
-    for (final f in filesUnder(dir, recursive: true)) {
+    for (final f in filesIn(dir, recursive: true)) {
       // Subfolders: shapes/, cavalry/, repeats/, over_footage/.
       final n = f.split('/').last;
       if (n.endsWith('.js') &&
-          textOf(f).contains(RegExp(r'function\s+each\b'))) {
+          readTextNow(f).contains(RegExp(r'function\s+each\b'))) {
         by[n] = f;
       }
     }

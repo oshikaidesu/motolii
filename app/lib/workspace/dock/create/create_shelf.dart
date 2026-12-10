@@ -7,11 +7,11 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/io/reveal_in_finder.dart';
-import 'package:motolii/storage/media/script_files.dart' show writtenAt;
+import 'package:motolii/storage/io/disk.dart' show existsFile, modifiedOf;
+import 'package:motolii/storage/io/open_in_host.dart';
+
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/painting/grid_columns.dart';
+import 'package:motolii/widgets/primitives/grid_columns.dart';
 import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
@@ -472,7 +472,7 @@ Widget _makeArt(
                   drawn,
                   playing: true,
                   key: ValueKey(
-                    '$drawn ${writtenAt(drawn).millisecondsSinceEpoch}',
+                    '$drawn ${(modifiedOf(drawn) ?? DateTime.fromMillisecondsSinceEpoch(0)).millisecondsSinceEpoch}',
                   ),
                 )
               : (CodeTiles.isPending(m.file!)

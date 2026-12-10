@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart' show sha256;
 
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/storage/io/host_platform.dart' show homeFolder;
-import 'package:motolii/storage/io/parent_folder.dart' show parentFolderOf;
+import 'package:motolii/storage/io/disk.dart' show parentFolderOf, readText;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/storage/io/unique_name.dart' show firstFree;
 
@@ -98,7 +98,7 @@ List<EffectDeck> effectDecks() => _decks ??= () {
     ];
   } catch (_) {
     // Preserve any corrupt file as .bak before a later save overwrites it with an empty list.
-    final raw = readTextIfThere(_decksFile);
+    final raw = readText(_decksFile);
     if (raw != null && raw.trim().isNotEmpty) {
       keepText('$_decksFile.bak', raw);
     }

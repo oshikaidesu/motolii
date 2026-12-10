@@ -10,7 +10,6 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/workspace/dock/common/star_button.dart';
 import 'package:motolii/workspace/dock/effects/effect_drawings.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
@@ -29,6 +28,7 @@ import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// Strips a leading `[Category]` prefix (e.g. `[Animation]ImageLoop` -> `ImageLoop`)
 /// so narrow shelf tiles show the actual effect name instead of truncated brackets.

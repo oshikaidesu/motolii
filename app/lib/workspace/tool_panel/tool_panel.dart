@@ -8,7 +8,7 @@ import 'package:motolii/widgets/primitives/controls.dart'
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/io/open_in_host.dart' show openInEditor;
-import 'package:motolii/storage/io/reveal_in_finder.dart' show revealFile;
+import 'package:motolii/storage/io/open_in_host.dart' show revealFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show makeFolder;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
@@ -18,7 +18,7 @@ import 'package:motolii/workspace/state/extensions/pack_service.dart'
     show createNewVismPanel, exportPackFromWorkspace, importPackFromDialog;
 import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/tool_panel/tool_sticker.dart';
-import 'package:motolii/widgets/painting/grid_columns.dart';
+import 'package:motolii/widgets/primitives/grid_columns.dart';
 import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 

@@ -8,7 +8,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/media/guide_translator.dart'
     show supportedAppLanguages;
 import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
-import 'package:motolii/storage/project/window_shade.dart' show syncWindowShade;
+import 'package:motolii/storage/io/window_shade.dart' show syncWindowShade;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Chip, Pressable;

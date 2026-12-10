@@ -183,56 +183,47 @@ Future<({ShelvesDelta delta, int applied})> syncShelvesFromUrl({
     for (final s in baseUri.pathSegments)
       if (s.isNotEmpty) s,
   ];
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-  try {
-    Future<List<int>> getBytes(Uri uri, {required int maxBytes}) async {
-      final res = await fetchBoundedBytes(
-        uri,
-        client: client,
-        maxBytes: maxBytes,
-        timeout: const Duration(seconds: 30),
-        httpsOnly: true,
-      );
-      if (res.error != null || res.bytes == null) {
-        throw HttpException(res.error ?? 'HTTP ${res.statusCode} for $uri');
-      }
-      return res.bytes!;
+  Future<List<int>> getBytes(Uri uri, {required int maxBytes}) async {
+    final res = await fetchBoundedBytes(
+      uri,
+      maxBytes: maxBytes,
+      timeout: const Duration(seconds: 30),
+      httpsOnly: true,
+    );
+    if (res.error != null || res.bytes == null) {
+      throw HttpException(res.error ?? 'HTTP ${res.statusCode} for $uri');
     }
-
-    final manifestUri = baseUri.replace(
-      pathSegments: [...baseSegs, 'shelves-manifest.json'],
-    );
-    final manifestBytes = await getBytes(
-      manifestUri,
-      maxBytes: 4 * 1024 * 1024,
-    );
-    final remote = parseShelvesManifestJson(utf8.decode(manifestBytes));
-    final local = await Isolate.run(
-      () => {
-        ...computeShelvesManifest(localBaselineDir),
-        ...computeShelvesManifest(targetDir),
-      },
-    );
-    final delta = diffShelvesManifest(local: local, remote: remote);
-    final applied = await applyShelvesDelta(
-      targetDir: targetDir,
-      local: local,
-      remote: remote,
-      fetchFile: (rel) {
-        final expectedSize = remote[rel]?.size ?? 0;
-        final cap = expectedSize > 0
-            ? (expectedSize + 64 * 1024).clamp(64 * 1024, 64 * 1024 * 1024)
-            : 32 * 1024 * 1024;
-        final fileUri = baseUri.replace(
-          pathSegments: [...baseSegs, 'shelves', ...slashed(rel).split('/')],
-        );
-        return getBytes(fileUri, maxBytes: cap);
-      },
-    );
-    return (delta: delta, applied: applied);
-  } finally {
-    client.close(force: true);
+    return res.bytes!;
   }
+
+  final manifestUri = baseUri.replace(
+    pathSegments: [...baseSegs, 'shelves-manifest.json'],
+  );
+  final manifestBytes = await getBytes(manifestUri, maxBytes: 4 * 1024 * 1024);
+  final remote = parseShelvesManifestJson(utf8.decode(manifestBytes));
+  final local = await Isolate.run(
+    () => {
+      ...computeShelvesManifest(localBaselineDir),
+      ...computeShelvesManifest(targetDir),
+    },
+  );
+  final delta = diffShelvesManifest(local: local, remote: remote);
+  final applied = await applyShelvesDelta(
+    targetDir: targetDir,
+    local: local,
+    remote: remote,
+    fetchFile: (rel) {
+      final expectedSize = remote[rel]?.size ?? 0;
+      final cap = expectedSize > 0
+          ? (expectedSize + 64 * 1024).clamp(64 * 1024, 64 * 1024 * 1024)
+          : 32 * 1024 * 1024;
+      final fileUri = baseUri.replace(
+        pathSegments: [...baseSegs, 'shelves', ...slashed(rel).split('/')],
+      );
+      return getBytes(fileUri, maxBytes: cap);
+    },
+  );
+  return (delta: delta, applied: applied);
 }
 
 /// Configured update feed base URL from `MOTOLII_UPDATE_URL`, or empty string when unset.

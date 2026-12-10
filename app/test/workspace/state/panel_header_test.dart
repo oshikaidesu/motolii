@@ -1,7 +1,7 @@
 // gridColumns and gridCellWidth: how many cells fit across a panel, and how wide each is. The expected values are what the code
 // gave when this was written, so a move that changes one fails here. Needs no engine.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/widgets/painting/grid_columns.dart';
+import 'package:motolii/widgets/primitives/grid_columns.dart';
 
 import '../../main_tests_only.dart';
 

@@ -7,7 +7,7 @@ Future<({String data, String mimeType})?> downscalePngForVision(
   String path, {
   int maxWidth = 640,
 }) async {
-  final raw = await readAgentBytes(path);
+  final raw = await readBytesOrNullAsync(path);
   if (raw == null) return null;
   ui.Codec? codec;
   ui.Image? img;

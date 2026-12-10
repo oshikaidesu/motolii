@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:motolii/storage/io/disk.dart'
+    show modifiedMicrosOf, readBytesAsync;
 import 'package:motolii/storage/media/picture_files.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -41,7 +43,7 @@ class ImageFeatures {
         missing = <int>[];
     for (final (k, f) in files.indexed) {
       try {
-        keys.add('$model\n$f\n${lastChangedMicros(f)}');
+        keys.add('$model\n$f\n${modifiedMicrosOf(f)}');
       } catch (_) {
         return null;
       }
@@ -56,7 +58,7 @@ class ImageFeatures {
       for (final k in missing) {
         try {
           final codec = await ui.instantiateImageCodec(
-            await readPictureBytes(files[k]),
+            await readBytesAsync(files[k]),
             targetWidth: 224,
             targetHeight: 224,
           );
@@ -88,7 +90,7 @@ Future<Float32List?> _read(List<String> files) async {
   for (final (k, f) in files.indexed) {
     try {
       final codec = await ui.instantiateImageCodec(
-        await readPictureBytes(f),
+        await readBytesAsync(f),
         targetWidth: side,
         targetHeight: side,
       );

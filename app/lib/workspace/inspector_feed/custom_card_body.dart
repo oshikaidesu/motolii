@@ -19,7 +19,7 @@ import 'package:motolii/storage/project/panel_presets_file.dart'
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
-import 'package:motolii/widgets/custom_ui/script_watch.dart';
+import 'package:motolii/widgets/custom_ui/error_banner.dart';
 
 /// Live playback signals forwarded to custom Inspector card UIs
 /// (`ctx.time`, `ctx.fps`, `ctx.audio`, `ctx.waveform`, `ctx.strikes`).

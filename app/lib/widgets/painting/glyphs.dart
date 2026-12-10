@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/skin_parts.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/painting/media.dart' show glyph;
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// A set of named marks, such as the enums here, the timeline's and the dock's. The one [Glyph] widget draws any of them.
 /// [skin] is the key under which a skin may supply its own drawing. [stroke] gives the stroke width for a glyph of width `w`.
@@ -54,7 +54,6 @@ class Glyph extends StatelessWidget {
 
 enum Glyphs implements GlyphKind {
   select,
-  move,
   rect,
   ellipse,
   pen,
@@ -97,28 +96,6 @@ enum Glyphs implements GlyphKind {
             ..close(),
           st,
         );
-      case Glyphs.move:
-        c.drawLine(p(.5, .12), p(.5, .88), st);
-        c.drawLine(p(.12, .5), p(.88, .5), st);
-        for (final d in const [
-          Offset(.5, .12),
-          Offset(.5, .88),
-          Offset(.12, .5),
-          Offset(.88, .5),
-        ]) {
-          final dx = d.dx == .5 ? 0.0 : (d.dx < .5 ? .09 : -.09),
-              dy = d.dy == .5 ? 0.0 : (d.dy < .5 ? .09 : -.09);
-          c.drawLine(
-            p(d.dx, d.dy),
-            p(d.dx + (dx == 0 ? .08 : dx), d.dy + (dy == 0 ? .08 : dy)),
-            st,
-          );
-          c.drawLine(
-            p(d.dx, d.dy),
-            p(d.dx + (dx == 0 ? -.08 : dx), d.dy + (dy == 0 ? -.08 : dy)),
-            st,
-          );
-        }
       case Glyphs.rect || Glyphs.shape:
         c.drawRRect(
           RRect.fromRectAndRadius(

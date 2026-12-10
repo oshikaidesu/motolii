@@ -28,8 +28,7 @@ import 'package:motolii/storage/agent/agent_files.dart'
     show fileImageProvider, imageMimeForPath, tryFileUriToPath;
 import 'package:motolii/storage/agent/agent_registry_file.dart'
     show cachedAgentIconSvg, clearFailedAgentIconCache, fetchAgentIconSvg;
-import 'package:motolii/storage/io/disk.dart' show modifiedOf;
-import 'package:motolii/storage/io/folder_files.dart';
+import 'package:motolii/storage/io/disk.dart';
 import 'package:motolii/storage/io/open_in_host.dart' show pickFile;
 import 'package:motolii/storage/io/pasteboard_files.dart'
     show
@@ -43,7 +42,7 @@ import 'package:motolii/storage/agent/reference_intake.dart'
         fetchReferenceFromUrl,
         isReferenceImageUrl,
         keepReferenceImageCopy;
-import 'package:motolii/storage/media/script_files.dart' show textOf;
+
 import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
@@ -586,7 +585,7 @@ class _AgentPaneState extends State<AgentPane> {
       if (turnEnded && time(opsFile) != null && time(opsFile) != opsSeen) {
         opsSeen = time(opsFile);
         try {
-          final raw = textOf(opsFile);
+          final raw = readTextNow(opsFile);
           if (raw != opsAppliedRaw) {
             opsAppliedRaw = raw;
             final parsed = parsePanelOpsJson(raw);

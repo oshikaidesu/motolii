@@ -10,13 +10,10 @@
 import 'package:motolii/storage/io/host_platform.dart' show isRooted;
 import 'package:motolii/bridge/engine_paths.dart'
     show motoliiOwn, motoliiShelves;
-import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/io/folder_entries.dart' show folderThere;
-import 'package:motolii/storage/io/folder_files.dart' show filesIn;
-import 'package:motolii/storage/media/script_files.dart'
-    show linesOf, filesUnder;
+import 'package:motolii/storage/io/disk.dart'
+    show existsFile, existsFolder, filesIn, readTextNow;
+import 'package:motolii/storage/media/script_files.dart' show linesOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
-import 'package:motolii/storage/io/text_file.dart' show readTextNow;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
@@ -175,8 +172,8 @@ String shelfAdd(
   final library = '$motoliiShelves/effects';
   if (existsFile(file) ||
       (!expression &&
-          folderThere(library) &&
-          filesUnder(
+          existsFolder(library) &&
+          filesIn(
             library,
             recursive: true,
           ).any((p) => p.endsWith('/$name$ext')))) {

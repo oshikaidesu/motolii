@@ -25,7 +25,7 @@ import 'package:motolii/storage/io/open_in_host.dart'
 import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:motolii/storage/shelf/shelf_tags.dart' show ShelfTags;
-import 'package:motolii/storage/io/text_file.dart' show readText;
+import 'package:motolii/storage/io/disk.dart' show readText;
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/primitives/disclosure_triangle.dart';

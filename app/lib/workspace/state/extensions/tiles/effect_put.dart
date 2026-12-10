@@ -6,9 +6,9 @@ import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/cards/text/text_ranges.dart' show isRegexRule;
-import 'package:motolii/storage/io/disk.dart' show modifiedOf;
+import 'package:motolii/storage/io/disk.dart' show modifiedOf, readText;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show makeFolder, readTextIfThere, writeText;
+    show makeFolder, writeText;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show codeSource, codeTitleOf, showCodeCell;
 import 'package:motolii/workspace/state/effects.dart';
@@ -65,7 +65,7 @@ bool _fileHasTextStyles(String word) {
   if (stamp < 0) return false;
   final hit = _hasTextStylesCache[src];
   if (hit != null && hit.$1 == stamp) return hit.$2;
-  final found = _textStylesFn.hasMatch(readTextIfThere(src) ?? '');
+  final found = _textStylesFn.hasMatch(readText(src) ?? '');
   if (_hasTextStylesCache.length >= 128) {
     _hasTextStylesCache.remove(_hasTextStylesCache.keys.first);
   }

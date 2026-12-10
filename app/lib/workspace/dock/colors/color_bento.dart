@@ -13,7 +13,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/painting/grid_columns.dart'
+import 'package:motolii/widgets/primitives/grid_columns.dart'
     show BentoItem, bentoPack;
 import 'package:motolii/workspace/dock/colors/color_commands.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
@@ -233,18 +233,11 @@ class _ColorBox extends StatelessWidget {
           if (own)
             ContextMenuItem('Paste', () async {
               final data = await Clipboard.getData(Clipboard.kTextPlain);
-              final hex = (data?.text ?? '').trim().replaceFirst('#', '');
-              final whole = hex.length == 3
-                  ? [for (final k in hex.split('')) '$k$k'].join()
-                  : hex;
-              if (whole.length != 6 || int.tryParse(whole, radix: 16) == null) {
-                return;
-              }
+              final parsed = colorOfHex(data?.text ?? '', allowShort: true);
+              if (parsed == null) return;
               if (b.i < 0 || b.i >= colors.saved.colors.length) return;
               c.set(() {
-                colors.saved.colors[b.i] = colorOfRgb(
-                  int.parse(whole, radix: 16),
-                );
+                colors.saved.colors[b.i] = parsed;
                 colors.saved.keep();
               });
             }),
@@ -298,7 +291,7 @@ class _ColorBox extends StatelessWidget {
             final boxId = '${b.group}-${b.i}';
             final isPicked =
                 picked == boxId &&
-                colors.wheelFrom == hexOfColor(col).substring(1).toLowerCase();
+                colors.wheelFrom == hexOfColor(col, hash: false, upper: false);
             return Pressable(
               onTap: () {
                 colors.paletteShown.value = colors.palettePressed = b.group;

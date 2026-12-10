@@ -15,7 +15,7 @@ import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/painting/bounded_map.dart' show putBounded;
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/overlays/more_menu.dart';

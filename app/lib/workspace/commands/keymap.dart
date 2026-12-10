@@ -9,8 +9,9 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
+import 'package:motolii/storage/io/disk.dart' show readTextNow;
 import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
-import 'package:motolii/storage/project/keybindings_file.dart';
 import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 
 /// The default keys: Ableton Live 12's (manual chapter 42; command_actions.dart says where each comes from),
@@ -229,7 +230,9 @@ class Keymap {
         if (activatorOf(k) case final a?) (a, c),
     ];
     try {
-      final told = jsonDecode(readKeybindingsText()) as List;
+      final told = jsonDecode(
+        readTextNow('$userHomeFolder/.motolii/keybindings.json'),
+      ) as List;
       for (final e in told.cast<Map>()) {
         final a = activatorOf('${e['key']}'), c = '${e['command']}';
         if (a == null) continue;

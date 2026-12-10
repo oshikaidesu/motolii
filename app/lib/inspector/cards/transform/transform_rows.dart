@@ -12,7 +12,7 @@ import 'package:motolii/inspector/cards/transform/transform_canvas.dart'
 import 'package:motolii/inspector/cards/transform/transform_layout.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/painting/media.dart' show glyph;
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// One row high, one axis of a value: the panel's standard number field, named by the X / Y / Z heading above it.
 Widget axisField(

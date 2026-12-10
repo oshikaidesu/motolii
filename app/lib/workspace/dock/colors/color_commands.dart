@@ -259,7 +259,7 @@ class ColorCommands {
   /// gradient stop (`colors.stopPicked`), in which case it edits that stop.
   void takeColor(Color col, {bool solid = false}) {
     colors.rememberRecent(col);
-    final hex = hexOfColor(col).substring(1).toLowerCase();
+    final hex = hexOfColor(col, hash: false, upper: false);
     final stops = stopsIn(paintNow);
     if ((solid && !colors.stopPicked) || stops.length < 2) {
       colors.stopPicked = false;
@@ -330,7 +330,7 @@ class ColorCommands {
     final t = _blendLayer(c.ws.aim ?? 'fill');
     final word = at != null && at.length == cs.length
         ? wordOfStops([for (var i = 0; i < cs.length; i++) (cs[i], at[i])])
-        : [for (final k in cs) hexOfColor(k).substring(1).toLowerCase()]
+        : [for (final k in cs) hexOfColor(k, hash: false, upper: false)]
               .join(' ');
     colors.stop = 0;
     colors.wheelColor.value = HSVColor.fromColor(cs.first.withValues(alpha: 1));

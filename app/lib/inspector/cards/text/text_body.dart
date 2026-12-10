@@ -32,8 +32,8 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/painting/font_files.dart';
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/widgets/gestures/text_gestures.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// The Text card's inside (see host_cards.dart).
 class TextBody extends StatefulWidget {

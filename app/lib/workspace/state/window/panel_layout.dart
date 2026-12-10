@@ -3,7 +3,7 @@
 import 'package:flutter/foundation.dart' show VoidCallback;
 
 import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/io/text_file.dart' show readTextNow;
+import 'package:motolii/storage/io/disk.dart' show readTextNow;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show shelvesFolder;
 import 'package:motolii/workspace/state/layer.dart';

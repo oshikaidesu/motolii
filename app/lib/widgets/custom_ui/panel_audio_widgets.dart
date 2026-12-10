@@ -13,8 +13,8 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/widgets/primitives/number_format.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// Audio waveform display (`ui.waveform`) with playhead, beat strike markers,
 /// and optional draggable threshold line.

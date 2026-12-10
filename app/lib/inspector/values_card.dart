@@ -28,8 +28,8 @@ import 'package:motolii/widgets/overlays/context_menu.dart'
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/painting/media.dart' show Draw, glyph;
 import 'package:motolii/widgets/overlays/more_menu.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/painting/timeline_painters.dart'
     show TimelineGlyphs;
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart'

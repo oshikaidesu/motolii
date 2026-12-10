@@ -1,7 +1,7 @@
 // A pasted code file on the Create shelf: code that came from outside, kept as written (the group Code).
-import 'package:motolii/storage/io/disk.dart' show existsFile, existsFolder;
-import 'package:motolii/storage/media/script_files.dart'
-    show filesUnder, linesOf, writtenAt;
+import 'package:motolii/storage/io/disk.dart'
+    show existsFile, existsFolder, filesIn, modifiedOf;
+import 'package:motolii/storage/media/script_files.dart' show linesOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show deleteFile, removeFolder;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
@@ -121,7 +121,7 @@ List<CodeFile> codeFiles() {
     return _codeFilesCache!;
   }
   final all = [
-    for (final p in filesUnder('$root/programs'))
+    for (final p in filesIn('$root/programs'))
       if (RegExp(r'\.(js|fs)$').hasMatch(p)) p,
   ];
   final made = {
@@ -129,7 +129,10 @@ List<CodeFile> codeFiles() {
       if (p.endsWith('.js')) '${p.substring(0, p.length - 3)}.fs',
   };
   final kept = all.where((p) => !made.contains(p)).toList()
-    ..sort((a, b) => writtenAt(b).compareTo(writtenAt(a)));
+    ..sort(
+      (a, b) => (modifiedOf(b) ?? DateTime.fromMillisecondsSinceEpoch(0))
+          .compareTo((modifiedOf(a) ?? DateTime.fromMillisecondsSinceEpoch(0))),
+    );
   _codeFilesRoot = root;
   return _codeFilesCache = [for (final p in kept) CodeFile(p)];
 }

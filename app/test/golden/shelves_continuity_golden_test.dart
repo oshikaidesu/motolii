@@ -21,7 +21,6 @@ import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/disk.dart' show imageFile;
 import 'package:motolii/storage/fonts/composite_presets_file.dart'
     show compositePresetsAt;
 import 'package:motolii/storage/media/guide_translator.dart'
@@ -47,6 +46,8 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
 import '../main_tests_only.dart';
+
+import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 class _GoldenBindings implements c.MotoliiBindings {
   int _ticket = 0;

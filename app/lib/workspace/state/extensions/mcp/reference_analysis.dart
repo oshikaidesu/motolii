@@ -4,12 +4,13 @@
 // human-chosen references with exact tokens instead of guessing from prose.
 import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'package:motolii/storage/io/disk.dart' show readBytesOrNullAsync;
+
 import 'dart:ui' as ui;
 
 import 'package:material_color_utilities/material_color_utilities.dart'
     show QuantizerCelebi;
-
-import 'package:motolii/storage/agent/agent_files.dart' show readAgentBytes;
 
 class ReferenceSwatch {
   const ReferenceSwatch({
@@ -126,7 +127,7 @@ Future<ReferenceAnalysis?> analyzeReferenceImage(
       return hit;
     }
   }
-  final raw = await readAgentBytes(path);
+  final raw = await readBytesOrNullAsync(path);
   if (raw == null || raw.isEmpty) return null;
   ui.ImmutableBuffer? buf;
   ui.ImageDescriptor? desc;

@@ -9,7 +9,7 @@ import 'package:motolii/storage/io/json_file.dart';
 import 'package:motolii/storage/project/panel_presets_file.dart';
 import 'package:motolii/storage/project/saved_colors_file.dart';
 import 'package:motolii/storage/shelf/shelf_tags_file.dart';
-import 'package:motolii/storage/project/snapshot_files.dart';
+import 'package:motolii/storage/project/window_paths.dart';
 import 'package:motolii/storage/project/window_paths.dart';
 
 void main() {

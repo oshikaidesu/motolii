@@ -22,7 +22,7 @@ import 'package:motolii/workspace/stage/stage_view.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/toggle.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
-import 'package:motolii/storage/project/snapshot_files.dart';
+import 'package:motolii/storage/project/window_paths.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/effects.dart';

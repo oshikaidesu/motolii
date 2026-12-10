@@ -12,7 +12,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/io/open_in_host.dart' show openInEditor;
 import 'package:motolii/storage/project/panel_presets_file.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/custom_ui/script_watch.dart';
+import 'package:motolii/widgets/custom_ui/error_banner.dart';
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart';
 import 'package:motolii/workspace/state/extensions/pack_service.dart'
     show exportPackFromWorkspace;

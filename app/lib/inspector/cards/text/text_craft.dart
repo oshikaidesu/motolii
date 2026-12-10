@@ -16,10 +16,10 @@ import 'package:motolii/inspector/cards/text/text_ranges.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/painting/dice_painter.dart' show DicePainter;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 
 const _smartRules = <(String, String)>[

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/io/disk.dart';
 import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
+import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 /// Shared VSync ticker exposing raw elapsed time so tiles compute drift-free
 /// frame steps directly from `elapsed` without interval accumulation jitter.

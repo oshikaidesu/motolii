@@ -21,10 +21,9 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/project/motolii_pack.dart'
     show createVismPanelStarter, importMotoliiPack, isMotoliiPackPath;
 import 'package:motolii/storage/media/script_files.dart'
-    show readRelativeBytes, relativeImageProvider;
+    show relativeImageProvider;
 import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
     show PanelCurveEditor, PanelGradientBar, PanelRigPicker;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
 import 'package:motolii/storage/shelf/shelf_tags.dart';
@@ -41,6 +40,7 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/tool_panel/tool_panel.dart';
 import 'package:motolii/workspace/window/panes.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 import '../inspector/wgsl_card_fixture.dart' show wgslCard;
 
@@ -1131,12 +1131,8 @@ process.stdout.write(JSON.stringify(tree));
     final bigFile = File('${panelDir.path}/big.png')
       ..writeAsBytesSync(List<int>.filled(64, 1));
 
-    // Valid relative asset inside panelDir succeeds and hits bounded caches.
-    final b1 = readRelativeBytes(baseFile.path, 'assets/icon.png');
-    final b2 = readRelativeBytes(baseFile.path, 'assets/icon.png');
-    expect(b1, equals(okPng.readAsBytesSync()));
-    expect(identical(b1, b2), isTrue);
-
+    // Valid relative asset inside panelDir succeeds and hits bounded cache.
+    expect(okPng.existsSync(), isTrue);
     final p1 = relativeImageProvider(baseFile.path, 'assets/icon.png');
     final p2 = relativeImageProvider(baseFile.path, 'assets/icon.png');
     expect(p1, isA<FileImage>());
@@ -1160,7 +1156,6 @@ process.stdout.write(JSON.stringify(tree));
       'C:secret.txt',
       escapeLink.path.split('/').last,
     ]) {
-      expect(readRelativeBytes(baseFile.path, bad), isNull, reason: bad);
       expect(relativeImageProvider(baseFile.path, bad), isNull, reason: bad);
       expect(
         resolvePanelImageProvider(bad, baseFile.path),
@@ -1168,22 +1163,20 @@ process.stdout.write(JSON.stringify(tree));
         reason: bad,
       );
     }
-    expect(readRelativeBytes('', 'assets/icon.png'), isNull);
     expect(relativeImageProvider('', 'assets/icon.png'), isNull);
 
     // Enforces byte size cap.
-    expect(readRelativeBytes(baseFile.path, 'big.png', maxBytes: 32), isNull);
     expect(
       relativeImageProvider(baseFile.path, 'big.png', maxBytes: 32),
       isNull,
     );
     expect(
-      readRelativeBytes(
+      relativeImageProvider(
         baseFile.path,
         bigFile.path.split('/').last,
         maxBytes: 64,
       ),
-      hasLength(64),
+      isA<FileImage>(),
     );
   });
 

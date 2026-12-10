@@ -7,10 +7,11 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/io/disk.dart' show existsFile, imageFile;
+import 'package:motolii/storage/io/disk.dart' show existsFile, makeTempFolder;
 import 'package:motolii/storage/io/host_platform.dart' show userCacheFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
+import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 /// The cache path of a tile: [kind] and a hash of [key] under the tiles' cache folder.
 String tileHome(String kind, String key) {
@@ -123,7 +124,11 @@ class TileQueue<T> {
     if (_pruned || envVar('FLUTTER_TEST') == 'true') return;
     _pruned = true;
     final cacheDir = '$userCacheFolder/tiles';
-    unawaited(Isolate.run(() => pruneTileCache(cacheDir)).catchError((_) => 0));
+    unawaited(
+      Isolate.run(
+        () => pruneCacheEntries(cacheDir, keep: null, filesOnly: true),
+      ).catchError((_) => 0),
+    );
   }
 
   Future<void> _work() async {

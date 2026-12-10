@@ -10,7 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:motolii/skin/theme.dart';
-import 'package:motolii/storage/media/skin_pictures.dart';
+import 'package:motolii/storage/project/skin_files.dart';
 
 /// The pictures of the current skin, loaded from the folder named by the theme's `Parts` role.
 abstract final class SkinParts {

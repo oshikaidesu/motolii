@@ -8,9 +8,10 @@ import 'package:material_color_utilities/material_color_utilities.dart'
 
 import 'package:motolii/skin/hex_color.dart' show argbOfRgb;
 import 'package:motolii/storage/project/saved_colors_file.dart'
-    show keepReference, photoBytes;
+    show keepReference;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/saved_colors.dart';
+import 'package:motolii/storage/io/disk.dart' show readBytesAsync;
 
 /// Generates a unique ID that never collides after delete-then-add cycles.
 String nextPaletteId(SavedColors saved, {int? stamp}) {
@@ -32,7 +33,7 @@ Future<ColorPalette?> paletteFromPhoto(String path, SavedColors saved) async {
   ui.Image? img;
   try {
     codec = await ui.instantiateImageCodec(
-      await photoBytes(path),
+      await readBytesAsync(path),
       targetWidth: 96,
     );
     img = (await codec.getNextFrame()).image;

@@ -10,10 +10,10 @@ import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/card_actions.dart';
 import 'package:motolii/inspector/host_cards.dart' show hostCards;
 import 'package:motolii/storage/io/disk.dart'
-    show existsFile, modifiedMicrosOf, putBounded;
+    show existsFile, modifiedMicrosOf, readTextNow;
 import 'package:motolii/storage/media/guide_translator.dart'
     show GuideTranslator, detectGuideLanguage, supportedAppLanguages;
-import 'package:motolii/storage/media/script_files.dart' show textOf;
+
 import 'package:motolii/storage/shelf/shelf_meta.dart' show shelfMetaOfFile;
 import 'package:motolii/workspace/state/inspector/inspector_actions.dart'
     show aboutEffect;
@@ -31,6 +31,7 @@ import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
         vismPackDir;
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 
 const _shelfRoots = {'effects', 'expressions', 'create', 'shelves'};
 final _eachDecl = RegExp(r'\bfunction\s+each\b');
@@ -108,7 +109,7 @@ String _cachedTextOf(String path) {
   if (stamp < 0) return '';
   final hit = _readmeTextCache[path];
   if (hit != null && hit.$1 == stamp) return hit.$2;
-  final text = textOf(path);
+  final text = readTextNow(path);
   putBounded(_readmeTextCache, path, (stamp, text));
   return text;
 }
@@ -131,8 +132,8 @@ CardSourceAnalysis analyzeCardSource(String word) {
   if (hit != null && hit.$1 == stamp) return hit.$2;
 
   final text = files.length == 1
-      ? textOf(files.first)
-      : [for (final f in files) textOf(f)].join('\n');
+      ? readTextNow(files.first)
+      : [for (final f in files) readTextNow(f)].join('\n');
   if (text.isEmpty) {
     putBounded(_analysisCache, word, (stamp, CardSourceAnalysis.empty));
     return CardSourceAnalysis.empty;
@@ -228,7 +229,7 @@ _ExampleSpec? _readExampleSpec(String exampleFile) {
   if (hit != null && hit.$1 == stamp) return hit.$2;
   _ExampleSpec? spec;
   try {
-    final decoded = jsonDecode(textOf(exampleFile));
+    final decoded = jsonDecode(readTextNow(exampleFile));
     if (decoded is Map) {
       final label =
           decoded['label'] is String &&

@@ -3,7 +3,7 @@
 // runs by the clock, hears, is tried on the moving card first, and which parameter is turned. It reads files and the engine; it takes no picture.
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
-import 'package:motolii/storage/io/text_file.dart' show readTextNow;
+import 'package:motolii/storage/io/disk.dart' show readTextNow;
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_showcase.dart';
 

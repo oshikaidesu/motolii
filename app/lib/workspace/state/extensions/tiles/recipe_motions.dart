@@ -7,7 +7,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:motolii/skin/hex_color.dart' show argbOfRgb;
-import 'package:motolii/storage/project/halt_flag.dart';
+import 'package:motolii/storage/io/halt_flag.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
 import 'package:motolii/bridge/motolii.dart';
@@ -15,6 +15,7 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/storage/io/disk.dart' show makeTempFolder;
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_queue.dart'
     show TileQueue;

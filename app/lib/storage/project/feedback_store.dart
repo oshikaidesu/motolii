@@ -16,22 +16,12 @@ typedef FeedbackSavedPaths = ({
   String? trailPngPath,
 });
 
+String? _cachedFeedbackRoot;
+
 /// Finds the repository's `docs/internal/feedback` directory when running in
 /// debug mode from a checkout; otherwise falls back to the user cache folder.
 String feedbackRootFolder() {
-  if (kDebugMode) {
-    final repoRoot = _findRepoRoot();
-    if (repoRoot != null) {
-      return '$repoRoot/docs/internal/feedback';
-    }
-  }
-  return '$userCacheFolder/feedback';
-}
-
-String? _cachedAsyncFeedbackRoot;
-
-Future<String> _resolveFeedbackRootAsync() async {
-  if (_cachedAsyncFeedbackRoot case final cached?) return cached;
+  if (_cachedFeedbackRoot case final cached?) return cached;
   if (kDebugMode) {
     final seeds = <String>[
       Directory.current.path,
@@ -40,11 +30,9 @@ Future<String> _resolveFeedbackRootAsync() async {
     for (final seed in seeds) {
       var dir = Directory(seed);
       for (var depth = 0; depth < 10; depth++) {
-        final hasDocs = await Directory('${dir.path}/docs').exists();
-        final hasApp = await Directory('${dir.path}/app/lib').exists();
-        if (hasDocs && hasApp) {
-          return _cachedAsyncFeedbackRoot =
-              '${dir.path}/docs/internal/feedback';
+        if (Directory('${dir.path}/docs').existsSync() &&
+            Directory('${dir.path}/app/lib').existsSync()) {
+          return _cachedFeedbackRoot = '${dir.path}/docs/internal/feedback';
         }
         final parent = dir.parent;
         if (parent.path == dir.path) break;
@@ -52,27 +40,10 @@ Future<String> _resolveFeedbackRootAsync() async {
       }
     }
   }
-  return _cachedAsyncFeedbackRoot = '$userCacheFolder/feedback';
+  return _cachedFeedbackRoot = '$userCacheFolder/feedback';
 }
 
-String? _findRepoRoot() {
-  final seeds = <String>[
-    Directory.current.path,
-    File(Platform.resolvedExecutable).parent.path,
-  ];
-  for (final seed in seeds) {
-    var dir = Directory(seed);
-    for (var depth = 0; depth < 10; depth++) {
-      final hasDocs = Directory('${dir.path}/docs').existsSync();
-      final hasApp = Directory('${dir.path}/app/lib').existsSync();
-      if (hasDocs && hasApp) return dir.path;
-      final parent = dir.parent;
-      if (parent.path == dir.path) break;
-      dir = parent;
-    }
-  }
-  return null;
-}
+Future<String> _resolveFeedbackRootAsync() async => feedbackRootFolder();
 
 String _stamp(DateTime t) =>
     '${t.year}'

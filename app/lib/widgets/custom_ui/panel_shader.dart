@@ -10,10 +10,10 @@ import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/painting/bounded_map.dart' show putBounded;
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/widgets/custom_ui/panel_framed_surface.dart';
 import 'package:motolii/widgets/custom_ui/panel_style.dart';
-import 'package:motolii/widgets/painting/media.dart' show Draw;
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// Declarative spec for a `ui.shader` GPU visualizer node.
 class PanelShaderSpec {

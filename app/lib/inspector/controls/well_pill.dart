@@ -3,8 +3,8 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 
 /// Wraps [child] in a [Tip] only when an [Overlay] ancestor exists, so

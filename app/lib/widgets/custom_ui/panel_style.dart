@@ -1,4 +1,4 @@
-// Re-exports shared panel styling tokens from skin/ and adds custom-UI image decoding.
+// Custom-UI theme resolution and bounded data-URI image decoding.
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart' show BuildContext;
 
 import 'package:motolii/skin/panel_style.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
-import 'package:motolii/storage/io/disk.dart' show putBounded;
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 import 'package:motolii/storage/media/script_files.dart'
     show maxRelativeFileBytes, relativeImageProvider;
 

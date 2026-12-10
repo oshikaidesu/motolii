@@ -12,10 +12,10 @@ export 'widgets/primitives/controls.dart'; // Pressable (the one press), IconPre
 export 'widgets/primitives/number_field.dart' show NumberField; // a number: scrubbed, typed, wheeled; it never limits what is typed
 export 'widgets/gestures/text_gestures.dart'
     show TypedField; // a word typed, said once
-export 'widgets/painting/media.dart'
-    show
-        MiniSlider,
-        glyph; // a slider of one or two handles; a picture drawn by a function
+export 'widgets/primitives/mini_slider.dart'
+    show MiniSlider; // a slider of one or two handles
+export 'widgets/painting/paint_helpers.dart'
+    show glyph; // a picture drawn by a function
 export 'widgets/painting/glyphs.dart'
     show
         Glyph,

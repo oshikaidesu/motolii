@@ -10,9 +10,9 @@ import 'package:motolii/inspector/inspector_state.dart' show Kind;
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/values_card.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
-import 'package:motolii/storage/io/reveal_in_finder.dart'
+import 'package:motolii/storage/io/open_in_host.dart'
     show revealCommandFor, revealLabelForOs;
-import 'package:motolii/storage/shelf/shelf_disk.dart' show pruneTileCache;
+import 'package:motolii/storage/shelf/shelf_disk.dart' show pruneCacheEntries;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
@@ -83,7 +83,7 @@ void main() {
       final freshFile = File('${tmp.path}/fresh_tile.png')
         ..writeAsStringSync('new');
 
-      final removed = pruneTileCache(
+      final removed = pruneCacheEntries(
         tmp.path,
         maxAge: const Duration(days: 30),
       );

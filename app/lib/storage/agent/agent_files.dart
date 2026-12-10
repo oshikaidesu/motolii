@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/painting.dart' show FileImage, ImageProvider;
 
+import 'package:motolii/storage/io/disk.dart' show existsFile, readText;
 import 'package:motolii/storage/io/host_platform.dart'
     show hostIsLinux, hostIsWindows, slashed, systemFontFolders;
 
@@ -18,18 +19,6 @@ ImageProvider? fileImageProvider(String path) {
   return f.existsSync() ? FileImage(f) : null;
 }
 
-/// Reads raw bytes from [path] if it exists on disk, or null otherwise.
-Future<Uint8List?> readAgentBytes(String path) async {
-  if (path.isEmpty) return null;
-  final f = File(path);
-  if (!f.existsSync()) return null;
-  try {
-    return await f.readAsBytes();
-  } catch (_) {
-    return null;
-  }
-}
-
 /// Writes [bytes] to [path], creating parent directories when needed.
 Future<void> writeAgentBytes(
   String path,
@@ -39,16 +28,6 @@ Future<void> writeAgentBytes(
   final f = File(path);
   f.parent.createSync(recursive: true);
   await f.writeAsBytes(bytes, flush: flush);
-}
-
-/// True when [path] points to an existing regular file on disk.
-bool fileExistsOnDisk(String path) {
-  if (path.isEmpty) return false;
-  try {
-    return File(path).existsSync();
-  } catch (_) {
-    return false;
-  }
 }
 
 List<String>? _cachedSystemFonts;
@@ -86,7 +65,7 @@ String resolveAgentFontFile(
   String? preferredFont,
 }) {
   final raw = (requested ?? '').trim();
-  if (raw.isNotEmpty && fileExistsOnDisk(raw)) {
+  if (raw.isNotEmpty && existsFile(raw)) {
     return raw;
   }
 
@@ -119,7 +98,7 @@ String resolveAgentFontFile(
 
   if (preferredFont != null &&
       preferredFont.isNotEmpty &&
-      fileExistsOnDisk(preferredFont)) {
+      existsFile(preferredFont)) {
     return preferredFont;
   }
   if (projectFonts.isNotEmpty) return projectFonts.first;
@@ -138,7 +117,7 @@ String resolveAgentFontFile(
           '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
         ];
   for (final d in defaults) {
-    if (fileExistsOnDisk(d)) return d;
+    if (existsFile(d)) return d;
   }
   final sys = _listSystemFonts();
   return sys.isNotEmpty ? sys.first : defaults.first;
@@ -321,20 +300,10 @@ String? imageMimeForPath(String path) {
   }
 }
 
-/// Reads a UTF-8 file if it exists, or returns null.
-String? readOptionalTextFile(String path) {
-  try {
-    final f = File(path);
-    return f.existsSync() ? f.readAsStringSync() : null;
-  } catch (_) {
-    return null;
-  }
-}
-
 /// Reads user-defined custom ACP agents from `<ownFolder>/agents/custom.json`.
 /// Accepts either a JSON array or `{ "agents": [...] }`.
 List<Map<String, Object?>> readCustomAgentsFile(String ownFolder) {
-  final text = readOptionalTextFile('$ownFolder/agents/custom.json');
+  final text = readText('$ownFolder/agents/custom.json');
   if (text == null || text.trim().isEmpty) return const [];
   try {
     final decoded = jsonDecode(text);

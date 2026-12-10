@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/painting/media.dart' show drawStar, glyph;
 
 /// The star button that adds an item to Starred. It is shown on hover, on the selected row, or when set.
 class StarButton extends StatelessWidget {

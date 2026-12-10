@@ -8,12 +8,12 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/fonts/font_bytes.dart' show readFontBytes;
+import 'package:motolii/storage/io/disk.dart' show readBytesAsync;
 import 'package:motolii/storage/io/host_platform.dart'
     show homeFolder, isRooted;
-import 'package:motolii/storage/io/parent_folder.dart' show parentFolderOf;
-import 'package:motolii/storage/media/skin_folders.dart';
-import 'package:motolii/storage/io/text_file.dart' show readTextNow;
+import 'package:motolii/storage/io/disk.dart' show parentFolderOf;
+import 'package:motolii/storage/project/skin_files.dart';
+import 'package:motolii/storage/io/disk.dart' show readTextNow;
 import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/skin/hex_color.dart' show colorOfHex;
 
@@ -133,7 +133,7 @@ abstract final class ColorTheme {
       final path = place(e.value);
       if (family == null || !existsFile(path)) continue;
       FontLoader(family)
-        ..addFont(readFontBytes(path).then((b) => ByteData.sublistView(b)))
+        ..addFont(readBytesAsync(path).then((b) => ByteData.sublistView(b)))
         ..load();
     }
   }

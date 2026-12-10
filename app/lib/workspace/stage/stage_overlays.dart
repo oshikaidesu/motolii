@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/project/snapshot_files.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/hud.dart';
@@ -23,6 +22,7 @@ import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stagePathHandles, stagePathPoints;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 /// Maps a handle axis vector [dir] to the nearest 45-degree directional resize cursor.
 MouseCursor directionalResizeCursor(Offset dir) {
@@ -292,7 +292,7 @@ class StageCanvasStack extends StatelessWidget {
           rect: view.compositionRect,
           child: IgnorePointer(
             child: Image(
-              image: snapshotImage(shot),
+              image: imageFile(shot),
               key: const ValueKey('ws-stage-snapshot'),
               fit: BoxFit.fill,
               gaplessPlayback: true,

@@ -22,9 +22,9 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/overlays/context_menu.dart'
     show ContextMenu, ContextMenuItem, ContextMenuState;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/widgets/primitives/number_field.dart';
 import 'package:motolii/widgets/primitives/number_format.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 
 const _volId = '${InspectorKey.valuePrefix}volume';

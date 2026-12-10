@@ -5,9 +5,8 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/media/script_files.dart'
-    show filesUnder, linesOf;
+import 'package:motolii/storage/io/disk.dart' show existsFile, filesIn;
+import 'package:motolii/storage/media/script_files.dart' show linesOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show folderAbove;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
@@ -78,7 +77,7 @@ String _shelfAbout(String file, String fallback) {
   final extra = <CreateTile>[];
   final seen = <String>{};
   for (final dir in ['${key.$1}/solids', '${key.$2}/solids']) {
-    for (final f in filesUnder(dir, recursive: false)) {
+    for (final f in filesIn(dir, recursive: false)) {
       if (!f.endsWith('.js')) continue;
       final base = f.split(RegExp(r'[/\\]')).last;
       if (builtInFiles.contains(base) || !seen.add(base)) continue;
@@ -111,7 +110,7 @@ String _shelfAbout(String file, String fallback) {
   final extra = <CreateTile>[];
   final seen = <String>{};
   for (final dir in ['${key.$1}/materials', '${key.$2}/materials']) {
-    for (final f in filesUnder(dir, recursive: false)) {
+    for (final f in filesIn(dir, recursive: false)) {
       if (!f.endsWith('.mat')) continue;
       final base = f.split(RegExp(r'[/\\]')).last;
       if (!seen.add(base)) continue;
@@ -162,7 +161,7 @@ Map<String, String> recipeFiles() {
   }
   final by = <String, String>{};
   for (final dir in ['${key.$1}/create', '${key.$2}/create']) {
-    for (final f in filesUnder(dir, recursive: true)) {
+    for (final f in filesIn(dir, recursive: true)) {
       if (!f.endsWith('.js')) continue;
       final base = f.split('/').last;
       final stem = base.substring(0, base.length - 3);

@@ -20,8 +20,8 @@ import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 
 /// The Fill card's inside (see host_cards.dart).
 /// Gradient sub-settings come from the engine's fold (`Parameter.fold ==

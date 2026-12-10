@@ -11,10 +11,9 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/disk.dart' show existsFile, imageFile;
+import 'package:motolii/storage/io/disk.dart';
 import 'package:motolii/storage/io/open_in_host.dart' show pickFolder;
 import 'package:motolii/storage/project/project_files.dart';
-import 'package:motolii/storage/media/thumbnail_folder.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/gestures/ime_guard.dart'
@@ -32,6 +31,7 @@ import 'package:motolii/workspace/window/crash_dialog.dart';
 import 'package:motolii/workspace/window/home_project.dart';
 import 'package:motolii/workspace/window/home_sidebar.dart';
 import 'package:motolii/workspace/window/settings/settings_popover.dart';
+import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 // A second press on the same project within this time opens it.
 const _twice = Duration(milliseconds: 350);
@@ -66,7 +66,7 @@ class _HomeWindowState extends State<HomeWindow> {
   static var byName = false;
   static var listView = false;
   static final _factCache = <String, (ProjectFacts?, String?)>{};
-  static final String _sharedPictures = makeThumbnailFolder();
+  static final String _sharedPictures = makeTempFolder('motolii_thumbs_');
   List<HomeProject> _docs = const [];
   List<HomeProject> _samples = const [];
   String _find = '';

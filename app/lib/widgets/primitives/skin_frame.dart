@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/skin_parts.dart';
-import 'package:motolii/widgets/painting/media.dart' show Draw;
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// A part's frame from the skin: `frame.<name>.svg` stretched around [child].
 /// While [hover] is true, `frame.<name>.hover.svg` is used instead when the skin has it.

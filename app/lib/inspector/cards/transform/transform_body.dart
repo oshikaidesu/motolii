@@ -15,10 +15,10 @@ import 'package:motolii/inspector/cards/transform/transform_layout.dart';
 import 'package:motolii/inspector/cards/transform/transform_rows.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show Pressable, Segmented;
 import 'package:motolii/widgets/forms/forms.dart' show Forms, SwitchSpec;
-import 'package:motolii/widgets/painting/media.dart' show glyph;
 
 /// The Transform card's inside. Values of the card it does not draw are left to the card's own blocks below it.
 class TransformBody extends StatelessWidget {

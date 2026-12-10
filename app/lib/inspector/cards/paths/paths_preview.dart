@@ -11,8 +11,8 @@ import 'package:motolii/inspector/controls/well_pill.dart'
     show WellPill, maybeTip;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
-import 'package:motolii/widgets/painting/paint_helpers.dart' show drawWell;
+import 'package:motolii/widgets/painting/paint_helpers.dart'
+    show Draw, drawWell;
 
 class PathsPreview extends StatelessWidget {
   const PathsPreview({

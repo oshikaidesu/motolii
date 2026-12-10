@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/widgets/primitives/controls.dart'
     show Pressable, IconPress;
-import 'package:motolii/widgets/painting/media.dart' show Draw, glyph;
 
 import 'package:motolii/widgets/overlays/more_menu.dart';
 import 'package:motolii/skin/tokens.dart';

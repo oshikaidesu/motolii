@@ -3,10 +3,10 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/disk.dart' show imageFile;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/window/home_card.dart';
 import 'package:motolii/workspace/window/home_project.dart';
+import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 /// The preview of the chosen project: on one side its name set very large over a strip of its facts, on the other its
 /// picture, shown as a design tool shows a selected layer.

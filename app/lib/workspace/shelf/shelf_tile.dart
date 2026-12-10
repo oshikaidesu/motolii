@@ -6,7 +6,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/painting/grid_columns.dart';
+import 'package:motolii/widgets/primitives/grid_columns.dart';
 import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/shelf/tile_hover.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';

@@ -2,9 +2,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:motolii/storage/io/folder_entries.dart'
-    show filesInNow, folderThere;
-import 'package:motolii/storage/io/parent_folder.dart' show parentFolderOf;
+import 'package:motolii/storage/io/disk.dart' show filesIn, existsFolder;
+import 'package:motolii/storage/io/disk.dart' show parentFolderOf;
 import 'package:motolii/workspace/dock/media/file_node.dart';
 
 /// Reads the columns of an XDTS timesheet, CELSYS's open exchange format: a header line followed by JSON.
@@ -107,10 +106,10 @@ List<(int, String)>? levelNamed(
   final here = parentFolderOf(sheet),
       named = RegExp('^${RegExp.escape(name)}[._]\\d+\\.[^./]+\$');
   for (final folder in [here, '$here/$name']) {
-    if (!folderThere(folder)) continue;
+    if (!existsFolder(folder)) continue;
     if (levelOf(
           [
-            for (final p in filesInNow(folder))
+            for (final p in filesIn(folder))
               if (named.hasMatch(basename(p))) p,
           ],
           kindOf,

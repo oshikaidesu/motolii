@@ -13,10 +13,6 @@ import 'package:motolii/storage/io/json_file.dart'
 /// The environment variable [name], or null when it is not set.
 String? envVar(String name) => Platform.environment[name];
 
-/// Makes a new folder in the system's temporary folder, named from [prefix]. Returns its path.
-String makeTempFolder(String prefix) =>
-    slashed(Directory.systemTemp.createTempSync(prefix).path);
-
 /// Creates the folder [path] and any folder above it. Throws if that fails.
 void makeFolder(String path) => Directory(path).createSync(recursive: true);
 
@@ -45,28 +41,8 @@ void copyFile(String from, String to) => File(from).copySync(to);
 
 void moveFile(String from, String to) => File(from).renameSync(to);
 
-/// The text of the file [path], or null when it cannot be read.
-String? readTextIfThere(String path) {
-  try {
-    return File(path).readAsStringSync();
-  } on FileSystemException {
-    return null;
-  }
-}
-
 /// The bytes of the file [path]. Throws if it cannot be read.
 List<int> readBytes(String path) => File(path).readAsBytesSync();
-
-/// Reads [path] asynchronously as bytes, or null when missing or unreadable.
-Future<Uint8List?> readBytesAsync(String path) async {
-  try {
-    final f = File(path);
-    if (!await f.exists()) return null;
-    return await f.readAsBytes();
-  } on FileSystemException {
-    return null;
-  }
-}
 
 /// [count] bytes of the file [path], from byte [at]. Null when the file cannot be opened.
 List<int>? readBytesAt(String path, int at, int count) {
@@ -96,67 +72,6 @@ void keepText(String path, String text) => fileKeep(File(path), text);
 /// Every change under [folder], down into its subfolders, as the path it happened to. Listening starts the watch.
 Stream<String> watchFolder(String folder) =>
     Directory(folder).watch(recursive: true).map((e) => slashed(e.path));
-
-/// Sorted direct file paths inside [folder], or empty when missing.
-List<String> listFilesIn(String folder) {
-  final dir = Directory(folder);
-  if (!dir.existsSync()) return const [];
-  final out = <String>[
-    for (final e in dir.listSync())
-      if (e is File) slashed(e.path),
-  ]..sort();
-  return out;
-}
-
-/// Deletes oldest files in [folder] matching [extension] (by mtime) when more than [keep] exist.
-void pruneOldestFiles(
-  String folder, {
-  String extension = '.png',
-  int keep = 40,
-}) {
-  final dir = Directory(folder);
-  if (!dir.existsSync()) return;
-  final files = <(File, DateTime)>[];
-  for (final e in dir.listSync(followLinks: false)) {
-    if (e is! File || !e.path.endsWith(extension)) continue;
-    try {
-      files.add((e, e.statSync().modified));
-    } catch (_) {}
-  }
-  if (files.length <= keep) return;
-  files.sort((a, b) => a.$2.compareTo(b.$2));
-  for (final (f, _) in files.take(files.length - keep)) {
-    try {
-      f.deleteSync();
-    } catch (_) {}
-  }
-}
-
-/// Removes stale tile cache files under [cacheDir] older than [maxAge].
-/// Safe to run in a background isolate; ignores races.
-int pruneTileCache(
-  String cacheDir, {
-  Duration maxAge = const Duration(days: 30),
-}) {
-  final dir = Directory(cacheDir);
-  if (!dir.existsSync()) return 0;
-  final cutoff = DateTime.now().subtract(maxAge);
-  var removed = 0;
-  for (final e in dir.listSync(followLinks: false)) {
-    if (e is! File) continue;
-    var stale = false;
-    try {
-      stale = e.statSync().modified.isBefore(cutoff);
-    } catch (_) {}
-    if (stale) {
-      try {
-        e.deleteSync();
-        removed++;
-      } catch (_) {}
-    }
-  }
-  return removed;
-}
 
 /// File size in bytes and modification time in microseconds, or null when [path] is not a regular file.
 ({int size, int mtimeMicros})? fileStatBrief(String path) {
@@ -195,15 +110,18 @@ void replaceFolderAtomically(String tmpDir, String targetDir) {
 }
 
 /// Removes cache files/directories in [cacheDir] older than [maxAge] or exceeding [keep] newest entries.
+/// When [extension] is set, only matching regular files are considered.
 int pruneCacheEntries(
   String cacheDir, {
-  int keep = 120,
-  Duration maxAge = const Duration(days: 30),
+  int? keep = 120,
+  Duration? maxAge = const Duration(days: 30),
+  String? extension,
+  bool filesOnly = false,
 }) {
   final dir = Directory(cacheDir);
   if (!dir.existsSync()) return 0;
   final now = DateTime.now();
-  final cutoff = now.subtract(maxAge);
+  final cutoff = maxAge == null ? null : now.subtract(maxAge);
   final staleTmpCutoff = now.subtract(const Duration(minutes: 10));
   final live = <(FileSystemEntity, DateTime)>[];
   var removed = 0;
@@ -216,25 +134,28 @@ int pruneCacheEntries(
   }
 
   for (final e in dir.listSync(followLinks: false)) {
+    if ((filesOnly || extension != null) && e is! File) continue;
     final name = slashed(e.path).split('/').last;
+    if (extension != null && !name.endsWith(extension)) continue;
     DateTime mtime;
     try {
       mtime = e.statSync().modified;
     } catch (_) {
       continue;
     }
-    if (name.contains('.tmp') || name.contains('.old.')) {
+    if (extension == null &&
+        (name.contains('.tmp') || name.contains('.old.'))) {
       if (mtime.isBefore(staleTmpCutoff)) deleteEntity(e);
       continue;
     }
-    if (mtime.isBefore(cutoff)) {
+    if (cutoff != null && mtime.isBefore(cutoff)) {
       deleteEntity(e);
     } else {
       live.add((e, mtime));
     }
   }
 
-  if (live.length > keep) {
+  if (keep != null && live.length > keep) {
     live.sort((a, b) => a.$2.compareTo(b.$2));
     for (final (e, _) in live.take(live.length - keep)) {
       deleteEntity(e);

@@ -11,7 +11,7 @@ import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/controls/parameter_inference.dart'
     show seedLabel;
-import 'package:motolii/storage/io/disk.dart' show existsFile;
+import 'package:motolii/storage/io/disk.dart' show existsFile, makeTempFolder;
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/storage/shelf/shelf_disk.dart';
 import 'package:motolii/workspace/easing/ease.dart';

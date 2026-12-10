@@ -4,8 +4,8 @@
 // two-colour ramp so highlights, sheen, subsurface glow, and glass refraction read immediately.
 import 'package:motolii/bridge/engine_paths.dart' show motoliiDir;
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/io/disk.dart' show existsFile;
-import 'package:motolii/storage/media/script_files.dart' show writtenAt;
+import 'package:motolii/storage/io/disk.dart' show existsFile, modifiedOf;
+
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_media.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_queue.dart';
@@ -47,7 +47,7 @@ abstract final class MaterialTiles {
         '$motoliiDir/out/filament_webgpu/${_filamat[wears] ?? wears}.filamat';
     return tileHome(
       'material',
-      'material4|$wears|${_shows[wears]}|${existsFile(f) ? writtenAt(f).microsecondsSinceEpoch : 0}',
+      'material4|$wears|${_shows[wears]}|${existsFile(f) ? (modifiedOf(f) ?? DateTime.fromMillisecondsSinceEpoch(0)).microsecondsSinceEpoch : 0}',
     );
   });
 

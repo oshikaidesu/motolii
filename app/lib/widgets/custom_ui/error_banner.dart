@@ -1,5 +1,4 @@
-// Shared error banner and hot-reload watcher re-export for JS Custom UI scripts
-// (used by both Inspector Custom Cards and Dockable Custom Panels).
+// Shared error banner for JS Custom UI scripts (Inspector Custom Cards and Dockable Custom Panels).
 // 詳細: docs/design/custom_panels.md
 import 'package:flutter/widgets.dart';
 

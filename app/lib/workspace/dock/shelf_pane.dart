@@ -8,7 +8,6 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/dice_painter.dart';
-import 'package:motolii/widgets/painting/media.dart' show MiniSlider;
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
 import 'package:motolii/widgets/primitives/panel_header.dart';
@@ -37,6 +36,7 @@ import 'package:motolii/workspace/state/media/shelf_reads.dart'
     show elementsOf, presetsOf;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/widgets/primitives/mini_slider.dart';
 
 /// One shelf pane. [name] picks which shelf it is and [hint] is the search field's placeholder.
 class ShelfPane extends StatefulWidget {

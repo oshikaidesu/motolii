@@ -5,9 +5,9 @@ import 'package:motolii/bridge/engine_paths.dart' show motoliiOwn;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/io/disk.dart'
-    show existsFile, modifiedMicrosOf, putBounded;
-import 'package:motolii/storage/io/folder_entries.dart' show folderThere;
-import 'package:motolii/storage/media/script_files.dart' show linesOf, textOf;
+    show existsFile, modifiedMicrosOf, readTextNow;
+import 'package:motolii/storage/io/disk.dart' show existsFolder;
+import 'package:motolii/storage/media/script_files.dart' show linesOf;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
     show copyFile, makeFolder, makeFolderOf, writeText;
 import 'package:motolii/workspace/state/document/expression_engine.dart'
@@ -16,6 +16,7 @@ import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfCopyImages;
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
 
 // Any text-editable code/config backing an effect, material, expression, Vision preset, audio FX, or Vism bundle/pack.
 final _code = RegExp(
@@ -70,7 +71,7 @@ _FileMeta _fileMetaOf(String file) {
   final hit = _fileMetaCache[file];
   if (hit != null && hit.$1 == stamp) return hit.$2;
   try {
-    final text = textOf(file);
+    final text = readTextNow(file);
     final lines = text.split('\n');
     final firstLine = lines.isEmpty ? '' : lines.first.replaceAll('\r', '');
     final head = <String>[];
@@ -106,7 +107,7 @@ VismPackInfo? readVismPack(String path) {
   final cached = _vismPackCache[dir];
   if (cached != null && cached.$1 == stamp) return cached.$2;
   final hasManifest = stamp.$2 >= 0;
-  if (!hasManifest && !folderThere(dir)) {
+  if (!hasManifest && !existsFolder(dir)) {
     putBounded(_vismPackCache, dir, (stamp, null));
     return null;
   }
@@ -131,7 +132,7 @@ VismPackInfo? readVismPack(String path) {
 
   if (hasManifest) {
     try {
-      final decoded = jsonDecode(textOf(manifest));
+      final decoded = jsonDecode(readTextNow(manifest));
       if (decoded is! Map) return null;
       final rawName = decoded['name'] is String
           ? (decoded['name'] as String).trim()
@@ -482,7 +483,8 @@ void codeRename(
     told(false, 'No project open');
     return;
   }
-  final file = codeSource(word), text = codeRenamed(textOf(file), name.trim());
+  final file = codeSource(word),
+      text = codeRenamed(readTextNow(file), name.trim());
   if (codeAlone(ws, thing, word, slot)) {
     writeText(file, text);
     return codeWritten(ws, file, told);

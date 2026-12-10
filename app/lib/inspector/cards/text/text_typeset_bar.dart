@@ -19,9 +19,9 @@ import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, IconPress, Pressable, Segmented;
-import 'package:motolii/widgets/painting/media.dart' show Draw;
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart'
     show pressingDevices;

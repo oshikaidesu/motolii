@@ -8,7 +8,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/media/sign_in_script.dart';
+import 'package:motolii/storage/agent/sign_in_script.dart';
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 

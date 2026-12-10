@@ -5,7 +5,7 @@ import 'package:motolii/storage/io/disk.dart' show existsFolder;
 import 'package:motolii/storage/io/host_platform.dart' show isRooted;
 import 'package:motolii/storage/io/pasteboard_files.dart'
     show DroppedPayload, addDropInterceptor, removeDropInterceptor;
-import 'package:motolii/storage/io/reveal_in_finder.dart';
+import 'package:motolii/storage/io/open_in_host.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';

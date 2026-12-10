@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/widgets/painting/media.dart' show glyph;
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// The disclosure triangle on a card's heading.
 /// It points right when the card is folded and down when it is open, so the user can see that the card folds before touching it.

@@ -11,7 +11,6 @@ import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, IconPress, Pressable;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
-import 'package:motolii/widgets/painting/media.dart' show MiniSlider;
 import 'package:motolii/widgets/primitives/number_field.dart';
 import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart';
@@ -27,6 +26,7 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 import 'package:motolii/workspace/timeline/timeline_speed.dart';
+import 'package:motolii/widgets/primitives/mini_slider.dart';
 
 /// The timeline header. Narrow widths drop the total time, then the project name and layer summary, then the zoom slider.
 class TimelineHeader extends StatelessWidget {

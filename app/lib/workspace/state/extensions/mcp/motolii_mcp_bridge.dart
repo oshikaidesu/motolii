@@ -12,16 +12,12 @@ import 'package:motolii/bridge/motolii.dart' show Motolii;
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
-    show
-        readAgentBytes,
-        readBase64Image,
-        readOptionalTextFile,
-        resolveAgentWorkspacePath;
+    show readBase64Image, resolveAgentWorkspacePath;
 import 'package:motolii/storage/agent/agent_mcp_transport.dart';
 import 'package:motolii/storage/agent/reference_intake.dart'
     show fetchReferenceFromUrl;
 import 'package:motolii/storage/shelf/shelf_disk.dart'
-    show listFilesIn, makeFolder, pruneOldestFiles;
+    show makeFolder, pruneCacheEntries;
 import 'package:motolii/storage/shelf/shelf_tags_file.dart'
     show ownTagsOf, updateOwnTags;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
@@ -61,6 +57,8 @@ import 'package:motolii/workspace/state/extensions/mcp/motolii_ops_schema.dart'
         motoliiValidKinds,
         motoliiValidOps;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/storage/io/disk.dart'
+    show filesIn, readBytesOrNullAsync, readText;
 
 part 'motolii_mcp_edit_tools.dart';
 part 'motolii_mcp_scene_tools.dart';
@@ -593,7 +591,7 @@ class MotoliiMcpBridge {
       }
       // Keep the most recent 40 temporary MCP captures by mtime so disk usage stays bounded.
       try {
-        pruneOldestFiles(dir, extension: '.png', keep: 40);
+        pruneCacheEntries(dir, extension: '.png', keep: 40, maxAge: null);
       } catch (_) {}
     }
     return out;

@@ -8,12 +8,13 @@ import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_shelves.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/inspector/cards/text/text_ranges.dart';
-import 'package:motolii/storage/io/folder_entries.dart' show entriesKept;
+import 'package:motolii/storage/io/disk.dart'
+    show entriesKept, modifiedMicrosOf;
 import 'package:motolii/storage/io/host_platform.dart'
     show homeFolder, windowsFontFolders;
 import 'package:motolii/storage/media/picture_files.dart'
-    show featuresKept, keepFeatures, lastChangedMicros;
-import 'package:motolii/storage/io/text_file.dart' show readTextNow;
+    show featuresKept, keepFeatures;
+import 'package:motolii/storage/io/disk.dart' show readTextNow;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/media/pictures_service.dart';
@@ -339,7 +340,7 @@ Future<List<Float32List?>> fontClipLooks(
   String key(String f) {
     // The cache key is the model, the font and its modification time, as for the effect thumbnails, so only a new font is embedded.
     try {
-      return '$model\n$f\n${lastChangedMicros(f)}\n${wordOf(f, 1)} ${wordOf(f, 2)}';
+      return '$model\n$f\n${modifiedMicrosOf(f)}\n${wordOf(f, 1)} ${wordOf(f, 2)}';
     } catch (_) {
       return '';
     }

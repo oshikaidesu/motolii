@@ -7,7 +7,7 @@ import 'package:acpd/acpd.dart'
 import 'package:motolii/inspector/card_declaration.dart';
 import 'package:motolii/storage/agent/agent_files.dart'
     show imageMimeForPath, listProjectFonts, readBase64Image;
-import 'package:motolii/storage/shelf/shelf_disk.dart' show readTextIfThere;
+
 import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
@@ -27,6 +27,7 @@ import 'package:motolii/workspace/state/extensions/mcp/shelf_curation.dart'
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show isVismPackPath, vismPackCells;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/storage/io/disk.dart' show readText;
 
 /// Whether the user currently has the top-bar `CODE` workspace active.
 bool isCodeWorkspace(WorkspaceController ws) =>
@@ -298,7 +299,7 @@ Future<List<ContentBlock>> ownedFor(
     } else {
       // Inline attached text/Markdown/code reference notes (e.g. resolved X/Twitter
       // posts, GitHub/Gist code, Shadertoy/CodePen metadata) directly on Turn 0.
-      final body = readTextIfThere(path);
+      final body = readText(path);
       if (body != null && body.trim().isNotEmpty) {
         final clipped = body.length > 24000
             ? '${body.substring(0, 24000)}\n...(truncated)'

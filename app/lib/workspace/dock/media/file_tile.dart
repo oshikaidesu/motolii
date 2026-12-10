@@ -10,8 +10,9 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/disk.dart' show imageFile, readTextFileAsync;
-import 'package:motolii/storage/shelf/shelf_disk.dart' show readBytesAsync;
+import 'package:motolii/storage/io/disk.dart'
+    show readBytesOrNullAsync, readTextFileAsync;
+
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, Pressable;
@@ -25,6 +26,7 @@ import 'package:motolii/workspace/shelf/shelf_context.dart';
 import 'package:motolii/workspace/shelf/shelf_looks.dart';
 import 'package:motolii/workspace/shelf/shelf_tile.dart';
 import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 import 'package:motolii/workspace/state/media/media_service.dart'
     show
         VideoPreviewSprite,
@@ -307,7 +309,7 @@ class _SpriteImageCache {
 
   static Future<_SpriteImageEntry?> _decode(String path) async {
     try {
-      final bytes = await readBytesAsync(path);
+      final bytes = await readBytesOrNullAsync(path);
       if (bytes == null || bytes.isEmpty) return null;
       final codec = await ui.instantiateImageCodec(bytes);
       try {

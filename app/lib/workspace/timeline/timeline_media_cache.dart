@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/widgets.dart'
     show ChangeNotifier, VoidCallback, WidgetsBinding;
 
-import 'package:motolii/storage/media/media_cache_files.dart';
+import 'package:motolii/storage/io/disk.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show isConnected;
 import 'package:motolii/workspace/state/layer.dart';
@@ -204,7 +204,7 @@ class TimelineMediaCache extends ChangeNotifier {
             final read = <ui.Image>[];
             try {
               for (final p in pngs) {
-                final bytes = await readImage(p!);
+                final bytes = await readBytesAsync(p!);
                 if (_disposed || _framesAsked[l.id] != key) {
                   for (final img in read) {
                     img.dispose();
@@ -243,7 +243,7 @@ class TimelineMediaCache extends ChangeNotifier {
         ui.Codec? codec;
         try {
           codec = await ui.instantiateImageCodec(
-            await readImage(file),
+            await readBytesAsync(file),
             targetHeight: 48,
           );
           final read = (await codec.getNextFrame()).image;

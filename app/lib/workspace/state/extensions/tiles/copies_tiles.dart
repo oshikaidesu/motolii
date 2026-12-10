@@ -5,10 +5,9 @@
 import 'package:motolii/bridge/engine_paths.dart' show motoliiShelves;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
-import 'package:motolii/storage/io/disk.dart' show existsFile;
+import 'package:motolii/storage/io/disk.dart' show existsFile, modifiedOf;
 import 'package:motolii/storage/io/host_platform.dart' show slashed;
-import 'package:motolii/storage/media/script_files.dart'
-    show linesOf, writtenAt;
+import 'package:motolii/storage/media/script_files.dart' show linesOf;
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_frames.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_knob.dart';
@@ -35,7 +34,10 @@ abstract final class CopiesTiles {
 
   /// The cache path of [file]'s tile, named by its path and modification time.
   static String home(String file) => _homeCache.putIfAbsent(file, () {
-    final at = existsFile(file) ? writtenAt(file).microsecondsSinceEpoch : 0;
+    final at = existsFile(file)
+        ? (modifiedOf(file) ?? DateTime.fromMillisecondsSinceEpoch(0))
+              .microsecondsSinceEpoch
+        : 0;
     return tileHome('copies4', '$file|$at|v4');
   });
 

@@ -1,7 +1,7 @@
 // The field of the Colors shelf where a color's hex value is typed.
 import 'package:flutter/widgets.dart';
 
-import 'package:motolii/skin/hex_color.dart' show colorOfHex;
+import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
@@ -19,17 +19,12 @@ class HexField extends StatelessWidget {
   final ValueChanged<Color> onTold;
 
   void _tell(String? said) {
-    final bare = (said ?? '').trim().replaceFirst('#', ''),
-        whole = bare.length == 3
-            ? [for (final k in bare.split('')) '$k$k'].join()
-            : bare;
-    if (said == null ||
-        whole.length != 6 ||
-        colorOfHex(whole) == null ||
-        '#${whole.toLowerCase()}' == hex.toLowerCase()) {
+    final parsed = said == null ? null : colorOfHex(said, allowShort: true);
+    if (parsed == null ||
+        hexOfColor(parsed, upper: false) == hex.toLowerCase()) {
       return;
     }
-    onTold(colorOfHex(whole)!);
+    onTold(parsed);
   }
 
   @override

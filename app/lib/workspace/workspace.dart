@@ -17,7 +17,7 @@ import 'package:motolii/widgets/gestures/ime_guard.dart'
     show ImeSafeDismissAction;
 import 'package:motolii/storage/project/flutter_reload.dart'
     show consumeRestartResume, saveRestartResume, triggerFlutterReload;
-import 'package:motolii/storage/io/parent_folder.dart' show parentFolderOf;
+import 'package:motolii/storage/io/disk.dart' show parentFolderOf;
 import 'package:motolii/storage/project/motolii_pack.dart'
     show isMotoliiPackPath;
 import 'package:motolii/storage/io/pasteboard_files.dart'

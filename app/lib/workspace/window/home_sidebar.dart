@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/storage/io/disk.dart' show imageFile;
 import 'package:motolii/storage/io/host_platform.dart' show homeFolder;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
@@ -12,6 +11,7 @@ import 'package:motolii/widgets/primitives/controls.dart'
 import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
 import 'package:motolii/workspace/window/home_card.dart' show homeCaps;
 import 'package:motolii/workspace/window/home_project.dart';
+import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
 class HomeSidebar extends StatelessWidget {
   const HomeSidebar({

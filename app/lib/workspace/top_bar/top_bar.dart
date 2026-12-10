@@ -15,13 +15,12 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/io/disk.dart' show modifiedOf;
 import 'package:motolii/storage/project/flutter_reload.dart'
     show triggerFlutterReload;
-import 'package:motolii/storage/project/window_shade.dart' show syncWindowShade;
+import 'package:motolii/storage/io/window_shade.dart' show syncWindowShade;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Badge, Chip, ChipLook, IconPress, Pressable;
 import 'package:motolii/workspace/top_bar/saved_display.dart';
-import 'package:motolii/widgets/painting/media.dart' show Draw, glyph;
 import 'package:motolii/workspace/state/document/document_writes.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -30,6 +29,7 @@ import 'package:motolii/workspace/commands/undo_step_name.dart'
 import 'package:motolii/workspace/top_bar/size_chip.dart';
 import 'package:motolii/workspace/top_bar/workspace_switch.dart';
 import 'package:motolii/workspace/top_bar/zoom_readout.dart';
+import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/workspace/workspace.dart' show WorkspaceState;
 
 class TopBar extends StatelessWidget {
