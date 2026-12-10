@@ -21,6 +21,7 @@ import 'package:motolii/workspace/state/workspace_controller.dart';
 /// Ordered member layer IDs linked from [group] via `group_links`.
 List<int> linkedMembersOf(Layer group) {
   if (group.kind != LayerKind.group) return const [];
+  if (group.groupLinks.isNotEmpty) return group.groupLinks;
   final out = <int>[];
   for (final (tag, id) in group.links) {
     if (tag == 'Linked' && id > 0 && id != group.id && !out.contains(id)) {
@@ -35,7 +36,7 @@ List<Layer> linkingGroupsOf(List<Layer> layers, int memberId) => [
   for (final g in layers)
     if (g.kind == LayerKind.group &&
         g.id != memberId &&
-        g.links.any((e) => e.$1 == 'Linked' && e.$2 == memberId))
+        linkedMembersOf(g).contains(memberId))
       g,
 ];
 

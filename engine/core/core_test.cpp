@@ -273,5 +273,55 @@ TEST(CoreDocument, LiveOverlayIsolatesCommittedStateAndDrivesDagIncrementally) {
   EXPECT_EQ(fxRuns, 0);
 }
 
+TEST(CoreDocument, HierarchyIndexAndEachGroupDagPropagation) {
+  CoreDocument doc;
+  PropertyMap grpProps;
+  grpProps["shape"] = word_prop("null");
+  grpProps["group_apply"] = word_prop("each");
+  grpProps["group_links"] = word_prop("2 999 3 2 1");  // self + missing + dup
+  add_synced_layer(doc, 1, "shape", "EachGrp", LayerSpace::World25D, {},
+                   grpProps);
+  add_synced_layer(doc, 2, "shape", "MemberA", LayerSpace::World25D);
+  add_synced_layer(doc, 3, "shape", "MemberB", LayerSpace::World25D);
+  add_synced_layer(doc, 4, "shape", "Unlinked", LayerSpace::World25D);
+
+  const HierarchyIndex& h = doc.hierarchy();
+  EXPECT_TRUE(h.hasAnyEach);
+  EXPECT_TRUE(h.is_each(1));
+  EXPECT_FALSE(h.is_each(2));
+  EXPECT_EQ(h.linked_of(1), (std::vector<int>{2, 3}));
+  ASSERT_EQ(h.each_of(2).size(), 1u);
+  EXPECT_EQ(h.each_of(2)[0].group, 1);
+  EXPECT_EQ(h.each_of(2)[0].index, 0);
+  EXPECT_EQ(h.each_of(2)[0].count, 2);
+  ASSERT_EQ(h.each_of(3).size(), 1u);
+  EXPECT_EQ(h.each_of(3)[0].index, 1);
+  EXPECT_TRUE(h.each_of(4).empty());
+
+  DagGraph dag;
+  std::vector<int> transformed;
+  LayerDagHooks hooks;
+  hooks.onTransform = [&](int lid) { transformed.push_back(lid); };
+
+  auto boards = sync_document_dag(dag, doc, 0.0, 1, hooks);
+  for (uint32_t b : boards) dag.eval(b);
+  EXPECT_EQ(transformed.size(), 4u);
+
+  // Mutating the Each group's transform must dirty its linked members (2, 3)
+  // while skipping unlinked layer 4!
+  transformed.clear();
+  set_num(doc, 1, "x", 50.0);
+  boards = sync_document_dag(dag, doc, 0.0, 1, hooks);
+  for (uint32_t b : boards) dag.eval(b);
+  EXPECT_NE(std::find(transformed.begin(), transformed.end(), 1),
+            transformed.end());
+  EXPECT_NE(std::find(transformed.begin(), transformed.end(), 2),
+            transformed.end());
+  EXPECT_NE(std::find(transformed.begin(), transformed.end(), 3),
+            transformed.end());
+  EXPECT_EQ(std::find(transformed.begin(), transformed.end(), 4),
+            transformed.end());
+}
+
 }  // namespace
 }  // namespace motolii::core

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "community/absent_motion/absent_motion.h"
+#include "core/document.h"
 #include "document/evaluate/value_at.h"
 
 namespace filament {
@@ -24,26 +25,11 @@ namespace motolii {
 struct Doc;
 struct Mesh;
 
-// One `group_apply == "each"` group affecting a layer together with that
-// layer's deterministic 0-based member index and total member count.
-struct EachGroupMember {
-  int group = 0;
-  int index = 0;
-  int count = 1;
-};
+using EachGroupMember = core::EachGroupMember;
 
-// What is known of the Each-group topology and repeat copies of the project.
-// Found once and cleared at every change, unless said otherwise.
+// Repeat copies laid out by AbsentMotion effects. Each-group topology lives on
+// CoreDocument::hierarchy() (structure-versioned SSOT).
 struct DocRelations {
-  // Revision-cached Each-group membership index (cleared on document change).
-  struct EachTopology {
-    bool valid = false;
-    bool has_any = false;
-    std::unordered_map<int, std::vector<int>> linked_ids;
-    std::unordered_map<int, std::vector<EachGroupMember>> members_by_layer;
-    std::vector<int> each_groups;
-  };
-  EachTopology each_topo;
   // Copies laid out by AbsentMotion effects.
   struct AbsentKept {
     double at = -1;

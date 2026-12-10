@@ -277,7 +277,8 @@ std::vector<core::EffectStep> parse_effects_from_props(
 bool is_meta_prop(std::string_view k) {
   return k == "kind" || k == "name" || k == "parent" || k == "space" ||
          k == "post_process" || k == "start" || k == "duration" ||
-         k == "visible" || k == "fx" || k == "fx_off";
+         k == "visible" || k == "fx" || k == "fx_off" ||
+         k == "group_apply" || k == "group_links";
 }
 
 void sync_layer_meta_for_prop(core::Layer& l, const std::string& key,
@@ -302,7 +303,14 @@ void sync_layer_meta_for_prop(core::Layer& l, const std::string& key,
       parse_space(prop_word_or(l.properties, "space"), kind);
   const double defPost = space == core::LayerSpace::Screen2D ? 0.0 : 1.0;
   const bool visible = prop_num_or(l.properties, "visible", 1.0) > 0.5;
-  if (l.parent != parent || l.visible != visible || l.kind != normKind)
+  const core::GroupApply groupApply =
+      prop_word_or(l.properties, "group_apply") == "each"
+          ? core::GroupApply::Each
+          : core::GroupApply::Composite;
+  std::vector<int> groupLinks = core::parse_group_links(
+      prop_word_or(l.properties, "group_links"), l.id);
+  if (l.parent != parent || l.visible != visible || l.kind != normKind ||
+      l.groupApply != groupApply || l.groupLinks != groupLinks)
     structChanged = true;
   l.kind = normKind;
   l.name = prop_word_or(l.properties, "name", "");
@@ -315,6 +323,8 @@ void sync_layer_meta_for_prop(core::Layer& l, const std::string& key,
   l.duration = rawDur > 0.0 ? std::max(core::kMinLayerDuration, rawDur)
                             : core::kDefaultLayerDuration;
   l.visible = visible;
+  l.groupApply = groupApply;
+  l.groupLinks = std::move(groupLinks);
   if (key == "fx" || key == "fx_off") {
     std::vector<core::EffectStep> nextEffects =
         parse_effects_from_props(l.properties);
@@ -967,7 +977,46 @@ int doc_duplicate_layer(Doc& d, int src_layer) {
 bool doc_erase_layer(Doc& d, int layer) {
   return doc_mutate_core(d, [&] {
     d.core.erase_layer_entry(layer);
-    return flush_layer_to_sqlite(d.file, layer, nullptr);
+    if (!flush_layer_to_sqlite(d.file, layer, nullptr)) return false;
+    // Prune references to the erased layer from other groups' `group_links`
+    // atomically inside the same transaction so undo restores both together.
+    std::vector<std::pair<int, std::vector<int>>> pruneTargets;
+    for (const auto& [otherId, l] : d.core.layers()) {
+      if (otherId <= 0 || l.groupLinks.empty()) continue;
+      if (std::find(l.groupLinks.begin(), l.groupLinks.end(), layer) ==
+          l.groupLinks.end())
+        continue;
+      std::vector<int> kept;
+      kept.reserve(l.groupLinks.size());
+      for (int id : l.groupLinks)
+        if (id != layer) kept.push_back(id);
+      pruneTargets.emplace_back(otherId, std::move(kept));
+    }
+    for (const auto& [gid, kept] : pruneTargets) {
+      const std::string formatted = core::format_group_links(kept);
+      const bool mutated = d.core.mutate_layer_property(
+          gid, "group_links",
+          [&](core::PropertyMap& props, const std::string& k) {
+            if (formatted.empty()) return props.erase(k) > 0;
+            core::Property& p = props[k];
+            p.hasWord = true;
+            p.isWord = true;
+            p.word = formatted;
+            p.keyframes.clear();
+            clear_numeric(p);
+            p.hasExplicitEasing = false;
+            finalize_single_prop(props, k, p);
+            return true;
+          },
+          [&](core::Layer& l, uint64_t& clock, bool& structChanged) {
+            sync_layer_meta_for_prop(l, "group_links", clock, structChanged);
+          });
+      if (mutated &&
+          !flush_property_to_sqlite(d.file, gid, "group_links",
+                                    find_layer_prop(d.core, gid, "group_links")))
+        return false;
+    }
+    return true;
   });
 }
 

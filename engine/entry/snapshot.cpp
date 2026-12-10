@@ -110,6 +110,12 @@ void snapshot_layer(Motolii* m, int layer, SnapshotWriter& w,
     w.Key("cards"), w.String(motolii_cards(m, layer));
     w.Key("more"), w.String(motolii_cards_more(m, layer));
     w.Key("fx"), w.String(motolii_fx_titles(m, layer));
+    const core::HierarchyIndex& hier = d.core.hierarchy();
+    w.Key("groupApply"),
+        w.String(hier.is_each(layer) ? "each" : "composite");
+    w.Key("groupLinks"), w.StartArray();
+    for (int id : hier.linked_of(layer)) w.Int(id);
+    w.EndArray();
   }
   if (!skipStaticKeys) {
     // Build `stretches` and distinct `keys` directly from CoreDocument (0 SQL).

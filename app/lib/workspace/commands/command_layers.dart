@@ -27,6 +27,7 @@ import 'package:motolii/workspace/timeline/timeline_selection.dart'
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
     show easeStretches;
 import 'package:motolii/workspace/workspace.dart';
+import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentPoint;
 
@@ -39,6 +40,15 @@ String sanitizeElementName(String raw) {
   return cleaned.isEmpty ? 'Element' : cleaned;
 }
 
+bool _hasAncestorIn(WorkspaceController ws, int id, Set<int> set) {
+  var up = stageParentOf(ws, id);
+  for (var hop = 0; up > 0 && hop < 64; hop++) {
+    if (set.contains(up)) return true;
+    up = stageParentOf(ws, up);
+  }
+  return false;
+}
+
 extension LayerCommands on WorkspaceState {
   Map<String, VoidCallback> layerCommands() {
     final ws = this.ws;
@@ -48,8 +58,20 @@ extension LayerCommands on WorkspaceState {
     // then shows the others within it, or cuts them out. The engine side is group_mask in document/evaluate/evaluate.h.
     // See docs/design/alight_motion_ui.md.
     void group(String mask) {
-      final all = pickedLayers();
-      if (!projectOpen(ws) || all.isEmpty) return;
+      final rawAll = pickedLayers();
+      if (!projectOpen(ws) || rawAll.isEmpty) return;
+      final pickedSet = rawAll.toSet();
+      // Keep only top-level selected items (skip children whose ancestor is also
+      // selected so nested hierarchies stay intact instead of flattening).
+      final all = <int>[
+        for (final t in rawAll)
+          if (!_hasAncestorIn(ws, t, pickedSet)) t,
+      ];
+      if (all.isEmpty) return;
+      final firstParent = stageParentOf(ws, all.first);
+      final commonParent = all.every((t) => stageParentOf(ws, t) == firstParent)
+          ? firstParent
+          : 0;
       final frames = [for (final t in all) ?layerBounds(ws, t)];
       final c = frames.isEmpty
           ? Offset(
@@ -100,6 +122,9 @@ extension LayerCommands on WorkspaceState {
       final centre = ws.composition.size.center(Offset.zero);
       setNumber(ws, -1, 'x', (c.dx - centre.dx) / ppu);
       setNumber(ws, -1, 'y', (centre.dy - c.dy) / ppu);
+      if (commonParent > 0) {
+        setNumber(ws, -1, 'parent', commonParent.toDouble());
+      }
       for (final t in all) {
         // Each layer follows the group and stays where it is.
         followLastAdded(ws, t);
@@ -282,12 +307,22 @@ extension LayerCommands on WorkspaceState {
             if (layerWord(ws, g, 'shape') == 'null') g,
         ];
         if (groups.isEmpty) return;
+        final groupSet = groups.toSet();
         final kids = <int>[];
         groupBegin(ws);
         for (final g in groups) {
-          final grandParent = stageParentOf(ws, g);
+          // Walk past any ancestor group that is also being ungrouped so no child
+          // ever receives a deleted group as its new parent.
+          var grandParent = stageParentOf(ws, g);
+          for (
+            var hop = 0;
+            grandParent > 0 && groupSet.contains(grandParent) && hop < 64;
+            hop++
+          ) {
+            grandParent = stageParentOf(ws, grandParent);
+          }
           for (final t in stageLayers(ws)) {
-            if (stageParentOf(ws, t) == g) {
+            if (stageParentOf(ws, t) == g && !groupSet.contains(t)) {
               setNumber(ws, t, 'parent', grandParent.toDouble());
               kids.add(t);
             }

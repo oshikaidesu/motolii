@@ -13,6 +13,7 @@ import 'package:motolii/workspace/stage/camera_gestures.dart'
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart' show SnapGap;
 import 'package:motolii/workspace/stage/stage_tokens.dart';
+import 'package:motolii/workspace/stage/stage_trail.dart' show StageTrailData;
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/state/stage/art_scene.dart';
 import 'package:motolii/workspace/state/layer.dart';
@@ -105,7 +106,7 @@ class ViewPainter extends CustomPainter {
   final bool keepCameraGizmos;
 
   /// The selected layer's path over time in canvas coordinates, or null if it does not move or is not read yet.
-  final List<Offset>? trail;
+  final StageTrailData? trail;
 
   /// The id of the selected layer's parent. Its frame is drawn grey
   final int? parent;
@@ -150,10 +151,12 @@ class ViewPainter extends CustomPainter {
     if (safe && scene.gizmos.isEmpty) _safe(c, comp);
     c.restore();
     _guides(c);
-    if (!hideGizmos && trail != null && trail!.length > 1) {
-      final w = trail!;
-      // Hairline path + time-sampled velocity dots (dense = slow, spaced = fast), hollow start -> solid end.
-      final pts = [for (final q in w) v.toScreen(q)];
+    if (!hideGizmos && trail != null && trail!.points.length > 1) {
+      final t = trail!;
+      // Hairline path + time-sampled velocity dots (dense = slow, spaced = fast).
+      // Keyframe diamonds are painted ONLY at real position-keyframe coordinates so
+      // procedural paths (signals / each-group) never show fake diamonds at 0 keys.
+      final pts = [for (final q in t.points) v.toScreen(q)];
       final accent = WindowTokens.accent;
       c.drawPoints(
         PointMode.polygon,
@@ -168,20 +171,38 @@ class ViewPainter extends CustomPainter {
         c.drawCircle(p, 1.5, dot);
         prev = p;
       }
-      final start = pts.first, end = pts.last;
-      void drawDiamond(Offset o, double r, {required bool filled}) {
-        final d = Path()
-          ..moveTo(o.dx, o.dy - r)
-          ..lineTo(o.dx + r, o.dy)
-          ..lineTo(o.dx, o.dy + r)
-          ..lineTo(o.dx - r, o.dy)
-          ..close();
-        c.drawPath(d, Paint()..color = filled ? accent : Grey.g07);
-        c.drawPath(d, linePaint(filled ? Grey.g00 : accent, 1.3));
-      }
+      if (t.keyPoints.isNotEmpty) {
+        void drawDiamond(Offset o, double r, {required bool filled}) {
+          final d = Path()
+            ..moveTo(o.dx, o.dy - r)
+            ..lineTo(o.dx + r, o.dy)
+            ..lineTo(o.dx, o.dy + r)
+            ..lineTo(o.dx - r, o.dy)
+            ..close();
+          c.drawPath(d, Paint()..color = filled ? accent : Grey.g07);
+          c.drawPath(d, linePaint(filled ? Grey.g00 : accent, 1.3));
+        }
 
-      drawDiamond(start, 4.0, filled: false);
-      drawDiamond(end, 4.2, filled: true);
+        for (var i = 0; i < t.keyPoints.length; i++) {
+          drawDiamond(
+            v.toScreen(t.keyPoints[i]),
+            4.0,
+            filled: i == t.keyPoints.length - 1,
+          );
+        }
+      } else {
+        // Procedural path endpoint hint (subtle circle, never a keyframe diamond).
+        c.drawCircle(
+          pts.first,
+          2.2,
+          linePaint(accent.withValues(alpha: .65), 1.1),
+        );
+        c.drawCircle(
+          pts.last,
+          2.4,
+          Paint()..color = accent.withValues(alpha: .8),
+        );
+      }
     }
     if (met.$1 case final x?) {
       c.drawLine(

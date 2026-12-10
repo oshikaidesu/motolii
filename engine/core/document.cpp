@@ -3,13 +3,73 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <unordered_set>
 
 namespace motolii::core {
 
+std::vector<int> parse_group_links(std::string_view raw, int selfId) {
+  std::vector<int> out;
+  if (raw.empty()) return out;
+  size_t i = 0;
+  const size_t n = raw.size();
+  while (i < n) {
+    while (i < n &&
+           (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r'))
+      ++i;
+    if (i >= n) break;
+    size_t start = i;
+    while (i < n && raw[i] != ' ' && raw[i] != '\t' && raw[i] != '\n' &&
+           raw[i] != '\r')
+      ++i;
+    long val = 0;
+    bool valid = (i > start);
+    for (size_t k = start; k < i; ++k) {
+      if (raw[k] < '0' || raw[k] > '9') {
+        valid = false;
+        break;
+      }
+      val = val * 10 + (raw[k] - '0');
+      if (val > 2000000000L) {
+        valid = false;
+        break;
+      }
+    }
+    if (!valid || val <= 0 || (int)val == selfId) continue;
+    const int lid = (int)val;
+    if (std::find(out.begin(), out.end(), lid) == out.end()) out.push_back(lid);
+  }
+  return out;
+}
+
+std::string format_group_links(const std::vector<int>& ids) {
+  std::string out;
+  for (size_t i = 0; i < ids.size(); ++i) {
+    if (i > 0) out.push_back(' ');
+    out += std::to_string(ids[i]);
+  }
+  return out;
+}
+
 namespace {
 
+GroupApply extract_group_apply(const PropertyMap& props) {
+  const auto it = props.find("group_apply");
+  return (it != props.end() && it->second.hasWord && it->second.word == "each")
+             ? GroupApply::Each
+             : GroupApply::Composite;
+}
+
+std::vector<int> extract_group_links(const PropertyMap& props, int selfId) {
+  const auto it = props.find("group_links");
+  if (it == props.end() || !it->second.hasWord || it->second.word.empty())
+    return {};
+  return parse_group_links(it->second.word, selfId);
+}
+
 bool is_dag_edge_prop(const std::string& name) {
-  return name == "shape" || name == "kind" || name == "deposit_field" ||
+  return name == "shape" || name == "kind" || name == "group_apply" ||
+         name == "group_links" || name == "deposit_field" ||
          name == "temporal_mode" || name == "temporal_field" ||
          name.find("effect_mask") != std::string::npos ||
          name.find("picture_ref") != std::string::npos;
@@ -57,9 +117,15 @@ bool CoreDocument::apply_layer_diff(
   bool anyChanged = false;
   const std::string normKind =
       explicitId == 0 ? "stage" : (kind.empty() ? "shape" : kind);
+  const GroupApply nextGroupApply =
+      explicitId > 0 ? extract_group_apply(properties) : GroupApply::Composite;
+  std::vector<int> nextGroupLinks =
+      explicitId > 0 ? extract_group_links(properties, explicitId)
+                     : std::vector<int>{};
   structChanged = explicitId > 0 &&
                   (prev.parent != parent || prev.visible != visible ||
-                   prev.kind != normKind);
+                   prev.kind != normKind || prev.groupApply != nextGroupApply ||
+                   prev.groupLinks != nextGroupLinks);
   const double normStart = std::max(0.0, std::isfinite(start) ? start : 0.0);
   const double normDuration =
       (std::isfinite(duration) && duration > 0.0)
@@ -69,7 +135,8 @@ bool CoreDocument::apply_layer_diff(
       prev.parent != parent || prev.kind != normKind || prev.name != name ||
       prev.space != space || prev.postProcess != postProcess ||
       prev.start != normStart || prev.duration != normDuration ||
-      prev.visible != visible;
+      prev.visible != visible || prev.groupApply != nextGroupApply ||
+      prev.groupLinks != nextGroupLinks;
   dst.id = explicitId;
   dst.parent = parent;
   dst.kind = normKind;
@@ -79,6 +146,8 @@ bool CoreDocument::apply_layer_diff(
   dst.start = normStart;
   dst.duration = normDuration;
   dst.visible = visible;
+  dst.groupApply = nextGroupApply;
+  dst.groupLinks = std::move(nextGroupLinks);
   if (metaChanged) anyChanged = true;
 
   std::vector<EffectStep> nextEffects = effects;
@@ -167,6 +236,10 @@ bool CoreDocument::sync_layer(
     l.start = start;
     l.duration = duration;
     l.visible = visible;
+    l.groupApply =
+        explicitId > 0 ? extract_group_apply(properties) : GroupApply::Composite;
+    l.groupLinks = explicitId > 0 ? extract_group_links(properties, explicitId)
+                                  : std::vector<int>{};
     l.version = ++versionClock_;
     l.effects = effects;
     for (EffectStep& s : l.effects) s.version = ++versionClock_;
@@ -542,6 +615,180 @@ bool CoreDocument::property_is_animated(int layerId,
   const auto it = l->properties.find(name);
   if (it == l->properties.end()) return false;
   return it->second.keyframes.size() > 1;
+}
+
+bool HierarchyIndex::is_each(int group) const {
+  if (!hasAnyEach || group <= 0) return false;
+  return std::find(eachGroups.begin(), eachGroups.end(), group) !=
+         eachGroups.end();
+}
+
+const std::vector<int>& HierarchyIndex::linked_of(int group) const {
+  static const std::vector<int> kEmpty;
+  const auto it = linkedIds.find(group);
+  return it == linkedIds.end() ? kEmpty : it->second;
+}
+
+const std::vector<EachGroupMember>& HierarchyIndex::each_of(int layer) const {
+  static const std::vector<EachGroupMember> kEmpty;
+  if (!hasAnyEach || layer <= 0) return kEmpty;
+  const auto it = eachByLayer.find(layer);
+  return it == eachByLayer.end() ? kEmpty : it->second;
+}
+
+std::vector<int> HierarchyIndex::descendants_of(int root) const {
+  std::vector<int> out;
+  if (root <= 0) return out;
+  std::unordered_set<int> visited;
+  visited.insert(root);
+  std::vector<int> stack;
+  stack.push_back(root);
+  while (!stack.empty()) {
+    const int cur = stack.back();
+    stack.pop_back();
+    const auto cit = directChildren.find(cur);
+    if (cit == directChildren.end()) continue;
+    for (int child : cit->second) {
+      if (visited.insert(child).second) {
+        out.push_back(child);
+        stack.push_back(child);
+      }
+    }
+  }
+  return out;
+}
+
+const HierarchyIndex& CoreDocument::hierarchy() const {
+  if (hierarchyCache_.version == structureVersion_) return hierarchyCache_;
+
+  HierarchyIndex& idx = hierarchyCache_;
+  idx.version = structureVersion_;
+  idx.hasAnyEach = false;
+  idx.directChildren.clear();
+  idx.linkedIds.clear();
+  idx.eachGroups.clear();
+  idx.eachByLayer.clear();
+
+  if (order_.empty()) return idx;
+
+  std::unordered_set<int> existing(order_.begin(), order_.end());
+  std::unordered_map<int, int> parentByLayer;
+  parentByLayer.reserve(order_.size());
+
+  auto is_null_group = [](const Layer* l) {
+    if (!l) return false;
+    const auto sit = l->properties.find("shape");
+    return sit != l->properties.end() && sit->second.hasWord &&
+           sit->second.word == "null";
+  };
+
+  for (const int id : order_) {
+    const Layer* l = layer(id);
+    if (!l) continue;
+    if (l->parent > 0 && l->parent != id) {
+      parentByLayer[id] = l->parent;
+      idx.directChildren[l->parent].push_back(id);
+    }
+    if (is_null_group(l)) {
+      if (!l->groupLinks.empty()) {
+        std::vector<int> liveLinks;
+        liveLinks.reserve(l->groupLinks.size());
+        for (const int target : l->groupLinks) {
+          if (target > 0 && target != id && existing.count(target))
+            liveLinks.push_back(target);
+        }
+        if (!liveLinks.empty())
+          idx.linkedIds.emplace(id, std::move(liveLinks));
+      }
+      if (l->groupApply == GroupApply::Each) idx.eachGroups.push_back(id);
+    }
+  }
+
+  if (idx.eachGroups.empty()) return idx;
+  idx.hasAnyEach = true;
+
+  std::unordered_map<int, std::vector<int>> groupMembers;
+  groupMembers.reserve(idx.eachGroups.size());
+  std::unordered_map<int, std::vector<int>> linkedGroupsByTarget;
+  std::unordered_set<int> eachSet(idx.eachGroups.begin(), idx.eachGroups.end());
+
+  for (const int g : idx.eachGroups) {
+    std::vector<int> members;
+    if (const auto lit = idx.linkedIds.find(g); lit != idx.linkedIds.end()) {
+      members = lit->second;
+      for (const int target : lit->second)
+        linkedGroupsByTarget[target].push_back(g);
+    }
+    if (const auto cit = idx.directChildren.find(g);
+        cit != idx.directChildren.end()) {
+      for (const int child : cit->second) {
+        if (child != g &&
+            std::find(members.begin(), members.end(), child) == members.end())
+          members.push_back(child);
+      }
+    }
+    groupMembers.emplace(g, std::move(members));
+  }
+
+  std::vector<int> chain;
+  chain.reserve(8);
+  for (const int lid : order_) {
+    if (eachSet.count(lid)) continue;
+    chain.clear();
+    chain.push_back(lid);
+    for (int cur = lid, n = 0; n < 64; ++n) {
+      const auto pit = parentByLayer.find(cur);
+      if (pit == parentByLayer.end() || pit->second <= 0) break;
+      const int up = pit->second;
+      if (std::find(chain.begin(), chain.end(), up) != chain.end()) break;
+      chain.push_back(up);
+      cur = up;
+    }
+
+    std::vector<EachGroupMember> out;
+    const auto addGroup = [&](int g) {
+      for (const auto& e : out)
+        if (e.group == g) return;
+      const auto& members = groupMembers[g];
+      int memberIdx = 0;
+      for (size_t i = 0; i < members.size(); ++i) {
+        if (std::find(chain.begin(), chain.end(), members[i]) != chain.end()) {
+          memberIdx = (int)i;
+          break;
+        }
+      }
+      out.push_back(
+          EachGroupMember{g, memberIdx, std::max(1, (int)members.size())});
+    };
+
+    for (size_t i = 1; i < chain.size(); ++i) {
+      if (eachSet.count(chain[i])) addGroup(chain[i]);
+    }
+    if (!linkedGroupsByTarget.empty()) {
+      bool anyLinked = false;
+      for (const int c : chain) {
+        if (linkedGroupsByTarget.count(c)) {
+          anyLinked = true;
+          break;
+        }
+      }
+      if (anyLinked) {
+        for (const int g : idx.eachGroups) {
+          if (g == lid) continue;
+          const auto lit = idx.linkedIds.find(g);
+          if (lit == idx.linkedIds.end()) continue;
+          for (const int id : lit->second) {
+            if (std::find(chain.begin(), chain.end(), id) != chain.end()) {
+              addGroup(g);
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (!out.empty()) idx.eachByLayer.emplace(lid, std::move(out));
+  }
+  return idx;
 }
 
 }  // namespace motolii::core

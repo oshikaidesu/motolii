@@ -346,6 +346,8 @@ class ProjectReader {
     final keys = <int>{
       for (final s in m.layerKeyTimes(t)) (s * _frameRate).round(),
     }.toList()..sort();
+    final groupLinks = m.groupLinks(t);
+    final groupEach = m.isGroupEach(t);
     final resolvedKind = switch (kind) {
       'text' => LayerKind.text,
       'camera' => LayerKind.camera,
@@ -354,9 +356,7 @@ class ProjectReader {
       'video' || 'image' => LayerKind.image,
       'shape'
           when m.word(t, 'shape') == 'null' &&
-              (_holding.contains(t) ||
-                  m.word(t, 'group_apply') == 'each' ||
-                  m.word(t, 'group_links').trim().isNotEmpty) =>
+              (_holding.contains(t) || groupEach || groupLinks.isNotEmpty) =>
         LayerKind.group,
       _ => LayerKind.shape,
     };
@@ -389,7 +389,9 @@ class ProjectReader {
           ),
       ],
       form: _formOf(m, t),
-      links: _linksOf(m, t),
+      links: _linksOf(m, t, groupLinks),
+      groupLinks: groupLinks,
+      groupEach: groupEach,
       lanes: _lanesOf(m, t),
       retimed: [
         for (final n in const ['retime_in', 'retime_out'])
@@ -441,16 +443,15 @@ class ProjectReader {
     );
   }
 
-  static List<(String, int)> _linksOf(Motolii m, int t) => [
-    for (final n in m.values(t))
-      if (m.shown(n) case final s? when s.look == 'thing')
-        if ((m.value(t, n, 0) ?? 0).round() case final o when m.has(o))
-          (s.label, o),
-    if (m.word(t, 'shape') == 'null')
-      for (final tok in m.word(t, 'group_links').split(RegExp(r'\s+')))
-        if (int.tryParse(tok) case final o? when o > 0 && o != t && m.has(o))
-          ('Linked', o),
-  ];
+  static List<(String, int)> _linksOf(Motolii m, int t, List<int> groupLinks) =>
+      [
+        for (final n in m.values(t))
+          if (m.shown(n) case final s? when s.look == 'thing')
+            if ((m.value(t, n, 0) ?? 0).round() case final o when m.has(o))
+              (s.label, o),
+        for (final o in groupLinks)
+          if (o > 0 && o != t && m.has(o)) ('Linked', o),
+      ];
 
   // Properties with keyframes (and a sketch's lines), in the layer's own order.
   static List<Lane> _lanesOf(Motolii m, int t) {

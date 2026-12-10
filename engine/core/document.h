@@ -23,6 +23,23 @@ enum class LayerSpace : uint8_t {
   World3D = 2,
 };
 
+enum class GroupApply : uint8_t {
+  Composite = 0,
+  Each = 1,
+};
+
+// One `group_apply == "each"` group affecting a layer together with that
+// layer's deterministic 0-based member index and total member count.
+struct EachGroupMember {
+  int group = 0;
+  int index = 0;
+  int count = 1;
+};
+
+// Canonical parser/formatter for space-separated positive layer IDs in `group_links`.
+std::vector<int> parse_group_links(std::string_view raw, int selfId);
+std::string format_group_links(const std::vector<int>& ids);
+
 // Transition mode between two keyframed or signal-morphed states.
 enum class Transition : uint8_t {
   Auto = 0,
@@ -110,9 +127,27 @@ struct Layer {
   }
   double end_time() const { return range_end_sec(time_range()); }
   bool visible = true;
+  GroupApply groupApply = GroupApply::Composite;
+  std::vector<int> groupLinks;
   uint64_t version = 1;
   PropertyMap properties;
   std::vector<EffectStep> effects;
+};
+
+// Structure-versioned hierarchy & Each-group topology SSOT derived directly
+// from CoreDocument (including any active live overlays).
+struct HierarchyIndex {
+  uint64_t version = 0;
+  bool hasAnyEach = false;
+  std::unordered_map<int, std::vector<int>> directChildren;
+  std::unordered_map<int, std::vector<int>> linkedIds;
+  std::vector<int> eachGroups;
+  std::unordered_map<int, std::vector<EachGroupMember>> eachByLayer;
+
+  bool is_each(int group) const;
+  const std::vector<int>& linked_of(int group) const;
+  const std::vector<EachGroupMember>& each_of(int layer) const;
+  std::vector<int> descendants_of(int root) const;
 };
 
 // Fast in-memory composition model, non-destructive live drag overlays, and
@@ -133,6 +168,7 @@ class CoreDocument {
   const Layer* committed_layer(int layerId) const;
   const std::map<int, Layer>& layers() const { return layers_; }
   const std::vector<int>& layer_order() const { return order_; }
+  const HierarchyIndex& hierarchy() const;
 
   // Non-destructive live drag/preview overlays: `layer()` and `eval_*()` read
   // overlays transparently, while `committed_layer()`, `layers()`, and
@@ -201,6 +237,7 @@ class CoreDocument {
   uint64_t revision_ = 1;
   uint64_t structureVersion_ = 1;
   uint64_t versionClock_ = 1;
+  mutable HierarchyIndex hierarchyCache_;
 };
 
 }  // namespace motolii::core

@@ -494,6 +494,48 @@ bool doc_say(Doc& d, int layer, const char* name, const char* word) {
       }
     }
   }
+  // Switching a Group from Composite to Each transfers its centroid offset
+  // (x, y, z) onto its direct children and zeroes the group's own offset so
+  // existing children stay put AND subsequent group_links never fly away.
+  if (!strcmp(name, "group_apply") && word && layer > 0 &&
+      !strcmp(word, "each") && doc_knows(d, layer, name, nullptr, word)) {
+    const bool wasEach = doc_literal_word(d, layer, "group_apply") == "each";
+    if (!wasEach) {
+      const double now = d.stage ? d.stage->now : 0.0;
+      const double gx = doc_number(d, layer, "x", now, 0.0);
+      const double gy = doc_number(d, layer, "y", now, 0.0);
+      const double gz = doc_number(d, layer, "z", now, 0.0);
+      const bool hasShift = std::fabs(gx) > 1e-6 || std::fabs(gy) > 1e-6 ||
+                            std::fabs(gz) > 1e-6;
+      if (hasShift && !doc_keys(d, layer, "x") && !doc_keys(d, layer, "y") &&
+          !doc_keys(d, layer, "z")) {
+        doc_core_refresh(d);
+        std::vector<int> directKids;
+        for (const auto& [cid, cl] : d.core.layers()) {
+          if (cid > 0 && cl.parent == layer) directKids.push_back(cid);
+        }
+        doc_act(d);
+        bool ok = doc_write_word(d, layer, name, word);
+        const char* const axes[3] = {"x", "y", "z"};
+        const double deltas[3] = {gx, gy, gz};
+        for (int cid : directKids) {
+          for (int a = 0; ok && a < 3; ++a) {
+            if (std::fabs(deltas[a]) <= 1e-6) continue;
+            ok = doc_keys(d, cid, axes[a])
+                     ? doc_transform_prop(d, cid, axes[a], 1.0, deltas[a])
+                     : doc_set(d, cid, axes[a],
+                               doc_number(d, cid, axes[a], now, 0.0) +
+                                   deltas[a]);
+          }
+        }
+        for (int a = 0; ok && a < 3; ++a) {
+          if (std::fabs(deltas[a]) > 1e-6) ok = doc_set(d, layer, axes[a], 0.0);
+        }
+        if (!ok) d.act.ok = false;
+        return doc_acted(d) && ok;
+      }
+    }
+  }
   if (doc_knows(d, layer, name, nullptr, word)) {
     DocScript* sc =
         !strcmp(name, "script") && doc_word(d, layer, "kind") == "solid"

@@ -464,5 +464,85 @@ TEST(TimelineInvariants, EveryAddedKindGetsFiniteDurationAndFitSceneEndActionWor
   EXPECT_NEAR(doc_lasts(*mc.d, light), core::kDefaultLayerDuration, 1e-6);
 }
 
+TEST(TimelineInvariants, GroupParentCompositeToEachAndErasePruneNoJump) {
+  MessyCompDoc mc;
+  // 1. Composite -> Each centroid transfer preserves direct children's world
+  // position and resets the group transform to (0,0,0) so newly linked layers
+  // never jump.
+  const int grp = doc_add(*mc.d, "shape", "null");
+  const int child = doc_add(*mc.d, "shape", "rect");
+  const int outsider = doc_add(*mc.d, "shape", "circle");
+  ASSERT_GT(grp, 0);
+  ASSERT_GT(child, 0);
+  ASSERT_GT(outsider, 0);
+  ASSERT_TRUE(doc_set(*mc.d, grp, "x", 0.4));
+  ASSERT_TRUE(doc_set(*mc.d, grp, "y", -0.25));
+  ASSERT_TRUE(doc_set(*mc.d, child, "x", 0.1));
+  ASSERT_TRUE(doc_set(*mc.d, child, "y", 0.35));
+  ASSERT_TRUE(doc_set(*mc.d, outsider, "x", -0.3));
+  ASSERT_TRUE(doc_set(*mc.d, outsider, "y", 0.2));
+  ASSERT_TRUE(doc_parent(*mc.d, child, grp));
+  mc.SyncShown();
+
+  const auto worldXY = [&](int id, double at) {
+    const auto m = doc_place(*mc.d, id, at);
+    return std::pair<double, double>{m[3][0], m[3][1]};
+  };
+  const auto childBefore = worldXY(child, 0.0);
+  const auto outsiderBefore = worldXY(outsider, 0.0);
+
+  // Switch grp from composite -> each: child must stay at exact same world XY
+  // and grp's (x, y) must be zeroed.
+  ASSERT_TRUE(doc_say(*mc.d, grp, "group_apply", "each"));
+  mc.SyncShown();
+  EXPECT_NEAR(doc_number(*mc.d, grp, "x", 0.0, 0.0), 0.0, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, grp, "y", 0.0, 0.0), 0.0, 1e-6);
+  const auto childAfterEach = worldXY(child, 0.0);
+  EXPECT_NEAR(childAfterEach.first, childBefore.first, 1e-5);
+  EXPECT_NEAR(childAfterEach.second, childBefore.second, 1e-5);
+
+  // Linking outsider into the now-zeroed Each group must NOT make outsider jump!
+  ASSERT_TRUE(
+      doc_say(*mc.d, grp, "group_links", std::to_string(outsider).c_str()));
+  mc.SyncShown();
+  const auto outsiderAfterLink = worldXY(outsider, 0.0);
+  EXPECT_NEAR(outsiderAfterLink.first, outsiderBefore.first, 1e-5);
+  EXPECT_NEAR(outsiderAfterLink.second, outsiderBefore.second, 1e-5);
+  EXPECT_EQ(doc_group_linked_ids(*mc.d, grp), (std::vector<int>{outsider}));
+
+  // 2. Erasing outsider automatically prunes it from grp's group_links, and
+  // undo restores both the layer and the link atomically.
+  ASSERT_TRUE(doc_remove(*mc.d, outsider));
+  mc.SyncShown();
+  EXPECT_TRUE(doc_group_linked_ids(*mc.d, grp).empty());
+  EXPECT_TRUE(doc_word(*mc.d, grp, "group_links").empty());
+  ASSERT_TRUE(doc_undo(*mc.d));
+  mc.SyncShown();
+  EXPECT_EQ(doc_group_linked_ids(*mc.d, grp), (std::vector<int>{outsider}));
+
+  // 3. Parenting a keyed-size layer onto an animated + scaled parent preserves
+  // world XY at every keyframe time and scales keyed size cleanly.
+  const int animParent = doc_add(*mc.d, "shape", "rect");
+  const int keyedChild = doc_add(*mc.d, "shape", "circle");
+  ASSERT_TRUE(doc_key(*mc.d, animParent, "x", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(*mc.d, animParent, "x", 2.0, 0.5));
+  ASSERT_TRUE(doc_set(*mc.d, animParent, "size", 2.0));
+  ASSERT_TRUE(doc_key(*mc.d, keyedChild, "x", 0.0, 0.2));
+  ASSERT_TRUE(doc_key(*mc.d, keyedChild, "x", 2.0, 0.6));
+  ASSERT_TRUE(doc_key(*mc.d, keyedChild, "size", 0.0, 1.0));
+  ASSERT_TRUE(doc_key(*mc.d, keyedChild, "size", 2.0, 2.0));
+  mc.SyncShown();
+  const auto kc0Before = worldXY(keyedChild, 0.0);
+  const auto kc2Before = worldXY(keyedChild, 2.0);
+  ASSERT_TRUE(doc_parent(*mc.d, keyedChild, animParent));
+  mc.SyncShown();
+  const auto kc0After = worldXY(keyedChild, 0.0);
+  const auto kc2After = worldXY(keyedChild, 2.0);
+  EXPECT_NEAR(kc0After.first, kc0Before.first, 1e-4);
+  EXPECT_NEAR(kc2After.first, kc2Before.first, 1e-4);
+  EXPECT_NEAR(doc_number(*mc.d, keyedChild, "size", 0.0, 1.0), 0.5, 1e-4);
+  EXPECT_NEAR(doc_number(*mc.d, keyedChild, "size", 2.0, 1.0), 1.0, 1e-4);
+}
+
 }  // namespace
 }  // namespace motolii

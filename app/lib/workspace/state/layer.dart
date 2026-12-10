@@ -49,6 +49,8 @@ class Layer {
     this.stretches = const [],
     this.form,
     this.links = const [],
+    this.groupLinks = const [],
+    this.groupEach = false,
     this.lanes = const [],
     this.retimed = const [],
     this.media,
@@ -82,6 +84,12 @@ class Layer {
   /// The layers it points at, each with its label (Parent, Join, Into...).
   final List<(String, int)> links;
 
+  /// Typed member layer IDs linked from a group layer (`group_links` SSOT).
+  final List<int> groupLinks;
+
+  /// Whether a group layer applies transforms/effects per member (`Each` mode).
+  final bool groupEach;
+
   /// Its properties with keyframes (and a sketch's lines), in its own order: each a lane under its row
   final List<Lane> lanes;
 
@@ -109,6 +117,8 @@ class Layer {
       clipped == o.clipped &&
       form == o.form &&
       listEquals(links, o.links) &&
+      listEquals(groupLinks, o.groupLinks) &&
+      groupEach == o.groupEach &&
       listEquals(lanes, o.lanes) &&
       listEquals(retimed, o.retimed) &&
       media == o.media &&

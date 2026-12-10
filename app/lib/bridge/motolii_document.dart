@@ -123,6 +123,25 @@ extension MotoliiDocument on Motolii {
     return (v != null && v > 0) ? v : 5.0;
   }
 
+  /// Typed existing member IDs linked from a group layer (engine SSOT).
+  List<int> groupLinks(int layer) => _layerOnce(
+    layer,
+    'groupLinks',
+    (raw) => List.unmodifiable([
+      if (raw is List<dynamic>)
+        for (final id in raw)
+          if (id is num && id.toInt() > 0 && id.toInt() != layer) id.toInt(),
+    ]),
+  );
+
+  /// Whether [layer] is an `Each`-mode group layer (engine SSOT).
+  bool isGroupEach(int layer) {
+    final raw = layerSnapshot(layer)['groupApply'];
+    if (raw is String) return raw == 'each';
+    return word(layer, 'shape') == 'null' &&
+        word(layer, 'group_apply') == 'each';
+  }
+
   /// The time of every keyframe of any property of a layer, each once and in order. The timeline bar draws these.
   List<double> layerKeyTimes(int layer) => _layerOnce(layer, 'keys', numbers);
 

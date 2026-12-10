@@ -8,6 +8,8 @@ import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/commands/keymap.dart'
     show Keymap, KeymapShortcuts, activatorOf;
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/group_links.dart';
+import 'package:motolii/workspace/stage/stage_trail.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/ruler_marks.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
@@ -295,4 +297,34 @@ void main() {
       expect(playing, isFalse);
     },
   );
+
+  test('StageTrail.sampleKeyPoints emits zero diamonds on 0-key procedural paths and exact points on keyed paths', () {
+    const pts = [Offset(0, 0), Offset(50, 0), Offset(100, 0)];
+    // Procedural (Each-group / signal driven) path with 0 position keys -> zero diamonds.
+    expect(StageTrail.sampleKeyPoints(pts, 0.0, 2.0, const []), isEmpty);
+    // Keyed path with keys at 0.0s, 1.0s, 2.0s (with duplicates across x/y) -> deduplicated exact points.
+    final kps = StageTrail.sampleKeyPoints(pts, 0.0, 2.0, const [
+      0.0,
+      1.0,
+      1.0,
+      2.0,
+    ]);
+    expect(kps, const [Offset(0, 0), Offset(50, 0), Offset(100, 0)]);
+
+    // Typed Layer.groupLinks SSOT flows cleanly through linkedMembersOf / linkingGroupsOf.
+    final g = Layer(
+      10,
+      'G',
+      LayerKind.group,
+      0,
+      120,
+      const [],
+      groupLinks: const [1, 2],
+      groupEach: true,
+    );
+    final a = Layer(1, 'A', LayerKind.shape, 0, 120, const []);
+    final b = Layer(2, 'B', LayerKind.shape, 0, 120, const []);
+    expect(linkedMembersOf(g), const [1, 2]);
+    expect(linkingGroupsOf([g, a, b], 2).map((l) => l.id), const [10]);
+  });
 }

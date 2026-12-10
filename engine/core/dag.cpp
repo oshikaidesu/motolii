@@ -470,7 +470,8 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
   }
 
   // Pass 2: wire cross-layer edges (parent transforms, group->child image
-  // composition, and external effect masks).
+  // composition, Each-group member dependencies, and external effect masks).
+  const HierarchyIndex& hier = doc.hierarchy();
   std::unordered_map<int, std::vector<uint32_t>> groupChildImgs;
   std::unordered_map<std::string, std::vector<std::pair<int, uint32_t>>>
       depositedByName;
@@ -482,7 +483,8 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       depositedByName[dep].push_back({lc.lid, lc.finalImgId});
     if (l->parent <= 0 || l->parent == lc.lid) continue;
     const Layer* p = doc.layer(l->parent);
-    if (p && p->kind == "shape" && doc.eval_word(l->parent, "shape", "") == "null") {
+    if (p && p->kind == "shape" && p->groupApply == GroupApply::Composite &&
+        doc.eval_word(l->parent, "shape", "") == "null") {
       groupChildImgs[l->parent].push_back(lc.finalImgId);
     }
   }
@@ -491,6 +493,7 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
     const int lid = lc.lid;
     const Layer* l = doc.layer(lid);
     if (!l) continue;
+    const auto& eachGroups = hier.each_of(lid);
 
     if (const auto tIt = transformNodes.find(lid);
         tIt != transformNodes.end()) {
@@ -499,19 +502,35 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
         const auto pIt = transformNodes.find(l->parent);
         if (pIt != transformNodes.end()) tInputs.push_back(pIt->second);
       }
+      for (const EachGroupMember& gm : eachGroups) {
+        if (const auto gIt = transformNodes.find(gm.group);
+            gIt != transformNodes.end() &&
+            std::find(tInputs.begin(), tInputs.end(), gIt->second) ==
+                tInputs.end()) {
+          tInputs.push_back(gIt->second);
+        }
+      }
       graph.set_inputs(tIt->second, std::move(tInputs));
     }
 
     const auto sIt = sourceNodes.find(lid);
     if (sIt == sourceNodes.end()) continue;
     const uint32_t sId = sIt->second;
-    if (const auto gcIt = groupChildImgs.find(lid);
-        gcIt != groupChildImgs.end() && !gcIt->second.empty()) {
-      std::vector<uint32_t> sInputs;
-      sInputs.reserve(1 + gcIt->second.size());
-      sInputs.push_back(lc.sInId);
-      sInputs.insert(sInputs.end(), gcIt->second.begin(), gcIt->second.end());
-      graph.set_inputs(sId, std::move(sInputs));
+    {
+      std::vector<uint32_t> sInputs = {lc.sInId};
+      if (const auto gcIt = groupChildImgs.find(lid);
+          gcIt != groupChildImgs.end() && !gcIt->second.empty()) {
+        sInputs.insert(sInputs.end(), gcIt->second.begin(), gcIt->second.end());
+      }
+      for (const EachGroupMember& gm : eachGroups) {
+        if (const auto gIt = sourceNodes.find(gm.group);
+            gIt != sourceNodes.end() &&
+            std::find(sInputs.begin(), sInputs.end(), gIt->second) ==
+                sInputs.end()) {
+          sInputs.push_back(gIt->second);
+        }
+      }
+      if (sInputs.size() > 1) graph.set_inputs(sId, std::move(sInputs));
     }
 
     uint32_t prevImgId = sId;

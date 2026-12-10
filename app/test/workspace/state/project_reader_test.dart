@@ -323,9 +323,13 @@ void main() {
     (d['1']!['word'] as Map<String, dynamic>)['shape'] = 'null';
     (d['1']!['word'] as Map<String, dynamic>)['group_apply'] = 'each';
     (d['1']!['word'] as Map<String, dynamic>)['group_links'] = '2 3';
+    d['1']!['groupApply'] = 'each';
+    d['1']!['groupLinks'] = [2, 3];
     final ws = opened(_Engine()..hand(d));
     final g = ws.layers.firstWhere((l) => l.id == 1);
     expect(g.kind, LayerKind.group);
+    expect(g.groupEach, isTrue);
+    expect(g.groupLinks, const [2, 3]);
     expect(g.links, const [('Linked', 2), ('Linked', 3)]);
   });
 

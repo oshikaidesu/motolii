@@ -54,11 +54,6 @@ void doc_clear_derived_caches(Doc& d, bool include_place_layout) {
   d.value_cache.held_signals_layer = 0;
   d.value_cache.held_signals_raw.clear();
   d.value_cache.held_signals_entry = {};
-  d.relations.each_topo.valid = false;
-  d.relations.each_topo.has_any = false;
-  d.relations.each_topo.linked_ids.clear();
-  d.relations.each_topo.members_by_layer.clear();
-  d.relations.each_topo.each_groups.clear();
   d.look.jsonHoldersValid = false;
   if (include_place_layout) {
     d.place_cache.halves.clear();
@@ -75,7 +70,6 @@ void doc_forget(Doc& d) {
 void doc_forget_keys(Doc& d, int layer) {
   doc_core_reload_layer(d, layer);
   d.value_cache.signal_pipes.erase(layer);
-  d.relations.each_topo.valid = false;
   // Invalidate scripted caches only for `layer`, its ancestor chain (so parent
   // CSS/flex layouts reflow live), and layers whose scripts read other layers.
   if (!d.place_cache.scripted.empty()) {
