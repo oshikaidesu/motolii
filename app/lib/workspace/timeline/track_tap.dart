@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 
 import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 
+import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
@@ -156,6 +157,26 @@ class TrackTapSelection {
         timeline_service.toggleWorkClamp(ws, target: layer);
         return;
       }
+      if (hit case LaneStretchHit(
+        :final layer,
+        :final property,
+        :final fromFrame,
+      )) {
+        // Ableton-style Option+double-click on a curved lane segment resets it to Linear.
+        final now = DateTime.now();
+        final isDouble =
+            _lanePressed != null &&
+            now.difference(_lanePressed!) < kDoubleTapTimeout &&
+            (p - _laneAt).distance < kDoubleTapSlop;
+        _lanePressed = isDouble ? null : now;
+        _laneAt = p;
+        if (isDouble) {
+          settleEase(ws, 'Linear', [
+            (layer.id, property, fromFrame / ws.composition.frameRate),
+          ], (_) {});
+        }
+        return;
+      }
     }
 
     if (pending?.key case final key?) {
@@ -189,6 +210,7 @@ class TrackTapSelection {
           return;
         }
       }
+      ws.setTimeSelection(null, null);
       ws.select(null);
       return;
     }

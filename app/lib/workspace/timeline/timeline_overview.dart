@@ -46,10 +46,13 @@ class _OverviewState extends State<TimelineOverview> {
   _Grab? _hoverGrab;
   // Offset in frames from the thumb's left edge where the user grabbed it.
   double _grabOffsetFrames = 0;
-  // Frozen anchor and initial span for edge drags so repeated moves never accumulate rounding drift.
+  // Frozen anchor and initial span for edge/vertical-zoom drags so repeated moves never accumulate drift.
   int _edgeAnchor = 0;
   double _edgeStartSpan = 1;
   double _edgeStartDx = 0;
+  double _bodyStartDy = 0;
+  double _bodyStartSpan = 1;
+  int _bodyZoomAnchor = 0;
 
   double _x(double f, double w) =>
       4 + f / math.max(1.0, widget.total) * (w - 8);
@@ -92,6 +95,9 @@ class _OverviewState extends State<TimelineOverview> {
     if (grab == _Grab.body) {
       final f = _frameAt(d.localPosition.dx, w);
       final a = _x(widget.from, w), b = _x(widget.to, w);
+      _bodyStartDy = d.localPosition.dy;
+      _bodyStartSpan = math.max(1.0, widget.to - widget.from);
+      _bodyZoomAnchor = f.round().clamp(0, math.max(1.0, widget.total).round());
       if (d.localPosition.dx >= a && d.localPosition.dx <= b) {
         // Grab inside the thumb: drag smoothly without jumping.
         _grabOffsetFrames = f - widget.from;
@@ -117,6 +123,15 @@ class _OverviewState extends State<TimelineOverview> {
     final baseSpan = math.max(1.0, widget.span);
     final strip = math.max(1.0, w - 8);
     if (_grab == _Grab.body) {
+      // Ableton Overview: dragging vertically zooms smoothly while horizontal drags scroll.
+      final dy = d.localPosition.dy - _bodyStartDy;
+      if (dy.abs() > 8) {
+        final newSpan = (_bodyStartSpan * math.exp(-dy * 0.014)).clamp(
+          6.0,
+          dur,
+        );
+        widget.onZoom(baseSpan / newSpan, _bodyZoomAnchor);
+      }
       final f = _frameAt(d.localPosition.dx, w);
       widget.onScrollTo(f - _grabOffsetFrames);
       return;

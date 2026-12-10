@@ -15,7 +15,14 @@ import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
-    show expandWithDescendants, setLayerSwitch, shiftLayersBy;
+    show
+        activeTimeRange,
+        deleteTime,
+        duplicateTime,
+        expandWithDescendants,
+        insertSilence,
+        setLayerSwitch,
+        shiftLayersBy;
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageCameraLayer;
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -80,16 +87,19 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     'play.fromStart': () {
       if (ws.playing) {
         ws.playing = false;
-        if (_playFrom case final f?
-            when identical(_playFromEngine, projectSession(ws))) {
-          ws.frame = f;
-        }
+        final back =
+            (_playFrom != null &&
+                identical(_playFromEngine, projectSession(ws)))
+            ? _playFrom!
+            : ws.playhead.insertFrame;
+        ws.frame = back;
         _playFrom = null;
         _playFromEngine = null;
       } else {
-        ws.playing = true;
+        ws.playhead.insertFrame = ws.frame;
         _playFrom = ws.frame;
         _playFromEngine = projectSession(ws);
+        ws.playing = true;
       }
     },
     'play.continue': () {
@@ -164,7 +174,35 @@ Map<String, void Function()> abletonCommands(WorkspaceController ws) {
     'mark.animate': () => ws.animating = !ws.animating,
     'loop.toggle': () => ws.requests.requestTimeline(
       'loop',
-    ), // Live 42.16 Cmd+L: toggle the loop brace.
+    ), // Live 42.16 Cmd+L: loop selection or toggle the loop brace.
+    'loop.selectMaterial': () => ws.requests.requestTimeline('selectLoop'),
+    'time.insertSilence': () {
+      if (!projectOpen(ws)) return;
+      final range = activeTimeRange(ws);
+      if (range == null) {
+        ws.notice = 'Option+drag the ruler or narrow the loop brace first';
+        return;
+      }
+      insertSilence(ws, range.$1, range.$2);
+    },
+    'time.delete': () {
+      if (!projectOpen(ws)) return;
+      final range = activeTimeRange(ws);
+      if (range == null) {
+        ws.notice = 'Option+drag the ruler or narrow the loop brace first';
+        return;
+      }
+      deleteTime(ws, range.$1, range.$2);
+    },
+    'time.duplicate': () {
+      if (!projectOpen(ws)) return;
+      final range = activeTimeRange(ws);
+      if (range == null) {
+        ws.notice = 'Option+drag the ruler or narrow the loop brace first';
+        return;
+      }
+      duplicateTime(ws, range.$1, range.$2);
+    },
     'zoom.in': () => ws.requests.requestTimeline(
       'in',
     ), // Live 42.9 +: zoom in on the time ruler.

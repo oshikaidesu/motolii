@@ -15,12 +15,13 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/row_flags.dart';
 import 'package:motolii/workspace/timeline/ruler_marks.dart';
 import 'package:motolii/workspace/timeline/timeline_hit.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_rows.dart';
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
-    show selectTimelineStretch;
+    show applyLayerSelection, selectTimelineStretch;
 import 'package:motolii/workspace/timeline/timeline_viewport.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
@@ -33,6 +34,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
 
   void setZoom(double z, {int? anchor, double? scroll, bool animate = true});
   void fitView();
+  void resumeFollow();
 
   final rulerMenu = GlobalKey<ContextMenuState>();
   final trackMenu = GlobalKey<ContextMenuState>();
@@ -75,7 +77,39 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     if (!mounted || ws == null || !projectOpen(ws)) return;
     switch (ws.requests.timelineRequest.value.$1) {
       case 'loop':
+        // Ableton Cmd+L: when a Time Selection is active and differs from the loop brace,
+        // snap the Loop Brace to it and enable Loop; otherwise toggle Loop ON/OFF.
+        if (ws.timeSelection case (final a, final b)? when b > a) {
+          final fps = ws.composition.frameRate;
+          if (a != ruler.workIn || b != ruler.workOut) {
+            timeline_service.setLooping(ws, true);
+            ws.after(timeline_service.setWorkArea(ws, a / fps, b / fps));
+            return;
+          }
+        }
         timeline_service.toggleLooping(ws);
+      case 'selectLoop':
+        // Ableton Cmd+Shift+L: select all unlocked layers & keyframes inside the Loop Brace.
+        final wIn = ruler.workIn, wOut = ruler.workOut;
+        if (wOut <= wIn) return;
+        ws.setTimeSelection(wIn, wOut);
+        final flags = RowFlags(ws);
+        final layersIn = <int>[];
+        final keysIn = <SelectedKeyframe>[];
+        for (final l in ws.layers) {
+          if (flags.isEffectivelyLocked(l.id)) continue;
+          if (l.outF > wIn && l.inF < wOut) layersIn.add(l.id);
+          for (final k in l.keys) {
+            if (k >= wIn && k <= wOut) {
+              keysIn.add((layer: l.id, frame: k, property: null));
+            }
+          }
+        }
+        if (keysIn.isNotEmpty) {
+          ws.pickKeys(keysIn);
+        } else if (layersIn.isNotEmpty) {
+          applyLayerSelection(ws, layersIn);
+        }
       case 'loopSync':
         timeline_service.syncLoopPreference(ws);
       case 'in':
@@ -85,12 +119,19 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       case 'fit':
         fitView();
       case 'selection':
-        final frames = ws.keys.isNotEmpty
-            ? [for (final k in ws.keys) k.frame]
-            : [
-                if (ws.layer case final l?) ...[l.inF, l.outF],
-              ];
-        if (frames.isEmpty) return;
+        // Ableton Z: zoom into Time Selection -> selected keys -> selected layer -> narrowed loop brace.
+        final List<int> frames;
+        if (ws.timeSelection case (final a, final b)? when b > a) {
+          frames = [a, b];
+        } else if (ws.keys.isNotEmpty) {
+          frames = [for (final k in ws.keys) k.frame];
+        } else if (ws.layer case final l?) {
+          frames = [l.inF, l.outF];
+        } else if (timeline_service.isWorkClamped(ws)) {
+          frames = [ruler.workIn, ruler.workOut];
+        } else {
+          return;
+        }
         final a = frames.reduce((p, q) => p < q ? p : q),
             b = frames.reduce((p, q) => p > q ? p : q),
             span = (b - a).clamp(6, viewport.span);
@@ -113,7 +154,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
   }
 
   /// Top tier (Loop Brace lane): toggles Loop ON/OFF.
-  /// Bottom tier: selects marker under pointer, or moves playhead and stops playback.
+  /// Bottom tier: selects marker under pointer, or jumps playhead live WITHOUT stopping playback.
   void rulerTap(Offset p) {
     final ws = workspace;
     if (ws == null) return;
@@ -129,9 +170,8 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
       ws.requests.selectedMarker.value = null;
       f = viewport.view.frameAt(p.dx).round().clamp(0, ws.composition.duration);
     }
-    ws
-      ..playing = false
-      ..frame = f;
+    resumeFollow();
+    ws.seek(f, setInsert: true);
   }
 
   /// Double-click: on a marker renames it, on the Loop Brace lane resets loop range to full comp, elsewhere fits view.
@@ -214,6 +254,25 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         () => ws.after(timeline_service.setWorkArea(ws, 0.0, total)),
         keys: keysOf(context, 'edit.workReset'),
       ),
+      if (timeline_service.activeTimeRange(ws)
+          case (final rIn, final rOut)?) ...[
+        const ContextMenuItem.rule(),
+        ContextMenuItem(
+          'Insert Silence',
+          () => timeline_service.insertSilence(ws, rIn, rOut),
+          keys: keysOf(context, 'time.insertSilence'),
+        ),
+        ContextMenuItem(
+          'Duplicate Time',
+          () => timeline_service.duplicateTime(ws, rIn, rOut),
+          keys: keysOf(context, 'time.duplicate'),
+        ),
+        ContextMenuItem(
+          'Delete Time',
+          () => timeline_service.deleteTime(ws, rIn, rOut),
+          keys: keysOf(context, 'time.delete'),
+        ),
+      ],
       const ContextMenuItem.rule(),
       ContextMenuItem(
         'Add Marker',

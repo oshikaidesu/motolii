@@ -1,6 +1,8 @@
 // The ruler's marks and what a drag on the ruler does: it scrubs the playhead, moves the work area, or moves a marker.
 // The project's markers work locators. A marker can be dragged by its flag and keeps its name;
 // dragging it off the ruler, up or down, deletes it. Each of these is one undo step.
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
@@ -49,12 +51,23 @@ class RulerMarks extends ChangeNotifier {
   int? _workDrag; // 0 in, 1 out, 2 slide body, 3 paint new range, null scrub
   double _workGrab = 0;
   int _workPaintAnchor = 0;
+  // Ableton-style vertical drag on the timecode ruler acts as magnifying-glass zoom;
+  // Option/Alt+drag horizontally on the timecode ruler sweeps a Time Selection.
+  bool _rulerZooming = false;
+  bool _timeSelecting = false;
+  int _timeSelectAnchor = 0;
+  double _zoomStartY = 0;
+  double _zoomStartLevel = 1;
+  int _zoomAnchorFrame = 0;
   final _workCommit = PendingCommit();
   int? _activePointer;
   Offset? _downPos;
   bool _pointerDragging = false;
   DateTime? _lastTapAt;
   Offset _lastTapPos = Offset.zero;
+
+  /// Callback fired when vertical ruler drag zooms the viewport (so Follow auto-pauses).
+  VoidCallback? onViewportInteracted;
 
   /// Current hovered zone on the ruler (for loop handle/body highlights).
   RulerHover get hoverZone => _hoverZone;
@@ -96,6 +109,8 @@ class RulerMarks extends ChangeNotifier {
   }
 
   MouseCursor _cursorFor(RulerHover z) {
+    if (_rulerZooming) return SystemMouseCursors.resizeUpDown;
+    if (_timeSelecting) return SystemMouseCursors.resizeLeftRight;
     if (_workDrag == 0 || _workDrag == 1) {
       return SystemMouseCursors.resizeLeftRight;
     }
@@ -143,8 +158,9 @@ class RulerMarks extends ChangeNotifier {
   double _markGrab = 0;
   bool _markOff = false;
 
-  /// Whether a marker or work-area drag is currently in progress on the ruler.
-  bool get isDragging => _markHeld != null || _workDrag != null;
+  /// Whether a marker, work-area, time-selection, or ruler-zoom drag is currently in progress.
+  bool get isDragging =>
+      _markHeld != null || _workDrag != null || _rulerZooming || _timeSelecting;
 
   /// Takes the project's work area, unless it is being dragged. Called while the timeline is built, so it does not
   /// notify.
@@ -196,6 +212,30 @@ class RulerMarks extends ChangeNotifier {
         _downPos != null &&
         (p - _downPos!).distance >= Gestures.dragSlop) {
       _pointerDragging = true;
+      // Ableton Beat-Time Ruler convention: predominantly vertical drag zooms around cursor X.
+      if (_workDrag == null && _markHeld == null) {
+        final d = p - _downPos!;
+        if (d.dy.abs() > d.dx.abs() * 1.15) {
+          _rulerZooming = true;
+          _zoomStartY = _downPos!.dy;
+          _zoomStartLevel = _viewport.zoom;
+          _zoomAnchorFrame = _viewport.view
+              .frameAt(_downPos!.dx)
+              .round()
+              .clamp(0, _viewport.overviewSpan.round());
+          onViewportInteracted?.call();
+          _syncCursor();
+        }
+      }
+    }
+    if (_rulerZooming) {
+      final dy = p.dy - _zoomStartY;
+      final next = (_zoomStartLevel * math.exp(dy * 0.012)).clamp(
+        TimelineMetrics.minZoom,
+        TimelineMetrics.maxZoom,
+      );
+      _viewport.setZoom(next, anchor: _zoomAnchorFrame);
+      return;
     }
     if (_pointerDragging || (_workDrag == null && _markHeld == null)) {
       move(p);
@@ -293,6 +333,18 @@ class RulerMarks extends ChangeNotifier {
         return;
       }
     }
+    if (HardwareKeyboard.instance.isAltPressed) {
+      _timeSelecting = true;
+      var anchor = f.round().clamp(0, ws.composition.duration);
+      if (HardwareKeyboard.instance.isShiftPressed) {
+        final snapped = _snapTo(ws.snapTargets())?.nearest(anchor);
+        if (snapped != null) anchor = snapped.frame;
+      }
+      _timeSelectAnchor = anchor;
+      ws.setTimeSelection(null, null);
+      _syncCursor();
+      return;
+    }
     move(p);
   }
 
@@ -303,6 +355,15 @@ class RulerMarks extends ChangeNotifier {
     final duration = ws.composition.duration;
     final fps = ws.composition.frameRate;
     final f = _viewport.view.frameAt(p.dx).round();
+    if (_timeSelecting) {
+      var target = f.clamp(0, duration);
+      if (HardwareKeyboard.instance.isShiftPressed) {
+        final snapped = _snapTo(ws.snapTargets())?.nearest(target);
+        if (snapped != null) target = snapped.frame;
+      }
+      ws.setTimeSelection(_timeSelectAnchor, target);
+      return;
+    }
     if (_markHeld != null) {
       _markTo = (_viewport.view.frameAt(p.dx) - _markGrab).round().clamp(
         0,
@@ -374,18 +435,28 @@ class RulerMarks extends ChangeNotifier {
         _workOut = hi;
         notifyListeners();
       default:
-        // Stop active playback when scrubbing the ruler so the engine seeks instead of snapping back.
-        if (workspace!.playing) workspace!.playing = false;
-        // Holding Shift while dragging the time indicator snaps it to what it passes.
+        // Ableton Scrub Area convention: jump/scrub live WITHOUT stopping playback.
+        // Holding Shift while dragging snaps to keyframes, markers, beats, and layer edges.
         final shift = HardwareKeyboard.instance.isShiftPressed;
-        workspace!.frame = shift
+        final target = shift
             ? _snapTo(workspace!.snapTargets())?.nearest(f)?.frame ?? f
             : f;
+        workspace!.seek(target, setInsert: true);
     }
   }
 
   /// Ends a drag on the ruler. The work area becomes the project's on release, as one undo step.
   void end() {
+    if (_rulerZooming) {
+      _rulerZooming = false;
+      _syncCursor();
+      return;
+    }
+    if (_timeSelecting) {
+      _timeSelecting = false;
+      _syncCursor();
+      return;
+    }
     if (_cancelled) {
       _cancelled = false;
       return;
@@ -401,12 +472,11 @@ class RulerMarks extends ChangeNotifier {
         // Moved: one undo step, and the name and colour are kept (the colour moves with the marker).
         ws.after(timeline_service.moveMarker(ws, at, to, name));
       } else {
-        // Released where it was grabbed, so a small shake is not a drag. Treated as a click on the marker.
+        // Released where it was grabbed: click on marker jumps playhead without stopping playback.
         ws.requests.selectedMarker.value = (at, name);
-        ws
-          ..playing = false
-          ..frame = _markTo;
+        ws.seek(_markTo, setInsert: true);
       }
+      _syncCursor();
       notifyListeners();
       return;
     }
@@ -444,6 +514,8 @@ class RulerMarks extends ChangeNotifier {
     _pointerDragging = false;
     _markHeld = null;
     _workDrag = null;
+    _rulerZooming = false;
+    _timeSelecting = false;
     _workCommit.reset();
     takeWorkArea();
     _syncCursor();

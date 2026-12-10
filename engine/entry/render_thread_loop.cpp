@@ -430,7 +430,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       bool usedCache = false;
       if (m->playback.playing && !m->d->working_camera.asked &&
           m->d->isolated_group <= 0 && !m->window.second &&
-          !m->s->transparentStage) {
+          !m->s->transparentStage && !m->d->held.active() &&
+          m->d->act.depth == 0) {
         const bool loopOn = m->playback.loop.load(std::memory_order_acquire);
         usedCache = stage_cache_show(
             m->playback.cache, *m->s, m->live, m->playback.now,

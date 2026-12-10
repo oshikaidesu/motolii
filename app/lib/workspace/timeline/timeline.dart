@@ -162,7 +162,13 @@ class _TimelinePaneState extends State<TimelinePane>
         cb?.call();
       });
     };
-    drag.onDragStateChanged = _syncAutoScroll;
+    drag.onDragStateChanged = () {
+      if (drag.isDragging && (workspace?.playing ?? false)) {
+        _followPaused = true;
+      }
+      _syncAutoScroll();
+    };
+    ruler.onViewportInteracted = _pauseFollow;
     HardwareKeyboard.instance.addHandler(_escapeKey);
   }
 
@@ -216,16 +222,26 @@ class _TimelinePaneState extends State<TimelinePane>
   // ---------------------------------------------------------------- play
 
   int _startFrame = -1;
+  int _seenSeekEpoch = -1;
   bool _clockCaughtUp = false;
   bool _sawNonEndFrame = false;
+  bool _followPaused = false;
   double _startClockSec = 0.0;
   double _slowFrame = 0.0;
   Duration? _slowLastTick;
+
+  void _pauseFollow() {
+    if (workspace?.playing == true) _followPaused = true;
+  }
+
+  @override
+  void resumeFollow() => _followPaused = false;
 
   void _rateChanged() {
     final ws = workspace;
     if (ws == null) return;
     _startFrame = ws.frame;
+    _seenSeekEpoch = ws.playhead.seekEpoch;
     _clockCaughtUp = false;
     _sawNonEndFrame = false;
     _startClockSec = documentNow(ws) ?? 0.0;
@@ -237,8 +253,10 @@ class _TimelinePaneState extends State<TimelinePane>
     final ws = workspace!;
     if (ws.playing && !_ticker.isActive) {
       _ticker.start();
+      _followPaused = false;
       _lastFrame = -1;
       _startFrame = ws.frame;
+      _seenSeekEpoch = ws.playhead.seekEpoch;
       _clockCaughtUp = false;
       _sawNonEndFrame = false;
       _startClockSec = documentNow(ws) ?? 0.0;
@@ -257,6 +275,14 @@ class _TimelinePaneState extends State<TimelinePane>
   void _tickNow(Duration e) {
     final ws = workspace;
     if (ws == null || !ws.playing) return;
+    if (ws.playhead.seekEpoch != _seenSeekEpoch) {
+      _seenSeekEpoch = ws.playhead.seekEpoch;
+      _startFrame = ws.frame;
+      _startClockSec = documentNow(ws) ?? 0.0;
+      _slowFrame = ws.frame.toDouble();
+      _clockCaughtUp = false;
+      _sawNonEndFrame = false;
+    }
     final fps = ws.composition.frameRate;
     final duration = ws.composition.duration;
     final rate = ws.previewRate;
@@ -335,21 +361,33 @@ class _TimelinePaneState extends State<TimelinePane>
 
   void _step(int d) {
     final ws = workspace!;
-    ws.playing = false;
-    ws.frame = ws.frame + d;
+    // Single-frame step pauses to inspect that exact frame; larger jumps (Start/End/timecode)
+    // seek live WITHOUT stopping playback.
+    if (d.abs() == 1) {
+      ws.playing = false;
+      ws.seek(ws.frame + d, setInsert: true);
+    } else {
+      _followPaused = false;
+      ws.seek(ws.frame + d, setInsert: true);
+    }
     _follow(ws.frame);
   }
 
   bool _escapeKey(KeyEvent e) {
     if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
-      // Only consume Escape when the timeline itself owns an active drag;
+      // Only consume Escape when the timeline itself owns an active drag or time selection;
       // other panels (e.g. EaseTool) may hold workspace.live open.
       final had = drag.isDragging || ruler.isDragging || rows.isReordering;
-      if (!had) return false;
-      if (ruler.isDragging) ruler.cancel();
-      if (rows.isReordering) rows.reorderCancel();
-      if (drag.isDragging) drag.up(keep: false);
-      return true;
+      if (had) {
+        if (ruler.isDragging) ruler.cancel();
+        if (rows.isReordering) rows.reorderCancel();
+        if (drag.isDragging) drag.up(keep: false);
+        return true;
+      }
+      if (workspace?.timeSelection != null) {
+        workspace!.setTimeSelection(null, null);
+        return true;
+      }
     }
     return false;
   }
@@ -471,9 +509,10 @@ class _TimelinePaneState extends State<TimelinePane>
     }
   }
 
-  /// Keeps the playhead in view when zoomed in: the view pages along as play or a scrub carries it off the edge.
+  /// Keeps the playhead in view when zoomed in: auto-pauses when the user manually scrolls,
+  /// zooms, or drags during playback (Ableton Follow convention), resuming on re-play or ruler click.
   void _follow(int f) {
-    if (!mounted) return;
+    if (!mounted || _followPaused) return;
     if ((WindowFile.get('FollowPlayhead') ?? 'true') != 'true') return;
     viewport.follow(f);
   }
@@ -535,6 +574,7 @@ class _TimelinePaneState extends State<TimelinePane>
 
   @override
   void pinch(double by, Offset at) {
+    _pauseFollow();
     _stopFling();
     _zoomAnim.stop();
     viewport.setZoom(
@@ -554,6 +594,7 @@ class _TimelinePaneState extends State<TimelinePane>
     if (HardwareKeyboard.instance.isMetaPressed ||
         HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isAltPressed) {
+      _pauseFollow();
       _zoomAnim.stop();
       final anchor = at != null
           ? viewport.view
@@ -567,6 +608,7 @@ class _TimelinePaneState extends State<TimelinePane>
         anchor: anchor,
       );
     } else if (sideways) {
+      _pauseFollow();
       viewport.scrollBy(d.dx.abs() > d.dy.abs() ? d.dx : d.dy);
     } else {
       viewport.scrollRowsBy(d.dy);
@@ -600,12 +642,14 @@ class _TimelinePaneState extends State<TimelinePane>
 
   @override
   void overviewScrollTo(double scroll) {
+    _pauseFollow();
     _zoomAnim.stop();
     viewport.scrollTo(scroll);
   }
 
   @override
   void overviewZoom(double zoom, int anchor) {
+    _pauseFollow();
     _zoomAnim.stop();
     viewport.setZoom(zoom, anchor: anchor);
   }

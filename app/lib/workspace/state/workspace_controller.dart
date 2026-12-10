@@ -345,11 +345,29 @@ class WorkspaceController extends ChangeNotifier {
   ValueNotifier<int> get moment => playhead.moment;
   ValueNotifier<bool> get loopNotifier => playhead.looping;
   bool get looping => playhead.looping.value;
+  ValueNotifier<(int, int)?> get timeSelectionNotifier =>
+      playhead.timeSelection;
+  (int, int)? get timeSelection => playhead.timeSelection.value;
+  void setTimeSelection(int? from, int? to) {
+    if (from == null || to == null) {
+      playhead.timeSelection.value = null;
+      return;
+    }
+    final dur = composition.duration;
+    final a = from.clamp(0, dur);
+    final b = to.clamp(0, dur);
+    final lo = a < b ? a : b;
+    final hi = a < b ? b : a;
+    playhead.timeSelection.value = hi > lo ? (lo, hi) : null;
+  }
+
   ValueNotifier<double> get previewRateListenable => playhead.previewRate;
   double get previewRate => playhead.rate;
   set previewRate(double v) => playhead.rate = v;
   int get frame => playhead.frame;
   set frame(int f) => playhead.frame = f;
+  void seek(int f, {bool setInsert = false}) =>
+      playhead.seek(f, setInsert: setInsert);
   bool get playing => playhead.playing;
   set playing(bool p) {
     if (p && !playhead.playing) {

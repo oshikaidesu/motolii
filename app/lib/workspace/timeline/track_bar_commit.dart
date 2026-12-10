@@ -53,7 +53,6 @@ class TrackBarCommit {
     if (ws.selected != layer.id && !isMultiBarOrTrim) {
       ws.select(layer.id);
     }
-    if (ws.playing) ws.playing = false;
 
     final Set<int> members;
     var childSpans = const <int, ({int inF, int outF})>{};

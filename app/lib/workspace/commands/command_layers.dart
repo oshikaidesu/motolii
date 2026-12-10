@@ -321,36 +321,59 @@ extension LayerCommands on WorkspaceState {
         if (!projectOpen(ws)) return;
         final all = pickedLayers();
         if (all.isEmpty) return;
-        if (ws.playing) ws.playing = false;
         final byId = {for (final l in ws.layers) l.id: l};
-        final targets = [
-          for (final id in all)
-            if (byId[id] case final l?
-                when ws.frame > l.inF && ws.frame < l.outF)
-              id,
-        ];
-        if (targets.isEmpty) return;
-        final at = ws.frame / ws.composition.frameRate;
-        if (targets.length == 1) {
-          // The part after the playhead becomes selected.
-          ws.after(
-            splitLayerAt(ws, targets.single, at),
-            null,
-            (made) => ws.select(made),
-          );
+        final fps = ws.composition.frameRate;
+        // Ableton Cmd+E: split at both ends of an active Time Selection, else at the playhead,
+        // without stopping playback.
+        final cuts = switch (ws.timeSelection) {
+          (final a, final b)? when b > a => [b, a],
+          _ => [ws.frame],
+        };
+        if (cuts.length == 1) {
+          final cut = cuts.single;
+          final targets = [
+            for (final id in all)
+              if (byId[id] case final l? when cut > l.inF && cut < l.outF) id,
+          ];
+          if (targets.isEmpty) return;
+          final at = cut / fps;
+          if (targets.length == 1) {
+            ws.after(
+              splitLayerAt(ws, targets.single, at),
+              null,
+              (made) => ws.select(made),
+            );
+            return;
+          }
+          final made = <int>[];
+          groupBegin(ws);
+          for (final id in targets) {
+            ws.after(splitLayerAt(ws, id, at), null, (one) {
+              made.add(one);
+              if (made.length < targets.length) return;
+              ws.select(made.last);
+              ws.pickMany(made);
+            });
+          }
+          ws.after(groupEnd(ws));
           return;
         }
-        final made = <int>[];
+        // Split back-to-front (b then a) so the original layer ID still covers `a`.
+        var any = false;
         groupBegin(ws);
-        for (final id in targets) {
-          ws.after(splitLayerAt(ws, id, at), null, (one) {
-            made.add(one);
-            if (made.length < targets.length) return;
-            ws.select(made.last);
-            ws.pickMany(made);
-          });
+        for (final cut in cuts) {
+          for (final id in all) {
+            if (byId[id] case final l? when cut > l.inF && cut < l.outF) {
+              splitLayerAt(ws, id, cut / fps);
+              any = true;
+            }
+          }
         }
-        ws.after(groupEnd(ws));
+        if (any) {
+          ws.after(groupEnd(ws));
+        } else {
+          groupEnd(ws);
+        }
       },
       'layers.sequence': () {
         if (!projectOpen(ws)) return;

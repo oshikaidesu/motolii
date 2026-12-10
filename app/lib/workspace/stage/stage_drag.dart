@@ -464,7 +464,6 @@ class StageDrag extends ChangeNotifier {
         // Canvas coordinates, which is what the engine expects.
         final at = v.toComposition(local);
         ws.live.update('grip', at.dx, at.dy);
-        if (ws.playing) ws.playing = false;
         held = (from: local, moved: false, by: by);
         _cropStart = by.startsWith('crop ')
             ? (
@@ -545,7 +544,6 @@ class StageDrag extends ChangeNotifier {
           ]
         : const <int>[];
     ws.live.hold(id, peers: peers, onCancel: _clearDragUi);
-    if (ws.playing) ws.playing = false;
     held = (from: local, moved: false, by: null);
     _snapFrom(id);
   }

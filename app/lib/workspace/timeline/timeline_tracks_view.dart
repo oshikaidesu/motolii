@@ -186,6 +186,8 @@ mixin TimelineTracksView<T extends StatefulWidget>
                                     slip: slip,
                                     ruler: ruler,
                                     loopNotifier: ws.loopNotifier,
+                                    timeSelectionNotifier:
+                                        ws.timeSelectionNotifier,
                                     tempo: ws.beats,
                                   ),
                                 ),

@@ -54,6 +54,11 @@ int motolii_at(Motolii* m, double seconds) {
     // The preview's videos are updated in the render thread's loop after the
     // project lock is released, not here under the lock.
     m->playback.now = seconds;
+    // When jumping mid-playback (Ableton-style live scrub), reset fresh so the
+    // next beat advances cleanly from the new time without stale dt or wrap.
+    if (m->playback.playing.load(std::memory_order_acquire)) {
+      m->playback.fresh = false;
+    }
     // Anything asked after this is drawn at this time, even if the render
     // thread is busy drawing other frames and its loop has not run yet.
     if (m->d->stage) m->d->stage->now = seconds;

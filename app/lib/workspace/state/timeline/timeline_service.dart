@@ -7,7 +7,12 @@ import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/storage/project/window_settings.dart';
 import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
-    show SlideEntry, cacheSlide, frameRateOf;
+    show
+        SlideEntry,
+        cacheSlide,
+        commitCachedKeyMoves,
+        duplicateCachedKeyMoves,
+        frameRateOf;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
     show layerValue;
 import 'package:motolii/workspace/state/layer.dart';
@@ -426,4 +431,181 @@ int setWorkAreaEndAt(WorkspaceController ws, double at) {
   final start = wFrom < end - minSpan ? wFrom : math.max(0.0, end - minSpan);
   if (start > 0.0 || end < total) setLooping(ws, true);
   return setWorkArea(ws, start, end);
+}
+
+/// Active Ableton-style time range `(fromFrame, toFrame)`: explicit Time Selection first,
+/// else the narrowed Loop Brace when clamped, else null.
+(int, int)? activeTimeRange(WorkspaceController ws) {
+  if (ws.timeSelection case (final a, final b)? when b > a) return (a, b);
+  if (isWorkClamped(ws)) {
+    final fps = ws.composition.frameRate;
+    final dur = ws.composition.duration;
+    final (wFrom, wTo) = ws.work;
+    final a = (wFrom * fps).round().clamp(0, dur);
+    final b = (wTo * fps).round().clamp(0, dur);
+    if (b > a) return (a, b);
+  }
+  return null;
+}
+
+/// Ableton Insert Silence (`Cmd+I`): inserts `[fromF, toF]` empty frames at `fromF` across all
+/// unlocked layers (shifting downstream bars/keys right and extending spanning layers) in one undo step,
+/// without stopping playback.
+void insertSilence(WorkspaceController ws, int fromF, int toF) {
+  final m = ws.inside;
+  final spanF = toF - fromF;
+  if (m == null || spanF <= 0) return;
+  final fps = frameRateOf(m, ws.composition.frameRate);
+  final spanSec = spanF / fps;
+  final byId = {for (final l in ws.layers) l.id: l};
+  bool locked(Layer l) => l.locked || l.ancestors(byId).any((p) => p.locked);
+
+  final spanningKeys = <SelectedKeyframe>[
+    for (final l in ws.layers)
+      if (!locked(l) && l.inF < fromF && l.outF > fromF)
+        for (final k in l.keys)
+          if (k >= fromF) (layer: l.id, frame: k, property: null),
+  ];
+  final cachedSpanKeys = spanningKeys.isEmpty
+      ? const <SlideEntry>[]
+      : cacheSlide(m, spanningKeys, fps: fps);
+
+  m.beginUndoGroup();
+  for (final l in ws.layers) {
+    if (locked(l)) continue;
+    if (l.inF >= fromF) {
+      LiveEdit.queueAtomicDrag(m, l.id, {'bar': spanSec});
+    } else if (l.outF > fromF) {
+      m.setLater(
+        l.id,
+        'duration',
+        math.max(1e-3, (l.outF - l.inF + spanF) / fps),
+      );
+    }
+  }
+  if (cachedSpanKeys.isNotEmpty) {
+    commitCachedKeyMoves(
+      m,
+      cachedSpanKeys,
+      (_, frame, _) => frame + spanF,
+      fps: fps,
+    );
+  }
+  final fromSec = fromF / fps;
+  final toShiftMarks = [
+    for (final mk in ws.marks)
+      if (mk.$1 >= fromSec - 0.5 / fps) mk,
+  ]..sort((a, b) => b.$1.compareTo(a.$1));
+  for (final (at, name) in toShiftMarks) {
+    m.markLater(at);
+    m.markLater(at + spanSec, name: name);
+    if (ws.markColors[at] case final k?) m.markColourLater(at + spanSec, k);
+  }
+  ws.after(m.endUndoGroup());
+}
+
+/// Ableton Delete Time (`Cmd+Shift+Backspace`): ripple-deletes `[fromF, toF]` across all tracks
+/// and closes the gap in one undo step using the engine's `extract` command, without stopping playback.
+void deleteTime(WorkspaceController ws, int fromF, int toF) {
+  final m = ws.inside;
+  if (m == null || toF <= fromF) return;
+  final fps = frameRateOf(m, ws.composition.frameRate);
+  final fromSec = fromF / fps;
+  final toSec = toF / fps;
+  final (wFrom, wTo) = ws.work;
+  final sameWork =
+      (wFrom - fromSec).abs() <= 0.5 / fps && (wTo - toSec).abs() <= 0.5 / fps;
+  m.beginUndoGroup();
+  if (!sameWork) m.later('work', number: fromSec, word: '$toSec');
+  m.later('extract');
+  ws.after(m.endUndoGroup(), (done, why) {
+    if (!done && why.isNotEmpty) {
+      ws.notice = 'Not taken: ${why.split(':').first}';
+    } else {
+      ws.setTimeSelection(null, null);
+    }
+  });
+}
+
+/// Ableton Duplicate Time (`Cmd+Shift+D`): duplicates `[fromF, toF]` right after `toF`,
+/// pushing downstream material forward by `toF - fromF` in one undo step, without stopping playback.
+void duplicateTime(WorkspaceController ws, int fromF, int toF) {
+  final m = ws.inside;
+  final spanF = toF - fromF;
+  if (m == null || spanF <= 0) return;
+  final fps = frameRateOf(m, ws.composition.frameRate);
+  final spanSec = spanF / fps;
+  final byId = {for (final l in ws.layers) l.id: l};
+  bool locked(Layer l) => l.locked || l.ancestors(byId).any((p) => p.locked);
+
+  final spanningKeysAfter = <SelectedKeyframe>[];
+  final spanningKeysInside = <SelectedKeyframe>[];
+  final containedLayers = <Layer>[];
+  for (final l in ws.layers) {
+    if (locked(l)) continue;
+    if (l.inF >= fromF && l.outF <= toF) {
+      containedLayers.add(l);
+    } else if (l.inF < toF && l.outF > fromF) {
+      for (final k in l.keys) {
+        if (k >= toF) {
+          spanningKeysAfter.add((layer: l.id, frame: k, property: null));
+        } else if (k >= fromF && k < toF) {
+          spanningKeysInside.add((layer: l.id, frame: k, property: null));
+        }
+      }
+    }
+  }
+  final cachedAfter = spanningKeysAfter.isEmpty
+      ? const <SlideEntry>[]
+      : cacheSlide(m, spanningKeysAfter, fps: fps);
+  final cachedInside = spanningKeysInside.isEmpty
+      ? const <SlideEntry>[]
+      : cacheSlide(m, spanningKeysInside, fps: fps);
+
+  m.beginUndoGroup();
+  for (final l in ws.layers) {
+    if (locked(l)) continue;
+    if (l.inF >= toF) {
+      LiveEdit.queueAtomicDrag(m, l.id, {'bar': spanSec});
+    } else if (l.inF < toF &&
+        l.outF > fromF &&
+        !(l.inF >= fromF && l.outF <= toF)) {
+      m.setLater(
+        l.id,
+        'duration',
+        math.max(1e-3, (l.outF - l.inF + spanF) / fps),
+      );
+    }
+  }
+  if (cachedAfter.isNotEmpty) {
+    commitCachedKeyMoves(
+      m,
+      cachedAfter,
+      (_, frame, _) => frame + spanF,
+      fps: fps,
+    );
+  }
+  if (cachedInside.isNotEmpty) {
+    duplicateCachedKeyMoves(
+      m,
+      cachedInside,
+      (_, frame, _) => frame + spanF,
+      fps: fps,
+    );
+  }
+  ws.after(m.endUndoGroup(), (done, _) {
+    if (!done || containedLayers.isEmpty) return;
+    // Duplicate layers wholly inside [fromF, toF] and shift each copy forward by +spanSec.
+    final shiftIds = <int>[];
+    m.beginUndoGroup();
+    for (final l in containedLayers) {
+      ws.after(m.later('duplicate', layer: l.id), null, (made) {
+        if (made > 0) shiftIds.add(made);
+        if (shiftIds.length == containedLayers.length) {
+          ws.after(shiftLayersBy(ws, shiftIds, spanSec));
+        }
+      });
+    }
+    ws.after(m.endUndoGroup());
+  });
 }

@@ -133,6 +133,7 @@ class TimelineTracksPainter extends CustomPainter {
     this.slip,
     this.ruler,
     this.loopNotifier,
+    this.timeSelectionNotifier,
     this.tempo,
   }) : view = viewport.view,
        vscroll = viewport.verticalScroll,
@@ -147,6 +148,7 @@ class TimelineTracksPainter extends CustomPainter {
            ?slip,
            ?ruler,
            ?loopNotifier,
+           ?timeSelectionNotifier,
          ]),
        );
   final List<TimelineRow> rows;
@@ -156,6 +158,7 @@ class TimelineTracksPainter extends CustomPainter {
   final SlipEdit? slip;
   final RulerMarks? ruler;
   final ValueListenable<bool>? loopNotifier;
+  final ValueListenable<(int, int)?>? timeSelectionNotifier;
   final Beats? tempo;
   final TimelineView view;
   final int fps;
@@ -253,6 +256,31 @@ class TimelineTracksPainter extends CustomPainter {
           c.drawRect(
             Rect.fromLTWH(xOut.roundToDouble(), 0, 1, s.height),
             p..color = lineColor,
+          );
+        }
+      }
+    }
+    // Ableton-style Time Selection highlight band across the tracks.
+    if (timeSelectionNotifier?.value case (final selIn, final selOut)?
+        when selOut > selIn) {
+      final x0 = view.x(selIn);
+      final x1 = view.x(selOut);
+      if (x1 >= 0 && x0 <= s.width) {
+        c.drawRect(
+          Rect.fromLTRB(math.max(0.0, x0), 0, math.min(s.width, x1), s.height),
+          p..color = WindowTokens.accent.withValues(alpha: 0.14),
+        );
+        final edge = WindowTokens.accent.withValues(alpha: 0.65);
+        if (x0 >= 0 && x0 <= s.width) {
+          c.drawRect(
+            Rect.fromLTWH(x0.roundToDouble(), 0, 1, s.height),
+            p..color = edge,
+          );
+        }
+        if (x1 >= 0 && x1 <= s.width) {
+          c.drawRect(
+            Rect.fromLTWH(x1.roundToDouble(), 0, 1, s.height),
+            p..color = edge,
           );
         }
       }

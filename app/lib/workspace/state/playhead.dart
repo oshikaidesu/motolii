@@ -23,9 +23,19 @@ class Playhead {
   /// Separate notifier so ruler, tracks, and transport stay in sync without rebuilding the panel.
   final looping = ValueNotifier<bool>(true);
 
+  /// Ableton-style first-class time selection `(fromFrame, toFrame)` across the timeline, or null.
+  final timeSelection = ValueNotifier<(int, int)?>(null);
+
   /// The playhead frame. It is a separate notifier, so only widgets that show the current time listen to it
   /// (`WorkspaceScope.frameOf`) and the rest of the window is not rebuilt as it moves.
   final moment = ValueNotifier<int>(0);
+
+  /// Ableton-style Insert Marker: the anchor frame where playback/editing starts
+  /// and where `Shift+Space` (`play.fromStart`) returns.
+  int insertFrame = 0;
+
+  /// Incremented on every explicit [seek] so the timeline ticker re-syncs cleanly without stalling.
+  int seekEpoch = 0;
 
   /// The playhead frame. Setting it keeps it inside the composition and, while stopped, moves the preview there.
   int get frame => moment.value;
@@ -37,6 +47,16 @@ class Playhead {
       // While stopped, the preview jumps to the new time.
       _engine()?.at(v / _composition.frameRate);
     }
+  }
+
+  /// Moves the playhead to [f] and jumps the engine clock immediately WITHOUT stopping playback
+  /// (Ableton Live Scrub Area / non-stop transport behavior).
+  void seek(int f, {bool setInsert = false}) {
+    final v = f.clamp(0, _composition.duration);
+    if (setInsert) insertFrame = v;
+    seekEpoch++;
+    if (v != moment.value) moment.value = v;
+    _engine()?.at(v / _composition.frameRate);
   }
 
   /// Non-destructive preview playback rate (1.0 = normal, 0.5 / 0.25 = slow motion).
@@ -106,10 +126,11 @@ class Playhead {
     return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}:${fr.toString().padLeft(2, '0')}';
   }
 
-  /// Releases the frame, loop, and preview-rate notifiers.
+  /// Releases the frame, loop, time-selection, and preview-rate notifiers.
   void dispose() {
     moment.dispose();
     looping.dispose();
+    timeSelection.dispose();
     previewRate.dispose();
   }
 }

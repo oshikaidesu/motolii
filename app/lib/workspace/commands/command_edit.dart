@@ -242,6 +242,7 @@ extension EditCommands on WorkspaceState {
       'edit.deselectAll': () {
         if (isTextInputFocused()) return;
         ws.requests.selectedMarker.value = null;
+        ws.setTimeSelection(null, null);
         ws
           ..clearKeys()
           ..select(null);

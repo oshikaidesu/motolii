@@ -8,6 +8,10 @@ import 'package:flutter/services.dart';
 
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 
+import 'package:motolii/workspace/easing/ease.dart' show Ease, EaseKind;
+import 'package:motolii/workspace/easing/ease_text.dart' show said;
+import 'package:motolii/workspace/state/ease/ease_writes.dart'
+    show liveEase, settleEase;
 import 'package:motolii/workspace/state/layer.dart' show SelectedKeyframe;
 import 'package:motolii/workspace/state/live_edit.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart';
@@ -34,6 +38,7 @@ enum TimelineDragPhase {
   barSlip,
   keySlide,
   keyStretch,
+  laneCurveBend,
   marquee,
   committing,
 }
@@ -142,8 +147,14 @@ class TrackDrag extends ChangeNotifier {
 
   /// Hover: update cursor and hovered trim edge highlight.
   void hover(Offset p) {
+    if (_curveBend != null) {
+      cursorNotifier.value = SystemMouseCursors.resizeUpDown;
+      return;
+    }
     final hit = hitAt(p);
-    final c = cursorForTrackHit(hit);
+    final c = (hit is LaneStretchHit && HardwareKeyboard.instance.isAltPressed)
+        ? SystemMouseCursors.resizeUpDown
+        : cursorForTrackHit(hit);
     if (c != cursorNotifier.value) cursorNotifier.value = c;
     final trim = hit is BarTrimHit
         ? (id: hit.layer.id, isHead: hit.isHead)
@@ -168,9 +179,41 @@ class TrackDrag extends ChangeNotifier {
   /// Callback invoked when a track drag starts/ends so the pane can drive continuous horizontal edge auto-scroll.
   VoidCallback? onDragStateChanged;
 
+  // Ableton-style Option+drag curve bending directly on an open property lane segment.
+  ({int layerId, String property, double atSec, double startY, double sign})?
+  _curveBend;
+  Ease? _curveBendEase;
+
+  static Ease _bendEaseFor(double bend) {
+    final b = bend.clamp(-1.0, 1.0);
+    if (b.abs() < 0.03) {
+      return const Ease(
+        EaseKind.bezier,
+        Offset(0.33, 0.33),
+        Offset(0.67, 0.67),
+      );
+    }
+    if (b > 0) {
+      // Convex upward arc (ease-out).
+      return Ease(
+        EaseKind.bezier,
+        Offset(0.33 - 0.28 * b, 0.33 + 0.62 * b),
+        Offset(0.67 - 0.32 * b, 0.67 + 0.32 * b),
+      );
+    }
+    final n = -b;
+    // Concave downward arc (ease-in).
+    return Ease(
+      EaseKind.bezier,
+      Offset(0.33 + 0.32 * n, 0.33 - 0.32 * n),
+      Offset(0.67 + 0.28 * n, 0.67 - 0.62 * n),
+    );
+  }
+
   /// Current explicit phase of the timeline pointer state machine.
   TimelineDragPhase get phase {
     if (_commit.isPending) return TimelineDragPhase.committing;
+    if (_curveBend != null) return TimelineDragPhase.laneCurveBend;
     if (selectionBox != null) return TimelineDragPhase.marquee;
     if (_span.active) {
       return switch (_span.kind) {
@@ -191,9 +234,11 @@ class TrackDrag extends ChangeNotifier {
   /// True while a primary pointer is held on the tracks (before or during drag).
   bool get isPointerActive => _activePointer != null;
 
-  /// Whether any track drag (bar, keyframe slide/stretch, or selection box) is active.
+  /// Whether any track drag (bar, keyframe slide/stretch, curve bend, or selection box) is active.
   bool get isDragging =>
-      (!_commit.isPending && _span.active) || selectionBox != null;
+      (!_commit.isPending && _span.active) ||
+      _curveBend != null ||
+      selectionBox != null;
 
   /// Furthest right frame of the active drag (used so edge auto-scroll never hits a wall while extending right).
   int? get liveMaxFrame => _span.liveMaxFrame;
@@ -342,6 +387,16 @@ class TrackDrag extends ChangeNotifier {
   /// Drag update: pure local math + CustomPainter repaint only (no widget rebuilds or SQLite writes).
   void move(Offset p, {bool fromAutoScroll = false}) {
     _dragPointer = p;
+    if (_curveBend case final bend?) {
+      final ws = workspace;
+      if (ws == null || !projectOpen(ws)) return;
+      final amount = ((bend.startY - p.dy) / 72.0 * bend.sign).clamp(-1.0, 1.0);
+      final next = _bendEaseFor(amount);
+      _curveBendEase = next;
+      liveEase(ws, next, [(bend.layerId, bend.property, bend.atSec)]);
+      notifyListeners();
+      return;
+    }
     if (selectionBox case (final from, _)?) {
       selectionBoxNotifier.value = (from, p);
       return;
@@ -389,6 +444,8 @@ class TrackDrag extends ChangeNotifier {
   void _onLiveCancelled() {
     _bars.clearOnCancel(workspace);
     _dragPointer = null;
+    _curveBend = null;
+    _curveBendEase = null;
     _keys.clear();
     _clearPointerState();
     _tap.clearPending();
@@ -403,6 +460,24 @@ class TrackDrag extends ChangeNotifier {
     if (!keep) {
       _clearPointerState();
       _tap.clearPending();
+    }
+    if (_curveBend case final bend?) {
+      final ease = _curveBendEase;
+      _curveBend = null;
+      _curveBendEase = null;
+      final ws = workspace;
+      if (ws != null) {
+        if (keep && ease != null) {
+          settleEase(ws, said(ease), [
+            (bend.layerId, bend.property, bend.atSec),
+          ], (_) {});
+        } else {
+          ws.live.cancel();
+        }
+      }
+      onDragStateChanged?.call();
+      notifyListeners();
+      return;
     }
     if (selectionBox case final box?) {
       selectionBoxNotifier.value = null;
@@ -478,7 +553,31 @@ class TrackDrag extends ChangeNotifier {
         );
         return true;
 
-      case LaneStretchHit(:final layer, :final property):
+      case LaneStretchHit(:final layer, :final property, :final fromFrame):
+        if (HardwareKeyboard.instance.isAltPressed) {
+          // Ableton-style Option+drag directly on an automation lane segment bends its curve live.
+          final fps = ws.composition.frameRate;
+          final lane = layer.lanes.where((a) => a.name == property).firstOrNull;
+          var sign = 1.0;
+          if (lane != null) {
+            final idx = lane.at.indexWhere(
+              (s) => (s * fps).round() == fromFrame,
+            );
+            if (idx >= 0 && idx + 1 < lane.values.length) {
+              if (lane.values[idx + 1] < lane.values[idx]) sign = -1.0;
+            }
+          }
+          _curveBend = (
+            layerId: layer.id,
+            property: property,
+            atSec: fromFrame / fps,
+            startY: p.dy,
+            sign: sign,
+          );
+          _curveBendEase = null;
+          cursorNotifier.value = SystemMouseCursors.resizeUpDown;
+          return true;
+        }
         final targets = _keys.beginStretchSlide(
           ws,
           _span,

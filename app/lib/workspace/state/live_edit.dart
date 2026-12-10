@@ -95,7 +95,6 @@ class LiveEdit {
     Iterable<int> peers = const [],
     VoidCallback? onCancel,
   }) {
-    if (ws.playing) ws.playing = false;
     final cleanPeers = [
       for (final id in peers)
         if (id != layer && id > 0) id,
@@ -126,7 +125,6 @@ class LiveEdit {
   /// Begins a multi-layer carry bar drag in memory; updates go through [updateBarPart] / [update]
   /// and [letGo] or [commitCarryBatch] commits every member's start and keyframes in one undo step.
   void holdBars(Iterable<int> layers, {VoidCallback? onCancel}) {
-    if (ws.playing) ws.playing = false;
     _settleActiveBeforeNewGesture();
     final m = ws.inside;
     if (m == null) return;
@@ -289,7 +287,6 @@ class LiveEdit {
 
   /// Begins an in-memory keyframe slide/stretch preview owned by [LiveEdit].
   void holdKeyOverlay({VoidCallback? onCancel}) {
-    if (ws.playing) ws.playing = false;
     _settleActiveBeforeNewGesture();
     if (ws.inside == null) return;
     _open = true;
@@ -322,7 +319,6 @@ class LiveEdit {
   /// Writes [writes] into the gesture's undo step, opening it at the first move, and shows the result.
   /// With [keysOnly] the engine skips the full rebuild and only re-evaluates the changed keyframes.
   void move(LiveWrites writes, {bool keysOnly = false}) {
-    if (ws.playing) ws.playing = false;
     if (_hover) endHover();
     if (_carry) letGo(keep: true);
     _clearKeyOverlayIfOpen();

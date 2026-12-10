@@ -299,4 +299,64 @@ void main() {
     expect(ws.frame, 0);
     ws.playing = false;
   });
+
+  test('Ableton non-stop playback: seek, live edits, ruler vertical zoom, and Time Selection never kill playback', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    ws.composition.frameRate = 60;
+    ws.composition.duration = 600;
+    ws.playing = true;
+    expect(ws.playing, isTrue);
+
+    // Seeking playhead mid-playback moves frame & insertFrame WITHOUT stopping playback.
+    ws.seek(180, setInsert: true);
+    expect(ws.playing, isTrue);
+    expect(ws.frame, 180);
+    expect(ws.playhead.insertFrame, 180);
+
+    // LiveEdit entry points (Inspector sliders, bar drags, keyframe overlay, ease moves) never kill playback.
+    ws.live.hold(1);
+    expect(ws.playing, isTrue);
+    ws.live.holdBars(const [1]);
+    expect(ws.playing, isTrue);
+    ws.live.holdKeyOverlay();
+    expect(ws.playing, isTrue);
+    ws.live.move((_) => const []);
+    expect(ws.playing, isTrue);
+
+    // Time Selection orders endpoints and surfaces via activeTimeRange without stopping playback.
+    ws.setTimeSelection(300, 120);
+    expect(ws.timeSelection, (120, 300));
+    expect(timeline_service.activeTimeRange(ws), (120, 300));
+    expect(ws.playing, isTrue);
+
+    // Vertical drag on the bottom ruler timecode lane acts as Ableton magnifying-glass zoom.
+    final vp = TimelineViewport(() => ws.composition.duration)
+      ..layout(trackWidth: 600, rowsHeight: 200, rows: 1);
+    addTearDown(vp.dispose);
+    final ruler = RulerMarks(
+      workspaceOf: () => ws,
+      viewport: vp,
+      snapTo: (_) => null,
+    );
+    addTearDown(ruler.dispose);
+    var followPaused = false;
+    ruler.onViewportInteracted = () => followPaused = true;
+
+    final startZoom = vp.zoom;
+    final startPos = Offset(vp.view.x(240), TimelineMetrics.band + 10);
+    ruler.pointerDown(1, startPos);
+    ruler.pointerMove(1, startPos + const Offset(0, 60));
+    expect(vp.zoom, greaterThan(startZoom));
+    expect(followPaused, isTrue);
+    expect(ruler.cursorNotifier.value, SystemMouseCursors.resizeUpDown);
+    expect(ws.playing, isTrue);
+    ruler.pointerUp(
+      1,
+      startPos + const Offset(0, 60),
+      onTap: (_) {},
+      onDoubleTap: (_) {},
+    );
+    ws.playing = false;
+  });
 }

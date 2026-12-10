@@ -249,7 +249,6 @@ class CameraGestures extends ChangeNotifier {
     }
     final at = ws.frame / ws.composition.frameRate;
     ws.live.hold(cam);
-    if (ws.playing) ws.playing = false;
     final pan =
         (_stage.tool.cameraDrag == 0) !=
         HardwareKeyboard.instance.isShiftPressed;
@@ -308,7 +307,6 @@ class CameraGestures extends ChangeNotifier {
       }
       ws.live.hold(id);
       ws.select(id);
-      if (ws.playing) ws.playing = false;
       _drag.held = (from: local, moved: false, by: by == 'place' ? null : by);
       return true;
     }
