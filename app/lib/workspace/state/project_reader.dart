@@ -17,6 +17,8 @@ import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/workspace/state/ease/ease_curves.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
+    show frameRateOf;
 import 'package:motolii/workspace/state/playhead.dart';
 import 'package:motolii/workspace/state/timeline/timeline_grid.dart'
     show Beats, SnapKind, SnapTarget;
@@ -203,11 +205,7 @@ class ProjectReader {
         )
       : null;
 
-  static int _frameRateOf(Motolii m) =>
-      switch ((m.value(0, 'frame_rate', 0) ?? 0).round()) {
-        > 0 && final r => r,
-        _ => m.rate,
-      };
+  static int _frameRateOf(Motolii m) => frameRateOf(m, null);
 
   // Kept between reads: each layer's snapshot as it was read, where each layer is in [layers], and the layers
   // that are parents.

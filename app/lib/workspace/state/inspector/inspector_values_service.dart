@@ -182,16 +182,19 @@ void writeNumbers(
   int? id,
   Map<String, double> changed, {
   required bool live,
+  bool singleTarget = false,
 }) {
   final m = ws.inside;
   if (m == null) return;
   var t = id ?? 0;
   final flags = RowFlags(ws);
   if (t > 0 && flags.isEffectivelyLocked(t)) {
+    if (singleTarget) return;
     final unlocked = activeInspectorPeers(ws, t);
     if (unlocked.isEmpty) return;
     t = unlocked.first;
   }
+  final peers = singleTarget ? const <int>[] : activeInspectorPeers(ws, t);
   ws.live.scrubbing.value = live;
   // A word chosen on one of the engine's own cards is written as that word.
   final said = {
@@ -207,7 +210,7 @@ void writeNumbers(
     for (final e in said.entries) {
       final prop = InspectorKey.stripValue(e.key)!;
       final ways = m.words(t, prop);
-      for (final o in [t, ...activeInspectorPeers(ws, t)]) {
+      for (final o in [t, ...peers]) {
         m.sayLater(o, prop, ways[e.value.round().clamp(0, ways.length - 1)]);
       }
     }
@@ -240,7 +243,7 @@ void writeNumbers(
     if (changed.isEmpty) return;
   }
   final now = ws.frame / ws.composition.frameRate,
-      also = activeInspectorPeers(ws, t),
+      also = peers,
       op = multiEditOpOf(ws);
   if (also.isNotEmpty && op == MultiEditOp.set) {
     String? why;
@@ -405,17 +408,18 @@ bool writeWords(
   int? id,
   Map<String, String> changed, {
   bool live = false,
+  bool singleTarget = false,
 }) {
   final m = ws.inside;
   if (m == null) return false;
   var t = id ?? 0;
   final flags = RowFlags(ws);
-  final also = activeInspectorPeers(ws, t);
+  final also = singleTarget ? const <int>[] : activeInspectorPeers(ws, t);
   if (t > 0 && flags.isEffectivelyLocked(t)) {
     if (also.isEmpty) return false;
     t = also.first;
   }
-  final peers = activeInspectorPeers(ws, t);
+  final peers = singleTarget ? const <int>[] : activeInspectorPeers(ws, t);
   final hasSignals = changed.keys.any(
     (k) => InspectorKey.stripValue(k) == 'signals',
   );

@@ -15,6 +15,7 @@ import 'package:motolii/workspace/state/layers/group_links.dart';
 import 'package:motolii/workspace/state/timeline/row_folds.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
+import 'package:motolii/workspace/timeline/timeline_hit.dart';
 import 'package:motolii/workspace/timeline/timeline_labels.dart';
 import 'package:motolii/workspace/timeline/timeline_media_cache.dart';
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
@@ -301,5 +302,93 @@ void main() {
     ];
     folds.syncWithLayers();
     expect(folds.groupOpen(10), isTrue);
+  });
+
+  test('Group layer exposes its own animated lanes above linked members and hit-tests keys identically to shapes', () {
+    final ws = WorkspaceController();
+    addTearDown(ws.dispose);
+    ws.composition.frameRate = 60;
+    ws.layers.addAll([
+      Layer(
+        10,
+        'Each Group',
+        LayerKind.group,
+        0,
+        180,
+        const [30, 90],
+        links: const [('Linked', 2)],
+        lanes: const [
+          Lane(
+            name: 'x_mod_amount',
+            label: 'Position X · Max',
+            card: 'Group',
+            at: [30 / 60.0, 90 / 60.0],
+            values: [0, 120],
+            curves: [],
+          ),
+        ],
+      ),
+      Layer(2, 'Circle', LayerKind.shape, 0, 180, const []),
+    ]);
+    // Pressing U (twirl) opens lanes; turnGroup closes both cleanly with no stuck open triangle.
+    ws.twirl(const [10]);
+    expect(ws.lanesOpen(10), isTrue);
+    ws.turnGroup(10);
+    expect(ws.lanesOpen(10), isFalse);
+    expect(ws.groupOpen(10), isFalse);
+
+    ws.turnGroup(10);
+    final vp = TimelineViewport(() => 180)
+      ..layout(trackWidth: 600, rowsHeight: 200, rows: 4);
+    addTearDown(vp.dispose);
+    final media = TimelineMediaCache();
+    addTearDown(media.dispose);
+    final slip = SlipEdit(media: media);
+    addTearDown(slip.dispose);
+    final rows = TimelineRows(
+      workspaceOf: () => ws,
+      viewport: vp,
+      media: media,
+      slip: slip,
+    );
+    addTearDown(rows.dispose);
+
+    final drawn = rows.layOut();
+    // Order: [Group 10, Group's own x_mod_amount lane, Linked ghost of Circle 2, Original Circle 2]
+    expect(drawn.length, 4);
+    expect(drawn[0].id, 10);
+    expect(drawn[0].keys, [30, 90]);
+    expect(drawn[1].id, 10);
+    expect(drawn[1].name, 'x_mod_amount');
+    expect(drawn[1].keys, [30, 90]);
+    expect(drawn[2].id, 2);
+    expect(drawn[2].linkedGhost, isTrue);
+
+    final v = vp.view;
+    final barKey = hitTestTrack(
+      ws: ws,
+      viewport: vp,
+      rows: rows,
+      p: Offset(v.x(30), TimelineMetrics.row * 0.5),
+    );
+    expect(
+      barKey,
+      isA<BarKeyHit>()
+          .having((h) => h.layer.id, 'layer.id', 10)
+          .having((h) => h.frame, 'frame', 30),
+    );
+    final laneKey = hitTestTrack(
+      ws: ws,
+      viewport: vp,
+      rows: rows,
+      p: Offset(v.x(90), TimelineMetrics.row * 1.5),
+    );
+    expect(
+      laneKey,
+      isA<LaneKeyHit>()
+          .having((h) => h.layer.id, 'layer.id', 10)
+          .having((h) => h.property, 'property', 'x_mod_amount')
+          .having((h) => h.frame, 'frame', 90),
+    );
   });
 }

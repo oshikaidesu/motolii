@@ -537,6 +537,17 @@ class TimelineTracksPainter extends CustomPainter {
         ..lineTo(x, cy + rad)
         ..lineTo(x - rad, cy)
         ..close();
+      if (isGroup && !ghost) {
+        // Dark contrast halo so a Group's own keyframe diamonds stay unmistakable over stacked child strips.
+        c.drawPath(
+          d,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.0
+            ..strokeJoin = StrokeJoin.miter
+            ..color = Grey.g00.withValues(alpha: 0.72),
+        );
+      }
       if (on) {
         c.drawPath(d, p..color = WindowTokens.keyDot);
         c.drawPath(

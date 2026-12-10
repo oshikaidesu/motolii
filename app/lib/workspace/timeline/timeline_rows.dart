@@ -373,12 +373,13 @@ class TimelineRows extends ChangeNotifier {
         if (!away.containsKey(l.id) &&
             (matched == null || matched.contains(l.id))) ...[
           (layer: i, value: null, aim: null),
+          // Show every layer's own animated property lanes directly under its row (Groups included).
+          if (ws.lanesOpen(l.id))
+            for (final a in l.lanes) (layer: i, value: a.name, aim: null),
           if (l.kind == LayerKind.group
               ? ws.groupOpen(l.id)
               : ws.lanesOpen(l.id))
             for (final a in l.links) (layer: i, value: '', aim: a),
-          if (ws.lanesOpen(l.id))
-            for (final a in l.lanes) (layer: i, value: a.name, aim: null),
         ],
     ];
     // Pre-group picked keyframes by layer id so 10,000 layers x 1,000 keys stays O(N + K).

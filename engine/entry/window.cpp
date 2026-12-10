@@ -268,8 +268,10 @@ int motolii_loop(Motolii* m, int on) {
 // inspector shows. The cards belong to the engine, not the document, so nothing
 // waits on the render thread.
 const char* motolii_shaping(Motolii*) {
-  // name is included because the inspector shows it.
-  std::string all = "kind script shape file split name";
+  // name is included because the inspector shows it; signals and group
+  // properties change dynamic modulator params and Group timeline rows.
+  std::string all =
+      "kind script shape file split name signals group_apply group_links";
   for (const DocCard& c : doc_cards)
     if (c.when && !doc_among(all, c.when)) all += std::string(" ") + c.when;
   return (said_word() = all).c_str();

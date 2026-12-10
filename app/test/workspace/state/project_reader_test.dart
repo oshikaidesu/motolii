@@ -7,16 +7,20 @@ import 'dart:ffi';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart' show Utf8;
+import 'package:ffi/ffi.dart' show Utf8, Utf8Pointer, calloc, StringUtf8Pointer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_bindings.dart' as c;
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/workspace/state/layer.dart';
+import 'package:motolii/workspace/state/layers/keyframe_moves.dart'
+    show cacheSlide, commitCachedKeyMoves, frameRateOf;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 class _Bindings implements c.MotoliiBindings {
+  final List<({String call, String word})> calls = [];
+
   @override
   // ignore: non_constant_identifier_names
   int motolii_rate(Pointer<c.Motolii> m) => 60;
@@ -30,7 +34,13 @@ class _Bindings implements c.MotoliiBindings {
     Pointer<Utf8> name,
     Pointer<Utf8> word,
     double number,
-  ) => 0;
+  ) {
+    calls.add((
+      call: call == nullptr ? '' : call.toDartString(),
+      word: word == nullptr ? '' : word.toDartString(),
+    ));
+    return 0;
+  }
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
@@ -70,7 +80,7 @@ class _Engine implements Motolii {
   })?
   listener;
   @override
-  final bindings = _Bindings();
+  final _Bindings bindings = _Bindings();
   @override
   EngineHandle get handle => nullptr;
   @override
@@ -78,6 +88,18 @@ class _Engine implements Motolii {
   @override
   List<int> get layers =>
       ((documentSnapshot['layers'] as List<dynamic>?) ?? const []).cast<int>();
+  @override
+  T withStrings<T>(List<String> ss, T Function(List<Pointer<Utf8>>) fn) {
+    final ptrs = [for (final s in ss) s.toNativeUtf8()];
+    try {
+      return fn(ptrs);
+    } finally {
+      for (final p in ptrs) {
+        calloc.free(p);
+      }
+    }
+  }
+
   @override
   String whole(String file) => file;
 
@@ -305,6 +327,36 @@ void main() {
     final g = ws.layers.firstWhere((l) => l.id == 1);
     expect(g.kind, LayerKind.group);
     expect(g.links, const [('Linked', 2), ('Linked', 3)]);
+  });
+
+  test('frameRateOf uses engine rate (60fps) when document frame_rate is unset so keyframe drag never doubles time', () {
+    final d = _document(1);
+    d['1']!['moving'] = 'rotate';
+    d['1']!['values'] = 'rotate';
+    d['1']!['keyTimes'] = {
+      'rotate': [300 / 60.0],
+    };
+    d['1']!['keyValues'] = {
+      'rotate': [45.0],
+    };
+    d['1']!['keyEasings'] = {
+      'rotate': [''],
+    };
+    final m = _Engine()..hand(d);
+    expect(frameRateOf(m, null), 60);
+
+    // Reproduce exact user drag: key at 300f dragged to 346f on a 60fps project.
+    final cache = cacheSlide(m, const [
+      (layer: 1, frame: 300, property: 'rotate'),
+    ]);
+    expect(cache.length, 1);
+    m.bindings.calls.clear();
+    commitCachedKeyMoves(m, cache, (_, _, _) => 346);
+    final slide = m.bindings.calls.singleWhere((c) => c.call == 'slide_keys');
+    final fields = slide.word.trim().split('\t');
+    // Exact 346 / 60 = 5.7667s, never 346 / 30 = 11.5333s.
+    expect(double.parse(fields[2]), closeTo(300 / 60.0, 1e-6));
+    expect(double.parse(fields[3]), closeTo(346 / 60.0, 1e-6));
   });
 }
 

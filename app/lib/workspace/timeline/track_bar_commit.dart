@@ -212,6 +212,7 @@ class TrackBarCommit {
       final token = commitGate.start();
       _slipWasFrame = null;
       onDragStateChanged?.call();
+      final fps = ws.composition.frameRate;
       if (span.isTrimmingChildren && span.targetLeadSpan != null) {
         final leadSpan = span.targetLeadSpan!;
         final nextChildren = span.targetChildSpans;
@@ -231,6 +232,7 @@ class TrackBarCommit {
             groupIds: groupIds,
             origPeerSpans: block.peerSpans,
             nextPeerSpans: nextPeers,
+            fps: fps,
           ),
           then: (done, why) {
             finishClear(token);
@@ -247,6 +249,7 @@ class TrackBarCommit {
             isHead: kind == SpanDragKind.head,
             origPeerSpans: block.peerSpans,
             nextPeerSpans: nextPeers,
+            fps: fps,
           ),
           then: (done, why) {
             finishClear(token);

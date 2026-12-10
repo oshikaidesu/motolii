@@ -281,19 +281,25 @@ void putDownValue(WorkspaceController ws) {
 }
 
 /// Applies a keyframe mark chosen in the inspector: a keyframe at the playhead, that keyframe removed, or no keyframes at all.
+/// When [singleTarget] is true (e.g. editing a pinned foreign Group card), only [id] is keyed instead of fanning out to multi-selection.
 void applyKeyframeMark(
   WorkspaceController ws,
   int? id,
   String prop,
-  KeyframeState mark,
-) {
+  KeyframeState mark, {
+  bool singleTarget = false,
+}) {
   final m = ws.inside;
   if (m == null) return;
   final t = id ?? 0;
   if (ws.playing) ws.playing = false;
   final at = ws.frame / ws.composition.frameRate;
-  final scope = activeInspectorScope(ws, t);
-  final targets = scope.targets.isNotEmpty ? scope.targets : [t];
+  final targets = singleTarget
+      ? [t]
+      : () {
+          final scope = activeInspectorScope(ws, t);
+          return scope.targets.isNotEmpty ? scope.targets : [t];
+        }();
   // Only values each layer has are keyed. A flat layer has no scale_z, and asking for a key on it was refused,
   // which rolled back the whole undo step including the number just released.
   m.beginUndoGroup();
@@ -301,12 +307,15 @@ void applyKeyframeMark(
     final has = m.values(target).toSet();
     final matched = <String>[
       for (final MapEntry(:key, :value) in keyableValuesOf(ws, target).entries)
-        if ((key == prop || propOf(key) == prop) && has.contains(value)) value,
+        if ((key == prop || propOf(key) == prop) &&
+            (has.contains(value) || m.isMoving(target, value)))
+          value,
     ];
     if (matched.isEmpty) {
       final raw = InspectorKey.stripValue(prop);
       if (raw != null &&
-          (raw.endsWith('_mod_amount') ||
+          (m.isMoving(target, raw) ||
+              raw.endsWith('_mod_amount') ||
               raw.endsWith('_mod_min') ||
               raw.endsWith('_mod_phase'))) {
         matched.add(raw);

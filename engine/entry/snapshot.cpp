@@ -375,8 +375,20 @@ void snapshot_update(Motolii* m) {
   }
   const std::string shaping = motolii_shaping(m);
   std::set<int> whole = d.changes.reshaped;
-  for (const auto& [layer, name] : d.changes.changed)
-    if (doc_among(shaping, name)) whole.insert(layer);
+  for (const auto& [layer, name] : d.changes.changed) {
+    if (doc_among(shaping, name)) {
+      whole.insert(layer);
+    } else if (!name.empty()) {
+      // Dynamic properties (e.g. *_mod_amount/_mod_min/_mod_phase) must trigger
+      // a full layer snapshot when first added so moving/values/keyTimes publish them.
+      const auto it = m->snapshots.names.find(layer);
+      if (it == m->snapshots.names.end() ||
+          std::find(it->second.begin(), it->second.end(), name) ==
+              it->second.end()) {
+        whole.insert(layer);
+      }
+    }
+  }
   d.changes.changed.clear(), d.changes.layers_changed = false;
   d.changes.reshaped.clear();
   // No row written since the snapshot was last made (a value only held by a

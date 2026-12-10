@@ -25,9 +25,15 @@ class RowFolds {
   bool lanesOpen(int id) => _lanesOpen.contains(id);
 
   /// Opens the lanes of the layers [ids] when none of them is open, else shuts them all.
+  /// For Group layers, keeps `_groupsOpen` in sync when closing so the disclosure triangle never drifts.
   void twirl(Iterable<int> ids) {
-    final open = ids.any(lanesOpen);
-    open ? _lanesOpen.removeAll(ids) : _lanesOpen.addAll(ids);
+    final targetIds = ids.toList();
+    final open = targetIds.any(lanesOpen);
+    if (open) {
+      _lanesOpen.removeAll(targetIds);
+    } else {
+      _lanesOpen.addAll(targetIds);
+    }
     _onChanged();
   }
 
@@ -106,15 +112,15 @@ class RowFolds {
   /// Whether the group [id] shows its members as rows.
   bool groupOpen(int id) => _groupsOpen.contains(id);
 
-  /// Opens the group [id], or closes it when it is open.
+  /// Opens the group [id] (both its members and its own keyframe lanes), or closes both when either is open.
   void turnGroup(int id) {
-    final open = !_groupsOpen.remove(id);
-    if (open) _groupsOpen.add(id);
-    // The group's own keyframe lanes follow it: one triangle per row
-    if (open) {
-      _lanesOpen.add(id);
-    } else {
+    final wasOpen = _groupsOpen.contains(id) || _lanesOpen.contains(id);
+    if (wasOpen) {
+      _groupsOpen.remove(id);
       _lanesOpen.remove(id);
+    } else {
+      _groupsOpen.add(id);
+      _lanesOpen.add(id);
     }
     _onChanged();
   }

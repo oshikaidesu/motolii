@@ -218,6 +218,7 @@ class TrackKeyframeDrag {
       // Hold preview until the committed snapshot arrives so keyframes never flicker back.
       final token = commitGate.start();
       onDragStateChanged?.call();
+      final fps = ws.composition.frameRate;
       ws.live.commitKeyOverlay(
         (m) => duplicate
             ? duplicateCachedKeyMoves(
@@ -230,6 +231,7 @@ class TrackKeyframeDrag {
                       property: property,
                     )] ??
                     frame,
+                fps: fps,
               )
             : commitCachedKeyMoves(
                 m,
@@ -241,6 +243,7 @@ class TrackKeyframeDrag {
                       property: property,
                     )] ??
                     frame,
+                fps: fps,
               ),
         then: (_) {
           if (!commitGate.finish(token)) return;

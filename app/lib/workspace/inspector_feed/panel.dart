@@ -1059,7 +1059,13 @@ class _InspectorPanelState extends State<InspectorPane> {
           onAim: (at) => ws.aim = InspectorKey.stripValue(at),
           onWords: (changed, {required live}) {
             if (!live) ensureGroup();
-            return writeWords(ws, l?.id, changed, live: live);
+            return writeWords(
+              ws,
+              l?.id,
+              changed,
+              live: live,
+              singleTarget: pinnedForeign,
+            );
           },
           onAnimateAll: (on) => ws.animating = on,
           onFlags: (own || pinnedForeign)
@@ -1067,13 +1073,25 @@ class _InspectorPanelState extends State<InspectorPane> {
               : null,
           onValues: (changed, {required live}) {
             if (!live) ensureGroup();
-            writeNumbers(ws, l?.id, changed, live: live);
+            writeNumbers(
+              ws,
+              l?.id,
+              changed,
+              live: live,
+              singleTarget: pinnedForeign,
+            );
           },
           onDrop: () =>
               putDownValue(ws), // (put down unchanged, without waiting)
           onKey: (prop, mark) {
             ensureGroup();
-            applyKeyframeMark(ws, l?.id, prop, mark);
+            applyKeyframeMark(
+              ws,
+              l?.id,
+              prop,
+              mark,
+              singleTarget: pinnedForeign,
+            );
           },
           together: (tells) {
             // Open an engine undo group lazily so view-only notifications skip empty FFI round-trips.

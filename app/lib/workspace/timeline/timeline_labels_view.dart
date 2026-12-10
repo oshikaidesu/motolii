@@ -298,7 +298,7 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                             : flags.isHidden(l.id),
                         solo: flags.isSolo(l.id),
                         lanes: l.kind == LayerKind.group
-                            ? ws.groupOpen(l.id)
+                            ? (ws.groupOpen(l.id) || ws.lanesOpen(l.id))
                             : l.keys.isEmpty && l.links.isEmpty && !l.lined
                             ? null
                             : ws.lanesOpen(l.id),

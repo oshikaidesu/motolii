@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
+import 'package:motolii/bridge/motolii_watch.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
@@ -20,10 +21,12 @@ typedef SlideEntry = ({
   List<({String name, double at, double value, String easing})> props,
 });
 
+/// Single source of truth for resolving composition FPS from [fps], document `frame_rate`, or engine `rate`.
 int frameRateOf(Motolii m, int? fps) {
   if (fps != null && fps > 0) return fps;
   final docFps = (m.value(0, 'frame_rate', 0) ?? 0).round();
-  return docFps > 0 ? docFps : CompositionSettings.defaultFrameRate;
+  if (docFps > 0) return docFps;
+  return m.rate > 0 ? m.rate : CompositionSettings.defaultFrameRate;
 }
 
 double? _nearestKeyTime(
