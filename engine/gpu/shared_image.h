@@ -82,7 +82,7 @@ class SharedImage {
   // --- Dawn representation ---
   // Acquires Dawn GPU access and imports any pending cross-API SharedFences
   // (MTLSharedEvent) so Dawn waits GPU-side with zero CPU stall.
-  // When `initialized_override` is omitted (-1), uses `is_cleared()`.
+  // When `initialized` is omitted, uses the internal cleared flag.
   WGPUTexture begin_dawn();
   WGPUTexture begin_dawn(bool initialized);
   // Releases Dawn access and exports Dawn's signaled SharedFences so the next

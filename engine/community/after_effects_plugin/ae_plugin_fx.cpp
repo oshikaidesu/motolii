@@ -67,7 +67,8 @@ enum class ParamTag : uint8_t {
 bool ensure_worker(AePluginRun& r) {
   if (r.proc.alive()) return true;
   const std::string exe = ae_plugin_worker();
-  const WorkerLaunchPolicy pol = ae_worker_policy(exe, r.file);
+  WorkerLaunchPolicy pol = ae_worker_policy(exe, r.file);
+  pol.allow_gpu = r.info.gpu;
   if (!r.proc.start({exe, "--serve", r.file}, &pol)) {
     r.trouble = "motolii_ae_worker failed to start";
     return false;
@@ -488,7 +489,11 @@ void ae_plugin_draw_step(Stage& s, AePluginRun& r, Texture* from,
     return fail("invalid output dimensions");
 
   const size_t bpp = f32 ? 16u : 4u;
-  std::vector<uint8_t> out_pixels((size_t)ow * oh * bpp, 0);
+  constexpr size_t kMaxOutputBytes = 256u * 1024u * 1024u;
+  const size_t total_bytes = (size_t)ow * oh * bpp;
+  if (total_bytes > kMaxOutputBytes)
+    return fail("output frame exceeds size limit");
+  std::vector<uint8_t> out_pixels(total_bytes, 0);
   if (!r.proc.read_all(out_pixels.data(), out_pixels.size(), timeoutMs))
     return fail("reading output pixels failed");
   upload_and_draw(s, r, to, w, h, ow, oh, f32, out_pixels);

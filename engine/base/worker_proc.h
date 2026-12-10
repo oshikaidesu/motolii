@@ -65,14 +65,16 @@ class WorkerProc {
 
   // Closes stdin, reads stdout until EOF within `timeout_ms`, and captures
   // `exit_code`. Kills the child on timeout and returns false.
-  bool read_until_eof(std::string& out, int timeout_ms, int& exit_code) {
-    return proc_.read_until_eof(out, timeout_ms, exit_code);
-  }
+  bool read_until_eof(std::string& out, int timeout_ms, int& exit_code);
 
   void stop(int grace_ms = 150);
 
  private:
   Subprocess proc_;
+#ifdef _WIN32
+  void* win_job_ = nullptr;
+  void close_win32_job();
+#endif
 };
 
 }  // namespace motolii

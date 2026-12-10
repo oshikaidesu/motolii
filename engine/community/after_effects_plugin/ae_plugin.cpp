@@ -179,7 +179,8 @@ AePluginInfo parse_probe(const std::string& text) {
 // Runs the worker with `--probe` and returns stdout, or empty on failure/timeout.
 std::string run_probe_worker(const std::string& plugin_path, int timeout_ms) {
   const std::string exe = ae_plugin_worker();
-  const WorkerLaunchPolicy pol = ae_worker_policy(exe, plugin_path);
+  WorkerLaunchPolicy pol = ae_worker_policy(exe, plugin_path);
+  pol.allow_gpu = false;
   WorkerProc proc;
   if (!proc.start({exe, "--probe", plugin_path}, &pol)) return "";
   std::string out;
@@ -227,29 +228,49 @@ WorkerLaunchPolicy ae_worker_policy(const std::string& exe,
                                     const std::string& plugin_path) {
   WorkerLaunchPolicy pol;
   const char* opt_out = std::getenv("MOTOLII_UNSANDBOXED_AE");
-  const bool sandbox =
-      !(opt_out && opt_out[0] != '\0' && std::strcmp(opt_out, "0") != 0);
+  const bool sandbox = !(opt_out && std::strcmp(opt_out, "1") == 0);
   pol.sandbox = sandbox;
   pol.clean_env = sandbox;
   pol.check_exe_exists = true;
-  auto add_parent = [&](const std::string& raw) {
+  auto is_narrow_plugin_dir = [](const std::filesystem::path& dir) {
+    const std::string s = dir.lexically_normal().generic_string();
+    if (s.empty() || s == "/" || s == "/Users" || s == "/home" || s == "/tmp" ||
+        s == "/private/tmp" || s == "/var/tmp" || s == "/private/var/tmp") {
+      return false;
+    }
+    const std::string par = dir.parent_path().lexically_normal().generic_string();
+    if (par == "/Users" || par == "/home") return false;
+    if (const char* home = std::getenv("HOME"); home && *home) {
+      std::error_code ec;
+      const auto h = std::filesystem::weakly_canonical(home, ec);
+      const auto c = std::filesystem::weakly_canonical(dir, ec);
+      if (!h.empty() && !c.empty()) {
+        if (c == h || c == h / "Desktop" || c == h / "Downloads" ||
+            c == h / "Documents") {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  auto add_parent = [&](const std::string& raw, bool check_narrow) {
     if (raw.empty()) return;
     std::error_code ec;
     const auto canon = std::filesystem::weakly_canonical(raw, ec);
     const auto parent = (!ec && !canon.empty())
                             ? canon.parent_path()
                             : std::filesystem::path(raw).parent_path();
-    if (!parent.empty()) {
+    if (!parent.empty() && (!check_narrow || is_narrow_plugin_dir(parent))) {
       const std::string p = parent.generic_string();
       pol.allow_read.push_back(p);
       pol.allow_dylib.push_back(p);
     }
   };
-  add_parent(exe);
+  add_parent(exe, false);
   if (!plugin_path.empty()) {
     pol.allow_read.push_back(plugin_path);
     pol.allow_dylib.push_back(plugin_path);
-    add_parent(plugin_path);
+    add_parent(plugin_path, true);
   }
   return pol;
 }

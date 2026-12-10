@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/search_path.h"
 #include "base/text_util.h"
 #include "base/worker_proc.h"
 #include "community/aviutl/aviutl.h"
@@ -39,9 +40,17 @@ namespace {
 // aviutl_shared(script_dir), with case-insensitive fallback on macOS/Linux.
 std::string find_mod2_file(const std::string& script_file,
                            const std::string& raw_name) {
+  if (raw_name.empty() ||
+      raw_name.find_first_of("/\\:") != std::string::npos ||
+      raw_name.find("..") != std::string::npos) {
+    return {};
+  }
   std::string stem = raw_name;
   if (ascii_lower(stem).ends_with(".mod2")) stem.resize(stem.size() - 5);
+  if (stem.empty()) return {};
   const std::string exact = stem + ".mod2";
+  if (std::filesystem::path(exact).filename().generic_string() != exact)
+    return {};
   const std::string want_lc = ascii_lower(exact);
 
   std::error_code ec;
@@ -54,29 +63,36 @@ std::string find_mod2_file(const std::string& script_file,
       roots.push_back(d);
   }
 
-  auto try_dir = [&](const std::filesystem::path& dir) -> std::string {
+  auto try_dir = [&](const std::filesystem::path& root,
+                     const std::filesystem::path& dir) -> std::string {
+    auto accept = [&](const std::filesystem::path& p) -> std::string {
+      const auto canon = std::filesystem::weakly_canonical(p, ec);
+      if (ec || canon.empty() || !path_within_root(canon, root)) return {};
+      return canon.generic_string();
+    };
     const auto direct = dir / exact;
-    if (std::filesystem::is_regular_file(direct, ec))
-      return std::filesystem::weakly_canonical(direct, ec).generic_string();
+    if (std::filesystem::is_regular_file(direct, ec)) {
+      if (auto ok = accept(direct); !ok.empty()) return ok;
+    }
     for (const auto& ent : std::filesystem::directory_iterator(dir, ec)) {
       if (ent.is_regular_file(ec) &&
-          ascii_lower(ent.path().filename().generic_string()) == want_lc)
-        return std::filesystem::weakly_canonical(ent.path(), ec)
-            .generic_string();
+          ascii_lower(ent.path().filename().generic_string()) == want_lc) {
+        if (auto ok = accept(ent.path()); !ok.empty()) return ok;
+      }
     }
     return {};
   };
 
   for (const auto& root : roots) {
     if (!std::filesystem::is_directory(root, ec)) continue;
-    if (auto p = try_dir(root); !p.empty()) return p;
+    if (auto p = try_dir(root, root); !p.empty()) return p;
     for (const auto& sub1 : std::filesystem::directory_iterator(root, ec)) {
       if (!sub1.is_directory(ec)) continue;
-      if (auto p = try_dir(sub1.path()); !p.empty()) return p;
+      if (auto p = try_dir(root, sub1.path()); !p.empty()) return p;
       for (const auto& sub2 :
            std::filesystem::directory_iterator(sub1.path(), ec)) {
         if (!sub2.is_directory(ec)) continue;
-        if (auto p = try_dir(sub2.path()); !p.empty()) return p;
+        if (auto p = try_dir(root, sub2.path()); !p.empty()) return p;
       }
     }
   }
@@ -370,13 +386,15 @@ int mod2_call_closure(lua_State* L) {
     uint32_t arg_idx = 0, len = 0;
     if (!r.u32(arg_idx) || !r.u32(len) || r.pos + len > r.len)
       return luaL_error(L, "mod2 call: truncated buffer");
-    const int lua_i = (int)arg_idx + 1;
-    if (lua_i >= 1 && lua_i <= argc && lua_type(L, lua_i) == LUA_TUSERDATA) {
-      uint8_t* dst = (uint8_t*)lua_touserdata(L, lua_i);
-      const size_t raw = lua_objlen(L, lua_i);
-      const size_t cap = raw > 0 ? raw - 1 : 0;
-      if (dst && len <= cap && len > 0)
-        std::memcpy(dst, r.p + r.pos, len);
+    if (arg_idx < (uint32_t)argc) {
+      const int lua_i = (int)arg_idx + 1;
+      if (lua_type(L, lua_i) == LUA_TUSERDATA) {
+        uint8_t* dst = (uint8_t*)lua_touserdata(L, lua_i);
+        const size_t raw = lua_objlen(L, lua_i);
+        const size_t cap = raw > 0 ? raw - 1 : 0;
+        if (dst && len <= cap && len > 0)
+          std::memcpy(dst, r.p + r.pos, len);
+      }
     }
     r.pos += len;
   }
