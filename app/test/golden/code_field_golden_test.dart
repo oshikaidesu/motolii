@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/workspace/shelf/code_field.dart';
+import 'package:motolii/workspace/code/code_field.dart';
 
 import '../main_tests_only.dart';
 

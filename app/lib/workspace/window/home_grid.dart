@@ -1,6 +1,4 @@
 // The bento layout and the grid header with its sort toggle and action cards.
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
     show NakedToggleGroup, NakedToggleOption;
@@ -89,19 +87,6 @@ Widget homeBentoBlock(
     padding: EdgeInsets.only(bottom: gap),
     child: SizedBox(height: rowTall * rows + gap * (rows - 1), child: body),
   );
-}
-
-/// Lays [cards] out as bento blocks of up to six: a tall card beside two rows of unequal ones.
-/// Every other block is mirrored. A card fills whatever cell it gets, so its picture is cropped, not stretched.
-/// Each block carries the gap below it.
-List<Widget> homeBento(List<Widget> cards, double rowTall, double gap) {
-  final blocks = <Widget>[];
-  for (var at = 0, n = 0; at < cards.length; n++) {
-    final c = cards.sublist(at, math.min(at + 6, cards.length));
-    at += c.length;
-    blocks.add(homeBentoBlock(c, n, rowTall, gap));
-  }
-  return blocks;
 }
 
 /// The heading of the bento under a heavy rule: its title set large, the count, the sort order, and what is picked.

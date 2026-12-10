@@ -465,7 +465,7 @@ extension _AgentPaneChrome on _AgentPaneState {
           children: [
             Text('Switch', style: TextStyles.micro(ink)),
             SizedBox(width: Shape.s(3)),
-            AgentChevron(expanded: true, color: ink, size: 9),
+            DisclosureTriangle(open: true, color: ink, size: 9),
           ],
         ),
       );
@@ -637,7 +637,7 @@ extension _AgentPaneChrome on _AgentPaneState {
                 ),
               ] else if (a.installed && hot) ...[
                 SizedBox(width: Shape.s(8)),
-                AgentChevron(expanded: false, color: Grey.g63, size: 10),
+                DisclosureTriangle(open: false, color: Grey.g63, size: 10),
               ] else if (!a.installed && hot) ...[
                 SizedBox(width: Shape.s(8)),
                 Text(

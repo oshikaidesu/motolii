@@ -229,7 +229,7 @@ class _CodeFieldState extends State<CodeField> {
       ? null
       : [
           for (final p in widget.prompts!.direct)
-            p is CodeFunctionPrompt
+            p.calls
                 ? CustomCodeSnippet(
                     label: p.word,
                     value: '${p.word}()',

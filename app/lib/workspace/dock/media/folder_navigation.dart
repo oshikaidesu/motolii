@@ -5,8 +5,8 @@ import 'package:motolii/widgets/primitives/picks.dart' show pickOnClick;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/tile_hover.dart';
 
 final _home = homeFolder ?? '/';
 

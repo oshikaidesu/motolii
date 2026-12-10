@@ -20,7 +20,7 @@ import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/colors_shelf.dart';
 import 'package:motolii/workspace/dock/colors/photo_palette.dart';
 import 'package:motolii/workspace/dock/colors/saved_colors.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 

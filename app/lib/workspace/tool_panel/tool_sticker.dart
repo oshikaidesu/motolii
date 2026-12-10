@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/primitives/controls.dart' show Badge;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
@@ -53,20 +54,15 @@ class ToolSticker extends StatelessWidget {
     final tool = panelTool(WorkspaceScope.read(context), name);
     final tone = name == 'Tools' ? Grey.g76 : tool?.tone ?? Grey.g63;
     final g = name == 'Tools' ? AppGlyphs.tools : tool?.glyph;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: tone,
-        borderRadius: BorderRadius.circular(size * .3),
-      ),
+    return Badge(
+      tone,
+      size: size,
+      radius: Radius.circular(size * .3),
       child: g == null
           // A tool the user made shows its first letter.
-          ? Center(
-              child: Text(
-                name.characters.first,
-                style: TextStyles.micro(WindowTokens.onAccent),
-              ),
+          ? Text(
+              name.characters.first,
+              style: TextStyles.micro(WindowTokens.onAccent),
             )
           : Glyph(g, size: size, color: WindowTokens.onAccent),
     );

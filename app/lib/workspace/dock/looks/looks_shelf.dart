@@ -17,13 +17,14 @@ import 'package:motolii/workspace/dock/common/shelf_footer.dart';
 import 'package:motolii/workspace/dock/common/shelf_reveal.dart';
 import 'package:motolii/workspace/dock/common/shelf_section.dart';
 import 'package:motolii/workspace/dock/looks/look_commands.dart';
-import 'package:motolii/workspace/shelf/shelf_add.dart' show ShelfNameField;
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
-import 'package:motolii/workspace/shelf/shelf_tile.dart';
-import 'package:motolii/workspace/shelf/tile_colors.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
-import 'package:motolii/workspace/shelf/tile_moving.dart';
+import 'package:motolii/workspace/dock/common/shelf_add.dart'
+    show ShelfNameField;
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_looks.dart';
+import 'package:motolii/workspace/dock/common/shelf_tile.dart';
+import 'package:motolii/workspace/dock/common/tile_colors.dart';
+import 'package:motolii/workspace/dock/common/tile_hover.dart';
+import 'package:motolii/workspace/dock/common/tile_moving.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show keepLook;
 import 'package:motolii/workspace/state/effects.dart';
@@ -51,7 +52,7 @@ class LookPreview extends StatelessWidget {
     if (picture.isNotEmpty) {
       return ColoredBox(
         color: WindowTokens.well,
-        child: TileMoving(picture, playing: true, boost: boost),
+        child: TileMoving(picture, playing: true),
       );
     }
     final initial = name.isNotEmpty ? name[0].toUpperCase() : '';
@@ -400,7 +401,6 @@ class _LooksShelfState extends State<LooksShelf> {
                                         name: name,
                                         picture: picture,
                                         isElement: isElement,
-                                        boost: h || pickedTile,
                                       ),
                                       naming: _renaming == file
                                           ? ShelfNameField(
@@ -458,7 +458,6 @@ class _LooksShelfState extends State<LooksShelf> {
                   name: sel.$1,
                   picture: pictureFor(sel.$2),
                   isElement: sel.$3,
-                  boost: true,
                 ),
                 title: sel.$1,
                 meta: sel.$3 ? 'Element' : 'Look',

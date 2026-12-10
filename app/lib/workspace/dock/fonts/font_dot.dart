@@ -12,8 +12,8 @@ import 'package:motolii/workspace/dock/fonts/font_commands.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/tile_colors.dart';
 import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 
 /// A font's dot on the map, inked by where it lies on the [map] (see [ShelfMap.paletteOf]).

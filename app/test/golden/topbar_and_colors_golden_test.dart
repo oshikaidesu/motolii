@@ -20,7 +20,7 @@ import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/colors_shelf.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/top_bar/top_bar.dart';

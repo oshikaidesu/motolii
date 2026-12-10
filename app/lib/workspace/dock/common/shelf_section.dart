@@ -3,9 +3,9 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/painting/app_glyphs.dart';
-import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart'
+    show DisclosureTriangle;
 
 /// A section header inside a shelf body: a hue swatch, the title, an optional count, and an optional fold chevron.
 class ShelfSection extends StatelessWidget {
@@ -35,15 +35,10 @@ class ShelfSection extends StatelessWidget {
       child: Row(
         children: [
           if (folded != null) ...[
-            AnimatedRotation(
-              turns: folded! ? 0 : .25,
-              duration: Motion.dur,
-              curve: Motion.ease,
-              child: Glyph(
-                AppGlyphs.chevron,
-                size: Shape.z(8),
-                color: Grey.g63,
-              ),
+            DisclosureTriangle(
+              open: !folded!,
+              size: Shape.z(8),
+              color: Grey.g63,
             ),
             SizedBox(width: Shape.s(6)),
           ],

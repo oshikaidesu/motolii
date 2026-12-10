@@ -20,7 +20,7 @@ import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/gradient_stops.dart';
 import 'package:motolii/workspace/dock/colors/hex_field.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';

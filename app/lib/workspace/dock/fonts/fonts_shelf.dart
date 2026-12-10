@@ -29,8 +29,8 @@ import 'package:motolii/workspace/dock/fonts/font_tile.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
 import 'package:motolii/workspace/dock/map/image_features.dart';
 import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/shelf_tile.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_tile.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/layer.dart'
     show LayerKind, layerKindColor;

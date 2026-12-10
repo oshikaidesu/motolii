@@ -7,7 +7,7 @@ import 'dart:io' show Directory, File;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motolii/workspace/shelf/code_field.dart';
+import 'package:motolii/workspace/code/code_field.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show codeNameRefused, codeRenamed;
 

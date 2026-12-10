@@ -13,7 +13,7 @@ import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
-import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
+import 'package:motolii/workspace/code/code_field.dart' show CodeField;
 
 /// Full-width Markdown documentation view inside a Code tab cell, with automatic
 /// app-language translation (Bergamot) and optional live `README.md` editing.

@@ -58,15 +58,9 @@ class _TileProviders {
 /// while [playing], otherwise its still is shown. Phase offsets spread repaints across
 /// 3 VSync buckets so 1/3 of visible tiles update per tick.
 class TileMoving extends StatefulWidget {
-  const TileMoving(
-    this.file, {
-    super.key,
-    required this.playing,
-    this.boost = false,
-  });
+  const TileMoving(this.file, {super.key, required this.playing});
   final String file;
   final bool playing;
-  final bool boost;
 
   static const _legacyFrameCount = 16;
   static final _stamps = <String, DateTime?>{};

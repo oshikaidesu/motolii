@@ -11,7 +11,7 @@ import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/file_tile.dart';
 import 'package:motolii/workspace/dock/media/media_commands.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
 import 'package:motolii/workspace/state/media/media_service.dart';

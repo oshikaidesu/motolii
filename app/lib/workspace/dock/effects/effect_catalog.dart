@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart';
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show hasCustomCardUi;
 import 'package:motolii/workspace/state/effects.dart';

@@ -11,9 +11,9 @@ import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/folder_crumbs.dart';
 import 'package:motolii/workspace/dock/media/folder_navigation.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
-import 'package:motolii/workspace/shelf/shelf_tile.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_looks.dart';
+import 'package:motolii/workspace/dock/common/shelf_tile.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 Widget _host(Widget child, {Size size = const Size(320, 480)}) => WidgetsApp(

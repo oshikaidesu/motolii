@@ -18,7 +18,7 @@ import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 import 'package:motolii/widgets/gestures/text_gestures.dart' show textToType;
 import 'package:motolii/workspace/commands/layer_menu.dart';
-import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
+import 'package:motolii/workspace/code/code_field.dart' show CodeField;
 import 'package:motolii/workspace/stage/camera_gestures.dart';
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/stage_drag.dart';

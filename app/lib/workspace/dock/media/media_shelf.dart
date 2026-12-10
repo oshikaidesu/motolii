@@ -17,7 +17,7 @@ import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/folder_contents.dart';
 import 'package:motolii/workspace/dock/media/folder_navigation.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 
 /// The tree band's height when the shelf is narrow. A double-click on its grip resets to this.
 const defaultTreeHeight = 132.0;

@@ -16,13 +16,13 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/shelf/empirical_weights_store.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
-import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
+import 'package:motolii/widgets/primitives/search_field.dart';
 import 'package:motolii/storage/shelf/shelf_tags.dart';
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effects_shelf.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
 import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 

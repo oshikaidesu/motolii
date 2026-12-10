@@ -8,7 +8,7 @@ import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
-import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
+import 'package:motolii/widgets/primitives/search_field.dart';
 import 'package:motolii/workspace/window/home_card.dart' show homeCaps;
 import 'package:motolii/workspace/window/home_project.dart';
 import 'package:motolii/storage/media/picture_files.dart' show imageFile;

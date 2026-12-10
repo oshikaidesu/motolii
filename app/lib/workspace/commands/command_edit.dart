@@ -26,7 +26,7 @@ import 'package:motolii/workspace/state/layers/layer_edits.dart'
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageSeconds;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
-    show setWorkArea, toggleWorkClamp;
+    show setWorkArea, setWorkAreaEndAt, setWorkAreaStartAt, toggleWorkClamp;
 import 'package:motolii/workspace/easing/ease_text.dart' show heard, said;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
@@ -276,29 +276,11 @@ extension EditCommands on WorkspaceState {
       },
       'edit.workStart': () {
         if (!projectOpen(ws)) return;
-        final total = stageSeconds(ws);
-        final fps = ws.composition.frameRate;
-        final minSpan = math.max(1 / fps, 0.1);
-        final at = ws.frame / fps;
-        final (_, wTo) = ws.work;
-        final start = at.clamp(0.0, math.max(0.0, total - minSpan)).toDouble();
-        final end = wTo > start + minSpan
-            ? wTo
-            : math.min(total, start + minSpan);
-        ws.after(setWorkArea(ws, start, end));
+        ws.after(setWorkAreaStartAt(ws, ws.frame / ws.composition.frameRate));
       },
       'edit.workEnd': () {
         if (!projectOpen(ws)) return;
-        final total = stageSeconds(ws);
-        final fps = ws.composition.frameRate;
-        final minSpan = math.max(1 / fps, 0.1);
-        final at = ws.frame / fps;
-        final (wFrom, _) = ws.work;
-        final end = at.clamp(math.min(total, minSpan), total).toDouble();
-        final start = wFrom < end - minSpan
-            ? wFrom
-            : math.max(0.0, end - minSpan);
-        ws.after(setWorkArea(ws, start, end));
+        ws.after(setWorkAreaEndAt(ws, ws.frame / ws.composition.frameRate));
       },
       'edit.workReset': () {
         if (!projectOpen(ws)) return;

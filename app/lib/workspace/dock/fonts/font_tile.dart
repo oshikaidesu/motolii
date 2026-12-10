@@ -10,10 +10,10 @@ import 'package:motolii/workspace/dock/common/star_button.dart';
 import 'package:motolii/workspace/dock/fonts/font_commands.dart';
 import 'package:motolii/workspace/dock/fonts/font_file.dart';
 import 'package:motolii/workspace/dock/fonts/fonts_controller.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
-import 'package:motolii/workspace/shelf/shelf_tile.dart';
-import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_looks.dart';
+import 'package:motolii/workspace/dock/common/shelf_tile.dart';
+import 'package:motolii/workspace/dock/common/tile_colors.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 
 /// The text style that sets text in the font [f], from its file.

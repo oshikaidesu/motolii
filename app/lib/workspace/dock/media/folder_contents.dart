@@ -1,5 +1,5 @@
 // The contents of the open folder in the Media shelf: what is listed, narrowed by the search and the chips.
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
+import 'package:motolii/workspace/dock/common/shelf_looks.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/io/open_in_host.dart';
@@ -14,9 +14,9 @@ import 'package:motolii/workspace/dock/media/folder_crumbs.dart';
 import 'package:motolii/workspace/dock/media/folder_navigation.dart';
 import 'package:motolii/workspace/dock/media/media_commands.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/shelf_tile.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_tile.dart';
+import 'package:motolii/workspace/dock/common/tile_hover.dart';
 
 /// The contents of the open folder: breadcrumbs, the chips of the kinds found, the tiles or rows, and the footer for
 /// the picked file. While searching, it shows what the search finds under the open location.

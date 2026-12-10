@@ -9,7 +9,7 @@ import 'package:motolii/workspace/state/extensions/tiles/create_tiles.dart'
     show addEffectFile;
 import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
     show emptyPut, putEffectFile;
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/media/create_service.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';

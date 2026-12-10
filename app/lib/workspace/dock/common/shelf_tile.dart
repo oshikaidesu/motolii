@@ -1,6 +1,6 @@
 // The shelves' shared tile and grid layout.
-import 'package:motolii/workspace/shelf/tile_moving.dart';
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
+import 'package:motolii/workspace/dock/common/tile_moving.dart';
+import 'package:motolii/workspace/dock/common/shelf_looks.dart';
 import 'package:motolii/skin/window_tokens.dart';
 
 import 'package:flutter/widgets.dart';
@@ -8,8 +8,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/primitives/grid_columns.dart';
 import 'package:motolii/widgets/primitives/tile_loading.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
-import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/dock/common/tile_hover.dart';
+import 'package:motolii/workspace/dock/common/tile_colors.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
 
 /// One shelf item, drawn in the form its shelf's [look] names, or as a row when [list] is true.
@@ -82,9 +82,8 @@ class ShelfTile extends StatelessWidget {
   // Play all animated tiles while visible on screen so motion effects and
   // expressions show their movement immediately (hovered/picked tiles boost to
   // 12 fps; background tiles run staggered at 6 fps and pause while scrolling).
-  Widget? _image(bool h) => item.picture.isEmpty
-      ? null
-      : TileMoving(item.picture, playing: true, boost: h || picked);
+  Widget? _image(bool h) =>
+      item.picture.isEmpty ? null : TileMoving(item.picture, playing: true);
 
   Widget _box({
     double? height,

@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
+import 'package:motolii/widgets/primitives/search_field.dart';
 import 'package:motolii/workspace/dock/effects/effects_shelf.dart';
 
 import '../main_tests_only.dart';

@@ -43,7 +43,7 @@ export 'workspace/inspector_feed/panel.dart'
     show LayerCards; // a layer's cards as the engine declares them
 export 'widgets/overlays/context_menu.dart'
     show ContextMenu, ContextMenuItem; // a right-click menu
-export 'workspace/shelf/shelf_tile.dart'
+export 'workspace/dock/common/shelf_tile.dart'
     show ShelfTile, ShelfGrid; // a tile and a grid of tiles
 export 'storage/io/json_file.dart'
     show fileKeep, fileJson, fileList; // a small file the window keeps

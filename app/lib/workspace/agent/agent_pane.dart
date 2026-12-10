@@ -48,6 +48,8 @@ import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart'
+    show DisclosureTriangle;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
     show parsePanelOpsJson;
@@ -62,7 +64,7 @@ import 'package:motolii/workspace/agent/layer_code.dart';
 import 'package:motolii/workspace/agent/magpie.dart';
 import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
     show analyzeReferenceImage;
-import 'package:motolii/workspace/dock/common/shelf_search_field.dart';
+import 'package:motolii/widgets/primitives/search_field.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
     show putEffectFile;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
@@ -74,13 +76,11 @@ import 'package:motolii/workspace/state/extensions/custom_panel/panel_ops_async.
 import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/document/expression_engine.dart';
-import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 part 'agent_pane_chrome.dart';
 part 'agent_pane_messages.dart';
-part 'agent_starters.dart';
 
 typedef _AgentSessionIdentity = ({String id, String iconUrl, bool isCustom});
 

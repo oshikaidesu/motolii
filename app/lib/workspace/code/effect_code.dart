@@ -8,8 +8,8 @@ import 'package:motolii/storage/shelf/shelf_disk.dart' show writeText;
 import 'package:motolii/storage/io/disk.dart' show readTextNow;
 import 'package:motolii/workspace/code/expression_prompts.dart';
 import 'package:motolii/workspace/code/expression_result.dart';
-import 'package:motolii/workspace/shelf/code_field.dart';
-import 'package:motolii/workspace/shelf/shelf_add.dart';
+import 'package:motolii/workspace/code/code_field.dart';
+import 'package:motolii/workspace/dock/common/shelf_add.dart';
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfAdd, shelfIsExpression;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
@@ -88,10 +88,6 @@ class EffectCode extends StatefulWidget {
           : ValueKey('fx-code-$thing-$title'),
     );
   }
-
-  /// The file in a layer's [fx] that the card belongs to, or null if there is none or it is not code.
-  static String? fileOf(String fx, String title, List<String> names) =>
-      cards.codeFileOf(fx, title, names);
 
   /// The card title for an effect file (matches doc_fx_title).
   static String titleOf(String w) => cards.codeTitleOf(w);

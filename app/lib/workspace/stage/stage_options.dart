@@ -121,7 +121,7 @@ class OptionsStrip extends StatelessWidget {
   Widget _flag(
     String key,
     String label, {
-    StageIcon icon = StageIcon.safe,
+    required StageIcon icon,
     bool initial = false,
   }) {
     final on = (opts[key] ?? (initial ? 1 : 0)) == 1;

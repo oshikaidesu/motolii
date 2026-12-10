@@ -16,8 +16,8 @@ import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
 import 'package:motolii/workspace/dock/common/folder_row.dart';
 import 'package:motolii/workspace/dock/common/shelf_section.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_decks_store.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/tile_colors.dart';
 
 /// Default height when over the tiles. Double-click the grip to reset.
 const defaultEffectListHeight = 176.0;

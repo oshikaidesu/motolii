@@ -19,7 +19,7 @@ import 'package:motolii/workspace/dock/colors/color_commands.dart';
 import 'package:motolii/workspace/dock/colors/color_palette.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/gradient_stops.dart' show stopsIn;
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 
 /// One box of the color bento: a color or a gradient.
 /// It belongs to a group: the project's colors, the user's own, a palette or the gradients.

@@ -19,7 +19,7 @@ import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/photo_palette.dart';
 import 'package:motolii/workspace/dock/colors/saved_colors.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/widgets/primitives/mini_slider.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/storage/media/picture_files.dart' show imageFile;

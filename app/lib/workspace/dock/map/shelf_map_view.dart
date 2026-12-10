@@ -18,7 +18,7 @@ import 'package:motolii/workspace/dock/map/map_layout.dart';
 import 'package:motolii/workspace/dock/map/map_painter.dart';
 import 'package:motolii/workspace/dock/map/map_preview_dock.dart';
 import 'package:motolii/workspace/dock/map/shelf_map.dart';
-import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/dock/common/tile_colors.dart';
 import 'package:motolii/widgets/primitives/mini_slider.dart';
 
 /// Organic open-world 2D space of [ShelfMap] items with spatial stability, zero AABB overlap,

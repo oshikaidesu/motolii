@@ -27,10 +27,6 @@ class AgentMediaItem {
   final String badge;
   final List<int> swatches;
 
-  bool get hasImage =>
-      (path != null && path!.isNotEmpty) ||
-      (base64 != null && base64!.isNotEmpty);
-
   String get displayName {
     if (label.isNotEmpty) return label;
     if (path != null && path!.isNotEmpty) return path!.split('/').last;
@@ -401,62 +397,6 @@ class AgentLiveViewThumb extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Crisp vector chevron for collapsible thinking/tool cards (avoids font-missing glyphs).
-class AgentChevron extends StatelessWidget {
-  const AgentChevron({
-    super.key,
-    required this.expanded,
-    required this.color,
-    this.size = 10,
-  });
-
-  final bool expanded;
-  final Color color;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: Shape.z(size),
-    height: Shape.z(size),
-    child: CustomPaint(
-      painter: _ChevronPainter(expanded: expanded, color: color),
-    ),
-  );
-}
-
-class _ChevronPainter extends CustomPainter {
-  const _ChevronPainter({required this.expanded, required this.color});
-  final bool expanded;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final path = Path();
-    if (expanded) {
-      path
-        ..moveTo(size.width * 0.22, size.height * 0.35)
-        ..lineTo(size.width * 0.5, size.height * 0.68)
-        ..lineTo(size.width * 0.78, size.height * 0.35);
-    } else {
-      path
-        ..moveTo(size.width * 0.35, size.height * 0.22)
-        ..lineTo(size.width * 0.68, size.height * 0.5)
-        ..lineTo(size.width * 0.35, size.height * 0.78);
-    }
-    canvas.drawPath(path, p);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ChevronPainter old) =>
-      old.expanded != expanded || old.color != color;
 }
 
 Widget _badgePill(String label, {bool highlighted = false}) => Container(

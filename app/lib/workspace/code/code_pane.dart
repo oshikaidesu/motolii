@@ -38,11 +38,12 @@ import 'package:motolii/workspace/code/code_guide_view.dart' show CodeGuideView;
 import 'package:motolii/workspace/code/expression_result.dart';
 import 'package:motolii/workspace/code/functions_panel.dart';
 import 'package:motolii/workspace/inspector_feed/cards.dart';
-import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
-import 'package:motolii/workspace/shelf/effect_code.dart';
+import 'package:motolii/workspace/code/code_field.dart' show CodeField;
+import 'package:motolii/workspace/code/effect_code.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_put.dart'
     show emptyPut;
-import 'package:motolii/workspace/shelf/shelf_add.dart' show ShelfNameField;
+import 'package:motolii/workspace/dock/common/shelf_add.dart'
+    show ShelfNameField;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show reloadAgentShelves;
 import 'package:motolii/workspace/state/document/engine_access.dart';

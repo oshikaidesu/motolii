@@ -1,7 +1,7 @@
 // The Create shelf: its tiles in groups (layers, shapes, expressions, solids, materials, lights, pasted code), and the
 // footer for the picked tile.
-import 'package:motolii/workspace/shelf/tile_moving.dart';
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
+import 'package:motolii/workspace/dock/common/tile_moving.dart';
+import 'package:motolii/workspace/dock/common/shelf_looks.dart';
 
 import 'package:flutter/widgets.dart';
 
@@ -17,7 +17,7 @@ import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_footer.dart';
-import 'package:motolii/workspace/dock/common/shelf_masonry.dart';
+import 'package:motolii/workspace/dock/create/shelf_masonry.dart';
 import 'package:motolii/workspace/dock/common/shelf_reveal.dart';
 import 'package:motolii/workspace/dock/common/shelf_section.dart';
 import 'package:motolii/workspace/dock/create/built_in_tiles.dart';
@@ -28,17 +28,17 @@ import 'package:motolii/workspace/dock/create/create_tile.dart';
 import 'package:motolii/workspace/dock/create/expressions.dart';
 import 'package:motolii/workspace/state/extensions/tiles/code_tiles.dart';
 import 'package:motolii/workspace/state/extensions/tiles/copies_tiles.dart';
-import 'package:motolii/workspace/shelf/create_preview.dart';
+import 'package:motolii/workspace/dock/create/create_preview.dart';
 import 'package:motolii/workspace/state/extensions/tiles/create_tiles.dart';
 import 'package:motolii/workspace/state/extensions/tiles/material_tiles.dart';
-import 'package:motolii/workspace/shelf/shelf_add.dart';
+import 'package:motolii/workspace/dock/common/shelf_add.dart';
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfAdded, shelfRename;
 import 'package:motolii/workspace/state/media/shelf_reads.dart' show ShelfItem;
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/shelf_tile.dart';
-import 'package:motolii/workspace/shelf/tile_colors.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_tile.dart';
+import 'package:motolii/workspace/dock/common/tile_colors.dart';
+import 'package:motolii/workspace/dock/common/tile_hover.dart';
 import 'package:motolii/workspace/state/media/create_service.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 
@@ -453,7 +453,7 @@ Widget _makeArt(
                 child: mark(),
               ),
             ),
-            final p => TileMoving(p, playing: true, boost: sel),
+            final p => TileMoving(p, playing: true),
           };
         },
       ),
@@ -491,7 +491,7 @@ Widget _makeArt(
             child: mark(),
           ),
           '' => mark(),
-          final p => TileMoving(p, playing: sel, boost: sel),
+          final p => TileMoving(p, playing: sel),
         },
       ),
     );
@@ -505,7 +505,7 @@ Widget _makeArt(
             child: mark(),
           ),
           '' => mark(),
-          final p => TileMoving(p, playing: sel, boost: sel),
+          final p => TileMoving(p, playing: sel),
         },
       ),
     );
@@ -560,7 +560,7 @@ Widget _makeArt(
               child: mark(),
             ),
             '' => mark(),
-            final p => TileMoving(p, playing: true, boost: sel),
+            final p => TileMoving(p, playing: true),
           },
         ),
       );

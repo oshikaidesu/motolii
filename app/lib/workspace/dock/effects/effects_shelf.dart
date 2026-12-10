@@ -25,13 +25,13 @@ import 'package:motolii/workspace/dock/effects/effect_entries.dart';
 import 'package:motolii/workspace/dock/effects/effect_map_pane.dart';
 import 'package:motolii/workspace/dock/effects/effect_places.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
-import 'package:motolii/workspace/shelf/shelf_add.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
-import 'package:motolii/workspace/shelf/shelf_tile.dart';
-import 'package:motolii/workspace/shelf/tile_colors.dart';
-import 'package:motolii/workspace/shelf/tile_hover.dart';
-import 'package:motolii/workspace/shelf/tile_moving.dart';
+import 'package:motolii/workspace/dock/common/shelf_add.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_looks.dart';
+import 'package:motolii/workspace/dock/common/shelf_tile.dart';
+import 'package:motolii/workspace/dock/common/tile_colors.dart';
+import 'package:motolii/workspace/dock/common/tile_hover.dart';
+import 'package:motolii/workspace/dock/common/tile_moving.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/media/shelf_items.dart'
@@ -347,7 +347,7 @@ class _SimilarEffectCard extends StatelessWidget {
               Expanded(
                 child: item.picture.isNotEmpty
                     // Animate only the single hovered card to keep footer overhead minimal.
-                    ? TileMoving(item.picture, playing: h, boost: h)
+                    ? TileMoving(item.picture, playing: h)
                     : item.placeholder ??
                           Container(
                             color: WindowTokens.body,

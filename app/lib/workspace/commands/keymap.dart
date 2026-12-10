@@ -3,7 +3,7 @@
 // That file is a list such as {"key": "cmd+shift+z", "command": "edit.redo"}. A command starting with '-' removes the key from that command.
 // Flutter's Shortcuts and Actions carry the keys, and the menus show the same keys.
 // While the user is typing text, a key without cmd, ctrl or alt goes to the text field.
-import 'package:motolii/workspace/shelf/code_field.dart' show CodeField;
+import 'package:motolii/workspace/code/code_field.dart' show CodeField;
 
 import 'dart:convert';
 

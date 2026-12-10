@@ -11,7 +11,7 @@ import 'package:motolii/storage/agent/agent_files.dart'
 import 'package:motolii/workspace/state/extensions/mcp/reference_analysis.dart'
     show analyzeReferenceImage;
 import 'package:motolii/workspace/inspector_feed/cards.dart';
-import 'package:motolii/workspace/shelf/effect_code.dart';
+import 'package:motolii/workspace/code/effect_code.dart';
 import 'package:motolii/workspace/state/extensions/mcp/agent_context.dart';
 import 'package:motolii/workspace/state/extensions/mcp/agent_scene_snapshot.dart'
     show writeAgentSceneSnapshot;

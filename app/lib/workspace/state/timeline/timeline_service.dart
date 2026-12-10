@@ -415,3 +415,23 @@ int stretchLayerSpeed(
   String hold,
   double now,
 ) => ws.inside?.timeStretchLater(layer, speed, hold, now) ?? 0;
+
+/// Moves the work-area start to [at] seconds, clamping to keep at least one frame / 0.1s span.
+int setWorkAreaStartAt(WorkspaceController ws, double at) {
+  final total = ws.composition.duration / ws.composition.frameRate;
+  final minSpan = math.max(1 / ws.composition.frameRate, 0.1);
+  final (_, wTo) = ws.work;
+  final start = at.clamp(0.0, math.max(0.0, total - minSpan)).toDouble();
+  final end = wTo > start + minSpan ? wTo : math.min(total, start + minSpan);
+  return setWorkArea(ws, start, end);
+}
+
+/// Moves the work-area end to [at] seconds, clamping to keep at least one frame / 0.1s span.
+int setWorkAreaEndAt(WorkspaceController ws, double at) {
+  final total = ws.composition.duration / ws.composition.frameRate;
+  final minSpan = math.max(1 / ws.composition.frameRate, 0.1);
+  final (wFrom, _) = ws.work;
+  final end = at.clamp(math.min(total, minSpan), total).toDouble();
+  final start = wFrom < end - minSpan ? wFrom : math.max(0.0, end - minSpan);
+  return setWorkArea(ws, start, end);
+}

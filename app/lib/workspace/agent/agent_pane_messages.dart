@@ -61,8 +61,8 @@ extension _AgentPaneMessages on _AgentPaneState {
         enableFeedback: false,
         builder: (_, state, _) => Row(
           children: [
-            AgentChevron(
-              expanded: state.isExpanded,
+            DisclosureTriangle(
+              open: state.isExpanded,
               color: state.isHovered ? Grey.g91 : Grey.g56,
             ),
             SizedBox(width: Shape.s(4)),
@@ -407,8 +407,8 @@ extension _AgentPaneMessages on _AgentPaneState {
                     ),
                     SizedBox(width: Shape.s(3)),
                   ],
-                  AgentChevron(
-                    expanded: !collapsed,
+                  DisclosureTriangle(
+                    open: !collapsed,
                     color: h ? Grey.g95 : Grey.g56,
                   ),
                 ],

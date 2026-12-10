@@ -22,45 +22,6 @@ class HomeProject {
       path.split('/').last.replaceFirst(RegExp(r'\.motolii$'), '');
 }
 
-const _months = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-// AbsentMotion's dateHeader in English: d MMMM yyyy.
-String homeDay(DateTime t) => '${t.day} ${_months[t.month - 1]} ${t.year}';
-
-/// The aspect ratio and resolution, then the frame rate
-/// A known ratio gives "9:16" and the shorter side as "1080p"; any other gives "1080x1350".
-List<String> homeFacts(HomeProject d) {
-  final f = d.facts;
-  if (f == null) return const [];
-  String? ratio;
-  for (final (a, b) in const [(16, 9), (9, 16), (4, 5), (1, 1), (4, 3)]) {
-    if ((f.wide * b - f.high * a).abs() <= math.max(a, b)) {
-      ratio = '$a:$b';
-      break;
-    }
-  }
-  return [
-    if (ratio != null) ...[
-      ratio,
-      '${math.min(f.wide, f.high)}p',
-    ] else
-      '${f.wide}x${f.high}',
-    '${f.rate == f.rate.roundToDouble() ? f.rate.round() : f.rate}fps',
-  ]; // The frame rate is the project's own frame_rate.
-}
-
 String homeBytes(int bytes) {
   // Follows ExportOptions.kt formatBytes.
   String f(double v, String unit) =>

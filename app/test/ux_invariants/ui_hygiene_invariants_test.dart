@@ -25,8 +25,8 @@ void main() {
 
     test('shelf moving previews use VSync Ticker, never Timer.periodic', () {
       for (final path in const [
-        'lib/workspace/shelf/tile_moving.dart',
-        'lib/workspace/shelf/create_preview.dart',
+        'lib/workspace/dock/common/tile_moving.dart',
+        'lib/workspace/dock/create/create_preview.dart',
       ]) {
         final text = File(path).readAsStringSync();
         expect(text.contains('Timer.periodic'), isFalse, reason: path);

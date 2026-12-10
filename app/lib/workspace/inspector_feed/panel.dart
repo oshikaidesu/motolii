@@ -38,9 +38,9 @@ import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
     show LayerDetachingListenable, runDetachAudio;
 import 'package:motolii/workspace/inspector_feed/keyframe_marks.dart';
 import 'package:motolii/workspace/inspector_feed/values.dart';
-import 'package:motolii/workspace/shelf/effect_code.dart';
-import 'package:motolii/workspace/shelf/tile_moving.dart' show TileMoving;
-import 'package:motolii/workspace/shelf/shelf_add.dart' show shelfTaken;
+import 'package:motolii/workspace/code/effect_code.dart';
+import 'package:motolii/workspace/dock/common/tile_moving.dart' show TileMoving;
+import 'package:motolii/workspace/dock/common/shelf_add.dart' show shelfTaken;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket, shelfPromoteTemporary;
 import 'package:motolii/workspace/stage/camera_gestures.dart'

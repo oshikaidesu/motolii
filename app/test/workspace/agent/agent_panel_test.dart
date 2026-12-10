@@ -627,15 +627,5 @@ void main() {
         await tester.pump();
       },
     );
-
-    testWidgets('AgentStarterPrompts uses sentence-case Try asking', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _wrap(AgentStarterPrompts(onPick: (_) {}), width: 340, height: 400),
-      );
-      expect(find.text('Try asking'), findsOneWidget);
-      expect(find.text('TRY ASKING'), findsNothing);
-    });
   });
 }

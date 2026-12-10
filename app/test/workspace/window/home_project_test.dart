@@ -20,24 +20,6 @@ void main() {
     expect(homeLength(3733), '01:02:13');
   });
 
-  test(
-    'a known ratio gives the ratio and the shorter side, any other the size',
-    () {
-      expect(homeFacts(_project(1920, 1080, 30)), ['16:9', '1080p', '30fps']);
-      expect(homeFacts(_project(1080, 1920, 29.97)), [
-        '9:16',
-        '1080p',
-        '29.97fps',
-      ]);
-      expect(homeFacts(_project(1080, 1350, 24)), ['4:5', '1080p', '24fps']);
-      expect(homeFacts(_project(1000, 777, 24)), ['1000x777', '24fps']);
-    },
-  );
-
-  test('a day is filed as day, month name and year', () {
-    expect(homeDay(DateTime(2026, 11, 11)), '11 November 2026');
-  });
-
   test('a project is named by its file without the extension', () {
     expect(_project(1, 1, 1).name, 'Film');
   });

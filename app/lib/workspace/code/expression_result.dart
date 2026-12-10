@@ -18,7 +18,7 @@ import 'package:motolii/widgets/primitives/controls.dart' show Chip, ChipLook;
 import 'package:motolii/widgets/primitives/number_field.dart' show NumberField;
 import 'package:motolii/workspace/state/document/expression_reference.dart'
     show expressionReference;
-import 'package:motolii/workspace/shelf/code_field.dart' show CodeMark;
+import 'package:motolii/workspace/code/code_field.dart' show CodeMark;
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/document/expression_engine.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';

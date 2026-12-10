@@ -6,6 +6,8 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart'
+    show DisclosureTriangle;
 
 /// A list row for the shelves, such as a folder in Media or a place in Effects.
 /// [depth] indents the row. [open] shows a chevron (null shows none) and [onToggle] is called when the chevron is clicked.
@@ -47,15 +49,10 @@ Widget folderRow({
         child: open == null
             ? null
             : Center(
-                child: AnimatedRotation(
-                  turns: open ? .25 : 0,
-                  duration: Motion.spatialFastDur,
-                  curve: Motion.spatialCurve,
-                  child: Glyph(
-                    AppGlyphs.chevron,
-                    size: Shape.z(7),
-                    color: here ? Grey.g91 : Grey.g63,
-                  ),
+                child: DisclosureTriangle(
+                  open: open,
+                  size: Shape.z(7),
+                  color: here ? Grey.g91 : Grey.g63,
                 ),
               ),
       );

@@ -98,7 +98,6 @@ class FeedbackController extends ChangeNotifier {
   final List<FeedbackMark> _marks = [];
   int? _editingMarkId;
   String generalNote = '';
-  FeedbackSavedPaths? _lastSaved;
 
   bool get markMode => _markMode;
   bool get showLiveTrail => _showLiveTrail;
@@ -108,7 +107,6 @@ class FeedbackController extends ChangeNotifier {
   ui.Image? get frozenFrame => _frozenFrame;
   List<FeedbackMark> get marks => List.unmodifiable(_marks);
   int? get editingMarkId => _editingMarkId;
-  FeedbackSavedPaths? get lastSaved => _lastSaved;
 
   set tool(FeedbackTool value) {
     if (_tool == value) return;
@@ -213,12 +211,6 @@ class FeedbackController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void clearMarks() {
-    _marks.clear();
-    _editingMarkId = null;
-    notifyListeners();
-  }
-
   /// Renders annotated/trail PNGs, builds AI-ready Markdown + JSON, writes to
   /// `docs/internal/feedback/latest/` (or user cache in release), and copies
   /// the Markdown summary to the system clipboard.
@@ -284,7 +276,6 @@ class FeedbackController extends ChangeNotifier {
         annotatedPng: annotatedBytes,
         trailPng: trailBytes,
       );
-      _lastSaved = saved;
 
       try {
         await Clipboard.setData(ClipboardData(text: reportMd));

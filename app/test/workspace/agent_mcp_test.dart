@@ -37,7 +37,7 @@ import 'package:motolii/workspace/inspector_feed/custom_card_body.dart'
     show CardParamNames;
 import 'package:motolii/workspace/agent/acp_chat_session.dart';
 import 'package:motolii/workspace/agent/agent_pane.dart'
-    show AgentStarterPrompts, debugAgentSessions, disposeAllAgentSessions;
+    show debugAgentSessions, disposeAllAgentSessions;
 import 'package:motolii/workspace/agent/agent_registry.dart'
     show agentRegistry, buildWindowsAgentConfig;
 import 'package:motolii/workspace/agent/agent_settings.dart';
@@ -322,24 +322,6 @@ void main() {
       mode: MotoliiGuideMode.codeWorkspace,
     );
     expect(codeGuide, contains('say` `name: "script"'));
-  });
-
-  testWidgets('AgentStarterPrompts renders custom context-aware starters', (
-    tester,
-  ) async {
-    String? picked;
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: AgentStarterPrompts(
-          prompts: const [(id: 'ctx-1', title: '空から作る', prompt: 'タイトル演出を組んで')],
-          onPick: (p) => picked = p,
-        ),
-      ),
-    );
-    expect(find.text('空から作る'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('agent-starter-ctx-1')));
-    expect(picked, 'タイトル演出を組んで');
   });
 
   test('readVismPack & vismPackCells parse bundled Kinetic Array pack', () {

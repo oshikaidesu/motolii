@@ -8,7 +8,7 @@ import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
-import 'package:motolii/workspace/shelf/tile_colors.dart';
+import 'package:motolii/workspace/dock/common/tile_colors.dart';
 
 class MiniToolButton extends StatelessWidget {
   const MiniToolButton({

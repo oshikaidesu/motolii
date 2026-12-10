@@ -1,16 +1,13 @@
 // Timeline commands, ruler clicks/context menus, and renaming in place.
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/layer_colors.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart';
+import 'package:motolii/workspace/commands/command_keys.dart' show keysOf;
 import 'package:motolii/workspace/commands/layer_menu.dart';
-import 'package:motolii/workspace/commands/keymap.dart'
-    show deleteKeyLabel, keyLabel;
-import 'package:motolii/workspace/workspace.dart' show WorkspaceState;
+import 'package:motolii/workspace/commands/keymap.dart' show deleteKeyLabel;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
 import 'package:motolii/workspace/state/document/document_reads.dart'
@@ -160,11 +157,7 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
         ContextMenuItem(
           'Rename…',
           _rename,
-          keys: keyLabel(
-            context.findAncestorStateOfType<WorkspaceState>()?.keymap.keyOf(
-              'thing.rename',
-            ),
-          ),
+          keys: keysOf(context, 'thing.rename'),
         ),
         ContextMenuItem(
           'Play from Here',
@@ -186,28 +179,21 @@ mixin TimelineRequests<T extends StatefulWidget> on State<T> {
     final at = viewport.view.frameAt(p.dx).round().clamp(0, duration) / fps,
         taken = ws.marks.any((k) => (k.$1 - at).abs() < 0.5 / fps);
     final total = duration / fps;
-    final minSpan = math.max(1 / fps, 0.1);
-    final (wFrom, wTo) = ws.work;
-    final keys = context.findAncestorStateOfType<WorkspaceState>()?.keymap;
     rulerMenu.currentState?.show(p, [
-      ContextMenuItem('Set Work Area Start Here', () {
-        final start = at.clamp(0.0, math.max(0.0, total - minSpan)).toDouble();
-        final end = wTo > start + minSpan
-            ? wTo
-            : math.min(total, start + minSpan);
-        ws.after(timeline_service.setWorkArea(ws, start, end));
-      }, keys: keyLabel(keys?.keyOf('edit.workStart'))),
-      ContextMenuItem('Set Work Area End Here', () {
-        final end = at.clamp(math.min(total, minSpan), total).toDouble();
-        final start = wFrom < end - minSpan
-            ? wFrom
-            : math.max(0.0, end - minSpan);
-        ws.after(timeline_service.setWorkArea(ws, start, end));
-      }, keys: keyLabel(keys?.keyOf('edit.workEnd'))),
+      ContextMenuItem(
+        'Set Work Area Start Here',
+        () => ws.after(timeline_service.setWorkAreaStartAt(ws, at)),
+        keys: keysOf(context, 'edit.workStart'),
+      ),
+      ContextMenuItem(
+        'Set Work Area End Here',
+        () => ws.after(timeline_service.setWorkAreaEndAt(ws, at)),
+        keys: keysOf(context, 'edit.workEnd'),
+      ),
       ContextMenuItem(
         'Reset Work Area',
         () => ws.after(timeline_service.setWorkArea(ws, 0.0, total)),
-        keys: keyLabel(keys?.keyOf('edit.workReset')),
+        keys: keysOf(context, 'edit.workReset'),
       ),
       const ContextMenuItem.rule(),
       ContextMenuItem(

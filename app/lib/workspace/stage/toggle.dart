@@ -1,13 +1,11 @@
-// The on/off chips of the stage's header and of its options strip, with the marks drawn on them.
+// On/off chips and marks of the stage's header and options strip.
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/skin_parts.dart';
-import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/forms/forms.dart';
-import 'package:motolii/widgets/painting/glyphs.dart';
 
 /// The marks a header toggle of the stage can carry.
-enum StageIcon { safe, grid, alpha, snap, show, overview, align }
+enum StageIcon { snap, show, overview }
 
 /// An on/off chip: raised with an accent mark when on, a quiet well when off.
 class Toggle extends StatelessWidget {
@@ -16,14 +14,12 @@ class Toggle extends StatelessWidget {
     required this.label,
     required this.on,
     required this.onTap,
-    this.icon,
-    this.glyph,
+    required this.icon,
   });
   final String label;
   final bool on;
   final VoidCallback onTap;
-  final StageIcon? icon;
-  final Glyphs? glyph;
+  final StageIcon icon;
   @override
   Widget build(BuildContext context) => Forms.worn.flag(
     context,
@@ -31,10 +27,7 @@ class Toggle extends StatelessWidget {
       label: label,
       on: on,
       onTap: onTap,
-      mark: (ink) {
-        if (glyph case final g?) return Glyph(g, size: Shape.z(14), color: ink);
-        return StageIconMark(icon!, ink);
-      },
+      mark: (ink) => StageIconMark(icon, ink),
     ),
   );
 }
@@ -57,7 +50,6 @@ class _IconPainter extends CustomPainter {
   final Color c;
   @override
   void paint(Canvas cv, Size s) {
-    // Use the skin's own icon if it provides one.
     if (SkinParts.draw(cv, s, 'stage.${icon.name}', c)) return;
     final p = Paint()
       ..color = c
@@ -65,29 +57,6 @@ class _IconPainter extends CustomPainter {
       ..strokeWidth = 1.2;
     final r = (Offset.zero & s).deflate(1);
     switch (icon) {
-      case StageIcon.safe:
-        cv.drawRect(r, p);
-        cv.drawRect(r.deflate(2.5), p);
-      case StageIcon.grid:
-        cv.drawRect(r, p);
-        for (final t in const [1 / 3, 2 / 3]) {
-          cv.drawLine(
-            Offset(r.left + r.width * t, r.top),
-            Offset(r.left + r.width * t, r.bottom),
-            p,
-          );
-          cv.drawLine(
-            Offset(r.left, r.top + r.height * t),
-            Offset(r.right, r.top + r.height * t),
-            p,
-          );
-        }
-      case StageIcon.alpha: // 2x2 transparency checkerboard.
-        cv.drawRect(r, p);
-        final fill = Paint()..color = c;
-        final hw = r.width / 2, hh = r.height / 2;
-        cv.drawRect(Rect.fromLTWH(r.left, r.top, hw, hh), fill);
-        cv.drawRect(Rect.fromLTWH(r.left + hw, r.top + hh, hw, hh), fill);
       case StageIcon.snap: // A camera body and its lens.
         cv.drawRRect(
           RRect.fromRectAndRadius(
@@ -111,10 +80,6 @@ class _IconPainter extends CustomPainter {
           ..lineTo(r.left + .4, r.bottom - 2.2)
           ..close();
         cv.drawPath(path, p);
-      case StageIcon
-          .align: // A squared-up frame with a centre dot (Match View).
-        cv.drawRect(r.deflate(.5), p);
-        cv.drawCircle(r.center, 1.4, p..style = PaintingStyle.fill);
     }
   }
 

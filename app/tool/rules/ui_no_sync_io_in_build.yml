@@ -14,5 +14,5 @@ rule:
 files:
   - lib/workspace/timeline/**
   - lib/workspace/dock/media/file_tile.dart
-  - lib/workspace/shelf/tile_moving.dart
-  - lib/workspace/shelf/create_preview.dart
+  - lib/workspace/dock/common/tile_moving.dart
+  - lib/workspace/dock/create/create_preview.dart

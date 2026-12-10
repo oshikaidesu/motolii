@@ -1,7 +1,4 @@
-// The Tool Panel's Align tool: aligns the selected layer to an edge or the center of the canvas.
-// It aligns the layer's visible bounds, the upright box around its outline as the engine reports it.
-// The move is sent as a drag on the stage (drag start, an offset in canvas points, drag end), which is one undo step.
-// The engine converts the offset into the layer's own units, taking its parent's rotation into account.
+// The Tool Panel's Align tool: aligns selected layers to the canvas or selection bounds via engine `alignPicked`.
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 
@@ -12,6 +9,8 @@ import 'package:motolii/skin/tokens.dart';
 
 import 'package:motolii/widgets/primitives/tool_strip.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
+import 'package:motolii/workspace/commands/command_arrange.dart'
+    show workspaceAligns;
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show alignPicked;
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -50,23 +49,14 @@ class AlignTool extends StatelessWidget {
     },
   );
 
-  static const _howBySide = [
-    'left',
-    'centre',
-    'right',
-    'top',
-    'middle',
-    'bottom',
-  ];
-
   /// Aligns the selected layer(s) to [side]: 0 left, 1 horizontal center, 2 right, 3 top, 4 vertical center, 5 bottom.
   static void align(WorkspaceController ws, int side) {
-    if (!projectOpen(ws) || side < 0 || side >= _howBySide.length) return;
+    if (!projectOpen(ws) || side < 0 || side >= 6) return;
     final ids = ws.many.length > 1
         ? ws.many.toList()
         : (ws.selected == null ? const <int>[] : [ws.selected!]);
     if (ids.isEmpty) return;
-    ws.after(alignPicked(ws, _howBySide[side], ids));
+    ws.after(alignPicked(ws, workspaceAligns[side].$2, ids));
   }
 
   @override

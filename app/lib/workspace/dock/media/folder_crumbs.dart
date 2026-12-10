@@ -10,7 +10,7 @@ import 'package:motolii/widgets/primitives/controls.dart'
 import 'package:motolii/workspace/dock/media/file_node.dart';
 import 'package:motolii/workspace/dock/media/folder_navigation.dart';
 import 'package:motolii/workspace/dock/media/media_controller.dart';
-import 'package:motolii/workspace/shelf/shelf_context.dart';
+import 'package:motolii/workspace/dock/common/shelf_context.dart';
 
 /// Breadcrumbs for the open folder: each step opens that folder. While searching, they name the location searched.
 class FolderCrumbs extends StatelessWidget {

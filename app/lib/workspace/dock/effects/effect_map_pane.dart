@@ -7,8 +7,8 @@ import 'package:motolii/workspace/dock/effects/effect_catalog.dart';
 import 'package:motolii/workspace/dock/effects/effects_controller.dart';
 import 'package:motolii/workspace/dock/map/shelf_map_view.dart';
 import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
-import 'package:motolii/workspace/shelf/shelf_looks.dart';
-import 'package:motolii/workspace/shelf/tile_moving.dart';
+import 'package:motolii/workspace/dock/common/shelf_looks.dart';
+import 'package:motolii/workspace/dock/common/tile_moving.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/media/pictures_service.dart'
     show layOutMap;
@@ -100,7 +100,7 @@ class EffectMapPane extends StatelessWidget {
         actionLabel: (id) => (byId[id]?.on ?? false) ? 'Remove' : 'Add',
         peek: (id) {
           final p = pic(id);
-          if (p.isNotEmpty) return TileMoving(p, playing: true, boost: true);
+          if (p.isNotEmpty) return TileMoving(p, playing: true);
           return EffectTiles.isLoading(ws, id)
               ? const TileLoading()
               : const SizedBox.shrink();
@@ -121,7 +121,7 @@ class EffectMapPane extends StatelessWidget {
                 final entry = byId[id];
                 return entry != null ? tile(entry) : const SizedBox.shrink();
               }
-              return TileMoving(p, playing: animate, boost: boost);
+              return TileMoving(p, playing: animate);
             },
         names: {for (final e in every) e.id: e.name},
         groups: {for (final e in every) e.id: e.label},
