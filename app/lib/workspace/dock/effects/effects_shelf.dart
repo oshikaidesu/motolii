@@ -72,10 +72,13 @@ class EffectsFooter extends StatelessWidget {
     super.key,
     required this.name,
     this.requirement = '',
+    this.requirementActionLabel,
+    this.onRequirementAction,
     this.summary = '',
     this.tags = const [],
     this.activeChip = 'All',
     this.isApplied = false,
+    this.onApply,
     this.onRemove,
     required this.onMore,
     required this.onPickTag,
@@ -87,10 +90,13 @@ class EffectsFooter extends StatelessWidget {
 
   final String name;
   final String requirement;
+  final String? requirementActionLabel;
+  final VoidCallback? onRequirementAction;
   final String summary;
   final List<String> tags;
   final String activeChip;
   final bool isApplied;
+  final VoidCallback? onApply;
   final VoidCallback? onRemove;
   final ValueChanged<Offset> onMore;
   final ValueChanged<String> onPickTag;
@@ -138,8 +144,8 @@ class EffectsFooter extends StatelessWidget {
                   key: const ValueKey('ws-fx-remove'),
                   onTap: onRemove,
                   builder: (_, h) => Container(
-                    height: Shape.z(18),
-                    padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+                    height: Shape.z(20),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: h ? WindowTokens.raised : null,
@@ -149,6 +155,29 @@ class EffectsFooter extends StatelessWidget {
                       'Remove',
                       style: TextStyles.micro(h ? WindowTokens.alert : Grey.g63)
                           .copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ),
+              ] else if (!isApplied &&
+                  requirement.isEmpty &&
+                  onApply != null) ...[
+                SizedBox(width: Shape.s(6)),
+                Pressable(
+                  key: const ValueKey('ws-fx-apply'),
+                  onTap: onApply,
+                  tactile: true,
+                  builder: (_, h) => Container(
+                    height: Shape.z(20),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(9)),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: h ? Grey.g95 : WindowTokens.accent,
+                      borderRadius: Shape.round(WindowTokens.pillRadius),
+                    ),
+                    child: Text(
+                      'Apply',
+                      style: TextStyles.micro(WindowTokens.onAccent)
+                          .copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
@@ -167,21 +196,51 @@ class EffectsFooter extends StatelessWidget {
               ),
             ],
           ),
-          // Row 2: Requirement (priority) or sanitized 1-line summary; omitted when empty.
+          // Row 2: Requirement (priority, with optional recovery CTA) or sanitized 1-line summary.
           if (detailLine.isNotEmpty) ...[
             SizedBox(height: Shape.s(2)),
-            Text(
-              detailLine,
-              key: const ValueKey('ws-fx-summary'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  TextStyles.micro(requirement.isNotEmpty ? Grey.g76 : Grey.g63)
-                      .copyWith(
-                        fontWeight: requirement.isNotEmpty
-                            ? FontWeight.w500
-                            : FontWeight.w400,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    detailLine,
+                    key: const ValueKey('ws-fx-summary'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyles.micro(
+                          requirement.isNotEmpty ? Grey.g76 : Grey.g63,
+                        ).copyWith(
+                          fontWeight: requirement.isNotEmpty
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                        ),
+                  ),
+                ),
+                if (requirement.isNotEmpty &&
+                    requirementActionLabel != null &&
+                    onRequirementAction != null) ...[
+                  SizedBox(width: Shape.s(6)),
+                  Pressable(
+                    key: const ValueKey('ws-fx-req-action'),
+                    onTap: onRequirementAction,
+                    builder: (_, h) => Container(
+                      height: Shape.z(20),
+                      padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: h ? WindowTokens.raised : WindowTokens.well,
+                        borderRadius: Shape.round(WindowTokens.chipRadius),
                       ),
+                      child: Text(
+                        requirementActionLabel!,
+                        style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
           // Row 3: Up to 4 curated visual tags on one line + monochrome Similar disclosure.
@@ -606,13 +665,23 @@ class _EffectsShelfState extends State<EffectsShelf> {
         (sel.on && item?.from == 'thing' ? sel.apply : null);
     final ws = c.ws;
 
+    final lowerReq = req.toLowerCase();
+    final reqAction = lowerReq.contains('audio')
+        ? ('Open Media', () => ws.front('Media'))
+        : (lowerReq.contains('layer') || lowerReq.contains('pick')
+              ? ('Create Layer', () => ws.front('Create'))
+              : null);
+
     return EffectsFooter(
       name: sel.name,
       requirement: req,
+      requirementActionLabel: reqAction?.$1,
+      onRequirementAction: reqAction?.$2,
       summary: summary,
       tags: curatedTags,
       activeChip: listing.chip,
       isApplied: sel.on,
+      onApply: req.isEmpty ? sel.apply : null,
       onRemove: remove,
       onMore: (at) => menuOn(sel, at),
       onPickTag: (label) => c.pickChip(listing.chip == label ? 'All' : label),

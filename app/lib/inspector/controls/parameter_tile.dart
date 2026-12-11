@@ -190,22 +190,36 @@ class ParameterTile extends StatelessWidget {
       );
     }
 
+    final isMixed = doc.layer.mixed.contains(id);
     switch (p.look) {
       case ParameterLook.toggle:
-        final b = (v ?? 0) > 0;
+        final b = !isMixed && (v ?? 0) > 0;
         return shell(
           Padding(
             padding: EdgeInsets.only(bottom: Shape.s(3)),
-            child: KeyedSubtree(
-              // Tests find it by the parameter id.
-              key: ValueKey('toggle:$id'),
-              child: Forms.worn.onOff(
-                context,
-                SwitchSpec(
-                  on: b,
-                  onChanged: (next) => doc.set(id, next ? 1 : 0),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                KeyedSubtree(
+                  // Tests find it by the parameter id.
+                  key: ValueKey('toggle:$id'),
+                  child: Forms.worn.onOff(
+                    context,
+                    SwitchSpec(
+                      on: b,
+                      onChanged: (next) => doc.set(id, next ? 1 : 0),
+                    ),
+                  ),
                 ),
-              ),
+                if (isMixed) ...[
+                  SizedBox(width: Shape.s(6)),
+                  Text(
+                    'Mixed',
+                    style: TextStyles.micro(Grey.g56)
+                        .copyWith(fontStyle: FontStyle.italic),
+                  ),
+                ],
+              ],
             ),
           ),
         );
@@ -218,7 +232,9 @@ class ParameterTile extends StatelessWidget {
                     // Tests find it by the parameter id, as they do the menu used for more options.
                     key: ValueKey('choice:$id'),
                     items: p.options,
-                    index: (v ?? 0).round().clamp(0, p.options.length - 1),
+                    index: isMixed
+                        ? -1
+                        : (v ?? 0).round().clamp(0, p.options.length - 1),
                     onChanged: (i) => doc.set(id, i.toDouble()),
                   )
                 : Chooser(id: id, options: p.options),
@@ -234,7 +250,9 @@ class ParameterTile extends StatelessWidget {
             id == InspectorKey.value('background_media') ||
             id == InspectorKey.value('fill_media');
         final raw = doc.strings[id] ?? '—';
-        final shown = raw.contains('/') ? raw.split('/').last : raw;
+        final shown = isMixed
+            ? 'Mixed'
+            : (raw.contains('/') ? raw.split('/').last : raw);
         return shell(
           Padding(
             padding: EdgeInsets.only(bottom: Shape.s(3)),
@@ -249,16 +267,23 @@ class ParameterTile extends StatelessWidget {
         // A list of numbers, such as a bar chart's heights, edited as bars the user drags up and down. Committed on release.
         return shell(_Heights(id: id));
       case ParameterLook.color:
-        final all = parseColorTokens(doc.strings[id]);
+        final all = isMixed
+            ? const <String>[]
+            : parseColorTokens(doc.strings[id]);
         return shell(
-          glyph: Swatch(doc.strings[id], ramp: all.length > 1 ? all : null),
+          glyph: Swatch(
+            isMixed ? null : doc.strings[id],
+            ramp: all.length > 1 ? all : null,
+          ),
           untintedGlyph: true,
           Padding(
             padding: EdgeInsets.only(bottom: Shape.s(3)),
             // With several colours, the line shows how many and the swatch strip shows which.
             child: LinkLine(
               to: LinkTo.colors,
-              value: all.length > 1 ? '${all.length}' : doc.strings[id] ?? '—',
+              value: isMixed
+                  ? 'Mixed'
+                  : (all.length > 1 ? '${all.length}' : doc.strings[id] ?? '—'),
               id: id,
             ),
           ),

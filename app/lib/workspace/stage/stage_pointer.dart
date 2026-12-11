@@ -169,15 +169,8 @@ class StagePointer {
       return;
     }
     if (connected && id == null) {
-      // Camera selected in camera-through view: empty-space drag pans/orbits the camera directly.
-      final selectedIsCamera =
-          w.selected != null &&
-          w.layers.any((l) => l.id == w.selected && l.kind.name == 'camera');
-      if (selectedIsCamera && !w.freeEye) {
-        return camera.orbitDragStart(local);
-      }
-      // Nothing under the pointer: start a lasso without clearing selection until commit
-      // so Esc cancel preserves the prior selection.
+      // Nothing under the pointer in Select mode: always start a marquee lasso without
+      // clearing selection until commit so Esc cancel preserves the prior selection.
       draw.lassoDragStart(local);
       return;
     }

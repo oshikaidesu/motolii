@@ -143,7 +143,9 @@ class OptionsStrip extends StatelessWidget {
           key: const ValueKey('ws-camera-add-chip'),
           label: '+ Camera',
           look: ChipLook.action,
-          onTap: !projectOpen(ws) ? null : () => ensureCameraLayer(ws),
+          onTap: !projectOpen(ws)
+              ? null
+              : () => ensureCameraLayer(ws, keepTool: true),
         ),
       ];
     }

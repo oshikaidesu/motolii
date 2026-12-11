@@ -402,15 +402,15 @@ class HomeWindowState extends State<HomeWindow> {
                                                     index: shown.indexOf(hero),
                                                     note:
                                                         hero.path == widget.open
-                                                        ? 'OPEN NOW'
+                                                        ? 'Open Now'
                                                         : hero.path ==
                                                               widget.lastProject
-                                                        ? 'LAST OPENED'
-                                                        : 'PREVIEW',
+                                                        ? 'Last Opened'
+                                                        : 'Preview',
                                                     action:
                                                         hero.path == widget.open
-                                                        ? 'CONTINUE EDITING →'
-                                                        : 'OPEN →',
+                                                        ? 'Continue Editing →'
+                                                        : 'Open →',
                                                     onOpen: () => widget.onOpen(
                                                       hero.path,
                                                     ),
@@ -429,7 +429,7 @@ class HomeWindowState extends State<HomeWindow> {
                                                       'home-new',
                                                     ),
                                                     glyph: AppGlyphs.plus,
-                                                    label: 'NEW PROJECT',
+                                                    label: 'New Project',
                                                     solid: true,
                                                     onTap: widget.onNew,
                                                   ),
@@ -443,7 +443,7 @@ class HomeWindowState extends State<HomeWindow> {
                                                         'home-folder',
                                                       ),
                                                       glyph: AppGlyphs.folder,
-                                                      label: 'CHANGE FOLDER',
+                                                      label: 'Change Folder',
                                                       solid: false,
                                                       onTap: _pickFolder,
                                                     ),
@@ -572,7 +572,7 @@ class HomeWindowState extends State<HomeWindow> {
                                                           widget.onOpen(d.path),
                                                       builder: (_, hOpen) => Text(
                                                         d.path == widget.open
-                                                            ? 'OPEN'
+                                                            ? 'Open'
                                                             : 'Open →',
                                                         style:
                                                             TextStyles.micro(
@@ -586,6 +586,24 @@ class HomeWindowState extends State<HomeWindow> {
                                                                       .w700,
                                                             ),
                                                       ),
+                                                    ),
+                                                    SizedBox(width: Shape.s(6)),
+                                                    HomeProjectMenu(
+                                                      path: d.path,
+                                                      open:
+                                                          d.path == widget.open,
+                                                      visible: true,
+                                                      onOpen: () =>
+                                                          widget.onOpen(d.path),
+                                                      onSelect: () => setState(
+                                                        () =>
+                                                            _picked.add(d.path),
+                                                      ),
+                                                      onExport: () => widget
+                                                          .onExport([d.path]),
+                                                      onDuplicate: () =>
+                                                          _duplicate(d),
+                                                      onTrash: () => _trash(d),
                                                     ),
                                                   ],
                                                 ),

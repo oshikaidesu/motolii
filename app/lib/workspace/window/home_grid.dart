@@ -156,13 +156,13 @@ class HomeGridHeader extends StatelessWidget {
                   children: [
                     _homeSortOption(
                       key: const ValueKey('home-view-bento'),
-                      text: 'BENTO',
+                      text: 'Bento',
                       value: false,
                       on: !listView,
                     ),
                     _homeSortOption(
                       key: const ValueKey('home-view-list'),
-                      text: 'LIST',
+                      text: 'List',
                       value: true,
                       on: listView,
                     ),
@@ -174,7 +174,7 @@ class HomeGridHeader extends StatelessWidget {
           ],
           Padding(
             padding: EdgeInsets.only(right: Shape.s(10), bottom: Shape.s(10)),
-            child: Text('SORT', style: homeCaps(Grey.g56)),
+            child: Text('Sort', style: homeCaps(Grey.g56)),
           ),
           NakedToggleGroup<bool>(
             selectedValue: byName,
@@ -193,13 +193,13 @@ class HomeGridHeader extends StatelessWidget {
                 children: [
                   _homeSortOption(
                     key: const ValueKey('home-by-date'),
-                    text: 'DATE',
+                    text: 'Date',
                     value: false,
                     on: !byName,
                   ),
                   _homeSortOption(
                     key: const ValueKey('home-by-name'),
-                    text: 'NAME',
+                    text: 'Name',
                     value: true,
                     on: byName,
                   ),

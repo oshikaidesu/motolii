@@ -14,8 +14,6 @@ import 'package:motolii/widgets/primitives/controls.dart'
     show Pressable, IconPress;
 import 'package:motolii/widgets/painting/glyphs.dart';
 import 'package:motolii/widgets/primitives/panel_header.dart';
-import 'package:motolii/workspace/stage/camera_gestures.dart'
-    show ensureCameraLayer;
 import 'package:motolii/workspace/stage/selection_handles.dart';
 import 'package:motolii/workspace/stage/stage_options.dart';
 import 'package:motolii/workspace/stage/stage_tool.dart';
@@ -44,10 +42,7 @@ class StagePane extends StatelessWidget {
 /// Photoshop do, not only while the stage has focus.
 Map<String, VoidCallback> stageToolCommands(WorkspaceController ws) => {
   for (final (i, t) in stageTools.indexed)
-    'tool.${t.$2.toLowerCase()}': () {
-      if (t.$2 == 'Camera') ensureCameraLayer(ws, keepTool: true);
-      ws.setView('stage.tool', i);
-    },
+    'tool.${t.$2.toLowerCase()}': () => ws.setView('stage.tool', i),
 };
 
 class _Stage extends StatefulWidget {
@@ -296,12 +291,7 @@ class _StageState extends State<_Stage> {
                 child: _AtFrame(
                   child: _ToolColumn(
                     active: _tool,
-                    onChanged: (i) {
-                      setState(() => _tool = i);
-                      if (stageTools[i].$2 == 'Camera') {
-                        ensureCameraLayer(ws, keepTool: true);
-                      }
-                    },
+                    onChanged: (i) => setState(() => _tool = i),
                     onTwice: (kind) => _whole(ws, kind),
                   ),
                   builder: (context, scene, toolColumn) {

@@ -25,11 +25,15 @@ class ChooserState extends State<Chooser> {
 
   @override
   Widget build(BuildContext context) {
-    final x = InspectorScope.of(context), cur = _index(x.doc);
-    return ListSelect<int>(
-      value: cur,
-      options: widget.options.indexed.toList(),
-      onChanged: (i) => x.doc.set(widget.id, i.toDouble()),
+    final x = InspectorScope.of(context),
+        isMixed = x.doc.layer.mixed.contains(widget.id),
+        cur = _index(x.doc);
+    return ListSelect<int?>(
+      value: isMixed ? null : cur,
+      options: [for (final (i, label) in widget.options.indexed) (i, label)],
+      onChanged: (i) {
+        if (i != null) x.doc.set(widget.id, i.toDouble());
+      },
       itemHeight: 22,
       minWidth: 160,
       builder: (_, st, _) => Container(
@@ -48,10 +52,13 @@ class ChooserState extends State<Chooser> {
             // The default value (the first option) is dim. A chosen one is bright.
             Expanded(
               child: Text(
-                widget.options[cur],
+                isMixed ? 'Mixed' : widget.options[cur],
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyles.name(cur == 0 ? Grey.g56 : Grey.g91),
+                style: isMixed
+                    ? TextStyles.name(Grey.g56)
+                          .copyWith(fontStyle: FontStyle.italic)
+                    : TextStyles.name(cur == 0 ? Grey.g56 : Grey.g91),
               ),
             ),
             DisclosureTriangle(open: true, hot: st.isOpen),

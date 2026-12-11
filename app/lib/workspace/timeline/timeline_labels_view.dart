@@ -436,6 +436,63 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                             },
                           ),
                         ),
+                        if (drawn.isEmpty)
+                          Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(Shape.s(12)),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    rows.filter.trim().isNotEmpty
+                                        ? 'No layers match "${rows.filter.trim()}"'
+                                        : 'No layers yet',
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyles.label(Grey.g63),
+                                  ),
+                                  SizedBox(height: Shape.s(8)),
+                                  Pressable(
+                                    key: ValueKey(
+                                      rows.filter.trim().isNotEmpty
+                                          ? 'ws-tl-clear-filter'
+                                          : 'ws-tl-add-layer',
+                                    ),
+                                    onTap: rows.filter.trim().isNotEmpty
+                                        ? () => rows.setFilter('')
+                                        : () => ws.front('Create'),
+                                    builder: (_, h) => Container(
+                                      height: Shape.z(22),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: Shape.s(10),
+                                      ),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: h
+                                            ? WindowTokens.raised
+                                            : WindowTokens.card,
+                                        borderRadius: Shape.round(
+                                          WindowTokens.chipRadius,
+                                        ),
+                                        border: Border.all(
+                                          color: WindowTokens.line,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        rows.filter.trim().isNotEmpty
+                                            ? 'Clear filter'
+                                            : 'Add Layer',
+                                        style: TextStyles.micro(
+                                          h ? Grey.g95 : Grey.g76,
+                                        ).copyWith(fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         for (var i = firstVis; i < lastVis; i++)
                           if (!rows.isDraggingRow(i)) buildRow(i),
                         if (reordering && lift > 0)

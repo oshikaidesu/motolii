@@ -42,9 +42,9 @@ Widget homeButton(String key, String text, bool on, VoidCallback tap) =>
       ),
     );
 
-/// Capital letters set wide and heavy, for a tag or a small heading.
+/// Small bold heading/tag label style on the home screen (Title Case, crisp tracking).
 TextStyle homeCaps(Color c, [double size = 10]) =>
-    TextStyles.name(c, size, FontWeight.w800).copyWith(letterSpacing: 1);
+    TextStyles.name(c, size, FontWeight.w700).copyWith(letterSpacing: 0.2);
 
 /// A flat tag, like the name a design tool hangs beside a cursor: [text] in dark ink on a block of [tone].
 Widget homeTag(String text, Color tone) => Container(
@@ -247,41 +247,6 @@ class HomeCard extends StatefulWidget {
 
 class _HomeCardState extends State<HomeCard> {
   final _menu = MenuController();
-  bool _asking = false;
-
-  void _run(VoidCallback action) {
-    _menu.close();
-    action();
-  }
-
-  Widget _menuItem(
-    String key,
-    String label,
-    VoidCallback onTap, {
-    bool accent = false,
-  }) => Pressable(
-    key: ValueKey(key),
-    onTap: onTap,
-    builder: (_, hot) => Container(
-      height: Shape.z(24),
-      padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
-      alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(
-        color: accent
-            ? WindowTokens.accent
-            : (hot ? WindowTokens.raised : null),
-        borderRadius: Shape.round(4),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyles.name(
-          accent ? WindowTokens.onAccent : (hot ? Grey.g100 : Grey.g91),
-        ),
-      ),
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -379,7 +344,7 @@ class _HomeCardState extends State<HomeCard> {
                   Positioned(
                     left: Shape.s(10),
                     top: Shape.s(10),
-                    child: homeTag('OPEN', WindowTokens.usuki),
+                    child: homeTag('Open', WindowTokens.usuki),
                   ),
 
                 if (widget.picked)
@@ -405,123 +370,206 @@ class _HomeCardState extends State<HomeCard> {
                 Positioned(
                   right: Shape.s(8),
                   top: Shape.s(8),
-                  child: NakedPopover(
+                  child: HomeProjectMenu(
+                    path: d.path,
+                    open: widget.open,
                     controller: _menu,
-                    positioning: OverlayPositionConfig(
-                      side: OverlaySide.bottom,
-                      alignment: OverlayAlignment.end,
-                      sideOffset: Shape.s(4),
-                    ),
-                    onOpen: () => setState(() {}),
-                    onClose: () => setState(() => _asking = false),
-                    popoverBuilder: (context, _) => StatefulBuilder(
-                      builder: (context, again) => Container(
-                        width: Shape.z(152),
-                        padding: EdgeInsets.all(Shape.s(4)),
-                        decoration: BoxDecoration(
-                          color: WindowTokens.card,
-                          borderRadius: Shape.round(8),
-                          border: Border.all(color: Grey.g26),
-                          boxShadow: WindowTokens.lift,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: _asking
-                              ? [
-                                  Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: Shape.s(8),
-                                      vertical: Shape.s(4),
-                                    ),
-                                    child: Text(
-                                      'Trash this project?',
-                                      style: TextStyles.label(Grey.g91),
-                                    ),
-                                  ),
-                                  _menuItem(
-                                    'home-trash-yes:${d.path}',
-                                    'Trash',
-                                    () => _run(widget.onTrash),
-                                    accent: true,
-                                  ),
-                                  _menuItem(
-                                    'home-trash-no:${d.path}',
-                                    'Cancel',
-                                    () => again(() => _asking = false),
-                                  ),
-                                ]
-                              : [
-                                  _menuItem(
-                                    'home-open:${d.path}',
-                                    'Open',
-                                    () => _run(widget.onOpen),
-                                  ),
-                                  _menuItem(
-                                    'home-select:${d.path}',
-                                    'Select',
-                                    () => _run(widget.onSelect),
-                                  ),
-                                  _menuItem(
-                                    'home-export:${d.path}',
-                                    'Export…',
-                                    () => _run(widget.onExport),
-                                  ),
-                                  _menuItem(
-                                    'home-duplicate:${d.path}',
-                                    'Duplicate',
-                                    () => _run(widget.onDuplicate),
-                                  ),
-                                  if (!widget.open) ...[
-                                    Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        vertical: Shape.s(3),
-                                      ),
-                                      child: SizedBox(
-                                        height: 1,
-                                        child: ColoredBox(
-                                          color: WindowTokens.line,
-                                        ),
-                                      ),
-                                    ),
-                                    _menuItem(
-                                      'home-trash:${d.path}',
-                                      'Trash',
-                                      () => again(() => _asking = true),
-                                    ),
-                                  ],
-                                ],
-                        ),
-                      ),
-                    ),
-                    builder: (_, st, _) => Opacity(
-                      opacity: h || st.isOpen ? 1 : 0,
-                      child: IgnorePointer(
-                        ignoring: !h && !st.isOpen,
-                        child: Container(
-                          width: Shape.z(26),
-                          height: Shape.z(26),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: Grey.g00.withValues(
-                              alpha: st.isHovered || st.isOpen ? .8 : .6,
-                            ),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Glyph(
-                            AppGlyphs.more,
-                            size: Shape.z(12),
-                            color: Grey.g91,
-                          ),
-                        ),
-                      ),
-                    ),
+                    visible: h,
+                    onOpen: widget.onOpen,
+                    onSelect: widget.onSelect,
+                    onExport: widget.onExport,
+                    onDuplicate: widget.onDuplicate,
+                    onTrash: widget.onTrash,
+                    onStateChange: () => setState(() {}),
                   ),
                 ),
               ],
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Shared project actions popover (`Open`, `Select`, `Export…`, `Duplicate`, `Trash`)
+/// used by both Bento cards and List rows on Home.
+class HomeProjectMenu extends StatefulWidget {
+  const HomeProjectMenu({
+    super.key,
+    required this.path,
+    required this.open,
+    required this.onOpen,
+    required this.onSelect,
+    required this.onExport,
+    required this.onDuplicate,
+    required this.onTrash,
+    this.controller,
+    this.visible = true,
+    this.onStateChange,
+  });
+
+  final String path;
+  final bool open;
+  final bool visible;
+  final MenuController? controller;
+  final VoidCallback onOpen, onSelect, onExport, onDuplicate, onTrash;
+  final VoidCallback? onStateChange;
+
+  @override
+  State<HomeProjectMenu> createState() => _HomeProjectMenuState();
+}
+
+class _HomeProjectMenuState extends State<HomeProjectMenu> {
+  late final MenuController _ownMenu = MenuController();
+  MenuController get _menu => widget.controller ?? _ownMenu;
+  bool _asking = false;
+
+  void _run(VoidCallback action) {
+    _menu.close();
+    action();
+  }
+
+  Widget _menuItem(
+    String key,
+    String label,
+    VoidCallback onTap, {
+    bool accent = false,
+  }) => Pressable(
+    key: ValueKey(key),
+    onTap: onTap,
+    builder: (_, hot) => Container(
+      height: Shape.z(24),
+      padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: accent
+            ? WindowTokens.accent
+            : (hot ? WindowTokens.raised : null),
+        borderRadius: Shape.round(4),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyles.name(
+          accent ? WindowTokens.onAccent : (hot ? Grey.g100 : Grey.g91),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final path = widget.path;
+    return NakedPopover(
+      controller: _menu,
+      positioning: OverlayPositionConfig(
+        side: OverlaySide.bottom,
+        alignment: OverlayAlignment.end,
+        sideOffset: Shape.s(4),
+      ),
+      onOpen: () {
+        setState(() {});
+        widget.onStateChange?.call();
+      },
+      onClose: () {
+        setState(() => _asking = false);
+        widget.onStateChange?.call();
+      },
+      popoverBuilder: (context, _) => StatefulBuilder(
+        builder: (context, again) => Container(
+          width: Shape.z(152),
+          padding: EdgeInsets.all(Shape.s(4)),
+          decoration: BoxDecoration(
+            color: WindowTokens.card,
+            borderRadius: Shape.round(8),
+            border: Border.all(color: Grey.g26),
+            boxShadow: WindowTokens.lift,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _asking
+                ? [
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: Shape.s(8),
+                        vertical: Shape.s(4),
+                      ),
+                      child: Text(
+                        'Trash this project?',
+                        style: TextStyles.label(Grey.g91),
+                      ),
+                    ),
+                    _menuItem(
+                      'home-trash-yes:$path',
+                      'Trash',
+                      () => _run(widget.onTrash),
+                      accent: true,
+                    ),
+                    _menuItem(
+                      'home-trash-no:$path',
+                      'Cancel',
+                      () => again(() => _asking = false),
+                    ),
+                  ]
+                : [
+                    _menuItem(
+                      'home-open:$path',
+                      'Open',
+                      () => _run(widget.onOpen),
+                    ),
+                    _menuItem(
+                      'home-select:$path',
+                      'Select',
+                      () => _run(widget.onSelect),
+                    ),
+                    _menuItem(
+                      'home-export:$path',
+                      'Export…',
+                      () => _run(widget.onExport),
+                    ),
+                    _menuItem(
+                      'home-duplicate:$path',
+                      'Duplicate',
+                      () => _run(widget.onDuplicate),
+                    ),
+                    if (!widget.open) ...[
+                      Padding(
+                        padding: EdgeInsets.symmetric(vertical: Shape.s(3)),
+                        child: SizedBox(
+                          height: 1,
+                          child: ColoredBox(color: WindowTokens.line),
+                        ),
+                      ),
+                      _menuItem(
+                        'home-trash:$path',
+                        'Trash',
+                        () => again(() => _asking = true),
+                      ),
+                    ],
+                  ],
+          ),
+        ),
+      ),
+      builder: (_, st, _) => Opacity(
+        opacity: widget.visible || st.isOpen ? 1 : 0,
+        child: IgnorePointer(
+          ignoring: !widget.visible && !st.isOpen,
+          child: Container(
+            width: Shape.z(26),
+            height: Shape.z(26),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Grey.g00.withValues(
+                alpha: st.isHovered || st.isOpen ? .8 : .6,
+              ),
+              shape: BoxShape.circle,
+            ),
+            child: Glyph(AppGlyphs.more, size: Shape.z(12), color: Grey.g91),
+          ),
+        ),
       ),
     );
   }

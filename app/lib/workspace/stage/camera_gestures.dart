@@ -237,14 +237,15 @@ class CameraGestures extends ChangeNotifier {
   /// With no camera in the project, nothing is held and a notice says so.
   void orbitDragStart(Offset local) {
     flushDolly();
-    final ws = _stage.workspace, cam = _cameraOf(ws);
-    if (cam == null) {
-      ws.notice = 'No camera: add one from Create › Layers';
-      return;
-    }
+    final ws = _stage.workspace;
     if (ws.freeEye) {
       _orbitFrom = (x: ws.eye[1], y: ws.eye[0]);
       _drag.held = (from: local, moved: false, by: 'orbit');
+      return;
+    }
+    final cam = _cameraOf(ws);
+    if (cam == null) {
+      ws.notice = 'No camera yet — click + Camera in the options strip';
       return;
     }
     final at = ws.frame / ws.composition.frameRate;
