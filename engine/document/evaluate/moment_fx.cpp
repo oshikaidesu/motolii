@@ -315,29 +315,6 @@ bool doc_holds_fx(Doc& d, int layer) {
   if (doc_group_is_each(d, layer)) return false;
   return doc_fx_any_screen(d, layer);
 }
-bool doc_layer_has_temporal(Doc& d, int layer) {
-  const std::string tm = doc_word(d, layer, "temporal_mode");
-  return !tm.empty() && tm != "none";
-}
-
-bool doc_layer_has_deposit(Doc& d, int layer) {
-  return !doc_word(d, layer, "deposit_field").empty();
-}
-
-bool doc_layer_reads_field(Doc& d, int layer) {
-  if (doc_word(d, layer, "effect_mask") == "field") return true;
-  for (const std::string& entry : doc_fx_entries(d, layer)) {
-    const std::string id = doc_fx_values_id(d, entry);
-    if (!id.empty() && doc_word(d, layer, (id + ":effect_mask").c_str()) == "field")
-      return true;
-  }
-  if (const core::Layer* cl = d.core.layer(layer)) {
-    for (const auto& [pname, prop] : cl->properties) {
-      if (prop.hasWord && prop.word.rfind("field:", 0) == 0) return true;
-    }
-  }
-  return false;
-}
 
 bool doc_layer_own_lighting(Doc& d, int layer) {
   if (doc_word(d, layer, "kind") == "environment") return false;
@@ -351,9 +328,7 @@ bool doc_layer_own_lighting(Doc& d, int layer) {
 
 bool doc_own_fx(Doc& d, int layer) {
   if (doc_group_is_each(d, layer)) return false;
-  if (doc_layer_has_temporal(d, layer) || doc_layer_has_deposit(d, layer) ||
-      doc_layer_own_lighting(d, layer))
-    return true;
+  if (doc_layer_own_lighting(d, layer)) return true;
   {
     std::string tmWord;
     std::vector<std::string> told;
@@ -430,8 +405,7 @@ static std::string doc_fx_active_files(Doc& d, int layer, double now) {
   return doc_fx_join(doc_fx_steps_with_ids(d, layer));
 }
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
-  if (doc_layer_has_temporal(d, layer) || doc_layer_has_deposit(d, layer) ||
-      doc_layer_reads_field(d, layer) || doc_layer_own_lighting(d, layer) ||
+  if (doc_layer_own_lighting(d, layer) ||
       doc_word(d, layer, "depth_composite") == "z_merge")
     return false;
   {
@@ -453,9 +427,6 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
          doc_half(d, layer, &half, &deep) && deep == 0.f;
 }
 bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
-  if (doc_layer_has_temporal(d, layer) || doc_layer_has_deposit(d, layer) ||
-      doc_layer_reads_field(d, layer))
-    return false;
   const std::string dc = doc_word(d, layer, "depth_composite");
   if (dc == "layer") return false;
   const bool zMerge = (dc == "z_merge");
@@ -806,14 +777,6 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
     for (size_t si = 0; si < e.st.stepComposites.size(); ++si) {
       StepComposite& c = e.st.stepComposites[si];
       if (c.maskAuto || c.maskMode != StepComposite::MaskExternal) continue;
-      if (!c.maskFieldName.empty()) {
-        c.externalMask = nullptr;
-        c.externalMaskMesh = nullptr;
-        const float eye[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-        std::copy(eye, eye + 12, c.maskHomography);
-        hasExternalEffectMask = true;
-        continue;
-      }
       const std::string& sid =
           si < e.st.stepIds.size() ? e.st.stepIds[si] : std::string();
       const int ref =
@@ -838,48 +801,6 @@ bool aim_layer_fx_composites(Stage& s, Doc& d, int layer, ThingFx& e,
           hasExternalEffectMask = true;
         } else if (doc_mask_homography(d, e, ref, now, c.externalMask,
                                        c.maskHomography)) {
-          hasExternalEffectMask = true;
-        }
-      }
-    }
-    // Populate layer-level Temporal Field state (feedback / slitscan / datamosh).
-    const std::string tMode = doc_word(d, layer, "temporal_mode");
-    e.st.temporalMode = tMode == "feedback"   ? 1
-                        : tMode == "slitscan" ? 2
-                        : tMode == "datamosh" ? 3
-                                              : 0;
-    e.st.temporalAmount = (float)std::clamp(
-        doc_number(d, layer, "temporal_amount", now, 0.85), 0.0, 1.0);
-    e.st.temporalSeek = doc_word(d, layer, "temporal_seek") == "keep" ? 1 : 0;
-    e.st.depositField = doc_word(d, layer, "deposit_field");
-    const std::string dMode = doc_word(d, layer, "deposit_mode");
-    e.st.depositMode = dMode == "max"       ? 1
-                       : dMode == "replace" ? 2
-                       : dMode == "alpha"   ? 3
-                                            : 0;
-    const std::string dSem = doc_word(d, layer, "deposit_semantics");
-    e.st.depositSemantics = dSem == "linear" ? 1 : dSem == "data" ? 2 : 0;
-    e.st.depositHide = doc_number(d, layer, "deposit_hide", now, 0.0) > 0.5;
-    e.st.temporalFieldTex = nullptr;
-    e.st.temporalFieldMesh = nullptr;
-    if (e.st.temporalMode > 0) {
-      const int tfRef =
-          (int)std::lround(doc_number(d, layer, "temporal_field", now, 0));
-      if (tfRef > 0 && tfRef != layer) {
-        const auto shIt = d.on_stage.shown.find(tfRef);
-        const bool refHasFx = d.effects.layerFx.count(tfRef) > 0;
-        if (!refHasFx && shIt != d.on_stage.shown.end() &&
-            shIt->second.drawn && shIt->second.drawn->cut &&
-            !shIt->second.drawn->texture && shIt->second.drawn->sheet &&
-            shIt->second.drawn->sheet->vb &&
-            shIt->second.drawn->sheet->ib) {
-          e.st.temporalFieldMesh = shIt->second.drawn->sheet;
-          e.st.temporalFieldPlace = mat4f(doc_shown_at(d, tfRef, now));
-          const float eye[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-          std::copy(eye, eye + 12, e.st.temporalFieldH);
-          hasExternalEffectMask = true;
-        } else if (doc_mask_homography(d, e, tfRef, now, e.st.temporalFieldTex,
-                                       e.st.temporalFieldH)) {
           hasExternalEffectMask = true;
         }
       }
@@ -992,8 +913,7 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     const auto found = d.on_stage.shown.find(layer);
     const bool fxCacheable =
-        !e.st.rack.empty() && e.st.temporalMode == 0 &&
-        e.st.depositField.empty() && e.st.allExternalCacheable() &&
+        !e.st.rack.empty() && e.st.allExternalCacheable() &&
         !e.st.readsBehind &&
         std::all_of(e.st.fx.begin(), e.st.fx.end(), [](const ScreenFx* f) {
           if (!f || f->historyFrames != 0 || !f->others.empty())
@@ -1149,13 +1069,6 @@ void aim_layer_fx_cache_and_sheet(Doc& d, Stage& s, int layer, ThingFx& e,
   // renderables linear (toneKeep = 0) so RGBA8 st.shot never clips, and
   // apply stage toneKeep once on the composited sheet when appropriate.
   if (e.look) {
-    if (e.st.depositHide) {
-      if (e.world && e.sheet)
-        move(s, e.sheet,
-             [](int, const mat4f&) { return mat4f::scaling(float3{0.f}); });
-      else
-        e.look->setParameter("place", mat4f::scaling(float3{0.f}));
-    }
     std::lock_guard<std::recursive_timed_mutex> hold(d.lock);
     e.look->setParameter("glowing", (float)doc_number(d, layer, "emissive",
                                                       d.stage->now, 0));
@@ -1288,31 +1201,15 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
         c.maskAuto = false;
         if (mw == "self")
           c.maskMode = StepComposite::MaskSelf;
-        else if (mw == "below" || mw == "layer" || mw == "field")
+        else if (mw == "below" || mw == "layer")
           c.maskMode = StepComposite::MaskExternal;
         else
           c.maskMode = StepComposite::MaskNone;
       }
-      if (mw == "field") {
-        c.maskFieldName =
-            doc_word(d, stepOwner, k("effect_mask_field").c_str());
-        if (c.maskFieldName.empty() && !sid.empty())
-          c.maskFieldName = doc_word(d, stepOwner, "effect_mask_field");
-      } else {
-        c.maskFieldName.clear();
-      }
       std::string em = doc_word(d, stepOwner, k("effect_mask_mode").c_str());
       if (em.empty() && !sid.empty())
         em = doc_word(d, stepOwner, "effect_mask_mode");
-      c.maskEdgeMode = em == "solid"     ? 1
-                       : em == "quantum" ? 2
-                       : em == "ising"   ? 3
-                       : em == "cell"    ? 4
-                                         : 0;
-      std::string ea = doc_word(d, stepOwner, k("effect_mask_apply").c_str());
-      if (ea.empty() && !sid.empty())
-        ea = doc_word(d, stepOwner, "effect_mask_apply");
-      c.maskLift = (ea == "lift");
+      c.maskEdgeMode = em == "solid" ? 1 : 0;
       c.maskInvert =
           doc_number(d, stepOwner, k("effect_mask_invert").c_str(), stepCtx, 0) >
           0.5;
@@ -1473,7 +1370,7 @@ void aim_layer_fx(Stage& s, Doc& d, int layer, ThingFx& e,
   aim_layer_fx_cache_and_sheet(d, s, layer, e, hasExternalEffectMask);
 }
 
-// Resolves `// --picture@<name>`, `// --field@<name>`, and `// --sdf` inputs.
+// Resolves `// --picture@<name>` and `// --sdf` inputs.
 ScreenTextures make_layer_fx_textures(Doc& d, int layer, ThingFx& e) {
   return [&d, layer = layer, &e = e](
                                     const std::string& file,
@@ -1485,14 +1382,8 @@ ScreenTextures make_layer_fx_textures(Doc& d, int layer, ThingFx& e) {
       return shIt->second.drawn->edge[2];
     return nullptr;
   }
-  if (name.rfind("field:", 0) == 0)
-    return screen_read_deposited_field_tex(*d.stage, name.substr(6));
   const std::string paramKey =
       doc_screen_parameter(fx_entry_path(file), name, fx_entry_id(file));
-  if (const std::string wordRef = doc_word(d, layer, paramKey.c_str());
-      wordRef.rfind("field:", 0) == 0) {
-    return screen_read_deposited_field_tex(*d.stage, wordRef.substr(6));
-  }
   const int ref = (int)std::lround(
       doc_number(d, layer, paramKey.c_str(), d.stage->now, 0));
   if (name == "endImage" && ref < 0)
@@ -1551,14 +1442,6 @@ void doc_layers_fx(Doc& d) {
               &aimCache->belowMap);
           if (ref > 0 && ref != otherLayer) aimCache->maskSources.insert(ref);
         }
-        if (doc_layer_has_temporal(d, otherLayer)) {
-          const int tfRef = (int)std::lround(
-              doc_number(d, otherLayer, "temporal_field", now, 0));
-          if (tfRef > 0 && tfRef != otherLayer)
-            aimCache->maskSources.insert(tfRef);
-        }
-        if (doc_layer_has_deposit(d, otherLayer))
-          aimCache->maskSources.insert(otherLayer);
       }
     });
   }
@@ -1587,7 +1470,6 @@ void doc_layers_fx(Doc& d) {
       e.st.dualActive = false;
       e.st.dualSplit = 0;
       e.st.dualU = 0.f;
-      e.st.dualCollapseMode = 0;
     } else if (dual.active) {
       std::vector<std::string> both = dual.a;
       both.insert(both.end(), dual.b.begin(), dual.b.end());
@@ -1598,7 +1480,6 @@ void doc_layers_fx(Doc& d) {
       e.st.dualActive = true;
       e.st.dualSplit = dual.a.size();
       e.st.dualU = (float)dual.u;
-      e.st.dualCollapseMode = dual.collapseMode;
     } else {
       std::vector<std::string> allSteps = doc_fx_steps_with_ids(d, layer);
       e.stepOwners.assign(allSteps.size(), layer);
@@ -1615,7 +1496,6 @@ void doc_layers_fx(Doc& d) {
       e.st.dualActive = false;
       e.st.dualSplit = 0;
       e.st.dualU = 0.f;
-      e.st.dualCollapseMode = 0;
     }
     sync_layer_fx_grading(d, s, layer, e);
     sync_layer_fx_solid(d, s, layer, e);

@@ -80,9 +80,6 @@ std::vector<std::string> doc_fx_steps_with_ids(Doc& d, int layer);
 struct DocFxDual {
   bool active = false;
   bool cascade = false;
-  // 0 = alpha crossfade, 1 = quantum STBN, 2 = ising spinodal,
-  // 3 = voronoi cell, 4 = orthogonal structure x chroma.
-  uint8_t collapseMode = 0;
   std::vector<std::string> a;
   std::vector<std::string> b;
   std::vector<std::string> steps;

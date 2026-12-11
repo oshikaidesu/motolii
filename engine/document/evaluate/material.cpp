@@ -69,11 +69,7 @@ float doc_blend_way_sample(Doc& d, int layer, double now) {
     const int kB = doc_blend_way_all(s.b_word);
     if (kA != kB) {
       const int uQ = std::clamp((int)std::lround(s.u * 255.0), 1, 254);
-      const int mode = s.how == Transition::Quantum ? 1
-                       : s.how == Transition::Ising ? 2
-                       : s.how == Transition::Cell  ? 3
-                                                    : 0;
-      return (float)(kA | (kB << 5) | (uQ << 10) | (mode << 18));
+      return (float)(kA | (kB << 5) | (uQ << 10));
     }
     return (float)(dynamic ? kA : doc_blend_way(s.a_word));
   }

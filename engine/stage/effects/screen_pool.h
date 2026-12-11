@@ -32,10 +32,6 @@ struct SharedScreen {
   std::filesystem::file_time_type stamp{};
   int seen = -1;
   std::unique_ptr<DawnPass> pass;
-  std::unique_ptr<DawnPass> liftedPass;
-  std::string liftedField;
-  uint32_t liftedOffset = 0, liftedBytes = 0;
-  bool liftedFailed = false;
   std::shared_ptr<struct ComputeProgram> computeProg;
   // Async 4x4 transparent-black GPU probe result: -1 unprobed, -2 in flight,
   // 0 preserves transparent input, 1 paints opaque alpha over transparent areas.
@@ -102,18 +98,6 @@ struct SharedAudioLink {
   WGPUTexture tex = nullptr;
 };
 
-// Stage-shared named 2D GPU Field texture accumulated per frame by layers with
-// `deposit_field`, tagged with Display / Linear / Data semantics.
-struct DepositedField {
-  bool hasWritten = false;
-  uint64_t writtenFrame = 0;
-  uint64_t lastUsedFrame = 0;
-  uint32_t w = 0, h = 0;
-  uint8_t semantics = 0;  // 0=display, 1=linear, 2=data
-  WGPUTexture wgpu = nullptr;
-  filament::Texture* tex = nullptr;
-};
-
 struct StageFxCache {
   uint64_t lastFrame = 0;
   std::map<std::string, SharedScreen> compiled;
@@ -126,19 +110,11 @@ struct StageFxCache {
   std::list<PooledTarget> targets;
   std::map<std::string, SharedSoundTex> sounds;
   SharedAudioLink audioLink;
-  std::unordered_map<std::string, DepositedField> depositedFields;
-  std::unique_ptr<DawnPass> depositPass[2];
-  // Unpacks Depth32Float (texture_depth_2d) to RGBA16F for mask/lift sampling.
-  std::unique_ptr<DawnPass> depthUnpackPass;
   // Stage-shared flat 2D Canvas2D blit shaders ([0] = sRGB out, [1] = linear
   // out) for bypassing Filament's 3D View render on simple flat layers.
   std::unique_ptr<DawnPass> flatBlit[2];
   // Stage-shared per-step compositing & masking shader (`screen_composite`).
   std::unique_ptr<DawnPass> fxComposite;
-  // Stage-shared temporal Field shaders ([0] feedback/datamosh, [1] 24-frame slit-scan).
-  std::unique_ptr<DawnPass> temporalPass[2];
-  // Stage-shared homography projection copy for external temporal driver fields.
-  std::unique_ptr<DawnPass> temporalDriverPass;
   // Stage-shared backdrop projection + linear->sRGB shader for standing-layer
   // transitions (`screen_project_backdrop`).
   std::unique_ptr<DawnPass> backdropProject;
@@ -263,41 +239,6 @@ bool screen_draw_fused(Stage& s, ScreenStack& st, ScreenFx* const* nodes,
                        const ScreenNumbers& numbers, uint32_t w, uint32_t h,
                        bool over = false, const float* flatRect = nullptr,
                        const float* flatWash = nullptr);
-
-// Compiles (once) and caches a Dawn Tint AST spatially-lifted variant of `fx`
-// whose `strengthField` is modulated per-pixel by an appended 2D field texture.
-DawnPass* screen_lifted_pass(Stage& s, ScreenFx& fx, uint32_t& outLiftOffset,
-                             uint32_t& outTotalBytes);
-
-// Applies layer-level Temporal Field processing (`feedback`, `slitscan`, or
-// GPU optical-flow `datamosh`) from `curTex` into `outRt`, maintaining ring
-// buffer and ping-pong GPU state on `st`.
-bool screen_apply_temporal(Stage& s, ScreenStack& st, filament::Texture* curTex,
-                           filament::RenderTarget* outRt, uint32_t w,
-                           uint32_t h, filament::Camera* cam = nullptr);
-
-// Deposits `srcTex` into the stage-shared named GPU Field bus (`deposit_field`),
-// accumulating per frame (`mode`: 0=add, 1=max, 2=replace, 3=alpha) with
-// explicit semantics (`0=display`, `1=linear`, `2=data`).
-void screen_deposit_field(Stage& s, const std::string& name,
-                          filament::Texture* srcTex, uint8_t mode,
-                          uint8_t semantics, uint32_t w, uint32_t h);
-WGPUTexture screen_read_deposited_field_wgpu(Stage& s, const std::string& name);
-filament::Texture* screen_read_deposited_field_tex(Stage& s,
-                                                   const std::string& name);
-
-// Projects an external mask texture into `dstWgpu` via 3x3 inverse homography
-// (used by `effect_mask_apply = lift` to feed any external layer into Tint AST).
-bool screen_project_mask_to_wgpu(Stage& s, filament::Texture* srcTex,
-                                 WGPUTexture dstWgpu, const float hMat[12]);
-
-// Unpacks a Depth32Float texture (`texture_depth_2d`) into an RGBA16F `dstWgpu`
-// target so `fx_composite` and lifted shaders can sample depth safely.
-bool screen_unpack_depth_to_wgpu(Stage& s, filament::Texture* depthTex,
-                                 WGPUTexture dstWgpu);
-
-// Releases GPU temporal buffers owned by `st` when temporal mode is disabled.
-void screen_release_temporal(Stage& s, ScreenStack& st);
 
 }  // namespace motolii
 

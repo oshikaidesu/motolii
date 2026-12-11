@@ -120,15 +120,9 @@ const SketchShape* doc_sketch_shape(std::vector<SketchShape>& shapes,
   }
   return &shapes[i];
 }
-// Builds a Filament material from a sketch shader. `text` is the material
-// source that __shader_text in p5_mesh.h made from the sketch's shader. `names`
-// lists the shader's uniforms, each as a name, a type, a count and a size. The
-// source is compiled with Filament's own matc, as the render shaders are
-// (materials/build.sh). A real shader takes about a third of a second. The
-// result is cached on disk under a hash of the source, so each distinct source
-// is compiled once. If compiling fails, the error is printed and the returned
-// paint has no material, so the shader draws nothing.
-SketchPaint doc_sketch_paint(Stage& s, const std::string& text,
+// Parses uniform metadata for a sketch shader. Runtime Filament matc shell
+// compilation is disabled in shipped binaries; shaders fall back to flat fills.
+SketchPaint doc_sketch_paint(Stage&, const std::string&,
                              const std::string& names) {
   SketchPaint paint;
   std::istringstream lines(names);
@@ -137,43 +131,6 @@ SketchPaint doc_sketch_paint(Stage& s, const std::string& text,
       continue;
     paint.told.push_back(one), paint.size += one.count * one.size;
   }
-  const std::filesystem::path made =
-      std::filesystem::temp_directory_path() / "motolii_paints";
-  std::error_code ec;
-  std::filesystem::create_directories(made, ec);
-  const std::string stem =
-      (made / std::to_string(std::hash<std::string>{}(text))).generic_string();
-  if (!std::filesystem::exists(stem + ".filamat", ec)) {
-    static std::atomic<uint64_t> serial{0};
-    const std::string tmp =
-        stem + ".tmp." + std::to_string(serial.fetch_add(1));
-    std::ofstream(tmp + ".mat") << text;
-    const std::string matc =
-        (doc_engine("third_party/filament_src/out/wgpu_install/bin") / "matc")
-            .generic_string();
-    const int rc = shell(shell_quoted(matc) + " -a webgpu -a metal -p desktop -o " +
-                         shell_quoted(tmp + ".filamat") + " " +
-                         shell_quoted(tmp + ".mat") + " > " +
-                         shell_quoted(tmp + ".log") + " 2>&1");
-    std::filesystem::remove(tmp + ".mat", ec);
-    if (rc != 0) {
-      std::ifstream log(tmp + ".log");
-      std::fprintf(
-          stderr, "a sketch's shader did not compile: %s\n",
-          std::string(std::istreambuf_iterator<char>(log), {}).c_str());
-      std::filesystem::remove(tmp + ".log", ec);
-      std::filesystem::remove(tmp + ".filamat", ec);
-      return paint;
-    }
-    std::filesystem::remove(tmp + ".log", ec);
-    std::filesystem::rename(tmp + ".filamat", stem + ".filamat", ec);
-    if (ec) std::filesystem::remove(tmp + ".filamat", ec);
-  }
-  const std::vector<uint8_t> bytes = read_bytes(stem + ".filamat");
-  if (!bytes.empty())
-    paint.material = Material::Builder()
-                         .package(bytes.data(), bytes.size())
-                         .build(*s.engine);
   return paint;
 }
 // Sets the shader uniform described by `one` on `look` from the floats at `v`.

@@ -115,10 +115,6 @@ void compile_shared(Stage& s, SharedScreen& sh) {
   }
   sh.computeProg.reset();
   sh.pass = std::move(built);
-  sh.liftedPass.reset();
-  sh.liftedField.clear();
-  sh.liftedOffset = sh.liftedBytes = 0;
-  sh.liftedFailed = false;
   sh.alphaProbe = std::make_shared<std::atomic<int>>(-1);
   next.wgsl = std::move(code);
   screen_analyze_pointwise(next, next.wgsl, hasAnalysis ? &analysis : nullptr);
@@ -143,10 +139,6 @@ void screen_cache_off(Stage& s) {
   cache->fused.clear();
   for (int k = 0; k < 2; ++k) cache->flatBlit[k].reset();
   cache->fxComposite.reset();
-  for (int k = 0; k < 2; ++k) cache->temporalPass[k].reset();
-  cache->temporalDriverPass.reset();
-  for (int k = 0; k < 2; ++k) cache->depositPass[k].reset();
-  cache->depthUnpackPass.reset();
   cache->backdropProject.reset();
   cache->workerScreens.clear();
   const DawnHost* dawn = s.dawn.get();
@@ -154,11 +146,6 @@ void screen_cache_off(Stage& s) {
   release_wgpu_texture(dawn, cache->probeClearTex);
   for (auto& [k, snd] : cache->sounds) release_wgpu_texture(dawn, snd.tex);
   release_wgpu_texture(dawn, cache->audioLink.tex);
-  for (auto& [k, df] : cache->depositedFields) {
-    if (s.engine) stage_destroy_texture(s, df.tex);
-    release_wgpu_texture(dawn, df.wgpu);
-  }
-  cache->depositedFields.clear();
   for (PooledTarget& t : cache->targets) destroy_target(s, t);
   if (s.engine) {
     for (utils::Entity e : cache->maskPool) {
@@ -228,31 +215,6 @@ void screen_frame_begin(Stage& s) {
         ++it;
       }
     }
-    // Evict unused named deposited Field textures after 180 frames so renamed
-    // or deleted deposit emitters never leak VRAM.
-    bool droppedDeposit = false;
-    for (auto it = cache.depositedFields.begin();
-         it != cache.depositedFields.end();) {
-      if (it->second.lastUsedFrame < cutoff) {
-        if (s.engine) stage_destroy_texture(s, it->second.tex);
-        droppedDeposit = true;
-        ++it;
-      } else {
-        ++it;
-      }
-    }
-    if (droppedDeposit) {
-      filament_sync_submit(s);
-      for (auto it = cache.depositedFields.begin();
-           it != cache.depositedFields.end();) {
-        if (it->second.lastUsedFrame < cutoff) {
-          release_wgpu_texture(s.dawn.get(), it->second.wgpu);
-          it = cache.depositedFields.erase(it);
-        } else {
-          ++it;
-        }
-      }
-    }
   }
 }
 
@@ -278,55 +240,6 @@ SharedScreen& screen_shared(Stage& s, const std::string& file) {
     }
   }
   return sh;
-}
-
-DawnPass* screen_lifted_pass(Stage& s, ScreenFx& fx, uint32_t& outLiftOffset,
-                             uint32_t& outTotalBytes) {
-  outLiftOffset = 0;
-  outTotalBytes = 0;
-  if (!s.dawn || fx.isCompute || !fx.shared || fx.strengthField < 0 ||
-      (size_t)fx.strengthField >= fx.fields.size() || fx.wgsl.empty())
-    return nullptr;
-  SharedScreen& sh = *fx.shared;
-  const std::string& fieldName = fx.fields[(size_t)fx.strengthField].name;
-  if (fieldName.empty()) return nullptr;
-  if (sh.liftedField == fieldName) {
-    if (sh.liftedPass) {
-      outLiftOffset = sh.liftedOffset;
-      outTotalBytes = sh.liftedBytes;
-      return sh.liftedPass.get();
-    }
-    if (sh.liftedFailed) return nullptr;
-  }
-  sh.liftedField = fieldName;
-  sh.liftedPass.reset();
-  sh.liftedFailed = false;
-  std::string liftedWgsl;
-  uint32_t liftOff = 0, totalBytes = 0;
-  if (!wgsl_emit_lifted_shader(fx.wgsl, fx.textureCount, fieldName, liftedWgsl,
-                               liftOff, totalBytes)) {
-    sh.liftedFailed = true;
-    return nullptr;
-  }
-  DawnPassOptions opts{};
-  opts.layered_mask = fx.layered;
-  opts.depth_mask = fx.depthMask;
-  std::string why;
-  auto built = DawnPass::create(*s.dawn, (fx.file + "@lift").c_str(),
-                                liftedWgsl.c_str(), fx.textureCount + 1,
-                                totalBytes, opts, &why);
-  if (!built) {
-    std::fprintf(stderr, "lifted fx fallback (%s.%s): %s\n", fx.file.c_str(),
-                 fieldName.c_str(), why.c_str());
-    sh.liftedFailed = true;
-    return nullptr;
-  }
-  sh.liftedPass = std::move(built);
-  sh.liftedOffset = liftOff;
-  sh.liftedBytes = totalBytes;
-  outLiftOffset = liftOff;
-  outTotalBytes = totalBytes;
-  return sh.liftedPass.get();
 }
 
 DawnPass* screen_shared_copy(Stage& s) {
@@ -871,55 +784,6 @@ fn blend_rgb(a: vec3<f32>, b: vec3<f32>, mode: i32) -> vec3<f32> {
   return b;
 }
 
-fn c_hash21(p: vec2<f32>) -> f32 {
-  var q = fract(p * vec2<f32>(123.34, 456.21));
-  q += dot(q, q + 45.32);
-  return fract(q.x * q.y);
-}
-fn c_hash22(p: vec2<f32>) -> vec2<f32> {
-  let k = vec2<f32>(dot(p, vec2<f32>(127.1, 311.7)), dot(p, vec2<f32>(269.5, 183.3)));
-  return fract(sin(k) * 43758.5453);
-}
-fn c_stbn(px: vec2<f32>, tFrame: f32) -> f32 {
-  let g = fract(tFrame * 0.61803398875);
-  let p = px + vec2<f32>(5.588238 * g * 64.0, 7.123456 * g * 64.0);
-  return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
-}
-fn c_vnoise(p: vec2<f32>) -> f32 {
-  let i = floor(p);
-  let f = fract(p);
-  let uu = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(c_hash21(i), c_hash21(i + vec2<f32>(1.0, 0.0)), uu.x),
-    mix(c_hash21(i + vec2<f32>(0.0, 1.0)), c_hash21(i + vec2<f32>(1.0, 1.0)), uu.x),
-    uu.y
-  );
-}
-fn c_lin_to_oklab(c: vec3<f32>) -> vec3<f32> {
-  let rgb = max(c, vec3<f32>(0.0));
-  let l = pow(max(0.4122214708 * rgb.r + 0.5363325363 * rgb.g + 0.0514459929 * rgb.b, 0.0), 1.0 / 3.0);
-  let m = pow(max(0.2119034982 * rgb.r + 0.6806995451 * rgb.g + 0.1073969566 * rgb.b, 0.0), 1.0 / 3.0);
-  let s = pow(max(0.0883024619 * rgb.r + 0.2817188376 * rgb.g + 0.6299787005 * rgb.b, 0.0), 1.0 / 3.0);
-  return vec3<f32>(
-    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
-  );
-}
-fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
-  let l_ = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
-  let m_ = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
-  let s_ = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
-  let l = l_ * l_ * l_;
-  let m = m_ * m_ * m_;
-  let s = s_ * s_ * s_;
-  return max(vec3<f32>(
-     4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
-  ), vec3<f32>(0.0));
-}
-
 @fragment fn main(@builtin(position) frag: vec4<f32>,
                   @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
   let src = textureSampleLevel(srcTex, srcSamp, uv, 0.0);
@@ -972,82 +836,11 @@ fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
     blended = vec4<f32>(outRgb, outA);
   }
 
-  // Step 4: clip/mask and mix opacity (or non-additive solid collapse / ortho multiply).
+  // Step 4: clip/mask and mix opacity.
   let opacity = clamp(u.mixp.x, 0.0, 1.0);
-  let collapseMode = i32(u.mixp.y + 0.5);
-  let tNow = u.mixp.z;
-  let cScale = max(0.1, u.mixp.w);
-  if (collapseMode > 0 && maskMode == 0) {
-    let conflict = clamp(length(src.rgb - blended.rgb) * 1.25 + abs(src.a - blended.a), 0.0, 1.0);
-    if (collapseMode == 1) {
-      // Quantum STBN binary collapse: strict 0 or 1, conflict drives local instability rate.
-      let tTick = floor(tNow * (3.0 + 18.0 * conflict));
-      let qpx = floor(frag.xy * (0.5 / cScale));
-      let nBlue = c_stbn(qpx, tTick);
-      let nCluster = c_vnoise(uv * 16.0 * cScale + vec2<f32>(tNow * 0.7, -tNow * 0.5));
-      let probe = mix(nBlue, nCluster, 0.32);
-      return select(src, blended, probe < opacity);
-    }
-    if (collapseMode == 2) {
-      // Critical Ising / Spinodal fractal phase separation: solid domains pulled by edges.
-      let pUv = uv * vec2<f32>(1.777, 1.0) * 5.5 * cScale;
-      let q = vec2<f32>(
-        c_vnoise(pUv + vec2<f32>(tNow * 0.38, -tNow * 0.26)),
-        c_vnoise(pUv + vec2<f32>(-tNow * 0.31 + 3.1, tNow * 0.44 + 1.7))
-      );
-      let r = pUv * 1.25 + (q - 0.5) * (2.5 + conflict * 1.5) + vec2<f32>(conflict * 0.55, -conflict * 0.40);
-      var f = 0.46 * c_vnoise(r + vec2<f32>(tNow * 0.45, 0.0))
-            + 0.28 * c_vnoise(r * 2.15 + vec2<f32>(-tNow * 0.7, tNow * 0.5))
-            + 0.16 * c_vnoise(r * 4.5 + vec2<f32>(tNow * 1.15, -tNow * 0.85))
-            + 0.10 * c_vnoise(r * 9.4 + vec2<f32>(-tNow * 1.7, tNow * 1.3));
-      // Micro-fluctuation right on the critical domain wall (Ising Tc instability), zero-mean at p=0.5.
-      let wallNoise = (c_stbn(floor(frag.xy * 0.5), floor(tNow * 15.0)) - 0.5) * 0.08;
-      let field = clamp((f - 0.5) * 1.65 + 0.5 + wallNoise, 0.0, 1.0);
-      return select(src, blended, field < opacity);
-    }
-    if (collapseMode == 3) {
-      // Voronoi fault-line winner-takes-all solid subtraction.
-      let gp = uv * vec2<f32>(11.0, 6.5) * cScale;
-      let gi = floor(gp);
-      let gf = fract(gp);
-      var bestD = 99.0;
-      var bestId = gi;
-      for (var oy = -1; oy <= 1; oy++) {
-        for (var ox = -1; ox <= 1; ox++) {
-          let nb = vec2<f32>(f32(ox), f32(oy));
-          let cid = gi + nb;
-          let rnd = c_hash22(cid);
-          let pt = nb + 0.5 + 0.42 * sin(tNow * 0.65 + 6.28318 * rnd);
-          let d = length(pt - gf);
-          if (d < bestD) { bestD = d; bestId = cid; }
-        }
-      }
-      let cellTick = floor(tNow * (1.8 + 4.0 * c_hash21(bestId + 19.3)));
-      let cellR = c_hash21(bestId + vec2<f32>(cellTick * 0.37, cellTick * 0.71));
-      let lumDiff = (dot(blended.rgb, vec3<f32>(0.2126, 0.7152, 0.0722))
-                   - dot(src.rgb, vec3<f32>(0.2126, 0.7152, 0.0722))) * 0.25;
-      return select(src, blended, clamp(cellR - lumDiff, 0.0, 1.0) < opacity);
-    }
-    if (collapseMode == 4) {
-      // Orthogonal multiplication: A's structure/luminance x B's chroma + edge winner-takes-all.
-      let labA = c_lin_to_oklab(srcRgb);
-      let labB = c_lin_to_oklab(fxRgb);
-      let eA = length(dpdx(labA.x)) + length(dpdy(labA.x));
-      let eB = length(dpdx(labB.x)) + length(dpdy(labB.x));
-      let edgePickB = (eB * opacity) > (eA * (1.0 - opacity));
-      let jitter = c_stbn(floor(frag.xy * 0.5), floor(tNow * 12.0));
-      let swapRoles = jitter < opacity;
-      let L = select(labA.x, labB.x, edgePickB);
-      let ab = select(labB.yz, labA.yz, swapRoles && !edgePickB);
-      let outRgb = c_oklab_to_lin(vec3<f32>(L, ab.x, ab.y));
-      let outA = select(src.a, blended.a, edgePickB || (blended.a > src.a && opacity > 0.2));
-      return vec4<f32>(outRgb * outA, outA);
-    }
-  }
   if (maskMode == 1 || maskMode == 2) {
     var m = 0.0;
     let maskEdge = (bits >> 2u) & 7u;
-    let useLuma = (bits & 32u) != 0u;
     if (maskMode == 1) {
       let sa = clamp(src.a, 0.0, 1.0);
       if (maskEdge == 0u && !maskInvert) {
@@ -1068,13 +861,7 @@ fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
         let muv = vec2<f32>(px * 0.5 + 0.5, 0.5 - py * 0.5);
         if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) {
           let mc = textureSampleLevel(maskTex, maskSamp, muv, 0.0);
-          if (useLuma) {
-            let lum = dot(max(mc.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
-            let hasRgb = max(mc.r, max(mc.g, mc.b)) > 1e-4;
-            m = clamp(select(mc.a, lum, hasRgb), 0.0, 1.0);
-          } else {
-            m = clamp(mc.a, 0.0, 1.0);
-          }
+          m = clamp(mc.a, 0.0, 1.0);
         }
       }
       if (maskInvert) { m = 1.0 - m; }
@@ -1083,49 +870,6 @@ fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
     if (maskEdge == 1u) {
       let thr = mix(1.001, 0.5, opacity);
       return select(src, blended, m >= thr);
-    }
-    if (maskEdge == 2u) {
-      let conflict = clamp(length(src.rgb - blended.rgb) * 1.25 + abs(src.a - blended.a), 0.0, 1.0);
-      let tTick = floor(tNow * (3.0 + 18.0 * conflict));
-      let qpx = floor(frag.xy * (0.5 / cScale));
-      let probe = mix(c_stbn(qpx, tTick),
-                      c_vnoise(uv * 16.0 * cScale + vec2<f32>(tNow * 0.7, -tNow * 0.5)), 0.32);
-      return select(src, blended, probe < p);
-    }
-    if (maskEdge == 3u) {
-      let conflict = clamp(length(src.rgb - blended.rgb) * 1.25 + abs(src.a - blended.a), 0.0, 1.0);
-      let pUv = uv * vec2<f32>(1.777, 1.0) * 5.5 * cScale;
-      let q = vec2<f32>(
-        c_vnoise(pUv + vec2<f32>(tNow * 0.38, -tNow * 0.26)),
-        c_vnoise(pUv + vec2<f32>(-tNow * 0.31 + 3.1, tNow * 0.44 + 1.7))
-      );
-      let r = pUv * 1.25 + (q - 0.5) * (2.5 + conflict * 1.5);
-      let f = 0.46 * c_vnoise(r + vec2<f32>(tNow * 0.45, 0.0))
-            + 0.28 * c_vnoise(r * 2.15 + vec2<f32>(-tNow * 0.7, tNow * 0.5))
-            + 0.16 * c_vnoise(r * 4.5 + vec2<f32>(tNow * 1.15, -tNow * 0.85))
-            + 0.10 * c_vnoise(r * 9.4 + vec2<f32>(-tNow * 1.7, tNow * 1.3));
-      let wall = (c_stbn(floor(frag.xy * 0.5), floor(tNow * 15.0)) - 0.5) * 0.08;
-      let field = clamp((f - 0.5) * 1.65 + 0.5 + wall, 0.0, 1.0);
-      return select(src, blended, field < p);
-    }
-    if (maskEdge == 4u) {
-      let gp = uv * vec2<f32>(11.0, 6.5) * cScale;
-      let gi = floor(gp);
-      let gf = fract(gp);
-      var bestD = 99.0;
-      var bestId = gi;
-      for (var oy = -1; oy <= 1; oy++) {
-        for (var ox = -1; ox <= 1; ox++) {
-          let nb = vec2<f32>(f32(ox), f32(oy));
-          let cid = gi + nb;
-          let pt = nb + 0.5 + 0.42 * sin(tNow * 0.65 + 6.28318 * c_hash22(cid));
-          let d = length(pt - gf);
-          if (d < bestD) { bestD = d; bestId = cid; }
-        }
-      }
-      let cellTick = floor(tNow * (1.8 + 4.0 * c_hash21(bestId + 19.3)));
-      let cellR = c_hash21(bestId + vec2<f32>(cellTick * 0.37, cellTick * 0.71));
-      return select(src, blended, cellR < p);
     }
     return mix(src, blended, p);
   }
@@ -1142,8 +886,7 @@ fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
   const StepComposite::MaskMode effMask = comp.resolvedMask(autoSelf);
   const uint32_t bits =
       (comp.maskInvert ? 1u : 0u) | (comp.outputInvert ? 2u : 0u) |
-      (((uint32_t)(comp.maskEdgeMode & 7u)) << 2u) |
-      (!comp.maskFieldName.empty() ? 32u : 0u);
+      (((uint32_t)(comp.maskEdgeMode & 7u)) << 2u);
   float u[24] = {
       (float)comp.outputMode,
       (float)effMask,
@@ -1154,9 +897,9 @@ fn c_oklab_to_lin(lab: vec3<f32>) -> vec3<f32> {
       comp.bgColor[2],
       comp.bgOpacity,
       comp.opacity,
-      (float)comp.collapseMode,
-      (float)s.now,
-      comp.collapseScale,
+      0.f,
+      0.f,
+      1.f,
       comp.maskHomography[0],
       comp.maskHomography[1],
       comp.maskHomography[2],
@@ -1326,583 +1069,6 @@ bool screen_render_mesh_mask(Stage& s, const Mesh* mesh,
   s.renderer->setClearOptions(clearWas);
   cache.maskScene->remove(ent);
   return true;
-}
-
-void screen_release_temporal(Stage& s, ScreenStack& st) {
-  if (!st.temporalRing && !st.temporalPrevOut && !st.temporalPrevSrc) return;
-  release_wgpu_texture(s.dawn.get(), st.temporalRing);
-  release_wgpu_texture(s.dawn.get(), st.temporalPrevOut);
-  release_wgpu_texture(s.dawn.get(), st.temporalPrevSrc);
-  st.temporalW = st.temporalH = 0;
-  st.temporalHead = -1;
-  st.temporalFilled = 0;
-  st.temporalAllocMode = 0;
-  st.temporalLastTime = -1e9;
-}
-
-bool screen_apply_temporal(Stage& s, ScreenStack& st, Texture* curTex,
-                           RenderTarget* outRt, uint32_t w, uint32_t h,
-                           filament::Camera* cam) {
-  if (!s.dawn || !curTex || !outRt || st.temporalMode == 0 || w == 0 || h == 0)
-    return false;
-  WGPUTexture curW = stage_wgpu_of(s, curTex);
-  WGPUTexture outW = stage_wgpu_of(s, outRt);
-  if (!curW || !outW) return false;
-  DawnPass* copyPass = screen_shared_copy(s);
-  if (!copyPass) return false;
-
-  static constexpr uint32_t kRingDepth = 24;
-  StageFxCache& cache = screen_cache(s);
-  const bool resized = (st.temporalW != w || st.temporalH != h);
-  const bool modeChanged = (st.temporalAllocMode != st.temporalMode);
-  if (resized) {
-    release_wgpu_texture(s.dawn.get(), st.temporalRing);
-    release_wgpu_texture(s.dawn.get(), st.temporalPrevOut);
-    release_wgpu_texture(s.dawn.get(), st.temporalPrevSrc);
-    st.temporalW = w;
-    st.temporalH = h;
-    st.temporalHead = -1;
-    st.temporalFilled = 0;
-  } else if (modeChanged) {
-    // Release buffers unused by the new temporal mode (e.g. 24-slice ring) and
-    // reset history so newly allocated textures are never sampled uninitialized.
-    if (st.temporalMode != 2) release_wgpu_texture(s.dawn.get(), st.temporalRing);
-    if (st.temporalMode != 1 && st.temporalMode != 3)
-      release_wgpu_texture(s.dawn.get(), st.temporalPrevSrc);
-    st.temporalHead = -1;
-    st.temporalFilled = 0;
-  }
-  st.temporalAllocMode = st.temporalMode;
-
-  const WGPUTextureUsage bufUsage =
-      WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
-  if (!st.temporalPrevOut) {
-    st.temporalPrevOut = s.dawn->create_texture(
-        w, h, WGPUTextureFormat_RGBA16Float, bufUsage, "temporal_prev_out");
-  }
-  if ((st.temporalMode == 1 || st.temporalMode == 3) && !st.temporalPrevSrc) {
-    st.temporalPrevSrc = s.dawn->create_texture(
-        w, h, WGPUTextureFormat_RGBA16Float, bufUsage, "temporal_prev_src");
-  }
-  if (st.temporalMode == 2 && !st.temporalRing) {
-    st.temporalRing = s.dawn->create_texture(
-        w, h, WGPUTextureFormat_RGBA16Float, bufUsage, "temporal_ring",
-        kRingDepth);
-  }
-  if (!st.temporalPrevOut ||
-      (st.temporalMode == 2 && !st.temporalRing) ||
-      ((st.temporalMode == 1 || st.temporalMode == 3) && !st.temporalPrevSrc))
-    return false;
-
-  const double dt = s.now - st.temporalLastTime;
-  const bool jumped =
-      (st.temporalLastTime > -1e8) && (dt < -1e-6 || dt > 0.25);
-  const bool shouldReset = resized || modeChanged || st.temporalHead < 0 ||
-                           (jumped && st.temporalSeek == 0);
-
-  // Redraw at the identical timestamp without advancing history or decaying feedback.
-  if (!shouldReset && std::fabs(dt) <= 1e-6) {
-    copyPass->draw(*s.dawn, &st.temporalPrevOut, 1, outW);
-    return true;
-  }
-
-  // Project optional external driver field into stage space (w x h).
-  PooledTarget* driverPool = nullptr;
-  PooledLayerSlot* driverMeshSlot = nullptr;
-  WGPUTexture driverW = curW;
-  bool hasExtDriver = false;
-  if (st.temporalFieldTex) {
-    WGPUTexture extW = stage_wgpu_of(s, st.temporalFieldTex);
-    if (extW) {
-      if (!cache.temporalDriverPass) {
-        static const char* const kDrvWgsl = R"(
-@group(0) @binding(0) var srcTex: texture_2d<f32>;
-@group(0) @binding(1) var srcSamp: sampler;
-struct DrvU {
-  h0: vec4<f32>,
-  h1: vec4<f32>,
-  h2: vec4<f32>,
-};
-@group(0) @binding(2) var<uniform> u: DrvU;
-@fragment fn main(@builtin(position) frag: vec4<f32>,
-                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-  let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
-  let lx = dot(u.h0.xyz, ndc);
-  let ly = dot(u.h1.xyz, ndc);
-  let lw = dot(u.h2.xyz, ndc);
-  if (abs(lw) <= 1e-6) { return vec4<f32>(0.0); }
-  let muv = vec2<f32>((lx / lw) * 0.5 + 0.5, 0.5 - (ly / lw) * 0.5);
-  if (muv.x < 0.0 || muv.x > 1.0 || muv.y < 0.0 || muv.y > 1.0) {
-    return vec4<f32>(0.0);
-  }
-  return textureSampleLevel(srcTex, srcSamp, muv, 0.0);
-}
-)";
-        std::string why;
-        cache.temporalDriverPass = DawnPass::create(
-            *s.dawn, "temporal_driver", kDrvWgsl, 1, 48, {}, &why);
-        if (!cache.temporalDriverPass)
-          std::fprintf(stderr, "temporal_driver compile failed: %s\n",
-                       why.c_str());
-      }
-      if (cache.temporalDriverPass) {
-        driverPool = screen_pool_acquire_target(s, w, h, true);
-        if (driverPool && driverPool->wgpu) {
-          cache.temporalDriverPass->draw(*s.dawn, &extW, 1, driverPool->wgpu,
-                                         st.temporalFieldH,
-                                         sizeof(st.temporalFieldH));
-          driverW = driverPool->wgpu;
-          hasExtDriver = true;
-        }
-      }
-    }
-  } else if (st.temporalFieldMesh && cam) {
-    driverMeshSlot = screen_pool_acquire_layer(s, w, h, false, false);
-    if (driverMeshSlot &&
-        screen_render_mesh_mask(s, st.temporalFieldMesh, st.temporalFieldPlace,
-                                cam, driverMeshSlot->colorTarget, w, h)) {
-      if (WGPUTexture mw = stage_wgpu_of(s, driverMeshSlot->tex)) {
-        driverW = mw;
-        hasExtDriver = true;
-      }
-    }
-  }
-
-  const auto cleanup = [&]() {
-    if (driverPool) screen_pool_release_target(s, driverPool);
-    if (driverMeshSlot) screen_pool_release_layer(s, driverMeshSlot);
-  };
-
-  if (shouldReset) {
-    copyPass->draw(*s.dawn, &curW, 1, outW);
-    copyPass->draw(*s.dawn, &curW, 1, st.temporalPrevOut);
-    if (st.temporalPrevSrc)
-      copyPass->draw(*s.dawn, &driverW, 1, st.temporalPrevSrc);
-    if (st.temporalMode == 2 && st.temporalRing) {
-      DawnDrawOptions ro{};
-      ro.target_layer = 0;
-      copyPass->draw_ex(*s.dawn, &curW, 1, st.temporalRing, ro);
-    }
-    st.temporalHead = 0;
-    st.temporalFilled = 1;
-    st.temporalLastTime = s.now;
-    cleanup();
-    return true;
-  }
-
-  const float amount = std::clamp(st.temporalAmount, 0.f, 1.f);
-  if (st.temporalMode == 2) {
-    // 24-frame 2DArray ring-buffer pixel slit-scan.
-    st.temporalHead = (st.temporalHead + 1) % (int)kRingDepth;
-    st.temporalFilled = std::min((int)kRingDepth, st.temporalFilled + 1);
-    DawnDrawOptions ro{};
-    ro.target_layer = (uint32_t)st.temporalHead;
-    copyPass->draw_ex(*s.dawn, &curW, 1, st.temporalRing, ro);
-
-    if (!cache.temporalPass[1]) {
-      static const char* const kSlitWgsl = R"(
-@group(0) @binding(0) var ringTex: texture_2d_array<f32>;
-@group(0) @binding(1) var ringSamp: sampler;
-@group(0) @binding(2) var drvTex: texture_2d<f32>;
-@group(0) @binding(3) var drvSamp: sampler;
-struct SlitU {
-  p: vec4<f32>, // x=head, y=filled, z=amount, w=hasExt
-};
-@group(0) @binding(4) var<uniform> u: SlitU;
-@fragment fn main(@builtin(position) frag: vec4<f32>,
-                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-  let head = i32(u.p.x + 0.5);
-  let filled = max(i32(u.p.y + 0.5), 1);
-  let amount = clamp(u.p.z, 0.0, 1.0);
-  var fieldVal = uv.y;
-  if (u.p.w > 0.5) {
-    let d = textureSampleLevel(drvTex, drvSamp, uv, 0.0);
-    let lum = dot(max(d.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
-    let srgbLum = pow(clamp(lum, 0.0, 1.0), 0.4545);
-    fieldVal = clamp(select(d.a, srgbLum, lum > 1e-4), 0.0, 1.0);
-  }
-  let lag = fieldVal * amount * f32(filled - 1);
-  let d0 = i32(floor(lag));
-  let d1 = min(d0 + 1, filled - 1);
-  let frac = fract(lag);
-  let s0 = (head - d0 + 24) % 24;
-  let s1 = (head - d1 + 24) % 24;
-  let c0 = textureSampleLevel(ringTex, ringSamp, uv, s0, 0.0);
-  let c1 = textureSampleLevel(ringTex, ringSamp, uv, s1, 0.0);
-  return mix(c0, c1, frac);
-}
-)";
-      DawnPassOptions opts{};
-      opts.layered_mask = 1u;
-      std::string why;
-      cache.temporalPass[1] = DawnPass::create(
-          *s.dawn, "temporal_slitscan", kSlitWgsl, 2, 16, opts, &why);
-      if (!cache.temporalPass[1])
-        std::fprintf(stderr, "temporal_slitscan compile failed: %s\n",
-                     why.c_str());
-    }
-    if (cache.temporalPass[1]) {
-      float u[4] = {(float)st.temporalHead, (float)st.temporalFilled, amount,
-                    hasExtDriver ? 1.f : 0.f};
-      WGPUTexture ins[2] = {st.temporalRing, driverW};
-      cache.temporalPass[1]->draw(*s.dawn, ins, 2, outW, u, sizeof u);
-    } else {
-      copyPass->draw(*s.dawn, &curW, 1, outW);
-    }
-    copyPass->draw(*s.dawn, &outW, 1, st.temporalPrevOut);
-    st.temporalLastTime = s.now;
-    cleanup();
-    return true;
-  }
-
-  // Mode 1 (feedback) and Mode 3 (GPU optical-flow datamosh).
-  if (!cache.temporalPass[0]) {
-    static const char* const kTempWgsl = R"(
-@group(0) @binding(0) var curTex: texture_2d<f32>;
-@group(0) @binding(1) var curSamp: sampler;
-@group(0) @binding(2) var prevOutTex: texture_2d<f32>;
-@group(0) @binding(3) var prevOutSamp: sampler;
-@group(0) @binding(4) var drvCurTex: texture_2d<f32>;
-@group(0) @binding(5) var drvCurSamp: sampler;
-@group(0) @binding(6) var drvPrevTex: texture_2d<f32>;
-@group(0) @binding(7) var drvPrevSamp: sampler;
-struct TempU {
-  p: vec4<f32>, // x=mode (1=feedback,3=datamosh), y=amount, z=hasExt, w=time
-};
-@group(0) @binding(8) var<uniform> u: TempU;
-
-fn clean_rgba(c: vec4<f32>) -> vec4<f32> {
-  // Guard RGBA16F feedback buffers against NaN/Inf persistence across frames.
-  let safe = select(vec4<f32>(0.0), c, c == c);
-  return clamp(safe, vec4<f32>(-16.0), vec4<f32>(16.0));
-}
-
-fn drv_val(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> f32 {
-  let c = clean_rgba(textureSampleLevel(t, s, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0));
-  let lum = dot(max(c.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
-  return pow(clamp(lum, 0.0, 1.0), 0.4545) * 0.75 + clamp(c.a, 0.0, 1.0) * 0.25;
-}
-
-fn lk_flow(uv: vec2<f32>, texel: vec2<f32>, stride: f32) -> vec2<f32> {
-  var sxx = 0.0;
-  var syy = 0.0;
-  var sxy = 0.0;
-  var sxt = 0.0;
-  var syt = 0.0;
-  let step = texel * stride;
-  for (var j = -1; j <= 1; j = j + 1) {
-    for (var i = -1; i <= 1; i = i + 1) {
-      let q = uv + vec2<f32>(f32(i), f32(j)) * step;
-      let iC = drv_val(drvCurTex, drvCurSamp, q);
-      let iP = drv_val(drvPrevTex, drvPrevSamp, q);
-      let ix = 0.25 * (
-        drv_val(drvCurTex, drvCurSamp, q + vec2<f32>(step.x, 0.0)) -
-        drv_val(drvCurTex, drvCurSamp, q - vec2<f32>(step.x, 0.0)) +
-        drv_val(drvPrevTex, drvPrevSamp, q + vec2<f32>(step.x, 0.0)) -
-        drv_val(drvPrevTex, drvPrevSamp, q - vec2<f32>(step.x, 0.0))
-      );
-      let iy = 0.25 * (
-        drv_val(drvCurTex, drvCurSamp, q + vec2<f32>(0.0, step.y)) -
-        drv_val(drvCurTex, drvCurSamp, q - vec2<f32>(0.0, step.y)) +
-        drv_val(drvPrevTex, drvPrevSamp, q + vec2<f32>(0.0, step.y)) -
-        drv_val(drvPrevTex, drvPrevSamp, q - vec2<f32>(0.0, step.y))
-      );
-      let it = iC - iP;
-      sxx = sxx + ix * ix;
-      syy = syy + iy * iy;
-      sxy = sxy + ix * iy;
-      sxt = sxt + ix * it;
-      syt = syt + iy * it;
-    }
-  }
-  let reg = 0.006;
-  let a = sxx + reg;
-  let d = syy + reg;
-  let det = a * d - sxy * sxy;
-  if (det < 1e-6) { return vec2<f32>(0.0); }
-  let vx = -(d * sxt - sxy * syt) / det;
-  let vy = -(-sxy * sxt + a * syt) / det;
-  return clamp(vec2<f32>(vx, vy), vec2<f32>(-2.5), vec2<f32>(2.5)) * step;
-}
-
-@fragment fn main(@builtin(position) frag: vec4<f32>,
-                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-  let dim = vec2<f32>(textureDimensions(curTex, 0));
-  let texel = 1.0 / max(dim, vec2<f32>(1.0));
-  let mode = i32(u.p.x + 0.5);
-  let amount = clamp(u.p.y, 0.0, 1.0);
-  let hasExt = u.p.z > 0.5;
-  let cur = clean_rgba(textureSampleLevel(curTex, curSamp, uv, 0.0));
-
-  if (mode == 1) {
-    let baseDecay = mix(0.0, 0.96, amount);
-    var offset = vec2<f32>(0.0);
-    var localDecay = baseDecay;
-    if (hasExt) {
-      let d0 = drv_val(drvCurTex, drvCurSamp, uv);
-      let dx = drv_val(drvCurTex, drvCurSamp, uv + vec2<f32>(texel.x * 3.0, 0.0)) -
-               drv_val(drvCurTex, drvCurSamp, uv - vec2<f32>(texel.x * 3.0, 0.0));
-      let dy = drv_val(drvCurTex, drvCurSamp, uv + vec2<f32>(0.0, texel.y * 3.0)) -
-               drv_val(drvCurTex, drvCurSamp, uv - vec2<f32>(0.0, texel.y * 3.0));
-      offset = vec2<f32>(dx, dy) * texel * 10.0 * amount;
-      localDecay = baseDecay * (0.40 + 0.60 * d0);
-    }
-    let prev = clean_rgba(textureSampleLevel(prevOutTex, prevOutSamp,
-                                  clamp(uv + offset, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0));
-    let hold = prev * localDecay;
-    let overTrail = cur + hold * (1.0 - clamp(cur.a, 0.0, 1.0));
-    let opaqueEcho = mix(cur, max(hold, cur * 0.5 + hold * 0.5), localDecay * 0.68);
-    return mix(overTrail, opaqueEcho, clamp(cur.a, 0.0, 1.0) * clamp(hold.a, 0.0, 1.0) * 0.72);
-  }
-
-  // Mode 3: GPU Lucas-Kanade optical-flow P-frame datamosh advection.
-  // Combine fine per-pixel flow and 12px macroblock-quantized flow for crisp motion-vector melt.
-  let blkUv = (floor(frag.xy / 12.0) * 12.0 + 6.0) * texel;
-  let fineFlow = lk_flow(uv, texel, 3.0);
-  let coarseFlow = lk_flow(blkUv, texel, 9.0);
-  let flow = (fineFlow * 0.45 + coarseFlow * 0.85) * (0.8 + amount * 1.6);
-  let advUv = clamp(uv - flow, vec2<f32>(0.0), vec2<f32>(1.0));
-  let adv = clean_rgba(textureSampleLevel(prevOutTex, prevOutSamp, advUv, 0.0));
-  let motion = clamp(length(flow * dim) * 0.14, 0.0, 1.0);
-  // High amount freezes the I-frame and lets motion vectors drag pixels across frames.
-  let baseRefresh = mix(1.0, 0.015, pow(amount, 0.65));
-  let refresh = select(baseRefresh * (1.0 - 0.8 * motion), 0.0, amount >= 0.995);
-  return mix(adv, cur, clamp(refresh, 0.0, 1.0));
-}
-)";
-    std::string why;
-    cache.temporalPass[0] = DawnPass::create(
-        *s.dawn, "temporal_feedback_mosh", kTempWgsl, 4, 16, {}, &why);
-    if (!cache.temporalPass[0])
-      std::fprintf(stderr, "temporal_feedback_mosh compile failed: %s\n",
-                   why.c_str());
-  }
-  if (cache.temporalPass[0]) {
-    float u[4] = {(float)st.temporalMode, amount, hasExtDriver ? 1.f : 0.f,
-                  (float)s.now};
-    WGPUTexture ins[4] = {curW, st.temporalPrevOut, driverW, st.temporalPrevSrc};
-    cache.temporalPass[0]->draw(*s.dawn, ins, 4, outW, u, sizeof u);
-  } else {
-    copyPass->draw(*s.dawn, &curW, 1, outW);
-  }
-  copyPass->draw(*s.dawn, &outW, 1, st.temporalPrevOut);
-  copyPass->draw(*s.dawn, &driverW, 1, st.temporalPrevSrc);
-  st.temporalLastTime = s.now;
-  cleanup();
-  return true;
-}
-
-bool screen_project_mask_to_wgpu(Stage& s, Texture* srcTex, WGPUTexture dstWgpu,
-                                 const float hMat[12]) {
-  if (!s.dawn || !srcTex || !dstWgpu) return false;
-  WGPUTexture extW = stage_wgpu_of(s, srcTex);
-  if (!extW) return false;
-  StageFxCache& cache = screen_cache(s);
-  if (!cache.temporalDriverPass) {
-    static const char* const kDrvWgsl = R"(
-@group(0) @binding(0) var srcTex: texture_2d<f32>;
-@group(0) @binding(1) var srcSamp: sampler;
-struct DrvU {
-  h0: vec4<f32>,
-  h1: vec4<f32>,
-  h2: vec4<f32>,
-};
-@group(0) @binding(2) var<uniform> u: DrvU;
-@fragment fn main(@builtin(position) frag: vec4<f32>,
-                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-  let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0);
-  let lx = dot(u.h0.xyz, ndc);
-  let ly = dot(u.h1.xyz, ndc);
-  let lw = dot(u.h2.xyz, ndc);
-  if (abs(lw) <= 1e-6) { return vec4<f32>(0.0); }
-  let muv = vec2<f32>((lx / lw) * 0.5 + 0.5, 0.5 - (ly / lw) * 0.5);
-  if (muv.x < 0.0 || muv.x > 1.0 || muv.y < 0.0 || muv.y > 1.0) {
-    return vec4<f32>(0.0);
-  }
-  return textureSampleLevel(srcTex, srcSamp, muv, 0.0);
-}
-)";
-    std::string why;
-    cache.temporalDriverPass = DawnPass::create(
-        *s.dawn, "temporal_driver", kDrvWgsl, 1, 48, {}, &why);
-    if (!cache.temporalDriverPass) return false;
-  }
-  return cache.temporalDriverPass->draw(*s.dawn, &extW, 1, dstWgpu, hMat,
-                                        12 * sizeof(float));
-}
-
-bool screen_unpack_depth_to_wgpu(Stage& s, Texture* depthTex,
-                                 WGPUTexture dstWgpu) {
-  if (!s.dawn || !depthTex || !dstWgpu) return false;
-  WGPUTexture depthW = stage_wgpu_of(s, depthTex);
-  if (!depthW) return false;
-  StageFxCache& cache = screen_cache(s);
-  if (!cache.depthUnpackPass) {
-    static const char* const kDepthWgsl = R"(
-@group(0) @binding(0) var depthTex: texture_depth_2d;
-@group(0) @binding(1) var depthSamp: sampler_comparison;
-@fragment fn main(@builtin(position) frag: vec4<f32>,
-                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-  let dim = vec2<i32>(textureDimensions(depthTex, 0));
-  let p = clamp(vec2<i32>(uv * vec2<f32>(dim)), vec2<i32>(0), max(dim - vec2<i32>(1), vec2<i32>(0)));
-  let d = clamp(textureLoad(depthTex, p, 0), 0.0, 1.0);
-  return vec4<f32>(d, d, d, 1.0);
-}
-)";
-    DawnPassOptions opts{};
-    opts.depth_mask = 1u;
-    std::string why;
-    cache.depthUnpackPass = DawnPass::create(
-        *s.dawn, "depth_unpack_field", kDepthWgsl, 1, 0, opts, &why);
-    if (!cache.depthUnpackPass) return false;
-  }
-  return cache.depthUnpackPass->draw(*s.dawn, &depthW, 1, dstWgpu);
-}
-
-void screen_deposit_field(Stage& s, const std::string& name, Texture* srcTex,
-                          uint8_t mode, uint8_t semantics, uint32_t w,
-                          uint32_t h) {
-  if (!s.dawn || !s.engine || name.empty() || !srcTex || w == 0 || h == 0)
-    return;
-  WGPUTexture srcW = stage_wgpu_of(s, srcTex);
-  if (!srcW) return;
-  StageFxCache& cache = screen_cache(s);
-  DepositedField& df = cache.depositedFields[name];
-  if (!df.wgpu || df.w != w || df.h != h) {
-    if (df.tex) {
-      stage_destroy_texture(s, df.tex);
-      filament_sync_submit(s);
-    }
-    release_wgpu_texture(s.dawn.get(), df.wgpu);
-    df.w = w;
-    df.h = h;
-    df.wgpu = s.dawn->create_texture(
-        w, h, WGPUTextureFormat_RGBA16Float,
-        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding |
-            WGPUTextureUsage_CopySrc,
-        ("deposit_" + name).c_str());
-    df.tex = stage_import_texture(
-        s, df.wgpu, Texture::InternalFormat::RGBA16F,
-        Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE);
-    df.hasWritten = false;
-    df.writtenFrame = 0;
-  }
-  if (!df.wgpu) return;
-
-  if (!cache.depositPass[0]) {
-    static const char* const kDepWgsl = R"(
-@group(0) @binding(0) var srcTex: texture_2d<f32>;
-@group(0) @binding(1) var srcSamp: sampler;
-struct DepU {
-  p: vec4<f32>, // x=semantics (0=display, 1=linear, 2=data)
-};
-@group(0) @binding(2) var<uniform> u: DepU;
-fn lin_to_srgb(c: vec3<f32>) -> vec3<f32> {
-  return select(1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055,
-                c * 12.92, c <= vec3<f32>(0.0031308));
-}
-@fragment fn main(@builtin(position) frag: vec4<f32>,
-                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-  let c = textureSampleLevel(srcTex, srcSamp, uv, 0.0);
-  let sem = i32(u.p.x + 0.5);
-  if (sem == 0) {
-    let a = clamp(c.a, 0.0, 1.0);
-    let rgb = select(vec3<f32>(0.0), c.rgb / max(a, 1e-4), a > 1e-4);
-    return vec4<f32>(lin_to_srgb(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0))) * a, a);
-  }
-  return c;
-}
-)";
-    std::string why;
-    cache.depositPass[0] = DawnPass::create(
-        *s.dawn, "deposit_field", kDepWgsl, 1, 16, {}, &why);
-    if (!cache.depositPass[0]) return;
-  }
-
-  const bool firstThisFrame = !df.hasWritten || df.writtenFrame != s.frameCount;
-  float u[4] = {(float)semantics, 0.f, 0.f, 0.f};
-
-  if (firstThisFrame || mode == 2) {
-    DawnDrawOptions opts{};
-    opts.uniform_data = u;
-    opts.uniform_bytes = sizeof u;
-    opts.clear_target = true;
-    opts.blend_override = (int)DawnBlend::Replace;
-    cache.depositPass[0]->draw_ex(*s.dawn, &srcW, 1, df.wgpu, opts);
-  } else if (mode == 1) {
-    // Max accumulation via transient copy of existing deposited Field.
-    if (!cache.depositPass[1]) {
-      static const char* const kMaxWgsl = R"(
-@group(0) @binding(0) var prevTex: texture_2d<f32>;
-@group(0) @binding(1) var prevSamp: sampler;
-@group(0) @binding(2) var srcTex: texture_2d<f32>;
-@group(0) @binding(3) var srcSamp: sampler;
-struct DepU {
-  p: vec4<f32>,
-};
-@group(0) @binding(4) var<uniform> u: DepU;
-fn lin_to_srgb(c: vec3<f32>) -> vec3<f32> {
-  return select(1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055,
-                c * 12.92, c <= vec3<f32>(0.0031308));
-}
-@fragment fn main(@builtin(position) frag: vec4<f32>,
-                  @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-  let p = textureSampleLevel(prevTex, prevSamp, uv, 0.0);
-  var c = textureSampleLevel(srcTex, srcSamp, uv, 0.0);
-  if (i32(u.p.x + 0.5) == 0) {
-    let a = clamp(c.a, 0.0, 1.0);
-    let rgb = select(vec3<f32>(0.0), c.rgb / max(a, 1e-4), a > 1e-4);
-    c = vec4<f32>(lin_to_srgb(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0))) * a, a);
-  }
-  return max(p, c);
-}
-)";
-      std::string why;
-      cache.depositPass[1] = DawnPass::create(
-          *s.dawn, "deposit_field_max", kMaxWgsl, 2, 16, {}, &why);
-    }
-    PooledTarget* prevCopy = screen_pool_acquire_target(s, w, h, true);
-    DawnPass* copyPass = screen_shared_copy(s);
-    if (prevCopy && prevCopy->wgpu && copyPass && cache.depositPass[1]) {
-      copyPass->draw(*s.dawn, &df.wgpu, 1, prevCopy->wgpu);
-      WGPUTexture ins[2] = {prevCopy->wgpu, srcW};
-      cache.depositPass[1]->draw(*s.dawn, ins, 2, df.wgpu, u, sizeof u);
-    }
-    if (prevCopy) screen_pool_release_target(s, prevCopy);
-  } else {
-    DawnDrawOptions opts{};
-    opts.uniform_data = u;
-    opts.uniform_bytes = sizeof u;
-    opts.clear_target = false;
-    opts.blend_override =
-        (int)(mode == 3 ? DawnBlend::AlphaOver : DawnBlend::Add);
-    cache.depositPass[0]->draw_ex(*s.dawn, &srcW, 1, df.wgpu, opts);
-  }
-  df.semantics = semantics;
-  df.hasWritten = true;
-  df.writtenFrame = s.frameCount;
-  df.lastUsedFrame = s.frameCount;
-}
-
-WGPUTexture screen_read_deposited_field_wgpu(Stage& s,
-                                             const std::string& name) {
-  if (!s.fxCache || name.empty()) return nullptr;
-  const auto it = s.fxCache->depositedFields.find(name);
-  if (it == s.fxCache->depositedFields.end() || !it->second.hasWritten ||
-      it->second.writtenFrame != s.frameCount)
-    return nullptr;
-  it->second.lastUsedFrame = s.frameCount;
-  return it->second.wgpu;
-}
-
-Texture* screen_read_deposited_field_tex(Stage& s, const std::string& name) {
-  if (!s.fxCache || name.empty()) return nullptr;
-  const auto it = s.fxCache->depositedFields.find(name);
-  if (it == s.fxCache->depositedFields.end() || !it->second.hasWritten ||
-      it->second.writtenFrame != s.frameCount)
-    return nullptr;
-  it->second.lastUsedFrame = s.frameCount;
-  return it->second.tex;
 }
 
 }  // namespace motolii

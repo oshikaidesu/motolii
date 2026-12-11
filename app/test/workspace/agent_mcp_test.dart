@@ -533,7 +533,7 @@ struct Params {
             'op': 'add',
             'kind': 'text',
             'keys': [
-              {'name': 'align', 'at': 0, 'value': 0.5},
+              {'name': 'hanging', 'at': 0, 'value': 1},
             ],
           },
           {'op': 'add', 'kind': 'image', 'file': '/does/not/exist.svg'},

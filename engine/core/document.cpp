@@ -69,8 +69,7 @@ std::vector<int> extract_group_links(const PropertyMap& props, int selfId) {
 
 bool is_dag_edge_prop(const std::string& name) {
   return name == "shape" || name == "kind" || name == "group_apply" ||
-         name == "group_links" || name == "deposit_field" ||
-         name == "temporal_mode" || name == "temporal_field" ||
+         name == "group_links" ||
          name.find("effect_mask") != std::string::npos ||
          name.find("picture_ref") != std::string::npos;
 }

@@ -105,10 +105,6 @@ inline const DocCard doc_cards[] = {
      false},
     {"Datamosh", "mosh_with mosh_at", nullptr, nullptr, true, false, 0, false},
     {"Points", "dissolve grain", nullptr, nullptr, true},
-    {"Temporal", "temporal_mode temporal_amount temporal_field temporal_seek",
-     nullptr, nullptr, true, true, 0, false},
-    {"Field Bus", "deposit_field deposit_mode deposit_hide deposit_semantics",
-     nullptr, nullptr, true, true, 0, false},
     {"Lighting",
      "room hdr_file environment environment_rotate use_scene_lights "
      "depth_composite",

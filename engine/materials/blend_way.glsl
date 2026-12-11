@@ -55,24 +55,9 @@ vec3 wayEval(int k, vec3 b, vec3 s) {
     return k == 0 ? s : clamp(way(k, b, s), 0.0, 1.0);
 }
 
-float wayHash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-}
-float wayVNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(wayHash21(i), wayHash21(i + vec2(1.0, 0.0)), u.x),
-        mix(wayHash21(i + vec2(0.0, 1.0)), wayHash21(i + vec2(1.0, 1.0)), u.x),
-        u.y);
-}
-
 // Laid on what is under by reading it: the way's colour where it is, as much of it as it is there. Where nothing is under,
 // as itself: the W3C's (1 - ab) Cs + ab B.
-// `blendWay` packs either a plain code (1..24) or two modes + 8-bit weight + 2-bit collapse operator:
-//   kA | (kB << 5) | (uQ << 10) | (mode << 18)   [mode: 0=lerp, 1=quantum STBN, 2=ising spinodal, 3=cell voronoi]
+// `blendWay` packs either a plain code (1..24) or two modes + 8-bit weight: kA | (kB << 5) | (uQ << 10).
 vec3 wayLaid(vec4 c) {
     vec2 vp = getNormalizedViewportCoord().xy;
     vec4 below = textureLod(materialParams_backdrop, uvToRenderTargetUV(vp), 0.0);
@@ -82,35 +67,12 @@ vec3 wayLaid(vec4 c) {
     int kA = packed & 31;
     int kB = (packed >> 5) & 31;
     int uQ = (packed >> 10) & 255;
-    int mode = (packed >> 18) & 3;
     vec3 resA = wayEval(kA, under, over);
     vec3 res = resA;
     if (uQ > 0) {
         vec3 resB = wayEval(kB, under, over);
         float p = clamp(float(uQ) / 255.0, 0.0, 1.0);
-        if (mode == 0) {
-            res = mix(resA, resB, p);
-        } else if (mode == 1) {
-            // Conflict-driven STBN binary collapse: strict 0 or 1, zero translucency.
-            float conflict = clamp(length(resA - resB), 0.0, 1.0);
-            vec2 px = floor(gl_FragCoord.xy * 0.5) + vec2(p * 37.0 * (0.2 + conflict), p * 53.0);
-            float n = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
-            res = n < p ? resB : resA;
-        } else if (mode == 2) {
-            // Critical Ising / spinodal fractal phase separation: conflict warps domain walls without biasing 50/50 balance.
-            float conflict = clamp(length(resA - resB), 0.0, 1.0);
-            vec2 q = vec2(wayVNoise(vp * 6.0 + vec2(p * 3.0, -p * 2.0)),
-                          wayVNoise(vp * 6.0 + vec2(-p * 2.5 + 3.1, p * 3.5 + 1.7)));
-            vec2 r = vp * 7.5 + (q - 0.5) * (2.2 + conflict * 1.4) + vec2(conflict * 0.65, -conflict * 0.45);
-            float f = 0.5 * wayVNoise(r) + 0.3 * wayVNoise(r * 2.2) + 0.2 * wayVNoise(r * 4.7);
-            float field = clamp((f - 0.5) * 1.65 + 0.5, 0.0, 1.0);
-            res = field < p ? resB : resA;
-        } else {
-            // Voronoi fault-line binary subtraction.
-            vec2 cell = floor(vp * vec2(10.0, 7.0));
-            float h = wayHash21(cell + floor(p * 12.0));
-            res = h < p ? resB : resA;
-        }
+        res = mix(resA, resB, p);
     }
     vec3 mixed = mix(over, res, clamp(below.a, 0.0, 1.0));
     return toLight(mixed) * c.a;

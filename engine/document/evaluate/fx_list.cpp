@@ -264,18 +264,8 @@ DocFxDual doc_fx_dual_steps(Doc& d, int layer, double now) {
   if (out.a != out.b && (!out.a.empty() || !out.b.empty())) {
     out.active = true;
     out.u = std::clamp(s.u, 0.0, 1.0);
-    if (s.how == Transition::Crossfade || s.how == Transition::Quantum ||
-        s.how == Transition::Ising || s.how == Transition::Cell ||
-        s.how == Transition::Ortho || s.how == Transition::Lift ||
-        s.how == Transition::Causal) {
+    if (s.how == Transition::Crossfade) {
       out.cascade = false;
-      out.collapseMode = s.how == Transition::Quantum  ? 1
-                         : s.how == Transition::Ising  ? 2
-                         : s.how == Transition::Cell   ? 3
-                         : s.how == Transition::Ortho  ? 4
-                         : s.how == Transition::Lift   ? 5
-                         : s.how == Transition::Causal ? 6
-                                                       : 0;
       return out;
     }
     // Zero-ghost structural cascade (default for Auto / Morph):

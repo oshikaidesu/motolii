@@ -594,7 +594,6 @@ OpsValidationResult validateAndNormalizeOps(
         'visible',
         'clip_invert',
         'zigzag_smooth',
-        'falloff_invert',
         'hanging',
         'shadows',
         'contact_shadows',

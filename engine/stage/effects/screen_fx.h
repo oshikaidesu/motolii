@@ -126,10 +126,6 @@ struct ScreenFx {
   int strengthField = -1;
   float strengthNeutral = 0.f;
   float strengthScale = 1.f;
-  // Transient per-draw Compiler Spatial Lifting state (set by layer_fx.cpp).
-  WGPUTexture liftFieldWgpu = nullptr;
-  float liftU = 0.f;
-  float liftDir = 1.f;
   std::string wgsl, uniformStruct, uniformVar, sampleExpr;
   std::vector<float> paramBuf;
   uint64_t paramValsFrame = 0;
@@ -255,17 +251,8 @@ struct StepComposite {
   float bgOpacity = 0.f;
   BlendMode blendMode = BlendNormal;
   float opacity = 1.f;
-  // Non-additive solid subtraction / orthogonal multiplication operator:
-  // 0 = linear mix, 1 = quantum STBN collapse, 2 = critical Ising spinodal,
-  // 3 = Voronoi fault-line subtraction, 4 = orthogonal structure x chroma.
-  uint8_t collapseMode = 0;
-  float collapseScale = 1.f;
-  // External/self mask edge operator: 0=smooth, 1=solid, 2=quantum, 3=ising, 4=cell.
+  // External/self mask edge operator: 0=smooth, 1=solid.
   uint8_t maskEdgeMode = 0;
-  // When true, external mask drives Dawn Tint AST spatial lifting instead of output alpha mask.
-  bool maskLift = false;
-  // Optional stage-shared deposited Field name (or "depth") when effect_mask == "field".
-  std::string maskFieldName;
   filament::Texture* externalMask = nullptr;
   // Triangulated vector/text mesh fallback when the mask layer has no Canvas2D
   // texture (`Canvas2D::cut`), rendered directly into `e.camera` space.
@@ -277,8 +264,7 @@ struct StepComposite {
 
   MaskMode resolvedMask(bool autoSelf) const {
     if (maskAuto) return autoSelf ? MaskSelf : MaskNone;
-    if (maskMode == MaskExternal && !externalMask && !externalMaskMesh &&
-        maskFieldName.empty())
+    if (maskMode == MaskExternal && !externalMask && !externalMaskMesh)
       return MaskNone;
     return maskMode;
   }
@@ -364,34 +350,10 @@ struct ScreenStack {
   // Per-slot cascade weight in [0, 1] (empty = all 1.0). Drives each shader's
   // physical strength parameter from neutral to full for zero-ghost morphs.
   std::vector<float> stepWeights;
-  // Explicit parallel dual-state evaluation: `dualCollapseMode == 0` is linear
-  // alpha crossfade; `1..4` are solid subtractive / orthogonal collapse modes
-  // (Quantum STBN, Ising Spinodal, Voronoi Cell, Orthogonal Multiply).
+  // Explicit parallel dual-state evaluation for alpha crossfade.
   bool dualActive = false;
   size_t dualSplit = 0;
   float dualU = 0.f;
-  uint8_t dualCollapseMode = 0;
-  // Temporal Field (History / Feedback / Pixel Slit-Scan / Host Datamosh).
-  // 0=none, 1=feedback, 2=slitscan (24-frame ring), 3=datamosh (GPU optical-flow advect).
-  uint8_t temporalMode = 0;
-  uint8_t temporalAllocMode = 0;
-  float temporalAmount = 0.85f;
-  uint8_t temporalSeek = 0;  // 0=reset on seek/jump, 1=keep
-  filament::Texture* temporalFieldTex = nullptr;
-  const Mesh* temporalFieldMesh = nullptr;
-  filament::math::mat4f temporalFieldPlace{};
-  float temporalFieldH[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-  WGPUTexture temporalRing = nullptr;
-  WGPUTexture temporalPrevOut = nullptr;
-  WGPUTexture temporalPrevSrc = nullptr;
-  uint32_t temporalW = 0, temporalH = 0;
-  int temporalHead = -1, temporalFilled = 0;
-  double temporalLastTime = -1e9;
-  // Shared Field Deposit bus target & semantics (0=display, 1=linear, 2=data).
-  std::string depositField;
-  uint8_t depositMode = 0;       // 0=add, 1=max, 2=replace, 3=alpha
-  uint8_t depositSemantics = 0;  // 0=display, 1=linear, 2=data
-  bool depositHide = false;
   bool hasExternalSteps() const {
     for (const auto& p : rack)
       if (p && !p->caps().gpuShader) return true;

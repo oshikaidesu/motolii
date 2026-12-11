@@ -124,10 +124,8 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
     return d.error = std::string(name) + " is a word, told by say" +
                      (*v->words ? std::string(": ") + v->words : ""),
            false;
-  if (word && !v->words) {
-    if (!(strncmp(word, "field:", 6) == 0 && word[6] != '\0'))
-      return d.error = std::string(name) + " is a number, told by set", false;
-  }
+  if (word && !v->words)
+    return d.error = std::string(name) + " is a number, told by set", false;
   if (word && v->words && *v->words && !doc_among(v->words, word))
     return d.error = std::string(name) + " is one of: " + v->words, false;
   // A name that the layer's file has.

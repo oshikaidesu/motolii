@@ -401,12 +401,9 @@ inline const DocValue doc_values[] = {
     {"background_angle", "stage environment", -1e6, 1e6, true, nullptr},
     // Per-effect compositing & masking controls (prefixed by 6-hex instance ID).
     {"effect_mask", doc_visible_kinds, 0, 0, false,
-     "auto none self below layer field"},
+     "auto none self below layer"},
     {"effect_mask_layer", doc_visible_kinds, 0, 1e9, false, nullptr},
-    {"effect_mask_field", doc_visible_kinds, 0, 0, false, ""},
-    {"effect_mask_mode", doc_visible_kinds, 0, 0, false,
-     "smooth solid quantum ising cell"},
-    {"effect_mask_apply", doc_visible_kinds, 0, 0, false, "mask lift"},
+    {"effect_mask_mode", doc_visible_kinds, 0, 0, false, "smooth solid"},
     {"effect_mask_invert", doc_visible_kinds, 0, 1, false, nullptr},
     {"effect_output", doc_visible_kinds, 0, 0, false,
      "effect luma_mask alpha_mask key_black"},
@@ -416,17 +413,6 @@ inline const DocValue doc_values[] = {
     {"effect_blend", doc_visible_kinds, 0, 0, false,
      "normal add screen multiply overlay"},
     {"effect_opacity", doc_visible_kinds, 0, 1, true, nullptr},
-    // Shared Field Deposit bus & semantics (display / linear / data).
-    {"deposit_field", doc_visible_kinds, 0, 0, false, ""},
-    {"deposit_mode", doc_visible_kinds, 0, 0, false, "add max replace alpha"},
-    {"deposit_semantics", doc_visible_kinds, 0, 0, false, "display linear data"},
-    {"deposit_hide", doc_visible_kinds, 0, 1, false, nullptr},
-    // Temporal Field (History / Feedback / Slit-Scan / Host Datamosh).
-    {"temporal_mode", doc_visible_kinds, 0, 0, false,
-     "none feedback slitscan datamosh"},
-    {"temporal_amount", doc_visible_kinds, 0, 1, true, nullptr},
-    {"temporal_field", doc_visible_kinds, 0, 1e9, false, nullptr},
-    {"temporal_seek", doc_visible_kinds, 0, 0, false, "reset keep"},
     {"background_media", "stage environment", 0, 0, false, ""}};
 
 }  // namespace motolii

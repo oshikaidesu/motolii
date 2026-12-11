@@ -967,26 +967,6 @@ TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
   EXPECT_NEAR(((packed >> 10) & 255) / 255.0, 0.5, 0.02);
   EXPECT_EQ((packed >> 18) & 3, 0);
 
-  // Solid Ising spinodal collapse mode on blend packs mode == 2.
-  Layer isingBlend("shape");
-  EXPECT_TRUE(
-      doc_key_word(*isingBlend.d, 1, "blend", 0.0, "multiply", "ising"));
-  EXPECT_TRUE(
-      doc_key_word(*isingBlend.d, 1, "blend", 1.0, "difference", "ising"));
-  const int packedIsing =
-      (int)std::lround(doc_blend_way_sample(*isingBlend.d, 1, 0.5));
-  EXPECT_EQ((packedIsing >> 18) & 3, 2);
-
-  // Solid Quantum / Ising / Cell / Ortho collapse modes on fx.
-  Layer qFx("shape");
-  qFx.Say("fx", "a.fs");
-  qFx.Say("signals", "fx ~ ising b.fs 0.5 0.5 wave sine 0");
-  const DocFxDual qDual = doc_fx_dual_steps(*qFx.d, 1, 0.0);
-  EXPECT_TRUE(qDual.active);
-  EXPECT_FALSE(qDual.cascade);
-  EXPECT_EQ(qDual.collapseMode, 2u);
-  EXPECT_NEAR(qDual.u, 0.5, 1e-6);
-
   // 3. Explicit crossfade vs default structural cascade & sandwich homotopy.
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "fx", 0.0, "a.fs b.fs", "crossfade"));
   EXPECT_TRUE(doc_key_word(*doc.d, 1, "fx", 1.0, "b.fs a.fs", "crossfade"));
@@ -1028,24 +1008,6 @@ TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
   EXPECT_NEAR(ser.weights[0], 0.6f, 1e-5f);
   EXPECT_NEAR(ser.weights[1], 0.4f, 1e-5f);
 
-  // Host-only Spatial Lifting (`lift`) and Non-Commutative Causal Inversion (`causal`).
-  Layer hostDoc("shape");
-  EXPECT_TRUE(doc_key_word(*hostDoc.d, 1, "fx", 0.0, "a.fs", "lift"));
-  EXPECT_TRUE(doc_key_word(*hostDoc.d, 1, "fx", 1.0, "b.fs", "lift"));
-  const DocFxDual lifted = doc_fx_dual_steps(*hostDoc.d, 1, 0.5);
-  EXPECT_TRUE(lifted.active);
-  EXPECT_FALSE(lifted.cascade);
-  EXPECT_EQ(lifted.collapseMode, 5u);
-
-  Layer causalDoc("shape");
-  EXPECT_TRUE(doc_key_word(*causalDoc.d, 1, "fx", 0.0, "a.fs", "causal"));
-  EXPECT_TRUE(doc_key_word(*causalDoc.d, 1, "fx", 1.0, "b.fs", "causal"));
-  EXPECT_TRUE(doc_easing(*causalDoc.d, 1, "fx", 0.0, "causal Bezier 0.08 0.92 0.92 0.08"));
-  const DocFxDual causal = doc_fx_dual_steps(*causalDoc.d, 1, 0.5);
-  EXPECT_TRUE(causal.active);
-  EXPECT_FALSE(causal.cascade);
-  EXPECT_EQ(causal.collapseMode, 6u);
-
   // 1D musical-time (`beat`: pulse/toggle/step/trigger), discrete tag switch (`@`),
   // and 3D sphere/linear_z Field signals.
   Layer beatDoc("shape");
@@ -1067,72 +1029,6 @@ TEST(Cards, EvalCtxBlendContinuumAndDualFxTopology) {
   // 3D sphere field radius=2 centered at (0,0,0): z=1 -> 1 - 1/2 = 0.5 -> 50.
   EXPECT_NEAR(doc_number(*beatDoc.d, 1, "x", EvalCtx{0.0, 0, 1, 0.0, 0.0, 1.0}, 0.0),
               50.0, 1e-5);
-}
-
-TEST(Cards, TemporalFieldPropsAndDagOrdering) {
-  Layer doc("shape");
-  const int driver = 2;
-  doc.Say("kind", "shape", driver);
-  EXPECT_FALSE(doc_own_fx(*doc.d, 1));
-
-  // Setting temporal_mode activates own FX pass even with an empty fx rack.
-  EXPECT_TRUE(doc_say(*doc.d, 1, "temporal_mode", "datamosh"));
-  EXPECT_TRUE(doc_set(*doc.d, 1, "temporal_amount", 0.92));
-  EXPECT_TRUE(doc_set(*doc.d, 1, "temporal_field", (double)driver));
-  EXPECT_TRUE(doc_say(*doc.d, 1, "temporal_seek", "keep"));
-  EXPECT_TRUE(doc_own_fx(*doc.d, 1));
-  EXPECT_EQ(doc_word(*doc.d, 1, "temporal_mode"), "datamosh");
-  EXPECT_NEAR(doc_number(*doc.d, 1, "temporal_amount", 0.0, 0.0), 0.92, 1e-6);
-  EXPECT_EQ((int)std::lround(doc_number(*doc.d, 1, "temporal_field", 0.0, 0.0)),
-            driver);
-  EXPECT_EQ(doc_word(*doc.d, 1, "temporal_seek"), "keep");
-
-  // DAG orders temporal_field producer (layer 2) before consumer (layer 1).
-  doc_core_sync(*doc.d, 0.0, 0);
-  const auto& order = doc.d->dag_state.layer_fx_order;
-  const auto itDriver = std::find(order.begin(), order.end(), driver);
-  const auto itConsumer = std::find(order.begin(), order.end(), 1);
-  ASSERT_NE(itDriver, order.end());
-  ASSERT_NE(itConsumer, order.end());
-  EXPECT_LT(itDriver, itConsumer);
-}
-
-TEST(Cards, SharedFieldDepositAndExternalLiftDagOrdering) {
-  Layer doc("shape");
-  doc.Say("kind", "shape", 2);
-  doc.Say("kind", "shape", 3);
-  // Layer 2 and Layer 3 deposit into shared Field "heat" (linear/data).
-  EXPECT_TRUE(doc_say(*doc.d, 2, "deposit_field", "heat"));
-  EXPECT_TRUE(doc_say(*doc.d, 2, "deposit_mode", "add"));
-  EXPECT_TRUE(doc_say(*doc.d, 2, "deposit_semantics", "linear"));
-  EXPECT_TRUE(doc_set(*doc.d, 2, "deposit_hide", 1.0));
-  EXPECT_TRUE(doc_say(*doc.d, 3, "deposit_field", "heat"));
-  EXPECT_TRUE(doc_say(*doc.d, 3, "deposit_mode", "max"));
-  EXPECT_TRUE(doc_own_fx(*doc.d, 2));
-  EXPECT_TRUE(doc_own_fx(*doc.d, 3));
-
-  // Layer 1 reads Field "heat" to lift its effect and also supports solid/ising mask edge.
-  doc.Say("fx", "a.fs");
-  EXPECT_TRUE(doc_say(*doc.d, 1, "effect_mask", "field"));
-  EXPECT_TRUE(doc_say(*doc.d, 1, "effect_mask_field", "heat"));
-  EXPECT_TRUE(doc_say(*doc.d, 1, "effect_mask_mode", "ising"));
-  EXPECT_TRUE(doc_say(*doc.d, 1, "effect_mask_apply", "lift"));
-  EXPECT_EQ(doc_word(*doc.d, 1, "effect_mask"), "field");
-  EXPECT_EQ(doc_word(*doc.d, 1, "effect_mask_field"), "heat");
-  EXPECT_EQ(doc_word(*doc.d, 1, "effect_mask_mode"), "ising");
-  EXPECT_EQ(doc_word(*doc.d, 1, "effect_mask_apply"), "lift");
-
-  // DAG orders both depositors (2 and 3) before consumer (1).
-  doc_core_sync(*doc.d, 0.0, 0);
-  const auto& order = doc.d->dag_state.layer_fx_order;
-  const auto itDep2 = std::find(order.begin(), order.end(), 2);
-  const auto itDep3 = std::find(order.begin(), order.end(), 3);
-  const auto itCons = std::find(order.begin(), order.end(), 1);
-  ASSERT_NE(itDep2, order.end());
-  ASSERT_NE(itDep3, order.end());
-  ASSERT_NE(itCons, order.end());
-  EXPECT_LT(itDep2, itCons);
-  EXPECT_LT(itDep3, itCons);
 }
 
 TEST(Cards, PostSolverReadVelocityAndBoxMetrics) {
@@ -1174,39 +1070,6 @@ TEST(Cards, PostSolverReadVelocityAndBoxMetrics) {
   EXPECT_TRUE(std::isfinite(extremeBeat));
   EXPECT_GE(extremeBeat, 0.0);
   EXPECT_LE(extremeBeat, 1.0);
-
-  // H1: adding `deposit_field` after an initial DAG sync bumps structure_version
-  // and reorders producer before consumer.
-  doc_core_sync(*doc.d, 0.0, 0);
-  const uint64_t verBefore = doc.d->core.structure_version();
-  EXPECT_TRUE(doc_say(*doc.d, 5, "deposit_field", "late_bus"));
-  doc.Say("fx", "a.fs", 4);
-  EXPECT_TRUE(doc_say(*doc.d, 4, "effect_mask", "field"));
-  EXPECT_TRUE(doc_say(*doc.d, 4, "effect_mask_field", "late_bus"));
-  doc_core_sync(*doc.d, 0.0, 0);
-  EXPECT_GT(doc.d->core.structure_version(), verBefore);
-  const auto& order2 = doc.d->dag_state.layer_fx_order;
-  const auto itProd = std::find(order2.begin(), order2.end(), 5);
-  const auto itCons = std::find(order2.begin(), order2.end(), 4);
-  ASSERT_NE(itProd, order2.end());
-  ASSERT_NE(itCons, order2.end());
-  EXPECT_LT(itProd, itCons);
-}
-
-TEST(Cards, DirectShaderFieldRefAndLinearDirectives) {
-  Layer doc("shape");
-  doc.Say("kind", "shape", 2);
-  EXPECT_TRUE(doc_say(*doc.d, 2, "deposit_field", "core_matte"));
-  doc.Say("fx", "shelves/effects/key/matte_merge.wgsl", 1);
-  // Setting a picture input parameter to "field:<name>" succeeds and orders depositor before consumer.
-  EXPECT_TRUE(doc_say(*doc.d, 1, "js_matte_merge_matte", "field:core_matte"));
-  doc_core_sync(*doc.d, 0.0, 0);
-  const auto& order = doc.d->dag_state.layer_fx_order;
-  const auto itDep = std::find(order.begin(), order.end(), 2);
-  const auto itCons = std::find(order.begin(), order.end(), 1);
-  ASSERT_NE(itDep, order.end());
-  ASSERT_NE(itCons, order.end());
-  EXPECT_LT(itDep, itCons);
 }
 
 TEST(Cards, ThreeDCompositingShadingIblAndDepthComposite) {

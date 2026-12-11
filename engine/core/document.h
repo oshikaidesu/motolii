@@ -48,19 +48,12 @@ enum class Transition : uint8_t {
   Morph = 3,
   Lag = 4,
   Scramble = 5,
-  Quantum = 6,  // Conflict-driven spatiotemporal blue-noise binary collapse
-  Ising = 7,    // Critical Ising / spinodal phase separation (fractal solid)
-  Cell = 8,     // Voronoi fault-line winner-takes-all solid subtraction
-  Ortho = 9,    // Orthogonal multiplication (structure/edge x chroma/tone)
-  Lift = 10,    // Compiler Spatial Lifting: A's GPU field drives B's scalar params per-pixel
-  Causal = 11,  // Non-commutative causal inversion: (A->B) vs (B->A) commutator phase split
-  Count = 12,
+  Count = 6,
 };
 
 inline constexpr std::array<const char*, static_cast<size_t>(Transition::Count)>
     kTransitionNames = {
-        "auto",   "step",  "crossfade", "morph", "lag",  "scramble",
-        "quantum", "ising", "cell",     "ortho", "lift", "causal",
+        "auto", "step", "crossfade", "morph", "lag", "scramble",
 };
 
 constexpr const char* transition_name(Transition t) {

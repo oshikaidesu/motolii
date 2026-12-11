@@ -473,14 +473,9 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
   // composition, Each-group member dependencies, and external effect masks).
   const HierarchyIndex& hier = doc.hierarchy();
   std::unordered_map<int, std::vector<uint32_t>> groupChildImgs;
-  std::unordered_map<std::string, std::vector<std::pair<int, uint32_t>>>
-      depositedByName;
   for (const DagLayerCache& lc : nextLayers) {
     const Layer* l = doc.layer(lc.lid);
     if (!l) continue;
-    const std::string dep = doc.eval_word(lc.lid, "deposit_field", "");
-    if (!dep.empty())
-      depositedByName[dep].push_back({lc.lid, lc.finalImgId});
     if (l->parent <= 0 || l->parent == lc.lid) continue;
     const Layer* p = doc.layer(l->parent);
     if (p && p->kind == "shape" && p->groupApply == GroupApply::Composite &&
@@ -542,11 +537,9 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       std::string maskMode =
           doc.eval_word(lid, step.id + ":effect_mask", "");
       std::string maskLayerKey = step.id + ":effect_mask_layer";
-      std::string maskFieldKey = step.id + ":effect_mask_field";
       if (maskMode.empty()) {
         maskMode = doc.eval_word(lid, "effect_mask", "auto");
         maskLayerKey = "effect_mask_layer";
-        maskFieldKey = "effect_mask_field";
       }
       const auto evalEdgeNum = [&](const std::string& propName) {
         return evalNumber ? evalNumber(lid, propName, time, 0.0)
@@ -558,37 +551,18 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       } else if (maskMode == "layer") {
         if (doc.property_is_animated(lid, maskLayerKey)) anyAnimEdgeRef = true;
         maskRef = (int)std::lround(evalEdgeNum(maskLayerKey));
-      } else if (maskMode == "field") {
-        std::string fName = doc.eval_word(lid, maskFieldKey, "");
-        if (fName.empty() && maskFieldKey != "effect_mask_field")
-          fName = doc.eval_word(lid, "effect_mask_field", "");
-        if (const auto dIt = depositedByName.find(fName);
-            dIt != depositedByName.end()) {
-          for (const auto& [depLid, depImg] : dIt->second) {
-            if (depLid != lid) fInputs.push_back(depImg);
-          }
-        }
       }
       if (maskRef > 0 && maskRef != lid) {
         const auto mIt = finalImageNodes.find(maskRef);
         if (mIt != finalImageNodes.end()) fInputs.push_back(mIt->second);
       }
-      // Also wire explicit `picture_ref:<n>` and `field:<name>` external texture
-      // references so producers evaluate before consumers.
+      // Also wire explicit `picture_ref:<n>` external texture references so
+      // producers evaluate before consumers.
       for (const auto& [pname, prop] : l->properties) {
         const bool matchStep =
             is_effect_prop_for(pname, step.id) ||
             (pname.find(':') == std::string::npos && pname.rfind("js_", 0) == 0);
         if (!matchStep) continue;
-        if (prop.hasWord && prop.word.rfind("field:", 0) == 0) {
-          const std::string fName = prop.word.substr(6);
-          if (const auto dIt = depositedByName.find(fName);
-              dIt != depositedByName.end()) {
-            for (const auto& [depLid, depImg] : dIt->second)
-              if (depLid != lid) fInputs.push_back(depImg);
-          }
-          continue;
-        }
         if (pname.find("picture_ref") == std::string::npos) continue;
         if (prop.keyframes.size() > 1) anyAnimEdgeRef = true;
         const int ref = (int)std::lround(evalEdgeNum(pname));
@@ -599,24 +573,6 @@ std::vector<uint32_t> sync_document_dag(DagGraph& graph,
       }
       graph.set_inputs(fc.fId, std::move(fInputs));
       prevImgId = fc.fId;
-    }
-    // Wire layer-level `temporal_field` driver dependency so driver evaluates before consumer.
-    const std::string tMode = doc.eval_word(lid, "temporal_mode", "");
-    if (!tMode.empty() && tMode != "none") {
-      if (doc.property_is_animated(lid, "temporal_field")) anyAnimEdgeRef = true;
-      const int tfRef = (int)std::lround(
-          evalNumber ? evalNumber(lid, "temporal_field", time, 0.0)
-                     : doc.eval_number(lid, "temporal_field", time, 0.0));
-      if (tfRef > 0 && tfRef != lid) {
-        if (const auto mIt = finalImageNodes.find(tfRef);
-            mIt != finalImageNodes.end()) {
-          if (const DagNode* cur = graph.node(prevImgId)) {
-            std::vector<uint32_t> merged = cur->inputs;
-            merged.push_back(mIt->second);
-            graph.set_inputs(prevImgId, std::move(merged));
-          }
-        }
-      }
     }
   }
 
