@@ -24,7 +24,13 @@ import 'package:motolii/workspace/state/layers/layer_reads.dart'
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageLasts, stageLayers, stageParentOf;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
-    show loudnessOf, removeMarker, reorderLayer, setLayerVisible, topLevelIds;
+    show
+        loudnessOf,
+        removeMarker,
+        reorderLayer,
+        setLayerVisible,
+        setLayerVolume,
+        topLevelIds;
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
@@ -189,17 +195,23 @@ extension LayerCommands on WorkspaceState {
           for (final t in all)
             if (byId[t]?.kind != LayerKind.audio) t,
         ];
-        if (visualIds.isNotEmpty) {
-          final hidden = ws.layers.any((l) => l.id == ws.selected && l.hidden);
-          groupBegin(ws);
-          for (final t in visualIds) {
-            setLayerVisible(ws, t, hidden);
-          }
-          ws.after(groupEnd(ws));
+        final leadVisual = visualIds.contains(ws.selected)
+            ? ws.selected
+            : visualIds.firstOrNull;
+        final showVisual =
+            leadVisual != null && (byId[leadVisual]?.hidden ?? false);
+        final leadAudio = audioIds.contains(ws.selected)
+            ? ws.selected
+            : audioIds.firstOrNull;
+        final unmuteAudio = leadAudio != null && flags.isAudioMuted(leadAudio);
+        groupBegin(ws);
+        for (final t in visualIds) {
+          setLayerVisible(ws, t, showVisual);
         }
         for (final t in audioIds) {
-          flags.toggleAudioMute(t);
+          setLayerVolume(ws, t, unmuteAudio ? 1.0 : 0.0);
         }
+        ws.after(groupEnd(ws));
       },
       'thing.remove': () {
         if (!projectOpen(ws)) return;

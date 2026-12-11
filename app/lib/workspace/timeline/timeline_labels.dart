@@ -137,11 +137,7 @@ class _TimelineLabelHeaderState extends State<TimelineLabelHeader> {
       trailing: !open && widget.onFilter != null
           ? [
               IconPress(
-                (c) => Text(
-                  '⌕',
-                  style: TextStyles.label(c)
-                      .copyWith(fontSize: TextStyles.px(12), height: 1),
-                ),
+                (c) => Glyph(AppGlyphs.search, size: Shape.z(11), color: c),
                 key: const ValueKey('ws-tl-layer-filter-btn'),
                 tip: 'Filter layers',
                 onTap: () => setState(() => _searching = true),

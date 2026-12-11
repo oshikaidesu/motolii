@@ -544,7 +544,8 @@ class _SegmentedState extends State<Segmented> {
     final innerR = widget.compact ? 4.0 : WindowTokens.innerRadius;
     final barH = Shape.z(widget.compact ? 20 : (widget.subtle ? 24 : 26));
     final sliding = widget.expand && items.length > 1;
-    final safeIdx = items.isEmpty ? 0 : widget.index.clamp(0, items.length - 1);
+    final hasSelection = widget.index >= 0 && widget.index < items.length;
+    final safeIdx = hasSelection ? widget.index : -1;
 
     BoxDecoration pillDecor(double radius) => BoxDecoration(
       color: widget.subtle ? (Grey.light ? Grey.g13 : Grey.g26) : Accent.fill,
@@ -575,7 +576,7 @@ class _SegmentedState extends State<Segmented> {
       mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
       semanticLabel: items[i],
       builder: (context, st, _) {
-        final selected = i == safeIdx;
+        final selected = hasSelection && i == safeIdx;
         final down = active && st.isPressed;
         final hot = active && !selected && (st.isHovered || st.isFocused);
         final fg = selected
@@ -648,7 +649,7 @@ class _SegmentedState extends State<Segmented> {
     );
 
     return NakedToggleGroup<int>(
-      selectedValue: safeIdx,
+      selectedValue: hasSelection ? safeIdx : null,
       onChanged: widget.onChanged == null
           ? null
           : (v) => v == null ? null : widget.onChanged!(v),
@@ -663,22 +664,25 @@ class _SegmentedState extends State<Segmented> {
             ? LayoutBuilder(
                 builder: (_, box) {
                   final pillW = box.maxWidth / items.length;
-                  final pillLeft = (safeIdx * pillW).clamp(
-                    0.0,
-                    (box.maxWidth - pillW).clamp(0.0, double.infinity),
-                  );
+                  final pillLeft = hasSelection
+                      ? (safeIdx * pillW).clamp(
+                          0.0,
+                          (box.maxWidth - pillW).clamp(0.0, double.infinity),
+                        )
+                      : 0.0;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      AnimatedPositioned(
-                        left: pillLeft,
-                        top: 0,
-                        bottom: 0,
-                        width: pillW,
-                        duration: Motion.durOf(context, Motion.spatialDur),
-                        curve: Motion.curveOf(context, Motion.spatialCurve),
-                        child: DecoratedBox(decoration: pillDecor(innerR)),
-                      ),
+                      if (hasSelection)
+                        AnimatedPositioned(
+                          left: pillLeft,
+                          top: 0,
+                          bottom: 0,
+                          width: pillW,
+                          duration: Motion.durOf(context, Motion.spatialDur),
+                          curve: Motion.curveOf(context, Motion.spatialCurve),
+                          child: DecoratedBox(decoration: pillDecor(innerR)),
+                        ),
                       row,
                     ],
                   );

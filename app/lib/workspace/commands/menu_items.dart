@@ -10,7 +10,9 @@ import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/extensions/update_check.dart';
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
+import 'package:motolii/workspace/timeline/row_flags.dart' show RowFlags;
 import 'package:motolii/workspace/state/window/pane.dart' show PaneStrip;
 import 'package:motolii/workspace/workspace.dart';
 import 'package:motolii/workspace/commands/command_arrange.dart'
@@ -42,25 +44,28 @@ extension WorkspaceMenuItems on WorkspaceState {
       final menuShortcut = key != null && (key.meta || key.control || key.alt)
           ? key
           : null;
-      final allowOnHome =
-          homeFileCommands.contains(command) ||
-          textEditCommands.contains(command);
-      final canSelect = enabled && run != null && (!home || allowOnHome);
+      final isTextEdit = textEditCommands.contains(command);
+      final allowOnHome = homeFileCommands.contains(command) || isTextEdit;
+      // Keep text-edit commands active in NSMenu so Cmd+C/X/V/A/Z work inside Home/modal/0-layer text fields.
+      final canSelect =
+          run != null && (isTextEdit || (enabled && (!home || allowOnHome)));
       return PlatformMenuItem(
         label: label,
         shortcut: menuShortcut,
         onSelected: canSelect
             ? () {
                 final typing = isEditableTextFocused();
+                if (isTextEdit && !typing && !enabled) return;
                 if (home && !homeFileCommands.contains(command)) {
-                  if (!(typing && textEditCommands.contains(command))) return;
+                  if (!(typing && isTextEdit)) return;
                 }
                 if (ModalCard.isAnyOpen &&
-                    !(typing && textEditCommands.contains(command))) {
+                    !(typing && isTextEdit) &&
+                    !(command == 'file.settings' && (settings || home))) {
                   return;
                 }
                 if (typing &&
-                    !textEditCommands.contains(command) &&
+                    !isTextEdit &&
                     !commandsAllowedInTextInput.contains(command)) {
                   return;
                 }
@@ -114,9 +119,11 @@ extension WorkspaceMenuItems on WorkspaceState {
               for (final f in beside)
                 PlatformMenuItem(
                   label: f.split('/').last,
-                  onSelected: f == documentPath && !home
+                  onSelected:
+                      (f == documentPath && !home) || ModalCard.isAnyOpen
                       ? null
                       : () {
+                          if (ModalCard.isAnyOpen) return;
                           closeHome();
                           if (f != documentPath) open(f);
                         },
@@ -265,7 +272,13 @@ extension WorkspaceMenuItems on WorkspaceState {
           enabled: hasSel || ws.isolatedGroup != null,
         ),
         item('Keyed Values', 'thing.lanes', enabled: hasSel),
-        item(selHidden ? 'Show' : 'Hide', 'thing.deactivate', enabled: hasSel),
+        item(
+          sel?.kind == LayerKind.audio
+              ? (RowFlags(ws).isAudioMuted(sel!.id) ? 'Unmute' : 'Mute')
+              : (selHidden ? 'Show' : 'Hide'),
+          'thing.deactivate',
+          enabled: hasSel,
+        ),
       ],
     );
   }
@@ -455,13 +468,23 @@ extension WorkspaceMenuItems on WorkspaceState {
             for (final p in permanent)
               PlatformMenuItem(
                 label: openTabs.contains(p.name) ? p.name : 'Show ${p.name}',
-                onSelected: () => ws.front(p.name),
+                onSelected: home || ModalCard.isAnyOpen
+                    ? null
+                    : () {
+                        if (home || ModalCard.isAnyOpen) return;
+                        ws.front(p.name);
+                      },
               ),
           ],
         ),
         PlatformMenuItem(
           label: 'Reset Layout',
-          onSelected: () => ws.resetLayout(),
+          onSelected: home || ModalCard.isAnyOpen
+              ? null
+              : () {
+                  if (home || ModalCard.isAnyOpen) return;
+                  ws.resetLayout();
+                },
         ),
       ],
     );

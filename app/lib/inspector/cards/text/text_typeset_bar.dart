@@ -240,8 +240,9 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
   @override
   void didUpdateWidget(covariant TextDetailsFooter oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.doc != widget.doc) {
-      _close();
+    if (oldWidget.doc != widget.doc && _entry != null) {
+      // Defer OverlayEntry removal past the current build phase to avoid markNeedsBuild during build.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _close());
     }
   }
 

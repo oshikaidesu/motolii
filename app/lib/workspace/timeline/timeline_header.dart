@@ -193,7 +193,7 @@ class TimelineHeader extends StatelessWidget {
               SizedBox(width: Shape.s(4)),
               _Tempo(ws: ws),
               SizedBox(width: Shape.s(12)),
-              if (layer != null && !mid) ...[
+              if (layer != null && layer.kind.canTimeStretch && !mid) ...[
                 TimelineSpeedControl(ws: ws, layer: layer),
                 SizedBox(width: Shape.s(6)),
               ],

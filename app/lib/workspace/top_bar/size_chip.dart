@@ -54,6 +54,7 @@ const sizeResolutions = [2160, 1440, 1080, 720, 540, 360, 270];
 class _SizeChipState extends State<SizeChip> {
   final _box = OverlayPortalController();
   bool _editing = false;
+  String? _customDraft;
   // The width the user is dragging to, or null when not dragging.
   double? _scrub;
   double _dx = 0;
@@ -83,6 +84,7 @@ class _SizeChipState extends State<SizeChip> {
       return;
     }
     req.sizeBoxRequested.value = false;
+    _customDraft = null;
     _box.show();
   }
 
@@ -97,7 +99,10 @@ class _SizeChipState extends State<SizeChip> {
         .allMatches(said ?? '')
         .map((m) => int.parse(m.group(0)!))
         .toList();
-    setState(() => _editing = false);
+    setState(() {
+      _editing = false;
+      _customDraft = null;
+    });
     if (nums.isEmpty || ws.onSize == null) return;
     final w0 = ws.composition.size.width, h0 = ws.composition.size.height;
     // engine/document/marks.cpp の doc_size_words が 16〜8192、偶数のみを受け付ける。
@@ -189,6 +194,7 @@ class _SizeChipState extends State<SizeChip> {
                     placeholder: 'Width x Height (e.g. 1920x1080)',
                     style: TextStyles.value(Grey.g95),
                     cursor: WindowTokens.accent,
+                    onPick: (v) => _customDraft = v.text,
                     onDone: (said) => _commit(ws, said),
                   ),
                 ),
@@ -349,7 +355,14 @@ class _SizeChipState extends State<SizeChip> {
               key: const ValueKey('size-done'),
               label: 'Done',
               look: ChipLook.action,
-              onTap: _box.hide,
+              onTap: () {
+                final draft = _customDraft;
+                _customDraft = null;
+                if (draft != null && draft.trim().isNotEmpty) {
+                  _commit(ws, draft);
+                }
+                _box.hide();
+              },
             ),
           ),
         ],

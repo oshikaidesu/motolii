@@ -8,7 +8,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,7 +15,6 @@ import 'package:naked_ui/naked_ui.dart' show NakedButton;
 
 import 'package:motolii/bridge/engine_paths.dart'
     show libraryExtension, motoliiDir;
-import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/storage/fonts/font_recent.dart' show fontRecentAt;
@@ -39,6 +37,7 @@ import 'package:motolii/workspace/state/window/window_zoom.dart'
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/timeline/timeline.dart' show TimelinePane;
+import 'package:motolii/workspace/window/home.dart' show HomeWindow;
 import 'package:motolii/workspace/workspace.dart'
     show Workspace, WorkspaceState;
 
@@ -83,8 +82,8 @@ Future<WorkspaceController> _boot(WidgetTester t) async {
       builder: (c, _) => Workspace(document: doc),
     ),
   );
-  // ignore: invalid_use_of_protected_member
-  t.state<WorkspaceState>(find.byType(Workspace)).home = false;
+  t.state<WorkspaceState>(find.byType(Workspace)).closeHome();
+  await t.pump();
   for (
     var i = 0;
     i < 1500 && find.byType(TimelinePane).evaluate().isEmpty;
@@ -223,13 +222,25 @@ String _enclosingTip(Element e) {
   return tip;
 }
 
-Map<String, Object?> _auditPhase(WidgetTester t, String phase) {
+bool _sameRect(Rect a, Rect b) =>
+    (a.left - b.left).abs() <= 1 &&
+    (a.top - b.top).abs() <= 1 &&
+    (a.right - b.right).abs() <= 1 &&
+    (a.bottom - b.bottom).abs() <= 1;
+
+Map<String, Object?> _auditPhase(
+  WidgetTester t,
+  String phase, {
+  Element? root,
+}) {
   final nodes = <_NodeRecord>[];
   final badGlyphs = <Map<String, Object?>>[];
-  const tofuChars = ['⋮', '⋯', '☰', '✕', '✖', '⚙'];
+  const tofuChars = ['⋮', '⋯', '☰', '✕', '✖', '⚙', '⌕'];
 
-  void walk(Element e) {
+  void walk(Element e, Rect? enclosingRect) {
     final w = e.widget;
+    if (w is Offstage && w.offstage) return;
+    if (w is Opacity && w.opacity == 0) return;
     if (w is Text && w.data != null) {
       for (final ch in tofuChars) {
         if (w.data!.contains(ch)) {
@@ -250,51 +261,32 @@ Map<String, Object?> _auditPhase(WidgetTester t, String phase) {
     } else if (w is Pressable && (w.onTap != null || w.onPressChange != null)) {
       interactiveKind = 'Pressable';
     } else if (w is NakedButton && w.enabled && w.onPressed != null) {
-      // Skip NakedButton directly inside IconPress/Pressable/Chip to avoid double-counting.
-      var wrapped = false;
-      var d = 0;
-      e.visitAncestorElements((a) {
-        d++;
-        if (d > 4) return false;
-        if (a.widget is IconPress ||
-            a.widget is Pressable ||
-            a.widget is Chip) {
-          wrapped = true;
-          return false;
-        }
-        return true;
-      });
-      if (!wrapped) interactiveKind = 'NakedButton';
+      interactiveKind = 'NakedButton';
     } else if (w is GestureDetector &&
         (w.onTap != null || w.onDoubleTap != null)) {
-      var wrapped = false;
-      var d = 0;
-      e.visitAncestorElements((a) {
-        d++;
-        if (d > 6) return false;
-        if (a.widget is IconPress ||
-            a.widget is Pressable ||
-            a.widget is Chip ||
-            a.widget is NakedButton) {
-          wrapped = true;
-          return false;
-        }
-        return true;
-      });
-      if (!wrapped) interactiveKind = 'GestureDetector';
+      interactiveKind = 'GestureDetector';
     }
 
+    var nextEnclosing = enclosingRect;
     if (interactiveKind != null) {
       final ro = e.renderObject;
       if (ro is RenderBox && ro.hasSize && ro.attached) {
         final topLeft = ro.localToGlobal(Offset.zero);
         final rect = topLeft & ro.size;
-        if (rect.width > 0 &&
+        final isInternalPlumbing =
+            enclosingRect != null &&
+            _sameRect(rect, enclosingRect) &&
+            (interactiveKind == 'Pressable' ||
+                interactiveKind == 'NakedButton' ||
+                interactiveKind == 'GestureDetector');
+        if (!isInternalPlumbing &&
+            rect.width > 0 &&
             rect.height > 0 &&
             rect.right > 0 &&
             rect.bottom > 0 &&
             rect.left < 1600 &&
             rect.top < 960) {
+          nextEnclosing = rect;
           final text = _collectText(e);
           final tip = w is IconPress
               ? w.tip
@@ -316,10 +308,10 @@ Map<String, Object?> _auditPhase(WidgetTester t, String phase) {
       }
     }
 
-    e.visitChildren(walk);
+    e.visitChildren((child) => walk(child, nextEnclosing));
   }
 
-  walk(t.binding.rootElement!);
+  walk(root ?? t.binding.rootElement!, null);
 
   final unlabeled = <Map<String, Object?>>[];
   final tiny = <Map<String, Object?>>[];
@@ -330,7 +322,7 @@ Map<String, Object?> _auditPhase(WidgetTester t, String phase) {
         unlabeled.add(n.toJson());
       }
     }
-    if ((n.rect.width < 18 || n.rect.height < 18) &&
+    if ((n.rect.width < 20 || n.rect.height < 20) &&
         !(n.kind == 'GestureDetector' &&
             (n.rect.width <= 8 || n.rect.height <= 8))) {
       tiny.add(n.toJson());
@@ -398,7 +390,7 @@ void main() {
         }
       }
 
-      // 6. Switch left dock tabs to audit each shelf
+      // 6. Switch left dock shelves and lower/right tool panes via ws.front (icon-only tabs included).
       for (final tabName in [
         'Media',
         'Effects',
@@ -406,32 +398,29 @@ void main() {
         'Colors',
         'Create',
         'Looks',
+        'Code',
+        'Agent',
+        'Depth',
+        'Ease',
       ]) {
-        final tab = find.text(tabName);
-        if (tab.evaluate().isNotEmpty) {
-          await tester.tap(tab.first, warnIfMissed: false);
-          await _sync(tester, ws);
-          results.add(_auditPhase(tester, 'tab_$tabName'));
-        }
-      }
-
-      // 7. Code & Agent tabs
-      for (final tabName in ['Code', 'Agent', 'Depth', 'Ease']) {
-        final tab = find.text(tabName);
-        if (tab.evaluate().isNotEmpty) {
-          await tester.tap(tab.first, warnIfMissed: false);
-          await _sync(tester, ws);
-          results.add(_auditPhase(tester, 'tab_$tabName'));
-        }
+        ws.front(tabName);
+        await _sync(tester, ws);
+        results.add(_auditPhase(tester, 'tab_$tabName'));
       }
 
       // 8. Home screen
-      // ignore: invalid_use_of_protected_member
-      tester.state<WorkspaceState>(find.byType(Workspace)).home = true;
+      tester.state<WorkspaceState>(find.byType(Workspace)).openHome();
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
-      results.add(_auditPhase(tester, '08_home_screen'));
+      expect(find.byType(HomeWindow), findsOneWidget);
+      results.add(
+        _auditPhase(
+          tester,
+          '08_home_screen',
+          root: tester.element(find.byType(HomeWindow)),
+        ),
+      );
 
       final outFile = File(
         '${Directory(motoliiDir).parent.path}/docs/internal/experiments/ui_graph_audit/report.json',
@@ -446,7 +435,15 @@ void main() {
         print(
           'UI_GRAPH ${r['phase']}: total=${r['totalInteractive']} unlabeled=${r['unlabeledCount']} tiny=${r['tinyCount']} badGlyph=${r['badGlyphCount']}',
         );
+        expect(
+          r['badGlyphCount'],
+          0,
+          reason:
+              'Phase ${r['phase']} rendered tofu-risk glyphs: ${r['badGlyphs']}',
+        );
       }
+      expect(results.length, greaterThanOrEqualTo(16));
+      expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(() async {

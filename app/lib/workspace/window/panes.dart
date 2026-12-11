@@ -218,10 +218,12 @@ class _PanesState extends State<Panes> {
         final permanent = widget.panes.where((p) => p.name == f.$1).firstOrNull;
         if (permanent != null) {
           _openDynamicTab(permanent);
-          return;
+        } else {
+          _toFront(f.$1);
         }
+      } else {
+        _toFront(f.$1);
       }
-      _toFront(f.$1);
     }
     if (_ws!.dockOpened case final d? when d != _dockOpened) {
       _dockOpened = d;
@@ -278,12 +280,32 @@ class _PanesState extends State<Panes> {
       return null;
     }
 
-    final DropArea? target =
+    final DropArea? anchor =
         (onPane != null
             ? (_layout.findDockingTabsWithItem(onPane) ??
                   _layout.findDockingItem(onPane))
             : null) ??
-        stripAnchor() ??
+        stripAnchor();
+    if (anchor == null && pane.at == PaneStrip.timeline) {
+      final DropArea? stageTarget =
+          _layout.findDockingTabsWithItem('Stage') ??
+          _layout.findDockingItem('Stage');
+      if (stageTarget != null) {
+        _preservingWeights(() {
+          _layout.addItemOn(
+            newItem: _item(pane, closable: true),
+            targetArea: stageTarget,
+            dropPosition: DropPosition.bottom,
+          );
+        }, ignoreId: pane.name);
+        _toFront(pane.name);
+        _syncOpenTabs();
+        return;
+      }
+    }
+
+    final DropArea? target =
+        anchor ??
         _layout.findDockingTabsWithItem('Tool Panel') ??
         _layout.findDockingItem('Tool Panel') ??
         _layout.findDockingTabsWithItem('Inspector') ??

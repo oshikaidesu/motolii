@@ -376,6 +376,11 @@ CardCustomUi? cardCustomUiOf(
       };
     },
     applyOps: (List<PanelOp> ops, String? notice) {
+      final pathErrors = validatePanelOpPaths(ws, ops);
+      if (pathErrors.isNotEmpty) {
+        ws.notice = 'Blocked unsafe panel op: ${pathErrors.first}';
+        return;
+      }
       applyPanelPresetOps(presetBucket, ops);
       if (ops.isNotEmpty) {
         applyCustomPanelOps(

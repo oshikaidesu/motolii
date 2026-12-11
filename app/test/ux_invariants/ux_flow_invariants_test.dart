@@ -11,6 +11,7 @@ import 'package:motolii/inspector/values_card.dart' show CardBin, CardGrip;
 import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/overlays/more_menu.dart' show CardMore;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
+import 'package:motolii/widgets/primitives/controls.dart' show Segmented;
 import 'package:motolii/workspace/commands/keymap.dart' show Keymap, keyLabel;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart' show EmptyShelf;
 import 'package:motolii/workspace/dock/common/shelf_footer.dart'
@@ -201,8 +202,34 @@ void main() {
       },
     );
 
-    test('no raw tofu-risk Unicode structural glyph (⋯, ☰, ✕, ✖, ⚙) is rendered via Text in lib/', () {
-      const forbidden = ['⋯', '☰', '✕', '✖', '⚙'];
+    testWidgets(
+      'Segmented with index -1 stays unselected and allows clicking item 0',
+      (t) async {
+        int? picked;
+        await t.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: 240,
+                child: Segmented(
+                  items: const ['MP4', 'WebM', 'ProRes'],
+                  index: -1,
+                  onChanged: (i) => picked = i,
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pump();
+        await t.tap(find.text('MP4'));
+        await t.pump();
+        expect(picked, 0);
+      },
+    );
+
+    test('no raw tofu-risk Unicode structural glyph (⋯, ☰, ✕, ✖, ⚙, ⌕) is rendered via Text in lib/', () {
+      const forbidden = ['⋯', '☰', '✕', '✖', '⚙', '⌕'];
       final hits = <String>[];
       for (final entity in Directory('lib').listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;

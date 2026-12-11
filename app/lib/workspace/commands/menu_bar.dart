@@ -37,26 +37,32 @@ extension WorkspaceMenus on WorkspaceState {
         final defFps = int.tryParse(WindowFile.get('DefaultFrameRate') ?? '');
         open(fresh()).then((_) {
           if (!mounted || !projectOpen(ws)) return;
+          void applySizeThenPrompt() {
+            if (!mounted || !projectOpen(ws)) return;
+            final needsResize =
+                defW != null &&
+                defH != null &&
+                defW >= 16 &&
+                defH >= 16 &&
+                (defW != ws.composition.size.width.round() ||
+                    defH != ws.composition.size.height.round());
+            if (needsResize) {
+              ws.onSize?.call(defW, defH);
+            }
+            ws.requests.sizeBoxRequested.value = true;
+          }
+
           if (defFps != null &&
               defFps > 0 &&
               defFps != ws.composition.frameRate) {
-            setDocumentNumber(
-              ws,
-              'frame_rate',
-              defFps.toDouble(),
-              (_, _) => ws.reread(),
-            );
-          }
-          if (defW != null &&
-              defH != null &&
-              defW >= 16 &&
-              defH >= 16 &&
-              (defW != ws.composition.size.width.round() ||
-                  defH != ws.composition.size.height.round())) {
-            ws.onSize?.call(defW, defH);
+            setDocumentNumber(ws, 'frame_rate', defFps.toDouble(), (_, _) {
+              ws.reread();
+              applySizeThenPrompt();
+            });
+          } else {
+            applySizeThenPrompt();
           }
         });
-        ws.requests.sizeBoxRequested.value = true; // Ask for its shape and resolution first, as Alight Motion's new-project box does.
       },
       'file.render': () => ws
           .requests

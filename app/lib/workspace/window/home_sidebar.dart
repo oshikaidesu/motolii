@@ -9,7 +9,6 @@ import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
 import 'package:motolii/widgets/primitives/search_field.dart';
-import 'package:motolii/workspace/window/home_card.dart' show homeCaps;
 import 'package:motolii/workspace/window/home_project.dart';
 import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 
@@ -116,7 +115,10 @@ class HomeSidebar extends StatelessWidget {
                 if (samples.isNotEmpty) ...[
                   Padding(
                     padding: EdgeInsets.only(left: Shape.s(8)),
-                    child: Text('SAMPLES', style: homeCaps(Grey.g56)),
+                    child: Text(
+                      'Samples',
+                      style: TextStyles.label(Grey.g56).bold,
+                    ),
                   ),
                   SizedBox(height: Shape.s(8)),
                   for (final s in samples)

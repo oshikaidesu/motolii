@@ -1,5 +1,6 @@
 // The Stage panel: header with view controls, the tool column, the viewport (stage_view.dart) and the tool options strip.
 // The image is the work (state/art_scene.dart). The chrome around it stays grey, with the accent only on what is switched on.
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
     show OverlayAlignment, OverlayPositionConfig, OverlaySide;
@@ -148,6 +149,16 @@ class _StageState extends State<_Stage> {
         ),
         child: Focus(
           focusNode: _focus,
+          onKeyEvent: (_, e) {
+            // Focus-scoped Esc-to-Select: never steals Esc from Home, modals, popovers, or menus.
+            if (e is KeyDownEvent &&
+                e.logicalKey == LogicalKeyboardKey.escape &&
+                _tool != 0) {
+              setState(() => _tool = 0);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
           child: Column(
             children: [
               PanelHeader(

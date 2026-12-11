@@ -1,4 +1,6 @@
 // Shows a dialog when the previous session crashed, with the crash report.
+import 'dart:async' show Completer;
+
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 
@@ -25,17 +27,22 @@ Future<void> showCrashDialogIfNeeded(BuildContext context) async {
     return;
   }
   if (!context.mounted) return;
-  await showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    barrierLabel: 'crash report',
-    barrierColor: Grey.g00.withValues(alpha: 0),
-    pageBuilder: (dialogContext, a1, a2) => _CrashDialog(
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  final done = Completer<void>();
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _CrashDialog(
       report: report,
       path: path,
-      onClose: () => Navigator.of(dialogContext).pop(),
+      onClose: () {
+        if (entry.mounted) entry.remove();
+        if (!done.isCompleted) done.complete();
+      },
     ),
   );
+  overlay.insert(entry);
+  await done.future;
 }
 
 class _CrashDialog extends StatefulWidget {

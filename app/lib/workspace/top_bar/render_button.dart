@@ -134,7 +134,7 @@ class _RenderState extends State<RenderButton> {
       );
   void _as(String ending) => setState(
     () => _name.text =
-        '${_name.text.trim().replaceFirst(RegExp(r'\.(mp4|mov|apng|webm|webp|gif|png|jpg|wav|m4a|mp3)$', caseSensitive: false), '')}$ending',
+        '${_name.text.trim().replaceFirst(RegExp(r'\.(mp4|mov|apng|webm|webp|gif|png|jpg|jpeg|wav|m4a|m4v|mp3)$', caseSensitive: false), '')}$ending',
   );
 
   String? _resolvedOutputPath(WorkspaceController ws) {
@@ -153,6 +153,10 @@ class _RenderState extends State<RenderButton> {
     ws.view['render.ext'] = _ending;
     ws.renderTo = outPath;
     _open.hide();
+    if (!_supportsAlpha && (layerValue(ws, 0, 'render_alpha', 0) ?? 0) > 0.5) {
+      setDocumentNumber(ws, 'render_alpha', 0, (_, _) => ws.onRender?.call());
+      return;
+    }
     ws.onRender?.call();
   }
 
@@ -166,7 +170,9 @@ class _RenderState extends State<RenderButton> {
       rate: (layerValue(ws, 0, 'render_rate', 0) ?? 0).round(),
       mbps: (layerValue(ws, 0, 'render_mbps', 0) ?? 0).round(),
       blur: (layerValue(ws, 0, 'render_blur', 0) ?? 0).round(),
-      alpha: (layerValue(ws, 0, 'render_alpha', 0) ?? 0).round(),
+      alpha: _supportsAlpha
+          ? (layerValue(ws, 0, 'render_alpha', 0) ?? 0).round()
+          : 0,
     );
     ws.notice = 'Added to Render Queue: ${outPath.split('/').last}';
   }

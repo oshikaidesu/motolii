@@ -316,7 +316,7 @@ class _ValuesCardState extends State<ValuesCard> {
                               false)
                         (
                           'hide',
-                          'Hide Card',
+                          'Reset & Hide Card',
                           () => hide(card.name, [
                             for (final p in card.params) p.id,
                           ]),
