@@ -35,6 +35,8 @@ import 'package:motolii/workspace/dock/create/create_catalog.dart'
 import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show copyLayerStyle, copyLayerThing;
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
+    show topLevelIds;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
@@ -266,14 +268,31 @@ class WorkspaceState extends State<Workspace> {
     clipboardFilePaths().then((paths) => filesWhenCopied = paths);
   }
 
+  /// Clipboard slot names populated by the last in-app layer copy/cut (supports multi-select).
+  List<String> copiedThingSlots = const [];
+
   void copy({bool style = false}) {
     snapshotOsClipboard();
-    final t = ws.selected;
-    if (!projectOpen(ws) || t == null) return;
+    if (!projectOpen(ws)) return;
     if (style) {
+      final t = ws.selected;
+      if (t == null) return;
       copyLayerStyle(ws, t);
+      return;
+    }
+    final picked = topLevelIds(ws, {...ws.many, ?ws.selected});
+    if (picked.isEmpty) return;
+    if (picked.length == 1) {
+      copiedThingSlots = const ['thing'];
+      copyLayerThing(ws, picked.single);
     } else {
-      copyLayerThing(ws, t);
+      final slots = <String>[];
+      for (var i = 0; i < picked.length; i++) {
+        final slot = i == 0 ? 'thing' : 'thing_$i';
+        slots.add(slot);
+        copyLayerThing(ws, picked[i], slot: slot);
+      }
+      copiedThingSlots = slots;
     }
   }
 

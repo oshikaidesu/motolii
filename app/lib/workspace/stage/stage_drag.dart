@@ -105,7 +105,11 @@ class StageDrag extends ChangeNotifier {
     if (grabbed == null || !projectOpen(ws)) {
       return _snapTo = null;
     }
-    final mine = stageOutermost(ws, id), c = ws.composition.size;
+    final movingRoots = <int>{
+      stageOutermost(ws, id),
+      for (final p in ws.many) stageOutermost(ws, p),
+    };
+    final c = ws.composition.size;
     final xs = <(double, double)>[(0, c.width)],
         ys = <(double, double)>[(0, c.height)];
     final others = <Rect>[];
@@ -116,7 +120,7 @@ class StageDrag extends ChangeNotifier {
       ys.add((g, g));
     }
     for (final MapEntry(:key, :value) in boxes.entries) {
-      if (stageOutermost(ws, key) == mine) continue;
+      if (movingRoots.contains(stageOutermost(ws, key))) continue;
       final r = _bounds(value);
       others.add(r);
       xs.add((r.left, r.right));

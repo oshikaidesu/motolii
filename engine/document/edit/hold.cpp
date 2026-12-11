@@ -574,111 +574,113 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
     // middle. 3D solids and tilted layers always scale uniformly across X/Y/Z
     // so the upright bounding box matches the rendered mesh.
     if (even || uniform3d) alike(k0, k1, on0, on1, g.x, g.y, n.x, n.y);
-    ok = tries("scale_x", on0 ? was("scale_x") * k0 : was("scale_x")) &&
-         tries("scale_y", on1 ? was("scale_y") * k1 : was("scale_y"));
-    if (ok && doc_knows(d, h.layer, "scale_z") && was("scale_z") != 0.0 &&
-        (uniform3d || h.tried.count("scale_z")))
-      ok = tries("scale_z",
-                 uniform3d && (on0 || on1) ? was("scale_z") * k0
-                                           : was("scale_z"));
-    // Scaling about the pivot moves the opposite side. `back` is how far to
-    // move the layer to put that side back, in the layer's upright axes.
-    const math::double2 back{(1.0 - k0) * (o.x - pivot.x),
-                             (1.0 - k1) * (o.y - pivot.y)};
-    const double dx = c * back.x + s * back.y, dy = -s * back.x + c * back.y,
-                 point = std::max(1e-3, h.from[" point"]);
-    const math::mat3 invAbove = inverse(doc_above(d, h.layer, now).upperLeft());
-    const math::double3 move =
-        invAbove * (cameraWays * math::double3{dx / point, -dy / point, 0.0});
-    double posX = was("x") + move.x, posY = was("y") + move.y,
-           posZ = moveZ ? was("z") + move.z : 0.0;
-    ok = ok && tries("x", posX) && tries("y", posY) &&
-         (!moveZ || tries("z", posZ));
-    // Under perspective or non-uniform parent transforms, scaling shifts AABB
-    // corners nonlinearly; refine scale and position against doc_frame so the
-    // opposite corner stays pinned and the grabbed corner tracks drag.
     double kApplied0 = k0, kApplied1 = k1;
-    const bool hasParent = doc_number(d, h.layer, "parent", 0, 0) != 0.0;
-    if (ok && (uniform3d || hasParent) && d.stage && d.stage->camera &&
-        (on0 || on1) && std::fabs(k0) > 1e-4 && std::fabs(k1) > 1e-4) {
-      const double targetOx = mx + c * o.x + s * o.y;
-      const double targetOy = my - s * o.x + c * o.y;
-      const double targetW = on0 ? std::fabs(k0) * w : w;
-      const double targetH = on1 ? std::fabs(k1) * hi : hi;
-      const double baseSpan = (on0 && on1) ? std::hypot(w, hi) : (on0 ? w : hi);
-      const double targetSpan = std::fabs(k0) * baseSpan;
-      const bool lockUniform = even || uniform3d;
-      const double flipX = k0 < 0.0 ? -1.0 : 1.0;
-      const double flipY = k1 < 0.0 ? -1.0 : 1.0;
-      const double oxSign = o.x == 0.0 ? 0.0 : (o.x > 0.0 ? 1.0 : -1.0) * flipX;
-      const double oySign = o.y == 0.0 ? 0.0 : (o.y > 0.0 ? 1.0 : -1.0) * flipY;
-      double kCur0 = k0, kCur1 = k1;
-      for (int iter = 0; iter < 5; ++iter) {
-        double cur[8];
-        if (!doc_frame(d, h.layer, now, cur)) break;
-        const double ct = std::cos(cur[4] * (double)TAU / 360.0),
-                     st = std::sin(cur[4] * (double)TAU / 360.0);
-        const double oxLocal = oxSign * 0.5 * cur[2],
-                     oyLocal = oySign * 0.5 * cur[3];
-        const double curOx = cur[0] + ct * oxLocal - st * oyLocal;
-        const double curOy = cur[1] + st * oxLocal + ct * oyLocal;
-        const double errOx = targetOx - curOx, errOy = targetOy - curOy;
-        const double sizeErr =
-            lockUniform
-                ? std::fabs(targetSpan -
-                            ((on0 && on1) ? std::hypot(cur[2], cur[3])
-                                          : (on0 ? cur[2] : cur[3])))
-                : std::hypot(on0 ? (targetW - cur[2]) : 0.0,
-                             on1 ? (targetH - cur[3]) : 0.0);
-        if (std::hypot(errOx, errOy) < 0.05 && sizeErr < 0.05) break;
-        if (sizeErr >= 0.05) {
-          if (lockUniform) {
-            const double curSpan = (on0 && on1) ? std::hypot(cur[2], cur[3])
-                                                : (on0 ? cur[2] : cur[3]);
-            if (curSpan > 1e-3 && targetSpan > 1e-3) {
-              const double ratio = std::clamp(targetSpan / curSpan, 0.25, 4.0);
-              kCur0 *= ratio;
-              kCur1 *= ratio;
-              if (on0) tries("scale_x", was("scale_x") * kCur0);
-              if (on1) tries("scale_y", was("scale_y") * kCur1);
-              if (doc_knows(d, h.layer, "scale_z") && was("scale_z") != 0.0)
-                tries("scale_z", was("scale_z") * kCur0);
-            }
-          } else {
-            if (on0 && cur[2] > 1e-3 && targetW > 1e-3) {
-              kCur0 *= std::clamp(targetW / cur[2], 0.25, 4.0);
-              tries("scale_x", was("scale_x") * kCur0);
-            }
-            if (on1 && cur[3] > 1e-3 && targetH > 1e-3) {
-              kCur1 *= std::clamp(targetH / cur[3], 0.25, 4.0);
-              tries("scale_y", was("scale_y") * kCur1);
-            }
-          }
+    if (!leadHasAncestor) {
+      ok = tries("scale_x", on0 ? was("scale_x") * k0 : was("scale_x")) &&
+           tries("scale_y", on1 ? was("scale_y") * k1 : was("scale_y"));
+      if (ok && doc_knows(d, h.layer, "scale_z") && was("scale_z") != 0.0 &&
+          (uniform3d || h.tried.count("scale_z")))
+        ok = tries("scale_z",
+                   uniform3d && (on0 || on1) ? was("scale_z") * k0
+                                             : was("scale_z"));
+      // Scaling about the pivot moves the opposite side. `back` is how far to
+      // move the layer to put that side back, in the layer's upright axes.
+      const math::double2 back{(1.0 - k0) * (o.x - pivot.x),
+                               (1.0 - k1) * (o.y - pivot.y)};
+      const double dx = c * back.x + s * back.y, dy = -s * back.x + c * back.y,
+                   point = std::max(1e-3, h.from[" point"]);
+      const math::mat3 invAbove = inverse(doc_above(d, h.layer, now).upperLeft());
+      const math::double3 move =
+          invAbove * (cameraWays * math::double3{dx / point, -dy / point, 0.0});
+      double posX = was("x") + move.x, posY = was("y") + move.y,
+             posZ = moveZ ? was("z") + move.z : 0.0;
+      ok = ok && tries("x", posX) && tries("y", posY) &&
+           (!moveZ || tries("z", posZ));
+      // Under perspective or non-uniform parent transforms, scaling shifts AABB
+      // corners nonlinearly; refine scale and position against doc_frame so the
+      // opposite corner stays pinned and the grabbed corner tracks drag.
+      const bool hasParent = doc_number(d, h.layer, "parent", 0, 0) != 0.0;
+      if (ok && (uniform3d || hasParent) && d.stage && d.stage->camera &&
+          (on0 || on1) && std::fabs(k0) > 1e-4 && std::fabs(k1) > 1e-4) {
+        const double targetOx = mx + c * o.x + s * o.y;
+        const double targetOy = my - s * o.x + c * o.y;
+        const double targetW = on0 ? std::fabs(k0) * w : w;
+        const double targetH = on1 ? std::fabs(k1) * hi : hi;
+        const double baseSpan = (on0 && on1) ? std::hypot(w, hi) : (on0 ? w : hi);
+        const double targetSpan = std::fabs(k0) * baseSpan;
+        const bool lockUniform = even || uniform3d;
+        const double flipX = k0 < 0.0 ? -1.0 : 1.0;
+        const double flipY = k1 < 0.0 ? -1.0 : 1.0;
+        const double oxSign = o.x == 0.0 ? 0.0 : (o.x > 0.0 ? 1.0 : -1.0) * flipX;
+        const double oySign = o.y == 0.0 ? 0.0 : (o.y > 0.0 ? 1.0 : -1.0) * flipY;
+        double kCur0 = k0, kCur1 = k1;
+        for (int iter = 0; iter < 5; ++iter) {
+          double cur[8];
           if (!doc_frame(d, h.layer, now, cur)) break;
+          const double ct = std::cos(cur[4] * (double)TAU / 360.0),
+                       st = std::sin(cur[4] * (double)TAU / 360.0);
+          const double oxLocal = oxSign * 0.5 * cur[2],
+                       oyLocal = oySign * 0.5 * cur[3];
+          const double curOx = cur[0] + ct * oxLocal - st * oyLocal;
+          const double curOy = cur[1] + st * oxLocal + ct * oyLocal;
+          const double errOx = targetOx - curOx, errOy = targetOy - curOy;
+          const double sizeErr =
+              lockUniform
+                  ? std::fabs(targetSpan -
+                              ((on0 && on1) ? std::hypot(cur[2], cur[3])
+                                            : (on0 ? cur[2] : cur[3])))
+                  : std::hypot(on0 ? (targetW - cur[2]) : 0.0,
+                               on1 ? (targetH - cur[3]) : 0.0);
+          if (std::hypot(errOx, errOy) < 0.05 && sizeErr < 0.05) break;
+          if (sizeErr >= 0.05) {
+            if (lockUniform) {
+              const double curSpan = (on0 && on1) ? std::hypot(cur[2], cur[3])
+                                                  : (on0 ? cur[2] : cur[3]);
+              if (curSpan > 1e-3 && targetSpan > 1e-3) {
+                const double ratio = std::clamp(targetSpan / curSpan, 0.25, 4.0);
+                kCur0 *= ratio;
+                kCur1 *= ratio;
+                if (on0) tries("scale_x", was("scale_x") * kCur0);
+                if (on1) tries("scale_y", was("scale_y") * kCur1);
+                if (doc_knows(d, h.layer, "scale_z") && was("scale_z") != 0.0)
+                  tries("scale_z", was("scale_z") * kCur0);
+              }
+            } else {
+              if (on0 && cur[2] > 1e-3 && targetW > 1e-3) {
+                kCur0 *= std::clamp(targetW / cur[2], 0.25, 4.0);
+                tries("scale_x", was("scale_x") * kCur0);
+              }
+              if (on1 && cur[3] > 1e-3 && targetH > 1e-3) {
+                kCur1 *= std::clamp(targetH / cur[3], 0.25, 4.0);
+                tries("scale_y", was("scale_y") * kCur1);
+              }
+            }
+            if (!doc_frame(d, h.layer, now, cur)) break;
+          }
+          const double pct = std::cos(cur[4] * (double)TAU / 360.0),
+                       pst = std::sin(cur[4] * (double)TAU / 360.0);
+          const double poxLocal = oxSign * 0.5 * cur[2],
+                       poyLocal = oySign * 0.5 * cur[3];
+          const double postOx = cur[0] + pct * poxLocal - pst * poyLocal;
+          const double postOy = cur[1] + pst * poxLocal + pct * poyLocal;
+          const double fixX = targetOx - postOx, fixY = targetOy - postOy;
+          if (std::hypot(fixX, fixY) >= 0.05) {
+            const double curPoint = std::max(1e-3, doc_point(d, h.layer, now));
+            const math::double3 fix =
+                invAbove *
+                (cameraWays *
+                 math::double3{fixX / curPoint, -fixY / curPoint, 0.0});
+            posX += fix.x;
+            posY += fix.y;
+            if (moveZ) posZ += fix.z;
+            tries("x", posX);
+            tries("y", posY);
+            if (moveZ) tries("z", posZ);
+          }
         }
-        const double pct = std::cos(cur[4] * (double)TAU / 360.0),
-                     pst = std::sin(cur[4] * (double)TAU / 360.0);
-        const double poxLocal = oxSign * 0.5 * cur[2],
-                     poyLocal = oySign * 0.5 * cur[3];
-        const double postOx = cur[0] + pct * poxLocal - pst * poyLocal;
-        const double postOy = cur[1] + pst * poxLocal + pct * poyLocal;
-        const double fixX = targetOx - postOx, fixY = targetOy - postOy;
-        if (std::hypot(fixX, fixY) >= 0.05) {
-          const double curPoint = std::max(1e-3, doc_point(d, h.layer, now));
-          const math::double3 fix =
-              invAbove *
-              (cameraWays *
-               math::double3{fixX / curPoint, -fixY / curPoint, 0.0});
-          posX += fix.x;
-          posY += fix.y;
-          if (moveZ) posZ += fix.z;
-          tries("x", posX);
-          tries("y", posY);
-          if (moveZ) tries("z", posZ);
-        }
+        kApplied0 = kCur0;
+        kApplied1 = kCur1;
       }
-      kApplied0 = kCur0;
-      kApplied1 = kCur1;
     }
     if (ok) {
       for (auto& p : h.peers) {

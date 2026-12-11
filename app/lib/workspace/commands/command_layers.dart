@@ -21,7 +21,7 @@ import 'package:motolii/workspace/state/layers/layer_reads.dart'
 import 'package:motolii/workspace/state/stage/stage_service.dart'
     show stageLasts, stageLayers, stageParentOf;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
-    show loudnessOf, removeMarker, reorderLayer, setLayerVisible;
+    show loudnessOf, removeMarker, reorderLayer, setLayerVisible, topLevelIds;
 import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
@@ -202,21 +202,28 @@ extension LayerCommands on WorkspaceState {
         ); // Nothing stays selected, so a second Delete removes nothing else.
       },
       'thing.duplicate': () {
-        final all = pickedLayers(), made = <int>[];
+        final all = topLevelIds(ws, pickedLayers()), made = <int>[];
         if (!projectOpen(ws) || all.isEmpty) return;
+        var settled = 0;
         groupBegin(ws);
         for (final t in all) {
-          ws.after(duplicateLayer(ws, t), null, (one) {
-            made.add(one);
-            if (made.length < all.length) return;
-            ws.select(
-              made.last,
-            ); // The new layers become selected, as in After Effects.
-            if (made.length > 1) ws.pickMany(made);
-            ws.notice = made.length == 1
-                ? 'Duplicated layer'
-                : 'Duplicated ${made.length} layers';
-          });
+          ws.after(
+            duplicateLayer(ws, t),
+            (done, _) {
+              settled++;
+              if (settled < all.length || made.isEmpty) return;
+              ws.select(
+                made.last,
+              ); // The new layers become selected, as in After Effects.
+              if (made.length > 1) ws.pickMany(made);
+              ws.notice = made.length == 1
+                  ? 'Duplicated layer'
+                  : 'Duplicated ${made.length} layers';
+            },
+            (one) {
+              if (one > 0) made.add(one);
+            },
+          );
         }
         ws.after(groupEnd(ws));
       },
@@ -353,7 +360,7 @@ extension LayerCommands on WorkspaceState {
       },
       'thing.split': () {
         if (!projectOpen(ws)) return;
-        final all = pickedLayers();
+        final all = topLevelIds(ws, pickedLayers());
         if (all.isEmpty) return;
         final byId = {for (final l in ws.layers) l.id: l};
         final fps = ws.composition.frameRate;
@@ -380,14 +387,21 @@ extension LayerCommands on WorkspaceState {
             return;
           }
           final made = <int>[];
+          var settled = 0;
           groupBegin(ws);
           for (final id in targets) {
-            ws.after(splitLayerAt(ws, id, at), null, (one) {
-              made.add(one);
-              if (made.length < targets.length) return;
-              ws.select(made.last);
-              ws.pickMany(made);
-            });
+            ws.after(
+              splitLayerAt(ws, id, at),
+              (done, _) {
+                settled++;
+                if (settled < targets.length || made.isEmpty) return;
+                ws.select(made.last);
+                if (made.length > 1) ws.pickMany(made);
+              },
+              (one) {
+                if (one > 0) made.add(one);
+              },
+            );
           }
           ws.after(groupEnd(ws));
           return;

@@ -6,6 +6,7 @@ import 'dart:async' show scheduleMicrotask;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/workspace/easing/ease.dart';
 import 'package:motolii/workspace/easing/ease_text.dart';
+import 'package:motolii/workspace/state/ease/ease_reads.dart';
 import 'package:motolii/workspace/state/ease/ease_writes.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
@@ -124,12 +125,7 @@ class EaseWriter {
     final stretches = [
       for (final l in ws.layers.where((l) => layers.contains(l.id)))
         for (final f in l.keys)
-          for (final at in keysAt(ws, (
-            layer: l,
-            from: f,
-            to: f,
-            picked: f,
-          )).entries)
+          for (final at in easeKeysAt(ws, l.id, f).entries)
             (l.id, at.key, at.value),
     ];
     everyKeyEase(ws, e, stretches, _heard);

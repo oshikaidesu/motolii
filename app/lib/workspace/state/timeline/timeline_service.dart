@@ -187,16 +187,37 @@ List<int> expandWithDescendants(
   return out;
 }
 
+/// Filters [ids] down to top-level roots within [ids] (dropping any layer whose
+/// ancestor is also in [ids]) so bar moves and subtree duplicates never apply
+/// twice to descendants.
+List<int> topLevelIds(WorkspaceController ws, Iterable<int> ids) {
+  final idSet = ids.toSet();
+  if (idSet.length <= 1) return idSet.toList();
+  final byId = {for (final l in ws.layers) l.id: l};
+  return [
+    for (final id in idSet)
+      if (!(byId[id]?.ancestors(byId).any((p) => idSet.contains(p.id)) ??
+          false))
+        id,
+  ];
+}
+
 /// Moves [layers] in time by [deltaSeconds] (including keyframes) in one undo step.
+/// Strips descendants whose ancestor is also in [layers] because engine `bar` carry
+/// moves descendants automatically.
 int shiftLayersBy(
   WorkspaceController ws,
   List<int> layers,
   double deltaSeconds,
-) => ws.live.commitAtomicBatch((m) {
-  for (final id in layers) {
-    LiveEdit.queueAtomicDrag(m, id, {'bar': deltaSeconds});
-  }
-});
+) {
+  final roots = topLevelIds(ws, layers);
+  if (roots.isEmpty) return 0;
+  return ws.live.commitAtomicBatch((m) {
+    for (final id in roots) {
+      LiveEdit.queueAtomicDrag(m, id, {'bar': deltaSeconds});
+    }
+  });
+}
 
 /// Reorders all layers in [movingIds] as one contiguous block before [insertBeforeLayerId]
 /// (or at the bottom when [insertBeforeLayerId] is null), preserving their relative order in one undo step.
@@ -249,7 +270,7 @@ int trimOrExtendStartToPlayhead(
   for (final l in layers) {
     final endSec = l.outF / fps;
     final how = seconds < endSec - 1e-3 ? 'extend' : 'playhead';
-    m.timeAlignLater('$how $seconds ${l.id}');
+    m.timeAlignLater('$how ${l.id}', number: seconds);
   }
   return m.endUndoGroup();
 }
@@ -269,7 +290,7 @@ int trimOrExtendEndToPlayhead(
     if (seconds > startSec + 1e-3) {
       m.setLater(l.id, 'duration', math.max(1e-3, seconds - startSec));
     } else {
-      m.timeAlignLater('playhead_end $seconds ${l.id}');
+      m.timeAlignLater('playhead_end ${l.id}', number: seconds);
     }
   }
   return m.endUndoGroup();
@@ -394,12 +415,17 @@ void insertSilence(WorkspaceController ws, int fromF, int toF) {
       ? const <SlideEntry>[]
       : cacheSlide(m, spanningKeys, fps: fps);
 
+  final shiftRoots = topLevelIds(ws, [
+    for (final l in ws.layers)
+      if (!locked(l) && l.inF >= fromF) l.id,
+  ]);
   m.beginUndoGroup();
+  for (final id in shiftRoots) {
+    LiveEdit.queueAtomicDrag(m, id, {'bar': spanSec});
+  }
   for (final l in ws.layers) {
     if (locked(l)) continue;
-    if (l.inF >= fromF) {
-      LiveEdit.queueAtomicDrag(m, l.id, {'bar': spanSec});
-    } else if (l.outF > fromF) {
+    if (l.inF < fromF && l.outF > fromF) {
       m.setLater(
         l.id,
         'duration',
@@ -436,12 +462,22 @@ void deleteTime(WorkspaceController ws, int fromF, int toF) {
   final fps = frameRateOf(m, ws.composition.frameRate);
   final fromSec = fromF / fps;
   final toSec = toF / fps;
+  final wasClamped = isWorkClamped(ws);
   final (wFrom, wTo) = ws.work;
   final sameWork =
-      (wFrom - fromSec).abs() <= 0.5 / fps && (wTo - toSec).abs() <= 0.5 / fps;
+      wasClamped &&
+      (wFrom - fromSec).abs() <= 0.5 / fps &&
+      (wTo - toSec).abs() <= 0.5 / fps;
   m.beginUndoGroup();
   if (!sameWork) m.later('work', number: fromSec, word: '$toSec');
   m.later('extract');
+  if (!sameWork) {
+    if (wasClamped) {
+      m.later('work', number: wFrom, word: '$wTo');
+    } else {
+      m.later('work', word: 'auto');
+    }
+  }
   ws.after(m.endUndoGroup(), (done, why) {
     if (!done && why.isNotEmpty) {
       ws.notice = 'Not taken: ${why.split(':').first}';
@@ -486,14 +522,19 @@ void duplicateTime(WorkspaceController ws, int fromF, int toF) {
       ? const <SlideEntry>[]
       : cacheSlide(m, spanningKeysInside, fps: fps);
 
+  final shiftRoots = topLevelIds(ws, [
+    for (final l in ws.layers)
+      if (!locked(l) && l.inF >= toF) l.id,
+  ]);
+  final dupRoots = topLevelIds(ws, [for (final l in containedLayers) l.id]);
+
   m.beginUndoGroup();
+  for (final id in shiftRoots) {
+    LiveEdit.queueAtomicDrag(m, id, {'bar': spanSec});
+  }
   for (final l in ws.layers) {
     if (locked(l)) continue;
-    if (l.inF >= toF) {
-      LiveEdit.queueAtomicDrag(m, l.id, {'bar': spanSec});
-    } else if (l.inF < toF &&
-        l.outF > fromF &&
-        !(l.inF >= fromF && l.outF <= toF)) {
+    if (l.inF < toF && l.outF > fromF && !(l.inF >= fromF && l.outF <= toF)) {
       m.setLater(
         l.id,
         'duration',
@@ -517,19 +558,9 @@ void duplicateTime(WorkspaceController ws, int fromF, int toF) {
       fps: fps,
     );
   }
-  ws.after(m.endUndoGroup(), (done, _) {
-    if (!done || containedLayers.isEmpty) return;
-    // Duplicate layers wholly inside [fromF, toF] and shift each copy forward by +spanSec.
-    final shiftIds = <int>[];
-    m.beginUndoGroup();
-    for (final l in containedLayers) {
-      ws.after(m.later('duplicate', layer: l.id), null, (made) {
-        if (made > 0) shiftIds.add(made);
-        if (shiftIds.length == containedLayers.length) {
-          ws.after(shiftLayersBy(ws, shiftIds, spanSec));
-        }
-      });
-    }
-    ws.after(m.endUndoGroup());
-  });
+  // Duplicate and shift wholly-contained layers in the SAME undo group.
+  for (final id in dupRoots) {
+    m.later('duplicate', layer: id, number: spanSec);
+  }
+  ws.after(m.endUndoGroup());
 }

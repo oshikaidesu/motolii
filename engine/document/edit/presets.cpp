@@ -2,8 +2,17 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <set>
+#include <vector>
+
 #include "document/card_table.h"
+#include "document/core_bridge.h"
 #include "document/document.h"
+#include "document/undo.h"
 #include "shelf/shelf_folders.h"
 
 namespace motolii {
@@ -161,113 +170,318 @@ bool doc_preset_save(Doc& d, int layer, const char* path, bool whole,
   return ok;
 }
 
-bool doc_preset_put(Doc& d, int layer, const char* path) {
-  // SQLite cannot attach a database inside a transaction.
-  if (d.act.depth)
-    return d.error = "a preset is given by itself, not within another act",
-           false;
-  const auto roots = doc_preset_roots();
-  if (!doc_preset_attach(d, path, true)) return false;
-  const bool ok = doc_change(
-      d, sqlite3_mprintf(
-             "delete from keyframe where layer = %d and name in (select name "
-             "from preset.keyframe where layer = 1) and name not in (%s);"
-             "insert or replace into keyframe select %d, name, at, case "
-             "typeof(value) when 'text' then replace(replace(value, "
-             "'{motolii}/', %Q), '{own}/', %Q) else value end, easing from "
-             "preset.keyframe where layer = 1 and name not in (%s);"
-             "insert or ignore into easing select * from preset.easing;",
-             layer, doc_preset_kept_out, layer, roots.first.c_str(),
-             roots.second.c_str(), doc_preset_kept_out));
-  doc_preset_detach(d);
+namespace {
+
+struct PresetRow {
+  int layer = 0;
+  std::string name;
+  double at = 0.0;
+  bool isText = false;
+  bool isNull = false;
+  double numVal = 0.0;
+  std::string textVal;
+  bool hasEasing = false;
+  std::string easing;
+};
+
+struct PresetData {
+  std::vector<PresetRow> rows;
+  std::vector<std::pair<std::string, std::string>> easings;
+};
+
+// Replaces all occurrences of `from` with `to` in `s`.
+std::string replace_all_str(std::string s, const std::string& from,
+                            const std::string& to) {
+  if (from.empty()) return s;
+  for (size_t pos = 0; (pos = s.find(from, pos)) != std::string::npos;
+       pos += to.size()) {
+    s.replace(pos, from.size(), to);
+  }
+  return s;
+}
+
+// Reads a preset SQLite file via an independent read-only connection so
+// doc_preset_put / doc_preset_paste can run freely inside an active undo act
+// without hitting SQLite's `ATTACH DATABASE inside transaction` restriction.
+bool read_preset_file(Doc& d, const char* path, PresetData& out) {
+  sqlite3* src = nullptr;
+  if (sqlite3_open_v2(path, &src, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+    d.error = src ? sqlite3_errmsg(src) : "could not open preset";
+    if (src) sqlite3_close(src);
+    return false;
+  }
+  sqlite3_stmt* q = nullptr;
+  if (sqlite3_prepare_v2(
+          src, "select layer, name, at, value, easing from keyframe", -1, &q,
+          nullptr) != SQLITE_OK) {
+    d.error = sqlite3_errmsg(src);
+    sqlite3_close(src);
+    return false;
+  }
+  while (sqlite3_step(q) == SQLITE_ROW) {
+    PresetRow r;
+    r.layer = sqlite3_column_int(q, 0);
+    if (const char* n = (const char*)sqlite3_column_text(q, 1)) r.name = n;
+    r.at = sqlite3_column_double(q, 2);
+    const int t = sqlite3_column_type(q, 3);
+    if (t == SQLITE_NULL) {
+      r.isNull = true;
+    } else if (t == SQLITE_TEXT) {
+      r.isText = true;
+      if (const char* v = (const char*)sqlite3_column_text(q, 3)) r.textVal = v;
+    } else {
+      r.numVal = sqlite3_column_double(q, 3);
+    }
+    if (sqlite3_column_type(q, 4) != SQLITE_NULL) {
+      r.hasEasing = true;
+      if (const char* e = (const char*)sqlite3_column_text(q, 4)) r.easing = e;
+    }
+    out.rows.push_back(std::move(r));
+  }
+  sqlite3_finalize(q);
+  q = nullptr;
+  if (sqlite3_prepare_v2(src, "select name, expression from easing", -1, &q,
+                         nullptr) == SQLITE_OK) {
+    while (sqlite3_step(q) == SQLITE_ROW) {
+      const char* n = (const char*)sqlite3_column_text(q, 0);
+      const char* e = (const char*)sqlite3_column_text(q, 1);
+      if (n) out.easings.emplace_back(n, e ? e : "");
+    }
+    sqlite3_finalize(q);
+  }
+  sqlite3_close(src);
+  return true;
+}
+
+bool is_preset_kept_out(const std::string& name) {
+  static const char* const kOut[] = {
+      "kind", "file", "text",   "shape",   "path",
+      "x",    "y",    "z",      "parent",  "element",
+  };
+  for (const char* k : kOut)
+    if (name == k) return true;
+  return false;
+}
+
+bool is_preset_link_prop(const std::string& name) {
+  static const char* const kLinks[] = {
+      "parent",     "mosh_with",    "copy_on", "connect",
+      "connect_to", "boolean_with", "trail",   "morph_to",
+  };
+  for (const char* k : kLinks)
+    if (name == k) return true;
+  return false;
+}
+
+bool exec_bind_insert_row(sqlite3* db, int targetLayer, const PresetRow& r,
+                          double at, bool forceNum, double forcedNum,
+                          const std::pair<std::string, std::string>& roots) {
+  sqlite3_stmt* st = nullptr;
+  const char* sql =
+      "insert or replace into keyframe(layer, name, at, value, easing) "
+      "values(?, ?, ?, ?, ?)";
+  if (sqlite3_prepare_v2(db, sql, -1, &st, nullptr) != SQLITE_OK) return false;
+  sqlite3_bind_int(st, 1, targetLayer);
+  sqlite3_bind_text(st, 2, r.name.c_str(), -1, SQLITE_TRANSIENT);
+  sqlite3_bind_double(st, 3, at);
+  if (forceNum) {
+    sqlite3_bind_double(st, 4, forcedNum);
+  } else if (r.isNull) {
+    sqlite3_bind_null(st, 4);
+  } else if (r.isText) {
+    std::string expanded =
+        replace_all_str(replace_all_str(r.textVal, "{motolii}/", roots.first),
+                        "{own}/", roots.second);
+    sqlite3_bind_text(st, 4, expanded.c_str(), -1, SQLITE_TRANSIENT);
+  } else {
+    sqlite3_bind_double(st, 4, r.numVal);
+  }
+  if (r.hasEasing)
+    sqlite3_bind_text(st, 5, r.easing.c_str(), -1, SQLITE_TRANSIENT);
+  else
+    sqlite3_bind_null(st, 5);
+  const bool ok = sqlite3_step(st) == SQLITE_DONE;
+  sqlite3_finalize(st);
   return ok;
+}
+
+}  // namespace
+
+bool doc_preset_put(Doc& d, int layer, const char* path) {
+  PresetData data;
+  if (!read_preset_file(d, path, data)) return false;
+  const auto roots = doc_preset_roots();
+  std::set<std::string> names;
+  for (const PresetRow& r : data.rows) {
+    if (r.layer == 1 && !is_preset_kept_out(r.name)) names.insert(r.name);
+  }
+  doc_act(d);
+  bool ok = d.act.ok;
+  for (const std::string& name : names) {
+    sqlite3_stmt* del = nullptr;
+    ok = ok &&
+         sqlite3_prepare_v2(d.file,
+                            "delete from keyframe where layer = ? and name = ?",
+                            -1, &del, nullptr) == SQLITE_OK;
+    if (del) {
+      sqlite3_bind_int(del, 1, layer);
+      sqlite3_bind_text(del, 2, name.c_str(), -1, SQLITE_TRANSIENT);
+      ok = ok && sqlite3_step(del) == SQLITE_DONE;
+      sqlite3_finalize(del);
+    }
+    if (!ok) break;
+  }
+  for (const PresetRow& r : data.rows) {
+    if (!ok) break;
+    if (r.layer != 1 || is_preset_kept_out(r.name)) continue;
+    ok = exec_bind_insert_row(d.file, layer, r, r.at, false, 0.0, roots);
+  }
+  for (const auto& [ename, expr] : data.easings) {
+    if (!ok) break;
+    sqlite3_stmt* st = nullptr;
+    ok = sqlite3_prepare_v2(
+             d.file,
+             "insert or ignore into easing(name, expression) values(?, ?)", -1,
+             &st, nullptr) == SQLITE_OK;
+    if (st) {
+      sqlite3_bind_text(st, 1, ename.c_str(), -1, SQLITE_TRANSIENT);
+      sqlite3_bind_text(st, 2, expr.c_str(), -1, SQLITE_TRANSIENT);
+      ok = ok && sqlite3_step(st) == SQLITE_DONE;
+      sqlite3_finalize(st);
+    }
+  }
+  if (!ok) {
+    if (d.error.empty()) d.error = sqlite3_errmsg(d.file);
+    d.act.ok = false;
+  } else {
+    doc_core_invalidate(d);
+  }
+  return doc_acted(d) && ok;
 }
 
 int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
                      int into, const char* before) {
-  // SQLite cannot attach a database inside a transaction.
-  if (d.act.depth)
-    return d.error = "a copy is pasted by itself, not within another act", 0;
+  PresetData data;
+  if (!read_preset_file(d, path, data)) return 0;
   const auto roots = doc_preset_roots();
-  if (!doc_preset_attach(d, path, true)) return 0;
-  double was = 0;
-  bool kind = false;
-  sqlite3_stmt* q = nullptr;
-  sqlite3_prepare_v2(d.file,
-                     "select name, value from preset.keyframe where layer = 1 "
-                     "and name in ('start', 'kind') and at = 0",
-                     -1, &q, nullptr);
-  while (q && sqlite3_step(q) == SQLITE_ROW) {
-    const char* col = (const char*)sqlite3_column_text(q, 0);
-    if (col && std::string(col) == "start")
-      was = sqlite3_column_double(q, 1);
-    else if (col)
-      kind = true;
+  double was = 0.0;
+  bool hasKind = false;
+  std::set<int> presetLayers;
+  std::set<std::pair<int, std::string>> animatedProps;
+  std::set<int> hasStartProp;
+  std::set<int> hasPosDurProp;
+  for (const PresetRow& r : data.rows) {
+    presetLayers.insert(r.layer);
+    if (r.layer == 1 && r.at == 0.0) {
+      if (r.name == "start" && !r.isText && !r.isNull) was = r.numVal;
+      if (r.name == "kind") hasKind = true;
+    }
+    if (r.at != 0.0 || r.hasEasing)
+      animatedProps.insert({r.layer, r.name});
+    if (r.name == "start") hasStartProp.insert(r.layer);
+    if (r.name == "duration" && !r.isText && !r.isNull && r.numVal > 0.0)
+      hasPosDurProp.insert(r.layer);
   }
-  sqlite3_finalize(q);
-  // SQL that creates one new layer for each layer in the copy and records the
-  // old and the new number in pasted_as.
-  std::string made_all;
-  sqlite3_prepare_v2(
-      d.file, "select distinct layer from preset.keyframe order by layer", -1,
-      &q, nullptr);
-  while (q && sqlite3_step(q) == SQLITE_ROW) {
-    const int k = sqlite3_column_int(q, 0);
-    char* one =
-        into && k == 1
-            ? sqlite3_mprintf("insert into pasted_as values(1, %d);", into)
-            : sqlite3_mprintf(
-                  "insert into layer default values; insert into pasted_as "
-                  "values(%d, last_insert_rowid());",
-                  k);
-    made_all += one;
-    sqlite3_free(one);
-  }
-  sqlite3_finalize(q);
-  int made = 0;
+  if (!hasKind) return d.error = "that is no copy of a layer", 0;
+
   const double by = now - was;
-  if (!kind)
-    d.error = "that is no copy of a layer";
-  else if (
-      doc_change(
-          d,
-          sqlite3_mprintf(
-              "create temp table if not exists pasted_as(was integer, id "
-              "integer); delete from pasted_as;%s%s"
-              "insert into keyframe select p.id, name, case when exists "
-              "(select 1 from preset.keyframe as o where o.layer = f.layer and "
-              "o.name = f.name and (o.at <> 0 or o.easing is not null)) then "
-              "at + %!.17g else at end,"
-              " case when name = 'start' then max(0, value + %!.17g) when "
-              "typeof(value) = 'text' then replace(replace(value, "
-              "'{motolii}/', %Q), '{own}/', %Q) else value end, easing from "
-              "preset.keyframe as f join pasted_as as p on p.was = f.layer "
-              "where p.id != %d;"
-              // A layer without a stored start began at time 0: give it a start
-              // so that it begins later by the same amount as the rest.
-              "insert into keyframe(layer, name, at, value) select p.id, "
-              "'start', 0, max(0, %!.17g) from pasted_as as p where %!.17g > 0 "
-              "and p.id != %d"
-              " and not exists (select 1 from preset.keyframe where layer = "
-              "p.was and name = 'start');"
-              "insert or replace into keyframe(layer, name, at, value) select "
-              "p.id, 'duration', 0, 5.0 from pasted_as as p where p.id != %d "
-              "and not exists (select 1 from keyframe where layer = p.id and "
-              "name = 'duration' and value > 0);"
-              "update keyframe set value = (select id from pasted_as where was "
-              "= cast(keyframe.value as integer)) where layer in (select id "
-              "from pasted_as) and layer != %d"
-              " and layer != (select id from pasted_as where was = 1) and name "
-              "in (%s) and cast(value as integer) in (select was from "
-              "pasted_as);"
-              "insert or ignore into easing select * from preset.easing;%s",
-              before, made_all.c_str(), by, by, roots.first.c_str(),
-              roots.second.c_str(), into, by, by, into, into, into,
-              doc_preset_links, also)))
-    doc_rows(d, sqlite3_mprintf("select id from pasted_as where was = 1"),
-             [&](sqlite3_stmt* row) { made = sqlite3_column_int(row, 0); });
-  doc_preset_detach(d);
-  return made;
+  doc_act(d);
+  bool ok = d.act.ok;
+  if (ok && before && *before) {
+    ok = sqlite3_exec(d.file, before, nullptr, nullptr, nullptr) == SQLITE_OK;
+  }
+  std::map<int, int> pastedAs;
+  if (ok) {
+    ok = sqlite3_exec(
+             d.file,
+             "create temp table if not exists pasted_as(was integer, id "
+             "integer); delete from pasted_as;",
+             nullptr, nullptr, nullptr) == SQLITE_OK;
+  }
+  for (int k : presetLayers) {
+    if (!ok) break;
+    int newId = 0;
+    if (into && k == 1) {
+      newId = into;
+    } else {
+      ok = sqlite3_exec(d.file, "insert into layer default values;", nullptr,
+                        nullptr, nullptr) == SQLITE_OK;
+      if (ok) newId = (int)sqlite3_last_insert_rowid(d.file);
+    }
+    if (ok) {
+      pastedAs[k] = newId;
+      char* rec = sqlite3_mprintf("insert into pasted_as values(%d, %d);", k,
+                                  newId);
+      ok = sqlite3_exec(d.file, rec, nullptr, nullptr, nullptr) == SQLITE_OK;
+      sqlite3_free(rec);
+    }
+  }
+  const int rootNewId = pastedAs.count(1) ? pastedAs[1] : 0;
+  for (const PresetRow& r : data.rows) {
+    if (!ok) break;
+    const int targetId = pastedAs[r.layer];
+    if (targetId == into) continue;
+    const bool isAnim = animatedProps.count({r.layer, r.name}) != 0;
+    // Clamp shifted keyframe timestamps to >= 0.0 so negative ghost keyframes
+    // can never be inserted when pasting earlier than the source's start.
+    const double nextAt = isAnim ? std::max(0.0, r.at + by) : r.at;
+    bool forceNum = false;
+    double forcedNum = 0.0;
+    if (r.name == "start" && !r.isText && !r.isNull) {
+      forceNum = true;
+      forcedNum = std::max(0.0, r.numVal + by);
+    } else if (targetId != rootNewId && is_preset_link_prop(r.name) &&
+               !r.isText && !r.isNull) {
+      const int refWas = (int)std::lround(r.numVal);
+      const auto it = pastedAs.find(refWas);
+      if (it != pastedAs.end()) {
+        forceNum = true;
+        forcedNum = (double)it->second;
+      }
+    }
+    ok = exec_bind_insert_row(d.file, targetId, r, nextAt, forceNum, forcedNum,
+                              roots);
+  }
+  for (const auto& [wasId, newId] : pastedAs) {
+    if (!ok) break;
+    if (newId == into) continue;
+    if (by > 0.0 && !hasStartProp.count(wasId)) {
+      PresetRow sr;
+      sr.name = "start";
+      ok = exec_bind_insert_row(d.file, newId, sr, 0.0, true, std::max(0.0, by),
+                                roots);
+    }
+    if (ok && !hasPosDurProp.count(wasId)) {
+      PresetRow dr;
+      dr.name = "duration";
+      ok = exec_bind_insert_row(d.file, newId, dr, 0.0, true,
+                                core::kDefaultLayerDuration, roots);
+    }
+  }
+  for (const auto& [ename, expr] : data.easings) {
+    if (!ok) break;
+    sqlite3_stmt* st = nullptr;
+    ok = sqlite3_prepare_v2(
+             d.file,
+             "insert or ignore into easing(name, expression) values(?, ?)", -1,
+             &st, nullptr) == SQLITE_OK;
+    if (st) {
+      sqlite3_bind_text(st, 1, ename.c_str(), -1, SQLITE_TRANSIENT);
+      sqlite3_bind_text(st, 2, expr.c_str(), -1, SQLITE_TRANSIENT);
+      ok = ok && sqlite3_step(st) == SQLITE_DONE;
+      sqlite3_finalize(st);
+    }
+  }
+  if (ok && also && *also) {
+    ok = sqlite3_exec(d.file, also, nullptr, nullptr, nullptr) == SQLITE_OK;
+  }
+  if (!ok) {
+    if (d.error.empty()) d.error = sqlite3_errmsg(d.file);
+    d.act.ok = false;
+  } else {
+    doc_core_invalidate(d);
+  }
+  return doc_acted(d) && ok ? rootNewId : 0;
 }
 
 bool doc_preset_keep(Doc& d, int layer, const std::string& name,

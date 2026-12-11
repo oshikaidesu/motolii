@@ -38,9 +38,15 @@ bool doc_key_word(Doc& d, int layer, const char* name, double at,
 // Hold.
 bool doc_key_many(Doc& d, int layer, const char* name, int n, const double* at,
                   const double* is, const char* easing = nullptr);
+// Resolves `at` to the exact stored keyframe timestamp on `(layer, name)`,
+// tolerating sub-half-frame float drift (`0.49 / fps`) so edits, unkey and
+// easing always target the same existing key instead of creating duplicates.
+bool doc_resolve_key_at(Doc& d, int layer, const char* name, double at,
+                        double* exact);
+
 // Returns the number of keyframes of a property. With `at` of 0 or more,
-// returns instead whether the property has a keyframe at exactly that time, as
-// 1 or 0.
+// returns instead whether the property has a keyframe at that time (within
+// sub-half-frame tolerance), as 1 or 0.
 int doc_keys(Doc& d, int layer, const char* name, double at = -1.0);
 
 // The operations the app calls to change a property at a time, following the

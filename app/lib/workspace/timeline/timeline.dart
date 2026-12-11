@@ -229,6 +229,7 @@ class _TimelinePaneState extends State<TimelinePane>
   double _startClockSec = 0.0;
   double _slowFrame = 0.0;
   Duration? _slowLastTick;
+  Duration _seekStartedAt = Duration.zero;
 
   void _pauseFollow() {
     if (workspace?.playing == true) _followPaused = true;
@@ -244,6 +245,7 @@ class _TimelinePaneState extends State<TimelinePane>
     _seenSeekEpoch = ws.playhead.seekEpoch;
     _clockCaughtUp = false;
     _startClockSec = documentNow(ws) ?? 0.0;
+    _seekStartedAt = Duration.zero;
     _slowFrame = ws.frame.toDouble();
     _slowLastTick = null;
   }
@@ -258,6 +260,7 @@ class _TimelinePaneState extends State<TimelinePane>
       _seenSeekEpoch = ws.playhead.seekEpoch;
       _clockCaughtUp = false;
       _startClockSec = documentNow(ws) ?? 0.0;
+      _seekStartedAt = Duration.zero;
       _slowFrame = ws.frame.toDouble();
       _slowLastTick = null;
     } else if (!ws.playing && _ticker.isActive) {
@@ -277,6 +280,7 @@ class _TimelinePaneState extends State<TimelinePane>
       _seenSeekEpoch = ws.playhead.seekEpoch;
       _startFrame = ws.frame;
       _startClockSec = documentNow(ws) ?? 0.0;
+      _seekStartedAt = e;
       _slowFrame = ws.frame.toDouble();
       _clockCaughtUp = false;
     }
@@ -310,20 +314,21 @@ class _TimelinePaneState extends State<TimelinePane>
     final nowSec = documentNow(ws) ?? 0.0;
     final candidate = math.max(0, (nowSec * fps).round());
     final rewindingFromEnd = loopOn && _startFrame >= endF;
-    // Ignore stale pre-rewind snapshot frames right after play starts so a
-    // rewind from the end or slow first video seek never triggers false instant stop.
+    // Ignore stale pre-seek/pre-rewind snapshot frames until the engine clock
+    // actually reaches the requested frame (measured from `_seekStartedAt`).
     if (!_clockCaughtUp) {
+      final elapsedMs = (e - _seekStartedAt).inMilliseconds;
       if (rewindingFromEnd) {
-        if (candidate < endF || (nowSec - _startClockSec).abs() > 1e-4) {
+        if (candidate < endF ||
+            (_seekStartedAt == Duration.zero &&
+                (nowSec - _startClockSec).abs() > 1e-4)) {
           _clockCaughtUp = true;
-        } else if (e.inMilliseconds < 600) {
+        } else if (elapsedMs < 600) {
           return;
         } else {
           _clockCaughtUp = true;
         }
-      } else if ((candidate - _startFrame).abs() <= 4 ||
-          (nowSec - _startClockSec).abs() > 1e-4 ||
-          e.inMilliseconds > 300) {
+      } else if ((candidate - _startFrame).abs() <= 4 || elapsedMs > 300) {
         _clockCaughtUp = true;
       } else {
         return;

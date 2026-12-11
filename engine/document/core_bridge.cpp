@@ -1262,8 +1262,25 @@ bool doc_retime_layer_keys(Doc& d, int layer, double pivot, double scale,
           std::vector<std::string> out;
           for (auto& [pname, p] : props) {
             if (!p.is_keyed()) continue;
-            for (core::Keyframe& kf : p.keyframes)
-              kf.time = pivot + (kf.time - pivot) * scale + offset;
+            for (core::Keyframe& kf : p.keyframes) {
+              kf.time = std::max(0.0, pivot + (kf.time - pivot) * scale + offset);
+            }
+            // If clamping to 0.0 collided multiple earlier keys at the exact
+            // same timestamp, keep the last (latest-original) key per timestamp
+            // so SQLite PRIMARY KEY (layer, name, at) never conflicts.
+            std::stable_sort(p.keyframes.begin(), p.keyframes.end(),
+                             [](const core::Keyframe& a, const core::Keyframe& b) {
+                               return a.time < b.time;
+                             });
+            std::vector<core::Keyframe> dedup;
+            dedup.reserve(p.keyframes.size());
+            for (core::Keyframe& kf : p.keyframes) {
+              if (!dedup.empty() && dedup.back().time == kf.time)
+                dedup.back() = std::move(kf);
+              else
+                dedup.push_back(std::move(kf));
+            }
+            p.keyframes = std::move(dedup);
             finalize_single_prop(props, pname, p);
             out.push_back(pname);
           }

@@ -38,6 +38,10 @@ struct Heard {
   std::chrono::steady_clock::time_point queried_at{};
   // Last volume applied to playbin via g_object_set; negative means unset.
   double last_volume = -1.0;
+  // Last speed applied to playbin so live speed changes trigger an immediate re-seek.
+  double last_speed = 0.0;
+  // Wall-clock time of the previous frame update for discontinuous jump detection.
+  std::chrono::steady_clock::time_point last_frame_at{};
   // The position in the file, in seconds, that the current time gives. It is -1
   // when the sound is not to be heard.
   double wanted = -1.0;

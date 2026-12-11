@@ -22,7 +22,7 @@ class SlipEdit extends ChangeNotifier {
 
   final TimelineMediaCache _media;
 
-  // Immutable drag-start snapshot of the video's extent and speed.
+  // Immutable drag-start snapshot of the video's extent and signed speed.
   (int, int)? _whole;
   double _speed = 1.0;
 
@@ -38,26 +38,27 @@ class SlipEdit extends ChangeNotifier {
     }
     final seconds = _media.secondsOf(ws, media.file);
     if (seconds == null || seconds <= 0) return null;
-    final rate =
-            ws.composition.frameRate /
-            switch (media.speed.abs()) {
-              0 => 1,
-              final s => s,
-            },
-        from = l.inF - media.begin * rate;
+    final absSpeed = media.speed.abs() < 1e-4 ? 1.0 : media.speed.abs();
+    final rate = ws.composition.frameRate / absSpeed;
+    if (media.speed < 0) {
+      // Reverse playback runs from `begin + clipSpan` down to `begin` over [inF, outF],
+      // so source t=0 sits at `outF + begin * rate` and source t=seconds sits to the left.
+      final to = l.outF + media.begin * rate;
+      return ((to - seconds * rate).round(), to.round());
+    }
+    final from = l.inF - media.begin * rate;
     return (from.round(), (from + seconds * rate).round());
   }
 
-  double _speedOf(WorkspaceController ws, int t) =>
-      switch ((layerValue(ws, t, 'speed', 0) ?? 1).abs()) {
-        0 => 1,
-        final s => s,
-      };
+  double _signedSpeedOf(WorkspaceController ws, int t) {
+    final raw = layerValue(ws, t, 'speed', 0) ?? 1.0;
+    return raw.abs() < 1e-4 ? 1.0 : raw;
+  }
 
   /// Remembers where the whole source of [l] lies as a drag of its bar starts.
   void start(WorkspaceController ws, Layer l) {
     _whole = wholeOf(ws, l);
-    _speed = _whole == null ? 1.0 : _speedOf(ws, l.id);
+    _speed = _whole == null ? 1.0 : _signedSpeedOf(ws, l.id);
   }
 
   /// Slips the layer [t] by [by] frames from where the drag started, as far as its source reaches.
@@ -75,10 +76,17 @@ class SlipEdit extends ChangeNotifier {
       math.min(0, barOut - whole.$2),
       math.max(0, barIn - whole.$1),
     );
-    ws.live.updateBarPart(
-      'begin',
-      (barIn - whole.$1 - to) * _speed / ws.composition.frameRate,
-    );
+    final absSpeed = _speed.abs();
+    final nextBegin = _speed < 0
+        ? math.max(
+            0.0,
+            (whole.$2 + to - barOut) * absSpeed / ws.composition.frameRate,
+          )
+        : math.max(
+            0.0,
+            (barIn - whole.$1 - to) * absSpeed / ws.composition.frameRate,
+          );
+    ws.live.updateBarPart('begin', nextBegin);
     notifyListeners();
   }
 }

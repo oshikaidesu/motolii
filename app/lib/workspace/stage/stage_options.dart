@@ -419,19 +419,22 @@ class _ReadoutState extends State<_Readout> {
               style: TextStyles.name(Grey.g95)
                   .copyWith(fontWeight: FontWeight.w600),
             ),
-            // A camera layer, while its bar covers the current frame, has no size: only its name is shown.
-            if (box == null &&
-                !(l.kind == LayerKind.camera &&
-                    (scene.layer(l.id)?.live(scene.frame) ?? false)))
+            // Distinguish time-range absence, hidden state, audio, 2D-in-freeEye,
+            // and live non-boxed layers (groups, lights, environments, cameras).
+            if (l.kind == LayerKind.audio ||
+                l.hidden ||
+                !(scene.layer(l.id)?.live(scene.frame) ?? false) ||
+                (box == null && ws.freeEye && l.kind.hasTransformBox))
               Padding(
                 padding: EdgeInsets.only(left: Shape.s(10)),
                 child: Text(
                   l.kind == LayerKind.audio
                       ? 'No picture'
-                      : ws.freeEye &&
-                            (scene.layer(l.id)?.live(scene.frame) ?? false)
-                      ? 'In Camera View'
-                      : 'Not on this frame',
+                      : l.hidden
+                      ? 'Hidden'
+                      : !(scene.layer(l.id)?.live(scene.frame) ?? false)
+                      ? 'Not on this frame'
+                      : 'In Camera View',
                   style: TextStyles.label(Grey.g56),
                 ), // A 2D layer shows only through the camera, as in After Effects' working views.
               )

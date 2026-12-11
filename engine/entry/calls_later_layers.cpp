@@ -110,7 +110,7 @@ int handle_create(LaterContext& ctx) {
 
 int handle_duplicate(LaterContext& ctx) {
   return ctx.m->later.last_added =
-             changes(ctx.m, doc_copy_above(doc(ctx.m), ctx.layer));
+             changes(ctx.m, doc_copy_above(doc(ctx.m), ctx.layer, ctx.number));
 }
 
 int handle_split(LaterContext& ctx) {

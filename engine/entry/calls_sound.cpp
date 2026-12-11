@@ -120,15 +120,19 @@ int motolii_loudness_over(Motolii* m, int layer, double from, double to, int n,
   if (all->empty()) return 0;
   return by_look(m, [&] {
     Doc& d = *m->d;
-    const auto [start, begin, speed, lasts] = video_clock(d, target);
+    const auto clk = video_clock(d, target);
     for (int i = 0; i < n; ++i) {
-      const double s = from + (to - from) * i / n,
-                   own = begin + (s - start) * speed;
+      const double s = from + (to - from) * i / n;
+      if (s < clk.start || (clk.lasts >= 0.0 && s >= clk.start + clk.lasts)) {
+        db[i] = -100.f;
+        continue;
+      }
+      const double own =
+          clk.speed < 0.0
+              ? clk.begin + (clk.start + clk.lasts - s) * (-clk.speed)
+              : clk.begin + (s - clk.start) * clk.speed;
       const long k = std::lround(own * 100.0);
-      db[i] = s < start || (lasts >= 0.0 && s >= start + lasts) || k < 0 ||
-                      k >= (long)all->size()
-                  ? -100.f
-                  : (*all)[(size_t)k];
+      db[i] = k < 0 || k >= (long)all->size() ? -100.f : (*all)[(size_t)k];
     }
     return n;
   });
@@ -163,7 +167,10 @@ int motolii_sound_spectrum(Motolii* m, int layer, double at, float* out,
   if (at < clk.start || (clk.lasts >= 0.0 && at >= clk.start + clk.lasts)) {
     return 0;
   }
-  const double own = clk.begin + (at - clk.start) * clk.speed;
+  const double own =
+      clk.speed < 0.0
+          ? clk.begin + (clk.start + clk.lasts - at) * (-clk.speed)
+          : clk.begin + (at - clk.start) * clk.speed;
   if (own < 0.0) return 0;
   const SoundRead* r = sound_of(file, false);
   if (!r) return 0;
@@ -210,9 +217,11 @@ bool duck(Motolii* m, int layer) {
     // Map project time to the video's own time as in motolii_loudness_over.
     for (size_t i = 0; i < loud.size(); ++i) {
       const double s = from + (double)i / rate;
-      const long k = std::lround((begin + (s - start) * speed) * 100.0);
-      if (s >= start && s < start + its && k >= 0 &&
-          k < (long)all->size() && (*all)[(size_t)k] > -30.f)
+      if (s < start || s >= start + its) continue;
+      const double own = speed < 0.0 ? begin + (start + its - s) * (-speed)
+                                     : begin + (s - start) * speed;
+      const long k = std::lround(own * 100.0);
+      if (k >= 0 && k < (long)all->size() && (*all)[(size_t)k] > -30.f)
         loud[i] = any = true;
     }
   }
@@ -276,7 +285,10 @@ int motolii_strikes(Motolii* m, int layer, double rise, int own, double* at,
     const auto [start, begin, speed, lasts] = video_clock(d, layer);
     int n = 0;
     for (const double t : struck) {
-      const double when = speed == 0.0 ? -1.0 : start + (t - begin) / speed;
+      const double when = speed == 0.0 ? -1.0
+                          : speed < 0.0
+                              ? start + lasts - (t - begin) / (-speed)
+                              : start + (t - begin) / speed;
       if (when < start || (lasts >= 0.0 && when >= start + lasts)) continue;
       if (n < room) at[n] = when;
       ++n;

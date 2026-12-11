@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <random>
 #include <string>
@@ -20,6 +21,7 @@
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
 #include "document/edit/parent.h"
+#include "document/edit/presets.h"
 #include "document/edit/time_edit.h"
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/shown.h"
@@ -759,6 +761,125 @@ TEST(TimelineInvariants, BlindAuditEdgeCasesHold) {
   // 6. doc_usual("layer_length") matches kDefaultLayerDuration.
   EXPECT_NEAR(doc_usual(*mc.d, "layer_length"), core::kDefaultLayerDuration,
               1e-6);
+}
+
+TEST(TimelineInvariants, BasicVideoEditorFixesHold) {
+  MessyCompDoc mc;
+
+  // 1. Group Duplicate (doc_copy_above + optional shift) copies descendants
+  // with remapped parent IDs in one undo step.
+  const int grp = doc_add(*mc.d, "shape", "null");
+  const int cEarly = doc_add(*mc.d, "shape", "rect");
+  const int cSpan = doc_add(*mc.d, "shape", "circle");
+  ASSERT_TRUE(doc_set(*mc.d, grp, "start", 1.0));
+  ASSERT_TRUE(doc_set(*mc.d, grp, "duration", 6.0));
+  ASSERT_TRUE(doc_set(*mc.d, cEarly, "start", 1.0));
+  ASSERT_TRUE(doc_set(*mc.d, cEarly, "duration", 1.5));
+  ASSERT_TRUE(doc_set(*mc.d, cSpan, "start", 1.0));
+  ASSERT_TRUE(doc_set(*mc.d, cSpan, "duration", 5.0));
+  ASSERT_TRUE(doc_parent(*mc.d, cEarly, grp));
+  ASSERT_TRUE(doc_parent(*mc.d, cSpan, grp));
+  mc.SyncShown();
+  const CompSnapshot beforeDup = Capture(*mc.d);
+
+  const int dupGrp = doc_copy_above(*mc.d, grp, 2.0);
+  ASSERT_GT(dupGrp, 0) << mc.d->error;
+  const std::vector<int> dupKids = doc_under(*mc.d, dupGrp);
+  ASSERT_EQ(dupKids.size(), 2u);
+  EXPECT_NEAR(doc_number(*mc.d, dupGrp, "start", 0.0, 0.0), 3.0, 1e-6);
+  for (int dk : dupKids) {
+    EXPECT_EQ((int)doc_number(*mc.d, dk, "parent", 0.0, 0.0), dupGrp);
+    EXPECT_NEAR(doc_number(*mc.d, dk, "start", 0.0, 0.0), 3.0, 1e-6);
+  }
+  ASSERT_TRUE(doc_undo(*mc.d));
+  ExpectSnapshotEqual(beforeDup, Capture(*mc.d), "group dup undo");
+
+  // 2. Group Split partitions & splits descendants across cut time in 1 undo.
+  const int splitGrp = doc_split(*mc.d, grp, 3.5);
+  ASSERT_GT(splitGrp, 0);
+  EXPECT_NEAR(doc_lasts(*mc.d, grp), 2.5, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, splitGrp, "start", 0.0, 0.0), 3.5, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, splitGrp), 3.5, 1e-6);
+  // cEarly (1..2.5) stays in first half only; cSpan (1..6) splits into both halves.
+  EXPECT_EQ(doc_under(*mc.d, grp).size(), 2u);
+  const std::vector<int> splitKids = doc_under(*mc.d, splitGrp);
+  ASSERT_EQ(splitKids.size(), 1u);
+  EXPECT_NEAR(doc_number(*mc.d, splitKids[0], "start", 0.0, 0.0), 3.5, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, splitKids[0]), 2.5, 1e-6);
+  EXPECT_NEAR(doc_lasts(*mc.d, cSpan), 2.5, 1e-6);
+  ASSERT_TRUE(doc_undo(*mc.d));
+  ExpectSnapshotEqual(beforeDup, Capture(*mc.d), "group split undo");
+
+  // 3. Paste Style (doc_preset_put) and Paste Layer (doc_preset_paste) succeed
+  // inside an active doc_act (d.act.depth > 0) and clamp negative keyframe times.
+  const int styled = doc_add(*mc.d, "shape", "rect");
+  const int target1 = doc_add(*mc.d, "shape", "circle");
+  const int target2 = doc_add(*mc.d, "shape", "rect");
+  ASSERT_TRUE(doc_set(*mc.d, styled, "opacity", 0.42));
+  ASSERT_TRUE(doc_set(*mc.d, styled, "start", 4.0));
+  ASSERT_TRUE(doc_key(*mc.d, styled, "x", 2.0, 0.7));
+  ASSERT_TRUE(doc_key(*mc.d, styled, "x", 5.0, 0.9));
+  const std::string stylePath =
+      (std::filesystem::temp_directory_path() / "motolii_test_style.motolii")
+          .generic_string();
+  const std::string thingPath =
+      (std::filesystem::temp_directory_path() / "motolii_test_thing.motolii")
+          .generic_string();
+  ASSERT_TRUE(doc_preset_save(*mc.d, styled, stylePath.c_str(), false));
+  ASSERT_TRUE(doc_preset_save(*mc.d, styled, thingPath.c_str(), true));
+  doc_act(*mc.d);
+  EXPECT_TRUE(doc_preset_put(*mc.d, target1, stylePath.c_str()));
+  EXPECT_TRUE(doc_preset_put(*mc.d, target2, stylePath.c_str()));
+  const int pasted = doc_preset_paste(*mc.d, thingPath.c_str(), 1.0);
+  EXPECT_GT(pasted, 0);
+  ASSERT_TRUE(doc_acted(*mc.d));
+  EXPECT_NEAR(doc_number(*mc.d, target1, "opacity", 0.0, 1.0), 0.42, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, target2, "opacity", 0.0, 1.0), 0.42, 1e-6);
+  for (double kt : doc_key_times(*mc.d, pasted, "x")) {
+    EXPECT_GE(kt, 0.0);
+  }
+  std::error_code ec;
+  std::filesystem::remove(stylePath, ec);
+  std::filesystem::remove(thingPath, ec);
+
+  // 4. Float-drifted keyframe writes overwrite the existing key instead of
+  // creating duplicate nearby keyframes; retiming clamps >= 0 without collision.
+  const int kfLayer = doc_add(*mc.d, "shape", "rect");
+  ASSERT_TRUE(doc_key(*mc.d, kfLayer, "x", 0.0, 0.1));
+  ASSERT_TRUE(doc_key(*mc.d, kfLayer, "x", 0.30000000000000004, 0.5));
+  ASSERT_TRUE(doc_key(*mc.d, kfLayer, "x", 0.3, 0.8));
+  EXPECT_EQ(doc_keys(*mc.d, kfLayer, "x"), 2);
+  EXPECT_NEAR(doc_number(*mc.d, kfLayer, "x", 0.3, 0.0), 0.8, 1e-6);
+  ASSERT_TRUE(doc_retime_layer_keys(*mc.d, kfLayer, 0.0, 1.0, -5.0));
+  for (double kt : doc_key_times(*mc.d, kfLayer, "x")) {
+    EXPECT_GE(kt, 0.0);
+  }
+
+  // 5. Reparenting / ungrouping preserves parent's scale_x and scale_y.
+  const int scaledParent = doc_add(*mc.d, "shape", "null");
+  const int scaledChild = doc_add(*mc.d, "shape", "rect");
+  ASSERT_TRUE(doc_set(*mc.d, scaledParent, "scale_x", 2.0));
+  ASSERT_TRUE(doc_set(*mc.d, scaledParent, "scale_y", 0.5));
+  ASSERT_TRUE(doc_set(*mc.d, scaledChild, "scale_x", 1.5));
+  ASSERT_TRUE(doc_set(*mc.d, scaledChild, "scale_y", 1.2));
+  ASSERT_TRUE(doc_write_number(*mc.d, scaledChild, "parent", scaledParent));
+  mc.SyncShown();
+  ASSERT_TRUE(doc_parent(*mc.d, scaledChild, 0));
+  EXPECT_NEAR(doc_number(*mc.d, scaledChild, "scale_x", 0.0, 1.0), 3.0, 1e-5);
+  EXPECT_NEAR(doc_number(*mc.d, scaledChild, "scale_y", 0.0, 1.0), 0.6, 1e-5);
+
+  // 6. doc_extract skips locked layers instead of aborting the whole edit.
+  const int lockedBg = doc_add(*mc.d, "shape", "rect");
+  const int unlockedFg = doc_add(*mc.d, "shape", "rect");
+  ASSERT_TRUE(doc_set(*mc.d, lockedBg, "start", 0.0));
+  ASSERT_TRUE(doc_set(*mc.d, lockedBg, "duration", 10.0));
+  ASSERT_TRUE(doc_set(*mc.d, lockedBg, "lock", 1.0));
+  ASSERT_TRUE(doc_set(*mc.d, unlockedFg, "start", 5.0));
+  ASSERT_TRUE(doc_set(*mc.d, unlockedFg, "duration", 5.0));
+  ASSERT_TRUE(doc_work_is(*mc.d, 1.0, 3.0));
+  ASSERT_TRUE(doc_extract(*mc.d));
+  EXPECT_NEAR(doc_lasts(*mc.d, lockedBg), 10.0, 1e-6);
+  EXPECT_NEAR(doc_number(*mc.d, unlockedFg, "start", 0.0, 0.0), 3.0, 1e-6);
 }
 
 }  // namespace

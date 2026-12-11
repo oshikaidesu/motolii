@@ -39,22 +39,32 @@ bool doc_parent(Doc& d, int layer, double to) {
   const double now = d.stage ? d.stage->now : 0.0;
   // Sums how far non-each parents turn the layer and multiply its size,
   // matching doc_above() so `each` groups never cause asymmetric jumps.
-  const auto chain = [&](int up, double* turn, double* size) {
-    *turn = 0.0, *size = 1.0;
+  struct ChainScale {
+    double turn = 0.0;
+    double size = 1.0;
+    double sx = 1.0;
+    double sy = 1.0;
+    double sz = 1.0;
+  };
+  const auto chain = [&](int up) {
+    ChainScale cs;
     for (int n = 0;
          up && n < 64 &&
          (d.on_stage.shown.count(up) || !doc_literal_word(d, up, "kind").empty());
          up = (int)doc_number(d, up, "parent", 0, 0), ++n) {
       if (doc_group_is_each(d, up)) continue;
-      *turn += doc_number(d, up, "rotate", now, 0);
-      *size *= doc_number(d, up, "size", now, 1);
+      cs.turn += doc_number(d, up, "rotate", now, 0);
+      cs.size *= doc_number(d, up, "size", now, 1);
+      cs.sx *= doc_number(d, up, "scale_x", now, 1);
+      cs.sy *= doc_number(d, up, "scale_y", now, 1);
+      cs.sz *= doc_number(d, up, "scale_z", now, 1);
     }
+    return cs;
   };
   const int oldParent = (int)doc_number(d, layer, "parent", 0, 0);
   const int newParent = (int)to;
-  double turnWas, sizeWas, turnTo, sizeTo;
-  chain(oldParent, &turnWas, &sizeWas);
-  chain(newParent, &turnTo, &sizeTo);
+  const ChainScale wasChain = chain(oldParent);
+  const ChainScale toChain = chain(newParent);
 
   // Capture total additive `each` shift affecting `layer` at timestamp `t`
   // (covers direct parents, ancestor Each groups, and linked Each groups),
@@ -100,21 +110,35 @@ bool doc_parent(Doc& d, int layer, double to) {
     for (const double at : keys)
       ok = ok && doc_write_key_value(d, layer, xyz[k], at, compensated(at)[k]);
   }
-  const double turnBy = turnWas - turnTo;
+  const double turnBy = wasChain.turn - toChain.turn;
   if (ok && turnBy != 0.0)
     ok = doc_keys(d, layer, "rotate")
              ? doc_transform_prop(d, layer, "rotate", 1.0, turnBy)
              : doc_set(d, layer, "rotate",
                        doc_number(d, layer, "rotate", now, 0) + turnBy);
-  // A layer without a size property, such as a camera, is skipped here.
-  if (ok && doc_knows(d, layer, "size") && std::fabs(sizeTo) > 1e-6 &&
-      std::fabs(sizeWas - sizeTo) > 1e-6) {
-    const double ratio = std::clamp(sizeWas / sizeTo, 1e-3, 1e4);
-    ok = doc_keys(d, layer, "size")
-             ? doc_transform_prop(d, layer, "size", ratio, 0.0)
-             : doc_set(d, layer, "size",
-                       std::clamp(size * ratio, 1e-3, 1e4));
-  }
+  // Transfer `size` and per-axis `scale_x`/`scale_y`/`scale_z` independently
+  // so ungrouping or reparenting preserves visual size under both uniform
+  // `size` and stage/inspector axis scales.
+  const auto transferScale = [&](const char* prop, double wasS, double toS,
+                                 double minVal, double maxVal) {
+    if (!ok || !doc_knows(d, layer, prop) || std::fabs(toS) <= 1e-6 ||
+        std::fabs(wasS - toS) <= 1e-6)
+      return;
+    const double ratio = std::clamp(wasS / toS, -1e4, 1e4);
+    if (std::fabs(ratio) < 1e-4) return;
+    if (doc_keys(d, layer, prop)) {
+      ok = doc_transform_prop(d, layer, prop, ratio, 0.0);
+    } else {
+      const double cur = doc_number(d, layer, prop, now, 1.0);
+      ok = doc_set(d, layer, prop, std::clamp(cur * ratio, minVal, maxVal));
+    }
+  };
+  transferScale("size", wasChain.size, toChain.size, 1e-3, 1e4);
+  transferScale("scale_x", wasChain.sx, toChain.sx, -1e4, 1e4);
+  transferScale("scale_y", wasChain.sy, toChain.sy, -1e4, 1e4);
+  if (doc_number(d, layer, "scale_z", now, 0.0) != 0.0 ||
+      doc_keys(d, layer, "scale_z"))
+    transferScale("scale_z", wasChain.sz, toChain.sz, -1e4, 1e4);
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok;
 }

@@ -18,38 +18,6 @@
 
 namespace motolii {
 
-namespace {
-
-// Resolves `at` to the exact stored keyframe timestamp in SQLite, tolerating
-// sub-half-frame float drift (e.g. JSON round-trip, doc_keys_by ±1e7 shift, or
-// off-grid timestamps) so unkey/easing never miss and duplicate keyframes.
-bool doc_resolve_key_at(Doc& d, int layer, const char* name, double at,
-                        double* exact) {
-  if (doc_keys(d, layer, name, at) > 0) {
-    *exact = at;
-    return true;
-  }
-  const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
-  const double tol = 0.49 / fps;
-  const core::Property* p = doc_core_prop(d, layer, std::string_view(name));
-  if (!p || !p->hasNumeric) return false;
-  bool found = false;
-  double bestDist = tol;
-  const size_t n = p->key_count();
-  for (size_t i = 0; i < n; ++i) {
-    const double t = p->key_time(i);
-    const double dist = std::fabs(t - at);
-    if (dist <= tol && (!found || dist < bestDist)) {
-      bestDist = dist;
-      *exact = t;
-      found = true;
-    }
-  }
-  return found;
-}
-
-}  // namespace
-
 bool doc_unkey(Doc& d, int layer, const char* name, double at) {
   if (!doc_knows(d, layer, name)) return false;
   double exact = at;

@@ -56,9 +56,12 @@ int duckLayer(WorkspaceController ws, int layer) =>
 int followLastAdded(WorkspaceController ws, int layer) =>
     ws.inside?.setLater(layer, 'parent', 0, word: 'last_added') ?? 0;
 
-/// Copies layer [layer] to the clipboard file, as the Edit menu's copy does.
-int copyLayerThing(WorkspaceController ws, int layer) =>
-    ws.inside?.later('copy', layer: layer, word: clipboardFile('thing')) ?? 0;
+/// Copies layer [layer] to clipboard slot [slot] (default `'thing'`).
+int copyLayerThing(
+  WorkspaceController ws,
+  int layer, {
+  String slot = 'thing',
+}) => ws.inside?.later('copy', layer: layer, word: clipboardFile(slot)) ?? 0;
 
 /// Copies the style of layer [layer] to the clipboard file.
 int copyLayerStyle(WorkspaceController ws, int layer) =>
@@ -69,10 +72,13 @@ int copyLayerStyle(WorkspaceController ws, int layer) =>
     ) ??
     0;
 
-/// Pastes the layer in the clipboard file at [seconds], as the playhead's layer.
-int pasteLayer(WorkspaceController ws, double seconds) =>
-    ws.inside?.later('paste', word: clipboardFile('thing'), number: seconds) ??
-    0;
+/// Pastes the layer in clipboard slot [slot] (default `'thing'`) at [seconds].
+int pasteLayer(
+  WorkspaceController ws,
+  double seconds, {
+  String slot = 'thing',
+}) =>
+    ws.inside?.later('paste', word: clipboardFile(slot), number: seconds) ?? 0;
 
 /// Pastes the style in the clipboard file onto layer [layer].
 int pasteStyleTo(WorkspaceController ws, int layer) =>

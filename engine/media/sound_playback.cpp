@@ -419,6 +419,13 @@ void heard(const std::map<const void*, Stage::Sound>& told,
     if (h.bin && (h.file != a.file || h.audio_fx != a.audio_fx)) heard_off(h);
     // Create the player once per layer. It starts paused and plays only the
     // sound.
+    if (a.file.empty() || a.lasts <= 1e-6) {
+      if (h.on && h.bin) gst_element_set_state(h.bin, GST_STATE_PAUSED);
+      h.on = false;
+      h.has_seeked = false;
+      h.wanted = -1.0;
+      continue;
+    }
     if (!h.bin) {
       if (a.file.empty()) continue;
       ensure_gst_init();
@@ -468,18 +475,27 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       continue;
     }
     const auto clockNow = std::chrono::steady_clock::now();
-    // Give GStreamer time to settle an async flushing seek before querying drift,
-    // otherwise !where during flush re-triggers gst_element_seek every render beat.
+    const double dt =
+        h.last_frame_at == std::chrono::steady_clock::time_point{}
+            ? 0.0
+            : std::chrono::duration<double>(clockNow - h.last_frame_at).count();
+    h.last_frame_at = clockNow;
+    const bool speedChanged =
+        h.on && std::fabs(a.speed - h.last_speed) > 1e-4;
+    // Detect discontinuous seeks or short-loop wraps (even under 350ms) by
+    // comparing `at` against where the previous frame would have advanced.
+    const double expectedAt = prevWanted + dt * a.speed;
+    const bool jumped =
+        prevWanted >= 0.0 && std::fabs(at - expectedAt) > 0.08;
+    // Give GStreamer time to settle an async flushing seek before polling drift,
+    // but never suppress explicit jumps or speed changes.
     const bool settling =
         h.on && h.has_seeked &&
         (clockNow - h.seeked_at) < std::chrono::milliseconds(350);
-    // Throttle position queries to ~100ms during steady playback; query
-    // immediately on discontinuous jumps (loop wrap or timeline seek).
-    const bool jumped = prevWanted >= 0.0 && std::fabs(at - prevWanted) > 0.25;
     const bool dueQuery =
-        jumped || h.queried_at == std::chrono::steady_clock::time_point{} ||
+        h.queried_at == std::chrono::steady_clock::time_point{} ||
         (clockNow - h.queried_at) >= std::chrono::milliseconds(100);
-    bool needSeek = !h.on;
+    bool needSeek = !h.on || jumped || speedChanged;
     if (!needSeek && !settling && dueQuery) {
       gint64 is = -1;
       const bool where =
@@ -487,7 +503,7 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       h.queried_at = clockNow;
       const double drift =
           where ? std::fabs((double)is / GST_SECOND - at) : 0.0;
-      needSeek = !where || drift > 0.25;
+      needSeek = !where || drift > 0.15;
     }
     if (needSeek) {
       if (!h.on) {
@@ -505,6 +521,7 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       const double rate =
           a.speed < 0.0 ? -std::max(1e-3, std::fabs(a.speed))
                         : std::max(1e-3, std::fabs(a.speed));
+      h.last_speed = a.speed;
       if (rate < 0.0) {
         gst_element_seek(
             h.bin, rate, GST_FORMAT_TIME,

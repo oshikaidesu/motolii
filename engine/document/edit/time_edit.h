@@ -12,16 +12,16 @@ namespace motolii {
 
 struct Doc;
 
-// Duplicates `layer` and places the copy directly above it, as one undo step.
-// Returns the copy's number, or 0 on failure.
-int doc_copy_above(Doc& d, int layer);
-// Cuts a layer in two at time `at`
-// AbsentMotion's Scene.splitAt do. The original ends at `at`. A copy begins at
-// `at`, lies directly above the original, and keeps every keyframe where it is
-// on the timeline. A video's copy continues from where the first part stops.
-// One undo step. Returns the copy's number, as doc_duplicate does, or 0 with
-// d.error set on failure.
-int doc_split(Doc& d, int layer, double at);
+// Duplicates `layer` (and any descendants when it is a group) and places the
+// copy directly above it, optionally shifting its start and keyframes by
+// `shift_seconds`, as one undo step. Returns the copy's number, or 0 on failure.
+int doc_copy_above(Doc& d, int layer, double shift_seconds = 0.0);
+// Cuts a layer (and any descendants when `with_children` is true) in two at
+// time `at`. The original ends at `at`. A copy begins at `at`, lies directly
+// above the original, and keeps every keyframe where it is on the timeline.
+// A video's copy continues from where the first part stops. One undo step.
+// Returns the copy's number, as doc_duplicate does, or 0 with d.error set.
+int doc_split(Doc& d, int layer, double at, bool with_children = true);
 // Takes the work area out and closes the gap
 // Work Area, Premiere Pro's Extract and DaVinci Resolve's Ripple Delete do.
 // Every layer that crosses an edge of the work area is split there with

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <set>
 #include <sstream>
 
 #include "document/core_bridge.h"
@@ -44,17 +46,126 @@ bool doc_lay_above(Doc& d, int made, int layer) {
          doc_raise(d, made, (int)(under + (from > under ? 1 : 0) - from));
 }
 
+// Duplicates `root` and all of its descendants (`doc_under`), remapping
+// internal parent/link/group_links references to the new IDs and stacking
+// the copied subtree directly above `root`. Must be called inside `doc_act`.
+int doc_duplicate_subtree(Doc& d, int root, std::map<int, int>* idMapOut = nullptr) {
+  const std::vector<int> under = doc_under(d, root);
+  std::set<int> origSet{root};
+  for (int id : under) origSet.insert(id);
+  // Preserve original relative stacking order from doc_laid (bottom-to-top).
+  std::vector<int> ordered;
+  ordered.reserve(origSet.size());
+  for (int id : doc_laid(d)) {
+    if (origSet.count(id)) ordered.push_back(id);
+  }
+  if (std::find(ordered.begin(), ordered.end(), root) == ordered.end())
+    ordered.push_back(root);
+
+  std::map<int, int> idMap;
+  bool ok = true;
+  for (int id : ordered) {
+    const int copy = doc_duplicate(d, id);
+    if (!copy) {
+      ok = false;
+      break;
+    }
+    idMap[id] = copy;
+  }
+  if (!ok) return 0;
+
+  static const char* const kRefProps[] = {
+      "parent",     "mosh_with",    "copy_on", "connect",
+      "connect_to", "boolean_with", "trail",   "morph_to",
+  };
+  for (const auto& [origId, copyId] : idMap) {
+    for (const char* prop : kRefProps) {
+      // Root keeps its original parent; descendants and internal links remap.
+      if (origId == root && !std::strcmp(prop, "parent")) continue;
+      if (!doc_core_prop(d, copyId, prop)) continue;
+      const int target = (int)std::lround(doc_number(d, copyId, prop, 0, 0));
+      const auto it = idMap.find(target);
+      if (it != idMap.end() && it->second != target) {
+        if (!doc_write_number(d, copyId, prop, (double)it->second)) {
+          if (d.error.empty()) d.error = "subtree remap failed";
+          return 0;
+        }
+      }
+    }
+    const std::string rawLinks = doc_literal_word(d, copyId, "group_links");
+    if (!rawLinks.empty()) {
+      std::vector<int> remapped;
+      bool changed = false;
+      for (int linked : core::parse_group_links(rawLinks, origId)) {
+        const auto it = idMap.find(linked);
+        if (it != idMap.end()) {
+          remapped.push_back(it->second);
+          changed = true;
+        } else {
+          remapped.push_back(linked);
+        }
+      }
+      if (changed) {
+        const std::string formatted = core::format_group_links(remapped);
+        if (!doc_write_word(d, copyId, "group_links", formatted.c_str())) {
+          if (d.error.empty()) d.error = "subtree group_links remap failed";
+          return 0;
+        }
+      }
+    }
+  }
+
+  // Place the copied subtree directly above `root`, keeping its exact relative order.
+  std::vector<int> copiedOrdered;
+  copiedOrdered.reserve(ordered.size());
+  std::set<int> copiedSet;
+  for (int id : ordered) {
+    const int cid = idMap[id];
+    copiedOrdered.push_back(cid);
+    copiedSet.insert(cid);
+  }
+  std::vector<int> lie = doc_laid(d);
+  lie.erase(std::remove_if(lie.begin(), lie.end(),
+                           [&](int t) { return copiedSet.count(t) != 0; }),
+            lie.end());
+  auto pos = std::find(lie.begin(), lie.end(), root);
+  if (pos != lie.end()) ++pos;
+  lie.insert(pos, copiedOrdered.begin(), copiedOrdered.end());
+  for (size_t i = 0; i < lie.size(); ++i) {
+    if (!doc_write_number(d, lie[i], "order", (double)(i + 1))) {
+      if (d.error.empty()) d.error = "subtree order write failed";
+      return 0;
+    }
+  }
+  const int rootCopy = idMap[root];
+  if (idMapOut) *idMapOut = std::move(idMap);
+  return rootCopy;
+}
+
 }  // namespace
 
-int doc_copy_above(Doc& d, int layer) {
+int doc_copy_above(Doc& d, int layer, double shift_seconds) {
   doc_act(d);
-  const int made = doc_duplicate(d, layer);
-  const bool ok = made && doc_lay_above(d, made, layer);
+  std::map<int, int> idMap;
+  const int made = doc_duplicate_subtree(d, layer, &idMap);
+  bool ok = made != 0;
+  if (ok && std::fabs(shift_seconds) > 1e-9) {
+    for (const auto& [_, copyId] : idMap) {
+      if (doc_effectively_locked(d, copyId)) continue;
+      const double s0 = doc_number(d, copyId, "start", 0, 0);
+      const double s1 = std::max(0.0, s0 + shift_seconds);
+      const double actual = s1 - s0;
+      ok = ok && doc_set(d, copyId, "start", s1);
+      if (ok && std::fabs(actual) > 1e-9)
+        ok = ok && doc_keys_by(d, copyId, actual);
+      if (!ok) break;
+    }
+  }
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : 0;
 }
 
-int doc_split(Doc& d, int layer, double at) {
+int doc_split(Doc& d, int layer, double at, bool with_children) {
   if (doc_knows(d, layer) && doc_effectively_locked(d, layer))
     return d.error = "it is locked", 0;
   const double start = doc_number(d, layer, "start", 0, 0),
@@ -63,17 +174,51 @@ int doc_split(Doc& d, int layer, double at) {
   if (!(at > start + 1e-3 && at < end - 1e-3))
     return d.error = "the moment is not inside it", 0;
   doc_act(d);
-  const int made = doc_duplicate(d, layer);
+  const std::vector<int> kids = with_children ? doc_under(d, layer)
+                                              : std::vector<int>{};
+  std::map<int, int> idMap;
+  const int made = kids.empty() ? doc_duplicate(d, layer)
+                                : doc_duplicate_subtree(d, layer, &idMap);
   bool ok = made && doc_set(d, layer, "duration", at - start) &&
             doc_set(d, made, "start", at) &&
             doc_set(d, made, "duration", end - at);
-  // Move the copy's playback offset on by how far the layer's own clock has
-  // run.
+  // Move the copy's playback offset on by how far the layer's own clock has run.
   if (const double on = doc_own_clock(d, layer, at - start); ok && on != 0.0)
     ok = doc_set(d, made, "begin", doc_number(d, layer, "begin", 0, 0) + on);
-  // Place the later part directly above the earlier part
-  // Split Layer places the new layer.
-  ok = ok && doc_lay_above(d, made, layer);
+  if (kids.empty()) {
+    // Place the later part directly above the earlier part.
+    ok = ok && doc_lay_above(d, made, layer);
+  } else if (ok) {
+    // Partition and split each descendant across the cut point `at`.
+    for (int c : kids) {
+      const auto it = idMap.find(c);
+      if (it == idMap.end()) continue;
+      const int copy = it->second;
+      if (doc_effectively_locked(d, c)) {
+        ok = ok && doc_remove(d, copy);
+        continue;
+      }
+      const double cs = doc_number(d, c, "start", 0, 0);
+      const double cl = doc_lasts(d, c);
+      const double ce = cs + cl;
+      if (ce <= at + 1e-3) {
+        // Entirely before cut: keep original, drop copy in second half.
+        ok = ok && doc_remove(d, copy);
+      } else if (cs >= at - 1e-3) {
+        // Entirely after cut: keep copy in second half, drop original.
+        ok = ok && doc_remove(d, c);
+      } else {
+        // Spans the cut: trim original to `at` and copy to `[at, ce]`.
+        ok = ok && doc_set(d, c, "duration", at - cs) &&
+             doc_set(d, copy, "start", at) &&
+             doc_set(d, copy, "duration", ce - at);
+        if (const double on = doc_own_clock(d, c, at - cs); ok && on != 0.0)
+          ok = ok && doc_set(d, copy, "begin",
+                             doc_number(d, c, "begin", 0, 0) + on);
+      }
+      if (!ok) break;
+    }
+  }
   if (!ok) d.act.ok = false;
   return doc_acted(d) && ok ? made : 0;
 }
@@ -87,7 +232,7 @@ bool doc_extract(Doc& d) {
                "the work area is all of it: set it to the part to take out",
            false;
   std::vector<int> layers;
-  // Collect every layer in the document.
+  // Collect every unlocked layer in the document.
   doc_core_refresh(d);
   for (const auto& [lid, _] : d.core.layers()) {
     if (lid <= 0) continue;
@@ -101,6 +246,7 @@ bool doc_extract(Doc& d) {
   doc_act(d);
   bool ok = true;
   for (const int t : layers) {
+    if (doc_effectively_locked(d, t)) continue;
     const double s = doc_number(d, t, "start", 0, 0),
                  lasts = doc_lasts(d, t),
                  e = s + lasts;
@@ -110,12 +256,12 @@ bool doc_extract(Doc& d) {
     // If the layer crosses the end of the work area, split it there. The later
     // part is `after`.
     if (!after && e > out + 1e-3)
-      ok = ok && (after = doc_split(d, t, out)) != 0;
+      ok = ok && (after = doc_split(d, t, out, /*with_children=*/false)) != 0;
     // A layer crossing the start of the work area is split there and the part
     // inside is removed. A layer that starts inside the work area is removed
     // whole, because any part beyond the end was split off above.
     if (s < in - 1e-3 && e > in + 1e-3) {
-      const int within = doc_split(d, t, in);
+      const int within = doc_split(d, t, in, /*with_children=*/false);
       ok = ok && within && doc_remove(d, within);
     } else if (s >= in - 1e-3 && s < out - 1e-3)
       ok = ok && doc_remove(d, t);
@@ -123,7 +269,7 @@ bool doc_extract(Doc& d) {
     if (after)
       ok = ok &&
            doc_set(d, after, "start",
-                   doc_number(d, after, "start", 0, 0) - gap) &&
+                   std::max(0.0, doc_number(d, after, "start", 0, 0) - gap)) &&
            doc_keys_by(d, after, -gap);
     if (!ok) break;
   }

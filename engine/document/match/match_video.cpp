@@ -25,22 +25,54 @@ using filament::math::mat4f;
 
 namespace {
 
+// Returns true if `layer` is audible under current Solo and Group Focus state,
+// matching `evaluate_layer_states`'s visual isolation rules.
+bool sound_allowed_by_solo_and_focus(Doc& d, int layer) {
+  if (d.isolated_group > 0) {
+    bool inFocus = (layer == d.isolated_group);
+    for (int up = (int)doc_number(d, layer, "parent", 0, 0), n = 0;
+         !inFocus && up > 0 && n < 64;
+         up = (int)doc_number(d, up, "parent", 0, 0), ++n) {
+      if (up == d.isolated_group) inFocus = true;
+    }
+    if (!inFocus) return false;
+  }
+  bool anySolo = false;
+  for (int id : doc_laid(d)) {
+    if (doc_number(d, id, "solo", 0, 0) > 0.5) {
+      anySolo = true;
+      break;
+    }
+  }
+  if (!anySolo) return true;
+  for (int up = layer, n = 0; up > 0 && n < 64;
+       up = (int)doc_number(d, up, "parent", 0, 0), ++n) {
+    if (doc_number(d, up, "solo", 0, 0) > 0.5) return true;
+  }
+  return false;
+}
+
 // Returns the sound of a video layer: during live playback, reads only the
 // instantaneous volume at `now` and skips full-duration export sampling.
 Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
+  if (!sound_allowed_by_solo_and_focus(d, layer)) return Stage::Sound{};
   double liveNow = 0.0;
   const bool liveOnly = !d.video_export.writing && heard_live_query(&liveNow);
   const double on = doc_number(d, layer, "start", 0, 0) -
                     d.video_export.written_from,
                lasts = doc_lasts(d, layer),
-               late = std::max(0.0, -on);
+               late = std::max(0.0, -on),
+               remaining = lasts - late;
+  // Drop clips that already finished before `written_from` instead of clamping
+  // to a phantom 10ms blip at t=0 of an exported work area.
+  if (remaining <= 1e-6) return Stage::Sound{};
   Stage::Sound a{file,
                  v->from,
                  v->to,
                  v->speed,
                  late,
                  std::max(0.0, on),
-                 std::max(core::kMinLayerDuration, lasts - late),
+                 remaining,
                  doc_number(d, layer, "volume", liveOnly ? liveNow : 0.0, 1)};
   a.audio_fx = doc_word(d, layer, "audio_fx");
   if (!liveOnly) {

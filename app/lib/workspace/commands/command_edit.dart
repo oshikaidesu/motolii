@@ -29,7 +29,8 @@ import 'package:motolii/workspace/state/timeline/timeline_service.dart'
         setWorkArea,
         setWorkAreaEndAt,
         setWorkAreaStartAt,
-        toggleWorkClamp;
+        toggleWorkClamp,
+        topLevelIds;
 import 'package:motolii/workspace/easing/ease_text.dart' show heard, said;
 import 'package:motolii/workspace/state/ease/ease_writes.dart' show settleEase;
 import 'package:motolii/workspace/state/layers/layer_reads.dart'
@@ -104,19 +105,24 @@ extension EditCommands on WorkspaceState {
           removeKeyframes(ws, ws.keys);
           return;
         }
-        final picked = pickedLayers();
+        final picked = topLevelIds(ws, pickedLayers());
         if (picked.isEmpty) return;
-        // Layer clipboard holds a single layer; refuse multi-layer Cut rather than silently losing layers.
-        if (picked.length > 1) {
-          ws.notice = 'Cut supports one layer at a time (use Delete to remove multiple layers)';
-          return;
-        }
         snapshotOsClipboard();
-        final id = picked.first;
-        copyLayerThing(ws, id);
-        final ts = [
-          for (final t in {...ws.under(id), id}) t,
-        ];
+        if (picked.length == 1) {
+          copiedThingSlots = const ['thing'];
+          copyLayerThing(ws, picked.single);
+        } else {
+          final slots = <String>[];
+          for (var i = 0; i < picked.length; i++) {
+            final slot = i == 0 ? 'thing' : 'thing_$i';
+            slots.add(slot);
+            copyLayerThing(ws, picked[i], slot: slot);
+          }
+          copiedThingSlots = slots;
+        }
+        final ts = <int>{
+          for (final id in picked) ...{...ws.under(id), id},
+        };
         groupBegin(ws);
         for (final t in ts) {
           removeLayer(ws, t);
@@ -159,12 +165,43 @@ extension EditCommands on WorkspaceState {
           if (!mounted || !projectOpen(ws)) return;
           if (copiedKeyframes.isNotEmpty) {
             pasteKeyframes(ws);
-          } else if (clipboardFileThere('thing')) {
-            ws.after(
-              pasteLayer(ws, ws.frame / ws.composition.frameRate),
-              null,
-              (made) => ws.select(made),
-            );
+          } else {
+            final slots = copiedThingSlots.isNotEmpty
+                ? [
+                    for (final s in copiedThingSlots)
+                      if (clipboardFileThere(s)) s,
+                  ]
+                : (clipboardFileThere('thing')
+                      ? const ['thing']
+                      : const <String>[]);
+            if (slots.isEmpty) return;
+            final at = ws.frame / ws.composition.frameRate;
+            if (slots.length == 1) {
+              ws.after(
+                pasteLayer(ws, at, slot: slots.single),
+                null,
+                (made) => ws.select(made),
+              );
+              return;
+            }
+            final made = <int>[];
+            var settled = 0;
+            groupBegin(ws);
+            for (final s in slots) {
+              ws.after(
+                pasteLayer(ws, at, slot: s),
+                (_, _) {
+                  settled++;
+                  if (settled < slots.length || made.isEmpty) return;
+                  ws.select(made.last);
+                  if (made.length > 1) ws.pickMany(made);
+                },
+                (one) {
+                  if (one > 0) made.add(one);
+                },
+              );
+            }
+            ws.after(groupEnd(ws));
           }
         }
 
