@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/stage/draw_tools.dart';
 import 'package:motolii/workspace/stage/hud.dart';
@@ -177,16 +179,12 @@ class StageModePill extends StatelessWidget {
               color: hot ? WindowTokens.accentInk : WindowTokens.line,
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(label, style: TextStyles.micro(WindowTokens.accentInk).bold),
-              SizedBox(width: Shape.s(6)),
-              Text('Esc / Enter', style: TextStyles.micro(Grey.g63)),
-            ],
+          child: Text(
+            label,
+            style: TextStyles.micro(WindowTokens.accentInk).bold,
           ),
         ),
-      ),
+      ).withHints(const [ActionHint.lmb('apply'), ActionHint.esc('cancel')]),
     ),
   );
 }

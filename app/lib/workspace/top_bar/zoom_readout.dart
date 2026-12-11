@@ -21,7 +21,7 @@ class _ZoomReadoutState extends State<ZoomReadout> {
   Widget build(BuildContext context) => ValueListenableBuilder<double>(
     valueListenable: WindowZoom.value,
     builder: (context, z, _) => Tip(
-      'UI Zoom (drag to adjust, double-click to reset)',
+      'UI Zoom',
       child: NumberField(
         key: const ValueKey('ws-zoom'),
         value: () => WindowZoom.value.value * 100,

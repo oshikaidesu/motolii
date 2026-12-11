@@ -127,8 +127,11 @@ function renderCard(ctx) {
     ui.select("Order", order, ORDERS, { id: "order" }),
     ui.svg(102, _bezierSvg(x1, y1, x2, y2, st.handle || 0), {
       id: "curve",
-      label: "Custom Easing (drag handles)",
+      label: "Custom Easing",
       fit: "fill",
+      hints: [
+        { key: "drag", label: { en: "Move curve handles", ja: "カーブハンドルを移動" } },
+      ],
     }),
     ui.row([
       ui.button("Expo", "curve_preset:Expo"),

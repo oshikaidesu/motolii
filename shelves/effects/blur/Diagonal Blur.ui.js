@@ -38,7 +38,13 @@ function renderCard(ctx) {
   return {
     hide: ["width", "angle"],
     ui: ui.column([
-      ui.svg(88, svg, { id: "compass", label: "Blur Vector" }),
+      ui.svg(88, svg, {
+        id: "compass",
+        label: "Blur Vector",
+        hints: [
+          { key: "drag", label: { en: "Angle & width", ja: "角度と幅" } },
+        ],
+      }),
       ui.row([
         ui.button("Horiz", "preset:h"),
         ui.button("Vert", "preset:v"),

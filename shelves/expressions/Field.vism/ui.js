@@ -55,7 +55,13 @@ function renderCard(ctx) {
     hide: ["field_x", "field_y", "field_band"],
     ui: ui.column([
       ui.select("", isRing ? "Ring" : "Sphere", ["Sphere", "Ring"], { id: "mode" }),
-      ui.svg(94, svg, { id: "map", label: "Field Center & Falloff" }),
+      ui.svg(94, svg, {
+        id: "map",
+        label: "Field Center & Falloff",
+        hints: [
+          { key: "drag", label: { en: "Move field center", ja: "フィールド中心を移動" } },
+        ],
+      }),
     ]),
   };
 }

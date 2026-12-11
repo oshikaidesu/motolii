@@ -259,9 +259,11 @@ function _texflowOpsForLayer(layerId, st, existingFx) {
 
 function render(ctx) {
   const st = _state(ctx);
-  const t = COPY[st.lang === "en" ? "en" : "ja"];
+  const lang = (ctx && ctx.lang) === "ja" ? "ja" : "en";
+  const t = COPY[lang];
   const active = _activeTextLayer(ctx);
   const isText = !!active && active.kind === "text";
+  const hasTexflow = !!active && String(active.fx || "").indexOf("texflow.js") >= 0;
   const pickedCount = (ctx.selected || []).length;
   const parts = _explodedChildren(ctx, active);
 
@@ -318,9 +320,6 @@ function render(ctx) {
       bpm > 0
         ? ui.text(bpm + " BPM", { style: { fg: "#7A7A7A", fontSize: 9, mono: true } })
         : ui.spacer(2),
-      ui.button(st.lang === "ja" ? "EN" : "JP", "toggle_lang", {
-        style: { bg: "#202020", fg: "#A0A0A0", border: "#2E2E2E", borderWidth: 1, radius: 4, fontSize: 8.5, mono: true },
-      }),
     ]),
 
     // Lyric line input + quick create
@@ -341,6 +340,9 @@ function render(ctx) {
       id: "curve",
       fit: "fill",
       framed: false,
+      hints: [
+        { key: "drag", label: { en: "Move curve handles", ja: "カーブハンドルを移動" } },
+      ],
     }),
 
     // Curve presets + numeric summary
@@ -377,13 +379,17 @@ function render(ctx) {
         ])
       : ui.spacer(0),
 
-    // Primary Apply + Beat Sync
+    // Only show Attach/Apply when the selected layer does not yet run live texflow; otherwise every control applies immediately.
     ui.row([
-      ui.button(t.apply, "apply", {
-        accent: true,
-        disabled: pickedCount === 0,
-        style: btnActive,
-      }),
+      ...(!hasTexflow
+        ? [
+            ui.button(t.apply, "apply", {
+              accent: true,
+              disabled: pickedCount === 0,
+              style: btnActive,
+            }),
+          ]
+        : []),
       ui.button(t.beatSync, "beat_sync", {
         disabled: pickedCount === 0,
         style: btnFlat,

@@ -31,6 +31,9 @@ function renderCard(ctx) {
           color: "#FFB547",
           color2: "#FF5E9C",
           color3: "#7C3AED",
+          hints: [
+            { key: "drag", label: { en: "Spread / Glow", ja: "広がり / 輝き" } },
+          ],
           style: { border: "#FFB54744", borderWidth: 1.2, radius: 7 },
         }),
         ui.badge("OPTICAL BLOOM", {

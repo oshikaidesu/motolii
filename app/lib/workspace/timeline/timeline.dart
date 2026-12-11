@@ -21,6 +21,8 @@ import 'package:motolii/storage/project/window_settings.dart';
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/widgets/gestures/ime_guard.dart'
     show isEditableTextFocused;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentNow;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
@@ -705,7 +707,12 @@ class _TimelinePaneState extends State<TimelinePane>
                               rows,
                             ]),
                             builder: (_, _) => labels(ws, drawn),
-                          ),
+                          ).withHints(const [
+                            ActionHint.lmb('select'),
+                            ActionHint.dblClick('rename'),
+                            ActionHint.drag('reorder'),
+                            ActionHint.rmb('menu'),
+                          ]),
                           // The resize handle overlays the header's right edge (its empty padding), so dragging it
                           // resizes the column without adding any gap between the names and the tracks.
                           Positioned(
@@ -729,7 +736,15 @@ class _TimelinePaneState extends State<TimelinePane>
                       width: TimelineMetrics.divider,
                       child: ColoredBox(color: WindowTokens.ground),
                     ),
-                    Expanded(child: tracks(ws, drawn)),
+                    Expanded(
+                      child: tracks(ws, drawn).withHints(const [
+                        ActionHint.drag('move'),
+                        ActionHint.cmd('nosnap'),
+                        ActionHint.dblClick('keyframe'),
+                        ActionHint.scroll('zoom'),
+                        ActionHint.rmb('menu'),
+                      ]),
+                    ),
                   ],
                 ),
               ),

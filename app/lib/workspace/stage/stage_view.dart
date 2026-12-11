@@ -8,6 +8,8 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
 import 'package:motolii/widgets/gestures/single_pointer.dart';
@@ -593,215 +595,293 @@ class _StageViewState extends State<StageView>
             );
             return ContextMenu(
               key: _menu,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  TwoFingerGestures(
-                    onWheelAt: (d, at) {
-                      if (_drag.held?.by == 'point') {
-                        _drag.adjustPointFalloff(v, d.dy, pointer.last ?? at);
-                      } else if (widget.tool.make == 'camera') {
-                        _camera.dolly(d.dy);
-                      } else {
-                        _smoothZoomWheel(v, d, at);
-                      }
-                    },
-                    onPinch: (ratio, at) => _pinchZoom(v, ratio, at),
-                    onPan: (by, at) {
-                      final k = HardwareKeyboard.instance;
-                      if (k.isAltPressed ||
-                          k.isMetaPressed ||
-                          k.isControlPressed) {
-                        if (widget.tool.make == 'camera') {
-                          _camera.dolly(-by.dy);
-                        } else {
-                          _smoothZoomWheel(v, Offset(0, -by.dy), at);
-                        }
-                      } else {
-                        _panBy(by, v);
-                      }
-                    },
-                    child: Listener(
-                      onPointerDown: (e) {
-                        if (e.buttons == kMiddleMouseButton) {
-                          _midPanning = true;
-                        } else if (_spaceHeld &&
-                            e.buttons == kPrimaryMouseButton &&
-                            !pointer.hasActivePointer) {
-                          setState(() {
-                            _spacePanning = true;
-                            _spaceDragged = true;
-                          });
-                        }
-                      },
-                      onPointerMove: (e) {
-                        if ((_midPanning &&
-                                (e.buttons & kMiddleMouseButton) != 0) ||
-                            (_spacePanning &&
-                                (e.buttons & kPrimaryMouseButton) != 0)) {
-                          _panBy(e.delta, v);
-                        }
-                      },
-                      onPointerUp: (_) {
-                        _midPanning = false;
-                        if (_spacePanning) {
-                          setState(() => _spacePanning = false);
-                        }
-                      },
-                      onPointerCancel: (_) {
-                        _midPanning = false;
-                        if (_spacePanning) {
-                          setState(() => _spacePanning = false);
-                        }
-                      },
-                      child: MouseRegion(
-                        cursor: stageCursor,
-                        onHover: (e) {
-                          widget.cursor.value = v.toComposition(
-                            e.localPosition,
-                          );
-                          final h = quiet
-                              ? null
-                              : _hitLocal(v, e.localPosition);
-                          final penLive =
-                              widget.tool.make == 'pen' &&
-                              _draw.penLast != null;
-                          final nextCursor = widget.tool.make == null && !quiet
-                              ? stageSelectHoverCursor(
-                                  _drag,
-                                  v,
-                                  e.localPosition,
-                                  handles,
-                                  hovered: h,
-                                )
-                              : MouseCursor.defer;
-                          if (h != _hover ||
-                              penLive ||
-                              nextCursor != _hoverCursor) {
-                            setState(() {
-                              _hover = h;
-                              _hoverLocal = e.localPosition;
-                              _hoverCursor = nextCursor;
-                            });
+              child:
+                  Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      TwoFingerGestures(
+                        onWheelAt: (d, at) {
+                          if (_drag.held?.by == 'point') {
+                            _drag.adjustPointFalloff(
+                              v,
+                              d.dy,
+                              pointer.last ?? at,
+                            );
+                          } else if (widget.tool.make == 'camera') {
+                            _camera.dolly(d.dy);
                           } else {
-                            _hoverLocal = e.localPosition;
+                            _smoothZoomWheel(v, d, at);
                           }
                         },
-                        onExit: (_) {
-                          widget.cursor.value = null;
-                          final clearSpace = _spaceHeld && !_spacePanning;
-                          if (_hover != null ||
-                              _hoverLocal != null ||
-                              _hoverCursor != MouseCursor.defer ||
-                              clearSpace) {
-                            setState(() {
-                              _hover = null;
-                              _hoverLocal = null;
-                              _hoverCursor = MouseCursor.defer;
-                              if (clearSpace) {
-                                _spaceHeld = false;
-                                _spaceDragged = false;
-                              }
-                            });
+                        onPinch: (ratio, at) => _pinchZoom(v, ratio, at),
+                        onPan: (by, at) {
+                          final k = HardwareKeyboard.instance;
+                          if (k.isAltPressed ||
+                              k.isMetaPressed ||
+                              k.isControlPressed) {
+                            if (widget.tool.make == 'camera') {
+                              _camera.dolly(-by.dy);
+                            } else {
+                              _smoothZoomWheel(v, Offset(0, -by.dy), at);
+                            }
+                          } else {
+                            _panBy(by, v);
                           }
                         },
-                        child: SinglePointerSurface(
-                          onSecondaryDown: (localPosition) =>
-                              showStageContextMenu(
-                                context: context,
-                                menu: _menu.currentState,
-                                ws: WorkspaceScope.read(context),
-                                localPosition: localPosition,
-                                hits: _hitsLocal(v, localPosition),
-                                hasEditablePath: _hasEditablePath,
-                                editingPath: _editingPath,
-                                onTogglePathEdit: (next) => setState(() {
-                                  _cropping = null;
-                                  _editingPath = next;
-                                }),
-                              ),
-                          onDown: (p, local) {
-                            if (_spaceHeld &&
-                                !HardwareKeyboard.instance.logicalKeysPressed
-                                    .contains(LogicalKeyboardKey.space)) {
+                        child: Listener(
+                          onPointerDown: (e) {
+                            if (e.buttons == kMiddleMouseButton) {
+                              _midPanning = true;
+                            } else if (_spaceHeld &&
+                                e.buttons == kPrimaryMouseButton &&
+                                !pointer.hasActivePointer) {
                               setState(() {
-                                _spaceHeld = false;
-                                _spacePanning = false;
-                                _spaceDragged = false;
+                                _spacePanning = true;
+                                _spaceDragged = true;
                               });
                             }
-                            if (_spaceHeld || _spacePanning) return;
-                            pointer.pointerDown(p, v, local);
                           },
-                          onMove: (p, local) {
-                            if (_spacePanning && !pointer.owns(p)) return;
-                            pointer.pointerMove(p, v, local);
+                          onPointerMove: (e) {
+                            if ((_midPanning &&
+                                    (e.buttons & kMiddleMouseButton) != 0) ||
+                                (_spacePanning &&
+                                    (e.buttons & kPrimaryMouseButton) != 0)) {
+                              _panBy(e.delta, v);
+                            }
                           },
-                          onUp: (p, local) {
-                            if (_spacePanning && !pointer.owns(p)) return;
-                            pointer.pointerUp(
-                              p,
-                              v,
-                              local,
-                              onTap: (localPosition) => _handleTap(
-                                v,
-                                localPosition,
-                                pickingTarget: pickingTarget,
-                                activeCam: activeCam,
-                                selectedIsCamera: selectedIsCamera,
+                          onPointerUp: (_) {
+                            _midPanning = false;
+                            if (_spacePanning) {
+                              setState(() => _spacePanning = false);
+                            }
+                          },
+                          onPointerCancel: (_) {
+                            _midPanning = false;
+                            if (_spacePanning) {
+                              setState(() => _spacePanning = false);
+                            }
+                          },
+                          child: MouseRegion(
+                            cursor: stageCursor,
+                            onHover: (e) {
+                              widget.cursor.value = v.toComposition(
+                                e.localPosition,
+                              );
+                              final h = quiet
+                                  ? null
+                                  : _hitLocal(v, e.localPosition);
+                              final penLive =
+                                  widget.tool.make == 'pen' &&
+                                  _draw.penLast != null;
+                              final nextCursor =
+                                  widget.tool.make == null && !quiet
+                                  ? stageSelectHoverCursor(
+                                      _drag,
+                                      v,
+                                      e.localPosition,
+                                      handles,
+                                      hovered: h,
+                                    )
+                                  : MouseCursor.defer;
+                              if (h != _hover ||
+                                  penLive ||
+                                  nextCursor != _hoverCursor) {
+                                setState(() {
+                                  _hover = h;
+                                  _hoverLocal = e.localPosition;
+                                  _hoverCursor = nextCursor;
+                                });
+                              } else {
+                                _hoverLocal = e.localPosition;
+                              }
+                            },
+                            onExit: (_) {
+                              widget.cursor.value = null;
+                              final clearSpace = _spaceHeld && !_spacePanning;
+                              if (_hover != null ||
+                                  _hoverLocal != null ||
+                                  _hoverCursor != MouseCursor.defer ||
+                                  clearSpace) {
+                                setState(() {
+                                  _hover = null;
+                                  _hoverLocal = null;
+                                  _hoverCursor = MouseCursor.defer;
+                                  if (clearSpace) {
+                                    _spaceHeld = false;
+                                    _spaceDragged = false;
+                                  }
+                                });
+                              }
+                            },
+                            child: SinglePointerSurface(
+                              onSecondaryDown: (localPosition) =>
+                                  showStageContextMenu(
+                                    context: context,
+                                    menu: _menu.currentState,
+                                    ws: WorkspaceScope.read(context),
+                                    localPosition: localPosition,
+                                    hits: _hitsLocal(v, localPosition),
+                                    hasEditablePath: _hasEditablePath,
+                                    editingPath: _editingPath,
+                                    onTogglePathEdit: (next) => setState(() {
+                                      _cropping = null;
+                                      _editingPath = next;
+                                    }),
+                                  ),
+                              onDown: (p, local) {
+                                if (_spaceHeld &&
+                                    !HardwareKeyboard
+                                        .instance
+                                        .logicalKeysPressed
+                                        .contains(LogicalKeyboardKey.space)) {
+                                  setState(() {
+                                    _spaceHeld = false;
+                                    _spacePanning = false;
+                                    _spaceDragged = false;
+                                  });
+                                }
+                                if (_spaceHeld || _spacePanning) return;
+                                pointer.pointerDown(p, v, local);
+                              },
+                              onMove: (p, local) {
+                                if (_spacePanning && !pointer.owns(p)) return;
+                                pointer.pointerMove(p, v, local);
+                              },
+                              onUp: (p, local) {
+                                if (_spacePanning && !pointer.owns(p)) return;
+                                pointer.pointerUp(
+                                  p,
+                                  v,
+                                  local,
+                                  onTap: (localPosition) => _handleTap(
+                                    v,
+                                    localPosition,
+                                    pickingTarget: pickingTarget,
+                                    activeCam: activeCam,
+                                    selectedIsCamera: selectedIsCamera,
+                                  ),
+                                );
+                              },
+                              onCancel: pointer.pointerCancel,
+                              child: StageCanvasStack(
+                                ws: wsNow,
+                                view: v,
+                                scene: scene,
+                                painterOf: painter,
+                                texture: widget.texture,
+                                deskTextureId: desk.id,
+                                snapshot: widget.snapshot,
+                                selected: widget.selected,
+                                quiet: quiet,
+                                editingPath: editingPath,
+                                editingThisPath: editingThisPath,
+                                croppingSelected:
+                                    _cropping != null &&
+                                    _cropping == widget.selected,
+                                rulers: widget.rulers,
+                                rulerHeight: _ruler,
+                                cursor: widget.cursor,
+                                draw: _draw,
+                                drag: _drag,
+                                pointerLast: pointer.last,
+                                hoverLocal: _hoverLocal,
+                                make: widget.tool.make,
+                                fromCentre: widget.tool.fromCentre,
+                                onExitPathEdit: () =>
+                                    setState(() => _editingPath = null),
+                                onExitCrop: () =>
+                                    setState(() => _cropping = null),
                               ),
-                            );
-                          },
-                          onCancel: pointer.pointerCancel,
-                          child: StageCanvasStack(
-                            ws: wsNow,
-                            view: v,
-                            scene: scene,
-                            painterOf: painter,
-                            texture: widget.texture,
-                            deskTextureId: desk.id,
-                            snapshot: widget.snapshot,
-                            selected: widget.selected,
-                            quiet: quiet,
-                            editingPath: editingPath,
-                            editingThisPath: editingThisPath,
-                            croppingSelected:
-                                _cropping != null &&
-                                _cropping == widget.selected,
-                            rulers: widget.rulers,
-                            rulerHeight: _ruler,
-                            cursor: widget.cursor,
-                            draw: _draw,
-                            drag: _drag,
-                            pointerLast: pointer.last,
-                            hoverLocal: _hoverLocal,
-                            make: widget.tool.make,
-                            fromCentre: widget.tool.fromCentre,
-                            onExitPathEdit: () =>
-                                setState(() => _editingPath = null),
-                            onExitCrop: () => setState(() => _cropping = null),
+                            ),
                           ),
                         ),
                       ),
+                      ...stageChromeOverlays(
+                        view: v,
+                        box: box,
+                        rulerHeight: _ruler,
+                        cursor: widget.cursor,
+                        showNavigator:
+                            widget.navigator &&
+                            (_customScale != null || widget.zoom != 0),
+                        texture: widget.texture,
+                        onPanTo: (pt) => _panTo(pt, v),
+                      ),
+                    ],
+                  ).withHints(
+                    _stageHints(
+                      editingPath: editingPath,
+                      cropping:
+                          _cropping != null && _cropping == widget.selected,
+                      pickingTarget: pickingTarget,
+                      activeCam: activeCam != null,
                     ),
                   ),
-                  ...stageChromeOverlays(
-                    view: v,
-                    box: box,
-                    rulerHeight: _ruler,
-                    cursor: widget.cursor,
-                    showNavigator:
-                        widget.navigator &&
-                        (_customScale != null || widget.zoom != 0),
-                    texture: widget.texture,
-                    onPanTo: (pt) => _panTo(pt, v),
-                  ),
-                ],
-              ),
             );
           },
         );
       },
     );
+  }
+
+  List<ActionHint> _stageHints({
+    required bool editingPath,
+    required bool cropping,
+    required bool pickingTarget,
+    required bool activeCam,
+  }) {
+    if (editingPath) {
+      return const [
+        ActionHint.drag('movepoint'),
+        ActionHint.shift('snap'),
+        ActionHint.enter('apply'),
+        ActionHint.esc('cancel'),
+      ];
+    }
+    if (cropping) {
+      return const [
+        ActionHint.drag('trim'),
+        ActionHint.enter('apply'),
+        ActionHint.esc('cancel'),
+      ];
+    }
+    if (pickingTarget) {
+      return const [ActionHint.lmb('select'), ActionHint.esc('cancel')];
+    }
+    if (activeCam) {
+      return const [
+        ActionHint.drag('pan'),
+        ActionHint.shift('orbit'),
+        ActionHint.scroll('dolly'),
+        ActionHint.esc('selecttool'),
+      ];
+    }
+    return switch (widget.tool.make) {
+      'rect' || 'circle' => const [
+        ActionHint.drag('draw'),
+        ActionHint.shift('constrain'),
+        ActionHint.esc('selecttool'),
+      ],
+      'line' => const [
+        ActionHint.lmb('add'),
+        ActionHint.drag('draw'),
+        ActionHint.shift('snap'),
+        ActionHint.esc('selecttool'),
+      ],
+      'brush' => const [
+        ActionHint.drag('paint'),
+        ActionHint.shift('constrain'),
+        ActionHint.esc('selecttool'),
+      ],
+      'text' => const [ActionHint.lmb('place'), ActionHint.esc('selecttool')],
+      _ => const [
+        ActionHint.lmb('select'),
+        ActionHint.drag('move'),
+        ActionHint.dblClick('edit'),
+        ActionHint.space('pan'),
+        ActionHint.scroll('zoom'),
+        ActionHint.rmb('menu'),
+      ],
+    };
   }
 }

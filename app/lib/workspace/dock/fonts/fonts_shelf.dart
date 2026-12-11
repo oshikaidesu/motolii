@@ -11,6 +11,8 @@ import 'package:motolii/storage/io/disk.dart' show parentFolderOf;
 import 'package:motolii/storage/media/picture_files.dart' show likenessModel;
 import 'package:motolii/storage/io/open_in_host.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
@@ -666,9 +668,6 @@ class _FontFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final actionLabel = onText
-        ? 'Apply'
-        : (slotLabel != null ? 'Assign' : 'Place');
     return Container(
       key: const ValueKey('ws-fonts-footer'),
       padding: EdgeInsets.fromLTRB(
@@ -773,29 +772,24 @@ class _FontFooter extends StatelessWidget {
                   ),
                 ),
               ),
-              SizedBox(width: Shape.s(8)),
-              Pressable(
-                key: const ValueKey('ws-fonts-footer-action'),
-                onTap: inUse ? null : onAction,
-                cursor: inUse ? MouseCursor.defer : SystemMouseCursors.click,
-                builder: (_, h) => Container(
-                  height: Shape.z(24),
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(10)),
+              if (inUse) ...[
+                SizedBox(width: Shape.s(6)),
+                Container(
+                  key: const ValueKey('ws-fonts-footer-in-use'),
+                  height: Shape.z(18),
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: inUse
-                        ? WindowTokens.raised
-                        : (h ? WindowTokens.accentHot : WindowTokens.accent),
-                    borderRadius: Shape.round(WindowTokens.radius),
+                    color: WindowTokens.raised,
+                    borderRadius: Shape.round(WindowTokens.chipRadius),
                   ),
                   child: Text(
-                    inUse ? 'In use' : actionLabel,
-                    style: TextStyles.name(
-                      inUse ? Grey.g76 : WindowTokens.onAccent,
-                    ).bold,
+                    'In use',
+                    style: TextStyles.micro(Grey.g76)
+                        .copyWith(fontWeight: FontWeight.w500),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
           SizedBox(height: Shape.s(6)),
@@ -939,7 +933,12 @@ class _FontFooter extends StatelessWidget {
           ],
         ],
       ),
-    );
+    ).withHints([
+      if (!inUse)
+        onText
+            ? const ActionHint.dblClick('apply')
+            : ActionHint.dblClick(slotLabel != null ? 'assign' : 'place'),
+    ]);
   }
 
   Widget _tagButton(String tag) {

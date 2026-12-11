@@ -11,6 +11,7 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/io/open_in_host.dart' show openInEditor;
 import 'package:motolii/storage/project/panel_presets_file.dart';
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/error_banner.dart';
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart';
@@ -53,7 +54,12 @@ class _JsPanelToolState extends State<JsPanelTool> {
   @override
   void initState() {
     super.initState();
+    WindowFile.languageRevision.addListener(_onLanguageChanged);
     _watchScript();
+  }
+
+  void _onLanguageChanged() {
+    if (mounted) setState(() => _reloadTick++);
   }
 
   @override
@@ -69,6 +75,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
 
   @override
   void dispose() {
+    WindowFile.languageRevision.removeListener(_onLanguageChanged);
     _closeLiveGesture();
     _watcher.dispose();
     super.dispose();

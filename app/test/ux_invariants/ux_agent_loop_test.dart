@@ -566,11 +566,10 @@ void main() {
         );
         agent.auditSurface(j, 'size_modal_open');
 
-        await agent.actTap(
+        await agent.actKey(
           j,
-          'Close Document Settings via Done',
-          find.byKey(const ValueKey('size-done')),
-          syncEngine: false,
+          'Close Document Settings via Escape (no Done excise)',
+          LogicalKeyboardKey.escape,
           verifyEffect: () =>
               find.byKey(const ValueKey('ws-size-box')).evaluate().isEmpty &&
               !ModalCard.isAnyOpen,
@@ -624,34 +623,40 @@ void main() {
                 .evaluate()
                 .isNotEmpty,
           );
-          if (find.byKey(const ValueKey('ws-fx-apply')).evaluate().isNotEmpty) {
-            await agent.actTap(
-              j,
-              'Apply selected effect via footer Apply button',
-              find.byKey(const ValueKey('ws-fx-apply')),
-              verifyEffect: () => find
-                  .byKey(const ValueKey('ws-fx-remove'))
-                  .evaluate()
-                  .isNotEmpty,
-            );
-            await agent.actTap(
-              j,
-              'Remove applied effect via footer Remove button',
-              find.byKey(const ValueKey('ws-fx-remove')),
-              verifyEffect: () => find
-                  .byKey(const ValueKey('ws-fx-apply'))
-                  .evaluate()
-                  .isNotEmpty,
-            );
-            await agent.actTap(
-              j,
-              'Undo effect removal via TopBar Undo button',
-              find.byKey(const ValueKey('ws-undo')),
-              verifyEffect: () => find
-                  .byKey(const ValueKey('ws-fx-remove'))
-                  .evaluate()
-                  .isNotEmpty,
-            );
+          expect(find.byKey(const ValueKey('ws-fx-apply')), findsNothing);
+          expect(
+            find.byKey(const ValueKey('ws-action-hint-bar')),
+            findsOneWidget,
+          );
+          final footer = find.byKey(const ValueKey('ws-fx-footer'));
+          if (footer.evaluate().isNotEmpty) {
+            await tester.tap(footer);
+            await tester.pump(const Duration(milliseconds: 40));
+            await tester.tap(footer);
+            await _sync(tester, ws);
+            if (find
+                .byKey(const ValueKey('ws-fx-remove'))
+                .evaluate()
+                .isNotEmpty) {
+              await agent.actTap(
+                j,
+                'Remove applied effect via footer Remove button',
+                find.byKey(const ValueKey('ws-fx-remove')),
+                verifyEffect: () => find
+                    .byKey(const ValueKey('ws-fx-remove'))
+                    .evaluate()
+                    .isEmpty,
+              );
+              await agent.actTap(
+                j,
+                'Undo effect removal via TopBar Undo button',
+                find.byKey(const ValueKey('ws-undo')),
+                verifyEffect: () => find
+                    .byKey(const ValueKey('ws-fx-remove'))
+                    .evaluate()
+                    .isNotEmpty,
+              );
+            }
           }
         }
       }

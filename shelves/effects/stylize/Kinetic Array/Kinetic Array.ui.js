@@ -49,7 +49,7 @@ function renderCard(ctx) {
     <line x1="16" y1="54" x2="264" y2="54" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3 3"/>
     <polyline points="${pts.join(" ")}" fill="none" stroke="var(--blend)" stroke-width="1.3" opacity="0.7"/>
     ${nodes.join("")}
-    <text x="10" y="14" fill="var(--muted)" font-size="8.5" font-family="Inter">${childCount >= 2 ? childCount + " group children" : "array preview"} · drag XY = spread / wave</text>
+    <text x="10" y="14" fill="var(--muted)" font-size="8.5" font-family="Inter">${childCount >= 2 ? childCount + " group children" : "array preview"}</text>
   </svg>`;
 
   return {
@@ -82,7 +82,13 @@ function renderCard(ctx) {
         ui.spacer(6),
         ui.text("motion.js + aura.fs", { muted: true }),
       ]),
-      ui.svg(108, svg, { id: "stage_xy", label: "Array Wave & Spread" }),
+      ui.svg(108, svg, {
+        id: "stage_xy",
+        label: "Array Wave & Spread",
+        hints: [
+          { key: "drag", label: { en: "Spread / Wave", ja: "広がり / 波" } },
+        ],
+      }),
       ui.row([
         ui.knob("TEMPO", tempo, { id: "tempo", min: 0, max: 2, def: 0.45, step: 0.01, dec: 2, unit: "Hz", look: "arc", size: 40, color: "#4ECDC4" }),
         ui.knob("PHASE", phase, { id: "phase", min: 0, max: 1, def: 0.22, step: 0.01, dec: 2, look: "arc", size: 40, color: "#FF9F43" }),

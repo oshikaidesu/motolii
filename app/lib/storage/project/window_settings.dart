@@ -14,6 +14,9 @@ abstract final class WindowFile {
   /// Increments on every [set], allowing listeners to react without polling disk.
   static final revision = ValueNotifier<int>(0);
 
+  /// Fires only when the `Language` setting changes so localized UI and Vism panels rebuild live without unrelated churn.
+  static final languageRevision = ValueNotifier<int>(0);
+
   @visibleForTesting
   static File? fileForTest;
 
@@ -153,5 +156,6 @@ abstract final class WindowFile {
       _cachedModified = file.statSync().modified;
     } catch (_) {}
     revision.value++;
+    if (name == 'Language') languageRevision.value++;
   }
 }

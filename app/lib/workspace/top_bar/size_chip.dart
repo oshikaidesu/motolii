@@ -1,4 +1,6 @@
 // The top bar's size chip: shows the project size, lets the user scrub or type it, and offers common shapes and resolutions.
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/modal_card.dart';
 
 import 'dart:math' as math;
@@ -82,6 +84,12 @@ class _SizeChipState extends State<SizeChip> {
   }
 
   void _hideBox() {
+    final draft = _customDraft;
+    _customDraft = null;
+    if (draft != null && draft.trim().isNotEmpty) {
+      final ws = WorkspaceScope.maybeRead(context);
+      if (ws != null) _commit(ws, draft);
+    }
     _requests?.sizeBoxOpen = false;
     _box.hide();
   }
@@ -358,23 +366,6 @@ class _SizeChipState extends State<SizeChip> {
               style: TextStyles.value(Grey.g63),
             ),
           ],
-          SizedBox(height: Shape.s(14)),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Chip(
-              key: const ValueKey('size-done'),
-              label: 'Done',
-              look: ChipLook.action,
-              onTap: () {
-                final draft = _customDraft;
-                _customDraft = null;
-                if (draft != null && draft.trim().isNotEmpty) {
-                  _commit(ws, draft);
-                }
-                _hideBox();
-              },
-            ),
-          ),
         ],
       );
     }
@@ -382,46 +373,54 @@ class _SizeChipState extends State<SizeChip> {
     return OverlayPortal(
       controller: _box,
       overlayChildBuilder: box,
-      child: Tip(
-        ws.onSize == null ? '' : 'Document Settings (drag to resize)',
-        child: MouseRegion(
-          cursor: ws.onSize == null
-              ? MouseCursor.defer
-              : SystemMouseCursors.click,
-          child: GestureDetector(
-            supportedDevices: pressingDevices,
-            key: const ValueKey('ws-top-size'),
-            behavior: HitTestBehavior.opaque,
-            onTap: ws.onSize == null ? null : _showBox,
-            onHorizontalDragStart: ws.onSize == null ? null : (_) => _dx = 0,
-            onHorizontalDragCancel: ws.onSize == null
-                ? null
-                : () => setState(() => _scrub = null),
-            onHorizontalDragUpdate: ws.onSize == null
-                ? null
-                : (e) => setState(
-                    () => _scrub =
-                        (w0 + w0 * ((_dx += e.delta.dx) / 3).round() / 100)
-                            .clamp(16.0, 8192.0),
-                  ),
-            onHorizontalDragEnd: ws.onSize == null
-                ? null
-                : (_) {
-                    final rawW = _scrub?.round();
-                    setState(() => _scrub = null);
-                    if (rawW != null && rawW != w0.round()) {
-                      int fit(int v) => (v.clamp(16, 8192) ~/ 2) * 2;
-                      final w = fit(rawW), h = fit((w * h0 / w0).round());
-                      if (w != w0.round() || h != h0.round()) ws.onSize!(w, h);
-                    }
-                  },
-            child: Chip(
-              label: '$shownW × $shownH',
-              look: ChipLook.readout(ink: Grey.g76),
+      child:
+          Tip(
+            ws.onSize == null ? '' : 'Document Settings',
+            child: MouseRegion(
+              cursor: ws.onSize == null
+                  ? MouseCursor.defer
+                  : SystemMouseCursors.click,
+              child: GestureDetector(
+                supportedDevices: pressingDevices,
+                key: const ValueKey('ws-top-size'),
+                behavior: HitTestBehavior.opaque,
+                onTap: ws.onSize == null ? null : _showBox,
+                onHorizontalDragStart: ws.onSize == null
+                    ? null
+                    : (_) => _dx = 0,
+                onHorizontalDragCancel: ws.onSize == null
+                    ? null
+                    : () => setState(() => _scrub = null),
+                onHorizontalDragUpdate: ws.onSize == null
+                    ? null
+                    : (e) => setState(
+                        () => _scrub =
+                            (w0 + w0 * ((_dx += e.delta.dx) / 3).round() / 100)
+                                .clamp(16.0, 8192.0),
+                      ),
+                onHorizontalDragEnd: ws.onSize == null
+                    ? null
+                    : (_) {
+                        final rawW = _scrub?.round();
+                        setState(() => _scrub = null);
+                        if (rawW != null && rawW != w0.round()) {
+                          int fit(int v) => (v.clamp(16, 8192) ~/ 2) * 2;
+                          final w = fit(rawW), h = fit((w * h0 / w0).round());
+                          if (w != w0.round() || h != h0.round())
+                            ws.onSize!(w, h);
+                        }
+                      },
+                child: Chip(
+                  label: '$shownW × $shownH',
+                  look: ChipLook.readout(ink: Grey.g76),
+                ),
+              ),
             ),
+          ).withHints(
+            ws.onSize == null
+                ? const []
+                : const [ActionHint.lmb('edit'), ActionHint.drag('scale')],
           ),
-        ),
-      ),
     );
   }
 

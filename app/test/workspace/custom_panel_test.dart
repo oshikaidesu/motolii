@@ -1066,9 +1066,9 @@ const box = {ui,Math,Number,String,Array,Object,JSON,isNaN};
 vm.createContext(box);
 vm.runInContext(fs.readFileSync("../shelves/panels/Auto Lyric.js","utf8"), box);
 const tree = box.render({
-  time:1.2, frame:72, fps:60, duration:300, bpm:128, selected:[1],
+  time:1.2, frame:72, fps:60, duration:300, bpm:128, lang:"ja", selected:[1],
   layers:[{id:1,name:"Lyric 01",kind:"text",text:"離れていた表現の交差点",fx:"expressions/texflow.js"}],
-  state:{mode:1,lang:"ja"}, presets:{}
+  state:{mode:1}, presets:{}
 });
 process.stdout.write(JSON.stringify(tree));
 ''',
@@ -1107,10 +1107,13 @@ process.stdout.write(JSON.stringify(tree));
 
       expect(find.text('Auto Lyric'), findsOneWidget);
       expect(find.text('128 BPM'), findsOneWidget);
-      expect(find.text('適用する'), findsOneWidget);
-      await tester.tap(find.text('適用する'));
+      // Already live-bound via texflow.js: redundant Apply button and manual EN/JP toggle stay hidden.
+      expect(find.text('適用する'), findsNothing);
+      expect(find.text('EN'), findsNothing);
+      expect(find.text('ビート同期'), findsOneWidget);
+      await tester.tap(find.text('ビート同期'));
       await tester.pump();
-      expect(fired, contains('apply'));
+      expect(fired, contains('beat_sync'));
     },
   );
 

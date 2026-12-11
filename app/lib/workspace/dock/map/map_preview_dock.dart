@@ -7,6 +7,8 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/workspace/dock/common/tile_colors.dart';
 
@@ -127,18 +129,7 @@ class MapPreviewDock extends StatelessWidget {
             ? picked
             : null;
         if (id == null) {
-          return Row(
-            children: [
-              Expanded(
-                child: Text(
-                  portrait ? 'Hover to preview · Tap to pick' : 'Hover to preview · Click to pick · Double-click to apply',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.micro(Grey.g56),
-                ),
-              ),
-            ],
-          );
+          return const SizedBox.shrink();
         }
         final tint = palette[id] ?? WindowTokens.accent;
         final group = groups[id];
@@ -201,16 +192,17 @@ class MapPreviewDock extends StatelessWidget {
                 ],
               ),
             ),
-            if (onApply != null) ...[
+            if (onApply != null &&
+                (actionLabel?.call(id) ?? '').toLowerCase() == 'remove') ...[
               SizedBox(width: Shape.s(6)),
               MiniToolButton(
-                label: actionLabel?.call(id) ?? 'Apply',
-                on: true,
+                label: actionLabel!.call(id),
+                on: false,
                 onTap: () => onApply!(id),
               ),
             ],
           ],
-        );
+        ).withHints([if (onApply != null) const ActionHint.dblClick('apply')]);
       },
     );
 

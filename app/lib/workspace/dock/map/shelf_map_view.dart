@@ -13,6 +13,8 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/primitives/tile_loading.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/workspace/dock/map/map_layout.dart';
 import 'package:motolii/workspace/dock/map/map_painter.dart';
@@ -776,9 +778,9 @@ class _ShelfMapViewState extends State<ShelfMapView>
                   border: Border.all(color: WindowTokens.line),
                 ),
                 child: Text(
-                  room.width < 460
-                      ? '${shownIds.length} · Tap region · Drag to explore'
-                      : '${shownIds.length} of ${at.length} · Click region to jump · Scroll to zoom · Drag to explore',
+                  shownIds.length == at.length
+                      ? '${shownIds.length}'
+                      : '${shownIds.length} / ${at.length}',
                   style: TextStyles.micro(Grey.g63),
                 ),
               ),
@@ -786,7 +788,12 @@ class _ShelfMapViewState extends State<ShelfMapView>
           ),
         ],
       ),
-    );
+    ).withHints(const [
+      ActionHint.lmb('select'),
+      ActionHint.dblClick('apply'),
+      ActionHint.drag('pan'),
+      ActionHint.scroll('zoom'),
+    ]);
   }
 
   Widget _culledDetailLayer(

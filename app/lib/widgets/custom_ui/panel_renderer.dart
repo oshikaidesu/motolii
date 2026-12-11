@@ -22,6 +22,8 @@ import 'package:motolii/widgets/primitives/list_select.dart';
 import 'package:motolii/widgets/primitives/number_field.dart';
 import 'package:motolii/widgets/primitives/number_format.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 
 export 'package:motolii/widgets/custom_ui/panel_framed_surface.dart'
     show PanelActionCallback;
@@ -64,11 +66,54 @@ class PanelTreeView extends StatelessWidget {
   Widget _buildNode(BuildContext context, PanelNode n) {
     final theme = effectivePanelTheme(context);
     final st = effectivePanelStyle(n.style);
-    return _buildLayoutNode(context, n, theme, st) ??
+    final built =
+        _buildLayoutNode(context, n, theme, st) ??
         _buildDisplayNode(n, theme, st) ??
         _buildControlNode(n, theme, st) ??
         buildPanelSurfaceNode(n, st, baseFile: baseFile, onAction: onAction) ??
         Text('Unknown node: ${n.type}', style: TextStyles.micro(Grey.g44));
+    final nodeHints = _hintsFor(n);
+    return nodeHints.isEmpty ? built : built.withHints(nodeHints);
+  }
+
+  /// Resolves author-provided Vism `hints` / `hint` / `tip`, or concise localized
+  /// gesture defaults for tactile Vism controls (zero boilerplate for authors).
+  List<ActionHint> _hintsFor(PanelNode n) {
+    if (n.hints.isNotEmpty) return n.hints;
+    if (n.tip.isNotEmpty) return [ActionHint.text(n.tip)];
+    if (n.disabled) return const [];
+    return switch (n.type) {
+      'knob' => [
+        const ActionHint.drag('scrub'),
+        const ActionHint.shift('fine'),
+        if (n.def != null) const ActionHint.dblClick('reset'),
+      ],
+      'fader' => [
+        const ActionHint.drag('scrub'),
+        if (n.def != null) const ActionHint.dblClick('reset'),
+      ],
+      'slider' || 'number' => const [
+        ActionHint.drag('scrub'),
+        ActionHint.lmb('type'),
+        ActionHint.shift('fine'),
+      ],
+      'xy' => [
+        const ActionHint.drag('setxy'),
+        if (n.snap9) const ActionHint.lmb('snap'),
+      ],
+      'curve' => const [ActionHint.drag('movepoint')],
+      'gradient' => const [ActionHint.drag('movestop')],
+      'picker' => const [ActionHint.drag('movepin')],
+      'sequencer' => const [ActionHint.lmb('toggle'), ActionHint.drag('paint')],
+      'waveform' when n.id.isNotEmpty => [
+        ActionHint.drag(n.threshold != null ? 'threshold' : 'scrub'),
+      ],
+      'svg' ||
+      'canvas' ||
+      'image' ||
+      'shader' when n.id.isNotEmpty => const [ActionHint.drag('interact')],
+      _ => const [],
+    };
   }
 
   Widget? _buildLayoutNode(

@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/gestures/gestures.dart';
 import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintsController;
 import 'package:motolii/widgets/primitives/number_field.dart';
 import 'package:motolii/widgets/primitives/number_field_look.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart';
@@ -20,6 +22,7 @@ double dragRate() {
 }
 
 class NumberFieldState extends State<NumberField> {
+  final Object _hintToken = Object();
   final _node = FocusNode(debugLabel: 'num');
   late final FocusNode _ef = FocusNode(
     debugLabel: 'num-edit',
@@ -66,6 +69,7 @@ class NumberFieldState extends State<NumberField> {
 
   @override
   void dispose() {
+    if (_hover) ActionHintsController.instance.leave(_hintToken);
     final wasHolding = _drag || _burst != null;
     _burst?.cancel();
     _burst = null;
@@ -572,8 +576,21 @@ class NumberFieldState extends State<NumberField> {
                   cursor: _editing || widget.perPx == null
                       ? SystemMouseCursors.text
                       : SystemMouseCursors.resizeLeftRight,
-                  onEnter: (_) => setState(() => _hover = true),
-                  onExit: (_) => setState(() => _hover = false),
+                  onEnter: (_) {
+                    setState(() => _hover = true);
+                    ActionHintsController.instance.enter(_hintToken, [
+                      if (widget.perPx != null) const ActionHint.drag('scrub'),
+                      if (widget.typeOnTap) const ActionHint.lmb('type'),
+                      if (widget.perPx != null) const ActionHint.alt('fine'),
+                      if (widget.onReset != null)
+                        const ActionHint.dblClick('reset'),
+                      const ActionHint.esc('cancel'),
+                    ]);
+                  },
+                  onExit: (_) {
+                    setState(() => _hover = false);
+                    ActionHintsController.instance.leave(_hintToken);
+                  },
                   // Drawn inverted when past the vouched range, or when a drag is taking it there.
                   child: (widget.past?.call(live) ?? false)
                       ? ColorFiltered(colorFilter: pastInk, child: body)

@@ -56,6 +56,7 @@ function onCardAction(action, ctx) {
 - **ビルダー一覧（正本：[`shelves/motolii-ui.d.ts`](../shelves/motolii-ui.d.ts)）：** レイアウト（`column`, `row`, `grid`, `section`, `box`, `stack`, `divider`, `spacer`）、表示（`text`, `badge`, `meter`, `swatch`, `image`, `waveform`, `vu`）、操作（`button`, `toggle`, `slider`, `number`, `knob`, `fader`, `select`, `input`, `color`, `xy`, `curve`, `gradient`, `sequencer`, `picker`）、描画（`svg`, `canvas`, `shader`）。
 - **`ui.svg(height, markup, { id?, label?, fit? })`：** `flutter_svg` でネイティブ描画。スキン変数（`var(--accent)`, `var(--text)`, `var(--muted)`, `var(--border)`, `var(--surface)`, `var(--well)` 等）と `fit: "contain" | "fill" | "cover"` に対応し、`id` 指定で `{ x, y, phase: "down"|"drag"|"up", shift }` を受け取る。
 - **マルチハンドル操作：** `"down"`/`"drag"` 中は掴んでいるハンドル名を `ctx.state` に保持し、`"up"` で `state: { drag: null }` に戻す。
+- **下部ヒントバー＆多言語（`hint` / `hints` / `ctx.lang`）：** どの `ui.*` ノードにも `hints: [{ key: "drag", label: { en: "Spread / Wave", ja: "広がり / 波" } }, { key: "shift", label: "fine" }]` を 1 行で渡せ、組み込み語彙（`"apply"`, `"scrub"`, `"fine"`, `"reset"` 等）は 7 言語自動翻訳。`knob`・`slider`・`xy`・`curve`・`sequencer` 等は未指定でも既定ヒントが自動で出る。`ctx.lang` でアプリ言語設定に即時追従。
 
 ## 4. 開発フロー・サンドボックス・同梱見本
 

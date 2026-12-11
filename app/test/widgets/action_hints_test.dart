@@ -1,0 +1,226 @@
+// Unit & widget tests for Blender-style ActionHintBar, HintRegion nesting, 7-language lexicon, and Vism node hints.
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:motolii/storage/media/guide_translator.dart'
+    show GuideTranslator;
+import 'package:motolii/widgets/custom_ui/panel_node.dart' show PanelNode;
+import 'package:motolii/widgets/custom_ui/panel_renderer.dart'
+    show PanelTreeView;
+import 'package:motolii/widgets/overlays/action_hint_bar.dart'
+    show ActionHintBar;
+import 'package:motolii/widgets/overlays/action_hints.dart';
+
+void main() {
+  setUp(() {
+    ActionHintsController.instance.clear();
+    ActionHintsController.instance.setBaseline(const []);
+    GuideTranslator.targetLocaleOverride = 'en';
+    ActionHintsController.instance.syncLanguage();
+  });
+
+  tearDown(() {
+    ActionHintsController.instance.clear();
+    ActionHintsController.instance.setBaseline(const []);
+    GuideTranslator.targetLocaleOverride = null;
+    ActionHintsController.instance.syncLanguage();
+  });
+
+  group('ActionHint localization & Vism JSON parsing', () {
+    test('resolves built-in lexicon tokens across all 7 app languages', () {
+      const hint = ActionHint.dblClick('apply');
+      expect(hint.resolve('en'), 'Apply');
+      expect(hint.resolve('ja'), '適用');
+      expect(hint.resolve('ko'), '적용');
+      expect(hint.resolve('zh'), '应用');
+      expect(hint.resolve('es'), 'Aplicar');
+      expect(hint.resolve('fr'), 'Appliquer');
+      expect(hint.resolve('de'), 'Anwenden');
+      // Unknown language falls back to English.
+      expect(hint.resolve('pt'), 'Apply');
+    });
+
+    test(
+      'parses Vism hint/hints forms (token, locale map, structured list)',
+      () {
+        final fromToken = ActionHint.parseNodeHints({'hint': 'reset'});
+        expect(fromToken, hasLength(1));
+        expect(fromToken.first.resolve('ja'), 'リセット');
+
+        final fromLocaleMap = ActionHint.parseNodeHints({
+          'hint': {'en': 'Angle & width', 'ja': '角度と幅'},
+        });
+        expect(fromLocaleMap, hasLength(1));
+        expect(fromLocaleMap.first.resolve('en'), 'Angle & width');
+        expect(fromLocaleMap.first.resolve('ja'), '角度と幅');
+
+        final fromList = ActionHint.parseNodeHints({
+          'hints': [
+            {
+              'key': 'drag',
+              'label': {'en': 'Spread / Wave', 'ja': '広がり / 波'},
+            },
+            {'key': 'shift', 'label': 'fine'},
+          ],
+        });
+        expect(fromList, hasLength(2));
+        expect(fromList[0].input, HintInput.drag);
+        expect(fromList[0].resolve('ja'), '広がり / 波');
+        expect(fromList[1].input, HintInput.shift);
+        expect(fromList[1].resolve('ja'), '微調整');
+      },
+    );
+  });
+
+  group('HintRegion + ActionHintBar widget behavior', () {
+    testWidgets(
+      'nested HintRegions prioritize inner hovered widget, restore parent on exit, and live-switch languages',
+      (tester) async {
+        ActionHintsController.instance.setBaseline(const [
+          ActionHint.space('play'),
+        ]);
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+              children: [
+                Expanded(
+                  child: Container(
+                    key: const ValueKey('outer'),
+                    padding: const EdgeInsets.all(24),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        key: const ValueKey('inner'),
+                        width: 100,
+                        height: 60,
+                        child: const ColoredBox(color: Color(0xFF222222)),
+                      ).withHints(const [ActionHint.dblClick('apply')]),
+                    ),
+                  ).withHints(const [ActionHint.drag('move')]),
+                ),
+                const ActionHintBar(),
+              ],
+            ),
+          ),
+        );
+
+        // Baseline shown when nothing is hovered.
+        expect(find.text('Play / Pause'), findsOneWidget);
+
+        final pointer = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await pointer.addPointer(location: const Offset(400, 400));
+        await tester.pump();
+
+        // Hover outer region -> Move.
+        await pointer.moveTo(
+          tester.getBottomRight(find.byKey(const ValueKey('outer'))) -
+              const Offset(10, 10),
+        );
+        await tester.pump();
+        expect(find.text('Move'), findsOneWidget);
+        expect(find.text('Play / Pause'), findsNothing);
+
+        // Hover inner region -> Apply overrides Move.
+        await pointer.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('inner'))),
+        );
+        await tester.pump();
+        expect(find.text('Apply'), findsOneWidget);
+
+        // Live-switch language to Japanese -> immediate re-render without restart.
+        GuideTranslator.targetLocaleOverride = 'ja';
+        ActionHintsController.instance.syncLanguage();
+        await tester.pump();
+        expect(find.text('適用'), findsOneWidget);
+
+        // Leave inner back to outer -> restores Japanese '移動'.
+        await pointer.moveTo(
+          tester.getBottomRight(find.byKey(const ValueKey('outer'))) -
+              const Offset(10, 10),
+        );
+        await tester.pump();
+        expect(find.text('移動'), findsOneWidget);
+
+        await pointer.removePointer();
+      },
+    );
+
+    testWidgets(
+      'PanelTreeView automatically attaches localized hints to Vism controls and honors author overrides',
+      (tester) async {
+        final root = PanelNode.fromJson({
+          'type': 'column',
+          'children': [
+            {
+              'type': 'knob',
+              'id': 'gain',
+              'label': 'GAIN',
+              'value': 0.5,
+              'min': 0,
+              'max': 1,
+              'def': 0.5,
+            },
+            {
+              'type': 'button',
+              'id': 'spin',
+              'label': 'Pad',
+              'hints': [
+                {
+                  'key': 'drag',
+                  'label': {'en': 'Spread / Wave', 'ja': '広がり / 波'},
+                },
+              ],
+            },
+          ],
+        })!;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+              children: [
+                Expanded(
+                  child: PanelTreeView(
+                    node: root,
+                    onAction: (_, _, {bool live = false}) {},
+                  ),
+                ),
+                const ActionHintBar(),
+              ],
+            ),
+          ),
+        );
+
+        final pointer = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await pointer.addPointer(location: Offset.zero);
+        await tester.pump();
+
+        // Hover Vism knob -> automatic default hints (Adjust, Fine, Reset).
+        await pointer.moveTo(tester.getCenter(find.text('GAIN')));
+        await tester.pump();
+        expect(find.text('Adjust'), findsOneWidget);
+        expect(find.text('Fine'), findsOneWidget);
+        expect(find.text('Reset'), findsOneWidget);
+
+        // Hover Vism node with custom localized hints -> author hints win.
+        await pointer.moveTo(tester.getCenter(find.text('Pad')));
+        await tester.pump();
+        expect(find.text('Spread / Wave'), findsOneWidget);
+
+        GuideTranslator.targetLocaleOverride = 'ja';
+        ActionHintsController.instance.syncLanguage();
+        await tester.pump();
+        expect(find.text('広がり / 波'), findsOneWidget);
+
+        await pointer.removePointer();
+      },
+    );
+  });
+}

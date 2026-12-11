@@ -728,13 +728,14 @@ void main() {
         expect(h.ws.bodyFont, '/fonts/OriginalBody.ttf');
         expect(h.spy.calls.where((e) => e.call == 'add'), isEmpty);
 
-        // Footer shows Place button and Similar toggle + Map link when expanded.
+        // Footer stays subtraction-first (no redundant Place button) and shows Similar toggle + Map link.
         expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('ws-fonts-footer-action')),
-            matching: find.text('Place'),
-          ),
-          findsOneWidget,
+          find.byKey(const ValueKey('ws-fonts-footer-action')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('ws-fonts-footer-in-use')),
+          findsNothing,
         );
         await tester.tap(find.byKey(const ValueKey('ws-fonts-similar-toggle')));
         await tester.pump();
@@ -768,10 +769,10 @@ void main() {
         );
         await tester.pump();
 
-        // Base is Avenir Next (selected in mem) -> footer says In use.
+        // Base is Avenir Next (selected in mem) -> footer shows quiet In use badge.
         expect(
           find.descendant(
-            of: find.byKey(const ValueKey('ws-fonts-footer-action')),
+            of: find.byKey(const ValueKey('ws-fonts-footer-in-use')),
             matching: find.text('In use'),
           ),
           findsOneWidget,
@@ -787,11 +788,8 @@ void main() {
         // Footer target now shows "Title › Kana", and Avenir Next is no longer In use for Kana (YuMincho is).
         expect(find.text('Title › Kana'), findsOneWidget);
         expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('ws-fonts-footer-action')),
-            matching: find.text('Apply'),
-          ),
-          findsOneWidget,
+          find.byKey(const ValueKey('ws-fonts-footer-in-use')),
+          findsNothing,
         );
 
         // Tap Reset -> clears all composite font overrides.

@@ -12,6 +12,7 @@ import 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
 import 'package:motolii/widgets/custom_ui/panel_ops.dart';
 import 'package:motolii/widgets/custom_ui/panel_shader.dart'
     show PanelShaderSpec;
+import 'package:motolii/widgets/overlays/action_hints.dart' show ActionHint;
 
 export 'package:motolii/widgets/custom_ui/panel_interactive_widgets.dart'
     show CurvePoint, GradientStop, PickerPin;
@@ -205,6 +206,7 @@ class PanelNode {
     this.unit = '',
     this.placeholder = '',
     this.tip = '',
+    this.hints = const [],
     this.color = '',
     this.stringValue = '',
     this.numValue,
@@ -267,6 +269,7 @@ class PanelNode {
   final String unit;
   final String placeholder;
   final String tip;
+  final List<ActionHint> hints;
   final String color;
   final String stringValue;
   final double? numValue;
@@ -394,6 +397,7 @@ class PanelNode {
       unit: raw['unit']?.toString() ?? '',
       placeholder: raw['placeholder']?.toString() ?? '',
       tip: raw['tip']?.toString() ?? '',
+      hints: ActionHint.parseNodeHints(raw),
       color: raw['color']?.toString() ?? (val is String ? val : ''),
       stringValue: val is String ? val : '',
       numValue: finiteDouble(val),

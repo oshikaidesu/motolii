@@ -14,8 +14,11 @@ import 'package:motolii/inspector/inspector_scope.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/storage/media/guide_translator.dart'
+    show GuideTranslator;
 import 'package:motolii/storage/project/panel_presets_file.dart'
     show readPanelPresets, writePanelPresets;
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/panel_node.dart';
 import 'package:motolii/widgets/custom_ui/panel_renderer.dart';
@@ -168,6 +171,7 @@ String buildCardCustomUiContext(
     'params': params,
     'ranges': ranges,
     'theme': panelThemeHexMap(),
+    'lang': GuideTranslator.targetLanguage(),
     'state': state,
     'time': sig?.time ?? 0.0,
     'fps': sig?.fps ?? 60.0,
@@ -270,6 +274,7 @@ class _CustomCardBodyState extends State<CustomCardBody> {
     super.initState();
     widget.doc.addListener(_onDocChanged);
     vismPresetsTick.addListener(_onPresetsChanged);
+    WindowFile.languageRevision.addListener(_onDocChanged);
     _watchScript();
   }
 
@@ -297,6 +302,7 @@ class _CustomCardBodyState extends State<CustomCardBody> {
   void dispose() {
     widget.doc.removeListener(_onDocChanged);
     vismPresetsTick.removeListener(_onPresetsChanged);
+    WindowFile.languageRevision.removeListener(_onDocChanged);
     _watcher.dispose();
     super.dispose();
   }

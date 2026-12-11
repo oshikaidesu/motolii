@@ -44,7 +44,13 @@ function renderCard(ctx) {
   return {
     hide: [],
     ui: ui.column([
-      ui.svg(96, svg, { id: "vector", label: "Jolt Force Vector (N)" }),
+      ui.svg(96, svg, {
+        id: "vector",
+        label: "Jolt Force Vector (N)",
+        hints: [
+          { key: "drag", label: { en: "Wind / Lift", ja: "風力 / 浮力" } },
+        ],
+      }),
       ui.row([
         ui.button("Gust →", "preset:gust", { accent: wind > 10 }),
         ui.button("Updraft ↑", "preset:up"),

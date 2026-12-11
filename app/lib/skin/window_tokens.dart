@@ -17,6 +17,7 @@ abstract final class WindowTokens {
   /// Panel widths and the lower band's height, at the reference window (1600 x 960).
   static const dock = 300.0, inspector = 372.0, lower = 300.0;
   static double get topBar => Shape.z(40);
+  static double get statusBar => Shape.z(22);
   static const minWindow = Size(1280, 800);
 
   /// Grounds: gutter < body < recessed well < card < elevated control.

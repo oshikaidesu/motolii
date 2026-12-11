@@ -14,6 +14,8 @@ import 'package:motolii/storage/agent/agent_files.dart'
     show resolveAgentWorkspacePath;
 import 'package:motolii/storage/io/host_platform.dart'
     show systemFontFolders, tempFolder;
+import 'package:motolii/storage/media/guide_translator.dart'
+    show GuideTranslator;
 import 'package:motolii/storage/project/panel_presets_file.dart';
 import 'package:motolii/storage/shelf/shelf_meta.dart' show clearShelfMetaCache;
 import 'package:motolii/widgets/custom_ui/panel_node.dart'
@@ -198,6 +200,7 @@ String customPanelCtxJson(
     'state': state,
     'presets': presets,
     'theme': panelThemeHexMap(),
+    'lang': GuideTranslator.targetLanguage(),
     'audio': m?.soundSpectrum(at) ?? const <double>[],
     'waveform': _waveformFor(ws, at),
     'strikes': [for (final f in ws.strikes) f / (fps > 0 ? fps : 60.0)],

@@ -42,7 +42,13 @@ function renderCard(ctx) {
     hide: ["assist_way", "assist_amount"],
     ui: ui.column([
       ui.select("", way, ways, { id: "way" }),
-      ui.svg(88, svg, { id: "box", fit: "fill" }),
+      ui.svg(88, svg, {
+        id: "box",
+        fit: "fill",
+        hints: [
+          { key: "drag", label: { en: "Squash / Stretch", ja: "つぶれ / 伸び" } },
+        ],
+      }),
       ui.row([
         ui.button("Squash", "preset:squash"),
         ui.button("Reset", "preset:reset"),

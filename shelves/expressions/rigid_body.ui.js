@@ -20,8 +20,7 @@ function renderCard(ctx) {
   if (isFloor) {
     bodySvg = `
       <rect x="44" y="34" width="192" height="22" rx="4" fill="var(--layout)" fill-opacity="0.18" stroke="var(--layout)" stroke-width="1.5"/>
-      <text x="140" y="48" fill="var(--layout)" font-size="9.5" font-family="Inter" text-anchor="middle">Static Collider (Mass 0)</text>
-      <text x="140" y="68" fill="var(--muted)" font-size="8.5" font-family="Inter" text-anchor="middle">Holds up &amp; pushes dynamic bodies</text>`;
+      <text x="140" y="48" fill="var(--layout)" font-size="9.5" font-family="Inter" text-anchor="middle">Static Collider (Mass 0)</text>`;
   } else {
     const pts = [];
     const hits = [];
@@ -66,7 +65,13 @@ function renderCard(ctx) {
     hide: [],
     ui: ui.column([
       ui.select("", isFloor ? "Floor (Static)" : "Dynamic", ["Dynamic", "Floor (Static)"], { id: "mode" }),
-      ui.svg(92, svg, { id: "preview", fit: "fill" }),
+      ui.svg(92, svg, {
+        id: "preview",
+        fit: "fill",
+        hints: isFloor
+          ? []
+          : [{ key: "drag", label: { en: "Bounce", ja: "反発" } }],
+      }),
       ui.row([
         ui.button("Rubber", "preset:rubber", { accent: !isFloor && bounce >= 0.6 }),
         ui.button("Ice", "preset:ice"),

@@ -10,8 +10,10 @@
 Motolii borrows its flow discipline from **Nintendo / Valve discoverability** (*The Gamer's Brain* — Signs → Action → Feedback), **Shape Up Breadboarding**, and **Ableton / Blender / Motion** direct manipulation:
 
 1. **Try before committing (Reversibility):** Hover previews, live scrubs, and 1-step Undo let creators experiment fearlessly. Destructive actions NEVER share a gesture with safe actions (e.g., double-click on a shelf footer applies — never deletes).
-2. **Stage holds the attention budget:** Like game-frame readability, brightness, saturation, and motion belong to the user's artwork on Stage. Chrome guides the eye through spatial grouping, contrast hierarchy, and quiet signifiers — never walls of micro-headers or competing accents.
-3. **One universal surface first:** Route every new control through existing surfaces (`Stage` direct manipulation, `ValuesCard`, shared shelves, `Timeline`) before creating new chrome.
+2. **Everyday physical action, zero excise:** Follow *Reality-Based Interaction* and Alan Cooper's *Excise* rule. Never add `Apply` / `OK` / `Done` buttons or inline prose instructions ("Double-click to...", "Drag to...") inside panels when direct manipulation (click, double-click, drag, live scrub) already works.
+3. **One bottom context bar (`ActionHintBar`):** All gesture/key guidance lives in the single quiet bottom bar using language-independent mouse/key glyphs + 7-language lexicon tokens (`ActionHint` / `.withHints(...)` in Flutter; `hint` / `hints` on any `ui.*` node in Vism, with automatic defaults per control type). Never over-explain in prose; keep cues barrier-free and visual.
+4. **Stage holds the attention budget:** Like game-frame readability, brightness, saturation, and motion belong to the user's artwork on Stage. Chrome guides the eye through spatial grouping, contrast hierarchy, and quiet signifiers — never walls of micro-headers or competing accents.
+5. **One universal surface first:** Route every new control through existing surfaces (`Stage` direct manipulation, `ValuesCard`, shared shelves, `Timeline`) before creating new chrome.
 
 ---
 

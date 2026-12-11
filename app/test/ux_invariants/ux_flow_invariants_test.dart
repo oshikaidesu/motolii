@@ -110,6 +110,7 @@ void main() {
                     meta: 'Yours · 5 colors',
                     action: 'Remove',
                     allowDoubleTapAction: false,
+                    showActionButton: true,
                     onAction: () => removed++,
                   ),
                 ),
@@ -272,9 +273,14 @@ void main() {
         );
         await t.pump();
 
-        expect(find.byKey(const ValueKey('ws-fx-apply')), findsOneWidget);
+        // EffectsFooter stays subtraction-first: no redundant Apply button; double-click applies directly.
+        expect(find.byKey(const ValueKey('ws-fx-apply')), findsNothing);
         expect(find.byKey(const ValueKey('ws-fx-req-action')), findsOneWidget);
-        await t.tap(find.byKey(const ValueKey('ws-fx-apply')));
+        final firstFooter = find.byKey(const ValueKey('ws-fx-footer')).first;
+        await t.tap(firstFooter);
+        await t.pump(const Duration(milliseconds: 40));
+        await t.tap(firstFooter);
+        await t.pump(const Duration(milliseconds: 350));
         await t.tap(find.byKey(const ValueKey('ws-fx-req-action')));
         await t.pump();
         expect(applied, 1);

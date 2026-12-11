@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintsController;
 import 'package:motolii/widgets/primitives/picks.dart' show clickKeys;
 
 /// Hover and tap handling for a tile. It rebuilds only when the pointer enters or leaves.
@@ -19,6 +21,7 @@ class DockHover extends StatefulWidget {
     this.onHover,
     this.onMenu,
     this.onMove,
+    this.hints,
   });
 
   /// The selection keys held when the last tile was pressed: [add] is Cmd (Ctrl on Windows and Linux), [span] is Shift.
@@ -48,25 +51,49 @@ class DockHover extends StatefulWidget {
 
   /// Called when the pointer moves over the tile, with its position in the tile.
   final ValueChanged<Offset>? onMove;
+
+  /// Optional custom bottom-bar hints. When null, sensible defaults derive from [onDoubleTap] / [onMenu].
+  final List<ActionHint>? hints;
   @override
   State<DockHover> createState() => _DockHoverState();
 }
 
 class _DockHoverState extends State<DockHover> {
+  final Object _hintToken = Object();
   bool _h = false;
   // Active while a second press would make a double-click.
   Timer? _second;
   DateTime? _lastTapAt;
 
+  List<ActionHint> _resolvedHints() {
+    if (widget.hints != null) return widget.hints!;
+    return [
+      if (widget.onDoubleTap != null) ...const [
+        ActionHint.dblClick('apply'),
+        ActionHint.drag('place'),
+      ] else if (widget.onTap != null)
+        const ActionHint.lmb('apply'),
+      if (widget.onMenu != null) const ActionHint.rmb('menu'),
+    ];
+  }
+
   @override
   void dispose() {
     _second?.cancel();
-    if (_h) widget.onHover?.call(false);
+    if (_h) {
+      ActionHintsController.instance.leave(_hintToken);
+      widget.onHover?.call(false);
+    }
     super.dispose();
   }
 
   void _hover(bool h) {
     setState(() => _h = h);
+    if (h) {
+      ActionHintsController.instance.enter(_hintToken, _resolvedHints());
+    } else {
+      ActionHintsController.instance.leave(_hintToken);
+    }
     widget.onHover?.call(h);
   }
 

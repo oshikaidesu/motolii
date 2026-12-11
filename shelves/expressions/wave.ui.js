@@ -41,7 +41,13 @@ function renderCard(ctx) {
   return {
     hide: ["wave_speed", "wave_phase"],
     ui: ui.column([
-      ui.svg(84, svg, { id: "preview", fit: "fill" }),
+      ui.svg(84, svg, {
+        id: "preview",
+        fit: "fill",
+        hints: [
+          { key: "drag", label: { en: "Speed / Noise", ja: "速度 / ノイズ" } },
+        ],
+      }),
       ui.row([
         ui.slider("Speed", speed, { id: "wave_speed", min: 0, max: 4, step: 0.05, unit: "Hz" }),
         ui.slider("Ripple", phase, { id: "wave_phase", min: -4, max: 4, step: 0.05 }),

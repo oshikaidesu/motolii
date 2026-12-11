@@ -73,7 +73,14 @@ function renderCard(ctx) {
   return {
     hide: ["start", "end"],
     ui: ui.column([
-      ui.svg(88, svg, { id: "band", label: "Frequency Band (drag edges or center)", fit: "fill" }),
+      ui.svg(88, svg, {
+        id: "band",
+        label: "Frequency Band",
+        fit: "fill",
+        hints: [
+          { key: "drag", label: { en: "Band edges / center", ja: "帯域の端・中央を移動" } },
+        ],
+      }),
       ui.row([
         ui.button("Sub", "preset:sub"),
         ui.button("Bass", "preset:bass"),

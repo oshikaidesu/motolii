@@ -32,6 +32,9 @@ function renderCard(ctx) {
           color: "#00FF88",
           color2: "#FF3B7F",
           color3: "#00D4FF",
+          hints: [
+            { key: "drag", label: { en: "Distort / Grain", ja: "歪み / ノイズ" } },
+          ],
           style: { border: "#2B3833", borderWidth: 1.4, radius: 5 },
         }),
         ui.badge(autoScan ? "VHS · AUTO TRACK" : "VHS · MANUAL", {

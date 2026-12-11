@@ -33,11 +33,6 @@ function render(ctx) {
         ui.badge("NEUBRUTAL · 3D", {
           style: { bg: "#FF3B7F", fg: "#FFFFFF", border: "#141414", borderWidth: 2, radius: 99, shadow: { x: 2, y: 2, blur: 0, color: "#141414" } },
         }),
-        ui.spacer(4),
-        ui.text("DRAG TO SPIN", {
-          bold: true,
-          style: { fg: "#141414", fontSize: 9.5, letterSpacing: 1.0 },
-        }),
       ]),
       ui.stack([
         ui.shader(132, "metaball", {
@@ -50,6 +45,7 @@ function render(ctx) {
           color: "#00D4FF",
           color2: "#B8FF2C",
           bg: "#FFFFFF",
+          hints: [{ key: "drag", label: "orbit" }],
           style: {
             border: "#141414",
             borderWidth: 2.5,
@@ -254,7 +250,7 @@ function render(ctx) {
     ];
     const rigSvg = `<svg viewBox="0 0 220 156"><circle cx="110" cy="76" r="64" fill="#181C28" stroke="#2D354C" stroke-dasharray="3 3"/><path d="M62 154 C64 118 82 104 110 104 C138 104 156 118 158 154 Z" fill="#32394E"/><ellipse cx="110" cy="64" rx="30" ry="33" fill="#F7DDD0"/><path d="M78 58 C82 28 138 28 142 58 C134 45 122 44 110 52 C98 44 86 46 78 58 Z" fill="#FF66A8"/></svg>`;
     card = ui.box([
-      ui.picker(148, pins, { id: "rig", label: "DRAG CHARACTER PINS", svg: rigSvg, style: { bg: "#10131C", border: "#2D354C", radius: 8 } }),
+      ui.picker(148, pins, { id: "rig", label: "CHARACTER RIG", svg: rigSvg, style: { bg: "#10131C", border: "#2D354C", radius: 8 } }),
       ui.row([
         ui.knob("BLINK", a, { id: "a", min: 0, max: 1, def: 0.2, look: "minimal", size: 38, color: "#38BDF8" }),
         ui.knob("SMILE", b, { id: "b", min: 0, max: 1, def: 0.78, look: "minimal", size: 38, color: "#FF66A8" }),
@@ -269,7 +265,7 @@ function render(ctx) {
       { x: 0.04, y: 0.35 }, { x: 0.28, y: 0.78 }, { x: 0.54, y: 0.42 }, { x: 0.78, y: 0.86 }, { x: 0.96, y: 0.60 },
     ];
     card = ui.box([
-      ui.curve(92, pts, { id: "eq", label: "RESPONSE CURVE (DRAG NODES)", color: "#F59E0B", style: { bg: "#0A0C10", border: "#272D38", radius: 6 } }),
+      ui.curve(92, pts, { id: "eq", label: "RESPONSE CURVE", color: "#F59E0B", style: { bg: "#0A0C10", border: "#272D38", radius: 6 } }),
       ui.row([
         ui.fader("SUB", a, { id: "a", min: 0, max: 1, def: 0.68, height: 92, color: "#F59E0B" }),
         ui.fader("LOW", b, { id: "b", min: 0, max: 1, def: 0.42, height: 92, color: "#38BDF8" }),

@@ -67,12 +67,13 @@ class _FileFooterState extends State<FileFooter> {
     final commands = MediaCommands(c, media);
     // A file the engine can show can be placed any number of times, each as a new layer starting at the current time.
     if (media.picked.length > 1) {
-      // Several files are selected: they are placed together.
+      // Several files are selected: keep the batch placement button because double-click acts on one item.
       return ShelfFooter(
         title: '${media.picked.length} files',
-        meta: 'Placed one after another, in the order picked',
+        meta: 'In selection order',
         action: 'Place ${media.picked.length}',
         fresh: true,
+        showActionButton: true,
         onAction: () => commands.placeFiles(media.picked.toList()),
       );
     }

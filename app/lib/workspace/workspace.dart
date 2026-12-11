@@ -16,6 +16,10 @@ import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/io/open_in_host.dart' show pickFolder;
 import 'package:motolii/widgets/gestures/ime_guard.dart'
     show ImeSafeDismissAction;
+import 'package:motolii/widgets/overlays/action_hint_bar.dart'
+    show ActionHintBar;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintsController;
 import 'package:motolii/storage/project/flutter_reload.dart'
     show consumeRestartResume, saveRestartResume, triggerFlutterReload;
 import 'package:motolii/storage/io/disk.dart' show parentFolderOf;
@@ -107,6 +111,12 @@ class WorkspaceState extends State<Workspace> {
     // Rebuild the window in place whenever the theme file is written.
     ColorTheme.watch(ColorTheme.rebuildTree);
     SkinParts.follow();
+    ActionHintsController.instance.setBaseline(const [
+      ActionHint.space('play'),
+      ActionHint.lmb('select'),
+      ActionHint.scroll('zoom'),
+      ActionHint.rmb('menu'),
+    ]);
     // The menu bar's enabled states and undo label follow document, selection, tabs, and marker state.
     ws.on[WorkspaceAspect.document]!.addListener(_rebuildMenus);
     ws.on[WorkspaceAspect.picked]!.addListener(_rebuildMenus);
@@ -814,6 +824,7 @@ class _Window extends StatelessWidget {
           workspaces: workspaces,
         ),
       ),
+      const ActionHintBar(),
     ],
   );
 }

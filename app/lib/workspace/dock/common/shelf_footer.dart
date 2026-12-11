@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -25,6 +27,7 @@ class ShelfFooter extends StatelessWidget {
     this.lasts,
     this.more,
     this.allowDoubleTapAction = true,
+    this.showActionButton = false,
   });
 
   /// Whether the action creates a new layer instead of changing the selected one. The target then reads 'to new layer'.
@@ -50,6 +53,10 @@ class ShelfFooter extends StatelessWidget {
 
   /// When false (e.g. destructive Remove actions), double-clicking the footer never triggers [onAction].
   final bool allowDoubleTapAction;
+
+  /// When false (default), direct manipulation (double-click / drag / right-click) replaces a redundant footer button.
+  /// Set true only for explicit multi-item batch actions or destructive removes that have no double-click gesture.
+  final bool showActionButton;
   @override
   Widget build(BuildContext context) {
     final ws = WorkspaceScope.of(context, {
@@ -57,6 +64,11 @@ class ShelfFooter extends StatelessWidget {
           WorkspaceAspect.picked,
         }),
         l = fresh ? null : ws.layer;
+    final footerHints = <ActionHint>[
+      if (!done && allowDoubleTapAction && onAction != null)
+        ActionHint.dblClick(fresh ? 'place' : 'apply'),
+      if (!done && onAction != null && fresh) const ActionHint.drag('place'),
+    ];
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.0, end: 1.0),
       duration: Motion.durOf(context, Motion.effectsFastDur),
@@ -162,38 +174,39 @@ class ShelfFooter extends StatelessWidget {
               ),
               SizedBox(width: Shape.s(6)),
               ?more,
-              Pressable(
-                onTap: done ? null : onAction,
-                cursor: done || onAction == null
-                    ? MouseCursor.defer
-                    : SystemMouseCursors.click,
-                builder: (context, h) => AnimatedContainer(
-                  duration: Motion.dur,
-                  curve: Motion.ease,
-                  height: Shape.z(24),
-                  padding: EdgeInsets.symmetric(horizontal: Shape.s(10)),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: done ? WindowTokens.raised : WindowTokens.accent,
-                    borderRadius: Shape.round(WindowTokens.radius),
-                    border: Border.all(
-                      color: done
-                          ? DarkGrey.transparent
-                          : (h ? Grey.g95 : DarkGrey.transparent),
+              if (showActionButton)
+                Pressable(
+                  onTap: done ? null : onAction,
+                  cursor: done || onAction == null
+                      ? MouseCursor.defer
+                      : SystemMouseCursors.click,
+                  builder: (context, h) => AnimatedContainer(
+                    duration: Motion.dur,
+                    curve: Motion.ease,
+                    height: Shape.z(24),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(10)),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: done ? WindowTokens.raised : WindowTokens.accent,
+                      borderRadius: Shape.round(WindowTokens.radius),
+                      border: Border.all(
+                        color: done
+                            ? DarkGrey.transparent
+                            : (h ? Grey.g95 : DarkGrey.transparent),
+                      ),
+                    ),
+                    child: Text(
+                      done ? doneLabel : action,
+                      style: TextStyles.name(
+                        done ? Grey.g76 : WindowTokens.onAccent,
+                      ).bold,
                     ),
                   ),
-                  child: Text(
-                    done ? doneLabel : action,
-                    style: TextStyles.name(
-                      done ? Grey.g76 : WindowTokens.onAccent,
-                    ).bold,
-                  ),
                 ),
-              ),
             ],
           ),
         ),
       ),
-    );
+    ).withHints(footerHints);
   }
 }
