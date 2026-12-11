@@ -16,7 +16,15 @@ import 'package:path/path.dart' as p;
 
 const _packVersion = 1;
 const _vismExtension = '.vism';
-const _allowedRoots = {'effects', 'expressions', 'panels', 'create'};
+const _packExtension = '.motoliipack';
+const _allowedRoots = {
+  'effects',
+  'expressions',
+  'panels',
+  'create',
+  'elements',
+  'looks',
+};
 const _companionSuffixes = [
   '.vs',
   '.ui.js',
@@ -42,7 +50,7 @@ typedef PackImportResult = ({
 /// bundle containing `vism.json`, `motoliipack.json`, `ui.js`, or `*.ui.js`.
 bool isMotoliiPackPath(String path) {
   final lower = path.toLowerCase();
-  if (lower.endsWith(_vismExtension)) {
+  if (lower.endsWith(_vismExtension) || lower.endsWith(_packExtension)) {
     return true;
   }
   try {
@@ -58,6 +66,46 @@ bool isMotoliiPackPath(String path) {
     }
   } catch (_) {}
   return false;
+}
+
+/// True when [path] is a dropped AviUtl2 script or After Effects plugin binary/bundle.
+bool isDroppedShelfPluginPath(String path) {
+  final low = path.toLowerCase();
+  return RegExp(r'\.(anm2|obj2|scn2|tra2|cam2|mod2|anm|obj|plugin|aex)$')
+      .hasMatch(low);
+}
+
+void _copyPluginDirSync(Directory src, Directory dst) {
+  dst.createSync(recursive: true);
+  for (final entity in src.listSync(followLinks: false)) {
+    final name = entity.path.replaceAll(r'\', '/').split('/').last;
+    if (entity is File) {
+      entity.copySync('${dst.path}/$name');
+    } else if (entity is Directory) {
+      _copyPluginDirSync(entity, Directory('${dst.path}/$name'));
+    }
+  }
+}
+
+/// Copies a dropped AviUtl2 script or After Effects plugin into `$ownFolder/aviutl_scripts` or `$ownFolder/ae_plugins`.
+/// Returns the installed file/bundle basename, or null if [rawPath] does not exist.
+String? copyShelfPluginToOwn(String rawPath, {required String ownFolder}) {
+  final clean = rawPath.replaceAll(r'\', '/');
+  final low = clean.toLowerCase();
+  final base = clean.split('/').last;
+  final isAe = low.endsWith('.plugin') || low.endsWith('.aex');
+  final sub = isAe ? 'ae_plugins' : 'aviutl_scripts';
+  final dstDir = Directory('$ownFolder/$sub')..createSync(recursive: true);
+  final dstPath = '${dstDir.path}/$base';
+  if (FileSystemEntity.isDirectorySync(rawPath)) {
+    _copyPluginDirSync(Directory(rawPath), Directory(dstPath));
+    return base;
+  }
+  if (File(rawPath).existsSync()) {
+    File(rawPath).copySync(dstPath);
+    return base;
+  }
+  return null;
 }
 
 /// Ensures IDE TypeScript IntelliSense (`motolii-ui.d.ts` + `jsconfig.json`) exists in [ownFolder]

@@ -72,6 +72,28 @@ void doc_preset_detach(Doc& d) {
   sqlite3_exec(d.file, "detach database preset", nullptr, nullptr, nullptr);
 }
 
+// Remaps child layer IDs inside an `exposed` word property using `idMap`.
+std::string remap_exposed_word(const std::string& raw,
+                               const std::map<int, int>& idMap) {
+  std::istringstream lines(raw);
+  std::ostringstream out;
+  std::string line;
+  bool first = true;
+  while (std::getline(lines, line)) {
+    std::istringstream in(line);
+    std::string key, prop, rest;
+    int child = 0;
+    if (!(in >> key >> child >> prop)) continue;
+    const auto it = idMap.find(child);
+    if (it == idMap.end()) continue;
+    std::getline(in, rest);
+    if (!first) out << '\n';
+    first = false;
+    out << key << ' ' << it->second << ' ' << prop << rest;
+  }
+  return out.str();
+}
+
 }  // namespace
 
 // Returns the library's folder and the user's own folder, each with a trailing
@@ -165,6 +187,22 @@ bool doc_preset_save(Doc& d, int layer, const char* path, bool whole,
         carried.c_str());
     ok = sqlite3_exec(d.file, told, nullptr, nullptr, nullptr) == SQLITE_OK;
     sqlite3_free(told);
+  }
+  // Also remap `exposed` child IDs on carried groups so saved Elements retain
+  // their published parameter bindings across pastes.
+  if (ok && here.size() > 1) {
+    for (const auto& [wasLayer, presetLayer] : here) {
+      const std::string exp = doc_word(d, wasLayer, "exposed");
+      if (exp.empty()) continue;
+      const std::string mapped = remap_exposed_word(exp, here);
+      char* upd = sqlite3_mprintf(
+          "update preset.keyframe set value = %Q where layer = %d and name = "
+          "'exposed';",
+          mapped.c_str(), presetLayer);
+      ok = ok && sqlite3_exec(d.file, upd, nullptr, nullptr, nullptr) ==
+                     SQLITE_OK;
+      sqlite3_free(upd);
+    }
   }
   doc_preset_detach(d);
   return ok;
@@ -420,13 +458,32 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
   for (const PresetRow& r : data.rows) {
     if (!ok) break;
     const int targetId = pastedAs[r.layer];
-    if (targetId == into) continue;
+    if (targetId == into) {
+      // When refreshing an existing Element root (`into`), update its `exposed`
+      // child IDs to the newly pasted children while keeping user `pub_*` edits.
+      if (r.name == "exposed" && r.isText) {
+        const std::string mapped = remap_exposed_word(r.textVal, pastedAs);
+        char* upd = sqlite3_mprintf(
+            "delete from keyframe where layer = %d and name = 'exposed';"
+            "insert into keyframe(layer, name, at, value) values(%d, 'exposed', "
+            "0, %Q);",
+            into, into, mapped.c_str());
+        ok = ok && sqlite3_exec(d.file, upd, nullptr, nullptr, nullptr) ==
+                       SQLITE_OK;
+        sqlite3_free(upd);
+      }
+      continue;
+    }
     const bool isAnim = animatedProps.count({r.layer, r.name}) != 0;
     // Clamp shifted keyframe timestamps to >= 0.0 so negative ghost keyframes
     // can never be inserted when pasting earlier than the source's start.
     const double nextAt = isAnim ? std::max(0.0, r.at + by) : r.at;
     bool forceNum = false;
     double forcedNum = 0.0;
+    PresetRow rowCopy = r;
+    if (rowCopy.name == "exposed" && rowCopy.isText) {
+      rowCopy.textVal = remap_exposed_word(rowCopy.textVal, pastedAs);
+    }
     if (r.name == "start" && !r.isText && !r.isNull) {
       forceNum = true;
       forcedNum = std::max(0.0, r.numVal + by);
@@ -439,8 +496,8 @@ int doc_preset_paste(Doc& d, const char* path, double now, const char* also,
         forcedNum = (double)it->second;
       }
     }
-    ok = exec_bind_insert_row(d.file, targetId, r, nextAt, forceNum, forcedNum,
-                              roots);
+    ok = exec_bind_insert_row(d.file, targetId, rowCopy, nextAt, forceNum,
+                              forcedNum, roots);
   }
   for (const auto& [wasId, newId] : pastedAs) {
     if (!ok) break;
@@ -577,6 +634,28 @@ std::string doc_preset_names() {
                                                       : "");
     }
   return all;
+}
+
+// Remaps child layer IDs inside an `exposed` word property using `idMap`.
+std::string remap_exposed_word(const std::string& raw,
+                               const std::map<int, int>& idMap) {
+  std::istringstream lines(raw);
+  std::ostringstream out;
+  std::string line;
+  bool first = true;
+  while (std::getline(lines, line)) {
+    std::istringstream in(line);
+    std::string key, prop, rest;
+    int child = 0;
+    if (!(in >> key >> child >> prop)) continue;
+    const auto it = idMap.find(child);
+    if (it == idMap.end()) continue;
+    std::getline(in, rest);
+    if (!first) out << '\n';
+    first = false;
+    out << key << ' ' << it->second << ' ' << prop << rest;
+  }
+  return out.str();
 }
 
 }  // namespace motolii

@@ -58,8 +58,9 @@ import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/group_links.dart'
     show createLinkedGroup, linkingGroupsOf, setLayersLinkedToGroup;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
-    show groupBegin, groupEnd;
-import 'package:motolii/workspace/state/layers/layer_reads.dart' show layerWord;
+    show groupBegin, groupEnd, sayWord, setNumber;
+import 'package:motolii/workspace/state/layers/layer_reads.dart'
+    show layerValue, layerWord;
 import 'package:motolii/workspace/state/extensions/tiles/effect_code_cards.dart'
     show
         codeOfCard,
@@ -1031,6 +1032,40 @@ class _InspectorPanelState extends State<InspectorPane> {
                   if (!keepPicking) {
                     ws.setView(inspectorPickPropGroupViewKey, null);
                   }
+                },
+          onExposeToGroup: isMulti || !own || l == null || (l.parent ?? 0) <= 0
+              ? null
+              : (propName, label) {
+                  final parentId = l.parent!;
+                  final safeProp = propName.replaceAll(
+                    RegExp(r'[^A-Za-z0-9_]'),
+                    '_',
+                  );
+                  final slotKey = 'pub_${l.id}_$safeProp';
+                  final cur = layerWord(ws, parentId, 'exposed').trim();
+                  final lines = [
+                    for (final line in cur.split('\n'))
+                      if (line.trim().isNotEmpty &&
+                          !line.trim().startsWith('$slotKey '))
+                        line.trim(),
+                    '$slotKey ${l.id} $propName $label',
+                  ];
+                  groupBegin(ws);
+                  sayWord(ws, parentId, 'exposed', lines.join('\n'));
+                  final curVal = layerValue(
+                    ws,
+                    l.id,
+                    propName,
+                    ws.frame /
+                        (ws.composition.frameRate > 0
+                            ? ws.composition.frameRate.toDouble()
+                            : 60.0),
+                  );
+                  if (curVal != null) {
+                    setNumber(ws, parentId, slotKey, curVal);
+                  }
+                  ws.after(groupEnd(ws));
+                  ws.notice = 'Exposed $label to parent Group';
                 },
         ),
         snapshot: InspectorSnapshot(

@@ -115,6 +115,7 @@ class CardActions {
     this.onTogglePickProp,
     this.onCancelPickProp,
     this.onPickProp,
+    this.onExposeToGroup,
   });
 
   /// Moves a card that can move (see [InspectedLayer.movable]) by that many places in its stack.
@@ -312,4 +313,7 @@ class CardActions {
     bool keepPicking,
   })?
   onPickProp;
+
+  /// Publishes a child property onto its parent group's `Controls` card (`exposed`).
+  final void Function(String propName, String label)? onExposeToGroup;
 }

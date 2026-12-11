@@ -194,9 +194,15 @@ std::string build_param_signature(const AePluginRun& r,
       const double v = numbers ? numbers(key, p.name, p.usual) : p.usual;
       sig << "|" << p.index << "=" << (v != 0.0 ? 1 : 0);
     } else if (p.kind == "popup") {
-      const double v = numbers ? numbers(key, p.name, p.usual) : p.usual;
-      const long long iv = std::clamp(std::llround(v), (long long)1,
-                                      (long long)std::max(1.0, p.high));
+      const double defVal =
+          p.choices.empty() ? p.usual : std::max(0.0, p.usual - 1.0);
+      const double v = numbers ? numbers(key, p.name, defVal) : defVal;
+      const long long rawIdx =
+          p.choices.empty() ? std::llround(v) : (std::llround(v) + 1);
+      const long long iv = std::clamp(
+          rawIdx, (long long)1,
+          (long long)std::max(1.0, p.choices.empty() ? p.high
+                                                     : (double)p.choices.size()));
       sig << "|" << p.index << "=" << iv;
     } else if (p.kind == "point") {
       const double x = numbers ? numbers(key, p.name + "_x", p.x) : p.x;
@@ -257,10 +263,15 @@ uint32_t serialize_params(Stage& s, AePluginRun& r,
       push_le<uint8_t>(out, v != 0.0 ? 1 : 0);
       ++sent;
     } else if (p.kind == "popup") {
-      const double v = numbers ? numbers(key, p.name, p.usual) : p.usual;
-      const int32_t iv =
-          (int32_t)std::clamp(std::llround(v), (long long)1,
-                              (long long)std::max(1.0, p.high));
+      const double defVal =
+          p.choices.empty() ? p.usual : std::max(0.0, p.usual - 1.0);
+      const double v = numbers ? numbers(key, p.name, defVal) : defVal;
+      const long long rawIdx =
+          p.choices.empty() ? std::llround(v) : (std::llround(v) + 1);
+      const int32_t iv = (int32_t)std::clamp(
+          rawIdx, (long long)1,
+          (long long)std::max(1.0, p.choices.empty() ? p.high
+                                                     : (double)p.choices.size()));
       push_le<uint32_t>(out, p.index);
       push_tag(out, ParamTag::Popup);
       push_le<int32_t>(out, iv);

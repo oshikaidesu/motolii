@@ -4,6 +4,7 @@
 // then two ChipGroups for the picture (resolution, rate, quality) and options (motion blur, background); a summary
 // line (work area, frame count, rough size) and the Cancel / Render buttons. See [RenderButton] class comment.
 import 'package:motolii/storage/io/host_platform.dart' show isRooted;
+import 'package:motolii/storage/io/open_in_host.dart' show pickFolder;
 import 'package:motolii/widgets/overlays/modal_card.dart';
 
 import 'dart:math' as math;
@@ -20,6 +21,7 @@ import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
 import 'package:motolii/workspace/state/document/document_writes.dart';
+import 'package:motolii/workspace/state/document/render_queue.dart';
 import 'package:motolii/workspace/state/layers/layer_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
@@ -82,7 +84,7 @@ class _RenderState extends State<RenderButton> {
     final ws = WorkspaceScope.read(context),
         doc = ws.document ?? 'film.motolii';
     _free = '';
-    final folder = ws.documentFolder;
+    final folder = _targetFolder(ws);
     _room(folder).then((label) {
       if (mounted && _open.isShowing && label != _free) {
         setState(() => _free = label);
@@ -96,16 +98,31 @@ class _RenderState extends State<RenderButton> {
     );
   }
 
+  String _targetFolder(WorkspaceController ws) {
+    final chosen = ws.viewOf<String>('render.folder', '');
+    return chosen.isNotEmpty ? chosen : (ws.documentFolder ?? '.');
+  }
+
+  Future<void> _pickOutputFolder(WorkspaceController ws) async {
+    final picked = await pickFolder(prompt: 'Export folder');
+    if (picked == null || picked.isEmpty || !mounted) return;
+    ws.view['render.folder'] = picked;
+    final label = await _room(picked);
+    if (mounted) setState(() => _free = label);
+  }
+
   // The export formats the engine writes, chosen by file extension (see render_draw.h).
   static const _formats = [
     ('MP4', '.mp4', "H.264, with the film's sound"),
-    ('MOV', '.mov', 'HEVC (Solid) or ProRes 4444 alpha (Clear), with sound'),
+    ('MOV', '.mov', 'HEVC (Solid) or ProRes 4444 alpha + PCM (Clear)'),
     ('APNG', '.apng', 'Animated PNG (lossless alpha), no sound'),
     ('WebM', '.webm', 'VP9 (supports alpha with Clear), Opus sound'),
     ('WebP', '.webp', 'Animated WebP (supports alpha), no sound'),
-    ('GIF', '.gif', '15 frames a second, no sound'),
+    ('GIF', '.gif', 'Palette GIF (supports Clear alpha), respects rate'),
     ('PNG', '.png', 'a picture each, name_0001.png on'),
     ('JPEG', '.jpg', 'a JPEG each, name_0001.jpg on'),
+    ('WAV', '.wav', 'Uncompressed PCM audio only (no video)'),
+    ('M4A', '.m4a', 'AAC 256k audio only (no video)'),
   ];
   String get _ending => _formats
       .map((f) => f.$2)
@@ -115,20 +132,41 @@ class _RenderState extends State<RenderButton> {
       );
   void _as(String ending) => setState(
     () => _name.text =
-        '${_name.text.trim().replaceFirst(RegExp(r'\.(mp4|mov|apng|webm|webp|gif|png|jpg)$', caseSensitive: false), '')}$ending',
+        '${_name.text.trim().replaceFirst(RegExp(r'\.(mp4|mov|apng|webm|webp|gif|png|jpg|wav|m4a|mp3)$', caseSensitive: false), '')}$ending',
   );
 
-  void _go(WorkspaceController ws) {
-    if (ws.noticeProgress != null) return;
+  String? _resolvedOutputPath(WorkspaceController ws) {
     var name = _name.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty) return null;
     if (!_formats.any((f) => name.toLowerCase().endsWith(f.$2))) {
       name = '$name.mp4';
     }
+    return isRooted(name) ? name : '${_targetFolder(ws)}/$name';
+  }
+
+  void _go(WorkspaceController ws) {
+    if (ws.noticeProgress != null) return;
+    final outPath = _resolvedOutputPath(ws);
+    if (outPath == null) return;
     ws.view['render.ext'] = _ending;
-    ws.renderTo = isRooted(name) ? name : '${ws.documentFolder ?? '.'}/$name';
+    ws.renderTo = outPath;
     _open.hide();
     ws.onRender?.call();
+  }
+
+  void _addToQueue(WorkspaceController ws) {
+    final outPath = _resolvedOutputPath(ws);
+    if (outPath == null) return;
+    ws.view['render.ext'] = _ending;
+    ws.renderQueue.enqueue(
+      outputPath: outPath,
+      height: (layerValue(ws, 0, 'render_height', 0) ?? 0).round(),
+      rate: (layerValue(ws, 0, 'render_rate', 0) ?? 0).round(),
+      mbps: (layerValue(ws, 0, 'render_mbps', 0) ?? 0).round(),
+      blur: (layerValue(ws, 0, 'render_blur', 0) ?? 0).round(),
+      alpha: (layerValue(ws, 0, 'render_alpha', 0) ?? 0).round(),
+    );
+    ws.notice = 'Added to Render Queue: ${outPath.split('/').last}';
   }
 
   @override
@@ -166,6 +204,7 @@ class _RenderState extends State<RenderButton> {
         _imageGroup(ws, w, h, from, to),
         SizedBox(height: Shape.s(10)),
         _optionsGroup(ws),
+        _queueSection(ws),
         SizedBox(height: Shape.s(16)),
         _actions(ws),
       ],
@@ -247,11 +286,26 @@ class _RenderState extends State<RenderButton> {
         SizedBox(height: Shape.s(4)),
         Padding(
           padding: EdgeInsets.only(left: Shape.s(2)),
-          child: Text(
-            '${ws.documentFolder ?? ''}${_free.isEmpty ? '' : '  ·  $_free'}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyles.label(Grey.g56),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${_targetFolder(ws)}${_free.isEmpty ? '' : '  ·  $_free'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.label(Grey.g56),
+                ),
+              ),
+              SizedBox(width: Shape.s(8)),
+              Pressable(
+                cursor: SystemMouseCursors.click,
+                onTap: () => _pickOutputFolder(ws),
+                builder: (_, hot) => Text(
+                  'Folder…',
+                  style: TextStyles.label(hot ? WindowTokens.accent : Grey.g76),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -384,12 +438,128 @@ class _RenderState extends State<RenderButton> {
     );
   }
 
+  Widget _queueSection(WorkspaceController ws) => ListenableBuilder(
+    listenable: ws.renderQueue,
+    builder: (context, _) {
+      final items = ws.renderQueue.items;
+      if (items.isEmpty) return const SizedBox.shrink();
+      final pending = ws.renderQueue.pendingCount;
+      return Padding(
+        padding: EdgeInsets.only(top: Shape.s(12)),
+        child: Container(
+          padding: EdgeInsets.all(Shape.s(8)),
+          decoration: BoxDecoration(
+            color: WindowTokens.well,
+            borderRadius: Shape.round(WindowTokens.wellRadius),
+            border: Border.all(color: WindowTokens.hairline, width: 0.5),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'Render Queue (${items.length})',
+                    style: TextStyles.label(Grey.g76).bold,
+                  ),
+                  const Spacer(),
+                  if (items.any((e) => e.status != RenderJobStatus.pending))
+                    Pressable(
+                      cursor: SystemMouseCursors.click,
+                      onTap: ws.renderQueue.clearFinished,
+                      builder: (_, hot) => Text(
+                        'Clear',
+                        style: TextStyles.label(hot ? Grey.g95 : Grey.g56),
+                      ),
+                    ),
+                  if (pending > 0 && !ws.renderQueue.running) ...[
+                    SizedBox(width: Shape.s(10)),
+                    Pressable(
+                      cursor: SystemMouseCursors.click,
+                      onTap: () {
+                        _open.hide();
+                        ws.onRunRenderQueue?.call();
+                      },
+                      builder: (_, hot) => Text(
+                        'Run Queue ($pending)',
+                        style: TextStyles.label(
+                          hot ? WindowTokens.accent : WindowTokens.accentInk,
+                        ).bold,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              SizedBox(height: Shape.s(6)),
+              for (final item in items.take(5))
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.fileName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyles.label(Grey.g95),
+                        ),
+                      ),
+                      SizedBox(width: Shape.s(6)),
+                      Text(
+                        switch (item.status) {
+                          RenderJobStatus.pending => 'Pending',
+                          RenderJobStatus.running => 'Writing…',
+                          RenderJobStatus.done => 'Done',
+                          RenderJobStatus.failed => 'Failed',
+                          RenderJobStatus.cancelled => 'Cancelled',
+                        },
+                        style: TextStyles.micro(
+                          item.status == RenderJobStatus.done
+                              ? WindowTokens.accent
+                              : item.status == RenderJobStatus.failed
+                              ? WindowTokens.alert
+                              : Grey.g56,
+                        ),
+                      ),
+                      if (item.status == RenderJobStatus.failed ||
+                          item.status == RenderJobStatus.cancelled) ...[
+                        SizedBox(width: Shape.s(6)),
+                        Pressable(
+                          cursor: SystemMouseCursors.click,
+                          onTap: () => ws.renderQueue.retry(item.id),
+                          builder: (_, hot) => Text(
+                            'Retry',
+                            style: TextStyles.micro(hot ? Grey.g95 : Grey.g76),
+                          ),
+                        ),
+                      ],
+                      if (item.status != RenderJobStatus.running) ...[
+                        SizedBox(width: Shape.s(6)),
+                        Pressable(
+                          cursor: SystemMouseCursors.click,
+                          onTap: () => ws.renderQueue.remove(item.id),
+                          builder: (_, hot) => Text(
+                            '×',
+                            style: TextStyles.micro(hot ? Grey.g95 : Grey.g56),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
   Widget _actions(WorkspaceController ws) =>
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: _name,
         builder: (context, _, _) {
-          final canRender =
-              _name.text.trim().isNotEmpty && ws.noticeProgress == null;
+          final hasName = _name.text.trim().isNotEmpty;
+          final canRender = hasName && ws.noticeProgress == null;
           return Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
@@ -398,10 +568,29 @@ class _RenderState extends State<RenderButton> {
                 onTap: _open.hide,
                 builder: (_, _) => Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: Shape.s(12),
+                    horizontal: Shape.s(10),
                     vertical: Shape.s(6),
                   ),
                   child: Text('Cancel', style: TextStyles.name(Grey.g76)),
+                ),
+              ),
+              SizedBox(width: Shape.s(6)),
+              Pressable(
+                cursor: hasName
+                    ? SystemMouseCursors.click
+                    : SystemMouseCursors.basic,
+                onTap: hasName ? () => _addToQueue(ws) : null,
+                builder: (_, hot) => Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Shape.s(10),
+                    vertical: Shape.s(6),
+                  ),
+                  child: Text(
+                    'Add to Queue',
+                    style: TextStyles.name(
+                      hasName ? (hot ? Grey.g95 : Grey.g76) : Grey.g44,
+                    ),
+                  ),
                 ),
               ),
               SizedBox(width: Shape.s(6)),

@@ -63,6 +63,11 @@ bool doc_stay(Doc& d, int layer, const char* name, double at) {
 }
 
 std::string doc_words(Doc& d, int layer, const char* name) {
+  if (!strncmp(name, "pub_", 4)) {
+    for (const DocExposedSlot& slot : doc_exposed_slots(d, layer))
+      if (slot.slot_key == name)
+        return doc_words(d, slot.child_layer, slot.child_prop.c_str());
+  }
   if (const DocValue* v = doc_script_value(d, layer, name))
     return v->words ? v->words : "";
   const std::string kind = doc_word(d, layer, "kind");
@@ -161,6 +166,11 @@ std::string doc_moving(Doc& d, int layer) {
         if (one.moves)
           names += std::string(names.empty() ? "" : " ") + one.name;
   append_mod_props(d, layer, names);
+  for (const DocExposedSlot& slot : doc_exposed_slots(d, layer)) {
+    const std::string cm = " " + doc_moving(d, slot.child_layer) + " ";
+    if (cm.find(" " + slot.child_prop + " ") != std::string::npos)
+      names += std::string(names.empty() ? "" : " ") + slot.slot_key;
+  }
   return names;
 }
 
@@ -176,6 +186,8 @@ std::string doc_has(Doc& d, int layer) {
       for (const DocValue& one : sc->values)
         names += std::string(names.empty() ? "" : " ") + one.name;
   append_mod_props(d, layer, names);
+  for (const DocExposedSlot& slot : doc_exposed_slots(d, layer))
+    names += std::string(names.empty() ? "" : " ") + slot.slot_key;
   return names;
 }
 
@@ -525,10 +537,24 @@ std::string doc_cards_of(Doc& d, int layer, std::string* more) {
       if (names != "script")
         all += (all.empty() ? "" : "; ") + std::string("Script: ") + names;
     }
+  if (isNullGroup) {
+    const std::vector<DocExposedSlot> slots = doc_exposed_slots(d, layer);
+    if (!slots.empty()) {
+      std::string controls = "Controls:";
+      for (const DocExposedSlot& slot : slots) controls += " " + slot.slot_key;
+      all = controls + (all.empty() ? "" : "; " + all);
+    }
+  }
   return all;
 }
 
 bool doc_range(Doc& d, int layer, const char* name, double* low, double* high) {
+  if (!strncmp(name, "pub_", 4)) {
+    for (const DocExposedSlot& slot : doc_exposed_slots(d, layer))
+      if (slot.slot_key == name)
+        return doc_range(d, slot.child_layer, slot.child_prop.c_str(), low,
+                         high);
+  }
   const std::string kind = doc_word(d, layer, "kind");
   for (const DocValue& one : doc_values)
     if (!strcmp(one.name, name) && doc_among(one.kinds, kind) && !one.words)

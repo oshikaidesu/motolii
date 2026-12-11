@@ -30,12 +30,11 @@ namespace motolii {
 // slot.
 std::vector<ScriptParameter> lottie_parameters(const std::string& file);
 // Returns slot JSON of the form {"sid": {"p": {"a": 0, "k": ...}}} for the
-// current values. values[i] is the value of parameters[i]. Only slots with at
-// least one value different from the parameter's default (usual) are included;
-// a slot left alone keeps animating as the file defines it. Returns an empty
-// string if no slot was changed.
+// current values (and optional text slot overrides in `texts`). Only slots
+// modified from their default are included. Returns "" when unchanged.
 std::string lottie_slots_json(const std::vector<ScriptParameter>& parameters,
-                              const std::vector<double>& values);
+                              const std::vector<double>& values,
+                              const std::vector<std::string>& texts = {});
 
 }  // namespace motolii
 

@@ -255,6 +255,15 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
           'Connect Signal…',
           () => _openSignalMenu(Offset(Shape.z(8), Shape.z(22))),
         ),
+      if (_isPickableProp && doc.actions.onExposeToGroup != null)
+        (
+          'expose',
+          'Expose to Group',
+          () => doc.actions.onExposeToGroup!(
+            _propName!,
+            _p.label.isNotEmpty ? _p.label : _propName!,
+          ),
+        ),
     ];
   }
 

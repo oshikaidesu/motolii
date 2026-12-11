@@ -73,6 +73,8 @@ inline const DocValue doc_values[] = {
     {"group_apply", "shape", 0, 0, false, "composite each"},
     // Space-separated layer IDs linked to a group without changing hierarchy or Z-order.
     {"group_links", "shape", 0, 0, false, ""},
+    // Exposed child controls on a group/element ("<pub_key> <child_id> <child_prop> <label>" per line).
+    {"exposed", "shape", 0, 0, false, ""},
     {"clip_matte", doc_visible_kinds, 0, 0, false, "alpha luma"},
     {"clip_invert", doc_visible_kinds, 0, 1, false, nullptr},
     {"clip_feather", doc_visible_kinds, 0, 500, true, nullptr},

@@ -95,6 +95,15 @@ bool doc_knows(Doc& d, int layer, const char* name, const double* number,
       d.error.clear();
     }
   }
+  // Exposed precomp controls (`pub_*` on a group) delegate schema validation to
+  // their target child property.
+  if (!v && !strncmp(name, "pub_", 4) && kind == "shape") {
+    for (const DocExposedSlot& slot : doc_exposed_slots(d, layer)) {
+      if (slot.slot_key == name)
+        return doc_knows(d, slot.child_layer, slot.child_prop.c_str(), number,
+                         word, key);
+    }
+  }
   // A parameter of the layer's script, or of a camera's motion.
   if (!v && !strncmp(base, "js_", 3) &&
       core::layer_traits(kind).canScriptParams)

@@ -21,6 +21,7 @@
 #include <fstream>
 #include <string>
 
+#include "community/after_effects/lottie_slots.h"
 #include "community/isf/isf.h"
 #include "community/quickjs/panel_script.h"
 #include "shelf/shelf_folders.h"
@@ -30,6 +31,7 @@
 #include "document/edit/easings_put.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
+#include "document/edit/presets.h"
 #include "document/evaluate/bodies.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/fx_list.h"
@@ -1528,6 +1530,82 @@ TEST(Cards, EachGroupRigidBodyStaggerAndBakeBodies) {
   EXPECT_GT(doc_keys(*doc.d, 2, "y"), 5);
   EXPECT_GT(doc_keys(*doc.d, 3, "y"), 5);
   EXPECT_NE(doc_word(*doc.d, 1, "fx_off").find("Rigid Body"), std::string::npos);
+}
+
+TEST(Cards, ExposedPrecompControlsAndLottieTextSlots) {
+  Layer doc("shape");
+  // Create real layer table rows so doc_preset_paste allocates fresh IDs > 3.
+  const int g = doc_add(*doc.d, "shape", "null");
+  const int s = doc_add(*doc.d, "shape", "rect");
+  const int t = doc_add(*doc.d, "text", "Original");
+  ASSERT_GT(g, 0);
+  ASSERT_GT(s, g);
+  ASSERT_GT(t, s);
+  EXPECT_TRUE(doc_set(*doc.d, s, "parent", (double)g));
+  EXPECT_TRUE(doc_set(*doc.d, t, "parent", (double)g));
+  EXPECT_TRUE(doc_set(*doc.d, s, "round", 0.1));
+
+  // Publish child shape's `round` and child text's `text` onto Group `g`.
+  const std::string expSpec =
+      "pub_round " + std::to_string(s) + " round Corner Radius\n" +
+      "pub_title " + std::to_string(t) + " text Headline";
+  EXPECT_TRUE(doc_say(*doc.d, g, "exposed", expSpec.c_str()));
+
+  // Group shows a top "Controls:" card and delegates schema/range/shown metadata.
+  const std::string cards = doc_cards_of(*doc.d, g);
+  EXPECT_EQ(cards.rfind("Controls: pub_round pub_title", 0), 0u) << cards;
+  double lo = 0, hi = 0;
+  EXPECT_TRUE(doc_range(*doc.d, g, "pub_round", &lo, &hi));
+  EXPECT_NEAR(hi, 0.5, 1e-6);
+  const DocShown* shown = doc_shown_of(*doc.d, "pub_round");
+  ASSERT_NE(shown, nullptr);
+  EXPECT_STREQ(shown->label, "Corner Radius");
+
+  // Editing & keyframing `pub_*` on Group drives child layers transparently.
+  EXPECT_TRUE(doc_key(*doc.d, g, "pub_round", 0.0, 0.2));
+  EXPECT_TRUE(doc_key(*doc.d, g, "pub_round", 1.0, 0.4));
+  EXPECT_NEAR(doc_number(*doc.d, s, "round", 0.5, 0.0), 0.3, 1e-5);
+  EXPECT_TRUE(doc_say(*doc.d, g, "pub_title", "PV Title"));
+  EXPECT_EQ(doc_word(*doc.d, t, "text"), "PV Title");
+  EXPECT_EQ(doc_word_at(*doc.d, t, "text", 0.0), "PV Title");
+
+  // Saving Group as a whole Element preset and pasting remaps `exposed` child IDs.
+  const std::filesystem::path tmp =
+      std::filesystem::temp_directory_path() / "motolii_exposed_test.motolii";
+  EXPECT_TRUE(doc_preset_save(*doc.d, g, tmp.generic_string().c_str(), true));
+  const int pastedGroup =
+      doc_preset_paste(*doc.d, tmp.generic_string().c_str(), 0.0);
+  std::error_code ec;
+  std::filesystem::remove(tmp, ec);
+  ASSERT_GT(pastedGroup, t);
+  const auto pastedSlots = doc_exposed_slots(*doc.d, pastedGroup);
+  ASSERT_EQ(pastedSlots.size(), 2u);
+  EXPECT_NE(pastedSlots[0].child_layer, s);
+  EXPECT_GT(pastedSlots[0].child_layer, t);
+  EXPECT_TRUE(doc_set(*doc.d, pastedGroup, "pub_round", 0.45));
+  EXPECT_NEAR(doc_number(*doc.d, pastedSlots[0].child_layer, "round", 0.0, 0.0),
+              0.45, 1e-5);
+
+  // Lottie text slot extraction & JSON override keeps author style fields intact.
+  const std::filesystem::path lottieFile =
+      std::filesystem::temp_directory_path() / "motolii_text_slot_test.json";
+  {
+    std::ofstream f(lottieFile);
+    f << R"({"slots":{"headline":{"p":{"k":[{"t":0,"s":{"t":"Default","s":48,"f":"Inter"}}]}},"accent":{"p":{"a":0,"k":[1,0,0,1]}}}})";
+  }
+  const auto lp = lottie_parameters(lottieFile.generic_string());
+  std::filesystem::remove(lottieFile, ec);
+  ASSERT_GE(lp.size(), 5u);
+  EXPECT_EQ(lp[0].kind, "text");
+  EXPECT_EQ(lp[0].name, "headline");
+  std::vector<double> vals(lp.size(), 0.0);
+  std::vector<std::string> txts(lp.size());
+  for (size_t i = 0; i < lp.size(); ++i) vals[i] = lp[i].usual;
+  txts[0] = "Chorus Hook";
+  const std::string slotJson = lottie_slots_json(lp, vals, txts);
+  EXPECT_NE(slotJson.find("\"headline\""), std::string::npos) << slotJson;
+  EXPECT_NE(slotJson.find("\"Chorus Hook\""), std::string::npos) << slotJson;
+  EXPECT_NE(slotJson.find("\"Inter\""), std::string::npos) << slotJson;
 }
 
 }  // namespace

@@ -23,7 +23,10 @@ import 'package:motolii/storage/project/motolii_pack.dart'
 import 'package:motolii/storage/io/pasteboard_files.dart'
     show clipboardFilePaths, drainOpenedFiles, onDroppedPayload;
 import 'package:motolii/workspace/state/extensions/pack_service.dart'
-    show importPacksIntoWorkspace;
+    show
+        importPacksIntoWorkspace,
+        installShelfPluginsIntoWorkspace,
+        isDroppedShelfPluginPath;
 import 'package:motolii/storage/project/project_files.dart' show projectFilesIn;
 import 'package:motolii/storage/project/window_paths.dart';
 import 'package:motolii/workspace/commands/keymap.dart';
@@ -35,6 +38,8 @@ import 'package:motolii/workspace/dock/create/create_catalog.dart'
 import 'package:motolii/workspace/state/extensions/tiles/effect_tiles.dart';
 import 'package:motolii/workspace/state/document/command_writes.dart'
     show copyLayerStyle, copyLayerThing;
+import 'package:motolii/workspace/state/document/document_writes.dart'
+    show setDocumentNumber;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show topLevelIds;
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -126,10 +131,18 @@ class WorkspaceState extends State<Workspace> {
       for (final p in paths)
         if (!p.toLowerCase().endsWith('.motolii') && isMotoliiPackPath(p)) p,
     ];
+    final shelfPlugins = [
+      for (final p in paths)
+        if (!p.toLowerCase().endsWith('.motolii') &&
+            !isMotoliiPackPath(p) &&
+            isDroppedShelfPluginPath(p))
+          p,
+    ];
     final workerScripts = [
       for (final p in paths)
         if (!p.toLowerCase().endsWith('.motolii') &&
             !isMotoliiPackPath(p) &&
+            !shelfPlugins.contains(p) &&
             RegExp(
               r'\.(blend|blend\.py|tsl\.js|webgpu\.js|webgl\.js|py|ts)$',
               caseSensitive: false,
@@ -140,6 +153,7 @@ class WorkspaceState extends State<Workspace> {
       for (final p in paths)
         if (!p.toLowerCase().endsWith('.motolii') &&
             !isMotoliiPackPath(p) &&
+            !shelfPlugins.contains(p) &&
             !workerScripts.contains(p))
           p,
     ];
@@ -150,6 +164,10 @@ class WorkspaceState extends State<Workspace> {
     if (packs.isNotEmpty) {
       if (home) setState(() => home = false);
       importPacksIntoWorkspace(ws, packs);
+      if (mounted) setState(() {});
+    }
+    if (shelfPlugins.isNotEmpty) {
+      installShelfPluginsIntoWorkspace(ws, shelfPlugins);
       if (mounted) setState(() {});
     }
     if (projectOpen(ws) && workerScripts.isNotEmpty) {
@@ -402,6 +420,35 @@ class WorkspaceState extends State<Workspace> {
     }
   }
 
+  Future<void> _runRenderQueue() async {
+    if (!projectOpen(ws) || ws.renderQueue.running) return;
+    final done = await ws.renderQueue.runAll((item) async {
+      if (!mounted || !projectOpen(ws)) {
+        return (ok: false, cancelled: true, error: 'Project closed');
+      }
+      final applied = Completer<void>();
+      setDocumentNumber(ws, 'render_height', item.height.toDouble());
+      setDocumentNumber(ws, 'render_rate', item.rate.toDouble());
+      setDocumentNumber(ws, 'render_mbps', item.mbps.toDouble());
+      setDocumentNumber(ws, 'render_blur', item.blur.toDouble());
+      setDocumentNumber(ws, 'render_alpha', item.alpha.toDouble(), (_, _) {
+        if (!applied.isCompleted) applied.complete();
+      });
+      await applied.future.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () {},
+      );
+      ws.renderTo = item.outputPath;
+      final ok = await _render();
+      final err = stageError(ws);
+      return (ok: ok, cancelled: !ok && err == 'cancelled', error: err);
+    });
+    if (mounted && done > 0) {
+      ws.notice =
+          'Render queue finished: $done ${done == 1 ? 'file' : 'files'}';
+    }
+  }
+
   /// Exports the listed projects, one after another. The project that was open is reopened at the end.
   Future<void> _exportFrom(List<String> docs) async {
     setState(() => home = false);
@@ -503,6 +550,7 @@ class WorkspaceState extends State<Workspace> {
       ..documentFolder = parentFolderOf(doc)
       ..notice = null
       ..onRender = _render
+      ..onRunRenderQueue = _runRenderQueue
       ..onSize = (wide, high) {
         // Not awaited: the project's image then reports that it does not fit, and the project is reopened.
         ws.after(resizeProject(ws, wide, high));

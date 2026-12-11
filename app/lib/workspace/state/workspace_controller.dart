@@ -10,6 +10,7 @@ import 'package:motolii/skin/layer_colors.dart' show bindActiveLabelColors;
 import 'package:motolii/workspace/commands/panel_requests.dart'
     show PanelRequests;
 import 'package:motolii/workspace/state/activity_log.dart';
+import 'package:motolii/workspace/state/document/render_queue.dart';
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/layer.dart';
 import 'package:motolii/workspace/state/layers/drawing_inks.dart';
@@ -188,6 +189,8 @@ class WorkspaceController extends ChangeNotifier {
   String? documentFolder;
 
   /// Host callbacks: resize, export, and debug Flutter hot reload / restart.
+  final RenderQueueController renderQueue = RenderQueueController();
+  Future<void> Function()? onRunRenderQueue;
   void Function(int wide, int high)? onSize;
   VoidCallback? onRender;
   Future<void> Function({bool restart})? onReload;

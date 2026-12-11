@@ -2,8 +2,11 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -34,13 +37,15 @@ using namespace motolii;
 int motolii_export(Motolii* m, const char* mp4) {
   return on_render_thread(m, [m, mp4] {
     doc(m);
+    const bool audioOnly =
+        ends(mp4, ".wav") || ends(mp4, ".m4a") || ends(mp4, ".mp3");
     if (!checked(m,
-                 ends(mp4, ".mp4") || ends(mp4, ".mov") || ends(mp4, ".webm") ||
-                     ends(mp4, ".webp") || ends(mp4, ".apng") ||
-                     ends(mp4, ".gif") || ends(mp4, ".png") ||
-                     ends(mp4, ".jpg"),
+                 audioOnly || ends(mp4, ".mp4") || ends(mp4, ".mov") ||
+                     ends(mp4, ".webm") || ends(mp4, ".webp") ||
+                     ends(mp4, ".apng") || ends(mp4, ".gif") ||
+                     ends(mp4, ".png") || ends(mp4, ".jpg"),
                  "a film is written as an .mp4, .mov, .webm, .webp, .apng, "
-                 ".gif, .png or .jpg (a picture each)") ||
+                 ".gif, .png, .jpg, .wav, .m4a or .mp3") ||
         !checked(m, placed(mp4), "there is no such folder") ||
         !checked(m, !m->d->video_export.writing, "it is being written already"))
       return 0;
@@ -84,76 +89,111 @@ int motolii_export(Motolii* m, const char* mp4) {
       way.hasSounds = true;
       for (const auto& [who, tells] : m->s->sounding)
         way.sounds.push_back(tells());
-      way.render_audio = [](const std::vector<Stage::Sound>& sounds, double dur,
-                            const std::string& wav) {
-        return audio_render_wav(sounds, dur, wav);
-      };
-      // Smart-render reuse: when export matches full-res opaque composition
-      // cache frames (no motion blur, no alpha, matching frame rate, integer
-      // start frame), reuse cached RAM/SSD frames and backfill newly rendered
-      // frames back into the cache asynchronously.
-      const double compRate =
-          std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
-      const bool canSmartRender =
-          way.blur <= 1 && !way.alpha && !std::getenv("MOTOLII_KEEP_NONE") &&
-          std::fabs(exportRate - compRate) < 1e-3 &&
-          std::fabs(from * exportRate - std::round(from * exportRate)) < 1e-4;
-      if (canSmartRender) {
-        const int rateInt = (int)std::lround(compRate);
-        const int startFrame = (int)std::lround(from * exportRate);
-        stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
-                          rateInt);
-        way.readCached = [m, startFrame](int i, std::vector<uint8_t>& out) {
-          return stage_cache_read_frame(m->playback.cache, startFrame + i, out);
-        };
-        way.storeCached = [m, startFrame](int i,
-                                          const std::vector<uint8_t>& pic) {
-          stage_cache_store_frame(m->playback.cache, startFrame + i, pic);
-        };
-        way.tickOnly = [m](double done) {
-          m->d->video_export.written_fraction.store(done,
-                                                    std::memory_order_relaxed);
-          bool closing = false;
-          {
-            std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-            closing = m->render_thread.closing;
+      // Audio-only export (.wav / .m4a / .mp3) skips the GPU render loop completely.
+      if (audioOnly) {
+        const double durationSec = std::max(0.01, to - from);
+        if (ends(mp4, ".wav")) {
+          wrote = audio_render_wav(way.sounds, durationSec, mp4);
+        } else {
+          const std::string tmpWav =
+              (std::filesystem::temp_directory_path() /
+               ("motolii_audio_only_" +
+                std::to_string(
+                    std::chrono::steady_clock::now().time_since_epoch().count()) +
+                ".wav"))
+                  .generic_string();
+          if (audio_render_wav(way.sounds, durationSec, tmpWav)) {
+            auto shellQuote = [](const std::string& p) {
+              std::string q = "'";
+              for (char c : p) q += c == '\'' ? "'\\''" : std::string(1, c);
+              return q + "'";
+            };
+            const std::string codec =
+                ends(mp4, ".mp3") ? " -c:a libmp3lame -q:a 2 "
+                                  : " -c:a aac -b:a 256k ";
+            const std::string cmd = "ffmpeg -loglevel error -y -i " +
+                                    shellQuote(tmpWav) + codec +
+                                    shellQuote(mp4);
+            wrote = std::system(cmd.c_str()) == 0;
           }
-          return closing ||
-                 m->d->video_export.cancelled.load(std::memory_order_relaxed);
-        };
-      }
-      // RAII unlock guard guarantees the lock is re-acquired even if film() throws.
-      struct UnlockGuard {
-        std::recursive_timed_mutex& mtx;
-        explicit UnlockGuard(std::recursive_timed_mutex& l) : mtx(l) {
-          mtx.unlock();
+          std::error_code ec;
+          std::filesystem::remove(tmpWav, ec);
         }
-        ~UnlockGuard() { mtx.lock(); }
-      };
-      {
-        UnlockGuard unlocked(m->d->lock);
-        wrote = film(
-            *m->s, mp4, frames,
-            [m, frames, from, exportRate](double done) {
-              // Do not drain render_thread.asked mid-export: queued mutators
-              // must wait until export finishes so Stage/Camera stay invariant.
-              std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
-              const double at = done * frames;
-              time_is(*m->s, from + (std::fabs(at - std::round(at)) < 1e-6
-                                         ? std::round(at)
-                                         : at) /
-                                        exportRate);
-              m->d->video_export.written_fraction.store(
-                  done, std::memory_order_relaxed);
-              bool closing = false;
-              {
-                std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
-                closing = m->render_thread.closing;
-              }
-              return closing || m->d->video_export.cancelled.load(
-                                    std::memory_order_relaxed);
-            },
-            way);
+        m->d->video_export.written_fraction.store(1.0,
+                                                  std::memory_order_relaxed);
+      } else {
+        way.render_audio = [](const std::vector<Stage::Sound>& sounds,
+                              double dur, const std::string& wav) {
+          return audio_render_wav(sounds, dur, wav);
+        };
+        // Smart-render reuse: when export matches full-res opaque composition
+        // cache frames (no motion blur, no alpha, matching frame rate, integer
+        // start frame), reuse cached RAM/SSD frames and backfill newly rendered
+        // frames back into the cache asynchronously.
+        const double compRate =
+            std::max(1.0, doc_number(*m->d, 0, "frame_rate", 0, (double)RATE));
+        const bool canSmartRender =
+            way.blur <= 1 && !way.alpha && !std::getenv("MOTOLII_KEEP_NONE") &&
+            std::fabs(exportRate - compRate) < 1e-3 &&
+            std::fabs(from * exportRate - std::round(from * exportRate)) < 1e-4;
+        if (canSmartRender) {
+          const int rateInt = (int)std::lround(compRate);
+          const int startFrame = (int)std::lround(from * exportRate);
+          stage_cache_fresh(m->playback.cache, *m->d, *m->s, m->revision.load(),
+                            rateInt);
+          way.readCached = [m, startFrame](int i, std::vector<uint8_t>& out) {
+            return stage_cache_read_frame(m->playback.cache, startFrame + i,
+                                          out);
+          };
+          way.storeCached = [m, startFrame](int i,
+                                            const std::vector<uint8_t>& pic) {
+            stage_cache_store_frame(m->playback.cache, startFrame + i, pic);
+          };
+          way.tickOnly = [m](double done) {
+            m->d->video_export.written_fraction.store(
+                done, std::memory_order_relaxed);
+            bool closing = false;
+            {
+              std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+              closing = m->render_thread.closing;
+            }
+            return closing ||
+                   m->d->video_export.cancelled.load(std::memory_order_relaxed);
+          };
+        }
+        // RAII unlock guard guarantees the lock is re-acquired even if film() throws.
+        struct UnlockGuard {
+          std::recursive_timed_mutex& mtx;
+          explicit UnlockGuard(std::recursive_timed_mutex& l) : mtx(l) {
+            mtx.unlock();
+          }
+          ~UnlockGuard() { mtx.lock(); }
+        };
+        {
+          UnlockGuard unlocked(m->d->lock);
+          wrote = film(
+              *m->s, mp4, frames,
+              [m, frames, from, exportRate](double done) {
+                // Do not drain render_thread.asked mid-export: queued mutators
+                // must wait until export finishes so Stage/Camera stay invariant.
+                std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
+                const double at = done * frames;
+                time_is(*m->s, from + (std::fabs(at - std::round(at)) < 1e-6
+                                           ? std::round(at)
+                                           : at) /
+                                          exportRate);
+                m->d->video_export.written_fraction.store(
+                    done, std::memory_order_relaxed);
+                bool closing = false;
+                {
+                  std::lock_guard<std::mutex> hold(m->render_thread.asked_lock);
+                  closing = m->render_thread.closing;
+                }
+                return closing || m->d->video_export.cancelled.load(
+                                      std::memory_order_relaxed);
+              },
+              way);
+        }
       }
     }
     const int ok = checked(m, wrote, "the file could not be written");

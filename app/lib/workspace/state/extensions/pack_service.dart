@@ -2,6 +2,8 @@
 // with automatic shelf hot-reload and immediate open/apply.
 // 詳細: docs/design/motoliipack.md
 import 'package:motolii/storage/project/motolii_pack.dart';
+export 'package:motolii/storage/project/motolii_pack.dart'
+    show isDroppedShelfPluginPath;
 import 'package:motolii/storage/io/open_in_host.dart'
     show openInEditor, pickFile, saveFile;
 import 'package:motolii/widgets/custom_ui/panel_node.dart' show parsePanelList;
@@ -137,12 +139,37 @@ void _activateInstalledBundle(WorkspaceController ws, PackImportResult res) {
   }
 }
 
-/// Prompts the user for a `.vism` file and installs it with hot-reload.
+/// Prompts the user for a `.vism` / `.motoliipack` file and installs it with hot-reload.
 Future<void> importPackFromDialog(WorkspaceController ws) async {
   final picked = await pickFile(
-    prompt: 'Import Vism Pack (.vism)',
-    extensions: const ['vism', 'zip'],
+    prompt: 'Import Pack (.vism / .motoliipack)',
+    extensions: const ['vism', 'motoliipack', 'zip'],
   );
   if (picked == null || picked.isEmpty || ws.isDisposed) return;
   await importPacksIntoWorkspace(ws, [picked]);
+}
+
+/// Copies dropped AviUtl2 scripts and After Effects plugins into `$MOTOLII_OWN` and reloads shelves.
+int installShelfPluginsIntoWorkspace(
+  WorkspaceController ws,
+  List<String> paths, {
+  String? targetOwnFolder,
+}) {
+  final own = targetOwnFolder ?? ownFolder();
+  final names = <String>[];
+  for (final raw in paths) {
+    final base = raw.replaceAll(r'\', '/').split('/').last;
+    try {
+      final copied = copyShelfPluginToOwn(raw, ownFolder: own);
+      if (copied != null) names.add(copied);
+    } catch (e) {
+      ws.notice = 'Not installed: $base ($e)';
+    }
+  }
+  if (names.isNotEmpty) {
+    invalidateShelfCaches(ws.inside);
+    ws.reread();
+    ws.notice = 'Installed to shelf: ${names.join(', ')}';
+  }
+  return names.length;
 }

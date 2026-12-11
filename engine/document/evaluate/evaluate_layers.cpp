@@ -96,10 +96,20 @@ void lottie_slots_set(Doc& d, int layer, DocShownLayer& t, double now) {
     if (DocScript* sc = doc_script_of(d, doc_word(d, layer, "file"));
         sc && !sc->parameters.empty()) {
       std::vector<double> v;
-      for (size_t k = 0; k < sc->parameters.size(); ++k)
-        v.push_back(doc_number(d, layer, sc->names[k].c_str(), now,
-                               sc->parameters[k].usual));
-      slots_at(s, t.drawn, lottie_slots_json(sc->parameters, v));
+      std::vector<std::string> texts;
+      v.reserve(sc->parameters.size());
+      texts.reserve(sc->parameters.size());
+      for (size_t k = 0; k < sc->parameters.size(); ++k) {
+        if (sc->parameters[k].kind == "text") {
+          v.push_back(0.0);
+          texts.push_back(doc_word_at(d, layer, sc->names[k].c_str(), now));
+        } else {
+          v.push_back(doc_number(d, layer, sc->names[k].c_str(), now,
+                                 sc->parameters[k].usual));
+          texts.emplace_back();
+        }
+      }
+      slots_at(s, t.drawn, lottie_slots_json(sc->parameters, v, texts));
     }
 }
 

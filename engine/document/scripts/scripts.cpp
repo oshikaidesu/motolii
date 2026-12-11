@@ -32,6 +32,24 @@
 namespace motolii {
 
 const DocShown* doc_shown_of(Doc& d, const char* name) {
+  if (name && !strncmp(name, "pub_", 4)) {
+    static thread_local std::string slotName;
+    static thread_local std::string slotLabel;
+    static thread_local DocShown slotShown;
+    for (const int layer : doc_laid(d)) {
+      for (const DocExposedSlot& slot : doc_exposed_slots(d, layer)) {
+        if (slot.slot_key != name) continue;
+        const DocShown* base = doc_shown_of(d, slot.child_prop.c_str());
+        slotName = slot.slot_key;
+        slotLabel = slot.label;
+        slotShown = base ? *base : DocShown{slotName.c_str(), "", "", "", 0, 1, nullptr, false};
+        slotShown.name = slotName.c_str();
+        slotShown.label = slotLabel.c_str();
+        slotShown.fold = nullptr;
+        return &slotShown;
+      }
+    }
+  }
   for (const DocShown& one : doc_shown)
     if (!strcmp(one.name, name)) return &one;
   for (const auto& [file, script] : doc_scripts(d))

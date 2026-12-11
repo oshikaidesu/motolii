@@ -117,11 +117,29 @@ AePluginInfo parse_probe(const std::string& text) {
         ScriptParameter sp;
         sp.name = p.name;
         sp.label = p.label;
-        sp.kind = "track";
-        sp.low = p.low;
-        sp.high = p.high;
-        sp.usual = p.usual;
-        sp.step = 1.0;
+        if (!p.choices.empty()) {
+          sp.kind = "select";
+          std::string joined;
+          for (size_t ci = 0; ci < p.choices.size(); ++ci) {
+            std::string tok = p.choices[ci];
+            for (char& ch : tok)
+              if (ch == ' ' || ch == '\t' || ch == '\n') ch = '_';
+            if (tok.empty()) tok = "Option_" + std::to_string(ci + 1);
+            if (!joined.empty()) joined += ' ';
+            joined += tok;
+          }
+          sp.words = std::move(joined);
+          sp.low = 0.0;
+          sp.high = (double)(p.choices.size() - 1);
+          sp.usual = std::clamp(p.usual - 1.0, 0.0, sp.high);
+          sp.step = 1.0;
+        } else {
+          sp.kind = "track";
+          sp.low = p.low;
+          sp.high = p.high;
+          sp.usual = p.usual;
+          sp.step = 1.0;
+        }
         sp.group = p.group;
         info.script_params.push_back(std::move(sp));
       } else if (p.kind == "point" && f.size() >= 6) {

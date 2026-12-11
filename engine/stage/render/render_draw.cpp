@@ -103,7 +103,9 @@ bool film(Stage& s, const char* path, int frameCount,
       ending == ".webm"
           ? (" -c:a " + (opus.empty() ? std::string("vorbis -strict -2") : opus) +
              " -b:a 160k -t ")
-          : " -c:a aac -b:a 160k -t ";
+          : (ending == ".mov" && said.alpha)
+                ? " -c:a pcm_s16le -t "
+                : " -c:a aac -b:a 160k -t ";
   // Declared before FilmGuard so the temp WAV is deleted only after ffmpeg exits.
   struct TempWavGuard {
     std::string path;
@@ -149,13 +151,17 @@ bool film(Stage& s, const char* path, int frameCount,
                     rate = said.rate > 0 && ending != ".gif"
                                ? " -r " + std::to_string(said.rate)
                                : "";
+  const int gifFps = said.rate > 0 ? std::clamp(said.rate, 1, 50) : 15;
+  const std::string gifPalette =
+      said.alpha
+          ? "split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=alpha_threshold=128\" "
+          : "split[a][b];[a]palettegen[p];[b][p]paletteuse\" ";
   // Output arguments for each format. JPEG uses -q:v 2, which is nearly the
   // best quality.
   const std::string way =
       ending == ".gif"
-          ? " -an -vf \"fps=15," + (scale.empty() ? "" : scale + ",") +
-                "split[a][b];[a]palettegen[p];[b][p]paletteuse\" " +
-                quoted(path)
+          ? " -an -vf \"fps=" + std::to_string(gifFps) + "," +
+                (scale.empty() ? "" : scale + ",") + gifPalette + quoted(path)
       : ending == ".apng"
           ? " -an" + sized + rate + " -f apng -plays 0 -c:v apng " +
                 quoted(path)

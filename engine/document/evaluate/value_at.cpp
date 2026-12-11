@@ -1793,6 +1793,26 @@ DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
   s = doc_eval_held_sample(d, layer, name, p, ctx.time, otherwise);
   if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer))
     apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
+  // If an ancestor group exposes this discrete/word property and overrides the
+  // published slot, delegate evaluation to the group's slot (supports keyframes & signals).
+  static thread_local bool in_exposed_sample = false;
+  if (!in_exposed_sample && s.is_word && layer > 0 && name && *name &&
+      std::strncmp(name, "pub_", 4) != 0 && std::strcmp(name, "exposed") != 0 &&
+      std::strcmp(name, "parent") != 0 && std::strcmp(name, "kind") != 0) {
+    int expGroup = 0;
+    std::string expSlot;
+    if (doc_exposed_source(d, layer, name, &expGroup, &expSlot)) {
+      const bool groupHasWord =
+          !doc_word_ref(d, expGroup, expSlot.c_str()).empty() ||
+          doc_prop_of(d, expGroup, expSlot.c_str()) != nullptr ||
+          doc_pipes_ref(d, expGroup, expSlot.c_str()) != nullptr;
+      if (groupHasWord) {
+        in_exposed_sample = true;
+        s = doc_sample(d, expGroup, expSlot.c_str(), ctx, otherwise);
+        in_exposed_sample = false;
+      }
+    }
+  }
   // Propagate Each-group word morphs (~ / @) to member discrete properties
   // (fill, stroke, shape, blend, text, etc.).
   static thread_local bool in_each_word_pass = false;
@@ -2182,6 +2202,30 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
       }
     }
   }
+  // If an ancestor group publishes this numeric property (`exposed`) and holds a
+  // value, keyframe, drag overlay, or signal for the published slot, let the
+  // group's control drive this child transparently.
+  static thread_local bool in_exposed_num = false;
+  if (!in_exposed_num && layer > 0 && name && *name &&
+      std::strncmp(name, "pub_", 4) != 0 && std::strcmp(name, "parent") != 0 &&
+      std::strcmp(name, "start") != 0 && std::strcmp(name, "duration") != 0 &&
+      std::strcmp(name, "order") != 0) {
+    int expGroup = 0;
+    std::string expSlot;
+    if (doc_exposed_source(d, layer, name, &expGroup, &expSlot)) {
+      const auto* gtr = d.held.tried_for(expGroup);
+      const bool groupTried = gtr && gtr->find(expSlot) != gtr->end();
+      const core::Property* gp = doc_prop_of(d, expGroup, expSlot.c_str());
+      const bool groupHasNum =
+          groupTried || (gp && gp->hasNumeric) ||
+          doc_pipes_ref(d, expGroup, expSlot.c_str()) != nullptr;
+      if (groupHasNum) {
+        in_exposed_num = true;
+        val = doc_number(d, expGroup, expSlot.c_str(), ctx, val);
+        in_exposed_num = false;
+      }
+    }
+  }
   return record(val);
 }
 
@@ -2281,6 +2325,22 @@ const std::string& doc_word_ref(Doc& d, int layer, const char* name) {
   if (!name || !*name) return kEmpty;
   // Layer 0 is the stage; its properties apply to the whole image.
   if (layer == 0 && !strcmp(name, "kind")) return kStage;
+  static thread_local bool in_exposed_word = false;
+  if (!in_exposed_word && layer > 0 && std::strncmp(name, "pub_", 4) != 0 &&
+      std::strcmp(name, "exposed") != 0 && std::strcmp(name, "parent") != 0 &&
+      std::strcmp(name, "kind") != 0 && std::strcmp(name, "group_apply") != 0 &&
+      std::strcmp(name, "group_links") != 0) {
+    in_exposed_word = true;
+    int expGroup = 0;
+    std::string expSlot;
+    if (doc_exposed_source(d, layer, name, &expGroup, &expSlot)) {
+      const std::string& gw = doc_word_ref(d, expGroup, expSlot.c_str());
+      in_exposed_word = false;
+      if (!gw.empty()) return record(gw);
+    } else {
+      in_exposed_word = false;
+    }
+  }
   if (const auto* sd = d.held.said_for(layer))
     if (const auto said = sd->find(name); said != sd->end())
       return record(said->second);
@@ -2311,6 +2371,59 @@ bool doc_needs_match_for(Doc& d, int layer, const std::string& name) {
   if (d.on_stage.shown.find(layer) == d.on_stage.shown.end()) return true;
   for (const auto& [id, shown] : d.on_stage.shown) {
     if (shown.deps.touches(id, layer, name)) return true;
+  }
+  return false;
+}
+
+std::vector<DocExposedSlot> doc_exposed_slots(Doc& d, int group) {
+  std::vector<DocExposedSlot> out;
+  if (group <= 0) return out;
+  const std::string& raw = doc_word_ref(d, group, "exposed");
+  if (raw.empty()) return out;
+  std::istringstream lines(raw);
+  std::string line;
+  while (std::getline(lines, line)) {
+    std::istringstream in(line);
+    DocExposedSlot s;
+    if (!(in >> s.slot_key >> s.child_layer >> s.child_prop)) continue;
+    if (s.slot_key.rfind("pub_", 0) != 0 || s.child_layer <= 0 ||
+        s.child_layer == group || s.child_prop.empty())
+      continue;
+    std::getline(in, s.label);
+    const size_t first = s.label.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos)
+      s.label = s.child_prop;
+    else {
+      const size_t last = s.label.find_last_not_of(" \t\r\n");
+      s.label = s.label.substr(first, last - first + 1);
+    }
+    out.push_back(std::move(s));
+  }
+  return out;
+}
+
+bool doc_exposed_source(Doc& d, int child, const char* prop, int* out_group,
+                        std::string* out_slot_key) {
+  if (child <= 0 || !prop || !*prop) return false;
+  doc_core_refresh(d);
+  int cur = child;
+  for (int depth = 0; depth < 16; ++depth) {
+    const core::Layer* cl = d.core.committed_layer(cur);
+    if (!cl) break;
+    const auto pit = cl->properties.find(std::string_view("parent"));
+    if (pit == cl->properties.end() || !pit->second.hasNumeric) break;
+    const int p = (int)std::lround(pit->second.key_value(0));
+    if (p <= 0 || p == cur || p == child) break;
+    cur = p;
+    const std::string& raw = doc_word_ref(d, p, "exposed");
+    if (raw.empty()) continue;
+    for (const DocExposedSlot& slot : doc_exposed_slots(d, p)) {
+      if (slot.child_layer == child && slot.child_prop == prop) {
+        if (out_group) *out_group = p;
+        if (out_slot_key) *out_slot_key = slot.slot_key;
+        return true;
+      }
+    }
   }
   return false;
 }

@@ -221,6 +221,20 @@ inline double doc_own_time(Doc& d, int layer, double at, double by) {
 // OpenToonz's xdtsio.cpp). Returns 1 if there are no keyframes.
 double doc_cel(Doc& d, int layer, double at);
 
+// One child parameter published onto an ancestor group (`exposed` word).
+struct DocExposedSlot {
+  std::string slot_key;
+  int child_layer = 0;
+  std::string child_prop;
+  std::string label;
+};
+// Parses all valid exposed parameter slots declared on `group`.
+std::vector<DocExposedSlot> doc_exposed_slots(Doc& d, int group);
+// If any ancestor group of `child` publishes `(child, prop)`, writes that
+// group's ID and `pub_*` slot key and returns true.
+bool doc_exposed_source(Doc& d, int child, const char* prop, int* out_group,
+                        std::string* out_slot_key);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_DOCUMENT_EVALUATE_VALUE_AT_H_
