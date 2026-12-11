@@ -169,10 +169,19 @@ class _AsyncCacheQueue<T> {
   final Future<T> Function(String file, String key) compute;
   final bool Function(T value)? isHitValid;
 
+  static const _maxCacheEntries = 256;
   final _cache = <String, T>{};
   final _inFlight = <String, Future<T>>{};
   final _queue = <(({String file, String key}), Completer<T>)>[];
   int _running = 0;
+
+  void _putCache(String key, T value) {
+    _cache.remove(key);
+    _cache[key] = value;
+    while (_cache.length > _maxCacheEntries) {
+      _cache.remove(_cache.keys.first);
+    }
+  }
 
   void clear() {
     _cache.clear();
@@ -194,6 +203,9 @@ class _AsyncCacheQueue<T> {
     }
     final key = mediaPreviewCacheKey(prefix, file, stat: stat);
     if (_cache[key] case final hit? when (isHitValid?.call(hit) ?? true)) {
+      // Touch entry for LRU recency.
+      _cache.remove(key);
+      _cache[key] = hit;
       return Future.value(hit);
     }
     if (_inFlight[key] case final pend?) return pend;
@@ -211,7 +223,7 @@ class _AsyncCacheQueue<T> {
       unawaited(
         compute(job.file, job.key)
             .then((value) {
-              if (shouldCache(value)) _cache[job.key] = value;
+              if (shouldCache(value)) _putCache(job.key, value);
               _inFlight.remove(job.key);
               if (!comp.isCompleted) comp.complete(value);
             })

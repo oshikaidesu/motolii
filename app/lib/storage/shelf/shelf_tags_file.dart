@@ -19,6 +19,11 @@ void addOwnTagsListener(void Function() listener) {
   if (!_ownTagsListeners.contains(listener)) _ownTagsListeners.add(listener);
 }
 
+/// Unregisters a previously added user-tag change listener.
+void removeOwnTagsListener(void Function() listener) {
+  _ownTagsListeners.remove(listener);
+}
+
 void _notifyOwnTagsChanged() {
   _ownTagsVersion++;
   for (final l in List<void Function()>.of(_ownTagsListeners)) {

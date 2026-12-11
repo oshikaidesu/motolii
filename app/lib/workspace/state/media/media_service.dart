@@ -418,12 +418,6 @@ Future<void> detachAudioFromLayer(WorkspaceController ws, int layerId) async {
   final name = m.word(layerId, 'name').trim().isNotEmpty
       ? m.word(layerId, 'name').trim()
       : file.split('/').last.replaceFirst(RegExp(r'\.[^.]+$'), '');
-  final start = m.value(layerId, 'start', 0) ?? 0.0;
-  final begin = m.value(layerId, 'begin', 0) ?? 0.0;
-  final duration = m.value(layerId, 'duration', 0) ?? -1.0;
-  final speed = m.value(layerId, 'speed', 0) ?? 1.0;
-  final volume = m.value(layerId, 'volume', 0) ?? 1.0;
-  final audioFx = m.word(layerId, 'audio_fx');
   final bin = resolveFfmpegBin();
   if (bin == null) {
     ws.notice = 'ffmpeg not found — cannot detach audio';
@@ -442,21 +436,32 @@ Future<void> detachAudioFromLayer(WorkspaceController ws, int layerId) async {
     ws.notice = 'No audio track found in $name';
     return;
   }
+  if (!ws.layers.any((l) => l.id == layerId)) {
+    ws.notice = 'Layer removed while detaching audio';
+    return;
+  }
+  // Re-read fresh clip timing & audio properties after the async ffmpeg run.
+  final curStart = m.value(layerId, 'start', 0) ?? 0.0;
+  final curBegin = m.value(layerId, 'begin', 0) ?? 0.0;
+  final curDuration = m.value(layerId, 'duration', 0) ?? -1.0;
+  final curSpeed = m.value(layerId, 'speed', 0) ?? 1.0;
+  final curVolume = m.value(layerId, 'volume', 0) ?? 1.0;
+  final curAudioFx = m.word(layerId, 'audio_fx');
   final outPath = extracted;
   m.beginUndoGroup();
   ws.after(m.addLater(word: outPath), (_, _) {}, (made) => ws.select(made));
   m.sayLater(-1, 'name', '$name Audio');
-  m.setLater(-1, 'start', start);
-  if (begin > 0) m.setLater(-1, 'begin', begin);
-  if (duration > 0) {
-    m.setLater(-1, 'duration', duration);
+  m.setLater(-1, 'start', curStart);
+  if (curBegin > 0) m.setLater(-1, 'begin', curBegin);
+  if (curDuration > 0) {
+    m.setLater(-1, 'duration', curDuration);
   }
-  if ((speed - 1.0).abs() > 1e-4) {
-    m.setLater(-1, 'speed', speed);
+  if ((curSpeed - 1.0).abs() > 1e-4) {
+    m.setLater(-1, 'speed', curSpeed);
   }
-  m.setLater(-1, 'volume', volume > 0.01 ? volume : 1.0);
-  if (audioFx.isNotEmpty) {
-    m.sayLater(-1, 'audio_fx', audioFx);
+  m.setLater(-1, 'volume', curVolume > 0.01 ? curVolume : 1.0);
+  if (curAudioFx.isNotEmpty) {
+    m.sayLater(-1, 'audio_fx', curAudioFx);
   }
   m.setLater(layerId, 'volume', 0.0);
   ws.after(m.endUndoGroup(), (_, _) {

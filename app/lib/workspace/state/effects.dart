@@ -12,6 +12,7 @@ import 'package:motolii/storage/io/unique_name.dart' show firstFree;
 import 'package:motolii/workspace/state/extensions/tiles/tile_review.dart';
 import 'package:motolii/workspace/state/inspector/inspector_selection.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/timeline/row_flags.dart' show RowFlags;
 
 class _TryOnScrub {
   String? file;
@@ -174,7 +175,10 @@ extension WorkspaceEffects on WorkspaceController {
     _cancelTryTimer();
     _tryTimers[this] = Timer(const Duration(milliseconds: 100), () {
       _tryTimers[this] = null;
-      if (!identical(inside, m) || selected != t) return;
+      if (!identical(inside, m) || selected != t) {
+        cancelTryOn();
+        return;
+      }
       final held = live.holdHover(
         t,
         onCancel: () {
@@ -277,10 +281,23 @@ extension WorkspaceEffects on WorkspaceController {
         (m) => m.later('effect', layer: -1, name: name, number: frame / fps),
       );
     }
-    final targets = many.length > 1 && many.contains(t) ? many.toList() : [t];
+    final flags = RowFlags(this);
+    final rawTargets = many.length > 1 && many.contains(t)
+        ? many.toList()
+        : [t];
+    final targets = [
+      for (final id in rawTargets)
+        if (!flags.isEffectivelyLocked(id)) id,
+    ];
+    if (targets.isEmpty) return;
     if (targets.length == 1) {
       after(
-        m.later('effect', layer: t, name: name, number: frame / fps),
+        m.later(
+          'effect',
+          layer: targets.first,
+          name: name,
+          number: frame / fps,
+        ),
         _refused,
       );
     } else {
@@ -303,9 +320,17 @@ extension WorkspaceEffects on WorkspaceController {
         (m) => m.later('paste_style', layer: -1, word: file),
       );
     }
-    final targets = many.length > 1 && many.contains(t) ? many.toList() : [t];
+    final flags = RowFlags(this);
+    final rawTargets = many.length > 1 && many.contains(t)
+        ? many.toList()
+        : [t];
+    final targets = [
+      for (final id in rawTargets)
+        if (!flags.isEffectivelyLocked(id)) id,
+    ];
+    if (targets.isEmpty) return;
     if (targets.length == 1) {
-      after(m.later('paste_style', layer: t, word: file), _refused);
+      after(m.later('paste_style', layer: targets.first, word: file), _refused);
     } else {
       m.beginUndoGroup();
       for (final target in targets) {

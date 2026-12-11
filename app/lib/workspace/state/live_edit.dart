@@ -396,17 +396,21 @@ class LiveEdit {
     if (_carry) letGo(keep: true);
     _clearKeyOverlayIfOpen();
     final m = ws.inside;
-    if (m == null) return;
+    if (m == null) {
+      reset();
+      return;
+    }
     _moveGen++;
     _going = false;
+    final effectiveLast = last ?? _waiting;
     _waiting = null;
     carryStart.clear();
-    if (!_open && last == null) return;
+    if (!_open && effectiveLast == null) return;
     if (!_open) m.beginUndoGroup();
     _open = false;
     _onCancel = null;
     scrubbing.value = false;
-    last?.call(m);
+    effectiveLast?.call(m);
     ws.after(m.endUndoGroup(), (done, why) => then?.call(done ? null : why));
   }
 
@@ -438,7 +442,12 @@ class LiveEdit {
     _moveGen++;
     _going = false;
     _waiting = null;
-    if (!_open || m == null) return false;
+    if (m == null) {
+      final was = _open;
+      reset();
+      return was;
+    }
+    if (!_open) return false;
     final cb = _onCancel;
     _onCancel = null;
     if (_hover) {

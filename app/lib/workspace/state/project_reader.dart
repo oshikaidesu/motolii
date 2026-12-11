@@ -136,6 +136,7 @@ class ProjectReader {
     _listed = null;
     lastChange = null;
     _labelColors.clear();
+    rev++;
     if (!_gone) kept.value = const [];
   }
 
@@ -597,6 +598,7 @@ class ProjectReader {
     m.answered(ticket).then((r) {
       if (_gone) {
         _afters = math.max(0, _afters - 1);
+        then?.call(false, 'closed');
         return;
       }
       if (!identical(_inside, m)) {

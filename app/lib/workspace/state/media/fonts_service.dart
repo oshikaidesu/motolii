@@ -287,14 +287,14 @@ void addTextIn(
 }) {
   final m = ws.inside;
   if (m == null) return;
-  // The new text layer and its colors form one undo step.
+  // The new text layer, its styles, and its colors form one undo step.
   m.beginUndoGroup();
   ws.after(m.addLater(name: 'text', word: font), null, (made) {
     ws.select(made);
-    if (textStyles.isNotEmpty) {
-      ws.after(m.sayLater(made, 'text_styles', textStyles));
-    }
   });
+  if (textStyles.isNotEmpty) {
+    m.sayLater(-1, 'text_styles', textStyles);
+  }
   applyChosenInks(ws, 'text', '');
   ws.after(m.endUndoGroup(), told);
 }

@@ -1,6 +1,7 @@
 // Layer 3 (Engine Write Service): translates InspectorKey values between engine units and Inspector display numbers, reading at the drawn frame and writing back edits.
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:motolii/bridge/motolii.dart';
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_moment.dart';
@@ -195,7 +196,6 @@ void writeNumbers(
     t = unlocked.first;
   }
   final peers = singleTarget ? const <int>[] : activeInspectorPeers(ws, t);
-  ws.live.scrubbing.value = live;
   // A word chosen on one of the engine's own cards is written as that word.
   final said = {
     for (final e in changed.entries)
@@ -245,6 +245,7 @@ void writeNumbers(
   final now = ws.frame / ws.composition.frameRate,
       also = peers,
       op = multiEditOpOf(ws);
+  ws.live.scrubbing.value = live;
   if (also.isNotEmpty && op == MultiEditOp.set) {
     String? why;
     final carried = <String, double>{};
@@ -284,7 +285,9 @@ void writeNumbers(
     }
     return;
   }
-  final dragged = ws.live.carriedLayer == t;
+  final dragged =
+      ws.live.carriedLayer == t &&
+      (!live || listEquals(ws.live.carriedPeers, also));
   if (!dragged) {
     // The drag starts once through LiveEdit so Esc/cancel/project-switch all share one owner.
     if (ws.live.isCarry) ws.live.letGo(keep: true);

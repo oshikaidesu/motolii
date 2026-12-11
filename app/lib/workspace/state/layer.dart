@@ -37,7 +37,7 @@ class Layer {
   final int id;
   final String name;
   final LayerKind kind;
-  int inF, outF;
+  final int inF, outF;
   final List<int> keys;
 
   /// The easing between its keyframes, as the engine reports it. Drawn on the layer's bar.

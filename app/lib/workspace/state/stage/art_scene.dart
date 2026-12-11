@@ -213,11 +213,21 @@ class ArtScene {
       other.frame == frame &&
       other.rev == rev &&
       other.camera == camera &&
-      identical(other.eye, eye) &&
+      listEquals(other.eye, eye) &&
+      listEquals(other.guidesX, guidesX) &&
+      listEquals(other.guidesY, guidesY) &&
       mapEquals(other.gizmos, gizmos) &&
       listEquals(other.layers, layers);
   @override
-  int get hashCode => Object.hash(frame, camera, Object.hashAll(layers));
+  int get hashCode => Object.hash(
+    frame,
+    rev,
+    camera,
+    Object.hashAll(eye),
+    Object.hashAll(guidesX),
+    Object.hashAll(guidesY),
+    Object.hashAll(layers),
+  );
 }
 
 /// A layer's box in document px: centre, unscaled size, rotation and anchor.

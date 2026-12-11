@@ -1,5 +1,6 @@
 // Writes to the document as a whole: undo and redo, and the settings of the stage (layer 0).
 import 'package:motolii/bridge/motolii_writes.dart';
+import 'package:motolii/workspace/state/effects.dart' show WorkspaceEffects;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 
 /// Undoes or redoes the last change. [then] hears whether it was done and why not. Nothing happens when not connected.
@@ -10,6 +11,8 @@ void requestUndo(
 }) {
   final m = ws.inside;
   if (m == null) return;
+  ws.cancelTryOn();
+  if (ws.live.isOpen) ws.live.cancel();
   ws.after(m.later(redo ? 'redo' : 'undo'), then);
 }
 
