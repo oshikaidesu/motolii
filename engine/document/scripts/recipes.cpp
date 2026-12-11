@@ -284,6 +284,17 @@ std::string doc_folder_names(const char* folder, const char* extension) {
           }
           if (fresh.about.empty()) fresh.about = "Apple Vision recognition mask";
         }
+      } else if (fx_kind(path) == FxKind::Worker) {
+        // Skip dev generator scripts under effects/sources/.
+        if (path.find("/sources/") == std::string::npos) {
+          fresh.ok = true;
+          fresh.name = f.stem().generic_string();
+          const std::string ext = f.extension().generic_string();
+          fresh.label = ext == ".blend" ? "Blender"
+                        : ext == ".py"  ? "Python"
+                                        : "Worker";
+          fresh.tags = "worker " + fresh.label;
+        }
       } else if (f.extension() == ".af") {
         fresh.ok = true;
         fresh.name = f.stem().generic_string();

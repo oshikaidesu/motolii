@@ -101,6 +101,9 @@ extension MotoliiDocument on Motolii {
   Map<String, Object?> get history => _documentOnce<Map<String, Object?>>(
     'history',
     (raw) {
+      if (raw is Map) {
+        return {for (final e in raw.entries) e.key.toString(): e.value};
+      }
       if (raw is String && raw.isNotEmpty) {
         try {
           final decoded = jsonDecode(raw);

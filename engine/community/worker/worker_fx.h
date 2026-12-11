@@ -200,6 +200,10 @@ bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
                        std::string& result_json, std::string& error,
                        int timeout_ms = 120000);
 
+// Returns space-separated single-suffix file extensions registered in
+// shelves/runners/runners.json (e.g. ".py .js .ts .blend") for shelf discovery.
+std::string worker_fx_extensions();
+
 // Returns a JSON array describing every configured external worker runner, its
 // detected runtime executable, and live process status (for Settings > Workers).
 std::string worker_fx_status_json();

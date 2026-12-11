@@ -70,11 +70,6 @@ int handle_vector(LaterContext& ctx) {
   return ctx.m->later.last_added = changes(ctx.m, on);
 }
 
-int handle_freehand(LaterContext& ctx) {
-  return ctx.m->later.last_added =
-             changes(ctx.m, doc_freehand(doc(ctx.m), ctx.word.c_str()));
-}
-
 int handle_outline(LaterContext& ctx) {
   return changes(ctx.m, (int)doc_to_path(doc(ctx.m), ctx.layer));
 }
@@ -99,7 +94,10 @@ int handle_brush(LaterContext& ctx) {
 // word: "x y hx hy" in image points.
 int handle_pen(LaterContext& ctx) {
   double x = 0.0, y = 0.0, hx = 0.0, hy = 0.0;
-  std::sscanf(ctx.word.c_str(), "%lf %lf %lf %lf", &x, &y, &hx, &hy);
+  if (std::sscanf(ctx.word.c_str(), "%lf %lf %lf %lf", &x, &y, &hx, &hy) < 2) {
+    ctx.m->d->error = "pen needs at least x y";
+    return 0;
+  }
   return ctx.m->later.last_added =
              changes(ctx.m, doc_pen(doc(ctx.m), ctx.layer, x, y, hx, hy));
 }
@@ -136,7 +134,6 @@ constexpr LaterEntry kFxPathHandlers[] = {
     {"stroke_add", handle_stroke_add},
     {"stroke_out", handle_stroke_out},
     {"vector", handle_vector},
-    {"freehand", handle_freehand},
     {"outline", handle_outline},
     {"text_explode", handle_text_explode},
     {"curve", handle_curve},

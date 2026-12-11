@@ -62,14 +62,6 @@ int doc_pen(Doc& d, int layer, double x, double y, double hx, double hy);
 // plays (see match.h). The video itself is no longer heard, since its volume is
 // set to 0. This is one undo step. Returns the new layer, or 0 on failure.
 int doc_extract_sound(Doc& d, int layer);
-// Creates a path shape from a freehand stroke. `points` is the outline that
-// perfect-freehand makes around the user's stroke, as x y pairs in points of
-// the image. perfect-freehand is by Steve Ruiz (MIT license), and the app uses
-// its Dart port by Adil Hanney. The outline becomes a closed path, with each
-// point joined to the next by a quadratic curve through their midpoint, as
-// perfect- freehand's example draws the outline. This is one undo step. Returns
-// the new layer, or 0 on failure.
-int doc_freehand(Doc& d, const char* points);
 // Creates a path shape from a freehand stroke, fitted with cubic Bezier curves.
 // `said` holds the error, then x y pairs of the stroke, in points of the image.
 // The stroke is fitted with the fewest cubics that stay within `error` points

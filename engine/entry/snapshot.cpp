@@ -18,6 +18,7 @@
 
 #include "base/json.h"
 #include "community/quickjs/script.h"
+#include "core/layer_traits.h"
 #include "document/card_table.h"
 #include "document/document.h"
 #include "document/edit/arrange.h"
@@ -314,8 +315,11 @@ void snapshot_own(Motolii* m, rapidjson::StringBuffer& out, bool rows_written,
     w.Key("settings"), w.String(motolii_settings(m));
     w.Key("guides"), w.String(motolii_guides(m));
     const std::string history = doc_history_json(*m->d);
-    w.Key("history"),
-        w.String(history.c_str(), (rapidjson::SizeType)history.size());
+    w.Key("history");
+    if (!history.empty())
+      w.RawValue(history.c_str(), history.size(), rapidjson::kObjectType);
+    else
+      w.StartObject(), w.EndObject();
   }
   w.Key("changes"), w.String(changes.c_str());
   w.Key("layers"), w.StartArray();
@@ -351,8 +355,9 @@ void snapshot_tables(Motolii* m, rapidjson::StringBuffer& out) {
   // The properties each layer kind has, whether or not they are set. Matches
   // doc_knows.
   t.Key("knows"), t.StartObject();
-  for (const char* kind : {"video", "image", "text", "solid", "shape", "camera",
-                           "light", "environment", "stage"}) {
+  for (const core::LayerTraits& tr : core::kLayerTraits) {
+    if (tr.kind == core::LayerKind::Unknown) continue;
+    const char* kind = tr.name;
     std::string all;
     for (const DocValue& v : doc_values)
       if (doc_among(v.kinds, kind))

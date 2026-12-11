@@ -32,9 +32,12 @@ const char* motolii_create_scripts(Motolii* m) {
 const char* motolii_effects(Motolii* m) {
   return by_look(m, [=] {
     // Dynamic effect discovery: shaders, Filament viewer JSON, AI/Vision
-    // models (.vision/.onnx), splat scripts, AbsentMotion presets, and audio DSP (.af).
-    std::string out = doc_folder_names(
-        "effects", ".wgsl .fs .mjs .js .json .am .vision .onnx");
+    // models (.vision/.onnx), splat scripts, AbsentMotion presets, external
+    // runner extensions from runners.json, and audio DSP (.af).
+    std::string exts = ".wgsl .fs .mjs .js .json .am .vision .onnx";
+    if (const std::string wexts = worker_fx_extensions(); !wexts.empty())
+      exts += " " + wexts;
+    std::string out = doc_folder_names("effects", exts.c_str());
     for (const std::string& more : {doc_folder_names("audio_fx", ".af"),
                                     fx_discover_shelf_entries()})
       if (!more.empty()) out += (out.empty() ? "" : "\n") + more;

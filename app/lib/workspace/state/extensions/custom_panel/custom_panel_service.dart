@@ -590,7 +590,7 @@ final class PanelOpEmitter {
       case 'psd':
         if (o.file.isNotEmpty) {
           ensureGroup();
-          onTicket(m.later('psd', word: o.file), 'psd("${o.file}")');
+          onTicket(m.later('add', word: o.file), 'add("${o.file}")');
         }
         return true;
       case 'pivot':
@@ -849,14 +849,7 @@ List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
     'drag_start',
     'drag_end',
   };
-  const readPathLaters = {
-    'psd',
-    'element',
-    'vector',
-    'paste',
-    'paste_style',
-    'brush',
-  };
+  const readPathLaters = {'element', 'vector', 'paste', 'paste_style'};
   const readPathLikeLaters = {'create', 'fx_file', 'adapter', 'code'};
   const writePathLaters = {'copy', 'copy_style'};
 

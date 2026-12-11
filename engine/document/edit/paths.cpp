@@ -162,36 +162,6 @@ int doc_extract_sound(Doc& d, int layer) {
   return doc_acted(d) && ok ? made : 0;
 }
 
-int doc_freehand(Doc& d, const char* points) {
-  if (!points) return d.error = "a stroke of fewer than three points", 0;
-  std::vector<double> xy;
-  std::istringstream said(points);
-  for (double v; said >> v;) xy.push_back(v);
-  if (xy.size() < 6) return d.error = "a stroke of fewer than three points", 0;
-  doc_act(d);
-  int layer = doc_add(d, "shape", "path");
-  const DocPlane plane(d, layer, d.stage ? d.stage->now : 0.0);
-  if (layer && !plane.seen) d.error = "its plane is seen edge on", layer = 0;
-  if (layer) {
-    std::string path;
-    char one[160];
-    const size_t n = xy.size() / 2;
-    for (size_t i = 0; i < n; ++i) {
-      const math::double2 p = plane.own(xy[2 * i], xy[2 * i + 1]),
-                          q = plane.own(xy[2 * ((i + 1) % n)],
-                                        xy[2 * ((i + 1) % n) + 1]);
-      if (!i)
-        std::snprintf(one, sizeof one, "M%.4f %.4f", p.x, p.y), path += one;
-      std::snprintf(one, sizeof one, " Q%.4f %.4f %.4f %.4f", p.x, p.y,
-                    (p.x + q.x) / 2, (p.y + q.y) / 2);
-      path += one;
-    }
-    if (!doc_say(d, layer, "path", (path + " Z").c_str())) layer = 0;
-  }
-  if (!layer) d.act.ok = false;
-  return doc_acted(d) ? layer : 0;
-}
-
 int doc_curve(Doc& d, const char* said) {
   if (!said) return d.error = "a stroke of fewer than three points", 0;
   std::istringstream in(said);

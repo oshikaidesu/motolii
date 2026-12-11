@@ -54,11 +54,6 @@ int handle_undo(LaterContext& ctx) { return (int)doc_undo(doc(ctx.m)); }
 
 int handle_redo(LaterContext& ctx) { return (int)doc_redo(doc(ctx.m)); }
 
-int handle_history(LaterContext& ctx) {
-  ctx.said = doc_history_json(doc(ctx.m));
-  return 1;
-}
-
 int handle_jump_history(LaterContext& ctx) {
   return changes(ctx.m,
                  (int)doc_jump_history(doc(ctx.m), (int)std::llround(ctx.number)));
@@ -96,11 +91,6 @@ int handle_add(LaterContext& ctx) {
              ctx.m, isPsd ? doc_psd_import(doc(ctx.m), ctx.word.c_str())
                           : doc_add(doc(ctx.m), ctx.name.c_str(),
                                     ctx.word.c_str()));
-}
-
-int handle_psd(LaterContext& ctx) {
-  return ctx.m->later.last_added =
-             changes(ctx.m, doc_psd_import(doc(ctx.m), ctx.word.c_str()));
 }
 
 int handle_create(LaterContext& ctx) {
@@ -243,7 +233,11 @@ int handle_setting(LaterContext& ctx) {
 
 int handle_size(LaterContext& ctx) {
   int wide = 0, high = 0;
-  std::sscanf(ctx.word.c_str(), "%d %d", &wide, &high);
+  if (std::sscanf(ctx.word.c_str(), "%d %d", &wide, &high) != 2) {
+    ctx.m->d->error =
+        "a stage is from 16 to 8192 points each way, an even number of them";
+    return 0;
+  }
   char* say = doc_size_words(wide, high);
   // 16–8192 points each way, even (see doc_size_words).
   return say ? changes(ctx.m, (int)doc_change(*ctx.m->d, say))
@@ -287,8 +281,9 @@ int handle_watch(LaterContext& ctx) {
 int handle_desk(LaterContext& ctx) {
   int dw = 0, dh = 0;
   double x = 0.0, y = 0.0, sc = 0.0, pt = 0.0;
-  std::sscanf(ctx.word.c_str(), "%d %d %lf %lf %lf %lf", &dw, &dh, &x, &y, &sc,
-              &pt);
+  if (std::sscanf(ctx.word.c_str(), "%d %d %lf %lf %lf %lf", &dw, &dh, &x, &y,
+                  &sc, &pt) < 2)
+    return 0;
   return desk_is(ctx.m, dw, dh, x, y, sc, pt);
 }
 
@@ -321,11 +316,9 @@ constexpr LaterEntry kLayerHandlers[] = {
     {"set", handle_set},
     {"undo", handle_undo},
     {"redo", handle_redo},
-    {"history", handle_history, false},
     {"jump_history", handle_jump_history},
     {"together", handle_together},
     {"add", handle_add},
-    {"psd", handle_psd},
     {"create", handle_create},
     {"duplicate", handle_duplicate},
     {"split", handle_split},

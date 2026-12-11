@@ -22,6 +22,7 @@
 #include <cstring>
 #include <filesystem>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <system_error>
 #ifdef __APPLE__
@@ -490,8 +491,13 @@ WorkerDescribe parse_describe_json(const std::string& json_line,
         if (item.HasMember("choices") && item["choices"].IsArray()) {
           for (const auto& ch : item["choices"].GetArray()) {
             if (!ch.IsString()) continue;
+            std::string tok = ch.GetString();
+            for (char& c : tok) {
+              if (std::isspace((unsigned char)c)) c = '_';
+            }
+            if (tok.empty()) continue;
             if (!words.empty()) words.push_back(' ');
-            words += ch.GetString();
+            words += tok;
             ++count;
           }
         }
@@ -675,6 +681,30 @@ struct WorkerDaemonPool {
 WorkerDaemonPool& daemon_pool() {
   static WorkerDaemonPool pool;
   return pool;
+}
+
+// Tracks live non-multiplex WorkerFxRun instances so status & stop cover them.
+struct ActiveRunRegistry {
+  std::mutex mu;
+  std::vector<std::weak_ptr<WorkerFxRun>> runs;
+};
+
+ActiveRunRegistry& active_runs() {
+  static ActiveRunRegistry reg;
+  return reg;
+}
+
+void register_active_run(const std::shared_ptr<WorkerFxRun>& r) {
+  if (!r || r->spec.multiplex) return;
+  auto& reg = active_runs();
+  std::lock_guard<std::mutex> lk(reg.mu);
+  reg.runs.erase(
+      std::remove_if(reg.runs.begin(), reg.runs.end(),
+                     [](const std::weak_ptr<WorkerFxRun>& w) {
+                       return w.expired();
+                     }),
+      reg.runs.end());
+  reg.runs.push_back(r);
 }
 
 void evict_and_stop_daemon(const std::shared_ptr<WorkerDaemon>& d) {
@@ -1367,6 +1397,7 @@ std::shared_ptr<WorkerFxRun> worker_fx_open(Stage& s,
     // (NEEDS_FEEDBACK / FEEDBACK_WINDOW) are known before frame 0 renders.
     WorkerDescribe d = worker_fx_describe(r->file);
     if (d.ok) r->desc = std::move(d);
+    register_active_run(r);
   }
   return r;
 }
@@ -2111,6 +2142,24 @@ bool worker_fx_analyze(const std::string& file, const std::string& payload_json,
   return true;
 }
 
+std::string worker_fx_extensions() {
+  const auto& specs = load_runners();
+  std::set<std::string> exts;
+  for (const auto& sp : specs) {
+    for (const auto& e : sp.extensions) {
+      const size_t dot = e.rfind('.');
+      if (dot != std::string::npos && dot + 1 < e.size())
+        exts.insert(e.substr(dot));
+    }
+  }
+  std::string out;
+  for (const auto& e : exts) {
+    if (!out.empty()) out.push_back(' ');
+    out += e;
+  }
+  return out;
+}
+
 std::string worker_fx_status_json() {
   const auto& specs = load_runners();
   // Snapshot active pooled daemon counts & PIDs grouped by runner id without
@@ -2148,6 +2197,27 @@ std::string worker_fx_status_json() {
       if (auto it = pool.daemons.find(key);
           it != pool.daemons.end() && it->second == d) {
         pool.daemons.erase(it);
+      }
+    }
+  }
+  // Include live non-multiplex runners (e.g. python, blender).
+  {
+    std::vector<std::shared_ptr<WorkerFxRun>> liveRuns;
+    {
+      auto& reg = active_runs();
+      std::lock_guard<std::mutex> lk(reg.mu);
+      for (auto it = reg.runs.begin(); it != reg.runs.end();) {
+        if (auto sp = it->lock()) {
+          liveRuns.push_back(std::move(sp));
+          ++it;
+        } else {
+          it = reg.runs.erase(it);
+        }
+      }
+    }
+    for (const auto& r : liveRuns) {
+      if (!r->spec.multiplex && r->proc.alive() && !r->spec.id.empty()) {
+        pids_by_id[r->spec.id].push_back(r->proc.pid());
       }
     }
   }
@@ -2211,7 +2281,29 @@ int worker_fx_stop(const std::string& runner_id) {
     std::lock_guard<std::mutex> io_lk(d->io_mu);
     d->stop_locked();
   }
-  return (int)to_stop.size();
+  int stopped = (int)to_stop.size();
+  // Also stop live non-multiplex worker runs matching runner_id.
+  std::vector<std::shared_ptr<WorkerFxRun>> runs_to_stop;
+  {
+    auto& reg = active_runs();
+    std::lock_guard<std::mutex> lk(reg.mu);
+    for (auto it = reg.runs.begin(); it != reg.runs.end();) {
+      if (auto sp = it->lock()) {
+        if (runner_id.empty() || sp->spec.id == runner_id)
+          runs_to_stop.push_back(std::move(sp));
+        ++it;
+      } else {
+        it = reg.runs.erase(it);
+      }
+    }
+  }
+  for (const auto& r : runs_to_stop) {
+    if (!r->spec.multiplex && r->proc.alive()) {
+      r->proc.stop();
+      ++stopped;
+    }
+  }
+  return stopped;
 }
 
 void worker_fx_set_override(const std::string& runner_id,
