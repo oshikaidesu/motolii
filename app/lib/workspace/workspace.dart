@@ -582,8 +582,12 @@ class WorkspaceState extends State<Workspace> {
       ..refit = () async {
         // The stage was opened at a new size: close the project and reopen it at the current time.
         final at = _session.now;
+        final keepSizeBox = ws.requests.sizeBoxOpen;
         await open(doc);
-        if (mounted) _session.seek(at);
+        if (mounted) {
+          _session.seek(at);
+          if (keepSizeBox) ws.requests.sizeBoxRequested.value = true;
+        }
       };
     _session.joinInto(ws, stageTexture: id >= 0 ? id : null);
     MotoliiMcpBridge.instance.attach(ws);

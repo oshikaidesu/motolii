@@ -31,18 +31,26 @@ class EaseGrip extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Pressable(
+    tip: open ? 'Hide Easing Shelf' : 'Show Easing Shelf',
     onTap: onTap,
-    builder: (_, h) => Container(
-      width: easeGripWide,
+    builder: (_, h) => SizedBox(
+      width: Shape.z(20),
       height: Shape.z(34),
-      decoration: BoxDecoration(
-        color: h ? Grey.g56 : Grey.g38,
-        borderRadius: BorderRadius.horizontal(left: Shape.r(4)),
-      ),
-      child: CustomPaint(
-        painter: Draw(
-          (cv, s) => drawEaseChevron(cv, s, h ? Grey.g95 : Grey.g76, !open),
-          (h, open),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          width: easeGripWide,
+          height: Shape.z(34),
+          decoration: BoxDecoration(
+            color: h ? Grey.g56 : Grey.g38,
+            borderRadius: BorderRadius.horizontal(left: Shape.r(4)),
+          ),
+          child: CustomPaint(
+            painter: Draw(
+              (cv, s) => drawEaseChevron(cv, s, h ? Grey.g95 : Grey.g76, !open),
+              (h, open),
+            ),
+          ),
         ),
       ),
     ),

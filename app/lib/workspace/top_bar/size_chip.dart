@@ -75,6 +75,17 @@ class _SizeChipState extends State<SizeChip> {
     }
   }
 
+  void _showBox() {
+    _customDraft = null;
+    _requests?.sizeBoxOpen = true;
+    _box.show();
+  }
+
+  void _hideBox() {
+    _requests?.sizeBoxOpen = false;
+    _box.hide();
+  }
+
   void _asked() {
     final req = _requests;
     if (!mounted ||
@@ -84,8 +95,7 @@ class _SizeChipState extends State<SizeChip> {
       return;
     }
     req.sizeBoxRequested.value = false;
-    _customDraft = null;
-    _box.show();
+    _showBox();
   }
 
   @override
@@ -149,7 +159,7 @@ class _SizeChipState extends State<SizeChip> {
     Widget box(BuildContext _) {
       return ModalCard(
         title: 'Document',
-        onClose: _box.hide,
+        onClose: _hideBox,
         cardKey: const ValueKey('ws-size-box'),
         children: [
           ChipGroup('Shape', [
@@ -361,7 +371,7 @@ class _SizeChipState extends State<SizeChip> {
                 if (draft != null && draft.trim().isNotEmpty) {
                   _commit(ws, draft);
                 }
-                _box.hide();
+                _hideBox();
               },
             ),
           ),
@@ -382,7 +392,7 @@ class _SizeChipState extends State<SizeChip> {
             supportedDevices: pressingDevices,
             key: const ValueKey('ws-top-size'),
             behavior: HitTestBehavior.opaque,
-            onTap: ws.onSize == null ? null : _box.show,
+            onTap: ws.onSize == null ? null : _showBox,
             onHorizontalDragStart: ws.onSize == null ? null : (_) => _dx = 0,
             onHorizontalDragCancel: ws.onSize == null
                 ? null

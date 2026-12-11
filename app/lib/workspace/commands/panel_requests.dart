@@ -24,6 +24,10 @@ class PanelRequests {
   /// The chip resets it to false when it opens the box.
   final sizeBoxRequested = ValueNotifier<bool>(false);
 
+  /// True while the Document Settings (`SizeChip`) modal is currently open,
+  /// so an engine `refit()` reopen restores it instead of silently closing it.
+  bool sizeBoxOpen = false;
+
   /// Bumped when another panel (the Inspector's Add Effect) asks for the search field to take focus.
   /// The search field on screen takes focus. If there is none yet, the next one to be built does.
   final dockSearchAsked = ValueNotifier<int>(0);
@@ -44,6 +48,7 @@ class PanelRequests {
     dockSearchAwaited = false;
     if (!keepPendingDialogs) {
       sizeBoxRequested.value = false;
+      sizeBoxOpen = false;
     }
   }
 

@@ -16,9 +16,14 @@ import 'package:motolii/workspace/commands/keymap.dart' show Keymap, keyLabel;
 import 'package:motolii/workspace/dock/common/empty_shelf.dart' show EmptyShelf;
 import 'package:motolii/workspace/dock/common/shelf_footer.dart'
     show ShelfFooter;
+import 'package:motolii/workspace/dock/effects/effects_shelf.dart'
+    show EffectsFooter;
 import 'package:motolii/workspace/inspector_feed/values.dart' show writeFlags;
+import 'package:motolii/workspace/stage/stage.dart' show stageToolCommands;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/tool_panel/ease/ease_shelf.dart'
+    show EaseGrip;
 import 'package:motolii/workspace/window/home_hero.dart' show HomeEmpty;
 import 'package:motolii/workspace/window/settings/settings_popover.dart'
     show HomeSettingsPopover;
@@ -225,6 +230,85 @@ void main() {
         await t.tap(find.text('MP4'));
         await t.pump();
         expect(picked, 0);
+      },
+    );
+
+    testWidgets(
+      'EffectsFooter exposes Apply when idle and recovery CTA when requirement blocks apply',
+      (t) async {
+        var applied = 0;
+        var openedMedia = 0;
+        await t.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 280,
+                  child: EffectsFooter(
+                    name: 'Bloom',
+                    summary: 'Soft light halo',
+                    onApply: () => applied++,
+                    onMore: (_) {},
+                    onPickTag: (_) {},
+                  ),
+                ),
+                SizedBox(
+                  width: 280,
+                  child: EffectsFooter(
+                    name: 'Audio Ring',
+                    requirement: 'Needs audio',
+                    requirementActionLabel: 'Open Media',
+                    onRequirementAction: () => openedMedia++,
+                    onApply: () => applied++,
+                    onMore: (_) {},
+                    onPickTag: (_) {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await t.pump();
+
+        expect(find.byKey(const ValueKey('ws-fx-apply')), findsOneWidget);
+        expect(find.byKey(const ValueKey('ws-fx-req-action')), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('ws-fx-apply')));
+        await t.tap(find.byKey(const ValueKey('ws-fx-req-action')));
+        await t.pump();
+        expect(applied, 1);
+        expect(openedMedia, 1);
+      },
+    );
+
+    testWidgets('EaseGrip meets >= 20px hit width and exposes tooltip', (
+      t,
+    ) async {
+      var tapped = 0;
+      await t.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(child: EaseGrip(open: false, onTap: () => tapped++)),
+        ),
+      );
+      await t.pump();
+      final size = t.getSize(find.byType(EaseGrip));
+      expect(size.width, greaterThanOrEqualTo(20));
+      expect(size.height, greaterThanOrEqualTo(20));
+      expect(find.byType(Tip), findsOneWidget);
+      await t.tap(find.byType(EaseGrip));
+      expect(tapped, 1);
+    });
+
+    test(
+      'selecting tool.camera only switches stage.tool without notice/mutation',
+      () {
+        final ws = WorkspaceController();
+        addTearDown(ws.dispose);
+        stageToolCommands(ws)['tool.camera']!();
+        expect(ws.viewOf('stage.tool', 0), greaterThan(0));
+        expect(ws.notice, isNull);
       },
     );
 

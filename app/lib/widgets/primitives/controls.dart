@@ -323,9 +323,11 @@ class ChipLook {
         TextStyles.micro(c).bold.copyWith(letterSpacing: .5, height: 1.1),
   );
 
-  /// A bare grey word that brightens on hover. No fill, no padding.
+  /// A bare grey word that brightens on hover. No fill; 20px vertical hit box.
   static ChipLook get word => ChipLook(
-    padX: 0,
+    height: 20,
+    padX: 2,
+    center: true,
     ink: Grey.g56,
     hoverInk: Grey.g95,
     text: (c) => TextStyles.label(c),

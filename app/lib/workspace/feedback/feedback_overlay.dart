@@ -16,7 +16,8 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
-import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
+import 'package:motolii/widgets/gestures/ime_guard.dart'
+    show ImeGuard, isAnyImeActive;
 import 'package:motolii/workspace/feedback/feedback_controller.dart';
 import 'package:motolii/workspace/feedback/trail_painter.dart';
 import 'package:motolii/workspace/feedback/ux_telemetry.dart';
@@ -199,7 +200,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
     }
 
     if (_ctrl.markMode) {
-      if (key == LogicalKeyboardKey.escape) {
+      if (key == LogicalKeyboardKey.escape && !isAnyImeActive()) {
         if (_ctrl.editingMarkId != null) {
           _ctrl.setEditingMark(null);
         } else {

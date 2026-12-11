@@ -55,7 +55,11 @@ class SavedDisplay extends StatelessWidget {
     final body = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: Shape.z(260)),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        // Only stretch to maxWidth when a progress bar is active; otherwise hug the label width
+        // so short notices like "Saved" don't starve the top-bar breadcrumbs of 200+ px.
+        crossAxisAlignment: progress != null
+            ? CrossAxisAlignment.stretch
+            : CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [

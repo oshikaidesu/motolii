@@ -184,20 +184,26 @@ class _ValuesCardState extends State<ValuesCard> {
                   ),
                 if (onTogglePin != null)
                   Padding(
-                    padding: EdgeInsets.only(right: Shape.s(5)),
+                    padding: EdgeInsets.only(right: Shape.s(2)),
                     child: Pressable(
                       key: ValueKey('card-pin:${card.name}'),
                       tip: isPinned
                           ? 'Unpin ${card.name} from top'
                           : 'Pin ${card.name} to top (stays visible across layers)',
                       onTap: () => onTogglePin(card.name),
-                      builder: (_, h) => Glyph(
-                        AppGlyphs.pin,
-                        size: 12,
-                        color: isPinned
-                            ? Accent.ink
-                            : (h ? Grey.g95 : Grey.g44),
-                        fade: !isPinned,
+                      builder: (_, h) => SizedBox(
+                        width: Shape.z(20),
+                        height: Shape.z(20),
+                        child: Center(
+                          child: Glyph(
+                            AppGlyphs.pin,
+                            size: 12,
+                            color: isPinned
+                                ? Accent.ink
+                                : (h ? Grey.g95 : Grey.g44),
+                            fade: !isPinned,
+                          ),
+                        ),
                       ),
                     ),
                   ),

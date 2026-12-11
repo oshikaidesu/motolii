@@ -141,16 +141,14 @@ class InspectorHeader extends StatelessWidget {
                       ),
                       SizedBox(width: Shape.s(5)),
                     ],
-                    if (!compact) ...[
-                      Text(
-                        'Animate all',
-                        style: doc.animateAll
-                            ? TextStyles.label(InspectorSkin.alert)
-                                  .copyWith(fontWeight: FontWeight.w600)
-                            : TextStyles.label(Grey.g63),
-                      ),
-                      SizedBox(width: Shape.s(6)),
-                    ],
+                    Text(
+                      compact ? 'Key' : 'Animate all',
+                      style: doc.animateAll
+                          ? TextStyles.label(InspectorSkin.alert)
+                                .copyWith(fontWeight: FontWeight.w600)
+                          : TextStyles.label(Grey.g63),
+                    ),
+                    SizedBox(width: Shape.s(6)),
                     Forms.worn.onOff(
                       context,
                       SwitchSpec(

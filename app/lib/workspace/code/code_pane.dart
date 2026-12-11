@@ -88,6 +88,10 @@ class _CodePaneState extends State<CodePane> {
   /// The cell whose name is being typed, by layer and card.
   String? _naming;
 
+  /// The cell and sub-file last focused by the user, so FunctionsPanel follows active editing.
+  String? _activeCellTitle;
+  String? _activeSubPath;
+
   /// Names the card [was] of layer [t] [to]; null leaves it as it is. What the window keeps by the card's name (its
   /// cell folded, its height, the card switched off) is kept for the new name.
   void _name(
@@ -204,18 +208,24 @@ class _CodePaneState extends State<CodePane> {
         if (_cells['$t/${asked.$1}'] case final cell?) _scrollTo(cell);
       }
     }
-    // The cell the lists beside the code are for: the one last asked for if it is open, else the first open one.
+    // The cell the lists beside the code are for: the active focused cell, else last asked, else first open.
     final open = [
       for (final (title, code, _) in cells)
         if (!folded.contains(title)) (title, code),
     ];
     final beside =
-        open.where((c) => c.$1 == asked?.$1).firstOrNull ?? open.firstOrNull;
+        open.where((c) => c.$1 == _activeCellTitle).firstOrNull ??
+        open.where((c) => c.$1 == asked?.$1).firstOrNull ??
+        open.firstOrNull;
     final besideFile = () {
       if (beside == null) return null;
       final src = EffectCode.source(beside.$2.word);
       if (!isVismPackPath(src)) return src;
       final packCells = vismPackCells(src);
+      if (_activeSubPath != null &&
+          packCells.any((c) => c.path == _activeSubPath)) {
+        return _activeSubPath!;
+      }
       return packCells.where((c) => c.role != 'Vism UI').firstOrNull?.path ??
           packCells.firstOrNull?.path ??
           src;
@@ -245,12 +255,26 @@ class _CodePaneState extends State<CodePane> {
             }, style: TextStyles.label(Grey.g56)),
             SizedBox(width: Shape.s(10)),
             Pressable(
+              key: const ValueKey('code-functions-toggle'),
+              tip: lists
+                  ? 'Hide Functions Reference'
+                  : 'Show Functions Reference',
               onTap: () => ws.setView('code.functions', !lists),
-              builder: (_, hot) => Text(
-                'Functions',
-                key: const ValueKey('code-functions-toggle'),
-                style: TextStyles.label(lists || hot ? Grey.g95 : Grey.g56)
-                    .bold,
+              builder: (_, hot) => Container(
+                height: Shape.z(20),
+                padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: lists
+                      ? WindowTokens.raised
+                      : (hot ? WindowTokens.card : null),
+                  borderRadius: Shape.round(WindowTokens.chipRadius),
+                ),
+                child: Text(
+                  'Functions',
+                  style: TextStyles.label(lists || hot ? Grey.g95 : Grey.g56)
+                      .bold,
+                ),
               ),
             ),
           ],
@@ -294,42 +318,65 @@ class _CodePaneState extends State<CodePane> {
                                   tabs[title] != null
                               ? (tabs[title]!, asked.$2)
                               : null;
-                          return _Cell(
-                            title,
-                            code,
-                            key: _cells.putIfAbsent('$t/$title', GlobalKey.new),
-                            open: !folded.contains(title),
-                            subOpen: cellSubOpen,
-                            onSetSubOpen: (id, openSub) => ws.setView(
-                              _subOpen,
-                              {...subOpen, '$prefix$id': openSub},
+                          return Focus(
+                            canRequestFocus: false,
+                            onFocusChange: (has) {
+                              if (has && _activeCellTitle != title) {
+                                setState(() {
+                                  _activeCellTitle = title;
+                                  _activeSubPath = null;
+                                });
+                              }
+                            },
+                            child: _Cell(
+                              title,
+                              code,
+                              key: _cells.putIfAbsent(
+                                '$t/$title',
+                                GlobalKey.new,
+                              ),
+                              open: !folded.contains(title),
+                              subOpen: cellSubOpen,
+                              onSetSubOpen: (id, openSub) => ws.setView(
+                                _subOpen,
+                                {...subOpen, '$prefix$id': openSub},
+                              ),
+                              onFocusFile: (path) {
+                                if (_activeCellTitle != title ||
+                                    _activeSubPath != path) {
+                                  setState(() {
+                                    _activeCellTitle = title;
+                                    _activeSubPath = path;
+                                  });
+                                }
+                              },
+                              jump: jump,
+                              guide: cardGuideOf(ws, t, title, names),
+                              onFold: () => ws.setView(
+                                EffectCode.folded,
+                                folded.contains(title)
+                                    ? ({...folded}..remove(title))
+                                    : {...folded, title},
+                              ),
+                              naming: _naming == '$t/$title'
+                                  ? ShelfNameField(
+                                      title,
+                                      (to) => _name(ws, t, title, code, to, [
+                                        for (final c in cards) c.name,
+                                      ], off.contains(title)),
+                                      small: false,
+                                    )
+                                  : null,
+                              onName: code.named
+                                  ? () => setState(() => _naming = '$t/$title')
+                                  : null,
+                              at: effect && stack.length > 1 ? i : null,
+                              off: off.contains(title),
+                              onEye: effect
+                                  ? () => toggleEffect(ws, t, title)
+                                  : null,
+                              onRemove: () => removeCard(ws, t, title, names),
                             ),
-                            jump: jump,
-                            guide: cardGuideOf(ws, t, title, names),
-                            onFold: () => ws.setView(
-                              EffectCode.folded,
-                              folded.contains(title)
-                                  ? ({...folded}..remove(title))
-                                  : {...folded, title},
-                            ),
-                            naming: _naming == '$t/$title'
-                                ? ShelfNameField(
-                                    title,
-                                    (to) => _name(ws, t, title, code, to, [
-                                      for (final c in cards) c.name,
-                                    ], off.contains(title)),
-                                    small: false,
-                                  )
-                                : null,
-                            onName: code.named
-                                ? () => setState(() => _naming = '$t/$title')
-                                : null,
-                            at: effect && stack.length > 1 ? i : null,
-                            off: off.contains(title),
-                            onEye: effect
-                                ? () => toggleEffect(ws, t, title)
-                                : null,
-                            onRemove: () => removeCard(ws, t, title, names),
                           );
                         },
                       ),
@@ -366,6 +413,7 @@ class _Cell extends StatefulWidget {
     required this.open,
     required this.subOpen,
     required this.onSetSubOpen,
+    this.onFocusFile,
     required this.jump,
     required this.guide,
     required this.onFold,
@@ -383,6 +431,7 @@ class _Cell extends StatefulWidget {
   /// Explicit open/folded overrides for sub-files inside this cell; omitted entries use their default (processing steps open, others folded).
   final Map<String, bool> subOpen;
   final void Function(String id, bool open) onSetSubOpen;
+  final ValueChanged<String>? onFocusFile;
 
   /// Pending external jump request `(targetId, seq)` triggered from Inspector (`?` or `</>`).
   final (String, int)? jump;
@@ -750,13 +799,16 @@ class _CellState extends State<_Cell> {
             child: Pressable(
               key: ValueKey('code-cell-ide:${widget.title}'),
               onTap: _openInIde,
-              builder: (_, h) => Padding(
-                padding: EdgeInsets.only(right: Shape.s(6)),
-                child: Glyph(
-                  AppGlyphs.link,
-                  size: 12,
-                  color: h ? Grey.g95 : Grey.g56,
-                  fade: true,
+              builder: (_, h) => SizedBox(
+                width: Shape.z(20),
+                height: Shape.z(20),
+                child: Center(
+                  child: Glyph(
+                    AppGlyphs.link,
+                    size: 12,
+                    color: h ? Grey.g95 : Grey.g56,
+                    fade: true,
+                  ),
                 ),
               ),
             ),
@@ -768,13 +820,16 @@ class _CellState extends State<_Cell> {
               ),
               tip: widget.off ? 'Enable Effect' : 'Bypass Effect',
               onTap: eye,
-              builder: (_, h) => Padding(
-                padding: EdgeInsets.only(right: Shape.s(6)),
-                child: Glyph(
-                  widget.off ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
-                  size: 12,
-                  color: h ? Grey.g95 : Grey.g56,
-                  fade: true,
+              builder: (_, h) => SizedBox(
+                width: Shape.z(20),
+                height: Shape.z(20),
+                child: Center(
+                  child: Glyph(
+                    widget.off ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
+                    size: 12,
+                    color: h ? Grey.g95 : Grey.g56,
+                    fade: true,
+                  ),
                 ),
               ),
             ),
@@ -816,11 +871,17 @@ class _CellState extends State<_Cell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CodeField(
-            path,
-            (text) => _saveSubFile(path, text),
-            key: ValueKey('vism-subcell-code:$path'),
-            fit: true,
+          Focus(
+            canRequestFocus: false,
+            onFocusChange: (has) {
+              if (has) widget.onFocusFile?.call(path);
+            },
+            child: CodeField(
+              path,
+              (text) => _saveSubFile(path, text),
+              key: ValueKey('vism-subcell-code:$path'),
+              fit: true,
+            ),
           ),
           if (err.isNotEmpty)
             Padding(

@@ -653,7 +653,7 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
   String _tabLabel(TextDetailsTab t, int count) => switch (t) {
     TextDetailsTab.type => 'Type',
     TextDetailsTab.flow => 'Flow',
-    TextDetailsTab.openType => count <= 2 ? 'OpenType' : 'OT',
+    TextDetailsTab.openType => 'OpenType',
     TextDetailsTab.glyphs => 'Glyphs',
   };
 

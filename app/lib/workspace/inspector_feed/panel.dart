@@ -1078,11 +1078,12 @@ class _InspectorPanelState extends State<InspectorPane> {
               if (curVal != null) {
                 setNumber(ws, parentId, slotKey, curVal);
               }
-              ws.after(groupEnd(ws));
-              ws.notice = 'Exposed $label to ${parentLayer.name}';
+              ws.after(groupEnd(ws), (done, _) {
+                if (done) ws.notice = 'Exposed $label to ${parentLayer.name}';
+              });
             };
           }(),
-          isExposedToGroup: isMulti || !own || l == null
+          isExposedToGroup: isMulti || !(own || pinnedForeign) || l == null
               ? null
               : (propName) {
                   if (l.kind == LayerKind.group &&
@@ -1110,7 +1111,7 @@ class _InspectorPanelState extends State<InspectorPane> {
                       .split('\n')
                       .any((line) => line.trim().startsWith('$slotKey '));
                 },
-          onUnexposeFromGroup: isMulti || !own || l == null
+          onUnexposeFromGroup: isMulti || !(own || pinnedForeign) || l == null
               ? null
               : (propName) {
                   int? groupId;
@@ -1143,8 +1144,9 @@ class _InspectorPanelState extends State<InspectorPane> {
                   ];
                   groupBegin(ws);
                   sayWord(ws, groupId, 'exposed', kept.join('\n'));
-                  ws.after(groupEnd(ws));
-                  ws.notice = 'Removed exposed control';
+                  ws.after(groupEnd(ws), (done, _) {
+                    if (done) ws.notice = 'Removed exposed control';
+                  });
                 },
         ),
         snapshot: InspectorSnapshot(

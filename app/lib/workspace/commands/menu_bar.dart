@@ -16,6 +16,8 @@ import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/document/project_session.dart'
     show setProjectPoster;
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
+    show setWorkArea;
 import 'package:motolii/workspace/workspace.dart';
 
 extension WorkspaceMenus on WorkspaceState {
@@ -35,6 +37,7 @@ extension WorkspaceMenus on WorkspaceState {
         final defW = int.tryParse(WindowFile.get('DefaultWidth') ?? '');
         final defH = int.tryParse(WindowFile.get('DefaultHeight') ?? '');
         final defFps = int.tryParse(WindowFile.get('DefaultFrameRate') ?? '');
+        final defDur = int.tryParse(WindowFile.get('DefaultDuration') ?? '');
         open(fresh()).then((_) {
           if (!mounted || !projectOpen(ws)) return;
           void applySizeThenPrompt() {
@@ -52,15 +55,32 @@ extension WorkspaceMenus on WorkspaceState {
             ws.requests.sizeBoxRequested.value = true;
           }
 
+          void applyDurationThenSize() {
+            if (!mounted || !projectOpen(ws)) return;
+            final fps = ws.composition.frameRate > 0
+                ? ws.composition.frameRate
+                : 30;
+            if (defDur != null &&
+                defDur > 0 &&
+                defDur != ws.composition.duration) {
+              ws.after(setWorkArea(ws, 0, defDur / fps), (_, _) {
+                ws.reread();
+                applySizeThenPrompt();
+              });
+            } else {
+              applySizeThenPrompt();
+            }
+          }
+
           if (defFps != null &&
               defFps > 0 &&
               defFps != ws.composition.frameRate) {
             setDocumentNumber(ws, 'frame_rate', defFps.toDouble(), (_, _) {
               ws.reread();
-              applySizeThenPrompt();
+              applyDurationThenSize();
             });
           } else {
-            applySizeThenPrompt();
+            applyDurationThenSize();
           }
         });
       },

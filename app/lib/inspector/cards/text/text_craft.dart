@@ -117,8 +117,8 @@ const balanceRecipes = <BalanceRecipe>[
   ),
   (
     id: 'tcy',
-    label: '縦中横',
-    tip: 'Auto vertical 2-digit tatechuyoko (`@/\\d{1,2}/ tatechuyoko: 1`)',
+    label: 'TCY',
+    tip: 'Vertical 2-digit Tate-chu-yoko (`@/\\d{1,2}/ tatechuyoko: 1`)',
     rules: [(r'/\d{1,2}/', 'tatechuyoko', '1')],
   ),
 ];

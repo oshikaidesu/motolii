@@ -44,7 +44,7 @@ Widget folderRow({
         ink,
       ).copyWith(fontWeight: bold || here ? FontWeight.w600 : FontWeight.w400);
       final slot = SizedBox(
-        width: Shape.z(14),
+        width: Shape.z(20),
         height: double.infinity,
         child: open == null
             ? null
@@ -74,6 +74,7 @@ Widget folderRow({
             onToggle == null
                 ? slot
                 : Pressable(
+                    tip: open == true ? 'Collapse' : 'Expand',
                     cursor: SystemMouseCursors.click,
                     onTap: onToggle,
                     builder: (_, _) => slot,
