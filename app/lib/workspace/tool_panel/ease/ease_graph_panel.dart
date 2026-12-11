@@ -83,13 +83,13 @@ class EaseGraphPanel extends StatelessWidget {
             child: IgnorePointer(
               child: Text(
                 switch (ease.name) {
-                  'Linear' => 'Preview · Select a keyframe to apply',
+                  'Linear' => 'Preview only · Pick a keyframe to edit',
                   final name? when name.isNotEmpty =>
-                    'Preview: $name · Select a keyframe to apply',
+                    'Preview: $name · Pick a keyframe to edit',
                   _ =>
                     said(ease) == 'Linear'
-                        ? 'Preview · Select a keyframe to apply'
-                        : 'Preview: Custom · Select a keyframe to apply',
+                        ? 'Preview only · Pick a keyframe to edit'
+                        : 'Preview: Custom · Pick a keyframe to edit',
                 },
                 key: const ValueKey('ease-no-span'),
                 maxLines: 1,

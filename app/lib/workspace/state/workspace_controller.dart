@@ -282,7 +282,7 @@ class WorkspaceController extends ChangeNotifier {
     layers: () => layers,
     composition: composition,
     onChanged: () => _tell(WorkspaceAspect.picked),
-    onLayerSelected: () => layout.toolPanelManual = null,
+    onLayerSelected: () {},
     onStretchSelected: () => layout.front('Ease'),
   );
   int? get selected => selection.selected;

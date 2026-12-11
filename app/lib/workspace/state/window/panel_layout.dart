@@ -67,7 +67,7 @@ class PanelLayout {
   /// Defaults straight-on and pulled back so the Boxcam frame sits flat over the canvas.
   List<double> get eye => viewOf('stage.eye', const [0.0, 0.0, 2.0]);
 
-  /// The tool the user opened in the tool panel. Null lets the tool panel follow the selection.
+  /// The tool currently open inside the Tool Panel, or null to show the Tools catalog.
   String? toolPanelManual;
 
   /// Every tab in the window, set once by Workspace. The tool panel's catalog is the tabs that do not start in a strip.

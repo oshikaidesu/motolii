@@ -469,6 +469,7 @@ class PanelNode {
 /// during playback or live stage/inspector drags (zero-cost when false).
 typedef PanelRenderResult = ({
   PanelNode? root,
+  Object? about,
   bool liveFrame,
   bool liveDrag,
   String? error,
@@ -495,7 +496,13 @@ PanelRenderResult parsePanelRenderResponse(String rawJson) {
     parseErrorPrefix: 'Panel JSON parse error',
   );
   if (env.error != null || env.body == null) {
-    return (root: null, liveFrame: false, liveDrag: false, error: env.error);
+    return (
+      root: null,
+      about: null,
+      liveFrame: false,
+      liveDrag: false,
+      error: env.error,
+    );
   }
   final decoded = env.body!;
   final uiRaw = decoded['ui'];
@@ -503,12 +510,14 @@ PanelRenderResult parsePanelRenderResponse(String rawJson) {
   if (root == null) {
     return (
       root: null,
+      about: null,
       liveFrame: false,
       liveDrag: false,
       error: 'render(ctx) must return a UI node object',
     );
   }
   final uiMap = uiRaw is Map ? uiRaw : const <Object?, Object?>{};
+  final aboutRaw = decoded['about'] ?? uiMap['about'];
   final liveFlag = decoded['live'] == true || uiMap['live'] == true;
   final watchRaw = decoded['watch'] ?? uiMap['watch'];
   final watches = <String>{
@@ -523,7 +532,13 @@ PanelRenderResult parsePanelRenderResponse(String rawJson) {
       _hasLiveVisualNode(root);
   final liveDrag =
       liveFlag || watches.contains('drag') || watches.contains('live');
-  return (root: root, liveFrame: liveFrame, liveDrag: liveDrag, error: null);
+  return (
+    root: root,
+    about: aboutRaw,
+    liveFrame: liveFrame,
+    liveDrag: liveDrag,
+    error: null,
+  );
 }
 
 /// Parsed result of `motolii_panel_action`.

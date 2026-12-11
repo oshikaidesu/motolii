@@ -41,6 +41,7 @@ import 'package:motolii/workspace/dock/common/tile_colors.dart';
 import 'package:motolii/workspace/dock/common/tile_hover.dart';
 import 'package:motolii/workspace/state/media/create_service.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 
 /// The Create shelf: filter chips above grouped tiles, and a footer for the selected tile.
 class CreateShelf extends StatefulWidget {
@@ -127,8 +128,16 @@ class _CreateShelfState extends State<CreateShelf> {
       ], least: c.query.runes.every((r) => r < 128) ? 75 : 0);
       groups = [
         for (final (g, items) in makes)
-          if (c.chip == 'All' || c.chip == g)
-            (g, [for (final id in near) ...items.where((m) => m.id == id)]),
+          if (c.chip == 'All' || c.chip == g || c.chip == '#vism')
+            (
+              g,
+              [
+                for (final id in near)
+                  ...items.where(
+                    (m) => m.id == id && (c.chip != '#vism' || m.customUi),
+                  ),
+              ],
+            ),
       ].where((e) => e.$2.isNotEmpty).toList();
     }
     final pickedTile = makes
@@ -323,6 +332,16 @@ class _CreateShelfState extends State<CreateShelf> {
             builder: (_, _) {
               final sel = c.foot(pickedTile);
               if (sel == null) return const SizedBox.shrink();
+              final putsOnPicked = switch (sel.file) {
+                final f? when isSolidFile(f) =>
+                  c.ws.selected != null && c.ws.layer?.kind == LayerKind.solid,
+                _ =>
+                  sel.onPicked ||
+                      (shadingOfTile.containsKey(sel.name) &&
+                          c.ws.selected != null),
+              };
+              final isModifierTile =
+                  sel.onPicked || shadingOfTile.containsKey(sel.name);
               return ShelfFooter(
                 preview: SizedBox(
                   width: Shape.z(34),
@@ -338,22 +357,13 @@ class _CreateShelfState extends State<CreateShelf> {
                     ),
                   ),
                 ),
-                title: '${sel.name} layer',
+                title: isModifierTile ? sel.name : '${sel.name} layer',
                 meta:
                     c.mem.trouble[sel.name] ??
                     'At ${c.ws.timecode()} · ${sel.what}',
-                action:
-                    sel.onPicked ||
-                        (shadingOfTile.containsKey(sel.name) &&
-                            c.ws.selected != null)
-                    ? 'Put on'
-                    : 'Create',
-                // A tile creates a new layer. Copies are laid out on the picked layer, a material is put on it, and so is an empty
-                // expression (or a new layer when none is picked).
-                fresh:
-                    !sel.onPicked &&
-                    !(shadingOfTile.containsKey(sel.name) &&
-                        c.ws.selected != null),
+                action: putsOnPicked ? 'Put on' : 'Create',
+                // A tile creates a new layer unless it modifies the picked layer (expression, material, or custom 3D solid on a solid layer).
+                fresh: !putsOnPicked,
                 onAction: () => CreateCommands(c).make(sel),
               );
             },
@@ -378,7 +388,8 @@ Widget _makeTile(
       projectOpen(c.ws) &&
       (m.recipe
           ? hasScript(c.ws, m.name)
-          : layerOfTile.containsKey(m.name) ||
+          : m.name == 'Copy Background' ||
+                layerOfTile.containsKey(m.name) ||
                 shadingOfTile.containsKey(m.name) ||
                 m.onPicked ||
                 m.pasted ||

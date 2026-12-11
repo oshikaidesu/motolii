@@ -278,14 +278,18 @@ class ColorCommands {
 
   /// The Mac's eyedropper (NSColorSampler).
   Future<void> sample() async {
-    final hex = await const MethodChannel('motolii/sampler')
-        .invokeMethod<String>('sample');
-    final parsed = hex == null ? null : int.tryParse(hex, radix: 16);
-    if (parsed == null) return;
-    final col = colorOfRgb(parsed);
-    colors.pickedBox.value = null;
-    colors.wheelColor.value = HSVColor.fromColor(col);
-    takeColor(col);
+    try {
+      final hex = await const MethodChannel('motolii/sampler')
+          .invokeMethod<String>('sample');
+      final parsed = hex == null ? null : int.tryParse(hex, radix: 16);
+      if (parsed == null) return;
+      final col = colorOfRgb(parsed);
+      colors.pickedBox.value = null;
+      colors.wheelColor.value = HSVColor.fromColor(col);
+      takeColor(col);
+    } on MissingPluginException {
+      c.ws.notice = 'Eyedropper is not available on this platform';
+    }
   }
 
   static bool _usesGradientBlend(String name) =>

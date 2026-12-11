@@ -505,34 +505,33 @@ class _InspectorPanelState extends State<InspectorPanel> {
                         padding: EdgeInsets.all(InspectorSkin.gap),
                         children: const [EmptyState()],
                       )
-                    : IgnorePointer(
+                    : RawScrollbar(
                         key: const ValueKey('inspector-locked-body'),
-                        ignoring: doc.layer.locked,
-                        child: ExcludeFocus(
-                          excluding: doc.layer.locked,
-                          child: Opacity(
-                            opacity: doc.layer.locked ? 0.48 : 1.0,
-                            child: RawScrollbar(
-                              controller: _scroll,
-                              child: ListView.builder(
-                                controller: _scroll,
-                                padding: EdgeInsets.all(InspectorSkin.gap),
-                                scrollCacheExtent:
-                                    textToType ||
-                                        NumberField.asked.value != null
-                                    ? const ScrollCacheExtent.pixels(4000)
-                                    : null,
-                                itemCount: items.length,
-                                itemBuilder: (_, i) {
-                                  final card = items[i];
-                                  if (card == null) {
-                                    return const AddEffectRow();
-                                  }
-                                  return ValuesCard(card);
-                                },
+                        controller: _scroll,
+                        child: ListView.builder(
+                          controller: _scroll,
+                          padding: EdgeInsets.all(InspectorSkin.gap),
+                          scrollCacheExtent:
+                              textToType || NumberField.asked.value != null
+                              ? const ScrollCacheExtent.pixels(4000)
+                              : null,
+                          itemCount: items.length,
+                          itemBuilder: (_, i) {
+                            final card = items[i];
+                            final child = card == null
+                                ? const AddEffectRow()
+                                : ValuesCard(card);
+                            return IgnorePointer(
+                              ignoring: doc.layer.locked,
+                              child: ExcludeFocus(
+                                excluding: doc.layer.locked,
+                                child: Opacity(
+                                  opacity: doc.layer.locked ? 0.48 : 1.0,
+                                  child: child,
+                                ),
                               ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                       ),
               ),

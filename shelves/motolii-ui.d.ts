@@ -472,6 +472,15 @@ declare namespace MotoliiUi {
     notice?: string;
     ops?: PanelOp[];
   }
+
+  /** Optional return wrapper for `render(ctx)` to publish a localized 1-line bottom-bar summary (`about`) or live update hints. */
+  interface PanelRenderReturn {
+    ui: UiNode;
+    /** Optional 1-line summary shown in the bottom status bar (`string` or `{ en, ja, ... }`). Falls back to `// --about:`. */
+    about?: LocalizedText;
+    live?: boolean;
+    watch?: Array<"frame" | "time" | "audio" | "drag" | "live">;
+  }
 }
 
 declare const ui: MotoliiUi.UiBuilder;

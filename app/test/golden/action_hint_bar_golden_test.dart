@@ -30,8 +30,21 @@ Future<void> _loadFonts() async {
   }
 }
 
-Widget _strip(String title, List<ActionHint> hints, String lang) {
-  final ctrl = ActionHintsController.detached(baseline: hints, language: lang);
+Widget _strip(
+  String title,
+  List<ActionHint> hints,
+  String lang, {
+  PaneSummary? pane,
+  bool hoveredControl = false,
+}) {
+  final ctrl = ActionHintsController.detached(
+    baseline: hoveredControl ? const [] : hints,
+    baselinePane: pane,
+    language: lang,
+  );
+  if (hoveredControl) {
+    ctrl.enter(Object(), hints);
+  }
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
@@ -61,7 +74,7 @@ void main() {
   ) async {
     await tester.runAsync(_loadFonts);
     const w = 740.0;
-    const h = 290.0;
+    const h = 340.0;
     tester.view.physicalSize = const Size(w * 2, h * 2);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.reset);
@@ -83,37 +96,56 @@ void main() {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _strip('Stage (EN)', const [
-                    ActionHint.lmb('select'),
-                    ActionHint.drag('move'),
-                    ActionHint.dblClick('edit'),
-                    ActionHint.space('pan'),
-                    ActionHint.scroll('zoom'),
-                    ActionHint.rmb('menu'),
-                  ], 'en'),
+                  _strip(
+                    'Stage Pane Summary (EN)',
+                    const [
+                      ActionHint.space('play'),
+                      ActionHint.scroll('zoom'),
+                      ActionHint.rmb('menu'),
+                    ],
+                    'en',
+                    pane: const PaneSummary('Stage', 'stage'),
+                  ),
                   const SizedBox(height: 12),
-                  _strip('Effects Shelf Tile (JA)', const [
-                    ActionHint.dblClick('apply'),
-                    ActionHint.drag('place'),
-                    ActionHint.rmb('menu'),
-                  ], 'ja'),
+                  _strip(
+                    'Effects Pane Summary (JA)',
+                    const [ActionHint.space('play'), ActionHint.rmb('menu')],
+                    'ja',
+                    pane: const PaneSummary('Effects', 'effects'),
+                  ),
                   const SizedBox(height: 12),
-                  _strip('Inspector Scrubber (JA)', const [
-                    ActionHint.drag('scrub'),
-                    ActionHint.lmb('type'),
-                    ActionHint.alt('fine'),
-                    ActionHint.dblClick('reset'),
-                    ActionHint.esc('cancel'),
-                  ], 'ja'),
+                  _strip(
+                    'Effects Tile Hover (JA · Summary collapses to hints)',
+                    const [
+                      ActionHint.dblClick('apply'),
+                      ActionHint.drag('place'),
+                      ActionHint.rmb('menu'),
+                    ],
+                    'ja',
+                    pane: const PaneSummary('Effects', 'effects'),
+                    hoveredControl: true,
+                  ),
                   const SizedBox(height: 12),
-                  _strip('Vism Custom SVG Pad (JA)', const [
-                    ActionHint.drag(
-                      'Spread / Wave',
-                      localized: {'en': 'Spread / Wave', 'ja': '広がり / 波'},
-                    ),
-                    ActionHint.shift('fine'),
-                    ActionHint.dblClick('reset'),
-                  ], 'ja'),
+                  _strip(
+                    'Inspector Scrubber (JA)',
+                    const [
+                      ActionHint.drag('scrub'),
+                      ActionHint.lmb('type'),
+                      ActionHint.alt('fine'),
+                      ActionHint.shift('coarse'),
+                      ActionHint.esc('cancel'),
+                    ],
+                    'ja',
+                    pane: const PaneSummary('Inspector', 'inspector'),
+                    hoveredControl: true,
+                  ),
+                  const SizedBox(height: 12),
+                  _strip(
+                    'Vism Panel Summary (JA)',
+                    const [ActionHint.space('play')],
+                    'ja',
+                    pane: PaneSummary.fromVism('Auto Lyric'),
+                  ),
                 ],
               ),
             ),

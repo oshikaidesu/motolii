@@ -3,6 +3,10 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
+import 'package:motolii/widgets/primitives/panel_header.dart' show PanelHeader;
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
 import 'package:motolii/workspace/state/stage/stage_service.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
@@ -46,19 +50,38 @@ class _CameraViewState extends State<CameraView> {
       WorkspaceAspect.stage,
     });
     final id = ws.stageTexture;
-    return ColoredBox(
-      color: Grey.g10,
-      child: id == null
-          ? null
-          : Center(
-              child: AspectRatio(
-                aspectRatio: ws.composition.size.aspectRatio,
-                child: Texture(
-                  textureId: id,
-                  filterQuality: FilterQuality.medium,
-                ),
-              ),
-            ),
-    );
+    final activeCam = ws.layers
+        .where((l) => l.kind == LayerKind.camera)
+        .firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PanelHeader(
+          activeCam != null ? activeCam.name : 'Default Camera',
+          trailing: [Text('View only', style: TextStyles.micro(Grey.g56))],
+        ),
+        Expanded(
+          child: ColoredBox(
+            color: Grey.g10,
+            child: id == null
+                ? Center(
+                    child: Text(
+                      'No preview frame yet',
+                      style: TextStyles.micro(Grey.g56),
+                    ),
+                  )
+                : Center(
+                    child: AspectRatio(
+                      aspectRatio: ws.composition.size.aspectRatio,
+                      child: Texture(
+                        textureId: id,
+                        filterQuality: FilterQuality.medium,
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    ).withHints(const [ActionHint.space('play')]);
   }
 }

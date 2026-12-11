@@ -163,6 +163,16 @@ class _StageState extends State<_Stage> {
                     ? ''
                     : 'Stage  ›  ${ws.layers.where((l) => l.id == ws.isolatedGroup).firstOrNull?.name ?? 'Group'}',
                 trailing: [
+                  if (ws.freeEye) ...[
+                    Toggle(
+                      key: const ValueKey('ws-stage-edit-view-badge'),
+                      label: 'Edit View',
+                      icon: StageIcon.overview,
+                      on: true,
+                      onTap: () => ws.setView('stage.free', false),
+                    ),
+                    SizedBox(width: Shape.s(6)),
+                  ],
                   if (ws.isolatedGroup != null) ...[
                     Toggle(
                       key: const ValueKey('ws-stage-exit-isolate'),

@@ -323,8 +323,8 @@ class EffectPlacesState extends State<EffectPlaces> {
                   ),
                   child: Text(
                     effectTarget() == d
-                        ? 'Drag an effect here from the map, or right-click one'
-                        : 'Drag an effect here from the map',
+                        ? 'Drop an effect here from the grid, or right-click one'
+                        : 'Drop an effect here from the grid',
                     style: TextStyles.label(Grey.g63),
                   ),
                 ),

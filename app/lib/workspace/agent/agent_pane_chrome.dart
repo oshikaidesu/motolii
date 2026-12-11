@@ -693,23 +693,6 @@ extension _AgentPaneChrome on _AgentPaneState {
             ),
           ],
         ),
-        if (!choose) ...[
-          SizedBox(height: Shape.s(10)),
-          Container(
-            padding: EdgeInsets.all(Shape.s(9)),
-            decoration: BoxDecoration(
-              color: WindowTokens.card,
-              borderRadius: Shape.round(WindowTokens.radius + 2),
-              border: Border.all(color: WindowTokens.hairline),
-            ),
-            child: Text(
-              '• Talk（既定）: シーンを変更せず 1–2 秒で相談\n'
-              '• Edit: 合意した案を 1 ステップで反映\n'
-              '• Cmd+V / D&D / URL で参考画像や表現を自動取得',
-              style: TextStyles.micro(Grey.g76).copyWith(height: 1.55),
-            ),
-          ),
-        ],
       ],
     ),
   );

@@ -1,5 +1,5 @@
 // --title: Data Driver
-// --about: Bind CSV/JSON data files to any layer and step through keyframeable rows.
+// --about: Bind sample CSV rows to a layer, keyframe rows, and attach ticker or bar chart rigs.
 // --acts: Layer
 // --tone: layout
 
@@ -8,6 +8,7 @@ function render(ctx) {
   const active = (ctx.layers || []).find((l) => l.id === picked[0]);
   const dataFile = active ? (active.data_file || "") : "";
   const row = active ? Math.round(Number(active.data_row || 0)) : 0;
+  const isText = active && active.kind === "text";
 
   return ui.column([
     ui.row([
@@ -15,19 +16,20 @@ function render(ctx) {
       ui.spacer(4),
       ui.badge("Row " + row, { tone: "muted" }),
     ]),
-    ui.text("CSV / JSON Data Binding", { tone: "muted" }),
+    ui.text("Sample CSV Data Binding", { tone: "muted" }),
     ui.text(dataFile || "(no file bound)", { tone: dataFile ? "default" : "muted" }),
     ui.row([
       ui.button("Bind Sample CSV", "bind_sample", { accent: true, disabled: !active }),
       ui.button("Clear", "clear_data", { disabled: !active || !dataFile }),
     ]),
     ui.row([
-      ui.button("← Prev Row", "prev_row", { disabled: !active || row <= 0 }),
-      ui.button("Next Row →", "next_row", { disabled: !active }),
+      ui.button("← Prev", "prev_row", { disabled: !active || row <= 0 }),
+      ui.button("Key Row", "key_row", { disabled: !active }),
+      ui.button("Next →", "next_row", { disabled: !active }),
     ]),
     ui.row([
-      ui.button("Apply Ticker Script", "apply_ticker", { disabled: !active }),
-      ui.button("Apply Bar Chart", "apply_bars", { disabled: !active }),
+      ui.button("Ticker Script", "apply_ticker", { disabled: !isText }),
+      ui.button("Bar Chart", "apply_bars", { disabled: !active }),
     ]),
   ]);
 }
@@ -64,7 +66,16 @@ function onAction(action, ctx) {
       ops: [{ op: "set", layer: id, name: "data_row", value: row + 1 }],
     };
   }
+  if (action.id === "key_row") {
+    return {
+      notice: "Keyframed data row " + row,
+      ops: [{ op: "key", layer: id, name: "data_row", at: ctx.time || 0, value: row }],
+    };
+  }
   if (action.id === "apply_ticker") {
+    if (!active || active.kind !== "text") {
+      return { notice: "Select a text layer for Ticker Script" };
+    }
     return {
       notice: "Applied data_ticker.js",
       ops: [

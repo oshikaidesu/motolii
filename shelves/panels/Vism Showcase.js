@@ -1,6 +1,6 @@
 // --title: Vism Showcase
-// --about: Design vectors for Vism custom panels (Flat-Pop, Synth 3D, Hardware, Beat Sync, GPU Shader, Rig Picker, Pro Curve, Kawaii)
-// --acts: Panel
+// --about: Interactive Vism UI gallery (demo only — Pop 3D, Wavetable, Hardware, Beat Sync, GPU Shader, Rig Picker, Pro Curve, Kawaii).
+// --acts: Demo
 // --tone: accent
 
 // Live interactive gallery demonstrating Motolii's VST-grade custom UI primitives:

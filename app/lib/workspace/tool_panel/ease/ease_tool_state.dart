@@ -21,6 +21,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/storage/project/ease_kept.dart';
+import 'package:motolii/widgets/primitives/number_field.dart' show NumberField;
 import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_cards.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_ends.dart';
@@ -65,11 +66,32 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
   bool _overLocked = false;
   int _cancelSeq = 0;
   bool _cancelledDrag = false;
+  bool _previewDown = false;
+  Ease? _previewBefore;
+  String? _previewSpanId;
 
   bool _escapeKey(KeyEvent e) {
     if (e is! KeyDownEvent ||
         e.logicalKey != LogicalKeyboardKey.escape ||
-        (!writer.down && !isPullingEnd)) {
+        NumberField.asked.value != null) {
+      return false;
+    }
+    if (_previewDown) {
+      _previewDown = false;
+      _cancelledDrag = true;
+      final before = _previewBefore;
+      final id = _previewSpanId;
+      _previewBefore = null;
+      _previewSpanId = null;
+      setState(() {
+        if (before != null && id != null && _ws != null) {
+          (eases[_ws!] ??= {})[id] = before;
+        }
+        _cancelSeq++;
+      });
+      return true;
+    }
+    if (!writer.down && !isPullingEnd) {
       return false;
     }
     writer.down = false;
@@ -173,11 +195,35 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
     }
     // No segment: the panel keeps its own easing, so the user can make and save presets. The document is not changed.
     final own = store[id] ?? easingPreset(projectOpen(ws) ? 'Linear' : 'Ease');
-    return _body(
-      ws,
-      span,
-      easeOther(own) ? easeCardFor(ws, said(own)) : own,
-      (e) => setState(() => store[id] = e),
+    final shownOwn = easeOther(own) ? easeCardFor(ws, said(own)) : own;
+    return Listener(
+      onPointerDown: (_) {
+        _cancelledDrag = false;
+        _previewDown = true;
+        _previewBefore = shownOwn;
+        _previewSpanId = id;
+      },
+      onPointerUp: (_) {
+        _previewDown = false;
+        _cancelledDrag = false;
+        _previewBefore = null;
+        _previewSpanId = null;
+      },
+      onPointerCancel: (_) {
+        final before = _previewBefore;
+        _previewDown = false;
+        _cancelledDrag = false;
+        _previewBefore = null;
+        _previewSpanId = null;
+        setState(() {
+          if (before != null) store[id] = before;
+          _cancelSeq++;
+        });
+      },
+      child: _body(ws, span, shownOwn, (e) {
+        if (_cancelledDrag) return;
+        setState(() => store[id] = e);
+      }),
     );
   }
 

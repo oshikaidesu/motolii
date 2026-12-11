@@ -12,6 +12,8 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/io/open_in_host.dart' show openInEditor;
 import 'package:motolii/storage/project/panel_presets_file.dart';
 import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt, PaneSummary;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/custom_ui/error_banner.dart';
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart';
@@ -199,6 +201,11 @@ class _JsPanelToolState extends State<JsPanelTool> {
       });
     }
     final err = _actionError ?? renderRes.error;
+    final paneSummary = PaneSummary.fromVism(
+      widget.panel.name,
+      about: renderRes.about,
+      fallbackAbout: widget.panel.about,
+    );
 
     return ListView(
       padding: EdgeInsets.all(WindowTokens.gap),
@@ -207,10 +214,13 @@ class _JsPanelToolState extends State<JsPanelTool> {
           CustomUiErrorBanner(
             error: err,
             fileLabel: widget.panel.name,
-            onReload: () => setState(() {
-              _actionError = null;
-              _reloadTick++;
-            }),
+            onReload: () {
+              reloadAgentShelves(ws);
+              setState(() {
+                _actionError = null;
+                _reloadTick++;
+              });
+            },
           ),
           SizedBox(height: Shape.s(6)),
         ],
@@ -224,18 +234,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
         SizedBox(height: Shape.s(8)),
         Row(
           children: [
-            if (widget.panel.about.isNotEmpty)
-              Expanded(
-                child: Text(
-                  widget.panel.about,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyles.micro(Grey.g44),
-                ),
-              )
-            else
-              const Spacer(),
-            SizedBox(width: Shape.s(6)),
+            const Spacer(),
             Pressable(
               key: ValueKey('panel:edit:${widget.panel.name}'),
               onTap: () => openInEditor(widget.panel.path),
@@ -243,7 +242,7 @@ class _JsPanelToolState extends State<JsPanelTool> {
                 'Edit',
                 style: TextStyles.micro(hot ? Grey.g95 : Grey.g56),
               ),
-            ),
+            ).withHints(const [ActionHint.lmb('edit')]),
             SizedBox(width: Shape.s(8)),
             Pressable(
               key: ValueKey('panel:pack:${widget.panel.name}'),
@@ -261,10 +260,13 @@ class _JsPanelToolState extends State<JsPanelTool> {
             SizedBox(width: Shape.s(8)),
             Pressable(
               key: ValueKey('panel:reload:${widget.panel.name}'),
-              onTap: () => setState(() {
-                _actionError = null;
-                _reloadTick++;
-              }),
+              onTap: () {
+                reloadAgentShelves(ws);
+                setState(() {
+                  _actionError = null;
+                  _reloadTick++;
+                });
+              },
               builder: (_, hot) => Text(
                 'Reload',
                 style: TextStyles.micro(hot ? Grey.g95 : Grey.g56),
@@ -273,6 +275,6 @@ class _JsPanelToolState extends State<JsPanelTool> {
           ],
         ),
       ],
-    );
+    ).withPaneSummary(paneSummary);
   }
 }

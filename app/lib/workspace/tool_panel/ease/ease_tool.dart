@@ -2,8 +2,6 @@
 // It shows the curve, its two handles, the presets as thumbnails and the numeric values.
 import 'package:motolii/workspace/easing/ease.dart';
 
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_tool_state.dart';
 
@@ -49,14 +47,13 @@ EaseSpan? easeSpan(WorkspaceController ws) {
       : ([...layer.keys]..sort());
   final next = keys.where((f) => f > k.frame).firstOrNull,
       prev = keys.where((f) => f < k.frame).lastOrNull;
-  return next != null
-      ? (layer: layer, from: k.frame, to: next, picked: picked.length)
-      : (
-          layer: layer,
-          from: prev ?? math.max(0, k.frame - 30),
-          to: k.frame,
-          picked: picked.length,
-        );
+  if (next != null) {
+    return (layer: layer, from: k.frame, to: next, picked: picked.length);
+  }
+  if (prev != null) {
+    return (layer: layer, from: prev, to: k.frame, picked: picked.length);
+  }
+  return null;
 }
 
 /// The easings the user edited, per document and per span, so they survive leaving the tool panel and coming back.

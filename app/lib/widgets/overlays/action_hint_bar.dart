@@ -20,8 +20,11 @@ class ActionHintBar extends StatelessWidget {
     return ListenableBuilder(
       listenable: ctrl,
       builder: (context, _) {
+        final pane = ctrl.currentPane;
         final hints = ctrl.current;
         final lang = ctrl.language.value;
+        final paneSummary = pane?.resolve(lang) ?? '';
+        final showSummary = !ctrl.hasHoverOverride && paneSummary.isNotEmpty;
         return Container(
           key: const ValueKey('ws-action-hint-bar'),
           height: WindowTokens.statusBar,
@@ -40,6 +43,40 @@ class ActionHintBar extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (pane != null) ...[
+                          Text(
+                            pane.title,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyles.micro(Grey.g91)
+                                .copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          if (showSummary) ...[
+                            SizedBox(width: Shape.s(5)),
+                            Text(
+                              '·',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyles.micro(Grey.g44),
+                            ),
+                            SizedBox(width: Shape.s(5)),
+                            Text(
+                              paneSummary,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyles.micro(Grey.g63),
+                            ),
+                          ],
+                          if (hints.isNotEmpty) ...[
+                            SizedBox(width: Shape.s(10)),
+                            Container(
+                              width: 1,
+                              height: Shape.z(10),
+                              color: WindowTokens.line,
+                            ),
+                            SizedBox(width: Shape.s(10)),
+                          ],
+                        ],
                         for (var i = 0; i < hints.length; i++) ...[
                           if (i > 0) SizedBox(width: Shape.s(12)),
                           _HintChip(hint: hints[i], lang: lang),

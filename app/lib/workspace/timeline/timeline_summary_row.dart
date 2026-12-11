@@ -2,7 +2,8 @@
 // all selected unlocked layers into one row for vertical-slice selection, slide, and stretch.
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
@@ -268,6 +269,29 @@ class _TimelineSummaryTrackState extends State<TimelineSummaryTrack> {
   bool _marquee = false;
   (double, double)? _marqueeX;
   MouseCursor _cursor = SystemMouseCursors.basic;
+
+  bool _onKey(KeyEvent e) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.escape &&
+        _marquee &&
+        _pointer != null) {
+      _onCancel(_pointer!);
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
 
   SummaryHit _hitAt(double dx) => hitTestSummaryTrack(
     data: widget.data,

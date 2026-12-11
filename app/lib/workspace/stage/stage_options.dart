@@ -435,7 +435,7 @@ class _ReadoutState extends State<_Readout> {
                       ? 'Hidden'
                       : !(scene.layer(l.id)?.live(scene.frame) ?? false)
                       ? 'Not on this frame'
-                      : 'In Camera View',
+                      : '2D (Camera only)',
                   style: TextStyles.label(Grey.g56),
                 ), // A 2D layer shows only through the camera, as in After Effects' working views.
               )

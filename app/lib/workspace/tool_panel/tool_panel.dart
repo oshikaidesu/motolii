@@ -4,18 +4,19 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/widgets/primitives/controls.dart'
-    show Chip, ChipLook, IconPress, Pressable;
+    show Chip, IconPress, Pressable;
 
 import 'package:motolii/skin/tokens.dart';
-import 'package:motolii/storage/io/open_in_host.dart' show openInEditor;
 import 'package:motolii/storage/io/open_in_host.dart' show revealFile;
 import 'package:motolii/storage/shelf/shelf_disk.dart' show makeFolder;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/workspace/state/document/engine_access.dart'
     show ownFolder;
 import 'package:motolii/workspace/state/extensions/pack_service.dart'
-    show createNewVismPanel, exportPackFromWorkspace, importPackFromDialog;
+    show createNewVismPanel, importPackFromDialog;
 import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/tool_panel/tool_sticker.dart';
 import 'package:motolii/widgets/primitives/grid_columns.dart';
@@ -31,26 +32,30 @@ class ToolPanel extends StatelessWidget {
           WorkspaceAspect.picked,
         }),
         name = ws.toolPanel;
-    return Panel(
+    final activeTool = name == 'Tools' ? null : panelTool(ws, name);
+    final effectiveName = activeTool != null ? name : 'Tools';
+    final body = Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ToolHeader(name: name),
+          _ToolHeader(name: effectiveName),
           Expanded(
             child: AnimatedSwitcher(
               duration: Motion.dur,
               child: KeyedSubtree(
-                key: ValueKey(name),
-                child: switch (name) {
-                  'Tools' => const _Catalog(),
-                  _ => panelTool(ws, name)?.build() ?? const SizedBox.shrink(),
-                },
+                key: ValueKey(effectiveName),
+                child: activeTool != null
+                    ? activeTool.build()
+                    : const _Catalog(),
               ),
             ),
           ),
         ],
       ),
     );
+    return activeTool != null
+        ? body.withPaneSummary(activeTool.paneSummary)
+        : body;
   }
 }
 
@@ -61,101 +66,71 @@ class _ToolHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ws = WorkspaceScope.of(context, {
-          WorkspaceAspect.fronted,
-          WorkspaceAspect.picked,
-        }),
-        pinned = ws.toolPanelManual != null;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final wide = box.maxWidth >= 420;
-        return PanelHeader(
-          name,
-          leading: ToolSticker(name),
-          trailing: [
-            if (name == 'Tools') ...[
-              Chip(
-                key: const ValueKey('tool:new-vism'),
-                label: '+ New Vism',
-                dot: WindowTokens.accent,
-                onTap: () => createNewVismPanel(ws),
-              ),
-              SizedBox(width: WindowTokens.gap),
-              Chip(
-                key: const ValueKey('tool:import'),
-                label: 'Import',
-                dot: Grey.g76,
-                onTap: () => importPackFromDialog(ws),
-              ),
-              SizedBox(width: WindowTokens.gap),
-              Chip(
-                key: const ValueKey('tool:folder'),
-                label: 'Folder',
-                dot: Grey.g56,
-                onTap: () {
-                  final dir = '${ownFolder()}/panels';
-                  makeFolder(dir);
-                  revealFile(dir);
-                },
-              ),
-            ],
-            if (name != 'Tools') ...[
-              if (panelTool(ws, name) case final tool?) ...[
-                if (jsPanelDescriptor(ws, name) case final jsPanel?) ...[
-                  Chip(
-                    key: ValueKey('tool:edit:$name'),
-                    label: 'Edit',
-                    dot: WindowTokens.accent,
-                    onTap: () => openInEditor(jsPanel.path),
-                  ),
-                  SizedBox(width: WindowTokens.gap),
-                  Chip(
-                    key: ValueKey('tool:export:$name'),
-                    label: 'Pack',
-                    dot: Grey.g76,
-                    onTap: () => exportPackFromWorkspace(
-                      ws,
-                      sourceFile: jsPanel.path,
-                      kind: 'panel',
-                      name: jsPanel.name,
-                    ),
-                  ),
-                  SizedBox(width: WindowTokens.gap),
-                ],
-                Chip(
-                  key: ValueKey('tool:dock:$name'),
-                  label: 'Tab',
-                  dot: tool.tone ?? WindowTokens.accent,
-                  onTap: () => ws.openDockTab(tool),
-                ),
-                SizedBox(width: WindowTokens.gap),
-              ],
-              if (pinned)
-                Chip(
-                  label: wide ? 'Pinned · Follow' : 'Pinned',
-                  dot: Grey.g76,
-                  onTap: () => ws.openToolPanel(null),
-                )
-              else
-                Chip(
-                  label: wide ? 'Follows selection' : 'Follows',
-                  dot: WindowTokens.accent,
-                  look: ChipLook.status,
-                ),
-            ],
+      WorkspaceAspect.fronted,
+      WorkspaceAspect.picked,
+    });
+    return PanelHeader(
+      name,
+      leading: ToolSticker(name),
+      trailing: [
+        if (name == 'Tools') ...[
+          Chip(
+            key: const ValueKey('tool:new-vism'),
+            label: '+ New Vism',
+            dot: WindowTokens.accent,
+            onTap: () => createNewVismPanel(ws),
+          ),
+          SizedBox(width: WindowTokens.gap),
+          Chip(
+            key: const ValueKey('tool:import'),
+            label: 'Import',
+            dot: Grey.g76,
+            onTap: () => importPackFromDialog(ws),
+          ),
+          SizedBox(width: WindowTokens.gap),
+          Chip(
+            key: const ValueKey('tool:folder'),
+            label: 'Folder',
+            dot: Grey.g56,
+            onTap: () {
+              final dir = '${ownFolder()}/panels';
+              makeFolder(dir);
+              revealFile(dir);
+            },
+          ),
+        ],
+        if (name != 'Tools') ...[
+          if (panelTool(ws, name) case final tool?) ...[
+            Chip(
+              key: ValueKey('tool:dock:$name'),
+              label: 'Tab',
+              dot: tool.tone ?? WindowTokens.accent,
+              onTap: () => ws.openDockTab(tool),
+            ).withHints(const [ActionHint.lmb('tab')]),
             SizedBox(width: WindowTokens.gap),
-            IconPress(
-              (ink) => Glyph(AppGlyphs.tools, size: 20, color: ink),
-              rest: WindowTokens.well,
-              ink: Grey.g76,
-              size: 20,
-              tip: 'Tools',
-              on: name == 'Tools',
-              onTap: () =>
-                  ws.openToolPanel(name == 'Tools' && pinned ? null : 'Tools'),
-            ),
           ],
-        );
-      },
+          IconPress(
+            (ink) => Glyph(AppGlyphs.tools, size: 20, color: ink),
+            rest: WindowTokens.well,
+            ink: Grey.g76,
+            size: 20,
+            tip: 'All Tools',
+            on: false,
+            onTap: () => ws.openToolPanel(null),
+          ).withHints(const [ActionHint.lmb('open')]),
+        ] else ...[
+          SizedBox(width: WindowTokens.gap),
+          IconPress(
+            (ink) => Glyph(AppGlyphs.tools, size: 20, color: ink),
+            rest: WindowTokens.well,
+            ink: Grey.g76,
+            size: 20,
+            tip: 'Tools',
+            on: true,
+            onTap: () => ws.openToolPanel(null),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -281,7 +256,7 @@ class _ToolTile extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (h) ...[
+                  if (h && !isOpen && tool.at == PaneStrip.catalog) ...[
                     SizedBox(width: Shape.s(3)),
                     Pressable(
                       key: ValueKey('tool:popout:${tool.name}'),
@@ -304,7 +279,7 @@ class _ToolTile extends StatelessWidget {
                           ).copyWith(fontSize: TextStyles.px(8)),
                         ),
                       ),
-                    ),
+                    ).withHints(const [ActionHint.lmb('tab')]),
                   ],
                 ],
               ),
@@ -360,6 +335,6 @@ class _ToolTile extends StatelessWidget {
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: tile),
       child: tile,
-    );
+    ).withPaneSummary(tool.paneSummary);
   }
 }

@@ -1,6 +1,7 @@
 // Universal, zero-ceremony contextual action hints (Blender-style bottom bar) shared by Flutter UI and Vism scripts.
 import 'package:flutter/foundation.dart'
     show ChangeNotifier, ValueListenable, ValueNotifier, listEquals, mapEquals;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
@@ -675,7 +676,353 @@ const Map<String, Map<String, String>> actionHintLexicon = {
     'fr': 'Créer',
     'de': 'Erstellen',
   },
+  'settings': {
+    'en': 'Settings',
+    'ja': '設定',
+    'ko': '설정',
+    'zh': '设置',
+    'es': 'Ajustes',
+    'fr': 'Réglages',
+    'de': 'Einstellungen',
+  },
+  'tab': {
+    'en': 'Open as tab',
+    'ja': 'タブで開く',
+    'ko': '탭으로 열기',
+    'zh': '作为标签打开',
+    'es': 'Abrir en pestaña',
+    'fr': 'Ouvrir en onglet',
+    'de': 'Als Tab öffnen',
+  },
+  'scrubtime': {
+    'en': 'Scrub / work area',
+    'ja': '再生位置 / 範囲',
+    'ko': '시간 / 작업 영역',
+    'zh': '拖动时间 / 工作区',
+    'es': 'Tiempo / rango',
+    'fr': 'Temps / zone',
+    'de': 'Zeit / Bereich',
+  },
+  'vzoom': {
+    'en': 'Vertical drag to zoom',
+    'ja': '縦ドラッグでズーム',
+    'ko': '세로 드래그로 줌',
+    'zh': '纵向拖动缩放',
+    'es': 'Arrastre vertical: zoom',
+    'fr': 'Glisser vertical : zoom',
+    'de': 'Vertikal ziehen: Zoom',
+  },
+  'pick': {
+    'en': 'Pick',
+    'ja': '確定',
+    'ko': '선택',
+    'zh': '选取',
+    'es': 'Elegir',
+    'fr': 'Choisir',
+    'de': 'Wählen',
+  },
 };
+
+/// Built-in 7-language one-line summaries for every workspace pane, Home, and shipped Vism panel.
+/// Native panes and Vism panels pass a short key (or custom string / locale map) into [PaneSummary].
+const Map<String, Map<String, String>> paneSummaryLexicon = {
+  'media': {
+    'en': 'Browse and place project & disk media',
+    'ja': 'プロジェクト・ローカル素材を閲覧・配置',
+    'ko': '프로젝트 및 로컬 미디어 탐색·배치',
+    'zh': '浏览并放置项目与本地素材',
+    'es': 'Explorar y colocar medios del proyecto',
+    'fr': 'Parcourir et placer les médias',
+    'de': 'Projekt- & lokale Medien platzieren',
+  },
+  'effects': {
+    'en': 'Apply layer/shader effects and looks',
+    'ja': 'エフェクト・シェーダー・ルックを適用',
+    'ko': '레이어·셰이더 이펙트와 룩 적용',
+    'zh': '应用图层与着色器效果及外观',
+    'es': 'Aplicar efectos, shaders y looks',
+    'fr': 'Appliquer effets, shaders et looks',
+    'de': 'Effekte, Shader und Looks anwenden',
+  },
+  'fonts': {
+    'en': 'Pick fonts and composite script rules',
+    'ja': 'フォント選択と合成フォント設定',
+    'ko': '글꼴 선택 및 합성 글꼴 규칙',
+    'zh': '选择字体与复合字形规则',
+    'es': 'Elegir fuentes y reglas compuestas',
+    'fr': 'Choisir polices et règles composites',
+    'de': 'Schriften & Mischschrift-Regeln wählen',
+  },
+  'colors': {
+    'en': 'Edit fills, gradients, and palettes',
+    'ja': '塗り・グラデ編集とカラーパレット',
+    'ko': '채우기·그라데이션 편집과 팔레트',
+    'zh': '编辑填充、渐变与调色板',
+    'es': 'Editar rellenos, degradados y paletas',
+    'fr': 'Éditer fonds, dégradés et palettes',
+    'de': 'Füllungen, Verläufe & Paletten bearbeiten',
+  },
+  'create': {
+    'en': 'Add layers, 3D, materials & expressions',
+    'ja': 'レイヤー・3D・質感・式を追加',
+    'ko': '레이어·3D·재질·표현식 추가',
+    'zh': '添加图层、3D、材质与表达式',
+    'es': 'Añadir capas, 3D, materiales y expresiones',
+    'fr': 'Ajouter calques, 3D, matières et expressions',
+    'de': 'Ebenen, 3D, Materialien & Ausdrücke hinzufügen',
+  },
+  'looks': {
+    'en': 'Save, manage, and apply looks & elements',
+    'ja': 'ルックとエレメントを保存・管理・適用',
+    'ko': '룩과 엘리먼트 저장·관리·적용',
+    'zh': '保存、管理并应用外观与元素',
+    'es': 'Guardar, gestionar y aplicar looks y elementos',
+    'fr': 'Enregistrer, gérer et appliquer looks et éléments',
+    'de': 'Looks & Elemente speichern, verwalten und anwenden',
+  },
+  'stage': {
+    'en': 'Draw, move, and frame layers on canvas',
+    'ja': 'キャンバス上でレイヤーを描画・操作',
+    'ko': '캔버스에서 레이어 그리기·이동·프레이밍',
+    'zh': '在画布上绘制、移动与构图图层',
+    'es': 'Dibujar, mover y encuadrar capas',
+    'fr': 'Dessiner, déplacer et cadrer sur le canevas',
+    'de': 'Ebenen auf der Bühne zeichnen & bewegen',
+  },
+  'camera view': {
+    'en': 'View-only preview through active camera',
+    'ja': 'アクティブカメラのプレビュー（閲覧専用）',
+    'ko': '활성 카메라 기준 보기 전용 미리보기',
+    'zh': '当前活动摄像机的只读预览',
+    'es': 'Vista previa de solo lectura de la cámara activa',
+    'fr': 'Aperçu lecture seule de la caméra active',
+    'de': 'Nur-Ansicht der aktiven Kamera',
+  },
+  'inspector': {
+    'en': 'Edit selected layer cards & stage props',
+    'ja': '選択レイヤーとステージの設定を編集',
+    'ko': '선택 레이어 카드와 스테이지 속성 편집',
+    'zh': '编辑所选图层卡片与舞台属性',
+    'es': 'Editar tarjetas de capa y ajustes de escena',
+    'fr': 'Modifier les cartes du calque et de la scène',
+    'de': 'Ebenen-Karten & Bühneneigenschaften bearbeiten',
+  },
+  'agent': {
+    'en': 'Chat with ACP agents to inspect or edit',
+    'ja': 'ACPエージェントと対話・シーン編集',
+    'ko': 'ACP 에이전트와 대화·장면 편집',
+    'zh': '与 ACP 代理对话以检查或编辑场景',
+    'es': 'Chatear con agentes ACP para inspeccionar o editar',
+    'fr': 'Discuter avec des agents ACP pour inspecter ou éditer',
+    'de': 'Mit ACP-Agenten chatten, prüfen oder bearbeiten',
+  },
+  'timeline': {
+    'en': 'Play, order layers, trim bars & keys',
+    'ja': '再生・レイヤー順・尺とキーを編集',
+    'ko': '재생, 레이어 순서, 길이 및 키프레임 편집',
+    'zh': '播放、排序图层、修剪时长与关键帧',
+    'es': 'Reproducir, ordenar capas, recortar y claves',
+    'fr': 'Lire, ordonner calques, rogner et images clés',
+    'de': 'Wiedergabe, Ebenenfolge, Trimmen & Keyframes',
+  },
+  'code': {
+    'en': 'Edit layer shader, script & guide cells',
+    'ja': 'レイヤーの式・シェーダー・ガイドを編集',
+    'ko': '레이어 셰이더·스크립트·가이드 셀 편집',
+    'zh': '编辑图层着色器、脚本与指南单元',
+    'es': 'Editar shaders, scripts y guías por celda',
+    'fr': 'Éditer shaders, scripts et guides par cellule',
+    'de': 'Shader-, Skript- & Guide-Zellen bearbeiten',
+  },
+  'ease': {
+    'en': 'Shape keyframe easing curves & stacks',
+    'ja': 'キーフレームのイージング曲線を編集',
+    'ko': '키프레임 이징 곡선 및 프리셋 편집',
+    'zh': '调整关键帧缓动曲线与预设',
+    'es': 'Ajustar curvas de suavizado de claves',
+    'fr': 'Sculpter les courbes d’interpolation',
+    'de': 'Keyframe-Easing-Kurven & Presets formen',
+  },
+  'depth': {
+    'en': 'Top-down camera focus & focal radar',
+    'ja': 'カメラ焦点と焦点距離の俯瞰レーダー',
+    'ko': '카메라 초점과 초점거리 상단 레이더',
+    'zh': '俯视摄像机焦点与焦距雷达',
+    'es': 'Radar cenital de enfoque y distancia focal',
+    'fr': 'Radar zénithal de mise au point et focale',
+    'de': 'Kamera-Fokus & Brennweiten-Radar von oben',
+  },
+  'tool panel': {
+    'en': 'Launch built-in tools & Vism panels',
+    'ja': '内蔵ツールと Vism パネルを開く',
+    'ko': '내장 도구와 Vism 패널 열기',
+    'zh': '启动内置工具与 Vism 面板',
+    'es': 'Abrir herramientas y paneles Vism',
+    'fr': 'Ouvrir les outils intégrés et panneaux Vism',
+    'de': 'Integrierte Tools & Vism-Panels starten',
+  },
+  'blend': {
+    'en': 'Edit layer blend modes & track mattes',
+    'ja': '全レイヤーの描画モードとマットを編集',
+    'ko': '레이어 블렌드 모드와 트랙 매트 편집',
+    'zh': '编辑图层混合模式与轨道遮罩',
+    'es': 'Editar modos de fusión y mates de pista',
+    'fr': 'Modifier modes de fusion et caches de piste',
+    'de': 'Mischmodi & Track-Mattes bearbeiten',
+  },
+  'align': {
+    'en': 'Align & distribute layers on canvas',
+    'ja': 'レイヤーを整列・等間隔配置',
+    'ko': '레이어 정렬 및 균등 배치',
+    'zh': '对齐与等距分布图层',
+    'es': 'Alinear y distribuir capas en el lienzo',
+    'fr': 'Aligner et répartir les calques',
+    'de': 'Ebenen ausrichten & gleichmäßig verteilen',
+  },
+  'home': {
+    'en': 'Open, create, export projects & settings',
+    'ja': 'プロジェクト管理・サンプル・設定',
+    'ko': '프로젝트 열기·생성·내보내기 및 설정',
+    'zh': '打开、新建、导出项目与设置',
+    'es': 'Abrir, crear, exportar proyectos y ajustes',
+    'fr': 'Ouvrir, créer, exporter des projets et réglages',
+    'de': 'Projekte öffnen, erstellen, exportieren & Einstellungen',
+  },
+  'auto lyric': {
+    'en': 'Animate, split & beat-sync lyric text',
+    'ja': '歌詞テキストのアニメーション・分解・拍同期',
+    'ko': '가사 텍스트 애니메이션·분할·박자 동기화',
+    'zh': '歌词文本动画、拆分与节拍同步',
+    'es': 'Animar, dividir y sincronizar letras al pulso',
+    'fr': 'Animer, découper et synchroniser les paroles',
+    'de': 'Songtexte animieren, teilen & zum Beat synchronisieren',
+  },
+  'data driver': {
+    'en': 'Bind sample CSV rows & ticker/bar rigs',
+    'ja': 'サンプル CSV の行送り・データ連携',
+    'ko': '샘플 CSV 행 전환 및 데이터 리그',
+    'zh': '绑定示例 CSV 行与数据驱动联动',
+    'es': 'Vincular filas CSV de muestra y rigs de datos',
+    'fr': 'Lier des lignes CSV d’exemple et rigs de données',
+    'de': 'Beispiel-CSV-Zeilen & Daten-Rigs verknüpfen',
+  },
+  'keyframe rig': {
+    'en': 'Duplicate, mark, unkey & jump by beat',
+    'ja': '複製・マーカー・キー削除・拍移動',
+    'ko': '복제·마커·키 삭제·박자 점프',
+    'zh': '复制、标记、删帧与按拍跳转',
+    'es': 'Duplicar, marcar, quitar claves y saltar por pulso',
+    'fr': 'Dupliquer, marquer, dé-clé et sauter au tempo',
+    'de': 'Duplizieren, markieren, Keys löschen & im Takt springen',
+  },
+  'quick rig': {
+    'en': 'Snap anchor, fill swatch & signal rigs',
+    'ja': 'アンカー・塗り・オーディオ/回転リグ',
+    'ko': '앵커 스냅·색상 채우기·시그널 리그',
+    'zh': '吸附锚点、填色与信号联动',
+    'es': 'Ancla, muestras de color y rigs de señal',
+    'fr': 'Ancrage, nuancier et rigs de signaux',
+    'de': 'Anker, Farbfelder & Signal-Rigs anwenden',
+  },
+  'stagger': {
+    'en': 'Offset or align selected layer starts',
+    'ja': '選択レイヤーの開始位置をずらす・揃える',
+    'ko': '선택 레이어 시작 시간 순차 오프셋·정렬',
+    'zh': '错开或对齐所选图层的起始时间',
+    'es': 'Escalonar o alinear inicios de capas',
+    'fr': 'Décaler ou aligner le début des calques',
+    'de': 'Startzeiten gewählter Ebenen staffeln oder ausrichten',
+  },
+  'vism showcase': {
+    'en': 'Interactive Vism UI gallery (demo only)',
+    'ja': 'Vism UI 部品の体験デモ（編集なし）',
+    'ko': 'Vism UI 구성요소 체험 데모 (편집 없음)',
+    'zh': 'Vism UI 组件交互演示（仅预览）',
+    'es': 'Galería interactiva Vism UI (solo demo)',
+    'fr': 'Galerie interactive Vism UI (démo uniquement)',
+    'de': 'Interaktive Vism-UI-Galerie (nur Demo)',
+  },
+};
+
+/// One-line pane/tool identity & summary displayed on the left side of [ActionHintBar].
+@immutable
+class PaneSummary {
+  const PaneSummary(this.title, this.summary, {this.localized});
+
+  /// Builds a [PaneSummary] for a Vism custom panel from optional `render(ctx)` `about`
+  /// (string or `{ en, ja, ... }` map), `// --about:` metadata, and built-in lexicon fallback.
+  factory PaneSummary.fromVism(
+    String title, {
+    Object? about,
+    String fallbackAbout = '',
+  }) {
+    if (about is Map) {
+      final map = ActionHint._stringMap(about);
+      if (map.isNotEmpty) {
+        return PaneSummary(
+          title,
+          map['en'] ?? map.values.first,
+          localized: map,
+        );
+      }
+    }
+    if (about is String && about.trim().isNotEmpty) {
+      return PaneSummary(title, about.trim());
+    }
+    final key = title.trim().toLowerCase();
+    if (paneSummaryLexicon.containsKey(key)) {
+      return PaneSummary(title, key);
+    }
+    return PaneSummary(title, fallbackAbout.trim());
+  }
+
+  final String title;
+
+  /// Either a key in [paneSummaryLexicon] (`'effects'`, `'stage'`) or a plain fallback sentence.
+  final String summary;
+
+  /// Optional inline `{ 'en': '...', 'ja': '...' }` overrides (e.g. from Vism scripts).
+  final Map<String, String>? localized;
+
+  /// Resolves the localized 1-line summary for [lang].
+  String resolve([String? lang]) {
+    final code = (lang ?? GuideTranslator.targetLanguage()).toLowerCase();
+    final map = localized;
+    if (map != null && map.isNotEmpty) {
+      final exact = map[code] ?? map['en'] ?? map.values.first;
+      return _lookupSummary(exact, code);
+    }
+    final bySummary = _lookupSummary(summary, code);
+    if (bySummary.isNotEmpty) return bySummary;
+    final byTitle = paneSummaryLexicon[title.trim().toLowerCase()];
+    if (byTitle != null) return byTitle[code] ?? byTitle['en'] ?? '';
+    return '';
+  }
+
+  static String _lookupSummary(String raw, String code) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final entry = paneSummaryLexicon[trimmed.toLowerCase()];
+    if (entry != null) {
+      return entry[code] ?? entry['en'] ?? trimmed;
+    }
+    return trimmed;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PaneSummary &&
+      other.title == title &&
+      other.summary == summary &&
+      mapEquals(other.localized, localized);
+
+  @override
+  int get hashCode => Object.hash(
+    title,
+    summary,
+    localized == null ? null : Object.hashAll(localized!.entries),
+  );
+}
 
 /// One gesture/key → localized label entry displayed in the bottom [ActionHintBar].
 @immutable
@@ -859,16 +1206,36 @@ class ActionHintsController extends ChangeNotifier {
   /// Creates an isolated controller for previews or tests without touching global state.
   factory ActionHintsController.detached({
     List<ActionHint> baseline = const [],
+    PaneSummary? baselinePane,
     String? language,
   }) =>
       ActionHintsController._(listenSettings: false, initialLanguage: language)
-        ..setBaseline(baseline);
+        ..setBaseline(baseline)
+        ..setBaselinePane(baselinePane);
 
   static final ActionHintsController instance = ActionHintsController._();
 
   final List<({Object token, List<ActionHint> hints})> _stack = [];
+  final List<({Object token, PaneSummary summary})> _paneStack = [];
   List<ActionHint> _baseline = const [];
+  PaneSummary? _baselinePane;
   final ValueNotifier<String> _language;
+  bool _notifyScheduled = false;
+
+  void _notify() {
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      if (_notifyScheduled) return;
+      _notifyScheduled = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _notifyScheduled = false;
+        notifyListeners();
+      });
+      return;
+    }
+    notifyListeners();
+  }
 
   /// Current resolved 2-letter language code (rebuilds listeners live when Settings → Language changes).
   ValueListenable<String> get language => _language;
@@ -876,6 +1243,16 @@ class ActionHintsController extends ChangeNotifier {
   /// Active hints to render right now (innermost hovered region, else workspace [baseline]).
   List<ActionHint> get current =>
       _stack.isNotEmpty ? _stack.last.hints : _baseline;
+
+  /// Fallback baseline hints shown when no specific [HintRegion] is hovered.
+  List<ActionHint> get baseline => _baseline;
+
+  /// Active pane/tool summary under the pointer (innermost [PaneSummaryRegion], else [_baselinePane]).
+  PaneSummary? get currentPane =>
+      _paneStack.isNotEmpty ? _paneStack.last.summary : _baselinePane;
+
+  /// Fallback pane summary shown when no [PaneSummaryRegion] is hovered.
+  PaneSummary? get baselinePane => _baselinePane;
 
   /// True when a specific widget hover region is overriding the default baseline.
   bool get hasHoverOverride => _stack.isNotEmpty;
@@ -885,7 +1262,7 @@ class ActionHintsController extends ChangeNotifier {
     if (_language.value != next) {
       _language.value = next;
     }
-    notifyListeners();
+    _notify();
   }
 
   /// Refreshes the cached language (useful in tests after overriding `GuideTranslator.targetLocaleOverride`).
@@ -895,7 +1272,45 @@ class ActionHintsController extends ChangeNotifier {
   void setBaseline(List<ActionHint> hints) {
     if (listEquals(_baseline, hints)) return;
     _baseline = List.unmodifiable(hints);
-    if (_stack.isEmpty) notifyListeners();
+    if (_stack.isEmpty) _notify();
+  }
+
+  /// Sets the fallback pane summary shown when no [PaneSummaryRegion] is hovered.
+  void setBaselinePane(PaneSummary? summary) {
+    if (_baselinePane == summary) return;
+    _baselinePane = summary;
+    if (_paneStack.isEmpty) _notify();
+  }
+
+  /// Registers or updates [summary] for pane hover [token] at the top of the pane stack.
+  void enterPane(Object token, PaneSummary summary) {
+    final idx = _paneStack.indexWhere((e) => identical(e.token, token));
+    if (idx >= 0) {
+      if (_paneStack[idx].summary == summary && idx == _paneStack.length - 1) {
+        return;
+      }
+      _paneStack.removeAt(idx);
+    }
+    _paneStack.add((token: token, summary: summary));
+    _notify();
+  }
+
+  /// Updates an already-hovered pane [token] in place without changing stack depth.
+  void updatePane(Object token, PaneSummary summary) {
+    final idx = _paneStack.indexWhere((e) => identical(e.token, token));
+    if (idx < 0) return;
+    if (_paneStack[idx].summary == summary) return;
+    _paneStack[idx] = (token: token, summary: summary);
+    if (idx == _paneStack.length - 1) _notify();
+  }
+
+  /// Removes [token] from the active pane summary stack.
+  void leavePane(Object token) {
+    final idx = _paneStack.indexWhere((e) => identical(e.token, token));
+    if (idx < 0) return;
+    final wasTop = idx == _paneStack.length - 1;
+    _paneStack.removeAt(idx);
+    if (wasTop) _notify();
   }
 
   /// Registers or updates [hints] for hover [token] at the top of the active stack.
@@ -912,7 +1327,7 @@ class ActionHintsController extends ChangeNotifier {
       _stack.removeAt(idx);
     }
     _stack.add((token: token, hints: List.unmodifiable(hints)));
-    notifyListeners();
+    _notify();
   }
 
   /// Updates an already-hovered [token] in place without changing stack depth.
@@ -921,12 +1336,12 @@ class ActionHintsController extends ChangeNotifier {
     if (idx < 0) return;
     if (hints.isEmpty) {
       _stack.removeAt(idx);
-      notifyListeners();
+      _notify();
       return;
     }
     if (listEquals(_stack[idx].hints, hints)) return;
     _stack[idx] = (token: token, hints: List.unmodifiable(hints));
-    if (idx == _stack.length - 1) notifyListeners();
+    if (idx == _stack.length - 1) _notify();
   }
 
   /// Removes [token] from the active hover stack (safe to call redundantly on dispose).
@@ -935,14 +1350,71 @@ class ActionHintsController extends ChangeNotifier {
     if (idx < 0) return;
     final wasTop = idx == _stack.length - 1;
     _stack.removeAt(idx);
-    if (wasTop) notifyListeners();
+    if (wasTop) _notify();
   }
 
-  /// Clears all hovered regions (for tests or window transitions).
+  /// Clears all hovered regions and pane contexts (for tests or window transitions).
   void clear() {
-    if (_stack.isEmpty) return;
+    if (_stack.isEmpty && _paneStack.isEmpty) return;
     _stack.clear();
-    notifyListeners();
+    _paneStack.clear();
+    _notify();
+  }
+}
+
+/// One-line hover wrapper that publishes a pane/tool [PaneSummary] to the bottom [ActionHintBar].
+class PaneSummaryRegion extends StatefulWidget {
+  const PaneSummaryRegion({
+    super.key,
+    required this.summary,
+    required this.child,
+    this.enabled = true,
+  });
+
+  final PaneSummary summary;
+  final Widget child;
+  final bool enabled;
+
+  @override
+  State<PaneSummaryRegion> createState() => _PaneSummaryRegionState();
+}
+
+class _PaneSummaryRegionState extends State<PaneSummaryRegion> {
+  final Object _token = Object();
+  bool _hovered = false;
+
+  @override
+  void didUpdateWidget(PaneSummaryRegion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_hovered) return;
+    if (!widget.enabled) {
+      ActionHintsController.instance.leavePane(_token);
+    } else if (oldWidget.summary != widget.summary) {
+      ActionHintsController.instance.updatePane(_token, widget.summary);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_hovered) ActionHintsController.instance.leavePane(_token);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    return MouseRegion(
+      opaque: false,
+      onEnter: (_) {
+        _hovered = true;
+        ActionHintsController.instance.enterPane(_token, widget.summary);
+      },
+      onExit: (_) {
+        _hovered = false;
+        ActionHintsController.instance.leavePane(_token);
+      },
+      child: widget.child,
+    );
   }
 }
 
@@ -1002,10 +1474,13 @@ class _HintRegionState extends State<HintRegion> {
   }
 }
 
-/// Ergonomic one-liner extension so any Flutter widget can publish bottom-bar hints in place.
+/// Ergonomic one-liner extension so any Flutter widget can publish bottom-bar hints or pane summaries in place.
 extension ActionHintWidgetExt on Widget {
   Widget withHints(List<ActionHint> hints, {bool enabled = true}) =>
       enabled && hints.isNotEmpty
       ? HintRegion(hints: hints, child: this)
       : this;
+
+  Widget withPaneSummary(PaneSummary summary, {bool enabled = true}) =>
+      enabled ? PaneSummaryRegion(summary: summary, child: this) : this;
 }

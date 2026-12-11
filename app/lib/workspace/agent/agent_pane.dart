@@ -414,6 +414,13 @@ class _AgentPaneState extends State<AgentPane> {
   }
 
   Future<void> _choose(AgentEntry a) async {
+    final active = _currentTalk();
+    if (!_addingThread &&
+        active != null &&
+        _sessionIdentities[active]?.id == a.id) {
+      setState(() => _choosing = false);
+      return;
+    }
     final ws = WorkspaceScope.read(context);
     final mcp = await MotoliiMcpBridge.instance.ensureServer(ws);
     if (!mounted) return;

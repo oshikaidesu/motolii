@@ -12,6 +12,7 @@ import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/overlays/context_menu.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/primitives/grid_columns.dart'
     show BentoItem, bentoPack;
@@ -345,46 +346,49 @@ class _GradientTile extends StatelessWidget {
     final (look, at) = _previewOf(g.colors, g.blend, g.at);
     return Semantics(
       label: g.name,
-      child: GestureDetector(
-        key: ValueKey('colour-$id'),
-        behavior: HitTestBehavior.opaque,
-        onSecondaryTapDown: !g.saved
-            ? null
-            : (d) {
-                final box =
-                    colors.boxMenu.currentContext?.findRenderObject()
-                        as RenderBox?;
-                colors.boxMenu.currentState?.show(
-                  box?.globalToLocal(d.globalPosition) ?? Offset.zero,
-                  [
-                    ContextMenuItem(
-                      'Delete this gradient',
-                      () => c.set(() {
-                        colors.saved.gradients.remove(g);
-                        colors.saved.keep();
-                      }),
-                    ),
-                  ],
-                );
-              },
-        child: ValueListenableBuilder<String?>(
-          valueListenable: colors.pickedBox,
-          builder: (context, picked, _) {
-            final isPicked =
-                picked == id && _gradientMatches(colors.wheelFrom, g);
-            return Pressable(
-              onTap: () => commands.putGradient(g.colors, g.blend, g.at, id),
-              builder: (context, h) => Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: look, stops: at),
-                  borderRadius: Shape.round(5),
-                  border: isPicked
-                      ? Border.all(color: Grey.g95, width: 2)
-                      : (h ? Border.all(color: Grey.g76, width: 1.5) : null),
+      child: Tip(
+        g.name,
+        child: GestureDetector(
+          key: ValueKey('colour-$id'),
+          behavior: HitTestBehavior.opaque,
+          onSecondaryTapDown: !g.saved
+              ? null
+              : (d) {
+                  final box =
+                      colors.boxMenu.currentContext?.findRenderObject()
+                          as RenderBox?;
+                  colors.boxMenu.currentState?.show(
+                    box?.globalToLocal(d.globalPosition) ?? Offset.zero,
+                    [
+                      ContextMenuItem(
+                        'Delete this gradient',
+                        () => c.set(() {
+                          colors.saved.gradients.remove(g);
+                          colors.saved.keep();
+                        }),
+                      ),
+                    ],
+                  );
+                },
+          child: ValueListenableBuilder<String?>(
+            valueListenable: colors.pickedBox,
+            builder: (context, picked, _) {
+              final isPicked =
+                  picked == id && _gradientMatches(colors.wheelFrom, g);
+              return Pressable(
+                onTap: () => commands.putGradient(g.colors, g.blend, g.at, id),
+                builder: (context, h) => Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: look, stops: at),
+                    borderRadius: Shape.round(5),
+                    border: isPicked
+                        ? Border.all(color: Grey.g95, width: 2)
+                        : (h ? Border.all(color: Grey.g76, width: 1.5) : null),
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

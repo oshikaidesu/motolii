@@ -456,8 +456,9 @@ class PanelTreeView extends StatelessWidget {
         final rad = st?.radius ?? theme.radius ?? 5.0;
         final sh = st?.shadow;
         final useMono = (st?.mono ?? false) || theme.mono;
+        final highlighted = n.accent || n.active;
         final isSolidStyled =
-            customBg != null || (n.accent && theme.accent != null);
+            customBg != null || (highlighted && theme.accent != null);
         return Opacity(
           opacity: n.disabled ? 0.4 : 1.0,
           child: Pressable(
@@ -468,7 +469,7 @@ class PanelTreeView extends StatelessWidget {
                   ? (hot
                         ? Color.lerp(customBg, DarkGrey.g100, 0.12)!
                         : customBg)
-                  : (n.accent
+                  : (highlighted
                         ? (theme.accent != null
                               ? (hot
                                     ? Color.lerp(
@@ -487,13 +488,13 @@ class PanelTreeView extends StatelessWidget {
                   customFg ??
                   (isSolidStyled
                       ? readableInkOn(fillCol)
-                      : (n.accent
+                      : (highlighted
                             ? accentCol
                             : (theme.controlFg ??
                                   (hot ? Grey.g95 : Grey.g91))));
               final strokeCol =
                   borderCol ??
-                  (n.accent ? accentCol.withValues(alpha: 0.70) : Grey.g26);
+                  (highlighted ? accentCol.withValues(alpha: 0.70) : Grey.g26);
               return Container(
                 height: st?.height ?? Shape.z(24),
                 padding:

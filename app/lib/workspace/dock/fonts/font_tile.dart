@@ -151,7 +151,12 @@ Widget fontTile(
       onMenu: onMenu,
       // Single-click applies on a text layer (or assigns a pending composite slot);
       // otherwise selects for footer preview and double-click places a new text layer.
-      onApply: onText || f.path == null ? null : () => commands.addIn(f.path!),
+      onApply:
+          onText ||
+              (activeClass != null && activeClass.isNotEmpty) ||
+              f.path == null
+          ? null
+          : () => commands.addIn(f.path!),
       onTap: () {
         c.pick(f.family);
         if (onText || (activeClass != null && activeClass.isNotEmpty)) {

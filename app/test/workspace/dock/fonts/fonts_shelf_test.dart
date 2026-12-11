@@ -1015,10 +1015,7 @@ void main() {
           find.byKey(const ValueKey('ws-fonts-preset-name-field')),
           'MV Title',
         );
-        await tester.pump();
-        await tester.tap(
-          find.byKey(const ValueKey('ws-fonts-preset-save-confirm')),
-        );
+        await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pump();
 
         // Persisted on disk and immediately visible in the strip.

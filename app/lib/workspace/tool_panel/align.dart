@@ -49,13 +49,11 @@ class AlignTool extends StatelessWidget {
     },
   );
 
-  /// Aligns the selected layer(s) to [side]: 0 left, 1 horizontal center, 2 right, 3 top, 4 vertical center, 5 bottom.
+  /// Aligns or distributes selected layers: 0..5 align edges/centers, 6..7 spread across/down.
   static void align(WorkspaceController ws, int side) {
-    if (!projectOpen(ws) || side < 0 || side >= 6) return;
-    final ids = ws.many.length > 1
-        ? ws.many.toList()
-        : (ws.selected == null ? const <int>[] : [ws.selected!]);
-    if (ids.isEmpty) return;
+    if (!projectOpen(ws) || side < 0 || side >= workspaceAligns.length) return;
+    final ids = [for (final (id, _) in _seenTargets(ws)) id];
+    if (ids.isEmpty || (side >= 6 && ids.length < 3)) return;
     ws.after(alignPicked(ws, workspaceAligns[side].$2, ids));
   }
 
@@ -87,12 +85,19 @@ class AlignTool extends StatelessWidget {
                 label: '${ws.many.length} layers',
                 look: ChipLook.flat(WindowTokens.accent),
               ),
+              SizedBox(width: Shape.s(4)),
+              Chip(
+                label: items.length > 1 ? 'To: Selection' : 'To: Canvas',
+                look: ChipLook.status,
+              ),
             ],
           )
         else if (ws.layer case final l?)
           ToolStrip(
             left: [
               Chip(label: l.name, look: ChipLook.flat(layerKindColor(l.kind))),
+              SizedBox(width: Shape.s(4)),
+              Chip(label: 'To: Canvas', look: ChipLook.status),
             ],
           ),
         SizedBox(height: Shape.s(8)),
@@ -131,6 +136,31 @@ class AlignTool extends StatelessWidget {
               ),
             ),
           ),
+        Padding(
+          padding: EdgeInsets.only(bottom: Shape.s(4)),
+          child: Opacity(
+            opacity: items.length < 3 ? .35 : 1,
+            child: Row(
+              children: [
+                for (final side in const [6, 7]) ...[
+                  IconPress(
+                    paintInk((ink) => _Side(side, ink)),
+                    rest: WindowTokens.well,
+                    ink: Grey.g76,
+                    key: ValueKey('align.$side'),
+                    tip: side == 6
+                        ? 'Distribute Horizontally (3+ layers)'
+                        : 'Distribute Vertically (3+ layers)',
+                    size: Shape.z(36),
+                    on: false,
+                    onTap: items.length < 3 ? null : () => align(ws, side),
+                  ),
+                  SizedBox(width: Shape.s(4)),
+                ],
+              ],
+            ),
+          ),
+        ),
         if (items.isEmpty)
           Padding(
             padding: EdgeInsets.only(top: Shape.s(4)),
@@ -156,6 +186,37 @@ class _Side extends CustomPainter {
       ..strokeWidth = 1.4
       ..strokeCap = StrokeCap.round;
     final box = Paint()..color = ink.withValues(alpha: .55);
+    if (side >= 6) {
+      final across = side == 6;
+      for (final t in const [.22, .5, .78]) {
+        if (across) {
+          c.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromCenter(
+                center: Offset(s.width * t, s.height * .5),
+                width: s.width * .14,
+                height: s.height * .54,
+              ),
+              Shape.r(1.5),
+            ),
+            t == .5 ? (Paint()..color = ink) : box,
+          );
+        } else {
+          c.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromCenter(
+                center: Offset(s.width * .5, s.height * t),
+                width: s.width * .54,
+                height: s.height * .14,
+              ),
+              Shape.r(1.5),
+            ),
+            t == .5 ? (Paint()..color = ink) : box,
+          );
+        }
+      }
+      return;
+    }
     final across = side < 3,
         k = side % 3,
         lo = s.width * .2,

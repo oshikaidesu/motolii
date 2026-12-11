@@ -46,6 +46,7 @@ import 'package:motolii/workspace/dock/common/shelf_add.dart'
     show ShelfNameField;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show reloadAgentShelves;
+import 'package:motolii/workspace/timeline/row_flags.dart' show RowFlags;
 import 'package:motolii/workspace/state/document/engine_access.dart';
 import 'package:motolii/workspace/state/inspector/card_guidance.dart'
     show cardGuideOf;
@@ -169,6 +170,9 @@ class _CodePaneState extends State<CodePane> {
       );
     }
     final layer = ws.layers.where((l) => l.id == ws.selected).firstOrNull;
+    final isLocked =
+        ws.selected != null && RowFlags(ws).isEffectivelyLocked(ws.selected!);
+    final multiCount = ws.many.length;
     // The height each cell was dragged to, by layer and card; a cell not in it is as tall as its code.
     final heights = ws.viewOf(_heights, const <String, double>{});
     final cards = valueCards(ws, ws.selected) ?? const <CardDeclaration>[];
@@ -250,8 +254,16 @@ class _CodePaneState extends State<CodePane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PanelHeader(
-          layer?.name ?? 'Stage',
+          layer == null
+              ? 'Stage'
+              : (multiCount > 1
+                    ? '${layer.name} (1 of $multiCount)'
+                    : layer.name),
           trailing: [
+            if (isLocked) ...[
+              Text('Locked', style: TextStyles.micro(Grey.g56)),
+              SizedBox(width: Shape.s(8)),
+            ],
             Text(switch (cells.length) {
               0 => 'no code yet',
               1 => '1 card with code',
@@ -370,20 +382,31 @@ class _CodePaneState extends State<CodePane> {
                                       small: false,
                                     )
                                   : null,
-                              onName: code.named
+                              onName: !isLocked && code.named
                                   ? () => setState(() => _naming = '$t/$title')
                                   : null,
-                              at: effect && stack.length > 1 ? i : null,
+                              at: !isLocked && effect && stack.length > 1
+                                  ? i
+                                  : null,
                               off: off.contains(title),
-                              onEye: effect
+                              onEye: !isLocked && effect
                                   ? () => toggleEffect(ws, t, title)
                                   : null,
-                              onRemove: () => removeCard(ws, t, title, names),
+                              onRemove: isLocked
+                                  ? null
+                                  : () => removeCard(ws, t, title, names),
                             ),
                           );
                         },
                       ),
-                      _AddRow('New expression', _why, add),
+                      if (!isLocked)
+                        _AddRow(
+                          layer == null
+                              ? 'New expression layer'
+                              : 'New expression',
+                          _why,
+                          add,
+                        ),
                     ],
                   ),
                 ),
@@ -451,7 +474,7 @@ class _Cell extends StatefulWidget {
   /// Whether the card is switched off, and what switches it on and off; null for a card with no eye (the Script card).
   final bool off;
   final VoidCallback? onEye;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
 
   @override
   State<_Cell> createState() => _CellState();
@@ -845,10 +868,8 @@ class _CellState extends State<_Cell> {
                 ),
               ),
             ),
-          CardBin(
-            widget.onRemove,
-            key: ValueKey('code-cell-remove:${widget.title}'),
-          ),
+          if (widget.onRemove case final remove?)
+            CardBin(remove, key: ValueKey('code-cell-remove:${widget.title}')),
           if (widget.at != null) const CardGrip(),
         ],
       ),

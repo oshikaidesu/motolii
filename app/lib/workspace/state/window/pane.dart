@@ -2,6 +2,7 @@
 import 'package:docking/docking.dart' show DockingArea;
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/widgets/overlays/action_hints.dart' show PaneSummary;
 import 'package:motolii/widgets/painting/glyphs.dart' show GlyphKind;
 
 /// The strip a tab starts on; [catalog] is on no strip: it is opened inside the Tool Panel.
@@ -25,6 +26,7 @@ class Pane {
     this.iconOnly = false,
     this.tone,
     this.acts = '',
+    this.summary = '',
   });
   final String name;
 
@@ -40,4 +42,11 @@ class Pane {
 
   /// For a catalog row: what it works on.
   final String acts;
+
+  /// One-line summary key (in `paneSummaryLexicon`) or fallback description shown in `ActionHintBar`.
+  final String summary;
+
+  /// Resolved bottom-bar summary metadata for this pane.
+  PaneSummary get paneSummary =>
+      PaneSummary.fromVism(name, fallbackAbout: summary);
 }

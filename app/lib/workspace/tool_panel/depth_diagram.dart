@@ -109,6 +109,7 @@ class _DiagramState extends State<DepthDiagram> {
 
           int? hitSlab(Offset p) {
             for (final s in slabs.reversed) {
+              if (s.depthPx <= 10) continue;
               final (a, b) = map.slabSegment(s);
               if (_distToSegment(p, a, b) <= 9) return s.id;
             }
@@ -299,7 +300,8 @@ class _RadarMap {
   (Offset, Offset) get focusSegment => coneChord(lens.focusUnits);
 
   /// Boxcam frame plane segment across the camera cone at `look`.
-  (Offset, Offset) get frameSegment => coneChord(lens.frameDepth);
+  (Offset, Offset) get frameSegment =>
+      coneChord(lens.frameDepth * math.cos(lens.pitch));
 
   /// Cone-edge handle for dragging focal length.
   Offset get focalKnob => coneChord(lens.frameDepth * .65).$2;

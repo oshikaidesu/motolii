@@ -497,7 +497,7 @@ class _PanesState extends State<Panes> {
           ),
         );
         final tabLead = hasName ? mark : Tip(name, child: mark);
-        return tabLead.withHints(const [
+        return tabLead.withPaneSummary(p.paneSummary).withHints(const [
           ActionHint.lmb('select'),
           ActionHint.drag('dock'),
         ]);
@@ -512,7 +512,7 @@ class _PanesState extends State<Panes> {
             builder: (context, incoming, _) => Stack(
               fit: StackFit.expand,
               children: [
-                Panel(child: p.build()),
+                Panel(child: p.build()).withPaneSummary(p.paneSummary),
                 if (incoming.isNotEmpty)
                   IgnorePointer(
                     child: Container(

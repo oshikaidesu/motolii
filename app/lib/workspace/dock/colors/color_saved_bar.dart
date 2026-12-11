@@ -160,7 +160,9 @@ class ColorSavedBar extends StatelessWidget {
         ),
         SizedBox(width: Shape.s(6)),
         Tip(
-          'Save current color',
+          colors.wheelFrom.contains(' ')
+              ? 'Save current gradient'
+              : 'Save current color',
           child: Chip(
             key: const ValueKey('colour-add'),
             label: '+',
@@ -273,7 +275,7 @@ class PaletteDetails extends StatelessWidget {
 Widget _colourDice(VoidCallback onTap) => IconPress(
   (k) => glyph(Shape.z(22), DicePainter(k, 5, filled: false).paint, k),
   key: const ValueKey('colour-dice'),
-  tip: 'Throw the Shapes Again',
+  tip: 'Shuffle layout',
   onTap: onTap,
   size: Shape.z(22),
   rest: WindowTokens.well,

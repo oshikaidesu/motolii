@@ -270,12 +270,14 @@ class ShelfTile extends StatelessWidget {
   Widget _caption() => Row(
     children: [
       Flexible(
-        child: Text(
-          says ?? item.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyles.label(dockInk(picked, Grey.g76)),
-        ),
+        child:
+            naming ??
+            Text(
+              says ?? item.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyles.label(dockInk(picked, Grey.g76)),
+            ),
       ),
       ...marks,
     ],

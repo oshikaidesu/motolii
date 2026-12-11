@@ -18,6 +18,8 @@ import 'package:motolii/storage/project/project_files.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/overlays/action_hint_bar.dart'
     show ActionHintBar;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt, ActionHintsController, PaneSummary;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/gestures/ime_guard.dart'
     show ImeSafeDismissAction;
@@ -89,10 +91,21 @@ class HomeWindowState extends State<HomeWindow> {
   String? _selected;
   String? _pressed;
   var _pressedAt = DateTime(0);
+  List<ActionHint> _prevBaseline = const [];
+  PaneSummary? _prevBaselinePane;
 
   @override
   void initState() {
     super.initState();
+    final ctrl = ActionHintsController.instance;
+    _prevBaseline = ctrl.baseline;
+    _prevBaselinePane = ctrl.baselinePane;
+    ctrl
+      ..setBaselinePane(const PaneSummary('Home', 'home'))
+      ..setBaseline([
+        if (widget.onClose != null) const ActionHint.esc('close'),
+        ActionHint.key(hostIsMacOS ? '⌘,' : 'Ctrl+,', 'settings'),
+      ]);
     _findText.addListener(_found);
     _read();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -116,6 +129,10 @@ class HomeWindowState extends State<HomeWindow> {
 
   @override
   void dispose() {
+    final ctrl = ActionHintsController.instance;
+    ctrl
+      ..setBaseline(_prevBaseline)
+      ..setBaselinePane(_prevBaselinePane);
     _gridScroll.dispose();
     _findText.dispose();
     super.dispose();
@@ -330,408 +347,439 @@ class HomeWindowState extends State<HomeWindow> {
         child: ColoredBox(
           key: const ValueKey('ws-home'),
           color: ground,
-          child: Stack(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Positioned.fill(
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: HomeCollage(
-                      tones: homeTones(),
-                      ink: Grey.g95,
-                      ground: ground,
-                      keep: Size(side, Shape.z(440)),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: HomeCollage(
+                            tones: homeTones(),
+                            ink: Grey.g95,
+                            ground: ground,
+                            keep: Size(side, Shape.z(440)),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  SizedBox(
-                    width: side,
-                    child: HomeSidebar(
-                      docs: _docs,
-                      samples: _samples,
-                      folder: widget.folder,
-                      selected: hero?.path,
-                      find: _findText,
-                      onChoose: _choose,
-                      onSample: _openSample,
-                      onClose: widget.onClose,
-                      settings: _settings,
-                      onSettings: () => setState(() => _settings = !_settings),
-                    ),
-                  ),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, box) {
-                        final pad = Shape.s(16), gap = Shape.s(10);
-                        final sides = EdgeInsets.only(right: pad);
-                        final heroTall = (box.maxHeight * .26)
-                            .clamp(180.0, 260.0)
-                            .roundToDouble();
-                        final rowTall = ((box.maxWidth - pad) * .13)
-                            .clamp(100.0, 160.0)
-                            .roundToDouble();
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ColoredBox(
-                              color: ground,
-                              child: Padding(
-                                padding: sides.copyWith(
-                                  top: pad,
-                                  bottom: Shape.s(10),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    SizedBox(
-                                      height: heroTall,
-                                      child: Row(
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: side,
+                          child: HomeSidebar(
+                            docs: _docs,
+                            samples: _samples,
+                            folder: widget.folder,
+                            selected: hero?.path,
+                            find: _findText,
+                            onChoose: _choose,
+                            onSample: _openSample,
+                            onClose: widget.onClose,
+                            settings: _settings,
+                            onSettings: () =>
+                                setState(() => _settings = !_settings),
+                          ),
+                        ),
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, box) {
+                              final pad = Shape.s(16), gap = Shape.s(10);
+                              final sides = EdgeInsets.only(right: pad);
+                              final heroTall = (box.maxHeight * .26)
+                                  .clamp(180.0, 260.0)
+                                  .roundToDouble();
+                              final rowTall = ((box.maxWidth - pad) * .13)
+                                  .clamp(100.0, 160.0)
+                                  .roundToDouble();
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ColoredBox(
+                                    color: ground,
+                                    child: Padding(
+                                      padding: sides.copyWith(
+                                        top: pad,
+                                        bottom: Shape.s(10),
+                                      ),
+                                      child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
                                         children: [
-                                          Expanded(
-                                            child: hero == null
-                                                ? HomeEmpty(
-                                                    searching: _find.isNotEmpty,
-                                                    onClearSearch: () {
-                                                      _findText.clear();
-                                                      setState(
-                                                        () => _find = '',
-                                                      );
-                                                    },
-                                                  )
-                                                : HomeHero(
-                                                    d: hero,
-                                                    index: shown.indexOf(hero),
-                                                    note:
-                                                        hero.path == widget.open
-                                                        ? 'Open Now'
-                                                        : hero.path ==
-                                                              widget.lastProject
-                                                        ? 'Last Opened'
-                                                        : 'Preview',
-                                                    action:
-                                                        hero.path == widget.open
-                                                        ? 'Continue Editing →'
-                                                        : 'Open →',
-                                                    onOpen: () => widget.onOpen(
-                                                      hero.path,
-                                                    ),
-                                                  ),
-                                          ),
-                                          SizedBox(width: gap),
                                           SizedBox(
-                                            width: Shape.z(160),
-                                            child: Column(
+                                            height: heroTall,
+                                            child: Row(
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.stretch,
                                               children: [
                                                 Expanded(
-                                                  child: HomeActionCard(
-                                                    key: const ValueKey(
-                                                      'home-new',
-                                                    ),
-                                                    glyph: AppGlyphs.plus,
-                                                    label: 'New Project',
-                                                    solid: true,
-                                                    onTap: widget.onNew,
+                                                  child: hero == null
+                                                      ? HomeEmpty(
+                                                          searching:
+                                                              _find.isNotEmpty,
+                                                          onClearSearch: () {
+                                                            _findText.clear();
+                                                            setState(
+                                                              () => _find = '',
+                                                            );
+                                                          },
+                                                        )
+                                                      : HomeHero(
+                                                          d: hero,
+                                                          index: shown.indexOf(
+                                                            hero,
+                                                          ),
+                                                          note:
+                                                              hero.path ==
+                                                                  widget.open
+                                                              ? 'Open Now'
+                                                              : hero.path ==
+                                                                    widget
+                                                                        .lastProject
+                                                              ? 'Last Opened'
+                                                              : 'Preview',
+                                                          action:
+                                                              hero.path ==
+                                                                  widget.open
+                                                              ? 'Continue Editing →'
+                                                              : 'Open →',
+                                                          onOpen: () =>
+                                                              widget.onOpen(
+                                                                hero.path,
+                                                              ),
+                                                        ),
+                                                ),
+                                                SizedBox(width: gap),
+                                                SizedBox(
+                                                  width: Shape.z(160),
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .stretch,
+                                                    children: [
+                                                      Expanded(
+                                                        child: HomeActionCard(
+                                                          key: const ValueKey(
+                                                            'home-new',
+                                                          ),
+                                                          glyph: AppGlyphs.plus,
+                                                          label: 'New Project',
+                                                          solid: true,
+                                                          onTap: widget.onNew,
+                                                        ),
+                                                      ),
+                                                      if (widget.onFolder !=
+                                                          null) ...[
+                                                        SizedBox(height: gap),
+                                                        Expanded(
+                                                          child: HomeActionCard(
+                                                            key: const ValueKey(
+                                                              'home-folder',
+                                                            ),
+                                                            glyph: AppGlyphs
+                                                                .folder,
+                                                            label:
+                                                                'Change Folder',
+                                                            solid: false,
+                                                            onTap: _pickFolder,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ],
                                                   ),
                                                 ),
-                                                if (widget.onFolder !=
-                                                    null) ...[
-                                                  SizedBox(height: gap),
-                                                  Expanded(
-                                                    child: HomeActionCard(
-                                                      key: const ValueKey(
-                                                        'home-folder',
-                                                      ),
-                                                      glyph: AppGlyphs.folder,
-                                                      label: 'Change Folder',
-                                                      solid: false,
-                                                      onTap: _pickFolder,
-                                                    ),
-                                                  ),
-                                                ],
                                               ],
                                             ),
+                                          ),
+                                          SizedBox(height: Shape.s(10)),
+                                          HomeGridHeader(
+                                            count: shown.length,
+                                            byName: byName,
+                                            listView: listView,
+                                            picked: _picked.length,
+                                            onByDate: () =>
+                                                setState(() => byName = false),
+                                            onByName: () =>
+                                                setState(() => byName = true),
+                                            onListView: (v) =>
+                                                setState(() => listView = v),
+                                            onExport: () =>
+                                                widget.onExport([..._picked]),
+                                            onUnpick: () =>
+                                                setState(_picked.clear),
                                           ),
                                         ],
                                       ),
                                     ),
-                                    SizedBox(height: Shape.s(10)),
-                                    HomeGridHeader(
-                                      count: shown.length,
-                                      byName: byName,
-                                      listView: listView,
-                                      picked: _picked.length,
-                                      onByDate: () =>
-                                          setState(() => byName = false),
-                                      onByName: () =>
-                                          setState(() => byName = true),
-                                      onListView: (v) =>
-                                          setState(() => listView = v),
-                                      onExport: () =>
-                                          widget.onExport([..._picked]),
-                                      onUnpick: () => setState(_picked.clear),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: RawScrollbar(
-                                controller: _gridScroll,
-                                child: listView
-                                    ? ListView.builder(
-                                        controller: _gridScroll,
-                                        primary: false,
-                                        padding: EdgeInsets.only(
-                                          bottom: Shape.s(80),
-                                        ),
-                                        itemCount: shown.length,
-                                        itemExtent: Shape.z(44),
-                                        itemBuilder: (_, i) {
-                                          final d = shown[i];
-                                          final isSelected =
-                                              d.path == hero?.path ||
-                                              _picked.contains(d.path);
-                                          return Padding(
-                                            padding: sides.copyWith(
-                                              bottom: Shape.s(4),
-                                            ),
-                                            child: Pressable(
-                                              onTap: () => tapProject(d),
-                                              builder: (_, hot) => Container(
-                                                padding: EdgeInsets.symmetric(
-                                                  horizontal: Shape.s(8),
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: isSelected
-                                                      ? Grey.g20
-                                                      : (hot
-                                                            ? Grey.g13
-                                                            : Grey.g07),
-                                                  borderRadius: Shape.round(8),
-                                                  border: Border.all(
-                                                    color: isSelected
-                                                        ? WindowTokens.accent
-                                                        : Grey.g20,
+                                  ),
+                                  Expanded(
+                                    child: RawScrollbar(
+                                      controller: _gridScroll,
+                                      child: listView
+                                          ? ListView.builder(
+                                              controller: _gridScroll,
+                                              primary: false,
+                                              padding: EdgeInsets.only(
+                                                bottom: Shape.s(80),
+                                              ),
+                                              itemCount: shown.length,
+                                              itemExtent: Shape.z(44),
+                                              itemBuilder: (_, i) {
+                                                final d = shown[i];
+                                                final isSelected =
+                                                    d.path == hero?.path ||
+                                                    _picked.contains(d.path);
+                                                return Padding(
+                                                  padding: sides.copyWith(
+                                                    bottom: Shape.s(4),
                                                   ),
-                                                ),
-                                                child: Row(
-                                                  children: [
-                                                    ClipRRect(
-                                                      borderRadius: Shape.round(
-                                                        4,
-                                                      ),
-                                                      child: SizedBox(
-                                                        width: Shape.z(44),
-                                                        height: Shape.z(26),
-                                                        child: d.picture != null
-                                                            ? Image(
-                                                                image: imageFile(
-                                                                  d.picture!,
-                                                                  cacheWidth:
-                                                                      96,
-                                                                ),
-                                                                fit: BoxFit
-                                                                    .cover,
-                                                              )
-                                                            : ColoredBox(
-                                                                color: Grey.g13,
-                                                              ),
-                                                      ),
-                                                    ),
-                                                    SizedBox(
-                                                      width: Shape.s(10),
-                                                    ),
-                                                    Expanded(
-                                                      child: Text(
-                                                        d.name,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style:
-                                                            TextStyles.name(
-                                                              Grey.g95,
-                                                            ).copyWith(
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                    Text(
-                                                      homeBytes(d.bytes),
-                                                      style: TextStyles.micro(
-                                                        Grey.g56,
-                                                      ),
-                                                    ),
-                                                    SizedBox(
-                                                      width: Shape.s(10),
-                                                    ),
-                                                    Pressable(
-                                                      onTap: () =>
-                                                          widget.onOpen(d.path),
-                                                      builder: (_, hOpen) => Container(
-                                                        height: Shape.z(24),
-                                                        padding:
-                                                            EdgeInsets.symmetric(
-                                                              horizontal:
-                                                                  Shape.s(6),
-                                                            ),
-                                                        alignment:
-                                                            Alignment.center,
-                                                        child: Text(
-                                                          d.path == widget.open
-                                                              ? 'Open'
-                                                              : 'Open →',
-                                                          style:
-                                                              TextStyles.micro(
-                                                                hOpen
-                                                                    ? Grey.g100
-                                                                    : WindowTokens
-                                                                          .accentInk,
-                                                              ).copyWith(
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w700,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    SizedBox(width: Shape.s(6)),
-                                                    HomeProjectMenu(
-                                                      path: d.path,
-                                                      open:
-                                                          d.path == widget.open,
-                                                      visible: true,
-                                                      onOpen: () =>
-                                                          widget.onOpen(d.path),
-                                                      onSelect: () => setState(
-                                                        () {
+                                                  child: _HomeListRow(
+                                                    doc: d,
+                                                    isOpen:
+                                                        d.path == widget.open,
+                                                    isSelected: isSelected,
+                                                    onTap: () => tapProject(d),
+                                                    onOpen: () =>
+                                                        widget.onOpen(d.path),
+                                                    onSelect: () =>
+                                                        setState(() {
                                                           if (!_picked.remove(
                                                             d.path,
                                                           )) {
                                                             _picked.add(d.path);
                                                           }
-                                                        },
-                                                      ),
-                                                      onExport: () => widget
-                                                          .onExport([d.path]),
-                                                      onDuplicate: () =>
-                                                          _duplicate(d),
-                                                      onTrash: () => _trash(d),
-                                                    ),
-                                                  ],
-                                                ),
+                                                        }),
+                                                    onExport: () => widget
+                                                        .onExport([d.path]),
+                                                    onDuplicate: () =>
+                                                        _duplicate(d),
+                                                    onTrash: () => _trash(d),
+                                                  ),
+                                                );
+                                              },
+                                            )
+                                          : ListView.builder(
+                                              controller: _gridScroll,
+                                              primary: false,
+                                              padding: EdgeInsets.only(
+                                                bottom: Shape.s(80),
                                               ),
+                                              itemCount:
+                                                  (shown.length + 5) ~/ 6,
+                                              itemBuilder: (_, blockIdx) {
+                                                final start = blockIdx * 6;
+                                                final end = math.min(
+                                                  start + 6,
+                                                  shown.length,
+                                                );
+                                                final slice = [
+                                                  for (
+                                                    var i = start;
+                                                    i < end;
+                                                    i++
+                                                  )
+                                                    card(shown[i], i),
+                                                ];
+                                                return Padding(
+                                                  padding: sides,
+                                                  child: homeBentoBlock(
+                                                    slice,
+                                                    blockIdx,
+                                                    rowTall,
+                                                    gap,
+                                                  ),
+                                                );
+                                              },
                                             ),
-                                          );
-                                        },
-                                      )
-                                    : ListView.builder(
-                                        controller: _gridScroll,
-                                        primary: false,
-                                        padding: EdgeInsets.only(
-                                          bottom: Shape.s(80),
-                                        ),
-                                        itemCount: (shown.length + 5) ~/ 6,
-                                        itemBuilder: (_, blockIdx) {
-                                          final start = blockIdx * 6;
-                                          final end = math.min(
-                                            start + 6,
-                                            shown.length,
-                                          );
-                                          final slice = [
-                                            for (var i = start; i < end; i++)
-                                              card(shown[i], i),
-                                          ];
-                                          return Padding(
-                                            padding: sides,
-                                            child: homeBentoBlock(
-                                              slice,
-                                              blockIdx,
-                                              rowTall,
-                                              gap,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              if (_settings)
-                Positioned.fill(
-                  child: Shortcuts(
-                    shortcuts: {
-                      const SingleActivator(LogicalKeyboardKey.escape):
-                          const DismissIntent(),
-                      SingleActivator(
-                        LogicalKeyboardKey.period,
-                        meta: hostIsMacOS,
-                        control: !hostIsMacOS,
-                      ): const DismissIntent(),
-                    },
-                    child: Actions(
-                      actions: {
-                        DismissIntent: ImeSafeDismissAction(
-                          () => setState(() => _settings = false),
-                        ),
-                      },
-                      child: FocusScope(
-                        autofocus: true,
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: ExcludeFocus(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () =>
-                                      setState(() => _settings = false),
-                                  child: ColoredBox(
-                                    color: Grey.g00.withValues(alpha: .45),
+                                    ),
                                   ),
-                                ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_settings)
+                      Positioned.fill(
+                        child: Shortcuts(
+                          shortcuts: {
+                            const SingleActivator(LogicalKeyboardKey.escape):
+                                const DismissIntent(),
+                            SingleActivator(
+                              LogicalKeyboardKey.period,
+                              meta: hostIsMacOS,
+                              control: !hostIsMacOS,
+                            ): const DismissIntent(),
+                          },
+                          child: Actions(
+                            actions: {
+                              DismissIntent: ImeSafeDismissAction(
+                                () => setState(() => _settings = false),
+                              ),
+                            },
+                            child: FocusScope(
+                              autofocus: true,
+                              child: Stack(
+                                children: [
+                                  Positioned.fill(
+                                    child: ExcludeFocus(
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () =>
+                                            setState(() => _settings = false),
+                                        child: ColoredBox(
+                                          color: Grey.g00.withValues(
+                                            alpha: .45,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Center(
+                                    child: HomeSettingsPopover(
+                                      folder: widget.folder,
+                                      onFolder: widget.onFolder != null
+                                          ? _pickFolder
+                                          : null,
+                                      onSkin: (name) =>
+                                          setState(() => ColorTheme.wear(name)),
+                                      onClose: () =>
+                                          setState(() => _settings = false),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            Center(
-                              child: HomeSettingsPopover(
-                                folder: widget.folder,
-                                onFolder: widget.onFolder != null
-                                    ? _pickFolder
-                                    : null,
-                                onSkin: (name) =>
-                                    setState(() => ColorTheme.wear(name)),
-                                onClose: () =>
-                                    setState(() => _settings = false),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
-              const Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: ActionHintBar(),
               ),
+              const ActionHintBar(),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+class _HomeListRow extends StatefulWidget {
+  const _HomeListRow({
+    required this.doc,
+    required this.isOpen,
+    required this.isSelected,
+    required this.onTap,
+    required this.onOpen,
+    required this.onSelect,
+    required this.onExport,
+    required this.onDuplicate,
+    required this.onTrash,
+  });
+
+  final HomeProject doc;
+  final bool isOpen;
+  final bool isSelected;
+  final VoidCallback onTap;
+  final VoidCallback onOpen;
+  final VoidCallback onSelect;
+  final VoidCallback onExport;
+  final VoidCallback onDuplicate;
+  final VoidCallback onTrash;
+
+  @override
+  State<_HomeListRow> createState() => _HomeListRowState();
+}
+
+class _HomeListRowState extends State<_HomeListRow> {
+  final _menu = MenuController();
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.doc;
+    return GestureDetector(
+      onSecondaryTapDown: (_) => _menu.isOpen ? _menu.close() : _menu.open(),
+      child: Pressable(
+        onTap: widget.onTap,
+        builder: (_, hot) => Container(
+          padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+          decoration: BoxDecoration(
+            color: widget.isSelected
+                ? Grey.g20
+                : (hot || _menu.isOpen ? Grey.g13 : Grey.g07),
+            borderRadius: Shape.round(8),
+            border: Border.all(
+              color: widget.isSelected ? WindowTokens.accent : Grey.g20,
+            ),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: Shape.round(4),
+                child: SizedBox(
+                  width: Shape.z(44),
+                  height: Shape.z(26),
+                  child: d.picture != null
+                      ? Image(
+                          image: imageFile(d.picture!, cacheWidth: 96),
+                          fit: BoxFit.cover,
+                        )
+                      : ColoredBox(color: Grey.g13),
+                ),
+              ),
+              SizedBox(width: Shape.s(10)),
+              Expanded(
+                child: Text(
+                  d.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyles.name(Grey.g95)
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              Text(homeBytes(d.bytes), style: TextStyles.micro(Grey.g56)),
+              SizedBox(width: Shape.s(10)),
+              Pressable(
+                onTap: widget.onOpen,
+                builder: (_, hOpen) => Container(
+                  height: Shape.z(24),
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                  alignment: Alignment.center,
+                  child: Text(
+                    widget.isOpen ? 'Continue →' : 'Open →',
+                    style: TextStyles.micro(
+                      hOpen ? Grey.g100 : WindowTokens.accentInk,
+                    ).copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              SizedBox(width: Shape.s(6)),
+              HomeProjectMenu(
+                path: d.path,
+                open: widget.isOpen,
+                controller: _menu,
+                visible: true,
+                onOpen: widget.onOpen,
+                onSelect: widget.onSelect,
+                onExport: widget.onExport,
+                onDuplicate: widget.onDuplicate,
+                onTrash: widget.onTrash,
+                onStateChange: () => setState(() {}),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ).withHints(const [
+      ActionHint.lmb('select'),
+      ActionHint.dblClick('open'),
+      ActionHint.cmd('multiselect'),
+      ActionHint.shift('rangeselect'),
+      ActionHint.rmb('menu'),
+    ]);
   }
 }

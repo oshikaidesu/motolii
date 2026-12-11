@@ -638,8 +638,9 @@ class _EffectsShelfState extends State<EffectsShelf> {
   ) {
     final item = seen[sel.id];
     final req = effectRequirementOf(id: sel.id, said: sel.said, item: item);
+    final rawSummary = item?.about.isNotEmpty == true ? item!.about : sel.said;
     final summary = req.isEmpty
-        ? cleanEffectSummary(item?.about ?? '', name: sel.name)
+        ? cleanEffectSummary(rawSummary, name: sel.name)
         : '';
     final curatedTags = pickCuratedFooterTags(
       listing.tagsById[sel.id] ?? const <String>{},

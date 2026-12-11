@@ -73,6 +73,7 @@ class _Row extends StatelessWidget {
         : (layerWord(ws, t, 'blend').isEmpty
               ? ways.first
               : layerWord(ws, t, 'blend'));
+    final hasMatte = (layerValue(ws, t, 'clip', 0) ?? 0) > 0.5;
 
     Widget buildRow({required bool open, required bool hot}) => Container(
       height: Shape.z(34),
@@ -94,16 +95,36 @@ class _Row extends StatelessWidget {
           SizedBox(width: Shape.s(8)),
           Expanded(
             child: Pressable(
-              cursor: SystemMouseCursors.basic,
+              cursor: SystemMouseCursors.click,
               onTap: () => selectTimelineLayer(ws, l.id),
-              builder: (_, _) => Text(
+              builder: (_, nameHot) => Text(
                 l.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyles.name(ways.isEmpty ? Grey.g56 : Grey.g91),
+                style: TextStyles.name(
+                  ways.isEmpty ? Grey.g56 : (nameHot ? Grey.g100 : Grey.g91),
+                ),
               ),
             ),
           ),
+          if (hasMatte) ...[
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: Shape.s(4),
+                vertical: Shape.s(1),
+              ),
+              decoration: BoxDecoration(
+                color: WindowTokens.accent.withValues(alpha: 0.16),
+                borderRadius: Shape.round(3),
+              ),
+              child: Text(
+                'Matte',
+                style: TextStyles.micro(WindowTokens.accent)
+                    .copyWith(fontSize: TextStyles.px(8)),
+              ),
+            ),
+            SizedBox(width: Shape.s(4)),
+          ],
           if (ways.isNotEmpty) ...[
             // The mode is also shown as text because two small icons can look alike.
             SizedBox(

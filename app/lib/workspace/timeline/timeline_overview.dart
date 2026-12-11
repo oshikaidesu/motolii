@@ -182,5 +182,5 @@ class _OverviewState extends State<TimelineOverview> {
         ),
       ),
     ),
-  ).withHints(const [ActionHint.drag('pan'), ActionHint.drag('zoom')]);
+  ).withHints(const [ActionHint.drag('pan'), ActionHint.lmb('zoom')]);
 }

@@ -1,5 +1,5 @@
 // --title: Stagger
-// --about: Sequence and align selected layers in time (like AE Rift / Motion Stagger).
+// --about: Offset or align selected layer start times in timeline or selection order.
 // --acts: Selection
 // --tone: layout
 
@@ -23,7 +23,7 @@ function render(ctx) {
     ]),
     ui.row([
       ui.number("Step", step, { id: "step", min: 1, max: 120, step: 1, unit: "f" }),
-      ui.select("Order", order, ["top", "bottom", "random"], { id: "order" }),
+      ui.select("Order", order, ["top", "bottom", "selection", "random"], { id: "order" }),
     ]),
     ui.toggle("Start at playhead", fromPlayhead, { id: "fromPlayhead" }),
     ui.row([
@@ -55,9 +55,14 @@ function onAction(action, ctx) {
   }
 
   if (action.id === "stagger") {
+    const layerIndex = {};
+    (ctx.layers || []).forEach((l, idx) => { layerIndex[l.id] = idx; });
     let ids = picked.slice();
     const roll = (Number(st.roll) || 0) + 1;
-    if (st.order === "bottom") ids.reverse();
+    if (st.order === "top" || st.order === "bottom") {
+      ids.sort((a, b) => (layerIndex[a] ?? 0) - (layerIndex[b] ?? 0));
+      if (st.order === "bottom") ids.reverse();
+    }
     if (st.order === "random") {
       let seed = Math.floor((ctx.time || 0) * fps) + ids.length * 31 + roll * 977;
       for (let i = ids.length - 1; i > 0; i--) {

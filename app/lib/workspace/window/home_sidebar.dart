@@ -105,50 +105,70 @@ class HomeSidebar extends StatelessWidget {
           SizedBox(height: Shape.s(24)),
           SizedBox(
             height: Shape.z(34),
-            child: ShelfSearchField(controller: find, hint: 'Search'),
+            child: ShelfSearchField(controller: find, hint: 'Search projects'),
           ),
           SizedBox(height: Shape.s(28)),
           Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                if (samples.isNotEmpty) ...[
-                  Padding(
-                    padding: EdgeInsets.only(left: Shape.s(8)),
-                    child: Text(
-                      'Samples',
-                      style: TextStyles.label(Grey.g56).bold,
-                    ),
-                  ),
-                  SizedBox(height: Shape.s(8)),
-                  for (final s in samples)
-                    HomeSidebarItem(
-                      key: ValueKey('home-sample-${s.name}'),
-                      d: s,
-                      title: sampleTitle(s),
-                      subtitle: 'Sample · click to copy',
-                      selected: false,
-                      onTap: () => onSample?.call(s),
-                    ),
-                  SizedBox(height: Shape.s(18)),
-                ],
-                if (recent.isNotEmpty) ...[
-                  Padding(
-                    padding: EdgeInsets.only(left: Shape.s(8)),
-                    child: Text(
-                      'Recent',
-                      style: TextStyles.label(Grey.g56).bold,
-                    ),
-                  ),
-                  SizedBox(height: Shape.s(8)),
-                  for (final d in recent.take(6))
-                    HomeSidebarItem(
-                      d: d,
-                      selected: d.path == selected,
-                      onTap: () => onChoose(d.path),
-                    ),
-                ],
-              ],
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: find,
+              builder: (_, val, _) {
+                final q = val.text.trim().toLowerCase();
+                final shownSamples = q.isEmpty
+                    ? samples
+                    : [
+                        for (final s in samples)
+                          if (sampleTitle(s).toLowerCase().contains(q) ||
+                              s.name.toLowerCase().contains(q))
+                            s,
+                      ];
+                final shownRecent = q.isEmpty
+                    ? recent
+                    : [
+                        for (final d in recent)
+                          if (d.name.toLowerCase().contains(q)) d,
+                      ];
+                return ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    if (shownSamples.isNotEmpty) ...[
+                      Padding(
+                        padding: EdgeInsets.only(left: Shape.s(8)),
+                        child: Text(
+                          'Samples',
+                          style: TextStyles.label(Grey.g56).bold,
+                        ),
+                      ),
+                      SizedBox(height: Shape.s(8)),
+                      for (final s in shownSamples)
+                        HomeSidebarItem(
+                          key: ValueKey('home-sample-${s.name}'),
+                          d: s,
+                          title: sampleTitle(s),
+                          subtitle: 'Sample · click to copy',
+                          selected: false,
+                          onTap: () => onSample?.call(s),
+                        ),
+                      SizedBox(height: Shape.s(18)),
+                    ],
+                    if (shownRecent.isNotEmpty) ...[
+                      Padding(
+                        padding: EdgeInsets.only(left: Shape.s(8)),
+                        child: Text(
+                          'Recent',
+                          style: TextStyles.label(Grey.g56).bold,
+                        ),
+                      ),
+                      SizedBox(height: Shape.s(8)),
+                      for (final d in shownRecent.take(6))
+                        HomeSidebarItem(
+                          d: d,
+                          selected: d.path == selected,
+                          onTap: () => onChoose(d.path),
+                        ),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
           // On a solid block, so it reads over the collage.

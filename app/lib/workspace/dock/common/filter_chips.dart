@@ -19,6 +19,8 @@ import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 
 import 'package:motolii/workspace/dock/effects/effect_catalog.dart'
@@ -499,306 +501,295 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
         border: Border.all(color: WindowTokens.line),
         boxShadow: WindowTokens.lift,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Flush command-palette search header (zero box-in-box clutter).
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              Shape.s(10),
-              Shape.s(8),
-              Shape.s(10),
-              Shape.s(8),
-            ),
-            child: Row(
-              children: [
-                Glyph(AppGlyphs.search, size: Shape.z(12), color: Grey.g63),
-                SizedBox(width: Shape.s(8)),
-                Expanded(
-                  child: NakedTextField(
-                    key: const ValueKey('ws-tag-browser-search'),
-                    controller: _queryCtrl,
-                    focusNode: _focus,
-                    style: TextStyles.name(Grey.g95),
-                    cursorColor: WindowTokens.accent,
-                    cursorWidth: 1.5,
-                    maxLines: 1,
-                    builder: (_, field, editable) => Stack(
-                      alignment: Alignment.centerLeft,
-                      children: [
-                        if (!field.hasText)
-                          IgnorePointer(
-                            child: Text(
-                              'Search ${widget.chips.length} tags…',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyles.name(Grey.g56),
-                            ),
-                          ),
-                        editable,
-                      ],
-                    ),
-                  ),
+      child:
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Flush command-palette search header (zero box-in-box clutter).
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  Shape.s(10),
+                  Shape.s(8),
+                  Shape.s(10),
+                  Shape.s(8),
                 ),
-                SizedBox(width: Shape.s(6)),
-                Text(
-                  needle.isEmpty
-                      ? '${shown.length}'
-                      : '${rough.isNotEmpty ? '≈ ' : ''}${shown.length}',
-                  style: TextStyles.value(
-                    rough.isNotEmpty ? WindowTokens.accentInk : Grey.g56,
-                  ).copyWith(fontSize: TextStyles.px(10)),
-                ),
-                if (_queryCtrl.text.isNotEmpty) ...[
-                  SizedBox(width: Shape.s(6)),
-                  Pressable(
-                    onTap: _queryCtrl.clear,
-                    builder: (_, h) => Glyph(
-                      AppGlyphs.close,
-                      size: Shape.z(9.5),
-                      color: h ? Grey.g100 : Grey.g56,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          Container(height: 1, color: WindowTokens.line),
-          // Unified monochrome toolbar: segmented scope control + ghost sort toggle.
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              Shape.s(8),
-              Shape.s(6),
-              Shape.s(8),
-              Shape.s(5),
-            ),
-            child: Row(
-              children: [
-                if (hasBothTypes)
-                  Container(
-                    padding: EdgeInsets.all(Shape.s(2)),
-                    decoration: BoxDecoration(
-                      color: WindowTokens.body,
-                      borderRadius: Shape.round(5),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _segTab(
-                          'All',
-                          _scope == _TagScope.all,
-                          () => setState(() {
-                            _scope = _TagScope.all;
-                            _cursor = 0;
-                          }),
-                        ),
-                        _segTab(
-                          '#Tags $hashCount',
-                          _scope == _TagScope.tags,
-                          () => setState(() {
-                            _scope = _TagScope.tags;
-                            _cursor = 0;
-                          }),
-                          markColor: WindowTokens.seiji,
-                          isHash: true,
-                        ),
-                        _segTab(
-                          'Kinds $kindCount',
-                          _scope == _TagScope.kinds,
-                          () => setState(() {
-                            _scope = _TagScope.kinds;
-                            _cursor = 0;
-                          }),
-                          markColor: WindowTokens.usuki,
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  Text(
-                    _sort == _TagSort.popular ? 'Popular' : 'A–Z',
-                    style: TextStyles.micro(Grey.g56),
-                  ),
-                const Spacer(),
-                Pressable(
-                  key: const ValueKey('ws-tag-browser-sort'),
-                  onTap: () => setState(() {
-                    _sort = _sort == _TagSort.popular
-                        ? _TagSort.alpha
-                        : _TagSort.popular;
-                    _cursor = 0;
-                    if (_scroll.hasClients) _scroll.jumpTo(0);
-                  }),
-                  builder: (_, h) => Container(
-                    height: Shape.z(20),
-                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: h ? WindowTokens.raised : null,
-                      borderRadius: Shape.round(4),
-                    ),
-                    child: Text(
-                      _sort == _TagSort.popular ? 'Popular ↓' : 'A–Z ↓',
-                      style: TextStyles.micro(h ? Grey.g95 : Grey.g63)
-                          .copyWith(fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // Active filter pill (monochrome surface, zero muddy tint).
-          if (widget.active != 'All')
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                Shape.s(10),
-                0,
-                Shape.s(10),
-                Shape.s(5),
-              ),
-              child: Row(
-                children: [
-                  Text('Active', style: TextStyles.micro(Grey.g56)),
-                  SizedBox(width: Shape.s(6)),
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: Shape.s(6),
-                      vertical: Shape.s(2),
-                    ),
-                    decoration: BoxDecoration(
-                      color: WindowTokens.raised,
-                      borderRadius: Shape.round(4),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          widget.active,
-                          style: TextStyles.micro(Grey.g95)
-                              .copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        SizedBox(width: Shape.s(5)),
-                        Pressable(
-                          onTap: () => widget.onPick('All'),
-                          builder: (_, h) => Glyph(
-                            AppGlyphs.close,
-                            size: Shape.z(8),
-                            color: h ? Grey.g100 : Grey.g56,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          // Main virtualized list + floating A–Z quick-jump index rail.
-          Expanded(
-            child: shown.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'No matching tags',
-                          style: TextStyles.label(Grey.g63),
-                        ),
-                        SizedBox(height: Shape.s(6)),
-                        Pressable(
-                          onTap: () {
-                            _queryCtrl.clear();
-                            setState(() => _scope = _TagScope.all);
-                          },
-                          builder: (_, h) => Text(
-                            'Reset filter',
-                            style: TextStyles.micro(h ? Grey.g100 : Grey.g76)
-                                .copyWith(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                : Padding(
-                    padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: RawScrollbar(
-                            controller: _scroll,
-                            thumbVisibility: shown.length > 14,
-                            thickness: 3,
-                            radius: const Radius.circular(2),
-                            child: ListView.builder(
-                              controller: _scroll,
-                              padding: EdgeInsets.only(
-                                right: shown.length > 14 ? Shape.s(6) : 0,
+                child: Row(
+                  children: [
+                    Glyph(AppGlyphs.search, size: Shape.z(12), color: Grey.g63),
+                    SizedBox(width: Shape.s(8)),
+                    Expanded(
+                      child: NakedTextField(
+                        key: const ValueKey('ws-tag-browser-search'),
+                        controller: _queryCtrl,
+                        focusNode: _focus,
+                        style: TextStyles.name(Grey.g95),
+                        cursorColor: WindowTokens.accent,
+                        cursorWidth: 1.5,
+                        maxLines: 1,
+                        builder: (_, field, editable) => Stack(
+                          alignment: Alignment.centerLeft,
+                          children: [
+                            if (!field.hasText)
+                              IgnorePointer(
+                                child: Text(
+                                  'Search ${widget.chips.length} tags…',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyles.name(Grey.g56),
+                                ),
                               ),
-                              itemCount: shown.length,
-                              itemExtent: _rowHeight,
-                              itemBuilder: (_, i) {
-                                final (name, count) = shown[i];
-                                final active = name == widget.active;
-                                final focused = i == safeCursor;
-                                final isTag = _isHashTag(name);
-                                final bare = _bare(name);
-                                final ratio =
-                                    (name == 'All' ||
-                                        count == null ||
-                                        logMax <= 0)
-                                    ? 0.0
-                                    : (math.log(count + 1) / logMax).clamp(
-                                        0.0,
-                                        1.0,
-                                      );
-                                return _TagRow(
-                                  name: name,
-                                  bare: bare,
-                                  isTag: isTag,
-                                  count: count,
-                                  ratio: ratio,
-                                  needle: needle,
-                                  rough: rough.contains(name),
-                                  active: active,
-                                  focused: focused,
-                                  onTap: () => widget.onPick(name),
-                                );
-                              },
-                            ),
-                          ),
+                            editable,
+                          ],
                         ),
-                        if (jumpIndex.length >= 4) ...[
-                          SizedBox(width: Shape.s(2)),
-                          _AlphaJumpRail(
-                            entries: jumpIndex,
-                            onJump: (row) {
-                              setState(() => _cursor = row);
-                              _scrollToIndex(row, jumpTop: true);
-                            },
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
+                    SizedBox(width: Shape.s(6)),
+                    Text(
+                      needle.isEmpty
+                          ? '${shown.length}'
+                          : '${rough.isNotEmpty ? '≈ ' : ''}${shown.length}',
+                      style: TextStyles.value(
+                        rough.isNotEmpty ? WindowTokens.accentInk : Grey.g56,
+                      ).copyWith(fontSize: TextStyles.px(10)),
+                    ),
+                    if (_queryCtrl.text.isNotEmpty) ...[
+                      SizedBox(width: Shape.s(6)),
+                      Pressable(
+                        onTap: _queryCtrl.clear,
+                        builder: (_, h) => Glyph(
+                          AppGlyphs.close,
+                          size: Shape.z(9.5),
+                          color: h ? Grey.g100 : Grey.g56,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Container(height: 1, color: WindowTokens.line),
+              // Unified monochrome toolbar: segmented scope control + ghost sort toggle.
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  Shape.s(8),
+                  Shape.s(6),
+                  Shape.s(8),
+                  Shape.s(5),
+                ),
+                child: Row(
+                  children: [
+                    if (hasBothTypes)
+                      Container(
+                        padding: EdgeInsets.all(Shape.s(2)),
+                        decoration: BoxDecoration(
+                          color: WindowTokens.body,
+                          borderRadius: Shape.round(5),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _segTab(
+                              'All',
+                              _scope == _TagScope.all,
+                              () => setState(() {
+                                _scope = _TagScope.all;
+                                _cursor = 0;
+                              }),
+                            ),
+                            _segTab(
+                              '#Tags $hashCount',
+                              _scope == _TagScope.tags,
+                              () => setState(() {
+                                _scope = _TagScope.tags;
+                                _cursor = 0;
+                              }),
+                              markColor: WindowTokens.seiji,
+                              isHash: true,
+                            ),
+                            _segTab(
+                              'Kinds $kindCount',
+                              _scope == _TagScope.kinds,
+                              () => setState(() {
+                                _scope = _TagScope.kinds;
+                                _cursor = 0;
+                              }),
+                              markColor: WindowTokens.usuki,
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Text(
+                        _sort == _TagSort.popular ? 'Popular' : 'A–Z',
+                        style: TextStyles.micro(Grey.g56),
+                      ),
+                    const Spacer(),
+                    Pressable(
+                      key: const ValueKey('ws-tag-browser-sort'),
+                      onTap: () => setState(() {
+                        _sort = _sort == _TagSort.popular
+                            ? _TagSort.alpha
+                            : _TagSort.popular;
+                        _cursor = 0;
+                        if (_scroll.hasClients) _scroll.jumpTo(0);
+                      }),
+                      builder: (_, h) => Container(
+                        height: Shape.z(20),
+                        padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: h ? WindowTokens.raised : null,
+                          borderRadius: Shape.round(4),
+                        ),
+                        child: Text(
+                          _sort == _TagSort.popular ? 'Popular ↓' : 'A–Z ↓',
+                          style: TextStyles.micro(h ? Grey.g95 : Grey.g63)
+                              .copyWith(fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Active filter pill (monochrome surface, zero muddy tint).
+              if (widget.active != 'All')
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    Shape.s(10),
+                    0,
+                    Shape.s(10),
+                    Shape.s(5),
                   ),
-          ),
-          // Minimal hairline footer with crisp keycap hints.
-          Container(height: 1, color: WindowTokens.line),
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: Shape.s(10),
-              vertical: Shape.s(5),
-            ),
-            child: Row(
-              children: [
-                _keyHint('↑↓', 'move'),
-                SizedBox(width: Shape.s(10)),
-                _keyHint('↵', 'pick'),
-                SizedBox(width: Shape.s(10)),
-                _keyHint('esc', 'close'),
-              ],
-            ),
-          ),
-        ],
-      ),
+                  child: Row(
+                    children: [
+                      Text('Active', style: TextStyles.micro(Grey.g56)),
+                      SizedBox(width: Shape.s(6)),
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: Shape.s(6),
+                          vertical: Shape.s(2),
+                        ),
+                        decoration: BoxDecoration(
+                          color: WindowTokens.raised,
+                          borderRadius: Shape.round(4),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              widget.active,
+                              style: TextStyles.micro(Grey.g95)
+                                  .copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            SizedBox(width: Shape.s(5)),
+                            Pressable(
+                              onTap: () => widget.onPick('All'),
+                              builder: (_, h) => Glyph(
+                                AppGlyphs.close,
+                                size: Shape.z(8),
+                                color: h ? Grey.g100 : Grey.g56,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              // Main virtualized list + floating A–Z quick-jump index rail.
+              Expanded(
+                child: shown.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'No matching tags',
+                              style: TextStyles.label(Grey.g63),
+                            ),
+                            SizedBox(height: Shape.s(6)),
+                            Pressable(
+                              onTap: () {
+                                _queryCtrl.clear();
+                                setState(() => _scope = _TagScope.all);
+                              },
+                              builder: (_, h) => Text(
+                                'Reset filter',
+                                style: TextStyles.micro(
+                                  h ? Grey.g100 : Grey.g76,
+                                ).copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Padding(
+                        padding: EdgeInsets.symmetric(horizontal: Shape.s(5)),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: RawScrollbar(
+                                controller: _scroll,
+                                thumbVisibility: shown.length > 14,
+                                thickness: 3,
+                                radius: const Radius.circular(2),
+                                child: ListView.builder(
+                                  controller: _scroll,
+                                  padding: EdgeInsets.only(
+                                    right: shown.length > 14 ? Shape.s(6) : 0,
+                                  ),
+                                  itemCount: shown.length,
+                                  itemExtent: _rowHeight,
+                                  itemBuilder: (_, i) {
+                                    final (name, count) = shown[i];
+                                    final active = name == widget.active;
+                                    final focused = i == safeCursor;
+                                    final isTag = _isHashTag(name);
+                                    final bare = _bare(name);
+                                    final ratio =
+                                        (name == 'All' ||
+                                            count == null ||
+                                            logMax <= 0)
+                                        ? 0.0
+                                        : (math.log(count + 1) / logMax).clamp(
+                                            0.0,
+                                            1.0,
+                                          );
+                                    return _TagRow(
+                                      name: name,
+                                      bare: bare,
+                                      isTag: isTag,
+                                      count: count,
+                                      ratio: ratio,
+                                      needle: needle,
+                                      rough: rough.contains(name),
+                                      active: active,
+                                      focused: focused,
+                                      onTap: () => widget.onPick(name),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            if (jumpIndex.length >= 4) ...[
+                              SizedBox(width: Shape.s(2)),
+                              _AlphaJumpRail(
+                                entries: jumpIndex,
+                                onJump: (row) {
+                                  setState(() => _cursor = row);
+                                  _scrollToIndex(row, jumpTop: true);
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+              ),
+            ],
+          ).withHints(const [
+            ActionHint.arrows('move'),
+            ActionHint.enter('pick'),
+            ActionHint.esc('close'),
+          ]),
     );
   }
 
@@ -868,32 +859,6 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
         ),
       );
     },
-  );
-
-  Widget _keyHint(String key, String label) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: Shape.s(4),
-          vertical: Shape.s(1),
-        ),
-        decoration: BoxDecoration(
-          color: WindowTokens.well,
-          borderRadius: Shape.round(3),
-        ),
-        child: Text(
-          key,
-          style: TextStyles.micro(Grey.g63)
-              .copyWith(fontSize: TextStyles.px(8.5), height: 1.1),
-        ),
-      ),
-      SizedBox(width: Shape.s(4)),
-      Text(
-        label,
-        style: TextStyles.micro(Grey.g56).copyWith(fontSize: TextStyles.px(9)),
-      ),
-    ],
   );
 }
 

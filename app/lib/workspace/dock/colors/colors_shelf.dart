@@ -8,6 +8,7 @@ import 'package:motolii/inspector/cards/text/text_ranges.dart'
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/widgets/overlays/action_hints.dart'
     show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/primitives/controls.dart'
@@ -326,16 +327,19 @@ class _ColorsShelfState extends State<ColorsShelf> {
                   onChanged: (i) => c.ws.aim = i == 1 ? 'stroke' : 'fill',
                 ),
               ],
-              SizedBox(width: Shape.s(6)),
-              IconPress(
-                (col) => glyph(13, (cv, s) => _drawEyedropper(cv, s, col), col),
-                key: const ValueKey('colour-sample'),
-                tip: 'Eyedropper',
-                onTap: () => commands.sample(),
-                size: Shape.z(22),
-                rest: WindowTokens.well,
-                ink: Grey.g76,
-              ),
+              if (hostIsMacOS) ...[
+                SizedBox(width: Shape.s(6)),
+                IconPress(
+                  (col) =>
+                      glyph(13, (cv, s) => _drawEyedropper(cv, s, col), col),
+                  key: const ValueKey('colour-sample'),
+                  tip: 'Eyedropper',
+                  onTap: () => commands.sample(),
+                  size: Shape.z(22),
+                  rest: WindowTokens.well,
+                  ink: Grey.g76,
+                ),
+              ],
             ],
           ),
           if (strokeWidthZero)

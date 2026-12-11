@@ -29,6 +29,8 @@ import 'package:motolii/workspace/state/document/command_writes.dart'
     show keepLook;
 import 'package:motolii/workspace/state/effects.dart';
 import 'package:motolii/workspace/state/document/engine_access.dart';
+import 'package:motolii/workspace/state/media/create_service.dart'
+    show addElement;
 import 'package:motolii/workspace/state/media/shelf_reads.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 
@@ -184,16 +186,41 @@ class _LooksShelfState extends State<LooksShelf> {
     c.ws.reread();
   }
 
-  void _openMenu(Offset at, String name, String file) {
+  void _applyEntry(String file, {required bool isElement}) {
+    final ws = c.ws;
+    if (isElement) {
+      ws.after(
+        addElement(ws, file, ws.frame / ws.composition.frameRate),
+        null,
+        (made) => ws.select(made),
+      );
+      return;
+    }
+    ws.lookPut(file);
+  }
+
+  void _openMenu(
+    Offset at,
+    String name,
+    String file, {
+    required bool isElement,
+  }) {
     final ws = c.ws;
     final userOwned = isUserLookFile(file);
     final box = _menu.currentContext?.findRenderObject() as RenderBox?;
     _menu.currentState?.show(box?.globalToLocal(at) ?? Offset.zero, [
-      ContextMenuItem('Apply', () => ws.lookPut(file)),
-      ContextMenuItem(
-        'Apply to New Layer',
-        () => ws.lookPut(file, newLayer: true),
-      ),
+      if (isElement)
+        ContextMenuItem(
+          'Place Element',
+          () => _applyEntry(file, isElement: true),
+        )
+      else ...[
+        ContextMenuItem('Apply', () => ws.lookPut(file)),
+        ContextMenuItem(
+          'Apply to New Layer',
+          () => ws.lookPut(file, newLayer: true),
+        ),
+      ],
       if (userOwned) ...[
         const ContextMenuItem.rule(),
         ContextMenuItem('Rename…', () => setState(() => _renaming = file)),
@@ -287,9 +314,10 @@ class _LooksShelfState extends State<LooksShelf> {
         ),
       ].where((e) => e.$2.isNotEmpty).toList();
     }
-    // Filter by chip.
+    // Filter by chip; if the active chip has no remaining entries (e.g. after deleting the last one), fall back to all.
     if (c.chip != 'All') {
-      filtered = filtered.where((e) => e.$1 == c.chip).toList();
+      final byChip = filtered.where((e) => e.$1 == c.chip).toList();
+      if (byChip.isNotEmpty) filtered = byChip;
     }
     final selEntry = <(String, String, bool)>[
       for (final (group, items) in filtered)
@@ -414,8 +442,16 @@ class _LooksShelfState extends State<LooksShelf> {
                                             )
                                           : null,
                                       onTap: () => c.pick(file),
-                                      onApply: () => ws.lookPut(file),
-                                      onMenu: (at) => _openMenu(at, name, file),
+                                      onApply: () => _applyEntry(
+                                        file,
+                                        isElement: isElement,
+                                      ),
+                                      onMenu: (at) => _openMenu(
+                                        at,
+                                        name,
+                                        file,
+                                        isElement: isElement,
+                                      ),
                                     );
                                     if (!pickedTile) {
                                       return ShelfScrollReveal(
@@ -461,7 +497,8 @@ class _LooksShelfState extends State<LooksShelf> {
                 ),
                 title: sel.$1,
                 meta: sel.$3 ? 'Element' : 'Look',
-                action: 'Apply',
+                action: sel.$3 ? 'Place' : 'Apply',
+                fresh: sel.$3,
                 more: Padding(
                   padding: EdgeInsets.only(right: Shape.s(4)),
                   child: Builder(
@@ -475,11 +512,12 @@ class _LooksShelfState extends State<LooksShelf> {
                         ),
                         sel.$1,
                         sel.$2,
+                        isElement: sel.$3,
                       ),
                     ),
                   ),
                 ),
-                onAction: () => ws.lookPut(sel.$2),
+                onAction: () => _applyEntry(sel.$2, isElement: sel.$3),
               );
             },
           ),

@@ -727,16 +727,19 @@ class _InspectorPanelState extends State<InspectorPane> {
           kind: k,
           cards: shownCards,
           title: l?.name,
-          movable: isMulti || !own || l == null
+          movable: isMulti || !own
               ? const []
-              : effectTitles(ws, l.id), // (its effects, up or down their stack)
+              : effectTitles(
+                  ws,
+                  l?.id ?? 0,
+                ), // (its effects, up or down their stack)
           moreCards: isMulti || !own || l == null
               ? const []
               : [
                   for (final c in moreCardTitles(ws, l.id))
                     if (l.kind != LayerKind.audio || c == 'Media') c,
                 ], // (a sound's speed, Alight Motion's; nothing else)
-          cardsOff: isMulti || l == null ? const [] : effectsOff(ws, l.id),
+          cardsOff: isMulti ? const [] : effectsOff(ws, l?.id ?? 0),
           pickedCount: isMulti ? activeIds.length : (l != null ? 1 : 0),
           totalPickedCount: scope.totalPicked,
           multiKinds: scope.buckets,
@@ -754,9 +757,9 @@ class _InspectorPanelState extends State<InspectorPane> {
               : const [],
         ),
         actions: CardActions(
-          onCardMove: isMulti || !own || l == null
+          onCardMove: isMulti || !own
               ? null
-              : (title, by) => moveEffect(ws, l.id, title, by),
+              : (title, by) => moveEffect(ws, l?.id ?? 0, title, by),
           onSum: (sum) => workOutSum(ws, sum),
           onMoreCard: isMulti || !own || l == null
               ? null
@@ -772,9 +775,9 @@ class _InspectorPanelState extends State<InspectorPane> {
                   ws.front('Effects');
                   ws.requests.askDockSearch();
                 },
-          onCardRemove: isMulti || l == null
+          onCardRemove: isMulti
               ? null
-              : (title, names) => removeCard(ws, l.id, title, names),
+              : (title, names) => removeCard(ws, l?.id ?? 0, title, names),
           canHideCard: isMulti || !own || l == null
               ? null
               : (title) => isMoreCardAsked(ws, l.id, title),
@@ -849,33 +852,36 @@ class _InspectorPanelState extends State<InspectorPane> {
               ),
             );
           },
-          onCardEye: isMulti || l == null
+          onCardEye: isMulti
               ? null
-              : (title) => toggleEffect(ws, l.id, title),
-          onCardDuplicate: isMulti || l == null
+              : (title) => toggleEffect(ws, l?.id ?? 0, title),
+          onCardDuplicate: isMulti
               ? null
-              : (title) => duplicateEffect(ws, l.id, title),
+              : (title) => duplicateEffect(ws, l?.id ?? 0, title),
           onCardInfo: (title) => ws.notice = aboutEffect(ws, title).isEmpty
-              ? '$title: no words of its maker\'s'
-              : '$title: ${aboutEffect(ws, title)}', // (in its maker's words, as the shelf searches them)
+              ? '$title: no description'
+              : '$title: ${aboutEffect(ws, title)}',
           onCardSave: isMulti || l == null
               ? null
               : (title, names) => keepCardPreset(ws, l.id, title, names),
-          onCardReset: !own || l == null
+          onCardReset: !own
               ? null
-              : (names) => resetCardValues(ws, l.id, names),
-          onCardCopy: isMulti || !own || l == null
+              : (names) => resetCardValues(ws, l?.id ?? 0, names),
+          onCardCopy: isMulti || !own
               ? null
               : (names) => copyCardValues(
                   ws,
-                  l.id,
+                  l?.id ?? 0,
                   names,
                   WorkspaceState.clipboard('card'),
                 ), // (that card's values alone: Alight Motion's copy of one effect)
-          onCardPaste: isMulti || !own || l == null
+          onCardPaste: isMulti || !own
               ? null
-              : () =>
-                    pasteCardValues(ws, l.id, WorkspaceState.clipboard('card')),
+              : () => pasteCardValues(
+                  ws,
+                  l?.id ?? 0,
+                  WorkspaceState.clipboard('card'),
+                ),
           shapeSvg: l == null ? null : () => shapeSvgOf(ws, l.id),
           fontMeta: (path) => fontMetaOf(ws, path),
           fontAlternates: (path, words) => fontAlternatesOf(ws, path, words),

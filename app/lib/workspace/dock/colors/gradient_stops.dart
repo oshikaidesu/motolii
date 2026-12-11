@@ -126,10 +126,19 @@ class _GradientStopsState extends State<GradientStops> {
       focusNode: _focus,
       skipTraversal: true,
       onKeyEvent: (_, e) {
-        if (e is KeyDownEvent &&
-            e.logicalKey == LogicalKeyboardKey.escape &&
-            _held != null) {
+        if (e is! KeyDownEvent) return KeyEventResult.ignored;
+        if (e.logicalKey == LogicalKeyboardKey.escape && _held != null) {
           _cancelDrag();
+          return KeyEventResult.handled;
+        }
+        if ((e.logicalKey == LogicalKeyboardKey.delete ||
+                e.logicalKey == LogicalKeyboardKey.backspace) &&
+            _held == null &&
+            widget.stops.length > 2) {
+          final idx = widget.colors.stop.clamp(0, widget.stops.length - 1);
+          final next = [...widget.stops]..removeAt(idx);
+          widget.onChanged(next);
+          widget.onPick(idx.clamp(0, next.length - 1));
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;

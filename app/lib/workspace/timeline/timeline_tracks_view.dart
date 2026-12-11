@@ -121,8 +121,8 @@ mixin TimelineTracksView<T extends StatefulWidget>
                       ),
                     ),
                   ).withHints(const [
-                    ActionHint.lmb('playhead'),
-                    ActionHint.drag('zoom'),
+                    ActionHint.lmb('scrubtime'),
+                    ActionHint.drag('vzoom'),
                     ActionHint.alt('select'),
                     ActionHint.dblClick('reset'),
                     ActionHint.rmb('menu'),
@@ -158,12 +158,14 @@ mixin TimelineTracksView<T extends StatefulWidget>
                               }
                             },
                             onPointerUp: (_) {
-                              if (_midPanning)
+                              if (_midPanning) {
                                 setState(() => _midPanning = false);
+                              }
                             },
                             onPointerCancel: (_) {
-                              if (_midPanning)
+                              if (_midPanning) {
                                 setState(() => _midPanning = false);
+                              }
                             },
                             child: MouseRegion(
                               cursor: _midPanning

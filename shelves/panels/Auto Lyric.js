@@ -261,9 +261,11 @@ function render(ctx) {
   const st = _state(ctx);
   const lang = (ctx && ctx.lang) === "ja" ? "ja" : "en";
   const t = COPY[lang];
+  const pickedLayers = (ctx.layers || []).filter((l) => (ctx.selected || []).includes(l.id));
+  const textTargets = pickedLayers.filter((l) => l.kind === "text");
   const active = _activeTextLayer(ctx);
   const isText = !!active && active.kind === "text";
-  const hasTexflow = !!active && String(active.fx || "").indexOf("texflow.js") >= 0;
+  const needsTexflow = textTargets.some((l) => String(l.fx || "").indexOf("texflow.js") < 0);
   const pickedCount = (ctx.selected || []).length;
   const parts = _explodedChildren(ctx, active);
 
@@ -379,13 +381,13 @@ function render(ctx) {
         ])
       : ui.spacer(0),
 
-    // Only show Attach/Apply when the selected layer does not yet run live texflow; otherwise every control applies immediately.
+    // Only show Attach/Apply when at least one selected text layer does not yet run live texflow; otherwise every control applies immediately.
     ui.row([
-      ...(!hasTexflow
+      ...(needsTexflow || textTargets.length === 0
         ? [
             ui.button(t.apply, "apply", {
               accent: true,
-              disabled: pickedCount === 0,
+              disabled: textTargets.length === 0,
               style: btnActive,
             }),
           ]
@@ -420,6 +422,7 @@ function render(ctx) {
         "bake_parts",
         { disabled: parts.length === 0, style: parts.length > 0 ? btnActive : btnSub }
       ),
+      ui.text(lang === "ja" ? "座布団カラー" : "Zabuton Color", { muted: true }),
       ui.grid(
         ZABUTON_COLORS.map((hex) =>
           ui.swatch(hex, { id: "zabuton_color:" + hex, active: st.zabutonColor === hex })
@@ -493,9 +496,6 @@ function onAction(action, ctx) {
     return res;
   }
 
-  if (id === "toggle_lang") {
-    return { state: Object.assign({}, st, { lang: st.lang === "ja" ? "en" : "ja" }) };
-  }
   if (id === "lyricText") {
     return { state: Object.assign({}, st, { lyricText: String(action.value ?? "") }) };
   }
@@ -541,6 +541,9 @@ function onAction(action, ctx) {
     const patch = handle === 1
       ? { x1: Number(bx.toFixed(2)), y1: Number(by.toFixed(2)) }
       : { x2: Number(bx.toFixed(2)), y2: Number(by.toFixed(2)) };
+    if (ptr.phase === "cancel") {
+      return { state: Object.assign({}, st, { handle: 0 }) };
+    }
     const nextHandle = ptr.phase === "up" ? 0 : handle;
     const res = commitParam(patch);
     res.state.handle = nextHandle;
@@ -561,14 +564,15 @@ function onAction(action, ctx) {
   }
 
   if (id === "apply") {
-    if (picked.length === 0) return { notice: "Select a text layer first" };
+    const textPicked = picked.filter((l) => l.kind === "text");
+    if (textPicked.length === 0) return { notice: "Select a text layer first" };
     let ops = [];
-    for (const l of picked) {
+    for (const l of textPicked) {
       ops = ops.concat(_texflowOpsForLayer(l.id, st, l.fx));
     }
     return {
       ops: ops,
-      notice: "Applied Auto Lyric (" + MODES[Math.round(Number(st.mode))] + ") to " + picked.length + " layer(s)",
+      notice: "Applied Auto Lyric (" + MODES[Math.round(Number(st.mode))] + ") to " + textPicked.length + " text layer(s)",
     };
   }
 

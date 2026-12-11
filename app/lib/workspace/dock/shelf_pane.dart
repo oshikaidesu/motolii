@@ -112,7 +112,9 @@ class _ShelfPaneState extends State<ShelfPane> {
     'Fonts' => ws.layer?.kind == LayerKind.text ? ws.selected : null,
     'Create' || 'Looks' => ws.selected != null,
     'Media' =>
-      (ws.view['dock.Media'] as ShelfMemory?)?.sel != null ? ws.selected : null,
+      (ws.view['dock.Media'] as ShelfMemory?)?.sel['Media'] != null
+          ? ws.selected
+          : null,
     _ => ws.selected,
   };
   void _later() {
@@ -295,36 +297,38 @@ class _ShelfPaneState extends State<ShelfPane> {
               ],
               // Lit while tiles are being drawn. A click draws the selected tile again, or all of them when none is selected.
               if (name == 'Effects') ...[
-                IconPress(
-                  (col) => CustomPaint(
-                    size: Size.square(Shape.z(14)),
-                    painter: DicePainter(
-                      col,
-                      (_mem.fxOrderSeed % 6) + 1,
-                      filled: false,
+                if (!_mem.mapped.contains('Effects')) ...[
+                  IconPress(
+                    (col) => CustomPaint(
+                      size: Size.square(Shape.z(14)),
+                      painter: DicePainter(
+                        col,
+                        (_mem.fxOrderSeed % 6) + 1,
+                        filled: false,
+                      ),
                     ),
+                    key: const ValueKey('ws-fx-shuffle'),
+                    tip: 'Shuffle effect order',
+                    on: !_mem.fxAlpha,
+                    onTap: () => setState(() {
+                      _mem.fxAlpha = false;
+                      _mem.fxOrderSeed++;
+                    }),
                   ),
-                  key: const ValueKey('ws-fx-shuffle'),
-                  tip: 'Shuffle effect order',
-                  on: !_mem.fxAlpha,
-                  onTap: () => setState(() {
-                    _mem.fxAlpha = false;
-                    _mem.fxOrderSeed++;
-                  }),
-                ),
-                IconPress(
-                  (col) => Text(
-                    'AZ',
-                    style: TextStyles.micro(col)
-                        .copyWith(fontWeight: FontWeight.w700),
+                  IconPress(
+                    (col) => Text(
+                      'AZ',
+                      style: TextStyles.micro(col)
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    key: const ValueKey('ws-fx-sort'),
+                    tip: _mem.fxAlpha
+                        ? 'Sorted A–Z (click for discovery order)'
+                        : 'Sort A–Z',
+                    on: _mem.fxAlpha,
+                    onTap: () => setState(() => _mem.fxAlpha = !_mem.fxAlpha),
                   ),
-                  key: const ValueKey('ws-fx-sort'),
-                  tip: _mem.fxAlpha
-                      ? 'Sorted A–Z (click for discovery order)'
-                      : 'Sort A–Z',
-                  on: _mem.fxAlpha,
-                  onTap: () => setState(() => _mem.fxAlpha = !_mem.fxAlpha),
-                ),
+                ],
                 ListenableBuilder(
                   listenable: EffectTiles.progress,
                   builder: (context, _) => IconPress(

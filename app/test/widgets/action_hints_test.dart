@@ -16,6 +16,7 @@ void main() {
   setUp(() {
     ActionHintsController.instance.clear();
     ActionHintsController.instance.setBaseline(const []);
+    ActionHintsController.instance.setBaselinePane(null);
     GuideTranslator.targetLocaleOverride = 'en';
     ActionHintsController.instance.syncLanguage();
   });
@@ -23,6 +24,7 @@ void main() {
   tearDown(() {
     ActionHintsController.instance.clear();
     ActionHintsController.instance.setBaseline(const []);
+    ActionHintsController.instance.setBaselinePane(null);
     GuideTranslator.targetLocaleOverride = null;
     ActionHintsController.instance.syncLanguage();
   });
@@ -292,6 +294,122 @@ void main() {
         expect(find.text('10× Coarse'), findsOneWidget);
         expect(find.text('Reset'), findsOneWidget);
         expect(find.text('Cancel'), findsNothing);
+
+        await pointer.removePointer();
+      },
+    );
+
+    test('PaneSummary resolves all 7 languages and Vism custom about maps', () {
+      const langs = ['en', 'ja', 'ko', 'zh', 'es', 'fr', 'de'];
+      for (final key in const [
+        'media',
+        'effects',
+        'fonts',
+        'colors',
+        'create',
+        'looks',
+        'stage',
+        'camera view',
+        'inspector',
+        'agent',
+        'timeline',
+        'code',
+        'ease',
+        'depth',
+        'tool panel',
+        'blend',
+        'align',
+        'home',
+      ]) {
+        final summary = PaneSummary(key, key);
+        for (final lang in langs) {
+          expect(
+            summary.resolve(lang),
+            isNotEmpty,
+            reason: 'Missing $lang summary for $key',
+          );
+        }
+      }
+
+      final vismMap = PaneSummary.fromVism(
+        'My Tool',
+        about: {'en': 'Arrange beads', 'ja': 'ビーズを整列'},
+      );
+      expect(vismMap.resolve('en'), 'Arrange beads');
+      expect(vismMap.resolve('ja'), 'ビーズを整列');
+
+      final vismKnown = PaneSummary.fromVism(
+        'Auto Lyric',
+        fallbackAbout: 'Fallback EN',
+      );
+      expect(vismKnown.resolve('ja'), contains('歌詞'));
+    });
+
+    testWidgets(
+      'ActionHintBar shows pane title + 1-line summary on pane hover, and collapses summary to title + hints on control hover',
+      (tester) async {
+        ActionHintsController.instance.setBaseline(const [
+          ActionHint.space('play'),
+        ]);
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+              children: [
+                Expanded(
+                  child: Container(
+                    key: const ValueKey('pane-bg'),
+                    padding: const EdgeInsets.all(24),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        key: const ValueKey('tile'),
+                        width: 100,
+                        height: 60,
+                        child: const ColoredBox(color: Color(0xFF222222)),
+                      ).withHints(const [ActionHint.dblClick('apply')]),
+                    ),
+                  ).withPaneSummary(const PaneSummary('Effects', 'effects')),
+                ),
+                const ActionHintBar(),
+              ],
+            ),
+          ),
+        );
+
+        final pointer = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await pointer.addPointer(location: const Offset(400, 400));
+        await tester.pump();
+
+        // Hover pane background -> shows pane title + 1-line summary + baseline hint.
+        await pointer.moveTo(
+          tester.getBottomRight(find.byKey(const ValueKey('pane-bg'))) -
+              const Offset(10, 10),
+        );
+        await tester.pump();
+        expect(find.text('Effects'), findsOneWidget);
+        expect(
+          find.text('Apply layer/shader effects and looks'),
+          findsOneWidget,
+        );
+
+        // Live-switch to Japanese -> summary updates in place.
+        GuideTranslator.targetLocaleOverride = 'ja';
+        ActionHintsController.instance.syncLanguage();
+        await tester.pump();
+        expect(find.text('エフェクト・シェーダー・ルックを適用'), findsOneWidget);
+
+        // Hover specific inner control -> summary collapses so gesture hints stay clear.
+        await pointer.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('tile'))),
+        );
+        await tester.pump();
+        expect(find.text('Effects'), findsOneWidget);
+        expect(find.text('エフェクト・シェーダー・ルックを適用'), findsNothing);
+        expect(find.text('適用'), findsOneWidget);
 
         await pointer.removePointer();
       },

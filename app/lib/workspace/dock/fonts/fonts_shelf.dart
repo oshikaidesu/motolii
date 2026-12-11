@@ -409,7 +409,9 @@ class _FontsShelfState extends State<FontsShelf> {
                 _similarOpen = !_similarOpen;
                 if (_similarOpen) _revealVersion++;
               }),
-              onOpenMap: () => c.toggle(c.mem.mapped, 'Fonts'),
+              onOpenMap: c.mem.mapped.contains('Fonts')
+                  ? null
+                  : () => c.toggle(c.mem.mapped, 'Fonts'),
               similar: _similarOpen
                   ? controller.similarFonts(sel, fonts, c.ws, limit: 8)
                   : const <FontFile>[],
@@ -661,7 +663,7 @@ class _FontFooter extends StatelessWidget {
   final VoidCallback onAction;
   final bool similarOpen;
   final VoidCallback onToggleSimilar;
-  final VoidCallback onOpenMap;
+  final VoidCallback? onOpenMap;
   final List<FontFile> similar;
   final Set<String> Function(FontFile) tagsOf;
   final ValueChanged<FontFile> onPickSimilar;
@@ -875,15 +877,16 @@ class _FontFooter extends StatelessWidget {
                       .copyWith(fontWeight: FontWeight.w600),
                 ),
                 const Spacer(),
-                Pressable(
-                  key: const ValueKey('ws-fonts-open-map'),
-                  onTap: onOpenMap,
-                  builder: (_, h) => Text(
-                    'Map ↗',
-                    style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
-                        .copyWith(fontWeight: FontWeight.w500),
+                if (onOpenMap != null)
+                  Pressable(
+                    key: const ValueKey('ws-fonts-open-map'),
+                    onTap: onOpenMap,
+                    builder: (_, h) => Text(
+                      'Map ↗',
+                      style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
+                          .copyWith(fontWeight: FontWeight.w500),
+                    ),
                   ),
-                ),
               ],
             ),
             SizedBox(height: Shape.s(5)),

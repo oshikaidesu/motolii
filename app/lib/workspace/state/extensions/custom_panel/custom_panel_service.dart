@@ -96,6 +96,7 @@ Map<String, Object?> _panelLayerMap(
     'script': m?.word(id, 'script') ?? '',
     'fx': m?.word(id, 'fx') ?? '',
     'audio_fx': m?.word(id, 'audio_fx') ?? '',
+    'signals': m?.word(id, 'signals') ?? '',
     'data_file': m?.word(id, 'data_file') ?? '',
     'data_row': m?.valueOrShown(id, 'data_row', at) ?? 0.0,
     'keys': [
@@ -431,6 +432,7 @@ Pane customPanelPane(PanelDescriptor desc) => Pane(
   at: PaneStrip.catalog,
   tone: panelToneColor(desc.tone),
   acts: desc.acts,
+  summary: desc.about,
 );
 
 /// Reloads shelves/panel caches and opens a discovered Vism panel by [path] or [name]

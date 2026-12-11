@@ -153,60 +153,67 @@ List<Widget> settingsPageSections({
         children: [
           ValueListenableBuilder<double>(
             valueListenable: WindowZoom.value,
-            builder: (_, zoom, _) => _SettingsRow(
-              title: 'UI Zoom',
-              subtitle: 'Scrub, type, or use +/- (50%–200%)',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: Shape.z(56),
-                    child: NumberField(
-                      value: () => WindowZoom.value.value * 100,
-                      text: (v, _) => '${v.round()}',
-                      unit: (_, _) => '%',
-                      style: TextStyles.value(Grey.g95),
-                      perPx: 1 / 3,
-                      step: 1,
-                      min: 50,
-                      max: 200,
-                      reach: (to, _) => to.clamp(50.0, 200.0),
-                      parse: (s) =>
-                          double.tryParse(s.replaceAll('%', '').trim()),
-                      onChange: (v) => WindowZoom.set(v / 100),
-                      onType: (v) => WindowZoom.set(v / 100),
-                      onReset: () => WindowZoom.set(WindowZoom.usual),
+            builder: (_, zoom, _) {
+              final defaultPct = (WindowZoom.usual * 100).round();
+              return _SettingsRow(
+                title: 'UI Zoom',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: Shape.z(56),
+                      child: NumberField(
+                        value: () => WindowZoom.value.value * 100,
+                        text: (v, _) => '${v.round()}',
+                        unit: (_, _) => '%',
+                        style: TextStyles.value(Grey.g95),
+                        perPx: 1 / 3,
+                        step: 1,
+                        min: 50,
+                        max: 200,
+                        reach: (to, _) => to.clamp(50.0, 200.0),
+                        parse: (s) =>
+                            double.tryParse(s.replaceAll('%', '').trim()),
+                        onChange: (v) => WindowZoom.set(v / 100, keep: false),
+                        onDrop: () => WindowZoom.set(WindowZoom.value.value),
+                        onType: (v) => WindowZoom.set(v / 100),
+                        onReset: () => WindowZoom.set(WindowZoom.usual),
+                      ),
                     ),
-                  ),
-                  SizedBox(width: Shape.s(6)),
-                  _SmallButton(
-                    key: const ValueKey('settings-zoom-down'),
-                    label: '−',
-                    tip: 'Zoom out',
-                    onTap: () => WindowZoom.set(zoom - .05),
-                  ),
-                  SizedBox(width: Shape.s(4)),
-                  _SmallButton(
-                    key: const ValueKey('settings-zoom-up'),
-                    label: '+',
-                    tip: 'Zoom in',
-                    onTap: () => WindowZoom.set(zoom + .05),
-                  ),
-                  SizedBox(width: Shape.s(6)),
-                  Pressable(
-                    key: const ValueKey('settings-zoom-reset'),
-                    tip: 'Reset UI zoom to 100%',
-                    onTap: () => WindowZoom.set(WindowZoom.usual),
-                    builder: (_, hot) => Text(
-                      'Reset',
-                      style: TextStyles.micro(
-                        hot ? Grey.g95 : WindowTokens.accentInk,
-                      ).bold,
+                    SizedBox(width: Shape.s(6)),
+                    _SmallButton(
+                      key: const ValueKey('settings-zoom-down'),
+                      label: '−',
+                      tip: 'Zoom out',
+                      onTap: zoom > 0.501
+                          ? () => WindowZoom.set(zoom - .05)
+                          : null,
                     ),
-                  ),
-                ],
-              ),
-            ),
+                    SizedBox(width: Shape.s(4)),
+                    _SmallButton(
+                      key: const ValueKey('settings-zoom-up'),
+                      label: '+',
+                      tip: 'Zoom in',
+                      onTap: zoom < 1.999
+                          ? () => WindowZoom.set(zoom + .05)
+                          : null,
+                    ),
+                    SizedBox(width: Shape.s(6)),
+                    Pressable(
+                      key: const ValueKey('settings-zoom-reset'),
+                      tip: 'Reset UI zoom to default ($defaultPct%)',
+                      onTap: () => WindowZoom.set(WindowZoom.usual),
+                      builder: (_, hot) => Text(
+                        'Reset',
+                        style: TextStyles.micro(
+                          hot ? Grey.g95 : WindowTokens.accentInk,
+                        ).bold,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -220,8 +227,6 @@ List<Widget> settingsPageSections({
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Language', style: TextStyles.name(Grey.g91)),
-                SizedBox(height: Shape.s(6)),
                 Wrap(
                   spacing: Shape.s(5),
                   runSpacing: Shape.s(5),
@@ -606,25 +611,32 @@ class _SmallButton extends StatelessWidget {
     this.tip = '',
   });
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String tip;
 
   @override
-  Widget build(BuildContext context) => Pressable(
-    tip: tip,
-    onTap: onTap,
-    builder: (_, hot) => Container(
-      width: Shape.z(22),
-      height: Shape.z(22),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: hot ? WindowTokens.raised : WindowTokens.well,
-        borderRadius: Shape.round(WindowTokens.chipRadius),
-        border: Border.all(color: WindowTokens.line),
-      ),
-      child: Text(
-        label,
-        style: TextStyles.name(hot ? Grey.g95 : Grey.g76, 13, FontWeight.w700),
+  Widget build(BuildContext context) => Opacity(
+    opacity: onTap == null ? 0.35 : 1.0,
+    child: Pressable(
+      tip: tip,
+      onTap: onTap,
+      builder: (_, hot) => Container(
+        width: Shape.z(22),
+        height: Shape.z(22),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: hot ? WindowTokens.raised : WindowTokens.well,
+          borderRadius: Shape.round(WindowTokens.chipRadius),
+          border: Border.all(color: WindowTokens.line),
+        ),
+        child: Text(
+          label,
+          style: TextStyles.name(
+            hot ? Grey.g95 : Grey.g76,
+            13,
+            FontWeight.w700,
+          ),
+        ),
       ),
     ),
   );

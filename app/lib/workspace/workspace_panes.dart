@@ -24,6 +24,7 @@ final workspacePanes = [
     () => const ShelfPane('Media', 'Search files and media'),
     at: PaneStrip.shelves,
     minSize: 240,
+    summary: 'media',
   ),
   Pane(
     'Effects',
@@ -32,6 +33,7 @@ final workspacePanes = [
         const ShelfPane('Effects', 'Search effects or #tag (e.g. #glow #blur)'),
     at: PaneStrip.shelves,
     minSize: 240,
+    summary: 'effects',
   ),
   Pane(
     'Fonts',
@@ -39,27 +41,32 @@ final workspacePanes = [
     () => const ShelfPane('Fonts', 'Search fonts'),
     at: PaneStrip.shelves,
     minSize: 240,
+    summary: 'fonts',
   ),
   Pane(
     'Colors',
     AppGlyphs.colors,
-    () => const ShelfPane('Colors', 'Search palettes'),
+    () => const ShelfPane('Colors', 'Search colors, gradients & palettes'),
     at: PaneStrip.shelves,
     minSize: 240,
+    summary: 'colors',
   ),
   Pane(
     'Create',
     AppGlyphs.create,
-    () => const ShelfPane('Create', 'Search layers and shapes'),
+    () =>
+        const ShelfPane('Create', 'Search layers, 3D, materials & expressions'),
     at: PaneStrip.shelves,
     minSize: 240,
+    summary: 'create',
   ),
   Pane(
     'Looks',
-    AppGlyphs.files,
-    () => const ShelfPane('Looks', 'Search looks'),
+    AppGlyphs.copies,
+    () => const ShelfPane('Looks', 'Search looks & elements'),
     at: PaneStrip.shelves,
     minSize: 240,
+    summary: 'looks',
   ),
   Pane(
     'Stage',
@@ -67,6 +74,7 @@ final workspacePanes = [
     () => const StagePane(),
     at: PaneStrip.stage,
     minSize: 320,
+    summary: 'stage',
   ),
   Pane(
     'Camera View',
@@ -74,21 +82,30 @@ final workspacePanes = [
     () => const CameraView(),
     at: PaneStrip.stage,
     minSize: 240,
+    summary: 'camera view',
   ),
   Pane(
     'Inspector',
     AppGlyphs.inspector,
     () => const InspectorPane(),
     minSize: 200,
+    summary: 'inspector',
   ),
   // Any agent of the ACP registry, writing the code a layer runs (agent/agent_pane.dart).
-  Pane('Agent', null, () => const AgentPane(), minSize: 240),
+  Pane(
+    'Agent',
+    AppGlyphs.sparkle,
+    () => const AgentPane(),
+    minSize: 240,
+    summary: 'agent',
+  ),
   Pane(
     'Timeline',
     AppGlyphs.timeline,
     () => const TimelinePane(),
     at: PaneStrip.timeline,
     minSize: 160,
+    summary: 'timeline',
   ),
   // Beside the Timeline: the preview stays in sight above the code, and a line has the width of the window.
   Pane(
@@ -97,6 +114,7 @@ final workspacePanes = [
     () => const CodePane(),
     at: PaneStrip.timeline,
     minSize: 160,
+    summary: 'code',
   ),
   Pane(
     'Ease',
@@ -104,6 +122,7 @@ final workspacePanes = [
     () => const EaseTool(),
     at: PaneStrip.ease,
     minSize: 260,
+    summary: 'ease',
   ),
   Pane(
     'Depth',
@@ -111,6 +130,7 @@ final workspacePanes = [
     () => const DepthTool(),
     at: PaneStrip.tools,
     minSize: WindowTokens.lower,
+    summary: 'depth',
   ),
   Pane(
     'Tool Panel',
@@ -118,6 +138,7 @@ final workspacePanes = [
     () => const ToolPanel(),
     at: PaneStrip.tools,
     minSize: WindowTokens.lower,
+    summary: 'tool panel',
   ),
   Pane(
     'Blend',
@@ -126,6 +147,7 @@ final workspacePanes = [
     at: PaneStrip.catalog,
     tone: InspectorSkin.toneBlend,
     acts: 'Layer stack',
+    summary: 'blend',
   ),
   Pane(
     'Align',
@@ -134,6 +156,7 @@ final workspacePanes = [
     at: PaneStrip.catalog,
     tone: InspectorSkin.toneLayout,
     acts: 'Selection',
+    summary: 'align',
   ),
 ];
 

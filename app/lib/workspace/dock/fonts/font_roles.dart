@@ -566,51 +566,8 @@ class _FontRolesState extends State<FontRoles> {
                 ),
               ),
             ),
-            SizedBox(width: Shape.s(4)),
-            Pressable(
-              key: const ValueKey('ws-fonts-preset-save-confirm'),
-              onTap: () => _commitPresetSave(
-                _presetDraft,
-                basePath: basePath,
-                classMap: classMap,
-              ),
-              builder: (_, h) => Container(
-                height: Shape.z(20),
-                padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: h ? Grey.g95 : Grey.g91,
-                  borderRadius: Shape.round(WindowTokens.chipRadius),
-                ),
-                child: Text(
-                  ja ? '保存' : 'Save',
-                  style: TextStyles.micro(Grey.g07)
-                      .copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
-            SizedBox(width: Shape.s(3)),
-            Pressable(
-              key: const ValueKey('ws-fonts-preset-save-cancel'),
-              onTap: () => setState(() {
-                _savingPreset = false;
-                _presetDraft = '';
-              }),
-              builder: (_, h) => Container(
-                width: Shape.z(20),
-                height: Shape.z(20),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: h ? WindowTokens.raised : WindowTokens.well,
-                  borderRadius: Shape.round(WindowTokens.chipRadius),
-                ),
-                child: Glyph(
-                  AppGlyphs.close,
-                  size: Shape.z(8),
-                  color: h ? Grey.g95 : Grey.g63,
-                ),
-              ),
-            ),
+            // Inline name input: Enter saves, Esc cancels (shown in ActionHintBar).
+            SizedBox(width: Shape.s(2)),
           ],
         ),
       );

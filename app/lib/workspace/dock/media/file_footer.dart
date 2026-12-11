@@ -142,6 +142,8 @@ class _FileFooterState extends State<FileFooter> {
             : can
             ? 'Place'
             : 'Select',
+        // Context-specific replacements/fills/HDR actions stay visible because double-clicking a Media tile always places a new layer.
+        showActionButton: aimsMedia || fills || swaps,
         done: !can && layer == null,
         doneLabel: 'Folder',
         fresh: can && !aimsMedia && !fills && !swaps,
@@ -162,7 +164,7 @@ class _FileFooterState extends State<FileFooter> {
                     ),
                   ),
                   child: Text(
-                    'All ${all.length}',
+                    'Replace all ${all.length}',
                     style: TextStyles.name(Grey.g91).bold,
                   ),
                 ),

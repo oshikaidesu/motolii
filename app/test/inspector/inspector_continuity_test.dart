@@ -71,10 +71,16 @@ void main() {
       expect(find.text('Layer is locked'), findsOneWidget);
       expect(find.text('Unlock'), findsOneWidget);
 
-      final guard = tester.widget<IgnorePointer>(
-        find.byKey(const ValueKey('inspector-locked-body')),
-      );
-      expect(guard.ignoring, isTrue);
+      // Scrolling remains live on locked layers while card controls stay guarded.
+      final guards = tester
+          .widgetList<IgnorePointer>(
+            find.descendant(
+              of: find.byKey(const ValueKey('inspector-locked-body')),
+              matching: find.byType(IgnorePointer),
+            ),
+          )
+          .where((g) => g.ignoring);
+      expect(guards, isNotEmpty);
 
       final opacity = tester.widget<Opacity>(
         find
@@ -130,11 +136,16 @@ void main() {
       expect(find.text('Hidden on stage'), findsOneWidget);
       expect(find.text('Show'), findsOneWidget);
 
-      // Hidden layers stay editable (IgnorePointer is not active).
-      final guard = tester.widget<IgnorePointer>(
-        find.byKey(const ValueKey('inspector-locked-body')),
-      );
-      expect(guard.ignoring, isFalse);
+      // Hidden layers stay editable (no active IgnorePointer guard on card items).
+      final guards = tester
+          .widgetList<IgnorePointer>(
+            find.descendant(
+              of: find.byKey(const ValueKey('inspector-locked-body')),
+              matching: find.byType(IgnorePointer),
+            ),
+          )
+          .where((g) => g.ignoring);
+      expect(guards, isEmpty);
 
       await tester.tap(find.byKey(const ValueKey('inspector-show')));
       await tester.pump();
