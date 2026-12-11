@@ -13,6 +13,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
 import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
@@ -96,6 +97,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
   int? _downSelected;
   int _downUiSig = 0;
   FocusNode? _downFocus;
+  bool _markModalHeld = false;
 
   @override
   void initState() {
@@ -110,6 +112,10 @@ class _FeedbackHostState extends State<FeedbackHost> {
 
   @override
   void dispose() {
+    if (_markModalHeld) {
+      _markModalHeld = false;
+      ModalCard.popModal();
+    }
     _deadClickTimer?.cancel();
     _hudTick?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
@@ -122,6 +128,13 @@ class _FeedbackHostState extends State<FeedbackHost> {
   }
 
   void _onCtrlChanged() {
+    if (_ctrl.markMode && !_markModalHeld) {
+      _markModalHeld = true;
+      ModalCard.pushModal();
+    } else if (!_ctrl.markMode && _markModalHeld) {
+      _markModalHeld = false;
+      ModalCard.popModal();
+    }
     if (_ctrl.showLiveTrail && _hudTick == null) {
       _hudTick = Timer.periodic(const Duration(milliseconds: 120), (_) {
         if (mounted && _ctrl.showLiveTrail) setState(() {});
@@ -139,7 +152,8 @@ class _FeedbackHostState extends State<FeedbackHost> {
     _lastRev = rev;
     if (!_ctrl.showLiveTrail && !_ctrl.markMode) return;
     final notice = widget.ws.notice ?? '';
-    final isUndo = notice.toLowerCase().startsWith('undid');
+    final low = notice.toLowerCase();
+    final isUndo = low.startsWith('undone') || low.startsWith('undid');
     _ctrl.telemetry.recordSemantic(
       isUndo ? 'undo' : 'edit',
       zone: 'Workspace',

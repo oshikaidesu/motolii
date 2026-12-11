@@ -12,7 +12,10 @@ import 'package:motolii/widgets/overlays/context_menu.dart'
 import 'package:motolii/workspace/commands/keymap.dart'
     show CommandIntent, keyLabel;
 import 'package:motolii/workspace/commands/keyframe_edits.dart'
-    show copiedKeyframes, removeKeyframes;
+    show copiedKeyframes;
+import 'package:motolii/workspace/commands/menu_bar.dart' show WorkspaceMenus;
+import 'package:motolii/workspace/tool_panel/ease/ease_tool_state.dart'
+    show easeCopied;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
     show cameraLockTarget, cameraReleaseTarget, cameraTargetOf;
 import 'package:motolii/workspace/state/layer.dart';
@@ -215,7 +218,12 @@ List<ContextMenuItem> emptyContextMenu(
     ),
     ContextMenuItem(
       'Deselect All',
-      ws.selected == null && ws.many.isEmpty
+      ws.selected == null &&
+              ws.many.isEmpty &&
+              ws.keys.isEmpty &&
+              ws.stretches.isEmpty &&
+              ws.timeSelection == null &&
+              ws.requests.selectedMarker.value == null
           ? null
           : () => say('edit.deselectAll'),
       keys: keys('edit.deselectAll'),
@@ -241,7 +249,7 @@ List<ContextMenuItem> keyframeContextMenu(
     ),
     ContextMenuItem(
       'Paste',
-      copiedKeyframes.isNotEmpty || hasStretches
+      copiedKeyframes.isNotEmpty || (hasStretches && easeCopied != null)
           ? () => say('edit.paste')
           : null,
       keys: keys('edit.paste'),
@@ -249,8 +257,8 @@ List<ContextMenuItem> keyframeContextMenu(
     ),
     const ContextMenuItem.rule(),
     ContextMenuItem(
-      'Delete',
-      hasKeys ? () => removeKeyframes(ws, ws.keys) : null,
+      hasStretches && !hasKeys ? 'Reset Easing to Linear' : 'Delete',
+      hasKeys || hasStretches ? () => say('thing.remove') : null,
       keys: keys('thing.remove'),
       why: 'No keyframes selected',
     ),
@@ -320,12 +328,22 @@ List<ContextMenuItem> layerLinkMenu(WorkspaceController ws, Layer l) {
 }
 
 // Runs a command by name, and the key bound to it as the menus write it (keymap.dart).
+// Context-menu clicks explicitly unfocus text fields first so the keyboard text-input guard never swallows them.
 (void Function(String), String Function(String)) _commands(
   BuildContext context,
 ) {
-  final keymap = context.findAncestorStateOfType<WorkspaceState>()?.keymap;
+  final state = context.findAncestorStateOfType<WorkspaceState>();
+  final keymap = state?.keymap;
   return (
-    (c) => Actions.maybeInvoke(context, CommandIntent(c, false)),
-    (c) => keyLabel(keymap?.keyOf(c)),
+    (c) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      final fn = state?.commands()[c];
+      if (fn != null) {
+        fn();
+      } else {
+        Actions.maybeInvoke(context, CommandIntent(c, false));
+      }
+    },
+    (c) => keyLabel(keymap?.menuKeyOf(c)),
   );
 }

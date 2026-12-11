@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/io/disk.dart';
@@ -36,6 +37,10 @@ import 'package:motolii/storage/media/picture_files.dart' show imageFile;
 // A second press on the same project within this time opens it.
 const _twice = Duration(milliseconds: 350);
 
+class _ToggleHomeSettingsIntent extends Intent {
+  const _ToggleHomeSettingsIntent();
+}
+
 class HomeWindow extends StatefulWidget {
   const HomeWindow({
     super.key,
@@ -45,7 +50,7 @@ class HomeWindow extends StatefulWidget {
     required this.onOpen,
     required this.onExport,
     required this.onNew,
-    required this.onClose,
+    this.onClose,
     this.lastProject,
     this.onFolder,
   });
@@ -55,14 +60,15 @@ class HomeWindow extends StatefulWidget {
   final String open;
   final void Function(String doc) onOpen;
   final void Function(List<String> docs) onExport;
-  final VoidCallback onNew, onClose;
+  final VoidCallback onNew;
+  final VoidCallback? onClose;
   final String? lastProject;
   final void Function(String folder)? onFolder;
   @override
-  State<HomeWindow> createState() => _HomeWindowState();
+  State<HomeWindow> createState() => HomeWindowState();
 }
 
-class _HomeWindowState extends State<HomeWindow> {
+class HomeWindowState extends State<HomeWindow> {
   static var byName = false;
   static var listView = false;
   static final _factCache = <String, (ProjectFacts?, String?)>{};
@@ -73,6 +79,8 @@ class _HomeWindowState extends State<HomeWindow> {
   final _picked = <String>{};
   String? _lead;
   bool _settings = false;
+
+  void toggleSettings() => setState(() => _settings = !_settings);
   final _findText = TextEditingController();
   final _gridScroll = ScrollController();
 
@@ -284,10 +292,18 @@ class _HomeWindowState extends State<HomeWindow> {
 
     final side = Shape.z(232), ground = Grey.g00;
     return Shortcuts(
-      shortcuts: const {
-        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-        SingleActivator(LogicalKeyboardKey.period, meta: true): DismissIntent(),
-        SingleActivator(LogicalKeyboardKey.comma, meta: true): ActivateIntent(),
+      shortcuts: {
+        const SingleActivator(LogicalKeyboardKey.escape): const DismissIntent(),
+        SingleActivator(
+          LogicalKeyboardKey.period,
+          meta: hostIsMacOS,
+          control: !hostIsMacOS,
+        ): const DismissIntent(),
+        SingleActivator(
+          LogicalKeyboardKey.comma,
+          meta: hostIsMacOS,
+          control: !hostIsMacOS,
+        ): const _ToggleHomeSettingsIntent(),
       },
       child: Actions(
         actions: {
@@ -295,10 +311,10 @@ class _HomeWindowState extends State<HomeWindow> {
             if (_settings) {
               setState(() => _settings = false);
             } else {
-              widget.onClose();
+              widget.onClose?.call();
             }
           }),
-          ActivateIntent: CallbackAction<ActivateIntent>(
+          _ToggleHomeSettingsIntent: CallbackAction<_ToggleHomeSettingsIntent>(
             onInvoke: (_) {
               setState(() => _settings = !_settings);
               return null;
@@ -612,11 +628,14 @@ class _HomeWindowState extends State<HomeWindow> {
               if (_settings)
                 Positioned.fill(
                   child: Shortcuts(
-                    shortcuts: const {
-                      SingleActivator(LogicalKeyboardKey.escape):
-                          DismissIntent(),
-                      SingleActivator(LogicalKeyboardKey.period, meta: true):
-                          DismissIntent(),
+                    shortcuts: {
+                      const SingleActivator(LogicalKeyboardKey.escape):
+                          const DismissIntent(),
+                      SingleActivator(
+                        LogicalKeyboardKey.period,
+                        meta: hostIsMacOS,
+                        control: !hostIsMacOS,
+                      ): const DismissIntent(),
                     },
                     child: Actions(
                       actions: {

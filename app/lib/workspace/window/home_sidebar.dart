@@ -23,7 +23,7 @@ class HomeSidebar extends StatelessWidget {
     required this.find,
     required this.onChoose,
     this.onSample,
-    required this.onClose,
+    this.onClose,
     required this.settings,
     required this.onSettings,
   });
@@ -34,7 +34,7 @@ class HomeSidebar extends StatelessWidget {
   final TextEditingController find;
   final void Function(String path) onChoose;
   final void Function(HomeProject sample)? onSample;
-  final VoidCallback onClose;
+  final VoidCallback? onClose;
   final bool settings;
   final VoidCallback onSettings;
 
@@ -90,15 +90,17 @@ class HomeSidebar extends StatelessWidget {
                 size: Shape.z(24),
                 ink: settings ? WindowTokens.accent : Grey.g56,
               ),
-              SizedBox(width: Shape.s(4)),
-              IconPress(
-                (c) => Glyph(AppGlyphs.close, size: Shape.z(12), color: c),
-                key: const ValueKey('home-close'),
-                tip: 'Close',
-                onTap: onClose,
-                size: Shape.z(24),
-                ink: Grey.g56,
-              ),
+              if (onClose case final close?) ...[
+                SizedBox(width: Shape.s(4)),
+                IconPress(
+                  (c) => Glyph(AppGlyphs.close, size: Shape.z(12), color: c),
+                  key: const ValueKey('home-close'),
+                  tip: 'Close',
+                  onTap: close,
+                  size: Shape.z(24),
+                  ink: Grey.g56,
+                ),
+              ],
             ],
           ),
           SizedBox(height: Shape.s(24)),

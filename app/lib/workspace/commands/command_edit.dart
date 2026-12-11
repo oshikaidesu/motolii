@@ -107,6 +107,7 @@ extension EditCommands on WorkspaceState {
         }
         final picked = topLevelIds(ws, pickedLayers());
         if (picked.isEmpty) return;
+        copiedKeyframes = const [];
         snapshotOsClipboard();
         if (picked.length == 1) {
           copiedThingSlots = const ['thing'];

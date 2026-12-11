@@ -29,6 +29,8 @@ import 'package:motolii/workspace/timeline/timeline_selection.dart'
     show applyLayerSelection;
 import 'package:motolii/workspace/tool_panel/ease/ease_writer.dart'
     show easeStretches;
+import 'package:motolii/workspace/state/layer.dart' show LayerKind;
+import 'package:motolii/workspace/timeline/row_flags.dart' show RowFlags;
 import 'package:motolii/workspace/workspace.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
@@ -174,9 +176,30 @@ extension LayerCommands on WorkspaceState {
         });
       },
       'thing.deactivate': () {
-        // Every selected layer takes the state opposite to the one clicked or first selected
-        final hidden = ws.layers.any((l) => l.id == ws.selected && l.hidden);
-        eachPicked((t) => setLayerVisible(ws, t, hidden));
+        final all = pickedLayers();
+        if (!projectOpen(ws) || all.isEmpty) return;
+        final byId = {for (final l in ws.layers) l.id: l};
+        final flags = RowFlags(ws);
+        // Audio layers toggle mute (volume) rather than visible so extracted sound tracks keep their kind.
+        final audioIds = [
+          for (final t in all)
+            if (byId[t]?.kind == LayerKind.audio) t,
+        ];
+        final visualIds = [
+          for (final t in all)
+            if (byId[t]?.kind != LayerKind.audio) t,
+        ];
+        if (visualIds.isNotEmpty) {
+          final hidden = ws.layers.any((l) => l.id == ws.selected && l.hidden);
+          groupBegin(ws);
+          for (final t in visualIds) {
+            setLayerVisible(ws, t, hidden);
+          }
+          ws.after(groupEnd(ws));
+        }
+        for (final t in audioIds) {
+          flags.toggleAudioMute(t);
+        }
       },
       'thing.remove': () {
         if (!projectOpen(ws)) return;

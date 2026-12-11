@@ -255,9 +255,21 @@ class Keymap {
     return Keymap(all);
   }
 
-  /// The first key bound to [command], or null. The menus show it.
+  /// The first key bound to [command], or null.
   SingleActivator? keyOf(String command) =>
       pairs.where((p) => p.$2 == command).firstOrNull?.$1;
+
+  /// Prefer a modifier-bearing shortcut for OS menu bars (which ignore bare keys).
+  SingleActivator? menuKeyOf(String command) {
+    final matches = [
+      for (final (a, c) in pairs)
+        if (c == command) a,
+    ];
+    for (final a in matches) {
+      if (a.meta || a.control || a.alt) return a;
+    }
+    return matches.firstOrNull;
+  }
 
   static bool _same(SingleActivator a, SingleActivator b) =>
       a.trigger == b.trigger &&
@@ -473,21 +485,20 @@ bool isTextInputFocused() {
       at?.findAncestorWidgetOfExactType<CodeField>() != null;
 }
 
+/// Commands allowed to run via modified shortcuts while a text field or code editor is focused.
+const commandsAllowedInTextInput = <String>{
+  'file.new',
+  'file.home',
+  'file.render',
+  'file.settings',
+  'edit.undo',
+  'edit.redo',
+};
+
 class _Command extends Action<CommandIntent> {
   _Command(this.commands, {required this.enabled});
   final Map<String, VoidCallback> commands;
   final bool enabled;
-
-  // Only global file/undo commands may fire while typing text or code; all
-  // other shortcuts (Opt+Arrow word move, Cmd+D, Cmd+[/], etc.) belong to the editor.
-  static const _allowedInTextInput = {
-    'file.new',
-    'file.home',
-    'file.render',
-    'file.settings',
-    'edit.undo',
-    'edit.redo',
-  };
 
   @override
   bool isEnabled(CommandIntent intent) =>
@@ -495,7 +506,7 @@ class _Command extends Action<CommandIntent> {
       !ModalCard.isAnyOpen &&
       commands.containsKey(intent.name) &&
       (!isTextInputFocused() ||
-          (!intent.plain && _allowedInTextInput.contains(intent.name)));
+          (!intent.plain && commandsAllowedInTextInput.contains(intent.name)));
   @override
   Object? invoke(CommandIntent intent) {
     commands[intent.name]?.call();

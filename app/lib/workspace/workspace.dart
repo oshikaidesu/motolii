@@ -12,6 +12,7 @@ import 'package:motolii/skin/skin_parts.dart';
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/storage/io/open_in_host.dart' show pickFolder;
 import 'package:motolii/widgets/gestures/ime_guard.dart'
     show ImeSafeDismissAction;
@@ -104,8 +105,11 @@ class WorkspaceState extends State<Workspace> {
     // Rebuild the window in place whenever the theme file is written.
     ColorTheme.watch(ColorTheme.rebuildTree);
     SkinParts.follow();
-    // The Edit menu's undo label and the window's title follow the document.
+    // The menu bar's enabled states and undo label follow document, selection, tabs, and marker state.
     ws.on[WorkspaceAspect.document]!.addListener(_rebuildMenus);
+    ws.on[WorkspaceAspect.picked]!.addListener(_rebuildMenus);
+    ws.on[WorkspaceAspect.fronted]!.addListener(_rebuildMenus);
+    ws.requests.selectedMarker.addListener(_rebuildMenus);
     ws.onReload = reloadApp;
     MotoliiMcpBridge.instance.attach(ws);
     customPanelBodyBuilder = JsPanelTool.new;
@@ -265,8 +269,16 @@ class WorkspaceState extends State<Workspace> {
     if (home) setState(() => home = false);
   }
 
-  /// Toggles the workspace Settings popover.
-  void toggleSettings() => setState(() => settings = !settings);
+  final _homeKey = GlobalKey<HomeWindowState>();
+
+  /// Toggles the workspace Settings popover (or Home's Settings when Home is active).
+  void toggleSettings() {
+    if (home) {
+      _homeKey.currentState?.toggleSettings();
+      return;
+    }
+    setState(() => settings = !settings);
+  }
 
   /// Applies [skin] (or the default skin when null) and rebuilds the menus.
   void wearSkin(String? skin) => setState(() => ColorTheme.wear(skin));
@@ -593,6 +605,9 @@ class WorkspaceState extends State<Workspace> {
     MotoliiMcpBridge.instance.detach(ws);
     FocusManager.instance.removeListener(_keepKeys);
     ws.on[WorkspaceAspect.document]!.removeListener(_rebuildMenus);
+    ws.on[WorkspaceAspect.picked]!.removeListener(_rebuildMenus);
+    ws.on[WorkspaceAspect.fronted]!.removeListener(_rebuildMenus);
+    ws.requests.selectedMarker.removeListener(_rebuildMenus);
     _windowFocus.dispose();
     _own?.cancel();
     _session.close();
@@ -643,6 +658,7 @@ class WorkspaceState extends State<Workspace> {
                 Positioned.fill(
                   child: Overlay.wrap(
                     child: HomeWindow(
+                      key: _homeKey,
                       folder:
                           WindowFile.projectsFolder ??
                           (documentPath != null
@@ -662,7 +678,7 @@ class WorkspaceState extends State<Workspace> {
                       },
                       onClose: projectOpen(ws)
                           ? () => setState(() => home = false)
-                          : () {},
+                          : null,
                       onFolder: (folder) {
                         WindowFile.projectsFolder = folder;
                         setState(() {});
@@ -673,11 +689,14 @@ class WorkspaceState extends State<Workspace> {
               if (settings && !home)
                 Positioned.fill(
                   child: Shortcuts(
-                    shortcuts: const {
-                      SingleActivator(LogicalKeyboardKey.escape):
-                          DismissIntent(),
-                      SingleActivator(LogicalKeyboardKey.period, meta: true):
-                          DismissIntent(),
+                    shortcuts: {
+                      const SingleActivator(LogicalKeyboardKey.escape):
+                          const DismissIntent(),
+                      SingleActivator(
+                        LogicalKeyboardKey.period,
+                        meta: hostIsMacOS,
+                        control: !hostIsMacOS,
+                      ): const DismissIntent(),
                     },
                     child: Actions(
                       actions: {
@@ -755,7 +774,7 @@ class WorkspaceState extends State<Workspace> {
         child: KeymapShortcuts(
           keymap: keymap,
           commands: commands(),
-          enabled: !home,
+          enabled: !home && !settings,
           child: WindowZoomed(
             child: FeedbackHost(ws: ws, isHome: home, child: window),
           ),

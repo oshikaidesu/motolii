@@ -17,6 +17,8 @@ import 'package:motolii/workspace/commands/command_arrange.dart'
     show workspaceAligns, workspaceTimes;
 import 'package:motolii/workspace/commands/command_layers.dart'
     show canOutlineLayer, canUngroupLayers;
+import 'package:motolii/workspace/commands/keymap.dart'
+    show commandsAllowedInTextInput;
 import 'package:motolii/workspace/commands/menu_bar.dart' show WorkspaceMenus;
 import 'package:motolii/workspace/commands/undo_step_name.dart'
     show undoStepName;
@@ -24,7 +26,7 @@ import 'package:motolii/workspace/commands/undo_step_name.dart'
 extension WorkspaceMenuItems on WorkspaceState {
   List<PlatformMenuItem> menus() {
     final does = commands();
-    const textSafe = {
+    const textEditCommands = {
       'edit.undo',
       'edit.redo',
       'edit.cut',
@@ -32,21 +34,34 @@ extension WorkspaceMenuItems on WorkspaceState {
       'edit.paste',
       'edit.selectAll',
     };
+    const homeFileCommands = {'file.new', 'file.home', 'file.settings'};
     PlatformMenuItem item(String label, String command, {bool enabled = true}) {
       final run = does[command];
-      final key = keymap.keyOf(command);
+      final key = keymap.menuKeyOf(command);
       // Only bind modified shortcuts to native NSMenu so bare Space / single keys never double-fire with Flutter handlers.
       final menuShortcut = key != null && (key.meta || key.control || key.alt)
           ? key
           : null;
+      final allowOnHome =
+          homeFileCommands.contains(command) ||
+          textEditCommands.contains(command);
+      final canSelect = enabled && run != null && (!home || allowOnHome);
       return PlatformMenuItem(
         label: label,
         shortcut: menuShortcut,
-        onSelected: enabled && run != null
+        onSelected: canSelect
             ? () {
-                if (home && !command.startsWith('file.')) return;
-                if (ModalCard.isAnyOpen && !textSafe.contains(command)) return;
-                if (isEditableTextFocused() && !textSafe.contains(command)) {
+                final typing = isEditableTextFocused();
+                if (home && !homeFileCommands.contains(command)) {
+                  if (!(typing && textEditCommands.contains(command))) return;
+                }
+                if (ModalCard.isAnyOpen &&
+                    !(typing && textEditCommands.contains(command))) {
+                  return;
+                }
+                if (typing &&
+                    !textEditCommands.contains(command) &&
+                    !commandsAllowedInTextInput.contains(command)) {
                   return;
                 }
                 run();
@@ -99,7 +114,12 @@ extension WorkspaceMenuItems on WorkspaceState {
               for (final f in beside)
                 PlatformMenuItem(
                   label: f.split('/').last,
-                  onSelected: f == documentPath ? null : () => open(f),
+                  onSelected: f == documentPath && !home
+                      ? null
+                      : () {
+                          closeHome();
+                          if (f != documentPath) open(f);
+                        },
                 ),
             ],
           ),
@@ -108,11 +128,24 @@ extension WorkspaceMenuItems on WorkspaceState {
       item(
         'Export Video…',
         'file.render',
+        enabled: projectOpen(ws) && ws.noticeProgress == null,
       ), // Live's File menu: Export Audio/Video.
-      item('Export Frame', 'file.exportFrame'),
-      item('Package Project', 'file.package'),
-      item('Import Pack (.vism)…', 'file.importPack'),
-      item('Use Frame as Project Picture', 'file.poster'),
+      item(
+        'Export Frame',
+        'file.exportFrame',
+        enabled: projectOpen(ws) && ws.noticeProgress == null,
+      ),
+      item(
+        'Package Project',
+        'file.package',
+        enabled: projectOpen(ws) && ws.noticeProgress == null,
+      ),
+      item('Import Pack (.vism)…', 'file.importPack', enabled: projectOpen(ws)),
+      item(
+        'Use Frame as Project Picture',
+        'file.poster',
+        enabled: projectOpen(ws),
+      ),
     ],
   );
 
@@ -207,18 +240,30 @@ extension WorkspaceMenuItems on WorkspaceState {
             item(
               'Set Work Area to Selected',
               'edit.workToPicked',
-              enabled: hasSel,
+              enabled: open,
             ),
+            item('Clamp Loop to Selection', 'edit.clampToggle', enabled: open),
             item(
               'Detach Audio',
               'thing.extractSound',
               enabled: canExtractSound,
             ),
-            item('Rename', 'thing.rename', enabled: open && sel != null),
+            item(
+              'Rename',
+              'thing.rename',
+              enabled:
+                  open &&
+                  (sel != null || ws.requests.selectedMarker.value != null),
+            ),
             item('Delete', 'thing.remove', enabled: hasTarget),
           ],
         ),
         item('Solo', 'thing.solo', enabled: hasSel),
+        item(
+          'Focus / Exit Group',
+          'thing.isolate',
+          enabled: hasSel || ws.isolatedGroup != null,
+        ),
         item('Keyed Values', 'thing.lanes', enabled: hasSel),
         item(selHidden ? 'Show' : 'Hide', 'thing.deactivate', enabled: hasSel),
       ],
@@ -279,7 +324,15 @@ extension WorkspaceMenuItems on WorkspaceState {
         members: [
           item('Play / Pause', 'play.continue'),
           item('Play / Return to Start', 'play.fromStart'),
+          item('Slow-Motion Preview', 'play.slowMotion'),
           item('Loop', 'loop.toggle'),
+          item('Select Material in Loop', 'loop.selectMaterial'),
+        ],
+      ),
+      PlatformMenuItemGroup(
+        members: [
+          item('Toggle 3D Overview', 'view.overview'),
+          item('Align Camera to View', 'camera.alignToView'),
         ],
       ),
       PlatformMenu(

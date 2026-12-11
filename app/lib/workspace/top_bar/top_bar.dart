@@ -181,37 +181,44 @@ class _Wordmark extends StatelessWidget {
 class _UndoRedo extends StatelessWidget {
   const _UndoRedo();
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      for (final flip in [false, true])
-        IconPress(
-          (c) => Transform.flip(
-            flipX: flip,
-            child: CustomPaint(
-              size: const Size(12, 10),
-              painter: Draw((cv, s) => _drawUndo(cv, s, c), c),
+  Widget build(BuildContext context) {
+    final ws = WorkspaceScope.of(context, const {WorkspaceAspect.document});
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final flip in [false, true])
+          IconPress(
+            (c) => Transform.flip(
+              flipX: flip,
+              child: CustomPaint(
+                size: const Size(12, 10),
+                painter: Draw((cv, s) => _drawUndo(cv, s, c), c),
+              ),
             ),
+            key: ValueKey(flip ? 'ws-redo' : 'ws-undo'),
+            tip: flip ? 'Redo' : undoStepName(ws, 'Undo'),
+            keys: keysOf(context, flip ? 'edit.redo' : 'edit.undo'),
+            size: Shape.z(24),
+            rest: DarkGrey.transparent,
+            ink: Grey.g63,
+            onTap: () {
+              final cur = WorkspaceScope.read(context);
+              requestUndo(
+                cur,
+                redo: flip,
+                then: (done, why) {
+                  if (done) {
+                    cur.notice = undoStepName(cur, flip ? 'Redone' : 'Undone');
+                  } else if (why.isNotEmpty) {
+                    cur.notice = why;
+                  }
+                },
+              ); // The app does not wait for the step to finish.
+            },
           ),
-          key: ValueKey(flip ? 'ws-redo' : 'ws-undo'),
-          tip: flip ? 'Redo' : 'Undo',
-          keys: keysOf(context, flip ? 'edit.redo' : 'edit.undo'),
-          size: Shape.z(24),
-          rest: DarkGrey.transparent,
-          ink: Grey.g63,
-          onTap: () {
-            final ws = WorkspaceScope.read(context);
-            requestUndo(
-              ws,
-              redo: flip,
-              then: (done, why) => ws.notice = done
-                  ? undoStepName(ws, flip ? 'Redone' : 'Undone')
-                  : why,
-            ); // The app does not wait for the step to finish.
-          },
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 void _drawUndo(Canvas canvas, Size s, Color c) {

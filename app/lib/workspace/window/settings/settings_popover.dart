@@ -1,18 +1,16 @@
 // The settings popover: a thin naked_ui sidebar of pages and the active page's controls.
-import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
     show NakedToggleGroup, NakedToggleOption;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
-import 'package:motolii/widgets/gestures/ime_guard.dart'
-    show isEditableTextFocused;
-import 'package:motolii/workspace/window/home_card.dart' show homeCaps;
 import 'package:motolii/workspace/window/settings/settings_pages.dart';
 
 enum SettingsPage {
@@ -52,35 +50,34 @@ class HomeSettingsPopover extends StatefulWidget {
 
 class _HomeSettingsPopoverState extends State<HomeSettingsPopover> {
   late SettingsPage _page = widget.initialPage;
+  final _was = FocusManager.instance.primaryFocus;
 
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
+    ModalCard.pushModal();
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
-    super.dispose();
-  }
-
-  bool _onKey(KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape &&
-        widget.onClose != null &&
-        !isEditableTextFocused()) {
-      widget.onClose!();
-      return true;
+    ModalCard.popModal();
+    final was = _was;
+    if (was != null && was.context != null && was.canRequestFocus) {
+      was.requestFocus();
     }
-    return false;
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final screen = MediaQuery.maybeSizeOf(context);
+    final maxW = screen != null ? math.max(320.0, screen.width - 32) : 9999.0;
+    final maxH = screen != null ? math.max(280.0, screen.height - 32) : 9999.0;
+    final w = math.min(Shape.z(560), maxW);
+    final h = math.min(Shape.z(440), maxH);
     return Container(
-      width: Shape.z(560),
-      height: Shape.z(440),
+      width: w,
+      height: h,
       decoration: BoxDecoration(
         color: WindowTokens.body,
         borderRadius: Shape.round(12),
@@ -108,7 +105,10 @@ class _HomeSettingsPopoverState extends State<HomeSettingsPopover> {
                       Shape.s(14),
                       Shape.s(8),
                     ),
-                    child: Text('SETTINGS', style: homeCaps(Grey.g56, 9)),
+                    child: Text(
+                      'Settings',
+                      style: TextStyles.label(Grey.g56).bold,
+                    ),
                   ),
                   Expanded(
                     child: NakedToggleGroup<SettingsPage>(
@@ -156,10 +156,12 @@ class _HomeSettingsPopoverState extends State<HomeSettingsPopover> {
                         if (widget.onClose case final close?)
                           Pressable(
                             key: const ValueKey('settings-close'),
+                            tip: 'Close',
+                            tactile: true,
                             onTap: close,
                             builder: (_, hot) => Container(
-                              width: Shape.z(22),
-                              height: Shape.z(22),
+                              width: Shape.z(24),
+                              height: Shape.z(24),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: hot ? WindowTokens.raised : null,
@@ -210,8 +212,8 @@ class _HomeSettingsPopoverState extends State<HomeSettingsPopover> {
       builder: (_, st, _) {
         final hot = st.isHovered || st.isFocused;
         return AnimatedContainer(
-          duration: Motion.dur,
-          curve: Motion.ease,
+          duration: Motion.durOf(context, Motion.effectsFastDur),
+          curve: Motion.curveOf(context, Motion.effectsFastCurve),
           margin: EdgeInsets.only(bottom: Shape.s(2)),
           padding: EdgeInsets.symmetric(
             horizontal: Shape.s(10),

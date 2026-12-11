@@ -8,6 +8,7 @@ import 'package:naked_ui/naked_ui.dart' show NakedDialog;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
@@ -50,8 +51,15 @@ class ModalCard extends StatefulWidget {
   /// The key of the card itself, for the tests to find it by.
   final Key? cardKey;
 
-  /// True while any [ModalCard] dialog is open.
+  /// True while any [ModalCard] or registered full-window modal overlay is open.
   static bool get isAnyOpen => _ModalCardState.isAnyOpen;
+
+  /// Registers a non-[ModalCard] modal overlay (e.g. Settings, feedback mode) so global shortcuts stay blocked.
+  static void pushModal() => _ModalCardState._openCount++;
+
+  /// Releases a modal registration added with [pushModal].
+  static void popModal() => _ModalCardState._openCount =
+      (_ModalCardState._openCount - 1).clamp(0, 1000);
 
   @override
   State<ModalCard> createState() => _ModalCardState();
@@ -97,9 +105,13 @@ class _ModalCardState extends State<ModalCard> {
 
   @override
   Widget build(BuildContext context) => Shortcuts(
-    shortcuts: const {
-      SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-      SingleActivator(LogicalKeyboardKey.period, meta: true): DismissIntent(),
+    shortcuts: {
+      const SingleActivator(LogicalKeyboardKey.escape): const DismissIntent(),
+      SingleActivator(
+        LogicalKeyboardKey.period,
+        meta: hostIsMacOS,
+        control: !hostIsMacOS,
+      ): const DismissIntent(),
     },
     child: Actions(
       actions: {DismissIntent: ImeSafeDismissAction(widget.onClose)},
