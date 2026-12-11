@@ -301,9 +301,18 @@ class _TimelinePaneState extends State<TimelinePane>
           : ((e - _slowLastTick!).inMicroseconds / 1e6).clamp(0.0, 0.1);
       _slowLastTick = e;
       _slowFrame += dt * fps * rate;
-      if (loopOn && _slowFrame >= endF) {
-        final span = math.max(1, endF - startF);
-        _slowFrame = startF + ((_slowFrame - startF) % span);
+      if (_slowFrame >= endF) {
+        if (loopOn) {
+          final span = math.max(1, endF - startF);
+          _slowFrame = startF + ((_slowFrame - startF) % span);
+        } else {
+          _slowFrame = endF.toDouble();
+          _lastFrame = endF;
+          ws.playhead.stepPreview(endF);
+          ws.playing = false;
+          _follow(endF);
+          return;
+        }
       }
       final next = math.max(0, _slowFrame.round());
       _lastFrame = next;

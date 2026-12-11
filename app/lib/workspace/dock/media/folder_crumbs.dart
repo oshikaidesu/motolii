@@ -37,7 +37,7 @@ class FolderCrumbs extends StatelessWidget {
         if (searching)
           Expanded(
             child: Text(
-              'Search in ${path.first.name}',
+              'Search in ${(path.last.disk ? path.last : path.first).name}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyles.micro(Grey.g76),

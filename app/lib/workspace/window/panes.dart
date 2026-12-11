@@ -267,11 +267,23 @@ class _PanesState extends State<Panes> {
       _syncOpenTabs();
       return;
     }
+    DropArea? stripAnchor() {
+      for (final p in widget.panes) {
+        if (p.at != pane.at || p.name == pane.name) continue;
+        final DropArea? found =
+            _layout.findDockingTabsWithItem(p.name) ??
+            _layout.findDockingItem(p.name);
+        if (found != null) return found;
+      }
+      return null;
+    }
+
     final DropArea? target =
         (onPane != null
             ? (_layout.findDockingTabsWithItem(onPane) ??
                   _layout.findDockingItem(onPane))
             : null) ??
+        stripAnchor() ??
         _layout.findDockingTabsWithItem('Tool Panel') ??
         _layout.findDockingItem('Tool Panel') ??
         _layout.findDockingTabsWithItem('Inspector') ??

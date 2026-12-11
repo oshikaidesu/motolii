@@ -157,29 +157,50 @@ class _DepthToolState extends State<DepthTool> {
               Expanded(
                 child: ColoredBox(
                   color: WindowTokens.card,
-                  child: DepthDiagram(
-                    lens: lens,
-                    slabs: slabs,
-                    onFocus: (z, id) => edit(
-                      () {
-                        lens.autoFocus = false;
-                        lens.focus = z.clamp(0.0, depthZMax * 3);
-                        lens.target = id;
-                      },
-                      'focus',
-                      z.clamp(0.0, depthZMax * 3) / joined.point,
-                    ),
-                    // A narrower view is a longer lens.
-                    onFocal: (f) => edit(
-                      () => lens.focal = f.clamp(1.0, 400.0),
-                      'focal_length',
-                      f.clamp(1.0, 400.0),
-                    ),
-                    onDone: () => ws.live.letGo(),
-                    onCancel: () {
-                      ws.live.cancel();
-                      setState(() {});
-                    },
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: DepthDiagram(
+                          lens: lens,
+                          slabs: slabs,
+                          onFocus: (z, id) => edit(
+                            () {
+                              lens.autoFocus = false;
+                              lens.focus = z.clamp(0.0, depthZMax * 3);
+                              lens.target = id;
+                            },
+                            'focus',
+                            z.clamp(0.0, depthZMax * 3) / joined.point,
+                          ),
+                          // A narrower view is a longer lens.
+                          onFocal: (f) => edit(
+                            () => lens.focal = f.clamp(1.0, 400.0),
+                            'focal_length',
+                            f.clamp(1.0, 400.0),
+                          ),
+                          onDone: () => ws.live.letGo(),
+                          onCancel: () {
+                            ws.live.cancel();
+                            setState(() {});
+                          },
+                        ),
+                      ),
+                      if (slabs.isEmpty)
+                        Positioned(
+                          left: Shape.s(8),
+                          right: Shape.s(8),
+                          bottom: Shape.s(6),
+                          child: IgnorePointer(
+                            child: Text(
+                              'No 3D layers in scene — switch a layer to 3D in Inspector',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyles.micro(Grey.g56),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),

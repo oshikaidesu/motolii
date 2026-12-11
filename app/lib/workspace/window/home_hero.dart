@@ -3,7 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
-import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
+import 'package:motolii/widgets/primitives/controls.dart'
+    show Chip, ChipLook, Pressable;
 import 'package:motolii/workspace/window/home_card.dart';
 import 'package:motolii/workspace/window/home_project.dart';
 import 'package:motolii/storage/media/picture_files.dart' show imageFile;
@@ -204,8 +205,9 @@ class HomeDotGrid extends CustomPainter {
 
 /// Shown in the preview's place when there is no project to preview.
 class HomeEmpty extends StatelessWidget {
-  const HomeEmpty({super.key, required this.searching});
+  const HomeEmpty({super.key, required this.searching, this.onClearSearch});
   final bool searching;
+  final VoidCallback? onClearSearch;
   @override
   Widget build(BuildContext context) => Container(
     padding: EdgeInsets.all(Shape.s(24)),
@@ -227,6 +229,15 @@ class HomeEmpty extends StatelessWidget {
           searching ? 'Try a different search.' : 'Create one to get started.',
           style: TextStyles.label(Grey.g76),
         ),
+        if (searching && onClearSearch != null) ...[
+          SizedBox(height: Shape.s(14)),
+          Chip(
+            key: const ValueKey('home-clear-search'),
+            label: 'Clear search',
+            look: ChipLook.action,
+            onTap: onClearSearch,
+          ),
+        ],
       ],
     ),
   );

@@ -326,7 +326,9 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
               ),
               // Pastes the curve copied in the app, or a cubic-bezier() or linear() from a web page. See easeFromText.
               ('paste', 'Paste Curve', () => paste(set)),
-              if (easeCopied != null && projectOpen(ws))
+              if (easeCopied != null &&
+                  projectOpen(ws) &&
+                  ws.layers.any((l) => l.keys.isNotEmpty))
                 (
                   'all',
                   'Paste Curve to All Keyframes',

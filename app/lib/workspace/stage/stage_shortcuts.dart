@@ -131,6 +131,12 @@ bool handleStageKeyEvent(
       onClearCropping();
       return true;
     }
+    // From any non-Select tool while idle, Esc returns to Select (universal pro-app convention).
+    if (ws.viewOf('stage.tool', 0) != 0) {
+      ws.setView('stage.tool', 0);
+      onRebuild();
+      return true;
+    }
     return false;
   }
   if (key == LogicalKeyboardKey.enter &&

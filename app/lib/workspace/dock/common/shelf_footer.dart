@@ -24,6 +24,7 @@ class ShelfFooter extends StatelessWidget {
     this.fresh = false,
     this.lasts,
     this.more,
+    this.allowDoubleTapAction = true,
   });
 
   /// Whether the action creates a new layer instead of changing the selected one. The target then reads 'to new layer'.
@@ -46,6 +47,9 @@ class ShelfFooter extends StatelessWidget {
 
   /// Whether the action has been done. The button then shows [doneLabel] and does nothing.
   final bool done;
+
+  /// When false (e.g. destructive Remove actions), double-clicking the footer never triggers [onAction].
+  final bool allowDoubleTapAction;
   @override
   Widget build(BuildContext context) {
     final ws = WorkspaceScope.of(context, {
@@ -55,13 +59,13 @@ class ShelfFooter extends StatelessWidget {
         l = fresh ? null : ws.layer;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.0, end: 1.0),
-      duration: Motion.dur,
-      curve: Motion.ease,
+      duration: Motion.durOf(context, Motion.effectsFastDur),
+      curve: Motion.curveOf(context, Motion.effectsFastCurve),
       builder: (context, opacity, child) =>
           Opacity(opacity: opacity, child: child),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onDoubleTap: done ? null : onAction,
+        onDoubleTap: (done || !allowDoubleTapAction) ? null : onAction,
         child: Container(
           // At least 52 high and as tall as its content. A fixed 52 overflowed by a point (RenderFlex overflow) with two lines of text.
           constraints: BoxConstraints(minHeight: Shape.z(52)),

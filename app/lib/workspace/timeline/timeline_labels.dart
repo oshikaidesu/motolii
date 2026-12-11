@@ -8,6 +8,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show IconPress, Pressable;
 import 'package:motolii/widgets/forms/forms.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph, GlyphKind;
 import 'package:motolii/widgets/primitives/panel_header.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart' show TypedField;
@@ -85,16 +86,33 @@ class _TimelineLabelHeaderState extends State<TimelineLabelHeader> {
                       ),
                     ),
                   ),
+                  if (filtered && widget.shownCount != null) ...[
+                    SizedBox(width: Shape.s(4)),
+                    Text(
+                      '${widget.shownCount}/${widget.count}',
+                      key: const ValueKey('ws-tl-layer-filter-count'),
+                      style: TextStyles.value(Grey.g63)
+                          .copyWith(fontSize: TextStyles.px(10)),
+                    ),
+                  ],
                   SizedBox(width: Shape.s(4)),
                   Pressable(
                     key: const ValueKey('ws-tl-layer-filter-close'),
+                    tip: 'Clear filter',
                     onTap: () {
                       widget.onFilter?.call('');
                       setState(() => _searching = false);
                     },
-                    builder: (_, hot) => Text(
-                      '×',
-                      style: TextStyles.label(hot ? Grey.g95 : Grey.g56),
+                    builder: (_, hot) => SizedBox(
+                      width: Shape.z(20),
+                      height: Shape.z(20),
+                      child: Center(
+                        child: Glyph(
+                          AppGlyphs.close,
+                          size: Shape.z(9),
+                          color: hot ? Grey.g95 : Grey.g56,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -105,10 +123,7 @@ class _TimelineLabelHeaderState extends State<TimelineLabelHeader> {
               children: [
                 Text('#', style: TextStyles.micro(Grey.g56)),
                 SizedBox(width: Shape.s(12)),
-                Text(
-                  'LAYER',
-                  style: TextStyles.micro(Grey.g63).copyWith(letterSpacing: 1),
-                ),
+                Text('Layer', style: TextStyles.micro(Grey.g63).bold),
                 SizedBox(width: Shape.s(6)),
                 Text(
                   filtered && widget.shownCount != null

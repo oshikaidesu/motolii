@@ -390,6 +390,12 @@ class HomeWindowState extends State<HomeWindow> {
                                             child: hero == null
                                                 ? HomeEmpty(
                                                     searching: _find.isNotEmpty,
+                                                    onClearSearch: () {
+                                                      _findText.clear();
+                                                      setState(
+                                                        () => _find = '',
+                                                      );
+                                                    },
                                                   )
                                                 : HomeHero(
                                                     d: hero,

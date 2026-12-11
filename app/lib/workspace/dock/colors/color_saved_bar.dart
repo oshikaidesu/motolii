@@ -240,6 +240,7 @@ class PaletteDetails extends StatelessWidget {
         title: p.name,
         meta: '$whose · ${p.colors.length} colors',
         action: 'Remove',
+        allowDoubleTapAction: false,
         done: !p.saved,
         doneLabel: 'Starter',
         onAction: () {

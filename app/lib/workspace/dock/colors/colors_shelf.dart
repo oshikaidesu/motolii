@@ -19,6 +19,7 @@ import 'package:motolii/workspace/dock/colors/color_wheel.dart';
 import 'package:motolii/workspace/dock/colors/colors_controller.dart';
 import 'package:motolii/workspace/dock/colors/gradient_stops.dart';
 import 'package:motolii/workspace/dock/colors/hex_field.dart';
+import 'package:motolii/workspace/dock/common/empty_shelf.dart';
 import 'package:motolii/workspace/dock/common/filter_chips.dart';
 import 'package:motolii/workspace/dock/common/shelf_context.dart';
 import 'package:motolii/workspace/state/layers/layer_edits.dart';
@@ -626,14 +627,27 @@ class _ColorsShelfState extends State<ColorsShelf> {
       onPick: c.pickChip,
     );
 
-    final list = BentoScrollView(
-      controller: _scroll,
-      grid: c.mem.colorGrid,
-      boxes: visibleBoxes,
-      c: c,
-      colors: colors,
-      commands: commands,
-    );
+    final Widget list = visibleBoxes.isEmpty
+        ? Center(
+            child: EmptyShelf(
+              c.query,
+              said: c.query.isEmpty ? 'No colors in this view' : null,
+              actionLabel: c.query.isNotEmpty
+                  ? 'Clear search'
+                  : (activeFilter != 'All' ? 'Show all' : null),
+              onAction: c.query.isNotEmpty
+                  ? c.clearSearch
+                  : (activeFilter != 'All' ? () => c.pickChip('All') : null),
+            ),
+          )
+        : BentoScrollView(
+            controller: _scroll,
+            grid: c.mem.colorGrid,
+            boxes: visibleBoxes,
+            c: c,
+            colors: colors,
+            commands: commands,
+          );
     return Column(
       children: [
         top,

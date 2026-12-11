@@ -130,17 +130,22 @@ class HomeSidebar extends StatelessWidget {
                     ),
                   SizedBox(height: Shape.s(18)),
                 ],
-                Padding(
-                  padding: EdgeInsets.only(left: Shape.s(8)),
-                  child: Text('RECENT', style: homeCaps(Grey.g56)),
-                ),
-                SizedBox(height: Shape.s(8)),
-                for (final d in recent.take(6))
-                  HomeSidebarItem(
-                    d: d,
-                    selected: d.path == selected,
-                    onTap: () => onChoose(d.path),
+                if (recent.isNotEmpty) ...[
+                  Padding(
+                    padding: EdgeInsets.only(left: Shape.s(8)),
+                    child: Text(
+                      'Recent',
+                      style: TextStyles.label(Grey.g56).bold,
+                    ),
                   ),
+                  SizedBox(height: Shape.s(8)),
+                  for (final d in recent.take(6))
+                    HomeSidebarItem(
+                      d: d,
+                      selected: d.path == selected,
+                      onTap: () => onChoose(d.path),
+                    ),
+                ],
               ],
             ),
           ),

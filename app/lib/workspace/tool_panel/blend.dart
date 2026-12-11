@@ -29,6 +29,18 @@ class BlendTool extends StatelessWidget {
       WorkspaceAspect.document,
       WorkspaceAspect.picked,
     });
+    if (ws.layers.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.all(Shape.s(18)),
+          child: Text(
+            'Add a layer to adjust blend modes.',
+            textAlign: TextAlign.center,
+            style: TextStyles.label(Grey.g56),
+          ),
+        ),
+      );
+    }
     return ListView(
       padding: EdgeInsets.symmetric(
         horizontal: WindowTokens.gap,
