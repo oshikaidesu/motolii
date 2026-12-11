@@ -143,11 +143,14 @@ class _PanesState extends State<Panes> {
 
   /// Dynamically assigns each [DockingItem.name] from its enclosing strip width:
   /// - Room for every tab's label -> all tabs show icon + name.
-  /// - Tighter strip -> all tabs consistently compact to icon-only (no single-tab inconsistency).
+  /// - Tighter strip where icons still fit -> all tabs consistently compact to icon-only.
+  /// - Narrow enough that tabs overflow into the hidden-tabs menu -> keep tab names so the
+  ///   overflow menu lists readable labels instead of blank rows.
   void _syncTabLabels() {
     var changed = false;
     double fullWidth(String label, bool closable) =>
         Shape.z(closable ? 48 : 34) + label.length * Shape.z(6.4);
+    double iconWidth(bool closable) => Shape.z(closable ? 42 : 28);
 
     void walk(DockingArea? area) {
       if (area == null) return;
@@ -172,7 +175,14 @@ class _PanesState extends State<Panes> {
           for (var i = 0; i < count; i++)
             fullWidth('${area.childAt(i).id}', area.childAt(i).closable),
         ].fold<double>(0, (a, b) => a + b);
-        final showAll = count <= 1 || (width != null && width >= totalFull + 8);
+        final totalIcons = [
+          for (var i = 0; i < count; i++) iconWidth(area.childAt(i).closable),
+        ].fold<double>(0, (a, b) => a + b);
+        final overflowsIcons = width != null && width < totalIcons + Shape.z(8);
+        final showAll =
+            count <= 1 ||
+            overflowsIcons ||
+            (width != null && width >= totalFull + 8);
         for (var i = 0; i < count; i++) {
           final item = area.childAt(i);
           final want = showAll ? '${item.id}' : null;
@@ -558,7 +568,7 @@ class _PanesState extends State<Panes> {
 
   @override
   Widget build(BuildContext context) => TabbedViewTheme(
-    data: _tabs(),
+    data: paneTabsTheme(),
     child: MultiSplitViewTheme(
       data: MultiSplitViewThemeData(
         dividerThickness: WindowTokens.gutter * 2,
@@ -578,13 +588,34 @@ class _PanesState extends State<Panes> {
   );
 }
 
-/// The tab strip theme: a quiet band on the gutter, with the selected tab in the panel's body color and an accent underline.
+/// Three-dot overflow icon matching [AppGlyphs.more] for hidden-tabs triggers.
+Path _overflowTabsIcon(Size s) {
+  final r = s.width * .085;
+  final p = Path();
+  for (final x in const [.2, .5, .8]) {
+    p.addOval(
+      Rect.fromCircle(center: Offset(s.width * x, s.height * .5), radius: r),
+    );
+  }
+  return p;
+}
+
+/// The tab strip theme: a quiet band on the gutter, with the selected tab in the panel's body color and an accent underline,
+/// plus a matching Motolii overflow trigger and hidden-tabs menu aligned with [ContextMenuList].
 /// A form with [Forms.plainTabs] drops the tab backgrounds, so its own glyph is the only sign of which pane is selected.
-TabbedViewThemeData _tabs() {
+TabbedViewThemeData paneTabsTheme() {
   final t = Grey.light
       ? TabbedViewThemeData.minimalist()
       : TabbedViewThemeData.dark();
   final plain = Forms.worn.plainTabs;
+  final btnRest = BoxDecoration(
+    color: DarkGrey.transparent,
+    borderRadius: Shape.round(WindowTokens.chipRadius),
+  );
+  final btnHover = BoxDecoration(
+    color: WindowTokens.raised,
+    borderRadius: Shape.round(WindowTokens.chipRadius),
+  );
   t.tabsArea
     ..color = WindowTokens.ground
     ..border = null
@@ -592,8 +623,20 @@ TabbedViewThemeData _tabs() {
     ..middleGap = plain ? Shape.s(2) : WindowTokens.gutter
     ..gapBottomBorder = BorderSide.none
     ..dropColor = WindowTokens.accent.withValues(alpha: .35)
+    ..buttonsAreaDecoration = null
+    ..buttonsAreaPadding = EdgeInsets.symmetric(
+      horizontal: Shape.s(3),
+      vertical: Shape.s(2),
+    )
+    ..buttonPadding = EdgeInsets.all(Shape.s(3))
+    ..buttonIconSize = Shape.z(12)
+    ..menuIcon = IconProvider.path(_overflowTabsIcon)
     ..normalButtonColor = Grey.g56
-    ..hoverButtonColor = Grey.g91;
+    ..hoverButtonColor = Grey.g95
+    ..disabledButtonColor = Grey.g26
+    ..normalButtonBackground = btnRest
+    ..hoverButtonBackground = btnHover
+    ..disabledButtonBackground = null;
   t.tab
     // The padding is small enough for seven shelf tabs to fit a dock squeezed to 229 px by a 1280 px window.
     ..padding = EdgeInsets.fromLTRB(
@@ -614,7 +657,11 @@ TabbedViewThemeData _tabs() {
       color: plain ? WindowTokens.body : WindowTokens.raised,
     )
     ..normalButtonColor = Grey.g56
-    ..hoverButtonColor = Grey.g91
+    ..hoverButtonColor = Grey.g95
+    ..disabledButtonColor = Grey.g26
+    ..normalButtonBackground = btnRest
+    ..hoverButtonBackground = btnHover
+    ..disabledButtonBackground = null
     ..buttonIconSize = Shape.z(11)
     ..buttonsOffset = Shape.s(4)
     ..selectedStatus = (TabStatusThemeData()
@@ -626,7 +673,12 @@ TabbedViewThemeData _tabs() {
                 bottom: BorderSide(color: WindowTokens.accentInk, width: 2),
               ),
             )
-      ..fontColor = Grey.g95)
+      ..fontColor = Grey.g95
+      ..normalButtonColor = Grey.g56
+      ..hoverButtonColor = Grey.g95
+      ..disabledButtonColor = Grey.g26
+      ..normalButtonBackground = btnRest
+      ..hoverButtonBackground = btnHover)
     ..highlightedStatus = (TabStatusThemeData()
       ..decoration = plain
           ? const BoxDecoration()
@@ -635,6 +687,22 @@ TabbedViewThemeData _tabs() {
   t.contentArea
     ..decoration = BoxDecoration(color: WindowTokens.body)
     ..padding = EdgeInsets.zero;
+  t.menu
+    ..color = WindowTokens.card
+    ..hoverColor = WindowTokens.raised
+    ..border = Border(left: BorderSide(color: Grey.g26))
+    ..dividerThickness = 0
+    ..dividerColor = null
+    ..textStyle = TextStyles.name(Grey.g91)
+    ..margin = EdgeInsets.zero
+    ..padding = EdgeInsets.symmetric(vertical: Shape.s(4))
+    ..menuItemPadding = EdgeInsets.symmetric(
+      horizontal: Shape.s(12),
+      vertical: Shape.s(6),
+    )
+    ..maxWidth = Shape.z(140)
+    ..ellipsisOverflowText = true
+    ..blur = false;
   return t;
 }
 
