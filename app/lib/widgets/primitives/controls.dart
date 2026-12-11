@@ -52,8 +52,8 @@ class Pressable extends StatelessWidget {
             if (!tactile || !active) return body;
             return AnimatedScale(
               scale: st.isPressed ? Motion.pressScale : 1.0,
-              duration: Motion.spatialFastDur,
-              curve: Motion.spatialCurve,
+              duration: Motion.durOf(context, Motion.spatialFastDur),
+              curve: Motion.curveOf(context, Motion.spatialFastCurve),
               child: body,
             );
           },
@@ -111,8 +111,10 @@ class IconPress extends StatelessWidget {
             final h = active && (st.isHovered || st.isFocused);
             final down = active && st.isPressed;
             final body = AnimatedContainer(
-              duration: tile || down ? Duration.zero : Motion.dur,
-              curve: Motion.ease,
+              duration: tile || down
+                  ? Duration.zero
+                  : Motion.durOf(context, Motion.effectsFastDur),
+              curve: Motion.curveOf(context, Motion.effectsFastCurve),
               width: width ?? size ?? Shape.z(20),
               height: size ?? Shape.z(20),
               margin: tile ? null : EdgeInsets.only(left: Shape.s(2)),
@@ -144,8 +146,8 @@ class IconPress extends StatelessWidget {
             if (!active) return body;
             return AnimatedScale(
               scale: down ? Motion.pressScale : 1.0,
-              duration: Motion.spatialFastDur,
-              curve: Motion.spatialCurve,
+              duration: Motion.durOf(context, Motion.spatialFastDur),
+              curve: Motion.curveOf(context, Motion.spatialFastCurve),
               child: body,
             );
           },
@@ -397,8 +399,10 @@ class Chip extends StatelessWidget {
           ? l.text(ink).copyWith(fontWeight: l.onWeight)
           : l.text(ink);
       final body = AnimatedContainer(
-        duration: down ? Duration.zero : Motion.effectsDur,
-        curve: Motion.effectsCurve,
+        duration: down
+            ? Duration.zero
+            : Motion.durOf(context, Motion.effectsFastDur),
+        curve: Motion.curveOf(context, Motion.effectsFastCurve),
         height: l.height == null ? null : Shape.z(l.height!),
         margin: l.margin,
         padding: EdgeInsets.symmetric(
@@ -469,8 +473,8 @@ class Chip extends StatelessWidget {
       if (onTap == null) return body;
       return AnimatedScale(
         scale: down ? Motion.pressScale : 1.0,
-        duration: Motion.spatialFastDur,
-        curve: Motion.spatialCurve,
+        duration: Motion.durOf(context, Motion.spatialFastDur),
+        curve: Motion.curveOf(context, Motion.spatialFastCurve),
         child: body,
       );
     }
@@ -584,8 +588,10 @@ class _SegmentedState extends State<Segmented> {
         final g = widget.glyphs?.elementAtOrNull(i);
         final showText = items[i].isNotEmpty;
         final tile = AnimatedContainer(
-          duration: Motion.spatialFastDur,
-          curve: Motion.spatialCurve,
+          duration: down
+              ? Duration.zero
+              : Motion.durOf(context, Motion.effectsFastDur),
+          curve: Motion.curveOf(context, Motion.effectsFastCurve),
           padding: EdgeInsets.symmetric(horizontal: padH),
           alignment: Alignment.center,
           decoration: (!sliding && selected)
@@ -622,7 +628,13 @@ class _SegmentedState extends State<Segmented> {
             ),
           ),
         );
-        return tile;
+        if (!active) return tile;
+        return AnimatedScale(
+          scale: down ? Motion.pressScale : 1.0,
+          duration: Motion.durOf(context, Motion.spatialFastDur),
+          curve: Motion.curveOf(context, Motion.spatialFastCurve),
+          child: tile,
+        );
       },
     );
 
@@ -663,8 +675,8 @@ class _SegmentedState extends State<Segmented> {
                         top: 0,
                         bottom: 0,
                         width: pillW,
-                        duration: Motion.spatialDur,
-                        curve: Motion.spatialCurve,
+                        duration: Motion.durOf(context, Motion.spatialDur),
+                        curve: Motion.curveOf(context, Motion.spatialCurve),
                         child: DecoratedBox(decoration: pillDecor(innerR)),
                       ),
                       row,

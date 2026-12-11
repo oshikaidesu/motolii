@@ -1,29 +1,10 @@
-// Every value here comes from docs/app/DESIGN.md, and the comment on it says where.
-// A part uses a token and never picks a number of its own.
+// Visual tokens implementing DESIGN.md. A part uses a token and never picks a number of its own.
 import 'package:flutter/widgets.dart';
 import 'package:material_color_utilities/hct/hct.dart';
 
 import 'package:motolii/skin/theme.dart';
 
-/// Motion physics tokens split into Spatial (physical movement, slides, layout, press)
-/// and Effects (color, opacity, border transitions without bounce).
-abstract final class Motion {
-  /// Effects transitions (color, hover tint, opacity) — critically damped, zero bounce.
-  static const effectsDur = Duration(milliseconds: 100);
-  static const effectsCurve = Curves.easeOutCubic;
-
-  /// Spatial transitions (slides, disclosure panels, modal elevation) — subtle Pro-App spring settle.
-  static const spatialDur = Duration(milliseconds: 220);
-  static const spatialFastDur = Duration(milliseconds: 160);
-  static const spatialCurve = Cubic(0.22, 1.08, 0.36, 1.0);
-
-  /// Tactile scale compression on pressed controls.
-  static const pressScale = 0.97;
-
-  /// Legacy default aliases pointing to effects timing.
-  static const dur = effectsDur;
-  static const ease = effectsCurve;
-}
+export 'package:motolii/skin/motion.dart';
 
 /// Strict achromatic (R=G=B) dark grey ramp so UI chrome never biases color grading or video evaluation.
 abstract final class DarkGrey {
@@ -122,8 +103,8 @@ abstract final class Grey {
   static Color get g26 => _p('Grey26', DarkGrey.g26, const Color(0xFFD2D2D2));
   static Color get g38 => _p('Grey38', DarkGrey.g38, const Color(0xFFB5B5B5));
   static Color get g44 => _p('Grey44', DarkGrey.g44, const Color(0xFF9E9E9E));
-  static Color get g56 => _p('Grey56', DarkGrey.g56, const Color(0xFF7B7B7B));
-  static Color get g63 => _p('Grey63', DarkGrey.g63, const Color(0xFF6A6A6A));
+  static Color get g56 => _p('Grey56', DarkGrey.g56, const Color(0xFF666666));
+  static Color get g63 => _p('Grey63', DarkGrey.g63, const Color(0xFF575757));
   static Color get g76 => _p('Grey76', DarkGrey.g76, const Color(0xFF4C4C4C));
   static Color get g91 => _p('Grey91', DarkGrey.g91, const Color(0xFF242424));
   static Color get g95 => _p('Grey95', DarkGrey.g95, const Color(0xFF141414));

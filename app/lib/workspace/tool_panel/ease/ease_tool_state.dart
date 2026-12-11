@@ -442,7 +442,8 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
         );
         final across = (box.maxWidth * .3 / column).floor().clamp(1, 6),
             wide = across * column;
-        const slide = Duration(milliseconds: 200);
+        final slide = Motion.durOf(context, Motion.spatialDur);
+        final slideCurve = Motion.curveOf(context, Motion.spatialCurve);
         return Stack(
           clipBehavior: Clip.hardEdge,
           children: [
@@ -480,7 +481,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
                   ClipRect(
                     child: AnimatedContainer(
                       duration: slide,
-                      curve: Curves.easeOutCubic,
+                      curve: slideCurve,
                       width: _shelf ? wide : 0,
                       // Once the shelf is closed it is no longer built, so it is not rebuilt while the user drags a handle.
                       onEnd: () =>
@@ -516,7 +517,7 @@ class EaseToolState extends State<EaseTool> with EaseEnds {
             ),
             AnimatedPositioned(
               duration: slide,
-              curve: Curves.easeOutCubic,
+              curve: slideCurve,
               top: Shape.s(8),
               right: _shelf ? wide : 0,
               child: EaseGrip(

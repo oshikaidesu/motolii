@@ -154,10 +154,17 @@ class _ModalCardState extends State<ModalCard> {
                               ],
                               Pressable(
                                 tip: 'Close',
+                                tactile: true,
                                 onTap: widget.onClose,
-                                builder: (_, hot) => AnimatedContainer(
-                                  duration: Motion.effectsDur,
-                                  curve: Motion.effectsCurve,
+                                builder: (ctx, hot) => AnimatedContainer(
+                                  duration: Motion.durOf(
+                                    ctx,
+                                    Motion.effectsFastDur,
+                                  ),
+                                  curve: Motion.curveOf(
+                                    ctx,
+                                    Motion.effectsFastCurve,
+                                  ),
                                   width: Shape.z(24),
                                   height: Shape.z(24),
                                   alignment: Alignment.center,

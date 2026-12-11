@@ -191,8 +191,8 @@ class _BentoChunk extends StatelessWidget {
           for (final (k, b) in boxes.indexed)
             AnimatedPositioned(
               key: ValueKey('${b.group}-${b.i}'),
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutCubic,
+              duration: Motion.durOf(context, Motion.spatialDur),
+              curve: Motion.curveOf(context, Motion.spatialCurve),
               left: laid[k].$1 * unit,
               top: laid[k].$2 * unit,
               width: math.max(1.0, laid[k].$3 * unit - gap),

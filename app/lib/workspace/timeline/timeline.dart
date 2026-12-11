@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
+import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/project/window_settings.dart';
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
@@ -756,7 +757,8 @@ class _ResizeHandleState extends State<_ResizeHandle> {
       child: Align(
         alignment: Alignment.centerRight,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 90),
+          duration: Motion.durOf(context, Motion.effectsFastDur),
+          curve: Motion.curveOf(context, Motion.effectsFastCurve),
           width: _hot ? 2.0 : 0.0,
           height: double.infinity,
           color: WindowTokens.accentInk,

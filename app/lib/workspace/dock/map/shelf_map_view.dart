@@ -142,17 +142,15 @@ class _ShelfMapViewState extends State<ShelfMapView>
   double _lastSimilarStep = 0;
 
   late final AnimationController _cameraAnim =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 240),
-      )..addListener(() {
-        final tween = _cameraTween;
-        if (tween != null) {
-          _view.value = tween.transform(
-            Curves.easeOutCubic.transform(_cameraAnim.value),
-          );
-        }
-      });
+      AnimationController(vsync: this, duration: Motion.spatialSlowDur)
+        ..addListener(() {
+          final tween = _cameraTween;
+          if (tween != null) {
+            _view.value = tween.transform(
+              Motion.spatialSlowCurve.transform(_cameraAnim.value),
+            );
+          }
+        });
   Matrix4Tween? _cameraTween;
 
   String? _from;

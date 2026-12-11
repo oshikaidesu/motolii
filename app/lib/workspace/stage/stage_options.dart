@@ -296,8 +296,8 @@ class OptionsStrip extends StatelessWidget {
           SizedBox(
             width: Shape.z(62),
             child: Text(
-              _cameraActive ? 'CAMERA' : stageTools[_tool].$2.toUpperCase(),
-              style: TextStyles.micro(Grey.g56).bold.copyWith(letterSpacing: 1),
+              _cameraActive ? 'Camera' : stageTools[_tool].$2,
+              style: TextStyles.micro(Grey.g63).bold,
             ),
           ),
           for (var i = 0; i < items.length; i++) ...[

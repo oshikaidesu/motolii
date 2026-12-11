@@ -25,8 +25,8 @@ class DisclosureTriangle extends StatelessWidget {
     final ink = color ?? (hot ? Grey.g95 : Grey.g56);
     return AnimatedRotation(
       turns: open ? .25 : 0,
-      duration: Motion.spatialFastDur,
-      curve: Motion.spatialCurve,
+      duration: Motion.durOf(context, Motion.spatialFastDur),
+      curve: Motion.curveOf(context, Motion.spatialFastCurve),
       child: glyph(size, (c, s) => _drawFold(c, s, ink), ink),
     );
   }

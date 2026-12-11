@@ -10,8 +10,8 @@ class PopSwitch extends StatelessWidget {
   final bool on;
   @override
   Widget build(BuildContext context) => AnimatedContainer(
-    duration: Motion.effectsDur,
-    curve: Motion.effectsCurve,
+    duration: Motion.durOf(context, Motion.effectsDur),
+    curve: Motion.curveOf(context, Motion.effectsCurve),
     width: Shape.z(28),
     height: Shape.z(16),
     padding: EdgeInsets.all(Shape.s(2)),
@@ -20,12 +20,12 @@ class PopSwitch extends StatelessWidget {
       borderRadius: Shape.round(WindowTokens.pillRadius),
     ),
     child: AnimatedAlign(
-      duration: Motion.spatialFastDur,
-      curve: Motion.spatialCurve,
+      duration: Motion.durOf(context, Motion.spatialFastDur),
+      curve: Motion.curveOf(context, Motion.spatialFastCurve),
       alignment: on ? Alignment.centerRight : Alignment.centerLeft,
       child: AnimatedContainer(
-        duration: Motion.spatialFastDur,
-        curve: Motion.spatialCurve,
+        duration: Motion.durOf(context, Motion.spatialFastDur),
+        curve: Motion.curveOf(context, Motion.spatialFastCurve),
         width: Shape.z(on ? 12 : 10),
         height: Shape.z(on ? 12 : 10),
         decoration: BoxDecoration(

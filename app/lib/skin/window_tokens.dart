@@ -67,7 +67,10 @@ abstract final class WindowTokens {
   static Color get accent => Accent.fill;
 
   /// Something is wrong or used up: the diagnostics dot, a load over its frame. A skin's Alert role overrides it.
-  static Color get alert => ColorTheme.of('Alert', const Color(0xFFE5484D));
+  static Color get alert => ColorTheme.of(
+    'Alert',
+    Grey.light ? const Color(0xFFC62828) : const Color(0xFFF06469),
+  );
   static Color get accentHot =>
       Color.lerp(accent, const Color(0xFFFFFFFF), .14)!;
   static Color get onAccent => Accent.on;

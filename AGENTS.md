@@ -17,6 +17,7 @@ Motolii の本質は 3D ソフトではなくコンポジットソフトであ�
 
 ## 画面操作 & UI 検証
 
+- **デザインシステム・モーション力学の正本**：[`DESIGN.md`](DESIGN.md)（トークン・M3 Expressive Spatial/Effects 力学・コントラスト基準・AI Slop 禁止事項）。
 - **UI 検証の正本**：`app/test/golden/`（エンジン不要・画面アクセス不要で PNG 生成）。
 - **実アプリ操作（ドラッグ・スクラブ等）**：**Cua Driver**（`cua-driver` MCP）のみ使用。組み込み computer-use やスクリーンショット代替は使わない（macOS アクセシビリティ・画面収録付与済み）。
 

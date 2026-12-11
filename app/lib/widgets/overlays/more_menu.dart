@@ -3,6 +3,9 @@ import 'package:naked_ui/naked_ui.dart'
     show OverlayAlignment, OverlayPositionConfig, OverlaySide;
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
+import 'package:motolii/widgets/painting/paint_helpers.dart' show glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/overlays/context_menu.dart'
     show ContextMenuItem, MenuHost;
@@ -53,26 +56,41 @@ class _CardMoreState extends State<CardMore> {
     ),
     child: Pressable(
       key: ValueKey('card-more:${widget.name}'),
+      tactile: true,
       onTap: widget.items.isEmpty
           ? null
           : () => _m.isOpen ? _m.close() : _m.open(),
-      builder: (_, h) => Padding(
-        padding: EdgeInsets.only(right: Shape.s(6)),
-        child: Text(
-          widget.word,
-          style:
-              TextStyles.label(
-                h
-                    ? Grey.g95
-                    : widget.big
-                    ? Grey.g76
-                    : Grey.g56,
-              ).copyWith(
-                fontSize: widget.big ? TextStyles.px(20) : null,
-                fontWeight: widget.big ? FontWeight.w700 : null,
-              ),
-        ),
-      ),
+      builder: (_, h) {
+        final ink = h
+            ? Grey.g95
+            : widget.big
+            ? Grey.g76
+            : Grey.g56;
+        final Widget mark;
+        if (widget.word == '⋮') {
+          mark = glyph(widget.big ? 16 : 12, (c, s) {
+            final p = Paint()..color = ink;
+            final r = s.width * .095;
+            for (final y in const [.2, .5, .8]) {
+              c.drawCircle(Offset(s.width * .5, s.height * y), r, p);
+            }
+          }, ink);
+        } else if (widget.word == '⋯') {
+          mark = Glyph(AppGlyphs.more, size: widget.big ? 16 : 12, color: ink);
+        } else {
+          mark = Text(
+            widget.word,
+            style: TextStyles.label(ink).copyWith(
+              fontSize: widget.big ? TextStyles.px(20) : null,
+              fontWeight: widget.big ? FontWeight.w700 : null,
+            ),
+          );
+        }
+        return Padding(
+          padding: EdgeInsets.only(right: Shape.s(6)),
+          child: mark,
+        );
+      },
     ),
   );
 }
