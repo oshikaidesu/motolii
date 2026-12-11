@@ -141,7 +141,7 @@ class CameraGestures extends ChangeNotifier {
   void tapLayer(int? hitId) {
     final ws = _stage.workspace, cam = _cameraOf(ws);
     if (cam == null) {
-      ws.notice = 'No camera: add one from Create › Layers';
+      ws.notice = 'No camera — click + Camera';
       return;
     }
     if (hitId == null || hitId == cam) return;
@@ -175,8 +175,7 @@ class CameraGestures extends ChangeNotifier {
   /// All wheel turns until the wheel rests for 300 ms form one undo step.
   void dolly(double by) {
     if (!by.isFinite) return;
-    final ws = _stage.workspace, cam = _cameraOf(ws);
-    if (cam == null) return;
+    final ws = _stage.workspace;
     if (ws.freeEye) {
       // In overview mode, the wheel dollies the overview eye, not the camera layer.
       final next = ws.eye[2] * math.exp(by * .002);
@@ -187,6 +186,8 @@ class CameraGestures extends ChangeNotifier {
         next.clamp(.05, 100.0),
       ]);
     }
+    final cam = _cameraOf(ws);
+    if (cam == null) return;
     if (_dollyAt == null || ws.live.carryToken != _dollyToken) {
       ws.live.hold(cam);
       _dollyWs = ws;
@@ -245,7 +246,7 @@ class CameraGestures extends ChangeNotifier {
     }
     final cam = _cameraOf(ws);
     if (cam == null) {
-      ws.notice = 'No camera yet — click + Camera in the options strip';
+      ws.notice = 'No camera — click + Camera';
       return;
     }
     final at = ws.frame / ws.composition.frameRate;

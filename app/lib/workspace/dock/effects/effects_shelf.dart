@@ -660,9 +660,7 @@ class _EffectsShelfState extends State<EffectsShelf> {
     final filterTarget = similarEntries.isEmpty
         ? null
         : _relatedFilterTarget(sel, listing, similarEntries);
-    final remove =
-        commands.off(sel) ??
-        (sel.on && item?.from == 'thing' ? sel.apply : null);
+    final remove = commands.off(sel) ?? (sel.on ? sel.apply : null);
     final ws = c.ws;
 
     final lowerReq = req.toLowerCase();

@@ -102,6 +102,7 @@ class _CompactFillRuleBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
+    tip: evenOdd ? 'Fill Rule: Even-Odd' : 'Fill Rule: Non-Zero',
     onTap: onTap,
     builder: (_, hot) {
       final ink = evenOdd ? Accent.fill : (hot ? Grey.g95 : Grey.g76);
@@ -109,8 +110,8 @@ class _CompactFillRuleBadge extends StatelessWidget {
           ? Accent.fill.withValues(alpha: hot ? 0.75 : 0.55)
           : (hot ? Grey.g95 : Grey.g91).withValues(alpha: hot ? 0.36 : 0.18);
       return Container(
-        width: Shape.z(18),
-        height: Shape.z(18),
+        width: Shape.z(20),
+        height: Shape.z(20),
         decoration: BoxDecoration(
           color: Grey.g07.withValues(alpha: hot ? 0.90 : 0.74),
           borderRadius: Shape.round(4),

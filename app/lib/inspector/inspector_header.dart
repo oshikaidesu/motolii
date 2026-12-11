@@ -142,7 +142,7 @@ class InspectorHeader extends StatelessWidget {
                       SizedBox(width: Shape.s(5)),
                     ],
                     Text(
-                      compact ? 'Key' : 'Animate all',
+                      compact ? 'Rec' : 'Animate all',
                       style: doc.animateAll
                           ? TextStyles.label(InspectorSkin.alert)
                                 .copyWith(fontWeight: FontWeight.w600)
@@ -386,7 +386,7 @@ class _MultiKindFilterStrip extends StatelessWidget {
   final ValueChanged<String?> onSelect;
 
   static ChipLook _filterTabLook() => ChipLook(
-    height: 19,
+    height: 20,
     padX: 6,
     radius: 4,
     fill: null,
@@ -519,7 +519,7 @@ class _MultiOpToggle extends StatelessWidget {
           final hot = st.isHovered || st.isFocused;
           return Container(
             width: Shape.z(24),
-            height: Shape.z(18),
+            height: Shape.z(20),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: selected ? activeBg : (hot ? Grey.g20 : null),

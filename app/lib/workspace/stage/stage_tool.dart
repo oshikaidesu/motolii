@@ -70,6 +70,6 @@ class StageTool {
   /// Freehand stroke stabilization level: 0 Off, 1 Low, 2 Med, 3 High.
   final int smooth;
 
-  /// Camera mode drag action in Camera View: 0 Orbit (Shift = Pan), 1 Pan (Shift = Orbit).
+  /// Camera mode drag action in Camera View: 0 Pan (Shift = Orbit), 1 Orbit (Shift = Pan).
   final int cameraDrag;
 }

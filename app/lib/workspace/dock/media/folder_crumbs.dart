@@ -77,19 +77,23 @@ class FolderCrumbs extends StatelessWidget {
                       key: ValueKey('browser:crumb:${n.id}'),
                       cursor: SystemMouseCursors.click,
                       onTap: () => openFolder(c, media, n.id),
-                      builder: (_, h) => Text(
-                        n.name,
-                        maxLines: 1,
-                        style:
-                            TextStyles.micro(
-                              n == path.last
-                                  ? Grey.g95
-                                  : (h ? Grey.g91 : Grey.g63),
-                            ).copyWith(
-                              fontWeight: n == path.last
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
+                      builder: (_, h) => Container(
+                        height: Shape.z(22),
+                        alignment: Alignment.center,
+                        child: Text(
+                          n.name,
+                          maxLines: 1,
+                          style:
+                              TextStyles.micro(
+                                n == path.last
+                                    ? Grey.g95
+                                    : (h ? Grey.g91 : Grey.g63),
+                              ).copyWith(
+                                fontWeight: n == path.last
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                        ),
                       ),
                     ),
                   ],

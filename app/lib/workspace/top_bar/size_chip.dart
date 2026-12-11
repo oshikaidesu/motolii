@@ -426,6 +426,8 @@ class _SizeChipState extends State<SizeChip> {
   }
 
   void _to(WorkspaceController ws, (int, int) size) {
+    // Choosing a preset supersedes any unsubmitted Custom draft so Done won't revert it.
+    _customDraft = null;
     if (size !=
         (
           ws.composition.size.width.round(),

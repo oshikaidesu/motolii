@@ -438,14 +438,14 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                         ),
                         if (drawn.isEmpty)
                           Center(
-                            child: Padding(
+                            child: SingleChildScrollView(
                               padding: EdgeInsets.all(Shape.s(12)),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
                                     rows.filter.trim().isNotEmpty
-                                        ? 'No layers match "${rows.filter.trim()}"'
+                                        ? 'No matches'
                                         : 'No layers yet',
                                     textAlign: TextAlign.center,
                                     maxLines: 2,

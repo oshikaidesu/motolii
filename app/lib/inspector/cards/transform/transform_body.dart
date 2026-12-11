@@ -99,10 +99,12 @@ class TransformBody extends StatelessWidget {
                   Segmented(
                     key: ValueKey('choice:$spaceId'),
                     items: space.options,
-                    index: (doc.get(spaceId) ?? 0).round().clamp(
-                      0,
-                      space.options.length - 1,
-                    ),
+                    index: doc.layer.mixed.contains(spaceId)
+                        ? -1
+                        : (doc.get(spaceId) ?? 0).round().clamp(
+                            0,
+                            space.options.length - 1,
+                          ),
                     onChanged: (i) => doc.set(spaceId, i.toDouble()),
                     glyphs: [for (final o in space.options) _spaceGlyph(o)],
                   ),
@@ -210,12 +212,28 @@ class TransformBody extends StatelessWidget {
                     height: InspectorSkin.cell,
                     child: Align(
                       alignment: Alignment.centerRight,
-                      child: Forms.worn.onOff(
-                        context,
-                        SwitchSpec(
-                          on: (doc.get(postProcessId) ?? 0) > 0.5,
-                          onChanged: (on) => doc.set(postProcessId, on ? 1 : 0),
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (doc.layer.mixed.contains(postProcessId)) ...[
+                            Text(
+                              'Mixed',
+                              style: TextStyles.micro(Grey.g56)
+                                  .copyWith(fontStyle: FontStyle.italic),
+                            ),
+                            SizedBox(width: Shape.s(6)),
+                          ],
+                          Forms.worn.onOff(
+                            context,
+                            SwitchSpec(
+                              on:
+                                  !doc.layer.mixed.contains(postProcessId) &&
+                                  (doc.get(postProcessId) ?? 0) > 0.5,
+                              onChanged: (on) =>
+                                  doc.set(postProcessId, on ? 1 : 0),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -307,18 +325,25 @@ class _Link extends StatelessWidget {
     label: 'Link',
     child: Pressable(
       key: const ValueKey('transform:link'),
+      tip: on ? 'Unlink Scale X/Y' : 'Link Scale X/Y',
       onTap: onTap,
-      builder: (_, h) => glyph(
-        Shape.z(18),
-        (c, s) => drawChain(
-          c,
-          s,
-          on ? (h ? Grey.g100 : Grey.g91) : (h ? Grey.g76 : Grey.g44),
-          open: !on,
-          scale: .6,
-          width: 1.2,
+      builder: (_, h) => SizedBox(
+        width: Shape.z(20),
+        height: Shape.z(20),
+        child: Center(
+          child: glyph(
+            Shape.z(16),
+            (c, s) => drawChain(
+              c,
+              s,
+              on ? (h ? Grey.g100 : Grey.g91) : (h ? Grey.g76 : Grey.g44),
+              open: !on,
+              scale: .6,
+              width: 1.2,
+            ),
+            (on, h),
+          ),
         ),
-        (on, h),
       ),
     ),
   );

@@ -46,7 +46,7 @@ class LinkLine extends StatelessWidget {
       key: ValueKey('link:${to.name}:$id'),
       onTap: () => openPanelLink(x.doc, id, to),
       builder: (_, h) => SizedBox(
-        height: Shape.z(18),
+        height: Shape.z(20),
         child: LayoutBuilder(
           builder: (_, box) {
             // In a narrow tile with a full value (like #FF4880), drop the shelf word so the value is not truncated.
@@ -127,14 +127,21 @@ class ColorLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isNone = raw.trim().toLowerCase() == 'none';
-    final rampHex = isNone ? const <String>[] : parseColorTokens(raw);
+    final isMixed = doc.layer.mixed.contains(id);
+    final isNone = !isMixed && raw.trim().toLowerCase() == 'none';
+    final rampHex = (isMixed || isNone)
+        ? const <String>[]
+        : parseColorTokens(raw);
     final hasColor = rampHex.isNotEmpty;
-    final summary = isNone
-        ? 'Transparent'
-        : (rampHex.length > 1
-              ? '${rampHex.length} colors'
-              : (hasColor ? rampHex.first.toUpperCase() : (emptyText ?? '—')));
+    final summary = isMixed
+        ? 'Mixed'
+        : (isNone
+              ? 'Transparent'
+              : (rampHex.length > 1
+                    ? '${rampHex.length} colors'
+                    : (hasColor
+                          ? rampHex.first.toUpperCase()
+                          : (emptyText ?? '—'))));
     final swatch = Swatch(
       hasColor ? rampHex.first : null,
       ramp: rampHex.length > 1 ? rampHex : null,
@@ -165,13 +172,15 @@ class ColorLink extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyles.value(
-                      isNone ? Grey.g56 : (hot ? Grey.g95 : Grey.g91),
-                    ),
+                      (isMixed || isNone)
+                          ? Grey.g56
+                          : (hot ? Grey.g95 : Grey.g91),
+                    ).copyWith(fontStyle: isMixed ? FontStyle.italic : null),
                   ),
                   SizedBox(width: Shape.s(8)),
                   Expanded(
                     child: _InlineFillSwatchBar(
-                      raw: raw,
+                      raw: isMixed ? '' : raw,
                       isNone: isNone,
                       hot: hot,
                     ),
@@ -184,8 +193,10 @@ class ColorLink extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyles.value(
-                        isNone ? Grey.g56 : (hot ? Grey.g95 : Grey.g91),
-                      ),
+                        (isMixed || isNone)
+                            ? Grey.g56
+                            : (hot ? Grey.g95 : Grey.g91),
+                      ).copyWith(fontStyle: isMixed ? FontStyle.italic : null),
                     ),
                   ),
                 Text(
@@ -207,9 +218,12 @@ class ColorLink extends StatelessWidget {
                 summary,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: hasColor
-                    ? TextStyles.value(hot ? Grey.g95 : Grey.g76)
-                    : TextStyles.label(hot ? Grey.g91 : Grey.g56),
+                style: isMixed
+                    ? TextStyles.label(Grey.g56)
+                          .copyWith(fontStyle: FontStyle.italic)
+                    : (hasColor
+                          ? TextStyles.value(hot ? Grey.g95 : Grey.g76)
+                          : TextStyles.label(hot ? Grey.g91 : Grey.g56)),
               ),
             ),
           ],

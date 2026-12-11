@@ -164,14 +164,19 @@ Set<String> computeMixedKeys({
     final leadNum = leadNumbers[key];
     final leadWord = leadWords[key];
     for (final peer in peers) {
-      if (leadNum != null) {
-        final peerNum = peer.numbers[key];
-        if (peerNum == null || (leadNum - peerNum).abs() > 1e-4) {
+      final peerNum = peer.numbers[key];
+      final peerWord = peer.words[key];
+      // Check word/color values first because layerTransform() populates fallback 0.0
+      // into numbers for every card parameter (including fill/stroke/media/font).
+      if (leadWord != null || peerWord != null) {
+        if ((leadWord ?? '') != (peerWord ?? '')) {
           mixed.add(key);
           break;
         }
-      } else if (leadWord != null) {
-        if (peer.words[key] != leadWord) {
+      } else if (leadNum != null || peerNum != null) {
+        if (leadNum == null ||
+            peerNum == null ||
+            (leadNum - peerNum).abs() > 1e-4) {
           mixed.add(key);
           break;
         }
@@ -1040,7 +1045,10 @@ class _InspectorPanelState extends State<InspectorPane> {
                   }
                 },
           onExposeToGroup: () {
-            if (isMulti || !own || l == null || (l.parent ?? 0) <= 0) {
+            if (isMulti ||
+                !(own || pinnedForeign) ||
+                l == null ||
+                (l.parent ?? 0) <= 0) {
               return null;
             }
             final parentLayer = ws.layers

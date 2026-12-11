@@ -189,6 +189,7 @@ class PathsStackItem extends StatelessWidget {
           else
             Pressable(
               key: ValueKey('paths-remove:$id'),
+              tip: 'Remove path',
               onTap: onRemove,
               builder: (_, hot) => SizedBox(
                 width: Shape.z(24),

@@ -42,6 +42,15 @@ class _TimelineLabelHeaderState extends State<TimelineLabelHeader> {
   bool _searching = false;
 
   @override
+  void didUpdateWidget(TimelineLabelHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Collapse the inline filter bar when cleared externally (e.g. via the empty-state CTA).
+    if (oldWidget.filter.isNotEmpty && widget.filter.isEmpty) {
+      _searching = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final open = _searching || widget.filter.isNotEmpty;
     final filtered = widget.filter.isNotEmpty;
@@ -506,7 +515,7 @@ class _MenuButton extends StatelessWidget {
         onMenu(pos);
       },
       builder: (_, hot) => SizedBox(
-        width: Shape.z(16),
+        width: Shape.z(20),
         height: TimelineMetrics.row - 1,
         child: Center(
           child: Glyph(

@@ -156,7 +156,11 @@ class _ShelfPaneState extends State<ShelfPane> {
     final ws = WorkspaceScope.of(context, const {WorkspaceAspect.view});
     if (ws != _ws) {
       final hadPrev = _ws != null;
-      for (final a in const [WorkspaceAspect.layers, WorkspaceAspect.picked]) {
+      for (final a in const [
+        WorkspaceAspect.layers,
+        WorkspaceAspect.structure,
+        WorkspaceAspect.picked,
+      ]) {
         _ws?.on[a]!.removeListener(_later);
         ws.on[a]!.addListener(_later);
       }
@@ -179,7 +183,11 @@ class _ShelfPaneState extends State<ShelfPane> {
   @override
   void dispose() {
     ShelfTags.shared.removeListener(_tagsChanged);
-    for (final a in const [WorkspaceAspect.layers, WorkspaceAspect.picked]) {
+    for (final a in const [
+      WorkspaceAspect.layers,
+      WorkspaceAspect.structure,
+      WorkspaceAspect.picked,
+    ]) {
       _ws?.on[a]!.removeListener(_later);
     }
     _search.dispose();

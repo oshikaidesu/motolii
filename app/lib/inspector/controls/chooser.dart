@@ -20,13 +20,15 @@ class Chooser extends StatefulWidget {
 }
 
 class ChooserState extends State<Chooser> {
-  int _index(InspectorValues doc) =>
-      (doc.get(widget.id) ?? 0).round().clamp(0, widget.options.length - 1);
+  int _index(InspectorValues doc) => widget.options.isEmpty
+      ? 0
+      : (doc.get(widget.id) ?? 0).round().clamp(0, widget.options.length - 1);
 
   @override
   Widget build(BuildContext context) {
     final x = InspectorScope.of(context),
         isMixed = x.doc.layer.mixed.contains(widget.id),
+        hasOptions = widget.options.isNotEmpty,
         cur = _index(x.doc);
     return ListSelect<int?>(
       value: isMixed ? null : cur,
@@ -52,7 +54,7 @@ class ChooserState extends State<Chooser> {
             // The default value (the first option) is dim. A chosen one is bright.
             Expanded(
               child: Text(
-                isMixed ? 'Mixed' : widget.options[cur],
+                isMixed ? 'Mixed' : (hasOptions ? widget.options[cur] : '—'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: isMixed

@@ -220,8 +220,8 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
                 tip: 'Filter by #tag',
                 onTap: _triggerTagSearch,
                 builder: (_, h) => Container(
-                  width: Shape.z(18),
-                  height: Shape.z(18),
+                  width: Shape.z(20),
+                  height: Shape.z(20),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: h ? WindowTokens.raised : null,
@@ -241,11 +241,18 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
               if (_hasTagTrigger) SizedBox(width: Shape.s(2)),
               Pressable(
                 key: const ValueKey('ws-search-clear'),
+                tip: 'Clear search',
                 onTap: c.clear,
-                builder: (context, h) => Glyph(
-                  AppGlyphs.close,
-                  size: Shape.z(10),
-                  color: h ? Grey.g95 : Grey.g63,
+                builder: (context, h) => SizedBox(
+                  width: Shape.z(20),
+                  height: Shape.z(20),
+                  child: Center(
+                    child: Glyph(
+                      AppGlyphs.close,
+                      size: Shape.z(10),
+                      color: h ? Grey.g95 : Grey.g63,
+                    ),
+                  ),
                 ),
               ),
             ],

@@ -78,59 +78,72 @@ class TopBar extends StatelessWidget {
           const _UndoRedo(),
           SizedBox(width: Shape.s(12)),
           Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    ws.document ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyles.name(Grey.g95)
-                        .copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ), // A long name is cut off with an ellipsis so the bar keeps its layout.
-                SizedBox(width: Shape.s(8)),
-                Glyph(AppGlyphs.chevron, size: Shape.z(9), color: Grey.g44),
-                SizedBox(width: Shape.s(8)),
-                Flexible(
-                  child: Text(
-                    ws.many.length > 1
-                        ? '${ws.many.length} layers'
-                        : (ws.layer?.name ?? 'Stage'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyles.name(Grey.g76),
-                  ),
-                ),
-                SizedBox(width: Shape.s(10)),
-                const SizeChip(),
-                SizedBox(width: Shape.s(4)),
-                Tip(
-                  'Frame rate (Document Settings)',
-                  child: Chip(
-                    label: '${ws.composition.frameRate} fps',
-                    onTap: () => ws.requests.sizeBoxRequested.value = true,
-                    look: ChipLook.readout(ink: Grey.g76),
-                  ),
-                ),
-                SizedBox(width: Shape.s(4)),
-                Tip(
-                  'Composition duration',
-                  child: Chip(
-                    label: ws.timecode(ws.composition.duration),
-                    look: ChipLook.readout(ink: Grey.g76),
-                  ),
-                ),
-                if (ws.animating) ...[
-                  SizedBox(width: Shape.s(8)),
-                  Chip(
-                    label: 'REC · Animate all',
-                    dot: WindowTokens.alert,
-                    onTap: () => ws.animating = false,
-                    look: ChipLook.readout(ink: WindowTokens.alert),
-                  ),
-                ],
-              ],
+            child: LayoutBuilder(
+              builder: (_, box) {
+                final showFps = box.maxWidth >= Shape.z(260);
+                final showDur = box.maxWidth >= Shape.z(330);
+                return Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        ws.document ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.name(Grey.g95)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ), // A long name is cut off with an ellipsis so the bar keeps its layout.
+                    SizedBox(width: Shape.s(8)),
+                    Glyph(AppGlyphs.chevron, size: Shape.z(9), color: Grey.g44),
+                    SizedBox(width: Shape.s(8)),
+                    Flexible(
+                      child: Text(
+                        ws.many.length > 1
+                            ? '${ws.many.length} layers'
+                            : (ws.layer?.name ?? 'Stage'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.name(Grey.g76),
+                      ),
+                    ),
+                    SizedBox(width: Shape.s(10)),
+                    const SizeChip(),
+                    if (showFps) ...[
+                      SizedBox(width: Shape.s(4)),
+                      Tip(
+                        'Frame rate (Document Settings)',
+                        child: Chip(
+                          label: '${ws.composition.frameRate} fps',
+                          onTap: () =>
+                              ws.requests.sizeBoxRequested.value = true,
+                          look: ChipLook.readout(ink: Grey.g76),
+                        ),
+                      ),
+                    ],
+                    if (showDur) ...[
+                      SizedBox(width: Shape.s(4)),
+                      Tip(
+                        'Composition duration',
+                        child: Chip(
+                          label: ws.timecode(ws.composition.duration),
+                          look: ChipLook.readout(ink: Grey.g76),
+                        ),
+                      ),
+                    ],
+                    if (ws.animating) ...[
+                      SizedBox(width: Shape.s(8)),
+                      Chip(
+                        label: box.maxWidth >= Shape.z(440)
+                            ? 'REC · Animate all'
+                            : 'REC',
+                        dot: WindowTokens.alert,
+                        onTap: () => ws.animating = false,
+                        look: ChipLook.readout(ink: WindowTokens.alert),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
           SizedBox(width: Shape.s(8)),

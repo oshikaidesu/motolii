@@ -40,6 +40,7 @@ class Pressable extends StatelessWidget {
       child: ExcludeFocus(
         child: NakedButton(
           enabled: active,
+          semanticLabel: tip.isNotEmpty ? tip : null,
           onPressed: onTap ?? (onPressChange != null ? () {} : null),
           onPressChange: onPressChange,
           mouseCursor: active ? cursor : MouseCursor.defer,
@@ -104,6 +105,7 @@ class IconPress extends StatelessWidget {
       child: ExcludeFocus(
         child: NakedButton(
           enabled: active,
+          semanticLabel: tip.isNotEmpty ? tip : null,
           onPressed: onTap,
           mouseCursor: active ? SystemMouseCursors.click : MouseCursor.defer,
           enableFeedback: false,

@@ -336,10 +336,15 @@ class _RenderState extends State<RenderButton> {
               Pressable(
                 cursor: SystemMouseCursors.click,
                 onTap: () => _pickOutputFolder(ws),
-                builder: (_, hot) => Text(
-                  'Folder…',
-                  style: TextStyles.label(
-                    hot ? WindowTokens.accentInk : Grey.g76,
+                builder: (_, hot) => Container(
+                  height: Shape.z(20),
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
+                  alignment: Alignment.center,
+                  child: Text(
+                    'Folder…',
+                    style: TextStyles.label(
+                      hot ? WindowTokens.accentInk : Grey.g76,
+                    ),
                   ),
                 ),
               ),
@@ -607,10 +612,17 @@ class _RenderState extends State<RenderButton> {
                                       cursor: SystemMouseCursors.click,
                                       onTap: () =>
                                           ws.renderQueue.retry(item.id),
-                                      builder: (_, hot) => Text(
-                                        'Retry',
-                                        style: TextStyles.micro(
-                                          hot ? Grey.g95 : Grey.g76,
+                                      builder: (_, hot) => Container(
+                                        height: Shape.z(20),
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: Shape.s(4),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          'Retry',
+                                          style: TextStyles.micro(
+                                            hot ? Grey.g95 : Grey.g76,
+                                          ),
                                         ),
                                       ),
                                     ),

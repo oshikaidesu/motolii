@@ -8,6 +8,7 @@ import 'package:naked_ui/naked_ui.dart'
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart'
@@ -557,17 +558,28 @@ class _HomeProjectMenuState extends State<HomeProjectMenu> {
         opacity: widget.visible || st.isOpen ? 1 : 0,
         child: IgnorePointer(
           ignoring: !widget.visible && !st.isOpen,
-          child: Container(
-            width: Shape.z(26),
-            height: Shape.z(26),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Grey.g00.withValues(
-                alpha: st.isHovered || st.isOpen ? .8 : .6,
+          child: Tip(
+            'Project actions',
+            child: Semantics(
+              label: 'Project actions',
+              button: true,
+              child: Container(
+                width: Shape.z(26),
+                height: Shape.z(26),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Grey.g00.withValues(
+                    alpha: st.isHovered || st.isOpen ? .8 : .6,
+                  ),
+                  shape: BoxShape.circle,
+                ),
+                child: Glyph(
+                  AppGlyphs.more,
+                  size: Shape.z(12),
+                  color: Grey.g91,
+                ),
               ),
-              shape: BoxShape.circle,
             ),
-            child: Glyph(AppGlyphs.more, size: Shape.z(12), color: Grey.g91),
           ),
         ),
       ),

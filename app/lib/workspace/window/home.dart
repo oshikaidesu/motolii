@@ -570,21 +570,31 @@ class HomeWindowState extends State<HomeWindow> {
                                                     Pressable(
                                                       onTap: () =>
                                                           widget.onOpen(d.path),
-                                                      builder: (_, hOpen) => Text(
-                                                        d.path == widget.open
-                                                            ? 'Open'
-                                                            : 'Open →',
-                                                        style:
-                                                            TextStyles.micro(
-                                                              hOpen
-                                                                  ? Grey.g100
-                                                                  : WindowTokens
-                                                                        .accentInk,
-                                                            ).copyWith(
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
+                                                      builder: (_, hOpen) => Container(
+                                                        height: Shape.z(24),
+                                                        padding:
+                                                            EdgeInsets.symmetric(
+                                                              horizontal:
+                                                                  Shape.s(6),
                                                             ),
+                                                        alignment:
+                                                            Alignment.center,
+                                                        child: Text(
+                                                          d.path == widget.open
+                                                              ? 'Open'
+                                                              : 'Open →',
+                                                          style:
+                                                              TextStyles.micro(
+                                                                hOpen
+                                                                    ? Grey.g100
+                                                                    : WindowTokens
+                                                                          .accentInk,
+                                                              ).copyWith(
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                              ),
+                                                        ),
                                                       ),
                                                     ),
                                                     SizedBox(width: Shape.s(6)),
@@ -596,8 +606,13 @@ class HomeWindowState extends State<HomeWindow> {
                                                       onOpen: () =>
                                                           widget.onOpen(d.path),
                                                       onSelect: () => setState(
-                                                        () =>
-                                                            _picked.add(d.path),
+                                                        () {
+                                                          if (!_picked.remove(
+                                                            d.path,
+                                                          )) {
+                                                            _picked.add(d.path);
+                                                          }
+                                                        },
                                                       ),
                                                       onExport: () => widget
                                                           .onExport([d.path]),

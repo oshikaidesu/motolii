@@ -88,8 +88,8 @@ class _CodePaneState extends State<CodePane> {
   /// The cell whose name is being typed, by layer and card.
   String? _naming;
 
-  /// The cell and sub-file last focused by the user, so FunctionsPanel follows active editing.
-  String? _activeCellTitle;
+  /// The `(layerId, cellTitle)` and sub-file last focused by the user, so FunctionsPanel follows active editing.
+  (int, String)? _activeCell;
   String? _activeSubPath;
 
   /// Names the card [was] of layer [t] [to]; null leaves it as it is. What the window keeps by the card's name (its
@@ -136,6 +136,9 @@ class _CodePaneState extends State<CodePane> {
           }
         }
         ws.setView(_subOpen, next);
+      }
+      if (_activeCell == (t, was)) {
+        setState(() => _activeCell = (t, name));
       }
       if (off) toggleEffect(ws, t, name);
     });
@@ -213,8 +216,9 @@ class _CodePaneState extends State<CodePane> {
       for (final (title, code, _) in cells)
         if (!folded.contains(title)) (title, code),
     ];
+    final activeTitle = _activeCell?.$1 == t ? _activeCell!.$2 : null;
     final beside =
-        open.where((c) => c.$1 == _activeCellTitle).firstOrNull ??
+        open.where((c) => c.$1 == activeTitle).firstOrNull ??
         open.where((c) => c.$1 == asked?.$1).firstOrNull ??
         open.firstOrNull;
     final besideFile = () {
@@ -319,11 +323,14 @@ class _CodePaneState extends State<CodePane> {
                               ? (tabs[title]!, asked.$2)
                               : null;
                           return Focus(
+                            key: _cells.putIfAbsent('$t/$title', GlobalKey.new),
                             canRequestFocus: false,
                             onFocusChange: (has) {
-                              if (has && _activeCellTitle != title) {
+                              // Inner sub-file Focus fires first on bubble and sets _activeCell=(t,title);
+                              // only clear _activeSubPath when switching to a different cell.
+                              if (has && _activeCell != (t, title)) {
                                 setState(() {
-                                  _activeCellTitle = title;
+                                  _activeCell = (t, title);
                                   _activeSubPath = null;
                                 });
                               }
@@ -331,10 +338,6 @@ class _CodePaneState extends State<CodePane> {
                             child: _Cell(
                               title,
                               code,
-                              key: _cells.putIfAbsent(
-                                '$t/$title',
-                                GlobalKey.new,
-                              ),
                               open: !folded.contains(title),
                               subOpen: cellSubOpen,
                               onSetSubOpen: (id, openSub) => ws.setView(
@@ -342,10 +345,10 @@ class _CodePaneState extends State<CodePane> {
                                 {...subOpen, '$prefix$id': openSub},
                               ),
                               onFocusFile: (path) {
-                                if (_activeCellTitle != title ||
+                                if (_activeCell != (t, title) ||
                                     _activeSubPath != path) {
                                   setState(() {
-                                    _activeCellTitle = title;
+                                    _activeCell = (t, title);
                                     _activeSubPath = path;
                                   });
                                 }
@@ -409,7 +412,6 @@ class _Cell extends StatefulWidget {
   const _Cell(
     this.title,
     this.code, {
-    super.key,
     required this.open,
     required this.subOpen,
     required this.onSetSubOpen,
