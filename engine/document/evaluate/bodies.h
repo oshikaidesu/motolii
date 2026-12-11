@@ -42,6 +42,11 @@ struct DocBodyTelemetry {
 };
 DocBodyTelemetry doc_body_telemetry(Doc& d, int layer, int copy, double said);
 
+// Samples Jolt rigid body simulation for `layer` (or all members when `layer`
+// is an `Each` group) into transform keyframes in one undo step and disables
+// `rigid_body.js` via `fx_off` so the baked motion takes over cleanly.
+bool doc_bake_bodies(Doc& d, int layer);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_DOCUMENT_EVALUATE_BODIES_H_

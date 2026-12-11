@@ -91,6 +91,7 @@ struct ScriptCopy {
   double impulse_x = 0, impulse_y = 0, impulse_z = 0;
   double torque_x = 0, torque_y = 0, torque_z = 0;
   double vel_x = kNotSaid, vel_y = kNotSaid, vel_z = kNotSaid;
+  double inherit_vel = kNotSaid;
   double linear_damping = kNotSaid, angular_damping = kNotSaid;
   int physics_shape = 0;  // 0=box, 1=sphere, 2=capsule
   bool physics_3d = false;

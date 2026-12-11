@@ -30,6 +30,7 @@
 #include "document/edit/easings_put.h"
 #include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
+#include "document/evaluate/bodies.h"
 #include "document/evaluate/camera.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
@@ -1476,6 +1477,57 @@ TEST(Cards, FieldLayerFollowEachWordMorphAndTimedTextStyles) {
                       "y + -100 100 vision 2 track_dx -200 200"));
   EXPECT_TRUE(std::isfinite(doc_number(*doc.d, 7, "x", 0.0, 0.0)));
   EXPECT_TRUE(std::isfinite(doc_number(*doc.d, 7, "y", 0.0, 0.0)));
+}
+
+TEST(Cards, EachGroupRigidBodyStaggerAndBakeBodies) {
+  Layer doc("shape");
+  // Layer 1: Each group with rigid_body.js; Layers 2 & 3: member shapes.
+  doc.Say("shape", "null", 1);
+  doc.Say("kind", "shape", 2);
+  doc.Say("shape", "rect", 2);
+  doc.Say("kind", "shape", 3);
+  doc.Say("shape", "circle", 3);
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_apply", "each"));
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_links", "2 3"));
+  EXPECT_TRUE(doc_set(*doc.d, 2, "y", 1.0));
+  EXPECT_TRUE(doc_set(*doc.d, 3, "y", 1.0));
+  EXPECT_TRUE(doc_set(*doc.d, 2, "duration", 1.0));
+  EXPECT_TRUE(doc_set(*doc.d, 3, "duration", 1.0));
+
+  const std::string rb = "shelves/expressions/rigid_body.js";
+  doc.Say("fx", rb.c_str(), 1);
+  EXPECT_TRUE(doc_set(*doc.d, 1, "js_release", 0.0));
+  EXPECT_TRUE(doc_set(*doc.d, 1, "js_stagger", 0.5));
+  EXPECT_TRUE(doc_set(*doc.d, 1, "js_mass", 1.0));
+
+  // Register layers in on_stage.shown as doc_evaluate does.
+  doc.d->on_stage.shown[1] = {};
+  doc.d->on_stage.shown[2] = {};
+  doc.d->on_stage.shown[3] = {};
+
+  // The Each group itself must NOT become a dummy rigid body, while its members do.
+  EXPECT_TRUE(doc_copies_laid(*doc.d, 1, 1, 0.0).empty());
+  const auto laid2 = doc_copies_laid(*doc.d, 2, 1, 0.25);
+  const auto laid3 = doc_copies_laid(*doc.d, 3, 1, 0.25);
+  ASSERT_EQ(laid2.size(), 1u);
+  ASSERT_EQ(laid3.size(), 1u);
+  // Member 0 (layer 2) released at t=0 -> mass=1; Member 1 (layer 3) waits until t=0.5 -> mass=0.
+  EXPECT_GT(laid2[0].mass, 0.5);
+  EXPECT_NEAR(laid3[0].mass, 0.0, 1e-6);
+
+  // At t=0.4s: layer 2 has fallen under gravity; layer 3 is still kinematic at y=1.0.
+  const DocBodyTelemetry tel2 = doc_body_telemetry(*doc.d, 2, 0, 0.4);
+  const DocBodyTelemetry tel3 = doc_body_telemetry(*doc.d, 3, 0, 0.4);
+  ASSERT_TRUE(tel2.valid);
+  ASSERT_TRUE(tel3.valid);
+  EXPECT_LT(tel2.y, 0.95);
+  EXPECT_NEAR(tel3.y, 1.0, 1e-3);
+
+  // Baking the Each group keys member transforms and mutes rigid_body.js on the group.
+  EXPECT_TRUE(doc_bake_bodies(*doc.d, 1));
+  EXPECT_GT(doc_keys(*doc.d, 2, "y"), 5);
+  EXPECT_GT(doc_keys(*doc.d, 3, "y"), 5);
+  EXPECT_NE(doc_word(*doc.d, 1, "fx_off").find("Rigid Body"), std::string::npos);
 }
 
 }  // namespace

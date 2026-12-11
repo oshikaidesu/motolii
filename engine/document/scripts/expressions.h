@@ -54,16 +54,19 @@ std::string doc_macro_over(Doc& d, int layer, const char* name, double at,
 // shown by doc_macro_over, back to the parameter's own value by subtracting
 // that contribution.
 double doc_macro_own(Doc& d, int layer, const char* name, double at, double is);
+// Returns all expressions that place `layer`, including any inherited from
+// `Each` groups affecting `layer`. Returns empty for an `Each` group itself.
+std::vector<DocOwnedScript> doc_expressions_placed(Doc& d, int layer);
+
 // Runs each script in `scs` in turn for n copies at time `said` and returns the
 // composed copies. Every parameter is read once per script. A select parameter
 // with no value set takes the first word of its list.
 // `clock` is the time passed to each script. `gone` is how much earlier the
 // layer ends because of an Out, so the duration given to the script ends before
 // the layer does.
-std::vector<ScriptCopy> doc_expressions_lay(Doc& d, int layer,
-                                            const std::vector<DocScript*>& scs,
-                                            int n, double said, double clock,
-                                            double gone);
+std::vector<ScriptCopy> doc_expressions_lay(
+    Doc& d, int layer, const std::vector<DocOwnedScript>& scs, int n,
+    double said, double clock, double gone);
 // Returns the files that lay the layer's copies as one space-separated string.
 // The caller compares it with the previous string to see whether the result it
 // cached is still valid.

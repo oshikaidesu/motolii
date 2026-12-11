@@ -24,6 +24,13 @@ namespace motolii {
 struct Doc;
 struct DocScript;
 
+// One expression script paired with the layer owning its parameters (the layer
+// itself, or an `Each` group applying its fx per member).
+struct DocOwnedScript {
+  int owner = 0;
+  DocScript* script = nullptr;
+};
+
 // The copy doc_place is placing now. What a behavior gives is for that copy.
 struct DocCopyContext {
   // Which copy, out of n copies.
@@ -52,7 +59,7 @@ struct DocPlaceCache {
   std::unordered_map<int, std::vector<double>> talls;
   struct Placing {
     bool laid = false;
-    std::vector<DocScript*> scs;
+    std::vector<DocOwnedScript> scs;
     std::string from;
     double absentAt = -1e300;
     std::vector<AbsentEffect> absent;

@@ -13,6 +13,7 @@
 #include "community/quickjs/script.h"
 #include "community/script_runner/script_runner.h"
 #include "document/document.h"
+#include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/script_reads.h"
@@ -79,6 +80,17 @@ std::vector<DocScript*> doc_expressions_on(Doc& d, int layer) {
   return all;
 }
 
+std::vector<DocOwnedScript> doc_expressions_placed(Doc& d, int layer) {
+  std::vector<DocOwnedScript> all;
+  if (layer <= 0 || doc_group_is_each(d, layer)) return all;
+  for (DocScript* sc : doc_expressions_on(d, layer))
+    all.push_back({layer, sc});
+  for (const int group : doc_each_groups_for(d, layer))
+    for (DocScript* sc : doc_expressions_on(d, group))
+      all.push_back({group, sc});
+  return all;
+}
+
 std::string doc_macro_adds(Doc& d, int layer, const char* name, double at,
                            double* adds) {
   *adds = 0;
@@ -139,6 +151,7 @@ void doc_expression_over(ScriptCopy& c, const ScriptCopy& o) {
   if (!std::isnan(o.vel_x)) c.vel_x = o.vel_x;
   if (!std::isnan(o.vel_y)) c.vel_y = o.vel_y;
   if (!std::isnan(o.vel_z)) c.vel_z = o.vel_z;
+  if (!std::isnan(o.inherit_vel)) c.inherit_vel = o.inherit_vel;
   if (o.physics_shape != 0) c.physics_shape = o.physics_shape;
   if (o.physics_3d) c.physics_3d = true;
   c.force_x += o.force_x, c.force_y += o.force_y, c.force_z += o.force_z;
@@ -327,33 +340,39 @@ std::vector<ScriptCopy> doc_css_lay(Doc& d, int layer, DocScript& sc, int n,
 }
 }  // namespace
 
-std::vector<ScriptCopy> doc_expressions_lay(Doc& d, int layer,
-                                            const std::vector<DocScript*>& scs,
-                                            int n, double said, double clock,
-                                            double gone) {
+std::vector<ScriptCopy> doc_expressions_lay(
+    Doc& d, int layer, const std::vector<DocOwnedScript>& scs, int n,
+    double said, double clock, double gone) {
   std::vector<ScriptCopy> all;
-  for (DocScript* sc : scs) {
+  for (const DocOwnedScript& item : scs) {
+    DocScript* sc = item.script;
+    if (!sc) continue;
+    const int owner = item.owner > 0 ? item.owner : layer;
+    const EvalCtx ctx = doc_each_eval_ctx(d, owner, layer, said);
     std::map<std::string, double> numbers;
     std::map<std::string, std::string> words;
     for (size_t i = 0; i < sc->parameters.size(); ++i) {
       if (sc->parameters[i].kind == "select") {
-        const std::string w = doc_word(d, layer, sc->names[i].c_str());
+        const std::string w =
+            doc_sample(d, owner, sc->names[i].c_str(), ctx).word();
         words[sc->parameters[i].name] =
             w.empty() ? sc->parameters[i].words.substr(
                             0, sc->parameters[i].words.find(' '))
                       : w;
       } else
         numbers[sc->parameters[i].name] = doc_number(
-            d, layer, sc->names[i].c_str(), said, sc->parameters[i].usual);
+            d, owner, sc->names[i].c_str(), ctx, sc->parameters[i].usual);
     }
     // A macro adds to the parameters it turns: Min + (Max - Min) * macro, minus
     // the macro's value at its default. See doc_macro_adds.
     for (size_t i = 0; i < sc->parameters.size(); ++i) {
-      const double v = doc_number(d, layer, sc->names[i].c_str(), said,
+      const double v = doc_number(d, owner, sc->names[i].c_str(), ctx,
                                   sc->parameters[i].usual);
       for (const ScriptParameter::Turned& t : sc->parameters[i].turns)
         numbers[t.name] += (t.high - t.low) * (v - sc->parameters[i].usual);
     }
+    numbers["groupIndex"] = (double)ctx.index;
+    numbers["groupCount"] = (double)std::max(1, ctx.count);
     // Expose layer metadata & stage timing so scripts and AE expressions see
     // real project FPS, BPM/beat, stacking index and layer identity.
     const std::string kind = doc_word(d, layer, "kind");
@@ -429,8 +448,15 @@ std::vector<ScriptCopy> doc_expressions_lay(Doc& d, int layer,
 }
 
 std::string doc_expressions_said(Doc& d, int layer) {
+  if (layer <= 0 || doc_group_is_each(d, layer)) return "";
   std::string all = host_literal_word(d, layer, "script");
   for (const std::string& file : host_fx_expanded(d, layer)) all += " " + file;
+  for (const int group : doc_each_groups_for(d, layer)) {
+    all += " @" + std::to_string(group) + ":" +
+           host_literal_word(d, group, "script");
+    for (const std::string& file : host_fx_expanded(d, group))
+      all += " " + file;
+  }
   return all;
 }
 

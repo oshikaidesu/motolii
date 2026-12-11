@@ -79,11 +79,11 @@ struct DocLaid {
 // at one time (d.place_cache.evaluating, and the document cannot change
 // meanwhile) it is computed once per layer and cached in d.place_cache.placing,
 // like the copy_tall values.
-std::vector<DocScript*> doc_placing_scs(Doc& d, int layer) {
+std::vector<DocOwnedScript> doc_placing_scs(Doc& d, int layer) {
   const auto ask = [&] {
     return doc_literal_word(d, layer, "shape") != "sketch"
-               ? doc_expressions_on(d, layer)
-               : std::vector<DocScript*>{};
+               ? doc_expressions_placed(d, layer)
+               : std::vector<DocOwnedScript>{};
   };
   if (!d.place_cache.evaluating) return ask();
   DocPlaceCache::Placing& kept = d.place_cache.placing[layer];
@@ -104,7 +104,8 @@ std::vector<AbsentEffect> doc_placing_absent(Doc& d, int layer, double said) {
 // Evaluates and caches scripted copy placement for `layer` at `said` in
 // `d.place_cache.scripted` so `doc_laid` and `doc_copies_laid` share one run.
 const std::vector<ScriptCopy>& doc_scripted_copies(
-    Doc& d, int layer, const std::vector<DocScript*>& scs, int n, double said) {
+    Doc& d, int layer, const std::vector<DocOwnedScript>& scs, int n,
+    double said) {
   DocPlaceCache::Scripted& kept = d.place_cache.scripted[layer];
   // `clock` is the layer's own time. A part after a cut continues from where
   // it was before the cut; see doc_own_clock.
@@ -161,7 +162,7 @@ DocLaid doc_laid(Doc& d, int layer, int copy, int n, double said) {
             ? kept.copies[(size_t)copy]
             : ScriptCopy{};
     out.c = c, out.by = 1;
-  } else if (const std::vector<DocScript*> scs = doc_placing_scs(d, layer);
+  } else if (const std::vector<DocOwnedScript> scs = doc_placing_scs(d, layer);
              !scs.empty()) {
     // An expression may ask where its own layer's copies are while they are
     // being laid (layerValue with k.id and a copy:
@@ -231,7 +232,7 @@ bool doc_group_array_copy(Doc& d, int child, double said, ScriptCopy* out) {
 
 std::vector<ScriptCopy> doc_copies_laid(Doc& d, int layer, int n, double said) {
   doc_register_eval_host();
-  const std::vector<DocScript*> scs = doc_placing_scs(d, layer);
+  const std::vector<DocOwnedScript> scs = doc_placing_scs(d, layer);
   if (scs.empty() || doc_laying.count(layer)) return {};
   // Avoid colliding with the MIDI branch of `doc_laid` in `place_cache.scripted`.
   if (std::filesystem::path(doc_literal_word(d, layer, "script")).extension() ==

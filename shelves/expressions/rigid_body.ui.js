@@ -63,7 +63,7 @@ function renderCard(ctx) {
   </svg>`;
 
   return {
-    hide: ["mass", "gravity", "bounce", "friction"],
+    hide: [],
     ui: ui.column([
       ui.select("", isFloor ? "Floor (Static)" : "Dynamic", ["Dynamic", "Floor (Static)"], { id: "mode" }),
       ui.svg(92, svg, { id: "preview", fit: "fill" }),
@@ -74,14 +74,13 @@ function renderCard(ctx) {
         ui.button("Zero-G", "preset:zerog"),
       ]),
       ui.row([
-        ui.slider("Mass", mass, { id: "mass", min: 0, max: 10, step: 0.05, unit: "kg" }),
-        ui.slider("Bounce", bounce, { id: "bounce", min: 0, max: 1, step: 0.01 }),
+        ui.button("Bake to Keyframes", "bake_bodies"),
       ]),
     ]),
   };
 }
 
-function onCardAction(action) {
+function onCardAction(action, ctx) {
   if (action.id === "mode") {
     return { set: { mass: action.value === "Floor (Static)" ? 0 : 1 } };
   }
@@ -93,5 +92,14 @@ function onCardAction(action) {
   if (action.id === "preset:ice") return { set: { mass: 1, gravity: 1, bounce: 0.1, friction: 0.02 } };
   if (action.id === "preset:heavy") return { set: { mass: 6, gravity: 1.6, bounce: 0.08, friction: 0.7 } };
   if (action.id === "preset:zerog") return { set: { mass: 1, gravity: 0, bounce: 0.5, friction: 0.05 } };
+  if (action.id === "bake_bodies") {
+    const layerId = Number(ctx && ctx.layer && ctx.layer.id ? ctx.layer.id : 0);
+    if (layerId > 0) {
+      return {
+        ops: [{ op: "bake_bodies", layer: layerId }],
+        notice: "Baked physics simulation to keyframes",
+      };
+    }
+  }
   return {};
 }

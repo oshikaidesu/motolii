@@ -19,8 +19,13 @@
 
 #include "base/hash.h"
 #include "community/jolt/rigid_bodies.h"
+#include "document/cards.h"
 #include "document/document.h"
+#include "document/edit/fx_put.h"
+#include "document/edit/keys_put.h"
+#include "document/edit/layer_edit.h"
 #include "document/evaluate/evaluate_shape.h"
+#include "document/evaluate/fx_list.h"
 #include "document/evaluate/kept_frames.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
@@ -266,6 +271,7 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
         body.torque_x = c.torque_x, body.torque_y = c.torque_y,
         body.torque_z = c.torque_z;
         body.vel_x = c.vel_x, body.vel_y = c.vel_y, body.vel_z = c.vel_z;
+        body.inherit_vel = c.inherit_vel;
         body.shape = c.physics_shape;
         body.allow_3d = is3d;
         // Preserve true concave vector silhouettes for shapes, text glyphs,
@@ -384,7 +390,7 @@ const std::vector<double>* doc_bodies(Doc& d, double t) {
               body.force_z,         body.impulse_x,      body.impulse_y,
               body.impulse_z,       body.torque_x,       body.torque_y,
               body.torque_z,        body.vel_x,          body.vel_y,
-              body.vel_z})
+              body.vel_z,           body.inherit_vel})
           mix_d(v);
         h = fnv1a64(&body.shape, sizeof body.shape, h);
         h = fnv1a64_mix(h, (uint8_t)body.allow_3d);
@@ -471,6 +477,97 @@ DocBodyTelemetry doc_body_telemetry(Doc& d, int layer, int copy, double said) {
   out.contact_x = is[11] * b.metre;
   out.contact_y = is[12] * b.metre;
   return out;
+}
+
+bool doc_bake_bodies(Doc& d, int layer) {
+  if (layer <= 0) return false;
+  std::vector<int> targets;
+  if (doc_group_is_each(d, layer)) {
+    for (const int t : doc_laid(d)) {
+      if (t == layer || doc_group_is_each(d, t)) continue;
+      const std::vector<int> groups = doc_each_groups_for(d, t);
+      if (std::find(groups.begin(), groups.end(), layer) != groups.end())
+        targets.push_back(t);
+    }
+  } else {
+    targets.push_back(layer);
+  }
+  if (targets.empty()) return d.error = "no physics bodies to bake", false;
+
+  const double raw_fps = doc_number(d, 0, "frame_rate", 0, 60.0);
+  const double fps = raw_fps > 0.0 ? raw_fps : 60.0;
+  const double dt = 1.0 / fps;
+  struct Sample {
+    double at = 0;
+    double x = 0, y = 0, z = 0, rz = 0, rx = 0, ry = 0;
+  };
+  struct BakedLayer {
+    int id = 0;
+    bool has3d = false;
+    std::vector<Sample> samples;
+  };
+  std::vector<BakedLayer> baked;
+  for (const int t : targets) {
+    if (doc_members(d, t) != 1) continue;
+    const double start = std::max(0.0, doc_literal(d, t, "start", 0, 0));
+    const double lasts = doc_lasts(d, t);
+    const double end = start + lasts;
+    const int steps = std::clamp((int)std::ceil(lasts * fps) + 1, 1, 3600);
+    const int parent = (int)doc_literal(d, t, "parent", 0, 0);
+    BakedLayer bl;
+    bl.id = t;
+    for (int i = 0; i < steps; ++i) {
+      const double at = std::min(end, start + (double)i * dt);
+      const DocBodyTelemetry tel = doc_body_telemetry(d, t, 0, at);
+      if (!tel.valid) continue;
+      Sample s;
+      s.at = at;
+      if (parent > 0 && parent != t) {
+        const math::mat4 above = doc_place(d, parent, at, 1);
+        const math::double4 loc =
+            inverse(above) * math::double4{tel.x, tel.y, tel.z, 1.0};
+        const double parentTurn =
+            std::atan2(above[0].y, above[0].x) * 360.0 / kTau;
+        s.x = loc.x, s.y = loc.y, s.z = loc.z;
+        s.rz = tel.rotate - parentTurn;
+      } else {
+        s.x = tel.x, s.y = tel.y, s.z = tel.z;
+        s.rz = tel.rotate;
+      }
+      s.rx = tel.rotate_x, s.ry = tel.rotate_y;
+      if (std::fabs(s.z) > 1e-6 || std::fabs(s.rx) > 1e-6 ||
+          std::fabs(s.ry) > 1e-6)
+        bl.has3d = true;
+      bl.samples.push_back(s);
+    }
+    if (!bl.samples.empty()) baked.push_back(std::move(bl));
+  }
+  if (baked.empty())
+    return d.error = "no simulated physics frames to bake", false;
+
+  doc_act(d);
+  for (const BakedLayer& bl : baked) {
+    for (const Sample& s : bl.samples) {
+      doc_key(d, bl.id, "x", s.at, s.x);
+      doc_key(d, bl.id, "y", s.at, s.y);
+      doc_key(d, bl.id, "rotate", s.at, s.rz);
+      if (bl.has3d) {
+        doc_key(d, bl.id, "z", s.at, s.z);
+        doc_key(d, bl.id, "rotate_x", s.at, s.rx);
+        doc_key(d, bl.id, "rotate_y", s.at, s.ry);
+      }
+    }
+  }
+  // Mute rigid_body.js on the source layer so baked keyframes take over without
+  // re-simulating; undo or re-enabling the eye restores live physics.
+  const std::string offStr = ";" + doc_word(d, layer, "fx_off") + ";";
+  for (const std::string& entry : doc_fx_list(d, layer, true)) {
+    if (entry.find("rigid_body") == std::string::npos) continue;
+    const std::string title = doc_fx_title(entry);
+    if (!title.empty() && offStr.find(";" + title + ";") == std::string::npos)
+      doc_fx_eye(d, layer, title.c_str());
+  }
+  return doc_acted(d);
 }
 
 }  // namespace motolii

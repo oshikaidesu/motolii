@@ -457,10 +457,14 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
                                             turned(t), v0, JPH::Vec3::sZero());
       if (i < own->centroids.size()) own->centroids[i] = {cx, cy};
     }
+    const JPH::EMotionType prevType = bodies.GetMotionType(id);
     const JPH::EMotionType type = t.present && t.mass > 0
                                       ? JPH::EMotionType::Dynamic
                                       : JPH::EMotionType::Kinematic;
-    if (bodies.GetMotionType(id) != type)
+    const bool becameDynamic =
+        was && prevType == JPH::EMotionType::Kinematic &&
+        type == JPH::EMotionType::Dynamic;
+    if (prevType != type)
       bodies.SetMotionType(id, type, JPH::EActivation::Activate);
     if (!t.present) continue;
     const uint64_t sh = shape_hash(t, cx, cy);
@@ -541,6 +545,16 @@ void RigidBodies::step(const std::vector<RigidBodyTold>& told) {
       }
     }
     if (massChanged) bodies.ActivateBody(id);
+    if (becameDynamic) {
+      const float scale = std::isfinite(t.inherit_vel) ? (float)t.inherit_vel : 1.f;
+      JPH::Vec3 lv = bodies.GetLinearVelocity(id) * scale;
+      JPH::Vec3 av = bodies.GetAngularVelocity(id) * scale;
+      if (std::isfinite(t.vel_x)) lv.SetX(lv.GetX() + (float)t.vel_x);
+      if (std::isfinite(t.vel_y)) lv.SetY(lv.GetY() + (float)t.vel_y);
+      if (t.allow_3d && std::isfinite(t.vel_z))
+        lv.SetZ(lv.GetZ() + (float)t.vel_z);
+      bodies.SetLinearAndAngularVelocity(id, lv, av);
+    }
     const auto finite_f = [](double v) {
       return std::isfinite(v) ? (float)v : 0.f;
     };

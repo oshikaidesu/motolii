@@ -444,7 +444,7 @@ ScriptCopy Script::ask(
   if (!JS_IsFunction(cx, own->each)) return c;
   JS_UpdateStackTop(own->rt);
   if (own->said[0] == JS_ATOM_NULL)
-    for (int k = 0; k < 27; ++k)
+    for (int k = 0; k < 28; ++k)
       own->said[k] = JS_NewAtom(cx, script_copy_names[k]);
   const double atVals[12] = {at.x,        at.y,       at.z,       at.size,
                              at.rotate,   at.rotate_x, at.rotate_y, at.colour,
@@ -520,6 +520,9 @@ ScriptCopy Script::ask(
     JSValue p3 = JS_GetProperty(cx, out, own->said[26]);
     if (!JS_IsUndefined(p3) && !JS_IsNull(p3)) c.physics_3d = JS_ToBool(cx, p3) > 0;
     JS_FreeValue(cx, p3);
+    JSValue iv = JS_GetProperty(cx, out, own->said[27]);
+    if (JS_IsNumber(iv)) JS_ToFloat64(cx, &c.inherit_vel, iv);
+    JS_FreeValue(cx, iv);
   }
   JSValue mat = JS_GetProperty(cx, out, own->said[17]);
   if (JS_IsObject(mat)) {

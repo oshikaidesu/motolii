@@ -33,14 +33,14 @@
 namespace motolii {
 
 // Physics/transform property names returned by each().
-const char* const script_copy_names[27] = {
+const char* const script_copy_names[28] = {
     "x",             "y",              "z",             "size",
     "rotate",        "rotate_x",       "rotate_y",      "colour",
     "opacity",       "scale_x",        "scale_y",       "scale_z",
     "mass",          "gravityFactor",  "restitution",   "friction",
     "force",         "matrix",         "skew_x",        "skew_y",
     "impulse",       "torque",         "velocity",      "linearDamping",
-    "angularDamping", "shape",         "physics3d"};
+    "angularDamping", "shape",         "physics3d",     "inheritVelocity"};
 
 namespace {
 

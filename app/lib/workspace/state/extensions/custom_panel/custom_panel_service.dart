@@ -628,6 +628,30 @@ final class PanelOpEmitter {
           );
         }
         return true;
+      case 'bake_bodies':
+        if (o.layer > 0) {
+          ensureGroup();
+          onTicket(
+            m.later('bake_bodies', layer: o.layer),
+            'bake_bodies(layer:${o.layer})',
+          );
+        }
+        return true;
+      case 'track_bake':
+        if (o.layer > 0) {
+          ensureGroup();
+          onTicket(
+            m.later(
+              'track_bake',
+              layer: o.layer,
+              word: o.word.isNotEmpty
+                  ? o.word
+                  : (o.mode.isNotEmpty ? o.mode : 'planar'),
+            ),
+            'track_bake(layer:${o.layer})',
+          );
+        }
+        return true;
       case 'unkey':
         if (o.name.isNotEmpty && o.at != null) {
           ensureGroup();
@@ -846,6 +870,8 @@ List<String> validatePanelOpPaths(WorkspaceController ws, List<PanelOp> ops) {
     'effect',
     'pen',
     'duck',
+    'track_bake',
+    'bake_bodies',
     'drag_start',
     'drag_end',
   };

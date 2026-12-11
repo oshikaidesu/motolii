@@ -24,6 +24,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
 #include "document/scripts/expressions.h"
+#include "document/evaluate/bodies.h"
 #include "document/scripts/script_reads.h"
 #include "entry/calls.h"
 #include "entry/calls_sound.h"
@@ -319,6 +320,10 @@ int handle_track_bake(LaterContext& ctx) {
              changes(ctx.m, doc_track_bake(doc(ctx.m), ctx.layer, mode, from, to));
 }
 
+int handle_bake_bodies(LaterContext& ctx) {
+  return changes(ctx.m, (int)doc_bake_bodies(doc(ctx.m), ctx.layer));
+}
+
 constexpr LaterEntry kAnimationHandlers[] = {
     {"drag_start", handle_drag_start, false},
     {"drag_update", handle_drag_update},
@@ -342,6 +347,7 @@ constexpr LaterEntry kAnimationHandlers[] = {
     {"duck", handle_duck},
     {"extract_sound", handle_extract_sound},
     {"track_bake", handle_track_bake},
+    {"bake_bodies", handle_bake_bodies},
 };
 
 }  // namespace

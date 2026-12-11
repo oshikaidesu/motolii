@@ -42,7 +42,7 @@ function renderCard(ctx) {
   </svg>`;
 
   return {
-    hide: ["wind", "lift"],
+    hide: [],
     ui: ui.column([
       ui.svg(96, svg, { id: "vector", label: "Jolt Force Vector (N)" }),
       ui.row([

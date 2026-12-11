@@ -530,5 +530,37 @@ TEST(RigidBodies, DegeneratePolygonDoesNotShiftPolyVelocities) {
   EXPECT_GT(pl[1].x, 0.8);
 }
 
+// Releasing a moving kinematic body to dynamic scales its inherited velocity by
+// `inherit_vel` and adds optional initial `vel_x`/`vel_y` kick.
+TEST(RigidBodies, KinematicToDynamicInheritsVelocityAndKick) {
+  auto runRelease = [](double inheritScale, double kickY) {
+    RigidBodyTold b = Box(0.0, 2.0, 0.0);  // kinematic
+    b.gravity_factor = 0.0;
+    b.linear_damping = 0.0;
+    b.inherit_vel = inheritScale;
+    RigidBodies sim;
+    std::vector<RigidBodyTold> told = {b};
+    sim.begin(told);
+    // Move rightward at +6 m/s for 10 frames while kinematic.
+    for (int f = 1; f <= 10; ++f) {
+      told[0].x = 0.1 * f;
+      sim.step(told);
+    }
+    // Release to dynamic on frame 11 with optional upward kick.
+    told[0].mass = 1.0;
+    if (kickY != 0.0) told[0].vel_y = kickY;
+    sim.step(told);
+    return Places(sim, 1)[0];
+  };
+
+  const RigidBodyPlace full = runRelease(1.0, 0.0);
+  const RigidBodyPlace half = runRelease(0.5, 0.0);
+  const RigidBodyPlace stopped = runRelease(0.0, 3.0);
+  EXPECT_NEAR(full.vx, 6.0, 0.35);
+  EXPECT_NEAR(half.vx, 3.0, 0.35);
+  EXPECT_NEAR(stopped.vx, 0.0, 0.25);
+  EXPECT_NEAR(stopped.vy, 3.0, 0.25);
+}
+
 }  // namespace
 }  // namespace motolii
