@@ -297,7 +297,9 @@ std::string adapter_name(const std::string& form) {
       {"bonzomatic", "Bonzomatic"},
       {"subtitles", "Subtitles"},
       {"css", "CSS"},
-      {"svg", "SVG"}};
+      {"svg", "SVG"},
+      {"blender", "Blender"},
+      {"python", "Python"}};
   const auto at = names.find(form);
   return at == names.end() ? form : at->second;
 }
@@ -309,6 +311,11 @@ std::string adapter_form(const std::string& t) {
       (t.compare(first, 4, "<svg") == 0 || t.compare(first, 5, "<?xml") == 0) &&
       adapter_has(t, "</svg>"))
     return "svg";
+  if (adapter_has(t, "import bpy") || adapter_has(t, "from bpy "))
+    return "blender";
+  if ((adapter_has(t, "def render(") || adapter_has(t, "def setup(")) &&
+      !adapter_has(t, "function "))
+    return "python";
   if (adapter_has(t, "@keyframes") && !adapter_has(t, "function") &&
       !adapter_has(t, "=>"))
     return "css";

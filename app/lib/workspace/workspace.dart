@@ -41,6 +41,8 @@ import 'package:motolii/workspace/state/document/engine_access.dart'
     show projectOpen;
 import 'package:motolii/workspace/state/layers/layer_edits.dart'
     show groupBegin, groupEnd;
+import 'package:motolii/workspace/state/media/create_service.dart'
+    show adaptCode;
 import 'package:motolii/workspace/state/media/media_service.dart'
     show placeFileLayer;
 import 'package:motolii/workspace/state/extensions/mcp/motolii_mcp_bridge.dart'
@@ -124,9 +126,22 @@ class WorkspaceState extends State<Workspace> {
       for (final p in paths)
         if (!p.toLowerCase().endsWith('.motolii') && isMotoliiPackPath(p)) p,
     ];
+    final workerScripts = [
+      for (final p in paths)
+        if (!p.toLowerCase().endsWith('.motolii') &&
+            !isMotoliiPackPath(p) &&
+            RegExp(
+              r'\.(blend|blend\.py|tsl\.js|webgpu\.js|webgl\.js|py|ts)$',
+              caseSensitive: false,
+            ).hasMatch(p))
+          p,
+    ];
     final media = [
       for (final p in paths)
-        if (!p.toLowerCase().endsWith('.motolii') && !isMotoliiPackPath(p)) p,
+        if (!p.toLowerCase().endsWith('.motolii') &&
+            !isMotoliiPackPath(p) &&
+            !workerScripts.contains(p))
+          p,
     ];
     if (projects.isNotEmpty) {
       setState(() => home = false);
@@ -136,6 +151,11 @@ class WorkspaceState extends State<Workspace> {
       if (home) setState(() => home = false);
       importPacksIntoWorkspace(ws, packs);
       if (mounted) setState(() {});
+    }
+    if (projectOpen(ws) && workerScripts.isNotEmpty) {
+      for (final p in workerScripts) {
+        adaptCode(ws, 0, p);
+      }
     }
     if (!projectOpen(ws) || media.isEmpty) return;
     groupBegin(ws);

@@ -980,6 +980,10 @@ struct WorkerCamera {
   bool valid = false;
   double view[16] = {};
   double proj[16] = {};
+  double position[3] = {};
+  double right[3] = {1.0, 0.0, 0.0};
+  double up[3] = {0.0, 1.0, 0.0};
+  double forward[3] = {0.0, 0.0, -1.0};
   double near_plane = 0.05;
   double far_plane = 100.0;
   double fov_deg = 45.0;
@@ -988,7 +992,9 @@ struct WorkerCamera {
 
 WorkerCamera camera_of(Stage& s) {
   WorkerCamera out;
-  filament::Camera* cam = s.film ? s.film : s.camera;
+  // Use active render camera (s.camera tracks s.god in 3D View and s.film otherwise)
+  // so live worker draws match mixCacheKey and interactive 3D viewport orbits.
+  filament::Camera* cam = s.camera ? s.camera : s.film;
   if (!cam) return out;
   const filament::math::mat4 view = cam->getViewMatrix();
   const filament::math::mat4 proj = cam->getProjectionMatrix();
@@ -998,6 +1004,16 @@ WorkerCamera camera_of(Stage& s) {
       out.proj[c * 4 + r] = proj[c][r];
     }
   }
+  const double rx = out.view[0], ry = out.view[4], rz = out.view[8];
+  const double ux = out.view[1], uy = out.view[5], uz = out.view[9];
+  const double bx = out.view[2], by = out.view[6], bz = out.view[10];
+  const double tx = out.view[12], ty = out.view[13], tz = out.view[14];
+  out.right[0] = rx, out.right[1] = ry, out.right[2] = rz;
+  out.up[0] = ux, out.up[1] = uy, out.up[2] = uz;
+  out.forward[0] = -bx, out.forward[1] = -by, out.forward[2] = -bz;
+  out.position[0] = -(rx * tx + ux * ty + bx * tz);
+  out.position[1] = -(ry * tx + uy * ty + by * tz);
+  out.position[2] = -(rz * tx + uz * ty + bz * tz);
   out.near_plane = (double)cam->getNear();
   out.far_plane = (double)cam->getCullingFar();
   const double fy = std::fabs(proj[1][1]);
@@ -1203,6 +1219,15 @@ std::string build_render_request(uint32_t w, uint32_t h, double time_sec,
     wr.Key("far"), wr.Double(cam.far_plane);
     wr.Key("fov"), wr.Double(cam.fov_deg);
     wr.Key("aspect"), wr.Double(cam.aspect);
+    auto write3 = [&](const char* k, const double v[3]) {
+      wr.Key(k), wr.StartArray();
+      for (int i = 0; i < 3; ++i) wr.Double(std::isfinite(v[i]) ? v[i] : 0.0);
+      wr.EndArray();
+    };
+    write3("position", cam.position);
+    write3("right", cam.right);
+    write3("up", cam.up);
+    write3("forward", cam.forward);
     wr.Key("view"), wr.StartArray();
     for (double v : cam.view) wr.Double(std::isfinite(v) ? v : 0.0);
     wr.EndArray();

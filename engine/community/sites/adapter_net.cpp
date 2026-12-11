@@ -47,6 +47,36 @@ std::string adapter_site_work(const std::string& word) {
   return n > 0 ? std::string(s.substr(0, n)) : "";
 }
 
+std::string adapter_code_url(const std::string& word) {
+  if (word.empty() || word.size() >= 1024) return "";
+  size_t b = 0, e = word.size();
+  while (b < e && std::isspace((unsigned char)word[b])) ++b;
+  while (e > b && std::isspace((unsigned char)word[e - 1])) --e;
+  std::string s(word.data() + b, e - b);
+  if (s.find_first_of(" \t\r\n") != std::string::npos) return "";
+  if (s.rfind("https://", 0) != 0 && s.rfind("http://", 0) != 0) return "";
+  // Normalize github.com/<owner>/<repo>/blob/<ref>/<path> -> raw.githubusercontent.com.
+  const std::string gh = "https://github.com/";
+  if (s.rfind(gh, 0) == 0) {
+    const size_t blob = s.find("/blob/", gh.size());
+    if (blob != std::string::npos) {
+      s = "https://raw.githubusercontent.com/" +
+          s.substr(gh.size(), blob - gh.size()) + "/" + s.substr(blob + 6);
+    }
+  }
+  const size_t q = s.find_first_of("?#");
+  std::string path_part = q == std::string::npos ? s : s.substr(0, q);
+  for (char& c : path_part) c = (char)std::tolower((unsigned char)c);
+  for (const char* ext : {".js", ".mjs", ".ts", ".wgsl", ".glsl", ".fs",
+                          ".frag", ".py", ".blend", ".css", ".svg"}) {
+    const size_t elen = std::char_traits<char>::length(ext);
+    if (path_part.size() >= elen &&
+        path_part.compare(path_part.size() - elen, elen, ext) == 0)
+      return s;
+  }
+  return "";
+}
+
 std::filesystem::path adapter_openprocessing(const std::string& id,
                                              const std::filesystem::path& at,
                                              std::string& why) {

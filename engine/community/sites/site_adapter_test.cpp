@@ -1,4 +1,5 @@
 // Verifies regex-free site_adapter format detection and Three.js import rewriting.
+#include "community/sites/adapter_net.h"
 #include "community/sites/site_adapter.h"
 
 #include <gtest/gtest.h>
@@ -57,6 +58,19 @@ TEST(SiteAdapter, DetectsNativeWebGpuOverStaticTsl) {
       "import { sin, time } from 'three/tsl';\n"
       "material.colorNode = sin(time);\n";
   EXPECT_EQ(adapter_form(tsl_snippet), "tsl");
+}
+
+TEST(SiteAdapter, DetectsBlenderPythonUrlsAndBlendPaths) {
+  EXPECT_EQ(adapter_form("import bpy\nbpy.ops.mesh.primitive_cube_add()\n"),
+            "blender");
+  EXPECT_EQ(adapter_form("def render(ctx):\n  return None\n"), "python");
+  EXPECT_EQ(
+      adapter_code_url(
+          "https://github.com/user/repo/blob/main/fx/neon_car.tsl.js"),
+      "https://raw.githubusercontent.com/user/repo/main/fx/neon_car.tsl.js");
+  EXPECT_EQ(adapter_code_url("https://example.com/assets/hero.blend"),
+            "https://example.com/assets/hero.blend");
+  EXPECT_EQ(adapter_code_url("https://example.com/page.html"), "");
 }
 
 }  // namespace

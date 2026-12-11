@@ -30,6 +30,16 @@ if (typeof registerHooks !== 'function') {
   sendJson({ ok: false, error: 'Node.js v22.15+ with module.registerHooks is required' });
   _proc.exit(1);
 }
+const virtualGuiSpecifiers = new Set([
+  'lil-gui',
+  'dat.gui',
+  'tweakpane',
+  'three/addons/libs/lil-gui.module.min.js',
+]);
+const virtualOrbitSpecifiers = new Set([
+  'three/addons/controls/OrbitControls.js',
+  'three/examples/jsm/controls/OrbitControls.js',
+]);
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'three/webgpu') {
@@ -41,10 +51,53 @@ registerHooks({
     if (specifier === 'three') {
       return { url: pathToFileURL(path.join(threeDir, 'three.core.js')).href, shortCircuit: true };
     }
+    if (virtualGuiSpecifiers.has(specifier)) {
+      return { url: 'motolii-virtual:gui', shortCircuit: true };
+    }
+    if (virtualOrbitSpecifiers.has(specifier)) {
+      return { url: 'motolii-virtual:orbit-controls', shortCircuit: true };
+    }
     if (context.parentURL && context.parentURL !== selfUrl && blockedBuiltins.has(specifier)) {
       throw new Error(`Blocked Node built-in module import from effect script: ${specifier}`);
     }
     return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url === 'motolii-virtual:gui') {
+      return {
+        format: 'module',
+        shortCircuit: true,
+        source: `
+          export class GUI {
+            constructor() { return globalThis.motoliiGui; }
+          }
+          export const Pane = GUI;
+          export default GUI;
+        `,
+      };
+    }
+    if (url === 'motolii-virtual:orbit-controls') {
+      return {
+        format: 'module',
+        shortCircuit: true,
+        source: `
+          export class OrbitControls {
+            constructor(camera) {
+              this.camera = camera;
+              this.target = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } };
+              this.enableDamping = false;
+              this.autoRotate = false;
+            }
+            update() {}
+            dispose() {}
+            addEventListener() {}
+            removeEventListener() {}
+          }
+          export default OrbitControls;
+        `,
+      };
+    }
+    return nextLoad(url, context);
   },
 });
 
@@ -417,6 +470,21 @@ function parseHeaderComments(src) {
     const t = line.trim();
     if (!t.startsWith('//')) continue;
     const body = t.slice(2).trim();
+    if (body.startsWith('@param ')) {
+      const m = body.match(/^@param\s+([A-Za-z_][A-Za-z0-9_]*)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)(?:\s+(.+))?$/);
+      if (m) {
+        params.push({
+          kind: 'track',
+          name: m[1],
+          label: (m[5] || m[1]).trim(),
+          min: Number(m[2]),
+          max: Number(m[3]),
+          default: Number(m[4]),
+          step: 0,
+        });
+      }
+      continue;
+    }
     if (!body.startsWith('--')) continue;
     const rest = body.slice(2);
     const at = rest.indexOf('@');
@@ -913,6 +981,26 @@ async function handleRender(inst, req) {
       device.queue.submit([enc.finish()]);
       if (depthOutTex) pendingDepth = depthOutTex;
     };
+    const syncThreeCamera = (threeCam) => {
+      const c = req.camera;
+      if (!threeCam || !c || !Array.isArray(c.view) || c.view.length !== 16) return false;
+      if (typeof c.fov === 'number' && c.fov > 1 && c.fov < 179) threeCam.fov = c.fov;
+      if (typeof c.aspect === 'number' && c.aspect > 0.05) threeCam.aspect = c.aspect;
+      if (typeof c.near === 'number' && c.near > 0) threeCam.near = c.near;
+      if (typeof c.far === 'number' && c.far > threeCam.near) threeCam.far = c.far;
+      if (typeof threeCam.updateProjectionMatrix === 'function') threeCam.updateProjectionMatrix();
+      if (threeCam.matrixWorldInverse && typeof threeCam.matrixWorldInverse.fromArray === 'function') {
+        threeCam.matrixWorldInverse.fromArray(c.view);
+        if (threeCam.matrixWorld && typeof threeCam.matrixWorld.copy === 'function') {
+          threeCam.matrixWorld.copy(threeCam.matrixWorldInverse).invert();
+          if (threeCam.position && threeCam.quaternion && threeCam.scale && typeof threeCam.matrixWorld.decompose === 'function') {
+            threeCam.matrixWorld.decompose(threeCam.position, threeCam.quaternion, threeCam.scale);
+          }
+        }
+        threeCam.matrixAutoUpdate = false;
+      }
+      return true;
+    };
     if (typeof inst.userMod.render === 'function') {
       const res = await inst.userMod.render({
         device,
@@ -926,6 +1014,7 @@ async function handleRender(inst, req) {
         fps: Number(req.fps || 60),
         params,
         camera: req.camera || null,
+        syncThreeCamera,
         audio: req.audio || null,
         scene: req.scene || { bodies: [] },
         hasInput: Boolean(req.hasInput),

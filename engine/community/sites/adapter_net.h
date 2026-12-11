@@ -23,6 +23,11 @@ bool adapter_fetch(const std::string& url, const std::filesystem::path& to);
 // sketch, or "" if it is not.
 std::string adapter_site_work(const std::string& word);
 
+// If `word` is a GitHub blob URL, Gist URL, or direct code/asset URL
+// (.js/.mjs/.ts/.wgsl/.glsl/.fs/.py/.blend), returns the normalized raw HTTPS
+// URL; otherwise "".
+std::string adapter_code_url(const std::string& word);
+
 // Downloads the OpenProcessing work `id` into the directory `at`, with its code
 // tabs and files, and returns the path of the HTML page that loads them. On
 // failure returns an empty path and sets `why` to the reason.

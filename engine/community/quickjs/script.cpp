@@ -101,7 +101,7 @@ std::vector<std::string> script_files(const std::string& word) {
     for (const char* e :
          {".wgsl", ".fs", ".glsl", ".frag", ".fsh", ".js", ".mjs", ".json",
           ".am", ".css", ".plugin", ".aex", ".vision", ".onnx", ".vism", ".mat",
-          ".af", ".py", ".ts"})
+          ".af", ".py", ".ts", ".blend"})
       if (w.size() >= strlen(e) &&
           w.compare(w.size() - strlen(e), std::string::npos, e) == 0)
         return true;

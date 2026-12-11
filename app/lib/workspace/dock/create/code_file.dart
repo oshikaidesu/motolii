@@ -122,7 +122,7 @@ List<CodeFile> codeFiles() {
   }
   final all = [
     for (final p in filesIn('$root/programs'))
-      if (RegExp(r'\.(js|fs)$').hasMatch(p)) p,
+      if (RegExp(r'\.(js|fs|glsl|wgsl|ts|py|blend)$').hasMatch(p)) p,
   ];
   final made = {
     for (final p in all)

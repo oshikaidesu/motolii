@@ -338,6 +338,37 @@ def _discover_geonodes_params(scene):
                     bindings.append(("gn_color", obj.name, mod.name, ident, key))
                 if len(params) >= 24:
                     return params, bindings
+        # Also expose numeric/boolean Object custom properties (skip internal _RNA_UI / _*).
+        for prop_name in obj.keys():
+            if not isinstance(prop_name, str) or prop_name.startswith("_"):
+                continue
+            val = obj[prop_name]
+            key = _sanitize_key(f"cp_{obj.name}_{prop_name}")
+            if key in seen_keys:
+                continue
+            label = f"{obj.name}: {prop_name}" if len(scene.objects) > 1 else prop_name
+            if isinstance(val, bool):
+                seen_keys.add(key)
+                params.append({"name": key, "label": label, "kind": "check", "default": val})
+                bindings.append(("cp_bool", obj.name, prop_name, key))
+            elif isinstance(val, int):
+                seen_keys.add(key)
+                params.append({
+                    "name": key, "label": label, "kind": "track",
+                    "min": float(min(0, val - 20)), "max": float(max(20, val + 20)),
+                    "default": float(val), "step": 1.0,
+                })
+                bindings.append(("cp_int", obj.name, prop_name, key))
+            elif isinstance(val, float) and math.isfinite(val):
+                seen_keys.add(key)
+                params.append({
+                    "name": key, "label": label, "kind": "track",
+                    "min": float(min(0.0, val * 2.0 - 10.0)), "max": float(max(10.0, val * 2.0 + 10.0)),
+                    "default": float(val), "step": 0.01,
+                })
+                bindings.append(("cp_float", obj.name, prop_name, key))
+            if len(params) >= 24:
+                return params, bindings
     return params, bindings
 
 
@@ -751,10 +782,25 @@ class _BlenderSession:
                     self.bounds_center, self.bounds_radius = _scene_bounds()
             return
 
-        # Geometry Nodes live socket updates (.blend / standalone)
+        # Geometry Nodes live socket & Object custom property updates (.blend / standalone)
         touched = set()
         for b in self.bindings:
             kind = b[0]
+            if kind.startswith("cp_"):
+                _, obj_name, prop_name, key = b
+                obj = bpy.data.objects.get(obj_name)
+                if obj is None or prop_name not in obj.keys() or key not in params:
+                    continue
+                if kind == "cp_float":
+                    obj[prop_name] = float(params[key])
+                    touched.add(obj)
+                elif kind == "cp_int":
+                    obj[prop_name] = int(round(float(params[key])))
+                    touched.add(obj)
+                elif kind == "cp_bool":
+                    obj[prop_name] = bool(float(params[key]) != 0.0)
+                    touched.add(obj)
+                continue
             if not kind.startswith("gn_"):
                 continue
             _, obj_name, mod_name, ident, key = b

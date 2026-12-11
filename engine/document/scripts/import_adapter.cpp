@@ -122,7 +122,7 @@ std::string doc_three_saved(Doc& d, const std::filesystem::path& file) {
 int doc_door(Doc& d, const std::string& said, int picked) {
   std::string word = said, why;
   std::error_code wrong;
-  // A link to an OpenProcessing sketch is downloaded first.
+  // A link to an OpenProcessing sketch or direct raw/GitHub code URL is downloaded first.
   if (const std::string work = adapter_site_work(said);
       !work.empty() &&
       (word =
@@ -131,6 +131,48 @@ int doc_door(Doc& d, const std::string& said, int picked) {
                .generic_string())
           .empty())
     return d.error = why, 0;
+  if (const std::string raw_url = adapter_code_url(word); !raw_url.empty()) {
+    const size_t q = raw_url.find_first_of("?#");
+    const std::string clean =
+        q == std::string::npos ? raw_url : raw_url.substr(0, q);
+    const std::string base =
+        std::filesystem::path(clean).filename().generic_string();
+    const std::string ext =
+        std::filesystem::path(base).extension().generic_string();
+    const uint64_t h = fnv1a64(raw_url);
+    const std::filesystem::path dst_dir = doc_folders("sites").back() / "urls";
+    std::filesystem::create_directories(dst_dir, wrong);
+    const std::filesystem::path dst =
+        dst_dir / (std::to_string(h & 0xffffffffull) + "_" +
+                   (base.empty() ? ("code" + ext) : base));
+    if (!adapter_fetch(raw_url, dst))
+      return d.error = "could not download " + raw_url, 0;
+    word = dst.generic_string();
+  }
+  // Direct worker files (.blend, .blend.py, .tsl.js, .webgpu.js, .webgl.js, .py, .ts)
+  // attach straight onto the selected layer (or a new full-frame rect) without rewriting.
+  if (word.size() < 1024 && std::filesystem::is_regular_file(word, wrong)) {
+    std::string low = word;
+    for (char& c : low) c = (char)std::tolower((unsigned char)c);
+    auto ends_with = [&](const char* e) {
+      const size_t n = std::char_traits<char>::length(e);
+      return low.size() >= n && low.compare(low.size() - n, n, e) == 0;
+    };
+    if (ends_with(".blend") || ends_with(".blend.py") || ends_with(".tsl.js") ||
+        ends_with(".webgpu.js") || ends_with(".webgl.js") ||
+        ends_with(".py") || ends_with(".ts")) {
+      doc_act(d);
+      int layer = picked;
+      const std::string stem =
+          std::filesystem::path(word).stem().generic_string();
+      if (!layer && (layer = doc_add(d, "shape", "rect")) &&
+          doc_say(d, layer, "name", stem.c_str()))
+        doc_fit(d, layer, "stretch");
+      if (!layer) return d.act.ok = false, doc_acted(d), 0;
+      doc_fx_file(d, layer, word.c_str(), d.stage->now);
+      return doc_acted(d) ? layer : 0;
+    }
+  }
   std::string text = word;
   // If `word` is a short path of an existing file, read the code from it.
   // Otherwise `word` is the code.
@@ -224,12 +266,18 @@ int doc_door(Doc& d, const std::string& said, int picked) {
     doc_fx_file(d, picked, file.generic_string().c_str(), d.stage->now);
     return doc_acted(d) ? picked : 0;
   }
-  // Native WebGPU / Three.js WebGPU / TSL scripts run directly on Google Dawn
-  // (dawn_webgpu_runner.mjs) with zero static WGSL translation.
-  if (form == "webgpu" || form == "tsl") {
+  // Native WebGPU / Three.js WebGPU / TSL / Blender / Python scripts run directly
+  // on their upstream workers (runners.json) with zero static translation.
+  if (form == "webgpu" || form == "tsl" || form == "blender" ||
+      form == "python") {
     const char* ext =
-        (form == "tsl" || adapter_has(came, "three/tsl")) ? ".tsl.js"
-                                                          : ".webgpu.js";
+        form == "blender"
+            ? ".blend.py"
+            : form == "python"
+                  ? ".py"
+                  : ((form == "tsl" || adapter_has(came, "three/tsl"))
+                         ? ".tsl.js"
+                         : ".webgpu.js");
     const std::filesystem::path file = stored(ext);
     doc_act(d);
     int layer = picked;
