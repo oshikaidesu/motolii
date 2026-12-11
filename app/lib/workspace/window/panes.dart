@@ -19,6 +19,7 @@ import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/window/panel_layout.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/window/pane_overflow_menu.dart';
 
 class Panes extends StatefulWidget {
   const Panes({super.key, required this.panes, required this.workspaces});
@@ -51,6 +52,7 @@ class _PanesState extends State<Panes> {
     final name = _ws!.viewOf('workspace', widget.workspaces.keys.first);
     final to = widget.workspaces[name];
     if (name == _shown || to == null) return;
+    _overflowMenu.close();
     final kept = _kept[name],
         text = kept ?? (to.$1 == null ? _shipped(name) : null);
     if (text == null && to.$1 == null) return; // a file that is not there
@@ -107,6 +109,7 @@ class _PanesState extends State<Panes> {
 
   @override
   void dispose() {
+    _overflowMenu.close();
     _layout.removeListener(_onLayoutChanged);
     _layout.dispose();
     _ws?.on[WorkspaceAspect.fronted]!.removeListener(_follow);
@@ -118,9 +121,11 @@ class _PanesState extends State<Panes> {
   (Pane, String?, int)? _dockOpened;
   int _layoutResetCount = 0;
   final _dynamicPanes = <String, Pane>{};
+  final _overflowMenu = PaneOverflowMenuController();
   // Measured width of each pane's enclosing strip so tab labels adapt dynamically
   // without hardcoded icon-only vs named disparities.
   final _stripWidths = <String, double>{};
+  final _overflowingStrips = <Object>{};
   bool _syncScheduled = false;
 
   void _onLayoutChanged() => _scheduleLabelSync();
@@ -141,16 +146,87 @@ class _PanesState extends State<Panes> {
     });
   }
 
+  double? _stripWidthOf(DockingTabs area) {
+    for (var i = 0; i < area.childrenCount; i++) {
+      if (_stripWidths['${area.childAt(i).id}'] case final w?) return w;
+    }
+    return null;
+  }
+
+  static double _fullTabWidth(String label, bool closable) =>
+      Shape.z(closable ? 48 : 34) + label.length * Shape.z(6.4);
+
+  static double _iconTabWidth(bool closable) => Shape.z(closable ? 42 : 28);
+
+  bool _isStripOverflowing(DockingTabs area) {
+    final count = area.childrenCount;
+    if (count <= 1) return false;
+    final width = _stripWidthOf(area);
+    if (width == null) return false;
+    final totalIcons = [
+      for (var i = 0; i < count; i++) _iconTabWidth(area.childAt(i).closable),
+    ].fold<double>(0, (a, b) => a + b);
+    return width < totalIcons + Shape.z(16);
+  }
+
+  Pane _paneById(String id) =>
+      _dynamicPanes[id] ??
+      widget.panes.where((p) => p.name == id).firstOrNull ??
+      Pane(id, null, () => const SizedBox.shrink());
+
+  List<TabButton> _tabStripButtons(
+    BuildContext context,
+    DockingTabs? tabs,
+    DockingItem? item,
+  ) {
+    if (tabs == null || !_isStripOverflowing(tabs)) return const [];
+    final btnRest = BoxDecoration(
+      color: DarkGrey.transparent,
+      borderRadius: Shape.round(WindowTokens.chipRadius),
+    );
+    final btnHover = BoxDecoration(
+      color: WindowTokens.raised,
+      borderRadius: Shape.round(WindowTokens.chipRadius),
+    );
+    return [
+      TabButton(
+        icon: IconProvider.path(_overflowTabsIcon),
+        iconSize: Shape.z(12),
+        padding: EdgeInsets.all(Shape.s(3)),
+        color: Grey.g56,
+        hoverColor: Grey.g95,
+        disabledColor: Grey.g26,
+        background: btnRest,
+        hoverBackground: btnHover,
+        onPressed: () {
+          final panes = [
+            for (var i = 0; i < tabs.childrenCount; i++)
+              _paneById('${tabs.childAt(i).id}'),
+          ];
+          _overflowMenu.toggle(
+            anchorContext: context,
+            anchorTag: tabs,
+            tabs: panes,
+            selectedIndex: tabs.selectedIndex,
+            onSelect: (index) {
+              if (index < 0 || index >= tabs.childrenCount) return;
+              if (tabs.selectedIndex == index) return;
+              tabs.selectedIndex = index;
+              _layout.rebuild();
+            },
+          );
+        },
+      ),
+    ];
+  }
+
   /// Dynamically assigns each [DockingItem.name] from its enclosing strip width:
   /// - Room for every tab's label -> all tabs show icon + name.
-  /// - Tighter strip where icons still fit -> all tabs consistently compact to icon-only.
-  /// - Narrow enough that tabs overflow into the hidden-tabs menu -> keep tab names so the
-  ///   overflow menu lists readable labels instead of blank rows.
+  /// - Tighter strip -> all tabs consistently compact to icon-only (and if icons still overflow,
+  ///   [_tabStripButtons] exposes Motolii's floating [PaneOverflowMenuCard] with glyphs & names).
   void _syncTabLabels() {
     var changed = false;
-    double fullWidth(String label, bool closable) =>
-        Shape.z(closable ? 48 : 34) + label.length * Shape.z(6.4);
-    double iconWidth(bool closable) => Shape.z(closable ? 42 : 28);
+    final nextOverflowing = <Object>{};
 
     void walk(DockingArea? area) {
       if (area == null) return;
@@ -164,25 +240,13 @@ class _PanesState extends State<Panes> {
       }
       if (area is DockingTabs) {
         final count = area.childrenCount;
-        double? width;
-        for (var i = 0; i < count; i++) {
-          if (_stripWidths['${area.childAt(i).id}'] case final w?) {
-            width = w;
-            break;
-          }
-        }
+        final width = _stripWidthOf(area);
         final totalFull = [
           for (var i = 0; i < count; i++)
-            fullWidth('${area.childAt(i).id}', area.childAt(i).closable),
+            _fullTabWidth('${area.childAt(i).id}', area.childAt(i).closable),
         ].fold<double>(0, (a, b) => a + b);
-        final totalIcons = [
-          for (var i = 0; i < count; i++) iconWidth(area.childAt(i).closable),
-        ].fold<double>(0, (a, b) => a + b);
-        final overflowsIcons = width != null && width < totalIcons + Shape.z(8);
-        final showAll =
-            count <= 1 ||
-            overflowsIcons ||
-            (width != null && width >= totalFull + 8);
+        if (_isStripOverflowing(area)) nextOverflowing.add(area);
+        final showAll = count <= 1 || (width != null && width >= totalFull + 8);
         for (var i = 0; i < count; i++) {
           final item = area.childAt(i);
           final want = showAll ? '${item.id}' : null;
@@ -201,10 +265,18 @@ class _PanesState extends State<Panes> {
     }
 
     walk(_layout.root);
+    if (nextOverflowing.length != _overflowingStrips.length ||
+        !_overflowingStrips.containsAll(nextOverflowing)) {
+      _overflowingStrips
+        ..clear()
+        ..addAll(nextOverflowing);
+      changed = true;
+    }
     if (changed) _layout.rebuild();
   }
 
   void _resetCurrentLayout() {
+    _overflowMenu.close();
     final to = widget.workspaces[_shown];
     if (to == null) return;
     _kept.remove(_shown);
@@ -580,6 +652,7 @@ class _PanesState extends State<Panes> {
       child: Docking(
         layout: _layout,
         itemCloseInterceptor: _interceptClose,
+        dockingButtonsBuilder: _tabStripButtons,
         maximizableItem: false,
         maximizableTab: false,
         maximizableTabsArea: false,
@@ -587,6 +660,10 @@ class _PanesState extends State<Panes> {
     ),
   );
 }
+
+/// Empty path used to suppress tabbed_view's built-in text-only menu icon in favor of Motolii's
+/// glyph-bearing [PaneOverflowMenuCard] triggered from `dockingButtonsBuilder`.
+Path _emptyTabMenuIcon(Size _) => Path();
 
 /// Three-dot overflow icon matching [AppGlyphs.more] for hidden-tabs triggers.
 Path _overflowTabsIcon(Size s) {
@@ -624,18 +701,16 @@ TabbedViewThemeData paneTabsTheme() {
     ..gapBottomBorder = BorderSide.none
     ..dropColor = WindowTokens.accent.withValues(alpha: .35)
     ..buttonsAreaDecoration = null
-    ..buttonsAreaPadding = EdgeInsets.symmetric(
-      horizontal: Shape.s(3),
-      vertical: Shape.s(2),
-    )
-    ..buttonPadding = EdgeInsets.all(Shape.s(3))
-    ..buttonIconSize = Shape.z(12)
-    ..menuIcon = IconProvider.path(_overflowTabsIcon)
-    ..normalButtonColor = Grey.g56
-    ..hoverButtonColor = Grey.g95
-    ..disabledButtonColor = Grey.g26
-    ..normalButtonBackground = btnRest
-    ..hoverButtonBackground = btnHover
+    ..buttonsAreaPadding = EdgeInsets.only(right: Shape.s(2))
+    ..buttonsGap = 0
+    ..buttonPadding = EdgeInsets.zero
+    ..buttonIconSize = 6
+    ..menuIcon = IconProvider.path(_emptyTabMenuIcon)
+    ..normalButtonColor = DarkGrey.transparent
+    ..hoverButtonColor = DarkGrey.transparent
+    ..disabledButtonColor = DarkGrey.transparent
+    ..normalButtonBackground = null
+    ..hoverButtonBackground = null
     ..disabledButtonBackground = null;
   t.tab
     // The padding is small enough for seven shelf tabs to fit a dock squeezed to 229 px by a 1280 px window.

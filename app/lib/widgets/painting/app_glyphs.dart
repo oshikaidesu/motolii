@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'package:motolii/skin/tokens.dart' show TextStyles;
 import 'package:motolii/widgets/painting/glyphs.dart' show GlyphKind;
 
 enum AppGlyphs implements GlyphKind {
@@ -103,6 +104,7 @@ enum AppGlyphs implements GlyphKind {
           text: TextSpan(
             text: 'fx',
             style: TextStyle(
+              fontFamily: TextStyles.sans,
               color: fl.color,
               fontSize: w * .8,
               fontStyle: FontStyle.italic,
