@@ -252,3 +252,14 @@ am_zoomstreaks:
 "v002 Erode":
   guide: |
     Pulls bright areas inward with a rough, stylized bite that thins bright shapes and creates gritty, edgy cutouts.
+depth_blur:
+  author: Motolii
+  license: MIT
+  guide: |
+    Applies cinema rack-focus bokeh driven by a grayscale depth pass (`Depth Map` layer, e.g. from `Depth Anything` or a 3D depth pass) for PV/MV foreground/background separation.
+
+    - `Depth Map`: Picks the layer supplying grayscale depth values.
+    - `Focus`: Sets the sharp focal plane depth (`0` = far, `1` = near).
+    - `Range`: Controls the width of the in-focus band before blur ramps up.
+    - `Radius`: Sets maximum bokeh blur radius in pixels.
+    - `Invert`: Flips near/far depth orientation.
