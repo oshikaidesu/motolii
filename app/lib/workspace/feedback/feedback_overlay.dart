@@ -137,6 +137,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
     final rev = widget.ws.rev;
     if (rev == _lastRev) return;
     _lastRev = rev;
+    if (!_ctrl.showLiveTrail && !_ctrl.markMode) return;
     final notice = widget.ws.notice ?? '';
     final isUndo = notice.toLowerCase().startsWith('undid');
     _ctrl.telemetry.recordSemantic(
@@ -150,6 +151,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
     final sel = widget.ws.selected;
     if (sel == _lastSelected) return;
     _lastSelected = sel;
+    if (!_ctrl.showLiveTrail && !_ctrl.markMode) return;
     final l = widget.ws.layer;
     _ctrl.telemetry.recordSemantic(
       'select_layer',
@@ -220,7 +222,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
   }
 
   void _onPointerDown(PointerDownEvent e, Size size) {
-    if (_ctrl.markMode) return;
+    if (_ctrl.markMode || !_ctrl.showLiveTrail) return;
     _downRev = widget.ws.rev;
     _downSelected = widget.ws.selected;
     _downUiSig = _uiStateSignature();
@@ -244,7 +246,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
   }
 
   void _onPointerMove(PointerMoveEvent e, Size size) {
-    if (_ctrl.markMode) return;
+    if (_ctrl.markMode || !_ctrl.showLiveTrail) return;
     _ctrl.telemetry.recordPointerMove(
       e.localPosition,
       size,
@@ -253,7 +255,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
   }
 
   void _onPointerHover(PointerHoverEvent e, Size size) {
-    if (_ctrl.markMode) return;
+    if (_ctrl.markMode || !_ctrl.showLiveTrail) return;
     _ctrl.telemetry.recordPointerMove(e.localPosition, size, down: false);
   }
 
@@ -275,7 +277,7 @@ class _FeedbackHostState extends State<FeedbackHost> {
   }
 
   void _onPointerUp(PointerUpEvent e, Size size) {
-    if (_ctrl.markMode) return;
+    if (_ctrl.markMode || !_ctrl.showLiveTrail) return;
     final pos = e.localPosition;
     // Compare against the state snapshotted on pointer DOWN so interactions that
     // take effect immediately on pointerDown (ruler seek, keyframe pick, bar select)

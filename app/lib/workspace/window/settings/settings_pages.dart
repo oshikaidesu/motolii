@@ -117,7 +117,7 @@ List<Widget> settingsPageSections({
               Grey.shade.value = v ? Shade.dark : Shade.light;
               syncWindowShade(Grey.light);
               onChanged();
-              WidgetsBinding.instance.reassembleApplication();
+              ColorTheme.rebuildTree();
             },
           ),
           toggleRow(
@@ -128,7 +128,7 @@ List<Widget> settingsPageSections({
             onToggle: (v) {
               ColorTheme.setCustomCardSkins(v);
               onChanged();
-              WidgetsBinding.instance.reassembleApplication();
+              ColorTheme.rebuildTree();
             },
           ),
           selectRow(

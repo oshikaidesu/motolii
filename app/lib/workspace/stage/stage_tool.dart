@@ -3,6 +3,15 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import 'package:motolii/widgets/painting/glyphs.dart';
 
+/// Stable indices into [stageTools].
+const toolSelect = 0;
+const toolRect = 1;
+const toolEllipse = 2;
+const toolPen = 3;
+const toolText = 4;
+const toolBrush = 5;
+const toolCamera = 6;
+
 /// The tools of the stage's tool column, in order: each one's glyph, its name and the letter that selects it.
 const stageTools = [
   (Glyphs.select, 'Select', 'V'),

@@ -95,7 +95,7 @@ class WorkspaceState extends State<Workspace> {
     super.initState();
     FocusManager.instance.addListener(_keepKeys);
     // Rebuild the window in place whenever the theme file is written.
-    ColorTheme.watch(() => WidgetsBinding.instance.reassembleApplication());
+    ColorTheme.watch(ColorTheme.rebuildTree);
     SkinParts.follow();
     // The Edit menu's undo label and the window's title follow the document.
     ws.on[WorkspaceAspect.document]!.addListener(_rebuildMenus);

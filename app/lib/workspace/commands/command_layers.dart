@@ -1,10 +1,13 @@
 // The commands of the selected layers: save as a preset or element, remove, duplicate, split, group and ungroup, outline, sound extraction, ducking and sequencing.
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/storage/io/unique_name.dart' show firstFree;
 import 'package:motolii/workspace/commands/keyframe_edits.dart';
+import 'package:motolii/workspace/inspector_feed/detach_audio_state.dart'
+    show isDetachingAudio, runDetachAudio;
 import 'package:motolii/workspace/state/document/command_writes.dart';
 import 'package:motolii/workspace/state/effects.dart' show WorkspaceEffects;
 import 'package:motolii/workspace/state/media/create_service.dart'
@@ -30,6 +33,16 @@ import 'package:motolii/workspace/workspace.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/state/document/document_reads.dart'
     show documentPoint;
+
+/// Shared eligibility predicates for menus and commands.
+bool canOutlineLayer(WorkspaceController ws, int? id) =>
+    projectOpen(ws) &&
+    id != null &&
+    layerWord(ws, id, 'kind') == 'shape' &&
+    !const ['path', 'null', 'solid'].contains(layerWord(ws, id, 'shape'));
+
+bool canUngroupLayers(WorkspaceController ws, Iterable<int> ids) =>
+    projectOpen(ws) && ids.any((id) => layerWord(ws, id, 'shape') == 'null');
 
 /// Normalizes a layer name into a valid element filename stem (engine forbids `/`, `\`, `:`).
 String sanitizeElementName(String raw) {
@@ -282,25 +295,15 @@ extension LayerCommands on WorkspaceState {
       'thing.outline': () {
         // Alight Motion's Convert to Outline: turns a shape into a path of the outline it shows, whose points then belong to the Pen tool (doc_to_path).
         final t = ws.selected;
-        if (!projectOpen(ws) ||
-            t == null ||
-            layerWord(ws, t, 'kind') != 'shape' ||
-            const [
-              'path',
-              'null',
-              'solid',
-            ].contains(layerWord(ws, t, 'shape'))) {
-          return;
-        }
-        ws.after(outlineLayer(ws, t), (_, _) => ws.reread());
+        if (!canOutlineLayer(ws, t)) return;
+        ws.after(outlineLayer(ws, t!), (_, _) => ws.reread());
       },
       'thing.extractSound': () {
-        // Moves a video's sound to a layer of its own and mutes the video.
+        // Unified with Detach Audio: extracts real standalone audio clip and mutes the video.
         final t = ws.selected;
         if (!projectOpen(ws) || t == null) return;
-        final kind = layerWord(ws, t, 'kind');
-        if (kind != 'video') return;
-        ws.after(extractSoundOf(ws, t), null, (made) => ws.select(made));
+        if (layerWord(ws, t, 'kind') != 'video' || isDetachingAudio(t)) return;
+        unawaited(runDetachAudio(ws, t));
       },
       'thing.group': () => group(''),
       'thing.linkGroup': linkGroup,

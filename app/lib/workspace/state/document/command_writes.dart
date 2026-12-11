@@ -37,10 +37,6 @@ int duplicateLayer(WorkspaceController ws, int layer) =>
 int outlineLayer(WorkspaceController ws, int layer) =>
     ws.inside?.later('outline', layer: layer) ?? 0;
 
-/// Moves the sound of the video [layer] to a layer of its own and mutes the video.
-int extractSoundOf(WorkspaceController ws, int layer) =>
-    ws.inside?.later('extract_sound', layer: layer) ?? 0;
-
 /// Splits layer [layer] at [seconds]; the part after it is the new layer.
 int splitLayerAt(WorkspaceController ws, int layer, double seconds) =>
     ws.inside?.later('split', layer: layer, number: seconds) ?? 0;

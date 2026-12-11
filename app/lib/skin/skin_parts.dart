@@ -60,7 +60,7 @@ abstract final class SkinParts {
     _pics
       ..clear()
       ..addAll(next);
-    WidgetsBinding.instance.reassembleApplication();
+    ColorTheme.rebuildTree();
   }
 
   /// Draws the skin's picture [name] into [s] in [color], scaled to fit.

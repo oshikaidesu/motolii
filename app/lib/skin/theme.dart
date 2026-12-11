@@ -53,6 +53,19 @@ abstract final class ColorTheme {
     _skinsOwn = own;
   }
 
+  /// Marks every mounted element dirty so live shade/skin/theme changes repaint
+  /// in both debug and release builds without losing any widget State.
+  static void rebuildTree() {
+    final root = WidgetsBinding.instance.rootElement;
+    if (root == null) return;
+    void visit(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(visit);
+    }
+
+    visit(root);
+  }
+
   static List<String> skinNames() =>
       skinFoldersByName(shelves: _skinsShelves, own: _skinsOwn).keys.toList()
         ..sort();

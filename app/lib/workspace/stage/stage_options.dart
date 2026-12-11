@@ -85,7 +85,7 @@ paintOf(WorkspaceController ws) {
     size: text
         ? '${((layerValue(ws, t, 'size', at) ?? 1) * (documentPoint(ws) ?? 1)).round()} px'
         : '—',
-    align: ((layerValue(ws, t, 'align', at) ?? 0) * 2).round().clamp(0, 2),
+    align: ((layerValue(ws, t, 'align', at) ?? 0.5) * 2).round().clamp(0, 2),
   );
 }
 
@@ -206,7 +206,8 @@ class OptionsStrip extends StatelessWidget {
   int get _tool => tool.clamp(0, stageTools.length - 1);
 
   bool get _cameraActive =>
-      _tool == 6 || (_tool == 0 && layer?.kind == LayerKind.camera);
+      _tool == toolCamera ||
+      (_tool == toolSelect && layer?.kind == LayerKind.camera);
 
   List<Widget> _items(BuildContext c) =>
       _cameraActive ? _cameraStrip(c, ws) : _joined(c, ws, paintOf(ws));
@@ -226,63 +227,62 @@ class OptionsStrip extends StatelessWidget {
     })
     p,
   ) => switch (_tool) {
-    0 => [
+    toolSelect => [
       _seg(c, 'sel.level', const ['Layer', 'Group']),
       _flag('sel.snap', 'Snap', icon: StageIcon.snap, initial: true),
       _flag('sel.pivot', 'Pivots', icon: StageIcon.show),
     ],
-    1 => [
-      _Field('Fill', swatch: p.fill ?? WindowTokens.body),
-      _Field('Stroke', value: p.width),
-      _Field('Radius', value: p.round),
+    toolRect => [
+      _StatusInfo('Fill', swatch: p.fill ?? WindowTokens.body),
+      _StatusInfo('Stroke', value: p.width),
+      _StatusInfo('Radius', value: p.round),
       _seg(c, 'rect.mode', const ['Shape', 'Mask']),
     ],
-    2 => [
-      _Field('Fill', swatch: p.fill ?? WindowTokens.body),
-      _Field('Stroke', value: p.width),
+    toolEllipse => [
+      _StatusInfo('Fill', swatch: p.fill ?? WindowTokens.body),
+      _StatusInfo('Stroke', value: p.width),
       _seg(c, 'ell.from', const ['Corner', 'Centre']),
     ],
-    3 => [
+    toolPen => [
       _seg(c, 'pen.mode', const ['Path', 'Mask']),
       Text('Smooth', style: TextStyles.label(Grey.g56)),
       _seg(c, 'draw.smooth', strokeSmoothLabels, initial: 2),
     ],
-    5 => [
-      _Field('Fill', swatch: p.fill ?? WindowTokens.body),
+    toolBrush => [
+      _StatusInfo('Fill', swatch: p.fill ?? WindowTokens.body),
       _seg(c, 'brush.kind', const ['Brush', 'Pen', 'Fill', 'Eraser']),
       _seg(c, 'brush.size', const ['Thin', 'Medium', 'Thick'], initial: 1),
       Text('Smooth', style: TextStyles.label(Grey.g56)),
       _seg(c, 'draw.smooth', strokeSmoothLabels, initial: 2),
     ], // Alight Motion's drawing tools: pen (width follows pressure), brush (constant width), fill, and eraser.
     _ => [
-      _Field('Font', value: p.font),
-      _Field('Size', value: p.size),
+      _StatusInfo('Font', value: p.font),
+      _StatusInfo('Size', value: p.size),
       Forms.worn.segment(
         c,
         ChoiceSpec(
           labels: const ['L', 'C', 'R'],
           selected: p.align,
           onSelect: (i) {
-            // Aligns the selected text's lines and anchor in one undo step, respecting Animate all via doc_put.
             final t = ws.selected;
             if (t == null ||
                 !projectOpen(ws) ||
                 layerWord(ws, t, 'kind') != 'text') {
               return;
             }
-            ws.live.put(t, {'align': i / 2, 'anchor_x': i - 1.0});
+            ws.live.put(t, {'align': i / 2});
           },
         ),
       ),
       // The colour sits in the same row text bar: align, font, size, colour.
-      _Field('Fill', swatch: p.fill ?? WindowTokens.body),
+      _StatusInfo('Fill', swatch: p.fill ?? WindowTokens.body),
     ],
   };
 
   @override
   Widget build(BuildContext context) {
     // Only tools displaying live document properties (shape/text/brush/camera) listen to document ticks.
-    if (_tool != 0 || _cameraActive) {
+    if (_tool != toolSelect || _cameraActive) {
       WorkspaceScope.of(context, const {WorkspaceAspect.document});
     }
     final items = _items(context);
@@ -327,33 +327,32 @@ class OptionsStrip extends StatelessWidget {
   }
 }
 
-/// A labelled value in a well: a read-only field of the options strip.
-class _Field extends StatelessWidget {
-  const _Field(this.label, {this.value, this.swatch});
+/// Plain read-only status label/swatch in the options strip (styled without an input well so it never looks editable).
+class _StatusInfo extends StatelessWidget {
+  const _StatusInfo(this.label, {this.value, this.swatch});
   final String label;
   final String? value;
   final Color? swatch;
   @override
-  Widget build(BuildContext context) => Container(
-    height: Shape.z(20),
-    padding: EdgeInsets.symmetric(horizontal: Shape.s(7)),
-    decoration: BoxDecoration(
-      color: WindowTokens.well,
-      borderRadius: Shape.round(WindowTokens.radius),
-    ),
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(label, style: TextStyles.micro(Grey.g56)),
-        SizedBox(width: Shape.s(6)),
+        SizedBox(width: Shape.s(5)),
         if (swatch case final s?)
           Container(
-            width: Shape.z(22),
-            height: Shape.z(12),
-            decoration: BoxDecoration(color: s, borderRadius: Shape.round(3)),
+            width: Shape.z(14),
+            height: Shape.z(11),
+            decoration: BoxDecoration(
+              color: s,
+              borderRadius: Shape.round(2),
+              border: Border.all(color: Grey.g56.withValues(alpha: 0.4)),
+            ),
           )
         else
-          Text(value ?? '', style: TextStyles.value(Grey.g91)),
+          Text(value ?? '', style: TextStyles.micro(Grey.g76)),
       ],
     ),
   );

@@ -15,6 +15,8 @@ import 'package:motolii/workspace/state/window/pane.dart' show PaneStrip;
 import 'package:motolii/workspace/workspace.dart';
 import 'package:motolii/workspace/commands/command_arrange.dart'
     show workspaceAligns, workspaceTimes;
+import 'package:motolii/workspace/commands/command_layers.dart'
+    show canOutlineLayer, canUngroupLayers;
 import 'package:motolii/workspace/commands/menu_bar.dart' show WorkspaceMenus;
 import 'package:motolii/workspace/commands/undo_step_name.dart'
     show undoStepName;
@@ -128,17 +130,8 @@ extension WorkspaceMenuItems on WorkspaceState {
         ws.keys.isNotEmpty ||
         ws.stretches.isNotEmpty ||
         ws.requests.selectedMarker.value != null;
-    final canOutline =
-        open &&
-        sel != null &&
-        layerWord(ws, sel.id, 'kind') == 'shape' &&
-        !const [
-          'path',
-          'null',
-          'solid',
-        ].contains(layerWord(ws, sel.id, 'shape'));
-    final canUngroup =
-        hasSel && pickedIds.any((id) => layerWord(ws, id, 'shape') == 'null');
+    final canOutline = canOutlineLayer(ws, sel?.id);
+    final canUngroup = hasSel && canUngroupLayers(ws, pickedIds);
     final canUnlink =
         open && sel != null && layerWord(ws, sel.id, 'element').isNotEmpty;
     final canSplit =
@@ -217,7 +210,7 @@ extension WorkspaceMenuItems on WorkspaceState {
               enabled: hasSel,
             ),
             item(
-              'Extract Sound',
+              'Detach Audio',
               'thing.extractSound',
               enabled: canExtractSound,
             ),

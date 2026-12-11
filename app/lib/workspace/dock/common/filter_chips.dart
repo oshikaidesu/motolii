@@ -21,65 +21,18 @@ import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 
+import 'package:motolii/workspace/dock/effects/effect_catalog.dart'
+    show effectTagPriority;
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/state/media/shelf_reads.dart' show findIn;
 
 const _maxInlineChips = 10;
 const _browserTriggerMin = 9;
 
-const _visualPriorityTags = <String>{
-  'blur',
-  'glow',
-  'color',
-  'glitch',
-  'warp',
-  'edge',
-  'motion',
-  'stylize',
-  '3d',
-  'distort',
-  'light',
-  'retro',
-  'film',
-  'pixel',
-  'grain',
-  'noise',
-  'halftone',
-  'crt',
-  'vhs',
-  'shadow',
-  'outline',
-  'mask',
-  'gradient',
-  'chromatic',
-  'bloom',
-  'vignette',
-  'mosaic',
-  'dither',
-};
-
-const _metaNoiseTags = <String>{
-  'time',
-  'generator',
-  'pass',
-  'multipass',
-  'persistent',
-  'buffer',
-  'feedback-pass',
-  'isf',
-  'glsl',
-  'wgsl',
-  'sksl',
-  'shader',
-};
-
 /// Orders expressive visual `#tags` ahead of implementation meta tags (`#time`, `#generator`, `#pass`).
 int filterChipDisplayPriority(String chip) {
   if (!chip.startsWith('#') || chip.length <= 1) return 1;
-  final bare = chip.substring(1).toLowerCase();
-  if (_visualPriorityTags.contains(bare)) return 0;
-  if (_metaNoiseTags.contains(bare)) return 2;
-  return 1;
+  return effectTagPriority(chip);
 }
 
 /// A row of filter chips with counts; the active one is the accent.

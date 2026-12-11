@@ -10,6 +10,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/skin_parts.dart';
+import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/io/disk.dart' show modifiedOf;
@@ -295,7 +296,7 @@ class _ShadeSwitch extends StatelessWidget {
   static void flip() {
     Grey.shade.value = Grey.light ? Shade.dark : Shade.light;
     syncWindowShade(Grey.light);
-    WidgetsBinding.instance.reassembleApplication();
+    ColorTheme.rebuildTree();
   }
 
   @override
