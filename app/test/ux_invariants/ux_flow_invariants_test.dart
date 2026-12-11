@@ -1,0 +1,228 @@
+// Regression invariants for Motolii UX flow contracts (UX.md):
+// modal gating, menu shortcut priority, secondary card folds, safe non-destructive shelf footers,
+// empty-state recovery CTAs, hit-target / tooltip minimums, and zero raw Unicode structural glyphs.
+import 'dart:io';
+
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:motolii/inspector/values_card.dart' show CardBin, CardGrip;
+import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
+import 'package:motolii/widgets/overlays/more_menu.dart' show CardMore;
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
+import 'package:motolii/workspace/commands/keymap.dart' show Keymap, keyLabel;
+import 'package:motolii/workspace/dock/common/empty_shelf.dart' show EmptyShelf;
+import 'package:motolii/workspace/dock/common/shelf_footer.dart'
+    show ShelfFooter;
+import 'package:motolii/workspace/inspector_feed/values.dart' show writeFlags;
+import 'package:motolii/workspace/state/workspace_controller.dart';
+import 'package:motolii/workspace/state/workspace_scope.dart';
+import 'package:motolii/workspace/window/home_hero.dart' show HomeEmpty;
+import 'package:motolii/workspace/window/settings/settings_popover.dart'
+    show HomeSettingsPopover;
+
+void main() {
+  group('UX Flow Invariants (UX.md)', () {
+    test('Keymap.menuKeyOf prefers modifier-bearing shortcut for OS menus', () {
+      final km = Keymap.load();
+      final rename = km.menuKeyOf('thing.rename');
+      expect(rename, isNotNull);
+      expect(rename!.meta || rename.control, isTrue);
+      expect(rename.trigger, LogicalKeyboardKey.keyR);
+
+      final zoomBack = km.menuKeyOf('zoom.back');
+      expect(zoomBack, isNotNull);
+      expect(zoomBack!.alt, isTrue);
+      expect(keyLabel(zoomBack), isNotEmpty);
+    });
+
+    test(
+      'writeFlags accepts secondary card fold keys (v.<Card>.fold.<Label>)',
+      () {
+        final ws = WorkspaceController();
+        addTearDown(ws.dispose);
+        final ok = writeFlags(ws, const {'v.Blur.fold.Composite': true});
+        expect(ok, isTrue);
+        expect(ws.view['inspector.v.Blur.fold.Composite'], isTrue);
+        expect(ws.notice, isNull);
+      },
+    );
+
+    testWidgets(
+      'HomeSettingsPopover registers ModalCard.isAnyOpen while open and releases on dispose',
+      (t) async {
+        expect(ModalCard.isAnyOpen, isFalse);
+        await t.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(900, 700)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Overlay(
+                initialEntries: [
+                  OverlayEntry(
+                    builder: (_) => Center(
+                      child: HomeSettingsPopover(
+                        folder: '/tmp',
+                        onFolder: null,
+                        onSkin: (_) {},
+                        onClose: () {},
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await t.pump();
+        expect(ModalCard.isAnyOpen, isTrue);
+
+        await t.pumpWidget(const SizedBox.shrink());
+        await t.pump();
+        expect(ModalCard.isAnyOpen, isFalse);
+      },
+    );
+
+    testWidgets(
+      'ShelfFooter with allowDoubleTapAction: false never fires destructive action on double-tap',
+      (t) async {
+        final ws = WorkspaceController();
+        addTearDown(ws.dispose);
+        var removed = 0;
+        await t.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: WorkspaceScope(
+              ws: ws,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: SizedBox(
+                  width: 320,
+                  child: ShelfFooter(
+                    title: 'Warm Sunset',
+                    meta: 'Yours · 5 colors',
+                    action: 'Remove',
+                    allowDoubleTapAction: false,
+                    onAction: () => removed++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+
+        final titlePos = t.getCenter(find.text('Warm Sunset'));
+        await t.tapAt(titlePos);
+        await t.pump(const Duration(milliseconds: 50));
+        await t.tapAt(titlePos);
+        await t.pumpAndSettle();
+        expect(removed, 0);
+
+        // Explicit button tap still works.
+        await t.tap(find.text('Remove'));
+        await t.pump();
+        expect(removed, 1);
+      },
+    );
+
+    testWidgets('EmptyShelf & HomeEmpty expose clickable recovery CTA', (
+      t,
+    ) async {
+      var clearedShelf = false;
+      var clearedHome = false;
+      await t.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: [
+              EmptyShelf('zzz', onAction: () => clearedShelf = true),
+              Expanded(
+                child: HomeEmpty(
+                  searching: true,
+                  onClearSearch: () => clearedHome = true,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await t.pump();
+
+      final clears = find.text('Clear search');
+      expect(clears, findsNWidgets(2));
+      await t.tap(clears.first);
+      await t.tap(clears.last);
+      await t.pump();
+      expect(clearedShelf, isTrue);
+      expect(clearedHome, isTrue);
+    });
+
+    testWidgets(
+      'CardMore, CardBin, and CardGrip meet >= 20x20 hit target and carry tooltips',
+      (t) async {
+        await t.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Overlay(
+              initialEntries: [
+                OverlayEntry(
+                  builder: (_) => Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CardMore(
+                          name: 'Blur',
+                          items: [('reset', 'Reset', () {})],
+                        ),
+                        CardBin(() {}),
+                        const CardGrip(),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await t.pump();
+
+        for (final finder in [
+          find.byType(CardMore),
+          find.byType(CardBin),
+          find.byType(CardGrip),
+        ]) {
+          final size = t.getSize(finder);
+          expect(size.width, greaterThanOrEqualTo(20));
+          expect(size.height, greaterThanOrEqualTo(20));
+        }
+        expect(find.byType(Tip), findsNWidgets(3));
+      },
+    );
+
+    test('no raw tofu-risk Unicode structural glyph (⋯, ☰, ✕, ✖, ⚙) is rendered via Text in lib/', () {
+      const forbidden = ['⋯', '☰', '✕', '✖', '⚙'];
+      final hits = <String>[];
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        // CardMore dispatches word == '⋯' to AppGlyphs.more (vector painter), never Text.
+        if (entity.path.endsWith('more_menu.dart') ||
+            entity.path.endsWith('ease_side.dart')) {
+          continue;
+        }
+        final lines = entity.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          final trimmed = lines[i].trimLeft();
+          if (trimmed.startsWith('//')) continue;
+          for (final ch in forbidden) {
+            if (trimmed.contains("'$ch'") || trimmed.contains('"$ch"')) {
+              hits.add('${entity.path}:${i + 1} ($ch)');
+            }
+          }
+        }
+      }
+      expect(hits, isEmpty);
+    });
+  });
+}

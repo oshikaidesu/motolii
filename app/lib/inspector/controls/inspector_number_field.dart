@@ -771,8 +771,8 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
               field,
               if (showSignalDot && propName != null)
                 Positioned(
-                  top: Shape.s(4),
-                  left: 0.5,
+                  top: Shape.s(1),
+                  left: -Shape.s(2),
                   child: _SignalSocketDot(
                     key: ValueKey('signal-dot:${widget.id}'),
                     count: sigLines.length,

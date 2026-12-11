@@ -240,7 +240,7 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
   @override
   void didUpdateWidget(covariant TextDetailsFooter oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.layer != widget.layer || oldWidget.doc != widget.doc) {
+    if (oldWidget.doc != widget.doc) {
       _close();
     }
   }

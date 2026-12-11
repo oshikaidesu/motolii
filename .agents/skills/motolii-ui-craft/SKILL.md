@@ -11,6 +11,8 @@ description: >-
 
 Motolii is a **cross-platform desktop** (macOS, Windows, Linux) motion-graphics instrument in Flutter — dark, dense, quiet, and precise like Pro Creative Apps (Motion, Final Cut Pro, Logic Pro, Ableton, Blender), never a consumer mobile app or a Web SaaS dashboard.
 
+Read [`DESIGN.md`](../../../DESIGN.md) for visual/motion tokens and [`UX.md`](../../../UX.md) for interaction flows, Breadboarding, modal/Esc contracts, and 4-state completeness before designing or modifying any UI.
+
 ## 1. Use `apple-design` for *principles*, implement in cross-platform Flutter
 
 Before designing or reviewing any screen or shared control, read the relevant Apple HIG pages in `~/.agents/skills/apple-design/references/`:
@@ -46,13 +48,14 @@ LLM reviewers systematically over-reward explicit English text labels and under-
 2. **No box-in-box-in-box nesting.** Separate with negative space, a single `1px` hairline, or a floating **Popover**.
 3. **No decorative status dots on action buttons.** A colored dot means *live state* or *layer kind* — never "click me".
 4. **No `ALL CAPS` micro-headers with wide letter-spacing** (`GUIDE`, `TIPS`, `STATUS`).
-5. **No nested scrollboxes or floating overlays covering sliders** for Inspector guides — keep them as clean, full-bleed inline reading sections below the sliders.
+5. **No nested scrollboxes or floating overlays covering sliders** for Inspector guides — keep them as clean, full-bleed inline reading sections (`CodeGuideView(compact: true)` above the sliders, with `Open in Code ↗` for deep reading).
 6. **No translucent neon-tinted alert washes** (`accent.withValues(alpha: 0.12)` banners). Keep surfaces flat and opaque (`WindowTokens` / `Grey`).
 7. **No Macro-card popovers or special-purpose wire/morph panels.** Keep `ValuesCard` + `Keyframe / ease` as the universal surface (clean discrete buttons + tactile press bounce, zero hidden border drags).
 8. **No Mystery-Meat abstract icons.** Keep universal geometry wordless (`host_cards.dart` previews, canonical shapes), but always pair abstract metrics, units, and destructive actions with clear labels or standard Motolii glyphs.
 
 ## 5. Review & verification loop
 
-1. **Measure, don't hand-wave.** Verify contrast (≥ 4.5:1 normal, target ≥ 7:1 for small dark-mode text per Apple HIG dark-mode guidelines) and Light/Dark parity via `Grey` tokens.
-2. **Look for one thing to remove.** Before finishing any UI change, strip at least one unnecessary border, label, icon, or container — especially redundant text labels.
-3. **Inspect real Flutter goldens (Greeking + Dark/Light).** Run `app/test/golden/` and visually inspect the PNGs with `read_file`.
+1. **Breadboard & No-New-UI check first (`UX.md` §2–§3).** Before writing new controls or panels, write a 5–10 line `Place → Affordance → Connection` flow and compare against a zero-new-UI alternative.
+2. **Measure, don't hand-wave.** Verify contrast (≥ 4.5:1 normal, target ≥ 7:1 for small dark-mode text per Apple HIG dark-mode guidelines), Light/Dark parity via `Grey` tokens, and `app/test/ux_invariants/` (Runtime UI Graph + flow invariants).
+3. **Critique & distill (remove one thing).** Run a separate critique/distill pass before finishing any UI change — strip at least one unnecessary border, label, icon, container, or click step.
+4. **Inspect real Flutter goldens (Greeking + Dark/Light).** Run `app/test/golden/` and visually inspect the PNGs with `read_file`.
