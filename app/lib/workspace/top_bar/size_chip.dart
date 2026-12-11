@@ -157,11 +157,44 @@ class _SizeChipState extends State<SizeChip> {
               ),
             if (now == null)
               Chip(
-                label: '$shownW:$shownH',
+                label: '$shownW × $shownH',
                 on: true,
                 onTap: () {},
               ), // A size the user typed.
           ]),
+          SizedBox(height: Shape.s(8)),
+          Row(
+            children: [
+              SizedBox(
+                width: Shape.z(68),
+                child: Text('Custom', style: TextStyles.label(Grey.g56)),
+              ),
+              Expanded(
+                child: Container(
+                  height: Shape.z(24),
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(8)),
+                  alignment: Alignment.centerLeft,
+                  decoration: BoxDecoration(
+                    color: WindowTokens.well,
+                    borderRadius: Shape.round(WindowTokens.wellRadius),
+                    border: Border.all(
+                      color: WindowTokens.hairline,
+                      width: 0.5,
+                    ),
+                  ),
+                  child: TypedField(
+                    key: const ValueKey('size-custom-input'),
+                    text: '${w0.round()}x${h0.round()}',
+                    standing: true,
+                    placeholder: 'Width x Height (e.g. 1920x1080)',
+                    style: TextStyles.value(Grey.g95),
+                    cursor: WindowTokens.accent,
+                    onDone: (said) => _commit(ws, said),
+                  ),
+                ),
+              ),
+            ],
+          ),
           SizedBox(height: Shape.s(12)),
           ChipGroup('Resolution', [
             for (final p in sizeResolutions)
@@ -309,6 +342,16 @@ class _SizeChipState extends State<SizeChip> {
               style: TextStyles.value(Grey.g63),
             ),
           ],
+          SizedBox(height: Shape.s(14)),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Chip(
+              key: const ValueKey('size-done'),
+              label: 'Done',
+              look: ChipLook.action,
+              onTap: _box.hide,
+            ),
+          ),
         ],
       );
     }
@@ -334,10 +377,9 @@ class _SizeChipState extends State<SizeChip> {
             onHorizontalDragUpdate: ws.onSize == null
                 ? null
                 : (e) => setState(
-                    () => _scrub = math.max(
-                      16,
-                      w0 + w0 * ((_dx += e.delta.dx) / 3).round() / 100,
-                    ),
+                    () => _scrub =
+                        (w0 + w0 * ((_dx += e.delta.dx) / 3).round() / 100)
+                            .clamp(16.0, 8192.0),
                   ),
             onHorizontalDragEnd: ws.onSize == null
                 ? null
@@ -361,7 +403,6 @@ class _SizeChipState extends State<SizeChip> {
   }
 
   void _to(WorkspaceController ws, (int, int) size) {
-    _box.hide();
     if (size !=
         (
           ws.composition.size.width.round(),

@@ -105,9 +105,9 @@ class _CrashDialogState extends State<_CrashDialog> {
 
   Widget _button(String label, VoidCallback onPressed) => Pressable(
     onTap: onPressed,
-    builder: (_, hot) => AnimatedContainer(
-      duration: Motion.dur,
-      curve: Motion.ease,
+    builder: (ctx, hot) => AnimatedContainer(
+      duration: Motion.durOf(ctx, Motion.effectsFastDur),
+      curve: Motion.curveOf(ctx, Motion.effectsFastCurve),
       padding: EdgeInsets.symmetric(
         horizontal: Shape.s(12),
         vertical: Shape.s(6),

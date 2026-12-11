@@ -5,6 +5,8 @@ import 'package:motolii/skin/layer_colors.dart' show labelColor;
 import 'package:motolii/skin/theme.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/io/host_platform.dart' show userHomeFolder;
+import 'package:motolii/storage/io/open_in_host.dart' show openFolderInHost;
 import 'package:motolii/storage/media/guide_translator.dart'
     show supportedAppLanguages;
 import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
@@ -20,7 +22,7 @@ import 'package:motolii/workspace/commands/keymap.dart'
     show Keymap, commandTitle, keyLabel, primaryModLabel;
 import 'package:motolii/workspace/state/window/window_zoom.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
-import 'package:motolii/workspace/window/home_card.dart' show homeCaps;
+import 'package:motolii/workspace/workspace.dart' show WorkspaceState;
 import 'package:motolii/workspace/window/home_sidebar.dart' show folderName;
 import 'package:motolii/workspace/window/settings/settings_popover.dart'
     show SettingsPage;
@@ -108,7 +110,7 @@ List<Widget> settingsPageSections({
   return switch (page) {
     SettingsPage.appearance => [
       _SettingsSection(
-        title: 'THEME',
+        title: 'Theme',
         children: [
           toggleRow(
             'Dark Mode',
@@ -147,7 +149,7 @@ List<Widget> settingsPageSections({
       ),
       SizedBox(height: Shape.s(14)),
       _SettingsSection(
-        title: 'DISPLAY',
+        title: 'Display',
         children: [
           ValueListenableBuilder<double>(
             valueListenable: WindowZoom.value,
@@ -180,21 +182,26 @@ List<Widget> settingsPageSections({
                   _SmallButton(
                     key: const ValueKey('settings-zoom-down'),
                     label: '−',
+                    tip: 'Zoom out',
                     onTap: () => WindowZoom.set(zoom - .05),
                   ),
                   SizedBox(width: Shape.s(4)),
                   _SmallButton(
                     key: const ValueKey('settings-zoom-up'),
                     label: '+',
+                    tip: 'Zoom in',
                     onTap: () => WindowZoom.set(zoom + .05),
                   ),
                   SizedBox(width: Shape.s(6)),
                   Pressable(
                     key: const ValueKey('settings-zoom-reset'),
+                    tip: 'Reset UI zoom to 100%',
                     onTap: () => WindowZoom.set(WindowZoom.usual),
                     builder: (_, hot) => Text(
-                      'RESET',
-                      style: homeCaps(hot ? Grey.g95 : WindowTokens.accentInk),
+                      'Reset',
+                      style: TextStyles.micro(
+                        hot ? Grey.g95 : WindowTokens.accentInk,
+                      ).bold,
                     ),
                   ),
                 ],
@@ -206,7 +213,7 @@ List<Widget> settingsPageSections({
     ],
     SettingsPage.workspace => [
       _SettingsSection(
-        title: 'LANGUAGE',
+        title: 'Language',
         children: [
           Padding(
             padding: EdgeInsets.all(Shape.s(10)),
@@ -247,7 +254,7 @@ List<Widget> settingsPageSections({
       ),
       SizedBox(height: Shape.s(14)),
       _SettingsSection(
-        title: 'TIMELINE & PLAYBACK',
+        title: 'Timeline & Playback',
         children: [
           toggleRow(
             'Snap to Grid',
@@ -281,7 +288,7 @@ List<Widget> settingsPageSections({
       ),
       SizedBox(height: Shape.s(14)),
       _SettingsSection(
-        title: 'STORAGE',
+        title: 'Storage',
         children: [
           _SettingsRow(
             title: 'Projects Folder',
@@ -323,7 +330,7 @@ List<Widget> settingsPageSections({
       ),
       SizedBox(height: Shape.s(14)),
       _SettingsSection(
-        title: 'LABEL COLORS',
+        title: 'Label Colors',
         children: [
           Padding(
             padding: EdgeInsets.all(Shape.s(10)),
@@ -335,19 +342,25 @@ List<Widget> settingsPageSections({
                   runSpacing: Shape.s(6),
                   children: [
                     for (var k = 0; k < 16; k++)
-                      Container(
-                        width: Shape.z(24),
-                        height: Shape.z(24),
-                        decoration: BoxDecoration(
-                          color: labelColor(k),
-                          borderRadius: Shape.round(5),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          '${k + 1}',
-                          style: TextStyles.micro(Grey.g00),
-                        ),
-                      ),
+                      () {
+                        final bg = labelColor(k);
+                        final ink = bg.computeLuminance() > 0.45
+                            ? DarkGrey.g07
+                            : DarkGrey.g95;
+                        return Container(
+                          width: Shape.z(24),
+                          height: Shape.z(24),
+                          decoration: BoxDecoration(
+                            color: bg,
+                            borderRadius: Shape.round(5),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '${k + 1}',
+                            style: TextStyles.micro(ink).bold,
+                          ),
+                        );
+                      }(),
                   ],
                 ),
                 SizedBox(height: Shape.s(8)),
@@ -361,71 +374,80 @@ List<Widget> settingsPageSections({
         ],
       ),
     ],
-    SettingsPage.projectDefaults => [
-      _SettingsSection(
-        title: 'NEW PROJECT DEFAULTS',
-        children: [
-          selectRow(
-            'Frame Size',
-            value:
-                '${WindowFile.get('DefaultWidth') ?? '1920'}x${WindowFile.get('DefaultHeight') ?? '1080'}',
-            options: const [
-              ('1920x1080', '1920 × 1080 (Full HD)'),
-              ('3840x2160', '3840 × 2160 (4K)'),
-              ('1280x720', '1280 × 720 (HD)'),
-              ('1080x1080', '1080 × 1080 (Square)'),
-              ('1080x1920', '1080 × 1920 (Vertical)'),
-            ],
-            onSelected: (v) {
-              final parts = v.split('x');
-              if (parts.length == 2) {
-                WindowFile.set('DefaultWidth', parts[0]);
-                WindowFile.set('DefaultHeight', parts[1]);
+    SettingsPage.projectDefaults => () {
+      final fps = int.tryParse(WindowFile.get('DefaultFrameRate') ?? '') ?? 30;
+      String fmtFrames(int f) {
+        final sec = f / (fps > 0 ? fps : 30);
+        final secStr = (sec - sec.round()).abs() < 0.05
+            ? '${sec.round()} s'
+            : '${sec.toStringAsFixed(1)} s';
+        return '$f frames ($secStr at $fps fps)';
+      }
+
+      return [
+        _SettingsSection(
+          title: 'New Project Defaults',
+          children: [
+            selectRow(
+              'Frame Size',
+              value:
+                  '${WindowFile.get('DefaultWidth') ?? '1920'}x${WindowFile.get('DefaultHeight') ?? '1080'}',
+              options: const [
+                ('1920x1080', '1920 × 1080 (Full HD)'),
+                ('3840x2160', '3840 × 2160 (4K)'),
+                ('1280x720', '1280 × 720 (HD)'),
+                ('1080x1080', '1080 × 1080 (Square)'),
+                ('1080x1920', '1080 × 1920 (Vertical)'),
+              ],
+              onSelected: (v) {
+                final parts = v.split('x');
+                if (parts.length == 2) {
+                  WindowFile.set('DefaultWidth', parts[0]);
+                  WindowFile.set('DefaultHeight', parts[1]);
+                  onChanged();
+                }
+              },
+            ),
+            selectRow(
+              'Frame Rate',
+              value: WindowFile.get('DefaultFrameRate') ?? '30',
+              options: const [
+                ('24', '24 fps (Film)'),
+                ('25', '25 fps (PAL)'),
+                ('30', '30 fps'),
+                ('50', '50 fps'),
+                ('60', '60 fps'),
+              ],
+              onSelected: (v) {
+                WindowFile.set('DefaultFrameRate', v);
                 onChanged();
-              }
-            },
-          ),
-          selectRow(
-            'Frame Rate',
-            value: WindowFile.get('DefaultFrameRate') ?? '30',
-            options: const [
-              ('24', '24 fps (Film)'),
-              ('25', '25 fps (PAL)'),
-              ('30', '30 fps'),
-              ('50', '50 fps'),
-              ('60', '60 fps'),
-            ],
-            onSelected: (v) {
-              WindowFile.set('DefaultFrameRate', v);
-              onChanged();
-            },
-          ),
-          selectRow(
-            'Duration',
-            value: WindowFile.get('DefaultDuration') ?? '240',
-            options: const [
-              ('60', '60 frames (2 s)'),
-              ('120', '120 frames (4 s)'),
-              ('240', '240 frames (8 s)'),
-              ('300', '300 frames (10 s)'),
-              ('600', '600 frames (20 s)'),
-              ('900', '900 frames (30 s)'),
-            ],
-            onSelected: (v) {
-              WindowFile.set('DefaultDuration', v);
-              onChanged();
-            },
-          ),
-        ],
-      ),
-    ],
+              },
+            ),
+            selectRow(
+              'Duration',
+              value: WindowFile.get('DefaultDuration') ?? '240',
+              options: [
+                for (final f in const [60, 120, 240, 300, 600, 900])
+                  ('$f', fmtFrames(f)),
+              ],
+              onSelected: (v) {
+                WindowFile.set('DefaultDuration', v);
+                onChanged();
+              },
+            ),
+          ],
+        ),
+      ];
+    }(),
     SettingsPage.workers => [const WorkersSettingsView()],
-    SettingsPage.keyboard => _keyboardSections(),
+    SettingsPage.keyboard => _keyboardSections(context),
   };
 }
 
-List<Widget> _keyboardSections() {
-  final loaded = Keymap.load();
+List<Widget> _keyboardSections(BuildContext context) {
+  final loaded =
+      context.findAncestorStateOfType<WorkspaceState>()?.keymap ??
+      Keymap.load();
   // Group multiple key bindings for the same command onto a single readable row.
   final byCmd = <String, List<String>>{};
   for (final (activator, cmd) in loaded.pairs) {
@@ -433,9 +455,10 @@ List<Widget> _keyboardSections() {
     final list = byCmd.putIfAbsent(cmd, () => <String>[]);
     if (!list.contains(label)) list.add(label);
   }
+  final cfgFolder = '$userHomeFolder/.motolii';
   return [
     _SettingsSection(
-      title: 'SHORTCUTS',
+      title: 'Shortcuts',
       children: [
         for (final entry in byCmd.entries)
           _SettingsRow(
@@ -467,9 +490,27 @@ List<Widget> _keyboardSections() {
     SizedBox(height: Shape.s(10)),
     Padding(
       padding: EdgeInsets.symmetric(horizontal: Shape.s(4)),
-      child: Text(
-        'Custom overrides are loaded from your keybindings.json file',
-        style: TextStyles.micro(Grey.g56),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Overrides: $cfgFolder/keybindings.json',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyles.micro(Grey.g56),
+            ),
+          ),
+          SizedBox(width: Shape.s(8)),
+          Pressable(
+            tip: 'Open ~/.motolii folder',
+            onTap: () => openFolderInHost(cfgFolder),
+            builder: (_, hot) => Text(
+              'Open Folder',
+              style: TextStyles.micro(hot ? Grey.g95 : WindowTokens.accentInk)
+                  .bold,
+            ),
+          ),
+        ],
       ),
     ),
   ];
@@ -486,7 +527,7 @@ class _SettingsSection extends StatelessWidget {
     children: [
       Padding(
         padding: EdgeInsets.only(left: Shape.s(4), bottom: Shape.s(6)),
-        child: Text(title, style: homeCaps(Grey.g56, 9)),
+        child: Text(title, style: TextStyles.label(Grey.g56).bold),
       ),
       Container(
         decoration: BoxDecoration(
@@ -558,12 +599,19 @@ class _SettingsRow extends StatelessWidget {
 }
 
 class _SmallButton extends StatelessWidget {
-  const _SmallButton({super.key, required this.label, required this.onTap});
+  const _SmallButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.tip = '',
+  });
   final String label;
   final VoidCallback onTap;
+  final String tip;
 
   @override
   Widget build(BuildContext context) => Pressable(
+    tip: tip,
     onTap: onTap,
     builder: (_, hot) => Container(
       width: Shape.z(22),

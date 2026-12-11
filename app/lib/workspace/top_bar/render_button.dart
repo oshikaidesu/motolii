@@ -14,8 +14,10 @@ import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/io/free_space.dart';
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart'
-    show Pressable, Segmented;
+    show IconPress, Pressable, Segmented;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/gestures/ime_guard.dart' show ImeGuard;
 import 'package:motolii/workspace/commands/panel_requests.dart'
@@ -169,6 +171,10 @@ class _RenderState extends State<RenderButton> {
     ws.notice = 'Added to Render Queue: ${outPath.split('/').last}';
   }
 
+  bool get _isAudioOnly => _ending == '.wav' || _ending == '.m4a';
+  bool get _supportsAlpha =>
+      _ending != '.mp4' && _ending != '.jpg' && !_isAudioOnly;
+
   @override
   Widget build(BuildContext context) {
     final ws = WorkspaceScope.of(context, {
@@ -176,12 +182,14 @@ class _RenderState extends State<RenderButton> {
       WorkspaceAspect.notice,
     });
     final busy = ws.noticeProgress != null;
+    final label = busy && ws.renderQueue.running ? 'Queue…' : 'Render';
     return OverlayPortal(
       controller: _open,
       overlayChildBuilder: (_) => _dialog(ws),
       child: Forms.worn.action(
         context,
-        ActionSpec('Render', busy ? null : _ask),
+        // Keep dialog accessible while queue is running so users can monitor or stop after current job.
+        ActionSpec(label, busy && !ws.renderQueue.running ? null : _ask),
       ),
     );
   }
@@ -192,6 +200,7 @@ class _RenderState extends State<RenderButton> {
     final w = ws.composition.size.width, h = ws.composition.size.height;
     return ModalCard(
       title: 'Render',
+      width: 460,
       onClose: _open.hide,
       across: CrossAxisAlignment.stretch,
       children: [
@@ -200,10 +209,20 @@ class _RenderState extends State<RenderButton> {
         _formatTabs(),
         SizedBox(height: Shape.s(14)),
         _fileBlock(),
-        SizedBox(height: Shape.s(14)),
-        _imageGroup(ws, w, h, from, to),
-        SizedBox(height: Shape.s(10)),
-        _optionsGroup(ws),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _name,
+          builder: (_, _, _) => _isAudioOnly
+              ? const SizedBox.shrink()
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(height: Shape.s(14)),
+                    _imageGroup(ws, w, h, from, to),
+                    SizedBox(height: Shape.s(10)),
+                    _optionsGroup(ws),
+                  ],
+                ),
+        ),
         _queueSection(ws),
         SizedBox(height: Shape.s(16)),
         _actions(ws),
@@ -220,6 +239,10 @@ class _RenderState extends State<RenderButton> {
   /// Format tabs: the chosen format (which is what the file name ends with) is highlighted. Clicking a tab rewrites the
   /// extension of the file name, and the description line under the tabs updates.
   Widget _formatTabs() {
+    const split =
+        6; // Video/animation (6) on row 1; stills & audio (4) on row 2.
+    final row1 = _formats.sublist(0, split);
+    final row2 = _formats.sublist(split);
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: _name,
       builder: (context, _, _) {
@@ -231,9 +254,16 @@ class _RenderState extends State<RenderButton> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Segmented(
-              items: [for (final f in _formats) f.$1],
-              index: idx,
-              onChanged: (i) => _as(_formats[i].$2),
+              items: [for (final f in row1) f.$1],
+              index: idx < split ? idx : -1,
+              onChanged: (i) => _as(row1[i].$2),
+            ),
+            SizedBox(height: Shape.s(4)),
+            Segmented(
+              subtle: true,
+              items: [for (final f in row2) f.$1],
+              index: idx >= split ? idx - split : -1,
+              onChanged: (i) => _as(row2[i].$2),
             ),
             SizedBox(height: Shape.s(6)),
             Text(
@@ -302,7 +332,9 @@ class _RenderState extends State<RenderButton> {
                 onTap: () => _pickOutputFolder(ws),
                 builder: (_, hot) => Text(
                   'Folder…',
-                  style: TextStyles.label(hot ? WindowTokens.accent : Grey.g76),
+                  style: TextStyles.label(
+                    hot ? WindowTokens.accentInk : Grey.g76,
+                  ),
                 ),
               ),
             ],
@@ -366,11 +398,27 @@ class _RenderState extends State<RenderButton> {
           (8, 'On'),
         ]), // Eight samples per frame, like After Effects' 180° shutter.
         SizedBox(height: Shape.s(10)),
-        // Clear leaves empty areas transparent. PNG, GIF and HEVC in .mov keep it (see render_draw.h).
-        _chipRow(ws, 'Background', 'render_alpha', const [
-          (0, 'Solid'),
-          (1, 'Clear'),
-        ]),
+        // Clear leaves empty areas transparent; hide/explain when chosen format is opaque-only.
+        if (_supportsAlpha)
+          _chipRow(ws, 'Background', 'render_alpha', const [
+            (0, 'Solid'),
+            (1, 'Clear'),
+          ])
+        else
+          Row(
+            children: [
+              SizedBox(
+                width: Shape.z(76),
+                child: Text('Background', style: TextStyles.label(Grey.g56)),
+              ),
+              Expanded(
+                child: Text(
+                  'Solid only (${_ending.toUpperCase().substring(1)} does not support alpha)',
+                  style: TextStyles.micro(Grey.g56),
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -472,7 +520,20 @@ class _RenderState extends State<RenderButton> {
                         style: TextStyles.label(hot ? Grey.g95 : Grey.g56),
                       ),
                     ),
-                  if (pending > 0 && !ws.renderQueue.running) ...[
+                  if (ws.renderQueue.running) ...[
+                    SizedBox(width: Shape.s(10)),
+                    Pressable(
+                      cursor: SystemMouseCursors.click,
+                      tip: 'Stop queue after current file finishes',
+                      onTap: ws.renderQueue.stopAfterCurrent,
+                      builder: (_, hot) => Text(
+                        'Stop After Current',
+                        style: TextStyles.label(
+                          hot ? Grey.g95 : WindowTokens.alert,
+                        ).bold,
+                      ),
+                    ),
+                  ] else if (pending > 0) ...[
                     SizedBox(width: Shape.s(10)),
                     Pressable(
                       cursor: SystemMouseCursors.click,
@@ -483,7 +544,7 @@ class _RenderState extends State<RenderButton> {
                       builder: (_, hot) => Text(
                         'Run Queue ($pending)',
                         style: TextStyles.label(
-                          hot ? WindowTokens.accent : WindowTokens.accentInk,
+                          hot ? Grey.g95 : WindowTokens.accentInk,
                         ).bold,
                       ),
                     ),
@@ -491,62 +552,98 @@ class _RenderState extends State<RenderButton> {
                 ],
               ),
               SizedBox(height: Shape.s(6)),
-              for (final item in items.take(5))
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
-                  child: Row(
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: Shape.z(160)),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Text(
-                          item.fileName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyles.label(Grey.g95),
-                        ),
-                      ),
-                      SizedBox(width: Shape.s(6)),
-                      Text(
-                        switch (item.status) {
-                          RenderJobStatus.pending => 'Pending',
-                          RenderJobStatus.running => 'Writing…',
-                          RenderJobStatus.done => 'Done',
-                          RenderJobStatus.failed => 'Failed',
-                          RenderJobStatus.cancelled => 'Cancelled',
-                        },
-                        style: TextStyles.micro(
-                          item.status == RenderJobStatus.done
-                              ? WindowTokens.accent
-                              : item.status == RenderJobStatus.failed
-                              ? WindowTokens.alert
-                              : Grey.g56,
-                        ),
-                      ),
-                      if (item.status == RenderJobStatus.failed ||
-                          item.status == RenderJobStatus.cancelled) ...[
-                        SizedBox(width: Shape.s(6)),
-                        Pressable(
-                          cursor: SystemMouseCursors.click,
-                          onTap: () => ws.renderQueue.retry(item.id),
-                          builder: (_, hot) => Text(
-                            'Retry',
-                            style: TextStyles.micro(hot ? Grey.g95 : Grey.g76),
+                      for (final item in items)
+                        Padding(
+                          padding: EdgeInsets.symmetric(vertical: Shape.s(2)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      item.fileName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyles.label(Grey.g95),
+                                    ),
+                                  ),
+                                  SizedBox(width: Shape.s(6)),
+                                  Text(
+                                    switch (item.status) {
+                                      RenderJobStatus.pending => 'Pending',
+                                      RenderJobStatus.running => 'Writing…',
+                                      RenderJobStatus.done => 'Done',
+                                      RenderJobStatus.failed => 'Failed',
+                                      RenderJobStatus.cancelled => 'Cancelled',
+                                    },
+                                    style: TextStyles.micro(
+                                      item.status == RenderJobStatus.done
+                                          ? WindowTokens.accentInk
+                                          : item.status ==
+                                                RenderJobStatus.failed
+                                          ? WindowTokens.alert
+                                          : Grey.g56,
+                                    ),
+                                  ),
+                                  if (item.status == RenderJobStatus.failed ||
+                                      item.status ==
+                                          RenderJobStatus.cancelled) ...[
+                                    SizedBox(width: Shape.s(6)),
+                                    Pressable(
+                                      cursor: SystemMouseCursors.click,
+                                      onTap: () =>
+                                          ws.renderQueue.retry(item.id),
+                                      builder: (_, hot) => Text(
+                                        'Retry',
+                                        style: TextStyles.micro(
+                                          hot ? Grey.g95 : Grey.g76,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  if (item.status !=
+                                      RenderJobStatus.running) ...[
+                                    SizedBox(width: Shape.s(2)),
+                                    IconPress(
+                                      (ink) => Glyph(
+                                        AppGlyphs.close,
+                                        size: Shape.z(9),
+                                        color: ink,
+                                      ),
+                                      tip: 'Remove from queue',
+                                      size: Shape.z(20),
+                                      onTap: () =>
+                                          ws.renderQueue.remove(item.id),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              if (item.status == RenderJobStatus.failed &&
+                                  item.error.isNotEmpty)
+                                Padding(
+                                  padding: EdgeInsets.only(top: Shape.s(2)),
+                                  child: Text(
+                                    item.error,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyles.micro(WindowTokens.alert),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                      ],
-                      if (item.status != RenderJobStatus.running) ...[
-                        SizedBox(width: Shape.s(6)),
-                        Pressable(
-                          cursor: SystemMouseCursors.click,
-                          onTap: () => ws.renderQueue.remove(item.id),
-                          builder: (_, hot) => Text(
-                            '×',
-                            style: TextStyles.micro(hot ? Grey.g95 : Grey.g56),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
+              ),
             ],
           ),
         ),
@@ -566,12 +663,15 @@ class _RenderState extends State<RenderButton> {
               Pressable(
                 cursor: SystemMouseCursors.click,
                 onTap: _open.hide,
-                builder: (_, _) => Padding(
+                builder: (_, hot) => Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: Shape.s(10),
                     vertical: Shape.s(6),
                   ),
-                  child: Text('Cancel', style: TextStyles.name(Grey.g76)),
+                  child: Text(
+                    'Cancel',
+                    style: TextStyles.name(hot ? Grey.g95 : Grey.g76),
+                  ),
                 ),
               ),
               SizedBox(width: Shape.s(6)),

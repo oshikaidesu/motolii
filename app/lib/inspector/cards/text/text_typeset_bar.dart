@@ -19,6 +19,9 @@ import 'package:motolii/skin/hex_color.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/gestures/ime_guard.dart' show isAnyImeActive;
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart'
@@ -234,6 +237,14 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
   final _link = LayerLink();
   OverlayEntry? _entry;
 
+  @override
+  void didUpdateWidget(covariant TextDetailsFooter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.layer != widget.layer || oldWidget.doc != widget.doc) {
+      _close();
+    }
+  }
+
   void _close() {
     if (_entry == null) return;
     _entry?.remove();
@@ -267,6 +278,7 @@ class _TextDetailsFooterState extends State<TextDetailsFooter> {
           ),
           CompositedTransformFollower(
             link: _link,
+            showWhenUnlinked: false,
             targetAnchor: openAbove
                 ? Alignment.topRight
                 : Alignment.bottomRight,
@@ -655,7 +667,8 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
       autofocus: true,
       onKeyEvent: (_, event) {
         if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape) {
+            event.logicalKey == LogicalKeyboardKey.escape &&
+            !isAnyImeActive()) {
           widget.onClose();
           return KeyEventResult.handled;
         }
@@ -693,7 +706,8 @@ class _TextDetailsPopoverState extends State<TextDetailsPopover> {
                 ),
                 SizedBox(width: Shape.s(4)),
                 IconPress(
-                  (ink) => Text('×', style: TextStyles.name(ink)),
+                  (ink) =>
+                      Glyph(AppGlyphs.close, size: Shape.z(10), color: ink),
                   key: const ValueKey('text:details:close'),
                   onTap: widget.onClose,
                   tip: 'Close (Esc)',

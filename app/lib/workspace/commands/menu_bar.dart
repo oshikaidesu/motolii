@@ -9,6 +9,11 @@ import 'package:motolii/workspace/commands/command_actions.dart';
 import 'package:motolii/workspace/stage/stage.dart';
 import 'package:motolii/workspace/state/extensions/pack_service.dart'
     show importPackFromDialog;
+import 'package:motolii/storage/project/window_settings.dart' show WindowFile;
+import 'package:motolii/workspace/state/document/document_writes.dart'
+    show setDocumentNumber;
+import 'package:motolii/workspace/state/document/engine_access.dart'
+    show projectOpen;
 import 'package:motolii/workspace/state/document/project_session.dart'
     show setProjectPoster;
 import 'package:motolii/workspace/workspace.dart';
@@ -27,7 +32,30 @@ extension WorkspaceMenus on WorkspaceState {
         ws.playing = false;
         keepPoster();
         closeHome();
-        open(fresh());
+        final defW = int.tryParse(WindowFile.get('DefaultWidth') ?? '');
+        final defH = int.tryParse(WindowFile.get('DefaultHeight') ?? '');
+        final defFps = int.tryParse(WindowFile.get('DefaultFrameRate') ?? '');
+        open(fresh()).then((_) {
+          if (!mounted || !projectOpen(ws)) return;
+          if (defFps != null &&
+              defFps > 0 &&
+              defFps != ws.composition.frameRate) {
+            setDocumentNumber(
+              ws,
+              'frame_rate',
+              defFps.toDouble(),
+              (_, _) => ws.reread(),
+            );
+          }
+          if (defW != null &&
+              defH != null &&
+              defW >= 16 &&
+              defH >= 16 &&
+              (defW != ws.composition.size.width.round() ||
+                  defH != ws.composition.size.height.round())) {
+            ws.onSize?.call(defW, defH);
+          }
+        });
         ws.requests.sizeBoxRequested.value = true; // Ask for its shape and resolution first, as Alight Motion's new-project box does.
       },
       'file.render': () => ws

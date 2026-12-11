@@ -17,6 +17,7 @@ import 'package:motolii/storage/io/disk.dart' show modifiedOf;
 import 'package:motolii/storage/project/flutter_reload.dart'
     show triggerFlutterReload;
 import 'package:motolii/storage/io/window_shade.dart' show syncWindowShade;
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart'
@@ -101,14 +102,21 @@ class TopBar extends StatelessWidget {
           SizedBox(width: Shape.s(10)),
           const SizeChip(),
           SizedBox(width: Shape.s(4)),
-          Chip(
-            label: '${ws.composition.frameRate} fps',
-            look: ChipLook.readout(ink: Grey.g76),
+          Tip(
+            'Frame rate (Document Settings)',
+            child: Chip(
+              label: '${ws.composition.frameRate} fps',
+              onTap: () => ws.requests.sizeBoxRequested.value = true,
+              look: ChipLook.readout(ink: Grey.g76),
+            ),
           ),
           SizedBox(width: Shape.s(4)),
-          Chip(
-            label: ws.timecode(ws.composition.duration),
-            look: ChipLook.readout(ink: Grey.g76),
+          Tip(
+            'Composition duration',
+            child: Chip(
+              label: ws.timecode(ws.composition.duration),
+              look: ChipLook.readout(ink: Grey.g76),
+            ),
           ),
           if (ws.animating) ...[
             SizedBox(width: Shape.s(8)),

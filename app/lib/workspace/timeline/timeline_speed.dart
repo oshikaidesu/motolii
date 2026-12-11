@@ -15,6 +15,7 @@ import 'package:naked_ui/naked_ui.dart'
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/primitives/controls.dart' show Chip, ChipLook;
 
 import 'package:motolii/workspace/state/layer.dart';
@@ -106,7 +107,7 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
     final speed = _draft ?? _currentSpeed();
     final modified = (speed - 1.0).abs() > 0.01;
     final look = ChipLook.readout(
-      ink: modified ? WindowTokens.accent : Grey.g91,
+      ink: modified ? WindowTokens.accentInk : Grey.g91,
       size: 10.5,
       radius: WindowTokens.radius,
     );
@@ -133,12 +134,15 @@ class _TimelineSpeedControlState extends State<TimelineSpeedControl> {
         },
         onHold: _setHold,
       ),
-      builder: (_, _, _) => MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: Chip(
-          key: const ValueKey('ws-tl-speed'),
-          label: formatSpeed(speed),
-          look: look,
+      builder: (_, _, _) => Tip(
+        'Layer speed & reverse',
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Chip(
+            key: const ValueKey('ws-tl-speed'),
+            label: formatSpeed(speed),
+            look: look,
+          ),
         ),
       ),
     );
@@ -174,16 +178,10 @@ class _SpeedPopover extends StatelessWidget {
       width: Shape.z(236),
       padding: EdgeInsets.all(Shape.s(10)),
       decoration: BoxDecoration(
-        color: Grey.g15,
+        color: WindowTokens.card,
         borderRadius: Shape.round(6),
         border: Border.all(color: Grey.g26),
-        boxShadow: [
-          BoxShadow(
-            color: Grey.g00.withValues(alpha: 0.45),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        boxShadow: WindowTokens.lift,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -209,14 +207,16 @@ class _SpeedPopover extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: reversed
-                        ? WindowTokens.accent.withValues(alpha: 0.22)
-                        : (st.isHovered ? Grey.g26 : Grey.g20),
+                        ? WindowTokens.accent
+                        : (st.isHovered
+                              ? WindowTokens.raised
+                              : WindowTokens.well),
                     borderRadius: Shape.round(3),
                   ),
                   child: Text(
                     'Rev',
                     style: TextStyles.micro(
-                      reversed ? WindowTokens.accent : Grey.g76,
+                      reversed ? WindowTokens.onAccent : Grey.g76,
                     ),
                   ),
                 ),
@@ -304,14 +304,16 @@ class _SpeedPopover extends StatelessWidget {
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: on
-                                  ? WindowTokens.accent.withValues(alpha: 0.2)
-                                  : (st.isHovered ? Grey.g26 : Grey.g20),
+                                  ? WindowTokens.accent
+                                  : (st.isHovered
+                                        ? WindowTokens.raised
+                                        : WindowTokens.well),
                               borderRadius: Shape.round(3),
                             ),
                             child: Text(
                               formatSpeed(p),
                               style: TextStyles.micro(
-                                on ? WindowTokens.accent : Grey.g76,
+                                on ? WindowTokens.onAccent : Grey.g76,
                               ),
                             ),
                           );
@@ -354,16 +356,16 @@ class _SpeedPopover extends StatelessWidget {
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
                                     color: on
-                                        ? WindowTokens.accent.withValues(
-                                            alpha: 0.2,
-                                          )
-                                        : (st.isHovered ? Grey.g26 : Grey.g20),
+                                        ? WindowTokens.accent
+                                        : (st.isHovered
+                                              ? WindowTokens.raised
+                                              : WindowTokens.well),
                                     borderRadius: Shape.round(3),
                                   ),
                                   child: Text(
                                     h.label,
                                     style: TextStyles.micro(
-                                      on ? WindowTokens.accent : Grey.g76,
+                                      on ? WindowTokens.onAccent : Grey.g76,
                                     ),
                                   ),
                                 );

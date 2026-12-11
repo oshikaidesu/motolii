@@ -41,6 +41,8 @@ import 'package:motolii/workspace/state/document/command_writes.dart'
     show copyLayerStyle, copyLayerThing;
 import 'package:motolii/workspace/state/document/document_writes.dart'
     show setDocumentNumber;
+import 'package:motolii/workspace/state/document/render_queue.dart'
+    show RenderJobStatus;
 import 'package:motolii/workspace/state/timeline/timeline_service.dart'
     show topLevelIds;
 import 'package:motolii/workspace/state/document/engine_access.dart'
@@ -455,9 +457,19 @@ class WorkspaceState extends State<Workspace> {
       final err = stageError(ws);
       return (ok: ok, cancelled: !ok && err == 'cancelled', error: err);
     });
-    if (mounted && done > 0) {
-      ws.notice =
-          'Render queue finished: $done ${done == 1 ? 'file' : 'files'}';
+    if (mounted) {
+      final failed = ws.renderQueue.items
+          .where((e) => e.status == RenderJobStatus.failed)
+          .length;
+      if (done > 0 && failed > 0) {
+        ws.notice = 'Render queue finished: $done done, $failed failed';
+      } else if (done > 0) {
+        ws.notice =
+            'Render queue finished: $done ${done == 1 ? 'file' : 'files'}';
+      } else if (failed > 0) {
+        ws.notice =
+            'Render queue failed ($failed ${failed == 1 ? 'file' : 'files'})';
+      }
     }
   }
 

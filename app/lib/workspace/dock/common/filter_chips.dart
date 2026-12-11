@@ -126,6 +126,7 @@ class _FilterChipsState extends State<FilterChips> {
           ),
           child: NakedPopover(
             controller: _moreMenu,
+            useRootOverlay: true,
             positioning: OverlayPositionConfig(
               side: OverlaySide.bottom,
               alignment: OverlayAlignment.end,
@@ -392,8 +393,13 @@ class _TagBrowserPopoverState extends State<_TagBrowserPopover> {
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (_ime.consumeIfActive()) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    if (_ime.consumeIfActive()) {
+      // Prevent Esc during IME composition from bubbling to NakedPopover and closing the tag browser.
+      return key == LogicalKeyboardKey.escape
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
     if (key == LogicalKeyboardKey.escape) {
       if (_queryCtrl.text.isNotEmpty) {
         _queryCtrl.clear();
