@@ -14,6 +14,17 @@ const _knownSources = <String>{
   'field',
   'beat',
   'solved',
+  'vision',
+};
+
+const _audioBands = <String>{
+  'rms',
+  'bass',
+  'low_mid',
+  'high_mid',
+  'treble',
+  'energy',
+  'onset',
 };
 
 const _numericOps = <String>{'+', '*', '='};
@@ -51,10 +62,27 @@ class SignalPipe {
   /// Referenced layer id when the source points to another layer (> 0), or null.
   int? get refLayerId {
     if (args.isEmpty) return null;
-    if (source == 'audio' ||
-        source == 'lipsync' ||
+    if (source == 'audio') {
+      final idx = _audioBands.contains(args.first) ? 1 : 0;
+      if (idx < args.length) {
+        final id = int.tryParse(args[idx]);
+        if (id != null && id > 0) return id;
+      }
+      return null;
+    }
+    if (source == 'field') {
+      for (final a in args) {
+        if (a.startsWith('layer:') && a.length > 6) {
+          final id = int.tryParse(a.substring(6));
+          if (id != null && id > 0) return id;
+        }
+      }
+      return null;
+    }
+    if (source == 'lipsync' ||
         source == 'ref' ||
-        source == 'solved') {
+        source == 'solved' ||
+        source == 'vision') {
       final id = int.tryParse(args.first);
       if (id != null && id > 0) return id;
     }
@@ -81,12 +109,16 @@ class SignalPipe {
       case 'beat':
         return args.isNotEmpty ? 'beat:${args.first}' : 'beat';
       case 'audio':
+        final band = args.isNotEmpty && _audioBands.contains(args.first)
+            ? args.first
+            : null;
         final id = refLayerId;
+        final prefix = band == null || band == 'rms' ? 'audio' : 'audio:$band';
         if (id != null) {
           final n = layerNames[id];
-          return n == null ? 'audio #$id' : 'audio:$n';
+          return n == null ? '$prefix #$id' : '$prefix:$n';
         }
-        return 'audio';
+        return prefix;
       case 'ref':
         final id = refLayerId;
         final sub = args.length >= 2 ? args[1] : 'rotate';
@@ -98,10 +130,18 @@ class SignalPipe {
       case 'index':
         return args.isNotEmpty ? 'index:${args.first}' : 'index';
       case 'field':
+        final id = refLayerId;
+        if (id != null) {
+          final n = layerNames[id] ?? '#$id';
+          return 'field:$n';
+        }
         return args.isNotEmpty ? 'field:${args.first}' : 'field';
       case 'solved':
         final sub = args.length >= 2 ? args[1] : 'speed';
         return 'solved:$sub';
+      case 'vision':
+        final sub = args.length >= 2 ? args[1] : 'face_x';
+        return 'vision:$sub';
       default:
         return source;
     }
@@ -298,9 +338,19 @@ String repairSignalLayerRef(
   for (final l in lines) {
     final p = l.pipe;
     if (p != null && p.refLayerId == brokenLayerId && p.args.isNotEmpty) {
-      final updated = p.copyWith(
-        args: ['$replacementLayerId', ...p.args.skip(1)],
-      );
+      final nextArgs = List<String>.of(p.args);
+      if (p.source == 'audio' && _audioBands.contains(nextArgs.first)) {
+        if (nextArgs.length > 1) nextArgs[1] = '$replacementLayerId';
+      } else if (p.source == 'field') {
+        for (var i = 0; i < nextArgs.length; i++) {
+          if (nextArgs[i] == 'layer:$brokenLayerId') {
+            nextArgs[i] = 'layer:$replacementLayerId';
+          }
+        }
+      } else {
+        nextArgs[0] = '$replacementLayerId';
+      }
+      final updated = p.copyWith(args: nextArgs);
       out.add(
         SignalLine(index: l.index, raw: updated.serialize(), pipe: updated),
       );
@@ -405,6 +455,53 @@ List<SignalPreset> signalPresetsFor({
       hi: hi,
     ),
     (
+      id: 'beat-toggle',
+      label: 'Beat · Toggle',
+      op: '+',
+      source: 'beat',
+      args: const ['toggle', '1', '0', '4'],
+      lo: lo,
+      hi: hi,
+    ),
+    (
+      id: 'audio-bass',
+      label: audioLayer == null
+          ? 'Audio · Bass (Kick)'
+          : 'Audio · Bass (${audioLayer.name})',
+      op: '+',
+      source: 'audio',
+      args: ['bass', '${audioLayer?.id ?? 0}', '1.5', '0.05'],
+      lo: lo,
+      hi: hi,
+    ),
+    (
+      id: 'audio-onset',
+      label: 'Audio · Onset (Hit)',
+      op: '+',
+      source: 'audio',
+      args: ['onset', '${audioLayer?.id ?? 0}', '1.5', '0.04'],
+      lo: lo,
+      hi: hi,
+    ),
+    (
+      id: 'audio-mid',
+      label: 'Audio · Mid (Vocal)',
+      op: '+',
+      source: 'audio',
+      args: ['high_mid', '${audioLayer?.id ?? 0}', '1.5', '0.05'],
+      lo: lo,
+      hi: hi,
+    ),
+    (
+      id: 'audio-treble',
+      label: 'Audio · Treble (Hi-Hat)',
+      op: '+',
+      source: 'audio',
+      args: ['treble', '${audioLayer?.id ?? 0}', '1.5', '0.05'],
+      lo: lo,
+      hi: hi,
+    ),
+    (
       id: 'audio-level',
       label: audioLayer == null
           ? 'Audio · Level'
@@ -433,7 +530,37 @@ List<SignalPreset> signalPresetsFor({
       lo: lo,
       hi: hi,
     ),
+    (
+      id: 'solved-impact',
+      label: 'Physics · Impact',
+      op: '+',
+      source: 'solved',
+      args: const ['0', 'impact', '0', '8'],
+      lo: lo,
+      hi: hi,
+    ),
+    (
+      id: 'solved-speed',
+      label: 'Physics · Speed',
+      op: '+',
+      source: 'solved',
+      args: const ['0', 'speed', '0', '6'],
+      lo: lo,
+      hi: hi,
+    ),
   ];
+  if (layers.isNotEmpty) {
+    final target = layers.first;
+    presets.add((
+      id: 'field-layer-${target.id}',
+      label: 'Field · Follow ${target.name}',
+      op: '+',
+      source: 'field',
+      args: ['radial', 'layer:${target.id}', '1.5'],
+      lo: lo,
+      hi: hi,
+    ));
+  }
   for (final other in layers.take(4)) {
     presets.add((
       id: 'ref-${other.id}',
@@ -459,6 +586,10 @@ String modPhaseProp(String key) => '${key}_mod_phase';
 /// True when [pipe] is a unified Noise (Scatter / Wiggle) wave pipe.
 bool isNoiseModPipe(SignalPipe pipe) =>
     pipe.source == 'wave' && pipe.args.isNotEmpty && pipe.args.first == 'noise';
+
+/// True when [pipe] is managed inline inside a Group card modulator row.
+bool isGroupModPipe(SignalPipe pipe) =>
+    isNoiseModPipe(pipe) || (pipe.isNumeric && pipe.amtProp != null);
 
 /// Human-readable 1-property label for Transform axes and arbitrary effect/layer properties.
 String propDisplayLabel(String raw, {String fallback = ''}) {

@@ -122,12 +122,12 @@ class _GroupBodyState extends State<GroupBody> {
           for (final c in choices)
             if (!linkedIds.contains(c.id)) c,
         ];
-        // Collect unique 1-property Noise modulators in order so each axis/property
-        // gets its own collapsible row inside the Group card.
+        // Collect unique 1-property modulators (Noise / Audio / Beat / Field / Index)
+        // in order so each axis/property gets its own collapsible row inside the Group card.
         final noiseProps = <String>[];
         for (final l in parseSignalLines(rawSignals)) {
           final p = l.pipe;
-          if (p != null && isNoiseModPipe(p) && !noiseProps.contains(p.prop)) {
+          if (p != null && isGroupModPipe(p) && !noiseProps.contains(p.prop)) {
             noiseProps.add(p.prop);
           }
         }

@@ -558,10 +558,21 @@ void parse_sig_wave(std::istringstream& in, DocValueCache::SignalPipe& p) {
 }
 
 void parse_sig_audio(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.sub = "rms";
   p.ref = 0;
   p.a = 1.5;
   p.b = 0.05;
-  in >> p.ref >> p.a >> p.b;
+  std::string first;
+  if (!(in >> first)) return;
+  if (first == "rms" || first == "bass" || first == "low_mid" ||
+      first == "high_mid" || first == "treble" || first == "energy" ||
+      first == "onset") {
+    p.sub = first;
+    in >> p.ref >> p.a >> p.b;
+  } else {
+    p.ref = std::atoi(first.c_str());
+    in >> p.a >> p.b;
+  }
 }
 
 void parse_sig_midi(std::istringstream& in, DocValueCache::SignalPipe& p) {
@@ -607,22 +618,56 @@ void parse_sig_index(std::istringstream& in, DocValueCache::SignalPipe& p) {
 
 void parse_sig_field(std::istringstream& in, DocValueCache::SignalPipe& p) {
   p.sub = "radial";
+  p.ref = 0;
   p.a = 0.0;
   p.b = 0.0;
   p.c = 1.0;
   std::string first;
-  if (in >> first) {
-    if (first == "linear_x" || first == "linear_y" || first == "linear_z" ||
-        first == "radial" || first == "sphere") {
-      p.sub = first;
-      if (first == "radial" || first == "sphere")
-        in >> p.a >> p.b >> p.c;
-      else
-        in >> p.a >> p.b;
-    } else {
-      p.a = std::strtod(first.c_str(), nullptr);
-      in >> p.b >> p.c;
+  if (!(in >> first)) return;
+  auto take_layer_ref = [&](std::string& tok) -> bool {
+    if (tok.rfind("layer:", 0) == 0 && tok.size() > 6) {
+      p.ref = std::atoi(tok.c_str() + 6);
+      return true;
     }
+    return false;
+  };
+  if (first == "linear_x" || first == "linear_y" || first == "linear_z" ||
+      first == "radial" || first == "sphere") {
+    p.sub = first;
+    std::string next;
+    if (!(in >> next)) return;
+    if (take_layer_ref(next)) {
+      std::vector<double> nums;
+      double v = 0.0;
+      while (in >> v) nums.push_back(v);
+      if (first == "radial" || first == "sphere") {
+        if (nums.size() == 1) {
+          p.c = nums[0];
+        } else if (nums.size() >= 3) {
+          p.a = nums[0];
+          p.b = nums[1];
+          p.c = nums[2];
+        } else if (nums.size() == 2) {
+          p.a = nums[0];
+          p.b = nums[1];
+        }
+      } else {
+        if (nums.size() >= 1) p.a = nums[0];
+        if (nums.size() >= 2) p.b = nums[1];
+      }
+    } else {
+      p.a = std::strtod(next.c_str(), nullptr);
+      if (first == "radial" || first == "sphere")
+        in >> p.b >> p.c;
+      else
+        in >> p.b;
+    }
+  } else if (take_layer_ref(first)) {
+    double v = 0.0;
+    if (in >> v) p.c = v;
+  } else {
+    p.a = std::strtod(first.c_str(), nullptr);
+    in >> p.b >> p.c;
   }
 }
 
@@ -820,7 +865,8 @@ double eval_wave_signal(const std::string& shape, double hz, double phase,
   return 0.5 + 0.5 * std::sin(kTwoPi * f);
 }
 
-double eval_audio_layer_rms(Doc& d, int src_layer, double at, double smooth) {
+double eval_audio_layer_metric(Doc& d, int src_layer, const std::string& band,
+                               double at, double smooth) {
   const std::string file = doc_word(d, src_layer, "file");
   if (file.empty()) return 0.0;
   const SoundRead* read = sound_of(file);
@@ -834,26 +880,45 @@ double eval_audio_layer_rms(Doc& d, int src_layer, double at, double smooth) {
                speed = doc_number(d, src_layer, "speed", 0, 1),
                vol = std::max(0.0, doc_number(d, src_layer, "volume", at, 1));
   if (vol <= 0.0) return 0.0;
+  const double sampleAt = begin + (at - start) * speed;
+  if (!band.empty() && band != "rms") {
+    const SoundAudioBands nowB = sound_audio_bands(read, sampleAt);
+    double v = 0.0;
+    if (band == "bass") v = nowB.bass;
+    else if (band == "low_mid") v = nowB.low_mid;
+    else if (band == "high_mid") v = nowB.high_mid;
+    else if (band == "treble") v = nowB.treble;
+    else if (band == "energy") v = nowB.energy;
+    else if (band == "onset") {
+      const SoundAudioBands prevB =
+          sound_audio_bands(read, std::max(0.0, sampleAt - 0.04));
+      v = std::clamp(((double)nowB.energy - (double)prevB.energy) * 5.0, 0.0,
+                     1.0);
+    }
+    return v * vol;
+  }
   const double safe_smooth =
       std::clamp(std::isfinite(smooth) ? smooth : 0.05, 0.02, 1.0);
   const int n =
       std::clamp((int)std::lround(safe_smooth * sound_rate), 512, 16384);
   std::vector<float> wave((size_t)n, 0.f);
-  sound_wave(read, begin + (at - start) * speed, wave.data(), n);
+  sound_wave(read, sampleAt, wave.data(), n);
   double sq = 0.0;
   for (float s : wave) sq += (double)s * (double)s;
   return std::sqrt(sq / (double)n) * 2.5 * vol;
 }
 
-double eval_audio_signal(Doc& d, int ref_layer, double gain, double smooth,
-                         double at) {
+double eval_audio_signal(Doc& d, int ref_layer, const std::string& band,
+                         double gain, double smooth, double at) {
   double level = 0.0;
   if (ref_layer > 0) {
-    level = eval_audio_layer_rms(d, ref_layer, at, smooth);
+    level = eval_audio_layer_metric(d, ref_layer, band, at, smooth);
   } else {
     for (const int t : doc_laid(d)) {
-      if (doc_word(d, t, "kind") != "video") continue;
-      level = std::max(level, eval_audio_layer_rms(d, t, at, smooth));
+      const std::string kind = doc_word(d, t, "kind");
+      if (kind != "video" && kind != "sound") continue;
+      level =
+          std::max(level, eval_audio_layer_metric(d, t, band, at, smooth));
     }
   }
   return std::clamp(level * std::max(0.0, gain), 0.0, 1.0);
@@ -1135,7 +1200,7 @@ double eval_sig_wave(Doc& d, int layer, const DocValueCache::SignalPipe& p,
 
 double eval_sig_audio(Doc& d, int, const DocValueCache::SignalPipe& p,
                       const EvalCtx& ctx, const SignalEvalStack&) {
-  return eval_audio_signal(d, p.ref, p.a, p.b, ctx.time);
+  return eval_audio_signal(d, p.ref, p.sub, p.a, p.b, ctx.time);
 }
 
 double eval_sig_midi(Doc& d, int layer, const DocValueCache::SignalPipe& p,
@@ -1179,22 +1244,32 @@ double eval_sig_index(Doc&, int, const DocValueCache::SignalPipe& p,
   return (double)ctx.index / (double)(ctx.count - 1);
 }
 
-double eval_sig_field(Doc&, int, const DocValueCache::SignalPipe& p,
+double eval_sig_field(Doc& d, int, const DocValueCache::SignalPipe& p,
                       const EvalCtx& ctx, const SignalEvalStack&) {
+  double ox = 0.0, oy = 0.0, oz = 0.0;
+  if (p.ref > 0) {
+    ox = eval_post_solver_metric(d, p.ref, "world_x", ctx);
+    oy = eval_post_solver_metric(d, p.ref, "world_y", ctx);
+    oz = eval_post_solver_metric(d, p.ref, "world_z", ctx);
+  }
   if (p.sub == "linear_x" || p.sub == "linear_y" || p.sub == "linear_z") {
     const double span = p.b - p.a;
     if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
-    const double coord = p.sub == "linear_x"   ? ctx.x
-                         : p.sub == "linear_y" ? ctx.y
-                                               : ctx.z;
+    const double coord = p.sub == "linear_x"   ? (ctx.x - ox)
+                         : p.sub == "linear_y" ? (ctx.y - oy)
+                                               : (ctx.z - oz);
     return (coord - p.a) / span;
   }
-  const double r = std::max(1e-6, p.c);
+  const double rawR =
+      (p.ref > 0 && p.c <= 0.0) ? doc_number(d, p.ref, "size", ctx.time, 1.0)
+                                : p.c;
+  const double r = std::max(1e-6, rawR);
+  const double cx = ox + p.a, cy = oy + p.b, cz = oz;
   const double dist = p.sub == "sphere"
-                          ? std::sqrt((ctx.x - p.a) * (ctx.x - p.a) +
-                                      (ctx.y - p.b) * (ctx.y - p.b) +
-                                      ctx.z * ctx.z)
-                          : std::hypot(ctx.x - p.a, ctx.y - p.b);
+                          ? std::sqrt((ctx.x - cx) * (ctx.x - cx) +
+                                      (ctx.y - cy) * (ctx.y - cy) +
+                                      (ctx.z - cz) * (ctx.z - cz))
+                          : std::hypot(ctx.x - cx, ctx.y - cy);
   return 1.0 - dist / r;
 }
 
@@ -1698,6 +1773,28 @@ DocSample doc_sample(Doc& d, int layer, const char* name, const EvalCtx& ctx,
   s = doc_eval_held_sample(d, layer, name, p, ctx.time, otherwise);
   if (const auto pipes = doc_pipes_ref(d, layer, name, coreLayer))
     apply_pipes_to_sample(d, layer, name, *pipes, ctx, s);
+  // Propagate Each-group word morphs (~ / @) to member discrete properties
+  // (fill, stroke, shape, blend, text, etc.).
+  static thread_local bool in_each_word_pass = false;
+  if (!in_each_word_pass && s.is_word && layer > 0 && name && *name &&
+      doc_has_any_each_groups(d)) {
+    const std::string_view sv(name);
+    if (sv != "kind" && sv != "name" && sv != "signals" &&
+        sv != "group_apply" && sv != "group_links" && sv != "fx" &&
+        sv != "fx_off") {
+      const auto& gms = doc_each_group_members_ref(d, layer);
+      if (!gms.empty()) {
+        in_each_word_pass = true;
+        for (const EachGroupMember& gm : gms) {
+          if (const auto gpipes = doc_pipes_ref(d, gm.group, name)) {
+            const EvalCtx gctx = doc_each_eval_ctx(d, gm.group, layer, ctx.time);
+            apply_pipes_to_sample(d, gm.group, name, *gpipes, gctx, s);
+          }
+        }
+        in_each_word_pass = false;
+      }
+    }
+  }
   return s;
 }
 
@@ -2053,9 +2150,8 @@ double doc_number(Doc& d, int layer, const char* name, const EvalCtx& ctx,
             }
           }
           if (gpipes) {
-            EvalCtx gctx = ctx;
-            gctx.index = gm.index;
-            gctx.count = gm.count;
+            const EvalCtx gctx =
+                doc_each_eval_ctx(d, gm.group, layer, ctx.time);
             DocSample s;
             s.a_num = s.b_num = val;
             apply_pipes_to_sample(d, gm.group, matchProp, *gpipes, gctx, s);

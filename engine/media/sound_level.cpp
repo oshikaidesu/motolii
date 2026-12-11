@@ -325,4 +325,28 @@ std::vector<float> sound_at(const SoundRead* r, bool fft, int wide, double at) {
   return v;
 }
 
+SoundAudioBands sound_audio_bands(const SoundRead* r, double at) {
+  SoundAudioBands out;
+  if (!r || at < 0.0) return out;
+  const std::vector<float> bins = sound_at(r, true, 128, at);
+  if (bins.size() < 128) return out;
+  auto avg = [&](int lo, int hi) {
+    double sum = 0.0;
+    const int n = std::max(1, hi - lo);
+    for (int i = lo; i < hi; ++i) sum += bins[(size_t)i];
+    return (float)std::clamp(sum / (double)n, 0.0, 1.0);
+  };
+  // 128 bins over 0..6kHz (48kHz / 2048 * 512 / 4 = 46.875 Hz/bin):
+  // bass ~0-375Hz, low_mid ~375-1125Hz, high_mid ~1.1-3kHz, treble ~3-6kHz.
+  out.bass = avg(0, 8);
+  out.low_mid = avg(8, 24);
+  out.high_mid = avg(24, 64);
+  out.treble = avg(64, 128);
+  out.energy = std::clamp(
+      0.35f * out.bass + 0.30f * out.low_mid + 0.22f * out.high_mid +
+          0.13f * out.treble,
+      0.f, 1.f);
+  return out;
+}
+
 }  // namespace motolii

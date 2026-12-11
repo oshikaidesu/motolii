@@ -249,6 +249,12 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
           'Remove animation',
           () => doc.setKey(id, KeyframeState.off),
         ),
+      if (_isPickableProp)
+        (
+          'signal',
+          'Connect Signal…',
+          () => _openSignalMenu(Offset(Shape.z(8), Shape.z(22))),
+        ),
     ];
   }
 
@@ -306,15 +312,11 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
       p.dx > w - InspectorSkin.glyph - InspectorSkin.tilePad &&
       (widget.glyphTall || p.dy < InspectorSkin.glyph + InspectorSkin.tilePad);
 
-  bool get _allowsSignalSocket =>
-      !widget.compact &&
-      _propName != null &&
-      !_propName!.endsWith('_mod_amount') &&
-      !_propName!.endsWith('_mod_min') &&
-      !_propName!.endsWith('_mod_phase');
-
   bool _inSignalDot(Offset p) =>
-      _allowsSignalSocket && p.dx <= Shape.z(10) && p.dy <= Shape.z(18);
+      _isPickableProp &&
+      (!widget.compact || _signalLines(_x.doc, _propName!).isNotEmpty) &&
+      p.dx <= Shape.z(10) &&
+      p.dy <= Shape.z(18);
 
   bool _ownsPointer(Offset p, double w) => _inGlyph(p, w) || _inSignalDot(p);
 
@@ -743,13 +745,14 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
     final revertRight = widget.glyph != null
         ? InspectorSkin.glyph + _pad
         : _pad - 3;
-    final showSignalDot = !widget.compact && propName != null;
+    final showSignalDot =
+        _isPickableProp && (!widget.compact || sigLines.isNotEmpty);
     final Widget body = !isModified && !showSignalDot
         ? field
         : Stack(
             children: [
               field,
-              if (showSignalDot)
+              if (showSignalDot && propName != null)
                 Positioned(
                   top: Shape.s(4),
                   left: 0.5,

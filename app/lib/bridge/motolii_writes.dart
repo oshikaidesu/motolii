@@ -102,6 +102,30 @@ extension MotoliiWrites on Motolii {
             0,
       );
 
+  /// Sets a discrete/word keyframe (with optional morph transition such as `auto`, `step`, `morph`, `crossfade`, `scramble`).
+  bool keyWord(
+    int layer,
+    String name,
+    double at,
+    String word, {
+    String easing = 'auto',
+  }) =>
+      !isClosed &&
+      tookSnapshots(
+        withStrings(
+              [name, word, easing],
+              (s) => bindings.motolii_key_word(
+                handle,
+                layer,
+                s[0],
+                at,
+                s[1],
+                s[2],
+              ),
+            ) !=
+            0,
+      );
+
   /// While on, every changed value gets a keyframe at the current time.
   void keying(bool on) {
     if (!isClosed) bindings.motolii_keying(handle, on ? 1 : 0);

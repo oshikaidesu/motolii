@@ -161,8 +161,9 @@ std::string doc_text_shown(Doc& d, int layer, double now, bool* moves) {
 std::string doc_text_styles_shown(Doc& d, int layer, double now, bool* moves,
                                   const std::string* precomputedWords) {
   doc_register_eval_host();
-  std::string result = doc_word(d, layer, "text_styles");
-  if (moves) *moves = false;
+  std::string result = doc_word_at(d, layer, "text_styles", now);
+  if (moves)
+    *moves = doc_keys(d, layer, "text_styles") > 0 || doc_has_signals(d, layer);
   bool textLoaded = false;
   std::string liveText;
   for (DocScript* sc : doc_expressions_on(d, layer)) {
@@ -392,10 +393,7 @@ double doc_group_opacity(Doc& d, int layer, double now) {
           std::find(seen.begin(), seen.end(), gm.group) != seen.end())
         continue;
       seen.push_back(gm.group);
-      EvalCtx gctx;
-      gctx.time = now;
-      gctx.index = gm.index;
-      gctx.count = gm.count;
+      const EvalCtx gctx = doc_each_eval_ctx(d, gm.group, layer, now);
       k *= doc_number(d, gm.group, "visible", 0, 1) > 0.5
                ? std::clamp(doc_number(d, gm.group, "opacity", gctx, 1), 0.0, 1.0)
                : 0.0;

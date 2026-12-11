@@ -113,13 +113,10 @@ class _ValuesCardState extends State<ValuesCard> {
       for (final line in parseSignalLines(rawSignals))
         if (line.pipe != null && cardProps.containsKey(line.pipe!.prop)) line,
     ];
-    // On a Group layer, Noise modulator pipes live inside the Group card itself.
+    // On a Group layer, modulator pipes with amt= live inside the Group card itself.
     final footerSignals = [
       for (final line in cardSignals)
-        if (!(doc.kind == LayerKind.group &&
-            isNoiseModPipe(line.pipe!) &&
-            line.pipe!.amtProp != null))
-          line,
+        if (!(doc.kind == LayerKind.group && isGroupModPipe(line.pipe!))) line,
     ];
     final hasSignals = cardSignals.isNotEmpty;
     final hasActiveSignals = cardSignals.any((l) => !l.pipe!.muted);

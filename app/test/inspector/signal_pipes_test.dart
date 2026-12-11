@@ -263,5 +263,33 @@ unknown_syntax_kept_verbatim
         expect(committed, contains('intensity + 0 0.25 beat pulse 1 0 4'));
       },
     );
+
+    test('audio bands, field layer follow, and solved presets round-trip', () {
+      final bass = parseSignalLine('x + 0 100 audio bass 7 1.5 0.05')!;
+      expect(bass.refLayerId, 7);
+      expect(bass.shortSource({7: 'BGM'}), 'audio:bass:BGM');
+      expect(
+        repairSignalLayerRef(bass.serialize(), 7, 12),
+        'x + 0 100 audio bass 12 1.5 0.05',
+      );
+
+      final field = parseSignalLine('y + 0 50 field radial layer:9 1.5')!;
+      expect(field.refLayerId, 9);
+      expect(field.shortSource({9: 'Null'}), 'field:Null');
+      expect(
+        repairSignalLayerRef(field.serialize(), 9, 14),
+        'y + 0 50 field radial layer:14 1.5',
+      );
+
+      final presets = signalPresetsFor(
+        min: 0,
+        max: 100,
+        layers: const [(id: 3, name: 'Drums', hasAudio: true)],
+      );
+      expect(presets.any((p) => p.id == 'audio-bass'), isTrue);
+      expect(presets.any((p) => p.id == 'audio-onset'), isTrue);
+      expect(presets.any((p) => p.id == 'solved-impact'), isTrue);
+      expect(presets.any((p) => p.id == 'field-layer-3'), isTrue);
+    });
   });
 }

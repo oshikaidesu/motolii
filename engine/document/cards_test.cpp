@@ -1415,5 +1415,60 @@ TEST(Cards, PerfEachGroupAndSignalEvaluation) {
   EXPECT_NEAR(afterHover, beforeHover, 1e-6);
 }
 
+TEST(Cards, FieldLayerFollowEachWordMorphAndTimedTextStyles) {
+  Layer doc("shape");
+  // Layer 1: Each group, Layer 2 & 3: members, Layer 4: moving field effector Null.
+  doc.Say("shape", "null", 1);
+  doc.Say("kind", "shape", 2);
+  doc.Say("shape", "rect", 2);
+  doc.Say("fill", "#000000", 2);
+  doc.Say("kind", "shape", 3);
+  doc.Say("shape", "rect", 3);
+  doc.Say("fill", "#000000", 3);
+  doc.Say("kind", "shape", 4);
+  doc.Say("shape", "null", 4);
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_apply", "each"));
+  EXPECT_TRUE(doc_say(*doc.d, 1, "group_links", "2 3"));
+
+  // Member 2 sits at x=0, member 3 sits at x=2. Effector 4 sits at x=0 (radius 1.0).
+  EXPECT_TRUE(doc_set(*doc.d, 2, "x", 0.0));
+  EXPECT_TRUE(doc_set(*doc.d, 3, "x", 2.0));
+  EXPECT_TRUE(doc_set(*doc.d, 4, "x", 0.0));
+  EXPECT_TRUE(doc_set(*doc.d, 1, "opacity", 0.0));
+  EXPECT_TRUE(doc_say(
+      *doc.d, 1, "signals",
+      "opacity + 0 1 field radial layer:4 1.0\n"
+      "fill ~ linear #ffffff 0 1 field radial layer:4 1.0"));
+
+  // Member 2 is at effector center -> opacity=1, fill morphed near white.
+  // Member 3 is outside radius -> opacity=0, fill stays black.
+  EXPECT_NEAR(doc_group_opacity(*doc.d, 2, 0.0), 1.0, 1e-4);
+  EXPECT_NEAR(doc_group_opacity(*doc.d, 3, 0.0), 0.0, 1e-4);
+  EXPECT_NE(doc_word_at(*doc.d, 2, "fill", 0.0), "#000000");
+  EXPECT_EQ(doc_word_at(*doc.d, 3, "fill", 0.0), "#000000");
+
+  // Audio band syntax parses cleanly alongside legacy syntax.
+  doc.Say("kind", "shape", 5);
+  EXPECT_TRUE(doc_say(*doc.d, 5, "signals",
+                      "x + 0 10 audio bass 0 1.5 0.05\n"
+                      "y + 0 10 audio onset 0 1.5 0.04"));
+  EXPECT_TRUE(std::isfinite(doc_number(*doc.d, 5, "x", 0.5, 0.0)));
+  EXPECT_TRUE(std::isfinite(doc_number(*doc.d, 5, "y", 0.5, 0.0)));
+
+  // Timed `text_styles` word keyframes animate lyric emphasis per beat.
+  doc.Say("kind", "text", 6);
+  EXPECT_TRUE(doc_say(*doc.d, 6, "text", "Hello World"));
+  EXPECT_TRUE(doc_key_word(*doc.d, 6, "text_styles", 0.0,
+                           "0 5 color: #ff0000", "step"));
+  EXPECT_TRUE(doc_key_word(*doc.d, 6, "text_styles", 1.0,
+                           "6 5 color: #00ff00", "step"));
+  bool moves = false;
+  EXPECT_EQ(doc_text_styles_shown(*doc.d, 6, 0.25, &moves),
+            "0 5 color: #ff0000");
+  EXPECT_TRUE(moves);
+  EXPECT_EQ(doc_text_styles_shown(*doc.d, 6, 1.25, &moves),
+            "6 5 color: #00ff00");
+}
+
 }  // namespace
 }  // namespace motolii

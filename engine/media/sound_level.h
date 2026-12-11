@@ -96,6 +96,16 @@ std::vector<float> sound_raw(const SoundRead* r, bool fft, double at);
 // the range. Returns silence when there is no data.
 std::vector<float> sound_at(const SoundRead* r, bool fft, int wide, double at);
 
+// 4-band AudioLink-style spectral summary (0..1 each) at `at` seconds.
+struct SoundAudioBands {
+  float bass = 0.f;
+  float low_mid = 0.f;
+  float high_mid = 0.f;
+  float treble = 0.f;
+  float energy = 0.f;
+};
+SoundAudioBands sound_audio_bands(const SoundRead* r, double at);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_MEDIA_SOUND_LEVEL_H_

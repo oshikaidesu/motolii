@@ -308,17 +308,21 @@ math::mat4 doc_place(Doc& d, int layer, double now, int deeper, int copy,
     // Apply the scripted offset first, so that a falloff reads the position
     // where the copy lies.
     shift += math::double3{laid.c.x, laid.c.y, laid.c.z};
-    // Record the copy's position on the stage as the script places it. A
-    // `signals` field reads this position.
-    if (doc_has_signals(d, layer)) {
-      d.copy_context.at =
-          (doc_above(d, layer, now, deeper) *
-           math::double4{doc_number(d, layer, "x", now, 0) + shift.x,
-                         doc_number(d, layer, "y", now, 0) + shift.y,
-                         doc_number(d, layer, "z", now, 0) + shift.z, 1.0})
-              .xyz;
-      d.copy_context.has_at = true;
-    }
+  }
+  // Record the layer/copy's world position for spatial `field` signals.
+  // Use literal/keyframe base x/y/z via doc_number only when not already inside
+  // a position-signal evaluation to avoid self-recursion.
+  static thread_local bool in_signal_at = false;
+  if (!in_signal_at && doc_has_signals(d, layer)) {
+    in_signal_at = true;
+    d.copy_context.at =
+        (doc_above(d, layer, now, deeper) *
+         math::double4{doc_number(d, layer, "x", now, 0) + shift.x,
+                       doc_number(d, layer, "y", now, 0) + shift.y,
+                       doc_number(d, layer, "z", now, 0) + shift.z, 1.0})
+            .xyz;
+    d.copy_context.has_at = true;
+    in_signal_at = false;
   }
   // A MIDI file shown as a piano roll scrolls past. At the layer's start time
   // its beginning is at the layer, and it moves 300 points per second, as in
