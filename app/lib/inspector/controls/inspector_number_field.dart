@@ -255,7 +255,15 @@ class InspectorNumberFieldState extends State<InspectorNumberField> {
           'Connect Signal…',
           () => _openSignalMenu(Offset(Shape.z(8), Shape.z(22))),
         ),
-      if (_isPickableProp && doc.actions.onExposeToGroup != null)
+      if (_isPickableProp &&
+          doc.actions.onUnexposeFromGroup != null &&
+          (doc.actions.isExposedToGroup?.call(_propName!) ?? false))
+        (
+          'unexpose',
+          'Unexpose from Group',
+          () => doc.actions.onUnexposeFromGroup!(_propName!),
+        )
+      else if (_isPickableProp && doc.actions.onExposeToGroup != null)
         (
           'expose',
           'Expose to Group',
@@ -884,11 +892,11 @@ class _SignalSocketDot extends StatelessWidget {
           );
         }
         return SizedBox(
-          width: Shape.z(7),
-          height: Shape.z(14),
+          width: Shape.z(14),
+          height: Shape.z(20),
           child: Center(
             child: AnimatedContainer(
-              duration: Motion.effectsDur,
+              duration: Motion.durOf(context, Motion.effectsDur),
               width: d,
               height: d,
               decoration: BoxDecoration(

@@ -28,6 +28,7 @@ import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/overlays/more_menu.dart';
+import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/painting/timeline_painters.dart'
     show TimelineGlyphs;
@@ -310,6 +311,16 @@ class _ValuesCardState extends State<ValuesCard> {
                         ),
                       if (doc.actions.onCardPaste case final paste?)
                         ('paste', 'Paste', paste),
+                      if (doc.actions.onCardHide case final hide?
+                          when doc.actions.canHideCard?.call(card.name) ??
+                              false)
+                        (
+                          'hide',
+                          'Hide Card',
+                          () => hide(card.name, [
+                            for (final p in card.params) p.id,
+                          ]),
+                        ),
                     ],
                   ),
                 // A script is added like an effect and removed the same way.
@@ -618,13 +629,18 @@ class CardBin extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Pressable(
+    tip: 'Remove',
+    tactile: true,
     onTap: onTap,
-    builder: (_, h) => Padding(
-      padding: EdgeInsets.only(right: Shape.s(6)),
-      child: glyph(
-        Shape.z(12),
-        (c, s) => _drawBin(c, s, h ? Grey.g95 : Grey.g56),
-        h,
+    builder: (_, h) => SizedBox(
+      width: Shape.z(20),
+      height: Shape.z(20),
+      child: Center(
+        child: glyph(
+          Shape.z(12),
+          (c, s) => _drawBin(c, s, h ? Grey.g95 : Grey.g56),
+          h,
+        ),
       ),
     ),
   );
@@ -634,13 +650,22 @@ class CardBin extends StatelessWidget {
 class CardGrip extends StatelessWidget {
   const CardGrip({super.key});
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    cursor: SystemMouseCursors.grab,
-    child: SizedBox(
-      width: Shape.z(16),
-      height: Shape.z(16),
-      child: CustomPaint(
-        painter: Draw((c, s) => _drawGrip(c, s, Grey.g56), Grey.g56),
+  Widget build(BuildContext context) => Tip(
+    'Drag to reorder',
+    child: MouseRegion(
+      cursor: SystemMouseCursors.grab,
+      child: SizedBox(
+        width: Shape.z(20),
+        height: Shape.z(20),
+        child: Center(
+          child: SizedBox(
+            width: Shape.z(14),
+            height: Shape.z(14),
+            child: CustomPaint(
+              painter: Draw((c, s) => _drawGrip(c, s, Grey.g56), Grey.g56),
+            ),
+          ),
+        ),
       ),
     ),
   );

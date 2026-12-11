@@ -770,6 +770,12 @@ class _InspectorPanelState extends State<InspectorPane> {
           onCardRemove: isMulti || l == null
               ? null
               : (title, names) => removeCard(ws, l.id, title, names),
+          canHideCard: isMulti || !own || l == null
+              ? null
+              : (title) => isMoreCardAsked(ws, l.id, title),
+          onCardHide: isMulti || !own || l == null
+              ? null
+              : (title, names) => hideMoreCard(ws, l.id, title, names),
           onAddStroke: isMulti || l == null || !l.kind.canStroke
               ? null
               : () => addStroke(ws, l.id),
@@ -1033,39 +1039,112 @@ class _InspectorPanelState extends State<InspectorPane> {
                     ws.setView(inspectorPickPropGroupViewKey, null);
                   }
                 },
-          onExposeToGroup: isMulti || !own || l == null || (l.parent ?? 0) <= 0
+          onExposeToGroup: () {
+            if (isMulti || !own || l == null || (l.parent ?? 0) <= 0) {
+              return null;
+            }
+            final parentLayer = ws.layers
+                .where((p) => p.id == l.parent)
+                .firstOrNull;
+            if (parentLayer == null || parentLayer.kind != LayerKind.group) {
+              return null;
+            }
+            return (String propName, String label) {
+              final parentId = parentLayer.id;
+              final safeProp = propName.replaceAll(
+                RegExp(r'[^A-Za-z0-9_]'),
+                '_',
+              );
+              final slotKey = 'pub_${l.id}_$safeProp';
+              final cur = layerWord(ws, parentId, 'exposed').trim();
+              final lines = [
+                for (final line in cur.split('\n'))
+                  if (line.trim().isNotEmpty &&
+                      !line.trim().startsWith('$slotKey '))
+                    line.trim(),
+                '$slotKey ${l.id} $propName $label',
+              ];
+              groupBegin(ws);
+              sayWord(ws, parentId, 'exposed', lines.join('\n'));
+              final curVal = layerValue(
+                ws,
+                l.id,
+                propName,
+                ws.frame /
+                    (ws.composition.frameRate > 0
+                        ? ws.composition.frameRate.toDouble()
+                        : 60.0),
+              );
+              if (curVal != null) {
+                setNumber(ws, parentId, slotKey, curVal);
+              }
+              ws.after(groupEnd(ws));
+              ws.notice = 'Exposed $label to ${parentLayer.name}';
+            };
+          }(),
+          isExposedToGroup: isMulti || !own || l == null
               ? null
-              : (propName, label) {
-                  final parentId = l.parent!;
+              : (propName) {
+                  if (l.kind == LayerKind.group &&
+                      propName.startsWith('pub_')) {
+                    final cur = layerWord(ws, l.id, 'exposed');
+                    return cur
+                        .split('\n')
+                        .any((line) => line.trim().startsWith('$propName '));
+                  }
+                  if ((l.parent ?? 0) <= 0) return false;
+                  final parentLayer = ws.layers
+                      .where((p) => p.id == l.parent)
+                      .firstOrNull;
+                  if (parentLayer == null ||
+                      parentLayer.kind != LayerKind.group) {
+                    return false;
+                  }
                   final safeProp = propName.replaceAll(
                     RegExp(r'[^A-Za-z0-9_]'),
                     '_',
                   );
                   final slotKey = 'pub_${l.id}_$safeProp';
-                  final cur = layerWord(ws, parentId, 'exposed').trim();
-                  final lines = [
+                  final cur = layerWord(ws, parentLayer.id, 'exposed');
+                  return cur
+                      .split('\n')
+                      .any((line) => line.trim().startsWith('$slotKey '));
+                },
+          onUnexposeFromGroup: isMulti || !own || l == null
+              ? null
+              : (propName) {
+                  int? groupId;
+                  String? slotKey;
+                  if (l.kind == LayerKind.group &&
+                      propName.startsWith('pub_')) {
+                    groupId = l.id;
+                    slotKey = propName;
+                  } else if ((l.parent ?? 0) > 0) {
+                    final parentLayer = ws.layers
+                        .where((p) => p.id == l.parent)
+                        .firstOrNull;
+                    if (parentLayer != null &&
+                        parentLayer.kind == LayerKind.group) {
+                      groupId = parentLayer.id;
+                      final safeProp = propName.replaceAll(
+                        RegExp(r'[^A-Za-z0-9_]'),
+                        '_',
+                      );
+                      slotKey = 'pub_${l.id}_$safeProp';
+                    }
+                  }
+                  if (groupId == null || slotKey == null) return;
+                  final cur = layerWord(ws, groupId, 'exposed').trim();
+                  final kept = [
                     for (final line in cur.split('\n'))
                       if (line.trim().isNotEmpty &&
                           !line.trim().startsWith('$slotKey '))
                         line.trim(),
-                    '$slotKey ${l.id} $propName $label',
                   ];
                   groupBegin(ws);
-                  sayWord(ws, parentId, 'exposed', lines.join('\n'));
-                  final curVal = layerValue(
-                    ws,
-                    l.id,
-                    propName,
-                    ws.frame /
-                        (ws.composition.frameRate > 0
-                            ? ws.composition.frameRate.toDouble()
-                            : 60.0),
-                  );
-                  if (curVal != null) {
-                    setNumber(ws, parentId, slotKey, curVal);
-                  }
+                  sayWord(ws, groupId, 'exposed', kept.join('\n'));
                   ws.after(groupEnd(ws));
-                  ws.notice = 'Exposed $label to parent Group';
+                  ws.notice = 'Removed exposed control';
                 },
         ),
         snapshot: InspectorSnapshot(

@@ -56,6 +56,7 @@ class _CardMoreState extends State<CardMore> {
     ),
     child: Pressable(
       key: ValueKey('card-more:${widget.name}'),
+      tip: 'More options',
       tactile: true,
       onTap: widget.items.isEmpty
           ? null
@@ -86,9 +87,10 @@ class _CardMoreState extends State<CardMore> {
             ),
           );
         }
-        return Padding(
-          padding: EdgeInsets.only(right: Shape.s(6)),
-          child: mark,
+        return SizedBox(
+          width: Shape.z(widget.big ? 24 : 20),
+          height: Shape.z(widget.big ? 24 : 20),
+          child: Center(child: mark),
         );
       },
     ),

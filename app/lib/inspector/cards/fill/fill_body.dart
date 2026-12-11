@@ -587,11 +587,10 @@ class _StrokeLineState extends State<_StrokeLine> {
                     width: Shape.z(22),
                     height: Shape.z(24),
                     child: Center(
-                      child: Text(
-                        '⋯',
-                        style: TextStyles.label(
-                          _open || hot ? Grey.g91 : Grey.g44,
-                        ),
+                      child: Glyph(
+                        AppGlyphs.more,
+                        size: Shape.z(12),
+                        color: _open || hot ? Grey.g91 : Grey.g44,
                       ),
                     ),
                   ),
@@ -601,6 +600,7 @@ class _StrokeLineState extends State<_StrokeLine> {
               if (widget.onRemove case final remove?)
                 Pressable(
                   key: ValueKey('stroke-remove:${widget.widthId}'),
+                  tip: 'Remove stroke',
                   onTap: remove,
                   builder: (_, hot) => SizedBox(
                     width: Shape.z(22),

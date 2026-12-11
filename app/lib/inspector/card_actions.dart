@@ -63,6 +63,8 @@ class CardActions {
     this.onSum,
     this.onCardReset,
     this.onCardRemove,
+    this.canHideCard,
+    this.onCardHide,
     this.onAddStroke,
     this.cardEdit,
     this.cardTemporary,
@@ -116,6 +118,8 @@ class CardActions {
     this.onCancelPickProp,
     this.onPickProp,
     this.onExposeToGroup,
+    this.isExposedToGroup,
+    this.onUnexposeFromGroup,
   });
 
   /// Moves a card that can move (see [InspectedLayer.movable]) by that many places in its stack.
@@ -137,6 +141,12 @@ class CardActions {
   /// passed too, because several cards can share a title (e.g. per-instance
   /// Stroke cards): the handler reads the instance id off the names.
   final void Function(String title, List<String> names)? onCardRemove;
+
+  /// True when an optional More card can be hidden again via its card menu.
+  final bool Function(String title)? canHideCard;
+
+  /// Hides an optional More card added to the current layer.
+  final void Function(String title, List<String> names)? onCardHide;
 
   /// Adds a stroke slot to the layer (the "+ Stroke" chip in the Add Effect
   /// row). Null when the layer cannot wear extra strokes.
@@ -316,4 +326,11 @@ class CardActions {
 
   /// Publishes a child property onto its parent group's `Controls` card (`exposed`).
   final void Function(String propName, String label)? onExposeToGroup;
+
+  /// True when [propName] is currently exposed on its parent Group's `Controls` card
+  /// (or is itself an exposed `pub_*` slot on a Group's `Controls` card).
+  final bool Function(String propName)? isExposedToGroup;
+
+  /// Removes an exposed control mapping from the parent Group (or from this Group's `Controls` card).
+  final void Function(String propName)? onUnexposeFromGroup;
 }

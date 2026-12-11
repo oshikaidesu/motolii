@@ -85,6 +85,26 @@ void askMoreCard(WorkspaceController ws, int t, String title) {
   ws.reread();
 }
 
+/// True when [title] was explicitly added via the More menu on layer [t].
+bool isMoreCardAsked(WorkspaceController ws, int t, String title) =>
+    ws.inside?.asked[t]?.contains(title) ?? false;
+
+/// Hides an optional More card [title] on layer [t] (resetting its values if provided).
+void hideMoreCard(
+  WorkspaceController ws,
+  int t,
+  String title,
+  List<String> names,
+) {
+  final m = ws.inside;
+  if (m == null) return;
+  m.asked[t]?.remove(title);
+  if (names.isNotEmpty) {
+    resetCardValues(ws, t, names);
+  }
+  ws.reread();
+}
+
 /// Removes the card [title] of layer [t], whose parameters are [names]. A Stroke card's ids name the stroke they belong to,
 /// which the bin takes out; a Script card's script is cleared.
 void removeCard(

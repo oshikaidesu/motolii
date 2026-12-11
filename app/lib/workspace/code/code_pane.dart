@@ -142,7 +142,7 @@ class _CodePaneState extends State<CodePane> {
         if (cell.currentContext case final at?) {
           Scrollable.ensureVisible(
             at,
-            duration: const Duration(milliseconds: 160),
+            duration: Motion.durOf(context, Motion.effectsFastDur),
           );
         }
       });
@@ -236,7 +236,7 @@ class _CodePaneState extends State<CodePane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PanelHeader(
-          layer?.name ?? '',
+          layer?.name ?? 'Stage',
           trailing: [
             Text(switch (cells.length) {
               0 => 'no code yet',
@@ -766,6 +766,7 @@ class _CellState extends State<_Cell> {
               key: ValueKey(
                 'code-cell-${widget.off ? 'show' : 'hide'}:${widget.title}',
               ),
+              tip: widget.off ? 'Enable Effect' : 'Bypass Effect',
               onTap: eye,
               builder: (_, h) => Padding(
                 padding: EdgeInsets.only(right: Shape.s(6)),

@@ -19,6 +19,7 @@ bool writeFlags(WorkspaceController ws, Map<String, bool> changed) {
       k.endsWith('.adv') ||
       k.endsWith('.past') ||
       k.endsWith('.params') ||
+      k.contains('.fold.') ||
       k.startsWith('fold.') ||
       k.startsWith('noise.') ||
       k == 'transform.link';

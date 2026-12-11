@@ -15,6 +15,8 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/storage/io/bounded_map.dart' show putBounded;
+import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
+import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, Pressable;
 import 'package:motolii/widgets/overlays/more_menu.dart';
@@ -402,11 +404,17 @@ class _InspectorPanelState extends State<InspectorPanel> {
                               ),
                               if (_filter.isNotEmpty)
                                 Pressable(
+                                  tip: 'Clear filter',
                                   onTap: () => _setFilter(''),
-                                  builder: (_, hot) => Text(
-                                    '×',
-                                    style: TextStyles.label(
-                                      hot ? Grey.g95 : Grey.g56,
+                                  builder: (_, hot) => SizedBox(
+                                    width: Shape.z(20),
+                                    height: Shape.z(20),
+                                    child: Center(
+                                      child: Glyph(
+                                        AppGlyphs.close,
+                                        size: Shape.z(10),
+                                        color: hot ? Grey.g95 : Grey.g56,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -430,14 +438,20 @@ class _InspectorPanelState extends State<InspectorPanel> {
                   ),
                 ),
               AnimatedSize(
-                duration: Motion.spatialDur,
-                curve: Motion.spatialCurve,
+                duration: Motion.durOf(context, Motion.spatialDur),
+                curve: Motion.curveOf(context, Motion.spatialCurve),
                 alignment: Alignment.topCenter,
                 clipBehavior: Clip.hardEdge,
                 child: AnimatedSwitcher(
-                  duration: Motion.spatialFastDur,
-                  switchInCurve: Motion.spatialCurve,
-                  switchOutCurve: Motion.spatialCurve,
+                  duration: Motion.durOf(context, Motion.effectsFastDur),
+                  switchInCurve: Motion.curveOf(
+                    context,
+                    Motion.effectsFastCurve,
+                  ),
+                  switchOutCurve: Motion.curveOf(
+                    context,
+                    Motion.effectsFastCurve,
+                  ),
                   child: hasPinnedDock
                       ? Container(
                           key: const ValueKey('inspector-pinned-dock'),

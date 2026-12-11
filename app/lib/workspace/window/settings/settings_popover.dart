@@ -1,12 +1,16 @@
 // The settings popover: a thin naked_ui sidebar of pages and the active page's controls.
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:naked_ui/naked_ui.dart'
     show NakedToggleGroup, NakedToggleOption;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/storage/io/host_platform.dart' show hostIsMacOS;
+import 'package:motolii/widgets/gestures/ime_guard.dart'
+    show ImeSafeDismissAction;
 import 'package:motolii/widgets/overlays/modal_card.dart' show ModalCard;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
@@ -50,17 +54,22 @@ class HomeSettingsPopover extends StatefulWidget {
 
 class _HomeSettingsPopoverState extends State<HomeSettingsPopover> {
   late SettingsPage _page = widget.initialPage;
+  final _scope = FocusScopeNode(debugLabel: 'settings');
   final _was = FocusManager.instance.primaryFocus;
 
   @override
   void initState() {
     super.initState();
     ModalCard.pushModal();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scope.requestFocus();
+    });
   }
 
   @override
   void dispose() {
     ModalCard.popModal();
+    _scope.dispose();
     final was = _was;
     if (was != null && was.context != null && was.canRequestFocus) {
       was.requestFocus();
@@ -75,7 +84,7 @@ class _HomeSettingsPopoverState extends State<HomeSettingsPopover> {
     final maxH = screen != null ? math.max(280.0, screen.height - 32) : 9999.0;
     final w = math.min(Shape.z(560), maxW);
     final h = math.min(Shape.z(440), maxH);
-    return Container(
+    final box = Container(
       width: w,
       height: h,
       decoration: BoxDecoration(
@@ -198,6 +207,21 @@ class _HomeSettingsPopoverState extends State<HomeSettingsPopover> {
             ),
           ],
         ),
+      ),
+    );
+    if (widget.onClose == null) return box;
+    return Shortcuts(
+      shortcuts: {
+        const SingleActivator(LogicalKeyboardKey.escape): const DismissIntent(),
+        SingleActivator(
+          LogicalKeyboardKey.period,
+          meta: hostIsMacOS,
+          control: !hostIsMacOS,
+        ): const DismissIntent(),
+      },
+      child: Actions(
+        actions: {DismissIntent: ImeSafeDismissAction(widget.onClose!)},
+        child: FocusScope(node: _scope, autofocus: true, child: box),
       ),
     );
   }

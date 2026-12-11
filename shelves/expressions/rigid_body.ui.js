@@ -74,7 +74,7 @@ function renderCard(ctx) {
         ui.button("Zero-G", "preset:zerog"),
       ]),
       ui.row([
-        ui.button("Bake to Keyframes", "bake_bodies"),
+        ui.button("Bake to Keyframes", "bake_bodies", { disabled: isFloor }),
       ]),
     ]),
   };

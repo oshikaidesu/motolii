@@ -15,11 +15,12 @@ import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/overlays/context_menu.dart'
     show ContextMenu, ContextMenuItem, ContextMenuState;
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/primitives/controls.dart'
-    show Chip, ChipLook, IconPress;
+    show Chip, ChipLook, IconPress, Pressable;
 import 'package:motolii/widgets/primitives/disclosure_triangle.dart'
     show DisclosureTriangle;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
@@ -366,26 +367,51 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                                     ),
                               ),
                             ),
-                            SizedBox(width: Shape.s(5)),
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => _openSourceMenu(
-                                doc,
-                                first,
-                                minProp,
-                                amtProp,
-                                phaseProp,
-                              ),
-                              child: Text(
-                                modeLabel,
-                                style: TextStyles.micro(
-                                  muted ? Grey.g44 : Grey.g56,
-                                ).copyWith(fontSize: TextStyles.px(9)),
-                              ),
-                            ),
                           ],
                         ),
                       ),
+                      SizedBox(width: Shape.s(4)),
+                      Pressable(
+                        key: ValueKey('inline-noise-source:${widget.prop}'),
+                        tip: 'Change modulator source',
+                        onTap: () => _openSourceMenu(
+                          doc,
+                          first,
+                          minProp,
+                          amtProp,
+                          phaseProp,
+                        ),
+                        builder: (_, h) => Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: Shape.s(5),
+                            vertical: Shape.s(2),
+                          ),
+                          decoration: BoxDecoration(
+                            color: h ? WindowTokens.raised : WindowTokens.well,
+                            borderRadius: Shape.round(WindowTokens.chipRadius),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                modeLabel,
+                                style: TextStyles.micro(
+                                  muted ? Grey.g44 : (h ? Grey.g95 : Grey.g76),
+                                ).copyWith(fontSize: TextStyles.px(9)),
+                              ),
+                              SizedBox(width: Shape.s(3)),
+                              DisclosureTriangle(
+                                open: true,
+                                size: Shape.z(6),
+                                color: muted
+                                    ? Grey.g44
+                                    : (h ? Grey.g95 : Grey.g56),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: Shape.s(2)),
                       IconPress(
                         (ink) => Glyph(
                           muted ? TimelineGlyphs.eyeOff : TimelineGlyphs.eye,
@@ -393,8 +419,10 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                           color: muted ? Grey.g44 : ink,
                         ),
                         key: ValueKey('inline-noise-mute:${widget.prop}'),
-                        tip: muted ? 'Unmute Noise' : 'Mute Noise',
-                        size: Shape.z(18),
+                        tip: muted
+                            ? 'Unmute ${isNoise ? 'Noise' : modeLabel}'
+                            : 'Mute ${isNoise ? 'Noise' : modeLabel}',
+                        size: Shape.z(20),
                         onTap: () => isNoise
                             ? _writeNoise(
                                 doc,
@@ -416,7 +444,7 @@ class _InlineNoiseModulatorState extends State<InlineNoiseModulator> {
                         ),
                         key: ValueKey('inline-noise-remove:${widget.prop}'),
                         tip: 'Remove Modulator',
-                        size: Shape.z(18),
+                        size: Shape.z(20),
                         onTap: () => _replaceModPipe(doc, null),
                       ),
                     ],

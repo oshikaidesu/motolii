@@ -376,10 +376,21 @@ CardCustomUi? cardCustomUiOf(
       };
     },
     applyOps: (List<PanelOp> ops, String? notice) {
-      if (notice != null && notice.isNotEmpty) ws.notice = notice;
       applyPanelPresetOps(presetBucket, ops);
       if (ops.isNotEmpty) {
-        applyCustomPanelOps(ws, ops);
+        applyCustomPanelOps(
+          ws,
+          ops,
+          onDone: (done, why) {
+            if (done) {
+              if (notice != null && notice.isNotEmpty) ws.notice = notice;
+            } else if (why.isNotEmpty) {
+              ws.notice = why;
+            }
+          },
+        );
+      } else if (notice != null && notice.isNotEmpty) {
+        ws.notice = notice;
       }
     },
   );
