@@ -578,14 +578,25 @@ class NumberFieldState extends State<NumberField> {
                       : SystemMouseCursors.resizeLeftRight,
                   onEnter: (_) {
                     setState(() => _hover = true);
-                    ActionHintsController.instance.enter(_hintToken, [
-                      if (widget.perPx != null) const ActionHint.drag('scrub'),
-                      if (widget.typeOnTap) const ActionHint.lmb('type'),
-                      if (widget.perPx != null) const ActionHint.alt('fine'),
-                      if (widget.onReset != null)
-                        const ActionHint.dblClick('reset'),
-                      const ActionHint.esc('cancel'),
-                    ]);
+                    final custom = widget.hints;
+                    ActionHintsController.instance.enter(
+                      _hintToken,
+                      custom ??
+                          [
+                            if (widget.perPx != null)
+                              const ActionHint.drag('scrub'),
+                            if (widget.typeOnTap) const ActionHint.lmb('type'),
+                            if (widget.perPx != null) ...const [
+                              ActionHint.alt('fine'),
+                              ActionHint.shift('coarse'),
+                            ],
+                            if (widget.onReset != null)
+                              widget.typeOnTap
+                                  ? const ActionHint.alt('reset')
+                                  : const ActionHint.dblClick('reset'),
+                            if (widget.keys) const ActionHint.esc('cancel'),
+                          ],
+                    );
                   },
                   onExit: (_) {
                     setState(() => _hover = false);

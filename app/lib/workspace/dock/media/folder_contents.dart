@@ -187,7 +187,9 @@ class _FolderContentsState extends State<FolderContents> {
                                     () =>
                                         MediaCommands(c, media).placeFile(node),
                                   ),
-                                const ContextMenuItem.rule(),
+                                if (node.folder ||
+                                    media.kindOf(node.id).isNotEmpty)
+                                  const ContextMenuItem.rule(),
                                 ContextMenuItem(
                                   revealLabel,
                                   () => revealFile(node.id),

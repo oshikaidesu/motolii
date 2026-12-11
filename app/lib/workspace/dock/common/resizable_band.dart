@@ -5,6 +5,8 @@ import 'package:naked_ui/naked_ui.dart' show NakedFocusableDetector;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
 
 /// A band whose height the user sets by dragging the grip on its lower edge.
@@ -79,7 +81,10 @@ class _ResizableBandState extends State<ResizableBand> {
               ),
             ),
           ),
-        ),
+        ).withHints(const [
+          ActionHint.drag('resize'),
+          ActionHint.dblClick('reset'),
+        ]),
       ],
     );
   }

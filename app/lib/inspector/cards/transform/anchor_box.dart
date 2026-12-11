@@ -15,6 +15,8 @@ import 'package:motolii/inspector/cards/transform/transform_rows.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 
 const _ids = [
   '${InspectorKey.valuePrefix}anchor_x',
@@ -210,66 +212,80 @@ class _AnchorBoxState extends State<AnchorBox> {
           final hot = lit == TransformZone.pivot.id;
           return Semantics(
             label: 'Anchor: ${anchorName(at.$1, at.$2, at.$3)}',
-            child: MouseRegion(
-              cursor: _turning
-                  ? SystemMouseCursors.grabbing
-                  : (_near != null
-                        ? SystemMouseCursors.click
-                        : SystemMouseCursors.grab),
-              onHover: (e) {
-                final n = g.pick(e.localPosition);
-                if (n != _near) setState(() => _near = n);
-                if (!hot) transformHot.value = TransformZone.pivot.id;
-              },
-              onExit: (_) {
-                setState(() => _near = null);
-                if (hot) transformHot.value = null;
-              },
-              child: Listener(
-                onPointerDown: (e) {
-                  if (e.buttons != kPrimaryButton) return;
-                  _down = e.localPosition;
-                  _turning = false;
-                },
-                onPointerMove: (e) {
-                  final d = _down;
-                  if (d == null) return;
-                  if (!_turning &&
-                      (e.localPosition - d).distance < Gestures.dragSlop) {
-                    return;
-                  }
-                  setState(() {
-                    _turning = true;
-                    _near = null;
-                    _yaw += e.delta.dx * .012;
-                    _pitch = (_pitch + e.delta.dy * .012).clamp(-1.45, 1.45);
-                  });
-                },
-                onPointerUp: (e) {
-                  final d = _down;
-                  _down = null;
-                  if (_turning) return setState(() => _turning = false);
-                  final q = d == null ? null : g.pick(e.localPosition);
-                  if (q == null) return;
-                  doc.setMany({_ids[0]: q.$1, _ids[1]: q.$2, _ids[2]: q.$3});
-                },
-                onPointerCancel: (_) {
-                  _down = null;
-                  if (_turning) setState(() => _turning = false);
-                },
-                child: GestureDetector(
-                  onDoubleTap: () => setState(() {
-                    _yaw = AnchorView.firstYaw;
-                    _pitch = AnchorView.firstPitch;
-                  }),
-                  child: CustomPaint(
-                    key: const ValueKey('anchor-box'),
-                    size: size,
-                    painter: _BoxPaint(g, at, _near, hot),
+            child:
+                MouseRegion(
+                  cursor: _turning
+                      ? SystemMouseCursors.grabbing
+                      : (_near != null
+                            ? SystemMouseCursors.click
+                            : SystemMouseCursors.grab),
+                  onHover: (e) {
+                    final n = g.pick(e.localPosition);
+                    if (n != _near) setState(() => _near = n);
+                    if (!hot) transformHot.value = TransformZone.pivot.id;
+                  },
+                  onExit: (_) {
+                    setState(() => _near = null);
+                    if (hot) transformHot.value = null;
+                  },
+                  child: Listener(
+                    onPointerDown: (e) {
+                      if (e.buttons != kPrimaryButton) return;
+                      _down = e.localPosition;
+                      _turning = false;
+                    },
+                    onPointerMove: (e) {
+                      final d = _down;
+                      if (d == null) return;
+                      if (!_turning &&
+                          (e.localPosition - d).distance < Gestures.dragSlop) {
+                        return;
+                      }
+                      setState(() {
+                        _turning = true;
+                        _near = null;
+                        _yaw += e.delta.dx * .012;
+                        _pitch = (_pitch + e.delta.dy * .012).clamp(
+                          -1.45,
+                          1.45,
+                        );
+                      });
+                    },
+                    onPointerUp: (e) {
+                      _down = null;
+                      if (_turning) setState(() => _turning = false);
+                    },
+                    onPointerCancel: (_) {
+                      _down = null;
+                      if (_turning) setState(() => _turning = false);
+                    },
+                    child: GestureDetector(
+                      onTapUp: (d) {
+                        if (_turning) return;
+                        final q = g.pick(d.localPosition);
+                        if (q == null) return;
+                        doc.setMany({
+                          _ids[0]: q.$1,
+                          _ids[1]: q.$2,
+                          _ids[2]: q.$3,
+                        });
+                      },
+                      onDoubleTap: () => setState(() {
+                        _yaw = AnchorView.firstYaw;
+                        _pitch = AnchorView.firstPitch;
+                      }),
+                      child: CustomPaint(
+                        key: const ValueKey('anchor-box'),
+                        size: size,
+                        painter: _BoxPaint(g, at, _near, hot),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
+                ).withHints(const [
+                  ActionHint.lmb('select'),
+                  ActionHint.drag('orbit'),
+                  ActionHint.dblClick('reset'),
+                ]),
           );
         },
       ),

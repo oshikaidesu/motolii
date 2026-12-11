@@ -28,6 +28,7 @@ class ShelfFooter extends StatelessWidget {
     this.more,
     this.allowDoubleTapAction = true,
     this.showActionButton = false,
+    this.showTarget = true,
   });
 
   /// Whether the action creates a new layer instead of changing the selected one. The target then reads 'to new layer'.
@@ -57,6 +58,9 @@ class ShelfFooter extends StatelessWidget {
   /// When false (default), direct manipulation (double-click / drag / right-click) replaces a redundant footer button.
   /// Set true only for explicit multi-item batch actions or destructive removes that have no double-click gesture.
   final bool showActionButton;
+
+  /// Whether to show the `to <layer>` target readout row (false for non-layer footers like saved palette deletion).
+  final bool showTarget;
   @override
   Widget build(BuildContext context) {
     final ws = WorkspaceScope.of(context, {
@@ -67,7 +71,6 @@ class ShelfFooter extends StatelessWidget {
     final footerHints = <ActionHint>[
       if (!done && allowDoubleTapAction && onAction != null)
         ActionHint.dblClick(fresh ? 'place' : 'apply'),
-      if (!done && onAction != null && fresh) const ActionHint.drag('place'),
     ];
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.0, end: 1.0),
@@ -75,36 +78,37 @@ class ShelfFooter extends StatelessWidget {
       curve: Motion.curveOf(context, Motion.effectsFastCurve),
       builder: (context, opacity, child) =>
           Opacity(opacity: opacity, child: child),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onDoubleTap: (done || !allowDoubleTapAction) ? null : onAction,
-        child: Container(
-          // At least 52 high and as tall as its content. A fixed 52 overflowed by a point (RenderFlex overflow) with two lines of text.
-          constraints: BoxConstraints(minHeight: Shape.z(52)),
-          padding: EdgeInsets.symmetric(horizontal: WindowTokens.inset),
-          decoration: BoxDecoration(
-            color: WindowTokens.card,
-            border: Border(
-              top: BorderSide(
-                color: WindowTokens.ground,
-                width: WindowTokens.gutter,
-              ),
+      child: Container(
+        // At least 52 high and as tall as its content. A fixed 52 overflowed by a point (RenderFlex overflow) with two lines of text.
+        constraints: BoxConstraints(minHeight: Shape.z(52)),
+        padding: EdgeInsets.symmetric(horizontal: WindowTokens.inset),
+        decoration: BoxDecoration(
+          color: WindowTokens.card,
+          border: Border(
+            top: BorderSide(
+              color: WindowTokens.ground,
+              width: WindowTokens.gutter,
             ),
           ),
-          child: Row(
-            children: [
-              if (preview case final p?) ...[
-                ClipRRect(
-                  borderRadius: Shape.round(WindowTokens.chipRadius),
-                  child: SizedBox(
-                    width: Shape.z(72),
-                    height: Shape.z(40),
-                    child: p,
-                  ),
+        ),
+        child: Row(
+          children: [
+            if (preview case final p?) ...[
+              ClipRRect(
+                borderRadius: Shape.round(WindowTokens.chipRadius),
+                child: SizedBox(
+                  width: Shape.z(72),
+                  height: Shape.z(40),
+                  child: p,
                 ),
-                SizedBox(width: Shape.s(8)),
-              ],
-              Expanded(
+              ),
+              SizedBox(width: Shape.s(8)),
+            ],
+            Expanded(
+              child: GestureDetector(
+                // Scope double-tap to the text readout only so rapid taps on child buttons (+/- duration, preview play) never misfire.
+                behavior: HitTestBehavior.opaque,
+                onDoubleTap: (done || !allowDoubleTapAction) ? null : onAction,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,89 +128,91 @@ class ShelfFooter extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyles.label(Grey.g63),
                     ),
-                    SizedBox(height: Shape.s(4)),
-                    Row(
-                      children: [
-                        Text('to ', style: TextStyles.label(Grey.g56)),
-                        if (l != null) ...[
-                          Container(
-                            width: Shape.z(6),
-                            height: Shape.z(6),
-                            decoration: BoxDecoration(
-                              color: layerKindColor(l.kind),
-                              borderRadius: Shape.round(1),
+                    if (showTarget) ...[
+                      SizedBox(height: Shape.s(4)),
+                      Row(
+                        children: [
+                          Text('to ', style: TextStyles.label(Grey.g56)),
+                          if (l != null) ...[
+                            Container(
+                              width: Shape.z(6),
+                              height: Shape.z(6),
+                              decoration: BoxDecoration(
+                                color: layerKindColor(l.kind),
+                                borderRadius: Shape.round(1),
+                              ),
                             ),
-                          ),
-                          SizedBox(width: Shape.s(4)),
-                          Flexible(
-                            child: Text(
-                              l.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyles.label(Grey.g91),
+                            SizedBox(width: Shape.s(4)),
+                            Flexible(
+                              child: Text(
+                                l.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyles.label(Grey.g91),
+                              ),
                             ),
-                          ),
-                        ] else
-                          Flexible(
-                            child: Text(
-                              'new layer',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyles.label(Grey.g91),
+                          ] else
+                            Flexible(
+                              child: Text(
+                                'new layer',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyles.label(Grey.g91),
+                              ),
                             ),
-                          ),
-                        // Scaled down rather than clipped when the shelf is narrow.
-                        if (lasts case final w?) ...[
-                          SizedBox(width: Shape.s(8)),
-                          Flexible(
-                            flex: 3,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: w,
-                            ),
-                          ),
                         ],
-                      ],
-                    ),
+                      ),
+                    ],
                   ],
                 ),
+              ).withHints(footerHints),
+            ),
+            // Scaled down rather than clipped when the shelf is narrow; kept outside double-tap detector so rapid +/- clicks never place.
+            if (lasts case final w?) ...[
+              SizedBox(width: Shape.s(8)),
+              Flexible(
+                flex: 0,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: w,
+                ),
               ),
-              SizedBox(width: Shape.s(6)),
-              ?more,
-              if (showActionButton)
-                Pressable(
-                  onTap: done ? null : onAction,
-                  cursor: done || onAction == null
-                      ? MouseCursor.defer
-                      : SystemMouseCursors.click,
-                  builder: (context, h) => AnimatedContainer(
-                    duration: Motion.dur,
-                    curve: Motion.ease,
-                    height: Shape.z(24),
-                    padding: EdgeInsets.symmetric(horizontal: Shape.s(10)),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: done ? WindowTokens.raised : WindowTokens.accent,
-                      borderRadius: Shape.round(WindowTokens.radius),
-                      border: Border.all(
-                        color: done
-                            ? DarkGrey.transparent
-                            : (h ? Grey.g95 : DarkGrey.transparent),
-                      ),
-                    ),
-                    child: Text(
-                      done ? doneLabel : action,
-                      style: TextStyles.name(
-                        done ? Grey.g76 : WindowTokens.onAccent,
-                      ).bold,
+            ],
+            SizedBox(width: Shape.s(6)),
+            ?more,
+            if (showActionButton)
+              Pressable(
+                onTap: done ? null : onAction,
+                cursor: done || onAction == null
+                    ? MouseCursor.defer
+                    : SystemMouseCursors.click,
+                builder: (context, h) => AnimatedContainer(
+                  duration: Motion.dur,
+                  curve: Motion.ease,
+                  height: Shape.z(24),
+                  padding: EdgeInsets.symmetric(horizontal: Shape.s(10)),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: done ? WindowTokens.raised : WindowTokens.accent,
+                    borderRadius: Shape.round(WindowTokens.radius),
+                    border: Border.all(
+                      color: done
+                          ? DarkGrey.transparent
+                          : (h ? Grey.g95 : DarkGrey.transparent),
                     ),
                   ),
+                  child: Text(
+                    done ? doneLabel : action,
+                    style: TextStyles.name(
+                      done ? Grey.g76 : WindowTokens.onAccent,
+                    ).bold,
+                  ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
-    ).withHints(footerHints);
+    );
   }
 }

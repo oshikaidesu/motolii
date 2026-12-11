@@ -8,6 +8,8 @@ import 'package:naked_ui/naked_ui.dart'
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/tip.dart' show Tip;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
@@ -389,7 +391,13 @@ class _HomeCardState extends State<HomeCard> {
           );
         },
       ),
-    );
+    ).withHints(const [
+      ActionHint.lmb('select'),
+      ActionHint.dblClick('open'),
+      ActionHint.cmd('multiselect'),
+      ActionHint.shift('rangeselect'),
+      ActionHint.rmb('menu'),
+    ]);
   }
 }
 

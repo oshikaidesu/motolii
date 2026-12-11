@@ -810,11 +810,11 @@ class _StageViewState extends State<StageView>
                     ],
                   ).withHints(
                     _stageHints(
+                      ws: wsNow,
                       editingPath: editingPath,
                       cropping:
                           _cropping != null && _cropping == widget.selected,
                       pickingTarget: pickingTarget,
-                      activeCam: activeCam != null,
                     ),
                   ),
             );
@@ -825,47 +825,62 @@ class _StageViewState extends State<StageView>
   }
 
   List<ActionHint> _stageHints({
+    required WorkspaceController ws,
     required bool editingPath,
     required bool cropping,
     required bool pickingTarget,
-    required bool activeCam,
   }) {
-    if (editingPath) {
-      return const [
-        ActionHint.drag('movepoint'),
-        ActionHint.shift('snap'),
-        ActionHint.enter('apply'),
-        ActionHint.esc('cancel'),
-      ];
+    if (pickingTarget) {
+      return const [ActionHint.lmb('select'), ActionHint.esc('cancel')];
     }
     if (cropping) {
       return const [
         ActionHint.drag('trim'),
-        ActionHint.enter('apply'),
-        ActionHint.esc('cancel'),
+        ActionHint.enter('done'),
+        ActionHint.esc('done'),
       ];
     }
-    if (pickingTarget) {
-      return const [ActionHint.lmb('select'), ActionHint.esc('cancel')];
-    }
-    if (activeCam) {
+    if (widget.tool.make == 'pen') {
       return const [
-        ActionHint.drag('pan'),
-        ActionHint.shift('orbit'),
-        ActionHint.scroll('dolly'),
+        ActionHint.lmb('add'),
+        ActionHint.drag('draw'),
+        ActionHint.shift('snap'),
+        ActionHint.enter('done'),
         ActionHint.esc('selecttool'),
+      ];
+    }
+    if (editingPath) {
+      return const [
+        ActionHint.drag('movepoint'),
+        ActionHint.shift('snap'),
+        ActionHint.enter('done'),
+        ActionHint.esc('done'),
+      ];
+    }
+    if (widget.tool.make == 'camera') {
+      if (!ws.hasCamera) {
+        return const [ActionHint.lmb('create'), ActionHint.esc('selecttool')];
+      }
+      if (ws.freeEye) {
+        return const [
+          ActionHint.drag('orbit'),
+          ActionHint.scroll('dolly'),
+          ActionHint.esc('selecttool'),
+        ];
+      }
+      final orbitFirst = widget.tool.cameraDrag == 1;
+      return [
+        ActionHint.drag(orbitFirst ? 'orbit' : 'pan'),
+        ActionHint.shift(orbitFirst ? 'pan' : 'orbit'),
+        const ActionHint.lmb('focus'),
+        const ActionHint.scroll('dolly'),
+        const ActionHint.esc('selecttool'),
       ];
     }
     return switch (widget.tool.make) {
       'rect' || 'circle' => const [
         ActionHint.drag('draw'),
         ActionHint.shift('constrain'),
-        ActionHint.esc('selecttool'),
-      ],
-      'line' => const [
-        ActionHint.lmb('add'),
-        ActionHint.drag('draw'),
-        ActionHint.shift('snap'),
         ActionHint.esc('selecttool'),
       ],
       'brush' => const [

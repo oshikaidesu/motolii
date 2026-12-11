@@ -8,6 +8,8 @@ import 'package:naked_ui/naked_ui.dart'
 import 'package:motolii/workspace/commands/command_keys.dart' show keysOf;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/context_menu.dart'
     show ContextMenuItem, MenuHost;
 import 'package:motolii/widgets/primitives/controls.dart'
@@ -283,7 +285,7 @@ class _StageState extends State<_Stage> {
                           ),
                         );
                       },
-                    ),
+                    ).withHints(const [ActionHint.lmb('hold')]),
                   ],
                 ],
               ),
@@ -291,7 +293,11 @@ class _StageState extends State<_Stage> {
                 child: _AtFrame(
                   child: _ToolColumn(
                     active: _tool,
-                    onChanged: (i) => setState(() => _tool = i),
+                    onChanged: (i) {
+                      setState(() => _tool = i);
+                      // Focus Stage so Esc immediately returns to Select after picking a tool from the rail.
+                      _focus.requestFocus();
+                    },
                     onTwice: (kind) => _whole(ws, kind),
                   ),
                   builder: (context, scene, toolColumn) {
@@ -550,7 +556,10 @@ class _ToolColumnState extends State<_ToolColumn> {
               ink: Grey.g63,
               on: i == widget.active,
               onTap: () => _press(i),
-            ),
+            ).withHints([
+              const ActionHint.lmb('select'),
+              if (i == 1 || i == 2) const ActionHint.dblClick('fullsize'),
+            ]),
           ],
         ],
       ),

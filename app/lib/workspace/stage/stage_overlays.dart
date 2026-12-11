@@ -184,7 +184,7 @@ class StageModePill extends StatelessWidget {
             style: TextStyles.micro(WindowTokens.accentInk).bold,
           ),
         ),
-      ).withHints(const [ActionHint.lmb('apply'), ActionHint.esc('cancel')]),
+      ).withHints(const [ActionHint.lmb('done'), ActionHint.esc('done')]),
     ),
   );
 }

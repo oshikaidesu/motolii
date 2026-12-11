@@ -72,9 +72,17 @@ class _DockHoverState extends State<DockHover> {
         ActionHint.dblClick('apply'),
         ActionHint.drag('place'),
       ] else if (widget.onTap != null)
-        const ActionHint.lmb('apply'),
+        const ActionHint.lmb('select'),
       if (widget.onMenu != null) const ActionHint.rmb('menu'),
     ];
+  }
+
+  @override
+  void didUpdateWidget(DockHover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_h) {
+      ActionHintsController.instance.update(_hintToken, _resolvedHints());
+    }
   }
 
   @override

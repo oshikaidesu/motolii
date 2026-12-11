@@ -16,6 +16,8 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 
 const _rotId = '${InspectorKey.valuePrefix}environment_rotate';
 const _brightId = '${InspectorKey.valuePrefix}environment';
@@ -223,61 +225,67 @@ class _EnvironmentCompassState extends State<_EnvironmentCompass> {
         }
         return KeyEventResult.ignored;
       },
-      child: SizedBox(
-        key: const ValueKey('room:hdri-compass'),
-        width: side,
-        height: side,
-        child: GestureDetector(
-          onDoubleTap: _reset,
-          child: Listener(
-            onPointerDown: (e) {
-              if (e.buttons != kPrimaryButton) return;
-              _focus.requestFocus();
-              final doc = InspectorScope.read(context).doc;
-              _lastRad = _pointerAngle(e.localPosition, size);
-              _startDeg = doc.get(_rotId) ?? 0;
-              _accumDeg = _startDeg!;
-              _dragDoc = doc;
-              doc.beginGesture();
-              setState(() {});
-            },
-            onPointerMove: (e) {
-              final last = _lastRad;
-              final doc = _dragDoc;
-              if (last == null || doc == null) return;
-              final cur = _pointerAngle(e.localPosition, size);
-              var delta = cur - last;
-              if (delta > math.pi) delta -= 2 * math.pi;
-              if (delta < -math.pi) delta += 2 * math.pi;
-              _lastRad = cur;
-              _accumDeg = wrapEnvironmentDegrees(
-                _accumDeg + delta * 180 / math.pi,
-              );
-              final snapped = HardwareKeyboard.instance.isShiftPressed
-                  ? (_accumDeg / 15).round() * 15.0
-                  : _accumDeg.roundToDouble();
-              doc.set(_rotId, wrapEnvironmentDegrees(snapped));
-            },
-            onPointerUp: (_) => _finish(cancel: false),
-            onPointerCancel: (_) => _finish(cancel: true),
-            child: MouseRegion(
-              cursor: dragging
-                  ? SystemMouseCursors.grabbing
-                  : SystemMouseCursors.grab,
-              onEnter: (_) => setState(() => _hot = true),
-              onExit: (_) => setState(() => _hot = false),
-              child: CustomPaint(
-                size: size,
-                painter: _CompassPainter(
-                  rotateDeg: widget.rotateDeg,
-                  brightness: widget.brightness,
-                  active: _hot || dragging,
+      child:
+          SizedBox(
+            key: const ValueKey('room:hdri-compass'),
+            width: side,
+            height: side,
+            child: GestureDetector(
+              onDoubleTap: _reset,
+              child: Listener(
+                onPointerDown: (e) {
+                  if (e.buttons != kPrimaryButton) return;
+                  _focus.requestFocus();
+                  final doc = InspectorScope.read(context).doc;
+                  _lastRad = _pointerAngle(e.localPosition, size);
+                  _startDeg = doc.get(_rotId) ?? 0;
+                  _accumDeg = _startDeg!;
+                  _dragDoc = doc;
+                  doc.beginGesture();
+                  setState(() {});
+                },
+                onPointerMove: (e) {
+                  final last = _lastRad;
+                  final doc = _dragDoc;
+                  if (last == null || doc == null) return;
+                  final cur = _pointerAngle(e.localPosition, size);
+                  var delta = cur - last;
+                  if (delta > math.pi) delta -= 2 * math.pi;
+                  if (delta < -math.pi) delta += 2 * math.pi;
+                  _lastRad = cur;
+                  _accumDeg = wrapEnvironmentDegrees(
+                    _accumDeg + delta * 180 / math.pi,
+                  );
+                  final snapped = HardwareKeyboard.instance.isShiftPressed
+                      ? (_accumDeg / 15).round() * 15.0
+                      : _accumDeg.roundToDouble();
+                  doc.set(_rotId, wrapEnvironmentDegrees(snapped));
+                },
+                onPointerUp: (_) => _finish(cancel: false),
+                onPointerCancel: (_) => _finish(cancel: true),
+                child: MouseRegion(
+                  cursor: dragging
+                      ? SystemMouseCursors.grabbing
+                      : SystemMouseCursors.grab,
+                  onEnter: (_) => setState(() => _hot = true),
+                  onExit: (_) => setState(() => _hot = false),
+                  child: CustomPaint(
+                    size: size,
+                    painter: _CompassPainter(
+                      rotateDeg: widget.rotateDeg,
+                      brightness: widget.brightness,
+                      active: _hot || dragging,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-      ),
+          ).withHints(const [
+            ActionHint.drag('rotate'),
+            ActionHint.shift('snap'),
+            ActionHint.dblClick('reset'),
+            ActionHint.esc('cancel'),
+          ]),
     );
   }
 }

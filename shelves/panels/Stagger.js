@@ -56,10 +56,10 @@ function onAction(action, ctx) {
 
   if (action.id === "stagger") {
     let ids = picked.slice();
+    const roll = (Number(st.roll) || 0) + 1;
     if (st.order === "bottom") ids.reverse();
     if (st.order === "random") {
-      // Deterministic Fisher-Yates seeded by playhead frame so repeat clicks vary cleanly.
-      let seed = Math.floor((ctx.time || 0) * fps) + ids.length * 31;
+      let seed = Math.floor((ctx.time || 0) * fps) + ids.length * 31 + roll * 977;
       for (let i = ids.length - 1; i > 0; i--) {
         seed = (seed * 1664525 + 1013904223) >>> 0;
         const j = seed % (i + 1);
@@ -68,6 +68,7 @@ function onAction(action, ctx) {
     }
     const dt = st.step / fps;
     return {
+      state: Object.assign({}, st, { roll }),
       notice: "Staggered " + ids.length + " layers by " + st.step + "f",
       ops: ids.map((id, i) => ({ op: "set", layer: id, name: "start", value: base + i * dt })),
     };

@@ -79,27 +79,26 @@ class PanelTreeView extends StatelessWidget {
   /// Resolves author-provided Vism `hints` / `hint` / `tip`, or concise localized
   /// gesture defaults for tactile Vism controls (zero boilerplate for authors).
   List<ActionHint> _hintsFor(PanelNode n) {
+    // `slider` and `number` forward custom hints directly to `_PanelNumberField` so inner `NumberField` never overrides them.
+    if (n.type == 'slider' || n.type == 'number') return const [];
     if (n.hints.isNotEmpty) return n.hints;
     if (n.tip.isNotEmpty) return [ActionHint.text(n.tip)];
     if (n.disabled) return const [];
     return switch (n.type) {
       'knob' => [
         const ActionHint.drag('scrub'),
-        const ActionHint.shift('fine'),
+        const ActionHint.alt('fine'),
+        const ActionHint.shift('coarse'),
         if (n.def != null) const ActionHint.dblClick('reset'),
       ],
       'fader' => [
         const ActionHint.drag('scrub'),
         if (n.def != null) const ActionHint.dblClick('reset'),
       ],
-      'slider' || 'number' => const [
-        ActionHint.drag('scrub'),
-        ActionHint.lmb('type'),
-        ActionHint.shift('fine'),
-      ],
       'xy' => [
+        const ActionHint.lmb('setxy'),
         const ActionHint.drag('setxy'),
-        if (n.snap9) const ActionHint.lmb('snap'),
+        if (n.snap9) const ActionHint.text('snap'),
       ],
       'curve' => const [ActionHint.drag('movepoint')],
       'gradient' => const [ActionHint.drag('movestop')],
@@ -634,6 +633,9 @@ class PanelTreeView extends StatelessWidget {
         final span = (min != null && max != null && max > min)
             ? (max - min)
             : 100.0;
+        final customHints = n.hints.isNotEmpty
+            ? n.hints
+            : (n.tip.isNotEmpty ? [ActionHint.text(n.tip)] : null);
         return _PanelNumberField(
           fieldKey: n.id.isEmpty ? null : ValueKey('panel:num:${n.id}'),
           value: cur,
@@ -642,9 +644,11 @@ class PanelTreeView extends StatelessWidget {
           caption: n.label.isEmpty ? null : n.label,
           min: min,
           max: max,
+          def: n.def,
           perPx: span / 140.0,
           step: step,
           height: st?.height ?? InspectorSkin.tile,
+          hints: customHints,
           onAction: (v, {bool live = false}) => onAction(n.id, v, live: live),
         );
 
@@ -903,9 +907,11 @@ class _PanelNumberField extends StatefulWidget {
     required this.caption,
     required this.min,
     required this.max,
+    this.def,
     required this.perPx,
     required this.step,
     required this.height,
+    this.hints,
     required this.onAction,
   });
 
@@ -916,9 +922,11 @@ class _PanelNumberField extends StatefulWidget {
   final String? caption;
   final double? min;
   final double? max;
+  final double? def;
   final double perPx;
   final double step;
   final double height;
+  final List<ActionHint>? hints;
   final void Function(double value, {bool live}) onAction;
 
   @override
@@ -945,6 +953,7 @@ class _PanelNumberFieldState extends State<_PanelNumberField> {
       max: max,
       perPx: widget.perPx,
       step: widget.step,
+      hints: widget.hints,
       reach: (to, _) =>
           (min != null && max != null) ? to.clamp(min, max).toDouble() : to,
       onGrab: () => _live = widget.value,
@@ -954,8 +963,21 @@ class _PanelNumberFieldState extends State<_PanelNumberField> {
       },
       onType: (v) {
         _live = null;
-        widget.onAction(v);
+        final clamped = (min != null && max != null)
+            ? v.clamp(min, max).toDouble()
+            : v;
+        widget.onAction(clamped);
       },
+      onReset: widget.def == null
+          ? null
+          : () {
+              _live = null;
+              final d = widget.def!;
+              final clamped = (min != null && max != null)
+                  ? d.clamp(min, max).toDouble()
+                  : d;
+              widget.onAction(clamped);
+            },
       onDrop: () {
         final finalVal = _live ?? widget.value;
         _live = null;

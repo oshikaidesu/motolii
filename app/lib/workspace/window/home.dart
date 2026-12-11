@@ -16,6 +16,8 @@ import 'package:motolii/storage/io/disk.dart';
 import 'package:motolii/storage/io/open_in_host.dart' show pickFolder;
 import 'package:motolii/storage/project/project_files.dart';
 import 'package:motolii/widgets/painting/app_glyphs.dart';
+import 'package:motolii/widgets/overlays/action_hint_bar.dart'
+    show ActionHintBar;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/gestures/ime_guard.dart'
     show ImeSafeDismissAction;
@@ -284,7 +286,9 @@ class HomeWindowState extends State<HomeWindow> {
       selected: d.path == hero?.path,
       onTap: () => tapProject(d),
       onOpen: () => widget.onOpen(d.path),
-      onSelect: () => setState(() => _picked.add(d.path)),
+      onSelect: () => setState(() {
+        if (!_picked.remove(d.path)) _picked.add(d.path);
+      }),
       onExport: () => widget.onExport([d.path]),
       onDuplicate: () => _duplicate(d),
       onTrash: () => _trash(d),
@@ -310,6 +314,8 @@ class HomeWindowState extends State<HomeWindow> {
           DismissIntent: ImeSafeDismissAction(() {
             if (_settings) {
               setState(() => _settings = false);
+            } else if (_picked.isNotEmpty) {
+              setState(() => _picked.clear());
             } else {
               widget.onClose?.call();
             }
@@ -716,6 +722,12 @@ class HomeWindowState extends State<HomeWindow> {
                     ),
                   ),
                 ),
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: ActionHintBar(),
+              ),
             ],
           ),
         ),

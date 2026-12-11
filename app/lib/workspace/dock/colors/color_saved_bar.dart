@@ -242,6 +242,7 @@ class PaletteDetails extends StatelessWidget {
         action: 'Remove',
         allowDoubleTapAction: false,
         showActionButton: p.saved,
+        showTarget: false,
         done: !p.saved,
         doneLabel: 'Starter',
         onAction: () {

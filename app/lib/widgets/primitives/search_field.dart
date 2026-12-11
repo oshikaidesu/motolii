@@ -6,6 +6,8 @@ import 'package:naked_ui/naked_ui.dart' show NakedTextField;
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/painting/app_glyphs.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
@@ -259,7 +261,7 @@ class _ShelfSearchFieldState extends State<ShelfSearchField> {
           ],
         ),
       ),
-    );
+    ).withHints(const [ActionHint.lmb('type'), ActionHint.esc('clear')]);
     return TapRegion(
       onTapOutside: (_) {
         if (_focus.hasFocus) _focus.unfocus();

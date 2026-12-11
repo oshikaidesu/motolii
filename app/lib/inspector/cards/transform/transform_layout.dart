@@ -237,8 +237,14 @@ class TransformLayout {
               ? to.distance / math.max(1, from.distance)
               : (index < 6 ? fx : fy);
         }
-        // Past the pivot a side flips, as a negative scale does in After Effects; the modifier only slows the change.
-        double eased(double f) => f.sign * math.pow(f.abs(), rate);
+        // Past the pivot a side flips, as a negative scale does in After Effects; fine (<1) eases smoothly, coarse (>1) scales linearly without pow explosion.
+        double eased(double f) {
+          final a = f.abs();
+          final scaled = rate < 1.0
+              ? math.pow(a, rate).toDouble()
+              : math.max(0.0, 1.0 + (a - 1.0) * rate);
+          return f.sign * scaled;
+        }
         return {
           _scaleXId: value(_scaleXId) * eased(fx),
           _scaleYId: value(_scaleYId) * eased(fy),

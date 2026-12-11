@@ -12,6 +12,8 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
 import 'package:motolii/widgets/forms/forms.dart';
 import 'package:motolii/widgets/primitives/panel_header.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/tip.dart';
 import 'package:motolii/workspace/state/window/pane.dart';
 import 'package:motolii/workspace/state/window/panel_layout.dart';
@@ -494,7 +496,11 @@ class _PanesState extends State<Panes> {
             ),
           ),
         );
-        return hasName ? mark : Tip(name, child: mark);
+        final tabLead = hasName ? mark : Tip(name, child: mark);
+        return tabLead.withHints(const [
+          ActionHint.lmb('select'),
+          ActionHint.drag('dock'),
+        ]);
       },
       widget: LayoutBuilder(
         builder: (context, box) {

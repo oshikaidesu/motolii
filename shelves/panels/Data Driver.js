@@ -16,7 +16,7 @@ function render(ctx) {
       ui.badge("Row " + row, { tone: "muted" }),
     ]),
     ui.text("CSV / JSON Data Binding", { tone: "muted" }),
-    ui.text(dataFile || "(no file bound — set Data File below or load sample)", { tone: dataFile ? "default" : "muted" }),
+    ui.text(dataFile || "(no file bound)", { tone: dataFile ? "default" : "muted" }),
     ui.row([
       ui.button("Bind Sample CSV", "bind_sample", { accent: true, disabled: !active }),
       ui.button("Clear", "clear_data", { disabled: !active || !dataFile }),

@@ -320,29 +320,32 @@ function render(ctx) {
 
 function onAction(action, ctx) {
   const s = (ctx && ctx.state) || {};
-  if (action.id === "skin") return { state: { skin: String(action.value) } };
-  if (action.id === "mode") return { state: { mode: String(action.value) } };
-  if (action.id === "shaderPreset") return { state: { shaderPreset: String(action.value) } };
+  const nextState = (patch) => ({ state: Object.assign({}, s, patch) });
+  if (action.id === "skin") return nextState({ skin: String(action.value) });
+  if (action.id === "mode") return nextState({ mode: String(action.value) });
+  if (action.id === "shaderPreset") return nextState({ shaderPreset: String(action.value) });
   if (action.id === "a" || action.id === "b" || action.id === "c") {
-    return { state: { [action.id]: Number(action.value) } };
+    return nextState({ [action.id]: Number(action.value) });
   }
   if (action.id === "orbit" && action.value) {
-    return { state: { mx: Number(action.value.x), my: Number(action.value.y) } };
+    const mx = Number(action.value.x);
+    const my = Number(action.value.y);
+    return nextState({ mx, my, yaw: mx * 3 - 1.5, pitch: my * 3 - 1.5 });
   }
   if (action.id === "wave" && action.value) {
-    return { state: { thr: Number(action.value.threshold ?? 0.62) } };
+    return nextState({ thr: Number(action.value.threshold ?? 0.62) });
   }
   if (action.id === "seq" && action.value && Array.isArray(action.value.steps)) {
-    return { state: { steps: action.value.steps } };
+    return nextState({ steps: action.value.steps });
   }
   if (action.id === "shader" && action.value) {
-    return { state: { mx: Number(action.value.x), my: Number(action.value.y) } };
+    return nextState({ mx: Number(action.value.x), my: Number(action.value.y) });
   }
   if (action.id === "grad" && action.value && Array.isArray(action.value.stops)) {
-    return { state: { stops: action.value.stops } };
+    return nextState({ stops: action.value.stops });
   }
   if (action.id === "eq" && action.value && Array.isArray(action.value.points)) {
-    return { state: { pts: action.value.points } };
+    return nextState({ pts: action.value.points });
   }
   if (action.id === "rig" && action.value) {
     const cur = Array.isArray(s.pins) ? s.pins : [
@@ -355,7 +358,7 @@ function onAction(action, ctx) {
     const next = cur.map((p) => p.id === action.value.pin
       ? Object.assign({}, p, { x: Number(action.value.x), y: Number(action.value.y), active: true })
       : Object.assign({}, p, { active: false }));
-    return { state: { pins: next } };
+    return nextState({ pins: next });
   }
   return {};
 }

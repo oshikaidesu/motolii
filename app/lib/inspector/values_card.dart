@@ -21,6 +21,8 @@ import 'package:motolii/inspector/signal_pipes.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/painting/app_glyphs.dart' show AppGlyphs;
 import 'package:motolii/widgets/overlays/context_menu.dart'
     show ContextMenu, ContextMenuItem, ContextMenuState;
@@ -657,7 +659,7 @@ class CardGrip extends StatelessWidget {
   const CardGrip({super.key});
   @override
   Widget build(BuildContext context) => Tip(
-    'Drag to reorder',
+    'Reorder',
     child: MouseRegion(
       cursor: SystemMouseCursors.grab,
       child: SizedBox(
@@ -674,7 +676,7 @@ class CardGrip extends StatelessWidget {
         ),
       ),
     ),
-  );
+  ).withHints(const [ActionHint.drag('reorder')]);
 }
 
 class _CardHintBar extends StatelessWidget {
@@ -1029,29 +1031,38 @@ class _CardSignalFooterState extends State<_CardSignalFooter> {
                 });
                 widget.doc.actions.onPreviewSignals?.call(null);
               },
-        child: Pressable(
-          cursor: pipe.isNumeric && !broken
-              ? SystemMouseCursors.resizeLeftRight
-              : SystemMouseCursors.click,
-          tip: broken
-              ? 'Referenced layer missing · Click to fix'
-              : 'Click: ${pipe.muted ? 'Unmute' : 'Mute'} · Drag: amplitude · Right-click: edit',
-          builder: (_, hot) => Text(
-            label,
-            key: ValueKey('card-signal-chip:${pipe.prop}:${line.index}'),
-            style:
-                TextStyles.micro(
-                  broken
-                      ? Role.warning
-                      : pipe.muted
-                      ? (hot ? Grey.g76 : Grey.g44)
-                      : (hot ? Grey.g95 : WindowTokens.accentInk),
-                ).copyWith(
-                  decoration: pipe.muted ? TextDecoration.lineThrough : null,
-                  fontWeight: broken || isDragging ? FontWeight.w600 : null,
-                ),
-          ),
-        ),
+        child:
+            Pressable(
+              cursor: pipe.isNumeric && !broken
+                  ? SystemMouseCursors.resizeLeftRight
+                  : SystemMouseCursors.click,
+              tip: broken ? 'Referenced layer missing' : label,
+              builder: (_, hot) => Text(
+                label,
+                key: ValueKey('card-signal-chip:${pipe.prop}:${line.index}'),
+                style:
+                    TextStyles.micro(
+                      broken
+                          ? Role.warning
+                          : pipe.muted
+                          ? (hot ? Grey.g76 : Grey.g44)
+                          : (hot ? Grey.g95 : WindowTokens.accentInk),
+                    ).copyWith(
+                      decoration: pipe.muted
+                          ? TextDecoration.lineThrough
+                          : null,
+                      fontWeight: broken || isDragging ? FontWeight.w600 : null,
+                    ),
+              ),
+            ).withHints(
+              broken
+                  ? const [ActionHint.lmb('menu'), ActionHint.rmb('menu')]
+                  : [
+                      const ActionHint.lmb('mute'),
+                      if (pipe.isNumeric) const ActionHint.drag('scrub'),
+                      const ActionHint.rmb('menu'),
+                    ],
+            ),
       ),
     );
   }

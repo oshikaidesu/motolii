@@ -202,7 +202,7 @@ class MapPreviewDock extends StatelessWidget {
               ),
             ],
           ],
-        ).withHints([if (onApply != null) const ActionHint.dblClick('apply')]);
+        );
       },
     );
 
@@ -224,35 +224,40 @@ class MapPreviewDock extends StatelessWidget {
                             cursor: SystemMouseCursors.click,
                             onEnter: (_) => onHoverEnter(id),
                             onExit: (_) => onHoverExit(id),
-                            child: GestureDetector(
-                              onTap: () => onSimilarTap(id),
-                              child: Tip(
-                                names[id] ?? id.split('/').last,
-                                child: Container(
-                                  key: ValueKey('ws-alike-$name-$id'),
-                                  width: simTileW,
-                                  height: simTileH,
-                                  decoration: BoxDecoration(
-                                    borderRadius: Shape.round(3),
-                                    border: Border.all(
-                                      color: picked == id
-                                          ? WindowTokens.accent
-                                          : WindowTokens.line,
-                                      width: picked == id ? 1.5 : 1,
+                            child:
+                                GestureDetector(
+                                  onTap: () => onSimilarTap(id),
+                                  child: Tip(
+                                    names[id] ?? id.split('/').last,
+                                    child: Container(
+                                      key: ValueKey('ws-alike-$name-$id'),
+                                      width: simTileW,
+                                      height: simTileH,
+                                      decoration: BoxDecoration(
+                                        borderRadius: Shape.round(3),
+                                        border: Border.all(
+                                          color: picked == id
+                                              ? WindowTokens.accent
+                                              : WindowTokens.line,
+                                          width: picked == id ? 1.5 : 1,
+                                        ),
+                                      ),
+                                      child: ClipRRect(
+                                        borderRadius: Shape.round(2),
+                                        child: buildTileContent(
+                                          id,
+                                          tiles[id]!,
+                                          palette[id] ?? WindowTokens.accent,
+                                          picked == id,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                  child: ClipRRect(
-                                    borderRadius: Shape.round(2),
-                                    child: buildTileContent(
-                                      id,
-                                      tiles[id]!,
-                                      palette[id] ?? WindowTokens.accent,
-                                      picked == id,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
+                                ).withHints([
+                                  const ActionHint.lmb('select'),
+                                  if (onApply != null)
+                                    const ActionHint.dblClick('apply'),
+                                ]),
                           ),
                         ),
                     ],

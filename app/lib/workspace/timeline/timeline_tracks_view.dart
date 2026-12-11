@@ -6,6 +6,8 @@ import 'package:flutter/gestures.dart' show kMiddleMouseButton;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/widgets/gestures/single_pointer.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart';
@@ -118,85 +120,106 @@ mixin TimelineTracksView<T extends StatefulWidget>
                         ),
                       ),
                     ),
-                  ),
+                  ).withHints(const [
+                    ActionHint.lmb('playhead'),
+                    ActionHint.drag('zoom'),
+                    ActionHint.alt('select'),
+                    ActionHint.dblClick('reset'),
+                    ActionHint.rmb('menu'),
+                  ]),
                   if (summary != null)
                     TimelineSummaryTrack(
                       ws: ws,
                       data: summary,
                       viewport: viewport,
                       drag: drag,
-                    ),
+                    ).withHints(const [
+                      ActionHint.lmb('select'),
+                      ActionHint.drag('move'),
+                      ActionHint.cmd('nosnap'),
+                      ActionHint.alt('duplicate'),
+                    ]),
                   Expanded(
                     // Cursor updates only rebuild MouseRegion when the cursor icon itself changes.
-                    child: ValueListenableBuilder<MouseCursor>(
-                      valueListenable: drag.cursorNotifier,
-                      builder: (_, cursor, child) => Listener(
-                        onPointerDown: (e) {
-                          if (e.buttons == kMiddleMouseButton) {
-                            setState(() => _midPanning = true);
-                          }
-                        },
-                        onPointerMove: (e) {
-                          if (_midPanning &&
-                              (e.buttons & kMiddleMouseButton) != 0) {
-                            viewport.scrollBy(-e.delta.dx);
-                            viewport.scrollRowsBy(-e.delta.dy);
-                          }
-                        },
-                        onPointerUp: (_) {
-                          if (_midPanning) setState(() => _midPanning = false);
-                        },
-                        onPointerCancel: (_) {
-                          if (_midPanning) setState(() => _midPanning = false);
-                        },
-                        child: MouseRegion(
-                          cursor: _midPanning
-                              ? SystemMouseCursors.grabbing
-                              : cursor,
-                          onHover: (e) => drag.hover(e.localPosition),
-                          onExit: (_) => drag.clearHover(),
-                          child: child,
-                        ),
-                      ),
-                      child: TwoFingerGestures(
-                        onWheelAt: (d, at) => scrollBy(d, at: at),
-                        onPanStart: fingersStart,
-                        onPan: fingers,
-                        onPanEnd: fingersEnd,
-                        onPinch: pinch,
-                        child: ContextMenu(
-                          key: trackMenu,
-                          child: SinglePointerSurface(
-                            key: const ValueKey('ws-tl-tracks'),
-                            onDown: drag.pointerDown,
-                            onMove: drag.pointerMove,
-                            onUp: drag.pointerUp,
-                            onCancel: drag.pointerCancel,
-                            onSecondaryDown: trackRight,
-                            child: RepaintBoundary(
-                              child: ClipRect(
-                                child: CustomPaint(
-                                  size: Size.infinite,
-                                  painter: TimelineTracksPainter(
-                                    rows: drawn,
-                                    viewport: viewport,
-                                    fps: ws.composition.frameRate,
-                                    drag: drag,
-                                    rowsState: rows,
-                                    slip: slip,
-                                    ruler: ruler,
-                                    loopNotifier: ws.loopNotifier,
-                                    timeSelectionNotifier:
-                                        ws.timeSelectionNotifier,
-                                    tempo: ws.beats,
+                    child:
+                        ValueListenableBuilder<MouseCursor>(
+                          valueListenable: drag.cursorNotifier,
+                          builder: (_, cursor, child) => Listener(
+                            onPointerDown: (e) {
+                              if (e.buttons == kMiddleMouseButton) {
+                                setState(() => _midPanning = true);
+                              }
+                            },
+                            onPointerMove: (e) {
+                              if (_midPanning &&
+                                  (e.buttons & kMiddleMouseButton) != 0) {
+                                viewport.scrollBy(-e.delta.dx);
+                                viewport.scrollRowsBy(-e.delta.dy);
+                              }
+                            },
+                            onPointerUp: (_) {
+                              if (_midPanning)
+                                setState(() => _midPanning = false);
+                            },
+                            onPointerCancel: (_) {
+                              if (_midPanning)
+                                setState(() => _midPanning = false);
+                            },
+                            child: MouseRegion(
+                              cursor: _midPanning
+                                  ? SystemMouseCursors.grabbing
+                                  : cursor,
+                              onHover: (e) => drag.hover(e.localPosition),
+                              onExit: (_) => drag.clearHover(),
+                              child: child,
+                            ),
+                          ),
+                          child: TwoFingerGestures(
+                            onWheelAt: (d, at) => scrollBy(d, at: at),
+                            onPanStart: fingersStart,
+                            onPan: fingers,
+                            onPanEnd: fingersEnd,
+                            onPinch: pinch,
+                            child: ContextMenu(
+                              key: trackMenu,
+                              child: SinglePointerSurface(
+                                key: const ValueKey('ws-tl-tracks'),
+                                onDown: drag.pointerDown,
+                                onMove: drag.pointerMove,
+                                onUp: drag.pointerUp,
+                                onCancel: drag.pointerCancel,
+                                onSecondaryDown: trackRight,
+                                child: RepaintBoundary(
+                                  child: ClipRect(
+                                    child: CustomPaint(
+                                      size: Size.infinite,
+                                      painter: TimelineTracksPainter(
+                                        rows: drawn,
+                                        viewport: viewport,
+                                        fps: ws.composition.frameRate,
+                                        drag: drag,
+                                        rowsState: rows,
+                                        slip: slip,
+                                        ruler: ruler,
+                                        loopNotifier: ws.loopNotifier,
+                                        timeSelectionNotifier:
+                                            ws.timeSelectionNotifier,
+                                        tempo: ws.beats,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    ),
+                        ).withHints(const [
+                          ActionHint.drag('move'),
+                          ActionHint.cmd('nosnap'),
+                          ActionHint.scroll('scrollrows'),
+                          ActionHint.shift('hscroll'),
+                          ActionHint.rmb('menu'),
+                          ActionHint.esc('cancel'),
+                        ]),
                   ),
                   // The overview strip listens to horizontal viewport & live ruler loop edits.
                   ListenableBuilder(

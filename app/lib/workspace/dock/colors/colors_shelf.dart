@@ -8,6 +8,8 @@ import 'package:motolii/inspector/cards/text/text_ranges.dart'
 import 'package:motolii/skin/hex_color.dart' show colorOfHex, hexOfColor;
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, IconPress, Segmented;
 import 'package:motolii/widgets/gestures/text_gestures.dart'
@@ -472,19 +474,27 @@ class _ColorsShelfState extends State<ColorsShelf> {
                       constraints: BoxConstraints(maxWidth: Shape.z(170)),
                       child: AspectRatio(
                         aspectRatio: 1,
-                        child: ColorWheel(
-                          key: const ValueKey('colour-square'),
-                          color: wheel,
-                          onChanged: to,
-                          onStart: () {
-                            colors.wheelHeld = true;
-                            commands.beginUndoStep();
-                          },
-                          onEnd: () {
-                            colors.wheelHeld = false;
-                            commands.endUndoStep();
-                          },
-                        ),
+                        child:
+                            ColorWheel(
+                              key: const ValueKey('colour-square'),
+                              color: wheel,
+                              onChanged: to,
+                              onStart: () {
+                                colors.wheelHeld = true;
+                                commands.beginUndoStep();
+                              },
+                              onEnd: () {
+                                colors.wheelHeld = false;
+                                commands.endUndoStep();
+                              },
+                              onCancel: () {
+                                colors.wheelHeld = false;
+                                commands.cancelUndoStep();
+                              },
+                            ).withHints(const [
+                              ActionHint.drag('pickcolor'),
+                              ActionHint.esc('cancel'),
+                            ]),
                       ),
                     ),
                   ),

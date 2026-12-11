@@ -13,6 +13,8 @@ import 'package:motolii/workspace/state/ease/ease_reads.dart';
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_cards.dart';
 import 'package:motolii/workspace/tool_panel/ease/easing_preset_tile.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_side.dart'
     show drawEaseChevron;
@@ -133,8 +135,7 @@ class EaseShelf extends StatelessWidget {
                         ),
                       ),
                     )
-                  : Pressable(
-                      cursor: MouseCursor.defer,
+                  : EaseHoverBox(
                       builder: (_, h) {
                         final e = _tiles[kept[i]] ??= easeCardFor(ws, kept[i]);
                         return Stack(
@@ -154,7 +155,10 @@ class EaseShelf extends StatelessWidget {
                           ],
                         );
                       },
-                    ),
+                    ).withHints(const [
+                      ActionHint.lmb('apply'),
+                      ActionHint.drag('place'),
+                    ]),
             ),
             SliverToBoxAdapter(
               child: Container(

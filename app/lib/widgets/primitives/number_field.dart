@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart' show ActionHint;
 import 'package:motolii/widgets/primitives/number_field_state.dart';
 
 /// Two clicks within this time count as a double-click.
@@ -86,6 +87,7 @@ class NumberField extends StatefulWidget {
     this.editorKey,
     this.paint,
     this.name,
+    this.hints,
   });
 
   /// Current value (read on demand). Null = "Mixed" (multi-selection; changes go through [onBy]).
@@ -154,6 +156,9 @@ class NumberField extends StatefulWidget {
 
   /// Document name (e.g. `js_amp`) for [typeInto] to find this field.
   final Object? name;
+
+  /// Optional custom bottom-bar hints; when null, accurate defaults derive from field capabilities.
+  final List<ActionHint>? hints;
 
   /// Opens the field named [name] for typing. Waits up to 5 s for it to appear on screen.
   static void typeInto(Object name) {

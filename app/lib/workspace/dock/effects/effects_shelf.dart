@@ -125,205 +125,206 @@ class EffectsFooter extends StatelessWidget {
         WindowTokens.inset,
         Shape.s(6),
       ),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onDoubleTap: !isApplied && requirement.isEmpty ? onApply : null,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Row 1: Effect name + quiet Remove (only when applied) + More menu.
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Row 1: Effect name (double-click to apply) + quiet Remove (only when applied) + More menu.
+          Row(
+            children: [
+              Expanded(
+                child:
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onDoubleTap: !isApplied && requirement.isEmpty
+                          ? onApply
+                          : null,
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyles.name(Grey.g95, 12, FontWeight.w600),
+                      ),
+                    ).withHints([
+                      if (!isApplied && requirement.isEmpty && onApply != null)
+                        const ActionHint.dblClick('apply'),
+                    ]),
+              ),
+              if (isApplied && onRemove != null) ...[
+                SizedBox(width: Shape.s(6)),
+                Pressable(
+                  key: const ValueKey('ws-fx-remove'),
+                  onTap: onRemove,
+                  builder: (_, h) => Container(
+                    height: Shape.z(20),
+                    padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: h ? WindowTokens.raised : null,
+                      borderRadius: Shape.round(WindowTokens.chipRadius),
+                    ),
+                    child: Text(
+                      'Remove',
+                      style: TextStyles.micro(h ? WindowTokens.alert : Grey.g63)
+                          .copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ),
+              ],
+              Builder(
+                builder: (b) => IconPress(
+                  dockMark(AppGlyphs.more),
+                  key: const ValueKey('ws-fx-more'),
+                  tip: 'More',
+                  onTap: () => onMore(
+                    (b.findRenderObject() as RenderBox).localToGlobal(
+                      Offset.zero,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          // Row 2: Requirement (priority, with optional recovery CTA) or sanitized 1-line summary.
+          if (detailLine.isNotEmpty) ...[
+            SizedBox(height: Shape.s(2)),
             Row(
               children: [
                 Expanded(
                   child: Text(
-                    name,
+                    detailLine,
+                    key: const ValueKey('ws-fx-summary'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyles.name(Grey.g95, 12, FontWeight.w600),
+                    style:
+                        TextStyles.micro(
+                          requirement.isNotEmpty ? Grey.g76 : Grey.g63,
+                        ).copyWith(
+                          fontWeight: requirement.isNotEmpty
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                        ),
                   ),
                 ),
-                if (isApplied && onRemove != null) ...[
+                if (requirement.isNotEmpty &&
+                    requirementActionLabel != null &&
+                    onRequirementAction != null) ...[
                   SizedBox(width: Shape.s(6)),
                   Pressable(
-                    key: const ValueKey('ws-fx-remove'),
-                    onTap: onRemove,
+                    key: const ValueKey('ws-fx-req-action'),
+                    onTap: onRequirementAction,
                     builder: (_, h) => Container(
                       height: Shape.z(20),
                       padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: h ? WindowTokens.raised : null,
+                        color: h ? WindowTokens.raised : WindowTokens.well,
                         borderRadius: Shape.round(WindowTokens.chipRadius),
                       ),
                       child: Text(
-                        'Remove',
-                        style: TextStyles.micro(
-                          h ? WindowTokens.alert : Grey.g63,
-                        ).copyWith(fontWeight: FontWeight.w500),
+                        requirementActionLabel!,
+                        style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
+                            .copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
                   ),
                 ],
-                Builder(
-                  builder: (b) => IconPress(
-                    dockMark(AppGlyphs.more),
-                    key: const ValueKey('ws-fx-more'),
-                    tip: 'More',
-                    onTap: () => onMore(
-                      (b.findRenderObject() as RenderBox).localToGlobal(
-                        Offset.zero,
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
-            // Row 2: Requirement (priority, with optional recovery CTA) or sanitized 1-line summary.
-            if (detailLine.isNotEmpty) ...[
-              SizedBox(height: Shape.s(2)),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      detailLine,
-                      key: const ValueKey('ws-fx-summary'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyles.micro(
-                            requirement.isNotEmpty ? Grey.g76 : Grey.g63,
-                          ).copyWith(
-                            fontWeight: requirement.isNotEmpty
-                                ? FontWeight.w500
-                                : FontWeight.w400,
-                          ),
-                    ),
-                  ),
-                  if (requirement.isNotEmpty &&
-                      requirementActionLabel != null &&
-                      onRequirementAction != null) ...[
-                    SizedBox(width: Shape.s(6)),
-                    Pressable(
-                      key: const ValueKey('ws-fx-req-action'),
-                      onTap: onRequirementAction,
-                      builder: (_, h) => Container(
-                        height: Shape.z(20),
-                        padding: EdgeInsets.symmetric(horizontal: Shape.s(6)),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: h ? WindowTokens.raised : WindowTokens.well,
-                          borderRadius: Shape.round(WindowTokens.chipRadius),
-                        ),
-                        child: Text(
-                          requirementActionLabel!,
-                          style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
-                              .copyWith(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-            // Row 3: Up to 4 curated visual tags on one line + monochrome Similar disclosure.
-            if (showRow3) ...[
-              SizedBox(height: Shape.s(5)),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: tags.isEmpty
-                        ? const SizedBox.shrink()
-                        : SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (var i = 0; i < tags.length; i++) ...[
-                                  if (i > 0) SizedBox(width: Shape.s(4)),
-                                  _FooterTagChip(
-                                    tag: tags[i],
-                                    active: activeChip == '#${tags[i]}',
-                                    onTap: () => onPickTag('#${tags[i]}'),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                  ),
-                  if (hasSimilar && onToggleSimilar != null) ...[
-                    SizedBox(width: Shape.s(8)),
-                    Pressable(
-                      key: const ValueKey('ws-fx-similar-toggle'),
-                      onTap: onToggleSimilar,
-                      builder: (_, h) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Similar',
-                            style: TextStyles.micro(
-                              h || similarExpanded ? Grey.g95 : Grey.g63,
-                            ).copyWith(fontWeight: FontWeight.w500),
-                          ),
-                          SizedBox(width: Shape.s(2)),
-                          DisclosureTriangle(
-                            open: similarExpanded,
-                            hot: h || similarExpanded,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-            // Expandable Related drawer beneath a single 1px hairline.
-            if (similarExpanded && hasSimilar) ...[
-              Padding(
-                padding: EdgeInsets.only(top: Shape.s(6), bottom: Shape.s(5)),
-                child: Container(height: 1, color: WindowTokens.line),
-              ),
-              Row(
-                children: [
-                  Text(
-                    'Related (${similar.length})',
-                    key: const ValueKey('ws-fx-similar-header'),
-                    style: TextStyles.micro(Grey.g63)
-                        .copyWith(fontWeight: FontWeight.w500),
-                  ),
-                  const Spacer(),
-                  if (onFilterRelated != null)
-                    Pressable(
-                      key: const ValueKey('ws-fx-similar-filter'),
-                      onTap: onFilterRelated,
-                      builder: (_, h) => Text(
-                        'Filter ↗',
-                        style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
-                            .copyWith(fontWeight: FontWeight.w500),
-                      ),
-                    ),
-                ],
-              ),
-              SizedBox(height: Shape.s(5)),
-              SizedBox(
-                height: Shape.z(68),
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: similar.length,
-                  separatorBuilder: (_, _) => SizedBox(width: Shape.s(6)),
-                  itemBuilder: (_, i) => _SimilarEffectCard(similar[i]),
-                ),
-              ),
-            ],
           ],
-        ),
+          // Row 3: Up to 4 curated visual tags on one line + monochrome Similar disclosure.
+          if (showRow3) ...[
+            SizedBox(height: Shape.s(5)),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: tags.isEmpty
+                      ? const SizedBox.shrink()
+                      : SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (var i = 0; i < tags.length; i++) ...[
+                                if (i > 0) SizedBox(width: Shape.s(4)),
+                                _FooterTagChip(
+                                  tag: tags[i],
+                                  active: activeChip == '#${tags[i]}',
+                                  onTap: () => onPickTag('#${tags[i]}'),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                ),
+                if (hasSimilar && onToggleSimilar != null) ...[
+                  SizedBox(width: Shape.s(8)),
+                  Pressable(
+                    key: const ValueKey('ws-fx-similar-toggle'),
+                    onTap: onToggleSimilar,
+                    builder: (_, h) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Similar',
+                          style: TextStyles.micro(
+                            h || similarExpanded ? Grey.g95 : Grey.g63,
+                          ).copyWith(fontWeight: FontWeight.w500),
+                        ),
+                        SizedBox(width: Shape.s(2)),
+                        DisclosureTriangle(
+                          open: similarExpanded,
+                          hot: h || similarExpanded,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+          // Expandable Related drawer beneath a single 1px hairline.
+          if (similarExpanded && hasSimilar) ...[
+            Padding(
+              padding: EdgeInsets.only(top: Shape.s(6), bottom: Shape.s(5)),
+              child: Container(height: 1, color: WindowTokens.line),
+            ),
+            Row(
+              children: [
+                Text(
+                  'Related (${similar.length})',
+                  key: const ValueKey('ws-fx-similar-header'),
+                  style: TextStyles.micro(Grey.g63)
+                      .copyWith(fontWeight: FontWeight.w500),
+                ),
+                const Spacer(),
+                if (onFilterRelated != null)
+                  Pressable(
+                    key: const ValueKey('ws-fx-similar-filter'),
+                    onTap: onFilterRelated,
+                    builder: (_, h) => Text(
+                      'Filter ↗',
+                      style: TextStyles.micro(h ? Grey.g95 : Grey.g76)
+                          .copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+              ],
+            ),
+            SizedBox(height: Shape.s(5)),
+            SizedBox(
+              height: Shape.z(68),
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: similar.length,
+                separatorBuilder: (_, _) => SizedBox(width: Shape.s(6)),
+                itemBuilder: (_, i) => _SimilarEffectCard(similar[i]),
+              ),
+            ),
+          ],
+        ],
       ),
-    ).withHints([
-      if (!isApplied && requirement.isEmpty && onApply != null)
-        const ActionHint.dblClick('apply'),
-      const ActionHint.rmb('menu'),
-    ]);
+    );
   }
 }
 

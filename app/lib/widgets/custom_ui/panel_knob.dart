@@ -15,7 +15,7 @@ import 'package:motolii/widgets/primitives/number_format.dart';
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 
 /// Rotary dial widget supporting 4 VST skins: `arc`, `pop`, `hardware`, `minimal`.
-/// Drag vertically to turn (Shift = 4x fine precision); double-tap resets to [def].
+/// Drag vertically to turn (Alt = 4x fine precision, Shift = 2.5x coarse); double-tap resets to [def].
 class PanelKnob extends StatefulWidget {
   const PanelKnob({
     required this.label,
@@ -144,6 +144,16 @@ class _PanelKnobState extends State<PanelKnob> {
       widget.onChanged(finalVal);
     }
 
+    void cancelDrag() {
+      if (!_dragging) return;
+      final startVal = _startValue;
+      setState(() {
+        _dragging = false;
+        _liveValue = startVal;
+      });
+      widget.onChanged(startVal);
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -158,14 +168,15 @@ class _PanelKnobState extends State<PanelKnob> {
             _dragDy = 0;
           },
           onVerticalDragUpdate: (d) {
-            final fine = HardwareKeyboard.instance.isShiftPressed ? 0.25 : 1.0;
-            _dragDy -= d.delta.dy * fine;
+            final k = HardwareKeyboard.instance;
+            final rate = k.isAltPressed ? 0.25 : (k.isShiftPressed ? 2.5 : 1.0);
+            _dragDy -= d.delta.dy * rate;
             final next = _quantize(_startValue + (_dragDy / 120.0) * span);
             setState(() => _liveValue = next);
             widget.onChanged(next, live: true);
           },
           onVerticalDragEnd: (_) => finishDrag(),
-          onVerticalDragCancel: finishDrag,
+          onVerticalDragCancel: cancelDrag,
           onDoubleTap: widget.def == null
               ? null
               : () => widget.onChanged(_quantize(widget.def!)),

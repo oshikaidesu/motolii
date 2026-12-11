@@ -5,6 +5,8 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/painting/glyphs.dart' show Glyph;
@@ -288,68 +290,79 @@ mixin TimelineLabelsView<T extends StatefulWidget>
                       final selfLocked = flags.isLocked(l.id);
                       final effectiveLocked = flags.isEffectivelyLocked(l.id);
                       final parentLocked = effectiveLocked && !selfLocked;
-                      Widget labelChild = TimelineLabelRow(
-                        // The layer's number, not the row's: After Effects' # column counts layers only, not property lanes.
-                        index: rows.order[i].layer,
-                        depth: ws.depth(l),
-                        row: drawn[i],
-                        hidden: l.kind == LayerKind.audio
-                            ? (drawn[i].audioMuted || flags.isAudioMuted(l.id))
-                            : flags.isHidden(l.id),
-                        solo: flags.isSolo(l.id),
-                        lanes: l.kind == LayerKind.group
-                            ? (ws.groupOpen(l.id) || ws.lanesOpen(l.id))
-                            : l.keys.isEmpty && l.links.isEmpty && !l.lined
-                            ? null
-                            : ws.lanesOpen(l.id),
-                        onLanes: () => l.kind == LayerKind.group
-                            ? ws.turnGroup(l.id)
-                            : ws.twirl([l.id]),
-                        // Shift takes visible rows from the last one picked; Cmd adds or removes this layer.
-                        onSelect: () {
-                          final now = DateTime.now();
-                          final keys = clickKeys();
-                          final twice =
-                              !keys.add &&
-                              !keys.span &&
-                              _lastLabelTapId == l.id &&
-                              _lastLabelTapAt != null &&
-                              now.difference(_lastLabelTapAt!) <=
-                                  kDoubleTapTimeout;
-                          if (twice) {
-                            _lastLabelTapId = null;
-                            _lastLabelTapAt = null;
-                            if (l.kind == LayerKind.group) {
-                              ws.turnGroup(l.id);
-                            } else if (effectiveLocked) {
-                              ws.notice = 'Layer is locked';
-                            } else {
-                              ws.select(l.id);
-                              startRenameLayer(l.id);
-                            }
-                            return;
-                          }
-                          _lastLabelTapId = l.id;
-                          _lastLabelTapAt = now;
-                          selectTimelineLayer(ws, l.id);
-                        },
-                        onEye: () => l.kind == LayerKind.audio
-                            ? flags.toggleAudioMute(l.id)
-                            : flags.toggleHidden(l.id),
-                        onSolo: () => flags.toggle('solo', l.id),
-                        onLock: () {
-                          // Avoid silently adding a second lock on a child inherited from a locked parent group.
-                          if (parentLocked) {
-                            ws.notice = 'Locked by parent group';
-                            return;
-                          }
-                          flags.toggle('lock', l.id);
-                        },
-                        clip: l.clipped,
-                        onClip: () => flags.toggleClipped(l.id),
-                        onLink: (pos) => labelLink(l, pos),
-                        onMenu: (pos) => labelRight(l, pos),
-                      );
+                      Widget labelChild =
+                          TimelineLabelRow(
+                            // The layer's number, not the row's: After Effects' # column counts layers only, not property lanes.
+                            index: rows.order[i].layer,
+                            depth: ws.depth(l),
+                            row: drawn[i],
+                            hidden: l.kind == LayerKind.audio
+                                ? (drawn[i].audioMuted ||
+                                      flags.isAudioMuted(l.id))
+                                : flags.isHidden(l.id),
+                            solo: flags.isSolo(l.id),
+                            lanes: l.kind == LayerKind.group
+                                ? (ws.groupOpen(l.id) || ws.lanesOpen(l.id))
+                                : l.keys.isEmpty && l.links.isEmpty && !l.lined
+                                ? null
+                                : ws.lanesOpen(l.id),
+                            onLanes: () => l.kind == LayerKind.group
+                                ? ws.turnGroup(l.id)
+                                : ws.twirl([l.id]),
+                            // Shift takes visible rows from the last one picked; Cmd adds or removes this layer.
+                            onSelect: () {
+                              final now = DateTime.now();
+                              final keys = clickKeys();
+                              final twice =
+                                  !keys.add &&
+                                  !keys.span &&
+                                  _lastLabelTapId == l.id &&
+                                  _lastLabelTapAt != null &&
+                                  now.difference(_lastLabelTapAt!) <=
+                                      kDoubleTapTimeout;
+                              if (twice) {
+                                _lastLabelTapId = null;
+                                _lastLabelTapAt = null;
+                                if (l.kind == LayerKind.group) {
+                                  ws.turnGroup(l.id);
+                                } else if (effectiveLocked) {
+                                  ws.notice = 'Layer is locked';
+                                } else {
+                                  ws.select(l.id);
+                                  startRenameLayer(l.id);
+                                }
+                                return;
+                              }
+                              _lastLabelTapId = l.id;
+                              _lastLabelTapAt = now;
+                              selectTimelineLayer(ws, l.id);
+                            },
+                            onEye: () => l.kind == LayerKind.audio
+                                ? flags.toggleAudioMute(l.id)
+                                : flags.toggleHidden(l.id),
+                            onSolo: () => flags.toggle('solo', l.id),
+                            onLock: () {
+                              // Avoid silently adding a second lock on a child inherited from a locked parent group.
+                              if (parentLocked) {
+                                ws.notice = 'Locked by parent group';
+                                return;
+                              }
+                              flags.toggle('lock', l.id);
+                            },
+                            clip: l.clipped,
+                            onClip: () => flags.toggleClipped(l.id),
+                            onLink: (pos) => labelLink(l, pos),
+                            onMenu: (pos) => labelRight(l, pos),
+                          ).withHints([
+                            const ActionHint.lmb('select'),
+                            if (l.kind == LayerKind.group)
+                              const ActionHint.dblClick('toggle')
+                            else if (!effectiveLocked)
+                              const ActionHint.dblClick('rename'),
+                            if (!effectiveLocked)
+                              const ActionHint.drag('reorder'),
+                            const ActionHint.rmb('menu'),
+                          ]);
                       if (isDragged && lift > 0) {
                         // Keep GestureDetector outside the lift wrapper so changing lift does not dispose the active drag recognizer.
                         labelChild = Transform.scale(

@@ -8,6 +8,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/workspace/timeline/timeline_metrics.dart';
 import 'package:motolii/workspace/timeline/timeline_paint.dart';
 
@@ -180,5 +182,5 @@ class _OverviewState extends State<TimelineOverview> {
         ),
       ),
     ),
-  );
+  ).withHints(const [ActionHint.drag('pan'), ActionHint.drag('zoom')]);
 }

@@ -6,6 +6,7 @@ import 'package:motolii/skin/window_tokens.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart' show ActionHint;
 import 'package:motolii/widgets/primitives/grid_columns.dart';
 import 'package:motolii/widgets/primitives/tile_loading.dart';
 import 'package:motolii/workspace/dock/common/tile_hover.dart';
@@ -38,6 +39,7 @@ class ShelfTile extends StatelessWidget {
     this.onMenu,
     this.onHover,
     this.onMove,
+    this.hints,
   });
 
   /// The name bar's height under a picture.
@@ -63,6 +65,7 @@ class ShelfTile extends StatelessWidget {
   /// [onMove] is called as the pointer moves with the position inside the tile.
   final ValueChanged<Offset>? onMenu, onMove;
   final ValueChanged<bool>? onHover;
+  final List<ActionHint>? hints;
 
   @override
   Widget build(BuildContext context) => DockHover(
@@ -72,6 +75,7 @@ class ShelfTile extends StatelessWidget {
     onHover: onHover,
     onMenu: onMenu,
     onMove: onMove,
+    hints: hints,
     builder: (context, h) => switch (look.form) {
       ShelfForm.words => list ? _wordsRow(h) : _wordsCard(h),
       _ when list => _row(h),

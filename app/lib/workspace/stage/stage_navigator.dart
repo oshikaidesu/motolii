@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/workspace/stage/stage_tokens.dart';
 import 'package:motolii/workspace/stage/stage_viewport.dart';
 import 'package:motolii/workspace/stage/view_painter.dart';
@@ -69,7 +71,7 @@ class StageNavigator extends StatelessWidget {
                 onPanCancel: () {},
                 child: map,
               ),
-            ),
+            ).withHints(const [ActionHint.drag('pan')]),
     );
   }
 }

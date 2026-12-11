@@ -13,6 +13,8 @@ import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/cards/transform/transform_layout.dart';
 import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/gestures/gestures.dart';
 import 'package:motolii/widgets/primitives/number_field_state.dart'
     show dragRate;
@@ -148,43 +150,49 @@ class _TransformCanvasState extends State<TransformCanvas> {
                 }
                 return KeyEventResult.ignored;
               },
-              child: MouseRegion(
-                cursor: own == null
-                    ? SystemMouseCursors.basic
-                    : (_grab != null
-                          ? SystemMouseCursors.grabbing
-                          : SystemMouseCursors.grab),
-                onHover: (e) => _setHover(g.pick(e.localPosition)),
-                onExit: (_) => _setHover(null),
-                child: Listener(
-                  onPointerDown: (e) {
-                    if (e.buttons != kPrimaryButton) return;
-                    final grab = g.pick(e.localPosition);
-                    if (grab == null) return;
-                    _focus.requestFocus();
-                    _before = Map.of(values);
-                    _doc = doc..beginGesture();
-                    _start = g;
-                    _grab = grab;
-                    _down = _last = e.localPosition;
-                    _moved = false;
-                    transformHot.value = grab.$1.id;
-                  },
-                  onPointerMove: (e) => _drag(e.localPosition),
-                  onPointerUp: (_) => _finish(),
-                  onPointerCancel: (_) => _finish(cancel: true),
-                  child: CustomPaint(
-                    key: const ValueKey('transform-preview'),
-                    size: box.biggest,
-                    painter: _PreviewPaint(
-                      g,
-                      hot: hot,
-                      hotIndex: own?.$2,
-                      linked: widget.linked,
+              child:
+                  MouseRegion(
+                    cursor: own == null
+                        ? SystemMouseCursors.basic
+                        : (_grab != null
+                              ? SystemMouseCursors.grabbing
+                              : SystemMouseCursors.grab),
+                    onHover: (e) => _setHover(g.pick(e.localPosition)),
+                    onExit: (_) => _setHover(null),
+                    child: Listener(
+                      onPointerDown: (e) {
+                        if (e.buttons != kPrimaryButton) return;
+                        final grab = g.pick(e.localPosition);
+                        if (grab == null) return;
+                        _focus.requestFocus();
+                        _before = Map.of(values);
+                        _doc = doc..beginGesture();
+                        _start = g;
+                        _grab = grab;
+                        _down = _last = e.localPosition;
+                        _moved = false;
+                        transformHot.value = grab.$1.id;
+                      },
+                      onPointerMove: (e) => _drag(e.localPosition),
+                      onPointerUp: (_) => _finish(),
+                      onPointerCancel: (_) => _finish(cancel: true),
+                      child: CustomPaint(
+                        key: const ValueKey('transform-preview'),
+                        size: box.biggest,
+                        painter: _PreviewPaint(
+                          g,
+                          hot: hot,
+                          hotIndex: own?.$2,
+                          linked: widget.linked,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
+                  ).withHints(const [
+                    ActionHint.drag('move'),
+                    ActionHint.alt('fine'),
+                    ActionHint.shift('coarse'),
+                    ActionHint.esc('cancel'),
+                  ]),
             ),
           );
         },

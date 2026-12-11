@@ -56,7 +56,6 @@ const sizeResolutions = [2160, 1440, 1080, 720, 540, 360, 270];
 class _SizeChipState extends State<SizeChip> {
   final _box = OverlayPortalController();
   bool _editing = false;
-  String? _customDraft;
   // The width the user is dragging to, or null when not dragging.
   double? _scrub;
   double _dx = 0;
@@ -78,18 +77,11 @@ class _SizeChipState extends State<SizeChip> {
   }
 
   void _showBox() {
-    _customDraft = null;
     _requests?.sizeBoxOpen = true;
     _box.show();
   }
 
   void _hideBox() {
-    final draft = _customDraft;
-    _customDraft = null;
-    if (draft != null && draft.trim().isNotEmpty) {
-      final ws = WorkspaceScope.maybeRead(context);
-      if (ws != null) _commit(ws, draft);
-    }
     _requests?.sizeBoxOpen = false;
     _box.hide();
   }
@@ -119,7 +111,6 @@ class _SizeChipState extends State<SizeChip> {
         .toList();
     setState(() {
       _editing = false;
-      _customDraft = null;
     });
     if (nums.isEmpty || ws.onSize == null) return;
     final w0 = ws.composition.size.width, h0 = ws.composition.size.height;
@@ -212,7 +203,6 @@ class _SizeChipState extends State<SizeChip> {
                     placeholder: 'Width x Height (e.g. 1920x1080)',
                     style: TextStyles.value(Grey.g95),
                     cursor: WindowTokens.accent,
-                    onPick: (v) => _customDraft = v.text,
                     onDone: (said) => _commit(ws, said),
                   ),
                 ),
@@ -379,7 +369,7 @@ class _SizeChipState extends State<SizeChip> {
             child: MouseRegion(
               cursor: ws.onSize == null
                   ? MouseCursor.defer
-                  : SystemMouseCursors.click,
+                  : SystemMouseCursors.resizeLeftRight,
               child: GestureDetector(
                 supportedDevices: pressingDevices,
                 key: const ValueKey('ws-top-size'),
@@ -406,8 +396,9 @@ class _SizeChipState extends State<SizeChip> {
                         if (rawW != null && rawW != w0.round()) {
                           int fit(int v) => (v.clamp(16, 8192) ~/ 2) * 2;
                           final w = fit(rawW), h = fit((w * h0 / w0).round());
-                          if (w != w0.round() || h != h0.round())
+                          if (w != w0.round() || h != h0.round()) {
                             ws.onSize!(w, h);
+                          }
                         }
                       },
                 child: Chip(
@@ -425,8 +416,6 @@ class _SizeChipState extends State<SizeChip> {
   }
 
   void _to(WorkspaceController ws, (int, int) size) {
-    // Choosing a preset supersedes any unsubmitted Custom draft so Done won't revert it.
-    _customDraft = null;
     if (size !=
         (
           ws.composition.size.width.round(),

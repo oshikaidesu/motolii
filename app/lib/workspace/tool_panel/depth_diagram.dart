@@ -8,6 +8,8 @@ import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/gestures/gestures.dart' show Gestures;
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/gestures/single_pointer.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
@@ -40,8 +42,10 @@ class DepthDiagram extends StatefulWidget {
 class _DiagramState extends State<DepthDiagram> {
   _DragKind _drag = _DragKind.none;
   _DragKind _hot = _DragKind.none;
+  bool _slabHot = false;
   double? _focusBefore, _focalBefore;
   bool? _autoBefore;
+  int? _targetBefore;
   Offset? _downAt;
   bool _dragged = false;
 
@@ -52,11 +56,13 @@ class _DiagramState extends State<DepthDiagram> {
     if (_focusBefore != null) widget.lens.focus = _focusBefore!;
     if (_focalBefore != null) widget.lens.focal = _focalBefore!;
     if (_autoBefore != null) widget.lens.autoFocus = _autoBefore!;
+    widget.lens.target = _targetBefore;
     if (mounted) setState(() => _drag = _DragKind.none);
     widget.onCancel?.call();
     _focusBefore = null;
     _focalBefore = null;
     _autoBefore = null;
+    _targetBefore = null;
   }
 
   @override
@@ -71,6 +77,7 @@ class _DiagramState extends State<DepthDiagram> {
     _focusBefore = null;
     _focalBefore = null;
     _autoBefore = null;
+    _targetBefore = null;
   }
 
   @override
@@ -120,14 +127,27 @@ class _DiagramState extends State<DepthDiagram> {
             cursor: switch (_drag != _DragKind.none ? _drag : _hot) {
               _DragKind.focus => SystemMouseCursors.grab,
               _DragKind.focal => SystemMouseCursors.resizeLeftRight,
-              _DragKind.none => MouseCursor.defer,
+              _DragKind.none =>
+                _slabHot ? SystemMouseCursors.click : MouseCursor.defer,
             },
             onHover: (e) {
               final h = hitControl(e.localPosition);
-              if (h != _hot) setState(() => _hot = h);
+              final slab =
+                  h == _DragKind.none && hitSlab(e.localPosition) != null;
+              if (h != _hot || slab != _slabHot) {
+                setState(() {
+                  _hot = h;
+                  _slabHot = slab;
+                });
+              }
             },
             onExit: (_) {
-              if (_hot != _DragKind.none) setState(() => _hot = _DragKind.none);
+              if (_hot != _DragKind.none || _slabHot) {
+                setState(() {
+                  _hot = _DragKind.none;
+                  _slabHot = false;
+                });
+              }
             },
             child: SinglePointerSurface(
               onDown: (_, local) {
@@ -138,6 +158,7 @@ class _DiagramState extends State<DepthDiagram> {
                 _focusBefore = lens.focus;
                 _focalBefore = lens.focal;
                 _autoBefore = lens.autoFocus;
+                _targetBefore = lens.target;
                 _focus.requestFocus();
                 setState(() => _drag = kind);
               },
@@ -195,7 +216,11 @@ class _DiagramState extends State<DepthDiagram> {
                 ),
               ),
             ),
-          );
+          ).withHints(const [
+            ActionHint.lmb('focus'),
+            ActionHint.drag('scrub'),
+            ActionHint.esc('cancel'),
+          ]);
         },
       ),
     );
@@ -503,16 +528,7 @@ class _RadarPainter extends CustomPainter {
     c.restore();
   }
 
+  // DepthLens is mutated in place across builds, so comparing `o.lens` against `lens` always compared the same object.
   @override
-  bool shouldRepaint(_RadarPainter o) =>
-      o.lens.focus != lens.focus ||
-      o.lens.focal != lens.focal ||
-      o.lens.fstop != lens.fstop ||
-      o.lens.autoFocus != lens.autoFocus ||
-      o.lens.target != lens.target ||
-      o.lens.lockTarget != lens.lockTarget ||
-      o.lens.distance != lens.distance ||
-      o.lens.yaw != lens.yaw ||
-      o.hot != hot ||
-      o.slabs.length != slabs.length;
+  bool shouldRepaint(_RadarPainter o) => true;
 }

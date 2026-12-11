@@ -13,6 +13,8 @@ import 'package:motolii/workspace/tool_panel/ease/ease_tool.dart';
 import 'package:motolii/workspace/tool_panel/ease/ease_handle.dart';
 
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 
 /// The graph: value up, time across.
 /// The user drags handles, and only a drag or hover repaints it. The two ends each stand on a bar, left and right,
@@ -269,7 +271,8 @@ class _EaseGraphState extends State<EaseGraph> {
           },
           onPanEnd: _let,
           onPanCancel: () {
-            final wasEnd = _drag != null && _drag! >= easeEnd;
+            final wasEnd =
+                _drag != null && _drag! >= easeEnd && _drag != _curveBody;
             setState(() {
               _drag = _endAt = _reachHeld = null;
             });
@@ -325,7 +328,12 @@ class _EaseGraphState extends State<EaseGraph> {
             ],
           ),
         ),
-      );
+      ).withHints([
+        const ActionHint.drag('movepoint'),
+        const ActionHint.alt('mirror'),
+        if (widget.beats.isNotEmpty) const ActionHint.cmd('nosnap'),
+        const ActionHint.esc('cancel'),
+      ]);
     },
   );
 }

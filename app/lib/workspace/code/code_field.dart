@@ -22,6 +22,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/wgsl_language.dart' show langWgsl;
 import 'package:motolii/storage/io/disk.dart' show readTextNow;
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 import 'package:motolii/workspace/code/expression_prompts.dart';
@@ -300,7 +302,10 @@ class _CodeFieldState extends State<CodeField> {
       onVerticalDragStart: (_) => _dragged = now,
       onVerticalDragUpdate: (d) =>
           widget.onHeight!(math.max(least, _dragged += d.delta.dy)),
-      onVerticalDragCancel: () => _dragged = now,
+      onVerticalDragCancel: () {
+        _dragged = now;
+        widget.onHeight!(now);
+      },
       onDoubleTap: () => widget.onHeight!(null),
       child: SizedBox(
         height: Shape.s(8),
@@ -309,7 +314,7 @@ class _CodeFieldState extends State<CodeField> {
         ),
       ),
     ),
-  );
+  ).withHints(const [ActionHint.drag('resize'), ActionHint.dblClick('reset')]);
 
   @override
   Widget build(BuildContext context) {

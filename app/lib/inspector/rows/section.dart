@@ -9,6 +9,8 @@ import 'package:motolii/skin/inspector_tokens.dart';
 import 'package:motolii/skin/panel_style.dart';
 import 'package:motolii/skin/theme.dart' show ColorTheme;
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
 import 'package:motolii/widgets/forms/forms.dart';
 
@@ -121,7 +123,9 @@ class Section extends StatelessWidget {
           duration: Motion.spatialDur,
           reverseDuration: Motion.spatialFastDur,
         ),
-        builder: (_, st, _) => headRow(st.isHovered || st.isFocused),
+        builder: (_, st, _) => headRow(st.isHovered || st.isFocused).withHints(
+          const [ActionHint.lmb('toggle'), ActionHint.alt('foldall')],
+        ),
         panel: Opacity(
           opacity: bypassed ? 0.42 : 1.0,
           child: SizedBox(

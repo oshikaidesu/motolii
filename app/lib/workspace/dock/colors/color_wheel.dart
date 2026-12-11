@@ -22,13 +22,14 @@ class ColorWheel extends StatefulWidget {
     required this.onChanged,
     this.onStart,
     this.onEnd,
+    this.onCancel,
   });
   final HSVColor color;
   final ValueChanged<HSVColor> onChanged;
 
   /// Called when a pointer goes down on the wheel and when it is released or cancelled.
   /// It uses a Listener, which sees the pointer without taking it from the ring or square.
-  final VoidCallback? onStart, onEnd;
+  final VoidCallback? onStart, onEnd, onCancel;
 
   static const _ring = 14.0;
 
@@ -48,6 +49,8 @@ class _ColorWheelState extends State<ColorWheel> {
     if (cancel) {
       _cancelled = true;
       widget.onChanged(start);
+      (widget.onCancel ?? widget.onEnd)?.call();
+      return;
     }
     widget.onEnd?.call();
   }

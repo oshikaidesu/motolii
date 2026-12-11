@@ -167,21 +167,22 @@ class _CreateShelfState extends State<CreateShelf> {
                                 onShowMenu: _showMenu,
                                 key: ValueKey('ws-own-${m.file}'),
                               )
-                            : _makeTile(
-                                m,
-                                c,
-                                rFiles,
-                                onMenu: (at) {
-                                  final src = createTileFile(m, c.ws, rFiles);
-                                  if (src == null) return;
-                                  _showMenu(at, [
-                                    ContextMenuItem(
-                                      revealLabel,
-                                      () => revealFile(src),
-                                    ),
-                                  ]);
-                                },
-                              );
+                            : () {
+                                final src = createTileFile(m, c.ws, rFiles);
+                                return _makeTile(
+                                  m,
+                                  c,
+                                  rFiles,
+                                  onMenu: src == null
+                                      ? null
+                                      : (at) => _showMenu(at, [
+                                          ContextMenuItem(
+                                            revealLabel,
+                                            () => revealFile(src),
+                                          ),
+                                        ]),
+                                );
+                              }();
                         if (!selected) {
                           return ShelfScrollReveal(
                             selected: false,

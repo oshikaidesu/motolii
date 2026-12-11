@@ -222,5 +222,79 @@ void main() {
         await pointer.removePointer();
       },
     );
+
+    testWidgets(
+      'Vism slider preserves author custom hints without inner NumberField clobbering them, and omits Esc when keys=false',
+      (tester) async {
+        final root = PanelNode.fromJson({
+          'type': 'column',
+          'children': [
+            {
+              'type': 'slider',
+              'id': 'speed',
+              'label': 'SPEED',
+              'value': 1.0,
+              'min': 0.0,
+              'max': 4.0,
+              'hints': [
+                {
+                  'key': 'drag',
+                  'label': {'en': 'Wave speed', 'ja': '波の速さ'},
+                },
+              ],
+            },
+            {
+              'type': 'number',
+              'id': 'plain',
+              'label': 'PLAIN',
+              'value': 2.0,
+              'min': 0.0,
+              'max': 10.0,
+              'def': 2.0,
+            },
+          ],
+        })!;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+              children: [
+                Expanded(
+                  child: PanelTreeView(
+                    node: root,
+                    onAction: (_, _, {bool live = false}) {},
+                  ),
+                ),
+                const ActionHintBar(),
+              ],
+            ),
+          ),
+        );
+
+        final pointer = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await pointer.addPointer(location: Offset.zero);
+        await tester.pump();
+
+        // Author custom hint on Vism slider survives inner NumberField hover.
+        await pointer.moveTo(tester.getCenter(find.text('SPEED')));
+        await tester.pump();
+        expect(find.text('Wave speed'), findsOneWidget);
+        expect(find.text('Cancel'), findsNothing);
+
+        // Default Vism number field shows accurate modifiers (Fine / 10× Coarse) and Alt reset (not dead dblClick reset or dead Esc).
+        await pointer.moveTo(tester.getCenter(find.text('PLAIN')));
+        await tester.pump();
+        expect(find.text('Adjust'), findsOneWidget);
+        expect(find.text('Fine'), findsOneWidget);
+        expect(find.text('10× Coarse'), findsOneWidget);
+        expect(find.text('Reset'), findsOneWidget);
+        expect(find.text('Cancel'), findsNothing);
+
+        await pointer.removePointer();
+      },
+    );
   });
 }

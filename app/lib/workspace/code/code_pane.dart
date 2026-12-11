@@ -718,16 +718,24 @@ class _CellState extends State<_Cell> {
         ? 'Open ${vismPackDir(_manifest).split('/').last} in ${externalEditorName()}'
         : 'Open in ${externalEditorName()}';
 
-    final titlePart = Pressable(
-      onTap: widget.onFold,
-      builder: (_, hot) {
-        final label = widget.naming != null
-            ? SizedBox(
+    final titlePart = widget.naming != null
+        ? Row(
+            key: ValueKey('code-cell-head:${widget.title}'),
+            mainAxisSize: hasFiles ? MainAxisSize.min : MainAxisSize.max,
+            children: [
+              DisclosureTriangle(open: widget.open, hot: false),
+              SizedBox(width: Shape.s(6)),
+              SizedBox(
                 width: Shape.z(180),
                 height: Shape.s(18),
                 child: widget.naming,
-              )
-            : GestureDetector(
+              ),
+            ],
+          )
+        : Pressable(
+            onTap: widget.onFold,
+            builder: (_, hot) {
+              final label = GestureDetector(
                 key: ValueKey('code-cell-name:${widget.title}'),
                 onDoubleTap: widget.onName,
                 child: Text(
@@ -739,30 +747,32 @@ class _CellState extends State<_Cell> {
                   ),
                 ),
               );
-        return Row(
-          key: ValueKey('code-cell-head:${widget.title}'),
-          mainAxisSize: hasFiles ? MainAxisSize.min : MainAxisSize.max,
-          children: [
-            DisclosureTriangle(open: widget.open, hot: hot),
-            SizedBox(width: Shape.s(6)),
-            if (hasFiles)
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: Shape.z(160)),
-                child: label,
-              )
-            else
-              Expanded(child: label),
-            if (!hasFiles) ...[
-              if (!widget.open)
-                ExpressionResult.mark(EffectCode.source(widget.code.word)),
-              SizedBox(width: Shape.s(8)),
-              Text(_on, style: TextStyles.micro(Grey.g56)),
-              SizedBox(width: Shape.s(10)),
-            ],
-          ],
-        );
-      },
-    );
+              return Row(
+                key: ValueKey('code-cell-head:${widget.title}'),
+                mainAxisSize: hasFiles ? MainAxisSize.min : MainAxisSize.max,
+                children: [
+                  DisclosureTriangle(open: widget.open, hot: hot),
+                  SizedBox(width: Shape.s(6)),
+                  if (hasFiles)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: Shape.z(160)),
+                      child: label,
+                    )
+                  else
+                    Expanded(child: label),
+                  if (!hasFiles) ...[
+                    if (!widget.open)
+                      ExpressionResult.mark(
+                        EffectCode.source(widget.code.word),
+                      ),
+                    SizedBox(width: Shape.s(8)),
+                    Text(_on, style: TextStyles.micro(Grey.g56)),
+                    SizedBox(width: Shape.s(10)),
+                  ],
+                ],
+              );
+            },
+          );
 
     return Container(
       height: Shape.z(26),

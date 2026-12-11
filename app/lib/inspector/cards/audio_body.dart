@@ -16,6 +16,8 @@ import 'package:motolii/inspector/inspector_state.dart';
 import 'package:motolii/inspector/inspector_values.dart';
 import 'package:motolii/inspector/rows/row_info.dart';
 import 'package:motolii/skin/tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 import 'package:motolii/widgets/primitives/number_format.dart';
@@ -445,8 +447,18 @@ class _UnityFader extends StatefulWidget {
 class _UnityFaderState extends State<_UnityFader> {
   bool _hot = false;
   bool _dragging = false;
+  double? _startValue;
   DateTime? _lastTapAt;
   double? _lastTapX;
+
+  @override
+  void dispose() {
+    if (_dragging) {
+      _dragging = false;
+      widget.onEnd();
+    }
+    super.dispose();
+  }
 
   double _valueAt(double localX, double width) {
     final thumbW = Shape.z(6);
@@ -475,6 +487,7 @@ class _UnityFaderState extends State<_UnityFader> {
     }
     _lastTapAt = now;
     _lastTapX = dx;
+    _startValue = widget.value;
     setState(() => _dragging = true);
     widget.onStart();
     widget.onChanged(_valueAt(dx, w));
@@ -505,13 +518,17 @@ class _UnityFaderState extends State<_UnityFader> {
           },
           onPointerUp: (_) {
             if (_dragging) {
+              _startValue = null;
               setState(() => _dragging = false);
               widget.onEnd();
             }
           },
           onPointerCancel: (_) {
             if (_dragging) {
+              final before = _startValue;
+              _startValue = null;
               setState(() => _dragging = false);
+              if (before != null) widget.onChanged(before);
               widget.onEnd();
             }
           },
@@ -535,7 +552,10 @@ class _UnityFaderState extends State<_UnityFader> {
             ),
           ),
         ),
-      );
+      ).withHints(const [
+        ActionHint.drag('scrub'),
+        ActionHint.dblClick('reset'),
+      ]);
     },
   );
 }
@@ -1028,7 +1048,10 @@ class _DspSliderState extends State<_DspSlider> {
             ),
           ),
         ),
-      );
+      ).withHints(const [
+        ActionHint.drag('scrub'),
+        ActionHint.dblClick('reset'),
+      ]);
     },
   );
 }

@@ -694,83 +694,98 @@ class _FontFooter extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onDoubleTap: inUse ? null : onAction,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        font.family,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyles.name(Grey.g95)
-                            .copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      SizedBox(height: Shape.s(2)),
-                      Row(
+                child:
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onDoubleTap: inUse ? null : onAction,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Flexible(
-                            flex: 2,
-                            child: Text(
-                              meta,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyles.micro(
-                                hasTrouble ? Role.error : Grey.g63,
-                              ),
-                            ),
+                          Text(
+                            font.family,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyles.name(Grey.g95)
+                                .copyWith(fontWeight: FontWeight.w600),
                           ),
-                          Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: Shape.s(4),
-                            ),
-                            child: Text('·', style: TextStyles.micro(Grey.g56)),
-                          ),
-                          Text('to ', style: TextStyles.micro(Grey.g56)),
-                          if (layerName != null) ...[
-                            Container(
-                              width: Shape.z(5),
-                              height: Shape.z(5),
-                              margin: EdgeInsets.only(right: Shape.s(3)),
-                              decoration: BoxDecoration(
-                                color: layerKindColor(
-                                  layerKind ?? LayerKind.text,
+                          SizedBox(height: Shape.s(2)),
+                          Row(
+                            children: [
+                              Flexible(
+                                flex: 2,
+                                child: Text(
+                                  meta,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyles.micro(
+                                    hasTrouble ? Role.error : Grey.g63,
+                                  ),
                                 ),
-                                borderRadius: Shape.round(1),
                               ),
-                            ),
-                            Flexible(
-                              flex: 2,
-                              child: Text(
-                                slotLabel != null
-                                    ? '$layerName › $slotLabel'
-                                    : layerName!,
-                                key: const ValueKey('ws-fonts-footer-target'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyles.micro(Grey.g91),
+                              Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: Shape.s(4),
+                                ),
+                                child: Text(
+                                  '·',
+                                  style: TextStyles.micro(Grey.g56),
+                                ),
                               ),
-                            ),
-                          ] else
-                            Flexible(
-                              flex: 2,
-                              child: Text(
-                                slotLabel != null
-                                    ? 'new text › $slotLabel'
-                                    : 'new text',
-                                key: const ValueKey('ws-fonts-footer-target'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyles.micro(Grey.g91),
-                              ),
-                            ),
+                              Text('to ', style: TextStyles.micro(Grey.g56)),
+                              if (layerName != null) ...[
+                                Container(
+                                  width: Shape.z(5),
+                                  height: Shape.z(5),
+                                  margin: EdgeInsets.only(right: Shape.s(3)),
+                                  decoration: BoxDecoration(
+                                    color: layerKindColor(
+                                      layerKind ?? LayerKind.text,
+                                    ),
+                                    borderRadius: Shape.round(1),
+                                  ),
+                                ),
+                                Flexible(
+                                  flex: 2,
+                                  child: Text(
+                                    slotLabel != null
+                                        ? '$layerName › $slotLabel'
+                                        : layerName!,
+                                    key: const ValueKey(
+                                      'ws-fonts-footer-target',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyles.micro(Grey.g91),
+                                  ),
+                                ),
+                              ] else
+                                Flexible(
+                                  flex: 2,
+                                  child: Text(
+                                    slotLabel != null
+                                        ? 'new text › $slotLabel'
+                                        : 'new text',
+                                    key: const ValueKey(
+                                      'ws-fonts-footer-target',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyles.micro(Grey.g91),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ],
                       ),
-                    ],
-                  ),
-                ),
+                    ).withHints([
+                      if (!inUse && (onText || font.path != null))
+                        onText
+                            ? const ActionHint.dblClick('apply')
+                            : ActionHint.dblClick(
+                                slotLabel != null ? 'assign' : 'place',
+                              ),
+                    ]),
               ),
               if (inUse) ...[
                 SizedBox(width: Shape.s(6)),
@@ -933,12 +948,7 @@ class _FontFooter extends StatelessWidget {
           ],
         ],
       ),
-    ).withHints([
-      if (!inUse)
-        onText
-            ? const ActionHint.dblClick('apply')
-            : ActionHint.dblClick(slotLabel != null ? 'assign' : 'place'),
-    ]);
+    );
   }
 
   Widget _tagButton(String tag) {

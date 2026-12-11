@@ -10,6 +10,8 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/workspace/tool_panel/ease/easing_preset_tile.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/widgets/painting/paint_helpers.dart';
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
@@ -74,33 +76,37 @@ class EaseCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final side = Size.square(this.side);
-    Widget card(int i, Ease c) => Pressable(
-      // Hovering shows a x that removes the card.
-      builder: (_, h) => Stack(
-        clipBehavior: Clip.none,
-        children: [
-          SizedBox.fromSize(
-            size: side,
-            child: EasingPresetTile(
-              c,
-              on: i == now,
-              side: this.side,
-              onTap: () => onPress(i),
-              carried: false,
-            ),
-          ),
-          if (h && (cards.length > 1 || c != easingPreset('Linear')))
-            Positioned(
-              right: -Shape.s(4),
-              top: -Shape.s(3),
-              child: EaseOff(
-                key: ValueKey('ease.off.$i'),
-                onTap: () => onOff(i),
+    Widget card(int i, Ease c) =>
+        EaseHoverBox(
+          // Hovering shows a x that removes the card (Pressable without onTap kept hover permanently false).
+          builder: (_, h) => Stack(
+            clipBehavior: Clip.none,
+            children: [
+              SizedBox.fromSize(
+                size: side,
+                child: EasingPresetTile(
+                  c,
+                  on: i == now,
+                  side: this.side,
+                  onTap: () => onPress(i),
+                  carried: false,
+                ),
               ),
-            ),
-        ],
-      ),
-    );
+              if (h && (cards.length > 1 || c != easingPreset('Linear')))
+                Positioned(
+                  right: -Shape.s(4),
+                  top: -Shape.s(3),
+                  child: EaseOff(
+                    key: ValueKey('ease.off.$i'),
+                    onTap: () => onOff(i),
+                  ),
+                ),
+            ],
+          ),
+        ).withHints([
+          const ActionHint.lmb('select'),
+          if (cards.length > 1) const ActionHint.drag('reorder'),
+        ]);
     Widget place(int i, Widget child) => DragTarget<Object>(
       onWillAcceptWithDetails: (d) {
         if (d.data is! Ease && d.data is! int) return false;
@@ -310,4 +316,25 @@ void _drawSlot(Canvas c, Size s, Color ink) {
       c.drawPath(m.extractPath(d, d + 4), line);
     }
   }
+}
+
+/// Lightweight hover container for ease stack/shelf tiles so hover-revealed remove buttons stay reachable without swallowing taps.
+class EaseHoverBox extends StatefulWidget {
+  const EaseHoverBox({super.key, required this.builder});
+  final Widget Function(BuildContext context, bool hover) builder;
+
+  @override
+  State<EaseHoverBox> createState() => _EaseHoverBoxState();
+}
+
+class _EaseHoverBoxState extends State<EaseHoverBox> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    opaque: false,
+    onEnter: (_) => setState(() => _hover = true),
+    onExit: (_) => setState(() => _hover = false),
+    child: widget.builder(context, _hover),
+  );
 }

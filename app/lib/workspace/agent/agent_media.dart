@@ -3,11 +3,13 @@
 // and an overlay lightbox for inspecting images at full resolution.
 import 'dart:convert' show base64Decode;
 
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
+import 'package:motolii/widgets/overlays/action_hints.dart'
+    show ActionHint, ActionHintWidgetExt;
 import 'package:motolii/storage/agent/agent_files.dart' show fileImageProvider;
 import 'package:motolii/widgets/primitives/controls.dart' show Pressable;
 
@@ -437,7 +439,7 @@ void showAgentImageLightbox(BuildContext context, AgentMediaItem item) {
     builder: (ctx) => Focus(
       autofocus: true,
       onKeyEvent: (_, ev) {
-        if (ev.logicalKey == LogicalKeyboardKey.escape) {
+        if (ev is KeyDownEvent && ev.logicalKey == LogicalKeyboardKey.escape) {
           close();
           return KeyEventResult.handled;
         }
@@ -538,13 +540,16 @@ void showAgentImageLightbox(BuildContext context, AgentMediaItem item) {
                                 border: Border.all(color: WindowTokens.line),
                               ),
                               child: Text(
-                                'Close (Esc)',
+                                'Close',
                                 style: TextStyles.micro(
                                   h ? Grey.g100 : Grey.g76,
                                 ),
                               ),
                             ),
-                          ),
+                          ).withHints(const [
+                            ActionHint.lmb('close'),
+                            ActionHint.esc('close'),
+                          ]),
                         ],
                       ),
                     ),
