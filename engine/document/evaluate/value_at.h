@@ -94,6 +94,7 @@ struct DocValueCache {
       Field,
       Beat,
       Solved,
+      Vision,
       Count
     } source = Source::Wave;
     bool muted = false;

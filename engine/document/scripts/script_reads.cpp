@@ -25,6 +25,8 @@
 #include "community/vision/speech_run.h"
 #include "community/vision/vision_run.h"
 #include "document/document.h"
+#include "document/edit/keys_put.h"
+#include "document/edit/layer_edit.h"
 #include "document/evaluate/value_at.h"
 #include "document/marks.h"
 #include "document/scripts/data_bind.h"
@@ -1081,6 +1083,168 @@ bool doc_eval_half(Doc& d, int layer, float2* half) {
 double doc_eval_stage_pixel(Doc& d, int layer, double at) {
   const auto fn = doc_eval_host().stage_pixel;
   return fn ? fn(d, layer, at) : 2.0 / std::max(1.0, doc_comp_high(d));
+}
+
+double doc_vision_metric(Doc& d, int target, const std::string& metric,
+                         double at) {
+  if (target <= 0 || metric.empty()) return 0.0;
+  const double fps = std::max(1.0, doc_number(d, 0, "frame_rate", 0, 60.0));
+  const long long frame = std::llround(at * fps);
+  using Key = std::tuple<uintptr_t, int, std::string, long long>;
+  static std::mutex lock;
+  static std::map<Key, double> cache;
+  const Key key{reinterpret_cast<uintptr_t>(&d), target, metric, frame};
+  {
+    std::lock_guard<std::mutex> guard(lock);
+    if (const auto it = cache.find(key); it != cache.end()) return it->second;
+  }
+  double val = 0.0;
+  std::shared_ptr<const ImagePixels> curKeep;
+  const ImagePixels* cur = layer_pixels(d, target, at, curKeep);
+  if (cur && !cur->rgba.empty()) {
+    const int cw = cur->bufW > 0 ? cur->bufW : cur->w;
+    const int ch = cur->bufH > 0 ? cur->bufH : cur->h;
+    if (metric.rfind("track_", 0) == 0) {
+      const double start = doc_number(d, target, "start", 0, 0.0);
+      std::shared_ptr<const ImagePixels> refKeep;
+      const ImagePixels* ref = layer_pixels(d, target, start, refKeep);
+      if (ref && !ref->rgba.empty()) {
+        const int rw = ref->bufW > 0 ? ref->bufW : ref->w;
+        const int rh = ref->bufH > 0 ? ref->bufH : ref->h;
+        if (rw == cw && rh == ch) {
+          const CvTrackResult tr =
+              cv_track_frames(ref->rgba.data(), cur->rgba.data(), cw, ch);
+          if (metric == "track_dx") val = tr.dx;
+          else if (metric == "track_dy") val = tr.dy;
+          else if (metric == "track_scale") val = tr.scale;
+          else if (metric == "track_rot") val = tr.rotation;
+        }
+      }
+    } else {
+      const std::string task =
+          metric.rfind("hand_", 0) == 0       ? "hand"
+          : metric.rfind("saliency_", 0) == 0 ? "saliency"
+                                              : "face";
+      VisionDetections det;
+      std::string why;
+      if (vision_detect(task, cur->rgba.data(), cw, ch, det, why)) {
+        if (!det.boxes.empty()) {
+          const auto& b = det.boxes.front();
+          if (metric == "face_x" || metric == "saliency_x")
+            val = b.x + b.w * 0.5;
+          else if (metric == "face_y" || metric == "saliency_y")
+            val = b.y + b.h * 0.5;
+          else if (metric == "face_w")
+            val = b.w;
+        } else if (!det.points.empty()) {
+          const auto& pt = det.points.front();
+          if (metric == "hand_x" || metric == "face_x") val = pt.x;
+          else if (metric == "hand_y" || metric == "face_y") val = pt.y;
+        }
+      }
+    }
+  }
+  {
+    std::lock_guard<std::mutex> guard(lock);
+    if (cache.size() > 256) cache.clear();
+    cache[key] = val;
+  }
+  return val;
+}
+
+int doc_track_bake(Doc& d, int source_layer, const std::string& mode,
+                   double from_sec, double to_sec) {
+  if (source_layer <= 0 || doc_word(d, source_layer, "kind").empty())
+    return d.error = "select a footage layer to track", 0;
+  const std::string m = mode.empty() ? "planar" : mode;
+  const double start = doc_number(d, source_layer, "start", 0, 0.0);
+  const double dur =
+      doc_number(d, source_layer, "duration", 0, core::kDefaultLayerDuration);
+  const double lo = (to_sec > from_sec) ? std::max(0.0, from_sec) : start;
+  const double hi = (to_sec > from_sec) ? to_sec : (start + dur);
+  if (hi <= lo) return d.error = "empty tracking range", 0;
+  const double fps =
+      std::clamp(doc_number(d, 0, "frame_rate", 0, 60.0), 1.0, 120.0);
+  const double dt = 1.0 / fps;
+  const int maxSteps = 1800;
+  const int steps = std::clamp((int)std::ceil((hi - lo) / dt) + 1, 2, maxSteps);
+  const double compW = std::max(1.0, doc_comp_wide(d));
+  const double compH = std::max(1.0, doc_comp_high(d));
+  const double px = 2.0 / compH;
+
+  std::vector<double> ts, xs, ys, rots, sxs, sys;
+  ts.reserve((size_t)steps);
+  std::shared_ptr<const ImagePixels> refKeep;
+  std::vector<uint8_t> refRgba;
+  int refW = 0, refH = 0;
+  if (m == "planar") {
+    const ImagePixels* ref = layer_pixels(d, source_layer, lo, refKeep);
+    if (ref && !ref->rgba.empty()) {
+      refW = ref->bufW > 0 ? ref->bufW : ref->w;
+      refH = ref->bufH > 0 ? ref->bufH : ref->h;
+      refRgba = ref->rgba;
+    }
+  }
+  for (int i = 0; i < steps; ++i) {
+    const double t = std::min(hi, lo + (double)i * dt);
+    std::shared_ptr<const ImagePixels> curKeep;
+    const ImagePixels* cur = layer_pixels(d, source_layer, t, curKeep);
+    if (!cur || cur->rgba.empty()) continue;
+    const int cw = cur->bufW > 0 ? cur->bufW : cur->w;
+    const int ch = cur->bufH > 0 ? cur->bufH : cur->h;
+    if (m == "planar") {
+      if (refRgba.empty() || cw != refW || ch != refH) continue;
+      const CvTrackResult tr =
+          cv_track_frames(refRgba.data(), cur->rgba.data(), cw, ch);
+      ts.push_back(t);
+      xs.push_back(tr.dx * px);
+      ys.push_back(-tr.dy * px);
+      rots.push_back(-tr.rotation);
+      const double sc = std::clamp(tr.scale, 0.05, 20.0);
+      sxs.push_back(sc);
+      sys.push_back(sc);
+    } else {
+      VisionDetections det;
+      std::string why;
+      if (!vision_detect(m, cur->rgba.data(), cw, ch, det, why)) continue;
+      double nx = 0.5, ny = 0.5;
+      bool found = false;
+      if (!det.boxes.empty()) {
+        nx = det.boxes.front().x + det.boxes.front().w * 0.5;
+        ny = det.boxes.front().y + det.boxes.front().h * 0.5;
+        found = true;
+      } else if (!det.points.empty()) {
+        nx = det.points.front().x;
+        ny = det.points.front().y;
+        found = true;
+      }
+      if (!found) continue;
+      ts.push_back(t);
+      xs.push_back((nx - 0.5) * compW * px);
+      ys.push_back((0.5 - ny) * compH * px);
+      rots.push_back(0.0);
+      sxs.push_back(1.0);
+      sys.push_back(1.0);
+    }
+  }
+  if (ts.empty()) return d.error = "no trackable frames in range", 0;
+
+  doc_act(d);
+  const int nullLayer = doc_add(d, "shape", "null");
+  if (!nullLayer) return d.act.ok = false, doc_acted(d), 0;
+  doc_say(d, nullLayer, "name", ("Track: " + m).c_str());
+  doc_set(d, nullLayer, "start", lo);
+  doc_set(d, nullLayer, "duration", std::max(dt, hi - lo));
+  for (size_t i = 0; i < ts.size(); ++i) {
+    doc_key(d, nullLayer, "x", ts[i], xs[i]);
+    doc_key(d, nullLayer, "y", ts[i], ys[i]);
+    if (m == "planar") {
+      doc_key(d, nullLayer, "rotate", ts[i], rots[i]);
+      doc_key(d, nullLayer, "scale_x", ts[i], sxs[i]);
+      doc_key(d, nullLayer, "scale_y", ts[i], sys[i]);
+    }
+  }
+  return doc_acted(d) ? nullLayer : 0;
 }
 
 }  // namespace motolii

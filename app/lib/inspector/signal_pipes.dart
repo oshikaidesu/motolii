@@ -560,6 +560,24 @@ List<SignalPreset> signalPresetsFor({
       lo: lo,
       hi: hi,
     ));
+    presets.add((
+      id: 'vision-face-${target.id}',
+      label: 'Vision · ${target.name} (Face X)',
+      op: '+',
+      source: 'vision',
+      args: ['${target.id}', 'face_x', '0', '1'],
+      lo: lo,
+      hi: hi,
+    ));
+    presets.add((
+      id: 'vision-track-${target.id}',
+      label: 'Track · ${target.name} (DX)',
+      op: '+',
+      source: 'vision',
+      args: ['${target.id}', 'track_dx', '-200', '200'],
+      lo: lo,
+      hi: hi,
+    ));
   }
   for (final other in layers.take(4)) {
     presets.add((

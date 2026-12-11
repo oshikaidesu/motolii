@@ -1468,6 +1468,14 @@ TEST(Cards, FieldLayerFollowEachWordMorphAndTimedTextStyles) {
   EXPECT_TRUE(moves);
   EXPECT_EQ(doc_text_styles_shown(*doc.d, 6, 1.25, &moves),
             "6 5 color: #00ff00");
+
+  // Vision signal source parses and evaluates safely even without footage pixels.
+  doc.Say("kind", "shape", 7);
+  EXPECT_TRUE(doc_say(*doc.d, 7, "signals",
+                      "x + -100 100 vision 2 face_x 0 1\n"
+                      "y + -100 100 vision 2 track_dx -200 200"));
+  EXPECT_TRUE(std::isfinite(doc_number(*doc.d, 7, "x", 0.0, 0.0)));
+  EXPECT_TRUE(std::isfinite(doc_number(*doc.d, 7, "y", 0.0, 0.0)));
 }
 
 }  // namespace

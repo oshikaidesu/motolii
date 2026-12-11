@@ -687,6 +687,14 @@ void parse_sig_solved(std::istringstream& in, DocValueCache::SignalPipe& p) {
   in >> p.ref >> p.sub >> p.a >> p.b;
 }
 
+void parse_sig_vision(std::istringstream& in, DocValueCache::SignalPipe& p) {
+  p.ref = 0;
+  p.sub = "face_x";
+  p.a = 0.0;
+  p.b = 1.0;
+  in >> p.ref >> p.sub >> p.a >> p.b;
+}
+
 struct SignalSourceParserDesc {
   DocValueCache::SignalPipe::Source source;
   const char* name;
@@ -706,6 +714,7 @@ constexpr std::array<SignalSourceParserDesc,
         {DocValueCache::SignalPipe::Source::Field, "field", &parse_sig_field},
         {DocValueCache::SignalPipe::Source::Beat, "beat", &parse_sig_beat},
         {DocValueCache::SignalPipe::Source::Solved, "solved", &parse_sig_solved},
+        {DocValueCache::SignalPipe::Source::Vision, "vision", &parse_sig_vision},
     }};
 
 // Parses a layer's `signals` word property once per cache revision:
@@ -1308,6 +1317,16 @@ double eval_sig_solved(Doc& d, int layer, const DocValueCache::SignalPipe& p,
   return (v - p.a) / span;
 }
 
+double eval_sig_vision(Doc& d, int layer, const DocValueCache::SignalPipe& p,
+                       const EvalCtx& ctx, const SignalEvalStack&) {
+  const int target = p.ref > 0 ? p.ref : layer;
+  if (target <= 0 || p.sub.empty()) return 0.0;
+  const double span = p.b - p.a;
+  if (!std::isfinite(span) || std::fabs(span) < 1e-12) return 0.0;
+  const double v = doc_vision_metric(d, target, p.sub, ctx.time);
+  return (v - p.a) / span;
+}
+
 constexpr std::array<SignalEvalFn,
                      static_cast<size_t>(DocValueCache::SignalPipe::Source::Count)>
     kSignalSourceEvals = {
@@ -1321,6 +1340,7 @@ constexpr std::array<SignalEvalFn,
         &eval_sig_field,   // Field
         &eval_sig_beat,    // Beat
         &eval_sig_solved,  // Solved
+        &eval_sig_vision,  // Vision
 };
 
 // Evaluates one normalized 0..1 signal source under `ctx`, cycle- and DoS-guarded.

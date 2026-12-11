@@ -24,6 +24,7 @@
 #include "document/evaluate/value_at.h"
 #include "document/match.h"
 #include "document/scripts/expressions.h"
+#include "document/scripts/script_reads.h"
 #include "entry/calls.h"
 #include "entry/calls_sound.h"
 #include "entry/motolii_handle.h"
@@ -308,6 +309,16 @@ int handle_extract_sound(LaterContext& ctx) {
              changes(ctx.m, doc_extract_sound(doc(ctx.m), ctx.layer));
 }
 
+// word: "<mode> [from] [to]" (e.g. "planar", "face 0 5").
+int handle_track_bake(LaterContext& ctx) {
+  std::istringstream in(ctx.word);
+  std::string mode = "planar";
+  double from = 0.0, to = 0.0;
+  in >> mode >> from >> to;
+  return ctx.m->later.last_added =
+             changes(ctx.m, doc_track_bake(doc(ctx.m), ctx.layer, mode, from, to));
+}
+
 constexpr LaterEntry kAnimationHandlers[] = {
     {"drag_start", handle_drag_start, false},
     {"drag_update", handle_drag_update},
@@ -330,6 +341,7 @@ constexpr LaterEntry kAnimationHandlers[] = {
     {"time_align", handle_time_align},
     {"duck", handle_duck},
     {"extract_sound", handle_extract_sound},
+    {"track_bake", handle_track_bake},
 };
 
 }  // namespace

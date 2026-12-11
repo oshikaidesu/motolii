@@ -1,0 +1,24 @@
+person_cutout:
+  author: Motolii
+  license: MIT
+  guide: |
+    Isolates people from footage on-device (Apple Vision) so lyrics, 3D graphics, or glow effects can sit behind the performer without rotoscoping.
+
+    - `Threshold`: Adjusts the matte cutoff tightness.
+    - `Feather`: Softens hair and shoulder edges.
+    - `Invert`: Keeps the background instead of the person.
+subject_cutout:
+  author: Motolii
+  license: MIT
+  guide: |
+    Cuts out the foreground subject (person, product, car, headphones) on-device for instant PV/MV layering.
+saliency_mask:
+  author: Motolii
+  license: MIT
+  guide: |
+    Extracts an attention-based soft mask around the main focal region of the shot.
+depth_anything:
+  author: Motolii
+  license: MIT
+  guide: |
+    Runs a local monocular depth ONNX model (`depth_anything_v2.onnx`) to output a normalized depth pass for rack-focus Depth Blur and 3D compositing.

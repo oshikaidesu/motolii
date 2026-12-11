@@ -113,6 +113,18 @@ double doc_eval_stage_pixel(Doc& d, int layer, double at);
 // it.
 void doc_script_reads(Doc& d, Script& run);
 
+// Evaluates a cached on-device Vision or planar tracking metric for `signals`:
+// `face_x`, `face_y`, `face_w`, `hand_x`, `hand_y`, `saliency_x`, `saliency_y`,
+// `track_dx`, `track_dy`, `track_scale`, `track_rot`.
+double doc_vision_metric(Doc& d, int target, const std::string& metric,
+                         double at);
+
+// Samples `source_layer` across [from_sec, to_sec] (or the layer's span when
+// to_sec <= from_sec) using `mode` ("planar", "face", "hand", "saliency") and
+// bakes keyframes onto a new Null layer in a single undo step.
+int doc_track_bake(Doc& d, int source_layer, const std::string& mode,
+                   double from_sec = 0.0, double to_sec = 0.0);
+
 }  // namespace motolii
 
 #endif  // MOTOLII_DOCUMENT_SCRIPTS_SCRIPT_READS_H_

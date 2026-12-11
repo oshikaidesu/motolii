@@ -191,3 +191,12 @@
 桜	sakura,pink,pastel,spring,soft,flower,light
 都会	city,urban,night,neon,cyber,modern,market,cool
 ゆめかわ	pastel,dreamy,candy,pink,purple,lavender,sparkle,holo,cute
+切り抜き	cutout,mask,person,subject,foreground,key,matte,roto
+きりぬき	cutout,mask,person,subject,foreground,key,matte,roto
+背景ぼかし	depth,bokeh,blur,cutout,person,mask,defocus,lens
+深度	depth,z,focus,bokeh,blur,3d,camera
+トラッキング	track,tracking,follow,face,blob,motion,stabilize
+とらっきんぐ	track,tracking,follow,face,blob,motion,stabilize
+顔追従	face,follow,track,vision,person
+びーと	beat,audio,music,rhythm,pulse,bpm,bass,kick,onset
+おんはんのう	audio,beat,bass,onset,spectrum,music,sound,reactive
