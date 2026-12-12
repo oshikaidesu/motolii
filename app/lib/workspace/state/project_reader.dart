@@ -74,6 +74,7 @@ class ProjectReader {
     required this._onStructure,
     required this._onListed,
     required this._onStageTextureChanged,
+    this._onRuntimeError,
   });
 
   final CompositionSettings _composition;
@@ -83,6 +84,8 @@ class ProjectReader {
       _onStructure,
       _onListed,
       _onStageTextureChanged;
+  final void Function(String message)? _onRuntimeError;
+  int _seenRuntimeErrorSeq = 0;
 
   int get _frameRate => _composition.frameRate;
 
@@ -136,6 +139,7 @@ class ProjectReader {
     _listed = null;
     lastChange = null;
     _labelColors.clear();
+    _seenRuntimeErrorSeq = 0;
     rev++;
     if (!_gone) kept.value = const [];
   }
@@ -229,6 +233,12 @@ class ProjectReader {
     // Size changed: the host reopens the document.
     if (!m.fits && refit != null) return refit!();
     lastChange = m.changes();
+    final errSeq = m.runtimeErrorSeq;
+    if (errSeq > _seenRuntimeErrorSeq) {
+      _seenRuntimeErrorSeq = errSeq;
+      final errMsg = m.runtimeError;
+      if (errMsg.isNotEmpty) _onRuntimeError?.call(errMsg);
+    }
     var frameRateChanged = false;
     if (_frameRateOf(m) != _frameRate) {
       frameRateChanged = true;

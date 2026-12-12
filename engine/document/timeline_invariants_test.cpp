@@ -176,12 +176,18 @@ class MessyCompDoc {
       EXPECT_TRUE(std::isfinite(dur) && dur >= 1e-3)
           << ctx << " layer=" << id << " dur=" << dur;
       if (doc_visible(*d, id)) {
-        EXPECT_TRUE(doc_layer_active_at(*d, id, start + 0.5 * dur))
-            << ctx << " layer=" << id;
-        EXPECT_FALSE(doc_layer_active_at(*d, id, start + dur + 0.5))
-            << ctx << " layer=" << id;
-        if (start >= 0.5) {
-          EXPECT_FALSE(doc_layer_active_at(*d, id, start - 0.5))
+        double effStart = start, effDur = dur;
+        if (doc_group_active_span(*d, id, effStart, effDur)) {
+          EXPECT_TRUE(doc_layer_active_at(*d, id, effStart + 0.5 * effDur))
+              << ctx << " layer=" << id;
+          EXPECT_FALSE(doc_layer_active_at(*d, id, effStart + effDur + 0.5))
+              << ctx << " layer=" << id;
+          if (effStart >= 0.5) {
+            EXPECT_FALSE(doc_layer_active_at(*d, id, effStart - 0.5))
+                << ctx << " layer=" << id;
+          }
+        } else {
+          EXPECT_FALSE(doc_layer_active_at(*d, id, start + 0.5 * dur))
               << ctx << " layer=" << id;
         }
       }
@@ -880,6 +886,63 @@ TEST(TimelineInvariants, BasicVideoEditorFixesHold) {
   ASSERT_TRUE(doc_extract(*mc.d));
   EXPECT_NEAR(doc_lasts(*mc.d, lockedBg), 10.0, 1e-6);
   EXPECT_NEAR(doc_number(*mc.d, unlockedFg, "start", 0.0, 0.0), 3.0, 1e-6);
+}
+
+TEST(TimelineInvariants, GroupTimeTrimConstrainsAllDescendantsAndStageVisibility) {
+  MessyCompDoc mc;
+  // Grandparent Group [2.0, 7.0), Parent Group [1.0, 6.0), Child Rect [0.0, 10.0).
+  // Effective active window for Child is the intersection [2.0, 6.0).
+  const int grandGrp = doc_add(*mc.d, "shape", "null");
+  const int innerGrp = doc_add(*mc.d, "shape", "null");
+  const int child = doc_add(*mc.d, "shape", "rect");
+  ASSERT_GT(grandGrp, 0);
+  ASSERT_GT(innerGrp, 0);
+  ASSERT_GT(child, 0);
+  ASSERT_TRUE(doc_set(*mc.d, grandGrp, "start", 2.0));
+  ASSERT_TRUE(doc_set(*mc.d, grandGrp, "duration", 5.0));
+  ASSERT_TRUE(doc_set(*mc.d, innerGrp, "start", 1.0));
+  ASSERT_TRUE(doc_set(*mc.d, innerGrp, "duration", 5.0));
+  ASSERT_TRUE(doc_set(*mc.d, child, "start", 0.0));
+  ASSERT_TRUE(doc_set(*mc.d, child, "duration", 10.0));
+  ASSERT_TRUE(doc_parent(*mc.d, innerGrp, grandGrp));
+  ASSERT_TRUE(doc_parent(*mc.d, child, innerGrp));
+
+  // Outside grandparent/parent group bounds -> inactive even though child's own
+  // span [0, 10) covers these times.
+  EXPECT_FALSE(doc_layer_active_at(*mc.d, child, 0.5));
+  EXPECT_FALSE(doc_layer_active_at(*mc.d, child, 1.5));
+  EXPECT_TRUE(doc_layer_active_at(*mc.d, child, 3.0));
+  EXPECT_TRUE(doc_layer_active_at(*mc.d, child, 5.5));
+  EXPECT_FALSE(doc_layer_active_at(*mc.d, child, 6.5));
+  EXPECT_FALSE(doc_layer_active_at(*mc.d, child, 8.0));
+
+  double effStart = 0.0, effLasts = 0.0;
+  ASSERT_TRUE(doc_group_active_span(*mc.d, child, effStart, effLasts));
+  EXPECT_NEAR(effStart, 2.0, 1e-6);
+  EXPECT_NEAR(effLasts, 4.0, 1e-6);
+
+  // Hiding an ancestor Group hides all descendants too.
+  ASSERT_TRUE(doc_set(*mc.d, grandGrp, "visible", 0.0));
+  EXPECT_FALSE(doc_layer_active_at(*mc.d, child, 3.0));
+  EXPECT_FALSE(doc_group_active_span(*mc.d, child, effStart, effLasts));
+  ASSERT_TRUE(doc_set(*mc.d, grandGrp, "visible", 1.0));
+  EXPECT_TRUE(doc_layer_active_at(*mc.d, child, 3.0));
+
+  // Each-mode Group trim constrains children identically.
+  ASSERT_TRUE(doc_say(*mc.d, innerGrp, "group_apply", "each"));
+  EXPECT_FALSE(doc_layer_active_at(*mc.d, child, 6.5));
+  EXPECT_TRUE(doc_layer_active_at(*mc.d, child, 4.0));
+
+  // Transform parenting to a non-Group shape does NOT trim the child's time.
+  const int shapeParent = doc_add(*mc.d, "shape", "rect");
+  const int shapeChild = doc_add(*mc.d, "shape", "circle");
+  ASSERT_TRUE(doc_set(*mc.d, shapeParent, "start", 2.0));
+  ASSERT_TRUE(doc_set(*mc.d, shapeParent, "duration", 2.0));
+  ASSERT_TRUE(doc_set(*mc.d, shapeChild, "start", 0.0));
+  ASSERT_TRUE(doc_set(*mc.d, shapeChild, "duration", 8.0));
+  ASSERT_TRUE(doc_parent(*mc.d, shapeChild, shapeParent));
+  EXPECT_TRUE(doc_layer_active_at(*mc.d, shapeChild, 0.5));
+  EXPECT_TRUE(doc_layer_active_at(*mc.d, shapeChild, 6.0));
 }
 
 }  // namespace

@@ -57,15 +57,24 @@ class _IconPainter extends CustomPainter {
       ..strokeWidth = 1.2;
     final r = (Offset.zero & s).deflate(1);
     switch (icon) {
-      case StageIcon.snap: // A camera body and its lens.
-        cv.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTRB(r.left, r.top + r.height * .25, r.right, r.bottom),
-            const Radius.circular(1.5),
-          ),
-          p,
-        );
-        cv.drawCircle(r.center.translate(0, r.height * .12), r.width * .2, p);
+      case StageIcon.snap: // A U-shaped magnet with two pole tips.
+        final x0 = r.left + r.width * 0.2;
+        final x1 = r.right - r.width * 0.2;
+        final midY = r.top + r.height * 0.56;
+        final rad = (x1 - x0) * 0.5;
+        final magnet = Path()
+          ..moveTo(x0, r.top + r.height * 0.1)
+          ..lineTo(x0, midY)
+          ..arcToPoint(
+            Offset(x1, midY),
+            radius: Radius.circular(rad),
+            clockwise: false,
+          )
+          ..lineTo(x1, r.top + r.height * 0.1);
+        cv.drawPath(magnet, p);
+        final tipY = r.top + r.height * 0.3;
+        cv.drawLine(Offset(x0 - 0.8, tipY), Offset(x0 + 0.8, tipY), p);
+        cv.drawLine(Offset(x1 - 0.8, tipY), Offset(x1 + 0.8, tipY), p);
       case StageIcon.show: // The image halved: then and now.
         cv.drawRect(r, p);
         cv.drawRect(

@@ -129,6 +129,19 @@ class TimelineHeader extends StatelessWidget {
                 ),
               ),
               SizedBox(width: Shape.s(2)),
+              ValueListenableBuilder<bool>(
+                valueListenable: timeline_service.timelineSnapNotifier,
+                builder: (_, snapOn, _) => _RoundButton(
+                  TimelineGlyphs.snap,
+                  key: const ValueKey('ws-tl-snap'),
+                  tip: snapOn
+                      ? 'Snap On (hold ⌘ to drag freely)'
+                      : 'Snap Off (hold ⌘ to snap)',
+                  on: snapOn,
+                  onTap: timeline_service.toggleTimelineSnap,
+                ),
+              ),
+              SizedBox(width: Shape.s(2)),
               ListenableBuilder(
                 // Like the Set button in Ableton Live: adds a marker at the playhead, or removes the one already there.
                 listenable: Listenable.merge([

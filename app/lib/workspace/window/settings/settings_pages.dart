@@ -20,6 +20,8 @@ import 'package:motolii/widgets/primitives/list_select.dart';
 import 'package:motolii/widgets/primitives/number_field.dart';
 import 'package:motolii/workspace/commands/keymap.dart'
     show Keymap, commandTitle, keyLabel, primaryModLabel;
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
+    as timeline_service;
 import 'package:motolii/workspace/state/window/window_zoom.dart';
 import 'package:motolii/workspace/state/workspace_scope.dart';
 import 'package:motolii/workspace/workspace.dart' show WorkspaceState;
@@ -263,10 +265,11 @@ List<Widget> settingsPageSections({
         children: [
           toggleRow(
             'Snap to Grid',
-            subtitle: 'Hold $primaryModLabel to drag freely without snapping',
-            value: (WindowFile.get('SnapTimeline') ?? 'true') == 'true',
+            subtitle:
+                'Off by default — hold $primaryModLabel while dragging to snap',
+            value: (WindowFile.get('SnapTimeline') ?? 'false') == 'true',
             onToggle: (v) {
-              WindowFile.set('SnapTimeline', '$v');
+              timeline_service.setTimelineSnap(v);
               onChanged();
             },
           ),

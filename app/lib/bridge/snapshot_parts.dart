@@ -61,9 +61,14 @@ bool hasStructure(Map<String, dynamic> parts) =>
     parts.keys.any((part) => !numberParts.contains(part));
 
 /// Whether [parts] of the document's own snapshot hold more than its account of the change (what changed, the
-/// time spent editing).
-bool hasDocumentStructure(Map<String, dynamic> parts) =>
-    parts.keys.any((part) => part != 'changes' && part != 'edited');
+/// time spent editing, or diagnostic runtime errors).
+bool hasDocumentStructure(Map<String, dynamic> parts) => parts.keys.any(
+  (part) =>
+      part != 'changes' &&
+      part != 'edited' &&
+      part != 'runtimeError' &&
+      part != 'runtimeErrorSeq',
+);
 
 /// The words of a space-separated list.
 List<String> spaced(Object? said) => List.unmodifiable([

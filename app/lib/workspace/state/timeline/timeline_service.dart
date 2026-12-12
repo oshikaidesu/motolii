@@ -1,6 +1,8 @@
 // Engine calls the timeline makes: switches, keys, markers, work area, tempo, drags and media reads.
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
+
 import 'package:motolii/bridge/motolii_document.dart';
 import 'package:motolii/bridge/motolii_questions.dart';
 import 'package:motolii/bridge/motolii_writes.dart';
@@ -42,6 +44,26 @@ void setLooping(WorkspaceController ws, bool on) {
 }
 
 void toggleLooping(WorkspaceController ws) => setLooping(ws, !isLooping(ws));
+
+/// Timeline magnetic grid/frame snap toggle (default OFF; hold ⌘ while dragging
+/// to snap temporarily, or toggle this button ON).
+final ValueNotifier<bool> timelineSnapNotifier = ValueNotifier<bool>(
+  (WindowFile.get('SnapTimeline') ?? 'false') == 'true',
+);
+
+bool isTimelineSnapOn() => timelineSnapNotifier.value;
+
+void syncTimelineSnapPreference() {
+  final on = (WindowFile.get('SnapTimeline') ?? 'false') == 'true';
+  if (timelineSnapNotifier.value != on) timelineSnapNotifier.value = on;
+}
+
+void setTimelineSnap(bool on) {
+  if (timelineSnapNotifier.value != on) timelineSnapNotifier.value = on;
+  WindowFile.set('SnapTimeline', '$on');
+}
+
+void toggleTimelineSnap() => setTimelineSnap(!isTimelineSnapOn());
 
 /// True when the independent LoopRange differs from the default [0, auto-end].
 bool isWorkClamped(WorkspaceController ws) {

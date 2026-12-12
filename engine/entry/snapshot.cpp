@@ -322,6 +322,8 @@ void snapshot_own(Motolii* m, rapidjson::StringBuffer& out, bool rows_written,
       w.StartObject(), w.EndObject();
   }
   w.Key("changes"), w.String(changes.c_str());
+  w.Key("runtimeError"), w.String(m->runtime_error.c_str());
+  w.Key("runtimeErrorSeq"), w.Uint64(m->runtime_error_seq);
   w.Key("layers"), w.StartArray();
   for (int i = 0; i < n; ++i) w.Int(layers[i]);
   w.EndArray();

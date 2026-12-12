@@ -65,6 +65,27 @@ using filament::Engine;
 using filament::Renderer;
 using filament::View;
 
+namespace {
+
+void surface_runtime_errors(Motolii* m, uint64_t& seen_runtime_errors,
+                            bool publish_snapshot) {
+  const uint64_t now_err = runtime_error_count();
+  if (now_err <= seen_runtime_errors) return;
+  seen_runtime_errors = now_err;
+  const RuntimeErrorEntry last_err = last_runtime_error();
+  if (last_err.message.empty() || !m->d) return;
+  {
+    std::lock_guard<std::recursive_timed_mutex> hold(m->d->lock);
+    m->error = "[" + last_err.runtime + "] " + last_err.message;
+    m->runtime_error = m->error;
+    m->runtime_error_seq = now_err;
+    if (publish_snapshot) snapshot_update(m);
+  }
+  if (publish_snapshot) snapshot_notify(m);
+}
+
+}  // namespace
+
 void render_thread_run(Motolii* m, std::string document, int wide, int high,
                        std::promise<bool>* opened) {
   // Run at user-interactive priority. The thread makes the frames the window
@@ -97,6 +118,7 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
   // A new document takes the size it was first opened at.
   if (ok && !says) doc_size_is(m->d->file, wide, high), doc_forget(*m->d);
   if (ok) {
+    surface_runtime_errors(m, seen_runtime_errors, false);
     std::lock_guard<std::recursive_timed_mutex> holding(m->d->lock);
     snapshot_update(m), snapshot_time(m);
     m->snapshots.easings = doc_own_easings_made();
@@ -288,6 +310,9 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           }
         }
       }
+      // Surface any borrowed-runtime errors reported during command handling,
+      // document matching, or idle caching even when no live frame is drawn.
+      surface_runtime_errors(m, seen_runtime_errors, true);
       // Redraw at full size after playback stops.
       if (m->live && !m->playback.playing && m->resolution.scale != 1.0 &&
           !std::getenv("MOTOLII_SCALE"))
@@ -485,17 +510,9 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
           stage_cache_mark_needed(m->playback.cache);
       }
       // Surface any newly reported borrowed-runtime errors (Dawn, Skia, ANGLE,
-      // ThorVG, Filament, QuickJS, LuaJIT, GStreamer, Stylo, etc.) into m->error
-      // so neither the app nor tests miss silent runtime failures.
-      if (const uint64_t now_err = runtime_error_count();
-          now_err > seen_runtime_errors) {
-        seen_runtime_errors = now_err;
-        const RuntimeErrorEntry last_err = last_runtime_error();
-        if (!last_err.message.empty() && m->d) {
-          std::lock_guard<std::recursive_timed_mutex> hold(m->d->lock);
-          m->error = "[" + last_err.runtime + "] " + last_err.message;
-        }
-      }
+      // ThorVG, Filament, QuickJS, LuaJIT, GStreamer, Stylo, etc.) into the
+      // document snapshot so the app UI and tests never miss runtime failures.
+      surface_runtime_errors(m, seen_runtime_errors, true);
       // Redraw if a bend changed the outline after this frame's snapshot.
       m->render_thread.changed =
           again || (m->s->bent &&

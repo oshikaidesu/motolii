@@ -23,8 +23,13 @@ double doc_lasts(Doc& d, int layer);
 // Whether the layer's `visible` toggle is on at time `at` (default 0). A
 // hidden layer is drawn by nothing and stops interacting on the stage.
 bool doc_visible(Doc& d, int layer, double at = 0.0);
-// Whether the layer is both within its active time range and visible at `at`.
+// Whether the layer is both within its active time range (and every ancestor
+// Group's active time range and visibility) and visible at `at`.
 bool doc_layer_active_at(Doc& d, int layer, double at);
+// Effective active span [start, start + lasts) of `layer` after intersecting
+// with every ancestor Group's time range. Returns false if `layer` or any
+// ancestor Group is hidden or the resulting span is empty.
+bool doc_group_active_span(Doc& d, int layer, double& start, double& lasts);
 // Returns the times of the keyframes of a property. A property with one
 // keyframe has none.
 std::vector<double> doc_key_times(Doc& d, int layer, const char* name);

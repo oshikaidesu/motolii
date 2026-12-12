@@ -58,11 +58,14 @@ Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
   if (!sound_allowed_by_solo_and_focus(d, layer)) return Stage::Sound{};
   double liveNow = 0.0;
   const bool liveOnly = !d.video_export.writing && heard_live_query(&liveNow);
-  const double on = doc_number(d, layer, "start", 0, 0) -
-                    d.video_export.written_from,
-               lasts = doc_lasts(d, layer),
+  const double ownStart = doc_number(d, layer, "start", 0, 0);
+  double effStart = ownStart, effLasts = doc_lasts(d, layer);
+  if (!doc_group_active_span(d, layer, effStart, effLasts))
+    return Stage::Sound{};
+  const double trimIn = std::max(0.0, effStart - ownStart);
+  const double on = effStart - d.video_export.written_from,
                late = std::max(0.0, -on),
-               remaining = lasts - late;
+               remaining = effLasts - late;
   // Drop clips that already finished before `written_from` instead of clamping
   // to a phantom 10ms blip at t=0 of an exported work area.
   if (remaining <= 1e-6) return Stage::Sound{};
@@ -70,7 +73,7 @@ Stage::Sound video_sound(Doc& d, int layer, Video* v, const std::string& file) {
                  v->from,
                  v->to,
                  v->speed,
-                 late,
+                 trimIn + late,
                  std::max(0.0, on),
                  remaining,
                  doc_number(d, layer, "volume", liveOnly ? liveNow : 0.0, 1)};

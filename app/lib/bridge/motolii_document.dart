@@ -97,6 +97,16 @@ extension MotoliiDocument on Motolii {
 
   double get seconds => (documentSnapshot['seconds'] as num?)?.toDouble() ?? 0;
 
+  /// Latest borrowed-runtime error reported by the engine (Dawn, Skia, ANGLE,
+  /// Filament, ThorVG, QuickJS, LuaJIT, GStreamer, Stylo, etc.).
+  String get runtimeError =>
+      (documentSnapshot['runtimeError'] as String?) ?? '';
+
+  /// Monotonic sequence number of [runtimeError] so the UI surfaces each new
+  /// failure once without spamming on unrelated snapshots.
+  int get runtimeErrorSeq =>
+      (documentSnapshot['runtimeErrorSeq'] as num?)?.toInt() ?? 0;
+
   /// Persistent structured edit history (`{current, steps}`), decoded once per snapshot.
   Map<String, Object?> get history => _documentOnce<Map<String, Object?>>(
     'history',

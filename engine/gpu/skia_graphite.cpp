@@ -143,11 +143,22 @@ bool SkiaGraphiteHost::draw(WGPUTexture target,
   }
 
   auto recording = impl_->recorder->snap();
-  if (recording) {
-    skgpu::graphite::InsertRecordingInfo insert{};
-    insert.fRecording = recording.get();
-    impl_->context->insertRecording(insert);
-    impl_->context->submit(skgpu::graphite::SyncToCpu::kNo);
+  if (!recording) {
+    report_runtime_error("skia", "Recorder::snap returned null");
+    wgpuTextureViewRelease(view);
+    return false;
+  }
+  skgpu::graphite::InsertRecordingInfo insert{};
+  insert.fRecording = recording.get();
+  if (!impl_->context->insertRecording(insert)) {
+    report_runtime_error("skia", "Context::insertRecording failed");
+    wgpuTextureViewRelease(view);
+    return false;
+  }
+  if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
+    report_runtime_error("skia", "Context::submit failed");
+    wgpuTextureViewRelease(view);
+    return false;
   }
   wgpuTextureViewRelease(view);
   return true;
@@ -162,11 +173,16 @@ void SkiaGraphiteHost::end_batch() {
   if (--impl_->batch_depth > 0) return;
   if (impl_->batch_dirty && impl_->recorder && impl_->context) {
     auto recording = impl_->recorder->snap();
-    if (recording) {
+    if (!recording) {
+      report_runtime_error("skia", "batched Recorder::snap returned null");
+    } else {
       skgpu::graphite::InsertRecordingInfo insert{};
       insert.fRecording = recording.get();
-      impl_->context->insertRecording(insert);
-      impl_->context->submit(skgpu::graphite::SyncToCpu::kNo);
+      if (!impl_->context->insertRecording(insert)) {
+        report_runtime_error("skia", "batched Context::insertRecording failed");
+      } else if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
+        report_runtime_error("skia", "batched Context::submit failed");
+      }
     }
   }
   impl_->batch_dirty = false;
@@ -177,7 +193,10 @@ void SkiaGraphiteHost::end_batch() {
 bool SkiaGraphiteHost::draw(SharedImage& target,
                             const std::function<void(SkCanvas&)>& fn) {
   WGPUTexture tex = target.begin_dawn();
-  if (!tex) return false;
+  if (!tex) {
+    report_runtime_error("skia", "SharedImage::begin_dawn failed");
+    return false;
+  }
   const bool ok = draw(tex, fn);
   if (ok) {
     target.set_origin(SharedImageOrigin::TopLeft);

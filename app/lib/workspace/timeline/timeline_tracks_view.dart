@@ -12,6 +12,8 @@ import 'package:motolii/widgets/overlays/context_menu.dart';
 import 'package:motolii/widgets/gestures/single_pointer.dart';
 import 'package:motolii/widgets/gestures/text_gestures.dart';
 import 'package:motolii/widgets/gestures/two_finger_gestures.dart';
+import 'package:motolii/workspace/state/timeline/timeline_service.dart'
+    as timeline_service;
 import 'package:motolii/workspace/state/workspace_controller.dart';
 import 'package:motolii/workspace/timeline/slip_edit.dart';
 import 'package:motolii/workspace/timeline/timeline_cache_painter.dart';
@@ -128,17 +130,21 @@ mixin TimelineTracksView<T extends StatefulWidget>
                     ActionHint.rmb('menu'),
                   ]),
                   if (summary != null)
-                    TimelineSummaryTrack(
-                      ws: ws,
-                      data: summary,
-                      viewport: viewport,
-                      drag: drag,
-                    ).withHints(const [
-                      ActionHint.lmb('select'),
-                      ActionHint.drag('move'),
-                      ActionHint.cmd('nosnap'),
-                      ActionHint.alt('duplicate'),
-                    ]),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: timeline_service.timelineSnapNotifier,
+                      builder: (_, snapOn, child) => child!.withHints([
+                        const ActionHint.lmb('select'),
+                        const ActionHint.drag('move'),
+                        ActionHint.cmd(snapOn ? 'nosnap' : 'snap'),
+                        const ActionHint.alt('duplicate'),
+                      ]),
+                      child: TimelineSummaryTrack(
+                        ws: ws,
+                        data: summary,
+                        viewport: viewport,
+                        drag: drag,
+                      ),
+                    ),
                   Expanded(
                     // Cursor updates only rebuild MouseRegion when the cursor icon itself changes.
                     child:
@@ -214,13 +220,17 @@ mixin TimelineTracksView<T extends StatefulWidget>
                               ),
                             ),
                           ),
-                        ).withHints(const [
-                          ActionHint.drag('move'),
-                          ActionHint.cmd('nosnap'),
-                          ActionHint.scroll('scrollrows'),
-                          ActionHint.shift('hscroll'),
-                          ActionHint.rmb('menu'),
-                          ActionHint.esc('cancel'),
+                        ).withHints([
+                          const ActionHint.drag('move'),
+                          ActionHint.cmd(
+                            timeline_service.isTimelineSnapOn()
+                                ? 'nosnap'
+                                : 'snap',
+                          ),
+                          const ActionHint.scroll('scrollrows'),
+                          const ActionHint.shift('hscroll'),
+                          const ActionHint.rmb('menu'),
+                          const ActionHint.esc('cancel'),
                         ]),
                   ),
                   // The overview strip listens to horizontal viewport & live ruler loop edits.

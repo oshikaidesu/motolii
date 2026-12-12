@@ -77,13 +77,59 @@ bool doc_visible(Doc& d, int layer, double at) {
   return doc_number(d, layer, "visible", at, 1) > 0.5;
 }
 
+namespace {
+
+bool is_group_layer(Doc& d, int layer) {
+  return doc_word(d, layer, "kind") == "shape" &&
+         doc_word(d, layer, "shape") == "null";
+}
+
+}  // namespace
+
 bool doc_layer_active_at(Doc& d, int layer, double at) {
   const double start = doc_number(d, layer, "start", 0, 0);
   const double lasts = doc_lasts(d, layer);
   const double localNow = doc_element_now(d, layer, at);
-  return core::range_contains_sec(core::make_finite_range(start, lasts),
-                                  localNow) &&
-         doc_visible(d, layer);
+  if (!core::range_contains_sec(core::make_finite_range(start, lasts),
+                                localNow) ||
+      !doc_visible(d, layer)) {
+    return false;
+  }
+  // A Group layer's time trim and visibility constrain every descendant inside
+  // it so trimmed/hidden group members never remain active or selectable on Stage.
+  for (int up = (int)doc_number(d, layer, "parent", 0, 0), depth = 0;
+       up > 0 && depth < 64;
+       up = (int)doc_number(d, up, "parent", 0, 0), ++depth) {
+    if (!is_group_layer(d, up)) continue;
+    if (!doc_visible(d, up)) return false;
+    const double gStart = doc_number(d, up, "start", 0, 0);
+    const double gLasts = doc_lasts(d, up);
+    const double gLocalNow = doc_element_now(d, up, at);
+    if (!core::range_contains_sec(core::make_finite_range(gStart, gLasts),
+                                  gLocalNow)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool doc_group_active_span(Doc& d, int layer, double& start, double& lasts) {
+  double lo = doc_number(d, layer, "start", 0, 0);
+  double hi = lo + doc_lasts(d, layer);
+  for (int up = (int)doc_number(d, layer, "parent", 0, 0), depth = 0;
+       up > 0 && depth < 64;
+       up = (int)doc_number(d, up, "parent", 0, 0), ++depth) {
+    if (!is_group_layer(d, up)) continue;
+    if (!doc_visible(d, up)) return false;
+    const double gLo = doc_number(d, up, "start", 0, 0);
+    const double gHi = gLo + doc_lasts(d, up);
+    lo = std::max(lo, gLo);
+    hi = std::min(hi, gHi);
+    if (hi - lo <= 1e-6) return false;
+  }
+  start = lo;
+  lasts = hi - lo;
+  return lasts > 1e-6;
 }
 
 std::vector<double> doc_key_times(Doc& d, int layer, const char* name) {

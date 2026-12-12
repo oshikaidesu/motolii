@@ -102,6 +102,7 @@ class WorkspaceController extends ChangeNotifier {
     },
     onListed: () => _tell(WorkspaceAspect.layers),
     onStageTextureChanged: () => _tell(WorkspaceAspect.stage),
+    onRuntimeError: (msg) => notice = msg,
   );
 
   /// Bounded observer log of recent workspace actions.

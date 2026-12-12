@@ -38,6 +38,9 @@ struct Motolii {
   std::mutex live_lock;
   // Why the engine refused the last call.
   std::string error;
+  // Latest borrowed-runtime error published into the document snapshot.
+  std::string runtime_error;
+  uint64_t runtime_error_seq = 0;
   // The number of times the document has changed. Can be read from any thread
   // without the document lock.
   std::atomic<long> revision{0};

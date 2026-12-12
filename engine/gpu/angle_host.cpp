@@ -88,7 +88,10 @@ GLuint compile_shader(GLenum type, const char* src, std::string* error) {
     std::string log((size_t)std::max(1, len), '\0');
     glGetShaderInfoLog(s, (GLsizei)log.size(), nullptr, log.data());
     while (!log.empty() && log.back() == '\0') log.pop_back();
-    if (error) *error = log.empty() ? "GLSL shader compile failed" : log;
+    const std::string msg =
+        log.empty() ? "GLSL shader compile failed" : log;
+    if (error) *error = msg;
+    report_runtime_error("angle", msg);
     glDeleteShader(s);
     return 0;
   }
@@ -616,7 +619,9 @@ std::unique_ptr<AngleProgram> AngleHost::compile_program(
     std::string log((size_t)std::max(1, len), '\0');
     glGetProgramInfoLog(prog, (GLsizei)log.size(), nullptr, log.data());
     while (!log.empty() && log.back() == '\0') log.pop_back();
-    if (error) *error = log.empty() ? "GLSL program link failed" : log;
+    const std::string msg = log.empty() ? "GLSL program link failed" : log;
+    if (error) *error = msg;
+    report_runtime_error("angle", msg);
     glDeleteProgram(prog);
     return nullptr;
   }

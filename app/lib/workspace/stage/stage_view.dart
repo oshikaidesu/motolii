@@ -984,13 +984,14 @@ class _StageViewState extends State<StageView>
         ActionHint.esc('selecttool'),
       ],
       'text' => const [ActionHint.lmb('place'), ActionHint.esc('selecttool')],
-      _ => const [
-        ActionHint.lmb('select'),
-        ActionHint.drag('move'),
-        ActionHint.dblClick('edit'),
-        ActionHint.space('pan'),
-        ActionHint.scroll('zoom'),
-        ActionHint.rmb('menu'),
+      _ => [
+        const ActionHint.lmb('select'),
+        const ActionHint.drag('move'),
+        ActionHint.cmd(widget.tool.snap ? 'nosnap' : 'snap'),
+        const ActionHint.dblClick('edit'),
+        const ActionHint.space('pan'),
+        const ActionHint.scroll('zoom'),
+        const ActionHint.rmb('menu'),
       ],
     };
   }

@@ -191,6 +191,7 @@ class _TimelinePaneState extends State<TimelinePane>
       // Bind timeline request listeners to the active workspace instance.
       listenForRequests(ws);
       timeline_service.syncLoopPreference(ws);
+      timeline_service.syncTimelineSnapPreference();
       if (ws.playing) {
         SchedulerBinding.instance.addPostFrameCallback(
           (_) => mounted ? _changed() : null,
@@ -618,11 +619,11 @@ class _TimelinePaneState extends State<TimelinePane>
   }
 
   FrameSnap? _snapTo(List<SnapTarget> targets) {
-    if (HardwareKeyboard.instance.isMetaPressed ||
-        HardwareKeyboard.instance.isControlPressed ||
-        (WindowFile.get('SnapTimeline') ?? 'true') != 'true') {
-      return null;
-    }
+    final keys = HardwareKeyboard.instance;
+    final cmd = keys.isMetaPressed || keys.isControlPressed;
+    final snapOn = timeline_service.isTimelineSnapOn();
+    final active = snapOn ? !cmd : cmd;
+    if (!active) return null;
     final ppf = viewport.view.pixelsPerFrame;
     // When zoomed far out, restrict snapping to playhead and clip edges to avoid jitter.
     final zoomedOut = ppf < 0.5;

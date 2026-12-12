@@ -2,6 +2,8 @@
 // ANGLE, dawn.node, ThorVG/Skia, and Filament with MTLSharedEvent GPU fences.
 #include "gpu/shared_image.h"
 
+#include "base/runtime_errors.h"
+
 #include "base/text_util.h"
 #include "gpu/angle_host.h"
 
@@ -686,7 +688,12 @@ WGPUTexture SharedImage::begin_dawn(bool initialized) {
       wgpuSharedTextureMemoryBeginAccess(impl_->dawn_mem, impl_->dawn_tex,
                                          &desc);
   for (WGPUSharedFence f : imported_fences) wgpuSharedFenceRelease(f);
-  if (st != WGPUStatus_Success) return nullptr;
+  if (st != WGPUStatus_Success) {
+    report_runtime_error(
+        "dawn", "SharedTextureMemory::BeginAccess failed (" +
+                    std::to_string((int)st) + ")");
+    return nullptr;
+  }
 #if defined(__APPLE__)
   clear_fences(impl_->pending_for_dawn);
 #elif defined(_WIN32)

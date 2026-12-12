@@ -243,7 +243,7 @@ class OptionsStrip extends StatelessWidget {
   ) => switch (_tool) {
     toolSelect => [
       _seg(c, 'sel.level', const ['Layer', 'Group']),
-      _flag('sel.snap', 'Snap', icon: StageIcon.snap, initial: true),
+      _flag('sel.snap', 'Snap', icon: StageIcon.snap, initial: false),
       _flag('sel.pivot', 'Pivots', icon: StageIcon.show),
     ],
     toolRect => [

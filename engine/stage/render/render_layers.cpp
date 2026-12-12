@@ -1,3 +1,4 @@
+#include "base/runtime_errors.h"
 #include "stage/render/render_layers.h"
 
 #include <backend/DriverEnums.h>
@@ -484,7 +485,11 @@ bool begins(Stage& s) {
   }
   stage_run_pre_passes(s);
   for (int tries = 0; !s.renderer->beginFrame(s.swap); ++tries) {
-    if (tries >= 400) return false;
+    if (tries >= 400) {
+      report_runtime_error("filament",
+                           "Renderer::beginFrame timed out after 400 tries");
+      return false;
+    }
     std::this_thread::sleep_for(std::chrono::microseconds(250));
   }
   s.inFilamentFrame = true;
