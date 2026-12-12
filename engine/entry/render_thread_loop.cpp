@@ -242,13 +242,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
       m->render_thread.status = "telling the window";
       breadcrumb("notify");
       snapshot_notify(m);
-      if (!m->playback.playing)
-        for (auto& [who, h] : m->playback.heard) {
-          if (h.on)
-            gst_element_set_state(h.bin, GST_STATE_PAUSED), h.on = false;
-          h.has_seeked = false;
-          h.wanted = -1.0;
-        }
+      if (!m->playback.playing && m->s)
+        heard_pause(*m->s, m->playback.heard);
       const auto finished = [m] {
         return m->live ? m->live->frames.load() +
                              (m->live->desk ? m->live->desk->frames.load() : 0)
@@ -417,13 +412,8 @@ void render_thread_run(Motolii* m, std::string document, int wide, int high,
         m->render_thread.status = "putting the sounds at the moment";
         breadcrumb("sounds");
         heard(sounds, m->playback.heard, m->playback.now, true);
-      } else {
-        for (auto& [who, h] : m->playback.heard) {
-          if (h.on)
-            gst_element_set_state(h.bin, GST_STATE_PAUSED), h.on = false;
-          h.has_seeked = false;
-          h.wanted = -1.0;
-        }
+      } else if (m->s) {
+        heard_pause(*m->s, m->playback.heard);
       }
       const auto evaluated = std::chrono::steady_clock::now();
       double cacheRate = (double)RATE;

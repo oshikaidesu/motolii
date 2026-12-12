@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <algorithm>
 #include <filesystem>
 #include <future>
@@ -95,7 +96,18 @@ gint video_wanted(GstElement*, GstStreamCollection*, GstStream* stream,
 // Links the stream that the reader found in the file to the element that
 // receives the frames.
 void video_found(GstElement*, GstPad* stream, gpointer film) {
-  GstPad* to = gst_element_get_static_pad(((Video*)film)->into, "sink");
+  auto* v = (Video*)film;
+  if (GstCaps* caps = gst_pad_get_current_caps(stream);
+      caps || (caps = gst_pad_query_caps(stream, nullptr))) {
+    if (const GstStructure* s = gst_caps_get_structure(caps, 0)) {
+      if (const gchar* name = gst_structure_get_name(s);
+          name && std::strncmp(name, "audio/", 6) == 0) {
+        v->sound = true;
+      }
+    }
+    gst_caps_unref(caps);
+  }
+  GstPad* to = gst_element_get_static_pad(v->into, "sink");
   if (!gst_pad_is_linked(to)) gst_pad_link(stream, to);
   gst_object_unref(to);
 }
@@ -151,11 +163,18 @@ VideoProbe video_probe(const char* file) {
       return it->second.second;
   }
   VideoProbe result;
+  bool discoveredOk = false;
   GstDiscoverer* looks = gst_discoverer_new(5 * GST_SECOND, nullptr);
-  gchar* uri = gst_filename_to_uri(file, nullptr);
+  std::error_code absErr;
+  const auto absPath = std::filesystem::absolute(file, absErr);
+  const std::string pathStr =
+      absErr ? std::string(file) : absPath.generic_string();
+  gchar* uri = gst_filename_to_uri(pathStr.c_str(), nullptr);
   if (GstDiscovererInfo* info =
           looks && uri ? gst_discoverer_discover_uri(looks, uri, nullptr)
                        : nullptr) {
+    discoveredOk =
+        gst_discoverer_info_get_result(info) == GST_DISCOVERER_OK;
     GList *videoStreams = gst_discoverer_info_get_video_streams(info),
           *sounds = gst_discoverer_info_get_audio_streams(info);
     bool moving = false;
@@ -196,7 +215,7 @@ VideoProbe video_probe(const char* file) {
   }
   g_free(uri);
   if (looks) g_object_unref(looks);
-  if (key.valid) {
+  if (key.valid && discoveredOk) {
     std::lock_guard<std::mutex> hold(video_probe_lock());
     video_probe_cache()[file] = {key, result};
   }

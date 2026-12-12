@@ -23,6 +23,29 @@ class SoundPlay {
 Future<SoundPlay> playSound(String path) async {
   final absPath = File(path).absolute.path;
   if (Platform.isMacOS) {
+    final lower = absPath.toLowerCase();
+    // macOS afplay does not decode Ogg/Opus/WebM/Matroska; fall back to ffplay/gst-play-1.0.
+    const afplayUnsupported = ['.ogg', '.oga', '.opus', '.webm', '.mkv'];
+    if (!afplayUnsupported.any(lower.endsWith)) {
+      return SoundPlay._(await Process.start('afplay', [absPath]));
+    }
+    if (resolveProgramPath('ffplay') case final ffplay?) {
+      return SoundPlay._(
+        await Process.start(ffplay, [
+          '-nodisp',
+          '-autoexit',
+          '-loglevel',
+          'quiet',
+          '-i',
+          absPath,
+        ]),
+      );
+    }
+    if (resolveProgramPath('gst-play-1.0') case final gstPlay?) {
+      return SoundPlay._(
+        await Process.start(gstPlay, ['--no-interactive', '--', absPath]),
+      );
+    }
     return SoundPlay._(await Process.start('afplay', [absPath]));
   }
   if (Platform.isWindows) {

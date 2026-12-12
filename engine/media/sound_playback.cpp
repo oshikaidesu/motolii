@@ -38,7 +38,7 @@ thread_local double g_heard_live_now = 0.0;
 // if the sound is not heard at that time, before it comes on or after it ends.
 bool heard_where(const Stage::Sound& a, double now, double* at) {
   const double t = now - a.on;
-  if (t < 0.0 || t > a.lasts) return false;
+  if (t < 0.0 || t >= a.lasts) return false;
   if (std::fabs(a.speed) < 1e-4) return false;
   // Support reverse playback (negative speed) cleanly within the clip range.
   const double fast = std::fabs(a.speed),
@@ -394,14 +394,117 @@ bool write_wav_pcm16(const std::string& path, const std::vector<float>& mix,
 
 void heard_off(Heard& h) {
   h.on = false;
+  h.started = false;
   h.has_seeked = false;
+  h.eos = false;
+  h.eos_at = -1.0;
+  h.async_since = {};
   h.queried_at = {};
   h.last_volume = -1.0;
+  h.last_now = -1.0;
   h.wanted = -1.0;
   if (!h.bin) return;
   gst_element_set_state(h.bin, GST_STATE_NULL);
   gst_object_unref(h.bin);
   h.bin = nullptr;
+}
+
+namespace {
+
+void drain_heard_bus(Heard& h, bool* sawError, bool* sawEos) {
+  if (!h.bin) return;
+  GstBus* bus = gst_element_get_bus(h.bin);
+  if (!bus) return;
+  while (GstMessage* msg = gst_bus_pop(bus)) {
+    const GstMessageType type = GST_MESSAGE_TYPE(msg);
+    if (type == GST_MESSAGE_ERROR) {
+      GError* err = nullptr;
+      gchar* dbg = nullptr;
+      gst_message_parse_error(msg, &err, &dbg);
+      report_runtime_error("gstreamer", err && err->message
+                                            ? err->message
+                                            : "audio playback error");
+      if (err) g_error_free(err);
+      if (dbg) g_free(dbg);
+      if (sawError) *sawError = true;
+    } else if (type == GST_MESSAGE_EOS) {
+      if (sawEos) *sawEos = true;
+    }
+    gst_message_unref(msg);
+  }
+  gst_object_unref(bus);
+}
+
+void schedule_heard_retry(Heard& h,
+                          std::chrono::steady_clock::time_point clockNow) {
+  heard_off(h);
+  ++h.retries;
+  const int shift = std::min(h.retries - 1, 4);
+  h.retry_after =
+      clockNow + std::chrono::milliseconds(std::min(4000, 250 * (1 << shift)));
+}
+
+bool seek_heard(GstElement* bin, const Stage::Sound& a, double at,
+                double rate) {
+  auto try_seek = [&](double r, GstSeekFlags flags) -> bool {
+    if (r < 0.0) {
+      return gst_element_seek(
+                 bin, r, GST_FORMAT_TIME, flags, GST_SEEK_TYPE_SET,
+                 (gint64)(std::max(0.0, a.from) * GST_SECOND),
+                 GST_SEEK_TYPE_SET, (gint64)(at * GST_SECOND)) != FALSE;
+    }
+    return gst_element_seek(bin, r, GST_FORMAT_TIME, flags, GST_SEEK_TYPE_SET,
+                            (gint64)(at * GST_SECOND), GST_SEEK_TYPE_NONE,
+                            -1) != FALSE;
+  };
+  if (try_seek(rate,
+               (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE))) {
+    return true;
+  }
+  // Some parsers (VBR MP3/AAC/OGG) reject ACCURATE seeks; retry with KEY_UNIT.
+  if (try_seek(rate,
+               (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT))) {
+    return true;
+  }
+  // Demuxers like wavparse reject negative rates; fall back to forward playback
+  // from `at` rather than leaving the pipeline silent or stuck at EOS.
+  if (rate < 0.0) {
+    return try_seek(
+        std::fabs(rate),
+        (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT));
+  }
+  return false;
+}
+
+}  // namespace
+
+void heard_pause(const Stage& s, std::map<const void*, Heard>& all) {
+  for (auto it = all.begin(); it != all.end();) {
+    if (!s.sounding.count(it->first)) {
+      heard_off(it->second);
+      it = all.erase(it);
+      continue;
+    }
+    Heard& h = it->second;
+    bool sawError = false;
+    drain_heard_bus(h, &sawError, nullptr);
+    if (sawError) {
+      heard_off(h);
+      h.retries = 0;
+      h.retry_after = {};
+      ++it;
+      continue;
+    }
+    if (h.on && h.bin) gst_element_set_state(h.bin, GST_STATE_PAUSED);
+    h.on = false;
+    h.has_seeked = false;
+    h.eos = false;
+    h.eos_at = -1.0;
+    h.async_since = {};
+    h.last_now = -1.0;
+    h.wanted = -1.0;
+    ++it;
+  }
 }
 
 bool heard_live_query(double* now) {
@@ -429,6 +532,7 @@ std::map<const void*, Stage::Sound> heard_told(Stage& s, double now) {
 void heard(const std::map<const void*, Stage::Sound>& told,
            std::map<const void*, Heard>& all, double now, bool playing) {
   static const bool mute = std::getenv("MOTOLII_MUTE") != nullptr;
+  const auto clockNow = std::chrono::steady_clock::now();
   // A layer that is gone, or no longer has sound, loses its player too.
   for (auto it = all.begin(); it != all.end();)
     if (!told.count(it->first))
@@ -437,20 +541,68 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       ++it;
   for (const auto& [who, a] : told) {
     Heard& h = all[who];
-    if (h.bin && (h.file != a.file || h.audio_fx != a.audio_fx)) heard_off(h);
-    // Create the player once per layer. It starts paused and plays only the
-    // sound.
+    if (h.bin && (h.file != a.file || h.audio_fx != a.audio_fx)) {
+      heard_off(h);
+      h.retries = 0;
+      h.retry_after = {};
+    }
     if (a.file.empty() || a.lasts <= 1e-6) {
       if (h.on && h.bin) gst_element_set_state(h.bin, GST_STATE_PAUSED);
       h.on = false;
       h.has_seeked = false;
+      h.eos = false;
+      h.eos_at = -1.0;
+      h.async_since = {};
+      h.last_now = -1.0;
       h.wanted = -1.0;
       continue;
     }
+    if (h.bin) {
+      bool sawError = false;
+      bool sawEos = false;
+      drain_heard_bus(h, &sawError, &sawEos);
+      if (sawError) {
+        schedule_heard_retry(h, clockNow);
+      } else if (sawEos) {
+        h.eos = true;
+        if (h.eos_at < 0.0) h.eos_at = h.wanted >= 0.0 ? h.wanted : 0.0;
+      }
+    }
+    double at = 0.0;
+    const bool on = playing && heard_where(a, now, &at);
+    // Pre-roll players up to 1.5s ahead of clip entry for instant onset while
+    // releasing players far outside the active window so multi-clip timelines
+    // never exhaust CoreAudio AudioUnits.
+    const bool nearWindow =
+        playing && now >= a.on - 1.5 && now < a.on + a.lasts;
+    const bool farOutside =
+        !playing || now < a.on - 3.0 || now > a.on + a.lasts + 3.0;
+    const double prevWanted = h.wanted;
+    h.wanted = on ? at : -1.0;
+    if (!on) {
+      if (h.on && h.bin) gst_element_set_state(h.bin, GST_STATE_PAUSED);
+      h.on = false;
+      h.has_seeked = false;
+      h.eos = false;
+      h.eos_at = -1.0;
+      h.async_since = {};
+      h.last_now = -1.0;
+      if (farOutside && h.bin) {
+        heard_off(h);
+        continue;
+      }
+      if (!nearWindow || h.bin) continue;
+    }
     if (!h.bin) {
-      if (a.file.empty()) continue;
+      if (h.retry_after != std::chrono::steady_clock::time_point{} &&
+          clockNow < h.retry_after) {
+        continue;
+      }
       ensure_gst_init();
-      h.bin = gst_element_factory_make("playbin", nullptr);
+      // Prefer playbin3 so audio-only playback skips video decoding completely
+      // and prerolls ~10x faster than legacy playbin on MP4/MOV files.
+      h.bin = gst_element_factory_make("playbin3", nullptr);
+      if (!h.bin) h.bin = gst_element_factory_make("playbin", nullptr);
       if (!h.bin) continue;
       std::error_code absErr;
       const auto absPath = std::filesystem::absolute(a.file, absErr);
@@ -464,101 +616,136 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       // 0x2 = GST_PLAY_FLAG_AUDIO, 0x10 = GST_PLAY_FLAG_SOFT_VOLUME (needed for macOS volume).
       g_object_set(h.bin, "uri", uri, "flags", 0x2 | 0x10, nullptr);
       g_free(uri);
-      if (GstElement* filter = make_audio_fx_bin(a.audio_fx)) {
-        g_object_set(h.bin, "audio-filter", filter, nullptr);
+      // Prevent playbin from probing OpenGL video sinks on the render thread.
+      if (GstElement* noVideo = gst_element_factory_make("fakesink", nullptr)) {
+        g_object_set(h.bin, "video-sink", noVideo, nullptr);
+      }
+      if (!audio_fx_gst(a.audio_fx).empty()) {
+        if (GstElement* filter = make_audio_fx_bin(a.audio_fx)) {
+          g_object_set(h.bin, "audio-filter", filter, nullptr);
+        } else {
+          report_runtime_error("gstreamer",
+                               "failed to build audio_fx filter: " + a.audio_fx);
+        }
       }
       // When muted, send the sound to a fakesink that is synced to the clock.
-      // It runs as fast as with the speakers but nobody hears it. The sink on
-      // the Mac takes no volume from playbin, so the sink has to be replaced.
       if (mute) {
         if (GstElement* none = gst_element_factory_make("fakesink", nullptr)) {
           g_object_set(none, "sync", TRUE, nullptr);
           g_object_set(h.bin, "audio-sink", none, nullptr);
         }
       }
-      gst_element_set_state(h.bin, GST_STATE_PAUSED);
-      // Set flushing after the pipeline has left the NULL state, because
-      // leaving that state stops the bus from flushing. Nobody reads the bus,
-      // so messages are dropped as they arrive instead of being kept.
-      if (GstBus* bus = gst_element_get_bus(h.bin)) {
-        gst_bus_set_flushing(bus, TRUE);
-        gst_object_unref(bus);
+      const GstStateChangeReturn initSt =
+          gst_element_set_state(h.bin, GST_STATE_PAUSED);
+      if (initSt == GST_STATE_CHANGE_FAILURE) {
+        bool err = false;
+        drain_heard_bus(h, &err, nullptr);
+        if (!err) {
+          report_runtime_error("gstreamer",
+                               "audio playback failed to open " + a.file);
+        }
+        schedule_heard_retry(h, clockNow);
+        continue;
       }
-      h.file = a.file, h.audio_fx = a.audio_fx, h.on = false;
+      h.file = a.file;
+      h.audio_fx = a.audio_fx;
+      h.on = false;
+      h.started = false;
+      h.async_since = clockNow;
+      if (!on) continue;
     }
-    double at = 0.0;
-    const bool on = playing && heard_where(a, now, &at);
-    const double prevWanted = h.wanted;
-    h.wanted = on ? at : -1.0;
-    if (!on) {
-      if (h.on) gst_element_set_state(h.bin, GST_STATE_PAUSED), h.on = false;
-      h.has_seeked = false;
+    GstState curState = GST_STATE_VOID_PENDING;
+    GstState pendingState = GST_STATE_VOID_PENDING;
+    const GstStateChangeReturn st =
+        gst_element_get_state(h.bin, &curState, &pendingState, 0);
+    if (st == GST_STATE_CHANGE_FAILURE) {
+      bool err = false;
+      drain_heard_bus(h, &err, nullptr);
+      if (!err) {
+        report_runtime_error("gstreamer",
+                             "audio playback pipeline entered failure state");
+      }
+      schedule_heard_retry(h, clockNow);
       continue;
     }
-    const auto clockNow = std::chrono::steady_clock::now();
-    const double dt =
-        h.last_frame_at == std::chrono::steady_clock::time_point{}
-            ? 0.0
-            : std::chrono::duration<double>(clockNow - h.last_frame_at).count();
-    h.last_frame_at = clockNow;
+    const bool asyncInFlight = (st == GST_STATE_CHANGE_ASYNC);
+    if (asyncInFlight) {
+      if (h.async_since == std::chrono::steady_clock::time_point{}) {
+        h.async_since = clockNow;
+      } else if (clockNow - h.async_since > std::chrono::seconds(3)) {
+        // Recover if CoreAudio/GStreamer wedges indefinitely in ASYNC state.
+        report_runtime_error("gstreamer",
+                             "audio playback stalled during state change");
+        schedule_heard_retry(h, clockNow);
+        continue;
+      }
+    } else {
+      h.async_since = {};
+    }
+    if (!h.on && (asyncInFlight || curState < GST_STATE_PAUSED)) {
+      continue;
+    }
+    const double prevNow = h.last_now;
+    h.last_now = now;
+    const double deltaNow = prevNow >= 0.0 ? (now - prevNow) : 0.0;
+    const bool timeJumped =
+        prevNow >= 0.0 && (deltaNow < -1e-4 || deltaNow > 0.30);
     const bool speedChanged =
         h.on && std::fabs(a.speed - h.last_speed) > 1e-4;
-    // Detect discontinuous seeks or short-loop wraps (even under 350ms) by
-    // comparing `at` against where the previous frame would have advanced.
-    const double expectedAt = prevWanted + dt * a.speed;
+    // Detect discontinuous seeks or loop wraps using timeline delta rather than
+    // wall-clock frame time so GPU/video hitches never cause false audio flushes.
+    const double expectedAt = prevWanted + deltaNow * a.speed;
     const bool jumped =
-        prevWanted >= 0.0 && std::fabs(at - expectedAt) > 0.08;
-    // Give GStreamer time to settle an async flushing seek before polling drift,
-    // but never suppress explicit jumps or speed changes.
+        prevWanted >= 0.0 &&
+        (timeJumped || std::fabs(at - expectedAt) > 0.08);
+    // Once a clip's audio stream reaches EOS earlier than its visual duration,
+    // stay quiet until the playhead wraps/seeks back inside the audio stream.
+    if (h.eos && h.on && !jumped && !speedChanged) {
+      const bool stillPastEos =
+          a.speed >= 0.0 ? (at >= h.eos_at - 0.05) : (at <= h.eos_at + 0.05);
+      if (stillPastEos) continue;
+    }
+    // Skip a redundant flushing seek when a freshly prerolled playbin is already
+    // positioned at t=0 at 1x speed.
+    const bool freshAtZero = !h.started && !h.eos && at <= 0.03 &&
+                             std::fabs(a.speed - 1.0) <= 1e-4;
     const bool settling =
         h.on && h.has_seeked &&
-        (clockNow - h.seeked_at) < std::chrono::milliseconds(350);
+        (clockNow - h.seeked_at) < std::chrono::milliseconds(500);
     const bool dueQuery =
         h.queried_at == std::chrono::steady_clock::time_point{} ||
-        (clockNow - h.queried_at) >= std::chrono::milliseconds(100);
-    bool needSeek = !h.on || jumped || speedChanged;
-    if (!needSeek && !settling && dueQuery) {
+        (clockNow - h.queried_at) >= std::chrono::milliseconds(150);
+    bool needSeek = (!h.on && !freshAtZero) || jumped || speedChanged;
+    if (!needSeek && h.on && !settling && !asyncInFlight && dueQuery) {
       gint64 is = -1;
       const bool where =
           gst_element_query_position(h.bin, GST_FORMAT_TIME, &is);
       h.queried_at = clockNow;
-      const double drift =
-          where ? std::fabs((double)is / GST_SECOND - at) : 0.0;
-      needSeek = !where || drift > 0.15;
+      if (where) {
+        const double drift = std::fabs((double)is / GST_SECOND - at);
+        // Allow up to 250ms output/DSP latency (e.g. Bluetooth/AirPods) before
+        // forcing a flushing re-seek.
+        needSeek = drift > 0.25;
+      }
     }
     if (needSeek) {
-      if (!h.on) {
-        // Poll preroll without blocking the render thread; retry on the next beat
-        // until playbin reaches PAUSED so the initial seek lands cleanly.
-        GstState curState = GST_STATE_VOID_PENDING;
-        GstState pendingState = GST_STATE_VOID_PENDING;
-        const GstStateChangeReturn st =
-            gst_element_get_state(h.bin, &curState, &pendingState, 0);
-        if (st == GST_STATE_CHANGE_FAILURE) continue;
-        if (st == GST_STATE_CHANGE_ASYNC || curState < GST_STATE_PAUSED) {
-          continue;
-        }
-      }
       const double rate =
           a.speed < 0.0 ? -std::max(1e-3, std::fabs(a.speed))
                         : std::max(1e-3, std::fabs(a.speed));
-      h.last_speed = a.speed;
-      if (rate < 0.0) {
-        gst_element_seek(
-            h.bin, rate, GST_FORMAT_TIME,
-            (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
-            GST_SEEK_TYPE_SET, (gint64)(std::max(0.0, a.from) * GST_SECOND),
-            GST_SEEK_TYPE_SET, (gint64)(at * GST_SECOND));
-      } else {
-        gst_element_seek(
-            h.bin, rate, GST_FORMAT_TIME,
-            (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
-            GST_SEEK_TYPE_SET, (gint64)(at * GST_SECOND), GST_SEEK_TYPE_NONE,
-            -1);
+      const bool seekOk = seek_heard(h.bin, a, at, rate);
+      if (seekOk) {
+        h.last_speed = a.speed;
+        h.has_seeked = true;
+        h.eos = false;
+        h.eos_at = -1.0;
+        h.seeked_at = clockNow;
+        h.queried_at = clockNow;
+        h.async_since = clockNow;
+      } else if (h.eos) {
+        // Pipeline is stuck at EOS and refused to seek back; rebuild cleanly.
+        schedule_heard_retry(h, clockNow);
+        continue;
       }
-      h.has_seeked = true;
-      h.seeked_at = clockNow;
-      h.queried_at = clockNow;
     }
     // playbin's own volume, where 1 is unchanged. Only update GObject property
     // when volume changes materially to avoid per-frame GLib lock churn.
@@ -567,7 +754,27 @@ void heard(const std::map<const void*, Stage::Sound>& told,
       g_object_set(h.bin, "volume", vol, nullptr);
       h.last_volume = vol;
     }
-    if (!h.on) gst_element_set_state(h.bin, GST_STATE_PLAYING), h.on = true;
+    if (!h.on) {
+      const GstStateChangeReturn playSt =
+          gst_element_set_state(h.bin, GST_STATE_PLAYING);
+      if (playSt == GST_STATE_CHANGE_FAILURE) {
+        bool err = false;
+        drain_heard_bus(h, &err, nullptr);
+        if (!err) {
+          report_runtime_error("gstreamer",
+                               "audio playback failed to start");
+        }
+        schedule_heard_retry(h, clockNow);
+        continue;
+      }
+      h.on = true;
+      h.started = true;
+      h.last_speed = a.speed;
+      h.retries = 0;
+      h.retry_after = {};
+    } else if (curState == GST_STATE_PLAYING && !asyncInFlight) {
+      h.retries = 0;
+    }
   }
 }
 

@@ -30,18 +30,28 @@ struct Heard {
   std::string audio_fx;
   // True while the player is playing.
   bool on = false;
+  // True once this player has started playing or been sought past initial preroll.
+  bool started = false;
   // True once an async seek was issued; guards against re-seeking every frame
   // while GStreamer finishes flushing the previous seek.
   bool has_seeked = false;
+  // True once GStreamer reported EOS for the current playback pass.
+  bool eos = false;
+  double eos_at = -1.0;
+  // Backoff state for automatic recovery after a transient GStreamer/CoreAudio error.
+  int retries = 0;
+  std::chrono::steady_clock::time_point retry_after{};
   std::chrono::steady_clock::time_point seeked_at{};
+  // Timestamp when an ASYNC state transition was first observed (watchdog for wedged pipelines).
+  std::chrono::steady_clock::time_point async_since{};
   // Last time gst_element_query_position was polled to throttle per-frame IPC.
   std::chrono::steady_clock::time_point queried_at{};
   // Last volume applied to playbin via g_object_set; negative means unset.
   double last_volume = -1.0;
   // Last speed applied to playbin so live speed changes trigger an immediate re-seek.
   double last_speed = 0.0;
-  // Wall-clock time of the previous frame update for discontinuous jump detection.
-  std::chrono::steady_clock::time_point last_frame_at{};
+  // Previous timeline time `now` for render-hitch-immune jump detection.
+  double last_now = -1.0;
   // The position in the file, in seconds, that the current time gives. It is -1
   // when the sound is not to be heard.
   double wanted = -1.0;
@@ -49,6 +59,10 @@ struct Heard {
 
 // Stops and releases the player of `h`, if it has one.
 void heard_off(Heard& h);
+
+// Pauses all active players, drains bus errors, and releases players for layers
+// that are no longer registered in `s.sounding`.
+void heard_pause(const Stage& s, std::map<const void*, Heard>& all);
 
 // True only on the calling thread while heard_told() is collecting live-playback
 // sound descriptors (so video_sound can skip full-duration export sampling).

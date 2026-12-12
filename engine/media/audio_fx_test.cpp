@@ -1,12 +1,16 @@
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <thread>
 #include <vector>
 
+#include "base/runtime_errors.h"
 #include "media/audio_fx.h"
 #include "media/sound_playback.h"
 
@@ -159,6 +163,113 @@ TEST(AudioFx, RendersWavOfflineThroughGStreamerDspAndVolumeKeyframes) {
   frozen.speed = 0.0;
   EXPECT_FALSE(audio_render_wav({frozen}, 1.0, outWav.generic_string(), 48000));
   EXPECT_FALSE(audio_render_wav({}, 1.0, outWav.generic_string(), 48000));
+}
+
+TEST(SoundPlayback, LiveHeardStartsResumesRecoversEosAndResistsRenderHitches) {
+  const auto dir = std::filesystem::temp_directory_path();
+  const auto srcWav = dir / "motolii_test_live_heard.wav";
+  struct Cleanup {
+    std::filesystem::path p;
+    ~Cleanup() {
+      std::error_code ec;
+      std::filesystem::remove(p, ec);
+    }
+  } cleanup{srcWav};
+  ASSERT_TRUE(write_sine_wav(srcWav, 48000, 0.5, 440.0));
+
+  int keyA = 1;
+  int keyFar = 2;
+  // Use gain=0.0 so the test stays silent on desktop speakers while still
+  // exercising the real GStreamer playbin3/audio-sink state machine.
+  Stage::Sound clip{srcWav.generic_string(), 0.0, 0.5, 1.0, 0.0, 0.0, 0.5, 0.0};
+  Stage::Sound farClip{
+      srcWav.generic_string(), 0.0, 0.5, 1.0, 0.0, 10.0, 0.5, 0.0};
+  std::map<const void*, Stage::Sound> told{{&keyA, clip}, {&keyFar, farClip}};
+  std::map<const void*, Heard> all;
+
+  // 1. Cold start at t=0: far clip stays unallocated, active clip prerolls and plays.
+  double now = 0.0;
+  for (int i = 0; i < 80 && !all[&keyA].on; ++i) {
+    heard(told, all, now, true);
+    if (!all[&keyA].on) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(16));
+      now += 0.016;
+    }
+  }
+  ASSERT_TRUE(all[&keyA].on);
+  ASSERT_NE(all[&keyA].bin, nullptr);
+  EXPECT_EQ(all[&keyFar].bin, nullptr);
+
+  // 2. Render hitch (120ms wall sleep while timeline advances 16ms) must NOT
+  // trigger a spurious jump/flush seek.
+  const auto seekedBeforeHitch = all[&keyA].seeked_at;
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  now += 0.016;
+  heard(told, all, now, true);
+  EXPECT_EQ(all[&keyA].seeked_at, seekedBeforeHitch);
+
+  // 3. Pause via heard_pause prunes removed layers and pauses active ones.
+  Stage dummyStage{};
+  dummyStage.sounding[&keyA] = [&]() { return clip; };
+  heard_pause(dummyStage, all);
+  EXPECT_FALSE(all[&keyA].on);
+  EXPECT_EQ(all.count(&keyFar), 0u);
+
+  // 4. Resume mid-clip (t=0.25) and verify playback resumes cleanly.
+  told.erase(&keyFar);
+  now = 0.25;
+  for (int i = 0; i < 60 && !all[&keyA].on; ++i) {
+    heard(told, all, now, true);
+    if (!all[&keyA].on) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(16));
+      now += 0.016;
+    }
+  }
+  ASSERT_TRUE(all[&keyA].on);
+
+  // 5. Play past EOS, then loop back to t=0.05 and confirm it resumes playing.
+  std::this_thread::sleep_for(std::chrono::milliseconds(350));
+  heard(told, all, 0.49, true);
+  heard(told, all, 0.05, true);
+  EXPECT_TRUE(all[&keyA].on);
+  EXPECT_FALSE(all[&keyA].eos);
+
+  // 6. Bus error tears down broken pipeline, reports runtime error, and retries.
+  const uint64_t errsBefore = runtime_error_count();
+  ASSERT_NE(all[&keyA].bin, nullptr);
+  if (GstBus* bus = gst_element_get_bus(all[&keyA].bin)) {
+    GError* gerr = g_error_new_literal(GST_CORE_ERROR, GST_CORE_ERROR_FAILED,
+                                       "simulated audio device disconnect");
+    gst_bus_post(bus, gst_message_new_error(GST_OBJECT(all[&keyA].bin), gerr,
+                                            "test"));
+    g_error_free(gerr);
+    gst_object_unref(bus);
+  }
+  heard(told, all, 0.07, true);
+  EXPECT_GT(runtime_error_count(), errsBefore);
+  EXPECT_EQ(all[&keyA].bin, nullptr);
+  EXPECT_FALSE(all[&keyA].on);
+
+  // After retry backoff (250ms), heard() rebuilds and resumes automatically.
+  std::this_thread::sleep_for(std::chrono::milliseconds(270));
+  now = 0.10;
+  for (int i = 0; i < 80 && !all[&keyA].on; ++i) {
+    heard(told, all, now, true);
+    if (!all[&keyA].on) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(16));
+      now += 0.016;
+    }
+  }
+  EXPECT_TRUE(all[&keyA].on);
+  EXPECT_NE(all[&keyA].bin, nullptr);
+
+  // 7. Approaching far clip within 1.5s pre-rolls its player before onset.
+  told[&keyFar] = farClip;
+  heard(told, all, 9.0, true);
+  EXPECT_NE(all[&keyFar].bin, nullptr);
+  EXPECT_FALSE(all[&keyFar].on);
+
+  for (auto& [_, h] : all) heard_off(h);
 }
 
 }  // namespace
