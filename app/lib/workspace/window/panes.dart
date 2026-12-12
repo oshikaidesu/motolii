@@ -218,6 +218,7 @@ class _PanesState extends State<Panes> {
     if (hadPrev) {
       _fronted = null;
       _dockOpened = null;
+      _splitToggle = null;
       _layoutResetCount = ws.layoutResetCount;
       final hadDynamic = _dynamicPanes.isNotEmpty;
       _dynamicPanes.clear();
@@ -254,6 +255,7 @@ class _PanesState extends State<Panes> {
 
   (String, int)? _fronted;
   (Pane, String?, int)? _dockOpened;
+  (String, String, int)? _splitToggle;
   int _layoutResetCount = 0;
   final _dynamicPanes = <String, Pane>{};
   final _overflowMenu = PaneOverflowMenuController();
@@ -476,6 +478,62 @@ class _PanesState extends State<Panes> {
       _dockOpened = d;
       _openDynamicTab(d.$1, onPane: d.$2);
     }
+    if (_ws!.layout.splitToggle case final sp? when sp != _splitToggle) {
+      _splitToggle = sp;
+      _toggleSplitPane(sp.$1, beside: sp.$2);
+    }
+  }
+
+  bool _isSplitSideBySide(String pane, String beside) {
+    final item = _layout.findDockingItem(pane);
+    final anchor = _layout.findDockingItem(beside);
+    if (item == null || anchor == null) return false;
+    final itemTabs = _layout.findDockingTabsWithItem(pane);
+    final anchorTabs = _layout.findDockingTabsWithItem(beside);
+    if (itemTabs != null &&
+        anchorTabs != null &&
+        identical(itemTabs, anchorTabs)) {
+      return false;
+    }
+    return true;
+  }
+
+  void _toggleSplitPane(String paneName, {required String beside}) {
+    final existing = _layout.findDockingItem(paneName);
+    if (existing != null && _isSplitSideBySide(paneName, beside)) {
+      _layout.removeItem(item: existing);
+      _toFront(beside);
+      _syncOpenTabs();
+      return;
+    }
+    final DropArea? anchor =
+        _layout.findDockingTabsWithItem(beside) ??
+        _layout.findDockingItem(beside);
+    if (anchor == null) {
+      _toFront(paneName);
+      return;
+    }
+    if (existing != null) {
+      _layout.moveItem(
+        draggedItem: existing,
+        targetArea: anchor,
+        dropPosition: DropPosition.right,
+      );
+      _toFront(beside);
+      _toFront(paneName);
+      _syncOpenTabs();
+      return;
+    }
+    final pane = widget.panes.where((p) => p.name == paneName).firstOrNull;
+    if (pane == null) return;
+    _layout.addItemOn(
+      newItem: _item(pane, closable: true),
+      targetArea: anchor,
+      dropPosition: DropPosition.right,
+    );
+    _toFront(beside);
+    _toFront(paneName);
+    _syncOpenTabs();
   }
 
   void _syncOpenTabs() {
@@ -492,7 +550,10 @@ class _PanesState extends State<Panes> {
     }
 
     walk(_layout.root);
-    _ws?.syncOpenTabs(ids);
+    _ws?.layout.syncOpenTabs(
+      ids,
+      twoViews: _isSplitSideBySide('Camera View', 'Stage'),
+    );
   }
 
   void _openDynamicTab(Pane pane, {String? onPane}) {

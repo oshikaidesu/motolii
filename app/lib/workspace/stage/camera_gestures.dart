@@ -520,13 +520,13 @@ class CameraGestures extends ChangeNotifier {
           p != null && (p - local).distance <= reach;
       final canGrabHandles = selected || wholeFrame;
       final String by;
-      if (canGrabHandles && on(rollKnob, 14) && look != null) {
+      if (canGrabHandles && on(rollKnob, 18) && look != null) {
         by = 'gizmo roll';
       } else if (canGrabHandles &&
-          frame.any((p) => on(p, 14)) &&
+          frame.any((p) => on(p, 16)) &&
           look != null) {
         by = 'gizmo frame';
-      } else if ((canGrabHandles && on(look, 12)) ||
+      } else if ((canGrabHandles && on(look, 14)) ||
           (wholeFrame &&
               frame.length == 4 &&
               (Path()..addPolygon(frame, true)).contains(local))) {

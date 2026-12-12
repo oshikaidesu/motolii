@@ -222,6 +222,26 @@ List<Widget> settingsPageSections({
     ],
     SettingsPage.workspace => [
       _SettingsSection(
+        title: 'Startup',
+        children: [
+          selectRow(
+            'On Launch',
+            subtitle: 'Skip the Home screen to jump straight into editing',
+            value: WindowFile.startupAction,
+            options: const [
+              ('home', 'Show Home'),
+              ('last', 'Open Last Project'),
+              ('new', 'New Project'),
+            ],
+            onSelected: (v) {
+              WindowFile.startupAction = v;
+              onChanged();
+            },
+          ),
+        ],
+      ),
+      SizedBox(height: Shape.s(14)),
+      _SettingsSection(
         title: 'Language',
         children: [
           Padding(

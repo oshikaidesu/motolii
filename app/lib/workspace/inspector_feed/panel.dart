@@ -44,7 +44,7 @@ import 'package:motolii/workspace/dock/common/shelf_add.dart' show shelfTaken;
 import 'package:motolii/workspace/state/media/shelf_items.dart'
     show shelfBucketForCode, shelfLabelForBucket, shelfPromoteTemporary;
 import 'package:motolii/workspace/stage/camera_gestures.dart'
-    show cameraReleaseTarget;
+    show cameraLockTarget, cameraReleaseTarget;
 import 'package:motolii/workspace/state/extensions/custom_panel/custom_panel_service.dart'
     show cardCustomUiOf;
 import 'package:motolii/workspace/state/document/engine_access.dart';
@@ -941,6 +941,18 @@ class _InspectorPanelState extends State<InspectorPane> {
                   StageViewKey.pickTarget,
                   !ws.viewOf(StageViewKey.pickTarget, false),
                 ),
+          onSelectTarget: isMulti || l?.kind != LayerKind.camera
+              ? null
+              : (targetId) {
+                  if (ws.viewOf(StageViewKey.pickTarget, false)) {
+                    ws.setView(StageViewKey.pickTarget, false);
+                  }
+                  if (targetId == null || targetId <= 0) {
+                    cameraReleaseTarget(ws, l!.id);
+                  } else {
+                    cameraLockTarget(ws, l!.id, targetId, keepFraming: true);
+                  }
+                },
           onReleaseTarget: isMulti || l?.kind != LayerKind.camera
               ? null
               : () => cameraReleaseTarget(ws, l!.id),

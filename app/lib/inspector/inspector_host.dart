@@ -134,8 +134,11 @@ class _InspectorHostState extends State<InspectorHost> {
         was.soloDimmed != now.soloDimmed ||
         was.multiOp != now.multiOp ||
         !setEquals(was.mixed, now.mixed) ||
-        !listEquals(was.cardsOff, now.cardsOff)) {
-      // Header or card state changed (e.g. lock/hide/solo, multi-select mode/mixed, or effect eye), so rebuild InspectorScope.
+        !listEquals(was.cardsOff, now.cardsOff) ||
+        oldWidget.actions.pickingTarget != widget.actions.pickingTarget ||
+        oldWidget.actions.pickingProp != widget.actions.pickingProp ||
+        oldWidget.actions.propPickActive != widget.actions.propPickActive) {
+      // Header, card, or interactive picker state changed, so rebuild InspectorScope.
       _tick++;
     }
     _wire(doc);

@@ -123,10 +123,27 @@ class PanelLayout {
   /// Set of pane names currently open in the docking layout (kept in sync by `Panes`).
   Set<String> openTabs = const {};
 
+  /// True while `Camera View` is docked side-by-side in a separate split from `Stage`.
+  bool isTwoViews = false;
+
   /// Records the set of pane names currently mounted in the docking layout.
-  void syncOpenTabs(Set<String> ids) {
-    if (openTabs.length == ids.length && openTabs.containsAll(ids)) return;
+  void syncOpenTabs(Set<String> ids, {bool twoViews = false}) {
+    if (openTabs.length == ids.length &&
+        openTabs.containsAll(ids) &&
+        isTwoViews == twoViews) {
+      return;
+    }
     openTabs = Set.unmodifiable(ids);
+    isTwoViews = twoViews;
+    _onFronted();
+  }
+
+  /// Request to toggle [pane] side-by-side next to [beside] (used by Two Views).
+  (String, String, int)? splitToggle;
+
+  /// Toggles [pane] open in a side-by-side split beside [beside].
+  void toggleSplitPane(String pane, {required String beside}) {
+    splitToggle = (pane, beside, (splitToggle?.$3 ?? 0) + 1);
     _onFronted();
   }
 

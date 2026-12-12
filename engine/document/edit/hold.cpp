@@ -850,13 +850,15 @@ bool doc_carry(Doc& d, const char* by, double a, double b) {
                               h.from[" cf_uz"]};
     const double hw = h.from[" cf_hw"], hh = h.from[" cf_hh"];
     // Unproject composition pixel (a, b) through the active stage camera.
+    // Use ndcZ = 0.0 (not +1.0) for the second point because Filament's
+    // perspective projection uses an infinite far plane where ndcZ = +1 has w = 0.
     const double ndcX = (2.0 * a / double(st.w)) - 1.0;
     const double ndcY = 1.0 - (2.0 * b / double(st.h));
     const math::mat4 P =
         st.desk.active ? st.desk.was : st.camera->getProjectionMatrix();
     const math::mat4 invVP = inverse(P * st.camera->getViewMatrix());
     const math::double4 pNear = invVP * math::double4{ndcX, ndcY, -1.0, 1.0};
-    const math::double4 pFar = invVP * math::double4{ndcX, ndcY, 1.0, 1.0};
+    const math::double4 pFar = invVP * math::double4{ndcX, ndcY, 0.0, 1.0};
     if (std::fabs(pNear.w) > 1e-9 && std::fabs(pFar.w) > 1e-9) {
       const math::double3 o = pNear.xyz / pNear.w;
       const math::double3 dir = (pFar.xyz / pFar.w) - o;

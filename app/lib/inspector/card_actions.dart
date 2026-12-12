@@ -96,6 +96,7 @@ class CardActions {
     this.cardCustomContent,
     this.pickingTarget = false,
     this.onPickTarget,
+    this.onSelectTarget,
     this.onReleaseTarget,
     this.onSelectLayer,
     this.onDetachAudio,
@@ -260,6 +261,9 @@ class CardActions {
 
   /// Toggles Stage Z-target pick mode for the inspected camera.
   final VoidCallback? onPickTarget;
+
+  /// Locks the inspected camera onto [targetId] (keeping framing) or releases when null.
+  final void Function(int? targetId)? onSelectTarget;
 
   /// Releases the inspected camera's Z-target without jumping its world framing.
   final VoidCallback? onReleaseTarget;

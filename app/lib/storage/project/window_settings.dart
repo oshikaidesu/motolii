@@ -121,6 +121,16 @@ abstract final class WindowFile {
   static String? get lastProject => get('LastProject');
   static set lastProject(String? v) => set('LastProject', v);
 
+  /// What happens on launch: `'home'` (show Home), `'last'` (skip Home and reopen last project),
+  /// or `'new'` (skip Home and open a new untitled project).
+  static String get startupAction {
+    final v = get('StartupAction');
+    return (v == 'last' || v == 'new') ? v! : 'home';
+  }
+
+  static set startupAction(String v) =>
+      set('StartupAction', (v == 'last' || v == 'new') ? v : null);
+
   /// Preferred app language (`'auto'`/null follows OS locale, or ISO 639-1 like `'en'`, `'ja'`).
   static String? get language => get('Language');
   static set language(String? v) =>

@@ -54,7 +54,8 @@ void main() {
         WidgetsApp(
           color: DarkGrey.black,
           debugShowCheckedModeBanner: false,
-          builder: (c, _) => Workspace(document: motoliiDoc),
+          builder: (c, _) =>
+              Workspace(document: motoliiDoc, skipHome: motoliiSkipHome),
         ),
       );
     },

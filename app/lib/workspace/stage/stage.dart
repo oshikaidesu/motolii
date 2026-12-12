@@ -173,8 +173,11 @@ class _StageState extends State<_Stage> {
                       key: const ValueKey('ws-stage-two-views-toggle'),
                       label: 'Two Views',
                       icon: StageIcon.show,
-                      on: ws.layout.openTabs.contains('Camera View'),
-                      onTap: () => ws.front('Camera View'),
+                      on: ws.layout.isTwoViews,
+                      onTap: () => ws.layout.toggleSplitPane(
+                        'Camera View',
+                        beside: 'Stage',
+                      ),
                     ),
                     SizedBox(width: Shape.s(6)),
                     Toggle(

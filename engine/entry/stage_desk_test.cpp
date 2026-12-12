@@ -467,6 +467,23 @@ TEST(StageDesk, BoxcamBlendShiftLockedHoldAndCameraFrameInvariants) {
   EXPECT_FALSE(doc_hold(d, camA));
   ASSERT_TRUE(doc_set(d, camA, "lock", 0.0));
   EXPECT_TRUE(doc_hold(d, camA));
+
+  // 4. Perspective cam_frame & cam_roll unprojection must work under Filament's
+  //    infinite far plane (ndcZ=0 finite point, never ndcZ=+1 where w=0).
+  ASSERT_TRUE(doc_set(d, camA, "shift_x", 0.0));
+  ASSERT_TRUE(doc_set(d, camA, "shift_y", 0.0));
+  env.Sync(0.0);
+  const double distBefore = doc_number(d, camA, "distance", 0.0, 1.0);
+  EXPECT_TRUE(doc_carry(d, "cam_frame", double(s.w) * 0.75, double(s.h) * 0.25));
+  EXPECT_TRUE(doc_carry(d, "cam_frame", double(s.w) * 0.90, double(s.h) * 0.10));
+  EXPECT_GT(doc_number(d, camA, "distance", 0.0, 1.0), distBefore + 0.05);
+  d.held = DocHeld{};
+  EXPECT_TRUE(doc_hold(d, camA));
+  const double rotBefore = doc_number(d, camA, "rotate", 0.0, 0.0);
+  EXPECT_TRUE(doc_carry(d, "cam_roll", double(s.w) * 0.50, double(s.h) * 0.20));
+  EXPECT_TRUE(doc_carry(d, "cam_roll", double(s.w) * 0.70, double(s.h) * 0.50));
+  EXPECT_GT(std::fabs(doc_number(d, camA, "rotate", 0.0, 0.0) - rotBefore),
+            10.0);
   d.held = DocHeld{};
 }
 

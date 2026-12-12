@@ -101,5 +101,14 @@ String get motoliiDoc {
   return slashed('${projectsDir.path}/Untitled.motolii');
 }
 
+/// True when the launch explicitly targeted a document (`MOTOLII_DOC`) or set
+/// `MOTOLII_SKIP_HOME=1` so the Home screen is bypassed immediately.
+bool get motoliiSkipHome {
+  const given = String.fromEnvironment('MOTOLII_DOC');
+  if (given.isNotEmpty) return true;
+  if ((Platform.environment['MOTOLII_DOC'] ?? '').isNotEmpty) return true;
+  return Platform.environment['MOTOLII_SKIP_HOME'] == '1';
+}
+
 /// The separator of a PATH value's folders.
 final String pathSeparator = Platform.isWindows ? ';' : ':';

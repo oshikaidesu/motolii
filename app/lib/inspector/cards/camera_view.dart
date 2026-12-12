@@ -17,6 +17,8 @@ import 'package:motolii/skin/tokens.dart';
 import 'package:motolii/skin/window_tokens.dart';
 import 'package:motolii/widgets/primitives/controls.dart'
     show Chip, ChipLook, Pressable;
+import 'package:motolii/widgets/primitives/disclosure_triangle.dart';
+import 'package:motolii/widgets/primitives/list_select.dart';
 
 const _rotateXId = '${InspectorKey.valuePrefix}rotate_x';
 const _rotateYId = '${InspectorKey.valuePrefix}rotate_y';
@@ -87,6 +89,7 @@ class CameraBody extends StatelessWidget {
             _TargetBar(
               targetId: targetChoice?.id,
               targetName: targetChoice?.name,
+              choices: [(0, 'Free'), for (final c in choices) (c.id, c.name)],
               missing: missing,
               hasOffset: hasOffset,
               keyState: targetKey,
@@ -98,6 +101,7 @@ class CameraBody extends StatelessWidget {
                 doc.setKey(_targetId, next);
               },
               onCenter: () => doc.setMany({_xId: 0.0, _yId: 0.0, _zId: 0.0}),
+              onSelect: doc.actions.onSelectTarget,
               onPick: doc.actions.onPickTarget,
               onRelease: doc.actions.onReleaseTarget,
             ),
@@ -147,23 +151,27 @@ class _TargetBar extends StatelessWidget {
   const _TargetBar({
     required this.targetId,
     required this.targetName,
+    required this.choices,
     required this.missing,
     required this.hasOffset,
     required this.keyState,
     required this.picking,
     required this.onToggleKey,
     required this.onCenter,
+    required this.onSelect,
     required this.onPick,
     required this.onRelease,
   });
   final int? targetId;
   final String? targetName;
+  final List<(int, String)> choices;
   final bool missing;
   final bool hasOffset;
   final KeyframeState keyState;
   final bool picking;
   final VoidCallback onToggleKey;
   final VoidCallback onCenter;
+  final void Function(int? targetId)? onSelect;
   final VoidCallback? onPick;
   final VoidCallback? onRelease;
 
@@ -235,6 +243,41 @@ class _TargetBar extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyles.micro(Grey.g91).bold,
+                  )
+                : onSelect != null
+                ? ListSelect<int>(
+                    value: locked ? targetId! : 0,
+                    options: choices,
+                    onChanged: (id) => onSelect!(id == 0 ? null : id),
+                    itemHeight: Shape.z(22),
+                    minWidth: Shape.z(140),
+                    builder: (_, st, _) => Row(
+                      children: [
+                        Text('Track', style: TextStyles.micro(Grey.g56)),
+                        SizedBox(width: Shape.s(6)),
+                        Expanded(
+                          child: Text(
+                            missing
+                                ? 'Missing'
+                                : (locked ? targetName! : 'Free'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: missing
+                                ? TextStyles.micro(WindowTokens.alert).bold
+                                : locked
+                                ? TextStyles.micro(Grey.g91).bold
+                                : TextStyles.micro(
+                                    st.isHovered ? Grey.g91 : Grey.g63,
+                                  ),
+                          ),
+                        ),
+                        SizedBox(width: Shape.s(4)),
+                        DisclosureTriangle(
+                          open: true,
+                          hot: st.isOpen || st.isHovered,
+                        ),
+                      ],
+                    ),
                   )
                 : Row(
                     children: [

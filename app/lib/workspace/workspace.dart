@@ -22,7 +22,7 @@ import 'package:motolii/widgets/overlays/action_hints.dart'
     show ActionHint, ActionHintsController;
 import 'package:motolii/storage/project/flutter_reload.dart'
     show consumeRestartResume, saveRestartResume, triggerFlutterReload;
-import 'package:motolii/storage/io/disk.dart' show parentFolderOf;
+import 'package:motolii/storage/io/disk.dart' show existsFile, parentFolderOf;
 import 'package:motolii/storage/project/motolii_pack.dart'
     show isMotoliiPackPath;
 import 'package:motolii/storage/io/pasteboard_files.dart'
@@ -81,10 +81,18 @@ import 'package:motolii/workspace/window/settings/settings_popover.dart';
 import 'package:motolii/workspace/window/zoom.dart';
 
 class Workspace extends StatefulWidget {
-  const Workspace({super.key, this.document, this.extra = const []});
+  const Workspace({
+    super.key,
+    this.document,
+    this.skipHome = false,
+    this.extra = const [],
+  });
 
   /// When null, the window opens a new untitled project.
   final String? document;
+
+  /// Bypass the Home screen on launch (e.g. `MOTOLII_DOC` or `MOTOLII_SKIP_HOME=1`).
+  final bool skipHome;
 
   /// Extra panes that join the Inspector's tabs.
   final List<Pane> extra;
@@ -129,8 +137,27 @@ class WorkspaceState extends State<Workspace> {
       if (p.paths.isNotEmpty) _addDroppedPaths(p.paths);
     });
     final resumed = consumeRestartResume();
-    final doc = resumed?.doc ?? widget.document ?? untitledProjectPath();
-    home = resumed?.home ?? true;
+    final startup = WindowFile.startupAction;
+    final String doc;
+    if (resumed != null) {
+      home = resumed.home;
+      doc = resumed.doc ?? widget.document ?? untitledProjectPath();
+    } else if (widget.skipHome) {
+      home = false;
+      doc = widget.document ?? untitledProjectPath();
+    } else if (startup == 'last') {
+      home = false;
+      final last = WindowFile.lastProject;
+      doc = (last != null && existsFile(last))
+          ? last
+          : (widget.document ?? untitledProjectPath());
+    } else if (startup == 'new') {
+      home = false;
+      doc = untitledProjectPath();
+    } else {
+      home = true;
+      doc = widget.document ?? untitledProjectPath();
+    }
     _join(doc);
     drainOpenedFiles().then((paths) {
       if (mounted && paths.isNotEmpty) _addDroppedPaths(paths);
@@ -618,7 +645,7 @@ class WorkspaceState extends State<Workspace> {
         }
       },
     );
-    WindowFile.lastProject = doc;
+    if (!home) WindowFile.lastProject = doc;
     // The menus belong to the open project.
     setState(() {});
   }
@@ -695,7 +722,11 @@ class WorkspaceState extends State<Workspace> {
                       lastProject: WindowFile.lastProject,
                       onOpen: (d) {
                         setState(() => home = false);
-                        if (d != documentPath || !projectOpen(ws)) open(d);
+                        if (d != documentPath || !projectOpen(ws)) {
+                          open(d);
+                        } else {
+                          WindowFile.lastProject = d;
+                        }
                       },
                       onExport: _exportFrom,
                       onNew: () {
@@ -714,59 +745,63 @@ class WorkspaceState extends State<Workspace> {
                 ),
               if (settings && !home)
                 Positioned.fill(
-                  child: Shortcuts(
-                    shortcuts: {
-                      const SingleActivator(LogicalKeyboardKey.escape):
-                          const DismissIntent(),
-                      SingleActivator(
-                        LogicalKeyboardKey.period,
-                        meta: hostIsMacOS,
-                        control: !hostIsMacOS,
-                      ): const DismissIntent(),
-                    },
-                    child: Actions(
-                      actions: {
-                        DismissIntent: ImeSafeDismissAction(
-                          () => setState(() => settings = false),
-                        ),
+                  child: Overlay.wrap(
+                    child: Shortcuts(
+                      shortcuts: {
+                        const SingleActivator(LogicalKeyboardKey.escape):
+                            const DismissIntent(),
+                        SingleActivator(
+                          LogicalKeyboardKey.period,
+                          meta: hostIsMacOS,
+                          control: !hostIsMacOS,
+                        ): const DismissIntent(),
                       },
-                      child: FocusScope(
-                        autofocus: true,
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: ExcludeFocus(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => setState(() => settings = false),
-                                  child: ColoredBox(
-                                    color: Grey.g00.withValues(alpha: .45),
+                      child: Actions(
+                        actions: {
+                          DismissIntent: ImeSafeDismissAction(
+                            () => setState(() => settings = false),
+                          ),
+                        },
+                        child: FocusScope(
+                          autofocus: true,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: ExcludeFocus(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () =>
+                                        setState(() => settings = false),
+                                    child: ColoredBox(
+                                      color: Grey.g00.withValues(alpha: .45),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            Center(
-                              child: HomeSettingsPopover(
-                                folder:
-                                    WindowFile.projectsFolder ??
-                                    (documentPath != null
-                                        ? parentFolderOf(documentPath!)
-                                        : '.'),
-                                onFolder: () async {
-                                  final folder = await pickFolder(
-                                    prompt: 'Choose projects folder',
-                                  );
-                                  if (folder != null && mounted) {
-                                    WindowFile.projectsFolder = folder;
-                                    setState(() {});
-                                  }
-                                },
-                                onSkin: (name) =>
-                                    setState(() => ColorTheme.wear(name)),
-                                onClose: () => setState(() => settings = false),
+                              Center(
+                                child: HomeSettingsPopover(
+                                  folder:
+                                      WindowFile.projectsFolder ??
+                                      (documentPath != null
+                                          ? parentFolderOf(documentPath!)
+                                          : '.'),
+                                  onFolder: () async {
+                                    final folder = await pickFolder(
+                                      prompt: 'Choose projects folder',
+                                    );
+                                    if (folder != null && mounted) {
+                                      WindowFile.projectsFolder = folder;
+                                      setState(() {});
+                                    }
+                                  },
+                                  onSkin: (name) =>
+                                      setState(() => ColorTheme.wear(name)),
+                                  onClose: () =>
+                                      setState(() => settings = false),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
