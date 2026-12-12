@@ -40,11 +40,13 @@ namespace {
 ThingFx& layer_fx_built(Doc& d, int layer, bool shows) {
   Stage& s = *d.stage;
   const std::string laid = doc_word(d, layer, "blend");
+  const bool blendMoves =
+      doc_keys(d, layer, "blend") > 1 || doc_has_signals(d, layer);
   return thing_fx_built(
       s, d.effects.layerFx[layer],
-      shows                                                     ? ""
-      : laid == "add" || laid == "multiply" || laid == "screen" ? laid
-                                                                : "",
+      shows || blendMoves                                        ? ""
+      : laid == "add" || laid == "multiply" || laid == "screen"  ? laid
+                                                                 : "",
       !shows && doc_layer_stands(d, layer, d.effects.layerFx[layer]), shows);
 }
 

@@ -22,6 +22,7 @@
 #include "document/evaluate/evaluate.h"
 #include "document/evaluate/fx_list.h"
 #include "document/evaluate/material.h"
+#include "document/evaluate/moment_fx.h"
 #include "document/evaluate/place.h"
 #include "document/evaluate/relations.h"
 #include "document/evaluate/value_at.h"
@@ -195,9 +196,9 @@ void layer_words(LayerBuild& build) {
   const std::string& laid = build.laid;
   const bool blendMoves =
       doc_keys(d, layer, "blend") > 1 || doc_has_signals(d, layer);
-  // A layer with effect files of its own is drawn alone as normal. Its blend
-  // mode is applied once the effects are on (screen_fx.h).
-  const bool effected = doc_fx_any_screen(d, layer);
+  // Any layer routed through its own offscreen FX/lighting/grading sheet
+  // (including Each-group FX) is drawn normal internally; blend applies on the sheet.
+  const bool effected = doc_own_fx(d, layer);
   // lay is the blend mode for the GPU, or null when the layer is drawn as
   // normal. That is the case with effects, with no blend mode, with a mode
   // that reads the pixels underneath, or when blend is animated/signaled so

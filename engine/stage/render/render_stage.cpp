@@ -180,6 +180,10 @@ Stage open_stage(int w, int h) {
   s.view_behind->setRenderTarget(stage_make_rt(s, s.behind, depth));
   s.view_behind->setPostProcessingEnabled(false);
   s.view_behind->setScreenSpaceRefractionEnabled(false);
+  // Capture both main (0x01) and 2D/overlay (0x04) layers so backdrop reads
+  // (blends, glass, fill=behind) see 2D layers below; 0x02 stays excluded so
+  // moment_fx can mask out layers at or above the reader.
+  s.view_behind->setVisibleLayers(0xFF, 0x05);
   s.view_overlay = s.engine->createView();
   s.view_overlay->setScene(s.scene);
   s.view_overlay->setCamera(s.camera);
@@ -888,6 +892,9 @@ void stage_set_tone_keep(Stage& s, float on, bool force) {
     if (built.matte || !s.scene->hasEntity(built.thing)) continue;
     const auto at = faces.getInstance(built.thing);
     if (!at) continue;
+    // Post-process-free overlay entities (0x04) render via linear view_overlay
+    // with toneKeep=0; never overwrite them with the main view's toneKeep.
+    if (faces.getLayerMask(at) == 0x04) continue;
     for (size_t k = 0; k < faces.getPrimitiveCount(at); ++k) {
       MaterialInstance* mi = faces.getMaterialInstanceAt(at, k);
       if (!mi) continue;

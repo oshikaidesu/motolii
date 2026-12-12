@@ -247,19 +247,20 @@ bool film(Stage& s, const char* path, int frameCount,
   FILE* to = popen(cmd.c_str(), "w");
   if (!to) return false;
   // Filament keeps the alpha channel through post-processing only in
-  // translucent mode (see View.h); restore and close pipe even if pose() throws.
-  if (said.alpha) s.view->setBlendMode(View::BlendMode::TRANSLUCENT);
+  // translucent mode (see View.h); force OPAQUE when !said.alpha so editor
+  // transparent preview cannot leak into opaque exports, and always restore.
+  const View::BlendMode wasBlend = s.view->getBlendMode();
+  s.view->setBlendMode(said.alpha ? View::BlendMode::TRANSLUCENT
+                                  : View::BlendMode::OPAQUE);
   struct FilmGuard {
     Stage& s;
-    bool alpha;
+    View::BlendMode wasBlend;
     FILE*& pipe;
     ~FilmGuard() {
-      if (alpha)
-        s.view->setBlendMode(s.transparentStage ? View::BlendMode::TRANSLUCENT
-                                                : View::BlendMode::OPAQUE);
+      s.view->setBlendMode(wasBlend);
       if (pipe) pclose(pipe), pipe = nullptr;
     }
-  } filmGuard{s, said.alpha, to};
+  } filmGuard{s, wasBlend, to};
   // Async 4-slot frame writer overlaps CPU unpremultiply + 8.3 MB/frame ffmpeg
   // pipe writes with the GPU rendering the next frame (zero per-frame mallocs).
   struct AsyncPipeWriter {

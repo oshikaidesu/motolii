@@ -11,8 +11,11 @@
 
 #include "base/runtime_errors.h"
 #include "document/document.h"
+#include "document/edit/keys_put.h"
 #include "document/edit/layer_edit.h"
+#include "document/edit/parent.h"
 #include "document/evaluate/evaluate.h"
+#include "document/evaluate/moment_fx.h"
 #include "document/evaluate/shown.h"
 #include "document/match.h"
 #include "document/undo.h"
@@ -188,6 +191,108 @@ TEST(StageDesk, StageFxPreservesOffStageVectorsAndZoomedUvWithoutErrors) {
   live_close(s, live->desk);
   live->desk = nullptr;
   live_close(s, live);
+}
+
+TEST(StageDesk, EachGroupFxNoRackThrashAnimatedCropAndViewBehind2DLayers) {
+  StageDoc env(320, 180);
+  Stage& s = env.stage;
+  Doc& d = *env.doc;
+  ASSERT_NE(s.dawn, nullptr);
+  const uint64_t errBefore = runtime_error_count();
+
+  doc_say(d, 0, "behind", "colour");
+  doc_say(d, 0, "background", "000000");
+
+  // 1. Keyframed crop_left evaluates at `now` (not hardcoded t=0) and stays
+  //    active even when the layer is also matte-clipped (`shaped && cropped`).
+  const int matteLayer = doc_add(d, "shape", "circle");
+  const int croppedLayer = doc_add(d, "shape", "rect");
+  ASSERT_GT(matteLayer, 0);
+  ASSERT_GT(croppedLayer, 0);
+  doc_say(d, matteLayer, "fill", "ffffff");
+  doc_say(d, croppedLayer, "fill", "ff4040");
+  ASSERT_TRUE(doc_set(d, croppedLayer, "clip", 1.0));
+  ASSERT_TRUE(doc_key(d, croppedLayer, "crop_left", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, croppedLayer, "crop_left", 1.0, 0.5));
+  ASSERT_TRUE(doc_key(d, croppedLayer, "clip_feather", 0.0, 0.0));
+  ASSERT_TRUE(doc_key(d, croppedLayer, "clip_feather", 1.0, 12.0));
+  env.Sync(0.0);
+  EXPECT_TRUE(s.scissors.empty());
+  const std::string cutHow0 = d.on_stage.cuts[croppedLayer].how;
+  env.Sync(1.0);
+  EXPECT_FALSE(s.scissors.empty())
+      << "crop_left=0.5 at t=1.0 must stay active alongside shaped matte clip";
+  EXPECT_NE(d.on_stage.cuts[croppedLayer].how, cutHow0)
+      << "keyframed clip_feather must evaluate at `now` instead of t=0";
+
+  // 2. Each-group FX must keep identical `e.st.files` between doc_layer_stands
+  //    and doc_layers_fx (no twice-per-frame rack rebuild thrashing).
+  const std::string fxPath =
+      find_repo_file(env.cwd.prev, "shelves/effects/color/bleach_bypass.wgsl");
+  ASSERT_FALSE(fxPath.empty());
+  const int grp = doc_add(d, "shape", "null");
+  const int grpKid = doc_add(d, "shape", "rect");
+  ASSERT_TRUE(doc_set(d, grp, "start", 0.0));
+  ASSERT_TRUE(doc_set(d, grpKid, "start", 0.0));
+  ASSERT_TRUE(doc_say(d, grp, "group_apply", "each"));
+  ASSERT_TRUE(doc_say(d, grp, "fx", fxPath.c_str()));
+  ASSERT_TRUE(doc_parent(d, grpKid, grp));
+  env.Sync(0.0);
+  auto fxIt = d.effects.layerFx.find(grpKid);
+  ASSERT_NE(fxIt, d.effects.layerFx.end());
+  const std::string filesAfterEval = fxIt->second.st.files;
+  ASSERT_FALSE(filesAfterEval.empty());
+  (void)doc_layer_stands(d, grpKid, fxIt->second);
+  EXPECT_EQ(fxIt->second.st.files, filesAfterEval)
+      << "doc_layer_stands must not drop Each-group FX and thrash e.st.rack";
+
+  // 3. view_behind must include 2D/overlay (0x04) layers so blend=difference
+  //    over a 2D green base produces magenta (white - green), not white.
+  StageDoc blendEnv(160, 90);
+  Stage& bs = blendEnv.stage;
+  Doc& bd = *blendEnv.doc;
+  doc_say(bd, 0, "behind", "colour");
+  doc_say(bd, 0, "background", "000000");
+  const int base2d = doc_add(bd, "shape", "rect");
+  const int top2d = doc_add(bd, "shape", "rect");
+  ASSERT_TRUE(doc_say(bd, base2d, "space", "2d"));
+  ASSERT_TRUE(doc_say(bd, base2d, "fill", "00ff00"));
+  ASSERT_TRUE(doc_say(bd, base2d, "stroke", ""));
+  ASSERT_TRUE(doc_set(bd, base2d, "wide", 4.0));
+  ASSERT_TRUE(doc_set(bd, base2d, "size", 4.0));
+  ASSERT_TRUE(doc_say(bd, top2d, "space", "2d"));
+  ASSERT_TRUE(doc_say(bd, top2d, "fill", "ffffff"));
+  ASSERT_TRUE(doc_say(bd, top2d, "stroke", ""));
+  ASSERT_TRUE(doc_set(bd, top2d, "wide", 4.0));
+  ASSERT_TRUE(doc_set(bd, top2d, "size", 4.0));
+  ASSERT_TRUE(doc_say(bd, top2d, "blend", "difference"));
+  blendEnv.Sync(0.0);
+
+  Live* live = live_open(bs, 160, 90);
+  ASSERT_NE(live, nullptr);
+  live_draw(bs, live);
+  bs.dawn->wait_idle();
+  const int slot = (live->next + Live::N - 1) % Live::N;
+  std::vector<uint8_t> rgba(160u * 90u * 4u, 0);
+  ASSERT_TRUE(bs.dawn->readback_rgba8(live->shared[slot], 160, 90, rgba.data()));
+  const size_t mid = (45u * 160u + 80u) * 4u;
+  EXPECT_GT(rgba[mid + 0], 180)
+      << "difference(white, 2D green) should keep high R; got RGB="
+      << (int)rgba[mid + 0] << "," << (int)rgba[mid + 1] << ","
+      << (int)rgba[mid + 2];
+  EXPECT_LT(rgba[mid + 1], 80)
+      << "difference(white, 2D green) must see 2D green in view_behind and "
+         "subtract G; got RGB="
+      << (int)rgba[mid + 0] << "," << (int)rgba[mid + 1] << ","
+      << (int)rgba[mid + 2];
+  EXPECT_GT(rgba[mid + 2], 180)
+      << "difference(white, 2D green) should keep high B; got RGB="
+      << (int)rgba[mid + 0] << "," << (int)rgba[mid + 1] << ","
+      << (int)rgba[mid + 2];
+  live_close(bs, live);
+
+  EXPECT_EQ(runtime_error_count(), errBefore)
+      << last_runtime_error().runtime << ": " << last_runtime_error().message;
 }
 
 }  // namespace

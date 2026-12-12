@@ -161,6 +161,62 @@ int motolii_export(Motolii* m, const char* mp4) {
                    m->d->video_export.cancelled.load(std::memory_order_relaxed);
           };
         }
+        // Isolate export from live Stage editor state (desk preview, dynamic
+        // resolution, transparent checkerboard, 3D orbital camera, solo group,
+        // and real-time clock video stepping) so export matches comp 1:1.
+        struct ExportRenderGuard {
+          Stage& s;
+          Doc& d;
+          uint32_t deskW;
+          bool byClock;
+          bool transparentStage;
+          int isolatedGroup;
+          bool workCamAsked;
+          bool workCamOn;
+          filament::View::DynamicResolutionOptions dynRes;
+          filament::View::BlendMode blend;
+          ~ExportRenderGuard() {
+            s.desk.w = deskW;
+            s.by_clock = byClock;
+            s.transparentStage = transparentStage;
+            d.isolated_group = isolatedGroup;
+            d.working_camera.asked = workCamAsked;
+            d.working_camera.on = workCamOn;
+            god_view(s, workCamOn);
+            if (s.view) {
+              s.view->setDynamicResolutionOptions(dynRes);
+              s.view->setBlendMode(blend);
+            }
+          }
+        } renderGuard{
+            *m->s,
+            *m->d,
+            m->s->desk.w,
+            m->s->by_clock,
+            m->s->transparentStage,
+            m->d->isolated_group,
+            m->d->working_camera.asked,
+            m->d->working_camera.on,
+            m->s->view ? m->s->view->getDynamicResolutionOptions()
+                       : filament::View::DynamicResolutionOptions{},
+            m->s->view ? m->s->view->getBlendMode()
+                       : filament::View::BlendMode::OPAQUE,
+        };
+        m->s->desk.w = 0;
+        m->s->by_clock = false;
+        m->s->transparentStage = false;
+        m->d->isolated_group = 0;
+        m->d->working_camera.asked = false;
+        m->d->working_camera.on = false;
+        god_view(*m->s, false);
+        if (m->s->view) {
+          filament::View::DynamicResolutionOptions full{};
+          full.enabled = false;
+          m->s->view->setDynamicResolutionOptions(full);
+          m->s->view->setBlendMode(way.alpha
+                                       ? filament::View::BlendMode::TRANSLUCENT
+                                       : filament::View::BlendMode::OPAQUE);
+        }
         // RAII unlock guard guarantees the lock is re-acquired even if film() throws.
         struct UnlockGuard {
           std::recursive_timed_mutex& mtx;

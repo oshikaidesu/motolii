@@ -391,18 +391,31 @@ std::vector<PointsStep> doc_points_steps(Doc& d, int layer) {
   for (const int g : doc_each_groups_for(d, layer)) collectFrom(g);
   return out;
 }
-// Returns the effective FX step list string for `layer` at `now`, matching
-// `doc_layers_fx` so `doc_layer_stands`/`doc_layer_shows` never thrash the rack
-// (e.g. rebuilding AviUtl2 scripts every frame during a dual/cascade transition).
+// Returns the effective FX step list string for `layer` at `now` (including
+// `Each`-mode ancestor groups), matching `doc_layers_fx` identically so
+// `doc_layer_stands`/`doc_layer_shows` never rebuild the rack twice per frame.
 static std::string doc_fx_active_files(Doc& d, int layer, double now) {
+  const std::vector<int> eachGroups = doc_each_groups_for(d, layer);
+  const auto appendEach = [&](std::vector<std::string>& out) {
+    for (const int g : eachGroups) {
+      for (const std::string& st : doc_fx_steps_with_ids(d, g))
+        out.push_back(st);
+    }
+  };
   const DocFxDual dual = doc_fx_dual_steps(d, layer, now);
-  if (dual.active && dual.cascade) return doc_fx_join(dual.steps);
+  if (dual.active && dual.cascade) {
+    std::vector<std::string> allSteps = dual.steps;
+    appendEach(allSteps);
+    return doc_fx_join(allSteps);
+  }
   if (dual.active) {
     std::vector<std::string> both = dual.a;
     both.insert(both.end(), dual.b.begin(), dual.b.end());
     return doc_fx_join(both);
   }
-  return doc_fx_join(doc_fx_steps_with_ids(d, layer));
+  std::vector<std::string> allSteps = doc_fx_steps_with_ids(d, layer);
+  appendEach(allSteps);
+  return doc_fx_join(allSteps);
 }
 bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
   if (doc_layer_own_lighting(d, layer) ||
@@ -419,6 +432,9 @@ bool doc_layer_stands(Doc& d, int layer, ThingFx& e) {
     return false;
   for (const std::string& w : doc_fx_list(d, layer))
     if (solid_is(w) || points_is(w)) return false;
+  for (const int g : doc_each_groups_for(d, layer))
+    for (const std::string& w : doc_fx_list(d, g))
+      if (solid_is(w) || points_is(w)) return false;
   const auto shown = d.on_stage.shown.find(layer);
   float2 half{0.f};
   float deep = 0.f;
@@ -440,6 +456,9 @@ bool doc_layer_shows(Doc& d, int layer, ThingFx& e) {
   thing_effects(*d.stage, e.st, doc_fx_active_files(d, layer, d.stage->now));
   for (const std::string& w : doc_fx_list(d, layer))
     if (solid_is(w)) return false;
+  for (const int g : doc_each_groups_for(d, layer))
+    for (const std::string& w : doc_fx_list(d, g))
+      if (solid_is(w)) return false;
   const auto shown = d.on_stage.shown.find(layer);
   float2 half{0.f};
   float deep = 0.f;
@@ -497,11 +516,18 @@ void sync_layer_fx_grading(Doc& d, Stage& s, int layer, ThingFx& e) {
         std::any_of(told.begin(), told.end(), [](const std::string& t) {
           return t.find("\"colorGrading\"") != std::string::npos;
         });
-    const std::string effTm =
-        tmWord.empty() ? (doc_word(d, 0, "tone_mapping").empty()
-                              ? std::string("pbr_neutral")
-                              : doc_word(d, 0, "tone_mapping"))
-                       : tmWord;
+    std::string fallbackTm;
+    if (tmWord.empty()) {
+      int envLayer = 0;
+      for (const int t : doc_laid(d)) {
+        if (doc_word(d, t, "kind") != "environment") continue;
+        if (doc_layer_active_at(d, t, s.now)) envLayer = t;
+      }
+      if (envLayer > 0) fallbackTm = doc_word(d, envLayer, "tone_mapping");
+      if (fallbackTm.empty()) fallbackTm = doc_word(d, 0, "tone_mapping");
+      if (fallbackTm.empty()) fallbackTm = "pbr_neutral";
+    }
+    const std::string effTm = tmWord.empty() ? fallbackTm : tmWord;
     std::string key = hasJsonGrade ? "json:" : "tm:" + effTm;
     if (hasJsonGrade)
       for (const std::string& t : told) key += t;
@@ -1693,7 +1719,7 @@ void doc_layers_read(Doc& d,
       s.before.push_back([&s,
                           over = std::vector<utils::Entity>(
                               parts.begin() + (long)from[i], parts.end()),
-                          into = r.into] {
+                          into = r.into, rw, rh] {
         if (!s.view_behind) return;
         auto& faces = s.engine->getRenderableManager();
         std::vector<uint8_t> masks;
@@ -1701,10 +1727,13 @@ void doc_layers_read(Doc& d,
           masks.push_back(faces.getLayerMask(faces.getInstance(e))),
               faces.setLayerMask(faces.getInstance(e), 0xFF, 0x02);
         RenderTarget* const was = s.view_behind->getRenderTarget();
+        const filament::Viewport wasVp = s.view_behind->getViewport();
         s.view_behind->setRenderTarget(into);
+        s.view_behind->setViewport({0, 0, rw, rh});
         filament_render_offscreen(s, s.view_behind);
         filament_sync_submit(s);
         s.view_behind->setRenderTarget(was);
+        s.view_behind->setViewport(wasVp);
         for (size_t k = 0; k < over.size(); ++k)
           faces.setLayerMask(faces.getInstance(over[k]), 0xFF, masks[k]);
       });

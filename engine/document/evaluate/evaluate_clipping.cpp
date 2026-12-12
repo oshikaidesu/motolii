@@ -107,10 +107,11 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
           : base;
   // A key describing how the layer is cut. It is set only for a layer that is
   // cut.
+  const double feather = doc_number(d, layer, "clip_feather", now, 0);
   const std::string how =
       shaped
           ? matteMode + " " + std::to_string(invert) + " " +
-                std::to_string(doc_number(d, layer, "clip_feather", 0, 0))
+                std::to_string(feather)
           : std::string();
   // The matte cuts by the post-effect image of the source layer when it has
   // effects, so that blurs, glows and other effects on the matte shape are
@@ -164,15 +165,13 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
     unmatte(s, cut.look, false);
     unmatte(s, base, base && base != own),
         unmatte(s, t.drawn ? t.drawn->edgeLook : nullptr, own != base);
-    matted(s, own, cut.matte, invert < 0.5,
-           (float)doc_number(d, layer, "clip_feather", 0, 0)),
+    matted(s, own, cut.matte, invert < 0.5, (float)feather),
         cut.look = own;
     // The edge material is cut too.
     if (own == base && t.drawn && t.drawn->edgeLook)
-      matted(s, t.drawn->edgeLook, cut.matte, invert < 0.5,
-             (float)doc_number(d, layer, "clip_feather", 0, 0));
+      matted(s, t.drawn->edgeLook, cut.matte, invert < 0.5, (float)feather);
   }
-  if (shaped && t.solid && cut.matte >= 0) {
+  if (shaped && t.solid && !own && cut.matte >= 0) {
     // Find the first material instance as a tracking sentinel.
     MaterialInstance* first = nullptr;
     doc_material_instances(s, t, [&](MaterialInstance* mi) {
@@ -183,15 +182,14 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
       // all.
       doc_material_instances(
           s, t, [&](MaterialInstance* look) { unmatte(s, look, true); });
-      const float feather = (float)doc_number(d, layer, "clip_feather", 0, 0);
       doc_material_instances(s, t, [&](MaterialInstance* look) {
-        matted(s, look, cut.matte, invert < 0.5, feather);
+        matted(s, look, cut.matte, invert < 0.5, (float)feather);
       });
       cut.look = first;
     }
   }
   if (!shaped && cut.look) {
-    if (t.solid) {
+    if (t.solid && !own) {
       doc_material_instances(
           s, t, [&](MaterialInstance* look) { unmatte(s, look, true); });
       if (cut.matte >= 0) {
@@ -200,6 +198,10 @@ bool layer_matted(Doc& d, int layer, DocShownLayer& t, int by, bool clipped,
       }
       cut.look = nullptr, cut.from = 0, cut.by = nullptr, cut.matte = -1;
     } else {
+      if (t.solid) {
+        doc_material_instances(
+            s, t, [&](MaterialInstance* look) { unmatte(s, look, true); });
+      }
       matte_released(s, cut, own);
     }
   }
@@ -281,14 +283,14 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t,
   const int by = grouped ? maskTop : before;
   const double invert =
       grouped ? (doc_word(d, maskGroup, "group_mask") == "exclude" ? 1.0 : 0.0)
-              : doc_number(d, layer, "clip_invert", 0, 0);
+              : doc_number(d, layer, "clip_invert", now, 0);
   const std::string ownMatte = doc_word(d, layer, "clip_matte");
   const std::string matteMode =
       !ownMatte.empty()
           ? ownMatte
           : (grouped ? doc_word(d, maskGroup, "clip_matte") : std::string());
   const bool clipped = t.in && by &&
-                       (grouped || doc_number(d, layer, "clip", 0, 0) > 0.5) &&
+                       (grouped || doc_number(d, layer, "clip", now, 0) > 0.5) &&
                        doc_covers(d, by, now, box);
   // Keep clip_feather available on the Blending card alongside clip/matte.
   if (t.in) doc_note_used(d.build_track, layer, "clip_feather");
@@ -296,15 +298,16 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t,
       layer_matted(d, layer, t, by, clipped, invert, matteMode, now);
   // Crop: cut the layer in from each side, as a share of its own upright box.
   // A photo bakes its crop into the rectangle its file fills (t.cropPath), so
-  // it is not cut again here. The crop rectangle is intersected with the clip
-  // above when the layer is both clipped and cropped.
+  // it is not cut again here. When both clipped and cropped, intersect unless
+  // an image/alpha matte (`shaped`) already handles the mask, in which case
+  // keep the crop scissor intact.
   double crop[4];
   bool cropped = false;
   if (!t.cropPath) {
-    const double cl = doc_number(d, layer, "crop_left", 0, 0),
-                 ct = doc_number(d, layer, "crop_top", 0, 0),
-                 cr = doc_number(d, layer, "crop_right", 0, 0),
-                 cb = doc_number(d, layer, "crop_bottom", 0, 0);
+    const double cl = doc_number(d, layer, "crop_left", now, 0),
+                 ct = doc_number(d, layer, "crop_top", now, 0),
+                 cr = doc_number(d, layer, "crop_right", now, 0),
+                 cb = doc_number(d, layer, "crop_bottom", now, 0);
     if (cl + ct + cr + cb > 0 && doc_covers(d, layer, now, crop)) {
       crop[0] += cl * crop[2];
       crop[1] += ct * crop[3];
@@ -313,7 +316,7 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t,
       cropped = true;
     }
   }
-  if (cropped && clipped) {
+  if (cropped && clipped && !shaped) {
     const double right = std::min(box[0] + box[2], crop[0] + crop[2]),
                  low = std::min(box[1] + box[3], crop[1] + crop[3]);
     box[0] = std::max(box[0], crop[0]);
@@ -323,7 +326,7 @@ void layer_clipped(Doc& d, int layer, DocShownLayer& t,
   } else if (cropped) {
     box[0] = crop[0], box[1] = crop[1], box[2] = crop[2], box[3] = crop[3];
   }
-  layer_scissored(*d.stage, t, shaped, clipped || cropped, box);
+  layer_scissored(*d.stage, t, shaped && !cropped, clipped || cropped, box);
 }
 
 }  // namespace

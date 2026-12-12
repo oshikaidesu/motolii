@@ -445,6 +445,16 @@ void stage_run_pre_passes(Stage& s) {
         s.continuousRasterize(s, m.scene, *m.eye, m.view->getViewport());
     }
   }
+  // Render mattes before backdrop/FX pre-passes so group FX and view_behind
+  // sample the current frame's matte instead of a 1-frame-stale texture.
+  if (!s.mattes.empty() &&
+      (s.backdropRead || !s.once.empty() || !s.before.empty())) {
+    for (Stage::Matte& m : s.mattes) {
+      if (!m.view) continue;
+      filament_render_offscreen(s, m.view);
+      if (m.soft && m.frameTexture) m.frameTexture->generateMipmaps(*s.engine);
+    }
+  }
   // Offscreen per-layer producers & effects run outside beginFrame/endFrame so
   // Filament submits via renderStandaloneView() and Dawn/ANGLE passes consume
   // SharedImages over MTLSharedEvent with zero GPU stalls.
